@@ -360,7 +360,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     ui.mutedLabel(win, "Active: " + (if selectedKind == TowerKind.Laser { "Laser" } else if selectedKind == TowerKind.Cannon { "Cannon" } else { "Frost" }), 344.0, 264.0, 9.0);
 
     /* Hover preview & tile placement on grid */
-    if not ui.wantsPointer() and not gameOver {
+    if not ui.wantsPointer and not gameOver {
         hc := math.floorToInt((inp.pointerX - OX) / TILE);
         hr := math.floorToInt((inp.pointerY - OY) / TILE);
         if hc >= 0 and hc < 11 and hr >= 0 and hr < 9 and not isPathTile(hc, hr) and findTowerAt(hc, hr) < 0 {

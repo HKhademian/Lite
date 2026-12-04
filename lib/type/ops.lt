@@ -58,27 +58,33 @@ pub Ordering := enum {
 };
 
 /** True when `self` is `Ordering.Less`. */
-pub Ordering.isLess := fn(self: Self): Bool {
-    match self {
-        Ordering.Less { true }
-        _ { false }
-    }
+pub Ordering.isLess := property: Bool {
+    get {
+        match self {
+            Ordering.Less { true }
+            _ { false }
+        }
+    };
 };
 
 /** True when `self` is `Ordering.Equal`. */
-pub Ordering.isEqual := fn(self: Self): Bool {
-    match self {
-        Ordering.Equal { true }
-        _ { false }
-    }
+pub Ordering.isEqual := property: Bool {
+    get {
+        match self {
+            Ordering.Equal { true }
+            _ { false }
+        }
+    };
 };
 
 /** True when `self` is `Ordering.Greater`. */
-pub Ordering.isGreater := fn(self: Self): Bool {
-    match self {
-        Ordering.Greater { true }
-        _ { false }
-    }
+pub Ordering.isGreater := property: Bool {
+    get {
+        match self {
+            Ordering.Greater { true }
+            _ { false }
+        }
+    };
 };
 
 /** Returns the reversed ordering (`Less <-> Greater`, `Equal -> Equal`). */
@@ -221,9 +227,9 @@ pub Comparable.clamp := fn(value: Self, lo: Self, hi: Self): Self {
 pub impl Ordering as Equatable {
     eq := fn(self: Self, other: Self): Bool {
         match self {
-            Ordering.Less { other.isLess() }
-            Ordering.Equal { other.isEqual() }
-            Ordering.Greater { other.isGreater() }
+            Ordering.Less { other.isLess }
+            Ordering.Equal { other.isEqual }
+            Ordering.Greater { other.isGreater }
         }
     };
 };
@@ -231,9 +237,9 @@ pub impl Ordering as Equatable {
 pub impl Ordering as Comparable {
     cmp := fn(self: Self, other: Self): Ordering {
         match self {
-            Ordering.Less { if other.isLess() { Ordering.Equal } else { Ordering.Less } }
+            Ordering.Less { if other.isLess { Ordering.Equal } else { Ordering.Less } }
             Ordering.Equal { other.reverse() }
-            Ordering.Greater { if other.isGreater() { Ordering.Equal } else { Ordering.Greater } }
+            Ordering.Greater { if other.isGreater { Ordering.Equal } else { Ordering.Greater } }
         }
     };
 };

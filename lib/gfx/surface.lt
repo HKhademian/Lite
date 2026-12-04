@@ -143,36 +143,40 @@ pub Surface.resize := fn(surface: Self, width: Int, height: Int): Unit #extern;
 /** Enters or exits native fullscreen mode on desktop hosts. */
 pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit #extern;
 
-/** Returns the current logical width of `surface` in pixels. */
-pub Surface.width := fn(surface: Self): Int {
-    surface.bounds().width
+/** Current logical width of `self` in pixels. */
+pub Surface.width := property: Int {
+    get { self.bounds().width };
 };
 
-/** Returns the current logical height of `surface` in pixels. */
-pub Surface.height := fn(surface: Self): Int {
-    surface.bounds().height
+/** Current logical height of `self` in pixels. */
+pub Surface.height := property: Int {
+    get { self.bounds().height };
 };
 
-/** Returns the current logical `(width, height)` size of `surface`. */
-pub Surface.size := fn(surface: Self): (width: Int, height: Int) {
-    b := surface.bounds();
-    (width = b.width, height = b.height)
+/** Current logical `(width, height)` size of `self`. */
+pub Surface.size := property: (width: Int, height: Int) {
+    get {
+        b := self.bounds();
+        (width = b.width, height = b.height)
+    };
 };
 
-/** Returns the current window `(x, y)` position of `surface`. */
-pub Surface.position := fn(surface: Self): (x: Int, y: Int) {
-    b := surface.bounds();
-    (x = b.x, y = b.y)
+/** Current window `(x, y)` position of `self`. */
+pub Surface.position := property: (x: Int, y: Int) {
+    get {
+        b := self.bounds();
+        (x = b.x, y = b.y)
+    };
 };
 
-/** True when `surface` is currently in fullscreen mode. */
-pub Surface.isFullscreen := fn(surface: Self): Bool {
-    surface.bounds().fullscreen
+/** True when `self` is currently in fullscreen mode. */
+pub Surface.isFullscreen := property: Bool {
+    get { self.bounds().fullscreen };
 };
 
 /** Toggles fullscreen mode on `surface`. */
 pub Surface.toggleFullscreen := fn(surface: Self): Unit {
-    surface.setFullscreen(not surface.isFullscreen());
+    surface.setFullscreen(not surface.isFullscreen);
 };
 
 /** True while key `key` is currently held down on `surface`. */

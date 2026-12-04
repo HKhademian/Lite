@@ -22,8 +22,8 @@ pub Handle := record {
 pub Handle.INVALID := Handle { index = -1, generation = 0 };
 
 /** True when `h` references a valid non-negative slot index and positive generation. */
-pub Handle.isValid := fn(h: Self): Bool {
-    h.index >= 0 and h.generation > 0
+pub Handle.isValid := property: Bool {
+    get { self.index >= 0 and self.generation > 0 };
 };
 
 /** True when `a` and `b` carry identical slot index and generation. */
@@ -119,11 +119,11 @@ pub SlotPool.release := fn(p: mut Self, h: Handle): Bool {
 };
 
 /** Returns number of currently live handles. */
-pub SlotPool.count := fn(p: Self): Int { p.liveCount };
-/** Returns total slot capacity of `p`. */
-pub SlotPool.capacity := fn(p: Self): Int { p.cap };
-/** Returns remaining free slot count in `p`. */
-pub SlotPool.freeCount := fn(p: Self): Int { p.cap - p.liveCount };
+pub SlotPool.count := property: Int { get { self.liveCount }; };
+/** Returns total slot capacity of `self`. */
+pub SlotPool.capacity := property: Int { get { self.cap }; };
+/** Returns remaining free slot count in `self`. */
+pub SlotPool.freeCount := property: Int { get { self.cap - self.liveCount }; };
 
 /** Invalidates all live handles in-place and resets the free list without reallocating. */
 pub SlotPool.clear := fn(p: mut Self): Unit {
@@ -214,11 +214,11 @@ pub Pool<T>.release := fn(p: mut Self, h: Handle): Bool {
 };
 
 /** Returns number of live objects held in `p`. */
-pub Pool<T>.count := fn(p: Self): Int { p.liveCount };
-/** Returns total slot capacity of `p`. */
-pub Pool<T>.capacity := fn(p: Self): Int { p.cap };
-/** Returns remaining free slot count in `p`. */
-pub Pool<T>.freeCount := fn(p: Self): Int { p.cap - p.liveCount };
+pub Pool<T>.count := property: Int { get { self.liveCount }; };
+/** Returns total slot capacity of `self`. */
+pub Pool<T>.capacity := property: Int { get { self.cap }; };
+/** Returns remaining free slot count in `self`. */
+pub Pool<T>.freeCount := property: Int { get { self.cap - self.liveCount }; };
 
 /** Clears all live objects in-place and bumps every slot's generation. */
 pub Pool<T>.clear := fn(p: mut Self): Unit {

@@ -71,13 +71,13 @@ pub SparseSet.denseAt := fn(s: Self, index: Int): Int {
 };
 
 /** Returns the number of live members in `s`. */
-pub SparseSet.count := fn(s: Self): Int {
-    s.liveCount
+pub SparseSet.count := property: Int {
+    get { self.liveCount };
 };
 
 /** Returns the maximum ID universe capacity of `s`. */
-pub SparseSet.capacity := fn(s: Self): Int {
-    s.cap
+pub SparseSet.capacity := property: Int {
+    get { self.cap };
 };
 
 /** Returns the dense index (`0..count-1`) of `value`, or `.None` if absent. */

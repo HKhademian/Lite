@@ -15,7 +15,7 @@ mut p := pool.Pool<Int>.create(8);
 h1 := mut p.acquire(100);
 h2 := mut p.acquire(200);
 _rel := mut p.release(h1);
-io.outputLine(p.isAlive(h1), p.get(h2).unwrapOr(-1), p.count());
+io.outputLine(p.isAlive(h1), p.get(h2).unwrapOr(-1), p.count);
 ```
 
 ## String Interning & O(1) LRU Caches (`ds/intern`, `ds/lru`)
@@ -64,7 +64,7 @@ _b := mut h.push(10);
 _c := mut h.push(20);
 p1 := mut h.pop();
 p2 := mut h.pop();
-io.outputLine(p1.unwrapOr(-1), p2.unwrapOr(-1), h.count());
+io.outputLine(p1.unwrapOr(-1), p2.unwrapOr(-1), h.count);
 ```
 
 ## Dense Bitsets & Sparse Sets (`ds/bitset`, `ds/sparse`)
@@ -84,7 +84,7 @@ _s2 := mut flags.set(42);
 mut entities := sparse.SparseSet.create(32);
 _i1 := mut entities.insert(7);
 _i2 := mut entities.insert(19);
-io.outputLine(flags.countOnes(), flags.firstSet(), entities.has(19), entities.count());
+io.outputLine(flags.countOnes(), flags.firstSet(), entities.has(19), entities.count);
 ```
 
 ## Next Chapter

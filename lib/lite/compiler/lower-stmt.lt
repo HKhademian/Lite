@@ -63,11 +63,28 @@ pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         fg.lhsId = tmpRefId;
         fg.strVal = fldName;
         fgId := lmir.pushExpr(mut mod, fg);
-        actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, localNm, fldTy, d.isMut or d.isVar, false, false, true, depth);
+        dNeedDrop := localNm =!= "_" and lowerTypes.typeHasDrop(mod, ctx, fldTy, 0);
+        rawLocalNm := if localNm == "_" { "$_w_" + ctx.tmpCounter.toText() } else { localNm };
+        if localNm == "_" { ctx.tmpCounter += 1; }
+        actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, rawLocalNm, fldTy, d.isMut or d.isVar, false, dNeedDrop, true, depth);
         mut ds := lmir.makeStmt(.LocalDecl);
         ds.strVal = actualLocalNm;
         ds.exprId = fgId;
         mut outStmts.pushBack(ds);
+        if dNeedDrop {
+            aliveNm := "$alive_" + actualLocalNm;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                name = aliveNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+            });
+            mut bTrue := lmir.makeExpr(.BoolConst, 1); bTrue.boolVal = true;
+            mut setAl := lmir.makeStmt(.LocalDecl);
+            setAl.strVal = aliveNm;
+            setAl.exprId = lmir.pushExpr(mut mod, bTrue);
+            mut outStmts.pushBack(setAl);
+            mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
+                scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actualLocalNm, exprId = -1, astBlockId = -1
+            });
+        }
         ni += 1;
     }
 };

@@ -111,9 +111,9 @@ pub FVec3.UNIT_Y := Vec3<Float>.of(0.0, 1.0, 0.0);
 /** Unit 3D Z axis `(0, 0, 1)`. */
 pub FVec3.UNIT_Z := Vec3<Float>.of(0.0, 0.0, 1.0);
 
-/** Compile-time component count `N` of `v`. */
-pub Vec<T, N>.dim := fn(v: Self): Int {
-    v.data.length()
+/** Compile-time component count `N` of `self`. */
+pub Vec<T, N>.dim := property: Int {
+    get { self.data.length() };
 };
 
 /** Returns component at zero-based `index` (runtime bounds-checked). */
@@ -201,9 +201,9 @@ pub Vec<T, N>.dot := fn(a: Self, b: Self): T {
     acc
 };
 
-/** Squared Euclidean length of `v`. */
-pub Vec<T, N>.lengthSq := fn(v: Self): T {
-    v.dot(v)
+/** Squared Euclidean length of `self`. */
+pub Vec<T, N>.lengthSq := property: T {
+    get { self.dot(self) };
 };
 
 /** Component-wise linear interpolation between `a` and `b` by `t`. */
@@ -215,24 +215,24 @@ pub Vec<T, N>.lerp := fn(a: Self, b: Self, t: T): Self {
     Self { data = out }
 };
 
-/** Euclidean length of a `Float` vector `v`. */
-pub Vec<Float, N>.length := fn(v: Self): Float {
-    math.sqrt(v.lengthSq())
+/** Euclidean length of a `Float` vector `self`. */
+pub Vec<Float, N>.length := property: Float {
+    get { math.sqrt(self.lengthSq) };
 };
 
 /** Euclidean distance between `Float` vectors `a` and `b`. */
 pub Vec<Float, N>.distance := fn(a: Self, b: Self): Float {
-    a.sub(b).length()
+    a.sub(b).length
 };
 
-/** True when `v.lengthSq() <= eps`. */
+/** True when `v.lengthSq <= eps`. */
 pub Vec<Float, N>.isNearZero := fn(v: Self, eps: Float = math.EPSILON): Bool {
-    v.lengthSq() <= eps
+    v.lengthSq <= eps
 };
 
 /** Unit-length vector in the direction of `v`, or `.None` when near zero. */
 pub Vec<Float, N>.tryNormalize := fn(v: Self): Option<Self> {
-    len := v.length();
+    len := v.length;
     if math.isNearZero(len) { .None } else { .Some(v.scale(1.0 / len)) }
 };
 
@@ -250,74 +250,83 @@ pub Vec<Float, N>.normalize := fn(v: Self): Self {
 };
 
 /** First coordinate (`data[0]`) of a 2D vector. */
-pub Vec<T, 2>.x := fn(v: Self): T { v.data[0] };
+pub Vec<T, 2>.x := property: T {
+    get { self.data[0] };
+    set(val) { var d := self.data; d[0] = val; self.data = d; };
+};
 
 /** Second coordinate (`data[1]`) of a 2D vector. */
-pub Vec<T, 2>.y := fn(v: Self): T { v.data[1] };
-
-/** Sets the first coordinate (`data[0]`) of a 2D vector to `val`. */
-pub Vec<T, 2>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
-
-/** Sets the second coordinate (`data[1]`) of a 2D vector to `val`. */
-pub Vec<T, 2>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
+pub Vec<T, 2>.y := property: T {
+    get { self.data[1] };
+    set(val) { var d := self.data; d[1] = val; self.data = d; };
+};
 
 /** 2D signed cross product `(a.x * b.y) - (a.y * b.x)`. */
 pub Vec<Float, 2>.cross2 := fn(a: Self, b: Self): Float {
-    (a.x() * b.y()) - (a.y() * b.x())
+    (a.x * b.y) - (a.y * b.x)
 };
 
 /** Rotates 2D `Float` vector `v` counter-clockwise by `radians`. */
 pub Vec<Float, 2>.rotate := fn(v: Self, radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
-    Vec2.of((v.x() * c) - (v.y() * s), (v.x() * s) + (v.y() * c))
+    Vec2.of((v.x * c) - (v.y * s), (v.x * s) + (v.y * c))
 };
 
 /** Returns the 90-degree counter-clockwise perpendicular 2D vector `(-y, x)`. */
 pub Vec<Float, 2>.perp := fn(v: Self): Self {
-    Vec2.of(-v.y(), v.x())
+    Vec2.of(-v.y, v.x)
 };
 
 /** Clamps the magnitude of 2D `Float` vector `v` to at most `maxLen`. */
 pub Vec<Float, 2>.clampLength := fn(v: Self, maxLen: Float): Self {
     if maxLen <= 0.0 { return FVec2.ZERO; }
-    lenSq := v.lengthSq();
+    lenSq := v.lengthSq;
     if lenSq <= (maxLen * maxLen) { v } else { v.scale(maxLen / math.sqrt(lenSq)) }
 };
 
 /** First coordinate (`data[0]`) of a 3D vector. */
-pub Vec<T, 3>.x := fn(v: Self): T { v.data[0] };
+pub Vec<T, 3>.x := property: T {
+    get { self.data[0] };
+    set(val) { var d := self.data; d[0] = val; self.data = d; };
+};
 
 /** Second coordinate (`data[1]`) of a 3D vector. */
-pub Vec<T, 3>.y := fn(v: Self): T { v.data[1] };
+pub Vec<T, 3>.y := property: T {
+    get { self.data[1] };
+    set(val) { var d := self.data; d[1] = val; self.data = d; };
+};
 
 /** Third coordinate (`data[2]`) of a 3D vector. */
-pub Vec<T, 3>.z := fn(v: Self): T { v.data[2] };
+pub Vec<T, 3>.z := property: T {
+    get { self.data[2] };
+    set(val) { var d := self.data; d[2] = val; self.data = d; };
+};
 
 /** Red / first channel (`data[0]`) of a 3D vector. */
-pub Vec<T, 3>.r := fn(v: Self): T { v.data[0] };
+pub Vec<T, 3>.r := property: T {
+    get { self.data[0] };
+    set(val) { var d := self.data; d[0] = val; self.data = d; };
+};
 
 /** Green / second channel (`data[1]`) of a 3D vector. */
-pub Vec<T, 3>.g := fn(v: Self): T { v.data[1] };
+pub Vec<T, 3>.g := property: T {
+    get { self.data[1] };
+    set(val) { var d := self.data; d[1] = val; self.data = d; };
+};
 
 /** Blue / third channel (`data[2]`) of a 3D vector. */
-pub Vec<T, 3>.b := fn(v: Self): T { v.data[2] };
-
-/** Sets the first coordinate (`data[0]`) of a 3D vector to `val`. */
-pub Vec<T, 3>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
-
-/** Sets the second coordinate (`data[1]`) of a 3D vector to `val`. */
-pub Vec<T, 3>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
-
-/** Sets the third coordinate (`data[2]`) of a 3D vector to `val`. */
-pub Vec<T, 3>.setZ := fn(v: mut Self, val: T): Unit { mut v.set(2, val); };
+pub Vec<T, 3>.b := property: T {
+    get { self.data[2] };
+    set(val) { var d := self.data; d[2] = val; self.data = d; };
+};
 
 /** 3D cross product `a x b`. */
 pub Vec<Float, 3>.cross := fn(a: Self, b: Self): Self {
     Vec3.of(
-    (a.y() * b.z()) - (a.z() * b.y()),
-    (a.z() * b.x()) - (a.x() * b.z()),
-    (a.x() * b.y()) - (a.y() * b.x())
+    (a.y * b.z) - (a.z * b.y),
+    (a.z * b.x) - (a.x * b.z),
+    (a.x * b.y) - (a.y * b.x)
     )
 };
 
@@ -328,37 +337,49 @@ pub Vec<Float, 3>.reflect := fn(v: Self, normal: Self): Self {
 };
 
 /** First coordinate (`data[0]`) of a 4D vector. */
-pub Vec<T, 4>.x := fn(v: Self): T { v.data[0] };
+pub Vec<T, 4>.x := property: T {
+    get { self.data[0] };
+    set(val) { var d := self.data; d[0] = val; self.data = d; };
+};
 
 /** Second coordinate (`data[1]`) of a 4D vector. */
-pub Vec<T, 4>.y := fn(v: Self): T { v.data[1] };
+pub Vec<T, 4>.y := property: T {
+    get { self.data[1] };
+    set(val) { var d := self.data; d[1] = val; self.data = d; };
+};
 
 /** Third coordinate (`data[2]`) of a 4D vector. */
-pub Vec<T, 4>.z := fn(v: Self): T { v.data[2] };
+pub Vec<T, 4>.z := property: T {
+    get { self.data[2] };
+    set(val) { var d := self.data; d[2] = val; self.data = d; };
+};
 
 /** Fourth coordinate (`data[3]`) of a 4D vector. */
-pub Vec<T, 4>.w := fn(v: Self): T { v.data[3] };
+pub Vec<T, 4>.w := property: T {
+    get { self.data[3] };
+    set(val) { var d := self.data; d[3] = val; self.data = d; };
+};
 
 /** Red / first channel (`data[0]`) of a 4D vector. */
-pub Vec<T, 4>.r := fn(v: Self): T { v.data[0] };
+pub Vec<T, 4>.r := property: T {
+    get { self.data[0] };
+    set(val) { var d := self.data; d[0] = val; self.data = d; };
+};
 
 /** Green / second channel (`data[1]`) of a 4D vector. */
-pub Vec<T, 4>.g := fn(v: Self): T { v.data[1] };
+pub Vec<T, 4>.g := property: T {
+    get { self.data[1] };
+    set(val) { var d := self.data; d[1] = val; self.data = d; };
+};
 
 /** Blue / third channel (`data[2]`) of a 4D vector. */
-pub Vec<T, 4>.b := fn(v: Self): T { v.data[2] };
+pub Vec<T, 4>.b := property: T {
+    get { self.data[2] };
+    set(val) { var d := self.data; d[2] = val; self.data = d; };
+};
 
 /** Alpha / fourth channel (`data[3]`) of a 4D vector. */
-pub Vec<T, 4>.a := fn(v: Self): T { v.data[3] };
-
-/** Sets the first coordinate (`data[0]`) of a 4D vector to `val`. */
-pub Vec<T, 4>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
-
-/** Sets the second coordinate (`data[1]`) of a 4D vector to `val`. */
-pub Vec<T, 4>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
-
-/** Sets the third coordinate (`data[2]`) of a 4D vector to `val`. */
-pub Vec<T, 4>.setZ := fn(v: mut Self, val: T): Unit { mut v.set(2, val); };
-
-/** Sets the fourth coordinate (`data[3]`) of a 4D vector to `val`. */
-pub Vec<T, 4>.setW := fn(v: mut Self, val: T): Unit { mut v.set(3, val); };
+pub Vec<T, 4>.a := property: T {
+    get { self.data[3] };
+    set(val) { var d := self.data; d[3] = val; self.data = d; };
+};

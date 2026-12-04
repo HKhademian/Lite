@@ -22,7 +22,7 @@ pub Step<Y, R>.done := fn(val: R): Self {
     Self { isDone = true, yielded = zYield, done = val }
 };
 
-/** True when `s` yielded an intermediate value rather than completing. */
-pub Step<Y, R>.isYielded := fn(s: Self): Bool {
-    not s.isDone
+/** True when `self` yielded an intermediate value rather than completing. */
+pub Step<Y, R>.isYielded := property: Bool {
+    get { not self.isDone };
 };

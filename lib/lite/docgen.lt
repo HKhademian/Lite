@@ -295,6 +295,24 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         hasIntr := declHasAttr(m, d, ast.ATTR_INTRINSIC);
         hasProt := declHasAttr(m, d, ast.ATTR_PROTECTED);
         hasExt := declHasAttr(m, d, ast.ATTR_EXTERN);
+        var inlinePol := "";
+        var ia := 0;
+        loop ia < d.attrCount {
+            a := m.attrs[d.attrStart + ia];
+            if a.name == ast.ATTR_INLINE {
+                inlinePol = if a.argCount >= 1 and m.exprs[m.childIds[a.argStart]].text == "always" { "always" }
+                else if a.argCount >= 1 and m.exprs[m.childIds[a.argStart]].text == "never" { "never" }
+                else { "hint" };
+                break;
+            }
+            ia += 1;
+        }
+        var propAccessors := "";
+        if d.kind == ast.DeclKind.Property and d.fieldCount > 0 {
+            pfD := m.fields[d.fieldStart];
+            if inlinePol == "" { inlinePol = "hint"; }
+            propAccessors = if pfD.hasGet and pfD.hasSet { "get; set" } else if pfD.hasGet { "get" } else if pfD.hasSet { "set" } else { "" };
+        }
         originKind: DeclOriginKind = if hasIntr {
             if hasProt { DeclOriginKind.IntrinsicProtected } else { DeclOriginKind.Intrinsic }
         } else if hasExt or (kind == "fn" and stoppedAt == ";") {
@@ -333,6 +351,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         ",\"doc\":" + json.quoteString(doc) +
         ",\"line\":" + declLine.toText() +
         recFieldsJson +
+        (if inlinePol == "" { "" } else { ",\"inlinePolicy\":" + json.quoteString(inlinePol) }) +
+        (if propAccessors == "" { "" } else { ",\"accessors\":" + json.quoteString(propAccessors) }) +
         (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
         (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
         mut namesOut.pushBack(declName);

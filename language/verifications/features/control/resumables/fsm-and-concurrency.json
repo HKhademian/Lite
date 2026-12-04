@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "fsm-and-concurrency.lts",
-    "hash": "sha256:10a9ae4d1389880c9b34897d1a2864037bf883cc59ec58c25cd1efa150d20d75"
+    "hash": "sha256:d816160193fd3ea19576c8e1b1118742307c9782a908f74234726091133d1dc0"
   },
   "features": [
     "feature.control.resumables.fsm-and-concurrency"

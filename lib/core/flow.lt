@@ -143,9 +143,11 @@ pub ColdFlow<T>.take := fn(self: Self, n: Int): Self {
 };
 
 /** True when upstream cancellation has been triggered for `self`. */
-pub ColdFlow<T>.isCancelled := fn(self: Self): Bool {
-    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return false; }
-    flowCancelSlots[self.cancelId].cancelled
+pub ColdFlow<T>.isCancelled := property: Bool {
+    get {
+        if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return false; }
+        flowCancelSlots[self.cancelId].cancelled
+    };
 };
 
 /** Number of items actually pulled from upstream (proves backpressure & early `.take(n)` cutoff). */

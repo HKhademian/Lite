@@ -113,8 +113,8 @@ pub Arena.create := fn(capacityBytes: Int): Self {
 };
 
 /** True when `a` has a positive backing capacity. */
-pub Arena.isValid := fn(a: Self): Bool {
-    a.cap > 0 and a.data.length() >= a.cap
+pub Arena.isValid := property: Bool {
+    get { self.cap > 0 and self.data.length() >= self.cap };
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align`. */
@@ -197,23 +197,23 @@ pub Arena.reset := fn(a: mut Self): Unit {
 };
 
 /** Returns bytes currently allocated from `a`. */
-pub Arena.usedBytes := fn(a: Self): Int {
-    a.used
+pub Arena.usedBytes := property: Int {
+    get { self.used };
 };
 
 /** Returns total capacity of `a` in bytes. */
-pub Arena.capacityBytes := fn(a: Self): Int {
-    a.cap
+pub Arena.capacityBytes := property: Int {
+    get { self.cap };
 };
 
 /** Returns remaining allocatable bytes in `a`. */
-pub Arena.remainingBytes := fn(a: Self): Int {
-    a.cap - a.used
+pub Arena.remainingBytes := property: Int {
+    get { self.cap - self.used };
 };
 
 /** Returns peak allocated byte count observed across resets. */
-pub Arena.peakBytes := fn(a: Self): Int {
-    a.peak
+pub Arena.peakBytes := property: Int {
+    get { self.peak };
 };
 
 /** Returns total number of full resets performed on `a`. */
@@ -255,8 +255,8 @@ pub VmArena.create := fn(capacityBytes: Int): Self {
 };
 
 /** True when `a` holds an active VM backing allocation. */
-pub VmArena.isValid := fn(a: Self): Bool {
-    a.handle > 0 and a.cap > 0
+pub VmArena.isValid := property: Bool {
+    get { self.handle > 0 and self.cap > 0 };
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align` from `a`. */
@@ -329,23 +329,23 @@ pub VmArena.reset := fn(a: mut Self): Unit {
 };
 
 /** Returns bytes currently allocated from `a`. */
-pub VmArena.usedBytes := fn(a: Self): Int {
-    a.used
+pub VmArena.usedBytes := property: Int {
+    get { self.used };
 };
 
 /** Returns total virtual capacity of `a` in bytes. */
-pub VmArena.capacityBytes := fn(a: Self): Int {
-    a.cap
+pub VmArena.capacityBytes := property: Int {
+    get { self.cap };
 };
 
 /** Returns remaining allocatable bytes in `a`. */
-pub VmArena.remainingBytes := fn(a: Self): Int {
-    a.cap - a.used
+pub VmArena.remainingBytes := property: Int {
+    get { self.cap - self.used };
 };
 
 /** Returns peak allocated byte count observed across resets. */
-pub VmArena.peakBytes := fn(a: Self): Int {
-    a.peak
+pub VmArena.peakBytes := property: Int {
+    get { self.peak };
 };
 
 /** Returns total number of resets performed on `a`. */
@@ -386,8 +386,8 @@ pub TypedArena<T>.create := fn(capacity: Int): Self {
 };
 
 /** True when `a` has positive capacity. */
-pub TypedArena<T>.isValid := fn(a: Self): Bool {
-    a.cap > 0
+pub TypedArena<T>.isValid := property: Bool {
+    get { self.cap > 0 };
 };
 
 /** Allocates one slot initialized with `value`, returning its index or `-1` when full. */
@@ -463,8 +463,8 @@ pub TypedArena<T>.used := fn(a: Self): Int {
 };
 
 /** Returns capacity of `a` in slots. */
-pub TypedArena<T>.capacity := fn(a: Self): Int {
-    a.cap
+pub TypedArena<T>.capacity := property: Int {
+    get { self.cap };
 };
 
 /** Returns peak active slot count observed in `a`. */

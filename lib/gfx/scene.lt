@@ -422,7 +422,7 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: FVec3, normal: FVec3, camP
 
     shaded := Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.a);
     if s.fogEnd > s.fogStart {
-        dist := camPos.sub(worldPos).length();
+        dist := camPos.sub(worldPos).length;
         fogFactor := math.clamp((dist - s.fogStart) / (s.fogEnd - s.fogStart), 0.0, 1.0);
         return shaded.lerp(s.fogColor, fogFactor);
     }
@@ -434,7 +434,7 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
     if viewportW <= 0.0 or viewportH <= 0.0 {
         return RenderStats { totalTriangles = 0, drawnTriangles = 0, culledTriangles = 0 };
     }
-    vp := cam.viewProjectionMatrix();
+    vp := cam.viewProjectionMatrix;
     camPos := cam.eye;
     toLight := s.light.direction.scale(-1.0).normalize();
 
@@ -468,16 +468,16 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
         loop 0..vCount as vi {
             lp := mesh.vertices[vi];
             wp := modelMat.transformPoint3(lp);
-            clip := mvp.mulVec(Vec4.of(lp.x(), lp.y(), lp.z(), 1.0));
-            wVal := clip.w();
+            clip := mvp.mulVec(Vec4.of(lp.x, lp.y, lp.z, 1.0));
+            wVal := clip.w;
             invW := if math.abs(wVal) > 0.0001 { 1.0 / wVal } else { 1.0 };
-            sx := ((clip.x() * invW) + 1.0) * 0.5 * viewportW;
-            sy := (1.0 - (clip.y() * invW)) * 0.5 * viewportH;
+            sx := ((clip.x * invW) + 1.0) * 0.5 * viewportW;
+            sy := (1.0 - (clip.y * invW)) * 0.5 * viewportH;
             mut worldPts.pushBack(wp);
             mut scrX.pushBack(sx);
             mut scrY.pushBack(sy);
             mut clipW.pushBack(wVal);
-            mut ndcZ.pushBack(clip.z() * invW);
+            mut ndcZ.pushBack(clip.z * invW);
         }
 
         triEnd := iCount - 2;
@@ -535,7 +535,7 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
             }
 
             shaded := shadeFace(s, inst.material, center, normal, camPos, toLight);
-            distSq := camPos.sub(center).lengthSq();
+            distSq := camPos.sub(center).lengthSq;
             mut triAx.pushBack(ax); mut triAy.pushBack(ay);
             mut triBx.pushBack(bx); mut triBy.pushBack(by);
             mut triCx.pushBack(cx); mut triCy.pushBack(cy);
@@ -576,13 +576,13 @@ surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent:
         x0 := cam.project(Vec3.of(coord, y, -ext), viewportW, viewportH);
         x1 := cam.project(Vec3.of(coord, y, ext), viewportW, viewportH);
         match (x0, x1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x(), a.y()), Point.of(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x, a.y), Point.of(b.x, b.y), 1.0, lineColor); }
             _ { }
         }
         z0 := cam.project(Vec3.of(-ext, y, coord), viewportW, viewportH);
         z1 := cam.project(Vec3.of(ext, y, coord), viewportW, viewportH);
         match (z0, z1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x(), a.y()), Point.of(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x, a.y), Point.of(b.x, b.y), 1.0, lineColor); }
             _ { }
         }
     }

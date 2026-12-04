@@ -215,7 +215,7 @@ Consulted selectively from the [project reference languages](lite://doc/referenc
 ## Open decisions
 
 - **Arbitrary expression `mut` targets:** extending call-site `mut` leases beyond root-binding field paths (for example indexed targets `mut table[key].pushBack(item)`) alongside explicit `mut` rules.
-- **Deferred `get`/`set` backing properties:** whether LiteLang later introduces computed property getters/setters after field privacy, backing storage, compound assignment, and `var`-grant rules are established.
+- **Computed `get`/`set` properties (shipped in Stage O3):** see [Computed properties](lite://doc/properties) for standalone, inline, generic, and interface `property` declarations, first-class `.get`/`.set`, compound updates, and zero-overhead inlining.
 - **Explicit call-site type arguments:** syntax for supplying unbound method-only type parameters at instance dot calls (static calls already accept explicit remaining type arguments such as `Vec2.zeroed<Int>()`).
 - **Deferred operator/interface syntax & overloads:** replacing the provisional `$getIndex`/`$setIndex` compiler hooks with LiteLang's final operator and [collection operation contract](lite://doc/collection-operation-contracts) syntax (including range slicing and iterators), plus future overloading across arities, parameter types, static-vs-instance signatures, and overloaded `$getIndex`/`$setIndex` hooks (such as positional `xs[i]` alongside range `xs[a..b]`, or coexisting type-level and instance-level index accessors).
 - **Explicit extension opt-in syntax:** exact `using`/import syntax, extension grouping, and interaction with future [interfaces](lite://doc/composition-and-interfaces).

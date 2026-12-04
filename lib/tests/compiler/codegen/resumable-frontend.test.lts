@@ -107,7 +107,7 @@ expectAccept("inline gen { ... } and task { ... } blocks with .yieldAll / .await
 "    base := 10;",
 "    sem := sync.Semaphore.create(2);",
 "    t := task {",
-"        _avail := sem.available();",
+"        _avail := sem.available;",
 "        v := subTask(base).await;",
 "        v * 2",
 "    };",

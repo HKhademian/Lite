@@ -69,15 +69,17 @@ pub Mat<Float, N, N>.identity := fn(): Self {
     Self { rows = out }
 };
 
-/** Compile-time row count `R` of `m`. */
-pub Mat<T, R, C>.rowsCount := fn(m: Self): Int {
-    m.rows.length()
+/** Compile-time row count `R` of `self`. */
+pub Mat<T, R, C>.rowsCount := property: Int {
+    get { self.rows.length() };
 };
 
-/** Compile-time column count `C` of `m`. */
-pub Mat<T, R, C>.colsCount := fn(m: Self): Int {
-    _unused := m.rows.length();
-    C
+/** Compile-time column count `C` of `self`. */
+pub Mat<T, R, C>.colsCount := property: Int {
+    get {
+        _unused := self.rows.length();
+        C
+    };
 };
 
 /** Returns entry `(r, c)` of matrix `m` (runtime bounds-checked). */
@@ -189,30 +191,32 @@ minor3 := fn(r1: [Float; 4], r2: [Float; 4], r3: [Float; 4], c0: Int, c1: Int, c
 };
 
 /** Determinant of an N×N `Float` matrix (exact closed form for N in `1..=4`). */
-pub Mat<Float, N, N>.det := fn(m: Self): Float {
-    if N == 1 {
-        m.rows[0].data[0]
-    } else if N == 2 {
-        (m.rows[0].data[0] * m.rows[1].data[1]) - (m.rows[0].data[1] * m.rows[1].data[0])
-    } else if N == 3 {
-        r0 := m.rows[0].data;
-        r1 := m.rows[1].data;
-        r2 := m.rows[2].data;
-        (r0[0] * ((r1[1] * r2[2]) - (r1[2] * r2[1])))
-        - (r0[1] * ((r1[0] * r2[2]) - (r1[2] * r2[0])))
-        + (r0[2] * ((r1[0] * r2[1]) - (r1[1] * r2[0])))
-    } else if N == 4 {
-        r0 := m.rows[0].data;
-        r1 := m.rows[1].data;
-        r2 := m.rows[2].data;
-        r3 := m.rows[3].data;
-        (r0[0] * minor3(r1, r2, r3, 1, 2, 3))
-        - (r0[1] * minor3(r1, r2, r3, 0, 2, 3))
-        + (r0[2] * minor3(r1, r2, r3, 0, 1, 3))
-        - (r0[3] * minor3(r1, r2, r3, 0, 1, 2))
-    } else {
-        0.0
-    }
+pub Mat<Float, N, N>.det := property: Float {
+    get {
+        if N == 1 {
+            self.rows[0].data[0]
+        } else if N == 2 {
+            (self.rows[0].data[0] * self.rows[1].data[1]) - (self.rows[0].data[1] * self.rows[1].data[0])
+        } else if N == 3 {
+            r0 := self.rows[0].data;
+            r1 := self.rows[1].data;
+            r2 := self.rows[2].data;
+            (r0[0] * ((r1[1] * r2[2]) - (r1[2] * r2[1])))
+            - (r0[1] * ((r1[0] * r2[2]) - (r1[2] * r2[0])))
+            + (r0[2] * ((r1[0] * r2[1]) - (r1[1] * r2[0])))
+        } else if N == 4 {
+            r0 := self.rows[0].data;
+            r1 := self.rows[1].data;
+            r2 := self.rows[2].data;
+            r3 := self.rows[3].data;
+            (r0[0] * minor3(r1, r2, r3, 1, 2, 3))
+            - (r0[1] * minor3(r1, r2, r3, 0, 2, 3))
+            + (r0[2] * minor3(r1, r2, r3, 0, 1, 3))
+            - (r0[3] * minor3(r1, r2, r3, 0, 1, 2))
+        } else {
+            0.0
+        }
+    };
 };
 
 /* ============================================================================
@@ -266,8 +270,8 @@ pub Mat<Float, 3, 3>.rotation := fn(radians: Float): Self {
 
 /** Transforms 2D point `p` by homogeneous 3x3 matrix `m` (assuming `z = 1`). */
 pub FMat3.transformPoint2 := fn(m: Self, p: FVec2): FVec2 {
-    res := m.mulVec(Vec3.of(p.x(), p.y(), 1.0));
-    Vec2.of(res.x(), res.y())
+    res := m.mulVec(Vec3.of(p.x, p.y, 1.0));
+    Vec2.of(res.x, res.y)
 };
 
 /** Narrowed 3D translation constructor on `Mat4`. */
@@ -380,16 +384,16 @@ pub Mat<Float, 4, 4>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
     upNorm := up.normalizeOr(FVec3.UNIT_Y);
     var rightRaw := fwd.cross(upNorm);
     if rightRaw.isNearZero() {
-        fallbackUp := if math.abs(fwd.y()) < 0.99 { FVec3.UNIT_Y } else { FVec3.UNIT_Z };
+        fallbackUp := if math.abs(fwd.y) < 0.99 { FVec3.UNIT_Y } else { FVec3.UNIT_Z };
         rightRaw = fwd.cross(fallbackUp);
     }
     right := rightRaw.normalize();
     u := right.cross(fwd);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(right.x(), right.y(), right.z(), -right.dot(eye)),
-        Vec4.of(u.x(), u.y(), u.z(), -u.dot(eye)),
-        Vec4.of(-fwd.x(), -fwd.y(), -fwd.z(), fwd.dot(eye)),
+        Vec4.of(right.x, right.y, right.z, -right.dot(eye)),
+        Vec4.of(u.x, u.y, u.z, -u.dot(eye)),
+        Vec4.of(-fwd.x, -fwd.y, -fwd.z, fwd.dot(eye)),
         Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
@@ -397,18 +401,18 @@ pub Mat<Float, 4, 4>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
 
 /** Transforms 3D point `p` by 4x4 matrix `m` with perspective divide when `w != 0` and `w != 1`. */
 pub FMat4.transformPoint3 := fn(m: Self, p: FVec3): FVec3 {
-    v := m.mulVec(Vec4.of(p.x(), p.y(), p.z(), 1.0));
-    if v.w() == 0.0 or v.w() == 1.0 {
-        Vec3.of(v.x(), v.y(), v.z())
+    v := m.mulVec(Vec4.of(p.x, p.y, p.z, 1.0));
+    if v.w == 0.0 or v.w == 1.0 {
+        Vec3.of(v.x, v.y, v.z)
     } else {
-        Vec3.of(v.x() / v.w(), v.y() / v.w(), v.z() / v.w())
+        Vec3.of(v.x / v.w, v.y / v.w, v.z / v.w)
     }
 };
 
 /** Transforms 3D direction `d` by 4x4 matrix `m` (`w = 0`, ignoring translation). */
 pub FMat4.transformDir3 := fn(m: Self, d: FVec3): FVec3 {
-    v := m.mulVec(Vec4.of(d.x(), d.y(), d.z(), 0.0));
-    Vec3.of(v.x(), v.y(), v.z())
+    v := m.mulVec(Vec4.of(d.x, d.y, d.z, 0.0));
+    Vec3.of(v.x, v.y, v.z)
 };
 
 /** Cofactor-adjugate inverse of a 4x4 `Float` matrix, or `.None` when singular. */

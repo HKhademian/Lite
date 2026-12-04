@@ -37,8 +37,8 @@ pub Ring<T>.length := fn(r: Self): Int {
 };
 
 /** Fixed slot capacity of `r`. */
-pub Ring<T>.capacity := fn(r: Self): Int {
-    r.cap
+pub Ring<T>.capacity := property: Int {
+    get { self.cap };
 };
 
 /** True when `r` contains zero elements. */
@@ -47,8 +47,8 @@ pub Ring<T>.isEmpty := fn(r: Self): Bool {
 };
 
 /** True when `r` has reached capacity. */
-pub Ring<T>.isFull := fn(r: Self): Bool {
-    r.count >= r.cap
+pub Ring<T>.isFull := property: Bool {
+    get { self.count >= self.cap };
 };
 
 /** Appends `value` in O(1), overwriting the oldest element if full; returns `true` when an overwrite occurred. */

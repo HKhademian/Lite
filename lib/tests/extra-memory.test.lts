@@ -40,17 +40,17 @@ functionalSrc :=
 "io.outputLine(\"arenaRW\", a.readByte(0), a.readInt32(s2.offset), a.readInt32(s2.offset + 4));\n" +
 "m := a.mark();\n" +
 "_s3 := mut a.alloc(16);\n" +
-"usedBeforeRewind := a.usedBytes();\n" +
+"usedBeforeRewind := a.usedBytes;\n" +
 "rewOk := mut a.rewind(m);\n" +
-"usedAfterRewind := a.usedBytes();\n" +
+"usedAfterRewind := a.usedBytes;\n" +
 "mut a.reset();\n" +
 "st := a.stats();\n" +
 "io.outputLine(\"arenaStats\", usedBeforeRewind, rewOk, usedAfterRewind, st.usedBytes, st.peakBytes, st.resetCount, st.capacityBytes);\n" +
 "mut a.destroy();\n" +
 "allocDead := mut a.alloc(4);\n" +
-"io.outputLine(\"arenaDead\", a.isValid(), allocDead.isSome());\n" +
+"io.outputLine(\"arenaDead\", a.isValid, allocDead.isSome());\n" +
 "mut a2 := arena.Arena.create(32);\n" +
-"io.outputLine(\"arenaReuse\", a2.isValid(), a2.capacityBytes());\n" +
+"io.outputLine(\"arenaReuse\", a2.isValid, a2.capacityBytes);\n" +
 "mut a2.destroy();\n" +
 "\n" +
 "/* Generic TypedArena<T> (IntArena & FloatArena + Index/IndexMut) */\n" +
@@ -79,12 +79,12 @@ functionalSrc :=
 "rel1 := mut sp.release(h1);\n" +
 "relDup := mut sp.release(h1);\n" +
 "h3 := mut sp.acquire();\n" +
-"io.outputLine(\"slotPool\", h1.index, h2.index, hFull.isValid(), hFull.equals(pool.Handle.INVALID), rel1, relDup, h3.index == h1.index, h3.generation > h1.generation, sp.isAlive(h1), sp.isAlive(h3));\n" +
+"io.outputLine(\"slotPool\", h1.index, h2.index, hFull.isValid, hFull.equals(pool.Handle.INVALID), rel1, relDup, h3.index == h1.index, h3.generation > h1.generation, sp.isAlive(h1), sp.isAlive(h3));\n" +
 "mut sp.clear();\n" +
 "optH := mut sp.tryAcquire();\n" +
 "_optH2 := mut sp.tryAcquire();\n" +
 "optFull := mut sp.tryAcquire();\n" +
-"io.outputLine(\"slotClear\", sp.count(), sp.isAlive(h2), sp.isAlive(h3), optH.isSome(), optFull.isSome());\n" +
+"io.outputLine(\"slotClear\", sp.count, sp.isAlive(h2), sp.isAlive(h3), optH.isSome(), optFull.isSome());\n" +
 "\n" +
 "mut ip: pool.IntPool = pool.IntPool.create(4);\n" +
 "ih := mut ip.acquire(101);\n" +
@@ -93,7 +93,7 @@ functionalSrc :=
 "ig1 := ip.get(ih);\n" +
 "_ir := mut ip.release(ih);\n" +
 "ig2 := ip.get(ih);\n" +
-"io.outputLine(\"intPool\", ig1.isSome(), ig1.unwrapOr(-1), ig2.isSome(), ip.count(), ih2.isSome());\n" +
+"io.outputLine(\"intPool\", ig1.isSome(), ig1.unwrapOr(-1), ig2.isSome(), ip.count, ih2.isSome());\n" +
 "\n" +
 "mut tp: pool.StringPool = pool.Pool<String>.create(4);\n" +
 "th := mut tp.acquire(\"alpha\");\n" +
@@ -101,7 +101,7 @@ functionalSrc :=
 "tg1 := tp.get(th);\n" +
 "_tr := mut tp.release(th);\n" +
 "tg2 := tp.get(th);\n" +
-"io.outputLine(\"stringPool\", tg1.isSome(), tg1.unwrapOr(\"\"), tg2.isSome(), tp.count());\n" +
+"io.outputLine(\"stringPool\", tg1.isSome(), tg1.unwrapOr(\"\"), tg2.isSome(), tp.count);\n" +
 "\n" +
 "/* 3. ds/intern: deduplication + multi-table isolation + clear */\n" +
 "mut t1 := intern.Interner.create();\n" +
@@ -113,9 +113,9 @@ functionalSrc :=
 "_t2b := mut t2.intern(\"only2b\");\n" +
 "idOther := mut t2.intern(\"alpha\");\n" +
 "ist := t1.stats();\n" +
-"io.outputLine(\"intern\", idA == idA2, idA =!= idColon, not intern.SymbolId.INVALID.isValid(), t1.resolveOr(idA, \"\"), t1.resolveOr(idColon, \"\"), t1.resolve(idOther).isSome(), ist.uniqueCount, ist.internCalls, ist.hitCalls, t1.find(\"alpha\").isSome(), t1.find(\"missing\").isNone());\n" +
+"io.outputLine(\"intern\", idA == idA2, idA =!= idColon, not intern.SymbolId.INVALID.isValid, t1.resolveOr(idA, \"\"), t1.resolveOr(idColon, \"\"), t1.resolve(idOther).isSome(), ist.uniqueCount, ist.internCalls, ist.hitCalls, t1.find(\"alpha\").isSome(), t1.find(\"missing\").isNone());\n" +
 "mut t1.clear();\n" +
-"io.outputLine(\"internClear\", t1.count(), t1.has(\"alpha\"), t1.hasId(idA), t2.has(\"alpha\"));\n" +
+"io.outputLine(\"internClear\", t1.count, t1.has(\"alpha\"), t1.hasId(idA), t2.has(\"alpha\"));\n" +
 "\n" +
 "/* 4. ds/lru: generic O(1) bounded LRU<K, V> (LruString, LruInt, IntLru) */\n" +
 "mut c: lru.LruString = lru.LruString.create(3);\n" +
@@ -129,7 +129,7 @@ functionalSrc :=
 "io.outputLine(\"lruText\", ga.isSome(), ga.unwrapOr(\"\"), pk.unwrapOr(\"\"), ev.evicted, ev.key, ev.value, c.has(\"b\"), c.newestKey().unwrapOr(\"\"), c.oldestKey().unwrapOr(\"\"), lst.count, lst.hits, lst.misses, lst.evictions);\n" +
 "rmOk := mut c.remove(\"c\");\n" +
 "ev2 := mut c.evictOldest();\n" +
-"io.outputLine(\"lruTextRm\", rmOk, ev2.evicted, ev2.key, c.count());\n" +
+"io.outputLine(\"lruTextRm\", rmOk, ev2.evicted, ev2.key, c.count);\n" +
 "\n" +
 "mut ci: lru.LruInt = lru.Lru<String, Int>.create(2);\n" +
 "_pi1 := mut ci.put(\"x\", 10);\n" +
@@ -137,14 +137,14 @@ functionalSrc :=
 "_gi := mut ci.get(\"x\");\n" +
 "evi := mut ci.put(\"z\", 30);\n" +
 "giMiss := mut ci.get(\"y\");\n" +
-"io.outputLine(\"lruInt\", evi.evicted, evi.key, evi.value, giMiss.isSome(), ci.count());\n" +
+"io.outputLine(\"lruInt\", evi.evicted, evi.key, evi.value, giMiss.isSome(), ci.count);\n" +
 "\n" +
 "mut ck: lru.IntLru = lru.IntLru.create(2);\n" +
 "_pk1 := mut ck.put(100, 1);\n" +
 "_pk2 := mut ck.put(200, 2);\n" +
 "_gk := mut ck.get(100);\n" +
 "evk := mut ck.put(300, 3);\n" +
-"io.outputLine(\"lruIntKey\", evk.evicted, evk.key, evk.value, ck.has(200), ck.count());\n";
+"io.outputLine(\"lruIntKey\", evk.evicted, evk.key, evk.value, ck.has(200), ck.count);\n";
 
 funcPath := path.join(tmpDir, "functional.lts");
 wr := fs.writeText(funcPath, functionalSrc);
@@ -212,7 +212,7 @@ if ccInfo.available {
     "loop 0..5000 as lk {\n" +
     "    _ev := mut lc.put(lk, lk * 2);\n" +
     "}\n" +
-    "io.outputLine(\"stress\", a.resetCount(), sp.count(), it.count(), lc.count(), lc.stats().evictions);\n" +
+    "io.outputLine(\"stress\", a.resetCount(), sp.count, it.count, lc.count, lc.stats().evictions);\n" +
     "mut a.destroy();\n";
 
     stressPath := path.join(tmpDir, "stress.lts");

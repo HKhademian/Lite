@@ -18,25 +18,25 @@ pub Quat.fromXYZW := fn(x: Float, y: Float, z: Float, w: Float): Self {
 pub Quat.IDENTITY := cast<Quat>(Vec<Float, 4> { data = [0.0, 0.0, 0.0, 1.0] });
 
 /** Quaternion `x` component. */
-pub Quat.x := fn(q: Self): Float { cast<FVec4>(q).x() };
+pub Quat.x := property: Float { get { cast<FVec4>(self).x }; };
 
 /** Quaternion `y` component. */
-pub Quat.y := fn(q: Self): Float { cast<FVec4>(q).y() };
+pub Quat.y := property: Float { get { cast<FVec4>(self).y }; };
 
 /** Quaternion `z` component. */
-pub Quat.z := fn(q: Self): Float { cast<FVec4>(q).z() };
+pub Quat.z := property: Float { get { cast<FVec4>(self).z }; };
 
 /** Quaternion `w` scalar component. */
-pub Quat.w := fn(q: Self): Float { cast<FVec4>(q).w() };
+pub Quat.w := property: Float { get { cast<FVec4>(self).w }; };
 
 /** Euclidean squared norm `x^2 + y^2 + z^2 + w^2`. */
-pub Quat.lengthSq := fn(q: Self): Float {
-    cast<FVec4>(q).lengthSq()
+pub Quat.lengthSq := property: Float {
+    get { cast<FVec4>(self).lengthSq };
 };
 
-/** Euclidean norm of quaternion `q`. */
-pub Quat.length := fn(q: Self): Float {
-    cast<FVec4>(q).length()
+/** Euclidean norm of quaternion `self`. */
+pub Quat.length := property: Float {
+    get { cast<FVec4>(self).length };
 };
 
 /** Returns normalized unit quaternion, or `Quat.IDENTITY` when near zero. */
@@ -47,7 +47,7 @@ pub Quat.normalize := fn(q: Self): Self {
 /** Returns quaternion conjugate `(-x, -y, -z, w)` (exact inverse for unit quaternions). */
 pub Quat.conjugate := fn(q: Self): Self {
     v := cast<FVec4>(q);
-    Quat.fromXYZW(-v.x(), -v.y(), -v.z(), v.w())
+    Quat.fromXYZW(-v.x, -v.y, -v.z, v.w)
 };
 
 /** 4D quaternion dot product `a . b`. */
@@ -60,10 +60,10 @@ pub Quat.mul := fn(a: Self, b: Self): Self {
     av := cast<FVec4>(a);
     bv := cast<FVec4>(b);
     Quat.fromXYZW(
-    (av.w() * bv.x()) + (av.x() * bv.w()) + (av.y() * bv.z()) - (av.z() * bv.y()),
-    (av.w() * bv.y()) - (av.x() * bv.z()) + (av.y() * bv.w()) + (av.z() * bv.x()),
-    (av.w() * bv.z()) + (av.x() * bv.y()) - (av.y() * bv.x()) + (av.z() * bv.w()),
-    (av.w() * bv.w()) - (av.x() * bv.x()) - (av.y() * bv.y()) - (av.z() * bv.z())
+    (av.w * bv.x) + (av.x * bv.w) + (av.y * bv.z) - (av.z * bv.y),
+    (av.w * bv.y) - (av.x * bv.z) + (av.y * bv.w) + (av.z * bv.x),
+    (av.w * bv.z) + (av.x * bv.y) - (av.y * bv.x) + (av.z * bv.w),
+    (av.w * bv.w) - (av.x * bv.x) - (av.y * bv.y) - (av.z * bv.z)
     )
 };
 
@@ -72,10 +72,10 @@ pub Quat.fromAxisAngle := fn(axis: FVec3, radians: Float): Self {
     if axis.isNearZero() {
         return Quat.IDENTITY;
     }
-    invLen := 1.0 / axis.length();
+    invLen := 1.0 / axis.length;
     half := radians * 0.5;
     s := math.sin(half);
-    Quat.fromXYZW(axis.x() * invLen * s, axis.y() * invLen * s, axis.z() * invLen * s, math.cos(half))
+    Quat.fromXYZW(axis.x * invLen * s, axis.y * invLen * s, axis.z * invLen * s, math.cos(half))
 };
 
 /** Constructs a unit quaternion from Euler angles `(pitchX, yawY, rollZ)` in intrinsic `Y * X * Z` order (radians). */
@@ -98,9 +98,9 @@ pub Quat.fromEuler := fn(pitchX: Float, yawY: Float, rollZ: Float): Self {
 /** Rotates 3D vector `v` by unit quaternion `q`. */
 pub Quat.rotateVec := fn(q: Self, v: FVec3): FVec3 {
     qv := cast<FVec4>(q);
-    u := Vec3.of(qv.x(), qv.y(), qv.z());
+    u := Vec3.of(qv.x, qv.y, qv.z);
     t := u.cross(v).scale(2.0);
-    v.add(t.scale(qv.w())).add(u.cross(t))
+    v.add(t.scale(qv.w)).add(u.cross(t))
 };
 
 /** Shortest-arc spherical linear interpolation (normalized nlerp/slerp blend) between `a` and `b` at `t` in `0.0..1.0`. */
@@ -127,7 +127,7 @@ pub Quat.slerp := fn(a: Self, b: Self, t: Float): Self {
 /** Converts unit quaternion `q` into a right-handed 4x4 rotation matrix. */
 pub Quat.toMat4 := fn(q: Self): FMat4 {
     nq := cast<FVec4>(q.normalize());
-    qx := nq.x(); qy := nq.y(); qz := nq.z(); qw := nq.w();
+    qx := nq.x; qy := nq.y; qz := nq.z; qw := nq.w;
     xx := qx * qx;
     yy := qy * qy;
     zz := qz * qz;
@@ -185,7 +185,7 @@ pub Transform3D.fromEuler := fn(position: FVec3, pitchX: Float, yawY: Float, rol
 /** Composes the 4x4 TRS transformation matrix `T * R * S`. */
 pub Transform3D.toMat4 := fn(t: Self): FMat4 {
     nq := cast<FVec4>(t.rotation.normalize());
-    qx := nq.x(); qy := nq.y(); qz := nq.z(); qw := nq.w();
+    qx := nq.x; qy := nq.y; qz := nq.z; qw := nq.w;
     xx := qx * qx;
     yy := qy * qy;
     zz := qz * qz;
@@ -195,30 +195,30 @@ pub Transform3D.toMat4 := fn(t: Self): FMat4 {
     wx := qw * qx;
     wy := qw * qy;
     wz := qw * qz;
-    sx := t.scale.x();
-    sy := t.scale.y();
-    sz := t.scale.z();
+    sx := t.scale.x;
+    sy := t.scale.y;
+    sz := t.scale.z;
     Mat.from([
-    Vec4.of((1.0 - 2.0 * (yy + zz)) * sx, (2.0 * (xy - wz)) * sy, (2.0 * (xz + wy)) * sz, t.position.x()),
-    Vec4.of((2.0 * (xy + wz)) * sx, (1.0 - 2.0 * (xx + zz)) * sy, (2.0 * (yz - wx)) * sz, t.position.y()),
-    Vec4.of((2.0 * (xz - wy)) * sx, (2.0 * (yz + wx)) * sy, (1.0 - 2.0 * (xx + yy)) * sz, t.position.z()),
+    Vec4.of((1.0 - 2.0 * (yy + zz)) * sx, (2.0 * (xy - wz)) * sy, (2.0 * (xz + wy)) * sz, t.position.x),
+    Vec4.of((2.0 * (xy + wz)) * sx, (1.0 - 2.0 * (xx + zz)) * sy, (2.0 * (yz - wx)) * sz, t.position.y),
+    Vec4.of((2.0 * (xz - wy)) * sx, (2.0 * (yz + wx)) * sy, (1.0 - 2.0 * (xx + yy)) * sz, t.position.z),
     Vec4.of(0.0, 0.0, 0.0, 1.0)
     ])
 };
 
-/** Local forward unit vector (`-Z` rotated by `t.rotation`). */
-pub Transform3D.forward := fn(t: Self): FVec3 {
-    t.rotation.rotateVec(Vec3.of(0.0, 0.0, -1.0))
+/** Local forward unit vector (`-Z` rotated by `self.rotation`). */
+pub Transform3D.forward := property: FVec3 {
+    get { self.rotation.rotateVec(Vec3.of(0.0, 0.0, -1.0)) };
 };
 
-/** Local right unit vector (`+X` rotated by `t.rotation`). */
-pub Transform3D.right := fn(t: Self): FVec3 {
-    t.rotation.rotateVec(FVec3.UNIT_X)
+/** Local right unit vector (`+X` rotated by `self.rotation`). */
+pub Transform3D.right := property: FVec3 {
+    get { self.rotation.rotateVec(FVec3.UNIT_X) };
 };
 
-/** Local up unit vector (`+Y` rotated by `t.rotation`). */
-pub Transform3D.up := fn(t: Self): FVec3 {
-    t.rotation.rotateVec(FVec3.UNIT_Y)
+/** Local up unit vector (`+Y` rotated by `self.rotation`). */
+pub Transform3D.up := property: FVec3 {
+    get { self.rotation.rotateVec(FVec3.UNIT_Y) };
 };
 
 /** Transforms local 3D point `p` into parent/world space via scale -> rotate -> translate. */

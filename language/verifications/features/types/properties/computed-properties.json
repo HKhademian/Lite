@@ -1,0 +1,22 @@
+{
+  "id": "feature.types.properties.computed-properties",
+  "kind": "feature",
+  "source": {
+    "file": "computed-properties.lts",
+    "hash": "sha256:24e097d48fa4bd9110e2f96a7a2d13182b519432590b70b1762dada5da4b7990"
+  },
+  "features": [
+    "feature.types.properties.computed-properties"
+  ],
+  "guideline": "Checks standalone, inline generic, interface default, dyn dispatch, compound update, and first-class .get/.set computed properties.",
+  "cases": [
+    {
+      "name": "computed-properties-all-forms",
+      "stdout": {
+        "text": "25 17 14 9 18\n",
+        "hash": "sha256:4a816f33ebac6621f13b244a06759030d146806d64a9f985294d20131d4e5c4d"
+      },
+      "exitCode": 0
+    }
+  ]
+}

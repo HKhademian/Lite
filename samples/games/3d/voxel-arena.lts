@@ -118,11 +118,11 @@ win.run(fn(inp: surf.FrameInput): Bool {
         if win.isKeyDown("s") or win.isKeyDown("ArrowDown") { mz = 1.0; }
 
         moveVec := vec.Vec3.of(mx, 0.0, mz);
-        if moveVec.lengthSq() > 0.01 {
+        if moveVec.lengthSq > 0.01 {
             dir := moveVec.normalize();
-            playerX = math.clamp(playerX + (dir.x() * 4.4 * dt), -6.8, 6.8);
-            playerZ = math.clamp(playerZ + (dir.z() * 4.4 * dt), -6.8, 6.8);
-            hullYaw = math.atan2(0.0 - dir.x(), 0.0 - dir.z());
+            playerX = math.clamp(playerX + (dir.x * 4.4 * dt), -6.8, 6.8);
+            playerZ = math.clamp(playerZ + (dir.z * 4.4 * dt), -6.8, 6.8);
+            hullYaw = math.atan2(0.0 - dir.x, 0.0 - dir.z);
             /* Push tank clear of arena pillars */
             var pi := 0;
             loop pi < 4 {
@@ -143,12 +143,12 @@ win.run(fn(inp: surf.FrameInput): Bool {
         match cam.unprojectRay(inp.pointerX, inp.pointerY, W * 1.0, H * 1.0) {
             .None { }
             .Some(ray) {
-                if math.abs(ray.dir.y()) > 0.01 {
-                    tPlane := (0.4 - ray.origin.y()) / ray.dir.y();
+                if math.abs(ray.dir.y) > 0.01 {
+                    tPlane := (0.4 - ray.origin.y) / ray.dir.y;
                     if tPlane > 0.0 {
                         hit := ray.origin.add(ray.dir.scale(tPlane));
-                        aimX := hit.x() - playerX;
-                        aimZ := hit.z() - playerZ;
+                        aimX := hit.x - playerX;
+                        aimZ := hit.z - playerZ;
                         if (aimX * aimX + aimZ * aimZ) > 0.04 {
                             turretYaw = math.atan2(0.0 - aimX, 0.0 - aimZ);
                         }

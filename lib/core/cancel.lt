@@ -70,9 +70,11 @@ pub CancelToken.none := fn(): Self {
 };
 
 /** Returns `true` if this token's owning scope or any ancestor scope has been cancelled. */
-pub CancelToken.isCancelled := fn(t: Self): Bool {
-    if t.scopeId <= 0 or t.scopeId >= cancelNodes.length() { return false; }
-    cancelNodes[t.scopeId].cancelled
+pub CancelToken.isCancelled := property: Bool {
+    get {
+        if self.scopeId <= 0 or self.scopeId >= cancelNodes.length() { return false; }
+        cancelNodes[self.scopeId].cancelled
+    };
 };
 
 /** Registers `waker` to be woken when this token is cancelled (wakes immediately if already cancelled). */
@@ -110,7 +112,7 @@ pub CancelScope.create := fn(): Self {
 /** Creates a child `CancelScope` linked to `self`. If `self` is already cancelled, the child starts cancelled. */
 pub CancelScope.child := fn(self: Self): Self {
     ensureCancelTable();
-    parentCancelled := self.isCancelled();
+    parentCancelled := self.isCancelled;
     emptyKids: List<ScopeId> = [];
     emptyWakers: List<coro.Waker> = [];
     id := cancelNodes.length();
@@ -134,9 +136,11 @@ pub CancelScope.token := fn(self: Self): CancelToken {
 };
 
 /** True if `self` or any ancestor scope has been cancelled. */
-pub CancelScope.isCancelled := fn(self: Self): Bool {
-    if self.scopeId <= 0 or self.scopeId >= cancelNodes.length() { return false; }
-    cancelNodes[self.scopeId].cancelled
+pub CancelScope.isCancelled := property: Bool {
+    get {
+        if self.scopeId <= 0 or self.scopeId >= cancelNodes.length() { return false; }
+        cancelNodes[self.scopeId].cancelled
+    };
 };
 
 /** Cancels `self` and cascades cancellation to all descendant scopes, waking registered waiters. */

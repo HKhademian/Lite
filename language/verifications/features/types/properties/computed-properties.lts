@@ -1,0 +1,45 @@
+io := import "core/io";
+
+Temperature := record {
+    kelvin: Float;
+};
+Temperature.fromC := fn(c: Float): Temperature { Temperature { kelvin = c + 273.15 } };
+Temperature.celsius := property: Float {
+    get := fn(self: Self): Float { self.kelvin - 273.15 };
+    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };
+};
+
+Box := record<T: Type> {
+    raw: T;
+    pub val: property: T {
+        get { self.raw };
+        set(v) { self.raw = v; };
+    };
+};
+
+Meter := interface {
+    count: property: Int { get; set; };
+    doubled: property: Int { get { self.count * 2 }; };
+};
+
+Step := record { n: Int; };
+impl Step as Meter {
+    count := property: Int {
+        get { self.n };
+        set(v) { self.n = v; };
+    };
+};
+
+mut t := Temperature.fromC(20.0);
+t.celsius += 5.0;
+g := Temperature.celsius.get;
+
+mut b := Box<Int> { raw = 10 };
+b.val += 7;
+
+mut s := Step { n = 3 };
+s.count += 4;
+mut d: dyn Meter = s;
+d.count += 2;
+
+io.outputLine(g(t), b.val, s.doubled, d.count, d.doubled);

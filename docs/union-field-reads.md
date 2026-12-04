@@ -1,6 +1,6 @@
 # Reading fields through a plain union
 
-Status: **selected 2026-10-18: a field read is valid when every possible alternative exposes that readable field; its result type is the normalized union of those field types**. [All-target field writes](lite://doc/union-field-writes) are selected separately. Method calls, property/getter semantics, ownership, and explicit access notation remain open.
+Status: **selected 2026-10-18: a field read is valid when every possible alternative exposes that readable field; its result type is the normalized union of those field types**. [All-target field writes](lite://doc/union-field-writes) are selected separately, and [computed properties](lite://doc/properties) are defined separately for nominal/generic types and interfaces. Method calls, union property forwarding, ownership, and explicit access notation remain open.
 
 ## Rule and template
 

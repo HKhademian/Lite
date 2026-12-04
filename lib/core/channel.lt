@@ -139,13 +139,13 @@ pub Channel<T>.length := fn(ch: Self): Int {
 };
 
 /** Fixed buffer capacity of `ch`. */
-pub Channel<T>.capacity := fn(ch: Self): Int {
-    ch.buf.capacity()
+pub Channel<T>.capacity := property: Int {
+    get { self.buf.capacity };
 };
 
 /** True when `ch` has been closed for further sends. */
-pub Channel<T>.isClosed := fn(ch: Self): Bool {
-    ch.closed
+pub Channel<T>.isClosed := property: Bool {
+    get { self.closed };
 };
 
 /** Registers a consumer `waker` to be woken when an item arrives or the channel closes. */
@@ -158,7 +158,7 @@ pub Channel<T>.registerRecvWaker := fn(ch: Self, w: coro.Waker): Bool {
 
 /** Registers a producer `waker` to be woken when buffer space frees up or the channel closes. */
 pub Channel<T>.registerSendWaker := fn(ch: Self, w: coro.Waker): Bool {
-    if not ch.buf.isFull() or ch.closed {
+    if not ch.buf.isFull or ch.closed {
         return w.wake();
     }
     pushSendWaiter(ch.metaId, w)
@@ -167,7 +167,7 @@ pub Channel<T>.registerSendWaker := fn(ch: Self, w: coro.Waker): Bool {
 /** Attempts to push `value` according to `ch.policy`, waking a waiting receiver on success. */
 pub Channel<T>.trySend := fn(ch: mut Self, value: T): SendResult {
     if ch.closed { return .Closed; }
-    if not ch.buf.isFull() {
+    if not ch.buf.isFull {
         mut b := ch.buf;
         _ok := mut b.tryPush(value);
         ch.buf = b;
@@ -253,7 +253,7 @@ wakeAllBcast := fn(metaId: ChanMetaId): Unit {
 /** Independent reader cursor for a `Broadcast<T>` subscriber. */
 pub BroadcastCursor := record {
     nextSeq: Int;
-    laggedCount: Int;
+    pub laggedCount: Int;
 };
 
 /** Bounded 1-to-many hot broadcast stream backed by a ring window of recent items. */

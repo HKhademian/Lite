@@ -23,14 +23,14 @@ pub Box<T, N>.fromMinMax := fn(min: Vec<T, N>, max: Vec<T, N>): Self {
     Self { =min, =max }
 };
 
-/** Component-wise extent `max - min` of box `b`. */
-pub Box<T, N>.size := fn(b: Self): Vec<T, N> {
-    b.max.sub(b.min)
+/** Component-wise extent `max - min` of box `self`. */
+pub Box<T, N>.size := property: Vec<T, N> {
+    get { self.max.sub(self.min) };
 };
 
-/** Geometric center `(min + max) * 0.5` of a `Float` box `b`. */
-pub Box<Float, N>.center := fn(b: Self): Vec<Float, N> {
-    b.min.add(b.max).scale(0.5)
+/** Geometric center `(min + max) * 0.5` of a `Float` box `self`. */
+pub Box<Float, N>.center := property: Vec<Float, N> {
+    get { self.min.add(self.max).scale(0.5) };
 };
 
 /** True when point `p` lies inside or on the boundary of box `b`. */
@@ -145,9 +145,9 @@ pub Segment<T, N>.at := fn(s: Self, t: T): Vec<T, N> {
     s.a.lerp(s.b, t)
 };
 
-/** Euclidean length of `Float` segment `s`. */
-pub Segment<Float, N>.length := fn(s: Self): Float {
-    s.a.distance(s.b)
+/** Euclidean length of `Float` segment `self`. */
+pub Segment<Float, N>.length := property: Float {
+    get { self.a.distance(self.b) };
 };
 
 /* ============================================================================
@@ -167,30 +167,30 @@ pub Rect.of := fn(x: Float, y: Float, width: Float, height: Float): Self {
     Self { =x, =y, =width, =height }
 };
 
-/** Right edge `r.x + r.width`. */
-pub Rect.right := fn(r: Self): Float { r.x + r.width };
+/** Right edge `self.x + self.width`. */
+pub Rect.right := property: Float { get { self.x + self.width }; };
 
-/** Bottom edge `r.y + r.height`. */
-pub Rect.bottom := fn(r: Self): Float { r.y + r.height };
+/** Bottom edge `self.y + self.height`. */
+pub Rect.bottom := property: Float { get { self.y + self.height }; };
 
-/** Non-negative area of `r` (`0.0` when width or height is non-positive). */
-pub Rect.area := fn(r: Self): Float {
-    if r.width <= 0.0 or r.height <= 0.0 { 0.0 } else { r.width * r.height }
+/** Non-negative area of `self` (`0.0` when width or height is non-positive). */
+pub Rect.area := property: Float {
+    get { if self.width <= 0.0 or self.height <= 0.0 { 0.0 } else { self.width * self.height } };
 };
 
-/** Center point of `r`. */
-pub Rect.center := fn(r: Self): FVec2 {
-    Vec2.of(r.x + (r.width * 0.5), r.y + (r.height * 0.5))
+/** Center point of `self`. */
+pub Rect.center := property: FVec2 {
+    get { Vec2.of(self.x + (self.width * 0.5), self.y + (self.height * 0.5)) };
 };
 
 /** True when 2D point `p` lies inside or on the border of `r`. */
 pub Rect.containsPoint := fn(r: Self, p: FVec2): Bool {
-    p.x() >= r.x and p.x() <= r.right() and p.y() >= r.y and p.y() <= r.bottom()
+    p.x >= r.x and p.x <= r.right and p.y >= r.y and p.y <= r.bottom
 };
 
 /** True when rectangles `a` and `b` overlap or touch. */
 pub Rect.intersects := fn(a: Self, b: Self): Bool {
-    a.x <= b.right() and a.right() >= b.x and a.y <= b.bottom() and a.bottom() >= b.y
+    a.x <= b.right and a.right >= b.x and a.y <= b.bottom and a.bottom >= b.y
 };
 
 /** Shrinks `r` symmetrically by `pad` along every side (clamping dimensions at `0.0`). */
@@ -217,27 +217,27 @@ pub Ball<T, N>.create := fn(center: Vec<T, N>, radius: T): Self {
     Self { =center, =radius }
 };
 
-/** Area `PI * radius^2` of 2D `Circle` `c` (`0.0` for non-positive radius). */
-pub Circle.area := fn(c: Self): Float {
-    if c.radius <= 0.0 { 0.0 } else { math.PI * c.radius * c.radius }
+/** Area `PI * radius^2` of 2D `Circle` (`Ball<Float, 2>`) (`0.0` for non-positive radius). */
+pub Ball<Float, 2>.area := property: Float {
+    get { if self.radius <= 0.0 { 0.0 } else { math.PI * self.radius * self.radius } };
 };
 
 /** True when N-D point `p` lies inside or on the boundary of `b`. */
 pub Ball<T, N>.containsPoint := fn(b: Self, p: Vec<T, N>): Bool {
-    b.center.sub(p).lengthSq() <= (b.radius * b.radius)
+    b.center.sub(p).lengthSq <= (b.radius * b.radius)
 };
 
 /** True when N-D balls `a` and `b` overlap or touch. */
 pub Ball<T, N>.intersects := fn(a: Self, b: Self): Bool {
     rSum := a.radius + b.radius;
-    a.center.sub(b.center).lengthSq() <= (rSum * rSum)
+    a.center.sub(b.center).lengthSq <= (rSum * rSum)
 };
 
 /** True when 2D circle `c` overlaps or touches rectangle `r`. */
 pub Circle.intersectsRect := fn(c: Self, r: Rect): Bool {
-    cx := math.clamp(c.center.x(), r.x, r.right());
-    cy := math.clamp(c.center.y(), r.y, r.bottom());
-    dx := c.center.x() - cx;
-    dy := c.center.y() - cy;
+    cx := math.clamp(c.center.x, r.x, r.right);
+    cy := math.clamp(c.center.y, r.y, r.bottom);
+    dx := c.center.x - cx;
+    dy := c.center.y - cy;
     ((dx * dx) + (dy * dy)) <= (c.radius * c.radius)
 };

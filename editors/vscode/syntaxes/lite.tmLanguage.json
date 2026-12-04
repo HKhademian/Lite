@@ -27,7 +27,7 @@
     },
     {
       "name": "storage.type.lite",
-      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:fn|record|enum|interface|impl|alias|type)(?![\\p{L}\\p{M}\\p{N}_])|(?<![\\p{L}\\p{M}\\p{N}_])module(?=\\s*(?:<|\\{))"
+      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:fn|record|enum|interface|impl|alias|type)(?![\\p{L}\\p{M}\\p{N}_])|(?<![\\p{L}\\p{M}\\p{N}_])(?:module|property)(?=\\s*(?:<|:|\\{|#))"
     },
     {
       "name": "keyword.operator.word.lite",

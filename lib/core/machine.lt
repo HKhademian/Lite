@@ -147,17 +147,17 @@ pub impl ExitGuard as Drop {
 /** Run-to-completion driver owning current state, extended `Ctx`, FIFO event queue, optional
     trace log, and automatic `Drop` cleanup invoking `onExit` on the active state. */
 pub MachineRunner := record<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> {
-    state: S;
-    ctx: Ctx;
-    active: Bool;
+    pub state: S;
+    pub ctx: Ctx;
+    pub active: Bool;
     stepFn: fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err;
     onEnterFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
     onExitFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
     queue: deque.Deque<Ev>;
     recordTrace: Bool;
-    traces: List<TraceEntry<S, Ev, Eff>>;
-    stepCount: Int;
-    transitionCount: Int;
+    pub traces: List<TraceEntry<S, Ev, Eff>>;
+    pub stepCount: Int;
+    pub transitionCount: Int;
     exitGuard: ExitGuard;
 };
 

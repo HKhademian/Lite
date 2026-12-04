@@ -1783,8 +1783,11 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
                         if lowerTypes.parsePositiveInt(aStr, -1) =!= argVals[k] { okMatch = false; }
                         else { sc += 10; }
                     } else {
-                        mut tryCP.set(aStr, argVals[k]);
-                        sc += 1;
+                        if tryCP.has(aStr) and tryCP[aStr] =!= argVals[k] { okMatch = false; }
+                        else {
+                            mut tryCP.set(aStr, argVals[k]);
+                            sc += 1;
+                        }
                     }
                 } else {
                     cTy := lowerTypes.resolveTypeInMod(ctx, mod, ownerModPath, aStr);
@@ -2110,8 +2113,11 @@ pub instantiateGenericProperty := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
                         if lowerTypes.parsePositiveInt(aStr, -1) =!= argVals[k] { okMatch = false; }
                         else { sc += 10; }
                     } else {
-                        mut tryCP.set(aStr, argVals[k]);
-                        sc += 1;
+                        if tryCP.has(aStr) and tryCP[aStr] =!= argVals[k] { okMatch = false; }
+                        else {
+                            mut tryCP.set(aStr, argVals[k]);
+                            sc += 1;
+                        }
                     }
                 } else {
                     cTy := lowerTypes.resolveTypeInMod(ctx, mod, ownerModPath, aStr);

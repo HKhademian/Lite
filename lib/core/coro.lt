@@ -43,8 +43,8 @@ pub Waker.empty := fn(): Self {
 };
 
 /** True when `w` refers to a live wake hub and task id. */
-pub Waker.isValid := fn(w: Self): Bool {
-    w.hubId > 0 and w.taskId >= 0
+pub Waker.isValid := property: Bool {
+    get { self.hubId > 0 and self.taskId >= 0 };
 };
 
 WakeHubState := record {
@@ -163,9 +163,11 @@ pub WakeQueue.popReady := fn(q: Self): Option<TaskId> {
 };
 
 /** Number of currently queued ready tasks in `q`. */
-pub WakeQueue.readyCount := fn(q: Self): Int {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() { return 0; }
-    wakeHubs[q.hubId].ready.length()
+pub WakeQueue.readyCount := property: Int {
+    get {
+        if self.hubId <= 0 or self.hubId >= wakeHubs.length() { return 0; }
+        wakeHubs[self.hubId].ready.length()
+    };
 };
 
 /** Total number of wakeups delivered through `q`. */
@@ -180,7 +182,7 @@ pub WakeQueue.registerReq := fn(q: Self, taskId: TaskId): ReqId {
     var mut st := wakeHubs[q.hubId];
     mut rp := st.reqPool;
     h := mut rp.acquire();
-    if not h.isValid() { return REQ_ID_NONE; }
+    if not h.isValid { return REQ_ID_NONE; }
     st.reqPool = rp;
     mut st.reqTaskBySlot.setAt(h.index, taskId);
     mut st.reqHandleBySlot.setAt(h.index, h);

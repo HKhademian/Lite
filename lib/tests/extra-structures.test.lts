@@ -102,13 +102,13 @@ functionalSrc :=
 "paItem := match pqa { .None { -1 } .Some(e) { e.item } };\n" +
 "pbPrio := match pqb { .None { -1 } .Some(e) { e.priority } };\n" +
 "pbItem := match pqb { .None { -1 } .Some(e) { e.item } };\n" +
-"io.outputLine(\"pq\", paPrio, paItem, pbPrio, pbItem, pq.count());\n" +
+"io.outputLine(\"pq\", paPrio, paItem, pbPrio, pbItem, pq.count);\n" +
 "\n" +
 "mut fpq := heap.PriorityQueue<Float, String>.create(8);\n" +
 "_fq1 := mut fpq.push(2.5, \"slow\");\n" +
 "_fq2 := mut fpq.push(0.5, \"fast\");\n" +
 "fqa := mut fpq.pop();\n" +
-"io.outputLine(\"fpq\", match fqa { .None { \"\" } .Some(e) { e.item } }, fpq.count());\n" +
+"io.outputLine(\"fpq\", match fqa { .None { \"\" } .Some(e) { e.item } }, fpq.count);\n" +
 "\n" +
 "/* 4. ds/bitset */\n" +
 "mut b1 := bitset.Bitset.create(65);\n" +
@@ -140,13 +140,13 @@ functionalSrc :=
 "si3 := mut ss.insert(99);\n" +
 "sr1 := mut ss.remove(42);\n" +
 "srDup := mut ss.remove(42);\n" +
-"io.outputLine(\"sparse\", si1, si2, siDup, si3, sr1, srDup, ss.has(42), ss.has(7), ss.has(99), ss.count(), ss.denseAt(0), ss.denseAt(1), ss.findIndex(99).unwrapOr(-1), ss.findIndex(42).isNone(), ss.at(0).unwrapOr(-1), ss.at(9).isNone());\n" +
+"io.outputLine(\"sparse\", si1, si2, siDup, si3, sr1, srDup, ss.has(42), ss.has(7), ss.has(99), ss.count, ss.denseAt(0), ss.denseAt(1), ss.findIndex(99).unwrapOr(-1), ss.findIndex(42).isNone(), ss.at(0).unwrapOr(-1), ss.at(9).isNone());\n" +
 "mut ss.clear();\n" +
 "bulkIds := [5, 7, 5, 12];\n" +
 "addedBulk := mut ss.insertAll(bulkIds[0..4]);\n" +
 "probeYes := [1, 7, 9];\n" +
 "probeNo := [1, 2, 3];\n" +
-"io.outputLine(\"sparseClear\", addedBulk, ss.count(), ss.has(12), ss.hasAny(probeYes[0..3]), ss.hasAny(probeNo[0..3]));\n";
+"io.outputLine(\"sparseClear\", addedBulk, ss.count, ss.has(12), ss.hasAny(probeYes[0..3]), ss.hasAny(probeNo[0..3]));\n";
 
 expectedOut :=
 "ringInt false false false false true 20 40 30 90\n" +
@@ -197,12 +197,12 @@ if ccInfo.available {
     "    _dp := mut dq.pushBack(i);\n" +
     "    if dq.length() > 16 { _df := mut dq.popFront(); }\n" +
     "    _hp := mut hp.push((i * 37) % 1000);\n" +
-    "    if hp.count() > 32 { _hm := mut hp.pop(); }\n" +
+    "    if hp.count > 32 { _hm := mut hp.pop(); }\n" +
     "    _bt := mut bs.toggle(i % 128);\n" +
     "    id := i % 128;\n" +
     "    if ss.has(id) { _sr := mut ss.remove(id); } else { _si := mut ss.insert(id); }\n" +
     "}\n" +
-    "io.outputLine(\"stress\", r.length(), dq.length(), hp.count(), bs.countOnes(), ss.count());\n";
+    "io.outputLine(\"stress\", r.length(), dq.length(), hp.count, bs.countOnes(), ss.count);\n";
 
     stressPath := path.join(tmpDir, "stress.lts");
     ws := fs.writeText(stressPath, stressSrc);

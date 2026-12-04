@@ -344,7 +344,7 @@ capturePath: String
     "            handledKey = true;\n" +
     "        } else if inp.key == \"f\" or inp.key == \"F\" or inp.key == \"F11\" {\n" +
     "            win.toggleFullscreen();\n" +
-    "            fullOn = win.isFullscreen();\n" +
+    "            fullOn = win.isFullscreen;\n" +
     "            handledKey = true;\n" +
     "        } else if inp.key == \"p\" or inp.key == \"P\" {\n" +
     "            paused = not paused;\n" +
@@ -384,7 +384,7 @@ capturePath: String
     "            else if px >= 124.0 and px <= 186.0 { muted = not muted; }\n" +
     "            else if px >= 192.0 and px <= 256.0 { fpsMode = (fpsMode + 1) % 4; __lpApplyFps(win, fpsMode); }\n" +
     "            else if px >= 262.0 and px <= 306.0 { debugOn = not debugOn; }\n" +
-    "            else if px >= 312.0 and px <= 362.0 { win.toggleFullscreen(); fullOn = win.isFullscreen(); }\n" +
+    "            else if px >= 312.0 and px <= 362.0 { win.toggleFullscreen(); fullOn = win.isFullscreen; }\n" +
     "        }\n" +
     "        col := __lpFloorInt(inp.pointerX / (curScale * 1.0));\n" +
     "        row := __lpFloorInt(inp.pointerY / (curScale * 1.0));\n";

@@ -511,11 +511,29 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
     }
     fullNm := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
     tyStr := if typeId > 0 { checker.formatType(sess, typeId) } else { fullNm };
+    var extraMeta := "";
+    if d.kind == ast.DeclKind.Property and d.fieldCount > 0 {
+        pfL := m.fields[d.fieldStart];
+        accL := if pfL.hasGet and pfL.hasSet { " { get; set }" } else if pfL.hasGet { " { get }" } else if pfL.hasSet { " { set }" } else { "" };
+        extraMeta = accL;
+    }
+    var iaL := 0;
+    loop iaL < d.attrCount {
+        aL := m.attrs[d.attrStart + iaL];
+        if aL.name == ast.ATTR_INLINE {
+            polL := if aL.argCount >= 1 and m.exprs[m.childIds[aL.argStart]].text == "always" { "always" }
+            else if aL.argCount >= 1 and m.exprs[m.childIds[aL.argStart]].text == "never" { "never" }
+            else { "hint" };
+            extraMeta = extraMeta + " #inline(" + polL + ")";
+            break;
+        }
+        iaL += 1;
+    }
     LspLocation {
         found = true,
         name = fullNm,
         kind = kindNameForDecl(sess, d, typeId),
-        detail = fullNm + ": " + tyStr,
+        detail = fullNm + ": " + tyStr + extraMeta,
         file = displayModulePath(sess, modPath),
         pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
     }
@@ -970,9 +988,10 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
                         }
                         if mem.propKey =!= "" and checker.hasPropInfo(sess, mem.propKey) {
                             pi := checker.getPropInfo(sess, mem.propKey);
+                            accStr := if pi.hasGet and pi.hasSet { " { get; set }" } else if pi.hasGet { " { get }" } else if pi.hasSet { " { set }" } else { "" };
                             return LspLocation {
                                 found = true, name = symName, kind = "property",
-                                detail = pi.ownerName + "." + pi.propName + ": " + checker.formatType(sess, pi.propTypeId),
+                                detail = pi.ownerName + "." + pi.propName + ": " + checker.formatType(sess, pi.propTypeId) + accStr,
                                 file = displayModulePath(sess, mem.declMod), pos = lexer.makeSourcePos(0, 1, 1)
                             };
                         }

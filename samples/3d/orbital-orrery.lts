@@ -170,7 +170,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     ui.badge(win, "TRIS " + stats.drawnTriangles.toText(), surf.Rect.of(10.0, 268.0, 88.0, 20.0), color.Color.fromRgba(0.10, 0.16, 0.28, 0.85));
     mut ui.endFrame();
 
-    if inp.pointerDown and not ui.wantsPointer() {
+    if inp.pointerDown and not ui.wantsPointer {
         if dragging {
             dx := inp.pointerX - prevPtrX;
             dy := inp.pointerY - prevPtrY;

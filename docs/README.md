@@ -223,6 +223,7 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Deferred context ideas](lite://doc/deferred-contexts): environment services such as allocators, explicit captures, caller-supplied versus private callable state, and lifetime alternatives pinned for later.
 - [Composition and interfaces](lite://doc/composition-and-interfaces): nominal conformance, implementation ownership, interface-valued parameters and locals, and call-site dispatch.
 - [Visibility](lite://doc/visibility): private defaults and explicitly expanded abilities.
+- [Computed properties](lite://doc/properties): zero-overhead `get`/`set` computed properties (standalone, inline, generic, interface contracts, first-class `.get`/`.set`, and `#inline` guarantees).
 
 ## Control flow
 

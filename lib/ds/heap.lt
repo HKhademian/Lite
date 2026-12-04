@@ -80,7 +80,7 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.push := fn(h: mut Self, value: T): Boo
         parent := (idx - 1) / 2;
         pv := buf[parent];
         cv := buf[idx];
-        if C.compare(cv, pv).isLess() {
+        if C.compare(cv, pv).isLess {
             mut buf.setAt(parent, cv);
             mut buf.setAt(idx, pv);
             idx = parent;
@@ -107,10 +107,10 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.pop := fn(h: mut Self): Option<T> {
             left := (idx * 2) + 1;
             right := left + 1;
             var best := idx;
-            if left < nextCnt and C.compare(buf[left], buf[best]).isLess() {
+            if left < nextCnt and C.compare(buf[left], buf[best]).isLess {
                 best = left;
             }
-            if right < nextCnt and C.compare(buf[right], buf[best]).isLess() {
+            if right < nextCnt and C.compare(buf[right], buf[best]).isLess {
                 best = right;
             }
             if best == idx { break; }
@@ -130,10 +130,10 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.peek := fn(h: Self): Option<T> {
 };
 
 /** Returns the number of elements currently in `h`. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.count := fn(h: Self): Int { h.data.length() };
+pub Heap<T: Type, C: Type<Comparator<T>>>.count := property: Int { get { self.data.length() }; };
 
-/** Returns the maximum capacity of `h`. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.capacity := fn(h: Self): Int { h.cap };
+/** Maximum capacity of `self`. */
+pub Heap<T: Type, C: Type<Comparator<T>>>.capacity := property: Int { get { self.cap }; };
 
 /** True when `h` contains zero elements. */
 pub Heap<T: Type, C: Type<Comparator<T>>>.isEmpty := fn(h: Self): Bool { h.data.length() == 0 };
@@ -231,10 +231,10 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<Sel
 };
 
 /** Returns the number of entries in `pq`. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.count := fn(pq: Self): Int { pq.prios.length() };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.count := property: Int { get { self.prios.length() }; };
 
-/** Returns the maximum capacity of `pq`. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.capacity := fn(pq: Self): Int { pq.cap };
+/** Maximum capacity of `self`. */
+pub PriorityQueue<P: Type<Comparable>, T: Type>.capacity := property: Int { get { self.cap }; };
 
 /** True when `pq` contains zero entries. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.isEmpty := fn(pq: Self): Bool { pq.prios.length() == 0 };

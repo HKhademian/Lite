@@ -83,15 +83,15 @@ functionalSrc :=
 "ivNeg := iv2.neg();\n" +
 "mut v32: vec.Vec<Int32, 3> = vec.Vec<Int32, 3>.splat(i32b);\n" +
 "v32[0] = 2;\n" +
-"mut v32.setY(3);\n" +
+"v32.y = 3;\n" +
 "mut v32.set(2, 6);\n" +
 "fvA := vec.Vec3.of(1.0, 2.0, 3.0);\n" +
 "fvB := vec.Vec3.of(4.0, 6.0, 3.0);\n" +
 "fvLerp := fvA.lerp(fvB, 0.5);\n" +
 "fvZero := vec.FVec4.zeroed();\n" +
 "mut fvMut := vec.Vec4.of(0.1, 0.2, 0.3, 1.0);\n" +
-"mut fvMut.setZ(0.8);\n" +
-"mut fvMut.setW(0.5);\n" +
+"fvMut.z = 0.8;\n" +
+"fvMut.w = 0.5;\n" +
 "vf32a := vec.Vec.from([f32b, f32c]);\n" +
 "vf32b := vec.Vec2.splat(f32b);\n" +
 "v32Alias: vec.Vec3<Int32> = v32;\n" +
@@ -99,29 +99,29 @@ functionalSrc :=
 "    and near(math.safeDiv(6.0, 2.0), 3.0) and near(math.safeDiv(6.0, 0.0, -9.0), -9.0);\n" +
 "vecCheck :=\n" +
 "    epsCheck\n" +
-"    and iv1.dim() == 2 and iv1[0] == 3 and iv1[1] == 4\n" +
+"    and iv1.dim == 2 and iv1[0] == 3 and iv1[1] == 4\n" +
 "    and iv1.dot(iv2) == -5\n" +
-"    and ivSum.x() == 4 and ivSum.y() == 2\n" +
-"    and ivNeg.x() == -1 and ivNeg.y() == 2\n" +
-"    and v32Alias.x() == 2 and v32Alias.y() == 3 and v32Alias.z() == 6\n" +
-"    and v32.lengthSq() == 49\n" +
+"    and ivSum.x == 4 and ivSum.y == 2\n" +
+"    and ivNeg.x == -1 and ivNeg.y == 2\n" +
+"    and v32Alias.x == 2 and v32Alias.y == 3 and v32Alias.z == 6\n" +
+"    and v32.lengthSq == 49\n" +
 "    and near(fvA.distance(vec.Vec3.of(1.0, 6.0, 6.0)), 5.0)\n" +
-"    and near(fvLerp.x(), 2.5) and near(fvLerp.y(), 4.0) and near(fvLerp.z(), 3.0)\n" +
-"    and near(fvZero.w(), 0.0)\n" +
-"    and near(fvMut.r(), 0.1) and near(fvMut.g(), 0.2) and near(fvMut.b(), 0.8) and near(fvMut.a(), 0.5)\n" +
-"    and near(vec.Vec2.of(3.0, 4.0).normalize().x(), 0.6)\n" +
+"    and near(fvLerp.x, 2.5) and near(fvLerp.y, 4.0) and near(fvLerp.z, 3.0)\n" +
+"    and near(fvZero.w, 0.0)\n" +
+"    and near(fvMut.r, 0.1) and near(fvMut.g, 0.2) and near(fvMut.b, 0.8) and near(fvMut.a, 0.5)\n" +
+"    and near(vec.Vec2.of(3.0, 4.0).normalize().x, 0.6)\n" +
 "    and vec.FVec2.ZERO.isNearZero()\n" +
 "    and vec.FVec2.ZERO.tryNormalize().isNone()\n" +
 "    and vec.Vec2.of(3.0, 4.0).tryNormalize().isSome()\n" +
-"    and near(vec.FVec2.ZERO.normalizeOr(vec.FVec2.UNIT_X).x(), 1.0)\n" +
-"    and near(vec.FVec2.UNIT_Y.y(), 1.0)\n" +
+"    and near(vec.FVec2.ZERO.normalizeOr(vec.FVec2.UNIT_X).x, 1.0)\n" +
+"    and near(vec.FVec2.UNIT_Y.y, 1.0)\n" +
 "    and near(vf32a.dot(vf32b), 8.25);\n" +
 "io.outputLine(\"vecN\", vecCheck);\n" +
 "iv5: vec.IVec<5> = vec.IVec.from([1, 2, 3, 4, 5]);\n" +
 "fv5: vec.FVec<5> = vec.FVec<5>.splat(1.5);\n" +
 "iv4: vec.Vec4<Int> = vec.IVec4.from([1, 2, 3, 4]);\n" +
-"io.outputLine(\"vector aliases\", iv5.dim() == 5 and iv5.get(4) == 5,\n" +
-"    fv5.dim() == 5 and near(fv5.get(4), 1.5), iv4.dim() == 4 and iv4.w() == 4);\n" +
+"io.outputLine(\"vector aliases\", iv5.dim == 5 and iv5.get(4) == 5,\n" +
+"    fv5.dim == 5 and near(fv5.get(4), 1.5), iv4.dim == 4 and iv4.w == 4);\n" +
 "\n" +
 "/* 3. math/geom generic Box<T, N>, Ray<T, N>, Segment<T, N>, Ball<T, N>, and 2D/3D shapes */\n" +
 "iboxA := geom.Box.fromMinMax(vec.Vec2.of(0, 0), vec.Vec2.of(4, 6));\n" +
@@ -143,21 +143,21 @@ functionalSrc :=
 "hs3 := geom.Ray.create(vec.Vec3.of(0.0, 3.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
 "boxDist := match hBox1 { .Some(d) { d } .None { -1.0 } };\n" +
 "geomCheck :=\n" +
-"    iboxA.size().x() == 4 and iboxA.size().y() == 6\n" +
+"    iboxA.size.x == 4 and iboxA.size.y == 6\n" +
 "    and iboxA.containsPoint(vec.Vec2.of(4, 3))\n" +
 "    and not iboxA.containsPoint(vec.Vec2.of(5, 3))\n" +
 "    and iboxA.intersects(iboxB)\n" +
-"    and iboxExp.min.x() == -2 and iboxExp.max.y() == 10\n" +
-"    and iboxA.unionBox(iboxB).max.x() == 8\n" +
-"    and near(fbox3.center().x(), 3.0)\n" +
+"    and iboxExp.min.x == -2 and iboxExp.max.y == 10\n" +
+"    and iboxA.unionBox(iboxB).max.x == 8\n" +
+"    and near(fbox3.center.x, 3.0)\n" +
 "    and hBox1.isSome() and near(boxDist, 2.0) and near(hBox1.unwrapOr(-1.0), 2.0)\n" +
 "    and hBox2.isNone() and hBox2.unwrapOr(-1.0) == -1.0\n" +
-"    and near(rayHit3.at(2.0).x(), 2.0)\n" +
-"    and near(seg2.length(), 5.0) and near(seg2.at(0.5).y(), 3.0)\n" +
+"    and near(rayHit3.at(2.0).x, 2.0)\n" +
+"    and near(seg2.length, 5.0) and near(seg2.at(0.5).y, 3.0)\n" +
 "    and r1.containsPoint(vec.Vec2.of(10.0, 6.0))\n" +
-"    and r1.inset(1.0).area() == 32.0\n" +
+"    and r1.inset(1.0).area == 32.0\n" +
 "    and c1.intersectsRect(r1)\n" +
-"    and c1.area() > 19.0\n" +
+"    and c1.area > 19.0\n" +
 "    and not c1.containsPoint(vec.Vec2.of(0.0, 0.0))\n" +
 "    and s1.containsPoint(vec.Vec3.of(5.0, 0.5, 0.0))\n" +
 "    and near(hb2.unwrapOr(-1.0), 4.0)\n" +
@@ -179,16 +179,16 @@ functionalSrc :=
 "    and near(arrF[1], 1.5)\n" +
 "    and arrZ.length() == 4 and arrZ[0] == 0 and arrZ[3] == 0\n" +
 "    and arrZ2.length() == 2 and arrZ2[1] == 0.0\n" +
-"    and ivZero.x() == 0 and ivZero.z() == 0\n" +
-"    and ivGen2.x() == 3 and ivGen2.y() == 4\n" +
+"    and ivZero.x == 0 and ivZero.z == 0\n" +
+"    and ivGen2.x == 3 and ivGen2.y == 4\n" +
 "    and near(fvGen2.cross2(vec.Vec2.of(1.0, 2.0)), 2.0)\n" +
-"    and vec.FVec2.ZERO.x() == 0.0 and vec.FVec2.ZERO.y() == 0.0\n" +
-"    and vec.FVec4.ZERO.w() == 0.0\n" +
-"    and vec.Vec2.of(3, 4).y() == 4\n" +
-"    and near(vec.FVec3.of(1.0, 2.0, 3.0).z(), 3.0)\n" +
-"    and vec.IVec4.of(1, 2, 3, 4).w() == 4\n" +
-"    and near(vec.FVec2.ZERO.x(), 0.0) and near(vec.FVec3.UNIT_X.x(), 1.0)\n" +
-"    and near(vec.FVec3.UNIT_Y.y(), 1.0) and near(vec.FVec3.UNIT_Z.z(), 1.0);\n" +
+"    and vec.FVec2.ZERO.x == 0.0 and vec.FVec2.ZERO.y == 0.0\n" +
+"    and vec.FVec4.ZERO.w == 0.0\n" +
+"    and vec.Vec2.of(3, 4).y == 4\n" +
+"    and near(vec.FVec3.of(1.0, 2.0, 3.0).z, 3.0)\n" +
+"    and vec.IVec4.of(1, 2, 3, 4).w == 4\n" +
+"    and near(vec.FVec2.ZERO.x, 0.0) and near(vec.FVec3.UNIT_X.x, 1.0)\n" +
+"    and near(vec.FVec3.UNIT_Y.y, 1.0) and near(vec.FVec3.UNIT_Z.z, 1.0);\n" +
 "io.outputLine(\"geom\", geomCheck and arrCheck);\n";
 
 expectedOut :=
@@ -239,7 +239,7 @@ if ccInfo.available {
 rejectVec2Z :=
 "vec := import \"math/vector\";\n" +
 "v := vec.Vec2.of(1.0, 2.0);\n" +
-"_ := v.z();\n";
+"_ := v.z;\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject Vec2.z c", rejectVec2Z, "has no field or operation z");
 }
@@ -248,7 +248,7 @@ rejectSphereArea :=
 "vec := import \"math/vector\";\n" +
 "geom := import \"math/geom\";\n" +
 "s := geom.Sphere.create(vec.FVec3.ZERO, 1.0);\n" +
-"_ := s.area();\n";
+"_ := s.area;\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject Sphere.area c", rejectSphereArea, "has no field or operation area");
 }

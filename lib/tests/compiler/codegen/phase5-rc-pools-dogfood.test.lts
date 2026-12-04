@@ -113,7 +113,7 @@ rcMemSrc := [
 "mk := ar.mark();",
 "_s3 := (mut ar).allocAligned(16, 8);",
 "rwOk := (mut ar).rewind(mk);",
-"io.outputLine(\"arena\", ar.isValid(), s0.offset, s1.offset, s2.offset, wOk, rwOk, ar.readByte(s0.offset), ar.readInt32(s1.offset), ar.readInt32(s2.offset), ar.usedBytes(), ar.peakBytes());",
+"io.outputLine(\"arena\", ar.isValid, s0.offset, s1.offset, s2.offset, wOk, rwOk, ar.readByte(s0.offset), ar.readInt32(s1.offset), ar.readInt32(s2.offset), ar.usedBytes, ar.peakBytes);",
 "(mut ar).reset();",
 "(mut ar).destroy();",
 "",
@@ -133,7 +133,7 @@ rcMemSrc := [
 "    vmFrameSum += vm.readInt32(fSlice.offset);",
 "    vi += 1;",
 "}",
-"io.outputLine(\"vmarena\", vm.isValid(), vwOk, vrwOk, vm.readByte(0), vmFrameSum, vm.peakBytes(), vm.resetCount());",
+"io.outputLine(\"vmarena\", vm.isValid, vwOk, vrwOk, vm.readByte(0), vmFrameSum, vm.peakBytes, vm.resetCount());",
 "(mut vm).destroy();",
 "",
 "/* Packed UnsignedInt32 SlotPool + Pool<T> parity & churn */",
@@ -142,7 +142,7 @@ rcMemSrc := [
 "h1 := (mut sp).acquire();",
 "relOk := (mut sp).release(h0);",
 "h2 := (mut sp).acquire();",
-"io.outputLine(\"slotpool\", h0.index, h0.generation, h2.index, h2.generation, sp.isAlive(h0), sp.isAlive(h2), relOk, sp.count());",
+"io.outputLine(\"slotpool\", h0.index, h0.generation, h2.index, h2.generation, sp.isAlive(h0), sp.isAlive(h2), relOk, sp.count);",
 "",
 "mut tp := poolMod.Pool.create<Int>(16);",
 "var poolSum := 0;",
@@ -154,7 +154,7 @@ rcMemSrc := [
 "    _relOk2 := (mut tp).release(ha);",
 "    pi += 1;",
 "}",
-"io.outputLine(\"pool\", poolSum, tp.count(), tp.freeCount());"
+"io.outputLine(\"pool\", poolSum, tp.count, tp.freeCount);"
 ].join("\n");
 
 tsRc := host.compileCheckRun(root, tsComp, rcMemSrc, "phase5-rc-mem.lts");
@@ -223,7 +223,7 @@ if ccInfo.available {
     "i0 := (mut ia).alloc(10);",
     "sp := ((mut ia).allocSpan(3, 7)).expect(\"arena alloc\");",
     "setOk := (mut ia).set(i0, 99);",
-    "io.outputLine(\"typed_arena\", ia.isValid(), setOk, ia.get(i0), ia.get(sp.offset), ia.used(), ia.peakUsed());",
+    "io.outputLine(\"typed_arena\", ia.isValid, setOk, ia.get(i0), ia.get(sp.offset), ia.used(), ia.peakUsed());",
     "(mut ia).reset();",
     "(mut ia).destroy();",
     "mut fa: arenaMod.FloatArena = arenaMod.TypedArena.create<Float>(4);",
@@ -233,10 +233,10 @@ if ccInfo.available {
     "mut tpool: poolMod.StringPool = poolMod.Pool.create<String>(4);",
     "th := (mut tpool).acquire(\"alpha\");",
     "_ := (mut tpool).set(th, \"beta\");",
-    "io.outputLine(\"text_pool\", tpool.get(th).unwrapOr(\"none\"), tpool.count(), (mut tpool).release(th));",
+    "io.outputLine(\"text_pool\", tpool.get(th).unwrapOr(\"none\"), tpool.count, (mut tpool).release(th));",
     "mut ipool: poolMod.IntPool = poolMod.Pool.create<Int>(4);",
     "ih := (mut ipool).acquire(77);",
-    "io.outputLine(\"int_pool\", ipool.get(ih).unwrapOr(-1), ipool.count());",
+    "io.outputLine(\"int_pool\", ipool.get(ih).unwrapOr(-1), ipool.count);",
     "mut poolIntern := internMod.Interner.create();",
     "sym1 := (mut poolIntern).intern(\"hero\");",
     "sym2 := (mut poolIntern).intern(\"hero\");",
@@ -244,7 +244,7 @@ if ccInfo.available {
     "mut lru := lruMod.Lru.create<String, Int>(2);",
     "_p1 := (mut lru).put(\"a\", 1);",
     "_p2 := (mut lru).put(\"b\", 2);",
-    "io.outputLine(\"lru\", lru.peek(\"a\").unwrapOr(-1), lru.count());"
+    "io.outputLine(\"lru\", lru.peek(\"a\").unwrapOr(-1), lru.count);"
     ].join("\n");
     dsExtTs := host.compileCheckRun(root, tsComp, dsExtraSrc, "phase5-ds-extra.lts");
     test.checkInt("ds-extra fresh TS run: " + dsExtTs.stderr, 0, dsExtTs.status);

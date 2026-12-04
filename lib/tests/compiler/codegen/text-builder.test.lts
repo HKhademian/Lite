@@ -19,12 +19,12 @@ src :=
 "tb := import \"core/text-builder\";\n" +
 "\n" +
 "mut b: tb.TextBuilder;\n" +
-"io.outputLine(b.count(), b.build());\n" +
+"io.outputLine(b.count, b.build());\n" +
 "mut b.append(\"alpha\");\n" +
 "mut b.append(\"\");\n" +
 "mut b.append(\"beta\");\n" +
 "mut b.append(\"gamma\");\n" +
-"io.outputLine(b.count(), b.build(), b.buildJoined(\", \"));\n" +
+"io.outputLine(b.count, b.build(), b.buildJoined(\", \"));\n" +
 "mut b.clear();\n" +
 "mut b.appendLine(\"line1\");\n" +
 "mut b.appendLine(\"\");\n" +
@@ -32,7 +32,7 @@ src :=
 "snap := b;\n" +
 "mut b.append(\"!\");\n" +
 "io.output(snap.build());\n" +
-"io.outputLine(snap.count(), b.count(), b.build());\n";
+"io.outputLine(snap.count, b.count, b.build());\n";
 
 expected :=
 "0 \n" +

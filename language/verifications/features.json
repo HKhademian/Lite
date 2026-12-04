@@ -681,6 +681,16 @@
         "docs/tour.md",
         "docs/implementation-status.md"
       ]
+    },
+    {
+      "id": "feature.types.properties.computed-properties",
+      "summary": "Standalone, inline generic, interface default, dyn dispatch, compound update, and first-class .get/.set computed properties.",
+      "case": "features/types/properties/computed-properties.json",
+      "status": "verified",
+      "docs": [
+        "docs/properties.md",
+        "docs/tour.md"
+      ]
     }
   ]
 }

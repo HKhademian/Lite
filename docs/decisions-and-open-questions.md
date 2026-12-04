@@ -109,12 +109,11 @@ Selected design direction (not yet implemented in the compiler):
    Enforced bidirectionally: omitting `mut` on a `mut Self` call or supplying `mut` on a read-only
    `Self` call are both compile-time errors, and the `mut` lease scopes strictly to that single call
    (`mut xs.popBack().length()` invokes `.length()` read-only on the popped element).
-6. **Explicit calls for computed reads; `get`/`set` backing properties deferred:**
-   computed operations unify as ordinary `fn` calls (`xs.length()`, `m.size()`,
-   `s.isEmpty()`) so `value.field` denotes stored data and `value.op(...)`
-   denotes executable code. Existing hardcoded `.length`, `.size`, and
-   `.isEmpty` properties will migrate to explicit calls; `get`/`set` backing
-   properties are deferred to a future design stage.
+6. **Explicit collection calls + zero-overhead computed `property` (updated Stage O3):**
+   standard collections keep explicit `fn` calls (`xs.length()`, `m.size()`,
+   `s.isEmpty()`), while nominal/generic types and interfaces support pure computed
+   `property` declarations (`get`/`set`, zero-overhead inlining, private backing fields);
+   see [Computed properties](lite://doc/properties).
 7. **Provisional bracket-indexing hooks (`$getIndex`, `$setIndex`):** as a
    temporary bridge before final operator/interface syntax, owned nominal types
    may declare compiler-reserved `TypeName.$getIndex` and `TypeName.$setIndex`
@@ -127,8 +126,8 @@ Selected design direction (not yet implemented in the compiler):
    implicit or ambient global patching).
 
 Receiverless type-associated helpers, explicit call-site type arguments,
-deferred `get`/`set` backing properties, and future `using`/extension opt-in
-syntax remain open. See
+and future `using`/extension opt-in syntax remain open (computed properties are
+now documented in [Computed properties](lite://doc/properties)). See
 [type-attached operations](lite://doc/type-operations) and
 [INV-030](lite://repo/research/investigations/INV-030-method-declaration-syntax.md).
 

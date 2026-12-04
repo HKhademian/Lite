@@ -50,7 +50,7 @@ functionalSrc := [
 "    }",
 "}",
 "singOk := mat.FMat4.zeroed().inverse().isNone();",
-"io.outputLine(\"mat3d\", near(eyeInView.length(), 0.0), near(tgtInView.x(), 0.0) and near(tgtInView.y(), 0.0) and tgtInView.z() < -5.0, near(dirTest.x(), 1.0) and near(dirTest.z(), 3.0), near(op.x(), 1.0) and near(op.y(), 1.0) and near(op.z(), -1.0), invOk, singOk);",
+"io.outputLine(\"mat3d\", near(eyeInView.length, 0.0), near(tgtInView.x, 0.0) and near(tgtInView.y, 0.0) and tgtInView.z < -5.0, near(dirTest.x, 1.0) and near(dirTest.z, 3.0), near(op.x, 1.0) and near(op.y, 1.0) and near(op.z, -1.0), invOk, singOk);",
 "",
 "/* 2. math/transform: Quat + Transform3D */",
 "q90 := xform.Quat.fromAxisAngle(vec.FVec3.UNIT_Y, math.HALF_PI);",
@@ -62,7 +62,7 @@ functionalSrc := [
 "tChild := xform.Transform3D.fromEuler(vec.Vec3.of(0.0, 0.0, 2.0), 0.0, math.HALF_PI, 0.0, vec.Vec3.of(1.0, 1.0, 1.0));",
 "tComb := tParent.combine(tChild);",
 "cp := tComb.transformPoint(vec.Vec3.of(0.0, 0.0, -1.0));",
-"io.outputLine(\"xform\", near(rv.x(), 1.0) and near(rv.z(), 0.0), near(qs.length(), 1.0), near(qm4.x(), 1.0), near(cp.x(), 9.0) and near(cp.z(), 2.0) and near(tId.scale.y(), 1.0));",
+"io.outputLine(\"xform\", near(rv.x, 1.0) and near(rv.z, 0.0), near(qs.length, 1.0), near(qm4.x, 1.0), near(cp.x, 9.0) and near(cp.z, 2.0) and near(tId.scale.y, 1.0));",
 "",
 "/* 3. gfx/camera: Camera3D + OrbitCamera */",
 "mut orb := camera.OrbitCamera.new(vec.FVec3.ZERO, 0.4, 0.35, 8.0);",
@@ -74,7 +74,7 @@ functionalSrc := [
 "match proj {",
 "    .None { camProjOk = false; }",
 "    .Some(sp) {",
-"        camProjOk = near(sp.x(), 80.0) and near(sp.y(), 60.0);",
+"        camProjOk = near(sp.x, 80.0) and near(sp.y, 60.0);",
 "    }",
 "}",
 "rayOpt := cam.unprojectRay(80.0, 60.0, 160.0, 120.0);",
@@ -82,7 +82,7 @@ functionalSrc := [
 "match rayOpt {",
 "    .None { rayOk = false; }",
 "    .Some(r) {",
-"        rayOk = r.dir.dot(cam.forward()) > 0.999;",
+"        rayOk = r.dir.dot(cam.forward) > 0.999;",
 "    }",
 "}",
 "orthoCam := camera.Camera3D.orthographic(vec.Vec3.of(0.0, 0.0, 10.0), vec.FVec3.ZERO, vec.FVec3.UNIT_Y, 4.0, 2.0, 0.5, 50.0);",
@@ -90,7 +90,7 @@ functionalSrc := [
 "var orthoProjOk := false;",
 "match op2 {",
 "    .None { orthoProjOk = false; }",
-"    .Some(sp2) { orthoProjOk = near(sp2.x(), 120.0) and near(sp2.y(), 30.0); }",
+"    .Some(sp2) { orthoProjOk = near(sp2.x, 120.0) and near(sp2.y, 30.0); }",
 "}",
 "io.outputLine(\"cam\", orb.pitch <= 1.451, near(orb.distance, 6.0), camProjOk, rayOk, orthoProjOk);",
 "",
@@ -125,7 +125,7 @@ functionalSrc := [
 "    frameIdx < 2",
 "});",
 "win.close();",
-"io.outputLine(\"scene_ui\", frameIdx, stats.totalTriangles > 100 and stats.drawnTriangles > 20, tog == false, near(slVal, 0.5), ui.wantsPointer() == false);"
+"io.outputLine(\"scene_ui\", frameIdx, stats.totalTriangles > 100 and stats.drawnTriangles > 20, tog == false, near(slVal, 0.5), ui.wantsPointer == false);"
 ].join("\n");
 
 expectedOut :=

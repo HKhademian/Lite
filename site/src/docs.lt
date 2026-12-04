@@ -717,7 +717,7 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
             si = si + 1;
         }
         if cnt > 0 {
-            if grpsOut.count() > 0 { mut grpsOut.append("\n      "); }
+            if grpsOut.count > 0 { mut grpsOut.append("\n      "); }
             mut grpsOut.append("<details class=\"portal-nav-group\"");
             if hasActive { mut grpsOut.append(" open"); }
             mut grpsOut.append(">\n        <summary>");
@@ -808,7 +808,7 @@ activeOutPath: String, activeGroup: String, tmpls: List<String>, baseIdx: Int
     loop gi < 6 {
         blk := tmpls[baseIdx + gi];
         if blk =!= "" {
-            if grpsOut.count() > 0 { mut grpsOut.append("\n      "); }
+            if grpsOut.count > 0 { mut grpsOut.append("\n      "); }
             if grpIds[gi] == activeGroup {
                 var patched := blk;
                 if activeGroup =!= "start" {

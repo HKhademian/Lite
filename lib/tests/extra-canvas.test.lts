@@ -80,13 +80,13 @@ makeSrc := fn(outPng: String): String {
     "surf.uncapFrameRate();\n" +
     "v2 := surf.vitals();\n" +
     "io.outputLine(v0.frameCount, v0.targetFps == 60.0, v1.targetFps == 120.0, v2.targetFps == 0.0, v0.frameTimeMs > 0.0, v0.memoryBytes > 0);\n" +
-    "sz0 := surf.size();\n" +
-    "pos0 := surf.position();\n" +
+    "sz0 := surf.size;\n" +
+    "pos0 := surf.position;\n" +
     "surf.resize(96, 72);\n" +
     "surf.setFullscreen(true);\n" +
     "b1 := surf.bounds();\n" +
     "surf.toggleFullscreen();\n" +
-    "io.outputLine(sz0.width, sz0.height, pos0.x >= 0, b1.width, b1.height, b1.fullscreen, surf.isFullscreen());\n" +
+    "io.outputLine(sz0.width, sz0.height, pos0.x >= 0, b1.width, b1.height, b1.fullscreen, surf.isFullscreen);\n" +
     "surf.resize(64, 48);\n" +
     "cap := surf.capture(\"" + outPng + "\");\n" +
     "io.outputLine(cap.ok, cap.error);\n" +

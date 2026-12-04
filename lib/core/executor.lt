@@ -96,7 +96,7 @@ pub SingleThreadExecutor.create := fn(capacity: Int): Self {
 /** Returns the underlying `WakeQueue` used by `ex` for O(1) task and request wakeups. */
 pub SingleThreadExecutor.queue := fn(ex: Self): coro.WakeQueue {
     if ex.execId <= 0 or ex.execId >= execSlots.length() {
-        return coro.WakeQueue { hubId = 0 };
+        return coro.WakeQueue.empty();
     }
     execSlots[ex.execId].queue
 };
@@ -107,7 +107,7 @@ pub SingleThreadExecutor.spawn := fn(ex: Self, stepFn: TaskStepFn): coro.TaskId 
     var mut st := execSlots[ex.execId];
     mut tp := st.taskPool;
     h := mut tp.acquire();
-    if not h.isValid() { return coro.TASK_ID_NONE; }
+    if not h.isValid { return coro.TASK_ID_NONE; }
     st.taskPool = tp;
     mut st.taskSteps.setAt(h.index, stepFn);
     mut st.taskHandles.setAt(h.index, h);
@@ -197,14 +197,16 @@ pub SingleThreadExecutor.runUntilIdle := fn(ex: Self, maxTicks: Int): Int {
 };
 
 /** Number of currently live (unfinished) tasks in `ex`. */
-pub SingleThreadExecutor.liveCount := fn(ex: Self): Int {
-    if ex.execId <= 0 or ex.execId >= execSlots.length() { return 0; }
-    execSlots[ex.execId].taskPool.count()
+pub SingleThreadExecutor.liveCount := property: Int {
+    get {
+        if self.execId <= 0 or self.execId >= execSlots.length() { return 0; }
+        execSlots[self.execId].taskPool.count
+    };
 };
 
 /** Number of ready tasks currently queued in `ex`. */
-pub SingleThreadExecutor.readyCount := fn(ex: Self): Int {
-    ex.queue().readyCount()
+pub SingleThreadExecutor.readyCount := property: Int {
+    get { self.queue().readyCount };
 };
 
 /** Total tasks spawned onto `ex`. */

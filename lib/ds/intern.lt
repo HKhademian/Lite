@@ -15,8 +15,8 @@ pub SymbolId := distinct Int;
 pub SymbolId.INVALID := cast<SymbolId>(-1);
 
 /** True when `id` is a valid non-negative symbol identifier. */
-pub SymbolId.isValid := fn(id: Self): Bool {
-    cast<Int>(id) >= 0
+pub SymbolId.isValid := property: Bool {
+    get { cast<Int>(self) >= 0 };
 };
 
 /** Self-contained string interner mapping unique strings to dense `SymbolId`s. */
@@ -89,8 +89,8 @@ pub Interner.resolveOr := fn(table: Self, id: SymbolId, fallback: String): Strin
 };
 
 /** Returns the number of unique strings currently stored in `table`. */
-pub Interner.count := fn(table: Self): Int {
-    table.entries.length()
+pub Interner.count := property: Int {
+    get { self.entries.length() };
 };
 
 /** Returns the total character count of all unique strings currently stored in `table`. */

@@ -30,14 +30,14 @@ vec := import "math/vector";
 a := vec.Vec2.of(3.0, 4.0);
 b := vec.FVec2.splat(1.0);
 sum := a.add(b);
-io.outputLine(a.length(), a.dot(b), sum.x(), sum.y());
+io.outputLine(a.length, a.dot(b), sum.x, sum.y);
 ```
 
 ## N×M, 2×2, 3×3 & 4×4 Matrix Transforms (`math/matrix`)
 
 [math/matrix](lite://module/math/matrix) defines the row-major record `Mat<T, R, C>` backed by `[Vec<T, C>; R]` with `Index` row indexing (`m[r][c]`). Use `IMat<R, C>` for `Int` or `FMat<R, C>` for `Float`. For square matrices, use `Mat2<T>`, `Mat3<T>`, or `Mat4<T>`, with corresponding `IMat2`–`IMat4` and `FMat2`–`FMat4` aliases.
 
-Construct matrices from rows with `Mat.from` or zero-initialize them with `Mat.zeroed`. Matrix operations include `.mul()`, `.mulVec()`, and `.transpose()`. Floating-point square matrices also support `identity`, `FMat2.IDENTITY`–`FMat4.IDENTITY`, `.det()`, and shape-narrowed transforms (`Mat2.rotation`, `Mat3.translation`/`scaling`/`rotation`, `FMat3.transformPoint2`, `Mat4.translation`/`scaling`/`rotateX`..`Z`/`perspective`/`ortho`/`lookAt`, `FMat4.transformPoint3`/`transformDir3`/`inverse`).
+Construct matrices from rows with `Mat.from` or zero-initialize them with `Mat.zeroed`. Matrix operations include `.mul()`, `.mulVec()`, and `.transpose()`. Floating-point square matrices also support `identity`, `FMat2.IDENTITY`–`FMat4.IDENTITY`, `.det`, and shape-narrowed transforms (`Mat2.rotation`, `Mat3.translation`/`scaling`/`rotation`, `FMat3.transformPoint2`, `Mat4.translation`/`scaling`/`rotateX`..`Z`/`perspective`/`ortho`/`lookAt`, `FMat4.transformPoint3`/`transformDir3`/`inverse`).
 
 ```lite
 io := import "core/io";
@@ -48,7 +48,7 @@ move := mat.Mat3.translation(10.0, 20.0);
 scale := mat.Mat3.scaling(2.0, 3.0);
 xform := move.mul(scale);
 pt := xform.transformPoint2(vec.Vec2.of(4.0, 5.0));
-io.outputLine(pt.x(), pt.y(), xform.det());
+io.outputLine(pt.x, pt.y, xform.det);
 ```
 
 ## Flat-Backed 2D Grids (`ds/grid`)

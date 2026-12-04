@@ -39,7 +39,7 @@ onExitDoor := fn(_st: DoorState, ctx: DoorCtx): (ctx: DoorCtx, effects: List<Doo
 onDropDoor := fn(): Unit {};
 
 run := fn(): Unit {
-    created := fsm.MachineRunner<DoorState, DoorCtx, DoorEvent, DoorEff, String>.create(
+    var mut (= runner, _ = initEffects) := fsm.MachineRunner<DoorState, DoorCtx, DoorEvent, DoorEff, String>.create(
         .Closed,
         DoorCtx { count = 0 },
         4,
@@ -49,7 +49,6 @@ run := fn(): Unit {
         onDropDoor,
         false
     );
-    var mut runner := created.runner;
     emptyE: List<DoorEff> = [];
     effs := (mut runner.dispatch(DoorEvent.Toggle)) else(_) { emptyE };
     stStr := match runner.state { .Closed { "Closed" } .Open { "Open" } };
@@ -58,15 +57,15 @@ run := fn(): Unit {
     /* 2. Semaphore Permit RAII Drop + CancelScope cascade */
     sem := sync.Semaphore.create(1);
     do _ := sem.tryAcquire() {
-        outputLine("sem_during=" + sem.available().toText());
+        outputLine("sem_during=" + sem.available.toText());
     }
-    outputLine("sem_after=" + sem.available().toText());
+    outputLine("sem_after=" + sem.available.toText());
 
     parent := cancel.CancelScope.create();
     child := parent.child();
     tok := child.token();
     parent.cancel();
-    outputLine("cancel_child=" + (if tok.isCancelled() { "true" } else { "false" }));
+    outputLine("cancel_child=" + (if tok.isCancelled { "true" } else { "false" }));
 
     /* 3. ColdFlow.take(3) + HostDriver virtual-clock multiplexing */
     mut src := flowMod.rangeFlow(1, 100);

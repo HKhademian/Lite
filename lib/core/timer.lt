@@ -83,8 +83,8 @@ pub Cooldown.create := fn(durationSec: Float, startReady: Bool): Self {
 };
 
 /** True when `cd` has cooled down and is ready to fire. */
-pub Cooldown.isReady := fn(cd: Self): Bool {
-    cd.remainingSec <= 0.0
+pub Cooldown.isReady := property: Bool {
+    get { self.remainingSec <= 0.0 };
 };
 
 /** Advances `cd` by `deltaSec`, clamping remaining time at `0.0`. */
@@ -107,10 +107,12 @@ pub Cooldown.trigger := fn(cd: mut Self): Bool {
 };
 
 /** Returns cooldown completion progress in `0.0..1.0` (`1.0` = ready). */
-pub Cooldown.progress := fn(cd: Self): Float {
-    if cd.durationSec <= 0.0 or cd.remainingSec <= 0.0 { return 1.0; }
-    p := 1.0 - (cd.remainingSec / cd.durationSec);
-    if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+pub Cooldown.progress := property: Float {
+    get {
+        if self.durationSec <= 0.0 or self.remainingSec <= 0.0 { return 1.0; }
+        p := 1.0 - (self.remainingSec / self.durationSec);
+        if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+    };
 };
 
 /* ============================================================================
@@ -146,8 +148,8 @@ pub impl Stopwatch as Clock {
 };
 
 /** Returns elapsed milliseconds since `sw` was started. */
-pub Stopwatch.elapsedMs := fn(sw: Self): Float {
-    (time.monotonicNs() - sw.startNs) / 1000000.0
+pub Stopwatch.elapsedMs := property: Float {
+    get { (time.monotonicNs() - self.startNs) / 1000000.0 };
 };
 
 /** Records a lap and stores/returns milliseconds since the previous lap in `lastLapMs`. */

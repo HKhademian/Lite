@@ -60,7 +60,7 @@ io.outputLine(cast<Int>(mid8.r), cast<Int>(mid8.g), cast<Int>(mid8.b));
 Key `gfx/surface` capabilities:
 
 - **Window & geometry control**: `Surface.open`, `s.resize(w, h)`, `s.setFullscreen(on)`, `s.toggleFullscreen()`.
-- **Passive geometry queries**: `s.bounds()` (returns `Bounds { x, y, width, height, fullscreen }`), `s.size()`, `s.position()`, `s.isFullscreen()`.
+- **Passive geometry queries**: `s.bounds()` (returns `Bounds { x, y, width, height, fullscreen }`), `s.size`, `s.position`, `s.isFullscreen`.
 - **Drawing & textures**: `clear`, `fillRect`, `strokeRect`, `strokeLine`, `fillCircle`, `fillTriangle`, `drawText`, `Texture.create`, `tex.setPixel`, `s.blit`, `tex.destroy`, and `s.present()`.
 - **Frame pacing & vitals**: `s.setTargetFps(fps)` (default 60 FPS, `0.0` uncapped) and `s.vitals()` (`frameCount`, `frameTimeMs`, `avgFrameTimeMs`, `fps`, `cpuTimeMs`, `memoryBytes`).
 
@@ -76,7 +76,7 @@ mut clock := timer.StepClock.create(60.0, 0.25);
 mut clock.advance(0.05);
 mut cd := timer.Cooldown.create(1.0, false);
 mut cd.tick(0.4);
-io.outputLine(clock.lastSteps, clock.totalSteps, cd.isReady());
+io.outputLine(clock.lastSteps, clock.totalSteps, cd.isReady);
 ```
 
 ## Native Desktop Runner (`./bin/lite play`)

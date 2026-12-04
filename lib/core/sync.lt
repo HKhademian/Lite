@@ -113,21 +113,27 @@ pub Semaphore.create := fn(permits: Int): Self {
 };
 
 /** Number of currently available permits. */
-pub Semaphore.available := fn(s: Self): Int {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
-    semSlots[s.semId].available
+pub Semaphore.available := property: Int {
+    get {
+        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
+        semSlots[self.semId].available
+    };
 };
 
 /** Maximum permit capacity of `s`. */
-pub Semaphore.capacity := fn(s: Self): Int {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
-    semSlots[s.semId].maxPermits
+pub Semaphore.capacity := property: Int {
+    get {
+        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
+        semSlots[self.semId].maxPermits
+    };
 };
 
 /** Number of queued waiters currently waiting on `s`. */
-pub Semaphore.waiterCount := fn(s: Self): Int {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
-    semSlots[s.semId].waiters.length()
+pub Semaphore.waiterCount := property: Int {
+    get {
+        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
+        semSlots[self.semId].waiters.length()
+    };
 };
 
 /** Total permits acquired since creation. */
@@ -250,9 +256,11 @@ pub MutexLock.create := fn(): Self {
 };
 
 /** True when `m` is currently locked. */
-pub MutexLock.isLocked := fn(m: Self): Bool {
-    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return false; }
-    mutexSlots[m.lockId].locked
+pub MutexLock.isLocked := property: Bool {
+    get {
+        if self.lockId <= 0 or self.lockId >= mutexSlots.length() { return false; }
+        mutexSlots[self.lockId].locked
+    };
 };
 
 /** Attempts to acquire `m` without blocking; returns `.Some(MutexGuard)` on success. */
@@ -280,7 +288,7 @@ pub MutexLock.registerWaiter := fn(m: Self, w: coro.Waker): Bool {
 
 /** Typed cooperative mutex pairing a value `T` with a `MutexLock`. */
 pub Mutex := record<T: Type> {
-    lock: MutexLock;
+    pub lock: MutexLock;
     value: T;
 };
 
@@ -290,8 +298,8 @@ pub Mutex<T>.create := fn(initial: T): Self {
 };
 
 /** True when `m` is currently held by a `MutexGuard`. */
-pub Mutex<T>.isLocked := fn(m: Self): Bool {
-    m.lock.isLocked()
+pub Mutex<T>.isLocked := property: Bool {
+    get { self.lock.isLocked };
 };
 
 /** Non-blocking lock acquisition returning a `Drop`-managed `MutexGuard`. */

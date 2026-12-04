@@ -109,7 +109,7 @@ cancelOpByDriverAndReq := fn(driverId: DriverId, reqId: coro.ReqId): Bool {
     unless `disarm()` is called when the operation completes normally. */
 pub FetchGuard := record {
     driverId: DriverId;
-    reqId: coro.ReqId;
+    pub reqId: coro.ReqId;
 };
 
 /** Marks this op completed so `Drop` becomes a no-op. */
@@ -304,15 +304,24 @@ pub HostDriver.popEvent := fn(self: Self): Option<HostEvent> {
 };
 
 /** Current virtual clock timestamp in milliseconds. */
-pub HostDriver.nowMs := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
-    hostDrivers[self.driverId].nowMs
+/** Current deterministic host clock in milliseconds. */
+pub HostDriver.empty := fn(): Self {
+    Self { driverId = 0 }
+};
+
+pub HostDriver.nowMs := property: Int {
+    get {
+        if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+        hostDrivers[self.driverId].nowMs
+    };
 };
 
 /** Currently active in-flight host operations. */
-pub HostDriver.inFlightCount := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
-    hostDrivers[self.driverId].inFlight
+pub HostDriver.inFlightCount := property: Int {
+    get {
+        if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+        hostDrivers[self.driverId].inFlight
+    };
 };
 
 /** Peak simultaneously in-flight host operations observed on `self`. */
