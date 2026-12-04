@@ -1,0 +1,155 @@
+/** Gate W5 verification suite: 5-format round-trip differential parity (`lite.lt`, `lite.json`, `lite.toml`, `lite.yaml`, `lite.xml`) for `ProjectConfig` and `WorkspaceConfig`, `lite config --export`/`--validate` CLI checks, and conflicting-manifest diagnostics. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+proj := import "lite/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+var passed := 0;
+var failed := 0;
+
+assertTrue := fn(name: String, cond: Bool, detail: String): Unit {
+    if cond {
+        passed += 1;
+    } else {
+        failed += 1;
+        io.errorLine("FAIL [" + name + "]: " + detail);
+    }
+};
+
+assertEq := fn(name: String, expected: String, actual: String): Unit {
+    assertTrue(name, expected == actual, "expected=" + expected + " actual=" + actual);
+};
+
+runGateW5 := fn(): Unit {
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    assertTrue("discover toolchain", tc.ok, tc.error);
+    if not tc.ok { io.exit(1); }
+
+    tmp := fs.makeTempDir("lite-gate-w5-");
+    assertTrue("makeTempDir", tmp.ok, tmp.error);
+    if not tmp.ok { io.exit(1); }
+    work := tmp.path;
+
+    /* 1. Rich ProjectConfig exported & reloaded identically across all 5 formats */
+    var mut refProj := proj.defineProject("polyglot-app", "1.4.2", .Tool, "src/app.lts");
+    refProj.srcDir = "src";
+    refProj.toolchain = "0.2.0";
+    refProj.preload = proj.preloadPath("./custom-preload.lt");
+    refProj.stdlib = proj.stdlibPath("./vendor/lib");
+    refProj.target = proj.TargetConfig { platform = "wasm", optLevel = "O2", outDir = "build" };
+    refProfs: List<proj.BuildProfile> = [
+        proj.BuildProfile { name = "debug", optLevel = "O0", sanitize = true, emitFormat = "readable" },
+        proj.BuildProfile { name = "release", optLevel = "O3", sanitize = false, emitFormat = "compact" }
+    ];
+    refProj.profiles = refProfs;
+    refDeps: List<proj.DependencySpec> = [
+        proj.DependencySpec { name = "mathx", path = "../mathx", version = "0.3.0" }
+    ];
+    refProj.dependencies = refDeps;
+    refProj.test = proj.TestConfig { dir = "spec", pattern = "*.test.lts", timeoutMs = 45000 };
+    refProj.format = proj.FormatConfig { indentWidth = 2, lineWidth = 88 };
+    refProjTasks: List<proj.TaskConfig> = [
+        proj.taskCommand("lint", "echo \"ok\" & check", "Run linter"),
+        proj.taskEntry("gen", "scripts/gen.lts", "Generate tables")
+    ];
+    refProj.tasks = refProjTasks;
+
+    expectedProjJson := proj.encodeProjectJson(refProj);
+    emptyWs := proj.defaultWorkspaceConfig();
+
+    fmts: List<String> = ["lt", "json", "toml", "yaml", "xml"];
+    exts: List<String> = ["lite.lt", "lite.json", "lite.toml", "lite.yaml", "lite.xml"];
+
+    var i := 0;
+    loop i < fmts.length() {
+        fmt := fmts[i];
+        ext := exts[i];
+        exp := proj.exportManifest(false, emptyWs, true, refProj, fmt);
+        assertTrue("export project " + fmt + ": " + exp.error, exp.ok, exp.error);
+        dir := path.join(work, "proj-" + fmt);
+        _mk := fs.makeDir(dir);
+        mPath := path.join(dir, ext);
+        _wr := fs.writeText(mPath, exp.text);
+        ctx := proj.discoverContext(dir, tc);
+        assertTrue("load project " + ext + ": " + ctx.error, ctx.ok and not ctx.isEphemeral, ctx.error);
+        if ctx.ok {
+            gotJson := proj.encodeProjectJson(ctx.project);
+            assertEq("ProjectConfig parity (" + ext + ")", expectedProjJson, gotJson);
+        }
+        i += 1;
+    }
+
+    /* 2. Rich WorkspaceConfig exported & reloaded identically across all 5 formats */
+    var mut refWs := proj.defineWorkspace("mega-ws", ["core", "cli", "web"]);
+    refWs.toolchain = "0.2.0";
+    refWs.preload = proj.preloadNone();
+    refWs.stdlib = proj.stdlibPath("./lib");
+    refWsTasks: List<proj.TaskConfig> = [
+        proj.taskCommand("ci", "lite test && lite docs --check", "Full CI"),
+        proj.taskEntry("bench", "tools/bench.lts", "Run benchmarks")
+    ];
+    refWs.tasks = refWsTasks;
+    expectedWsJson := proj.encodeWorkspaceJson(refWs);
+    emptyProj := proj.defaultProjectConfig();
+
+    i = 0;
+    loop i < fmts.length() {
+        fmt := fmts[i];
+        ext := exts[i];
+        exp := proj.exportManifest(true, refWs, false, emptyProj, fmt);
+        assertTrue("export workspace " + fmt + ": " + exp.error, exp.ok, exp.error);
+        dir := path.join(work, "ws-" + fmt);
+        _mk := fs.makeDir(dir);
+        mPath := path.join(dir, ext);
+        _wr := fs.writeText(mPath, exp.text);
+        ctx := proj.discoverContext(dir, tc);
+        assertTrue("load workspace " + ext + ": " + ctx.error, ctx.ok and ctx.hasWorkspace, ctx.error);
+        if ctx.ok {
+            gotJson := proj.encodeWorkspaceJson(ctx.workspace);
+            assertEq("WorkspaceConfig parity (" + ext + ")", expectedWsJson, gotJson);
+        }
+        i += 1;
+    }
+
+    /* 3. Conflicting manifests in the same directory produce clear diagnostics */
+    confPairs: List<String> = ["lite.toml|lite.yaml", "lite.json|lite.xml", "lite.lt|lite.toml"];
+    var ci := 0;
+    loop ci < confPairs.length() {
+        parts := confPairs[ci].split("|");
+        cDir := path.join(work, "conflict-" + ci.toText());
+        _mk := fs.makeDir(cDir);
+        _w1 := fs.writeText(path.join(cDir, parts[0]), "name = \"a\"\n");
+        _w2 := fs.writeText(path.join(cDir, parts[1]), "name: b\n");
+        cCtx := proj.discoverContext(cDir, tc);
+        assertTrue("conflict rejected (" + confPairs[ci] + ")", not cCtx.ok and cCtx.error.contains("conflicting manifests"), cCtx.error);
+        ci += 1;
+    }
+
+    /* 4. CLI `lite config --validate` and `lite config --export` across all 5 formats */
+    liteBin := path.join(tc.binDir, "lite");
+    emptyEnv: List<String> = [];
+    valRoot := proc.run(liteBin, ["config", "--validate"], tc.homeDir, emptyEnv, true, "");
+    assertTrue("lite config --validate root", valRoot.status == 0 and valRoot.stdout.contains("Valid manifest"), valRoot.stdout + " | " + valRoot.stderr);
+
+    loop fmts as fmt {
+        outF := path.join(work, "exported-root." + fmt);
+        expCmd := proc.run(liteBin, ["config", "--export", fmt, "-o", outF], tc.homeDir, emptyEnv, true, "");
+        assertTrue("lite config --export " + fmt, expCmd.status == 0 and fs.kind(outF) == fs.FILE_KIND_FILE, expCmd.stderr);
+        valExp := proc.run(liteBin, ["config", "--validate", "--file", outF], tc.homeDir, emptyEnv, true, "");
+        assertTrue("lite config --validate exported " + fmt, valExp.status == 0 and valExp.stdout.contains("Valid manifest"), valExp.stdout + " | " + valExp.stderr);
+    }
+
+    _rm := fs.remove(work);
+
+    io.outputLine("multi-format-manifests: " + passed.toText() + " passed, " + failed.toText() + " failed");
+    if failed > 0 { io.exit(1); }
+};
+
+runGateW5();
