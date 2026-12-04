@@ -7,7 +7,9 @@ Status: **Completed, 2026-12-04** (`Stages 0–4`, `Steps 0.1–4.2`, `Gates 0�
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
 > 2. **Completed (this plan):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (completed at `45662a11`).
 > 3. **Completed (inserted after `Gate 0`):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`v2` path/symbol flattening + `Lite*` code naming, freestanding zero-`libc` C11/WASM runtime, 16-byte SSO `lt_str` + SWAR + 256-entry cache, direct value-struct containers, `#intrinsic #protected` lifecycle interfaces, and canonical-op cleanups).
-> 4. **Active next:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
+> 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
+> 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5` (binary `.ltbc`/`.lmir`, 3-tier `litevm`/`liblitevm`, Playground Pipeline Inspector, persistent `lite-lsp`/VS Code, `-O3`, and living docs).
+> 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (uniform module propagation, parallel block-local imports, inline `module { ... }`, and parameterized `module<...> { ... }`).
 
 ---
 

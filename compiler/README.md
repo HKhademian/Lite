@@ -2,6 +2,17 @@
 
 > **v2 Compiler Internals:** For the current self-hosted v2 compiler pipeline (`lib/lite/compiler/`), see the [Compiler Internals & Pipeline Overview](lite://doc/compiler/internals) and stage guides: [LiteToken](lite://doc/compiler/internals/lite-token), [LiteAST](lite://doc/compiler/internals/lite-ast), [LiteDecl](lite://doc/compiler/internals/lite-decl), [LiteCheck](lite://doc/compiler/internals/lite-check), [LiteMIR](lite://doc/compiler/internals/lite-mir), and [Backends](lite://doc/compiler/internals/backends).
 
+## Compiler & language execution plans
+
+| Order | Plan | Stage / Step IDs | Status |
+|---|---|---|---|
+| 1 | [WASM, Freestanding Runtime, LiteMIR & LiteVM Plan](lite://repo/compiler/wasm-mir-plan.md) | `Steps 0–5` | Completed |
+| 2 | [LiteMIR Hardening, Code Quality & Internals Docs Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) | `Stages 0–4` (`0.1–4.2`) | Completed |
+| 3 | [Freestanding Runtime, SSO String & Native Container Plan](lite://repo/compiler/freestanding-runtime-plan.md) | `Stages R0–R4` (`R0.1–R4.2`) | Completed |
+| 4 | [Workspace, Project Config, Toolchain & Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) | `Stages W1–W5` (`W1.1–W5.2`) | Completed |
+| 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) | `Stages V1–V5` (`V1.1–V5.2`) | Active Next |
+| 6 | [Inline Modules, Parameterized Modules & Block-Scoped Imports Plan](lite://repo/compiler/inline-and-parameterized-modules-plan.md) | `Stages M0–M5` (`M0.1–M5.2`) | Queued Next |
+
 This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
 
 Public `./bin/lite run` compiles to a temporary artifact and executes it through `entry.ts` (or a native binary when `--target c` is selected); `./bin/lite build` builds a native binary or standalone HTML5 app; `./bin/lite-compile-c` emits standalone C11; and `./bin/lite-compile-ts` emits TypeScript. Every language feature, stdlib builtin, verification case, sample, and showcase supports **both `ts` and `c`** and passes both targets in `./bin/lite verify` and `./bin/lite test`.

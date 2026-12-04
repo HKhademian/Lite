@@ -5,9 +5,11 @@ Status: **Completed (`Gates R0–R4` passed, 2026-12-03 — see [`2026-12-03-fre
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
-> 2. **Active (`Stage 0` in progress):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stage 0` (`0.1–0.6`, `Gate 0`), then `Stages 1–4` (`1.1–4.2`, `Gates 1–4`).
-> 3. **Inserted after `Gate 0` (this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R0–R4`**, **`Steps R0.1–R4.2`**, **`Gates R0–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
-> 4. **Post-Hardening:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
+> 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stage 0` (`0.1–0.6`, `Gate 0`), then `Stages 1–4` (`1.1–4.2`, `Gates 1–4`).
+> 3. **Completed (inserted after `Gate 0`, this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R0–R4`**, **`Steps R0.1–R4.2`**, **`Gates R0–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
+> 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
+> 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5`.
+> 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5`.
 
 Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md#execution-reporting--plan-deviation-protocol) and land each step in atomic commit order (`R0.1 -> R0.2 -> R1.1 -> R1.2 -> R1.3 -> R1.4 -> R2.1 -> R2.2 -> R2.3 -> R3.1 -> R3.2 -> R4.1 -> R4.2`).
 
