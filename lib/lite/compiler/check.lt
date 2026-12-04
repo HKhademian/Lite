@@ -776,7 +776,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
         if d.isVar or d.isUninit or (d.kind == ast.DeclKind.Context and d.isMut) { mut sess.declIsVarKeys.add(dkKey); }
         if d.isMut { mut sess.declIsMutKeys.add(dkKey); }
         if d.kind == ast.DeclKind.Interface and d.name =!= "" {
-            if declHasAttr(m, d, "intrinsic") and declHasAttr(m, d, "protected") {
+            if declHasAttr(m, d, ast.ATTR_INTRINSIC) and declHasAttr(m, d, ast.ATTR_PROTECTED) {
                 mut sess.intrinsicProtectedIfaces.add(d.name);
             } else if declHasAttr(m, d, "protected") {
                 mut sess.protectedIfacesOwnerMod.set(d.name, modPath);
@@ -786,7 +786,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                 ifld := m.fields[d.fieldStart + ifi];
                 if ifld.name =!= "" {
                     mKey := d.name + "::" + ifld.name;
-                    if fieldHasAttr(m, ifld, "intrinsic") and fieldHasAttr(m, ifld, "protected") {
+                    if fieldHasAttr(m, ifld, ast.ATTR_INTRINSIC) and fieldHasAttr(m, ifld, ast.ATTR_PROTECTED) {
                         if not sess.ifaceIntrinsicProtectedMethods.contains(mKey) {
                             mut sess.ifaceIntrinsicProtectedMethods.pushBack(mKey);
                         }
@@ -1506,9 +1506,9 @@ checkDeclProtectedAccess := fn(sess: mut CheckSession, callerMod: String, target
     if td.kind == ast.DeclKind.Interface or td.kind == ast.DeclKind.Record or td.kind == ast.DeclKind.Enum or td.kind == ast.DeclKind.Distinct or td.kind == ast.DeclKind.Alias {
         return true;
     }
-    isProt := declHasAttr(tm, td, "protected");
+    isProt := declHasAttr(tm, td, ast.ATTR_PROTECTED);
     if not isProt { return true; }
-    isInt := declHasAttr(tm, td, "intrinsic");
+    isInt := declHasAttr(tm, td, ast.ATTR_INTRINSIC);
     if isInt {
         setError(mut sess, callerMod, loc.line, loc.column, "cannot call #intrinsic #protected " + displayName + " directly");
         return false;
@@ -2164,13 +2164,13 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         return TY_ERROR;
     }
 
-    if declHasAttr(m, d, "host") {
+    if declHasAttr(m, d, ast.ATTR_HOST) {
         setError(mut sess, modPath, loc.line, loc.column, "#host has been retired; use #intrinsic (stdlib) or #extern (host bindings)");
         return TY_ERROR;
     }
 
-    if declHasAttr(m, d, "intrinsic") {
-        if declHasAttr(m, d, "protected") {
+    if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
+        if declHasAttr(m, d, ast.ATTR_PROTECTED) {
             if not isTrustedStdlibCaller(sess, modPath) {
                 setError(mut sess, modPath, loc.line, loc.column, "#intrinsic #protected is restricted to trusted stdlib modules");
                 return TY_ERROR;

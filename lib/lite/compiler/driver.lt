@@ -61,6 +61,33 @@ parsePkgMapping := fn(spec: String): (ok: Bool, name: String, dir: String) {
     (ok = true, name = spec.slice(0, eq).trim(), dir = spec.slice(eq + 1, spec.length()).trim())
 };
 
+/** Supported `--emit` output formats for the standalone compiler driver. */
+pub EmitFormat := enum {
+    Wasm;
+    Wat;
+    C;
+    H;
+    Lti;
+    Wit;
+    Pkg;
+    Lvm;
+    Unknown;
+};
+
+parseEmitFormat := fn(raw: String): EmitFormat {
+    match raw {
+        "wasm" { .Wasm }
+        "wat" { .Wat }
+        "c" { .C }
+        "h" { .H }
+        "lti" { .Lti }
+        "wit" { .Wit }
+        "pkg" { .Pkg }
+        "lvm" or "litevm" { .Lvm }
+        _ { .Unknown }
+    }
+};
+
 /** Parses explicit CLI flags (or `LITE_*` env vars) and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     mut args := rawArgs;
@@ -78,8 +105,8 @@ pub run := fn(rawArgs: List<String>): Unit {
     var entryArg := "";
     var targetProfile := "";
     var runLvm := false;
-    var lvmFn := "$main";
-    var lvmGas := 0;
+    var lvmFn := lmir.ENTRY_MAIN;
+    var lvmGas: litevm.GasBudget = 0;
     var evalExpr := "";
     var validateLmirFlag := false;
     var dumpLmirFlag := false;
@@ -306,6 +333,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         check.setVirtualFile(mut sess, target, srcText);
     }
 
+    emitFmt := parseEmitFormat(emitMode);
     useWasmProf := if targetProfile == "native64" {
         false
     } else if targetProfile == "wasm32" {
@@ -313,7 +341,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else if runLvm {
         false
     } else {
-        emitMode == "wasm" or emitMode == "wat" or emitMode == "wit" or emitMode == "pkg"
+        emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg
     };
     prof := if useWasmProf { lower.wasm32Profile() } else { lower.native64Profile() };
     lm := lower.lowerProject(mut sess, target, prof, true);
@@ -349,8 +377,8 @@ pub run := fn(rawArgs: List<String>): Unit {
             io.errorLine(prog.error);
             io.exit(2);
         }
-        var effFn := if lvmFn == "_start" { "$main" } else { lvmFn };
-        if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
+        var effFn := if lvmFn == "_start" { lmir.ENTRY_MAIN } else { lvmFn };
+        if effFn == lmir.ENTRY_MAIN and not prog.fnIdxByName.has(lmir.ENTRY_MAIN) and prog.fnIdxByName.has("main") {
             effFn = "main";
         }
         res := litevm.runLvm(prog, effFn, [], lvmGas, []);
@@ -367,80 +395,76 @@ pub run := fn(rawArgs: List<String>): Unit {
         return;
     }
 
-    if emitMode == "wasm" {
-        wRes := emitWasm.emitWasm(lm);
-        if not wRes.ok {
-            io.errorLine(wRes.error);
+    match emitFmt {
+        .Wasm {
+            wRes := emitWasm.emitWasm(lm);
+            if not wRes.ok {
+                io.errorLine(wRes.error);
+                io.exit(2);
+            }
+            if outFile == "" {
+                io.errorLine("lite: --emit=wasm requires -o / --out <path>");
+                io.exit(2);
+            }
+            wr := fs.writeBytes(outFile, wRes.bytes);
+            if not wr.ok {
+                io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
+                io.exit(1);
+            }
+            return;
+        }
+        .Wat {
+            writeTextOutput(outFile, emitWasm.emitWat(lm));
+            return;
+        }
+        .C {
+            cRes := emitC.emitC(lm, false);
+            if not cRes.ok {
+                io.errorLine(cRes.error);
+                io.exit(2);
+            }
+            writeTextOutput(outFile, cRes.code);
+            return;
+        }
+        .H {
+            writeTextOutput(outFile, emitC.emitCHeader(lm));
+            return;
+        }
+        .Lti {
+            writeTextOutput(outFile, pkg.emitLtiHeader(lm));
+            return;
+        }
+        .Wit {
+            writeTextOutput(outFile, pkg.emitWitHeader(lm));
+            return;
+        }
+        .Pkg {
+            outDir := if outFile =!= "" { outFile } else { "." };
+            pkgNm := path.stem(target);
+            p1 := pkg.buildLmirPackage(lm, outDir, pkgNm);
+            if not p1.ok {
+                io.errorLine("lite: " + p1.error);
+                io.exit(1);
+            }
+            p2 := pkg.buildWasmLibrary(lm, outDir, pkgNm);
+            if not p2.ok {
+                io.errorLine("lite: " + p2.error);
+                io.exit(1);
+            }
+            return;
+        }
+        .Lvm {
+            prog := litevm.compileLmirToLvm(lm);
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
+            writeTextOutput(outFile, litevm.serializeLvm(prog));
+            return;
+        }
+        .Unknown {
+            io.errorLine("lite: unsupported --emit format " + emitMode);
             io.exit(2);
         }
-        if outFile == "" {
-            io.errorLine("lite: --emit=wasm requires -o / --out <path>");
-            io.exit(2);
-        }
-        wr := fs.writeBytes(outFile, wRes.bytes);
-        if not wr.ok {
-            io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
-            io.exit(1);
-        }
-        return;
     }
-
-    if emitMode == "wat" {
-        writeTextOutput(outFile, emitWasm.emitWat(lm));
-        return;
-    }
-
-    if emitMode == "c" {
-        cRes := emitC.emitC(lm, false);
-        if not cRes.ok {
-            io.errorLine(cRes.error);
-            io.exit(2);
-        }
-        writeTextOutput(outFile, cRes.code);
-        return;
-    }
-
-    if emitMode == "h" {
-        writeTextOutput(outFile, emitC.emitCHeader(lm));
-        return;
-    }
-
-    if emitMode == "lti" {
-        writeTextOutput(outFile, pkg.emitLtiHeader(lm));
-        return;
-    }
-
-    if emitMode == "wit" {
-        writeTextOutput(outFile, pkg.emitWitHeader(lm));
-        return;
-    }
-
-    if emitMode == "pkg" {
-        outDir := if outFile =!= "" { outFile } else { "." };
-        pkgNm := path.stem(target);
-        p1 := pkg.buildLmirPackage(lm, outDir, pkgNm);
-        if not p1.ok {
-            io.errorLine("lite: " + p1.error);
-            io.exit(1);
-        }
-        p2 := pkg.buildWasmLibrary(lm, outDir, pkgNm);
-        if not p2.ok {
-            io.errorLine("lite: " + p2.error);
-            io.exit(1);
-        }
-        return;
-    }
-
-    if emitMode == "lvm" or emitMode == "litevm" {
-        prog := litevm.compileLmirToLvm(lm);
-        if not prog.ok {
-            io.errorLine(prog.error);
-            io.exit(2);
-        }
-        writeTextOutput(outFile, litevm.serializeLvm(prog));
-        return;
-    }
-
-    io.errorLine("lite: unsupported --emit format " + emitMode);
-    io.exit(2);
 };

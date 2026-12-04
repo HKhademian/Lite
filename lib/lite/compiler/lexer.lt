@@ -15,14 +15,18 @@ pub TokenId := alias Int;
 pub NO_TOKEN_ID: TokenId = -1;
 pub isValidTokenId := fn(id: TokenId): Bool { id >= 0 };
 
-/** Byte/codepoint source offset (`alias Int` stepping stone). */
+/** Byte/codepoint source offset. */
 pub ByteOffset := alias Int;
+/** 1-based source line number. */
+pub LineNumber := alias Int;
+/** 1-based source column number. */
+pub ColumnNumber := alias Int;
 
 /** 1-based source position paired with 0-based byte offset. */
 pub SourcePos := record {
     offset: ByteOffset;
-    line: Int;
-    column: Int;
+    line: LineNumber;
+    column: ColumnNumber;
 };
 
 /** Half-open source range from `start` to `end`. */
@@ -35,7 +39,7 @@ pub zeroSourcePos := fn(): SourcePos {
     SourcePos { offset = 0, line = 0, column = 0 }
 };
 
-pub makeSourcePos := fn(offset: ByteOffset, line: Int, column: Int): SourcePos {
+pub makeSourcePos := fn(offset: ByteOffset, line: LineNumber, column: ColumnNumber): SourcePos {
     SourcePos { =offset, =line, =column }
 };
 

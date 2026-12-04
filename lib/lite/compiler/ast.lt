@@ -20,6 +20,17 @@ pub NO_AST_DECL_ID: AstDeclId = -1;
 
 pub isValidAstId := fn(id: Int): Bool { id >= 0 };
 
+/** Canonical compile-time `#attr` names shared across parser, checker, lowerer, and docgen. */
+pub ATTR_INTRINSIC := "intrinsic";
+pub ATTR_EXTERN := "extern";
+pub ATTR_EXPORT := "export";
+pub ATTR_PACKED := "packed";
+pub ATTR_ALIGN := "align";
+pub ATTR_PROTECTED := "protected";
+pub ATTR_NO_NICHE := "no_niche";
+pub ATTR_INLINE := "inline";
+pub ATTR_HOST := "host";
+
 /** Type syntax node discriminator. */
 pub TypeKind := enum {
     Name;

@@ -21,7 +21,13 @@ pub LmirStmtId := alias Int;
 pub LmirBlockId := alias Int;
 pub LmirLocalId := alias Int;
 pub LmirFnId := alias Int;
+pub BitSize := alias Int;
+pub ByteSize := alias Int;
+pub ByteAlign := alias Int;
 pub LiteMIRModule := alias LmirModule;
+
+/** Canonical synthetic top-level script entry function name. */
+pub ENTRY_MAIN := "$main";
 
 pub NO_LMIR_TYPE_ID: LmirTypeId = -1;
 pub SET_KEY_SENTINEL: LmirTypeId = -2;
@@ -62,11 +68,11 @@ pub LmirTypeKind := enum {
 pub LmirType := record {
     kind: LmirTypeKind;
     name: String;
-    bitSize: Int;
-    byteSize: Int;
-    byteAlign: Int;
+    bitSize: BitSize;
+    byteSize: ByteSize;
+    byteAlign: ByteAlign;
     isPacked: Bool;
-    explicitAlign: Int;
+    explicitAlign: ByteAlign;
     noNiche: Bool;
     hasNiche: Bool;
     nicheTagBits: Int;

@@ -21,6 +21,7 @@ pub LvmPc := alias Int;
 pub LvmSlot := alias Int;
 pub LvmFnId := alias Int;
 pub LvmObjId := alias Int;
+pub GasBudget := alias Int;
 
 pub NO_LVM_PC: LvmPc = -1;
 pub NO_LVM_FN_ID: LvmFnId = -1;
@@ -2504,7 +2505,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
 };
 
 /** Executes `prog` from `entryFn(args)` respecting optional `gasLimit` (`0` = unlimited) and debugger `breakpoints`. */
-pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: Int, breakpoints: Set<Int>): LvmRunResult {
+pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, breakpoints: Set<Int>): LvmRunResult {
     var mut vm := initLvmState(prog, entryFn, args);
     if vm.halted {
         return LvmRunResult {

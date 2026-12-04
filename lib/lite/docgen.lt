@@ -285,7 +285,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
             sig = normalizeSignature(source.slice(headStartOff, stopOff)) + (if stoppedAt == ";" { ";" } else { "" });
         }
 
-        isHost := declHasAttr(m, d, "extern") or declHasAttr(m, d, "intrinsic") or (kind == "fn" and stoppedAt == ";");
+        isHost := declHasAttr(m, d, ast.ATTR_EXTERN) or declHasAttr(m, d, ast.ATTR_INTRINSIC) or (kind == "fn" and stoppedAt == ";");
         functionKind := if kind =!= "fn" { "" }
         else if d.ownerType == "" { "module" }
         else if firstParamIsSelf(m, d, tokens, firstParenTok) { "instance" }
