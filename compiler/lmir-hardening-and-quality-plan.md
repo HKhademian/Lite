@@ -10,6 +10,7 @@ Status: **Completed, 2026-12-04** (`Stages 0–4`, `Steps 0.1–4.2`, `Gates 0�
 > 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
 > 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5` (binary `.ltbc`/`.lmir`, 3-tier `litevm`/`liblitevm`, Playground Pipeline Inspector, persistent `lite-lsp`/VS Code, `-O3`, and living docs).
 > 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (uniform module propagation, parallel block-local imports, inline `module { ... }`, and parameterized `module<...> { ... }`).
+> 7. **Queued Next:** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — `Stages C0–C7`, `Steps C0.1–C7.3`, `Gates C0–C7` (explicit FSMs, stackless LiteMIR resumables, `Drop` unrolling, `[no-suspend]` elision, streams, and cooperative concurrency; `Stage C1` is independent).
 
 ---
 

@@ -10,6 +10,7 @@ Status: **Completed, 2026-12-04 (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W
 > 4. **Completed (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*).
 > 5. **Active Next — Portable VM, Inspector & DX Track:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5` (`V` prefix = *VM, Visual Inspector & DX*).
 > 6. **Queued Next — Language Module Feature Track:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` prefix = *Modules*).
+> 7. **Queued Next — Control, Resumables & Concurrency Track:** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — `Stages C0–C7`, `Steps C0.1–C7.3`, `Gates C0–C7` (`C` prefix = *Control State Machines, Coroutines & Concurrency*; `Stage C1` is independent).
 
 Its goal is to turn Lite from a repo-bound self-contained tree into a **standalone, user-facing developer toolchain** with first-class **Workspaces**, **Projects**, **format-agnostic Config**, **Library-First SDKs**, and a **single user-facing `lite` orchestrator/router** backed by focused single-purpose leaf tools.
 

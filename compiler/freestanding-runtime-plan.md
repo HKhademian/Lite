@@ -10,6 +10,7 @@ Status: **Completed (`Gates R0–R4` passed, 2026-12-03 — see [`2026-12-03-fre
 > 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
 > 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5`.
 > 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5`.
+> 7. **Queued Next:** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — `Stages C0–C7`, `Steps C0.1–C7.3`, `Gates C0–C7` (`Stage C1` is independent).
 
 Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md#execution-reporting--plan-deviation-protocol) and land each step in atomic commit order (`R0.1 -> R0.2 -> R1.1 -> R1.2 -> R1.3 -> R1.4 -> R2.1 -> R2.2 -> R2.3 -> R3.1 -> R3.2 -> R4.1 -> R4.2`).
 

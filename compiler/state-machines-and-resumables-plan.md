@@ -12,7 +12,11 @@ Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queue
 > 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` = *Modules*).
 > 7. **Queued Next — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — **`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`** (`C` = *Control State Machines, Coroutines & Concurrency*).
 >
-> **Independent Fast-Start (`Stage C1`):** `Stage C1` (Layer 0 pure-Lite FSM, `Step<Y, R>`, `CancelScope`/`CancelToken`, `State<T>`, `Channel<T>`, `Semaphore`, `Mutex<T>`, `Atomic<T>`) requires **zero compiler syntax or IR changes** and can be developed and verified immediately on today's shipped compiler. `Stages C2–C5` lower resumables purely in `LiteCheck` + `LiteMIR` with **zero changes to `emit-c.lt`, `emit-wasm.lt`, TS, or `lvm.lt`**. `Stages C6` (declarative `machine` syntax sugar) and `C7` (multi-core parallelism & memory ordering) are explicitly deferred future horizons designed to plug in without breaking V1 contracts.
+> **Independent Fast-Start (`Stage C1`) & Cross-Track Synergy (`V1–V5` -> `M0–M5` -> `C0–C5`):**
+> - `Stage C1` (Layer 0 pure-Lite FSM, `Step<Y, R>`, `CancelScope`/`CancelToken`, `State<T>`, `Channel<T>`, `Semaphore`, `Mutex<T>`, `Atomic<T>`) requires **zero compiler syntax or IR changes** and can be developed and verified immediately on today's shipped compiler.
+> - Running [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) (`V1–V5`) first equips `C1–C5` with `liblitevm` host-callback embedding (`Stage V2`, powering `C4.3`'s deterministic virtual-clock LiteVM driver), live `LiteMIR` / `LiteVM` browser inspection (`Stage V3`, inspecting synthesized coroutine frames and `[no-suspend]` elision), and upgraded persistent `lite-lsp` + `maxHeavy` test pooling (`Stage V4`).
+> - Running [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) (`M0–M5`) before `C2–C5` ensures inline/parameterized modules erase to flat LiteMIR cleanly ahead of `lower-coro.lt` (`Stage C3.2`).
+> - `Stages C2–C5` lower resumables purely in `LiteCheck` + `LiteMIR` with **zero changes to `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`**. `Stages C6` (declarative `machine` syntax sugar) and `C7` (multi-core parallelism & memory ordering) are explicitly deferred future horizons designed to plug in without breaking V1 contracts.
 
 Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md#execution-reporting--plan-deviation-protocol), Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), and the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes). Every syntax addition in `Stages C2+` requires explicit owner approval before compiler implementation.
 
@@ -59,7 +63,7 @@ flowchart TB
    - Reserve `$state = 0` for **Exhausted / Done**; freshly constructed frames initialize `$state = 1` (Ready). All-zero storage is always valid, safe to `.resume()` (returns zero/done) and safe to `Drop` (no-op).
 6. **Zero Backend Emitter Complexity:**
    - Monomorphization, borrow-across-yield checking, transparent HOF expansion, and state-machine lowering complete **before** backend emission.
-   - The LiteMIR pass emits only existing structured LiteMIR (`Record`, `Enum`, `Loop`, `If`, `Return`, `Drop` conformance)—**`emit-c.lt`, `emit-wasm.lt`, TS, and `lvm.lt` require 0 lines of coroutine/state-machine support.**
+   - The LiteMIR pass emits only existing structured LiteMIR (`Record`, `Enum`, `Loop`, `If`, `Return`, `Drop` conformance)—**`emit-c.lt`, `emit-wasm.lt`, and `lvm.lt` require 0 lines of coroutine/state-machine support.**
 7. **Anti-Coloring Architecture (No JS-Style Coloring Cancer):**
    - **Pure/sync functions stay 100% plain `fn`**, zero frame overhead.
    - **Fixed-point `[no-suspend]` pass** in [`opt.lt`](lite://repo/lib/lite/compiler/opt.lt) (exact mirror of `propagateNoPanicFixedPoint`): any specialized/monomorphic call path with no reachable `yield` strips the state machine completely (0% overhead).
@@ -73,8 +77,8 @@ flowchart TB
    - **Unified `loop` consumption:** `loop gen as x { ... } then { .result }` and `loop flow as x { ... }` (zero `for await` keyword).
    - **Overloaded pure combinators:** `join(a, b, c)` (fixed-arity tuple, stack-allocated) + `join(tasks)` (dynamic `List`, runs N tasks concurrently on 1 thread), `race(a, b)` (auto-`Drop` cancels loser), `sleep(...)`.
    - **Scoped `do` guard header candidate:** `do _ := sem.acquire().await { ... }` (tracked alongside [`docs/deferred-cleanup-and-resources.md`](lite://repo/docs/deferred-cleanup-and-resources.md)).
-9. **Single-Thread First (All 4 Targets), Multi-Core Ready (Stage 2):**
-   - Stage 1 runs cooperatively on 1 thread across **C11, Direct `.wasm`, TypeScript, and LiteVM**—zero hardware data races, zero atomic tax.
+9. **Single-Thread First (All 3 Backends), Multi-Core Ready (Stage 2):**
+   - Stage 1 runs cooperatively on 1 thread across **C11, Direct `.wasm`, and LiteVM**—zero hardware data races, zero atomic tax.
    - `Semaphore`, `Mutex<T>`, `Atomic<T>`, and `State<T>.transact` are **genuinely useful today** on a single-threaded event loop (rate-limiting N fetches, guarding critical sections across `.await`, atomic state batches) and keep the exact API needed to upgrade seamlessly to OS threads + `<stdatomic.h>` in `Stage C7`.
 
 ---
@@ -93,7 +97,18 @@ flowchart LR
 ```
 
 Atomic commit ordering across the V1 track:
-`C0.1 -> C0.2 -> C1.1 -> C1.2 -> C1.3 -> C1.4 -> C2.1 -> C2.2 -> C2.3 -> C2.4 -> C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5 -> C4.1 -> C4.2 -> C4.3 -> C4.4 -> C5.1 -> C5.2 -> C5.3`
+`C0.1 -> C0.2 -> [Gate C0] -> C1.1 -> C1.2 -> C1.3 -> C1.4 -> [Gate C1] -> C2.1 -> C2.2 -> C2.3 -> C2.4 -> [Gate C2] -> C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5 -> [Gate C3] -> C4.1 -> C4.2 -> C4.3 -> C4.4 -> [Gate C4] -> C5.1 -> C5.2 -> C5.3 -> [Gate C5]`
+
+### Compiler & Stdlib Touch Map
+
+| Stage | Primary Owning Files | Key Deliverables |
+|---|---|---|
+| **Stage C0** | [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md), [`research/investigations/TOPICS.md`](lite://repo/research/investigations/TOPICS.md) | Locked V1 contracts, anti-coloring rules, syntax consent boundary, test matrix |
+| **Stage C1** | `lib/core/{coro,cancel,machine,state,channel,sync,executor}.lt`, `lib/tests/core-{machine,streams-sync}.test.lts` | Pure-Lite FSM, `Step<Y, R>`, `CancelScope`, `State<T>`, `Channel<T>`, `Semaphore`/`Mutex`/`Atomic`, `SingleThreadExecutor` |
+| **Stage C2** | [`lexer.lt`](lite://repo/lib/lite/compiler/lexer.lt), [`ast.lt`](lite://repo/lib/lite/compiler/ast.lt), [`parser.lt`](lite://repo/lib/lite/compiler/parser.lt), [`check.lt`](lite://repo/lib/lite/compiler/check.lt) | `yield`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`, borrow-across-yield rejection (no `Pin`), transparent inline HOFs |
+| **Stage C3** | [`lower-call.lt`](lite://repo/lib/lite/compiler/lower-call.lt), `lib/lite/compiler/lower-coro.lt`, [`opt.lt`](lite://repo/lib/lite/compiler/opt.lt), [`validate.lt`](lite://repo/lib/lite/compiler/validate.lt) | HOF expansion, frame `Record` synthesis, structured `resume`, `impl Frame as Drop`, `[no-suspend]` fixed-point pass (**0 emitter edits**) |
+| **Stage C4** | `lib/core/{task,flow,host-io}.lt`, [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts), `lib/lite/vm/embed.lt` (`Stage V2`) | Overloaded `join`/`race`, cold `Flow<T>`, bidirectional JS/WASM, C11, and LiteVM host bridges |
+| **Stage C5** | [`formatter.lt`](lite://repo/lib/lite/formatter.lt), [`docgen.lt`](lite://repo/lib/lite/docgen.lt), [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt), [`site/highlight.ts`](lite://repo/site/highlight.ts), `editors/vscode/`, `language/verifications/` | Formatter/docgen/LSP/highlighter parity, official verifications, docs, 3-gen seed promotion |
 
 ---
 
@@ -129,7 +144,7 @@ Establish the exact specification, anti-coloring guarantees, and test-aspect mat
 
 ### Stage C1 — Layer 0 Pure-Lite Stdlib Foundation (Zero Compiler Changes)
 
-Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**, **`CancelScope`/`CancelToken`**, **Hot `State<T>` & `Channel<T>`**, and **single-thread-real sync primitives** in pure Lite (`C1.1 -> C1.2 -> C1.3 -> C1.4`). Validates real-world ergonomics across TS, C11, Direct `.wasm`, and LiteVM before adding a single parser token.
+Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**, **`CancelScope`/`CancelToken`**, **Hot `State<T>` & `Channel<T>`**, and **single-thread-real sync primitives** in pure Lite (`C1.1 -> C1.2 -> C1.3 -> C1.4`). Validates real-world ergonomics across **C11, Direct `.wasm`, and LiteVM** before adding a single parser token.
 
 #### Step C1.1 — Core Protocol & Structured Cancellation (`lib/core/coro.lt`, `lib/core/cancel.lt`)
 - Implement `lib/core/coro.lt`:
@@ -167,7 +182,7 @@ Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**
 - Add comprehensive unit tests (`lib/tests/core-machine.test.lts`, `lib/tests/core-streams-sync.test.lts`) covering every C1 aspect from `Step C0.2`.
 
 #### Gate C1
-- All Layer 0 modules and tests pass identically across **TS**, **C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`**, and **LiteVM**.
+- All Layer 0 modules and tests pass identically across **C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`**, and **LiteVM**.
 - `./bin/lite test --full` passes 100% with zero compiler changes.
 
 ---
@@ -215,7 +230,7 @@ Add minimal, return-type-driven resumable syntax and static safety checks in `Li
 
 ### Stage C3 — LiteMIR State-Machine Lowering, `Drop` Unrolling & `[no-suspend]` Optimization
 
-Lower every resumable function and block into ordinary, monomorphic, structured LiteMIR (`C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5`). **Zero lines changed in `emit-c.lt`, `emit-wasm.lt`, TS emitter, or `lvm.lt`.**
+Lower every resumable function and block into ordinary, monomorphic, structured LiteMIR (`C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5`). **Zero lines changed in `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.**
 
 #### Step C3.1 — Pre-Lowering Transparent HOF Expansion (`lower-call.lt`)
 - Expand transparent/color-polymorphic HOF calls into their enclosing block *before* state-machine lowering runs, substituting callback bodies inline so `yield`/`.await` inside a callback becomes a direct suspension point of the enclosing resumable.
@@ -246,16 +261,16 @@ Lower every resumable function and block into ordinary, monomorphic, structured 
     3. Drop every live local field whose `$alive_*` guard is set (or statically proven initialized).
   - Set `self.$state = 0`.
 
-#### Step C3.5 — Fixed-Point `[no-suspend]` Optimization & 4-Backend Parity (`opt.lt`, `validate.lt`)
+#### Step C3.5 — Fixed-Point `[no-suspend]` Optimization & 3-Backend Parity (`opt.lt`, `validate.lt`)
 - Add `propagateNoSuspendFixedPoint` in [`opt.lt`](lite://repo/lib/lite/compiler/opt.lt) (mirroring `propagateNoPanicFixedPoint`):
   - Mark functions/specializations with zero reachable suspension points as `[no-suspend]`.
-  - Strip unnecessary state-machine scaffolding on proven non-suspending specialized paths and expose `[no-suspend]` in `--dump-lmir`.
+  - Strip unnecessary state-machine scaffolding on proven non-suspending specialized paths and expose `[no-suspend]` in `--dump-lmir` (and the `Stage V3` Playground Pipeline Inspector from [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md)).
 - Add structural invariant checks in [`validate.lt`](lite://repo/lib/lite/compiler/validate.lt) verifying frame `$state` consistency, valid `Drop` conformance, and zero residual raw `yield` nodes after lowering.
-- Run a comprehensive 4-backend differential test suite (**C11 `-std=c11 -Wall -Wextra -Werror`**, **Direct `.wasm`**, **TS**, and **LiteVM**).
+- Run a comprehensive 3-backend differential test suite (**C11 `-std=c11 -Wall -Wextra -Werror`**, **Direct `.wasm`**, and **LiteVM**).
 
 #### Gate C3
-- **0 lines of coroutine/state-machine logic** added to `emit-c.lt`, `emit-wasm.lt`, TS emitter, or `lvm.lt`.
-- All Stage C3 positive, nested-unrolling, zero-init, transparent-HOF, and `[no-suspend]` tests pass identically across **C11, Direct `.wasm`, TS, and LiteVM**.
+- **0 lines of coroutine/state-machine logic** added to `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.
+- All Stage C3 positive, nested-unrolling, zero-init, transparent-HOF, and `[no-suspend]` tests pass identically across **C11, Direct `.wasm`, and LiteVM**.
 - `./bin/lite test --full`, `./bin/lite corpus-parity`, and `./bin/lite bootstrap verify` pass.
 
 ---
@@ -282,9 +297,9 @@ Build the user-facing concurrency library, lazy `Flow<T>` pipeline, and bidirect
 - Define the standard host request/response enum contract (`HostOut` / `HostIn` in `lib/core/host-io.lt`):
   - **Host → Lite (Game / UI Main Loop):** Export `create` / `resume(handle, HostIn.Tick(dt))` / `drop(handle)` so browser `requestAnimationFrame(dt)` or a C11 SDL/tick loop drives Lite coroutines frame-by-frame with zero main-thread blocking.
   - **Lite → Host (`extern fetch`, timers, sockets):**
-    - **JS / Direct `.wasm` / TS host (~15-line trampoline):** Receives `Step.Yielded(HostOut.Fetch(reqId, url))`, fires native non-blocking `fetch(url)` (with an `AbortController` wired to `HostOut.Cancel(reqId)` from Lite's `Drop`!), and calls `lite_resume(handle, HostIn.FetchDone(reqId, bytes))` when the Promise settles. **Zero Asyncify. Zero main-thread blocking.**
+    - **JS / Direct `.wasm` host (~15-line trampoline):** Receives `Step.Yielded(HostOut.Fetch(reqId, url))`, fires native non-blocking `fetch(url)` (with an `AbortController` wired to `HostOut.Cancel(reqId)` from Lite's `Drop`!), and calls `lite_resume(handle, HostIn.FetchDone(reqId, bytes))` when the Promise settles. **Zero Asyncify. Zero main-thread blocking.**
     - **C11 native driver:** Non-blocking `poll`/`kqueue`/`epoll` event loop + `runSync(task)` local synchronous driver so C11 CLI/sync callers can consume a `Task`/`Flow` locally with zero upward coloring.
-    - **LiteVM driver:** Deterministic virtual-clock + mock-host driver supporting `--lvm-gas` for instant, flake-free testing of timeouts, races, and retries.
+    - **LiteVM driver:** Deterministic virtual-clock + mock-host driver (building on `Stage V2`'s `liblitevm` host-hook registration and `--lvm-gas` from [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md)) for instant, flake-free testing of timeouts, races, and retries.
 
 #### Step C4.4 — End-to-End Integration & Stress Suite
 - Add end-to-end tests covering:
@@ -295,7 +310,7 @@ Build the user-facing concurrency library, lazy `Flow<T>` pipeline, and bidirect
   - Cold `Flow` `.take(3)` early cancellation + hot `Channel`/`State` fan-out.
 
 #### Gate C4
-- All Stage C4 integration and deterministic LiteVM tests pass across **C11, Direct `.wasm`, TS, and LiteVM**.
+- All Stage C4 integration and deterministic LiteVM tests pass across **C11, Direct `.wasm`, and LiteVM**.
 - Zero memory/handle leaks verified under repeated cancellation and stress loops.
 
 ---
@@ -339,16 +354,16 @@ Bring every repository consumer up to first-class parity and promote the verifie
   - Exhaustiveness checking across `(State, Event)` pairs (or explicit unhandled-event policy: ignore vs. return `InvalidTransition` via `T ! E`).
 
 #### Step C6.3 — AST-Driven State-Diagram Export & Playground Codegen
-- Expose `--dump-fsm` (Mermaid / GraphViz DOT) from the AST and wire live interactive FSM visualization + standalone TS/C11 code generation into the Lite Playground and LSP.
+- Expose `--dump-fsm` (Mermaid / GraphViz DOT) from the AST and wire live interactive FSM visualization + standalone C11 / Direct `.wasm` / `.ltbc` inspection into the Lite Playground Pipeline Inspector (`Stage V3`) and LSP (`Stage V4`).
 
 #### Gate C6
-- Declarative `machine { ... }` lowers identically to hand-written `Stage C1` FSMs with zero runtime overhead and passes 4-backend parity + static graph diagnostics.
+- Declarative `machine { ... }` lowers identically to hand-written `Stage C1` FSMs with zero runtime overhead and passes 3-backend parity + static graph diagnostics.
 
 ---
 
 ### Stage C7 — Deferred Future Horizon B: Multi-Core Parallelism & Memory Safety (`INV-068` / `INV-069`)
 
-*Intentionally out of scope for V1 (`Stages C0–C5`). Stage 1 stays strictly single-threaded and safe across all 4 targets; Stage C7 plugs multi-core parallelism into the exact same `Task`/`Flow`/`Channel`/`Executor` model without breaking V1 user code.*
+*Intentionally out of scope for V1 (`Stages C0–C5`). Stage 1 stays strictly single-threaded and safe across all 3 backends; Stage C7 plugs multi-core parallelism into the exact same `Task`/`Flow`/`Channel`/`Executor` model without breaking V1 user code.*
 
 #### Step C7.1 — Thread-Crossing Safety Contract (`Sendable` / `Isolated` & Exclusive `mut`)
 - Leverage Lite's existing memory-safety head start to eliminate data races, multiple-writer bugs, and writer-vs-parallel-reader hazards:
@@ -375,10 +390,10 @@ Bring every repository consumer up to first-class parity and promote the verifie
 | Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
 |---|---|---|---|---|
 | **Stage C0** | `C0.1–C0.2` | Normative contracts & verification matrix | Locked V1 contracts (`Step`, `Coro`, `Drop` unrolling, anti-coloring rules, consent checklist) | **Gate C0:** `docs --check` green, matrix locked |
-| **Stage C1** | `C1.1–C1.4` | Layer 0 pure-Lite stdlib (0 compiler changes) | Immediate production FSM (`machine.lt`), `Step`, `CancelScope`, `State<T>`, `Channel<T>`, `Semaphore`/`Mutex`/`Atomic`, `SingleThreadExecutor` | **Gate C1:** 4-backend parity + `--full` green |
+| **Stage C1** | `C1.1–C1.4` | Layer 0 pure-Lite stdlib (0 compiler changes) | Immediate production FSM (`machine.lt`), `Step`, `CancelScope`, `State<T>`, `Channel<T>`, `Semaphore`/`Mutex`/`Atomic`, `SingleThreadExecutor` | **Gate C1:** 3-backend parity + `--full` green |
 | **Stage C2** | `C2.1–C2.4` | Frontend syntax, typing & borrow safety | `yield`, `.await`, `.yieldAll`, `gen`/`task` blocks, no-borrow-across-`yield` (no `Pin`), transparent inline HOFs | **Gate C2:** Frontend positive/negative suite + `--fast` green |
-| **Stage C3** | `C3.1–C3.5` | LiteMIR lowering, `Drop` unrolling & `[no-suspend]` | Stack-stored frames, structured `resume`, `impl Frame as Drop`, `[no-suspend]` elision, **0 emitter edits** | **Gate C3:** 4-backend parity + `--full` + `corpus-parity` + `bootstrap verify` |
-| **Stage C4** | `C4.1–C4.4` | Combinators, cold `Flow` & bidirectional host bridges | Overloaded `join`/`race`, 10+ concurrent fetches on 1 thread, `Flow<T>`, JS/WASM/C11/LiteVM bidirectional trampolines | **Gate C4:** End-to-end stress/cancellation suite green on all 4 targets |
+| **Stage C3** | `C3.1–C3.5` | LiteMIR lowering, `Drop` unrolling & `[no-suspend]` | Stack-stored frames, structured `resume`, `impl Frame as Drop`, `[no-suspend]` elision, **0 emitter edits** | **Gate C3:** 3-backend parity + `--full` + `corpus-parity` + `bootstrap verify` |
+| **Stage C4** | `C4.1–C4.4` | Combinators, cold `Flow` & bidirectional host bridges | Overloaded `join`/`race`, 10+ concurrent fetches on 1 thread, `Flow<T>`, JS/WASM/C11/LiteVM bidirectional trampolines | **Gate C4:** End-to-end stress/cancellation suite green on all 3 backends |
 | **Stage C5** | `C5.1–C5.3` | Tooling, verifications, docs & seed promotion | Formatter, LSP, docgen, highlighters, official verifications, promoted 3-gen seeds | **Gate C5:** 3-gen `bootstrap verify`, `--full`, `docs --check`, `site/build.test.ts` green |
 | **Stage C6** | `C6.1–C6.3` | *Future A:* Declarative `machine { ... }` sugar | Concise transition syntax, static graph validation, Mermaid/DOT & Playground codegen | **Gate C6:** Zero-overhead lowering + static graph checks |
 | **Stage C7** | `C7.1–C7.3` | *Future B:* Multi-core parallelism (`INV-068`/`069`) | `ThreadPoolExecutor`, `Sendable`, `Arc`/`RwLock`/atomics, scoped lock-free `splitAt` parallelism | **Gate C7:** TSan clean on C11; 0% single-thread atomic tax |
