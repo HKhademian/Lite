@@ -1,0 +1,405 @@
+/* Single-thread cooperative synchronization primitives wired to `core/coro.Waker` and `Drop`:
+   `Semaphore`/`Permit`, `MutexLock`/`Mutex<T>`/`MutexGuard`, `AtomicInt`, and `Atomic<T>`. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Drop } := import "type/ops";
+deque := import "ds/deque";
+coro := import "./coro";
+
+/** Handle id identifying a `Semaphore` slot (`0` = inert). */
+pub SemId := alias Int;
+
+/** Handle id identifying a `MutexLock` slot (`0` = inert). */
+pub MutexId := alias Int;
+
+/** Handle id identifying an `AtomicInt` slot (`0` = inert). */
+pub AtomicId := alias Int;
+
+/* --- Semaphore & Drop-based Permit --- */
+
+SemState := record {
+    available: Int;
+    maxPermits: Int;
+    waiters: deque.Deque<coro.Waker>;
+    totalAcquired: Int;
+    totalReleased: Int;
+};
+
+var mut semSlots: List<SemState> = [];
+var mut semInited := false;
+
+ensureSemTable := fn(): Unit {
+    if not semInited {
+        semInited = true;
+        mut semSlots.pushBack(SemState {
+            available = 0,
+            maxPermits = 0,
+            waiters = deque.Deque<coro.Waker>.create(1),
+            totalAcquired = 0,
+            totalReleased = 0
+        });
+    }
+};
+
+releaseSemPermitById := fn(semId: SemId): Unit {
+    if semId <= 0 or semId >= semSlots.length() { return; }
+    var mut st := semSlots[semId];
+    if st.available < st.maxPermits {
+        st.available = st.available + 1;
+    }
+    st.totalReleased = st.totalReleased + 1;
+    mut q := st.waiters;
+    nextWaiter := mut q.popFront();
+    st.waiters = q;
+    mut semSlots.setAt(semId, st);
+    match nextWaiter {
+        .Some(w) { _ok := w.wake(); }
+        .None {}
+    }
+};
+
+/** RAII semaphore permit; automatically releases its permit and wakes the next FIFO waiter on `Drop`. */
+pub Permit := record {
+    semId: SemId;
+};
+
+/** Explicitly releases `p` early (safe and idempotent with `Drop`). */
+pub Permit.release := fn(p: mut Self): Unit {
+    if p.semId > 0 {
+        sid := p.semId;
+        p.semId = 0;
+        releaseSemPermitById(sid);
+    }
+};
+
+/** True while `p` still holds an active permit. */
+pub Permit.isActive := fn(p: Self): Bool {
+    p.semId > 0
+};
+
+pub impl Permit as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.semId > 0 {
+            sid := self.semId;
+            self.semId = 0;
+            releaseSemPermitById(sid);
+        }
+    };
+};
+
+/** Counting semaphore handle with FIFO `Waker` queue and `Drop`-managed `Permit`s. */
+pub Semaphore := record {
+    semId: SemId;
+};
+
+/** Allocates a `Semaphore` with `permits` initial/maximum permits (`>= 1`). */
+pub Semaphore.create := fn(permits: Int): Self {
+    ensureSemTable();
+    p := if permits < 1 { 1 } else { permits };
+    wCap := if p * 8 < 32 { 32 } else { p * 8 };
+    id := semSlots.length();
+    mut semSlots.pushBack(SemState {
+        available = p,
+        maxPermits = p,
+        waiters = deque.Deque<coro.Waker>.create(wCap),
+        totalAcquired = 0,
+        totalReleased = 0
+    });
+    Self { semId = id }
+};
+
+/** Number of currently available permits. */
+pub Semaphore.available := fn(s: Self): Int {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    semSlots[s.semId].available
+};
+
+/** Maximum permit capacity of `s`. */
+pub Semaphore.capacity := fn(s: Self): Int {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    semSlots[s.semId].maxPermits
+};
+
+/** Number of queued waiters currently waiting on `s`. */
+pub Semaphore.waiterCount := fn(s: Self): Int {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    semSlots[s.semId].waiters.length()
+};
+
+/** Total permits acquired since creation. */
+pub Semaphore.acquiredCount := fn(s: Self): Int {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    semSlots[s.semId].totalAcquired
+};
+
+/** Total permits released since creation. */
+pub Semaphore.releasedCount := fn(s: Self): Int {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    semSlots[s.semId].totalReleased
+};
+
+/** Non-blocking permit acquisition; returns `.Some(Permit)` if a permit was available. */
+pub Semaphore.tryAcquire := fn(s: Self): Option<Permit> {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return .None; }
+    var mut st := semSlots[s.semId];
+    if st.available <= 0 { return .None; }
+    st.available = st.available - 1;
+    st.totalAcquired = st.totalAcquired + 1;
+    mut semSlots.setAt(s.semId, st);
+    .Some(Permit { semId = s.semId })
+};
+
+/** Enqueues `w` in FIFO order to be woken when a permit becomes available (wakes immediately if free). */
+pub Semaphore.registerWaiter := fn(s: Self, w: coro.Waker): Bool {
+    if s.semId <= 0 or s.semId >= semSlots.length() { return false; }
+    var mut st := semSlots[s.semId];
+    if st.available > 0 {
+        return w.wake();
+    }
+    mut q := st.waiters;
+    ok := mut q.pushBack(w);
+    st.waiters = q;
+    mut semSlots.setAt(s.semId, st);
+    ok
+};
+
+/* --- MutexLock, MutexGuard (Drop) & Mutex<T> --- */
+
+MutexState := record {
+    locked: Bool;
+    waiters: deque.Deque<coro.Waker>;
+    lockCount: Int;
+    unlockCount: Int;
+};
+
+var mut mutexSlots: List<MutexState> = [];
+var mut mutexInited := false;
+
+ensureMutexTable := fn(): Unit {
+    if not mutexInited {
+        mutexInited = true;
+        mut mutexSlots.pushBack(MutexState {
+            locked = false,
+            waiters = deque.Deque<coro.Waker>.create(1),
+            lockCount = 0,
+            unlockCount = 0
+        });
+    }
+};
+
+unlockMutexById := fn(lockId: MutexId): Unit {
+    if lockId <= 0 or lockId >= mutexSlots.length() { return; }
+    var mut st := mutexSlots[lockId];
+    if not st.locked { return; }
+    st.locked = false;
+    st.unlockCount = st.unlockCount + 1;
+    mut q := st.waiters;
+    nextWaiter := mut q.popFront();
+    st.waiters = q;
+    mut mutexSlots.setAt(lockId, st);
+    match nextWaiter {
+        .Some(w) { _ok := w.wake(); }
+        .None {}
+    }
+};
+
+/** RAII lock guard; automatically unlocks its `MutexLock` and wakes the next FIFO waiter on `Drop`. */
+pub MutexGuard := record {
+    lockId: MutexId;
+};
+
+/** Explicitly releases the mutex early (idempotent with `Drop`). */
+pub MutexGuard.unlock := fn(g: mut Self): Unit {
+    if g.lockId > 0 {
+        lid := g.lockId;
+        g.lockId = 0;
+        unlockMutexById(lid);
+    }
+};
+
+pub impl MutexGuard as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.lockId > 0 {
+            lid := self.lockId;
+            self.lockId = 0;
+            unlockMutexById(lid);
+        }
+    };
+};
+
+/** Cooperative mutual-exclusion lock handle with FIFO `Waker` queue and `Drop`-based `MutexGuard`. */
+pub MutexLock := record {
+    lockId: MutexId;
+};
+
+/** Allocates a fresh unlocked `MutexLock`. */
+pub MutexLock.create := fn(): Self {
+    ensureMutexTable();
+    id := mutexSlots.length();
+    mut mutexSlots.pushBack(MutexState {
+        locked = false,
+        waiters = deque.Deque<coro.Waker>.create(32),
+        lockCount = 0,
+        unlockCount = 0
+    });
+    Self { lockId = id }
+};
+
+/** True when `m` is currently locked. */
+pub MutexLock.isLocked := fn(m: Self): Bool {
+    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return false; }
+    mutexSlots[m.lockId].locked
+};
+
+/** Attempts to acquire `m` without blocking; returns `.Some(MutexGuard)` on success. */
+pub MutexLock.tryLock := fn(m: Self): Option<MutexGuard> {
+    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return .None; }
+    var mut st := mutexSlots[m.lockId];
+    if st.locked { return .None; }
+    st.locked = true;
+    st.lockCount = st.lockCount + 1;
+    mut mutexSlots.setAt(m.lockId, st);
+    .Some(MutexGuard { lockId = m.lockId })
+};
+
+/** Enqueues `w` in FIFO order to be woken when `m` unlocks (wakes immediately if unlocked). */
+pub MutexLock.registerWaiter := fn(m: Self, w: coro.Waker): Bool {
+    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return false; }
+    var mut st := mutexSlots[m.lockId];
+    if not st.locked { return w.wake(); }
+    mut q := st.waiters;
+    ok := mut q.pushBack(w);
+    st.waiters = q;
+    mut mutexSlots.setAt(m.lockId, st);
+    ok
+};
+
+/** Typed cooperative mutex pairing a value `T` with a `MutexLock`. */
+pub Mutex := record<T: Type> {
+    lock: MutexLock;
+    value: T;
+};
+
+/** Creates a `Mutex<T>` protecting `initial`. */
+pub Mutex<T>.create := fn(initial: T): Self {
+    Self { lock = MutexLock.create(), value = initial }
+};
+
+/** True when `m` is currently held by a `MutexGuard`. */
+pub Mutex<T>.isLocked := fn(m: Self): Bool {
+    m.lock.isLocked()
+};
+
+/** Non-blocking lock acquisition returning a `Drop`-managed `MutexGuard`. */
+pub Mutex<T>.tryLock := fn(m: Self): Option<MutexGuard> {
+    m.lock.tryLock()
+};
+
+/** Enqueues `w` to be woken when `m` is unlocked. */
+pub Mutex<T>.registerWaiter := fn(m: Self, w: coro.Waker): Bool {
+    m.lock.registerWaiter(w)
+};
+
+/* --- AtomicInt (shared handle) & Atomic<T> (inline value) --- */
+
+var mut atomicIntSlots: List<Int> = [];
+var mut atomicIntInited := false;
+
+ensureAtomicIntTable := fn(): Unit {
+    if not atomicIntInited {
+        atomicIntInited = true;
+        mut atomicIntSlots.pushBack(0);
+    }
+};
+
+/** Shared atomic integer handle (zero-cost single-thread semantics today; `<stdatomic.h>` in Stage C7). */
+pub AtomicInt := record {
+    slotId: AtomicId;
+};
+
+/** Allocates an `AtomicInt` initialized to `initial`. */
+pub AtomicInt.create := fn(initial: Int): Self {
+    ensureAtomicIntTable();
+    id := atomicIntSlots.length();
+    mut atomicIntSlots.pushBack(initial);
+    Self { slotId = id }
+};
+
+/** Loads the current integer value (`0` for zero-initialized inert handle). */
+pub AtomicInt.load := fn(a: Self): Int {
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    atomicIntSlots[a.slotId]
+};
+
+/** Stores `value` atomically. */
+pub AtomicInt.store := fn(a: Self, value: Int): Unit {
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return; }
+    mut atomicIntSlots.setAt(a.slotId, value);
+};
+
+/** Replaces the stored value with `nextVal` and returns the previous value. */
+pub AtomicInt.swap := fn(a: Self, nextVal: Int): Int {
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    prev := atomicIntSlots[a.slotId];
+    mut atomicIntSlots.setAt(a.slotId, nextVal);
+    prev
+};
+
+/** If current value equals `expected`, stores `desired` and returns `true`; otherwise returns `false`. */
+pub AtomicInt.compareExchange := fn(a: Self, expected: Int, desired: Int): Bool {
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return false; }
+    if atomicIntSlots[a.slotId] =!= expected { return false; }
+    mut atomicIntSlots.setAt(a.slotId, desired);
+    true
+};
+
+/** Adds `delta` and returns the previous value. */
+pub AtomicInt.fetchAdd := fn(a: Self, delta: Int): Int {
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    prev := atomicIntSlots[a.slotId];
+    mut atomicIntSlots.setAt(a.slotId, prev + delta);
+    prev
+};
+
+/** Subtracts `delta` and returns the previous value. */
+pub AtomicInt.fetchSub := fn(a: Self, delta: Int): Int {
+    a.fetchAdd(0 - delta)
+};
+
+/** Generic atomic value wrapper (inline zero-cost in Stage 1 single-threaded execution). */
+pub Atomic := record<T: Type> {
+    value: T;
+};
+
+/** Creates an `Atomic<T>` holding `initial`. */
+pub Atomic<T>.create := fn(initial: T): Self {
+    Self { value = initial }
+};
+
+/** Loads the current value of `a`. */
+pub Atomic<T>.load := fn(a: Self): T {
+    a.value
+};
+
+/** Stores `nextVal` into `a`. */
+pub Atomic<T>.store := fn(a: mut Self, nextVal: T): Unit {
+    a.value = nextVal;
+};
+
+/** Replaces the stored value with `nextVal` and returns the previous value. */
+pub Atomic<T>.swap := fn(a: mut Self, nextVal: T): T {
+    prev := a.value;
+    a.value = nextVal;
+    prev
+};
+
+/** Stores `desired` iff `eqFn(current, expected)` holds; returns `true` on exchange. */
+pub Atomic<T>.compareExchange := fn(a: mut Self, expected: T, desired: T, eqFn: fn(T, T): Bool): Bool {
+    if not eqFn(a.value, expected) { return false; }
+    a.value = desired;
+    true
+};
