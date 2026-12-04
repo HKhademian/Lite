@@ -1,0 +1,58 @@
+/* Permanent zero-magic compiler & stdlib cleanliness audit guard (Plan 8, Step Z8.1). */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+project := import "lite/test-host";
+{ String } := import "type/string";
+
+root := project.findRepoRoot();
+libRoot := path.join(root, "lib");
+
+/* 1. `check.lt`: retired synthetic resumable types removed; transitive impl graph, real layout reflection & canonical identity present */
+chkRd := fs.readText(path.join(libRoot, "lite/compiler/check.lt"));
+test.check("read check.lt", chkRd.ok);
+test.check("check.lt has no TY_TASK_WAIT", not chkRd.text.contains("TY_TASK_WAIT"));
+test.check("check.lt has no TY_HOST_IN", not chkRd.text.contains("TY_HOST_IN"));
+test.check("check.lt uses implGraphReaches", chkRd.text.contains("implGraphReaches"));
+test.check("check.lt uses computeTypeLayout", chkRd.text.contains("computeTypeLayout"));
+test.check("check.lt uses isStdTypeOrInternalPath", chkRd.text.contains("isStdTypeOrInternalPath"));
+
+/* 2. `lower-coro.lt`: retired synthetic TaskWait & Step constructors removed */
+coroRd := fs.readText(path.join(libRoot, "lite/compiler/lower-coro.lt"));
+test.check("read lower-coro.lt", coroRd.ok);
+test.check("lower-coro.lt has no ensureTaskWaitType", not coroRd.text.contains("ensureTaskWaitType"));
+test.check("lower-coro.lt has no ensureCoroStepType", not coroRd.text.contains("ensureCoroStepType"));
+
+/* 3. `lower-call.lt`: retired hardcoded core/external/ds/gfx host tables & Array/List constructor fast paths removed */
+callRd := fs.readText(path.join(libRoot, "lite/compiler/lower-call.lt"));
+test.check("read lower-call.lt", callRd.ok);
+test.check("lower-call.lt has no core/file.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/file.lt\")"));
+test.check("lower-call.lt has no core/process.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/process.lt\")"));
+test.check("lower-call.lt has no core/time.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/time.lt\")"));
+test.check("lower-call.lt has no external/pool.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"external/pool.lt\")"));
+test.check("lower-call.lt has no ds/arena.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"ds/arena.lt\")"));
+test.check("lower-call.lt has no gfx/surface.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"gfx/surface.lt\")"));
+test.check("lower-call.lt has no Array.filled synthesis shortcut", not callRd.text.contains("cGenNm == \"Array\" and calleeNode.text == \"filled\""));
+test.check("lower-call.lt has no List.zeroed/filled synthesis shortcut", not callRd.text.contains("cGenNm == \"List\" and (calleeNode.text == \"zeroed\""));
+
+/* 4. `opt.lt`: post-inlining dead LMIR function elimination present */
+optRd := fs.readText(path.join(libRoot, "lite/compiler/opt.lt"));
+test.check("read opt.lt", optRd.ok);
+test.check("opt.lt has eliminateDeadLmirFns", optRd.text.contains("eliminateDeadLmirFns"));
+
+/* 5. `type/resumable.lt`: real default-arg aliases and zero #intrinsic */
+resRd := fs.readText(path.join(libRoot, "type/resumable.lt"));
+test.check("read type/resumable.lt", resRd.ok);
+test.check("resumable.lt defines Gen with default R = Unit", resRd.text.contains("Gen := alias<Y: Type, R: Type = Unit>"));
+test.check("resumable.lt defines Flow with default R = Unit", resRd.text.contains("Flow := alias<T: Type, R: Type = Unit>"));
+test.check("resumable.lt has zero #intrinsic", not resRd.text.contains("#intrinsic"));
+
+/* 6. `internal/meta.lt`, `type/meta.lt`, and `$preload.lt`: declared reflection metadata */
+metaIntRd := fs.readText(path.join(libRoot, "internal/meta.lt"));
+metaPubRd := fs.readText(path.join(libRoot, "type/meta.lt"));
+preRd := fs.readText(path.join(libRoot, "$preload.lt"));
+test.check("internal/meta.lt declares Type.bitSize/byteSize/byteAlign", metaIntRd.ok and metaIntRd.text.contains("Type.bitSize") and metaIntRd.text.contains("Type.byteSize") and metaIntRd.text.contains("Type.byteAlign"));
+test.check("internal/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
+test.check("type/meta.lt re-exports internal/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("internal/meta") and not metaPubRd.text.contains("#intrinsic"));
+test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
