@@ -235,7 +235,7 @@ Add minimal, return-type-driven resumable syntax and static safety checks in `Li
   - Enforce explicit suspension contracts on `dyn Interface` / function-pointer signatures so indirect call sites always have statically known frame/ABI behavior.
 
 #### Step C2.4 — Transparent / Color-Polymorphic Higher-Order Function Checking
-- Support marking/recognizing non-escaping higher-order utilities (`forEach`, `map`, `withResource`, `retry`) as transparent inlineable HOFs in `LiteCheck`:
+- Build directly on `Step V0.4`'s `#inline(always)` attribute ([`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md#step-v04--explicit-3-mode-inline-function-attribute-inline-inlinealways-inlinenever)) to mark non-escaping higher-order utilities (`forEach`, `map`, `withResource`, `retry`) as transparent inlineable HOFs in `LiteCheck`:
   - Passing a non-suspending callback keeps the call site `[no-suspend]` (sync, zero overhead).
   - Passing a yielding/awaiting callback checks the callback's `Y`/`In` directly against the enclosing resumable without duplicating the HOF definition.
 - Add focused lexer, parser, and checker positive/negative fixtures under `compiler/tests/{lexer,parser,checker}/`.
@@ -251,7 +251,7 @@ Add minimal, return-type-driven resumable syntax and static safety checks in `Li
 Lower every resumable function and block into ordinary, monomorphic, structured LiteMIR (`C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5`). **Zero lines changed in `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.**
 
 #### Step C3.1 — Pre-Lowering Transparent HOF Expansion (`lower-call.lt`)
-- Expand transparent/color-polymorphic HOF calls into their enclosing block *before* state-machine lowering runs, substituting callback bodies inline so `yield`/`.await` inside a callback becomes a direct suspension point of the enclosing resumable.
+- Expand `#inline(always)` transparent/color-polymorphic HOF calls (`Step V0.4`) into their enclosing block *before* state-machine lowering runs, substituting callback bodies inline so `yield`/`.await` inside a callback becomes a direct suspension point of the enclosing resumable.
 
 #### Step C3.2 — Suspension Liveness & Optimal Frame `Record` Synthesis (`lower-coro.lt`)
 - Create a dedicated, self-contained pass `lib/lite/compiler/lower-coro.lt`:
