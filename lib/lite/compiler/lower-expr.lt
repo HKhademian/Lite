@@ -2303,6 +2303,31 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 le.strVal = le.intVal.toText();
                 return lmir.pushExpr(mut mod, le);
             }
+            mpC := lowerTypes.lookupModParamConstWithParents(ctx, modPath, e.text);
+            if mpC.found {
+                if mpC.kind == 1 {
+                    mut le := lmir.makeExpr(.IntConst, 2);
+                    le.intVal = mpC.intVal;
+                    le.strVal = mpC.intVal.toText();
+                    return lmir.pushExpr(mut mod, le);
+                }
+                if mpC.kind == 2 {
+                    mut le := lmir.makeExpr(.BoolConst, 1);
+                    le.boolVal = (mpC.intVal =!= 0);
+                    return lmir.pushExpr(mut mod, le);
+                }
+                if mpC.kind == 3 {
+                    mut le := lmir.makeExpr(.StringConst, 4);
+                    le.strVal = mpC.strVal;
+                    return lmir.pushExpr(mut mod, le);
+                }
+                if mpC.kind == 4 {
+                    mut le := lmir.makeExpr(.IntConst, mpC.typeId);
+                    le.intVal = mpC.intVal;
+                    le.strVal = mpC.strVal;
+                    return lmir.pushExpr(mut mod, le);
+                }
+            }
             capIdx := lowerTypes.findClosureCaptureIdx(ctx, e.text);
             if capIdx >= 0 and ctx.curClosureEnvParam =!= "" {
                 capTy := ctx.curClosureCapTys[capIdx];

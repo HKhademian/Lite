@@ -35,11 +35,10 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
             gOrig := ctx.modImportSymOrig.getOr(modPath + "#" + tgtNode.text, tgtNode.text);
             if ctx.genFnDeclByKey.has(gSymM + "#" + gOrig) { gfKey = gSymM + "#" + gOrig; }
         }
-    } else if tgtNode.kind == .Field and tgtNode.lhsId >= 0 and m.exprs[tgtNode.lhsId].kind == .Name {
-        alNm := m.exprs[tgtNode.lhsId].text;
-        if ctx.modImportAlias.has(modPath + "#" + alNm) {
-            gModA := ctx.modImportAlias[modPath + "#" + alNm];
-            if ctx.genFnDeclByKey.has(gModA + "#" + tgtNode.text) { gfKey = gModA + "#" + tgtNode.text; }
+    } else if tgtNode.kind == .Field and tgtNode.lhsId >= 0 {
+        gModA := lowerTypes.resolveLowerModExpr(ctx, m, modPath, tgtNode.lhsId);
+        if gModA =!= "" and ctx.genFnDeclByKey.has(gModA + "#" + tgtNode.text) {
+            gfKey = gModA + "#" + tgtNode.text;
         }
     }
     if gfKey =!= "" {
@@ -474,7 +473,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Cast and m.exprs[recvAstId].op == "generic" and m.exprs[recvAstId].lhsId >= 0 {
             castE := m.exprs[recvAstId];
             cBase := m.exprs[castE.lhsId];
-            if cBase.kind == .Name and cBase.text == "Array" and calleeNode.text == "filled" {
+            castTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, recvAstId);
+            if castTgtMod =!= "" {
+                calleeName = ctx.modFnNameMap.getOr(castTgtMod + "#" + calleeNode.text, calleeNode.text);
+            } else if cBase.kind == .Name and cBase.text == "Array" and calleeNode.text == "filled" {
                 calleeName = "Array.filled";
             } else if cBase.kind == .Name and cBase.text == "List" and (calleeNode.text == "zeroed" or calleeNode.text == "filled") {
                 calleeName = "List." + calleeNode.text;

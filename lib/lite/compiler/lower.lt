@@ -1715,6 +1715,11 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyModImportAlias: Map<String, String> = [];
     emptyModImportSymMod: Map<String, String> = [];
     emptyModImportSymOrig: Map<String, String> = [];
+    emptyModParamTypeId: Map<String, Int> = [];
+    emptyModParamConstKind: Map<String, Int> = [];
+    emptyModParamConstInt: Map<String, Int> = [];
+    emptyModParamConstStr: Map<String, String> = [];
+    emptyModParamConstTyId: Map<String, Int> = [];
     emptyModConstGlobalName: Map<String, String> = [];
     emptyModFnNameMap: Map<String, String> = [];
     emptyModTypeIdMap: Map<String, Int> = [];
@@ -1823,6 +1828,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         modImportSymMod = emptyModImportSymMod,
         modImportSymOrig = emptyModImportSymOrig,
         virtualParentModPath = sess.virtualParentModPath,
+        instModPathBySite = sess.instModPathBySite,
+        modParamTypeId = emptyModParamTypeId,
+        modParamConstKind = emptyModParamConstKind,
+        modParamConstInt = emptyModParamConstInt,
+        modParamConstStr = emptyModParamConstStr,
+        modParamConstTyId = emptyModParamConstTyId,
         modConstGlobalName = emptyModConstGlobalName,
         modFnNameMap = emptyModFnNameMap,
         modTypeIdMap = emptyModTypeIdMap,
@@ -1965,10 +1976,19 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             m := check.getModule(sess, mp);
             loop m.topDecls as dId {
                 d := m.decls[dId];
-                if d.kind == .Alias and d.name =!= "" and d.typeId >= 0 {
+                if d.kind == .Alias and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 {
                     alKey := mp + "#" + d.name;
                     if not ctx.modImportAlias.has(alKey) {
-                        tgtM := lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId);
+                        var tgtM := lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId);
+                        if tgtM == "" {
+                            dk := mp + "#" + dId.toText();
+                            if sess.declEntryIdxByKey.has(dk) {
+                                dTyId := sess.declEntryList[sess.declEntryIdxByKey[dk]].typeId;
+                                if dTyId >= 0 and dTyId < sess.types.length() and sess.types[dTyId].kind == .Module {
+                                    tgtM = sess.types[dTyId].modulePath;
+                                }
+                            }
+                        }
                         if tgtM =!= "" {
                             mut ctx.modImportAlias.set(alKey, tgtM);
                             if tgtM.endsWith("core/io.lt") { mut ctx.ioAliases.add(alKey); }
@@ -2099,6 +2119,26 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
     }
 
+    /* Populate ambient comptime parameter bindings for all memoized parameterized module instantiations */
+    loop sess.modInstMetaList as meta {
+        var ai := 0;
+        loop ai < meta.argCount {
+            arg := sess.modConstArgPool[meta.argStart + ai];
+            pk := meta.instModPath + "#" + arg.name;
+            if arg.kind == 0 {
+                lt := lowerTypes.lowerCheckTypeToLmir(mut mod, ctx, sess, arg.boundTypeId, 0);
+                mut ctx.modParamTypeId.set(pk, lt);
+            } else {
+                mut ctx.modParamConstKind.set(pk, arg.kind);
+                mut ctx.modParamConstInt.set(pk, arg.intVal);
+                mut ctx.modParamConstStr.set(pk, arg.strVal);
+                cty := lowerTypes.lowerCheckTypeToLmir(mut mod, ctx, sess, arg.typeId, 0);
+                mut ctx.modParamConstTyId.set(pk, cty);
+            }
+            ai += 1;
+        }
+    }
+
     /* Pass 1b (part 1): Populate enums & interfaces */
     loop sess.modulePaths as mp {
         if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
@@ -2119,7 +2159,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             loop m.topDecls as dId {
                 d := m.decls[dId];
                 if d.paramCount > 0 { continue; }
-                if d.kind == .Alias and d.name =!= "" and d.typeId >= 0 {
+                if d.kind == .Alias and d.name =!= "" and d.typeId >= 0 and not ctx.modImportAlias.has(mp + "#" + d.name) {
                     tKindA := m.types[d.typeId].kind;
                     isSimple := tKindA == .Name;
                     isGenA := tKindA == .Generic;
