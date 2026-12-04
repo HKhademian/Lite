@@ -816,6 +816,7 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         _c := mut p.advance();
         tyId = mut p.parseTypeExpr();
     }
+    var aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
     var hasGet := false;
     var hasSet := false;
     var getExpr := -1;
@@ -873,6 +874,10 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         }
         _rb := mut p.expectSym("}");
     }
+    if p.peek().isSym("#") {
+        tSpan := mut p.parseAttrs();
+        if aSpan.count == 0 { aSpan = tSpan; }
+    }
     ast.FieldNode {
         name = "",
         isPub = false,
@@ -885,8 +890,8 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         defaultExprId = -1,
         getExprId = getExpr,
         setExprId = setExpr,
-        attrStart = 0,
-        attrCount = 0,
+        attrStart = aSpan.start,
+        attrCount = aSpan.count,
         tokenId = tokenId
     }
 };
@@ -914,7 +919,7 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
         _nm := mut p.advance();
         if p.peek().isSym(":") {
             _c := mut p.advance();
-            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{")) {
+            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
                 var pf := mut p.parsePropertyBlock(fTokIdx);
                 pf.name = nmTok.text;
                 pf.isPub = fPub;
@@ -945,23 +950,30 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             }
         } else if p.peek().isSym(":=") {
             _ce := mut p.advance();
-            defId := mut p.parseExpr(0, true);
-            mut fields.pushBack(ast.FieldNode {
-                name = nmTok.text,
-                isPub = fPub,
-                isMut = false,
-                isVar = false,
-                isProperty = false,
-                hasGet = false,
-                hasSet = false,
-                typeId = -1,
-                defaultExprId = defId,
-                getExprId = -1,
-                setExprId = -1,
-                attrStart = 0,
-                attrCount = 0,
-                tokenId = fTokIdx
-            });
+            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
+                var pf := mut p.parsePropertyBlock(fTokIdx);
+                pf.name = nmTok.text;
+                pf.isPub = fPub;
+                mut fields.pushBack(pf);
+            } else {
+                defId := mut p.parseExpr(0, true);
+                mut fields.pushBack(ast.FieldNode {
+                    name = nmTok.text,
+                    isPub = fPub,
+                    isMut = false,
+                    isVar = false,
+                    isProperty = false,
+                    hasGet = false,
+                    hasSet = false,
+                    typeId = -1,
+                    defaultExprId = defId,
+                    getExprId = -1,
+                    setExprId = -1,
+                    attrStart = 0,
+                    attrCount = 0,
+                    tokenId = fTokIdx
+                });
+            }
         } else {
             mut p.failTok(p.peek(), "expected ':' or ':=' after record field name");
             break;
@@ -1074,9 +1086,10 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
         _nm := mut p.advance();
         if p.peek().isSym(":") {
             _c := mut p.advance();
-            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{")) {
+            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
+                pf.isPub = true;
                 mut members.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
@@ -1117,23 +1130,30 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             }
         } else if p.peek().isSym(":=") {
             _ce := mut p.advance();
-            defId := mut p.parseExpr(0, true);
-            mut members.pushBack(ast.FieldNode {
-                name = nmTok.text,
-                isPub = true,
-                isMut = false,
-                isVar = false,
-                isProperty = false,
-                hasGet = false,
-                hasSet = false,
-                typeId = -1,
-                defaultExprId = defId,
-                getExprId = -1,
-                setExprId = -1,
-                attrStart = 0,
-                attrCount = 0,
-                tokenId = mIdx
-            });
+            if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
+                var pf := mut p.parsePropertyBlock(mIdx);
+                pf.name = nmTok.text;
+                pf.isPub = true;
+                mut members.pushBack(pf);
+            } else {
+                defId := mut p.parseExpr(0, true);
+                mut members.pushBack(ast.FieldNode {
+                    name = nmTok.text,
+                    isPub = true,
+                    isMut = false,
+                    isVar = false,
+                    isProperty = false,
+                    hasGet = false,
+                    hasSet = false,
+                    typeId = -1,
+                    defaultExprId = defId,
+                    getExprId = -1,
+                    setExprId = -1,
+                    attrStart = 0,
+                    attrCount = 0,
+                    tokenId = mIdx
+                });
+            }
         } else {
             mut p.failTok(p.peek(), "expected ':' or ':=' in interface body");
             break;
@@ -2508,13 +2528,15 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, d);
     }
-    if rhsTok.isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{")) {
+    if rhsTok.isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
         pf := mut p.parsePropertyBlock(dIdx);
         mut d := makeDecl(.Property, dIdx);
         d.name = declName;
         d.ownerType = ownerType;
         d.isPub = isPub;
         d.typeId = pf.typeId;
+        d.attrStart = pf.attrStart;
+        d.attrCount = pf.attrCount;
         pfSpan := ast.pushFields(mut p.m, [pf]);
         d.fieldStart = pfSpan.start;
         d.fieldCount = pfSpan.count;

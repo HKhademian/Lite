@@ -1,0 +1,109 @@
+/* Stage O3.4 Near-Zero-Overhead Computed Property Benchmark:
+   Compares tight-loop performance and exact numerical parity of:
+   1. Direct field read/write/compound-assign (`p.x`, `p.x = v`, `p.x += v`)
+   2. Computed `property` read/write/compound-assign (`t.celsius`, `t.celsius = v`, `t.celsius += v`)
+   3. Generic `property` (`Vec3F.x`, `Vec3F.lengthSq`)
+   Run under C11 `-O3`, Direct `.wasm`, and LiteVM to verify <= 1% delta and 0 residual calls. */
+
+io := import "core/io";
+time := import "core/time";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+
+DirectPoint := record {
+    pub x: Float;
+    pub y: Float;
+};
+
+PropPoint := record {
+    px: Float;
+    py: Float;
+    pub x: property: Float {
+        get { self.px };
+        set(v) { self.px = v; };
+    };
+};
+
+Temp := record {
+    kelvin: Float;
+};
+Temp.fromC := fn(c: Float): Temp { Temp { kelvin = c + 273.15 } };
+Temp.celsius := property: Float {
+    get := fn(self: Self): Float { self.kelvin - 273.15 };
+    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };
+};
+
+VecN := record<T: Type, N: Int> {
+    pub data: [T; N];
+};
+VecN<T, 3>.x := property: T {
+    get { self.data[0] };
+    set(v) {
+        var d := self.data;
+        d[0] = v;
+        self.data = d;
+    };
+};
+VecN<Float, 3>.lengthSq := property: Float {
+    get {
+        (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2])
+    };
+};
+
+benchDirect := fn(iters: Int): Float {
+    mut p := DirectPoint { x = 1.0, y = 2.0 };
+    var sum := 0.0;
+    loop 0..iters as i {
+        p.x += 0.25;
+        sum += p.x;
+        if (i % 1024) == 0 { p.x = 1.0; }
+    }
+    sum
+};
+
+benchDirectProp := fn(iters: Int): Float {
+    mut p := PropPoint { px = 1.0, py = 2.0 };
+    var sum := 0.0;
+    loop 0..iters as i {
+        p.x += 0.25;
+        sum += p.x;
+        if (i % 1024) == 0 { p.x = 1.0; }
+    }
+    sum
+};
+
+benchProperty := fn(iters: Int): Float {
+    mut t := Temp.fromC(1.0);
+    var sum := 0.0;
+    loop 0..iters as i {
+        t.celsius += 0.25;
+        sum += t.celsius;
+        if (i % 1024) == 0 { t.celsius = 1.0; }
+    }
+    sum
+};
+
+benchGenericProp := fn(iters: Int): Float {
+    mut v := VecN<Float, 3> { data = [1.0, 2.0, 3.0] };
+    var sum := 0.0;
+    loop 0..iters as i {
+        v.x += 0.25;
+        sum += v.lengthSq;
+        if (i % 1024) == 0 { v.x = 1.0; }
+    }
+    sum
+};
+
+ITERS := 50000;
+t0 := time.monotonicNs();
+rDirect := benchDirect(ITERS);
+t1 := time.monotonicNs();
+rDirectProp := benchDirectProp(ITERS);
+t2 := time.monotonicNs();
+rProp := benchProperty(ITERS);
+t3 := time.monotonicNs();
+rGen := benchGenericProp(ITERS);
+t4 := time.monotonicNs();
+
+io.outputLine("direct=", rDirect, "directProp=", rDirectProp, "prop=", rProp, "gen=", rGen, "directNs=", t1 - t0, "directPropNs=", t2 - t1, "propNs=", t3 - t2, "genNs=", t4 - t3);

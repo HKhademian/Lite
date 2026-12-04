@@ -8,6 +8,7 @@ lowerTypes := import "./lower-types";
 lowerCall := import "./lower-call";
 lowerStmt := import "./lower-stmt";
 lowerCoro := import "./lower-coro";
+lowerDecl := import "./lower";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -3481,6 +3482,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     return lmir.pushExpr(mut mod, sz);
                 }
             }
+            if (e.text == "get" or e.text == "set") and lhsNode.kind == .Field {
+                staticPropBase := lowerDecl.resolveStaticPropertyBase(mut mod, mut ctx, sess, m, modPath, e.lhsId);
+                if staticPropBase =!= "" {
+                    return emitFnValueRef(mut mod, mut ctx, sess, staticPropBase + "." + e.text);
+                }
+            }
             if (e.text == "MAX" or e.text == "MIN") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
                 qModM := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
                 var tIdM := lowerTypes.resolveTypeInMod(ctx, mod, qModM, lhsNode.text);
@@ -3887,11 +3894,26 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             tOwnerMod := ctx.typeModByTypeIdKey.getOr(rTy.toText(), "");
             modPropKey := if tOwnerMod =!= "" { tOwnerMod + "#" + rName + "." + e.text } else { "" };
             propKey := rName + "." + e.text;
-            resolvedPropFn := if modPropKey =!= "" and ctx.localProps.has(modPropKey) {
+            var resolvedPropFn := if modPropKey =!= "" and ctx.localProps.has(modPropKey) {
                 ctx.localProps[modPropKey]
             } else if ctx.localProps.has(propKey) {
                 ctx.localProps[propKey]
             } else { "" };
+            if resolvedPropFn == "" and ctx.genInstBaseByTyKey.has(rTy.toText()) {
+                gBaseP := ctx.genInstBaseByTyKey[rTy.toText()];
+                hpP := gBaseP.indexOf("#", 0);
+                if hpP > 0 {
+                    gModP := gBaseP.slice(0, hpP);
+                    gRecP := gBaseP.slice(hpP + 1, gBaseP.length());
+                    mut oNamesP: List<String> = [gRecP];
+                    if gRecP == "Vec" {
+                        mut oNamesP.pushBack("Vec2");
+                        mut oNamesP.pushBack("Vec3");
+                        mut oNamesP.pushBack("Vec4");
+                    }
+                    resolvedPropFn = lowerDecl.instantiateGenericProperty(mut mod, mut ctx, sess, gModP, gRecP, oNamesP, e.text, rTy);
+                }
+            }
             if resolvedPropFn =!= "" {
                 /* Desugar computed property read `x.prop` -> `Type.prop.get(x)` */
                 getFn := resolvedPropFn + ".get";
@@ -3902,6 +3924,15 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 ce.argStart = args.start;
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);
+            }
+            dynPropGet := lowerTypes.findFieldTypeAndIdx(mod, rTy, e.text + "$get");
+            if dynPropGet.found and dynPropGet.typeId >= 0 and dynPropGet.typeId < mod.types.length() and mod.types[dynPropGet.typeId].kind == .Fn {
+                mut fgDP := lmir.makeExpr(.FieldGet, dynPropGet.typeId);
+                fgDP.lhsId = recv;
+                fgDP.strVal = e.text + "$get";
+                fgDP.intVal = dynPropGet.idx;
+                emptyDPArgs: List<Int> = [];
+                return lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDP), dynPropGet.typeId, emptyDPArgs, mut outStmts, depth);
             }
             fInfo := lowerTypes.findFieldTypeAndIdx(mod, rTy, e.text);
             mut fg := lmir.makeExpr(.FieldGet, fInfo.typeId);
@@ -4115,6 +4146,16 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             if rKind == .Array and mod.types[rTy].fieldCount > 0 {
                 aTd := mod.types[rTy];
                 elTy := if aTd.elemTypeId >= 0 { aTd.elemTypeId } else { 2 };
+                if idx >= 0 and idx < mod.exprs.length() and mod.exprs[idx].kind == .IntConst {
+                    cIdx := mod.exprs[idx].intVal;
+                    if cIdx >= 0 and cIdx < aTd.fieldCount {
+                        mut fgC := lmir.makeExpr(.FieldGet, elTy);
+                        fgC.lhsId = recv;
+                        fgC.strVal = "_" + cIdx.toText();
+                        fgC.intVal = cIdx;
+                        return lmir.pushExpr(mut mod, fgC);
+                    }
+                }
                 var recRef := recv;
                 if mod.exprs[recv].kind =!= .LocalGet {
                     recTmp := "$ar_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;

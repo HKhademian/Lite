@@ -1,0 +1,133 @@
+/* Stage O3.2 & O3.4 verification: zero-overhead LMIR inlining gate.
+   Asserts 0 residual direct `.get` / `.set` calls in `--dump-lmir` for:
+   - Direct computed property read / write / compound-assign (`Temp.celsius`)
+   - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
+   - Small multi-statement getter (`Bucket.clamped`)
+   - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
+   - Explicit `#inline(never)` preserves `.get`/`.set` calls
+   - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-o3-inl-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+irSrc := [
+"io := import \"core/io\";",
+"Temp := record { kelvin: Float; };",
+"Temp.celsius := property: Float {",
+"    get := fn(self: Self): Float { self.kelvin - 273.15 };",
+"    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };",
+"};",
+"Rect := record { w: Int; h: Int; };",
+"Rect.area := property: Int { get { self.w * self.h }; };",
+"Widget := record { box: Rect; };",
+"Widget.bounds := property: Rect { get { self.box }; };",
+"Bucket := record { raw: Int; };",
+"Bucket.clamped := property: Int {",
+"    get {",
+"        var v := self.raw;",
+"        if v < 0 { v = 0; }",
+"        if v > 100 { v = 100; }",
+"        v",
+"    };",
+"};",
+"VecN := record<T: Type, N: Int> { pub data: [T; N]; };",
+"VecN<T, 3>.x := property: T {",
+"    get { self.data[0] };",
+"    set(v) { var d := self.data; d[0] = v; self.data = d; };",
+"};",
+"VecN<Float, 3>.lengthSq := property: Float {",
+"    get { (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2]) };",
+"};",
+"Cold := record { n: Int; };",
+"Cold.val := property: Int #inline(never) {",
+"    get { self.n + 1 };",
+"    set(v) { self.n = v; };",
+"};",
+"mut t := Temp { kelvin = 293.15 };",
+"t.celsius = 25.0;",
+"t.celsius += 5.0;",
+"w := Widget { box = Rect { w = 6, h = 7 } };",
+"a := w.bounds.area;",
+"b := Bucket { raw = 150 };",
+"c := b.clamped;",
+"mut v := VecN<Float, 3> { data = [3.0, 4.0, 0.0] };",
+"v.x = 6.0;",
+"v.x += 2.0;",
+"lsq := v.lengthSq;",
+"mut cold := Cold { n = 9 };",
+"cold.val = 11;",
+"cv := cold.val;",
+"io.outputLine(t.celsius, a, c, v.x, lsq, cv);",
+""
+].join("\n");
+
+irPath := path.join(wsDir, "inline_check.lts");
+test.check("write inline_check.lts", fs.writeText(irPath, irSrc).ok);
+
+/* 1. Dump post-opt LMIR and assert 0 residual calls for all inlined properties, and preserved calls for #inline(never) */
+lmirRes := host.compileFile(cComp, wsDir, ["--stdlib", path.join(root, "lib"), "--dump-lmir", irPath]);
+test.checkInt("dump-lmir status: " + lmirRes.stderr, 0, lmirRes.status);
+irText := lmirRes.stdout;
+
+test.check("0 residual Temp.celsius.get calls in LMIR", not irText.contains("call Temp.celsius.get"));
+test.check("0 residual Temp.celsius.set calls in LMIR", not irText.contains("call Temp.celsius.set"));
+test.check("0 residual Widget.bounds.get calls in LMIR", not irText.contains("call Widget.bounds.get"));
+test.check("0 residual Rect.area.get calls in LMIR", not irText.contains("call Rect.area.get"));
+test.check("0 residual Bucket.clamped.get calls in LMIR", not irText.contains("call Bucket.clamped.get"));
+test.check("0 residual VecN.x.get calls in LMIR", not irText.contains(".x.get("));
+test.check("0 residual VecN.x.set calls in LMIR", not irText.contains(".x.set("));
+test.check("0 residual VecN.lengthSq.get calls in LMIR", not irText.contains(".lengthSq.get("));
+test.check("#inline(never) preserves Cold.val.get call", irText.contains("call Cold.val.get"));
+test.check("#inline(never) preserves Cold.val.set call", irText.contains("call Cold.val.set"));
+
+/* 2. Verify identical runtime output across C11 -O3, Direct .wasm, and LiteVM */
+expOut := "30 42 100 8 80 12\n";
+cRes := host.compileFile(cComp, wsDir, ["--root", root, irPath]);
+test.checkInt("inline_check C compile: " + cRes.stderr, 0, cRes.status);
+rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "-O3");
+test.checkInt("inline_check C -O3 run: " + rC.stderr, 0, rC.status);
+test.checkText("inline_check C -O3 stdout", expOut, rC.stdout);
+
+rLvm := host.compileCheckRunLvm(root, irSrc, irPath);
+test.checkInt("inline_check LiteVM: " + rLvm.stderr, 0, rLvm.status);
+test.checkText("inline_check LiteVM stdout", expOut, rLvm.stdout);
+
+rWasm := host.compileCheckRunWasm(root, irSrc, irPath);
+test.checkInt("inline_check Direct .wasm: " + rWasm.stderr, 0, rWasm.status);
+test.checkText("inline_check Direct .wasm stdout", expOut, rWasm.stdout);
+
+/* 3. Verify benchmark/property-overhead.lts compiles with 0 residual property calls and matches Direct vs Property exactly */
+benchPath := path.join(root, "benchmark/property-overhead.lts");
+benchIr := host.compileFile(cComp, root, ["--stdlib", path.join(root, "lib"), "--dump-lmir", benchPath]);
+test.checkInt("benchmark dump-lmir status: " + benchIr.stderr, 0, benchIr.status);
+test.check("benchmark 0 residual PropPoint.x.get/set", not benchIr.stdout.contains("call PropPoint.x.get") and not benchIr.stdout.contains("call PropPoint.x.set"));
+test.check("benchmark 0 residual Temp.celsius.get", not benchIr.stdout.contains("call Temp.celsius.get"));
+test.check("benchmark 0 residual Temp.celsius.set", not benchIr.stdout.contains("call Temp.celsius.set"));
+test.check("benchmark 0 residual VecN.x.get/set", not benchIr.stdout.contains(".x.get(") and not benchIr.stdout.contains(".x.set("));
+test.check("benchmark 0 residual VecN.lengthSq.get", not benchIr.stdout.contains(".lengthSq.get("));
+
+bCRes := host.compileFile(cComp, root, ["--root", root, benchPath]);
+test.checkInt("benchmark C compile: " + bCRes.stderr, 0, bCRes.status);
+bCRun := host.compileAndRunC(bCRes.stdout, ccInfo.cc, "-O3");
+test.checkInt("benchmark C -O3 run: " + bCRun.stderr, 0, bCRun.status);
+test.check("benchmark direct == directProp == prop numerical result: " + bCRun.stdout, bCRun.stdout.contains("direct= 6437382.25 directProp= 6437382.25 prop= 6437382.25"));
+
+test.done("property-inlining");

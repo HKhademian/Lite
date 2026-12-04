@@ -712,13 +712,27 @@ pub hasAttrName := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): (fou
     (found = false, argInt = 0, argStr1 = "", argStr2 = "")
 };
 
+/** Resolves `#inline` / `#inline(hint|always|never)` on an attribute span, falling back to `defaultPol`. */
+pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
+    var i := 0;
+    loop i < attrCount {
+        attr := m.attrs[attrStart + i];
+        if attr.name == ast.ATTR_INLINE {
+            if attr.argCount >= 1 {
+                e0 := m.exprs[m.childIds[attr.argStart]];
+                if e0.text == "always" { return .Always; }
+                if e0.text == "never" { return .Never; }
+            }
+            return .Hint;
+        }
+        i += 1;
+    }
+    defaultPol
+};
+
 /** Resolves `#inline` / `#inline(hint|always|never)` on declaration `d` to a typed `InlinePolicy`. */
 pub inlinePolicyOfDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): lmir.InlinePolicy {
-    a := hasAttrName(m, d, ast.ATTR_INLINE);
-    if not a.found { return .Default; }
-    if a.argStr1 == "always" { return .Always; }
-    if a.argStr1 == "never" { return .Never; }
-    .Hint
+    inlinePolicyOfAttrSpan(m, d.attrStart, d.attrCount, .Default)
 };
 
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
@@ -2038,6 +2052,9 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Mut or .Var { return self(mut mod, mut ctx, sess, m, modPath, tn.targetId); }
         .Dyn {
             inner := self(mut mod, mut ctx, sess, m, modPath, tn.targetId);
+            if inner >= 0 and inner < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[inner].name) {
+                return inner;
+            }
             ptrB := ctx.target.ptrBits;
             return lmir.pushType(mut mod, lmir.LmirType {
                 kind = .Dyn, name = "dyn(" + mod.types[inner].name + ")",

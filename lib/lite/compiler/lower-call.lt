@@ -561,7 +561,13 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         loop recvAstId >= 0 and m.exprs[recvAstId].kind == .Unary and m.exprs[recvAstId].op == "mut" {
             recvAstId = m.exprs[recvAstId].rhsId;
         }
-        if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name {
+        var staticPropCallBase := "";
+        if (calleeNode.text == "get" or calleeNode.text == "set") and recvAstId >= 0 and m.exprs[recvAstId].kind == .Field {
+            staticPropCallBase = lowerDecl.resolveStaticPropertyBase(mut mod, mut ctx, sess, m, modPath, recvAstId);
+        }
+        if staticPropCallBase =!= "" {
+            calleeName = staticPropCallBase + "." + calleeNode.text;
+        } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name {
             rawBaseNm := m.exprs[recvAstId].text;
             baseNm := lowerTypes.resolveLocalName(ctx, rawBaseNm);
             locRes := lowerTypes.findLowerLocal(ctx, baseNm);

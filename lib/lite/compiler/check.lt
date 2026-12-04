@@ -217,6 +217,8 @@ PendingBody := record {
     ownerType: String;
     exprId: Int;
     selfTyId: Int;
+    isPropSet: Bool = false;
+    propTyId: Int = -1;
 };
 
 CachedImportTarget := record {
@@ -2224,7 +2226,7 @@ propMapKey := fn(ownerKey: String, propName: String): String {
 typeOwnerKey := fn(sess: CheckSession, tyId: Int): String {
     if tyId < 0 or tyId >= sess.types.length() { return ""; }
     td := sess.types[tyId];
-    match td.kind {
+    var base := match td.kind {
         .Record { td.modulePath + "#" + td.name }
         .Enum { td.modulePath + "#" + td.name }
         .Interface { td.modulePath + "#" + td.name }
@@ -2238,7 +2240,17 @@ typeOwnerKey := fn(sess: CheckSession, tyId: Int): String {
         .List { "List" }
         .Option { "Option" }
         _ { td.kind.name + "#" + td.name }
+    };
+    if td.childCount > 0 and (td.kind == .Record or td.kind == .Enum or td.kind == .Distinct or td.kind == .Interface) {
+        mut parts: List<String> = [];
+        var ci := 0;
+        loop ci < td.childCount {
+            mut parts.pushBack(sess.tyChildren[td.childStart + ci].toText());
+            ci += 1;
+        }
+        base = base + "<" + parts.join(",") + ">";
     }
+    base
 };
 
 /** Collects transitive dependency graph (modulePath -> ifaceHash & sourceHash) in O(M). */
@@ -3560,8 +3572,19 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
                         op := tmm.params[tmd.ownerParamStart + opi];
                         cArg := sess.tyChildren[td.childStart + opi];
                         isExpP := op.typeId >= 0 and op.typeId < tmm.types.length() and (tmm.types[op.typeId].name == "Type" or (tmm.types[op.typeId].kind == .Generic and tmm.types[op.typeId].targetId >= 0 and tmm.types[tmm.types[op.typeId].targetId].name == "Type"));
+                        isLitIntP := op.typeId >= 0 and op.typeId < tmm.types.length() and tmm.types[op.typeId].kind == .LiteralInt;
                         if isExpP {
                             specScore += 1;
+                        } else if isLitIntP {
+                            if cArg >= 0 and cArg < sess.types.length() and sess.types[cArg].modulePath == "$const" {
+                                if sess.types[cArg].name =!= op.name {
+                                    okSpec = false;
+                                    break;
+                                }
+                                specScore += 10;
+                            } else {
+                                specScore += 1;
+                            }
                         } else if op.name =!= "" {
                             concTy := resolveOwnerTypeByName(mut sess, tm.declMod, op.name);
                             if concTy >= 0 and concTy =!= TY_UNKNOWN {
@@ -3590,6 +3613,35 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
             tm := sess.typeMemberList[bestTmIdx];
             if tm.isProperty {
                 _pt := ensureDeclResolved(mut sess, tm.declMod, tm.declId, false);
+                if td.childCount > 0 and not hasPropInfo(sess, pKey) and sess.moduleIdxByPath.has(tm.declMod) {
+                    tmmP := getModule(sess, tm.declMod);
+                    tmdP := tmmP.decls[tm.declId];
+                    if tmdP.fieldCount > 0 {
+                        pfP := tmmP.fields[tmdP.fieldStart];
+                        mut svPN: List<String> = [];
+                        mut svPH: List<Bool> = [];
+                        mut svPV: List<Int> = [];
+                        var opiP := 0;
+                        loop opiP < tmdP.ownerParamCount and opiP < td.childCount {
+                            opP := tmmP.params[tmdP.ownerParamStart + opiP];
+                            cArgP := sess.tyChildren[td.childStart + opiP];
+                            if opP.name =!= "" and cArgP >= 0 and cArgP =!= TY_UNKNOWN {
+                                mut svPN.pushBack(opP.name);
+                                mut svPH.pushBack(sess.localAliasTypes.has(opP.name));
+                                mut svPV.pushBack(sess.localAliasTypes.getOr(opP.name, -1));
+                                mut sess.localAliasTypes.set(opP.name, cArgP);
+                            }
+                            opiP += 1;
+                        }
+                        instPropTy := if pfP.typeId >= 0 { resolveAstTypeIn(mut sess, tmmP, tm.declMod, pfP.typeId, typeId, []) } else { TY_UNKNOWN };
+                        var rpiP := svPN.length() - 1;
+                        loop rpiP >= 0 {
+                            mut sess.localAliasTypes.set(svPN[rpiP], if svPH[rpiP] { svPV[rpiP] } else { -1 });
+                            rpiP -= 1;
+                        }
+                        _regInst := registerPropertyOnType(mut sess, typeId, memName, instPropTy, pfP.hasGet, pfP.hasSet, pfP.getExprId, pfP.setExprId);
+                    }
+                }
                 if hasPropInfo(sess, pKey) {
                     return (found = true, kind = TypeMemberKind.Property, declMod = tm.declMod, declId = tm.declId, propKey = pKey);
                 }
@@ -4701,6 +4753,17 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
             return self(mut sess, m, modPath, baseId, selfTyId, typeParams);
         }
+        .LiteralInt {
+            cKey := "$const#" + tn.name;
+            if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
+            cTy := pushTy(mut sess, TyDesc {
+                kind = .Int, name = tn.name, modulePath = "$const", declId = -1,
+                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            });
+            mut sess.aliasInstCache.set(cKey, cTy);
+            return cTy;
+        }
         _ { }
     };
     TY_UNKNOWN
@@ -4822,9 +4885,13 @@ loc: (line: Int, column: Int)
         loop fi < d.fieldCount {
             fld := dm.fields[d.fieldStart + fi];
             mut fNms.pushBack(fld.name);
-            mut fTys.pushBack(resolveAstTypeIn(mut sess, dm, declMod, fld.typeId, recTyId, []));
+            ftRes := resolveAstTypeIn(mut sess, dm, declMod, fld.typeId, recTyId, []);
+            mut fTys.pushBack(ftRes);
             mut fPubs.pushBack(fld.isPub);
             mut fProps.pushBack(fld.isProperty);
+            if fld.isProperty {
+                _regGP := registerPropertyOnType(mut sess, recTyId, fld.name, ftRes, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
+            }
             fi += 1;
         }
         fSpan := pushTyFieldsWithVis(mut sess, fNms, fTys, fPubs, fProps);
@@ -5313,7 +5380,19 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             if fld.isProperty {
                 propTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 mut fTys.pushBack(propTy);
-                registerPropertyOnType(mut sess, recTyId, fld.name, propTy, fld.hasGet, fld.hasSet, -1, -1);
+                _regRP := registerPropertyOnType(mut sess, recTyId, fld.name, propTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
+                if fld.getExprId >= 0 {
+                    mut sess.pendingBodies.pushBack(PendingBody {
+                        modPath = modPath, declId = declId, ownerType = fullDeclName,
+                        exprId = fld.getExprId, selfTyId = recTyId, isPropSet = false, propTyId = propTy
+                    });
+                }
+                if fld.setExprId >= 0 {
+                    mut sess.pendingBodies.pushBack(PendingBody {
+                        modPath = modPath, declId = declId, ownerType = fullDeclName,
+                        exprId = fld.setExprId, selfTyId = recTyId, isPropSet = true, propTyId = propTy
+                    });
+                }
             } else if typeBreaksValueCycle(m, fld.typeId) {
                 /* Container indirection breaks inline value-record layout cycles */
                 mut fTys.pushBack(TY_ANY);
@@ -5418,7 +5497,19 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             mTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ifaceTyId, tParams);
             mut mTys.pushBack(mTy);
             if fld.isProperty {
-                registerPropertyOnType(mut sess, ifaceTyId, fld.name, mTy, fld.hasGet, fld.hasSet, -1, -1);
+                _regIP := registerPropertyOnType(mut sess, ifaceTyId, fld.name, mTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
+                if fld.getExprId >= 0 {
+                    mut sess.pendingBodies.pushBack(PendingBody {
+                        modPath = modPath, declId = declId, ownerType = fullDeclName,
+                        exprId = fld.getExprId, selfTyId = ifaceTyId, isPropSet = false, propTyId = mTy
+                    });
+                }
+                if fld.setExprId >= 0 {
+                    mut sess.pendingBodies.pushBack(PendingBody {
+                        modPath = modPath, declId = declId, ownerType = fullDeclName,
+                        exprId = fld.setExprId, selfTyId = ifaceTyId, isPropSet = true, propTyId = mTy
+                    });
+                }
             }
             fi = fi + 1;
         }
@@ -5580,26 +5671,28 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             });
         }
     } else if d.kind == ast.DeclKind.Property {
-        /* Standalone `Type.prop := property: T { get := ...; set := ...; }` */
+        /* Standalone `Type[<T>].prop := property: T { get := ...; set := ...; }` */
         ownerTy := resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
         if d.name == "name" and ownerTy >= 0 and ownerTy < sess.types.length() and sess.types[ownerTy].kind == .Enum {
             setError(mut sess, modPath, loc.line, loc.column, "cannot redefine built-in read-only enum property " + d.ownerType + ".name");
             return TY_ERROR;
         }
+        mut ptParams: List<String> = [];
+        appendOwnerTypeParams(m, d, mut ptParams);
         fld := m.fields[d.fieldStart];
-        propTy := if fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ownerTy, []) } else { TY_UNKNOWN };
+        propTy := if fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ownerTy, ptParams) } else { TY_UNKNOWN };
         reg := registerPropertyOnType(mut sess, ownerTy, d.name, propTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
         resultTy = reg.propDescTy;
         if fld.getExprId >= 0 {
             mut sess.pendingBodies.pushBack(PendingBody {
                 modPath = modPath, declId = declId, ownerType = d.ownerType,
-                exprId = fld.getExprId, selfTyId = ownerTy
+                exprId = fld.getExprId, selfTyId = ownerTy, isPropSet = false, propTyId = propTy
             });
         }
         if fld.setExprId >= 0 {
             mut sess.pendingBodies.pushBack(PendingBody {
                 modPath = modPath, declId = declId, ownerType = d.ownerType,
-                exprId = fld.setExprId, selfTyId = ownerTy
+                exprId = fld.setExprId, selfTyId = ownerTy, isPropSet = true, propTyId = propTy
             });
         }
     } else if d.kind == ast.DeclKind.TypeMember and d.paramCount == 0 and (d.initExprId < 0 or (m.exprs[d.initExprId].kind =!= ast.ExprKind.FnLit and m.exprs[d.initExprId].kind =!= ast.ExprKind.Lambda)) {
@@ -5903,6 +5996,56 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                             }
                         }
                     }
+                    if ifFld.isProperty {
+                        ifPropTy := if ifFld.typeId >= 0 { resolveAstTypeIn(mut sess, ifMod, ifTd.modulePath, ifFld.typeId, targetTy, tParams) } else { TY_UNKNOWN };
+                        var foundImplPropIdx := -1;
+                        var ipk := 0;
+                        loop ipk < d.fieldCount {
+                            cfP := m.fields[d.fieldStart + ipk];
+                            if cfP.name == ifFld.name and cfP.isProperty {
+                                foundImplPropIdx = ipk;
+                                break;
+                            }
+                            ipk += 1;
+                        }
+                        var effHasGet := ifFld.getExprId >= 0;
+                        var effHasSet := ifFld.setExprId >= 0;
+                        var effPropTy := ifPropTy;
+                        var foundAnyProp := false;
+                        if foundImplPropIdx >= 0 {
+                            cfP := m.fields[d.fieldStart + foundImplPropIdx];
+                            foundAnyProp = true;
+                            if cfP.hasGet { effHasGet = true; }
+                            if cfP.hasSet { effHasSet = true; }
+                            if cfP.typeId >= 0 {
+                                effPropTy = resolveAstTypeIn(mut sess, m, modPath, cfP.typeId, targetTy, tParams);
+                            }
+                        } else {
+                            exPMem := lookupTypeOwnedMember(mut sess, modPath, targetTy, ifFld.name);
+                            if exPMem.found and exPMem.kind == .Property {
+                                exPI := getPropInfo(sess, exPMem.propKey);
+                                foundAnyProp = true;
+                                if exPI.hasGet { effHasGet = true; }
+                                if exPI.hasSet { effHasSet = true; }
+                                if exPI.propTypeId =!= TY_UNKNOWN { effPropTy = exPI.propTypeId; }
+                            }
+                        }
+                        if ifFld.hasGet and not effHasGet {
+                            setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property getter " + ifFld.name);
+                            return TY_ERROR;
+                        }
+                        if ifFld.hasSet and not effHasSet {
+                            setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property setter " + ifFld.name);
+                            return TY_ERROR;
+                        }
+                        if foundAnyProp and ifPropTy =!= TY_UNKNOWN and effPropTy =!= TY_UNKNOWN and not typesCompatible(sess, ifPropTy, effPropTy) {
+                            setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " property " + ifFld.name + " type mismatch: expected " + formatType(sess, ifPropTy) + ", got " + formatType(sess, effPropTy));
+                            return TY_ERROR;
+                        }
+                        if effHasGet or effHasSet {
+                            _regImplP := registerPropertyOnType(mut sess, targetTy, ifFld.name, effPropTy, effHasGet, effHasSet, -1, -1);
+                        }
+                    }
                     iai += 1;
                 }
             }
@@ -5916,16 +6059,17 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                     exprId = fld.defaultExprId, selfTyId = targetTy
                 });
             }
+            fldPropTyI := if fld.isProperty and fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, targetTy, tParams) } else { TY_UNKNOWN };
             if fld.getExprId >= 0 {
                 mut sess.pendingBodies.pushBack(PendingBody {
                     modPath = modPath, declId = declId, ownerType = "",
-                    exprId = fld.getExprId, selfTyId = targetTy
+                    exprId = fld.getExprId, selfTyId = targetTy, isPropSet = false, propTyId = fldPropTyI
                 });
             }
             if fld.setExprId >= 0 {
                 mut sess.pendingBodies.pushBack(PendingBody {
                     modPath = modPath, declId = declId, ownerType = "",
-                    exprId = fld.setExprId, selfTyId = targetTy
+                    exprId = fld.setExprId, selfTyId = targetTy, isPropSet = true, propTyId = fldPropTyI
                 });
             }
             fi = fi + 1;
@@ -6469,8 +6613,27 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
             setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only built-in enum property " + sess.types[recvTy].name + ".name");
             return (ok = false, expectedTy = TY_ERROR);
         }
+        if recvTy >= 0 and recvTy < sess.types.length() and sess.types[recvTy].kind == .Record and not isSameDefiningModule(modPath, sess.types[recvTy].modulePath) {
+            rTdP := sess.types[recvTy];
+            var pfi := 0;
+            loop pfi < rTdP.fieldCount {
+                if sess.tyFieldNames[rTdP.fieldNamesStart + pfi] == e.text and not sess.tyFieldIsPub[rTdP.fieldNamesStart + pfi] {
+                    kindLblP := if sess.tyFieldIsProp[rTdP.fieldNamesStart + pfi] { "property" } else { "field" };
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot write private " + kindLblP + " '" + e.text + "' of record '" + rTdP.name + "' outside its defining module");
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
+                pfi += 1;
+            }
+        }
         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
         if mem.found and mem.kind == .Property {
+            if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not isSameDefiningModule(modPath, mem.declMod) {
+                pm := getModule(sess, mem.declMod);
+                if mem.declId < pm.decls.length() and not pm.decls[mem.declId].isPub {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot write private property '" + e.text + "' outside its defining module");
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
+            }
             pInfo := getPropInfo(sess, mem.propKey);
             if not pInfo.hasSet {
                 setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only property " + pInfo.ownerName + "." + pInfo.propName);
@@ -7142,29 +7305,44 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
             }
 
-            /* Check Type.prop first-class property reference when base is a Type name */
+            /* Check Type.prop / mod.Type.prop / Type<Args>.prop first-class property reference when base is a Type */
+            var isTypeBaseRef := false;
+            var typeBaseMod := modPath;
             if lhsE.kind == .Name {
                 sym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
                 if sym.found and sym.kind == .Decl {
                     dKindTag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code());
                     if dKindTag == DeclTag.TagRecord.code() or dKindTag == DeclTag.TagEnum.code() or dKindTag == DeclTag.TagDistinct.code() or dKindTag == DeclTag.TagInterface.code() or dKindTag == DeclTag.TagAlias.code() {
-                        /* Base is a nominal Type (`Temperature.celsius`, `Temperature.fromC`) */
-                        mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
-                        if mem.found {
-                            if mem.kind == .Property {
-                                pInfo := getPropInfo(sess, mem.propKey);
-                                return pushTy(mut sess, TyDesc {
-                                    kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = sym.targetMod, declId = -1,
-                                    elemTy = pInfo.propTypeId, keyTy = pInfo.getFnTyId, retTy = pInfo.setFnTyId,
-                                    childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-                                });
-                            }
-                            if not checkDeclProtectedAccess(mut sess, modPath, mem.declMod, mem.declId, rTd.name + "." + e.text, loc) {
-                                return TY_ERROR;
-                            }
-                            return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
-                        }
+                        isTypeBaseRef = true;
+                        typeBaseMod = sym.targetMod;
                     }
+                }
+            } else if lhsE.kind == .Cast and lhsE.op == "generic" {
+                isTypeBaseRef = true;
+                typeBaseMod = rTd.modulePath;
+            } else if lhsE.kind == .Field and (rTd.kind == .Record or rTd.kind == .Enum or rTd.kind == .Distinct or rTd.kind == .Interface) {
+                lhsBaseMod := if lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == .Name { resolveModuleSymbol(mut sess, modPath, locals, m.exprs[lhsE.lhsId].text).found } else { false };
+                if lhsBaseMod {
+                    isTypeBaseRef = true;
+                    typeBaseMod = rTd.modulePath;
+                }
+            }
+            if isTypeBaseRef {
+                /* Base is a nominal or generic Type (`Temperature.celsius`, `mod.Temperature.celsius`, `Box<Int>.val`) */
+                mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
+                if mem.found {
+                    if mem.kind == .Property {
+                        pInfo := getPropInfo(sess, mem.propKey);
+                        return pushTy(mut sess, TyDesc {
+                            kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = typeBaseMod, declId = -1,
+                            elemTy = pInfo.propTypeId, keyTy = pInfo.getFnTyId, retTy = pInfo.setFnTyId,
+                            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                        });
+                    }
+                    if not checkDeclProtectedAccess(mut sess, modPath, mem.declMod, mem.declId, rTd.name + "." + e.text, loc) {
+                        return TY_ERROR;
+                    }
+                    return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
                 }
             }
 
@@ -7225,7 +7403,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             setError(mut sess, modPath, loc.line, loc.column, "cannot read private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
                             return TY_ERROR;
                         }
-                        return sess.tyFieldTypes[rTd.fieldTypesStart + fiRec];
+                        if not sess.tyFieldIsProp[rTd.fieldNamesStart + fiRec] {
+                            return sess.tyFieldTypes[rTd.fieldTypesStart + fiRec];
+                        }
+                        break;
                     }
                     fiRec = fiRec + 1;
                 }
@@ -7233,6 +7414,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
             if mem.found and mem.kind == .Property {
+                if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not isSameDefiningModule(modPath, mem.declMod) {
+                    pmR := getModule(sess, mem.declMod);
+                    if mem.declId < pmR.decls.length() and not pmR.decls[mem.declId].isPub {
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot read private property '" + e.text + "' outside its defining module");
+                        return TY_ERROR;
+                    }
+                }
                 pInfo := getPropInfo(sess, mem.propKey);
                 if not pInfo.hasGet {
                     setError(mut sess, modPath, loc.line, loc.column, "property " + pInfo.ownerName + "." + pInfo.propName + " has no getter");
@@ -9342,7 +9530,45 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         }
         mut emptyLocals: List<LocalBinding> = [];
         pbExpr := pbMod.exprs[pb.exprId];
-        if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
+        var pbExpTy := dTy;
+        if pb.propTyId >= 0 {
+            dLocP := tokLoc(pbMod, d.tokenId);
+            selfTyP := if pb.selfTyId >= 0 { pb.selfTyId } else { dTy };
+            if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
+                mut emptyLocals.pushBack(makeLocalBinding("self", selfTyP, pb.isPropSet, false, 0, dLocP.line, dLocP.column));
+                if pb.isPropSet {
+                    mut emptyLocals.pushBack(makeLocalBinding("value", pb.propTyId, false, false, 0, dLocP.line, dLocP.column));
+                    pbExpTy = TY_UNIT;
+                } else {
+                    pbExpTy = pb.propTyId;
+                }
+            } else if pb.isPropSet and pbExpr.kind == ast.ExprKind.Lambda and pbExpr.paramCount == 1 {
+                mut emptyLocals.pushBack(makeLocalBinding("self", selfTyP, true, false, 0, dLocP.line, dLocP.column));
+                lSpan := pushTyChildren(mut sess, [pb.propTyId]);
+                pbExpTy = pushTy(mut sess, TyDesc {
+                    kind = .Fn, name = "set", modulePath = "", declId = -1,
+                    elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
+                    childStart = lSpan.start, childCount = lSpan.count,
+                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                });
+            } else if pb.isPropSet {
+                sSpanP := pushTyChildren(mut sess, [selfTyP, pb.propTyId]);
+                pbExpTy = pushTy(mut sess, TyDesc {
+                    kind = .Fn, name = "set", modulePath = "", declId = -1,
+                    elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
+                    childStart = sSpanP.start, childCount = sSpanP.count,
+                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                });
+            } else {
+                gSpanP := pushTyChildren(mut sess, [selfTyP]);
+                pbExpTy = pushTy(mut sess, TyDesc {
+                    kind = .Fn, name = "get", modulePath = "", declId = -1,
+                    elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = pb.propTyId,
+                    childStart = gSpanP.start, childCount = gSpanP.count,
+                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                });
+            }
+        } else if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
             var bpi := 0;
             var hasSelfP := false;
             loop bpi < d.paramCount {
@@ -9364,7 +9590,7 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         if d.kind == ast.DeclKind.Impl and astTypeBaseName(pbMod, d.initExprId) == "Drop" {
             sess.coroInDropOrFinally = true;
         }
-        _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, dTy, pb.selfTyId, tParams, mut emptyLocals, 0);
+        _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, pbExpTy, pb.selfTyId, tParams, mut emptyLocals, 0);
         sess.coroInDropOrFinally = prevDropFin;
         bIdx = bIdx + 1;
     }
