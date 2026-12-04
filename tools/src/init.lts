@@ -62,7 +62,7 @@ run := fn(rawArgs: List<String>): Unit {
     entryStr := if isLib { "src/lib.lt" } else { "src/main.lts" };
     if useLt {
         kindExpr := if isLib { "proj.ProjectKind.Library" } else { "proj.ProjectKind.App" };
-        body := "proj := import \"lite/project\";\n\n"
+        body := "proj := import \"lite/manifest\";\n\n"
             + "pub project := proj.defineProject(\n"
             + "    " + json.quoteString(projName) + ",\n"
             + "    \"0.1.0\",\n"

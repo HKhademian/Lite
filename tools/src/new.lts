@@ -35,7 +35,7 @@ writeJsonManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, 
 writeLtManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, error: String) {
     kindExpr := if isLib { "proj.ProjectKind.Library" } else { "proj.ProjectKind.App" };
     entryStr := if isLib { "src/lib.lt" } else { "src/main.lts" };
-    body := "proj := import \"lite/project\";\n\n"
+    body := "proj := import \"lite/manifest\";\n\n"
         + "pub project := proj.defineProject(\n"
         + "    " + json.quoteString(projName) + ",\n"
         + "    \"0.1.0\",\n"

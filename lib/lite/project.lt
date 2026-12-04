@@ -6,6 +6,39 @@ proc := import "core/process";
 json := import "data/json";
 ser := import "data/serializable";
 toolchain := import "./toolchain";
+pub {
+    ProjectKind,
+    PreloadMode,
+    PreloadConfig,
+    StdlibMode,
+    StdlibConfig,
+    TargetConfig,
+    BuildProfile,
+    DependencySpec,
+    TestConfig,
+    FormatConfig,
+    TaskConfig,
+    ProjectConfig,
+    WorkspaceConfig,
+    preloadDefault,
+    preloadNone,
+    preloadPath,
+    stdlibDefault,
+    stdlibPath,
+    defaultTargetConfig,
+    defaultTestConfig,
+    defaultFormatConfig,
+    taskCommand,
+    taskEntry,
+    defaultProjectConfig,
+    defineProject,
+    defaultWorkspaceConfig,
+    defineWorkspace,
+    encodeProjectToDoc,
+    encodeWorkspaceToDoc,
+    encodeProjectJson,
+    encodeWorkspaceJson
+} := import "./manifest";
 parser := import "./compiler/parser";
 check := import "./compiler/check";
 lower := import "./compiler/lower";
@@ -18,117 +51,6 @@ litevm := import "./compiler/lvm";
 
 /** Gas cap for deterministic `lite.lt` manifest evaluation in LiteVM. */
 pub MANIFEST_EVAL_GAS: Int = 500000;
-
-/** Package classification for a Lite project. */
-pub ProjectKind := enum {
-    App;
-    Library;
-    Tool;
-};
-
-/** Preload policy for a project or workspace. */
-pub PreloadMode := enum {
-    Default;
-    None;
-    Path;
-};
-
-/** Resolved preload configuration (`Default`, `None`, or explicit `Path`). */
-pub PreloadConfig := record {
-    mode: PreloadMode;
-    path: String;
-};
-
-/** Stdlib root policy (`Default` toolchain stdlib or explicit `Path` override). */
-pub StdlibMode := enum {
-    Default;
-    Path;
-};
-
-/** Resolved stdlib configuration. */
-pub StdlibConfig := record {
-    mode: StdlibMode;
-    path: String;
-};
-
-/** Default compilation target settings for a project. */
-pub TargetConfig := record {
-    platform: String;
-    optLevel: String;
-    outDir: String;
-};
-
-/** Named build profile (e.g. `debug`, `release`, `size`). */
-pub BuildProfile := record {
-    name: String;
-    optLevel: String;
-    sanitize: Bool;
-    emitFormat: String;
-};
-
-/** Path or versioned package dependency entry. */
-pub DependencySpec := record {
-    name: String;
-    path: String;
-    version: String;
-};
-
-/** Project test runner settings. */
-pub TestConfig := record {
-    dir: String;
-    pattern: String;
-    timeoutMs: Int;
-};
-
-/** Project source formatter settings. */
-pub FormatConfig := record {
-    indentWidth: Int;
-    lineWidth: Int;
-};
-
-/** Named workspace or project task/tool binding. */
-pub TaskConfig := record {
-    name: String;
-    command: String;
-    entry: String;
-    description: String;
-};
-
-/** Canonical typed configuration for one Lite project. */
-pub ProjectConfig := record {
-    ok: Bool;
-    error: String;
-    rootDir: String;
-    manifestPath: String;
-    name: String;
-    version: String;
-    kind: ProjectKind;
-    entry: String;
-    srcDir: String;
-    toolchain: String;
-    preload: PreloadConfig;
-    stdlib: StdlibConfig;
-    target: TargetConfig;
-    profiles: List<BuildProfile>;
-    dependencies: List<DependencySpec>;
-    test: TestConfig;
-    format: FormatConfig;
-    tasks: List<TaskConfig>;
-};
-
-/** Canonical typed configuration for a multi-project Lite workspace. */
-pub WorkspaceConfig := record {
-    ok: Bool;
-    error: String;
-    rootDir: String;
-    manifestPath: String;
-    name: String;
-    toolchain: String;
-    preload: PreloadConfig;
-    stdlib: StdlibConfig;
-    members: List<String>;
-    tasks: List<TaskConfig>;
-};
 
 /** Fully resolved toolchain + workspace + project execution context. */
 pub ResolvedContext := record {
@@ -155,70 +77,6 @@ pub ManifestLoadResult := record {
     project: ProjectConfig;
 };
 
-/* --- Default constructors & ergonomic builders --- */
-
-pub preloadDefault := fn(): PreloadConfig { PreloadConfig { mode = .Default, path = "" } };
-pub preloadNone := fn(): PreloadConfig { PreloadConfig { mode = .None, path = "" } };
-pub preloadPath := fn(p: String): PreloadConfig { PreloadConfig { mode = .Path, path = p } };
-
-pub stdlibDefault := fn(): StdlibConfig { StdlibConfig { mode = .Default, path = "" } };
-pub stdlibPath := fn(p: String): StdlibConfig { StdlibConfig { mode = .Path, path = p } };
-
-pub defaultTargetConfig := fn(): TargetConfig {
-    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist" }
-};
-
-pub defaultTestConfig := fn(): TestConfig {
-    TestConfig { dir = "tests", pattern = "*.test.lts", timeoutMs = 60000 }
-};
-
-pub defaultFormatConfig := fn(): FormatConfig {
-    FormatConfig { indentWidth = 4, lineWidth = 100 }
-};
-
-pub defaultProjectConfig := fn(): ProjectConfig {
-    emptyProfs: List<BuildProfile> = [];
-    emptyDeps: List<DependencySpec> = [];
-    emptyTasks: List<TaskConfig> = [];
-    ProjectConfig {
-        ok = true,
-        error = "",
-        rootDir = "",
-        manifestPath = "",
-        name = "",
-        version = "0.1.0",
-        kind = .App,
-        entry = "src/main.lts",
-        srcDir = "src",
-        toolchain = "",
-        preload = preloadDefault(),
-        stdlib = stdlibDefault(),
-        target = defaultTargetConfig(),
-        profiles = emptyProfs,
-        dependencies = emptyDeps,
-        test = defaultTestConfig(),
-        format = defaultFormatConfig(),
-        tasks = emptyTasks
-    }
-};
-
-pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
-    emptyMembers: List<String> = [];
-    emptyTasks: List<TaskConfig> = [];
-    WorkspaceConfig {
-        ok = true,
-        error = "",
-        rootDir = "",
-        manifestPath = "",
-        name = "",
-        toolchain = "",
-        preload = preloadDefault(),
-        stdlib = stdlibDefault(),
-        members = emptyMembers,
-        tasks = emptyTasks
-    }
-};
-
 parseProjectKind := fn(raw: String): ProjectKind {
     low := raw.trim().toLowerAscii();
     if low == "library" or low == "lib" { return .Library; }
@@ -239,145 +97,7 @@ parseStdlibMode := fn(raw: String): StdlibMode {
     .Default
 };
 
-/* --- Format-agnostic DataDoc encoding & decoding (shared by JSON, lite.lt, and Stage W5 TOML/YAML/XML) --- */
-
-encodePreloadToDoc := fn(doc: mut ser.DataDoc, p: PreloadConfig): Int {
-    mut ks: List<String> = ["mode"];
-    mut vs: List<Int> = [ser.docPushString(mut doc, p.mode.name.toLowerAscii())];
-    if p.path =!= "" {
-        mut ks.pushBack("path");
-        mut vs.pushBack(ser.docPushString(mut doc, p.path));
-    }
-    ser.docPushObject(mut doc, ks, vs)
-};
-
-encodeStdlibToDoc := fn(doc: mut ser.DataDoc, s: StdlibConfig): Int {
-    mut ks: List<String> = ["mode"];
-    mut vs: List<Int> = [ser.docPushString(mut doc, s.mode.name.toLowerAscii())];
-    if s.path =!= "" {
-        mut ks.pushBack("path");
-        mut vs.pushBack(ser.docPushString(mut doc, s.path));
-    }
-    ser.docPushObject(mut doc, ks, vs)
-};
-
-encodeTasksToDoc := fn(doc: mut ser.DataDoc, tasks: List<TaskConfig>): Int {
-    mut items: List<Int> = [];
-    loop tasks as t {
-        mut ks: List<String> = ["name"];
-        mut vs: List<Int> = [ser.docPushString(mut doc, t.name)];
-        if t.command =!= "" { mut ks.pushBack("command"); mut vs.pushBack(ser.docPushString(mut doc, t.command)); }
-        if t.entry =!= "" { mut ks.pushBack("entry"); mut vs.pushBack(ser.docPushString(mut doc, t.entry)); }
-        if t.description =!= "" { mut ks.pushBack("description"); mut vs.pushBack(ser.docPushString(mut doc, t.description)); }
-        mut items.pushBack(ser.docPushObject(mut doc, ks, vs));
-    }
-    ser.docPushArray(mut doc, items)
-};
-
-/** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
-pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
-    mut ks: List<String> = ["name", "version", "kind", "entry", "srcDir"];
-    mut vs: List<Int> = [
-        ser.docPushString(mut doc, cfg.name),
-        ser.docPushString(mut doc, cfg.version),
-        ser.docPushString(mut doc, cfg.kind.name.toLowerAscii()),
-        ser.docPushString(mut doc, cfg.entry),
-        ser.docPushString(mut doc, cfg.srcDir)
-    ];
-    if cfg.toolchain =!= "" {
-        mut ks.pushBack("toolchain");
-        mut vs.pushBack(ser.docPushString(mut doc, cfg.toolchain));
-    }
-    mut ks.pushBack("preload");
-    mut vs.pushBack(encodePreloadToDoc(mut doc, cfg.preload));
-    mut ks.pushBack("stdlib");
-    mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
-
-    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir"], [
-        ser.docPushString(mut doc, cfg.target.platform),
-        ser.docPushString(mut doc, cfg.target.optLevel),
-        ser.docPushString(mut doc, cfg.target.outDir)
-    ]);
-    mut ks.pushBack("target");
-    mut vs.pushBack(tObj);
-
-    mut profItems: List<Int> = [];
-    loop cfg.profiles as pr {
-        mut profItems.pushBack(ser.docPushObject(mut doc, ["name", "optLevel", "sanitize", "emitFormat"], [
-            ser.docPushString(mut doc, pr.name),
-            ser.docPushString(mut doc, pr.optLevel),
-            ser.docPushBool(mut doc, pr.sanitize),
-            ser.docPushString(mut doc, pr.emitFormat)
-        ]));
-    }
-    mut ks.pushBack("profiles");
-    mut vs.pushBack(ser.docPushArray(mut doc, profItems));
-
-    mut depItems: List<Int> = [];
-    loop cfg.dependencies as dep {
-        mut dks: List<String> = ["name"];
-        mut dvs: List<Int> = [ser.docPushString(mut doc, dep.name)];
-        if dep.path =!= "" { mut dks.pushBack("path"); mut dvs.pushBack(ser.docPushString(mut doc, dep.path)); }
-        if dep.version =!= "" { mut dks.pushBack("version"); mut dvs.pushBack(ser.docPushString(mut doc, dep.version)); }
-        mut depItems.pushBack(ser.docPushObject(mut doc, dks, dvs));
-    }
-    mut ks.pushBack("dependencies");
-    mut vs.pushBack(ser.docPushArray(mut doc, depItems));
-
-    testObj := ser.docPushObject(mut doc, ["dir", "pattern", "timeoutMs"], [
-        ser.docPushString(mut doc, cfg.test.dir),
-        ser.docPushString(mut doc, cfg.test.pattern),
-        ser.docPushInt(mut doc, cfg.test.timeoutMs)
-    ]);
-    mut ks.pushBack("test");
-    mut vs.pushBack(testObj);
-
-    fmtObj := ser.docPushObject(mut doc, ["indentWidth", "lineWidth"], [
-        ser.docPushInt(mut doc, cfg.format.indentWidth),
-        ser.docPushInt(mut doc, cfg.format.lineWidth)
-    ]);
-    mut ks.pushBack("format");
-    mut vs.pushBack(fmtObj);
-
-    mut ks.pushBack("tasks");
-    mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
-    ser.docPushObject(mut doc, ks, vs)
-};
-
-/** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
-pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int {
-    mut ks: List<String> = ["name"];
-    mut vs: List<Int> = [ser.docPushString(mut doc, cfg.name)];
-    if cfg.toolchain =!= "" {
-        mut ks.pushBack("toolchain");
-        mut vs.pushBack(ser.docPushString(mut doc, cfg.toolchain));
-    }
-    mut ks.pushBack("preload");
-    mut vs.pushBack(encodePreloadToDoc(mut doc, cfg.preload));
-    mut ks.pushBack("stdlib");
-    mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
-    mut memItems: List<Int> = [];
-    loop cfg.members as mem { mut memItems.pushBack(ser.docPushString(mut doc, mem)); }
-    mut ks.pushBack("members");
-    mut vs.pushBack(ser.docPushArray(mut doc, memItems));
-    mut ks.pushBack("tasks");
-    mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
-    ser.docPushObject(mut doc, ks, vs)
-};
-
-/** Encodes a `ProjectConfig` into compact JSON text. */
-pub encodeProjectJson := fn(cfg: ProjectConfig): String {
-    var mut doc := ser.newDataDoc();
-    doc.rootId = encodeProjectToDoc(mut doc, cfg);
-    ser.formatJsonDoc(doc)
-};
-
-/** Encodes a `WorkspaceConfig` into compact JSON text. */
-pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String {
-    var mut doc := ser.newDataDoc();
-    doc.rootId = encodeWorkspaceToDoc(mut doc, cfg);
-    ser.formatJsonDoc(doc)
-};
+/* --- Format-agnostic DataDoc decoding --- */
 
 decodePreloadFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): PreloadConfig {
     fid := ser.docField(doc, objId, fieldName);
@@ -662,7 +382,7 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
 
     var body := rd.text + "\n" +
         "$__lm_io := import \"core/io\";\n" +
-        "$__lm_proj := import \"lite/project\";\n" +
+        "$__lm_proj := import \"lite/manifest\";\n" +
         "$__lm_io.output(\"{\");\n";
     if hasWsSym {
         wsExpr := if wsIsFn { "workspace()" } else { "workspace" };

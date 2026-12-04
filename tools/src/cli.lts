@@ -117,7 +117,8 @@ runTask := fn(task: liteProject.TaskConfig, taskRoot: String, binDir: String, ar
     if task.command =!= "" {
         mut shArgs: List<String> = ["-c", task.command + " \"$@\"", "--"];
         loop args as a { mut shArgs.pushBack(a); }
-        res := proc.run("/bin/sh", shArgs, taskRoot, envPairs, false, "");
+        cmdCwd := if task.command.contains("$LITE_") { "" } else { taskRoot };
+        res := proc.run("/bin/sh", shArgs, cmdCwd, envPairs, false, "");
         if res.error =!= "" {
             io.errorLine("lite: task '" + task.name + "': " + res.error);
             return 1;

@@ -1562,6 +1562,21 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "str_ends_with" and args.length() >= 2 { return valBool(args[0].strVal.endsWith(args[1].strVal)); }
     if extNm == "str_starts_with_at" and args.length() >= 3 { return valBool(args[0].strVal.startsWithAt(args[1].intVal, args[2].strVal)); }
     if extNm == "str_index_of" and args.length() >= 3 { return valInt(args[0].strVal.indexOf(args[1].strVal, args[2].intVal)); }
+    if extNm == "str_earliest_index" and args.length() >= 2 {
+        a := args[0].intVal;
+        b := args[1].intVal;
+        return valInt(if a >= 0 and (b < 0 or a <= b) { a } else if b >= 0 { b } else { -1 });
+    }
+    if extNm == "str_skip_spaces" and args.length() >= 2 {
+        s := args[0].strVal;
+        var p := args[1].intVal;
+        n := s.length();
+        loop p < n {
+            ch := s.at(p);
+            if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p += 1; } else { break; }
+        }
+        return valInt(p);
+    }
     if extNm == "str_replace" and args.length() >= 3 {
         if args[1].strVal == "" { return valString(args[0].strVal); }
         return valString(args[0].strVal.split(args[1].strVal).join(args[2].strVal));
