@@ -2258,6 +2258,28 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, d);
     }
+    if rhsTok.isName("module") and ownerType == "" and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<")) {
+        if isVar or isMut {
+            mut p.failTok(rhsTok, "module binding \"" + declName + "\" must be immutable");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
+        }
+        _mk := mut p.advance();
+        tpSpan := mut p.parseTypeParamList();
+        aSpan := mut p.parseAttrs();
+        cSpan := mut p.parseModuleBody();
+        mut d := makeDecl(.Module, dIdx);
+        d.name = declName;
+        d.ownerType = ownerType;
+        d.isPub = isPub;
+        d.paramStart = tpSpan.start;
+        d.paramCount = tpSpan.count;
+        d.attrStart = aSpan.start;
+        d.attrCount = aSpan.count;
+        d.childStart = cSpan.start;
+        d.childCount = cSpan.count;
+        d.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, d);
+    }
     if rhsTok.isName("alias") {
         _ak := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
@@ -2797,6 +2819,31 @@ Parser.parseStmt := fn(p: mut Self): Int {
     mut s := makeStmt(.Expr, tokenId);
     s.rhsId = lhsId;
     ast.pushStmt(mut p.m, s)
+};
+
+/** Parses declaration-only body `{ decl; ... }` of an inline or parameterized `module`. */
+Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
+    _lb := mut p.expectSym("{");
+    mut declIds: List<Int> = [];
+    loop not p.atEnd() and not p.peek().isSym("}") {
+        if p.peek().isSym(";") {
+            _sc := mut p.advance();
+            continue;
+        }
+        dId := mut p.tryParseDecl(true);
+        if dId >= 0 {
+            endIdx := p.m.decls[dId].endTokenId;
+            endTok := if endIdx >= 0 and endIdx < p.m.tokens.length() { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
+            _sep := mut p.consumeSeparatorOrCheck(endTok);
+            mut declIds.pushBack(dId);
+        } else if not p.hasError {
+            mut p.failTok(p.peek(), "inline module body only allows declarations, not executable statements");
+            break;
+        }
+        if p.hasError { break; }
+    }
+    _rb := mut p.expectSym("}");
+    ast.pushChildren(mut p.m, declIds)
 };
 
 /** Indexes `pub` declarations into `pubIndex` and `pubExports`. */

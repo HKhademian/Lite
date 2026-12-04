@@ -128,6 +128,111 @@ appendCanonicalExprTokens := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, startTo
     }
 };
 
+/** Appends one `pub` declaration (including recursively hashing `pub` members of inline/parameterized modules) to `b`. */
+appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): Unit {
+    d := m.decls[dId];
+    if not d.isPub { return; }
+    mut b.append(d.kind.name);
+    mut b.append("|");
+    mut b.append(d.ownerType);
+    mut b.append(".");
+    mut b.append(d.name);
+    if d.isVar { mut b.append("|var"); }
+    if d.isMut { mut b.append("|mut"); }
+    if d.isReexport { mut b.append("|reexport"); }
+    if d.specifier =!= "" {
+        mut b.append("|from=");
+        mut b.append(d.specifier);
+    }
+
+    /* Attributes */
+    var ai := 0;
+    loop ai < d.attrCount {
+        attr := m.attrs[d.attrStart + ai];
+        mut b.append("|#");
+        mut b.append(attr.name);
+        ai = ai + 1;
+    }
+
+    /* Type params + fn/module params */
+    var pi := 0;
+    loop pi < d.paramCount {
+        prm := m.params[d.paramStart + pi];
+        mut b.append("|P(");
+        if prm.isTypeParam { mut b.append("T:"); }
+        if prm.isRest { mut b.append("..."); }
+        if prm.isOptional { mut b.append("?:"); }
+        if prm.isMut { mut b.append("mut "); }
+        if prm.isVar { mut b.append("var "); }
+        mut b.append(prm.name);
+        mut b.append(":");
+        appendCanonicalType(mut b, m, prm.typeId);
+        if prm.defaultExprId >= 0 { mut b.append("=?"); }
+        mut b.append(")");
+        pi = pi + 1;
+    }
+
+    /* Return / alias / distinct / impl target type */
+    if d.typeId >= 0 {
+        mut b.append("|T=");
+        appendCanonicalType(mut b, m, d.typeId);
+    }
+    if d.kind == ast.DeclKind.Impl and d.initExprId >= 0 {
+        mut b.append("|AS=");
+        if d.initExprId >= 0 and d.initExprId < m.types.length() {
+            appendCanonicalType(mut b, m, d.initExprId);
+        }
+    }
+
+    /* Destructured re-export names */
+    var ni := 0;
+    loop ni < d.nameCount {
+        mut b.append("|N=");
+        mut b.append(m.namePool[d.nameStart + ni]);
+        ni = ni + 1;
+    }
+
+    /* Record fields / Enum variants / Interface members / Property contract */
+    var fi := 0;
+    loop fi < d.fieldCount {
+        fld := m.fields[d.fieldStart + fi];
+        mut b.append("|F(");
+        mut b.append(fld.name);
+        if fld.isPub { mut b.append(",pub"); }
+        if fld.isProperty {
+            mut b.append(",prop");
+            if fld.hasGet { mut b.append(",get"); }
+            if fld.hasSet { mut b.append(",set"); }
+        }
+        if fld.defaultExprId >= 0 { mut b.append(",def"); }
+        mut b.append(":");
+        appendCanonicalType(mut b, m, fld.typeId);
+        mut b.append(")");
+        fi = fi + 1;
+    }
+
+    /* For non-callable untyped `pub val := expr`, include initializer expression if it is not a callable/property body. */
+    if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        initE := m.exprs[d.initExprId];
+        if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
+            mut b.append("|V=");
+            appendCanonicalExprTokens(mut b, m, initE.tokenId, initE.endTokenId);
+        }
+    }
+
+    /* Recursively include `pub` children of inline/parameterized `module` declarations (private helpers stay excluded for early cutoff!) */
+    if d.kind == ast.DeclKind.Module {
+        mut b.append("|MOD{\n");
+        var ci := 0;
+        loop ci < d.childCount {
+            self(mut b, m, m.childIds[d.childStart + ci]);
+            ci = ci + 1;
+        }
+        mut b.append("}");
+    }
+    mut b.append("\n");
+};
+
 /** Layer 2: Computes canonical SHA-256 hash over ONLY `pub` signatures, type layouts, attributes, and `pub import` barrels.
     Non-`pub` declarations and function/method/property bodies are excluded for early-cutoff incremental compilation. */
 pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
@@ -138,96 +243,7 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
     mut b.append("IFACE_V2\n");
 
     loop m.topDecls as dId {
-        d := m.decls[dId];
-        if not d.isPub { continue; }
-        mut b.append(d.kind.name);
-        mut b.append("|");
-        mut b.append(d.ownerType);
-        mut b.append(".");
-        mut b.append(d.name);
-        if d.isVar { mut b.append("|var"); }
-        if d.isMut { mut b.append("|mut"); }
-        if d.isReexport { mut b.append("|reexport"); }
-        if d.specifier =!= "" {
-            mut b.append("|from=");
-            mut b.append(d.specifier);
-        }
-
-        /* Attributes */
-        var ai := 0;
-        loop ai < d.attrCount {
-            attr := m.attrs[d.attrStart + ai];
-            mut b.append("|#");
-            mut b.append(attr.name);
-            ai = ai + 1;
-        }
-
-        /* Type params + fn params */
-        var pi := 0;
-        loop pi < d.paramCount {
-            prm := m.params[d.paramStart + pi];
-            mut b.append("|P(");
-            if prm.isTypeParam { mut b.append("T:"); }
-            if prm.isRest { mut b.append("..."); }
-            if prm.isOptional { mut b.append("?:"); }
-            if prm.isMut { mut b.append("mut "); }
-            if prm.isVar { mut b.append("var "); }
-            mut b.append(prm.name);
-            mut b.append(":");
-            appendCanonicalType(mut b, m, prm.typeId);
-            if prm.defaultExprId >= 0 { mut b.append("=?"); }
-            mut b.append(")");
-            pi = pi + 1;
-        }
-
-        /* Return / alias / distinct / impl target type */
-        if d.typeId >= 0 {
-            mut b.append("|T=");
-            appendCanonicalType(mut b, m, d.typeId);
-        }
-        if d.kind == ast.DeclKind.Impl and d.initExprId >= 0 {
-            mut b.append("|AS=");
-            if d.initExprId >= 0 and d.initExprId < m.types.length() {
-                appendCanonicalType(mut b, m, d.initExprId);
-            }
-        }
-
-        /* Destructured re-export names */
-        var ni := 0;
-        loop ni < d.nameCount {
-            mut b.append("|N=");
-            mut b.append(m.namePool[d.nameStart + ni]);
-            ni = ni + 1;
-        }
-
-        /* Record fields / Enum variants / Interface members / Property contract */
-        var fi := 0;
-        loop fi < d.fieldCount {
-            fld := m.fields[d.fieldStart + fi];
-            mut b.append("|F(");
-            mut b.append(fld.name);
-            if fld.isPub { mut b.append(",pub"); }
-            if fld.isProperty {
-                mut b.append(",prop");
-                if fld.hasGet { mut b.append(",get"); }
-                if fld.hasSet { mut b.append(",set"); }
-            }
-            if fld.defaultExprId >= 0 { mut b.append(",def"); }
-            mut b.append(":");
-            appendCanonicalType(mut b, m, fld.typeId);
-            mut b.append(")");
-            fi = fi + 1;
-        }
-
-        /* For non-callable untyped `pub val := expr`, include initializer expression if it is not a callable/property body. */
-        if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
-            initE := m.exprs[d.initExprId];
-            if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
-                mut b.append("|V=");
-                appendCanonicalExprTokens(mut b, m, initE.tokenId, initE.endTokenId);
-            }
-        }
-        mut b.append("\n");
+        appendPubDeclToIface(mut b, m, dId);
     }
 
     crypto.sha256Text(b.build())
