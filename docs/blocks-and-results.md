@@ -80,6 +80,7 @@ Selected [LP-0009 r1](lite://doc/proposals/LP-0009-flat-failure-capture): `({ wo
 - Separators are ignored when locating the final item.
 - The compiler does not search backward past a final declaration or assignment for an earlier expression.
 - An explicit exit transfers control instead of completing the block normally.
+- Comptime declarations inside a block—including block-local `import`s and inline `module { ... }` blocks (planned in [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md))—are visible in parallel within that block and its nested children, never leaking outward to the parent block. See [inline modules, parameterized modules, and block-local imports](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports).
 
 ## Examples
 

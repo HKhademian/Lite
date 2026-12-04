@@ -405,6 +405,15 @@ Resolved in Phase A: all built-in primitive and container types are declared in 
 
 See [separate compilation and runtime agreement](lite://doc/packages-and-preload#separately-compiled-libraries-and-runtime-agreement).
 
+## Inline modules, parameterized modules, and block-local imports
+
+Selected **2026-12-04** (compiler implementation planned in [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md), `Stages M1–M4`):
+
+- **Unified pure compile-time `module` symbol kind:** File imports (`m := import "./foo"`), re-exported/destructured module imports (`{ solver } := import "./file1"`), explicit module aliases/specializations (`solver := alias file1.solver`, `solver4f := alias solverT<4, Float>`, `solverFloat := alias<W: Int> solverT<W, Float>`), inline `module { ... }` blocks, and parameterized `module<...> { ... }` templates all share one compile-time module identity with **zero runtime representation** (0 bytes, 0 pointers, 0 vtables).
+- **Explicit `alias` / `alias<...>` for re-binding and specialization:** Fresh modules use `:= import "..."`, `:= module { ... }`, or `:= module<...> { ... }`. Re-naming an existing module or specializing a parameterized module requires explicit `:= alias` / `:= alias<...>`; bare value-style `solver := file1.solver` or `solver4f := solverT<4, Float>` without `alias` is rejected with a diagnostic pointing to `:= alias`. Module bindings are always immutable (`var`/`mut` and reassignment are rejected) and may never appear in runtime value positions.
+- **Uniform parallel parent → child block scoping:** Inside any block (`.lt`/`.lts` file root, inline `module { ... }`, or braced `{ ... }` block), all comptime declarations (`import`, `module`, `module<...>`, `record`, `enum`, `interface`, `alias`, `distinct`, `fn`) are visible in **parallel** regardless of source line order (supporting Jai-style bottom-of-file and bottom-of-block imports). Children see enclosing comptime declarations (never runtime locals inside `module { ... }`), while parent scopes never see child-local `import`s or private `module` members.
+- **Applicative memoization for `module<...>`:** Parameterized modules accept Lite's existing `<...>` comptime parameter kinds (`Type`, `Type<Constraint>`, `Int`, `Bool`, `String`, `enum`) and memoize by canonical `(moduleDefId, comptimeArgs)` so separate files instantiating `solverT<4, Float>` receive the exact same module identity and nominal types (`A.State == B.State`), unique per-instantiation comptime constants (`BITS := 2 ** W`), and unique per-instantiation static storage for Stage-1 comptime-known `var`/`mut` globals. Passing `Module` / `Module<Contract>` as `<...>` comptime parameters is deferred to V2+.
+
 ## Open decisions
 
 Module path resolution; cycles; declaration resolution across files; initialization order; optional/generated interface artifacts; binary versus source packages; target-specific dependencies; C interoperability; package authenticity; and the stable public API policy. Manually maintained header files or duplicate signatures are not required by the selected direction.

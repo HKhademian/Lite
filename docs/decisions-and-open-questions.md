@@ -5,6 +5,15 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## Inline modules, parameterized modules, and parallel block-local imports, 2026-12-04
+
+Selected design (compiler implementation staged in `M1–M4` of [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md)):
+
+- Unified compile-time `module` symbol kind across file `import`s, destructured/aliased module bindings, inline `module { ... }`, and parameterized `module<...> { ... }` templates (100% erased at LiteMIR lowering; zero runtime bytes/vtables).
+- Explicit `alias` / `alias<...>` required for module re-binding and specialization (`solver := alias file1.solver`, `solver4f := alias solverT<4, Float>`, `solverFloat := alias<W: Int> solverT<W, Float>`); bare value-style bindings without `alias`, `var`/`mut` module bindings, and runtime module uses are rejected.
+- Uniform parallel parent → child lexical scoping across file roots, inline `module { ... }` blocks (comptime parent capture only, never runtime locals), and block-local `import`s (including bottom-of-block / bottom-of-file style).
+- Applicative memoized instantiation for `module<...>` keyed by canonical `(moduleDefId, comptimeArgs)` with per-instantiation comptime constants and Stage-1 comptime-known `var`/`mut` static storage. See [Modules and packages](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports) and [Aliases and distinct type declarations](lite://doc/type-aliases).
+
 ## Unified `#intrinsic #protected` lifecycle interfaces and `defer`, 2026-12-03
 
 Selected and implemented across `LiteCheck`, `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:

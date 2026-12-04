@@ -108,6 +108,11 @@ pub splat2 := alias<T: Type<Number>> splat<T, 2>;
   `(data: [Int; 2]): Vec<Int, 2>` rather than turning into a positional scalar
   helper `(x: Int, y: Int): IVec2`; targets such as `zeroVec<Int, 2>` and
   `splat<T, 2>` match 1-to-1.
+- **Module aliases & specializations (`Stages M1–M3`, planned):** The exact same
+  `alias` and `alias<...>` syntax extends to re-binding modules (`solver := alias file1.solver`)
+  and specializing parameterized modules (`solver4f := alias solverT<4, Float>`,
+  `solverFloat := alias<W: Int> solverT<W, Float>`); bare `:=` module bindings without `alias`
+  are rejected. See [inline and parameterized modules](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports).
 
 ## Declare a fresh type
 
