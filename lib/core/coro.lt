@@ -24,11 +24,45 @@ pub WakeHubId := alias Int;
 pub TASK_ID_NONE: TaskId = -1;
 pub REQ_ID_NONE: ReqId = -1;
 
+/** Zero-overhead signal token used when a resumable takes no input or returns no final value. */
+pub Signal := record {};
+
+pub SIGNAL := Signal {};
+
+/** Discriminator for a single resumable step outcome. */
+pub StepKind := enum {
+    Yielded;
+    Done;
+};
+
 /** Single step result produced by resuming a coroutine or state machine.
     Failure is intentionally orthogonal: compose with `T ! E` directly. */
-pub Step := enum<Y: Type, R: Type> {
-    Yielded(Y);
-    Done(R);
+pub Step := record<Y: Type, R: Type> {
+    kind: StepKind;
+    yielded: Y;
+    done: R;
+};
+
+/** Constructs a yielded step carrying `val`. */
+pub Step<Y, R>.yielded := fn(val: Y): Self {
+    zDone: R;
+    Self { kind = .Yielded, yielded = val, done = zDone }
+};
+
+/** Constructs a completed step carrying final return `val`. */
+pub Step<Y, R>.done := fn(val: R): Self {
+    zYield: Y;
+    Self { kind = .Done, yielded = zYield, done = val }
+};
+
+/** True when `s` yielded an intermediate value. */
+pub Step<Y, R>.isYielded := fn(s: Self): Bool {
+    s.kind == .Yielded
+};
+
+/** True when `s` finished with a final return value. */
+pub Step<Y, R>.isDone := fn(s: Self): Bool {
+    s.kind == .Done
 };
 
 /** Universal resumable contract driven by an explicit caller or scheduler. */
@@ -57,6 +91,7 @@ WakeHubState := record {
     queued: Set<Int>;
     reqPool: pool.SlotPool;
     reqTaskBySlot: List<TaskId>;
+    reqHandleBySlot: List<pool.Handle>;
     reqAliveBySlot: List<Bool>;
     reqCap: Int;
     wakeCount: Int;
@@ -70,12 +105,14 @@ ensureWakeHubTable := fn(): Unit {
         wakeHubInited = true;
         emptyQueued: Set<Int> = [];
         emptyTasks: List<TaskId> = [];
+        emptyHandles: List<pool.Handle> = [];
         emptyAlive: List<Bool> = [];
         mut wakeHubs.pushBack(WakeHubState {
             ready = deque.Deque<TaskId>.create(1),
             queued = emptyQueued,
             reqPool = pool.SlotPool.create(0),
             reqTaskBySlot = emptyTasks,
+            reqHandleBySlot = emptyHandles,
             reqAliveBySlot = emptyAlive,
             reqCap = 0,
             wakeCount = 0
@@ -94,9 +131,11 @@ pub WakeQueue.create := fn(capacity: Int): Self {
     cap := if capacity < 8 { 8 } else { capacity };
     emptyQueued: Set<Int> = [];
     mut taskSlots: List<TaskId> = [];
+    mut handleSlots: List<pool.Handle> = [];
     mut aliveSlots: List<Bool> = [];
     loop 0..cap as _i {
         mut taskSlots.pushBack(TASK_ID_NONE);
+        mut handleSlots.pushBack(pool.Handle.INVALID);
         mut aliveSlots.pushBack(false);
     }
     hubId := wakeHubs.length();
@@ -105,6 +144,7 @@ pub WakeQueue.create := fn(capacity: Int): Self {
         queued = emptyQueued,
         reqPool = pool.SlotPool.create(cap),
         reqTaskBySlot = taskSlots,
+        reqHandleBySlot = handleSlots,
         reqAliveBySlot = aliveSlots,
         reqCap = cap,
         wakeCount = 0
@@ -177,6 +217,7 @@ pub WakeQueue.registerReq := fn(q: Self, taskId: TaskId): ReqId {
     if not h.isValid() { return REQ_ID_NONE; }
     st.reqPool = rp;
     mut st.reqTaskBySlot.setAt(h.index, taskId);
+    mut st.reqHandleBySlot.setAt(h.index, h);
     mut st.reqAliveBySlot.setAt(h.index, true);
     mut wakeHubs.setAt(q.hubId, st);
     h.index
@@ -188,11 +229,12 @@ pub WakeQueue.completeReq := fn(q: Self, reqId: ReqId): Option<TaskId> {
     var mut st := wakeHubs[q.hubId];
     if reqId >= st.reqCap or not st.reqAliveBySlot[reqId] { return .None; }
     tid := st.reqTaskBySlot[reqId];
+    h := st.reqHandleBySlot[reqId];
     mut st.reqTaskBySlot.setAt(reqId, TASK_ID_NONE);
+    mut st.reqHandleBySlot.setAt(reqId, pool.Handle.INVALID);
     mut st.reqAliveBySlot.setAt(reqId, false);
     mut rp := st.reqPool;
-    gen := rp.generationOf(reqId);
-    _rel := mut rp.release(pool.Handle { index = reqId, generation = gen });
+    _rel := mut rp.release(h);
     st.reqPool = rp;
     mut wakeHubs.setAt(q.hubId, st);
     _w := q.wakeTask(tid);
@@ -204,39 +246,46 @@ pub WakeQueue.cancelReq := fn(q: Self, reqId: ReqId): Bool {
     if q.hubId <= 0 or q.hubId >= wakeHubs.length() or reqId < 0 { return false; }
     var mut st := wakeHubs[q.hubId];
     if reqId >= st.reqCap or not st.reqAliveBySlot[reqId] { return false; }
+    h := st.reqHandleBySlot[reqId];
     mut st.reqTaskBySlot.setAt(reqId, TASK_ID_NONE);
+    mut st.reqHandleBySlot.setAt(reqId, pool.Handle.INVALID);
     mut st.reqAliveBySlot.setAt(reqId, false);
     mut rp := st.reqPool;
-    gen := rp.generationOf(reqId);
-    _rel := mut rp.release(pool.Handle { index = reqId, generation = gen });
+    _rel := mut rp.release(h);
     st.reqPool = rp;
     mut wakeHubs.setAt(q.hubId, st);
     true
 };
 
-/** Adapts a `Resumable<Y, Unit, Unit>` into Lite's standard `Iterator<Y>`. */
-pub ResumableIter := record<Y: Type, C: Type<Resumable<Y, Unit, Unit>>> {
+/** Adapts a pure resumable state `(C) -> (next: C, step: Step<Y, Signal>)` into `Iterator<Y>`. */
+pub ResumableIter := record<Y: Type, C: Type> {
     inner: C;
+    stepFn: fn(C): (next: C, step: Step<Y, Signal>);
     done: Bool;
 };
 
-/** Wraps a `Resumable<Y, Unit, Unit>` value in an `Iterator<Y>` adapter. */
-pub ResumableIter<Y, C>.create := fn(inner: C): Self {
-    Self { inner = inner, done = false }
+/** Wraps a resumable state and step function in an `Iterator<Y>` adapter. */
+pub ResumableIter<Y, C>.create := fn(inner: C, stepFn: fn(C): (next: C, step: Step<Y, Signal>)): Self {
+    Self { inner = inner, stepFn = stepFn, done = false }
 };
 
-pub impl<Y: Type, C: Type<Resumable<Y, Unit, Unit>>> ResumableIter<Y, C> as Iterator<Y> {
-    next := fn(self: mut Self): Option<Y> {
-        if self.done { return .None; }
-        mut inner := self.inner;
-        st := mut inner.resume(Unit);
-        self.inner = inner;
-        match st {
-            .Yielded(v) { .Some(v) }
-            .Done(_) {
-                self.done = true;
-                .None
-            }
+/** Advances the underlying resumable by one step and returns `.Some(y)` or `.None` when done. */
+pub ResumableIter<Y, C>.next := fn(self: mut Self): Option<Y> {
+    if self.done { return .None; }
+    cb := self.stepFn;
+    out := cb(self.inner);
+    self.inner = out.next;
+    match out.step.kind {
+        .Yielded { .Some(out.step.yielded) }
+        .Done {
+            self.done = true;
+            .None
         }
+    }
+};
+
+pub impl<Y: Type, C: Type> ResumableIter<Y, C> as Iterator<Y> {
+    next := fn(self: mut Self): Option<Y> {
+        mut self.next()
     };
 };
