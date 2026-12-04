@@ -600,9 +600,59 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                 ep = ep + 1;
             }
             retTy := if rootExpr.typeId >= 0 { checker.resolveAstType(mut sess, modPath, rootExpr.typeId, sTy, tParams) } else { 0 };
-            /* Collect local declarations inside body block up to targetOffset */
+            /* Collect block-local comptime imports/aliases in parallel (supporting bottom-of-block imports!) */
             if rootExpr.rhsId >= 0 and rootExpr.rhsId < m.exprs.length() {
                 blk := m.exprs[rootExpr.rhsId];
+                var psi := 0;
+                loop psi < blk.childCount {
+                    pStmtId := m.childIds[blk.childStart + psi];
+                    if pStmtId >= 0 and pStmtId < m.stmts.length() {
+                        pst := m.stmts[pStmtId];
+                        if pst.kind == ast.StmtKind.Decl and pst.declId >= 0 and pst.declId < m.decls.length() {
+                            pd := m.decls[pst.declId];
+                            pdTok := m.tokens[pd.tokenId];
+                            if pd.kind == ast.DeclKind.Import and pd.name =!= "" {
+                                impRes := checker.resolveImportTarget(sess, modPath, pd.specifier);
+                                if impRes.ok {
+                                    mut localsOut.pushBack(checker.LocalBinding {
+                                        name = pd.name, typeId = 0, isMut = false, isVar = false,
+                                        isModule = true, modulePath = impRes.modPath, isType = false, representedTyId = 0,
+                                        depth = 2, line = pdTok.line, column = pdTok.column
+                                    });
+                                    mut locTokOut.pushBack(pd.tokenId);
+                                }
+                            } else if pd.kind == ast.DeclKind.DestructureImport {
+                                impRes := checker.resolveImportTarget(sess, modPath, pd.specifier);
+                                if impRes.ok {
+                                    var dni := 0;
+                                    loop dni < pd.nameCount {
+                                        rawNm := m.namePool[pd.nameStart + dni];
+                                        asPos := rawNm.indexOf(" as ", 0);
+                                        origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                                        if localNm =!= "" {
+                                            mut vis: Set<String> = [];
+                                            exp := checker.lookupExportedDecl(mut sess, impRes.modPath, origNm, mut vis);
+                                            if exp.found {
+                                                eTy := checker.ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+                                                isM := eTy >= 0 and eTy < sess.types.length() and sess.types[eTy].kind == .Module;
+                                                mP := if isM { sess.types[eTy].modulePath } else { "" };
+                                                mut localsOut.pushBack(checker.LocalBinding {
+                                                    name = localNm, typeId = eTy, isMut = false, isVar = false,
+                                                    isModule = isM, modulePath = mP, isType = false, representedTyId = 0,
+                                                    depth = 2, line = pdTok.line, column = pdTok.column
+                                                });
+                                                mut locTokOut.pushBack(pd.tokenId);
+                                            }
+                                        }
+                                        dni = dni + 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    psi = psi + 1;
+                }
                 var si := 0;
                 loop si < blk.childCount {
                     stmtId := m.childIds[blk.childStart + si];
@@ -611,6 +661,10 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                         if m.tokens[st.tokenId].offset > targetOffset { break; }
                         if st.kind == ast.StmtKind.Decl and st.declId >= 0 and st.declId < m.decls.length() {
                             ld := m.decls[st.declId];
+                            if ld.kind == ast.DeclKind.Import or ld.kind == ast.DeclKind.DestructureImport {
+                                si = si + 1;
+                                continue;
+                            }
                             ldTok := m.tokens[ld.tokenId];
                             var lTy := if ld.typeId >= 0 { checker.resolveAstType(mut sess, modPath, ld.typeId, sTy, tParams) } else { 0 };
                             if lTy == 0 and ld.initExprId >= 0 {

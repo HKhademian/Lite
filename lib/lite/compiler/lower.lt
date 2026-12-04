@@ -1917,6 +1917,106 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
     }
 
+    /* Fixed-point transitive module alias propagation (`alias file1.solver`, `{ solver } := import "./file1"`, `{ a } := solver`, multi-hop barrels) */
+    var modAliasRound := 0;
+    loop modAliasRound < 16 {
+        var modAliasChanged := false;
+        loop sess.modulePaths as mp {
+            m := check.getModule(sess, mp);
+            loop m.topDecls as dId {
+                d := m.decls[dId];
+                if d.kind == .Alias and d.name =!= "" and d.typeId >= 0 {
+                    alKey := mp + "#" + d.name;
+                    if not ctx.modImportAlias.has(alKey) {
+                        tgtM := lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId);
+                        if tgtM =!= "" {
+                            mut ctx.modImportAlias.set(alKey, tgtM);
+                            if tgtM.endsWith("core/io.lt") { mut ctx.ioAliases.add(alKey); }
+                            modAliasChanged = true;
+                        }
+                    }
+                } else if d.kind == .DestructureImport {
+                    impRes := check.resolveImportTarget(sess, mp, d.specifier);
+                    if impRes.ok {
+                        var ni := 0;
+                        loop ni < d.nameCount {
+                            rawNm := m.namePool[d.nameStart + ni];
+                            asPos := rawNm.indexOf(" as ", 0);
+                            orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                            localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                            if localNm =!= "" {
+                                lKey := mp + "#" + localNm;
+                                if not ctx.modImportAlias.has(lKey) {
+                                    srcKey := impRes.modPath + "#" + orig;
+                                    var tgtM := ctx.modImportAlias.getOr(srcKey, "");
+                                    if tgtM == "" {
+                                        /* Follow transitive `pub import` barrels when target module re-exports another module */
+                                        var hopM := impRes.modPath;
+                                        var hops := 0;
+                                        loop hops < 8 and tgtM == "" {
+                                            if not sess.moduleIdxByPath.has(hopM) { break; }
+                                            hm := check.getModule(sess, hopM);
+                                            var foundNext := false;
+                                            loop hm.pubExports as pe {
+                                                if pe.kind == .PubImport and pe.sourceModule =!= "" {
+                                                    bImp := check.resolveImportTarget(sess, hopM, pe.sourceModule);
+                                                    if bImp.ok {
+                                                        candT := ctx.modImportAlias.getOr(bImp.modPath + "#" + orig, "");
+                                                        if candT =!= "" { tgtM = candT; break; }
+                                                        hopM = bImp.modPath;
+                                                        foundNext = true;
+                                                        break;
+                                                    }
+                                                }
+                                            }
+                                            if not foundNext { break; }
+                                            hops += 1;
+                                        }
+                                    }
+                                    if tgtM =!= "" {
+                                        mut ctx.modImportAlias.set(lKey, tgtM);
+                                        if tgtM.endsWith("core/io.lt") { mut ctx.ioAliases.add(lKey); }
+                                        modAliasChanged = true;
+                                    }
+                                }
+                            }
+                            ni += 1;
+                        }
+                    }
+                } else if d.kind == .Destructure and d.specifier == "{" and d.initExprId >= 0 {
+                    baseMod := lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId);
+                    if baseMod =!= "" {
+                        var ni := 0;
+                        loop ni < d.nameCount {
+                            rawNm := m.namePool[d.nameStart + ni];
+                            asPos := rawNm.indexOf(" as ", 0);
+                            orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                            localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                            if localNm =!= "" {
+                                lKey := mp + "#" + localNm;
+                                subMod := ctx.modImportAlias.getOr(baseMod + "#" + orig, "");
+                                if subMod =!= "" {
+                                    if not ctx.modImportAlias.has(lKey) {
+                                        mut ctx.modImportAlias.set(lKey, subMod);
+                                        if subMod.endsWith("core/io.lt") { mut ctx.ioAliases.add(lKey); }
+                                        modAliasChanged = true;
+                                    }
+                                } else if not ctx.modImportSymMod.has(lKey) {
+                                    mut ctx.modImportSymMod.set(lKey, baseMod);
+                                    mut ctx.modImportSymOrig.set(lKey, orig);
+                                    modAliasChanged = true;
+                                }
+                            }
+                            ni += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if not modAliasChanged { break; }
+        modAliasRound += 1;
+    }
+
     /* Pass 1a: Pre-allocate shell LMIR TypeIds for all nominal types so forward & cross-module field refs resolve */
     loop sess.modulePaths as mp {
         if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }

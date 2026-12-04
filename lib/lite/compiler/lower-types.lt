@@ -682,6 +682,39 @@ pub instantiateGenericTypeByArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerC
     instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKey, argIsConst, argVals)
 };
 
+/** Resolves a `TypeNode` module chain (`Name` or nested `Qualified`, e.g. `file1.solver`) to its canonical target `ModulePath`, or `""`. */
+pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, typeId: Int): String {
+    if typeId < 0 or typeId >= m.types.length() { return ""; }
+    tn := m.types[typeId];
+    if tn.kind == .Name {
+        return ctx.modImportAlias.getOr(modPath + "#" + tn.name, "");
+    }
+    if tn.kind == .Qualified {
+        baseMod := self(ctx, m, modPath, tn.targetId);
+        if baseMod =!= "" {
+            return ctx.modImportAlias.getOr(baseMod + "#" + tn.name, "");
+        }
+    }
+    ""
+};
+
+/** Resolves an AST expression chain (`Name` or nested `Field`, e.g. `solver` or `file1.solver`) to its canonical target `ModulePath`, or `""`. */
+pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length() { return ""; }
+    e := m.exprs[exprId];
+    if e.kind == .Name {
+        if findLowerLocal(ctx, resolveLocalName(ctx, e.text)).found { return ""; }
+        return ctx.modImportAlias.getOr(modPath + "#" + e.text, "");
+    }
+    if e.kind == .Field {
+        baseMod := self(ctx, m, modPath, e.lhsId);
+        if baseMod =!= "" {
+            return ctx.modImportAlias.getOr(baseMod + "#" + e.text, "");
+        }
+    }
+    ""
+};
+
 /** Lowers an AST `TypeNode` inside `modPath` into a layout-resolved LMIR `TypeId`. */
 pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int): Int {
     if typeId < 0 { return 6; }
@@ -769,11 +802,9 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             return 6;
         }
         .Qualified {
-            if tn.targetId >= 0 and tn.targetId < m.types.length() and m.types[tn.targetId].kind == .Name {
-                qual := m.types[tn.targetId].name;
-                aliasKey := modPath + "#" + qual;
-                if ctx.modImportAlias.has(aliasKey) {
-                    tgtMod := ctx.modImportAlias[aliasKey];
+            if tn.targetId >= 0 and tn.targetId < m.types.length() {
+                tgtMod := resolveLowerModType(ctx, m, modPath, tn.targetId);
+                if tgtMod =!= "" {
                     if tgtMod.endsWith("core/io.lt") and tn.name == "Writer" { return ensureIoStreamTypeId(mut mod, "$IoWriter"); }
                     if tgtMod.endsWith("core/io.lt") and tn.name == "Reader" { return ensureIoStreamTypeId(mut mod, "$IoReader"); }
                     tKey := tgtMod + "#" + tn.name;
@@ -783,6 +814,8 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                         if ta >= 0 { return ta; }
                     }
                     if mod.typeIdxByKey.has(tKey) { return mod.typeIdxByKey[tKey]; }
+                    resolvedQ := resolveTypeInMod(ctx, mod, tgtMod, tn.name);
+                    if resolvedQ >= 0 { return resolvedQ; }
                 }
             }
             qRes := resolveTypeInMod(ctx, mod, modPath, tn.name);

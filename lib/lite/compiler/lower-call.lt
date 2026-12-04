@@ -399,8 +399,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         calleeName = ctx.modFnNameMap.getOr(modPath + "#" + gNmGen, gNmGen);
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Field {
         fldC := m.exprs[calleeNode.lhsId];
-        if fldC.lhsId >= 0 and m.exprs[fldC.lhsId].kind == .Name and ctx.modImportAlias.has(modPath + "#" + m.exprs[fldC.lhsId].text) {
-            tgtModG := ctx.modImportAlias[modPath + "#" + m.exprs[fldC.lhsId].text];
+        tgtModG := if fldC.lhsId >= 0 { lowerTypes.resolveLowerModExpr(ctx, m, modPath, fldC.lhsId) } else { "" };
+        if tgtModG =!= "" {
             calleeName = ctx.modFnNameMap.getOr(tgtModG + "#" + fldC.text, fldC.text);
         } else {
             calleeName = fldC.text;
@@ -463,12 +463,22 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     }
                 }
             }
-        } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Field and m.exprs[recvAstId].lhsId >= 0 and m.exprs[m.exprs[recvAstId].lhsId].kind == .Name and ctx.modImportAlias.has(modPath + "#" + m.exprs[m.exprs[recvAstId].lhsId].text) {
-            aliasModNm := m.exprs[m.exprs[recvAstId].lhsId].text;
-            tgtMod := ctx.modImportAlias[modPath + "#" + aliasModNm];
-            staticM := m.exprs[recvAstId].text + "." + calleeNode.text;
-            resS := lowerTypes.resolveStaticMethodInMod(ctx, mod, tgtMod, m.exprs[recvAstId].text, calleeNode.text);
-            calleeName = if resS =!= "" { resS } else { ctx.modFnNameMap.getOr(tgtMod + "#" + staticM, staticM) };
+        } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Field and m.exprs[recvAstId].lhsId >= 0 {
+            chainTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, recvAstId);
+            if chainTgtMod =!= "" {
+                calleeName = ctx.modFnNameMap.getOr(chainTgtMod + "#" + calleeNode.text, calleeNode.text);
+            } else {
+                parentTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, m.exprs[recvAstId].lhsId);
+                if parentTgtMod =!= "" {
+                    staticM := m.exprs[recvAstId].text + "." + calleeNode.text;
+                    resS := lowerTypes.resolveStaticMethodInMod(ctx, mod, parentTgtMod, m.exprs[recvAstId].text, calleeNode.text);
+                    calleeName = if resS =!= "" { resS } else { ctx.modFnNameMap.getOr(parentTgtMod + "#" + staticM, staticM) };
+                } else {
+                    recvArg = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
+                    rTy := mod.exprs[recvArg].typeId;
+                    calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, calleeNode.text);
+                }
+            }
         } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Cast and m.exprs[recvAstId].op == "generic" and m.exprs[recvAstId].lhsId >= 0 {
             castE := m.exprs[recvAstId];
             cBase := m.exprs[castE.lhsId];
@@ -814,11 +824,29 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             ai = ai + 1;
         }
     }
-    if calleeNode.kind == .Field and m.exprs[calleeNode.lhsId].kind == .Name {
-        baseModNm := m.exprs[calleeNode.lhsId].text;
-        tgtCoreMod := ctx.modImportAlias.getOr(modPath + "#" + baseModNm, "");
+    var baseModNm := "";
+    var tgtCoreMod := "";
+    var ioMember := "";
+    var isCoreHostModCall := false;
+    if calleeNode.kind == .Field and calleeNode.lhsId >= 0 {
+        if m.exprs[calleeNode.lhsId].kind == .Name {
+            baseModNm = m.exprs[calleeNode.lhsId].text;
+            tgtCoreMod = ctx.modImportAlias.getOr(modPath + "#" + baseModNm, "");
+        } else {
+            tgtCoreMod = lowerTypes.resolveLowerModExpr(ctx, m, modPath, calleeNode.lhsId);
+        }
+        ioMember = calleeNode.text;
+        isCoreHostModCall = baseModNm == "io" or ctx.ioAliases.has(modPath + "#" + baseModNm) or tgtCoreMod =!= "";
+    } else if calleeNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, calleeNode.text)).found {
+        symK := modPath + "#" + calleeNode.text;
+        if ctx.modImportSymMod.has(symK) {
+            tgtCoreMod = ctx.modImportSymMod[symK];
+            ioMember = ctx.modImportSymOrig.getOr(symK, calleeNode.text);
+            isCoreHostModCall = tgtCoreMod.endsWith("core/io.lt");
+        }
+    }
+    if isCoreHostModCall {
         if baseModNm == "io" or ctx.ioAliases.has(modPath + "#" + baseModNm) or tgtCoreMod.endsWith("core/io.lt") {
-            ioMember := calleeNode.text;
             if ioMember == "inputArgs" {
                 lsTy := lowerTypes.ensureListTypeId(mut mod, 4);
                 return lowerTypes.mkHostCall(mut mod, "$host_io_args", "io_args", [], lsTy, []);

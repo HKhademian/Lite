@@ -1,0 +1,263 @@
+/** Gate M1 test suite: uniform module symbol propagation (file1/file2/file3),
+    parallel block-local imports (including bottom-of-block), misuse rejections,
+    3-backend parity (C11 / Direct WASM / LiteVM), and LSP queries. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+lsp := import "lite/compiler/lsp";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(cmd: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    emptyEnv: List<String> = [];
+    r := proc.run(cmd, args, cwd, emptyEnv, true, "");
+    (status = r.status, stdout = r.stdout, stderr = r.stderr)
+};
+
+hasCompLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
+    loop items as it {
+        if it.label == label { return true; }
+    }
+    false
+};
+
+verifyThreeBackends := fn(label: String, wsDir: String, entryPath: String, expectedOut: String): Unit {
+    /* 1. Typecheck + Lower native64 */
+    var mut sess := check.newCheckSession(root);
+    lm := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(label + " lower ok: " + lm.error, lm.ok);
+
+    /* 2. C11 backend (-std=c11 -O3 -Wall -Wextra -Werror) */
+    cRes := emitC.emitC(lm, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", fs.writeText(cPath, cRes.code).ok);
+    ccR := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir);
+    test.checkInt(label + " cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
+    cRun := runProc(binPath, [], wsDir);
+    test.checkInt(label + " C run status: " + cRun.stderr, 0, cRun.status);
+    test.checkText(label + " C output", expectedOut, cRun.stdout);
+
+    /* 3. Direct .wasm backend (lower wasm32 + emitWasm + WebAssembly.validate & run via Node) */
+    var mut sessW := check.newCheckSession(root);
+    lmW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(label + " lower wasm32 ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := runProc(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root);
+    test.checkInt(label + " wasm run: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " wasm output", expectedOut, wRun.stdout);
+
+    /* 4. LiteVM backend */
+    emptyArgs: List<lvm.LvmVal> = [];
+    lvmRes := lvm.evalLmir(lm, "$main", emptyArgs);
+    test.check(label + " lvm ok: " + lvmRes.error, lvmRes.ok);
+    test.checkText(label + " lvm output", expectedOut, lvmRes.stdout);
+};
+
+expectReject := fn(label: String, filePath: String, src: String, expectedSubstr: String): Unit {
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, filePath, src);
+    res := check.checkProject(mut sess, filePath, check.CheckMode.ActiveAll);
+    test.check(label + " must fail check", not res.ok);
+    if expectedSubstr =!= "" {
+        test.check(label + " error contains \"" + expectedSubstr + "\" (got: " + res.error + ")", res.error.contains(expectedSubstr));
+    }
+};
+
+tmpRes := fs.makeTempDir("lite-m1-prop-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+mySolverPath := path.join(wsDir, "mySolver.lt");
+file1Path := path.join(wsDir, "file1.lt");
+hopPath := path.join(wsDir, "hop.lt");
+file2Path := path.join(wsDir, "file2.lts");
+file3Path := path.join(wsDir, "file3.lts");
+blockImpPath := path.join(wsDir, "block_imp.lts");
+
+mySolverSrc := [
+    "pub BASE := 10;",
+    "pub Mode := enum { Fast; Accurate; };",
+    "pub State := record {",
+    "    count: Int;",
+    "};",
+    "pub State.doubled := fn(self: Self): Int {",
+    "    self.count * 2",
+    "};",
+    "/** Solves state cleanly. */",
+    "pub solve := fn(s: State): Int {",
+    "    s.doubled() + BASE",
+    "};",
+    ""
+].join("\n");
+
+file1Src := [
+    "pub solver := import \"./mySolver\";",
+    ""
+].join("\n");
+
+hopSrc := [
+    "f1 := import \"./file1\";",
+    "pub s := alias f1.solver;",
+    ""
+].join("\n");
+
+file2Src := [
+    "io := import \"core/io\";",
+    "file1 := import \"./file1\";",
+    "hop := import \"./hop\";",
+    "solver := alias file1.solver;",
+    "deep := alias hop.s;",
+    "{ solve, State } := solver;",
+    "s1: solver.State = solver.State { count = 7 };",
+    "s2: file1.solver.State = file1.solver.State { count = 3 };",
+    "s3: State = State { count = 4 };",
+    "m := solver.Mode.Fast;",
+    "mTag := match m { .Fast { 1 } .Accurate { 2 } };",
+    "total := solver.solve(s1) + file1.solver.solve(s2) + deep.solve(s3) + solve(s3) + solver.BASE + mTag;",
+    "io.outputLine(total.toText());",
+    ""
+].join("\n");
+
+file3Src := [
+    "io := import \"core/io\";",
+    "{ solver } := import \"./file1\";",
+    "{ s as deep } := import \"./hop\";",
+    "st: solver.State = solver.State { count = 5 };",
+    "ans := solver.solve(st) + deep.BASE;",
+    "io.outputLine(ans.toText());",
+    ""
+].join("\n");
+
+/* Block-local imports (top & Jai-style bottom-of-block) inside fn, loop, if, do */
+blockImpSrc := [
+    "compute := fn(n: Int): Int {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        st: sv.State = sv.State { count = i };",
+    "        acc += solve(st);",
+    "        { solve } := import \"./mySolver\";",
+    "        sv := import \"./mySolver\";",
+    "        i += 1;",
+    "    }",
+    "    extra := if n > 0 {",
+    "        v := localS.BASE;",
+    "        f1 := import \"./file1\";",
+    "        localS := alias f1.solver;",
+    "        v",
+    "    } else {",
+    "        0",
+    "    };",
+    "    bonus := do {",
+    "        b := bMod.BASE;",
+    "        bMod := import \"./mySolver\";",
+    "        b",
+    "    };",
+    "    acc + extra + bonus",
+    "};",
+    "res := compute(3);",
+    "outputLine(res.toText());",
+    "{ outputLine } := import \"core/io\";",
+    ""
+].join("\n");
+
+test.check("write mySolver.lt", fs.writeText(mySolverPath, mySolverSrc).ok);
+test.check("write file1.lt", fs.writeText(file1Path, file1Src).ok);
+test.check("write hop.lt", fs.writeText(hopPath, hopSrc).ok);
+test.check("write file2.lts", fs.writeText(file2Path, file2Src).ok);
+test.check("write file3.lts", fs.writeText(file3Path, file3Src).ok);
+test.check("write block_imp.lts", fs.writeText(blockImpPath, blockImpSrc).ok);
+
+/* 1. Verify file2 (alias + chained file1.solver + 3-hop + destructure) on C11, WASM, LiteVM */
+/* s1: 7*2+10=24, s2: 3*2+10=16, s3: 4*2+10=18 (x2 = 36), BASE=10, mTag=1 -> 24+16+18+18+10+1 = 87 */
+verifyThreeBackends("file2", wsDir, file2Path, "87\n");
+
+/* 2. Verify file3 (destructured module import + rename) on C11, WASM, LiteVM */
+/* st: 5*2+10=20, deep.BASE=10 -> 30 */
+verifyThreeBackends("file3", wsDir, file3Path, "30\n");
+
+/* 3. Verify block-local imports (top & bottom-of-block, bottom-of-file) on C11, WASM, LiteVM */
+/* loop i=0..2: (0+10)+(2+10)+(4+10)=36; extra=10; bonus=10 -> 56 */
+verifyThreeBackends("block_imp", wsDir, blockImpPath, "56\n");
+
+/* 4. Compile-time rejections */
+rejPath := path.join(wsDir, "reject.lts");
+expectReject("bare value binding of module without alias", rejPath,
+    "file1 := import \"./file1\";\nsolver := file1.solver;\n", "alias");
+expectReject("var import rejected", rejPath,
+    "var m := import \"./mySolver\";\n", "immutable");
+expectReject("mut import rejected", rejPath,
+    "mut m := import \"./mySolver\";\n", "immutable");
+expectReject("var module alias rejected", rejPath,
+    "file1 := import \"./file1\";\nvar s := alias file1.solver;\n", "immutable");
+expectReject("module reassignment rejected", rejPath,
+    "file1 := import \"./file1\";\nsolver := alias file1.solver;\nsolver = solver;\n", "immutable module");
+expectReject("cyclic module alias rejected", rejPath,
+    "a := alias b;\nb := alias a;\n", "cyclic");
+expectReject("module passed as call arg rejected", rejPath,
+    "m := import \"./mySolver\";\nf := fn(x: Int): Int { x };\n_r := f(m);\n", "cannot use module");
+expectReject("module returned from fn rejected", rejPath,
+    "m := import \"./mySolver\";\nf := fn(): Int { return m; };\n", "cannot use module");
+expectReject("module in tuple rejected", rejPath,
+    "m := import \"./mySolver\";\nt := (m, 1);\n", "cannot use module");
+expectReject("module in list rejected", rejPath,
+    "m := import \"./mySolver\";\nl := [m];\n", "cannot use module");
+expectReject("module in binary op rejected", rejPath,
+    "m := import \"./mySolver\";\nx := m + 1;\n", "cannot use module");
+expectReject("pub inside block rejected", rejPath,
+    "f := fn(): Unit {\n    pub io := import \"core/io\";\n};\n", "pub is only allowed");
+expectReject("block-local import does not leak to parent scope", rejPath,
+    "f := fn(): Int {\n    do {\n        sv := import \"./mySolver\";\n        _x := sv.BASE;\n    };\n    sv.BASE\n};\n", "unknown value sv");
+
+/* 5. LSP checks on file2 (alias), file3 (destructured module), and bottom-of-block import */
+var mut lspSess := check.newCheckSession(root);
+defF2 := lsp.definitionAt(mut lspSess, file2Path, file2Src, 12, 18);
+test.check("LSP file2 solver.solve definition found", defF2.found);
+test.check("LSP file2 solver.solve jumps to mySolver.lt: " + defF2.file, defF2.file.endsWith("mySolver.lt"));
+
+hovF3 := lsp.hoverAt(mut lspSess, file3Path, file3Src, 5, 16);
+test.check("LSP file3 solver.solve hover found", hovF3.found);
+test.check("LSP file3 solver.solve hover doc: " + hovF3.doc, hovF3.doc.contains("Solves state cleanly."));
+
+compF3Src := file3Src.replaceAll("solver.solve(st)", "solver.");
+compF3 := lsp.completeAt(mut lspSess, file3Path, compF3Src, 5, 15);
+test.check("LSP file3 solver. completion includes solve", hasCompLabel(compF3, "solve"));
+test.check("LSP file3 solver. completion includes State", hasCompLabel(compF3, "State"));
+
+/* Bottom-of-block import inside a function resolved by LSP when cursor is ABOVE the import */
+botLspPath := path.join(wsDir, "bot_lsp.lts");
+botLspSrc := [
+    "run := fn(): Int {",
+    "    v := sv.BASE;",
+    "    sv := import \"./mySolver\";",
+    "    v",
+    "};",
+    ""
+].join("\n");
+test.check("write bot_lsp.lts", fs.writeText(botLspPath, botLspSrc).ok);
+defBot := lsp.definitionAt(mut lspSess, botLspPath, botLspSrc, 2, 13);
+test.check("LSP bottom-of-block sv.BASE definition found", defBot.found);
+test.check("LSP bottom-of-block sv.BASE jumps to mySolver.lt: " + defBot.file, defBot.file.endsWith("mySolver.lt"));
+
+_rmWs := fs.remove(wsDir);

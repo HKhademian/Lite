@@ -212,6 +212,85 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     mut savedAliasNames: List<String> = [];
     mut savedAliasHad: List<Bool> = [];
     mut savedAliasVal: List<Int> = [];
+    mut savedModAlKeys: List<String> = [];
+    mut savedModAlHad: List<Bool> = [];
+    mut savedModAlVal: List<String> = [];
+    mut savedSymModKeys: List<String> = [];
+    mut savedSymModHad: List<Bool> = [];
+    mut savedSymModVal: List<String> = [];
+    mut savedSymOrigVal: List<String> = [];
+    mut savedIoKeys: List<String> = [];
+    mut savedIoHad: List<Bool> = [];
+
+    /* Parallel block-local pre-pass for `import`, `{ ... } := import`, module `alias`, and module `{ ... } := mod` */
+    var imi := 0;
+    loop imi < e.childCount {
+        imSt := m.stmts[m.childIds[e.childStart + imi]];
+        if imSt.kind == .Decl and imSt.declId >= 0 {
+            imd := m.decls[imSt.declId];
+            if imd.kind == .Import and imd.name =!= "" {
+                impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
+                if impRes.ok {
+                    mKey := modPath + "#" + imd.name;
+                    if not savedModAlKeys.contains(mKey) {
+                        mut savedModAlKeys.pushBack(mKey);
+                        mut savedModAlHad.pushBack(ctx.modImportAlias.has(mKey));
+                        mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
+                    }
+                    mut ctx.modImportAlias.set(mKey, impRes.modPath);
+                    if impRes.modPath.endsWith("core/io.lt") or imd.specifier == "core/io" or imd.specifier == "./io" {
+                        if not savedIoKeys.contains(mKey) {
+                            mut savedIoKeys.pushBack(mKey);
+                            mut savedIoHad.pushBack(ctx.ioAliases.has(mKey));
+                        }
+                        mut ctx.ioAliases.add(mKey);
+                    }
+                }
+            } else if imd.kind == .DestructureImport {
+                impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
+                if impRes.ok {
+                    var dni := 0;
+                    loop dni < imd.nameCount {
+                        rawNm := m.namePool[imd.nameStart + dni];
+                        asPos := rawNm.indexOf(" as ", 0);
+                        orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                        if localNm =!= "" {
+                            lKey := modPath + "#" + localNm;
+                            reexpMod := ctx.modImportAlias.getOr(impRes.modPath + "#" + orig, "");
+                            if reexpMod =!= "" {
+                                if not savedModAlKeys.contains(lKey) {
+                                    mut savedModAlKeys.pushBack(lKey);
+                                    mut savedModAlHad.pushBack(ctx.modImportAlias.has(lKey));
+                                    mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(lKey, ""));
+                                }
+                                mut ctx.modImportAlias.set(lKey, reexpMod);
+                                if reexpMod.endsWith("core/io.lt") {
+                                    if not savedIoKeys.contains(lKey) {
+                                        mut savedIoKeys.pushBack(lKey);
+                                        mut savedIoHad.pushBack(ctx.ioAliases.has(lKey));
+                                    }
+                                    mut ctx.ioAliases.add(lKey);
+                                }
+                            } else {
+                                if not savedSymModKeys.contains(lKey) {
+                                    mut savedSymModKeys.pushBack(lKey);
+                                    mut savedSymModHad.pushBack(ctx.modImportSymMod.has(lKey));
+                                    mut savedSymModVal.pushBack(ctx.modImportSymMod.getOr(lKey, ""));
+                                    mut savedSymOrigVal.pushBack(ctx.modImportSymOrig.getOr(lKey, ""));
+                                }
+                                mut ctx.modImportSymMod.set(lKey, impRes.modPath);
+                                mut ctx.modImportSymOrig.set(lKey, orig);
+                            }
+                        }
+                        dni += 1;
+                    }
+                }
+            }
+        }
+        imi += 1;
+    }
+
     var aiPass := 0;
     loop aiPass < 2 {
         var asi := 0;
@@ -221,28 +300,89 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             if astSt.kind == .Decl and astSt.declId >= 0 {
                 ad := m.decls[astSt.declId];
                 if ad.kind == .Alias and ad.name =!= "" and ad.typeId >= 0 {
-                    isSimple := m.types[ad.typeId].kind == .Name;
-                    if (aiPass == 0 and isSimple) or (aiPass == 1 and not isSimple) {
-                        modAKey := modPath + "#" + ad.name;
-                        if not savedAliasNames.contains(modAKey) {
-                            mut savedAliasNames.pushBack(modAKey);
-                            mut savedAliasHad.pushBack(ctx.typeAliases.has(modAKey));
-                            mut savedAliasVal.pushBack(ctx.typeAliases.getOr(modAKey, 6));
+                    modTgt := lowerTypes.resolveLowerModType(ctx, m, modPath, ad.typeId);
+                    if modTgt =!= "" {
+                        mKey := modPath + "#" + ad.name;
+                        if not savedModAlKeys.contains(mKey) {
+                            mut savedModAlKeys.pushBack(mKey);
+                            mut savedModAlHad.pushBack(ctx.modImportAlias.has(mKey));
+                            mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
                         }
-                        if not savedAliasNames.contains(ad.name) {
-                            mut savedAliasNames.pushBack(ad.name);
-                            mut savedAliasHad.pushBack(ctx.typeAliases.has(ad.name));
-                            mut savedAliasVal.pushBack(ctx.typeAliases.getOr(ad.name, 6));
+                        mut ctx.modImportAlias.set(mKey, modTgt);
+                        if modTgt.endsWith("core/io.lt") {
+                            if not savedIoKeys.contains(mKey) {
+                                mut savedIoKeys.pushBack(mKey);
+                                mut savedIoHad.pushBack(ctx.ioAliases.has(mKey));
+                            }
+                            mut ctx.ioAliases.add(mKey);
                         }
-                        aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, ad.typeId);
-                        mut ctx.typeAliases.set(modAKey, aTy);
-                        mut ctx.typeAliases.set(ad.name, aTy);
+                    } else {
+                        isSimple := m.types[ad.typeId].kind == .Name;
+                        if (aiPass == 0 and isSimple) or (aiPass == 1 and not isSimple) {
+                            modAKey := modPath + "#" + ad.name;
+                            if not savedAliasNames.contains(modAKey) {
+                                mut savedAliasNames.pushBack(modAKey);
+                                mut savedAliasHad.pushBack(ctx.typeAliases.has(modAKey));
+                                mut savedAliasVal.pushBack(ctx.typeAliases.getOr(modAKey, 6));
+                            }
+                            if not savedAliasNames.contains(ad.name) {
+                                mut savedAliasNames.pushBack(ad.name);
+                                mut savedAliasHad.pushBack(ctx.typeAliases.has(ad.name));
+                                mut savedAliasVal.pushBack(ctx.typeAliases.getOr(ad.name, 6));
+                            }
+                            aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, ad.typeId);
+                            mut ctx.typeAliases.set(modAKey, aTy);
+                            mut ctx.typeAliases.set(ad.name, aTy);
+                        }
                     }
                 }
             }
             asi += 1;
         }
         aiPass += 1;
+    }
+
+    var dmi := 0;
+    loop dmi < e.childCount {
+        dmSt := m.stmts[m.childIds[e.childStart + dmi]];
+        if dmSt.kind == .Decl and dmSt.declId >= 0 {
+            dmd := m.decls[dmSt.declId];
+            if dmd.kind == .Destructure and dmd.specifier == "{" and dmd.initExprId >= 0 {
+                baseMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, dmd.initExprId);
+                if baseMod =!= "" {
+                    var dni := 0;
+                    loop dni < dmd.nameCount {
+                        rawNm := m.namePool[dmd.nameStart + dni];
+                        asPos := rawNm.indexOf(" as ", 0);
+                        orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                        if localNm =!= "" {
+                            lKey := modPath + "#" + localNm;
+                            subMod := ctx.modImportAlias.getOr(baseMod + "#" + orig, "");
+                            if subMod =!= "" {
+                                if not savedModAlKeys.contains(lKey) {
+                                    mut savedModAlKeys.pushBack(lKey);
+                                    mut savedModAlHad.pushBack(ctx.modImportAlias.has(lKey));
+                                    mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(lKey, ""));
+                                }
+                                mut ctx.modImportAlias.set(lKey, subMod);
+                            } else {
+                                if not savedSymModKeys.contains(lKey) {
+                                    mut savedSymModKeys.pushBack(lKey);
+                                    mut savedSymModHad.pushBack(ctx.modImportSymMod.has(lKey));
+                                    mut savedSymModVal.pushBack(ctx.modImportSymMod.getOr(lKey, ""));
+                                    mut savedSymOrigVal.pushBack(ctx.modImportSymOrig.getOr(lKey, ""));
+                                }
+                                mut ctx.modImportSymMod.set(lKey, baseMod);
+                                mut ctx.modImportSymOrig.set(lKey, orig);
+                            }
+                        }
+                        dni += 1;
+                    }
+                }
+            }
+        }
+        dmi += 1;
     }
     mut blkStmts: List<lmir.LmirStmt> = [];
     blkScopeMark := ctx.scopeRenameKeys.length();
@@ -343,6 +483,33 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             mut ctx.typeAliases.set(savedAliasNames[rsi], -1);
         }
         rsi = rsi - 1;
+    }
+    var rmi := savedModAlKeys.length() - 1;
+    loop rmi >= 0 {
+        if savedModAlHad[rmi] {
+            mut ctx.modImportAlias.set(savedModAlKeys[rmi], savedModAlVal[rmi]);
+        } else {
+            _rmM := mut ctx.modImportAlias.remove(savedModAlKeys[rmi]);
+        }
+        rmi = rmi - 1;
+    }
+    var rsmi := savedSymModKeys.length() - 1;
+    loop rsmi >= 0 {
+        if savedSymModHad[rsmi] {
+            mut ctx.modImportSymMod.set(savedSymModKeys[rsmi], savedSymModVal[rsmi]);
+            mut ctx.modImportSymOrig.set(savedSymModKeys[rsmi], savedSymOrigVal[rsmi]);
+        } else {
+            _rmS1 := mut ctx.modImportSymMod.remove(savedSymModKeys[rsmi]);
+            _rmS2 := mut ctx.modImportSymOrig.remove(savedSymModKeys[rsmi]);
+        }
+        rsmi = rsmi - 1;
+    }
+    var rioi := savedIoKeys.length() - 1;
+    loop rioi >= 0 {
+        if not savedIoHad[rioi] {
+            _rmIo := mut ctx.ioAliases.remove(savedIoKeys[rioi]);
+        }
+        rioi = rioi - 1;
     }
     bId := lmir.pushBlock(mut mod, blkStmts, resId);
     mut bs := lmir.makeStmt(.Block);
@@ -1629,12 +1796,12 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         if lhsRec.kind == .Name {
             recName = lhsRec.text;
             rTy = if recName == "Self" and ctx.curSelfLmirTy >= 0 { ctx.curSelfLmirTy } else { lowerTypes.resolveTypeInMod(ctx, mod, modPath, recName) };
-        } else if lhsRec.kind == .Field and lhsRec.lhsId >= 0 and m.exprs[lhsRec.lhsId].kind == .Name {
+        } else if lhsRec.kind == .Field and lhsRec.lhsId >= 0 {
             recName = lhsRec.text;
-            aliasNm := m.exprs[lhsRec.lhsId].text;
-            if ctx.modImportAlias.has(modPath + "#" + aliasNm) {
-                tgtMod := ctx.modImportAlias[modPath + "#" + aliasNm];
+            tgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsRec.lhsId);
+            if tgtMod =!= "" {
                 rTy = ctx.modTypeIdMap.getOr(tgtMod + "#" + recName, -1);
+                if rTy < 0 { rTy = lowerTypes.resolveTypeInMod(ctx, mod, tgtMod, recName); }
             }
             if rTy < 0 { rTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, recName); }
         } else if lhsRec.kind == .Cast and lhsRec.op == "generic" and lhsRec.lhsId >= 0 {
@@ -2533,46 +2700,46 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     return lowerTypes.zeroExprForLmirType(mut mod, enZeroTy);
                 }
             }
-            /* Imported module constant `alias.CONST`, static `Type.CONST`, or enum case `EnumName.CaseName` or `alias.EnumName.CaseName` */
-            if lhsNode.kind == .Name {
-                aliasKey := modPath + "#" + lhsNode.text;
-                if ctx.modImportAlias.has(aliasKey) {
-                    tgtMod := ctx.modImportAlias[aliasKey];
-                    if e.text == "TARGET_PTR_BITS" {
-                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_PTR_BITS"; lc.intVal = ctx.target.ptrBits;
-                        return lmir.pushExpr(mut mod, lc);
-                    }
-                    if e.text == "TARGET_WORD_BITS" {
-                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_WORD_BITS"; lc.intVal = ctx.target.wordBits;
-                        return lmir.pushExpr(mut mod, lc);
-                    }
-                    if e.text == "TARGET_SIMD_BITS" {
-                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_SIMD_BITS"; lc.intVal = ctx.target.simdBits;
-                        return lmir.pushExpr(mut mod, lc);
-                    }
-                    if e.text == "TARGET_OS" {
-                        mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.os;
-                        return lmir.pushExpr(mut mod, lc);
-                    }
-                    if e.text == "TARGET_ARCH" {
-                        mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch;
-                        return lmir.pushExpr(mut mod, lc);
-                    }
-                    constK := tgtMod + "#" + e.text;
-                    if ctx.modConstGlobalName.has(constK) {
-                        gName := ctx.modConstGlobalName[constK];
-                        gTy := ctx.globalVarTypes.getOr(gName, 6);
-                        mut ge := lmir.makeExpr(.GlobalGet, gTy);
-                        ge.strVal = gName;
-                        return lmir.pushExpr(mut mod, ge);
-                    }
-                    if ctx.modFnNameMap.has(constK) {
-                        fnRefNm := ctx.modFnNameMap[constK];
-                        if mod.fnIdxByName.has(fnRefNm) or ctx.fnRetTypes.has(fnRefNm) {
-                            return emitFnValueRef(mut mod, mut ctx, sess, fnRefNm);
-                        }
+            /* Imported module constant `alias.CONST` / `file1.solver.CONST`, static `Type.CONST`, or enum case */
+            chainMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, e.lhsId);
+            if chainMod =!= "" {
+                if e.text == "TARGET_PTR_BITS" {
+                    mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_PTR_BITS"; lc.intVal = ctx.target.ptrBits;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                if e.text == "TARGET_WORD_BITS" {
+                    mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_WORD_BITS"; lc.intVal = ctx.target.wordBits;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                if e.text == "TARGET_SIMD_BITS" {
+                    mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_SIMD_BITS"; lc.intVal = ctx.target.simdBits;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                if e.text == "TARGET_OS" {
+                    mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.os;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                if e.text == "TARGET_ARCH" {
+                    mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                constK := chainMod + "#" + e.text;
+                if ctx.modConstGlobalName.has(constK) {
+                    gName := ctx.modConstGlobalName[constK];
+                    gTy := ctx.globalVarTypes.getOr(gName, 6);
+                    mut ge := lmir.makeExpr(.GlobalGet, gTy);
+                    ge.strVal = gName;
+                    return lmir.pushExpr(mut mod, ge);
+                }
+                if ctx.modFnNameMap.has(constK) {
+                    fnRefNm := ctx.modFnNameMap[constK];
+                    if mod.fnIdxByName.has(fnRefNm) or ctx.fnRetTypes.has(fnRefNm) {
+                        return emitFnValueRef(mut mod, mut ctx, sess, fnRefNm);
                     }
                 }
+            }
+            if lhsNode.kind == .Name {
+                aliasKey := modPath + "#" + lhsNode.text;
                 typeConstK := modPath + "#" + lhsNode.text + "." + e.text;
                 if ctx.modConstGlobalName.has(typeConstK) {
                     gName := ctx.modConstGlobalName[typeConstK];
@@ -2622,10 +2789,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     return lmir.pushExpr(mut mod, ei);
                 }
             }
-            if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name {
-                aliasNm := m.exprs[lhsNode.lhsId].text;
-                if ctx.modImportAlias.has(modPath + "#" + aliasNm) {
-                    tgtMod := ctx.modImportAlias[modPath + "#" + aliasNm];
+            if lhsNode.kind == .Field and lhsNode.lhsId >= 0 {
+                tgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId);
+                if tgtMod =!= "" {
                     staticConstK := tgtMod + "#" + lhsNode.text + "." + e.text;
                     if ctx.modConstGlobalName.has(staticConstK) {
                         gName := ctx.modConstGlobalName[staticConstK];
