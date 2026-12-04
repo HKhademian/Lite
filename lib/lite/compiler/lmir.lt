@@ -583,6 +583,7 @@ pub LmirFn := record {
     bodyBlockId: LmirBlockId;
     cleanupBlockId: LmirBlockId;
     noPanic: Bool;
+    noSuspend: Bool;
     inlinePolicy: InlinePolicy;
     isExport: Bool;
     exportName: String;
@@ -1113,6 +1114,7 @@ pub dumpLmir := fn(m: LmirModule): String {
         mut b.append(" ret=#");
         mut b.append(f.retTypeId.toText());
         if f.noPanic { mut b.append(" [no-panic]"); }
+        if f.noSuspend { mut b.append(" [no-suspend]"); }
         match f.inlinePolicy {
             .Hint { mut b.append(" #inline"); }
             .Always { mut b.append(" #inline(always)"); }
@@ -1619,6 +1621,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if f.isExport { ff = ff.bitOr(2); }
         if f.isExtern { ff = ff.bitOr(4); }
         if f.isIntrinsic { ff = ff.bitOr(8); }
+        if f.noSuspend { ff = ff.bitOr(16); }
         bin.writeByte(mut w, ff);
         bin.writeByte(mut w, inlinePolicyToTag(f.inlinePolicy));
         bin.writeUvarint(mut w, bin.internString(mut sp, f.exportName));
@@ -1897,7 +1900,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
             name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId,
             paramStart = pStart, paramCount = pCount, localStart = lStart, localCount = lCount,
             bodyBlockId = bodyBlk, cleanupBlockId = cleanBlk,
-            noPanic = ff.bitAnd(1) =!= 0, inlinePolicy = ipRes.policy,
+            noPanic = ff.bitAnd(1) =!= 0, noSuspend = ff.bitAnd(16) =!= 0, inlinePolicy = ipRes.policy,
             isExport = ff.bitAnd(2) =!= 0, exportName = expName,
             isExtern = ff.bitAnd(4) =!= 0, externMod = extMod, externName = extName,
             isIntrinsic = ff.bitAnd(8) =!= 0, intrinsicName = intrName

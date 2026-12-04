@@ -61,6 +61,21 @@ pub LowerLocal := record {
     scopeDepth: Int;
 };
 
+/** Metadata for one lowered monomorphic stackless coroutine frame (`lower-coro.lt`). */
+pub CoroFrameMeta := record {
+    frameName: String;
+    frameTyId: Int;
+    stepTyId: Int;
+    yTyId: Int;
+    inTyId: Int;
+    rTyId: Int;
+    resumeFnName: String;
+    dropFnName: String;
+    isFlow: Bool;
+    flowItemTyId: Int;
+    hasSuspend: Bool;
+};
+
 /** Flat state threaded through lowering. */
 pub LowerCtx := record {
     target: TargetProfile;
@@ -175,6 +190,13 @@ pub LowerCtx := record {
     recDeclModByTyKey: Map<String, String>;
     recDeclIdByTyKey: Map<String, Int>;
     boxedLocalValTy: Map<String, Int>;
+    coroFrameMetaList: List<CoroFrameMeta>;
+    coroFrameMetaByTypeId: Map<String, Int>;
+    coroRetFrameByFnName: Map<String, Int>;
+    coroLoweringStack: Set<String>;
+    curLoopResultLocal: String;
+    curLoopResultTy: Int;
+    coroBlockCounter: Int;
     tmpCounter: Int;
 };
 
@@ -1642,6 +1664,9 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     if not typeHasDrop(mod, ctx, tyId, 0) { return ""; }
     td := mod.types[tyId];
     hasSelfDrop := td.name =!= "" and ctx.dropTypes.has(td.name);
+    if hasSelfDrop and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
+        return td.name + "$Drop.drop";
+    }
     var hasChildDrop := false;
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var cfi := 0;
@@ -1751,7 +1776,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         paramStart = pSpan.start, paramCount = 1,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, inlinePolicy = .Default, isExport = false, exportName = "",
+        noPanic = false, noSuspend = false, inlinePolicy = .Default, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "",
         isIntrinsic = false, intrinsicName = ""
     });
@@ -2117,7 +2142,7 @@ pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr:
             name = fnName, fnTypeId = -1, retTypeId = 4,
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
-            bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
+            bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
             inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         mut ctx.fnRetTypes.set(fnName, 4);
@@ -2801,6 +2826,8 @@ pub ensureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externN
         bodyBlockId = -1,
         cleanupBlockId = -1,
         noPanic = true,
+        noSuspend = true,
+        inlinePolicy = .Default,
         isExport = false,
         exportName = "",
         isExtern = true,
@@ -3500,7 +3527,7 @@ pub ensureStrDebugFn := fn(mod: mut lmir.LmirModule): String {
         name = fnName, fnTypeId = -1, retTypeId = 4,
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
+        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
         inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     fnName
@@ -3547,7 +3574,7 @@ ensureBuiltinFmtWrapperFn := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, wNa
         name = wName, fnTypeId = -1, retTypeId = 4,
         paramStart = wpSpan.start, paramCount = wpSpan.count,
         localStart = wlSpan.start, localCount = wlSpan.count,
-        bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = true,
+        bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
         inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 };

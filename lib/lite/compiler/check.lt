@@ -433,8 +433,13 @@ pub newMultiRootCheckSession := fn(
         baseTy(.Float, "Float32"),
         baseTy(.Float, "Float64"),
         baseTy(.Never, "Never"),
-        baseTy(.Enum, "Wait"),
-        baseTy(.Enum, "HostIn")
+        TyDesc {
+            kind = .Enum, name = "Wait", modulePath = "", declId = -1,
+            elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+            childStart = 0, childCount = 0,
+            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 3
+        },
+        baseTy(.Int, "HostIn")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -531,8 +536,8 @@ pub newMultiRootCheckSession := fn(
         prevSeenRoots = emptyPrevRoots,
         types = initTypes,
         tyChildren = emptyInts,
-        tyFieldNames = emptyStrs,
-        tyFieldTypes = emptyInts,
+        tyFieldNames = ["YieldNow", "Pending", "NextFrame"],
+        tyFieldTypes = [TY_INT, TY_INT, TY_INT],
         declEntryList = emptyDeclList,
         declEntryIdxByKey = emptyDeclIdx,
         declKeys = emptyStrs,
@@ -5002,6 +5007,26 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if rTd.kind == .ModuleTemplate {
                 setError(mut sess, modPath, loc.line, loc.column, "parameterized module " + rTd.name + " requires type/comptime arguments <...>");
                 return TY_ERROR;
+            }
+            if rTd.kind == .Coro and e.text == "resume" {
+                fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, rTd.elemTy, rTd.retTy]);
+                stepTy := pushTy(mut sess, TyDesc {
+                    kind = .Record, name = "CoroStep", modulePath = "", declId = -1,
+                    elemTy = rTd.elemTy, keyTy = TY_UNKNOWN, retTy = rTd.retTy,
+                    childStart = 0, childCount = 0,
+                    fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count
+                });
+                pSpan := if rTd.keyTy == TY_UNIT {
+                    pushTyChildren(mut sess, [])
+                } else {
+                    pushTyChildren(mut sess, [rTd.keyTy])
+                };
+                return pushTy(mut sess, TyDesc {
+                    kind = .Fn, name = "resume", modulePath = "", declId = -1,
+                    elemTy = recvTy, keyTy = TY_UNKNOWN, retTy = stepTy,
+                    childStart = pSpan.start, childCount = pSpan.count,
+                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                });
             }
             if rTd.kind == .Module {
                 mut vis: Set<String> = [];
