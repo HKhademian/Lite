@@ -153,21 +153,49 @@ pub impl Integer as Number {};
 pub impl SignedNumber as Number {};
 pub impl Number as Scalar {};
 
-pub impl Number as Equatable #intrinsic;
-pub impl Number as Plus<Self, Self> #intrinsic;
-pub impl Number as Minus<Self, Self> #intrinsic;
-pub impl Number as Mul<Self, Self> #intrinsic;
-pub impl Number as Div<Self, Self> #intrinsic;
-pub impl Number as Pow<Self, Float> #intrinsic;
-pub impl Number as Cloneable #intrinsic;
-pub impl Number as Defaultable #intrinsic;
+pub impl Number as Equatable {
+    eq := fn(self: Self, other: Self): Bool #inline(always) { self == other };
+};
+pub impl Number as Plus<Self, Self> {
+    add := fn(self: Self, rhs: Self): Self #inline(always) { self + rhs };
+};
+pub impl Number as Minus<Self, Self> {
+    sub := fn(self: Self, rhs: Self): Self #inline(always) { self - rhs };
+};
+pub impl Number as Mul<Self, Self> {
+    mul := fn(self: Self, rhs: Self): Self #inline(always) { self * rhs };
+};
+pub impl Number as Div<Self, Self> {
+    div := fn(self: Self, rhs: Self): Self #inline(always) { self / rhs };
+};
+pub impl Number as Pow<Self, Float> {
+    pow := fn(self: Self, rhs: Self): Float #inline(always) { cast<Float>(self ** rhs) };
+};
+pub impl Number as Cloneable {
+    clone := fn(self: Self): Self #inline(always) { self };
+};
+pub impl Number as Defaultable {
+    default := fn(): Self #inline(always) { z: Self; z };
+};
 
-pub impl Integer as Comparable #intrinsic;
-pub impl Integer as FloorDiv<Self, Self> #intrinsic;
-pub impl Integer as Rem<Self, Self> #intrinsic;
-pub impl Integer as FloorRem<Self, Self> #intrinsic;
+pub impl Integer as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering #inline(always) {
+        if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal }
+    };
+};
+pub impl Integer as FloorDiv<Self, Self> {
+    floorDiv := fn(self: Self, rhs: Self): Self #inline(always) { self :/ rhs };
+};
+pub impl Integer as Rem<Self, Self> {
+    rem := fn(self: Self, rhs: Self): Self #inline(always) { self % rhs };
+};
+pub impl Integer as FloorRem<Self, Self> {
+    floorRem := fn(self: Self, rhs: Self): Self #inline(always) { self :% rhs };
+};
 
-pub impl SignedNumber as Neg<Self> #intrinsic;
+pub impl SignedNumber as Neg<Self> {
+    neg := fn(self: Self): Self #inline(always) { -self };
+};
 
 /** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
 pub SignedNumber.abs := fn(value: Self): Self {
@@ -210,7 +238,9 @@ pub impl Ordering as Comparable {
     };
 };
 
-pub impl Bool as Equatable #intrinsic;
+pub impl Bool as Equatable {
+    eq := fn(self: Self, other: Self): Bool #inline(always) { self == other };
+};
 
 pub impl Bool as Comparable {
     cmp := fn(self: Self, other: Self): Ordering {
@@ -218,8 +248,12 @@ pub impl Bool as Comparable {
     };
 };
 
-pub impl Bool as Cloneable #intrinsic;
-pub impl Bool as Defaultable #intrinsic;
+pub impl Bool as Cloneable {
+    clone := fn(self: Self): Self #inline(always) { self };
+};
+pub impl Bool as Defaultable {
+    default := fn(): Self #inline(always) { false };
+};
 
 pub impl Floating as SignedNumber {};
 
