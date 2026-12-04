@@ -2319,6 +2319,107 @@ parseComptimeIntText := fn(raw: String): (ok: Bool, val: Int) {
     (ok = true, val = if neg { 0 - acc } else { acc })
 };
 
+/** Rounds `off` up to a multiple of `aln` (`aln >= 1`). */
+alignUpCheck := fn(off: Int, aln: Int): Int {
+    if aln <= 1 { return off; }
+    rem := off % aln;
+    if rem == 0 { off } else { off + (aln - rem) }
+};
+
+/** Computes exact `(bitSize, byteSize, byteAlign)` from a resolved semantic `TyDesc` (scalars, records, tuples, arrays, enums, distincts, options, containers). */
+computeTypeLayout := fn(sess: CheckSession, tyId: Int, depth: Int): (ok: Bool, bitSize: Int, byteSize: Int, byteAlign: Int) {
+    if depth > 16 or tyId < 0 or tyId >= sess.types.length() {
+        return (ok = false, bitSize = 0, byteSize = 0, byteAlign = 1);
+    }
+    td := sess.types[tyId];
+    match td.kind {
+        .Unit or .Never { return (ok = true, bitSize = 0, byteSize = 0, byteAlign = 1); }
+        .Bool { return (ok = true, bitSize = 8, byteSize = 1, byteAlign = 1); }
+        .Int {
+            if td.name == "SignedInt8" or td.name == "Int8" { return (ok = true, bitSize = 8, byteSize = 1, byteAlign = 1); }
+            if td.name == "SignedInt16" or td.name == "Int16" { return (ok = true, bitSize = 16, byteSize = 2, byteAlign = 2); }
+            if td.name == "SignedInt32" or td.name == "Int32" { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
+            return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8);
+        }
+        .UInt {
+            if td.name == "UnsignedInt8" or td.name == "Byte" { return (ok = true, bitSize = 8, byteSize = 1, byteAlign = 1); }
+            if td.name == "UnsignedInt16" { return (ok = true, bitSize = 16, byteSize = 2, byteAlign = 2); }
+            if td.name == "UnsignedInt32" { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
+            return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8);
+        }
+        .Float {
+            if td.name == "Float16" { return (ok = true, bitSize = 16, byteSize = 2, byteAlign = 2); }
+            if td.name == "Float32" { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
+            return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8);
+        }
+        .String { return (ok = true, bitSize = 128, byteSize = 16, byteAlign = 8); }
+        .Slice { return (ok = true, bitSize = 192, byteSize = 24, byteAlign = 8); }
+        .List or .Map or .Set { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
+        .Fn { return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8); }
+        .Distinct {
+            if td.elemTy >= 0 and td.elemTy =!= tyId {
+                return self(sess, td.elemTy, depth + 1);
+            }
+            return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8);
+        }
+        .Array {
+            el := self(sess, td.elemTy, depth + 1);
+            if not el.ok or td.declId < 0 { return (ok = false, bitSize = 0, byteSize = 0, byteAlign = 1); }
+            tot := el.byteSize * td.declId;
+            return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = el.byteAlign);
+        }
+        .Record or .Tuple {
+            var off := 0;
+            var maxAln := 1;
+            var fi := 0;
+            loop fi < td.fieldCount {
+                fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                fl := self(sess, fTy, depth + 1);
+                fAln := if fl.ok and fl.byteAlign > 0 { fl.byteAlign } else { 8 };
+                fSz := if fl.ok { fl.byteSize } else { 8 };
+                if fAln > maxAln { maxAln = fAln; }
+                off = alignUpCheck(off, fAln);
+                off += fSz;
+                fi += 1;
+            }
+            tot := alignUpCheck(off, maxAln);
+            return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = maxAln);
+        }
+        .Enum {
+            var hasPayload := false;
+            var maxPaySz := 0;
+            var maxPayAln := 4;
+            var fi := 0;
+            loop fi < td.fieldCount {
+                pTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                if pTy =!= TY_INT and pTy =!= TY_UNIT and pTy =!= TY_UNKNOWN {
+                    hasPayload = true;
+                    pl := self(sess, pTy, depth + 1);
+                    if pl.ok {
+                        if pl.byteSize > maxPaySz { maxPaySz = pl.byteSize; }
+                        if pl.byteAlign > maxPayAln { maxPayAln = pl.byteAlign; }
+                    }
+                }
+                fi += 1;
+            }
+            if not hasPayload { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
+            payOff := alignUpCheck(4, maxPayAln);
+            tot := alignUpCheck(payOff + maxPaySz, maxPayAln);
+            return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = maxPayAln);
+        }
+        .Option {
+            el := self(sess, td.elemTy, depth + 1);
+            eSz := if el.ok { el.byteSize } else { 8 };
+            eAln := if el.ok and el.byteAlign > 0 { el.byteAlign } else { 8 };
+            off := alignUpCheck(1, eAln);
+            tot := alignUpCheck(off + eSz, eAln);
+            return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = eAln);
+        }
+        _ { }
+    };
+    (ok = false, bitSize = 0, byteSize = 0, byteAlign = 1)
+};
+
 /** Evaluates a compile-time integer expression inside `modPath` (for `[T; N]`, `module<W: Int>`, `BITS := 2 ** W`). */
 evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, depth: Int): (ok: Bool, val: Int) {
     if depth > 32 or exprId < 0 or exprId >= m.exprs.length() {
@@ -2362,30 +2463,56 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
         }
         .Field {
             if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
-                /* Layout constants on scalar/bound types */
-                var bits := 64;
-                if e.lhsId >= 0 and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .Name {
-                    nm := m.exprs[e.lhsId].text;
-                    var tyId := TY_UNKNOWN;
-                    mp := lookupModParamArg(sess, modPath, nm);
-                    if mp.found and mp.arg.kind == 0 {
-                        tyId = mp.arg.boundTypeId;
-                    } else if nm == "Int8" or nm == "SignedInt8" or nm == "Byte" or nm == "UnsignedInt8" or nm == "Bool" {
-                        bits = 8;
-                    } else if nm == "Int16" or nm == "SignedInt16" or nm == "UnsignedInt16" {
-                        bits = 16;
-                    } else if nm == "Int32" or nm == "SignedInt32" or nm == "UnsignedInt32" or nm == "Float32" {
-                        bits = 32;
-                    }
-                    if tyId > 0 and tyId < sess.types.length() {
-                        td := sess.types[tyId];
-                        if td.name == "Int8" or td.name == "UInt8" or td.kind == .Bool { bits = 8; }
-                        else if td.name == "Int16" or td.name == "UInt16" { bits = 16; }
-                        else if td.name == "Int32" or td.name == "UInt32" or td.name == "Float32" { bits = 32; }
+                /* Compute real layout metadata from resolved TyDesc (records, tuples, arrays, enums, scalars, bound params) */
+                var resolvedTyId := TY_UNKNOWN;
+                if e.lhsId >= 0 and e.lhsId < m.exprs.length() {
+                    lhsNode := m.exprs[e.lhsId];
+                    if lhsNode.kind == .Name {
+                        nm := lhsNode.text;
+                        mp := lookupModParamArg(sess, modPath, nm);
+                        if mp.found and mp.arg.kind == 0 {
+                            resolvedTyId = mp.arg.boundTypeId;
+                        } else if nm == "Int8" or nm == "SignedInt8" { resolvedTyId = TY_INT8; }
+                        else if nm == "Int16" or nm == "SignedInt16" { resolvedTyId = TY_INT16; }
+                        else if nm == "Int32" or nm == "SignedInt32" { resolvedTyId = TY_INT32; }
+                        else if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { resolvedTyId = TY_INT; }
+                        else if nm == "Byte" or nm == "UnsignedInt8" { resolvedTyId = TY_UINT8; }
+                        else if nm == "UnsignedInt16" { resolvedTyId = TY_UINT16; }
+                        else if nm == "UnsignedInt32" { resolvedTyId = TY_UINT32; }
+                        else if nm == "UnsignedInt64" { resolvedTyId = TY_UINT64; }
+                        else if nm == "Float32" { resolvedTyId = TY_FLOAT32; }
+                        else if nm == "Float" or nm == "Float64" { resolvedTyId = TY_FLOAT; }
+                        else if nm == "Bool" { resolvedTyId = TY_BOOL; }
+                        else if nm == "Unit" { resolvedTyId = TY_UNIT; }
+                        else if nm == "String" { resolvedTyId = TY_STRING; }
+                        else {
+                            tSym := lookupLocalModuleSymbol(mut sess, modPath, nm);
+                            if tSym.found and tSym.kind == .Decl {
+                                resolvedTyId = ensureDeclResolved(mut sess, tSym.targetMod, tSym.targetDeclId, true);
+                            }
+                        }
+                    } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 {
+                        mut tmVisL: Set<String> = [];
+                        mBaseL := resolveModuleExprChain(mut sess, m, modPath, lhsNode.lhsId, mut tmVisL);
+                        if mBaseL.found {
+                            mut evisL: Set<String> = [];
+                            expL := lookupExportedDecl(mut sess, mBaseL.targetMod, lhsNode.text, mut evisL);
+                            if expL.found {
+                                resolvedTyId = ensureDeclResolved(mut sess, expL.ownerMod, expL.declId, true);
+                            }
+                        }
                     }
                 }
-                if e.text == "bitSize" { return (ok = true, val = bits); }
-                return (ok = true, val = bits :/ 8);
+                if resolvedTyId > 0 {
+                    lay := computeTypeLayout(sess, resolvedTyId, 0);
+                    if lay.ok {
+                        if e.text == "bitSize" { return (ok = true, val = lay.bitSize); }
+                        if e.text == "byteAlign" { return (ok = true, val = lay.byteAlign); }
+                        return (ok = true, val = lay.byteSize);
+                    }
+                }
+                if e.text == "bitSize" { return (ok = true, val = 64); }
+                return (ok = true, val = 8);
             }
             mut mVis: Set<String> = [];
             mBase := resolveModuleExprChain(mut sess, m, modPath, e.lhsId, mut mVis);

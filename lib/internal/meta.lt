@@ -1,0 +1,37 @@
+/* Compiler-trusted read-only layout and enum reflection metadata (`Type.bitSize`, `Type.byteSize`,
+   `Type.byteAlign`, `Enum.name`, `Enum.value`).
+   Restricted to `lib/internal/`; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */
+
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+/** Compiler-known metatype handle carrying compile-time storage layout properties. */
+pub Type := distinct #intrinsic;
+
+/** Compiler-known enum reflection interface carrying read-only variant metadata properties. */
+pub Enum := interface #intrinsic #protected {};
+
+/** Compile-time storage width of a type in bits (`T.bitSize`). */
+pub Type.bitSize := property: Int {
+    get := fn(self: Self): Int #intrinsic;
+};
+
+/** Compile-time storage size of a type in bytes (`T.byteSize`). */
+pub Type.byteSize := property: Int {
+    get := fn(self: Self): Int #intrinsic;
+};
+
+/** Compile-time minimum alignment requirement of a type in bytes (`T.byteAlign`). */
+pub Type.byteAlign := property: Int {
+    get := fn(self: Self): Int #intrinsic;
+};
+
+/** Read-only source identifier of an enum variant (`e.name`, lazily emitted only when read). */
+pub Enum.name := property: String {
+    get := fn(self: Self): String #intrinsic;
+};
+
+/** Read-only underlying discriminant/tag value of an enum variant (`e.value`). */
+pub Enum.value := property: Int {
+    get := fn(self: Self): Int #intrinsic;
+};

@@ -1,0 +1,4 @@
+/* Public read-only reflection metadata contracts (`Type.bitSize`, `Type.byteSize`, `Type.byteAlign`,
+   `Enum.name`, `Enum.value`), re-exported from `lib/internal/meta.lt`. */
+
+pub import "internal/meta";
