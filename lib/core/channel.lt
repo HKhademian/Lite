@@ -1,0 +1,340 @@
+/* Bounded `Channel<T>` (with explicit `OverflowPolicy`) and 1-to-many `Broadcast<T>`,
+   backed by `ds/ring.Ring<T>` and `core/coro.Waker` waiter queues. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+ring := import "ds/ring";
+deque := import "ds/deque";
+coro := import "./coro";
+
+/** Backpressure / overflow strategy when sending to a full `Channel<T>`. */
+pub OverflowPolicy := enum {
+    DropOldest;
+    DropNewest;
+    Wait;
+};
+
+/** Result of a non-blocking `Channel<T>.trySend` attempt. */
+pub SendResult := enum {
+    Sent;
+    DroppedOldest;
+    DroppedNewest;
+    Full;
+    Closed;
+};
+
+/** Handle id for shared waiter queues on a `Channel<T>` or `Broadcast<T>`. */
+pub ChanMetaId := alias Int;
+
+ChanMeta := record {
+    recvWaiters: deque.Deque<coro.Waker>;
+    sendWaiters: deque.Deque<coro.Waker>;
+};
+
+var mut chanMetas: List<ChanMeta> = [];
+var mut chanMetaInited := false;
+
+ensureChanMetaTable := fn(): Unit {
+    if not chanMetaInited {
+        chanMetaInited = true;
+        mut chanMetas.pushBack(ChanMeta {
+            recvWaiters = deque.Deque<coro.Waker>.create(1),
+            sendWaiters = deque.Deque<coro.Waker>.create(1)
+        });
+    }
+};
+
+allocChanMeta := fn(cap: Int): ChanMetaId {
+    ensureChanMetaTable();
+    wCap := if cap < 8 { 8 } else { cap };
+    id := chanMetas.length();
+    mut chanMetas.pushBack(ChanMeta {
+        recvWaiters = deque.Deque<coro.Waker>.create(wCap),
+        sendWaiters = deque.Deque<coro.Waker>.create(wCap)
+    });
+    id
+};
+
+pushRecvWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
+    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    var mut m := chanMetas[metaId];
+    mut q := m.recvWaiters;
+    ok := mut q.pushBack(w);
+    m.recvWaiters = q;
+    mut chanMetas.setAt(metaId, m);
+    ok
+};
+
+pushSendWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
+    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    var mut m := chanMetas[metaId];
+    mut q := m.sendWaiters;
+    ok := mut q.pushBack(w);
+    m.sendWaiters = q;
+    mut chanMetas.setAt(metaId, m);
+    ok
+};
+
+wakeOneRecvWaiter := fn(metaId: ChanMetaId): Bool {
+    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    var mut m := chanMetas[metaId];
+    mut q := m.recvWaiters;
+    popped := mut q.popFront();
+    m.recvWaiters = q;
+    mut chanMetas.setAt(metaId, m);
+    match popped {
+        .Some(w) { w.wake() }
+        .None { false }
+    }
+};
+
+wakeOneSendWaiter := fn(metaId: ChanMetaId): Bool {
+    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    var mut m := chanMetas[metaId];
+    mut q := m.sendWaiters;
+    popped := mut q.popFront();
+    m.sendWaiters = q;
+    mut chanMetas.setAt(metaId, m);
+    match popped {
+        .Some(w) { w.wake() }
+        .None { false }
+    }
+};
+
+wakeAllChanWaiters := fn(metaId: ChanMetaId): Unit {
+    if metaId <= 0 or metaId >= chanMetas.length() { return; }
+    loop true {
+        if not wakeOneRecvWaiter(metaId) { break; }
+    }
+    loop true {
+        if not wakeOneSendWaiter(metaId) { break; }
+    }
+};
+
+/** Bounded FIFO channel backed by `ds/ring.Ring<T>` with configurable overflow policy and `Waker` queues. */
+pub Channel := record<T: Type> {
+    buf: ring.Ring<T>;
+    policy: OverflowPolicy;
+    closed: Bool;
+    metaId: ChanMetaId;
+};
+
+/** Creates a bounded `Channel<T>` with capacity `>= 1` and `OverflowPolicy`. */
+pub Channel<T>.create := fn(capacity: Int, policy: OverflowPolicy): Self {
+    cap := if capacity < 1 { 1 } else { capacity };
+    Self {
+        buf = ring.Ring<T>.create(cap),
+        policy = policy,
+        closed = false,
+        metaId = allocChanMeta(cap * 2)
+    }
+};
+
+/** Current number of buffered items in `ch`. */
+pub Channel<T>.length := fn(ch: Self): Int {
+    ch.buf.length()
+};
+
+/** Fixed buffer capacity of `ch`. */
+pub Channel<T>.capacity := fn(ch: Self): Int {
+    ch.buf.capacity()
+};
+
+/** True when `ch` has been closed for further sends. */
+pub Channel<T>.isClosed := fn(ch: Self): Bool {
+    ch.closed
+};
+
+/** Registers a consumer `waker` to be woken when an item arrives or the channel closes. */
+pub Channel<T>.registerRecvWaker := fn(ch: Self, w: coro.Waker): Bool {
+    if ch.buf.length() > 0 or ch.closed {
+        return w.wake();
+    }
+    pushRecvWaiter(ch.metaId, w)
+};
+
+/** Registers a producer `waker` to be woken when buffer space frees up or the channel closes. */
+pub Channel<T>.registerSendWaker := fn(ch: Self, w: coro.Waker): Bool {
+    if not ch.buf.isFull() or ch.closed {
+        return w.wake();
+    }
+    pushSendWaiter(ch.metaId, w)
+};
+
+/** Attempts to push `value` according to `ch.policy`, waking a waiting receiver on success. */
+pub Channel<T>.trySend := fn(ch: mut Self, value: T): SendResult {
+    if ch.closed { return .Closed; }
+    if not ch.buf.isFull() {
+        mut b := ch.buf;
+        _ok := mut b.tryPush(value);
+        ch.buf = b;
+        _w := wakeOneRecvWaiter(ch.metaId);
+        return .Sent;
+    }
+    match ch.policy {
+        .DropOldest {
+            mut b := ch.buf;
+            _ov := mut b.push(value);
+            ch.buf = b;
+            _w := wakeOneRecvWaiter(ch.metaId);
+            return .DroppedOldest;
+        }
+        .DropNewest {
+            return .DroppedNewest;
+        }
+        .Wait {
+            return .Full;
+        }
+    }
+};
+
+/** Pops the oldest buffered item if available, waking one waiting sender if space opened. */
+pub Channel<T>.tryRecv := fn(ch: mut Self): Option<T> {
+    mut b := ch.buf;
+    res := mut b.pop();
+    ch.buf = b;
+    match res {
+        .Some(v) {
+            _w := wakeOneSendWaiter(ch.metaId);
+            return .Some(v);
+        }
+        .None { return .None; }
+    }
+};
+
+/** Closes `ch` and wakes all waiting receivers and senders. */
+pub Channel<T>.close := fn(ch: mut Self): Unit {
+    if not ch.closed {
+        ch.closed = true;
+        wakeAllChanWaiters(ch.metaId);
+    }
+};
+
+/* --- 1-to-Many Broadcast<T> --- */
+
+BcastMeta := record {
+    waiters: List<coro.Waker>;
+};
+
+var mut bcastMetas: List<BcastMeta> = [];
+var mut bcastMetaInited := false;
+
+ensureBcastMetaTable := fn(): Unit {
+    if not bcastMetaInited {
+        bcastMetaInited = true;
+        emptyW: List<coro.Waker> = [];
+        mut bcastMetas.pushBack(BcastMeta { waiters = emptyW });
+    }
+};
+
+allocBcastMeta := fn(): ChanMetaId {
+    ensureBcastMetaTable();
+    id := bcastMetas.length();
+    emptyW: List<coro.Waker> = [];
+    mut bcastMetas.pushBack(BcastMeta { waiters = emptyW });
+    id
+};
+
+wakeAllBcast := fn(metaId: ChanMetaId): Unit {
+    if metaId <= 0 or metaId >= bcastMetas.length() { return; }
+    var mut m := bcastMetas[metaId];
+    ws := m.waiters;
+    emptyW: List<coro.Waker> = [];
+    m.waiters = emptyW;
+    mut bcastMetas.setAt(metaId, m);
+    loop ws as w {
+        _ok := w.wake();
+    }
+};
+
+/** Independent reader cursor for a `Broadcast<T>` subscriber. */
+pub BroadcastCursor := record {
+    nextSeq: Int;
+    laggedCount: Int;
+};
+
+/** Bounded 1-to-many hot broadcast stream backed by a ring window of recent items. */
+pub Broadcast := record<T: Type> {
+    buf: ring.Ring<T>;
+    baseSeq: Int;
+    nextSeq: Int;
+    closed: Bool;
+    metaId: ChanMetaId;
+};
+
+/** Creates a 1-to-many `Broadcast<T>` retaining the most recent `capacity` items. */
+pub Broadcast<T>.create := fn(capacity: Int): Self {
+    cap := if capacity < 1 { 1 } else { capacity };
+    Self {
+        buf = ring.Ring<T>.create(cap),
+        baseSeq = 0,
+        nextSeq = 0,
+        closed = false,
+        metaId = allocBcastMeta()
+    }
+};
+
+/** Creates a new subscriber cursor positioned at the current tail (future items). */
+pub Broadcast<T>.subscribe := fn(bc: Self): BroadcastCursor {
+    BroadcastCursor { nextSeq = bc.nextSeq, laggedCount = 0 }
+};
+
+/** Creates a new subscriber cursor positioned at the oldest retained item. */
+pub Broadcast<T>.subscribeFromOldest := fn(bc: Self): BroadcastCursor {
+    BroadcastCursor { nextSeq = bc.baseSeq, laggedCount = 0 }
+};
+
+/** Registers a subscriber `waker` to be woken on the next broadcast item or close. */
+pub Broadcast<T>.registerWaker := fn(bc: Self, cur: BroadcastCursor, w: coro.Waker): Unit {
+    if cur.nextSeq < bc.nextSeq or bc.closed {
+        _ok := w.wake();
+        return;
+    }
+    if bc.metaId <= 0 or bc.metaId >= bcastMetas.length() { return; }
+    var mut m := bcastMetas[bc.metaId];
+    mut m.waiters.pushBack(w);
+    mut bcastMetas.setAt(bc.metaId, m);
+};
+
+/** Publishes `value` to all subscribers, evicting the oldest retained item if full. */
+pub Broadcast<T>.send := fn(bc: mut Self, value: T): Bool {
+    if bc.closed { return false; }
+    mut b := bc.buf;
+    evicted := mut b.push(value);
+    bc.buf = b;
+    if evicted {
+        bc.baseSeq = bc.baseSeq + 1;
+    }
+    bc.nextSeq = bc.nextSeq + 1;
+    wakeAllBcast(bc.metaId);
+    true
+};
+
+/** Receives the next item for `cur`, advancing `cur.nextSeq` (and recording lag if overwritten). */
+pub Broadcast<T>.tryRecvFor := fn(bc: Self, cur: mut BroadcastCursor): Option<T> {
+    if cur.nextSeq < bc.baseSeq {
+        cur.laggedCount = cur.laggedCount + (bc.baseSeq - cur.nextSeq);
+        cur.nextSeq = bc.baseSeq;
+    }
+    if cur.nextSeq >= bc.nextSeq { return .None; }
+    idx := cur.nextSeq - bc.baseSeq;
+    got := bc.buf.get(idx);
+    match got {
+        .Some(v) {
+            cur.nextSeq = cur.nextSeq + 1;
+            return .Some(v);
+        }
+        .None { return .None; }
+    }
+};
+
+/** Closes the broadcast stream and wakes all waiting subscribers. */
+pub Broadcast<T>.close := fn(bc: mut Self): Unit {
+    if not bc.closed {
+        bc.closed = true;
+        wakeAllBcast(bc.metaId);
+    }
+};

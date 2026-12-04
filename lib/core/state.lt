@@ -1,0 +1,154 @@
+/* Hot observable `State<T>` (StateFlow-style): always-valid value, dedup updates, atomic `transact`,
+   and `core/coro.Waker` subscriber notifications. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+coro := import "./coro";
+
+/** Handle id for shared subscriber & version metadata of a `State<T>`. */
+pub StateMetaId := alias Int;
+
+StateMeta := record {
+    version: Int;
+    subscribers: List<coro.Waker>;
+    inTx: Bool;
+    txDirty: Bool;
+};
+
+var mut stateMetas: List<StateMeta> = [];
+var mut stateMetaInited := false;
+
+ensureStateMetaTable := fn(): Unit {
+    if not stateMetaInited {
+        stateMetaInited = true;
+        emptyW: List<coro.Waker> = [];
+        mut stateMetas.pushBack(StateMeta {
+            version = 0,
+            subscribers = emptyW,
+            inTx = false,
+            txDirty = false
+        });
+    }
+};
+
+allocStateMeta := fn(): StateMetaId {
+    ensureStateMetaTable();
+    id := stateMetas.length();
+    emptyW: List<coro.Waker> = [];
+    mut stateMetas.pushBack(StateMeta {
+        version = 1,
+        subscribers = emptyW,
+        inTx = false,
+        txDirty = false
+    });
+    id
+};
+
+notifyStateMeta := fn(metaId: StateMetaId): Unit {
+    if metaId <= 0 or metaId >= stateMetas.length() { return; }
+    var mut meta := stateMetas[metaId];
+    meta.version = meta.version + 1;
+    if meta.inTx {
+        meta.txDirty = true;
+        mut stateMetas.setAt(metaId, meta);
+        return;
+    }
+    subsCopy := meta.subscribers;
+    mut stateMetas.setAt(metaId, meta);
+    loop subsCopy as w {
+        _ok := w.wake();
+    }
+};
+
+/** Hot observable state container that always holds a valid `T` value and notifies subscribers on change. */
+pub State := record<T: Type> {
+    value: T;
+    metaId: StateMetaId;
+};
+
+/** Creates a `State<T>` initialized with `initial`. */
+pub State<T>.create := fn(initial: T): Self {
+    Self { value = initial, metaId = allocStateMeta() }
+};
+
+/** Returns the current value held by `s`. */
+pub State<T>.get := fn(s: Self): T {
+    s.value
+};
+
+/** Monotonically increasing change version (`0` for zero-initialized inert state, `>= 1` once created). */
+pub State<T>.version := fn(s: Self): Int {
+    if s.metaId <= 0 or s.metaId >= stateMetas.length() { return 0; }
+    stateMetas[s.metaId].version
+};
+
+/** Unconditionally replaces `s`'s value and wakes subscribers (or defers wake until `transact` commits). */
+pub State<T>.set := fn(s: mut Self, nextVal: T): Unit {
+    if s.metaId <= 0 { s.metaId = allocStateMeta(); }
+    s.value = nextVal;
+    notifyStateMeta(s.metaId);
+};
+
+/** Updates `s` only if `eqFn(current, nextVal)` is `false`; returns `true` when the value changed. */
+pub State<T>.setIfChanged := fn(s: mut Self, nextVal: T, eqFn: fn(T, T): Bool): Bool {
+    if eqFn(s.value, nextVal) { return false; }
+    mut s.set(nextVal);
+    true
+};
+
+/** Transforms `s`'s current value with `f` and notifies subscribers. */
+pub State<T>.update := fn(s: mut Self, f: fn(T): T): T {
+    nextVal := f(s.value);
+    mut s.set(nextVal);
+    nextVal
+};
+
+/** Executes a non-yielding atomic state batch: coalesces all writes into a single subscriber wakeup. */
+pub State<T>.transact := fn(s: mut Self, f: fn(T): T): T {
+    if s.metaId <= 0 { s.metaId = allocStateMeta(); }
+    var mut meta := stateMetas[s.metaId];
+    wasInTx := meta.inTx;
+    meta.inTx = true;
+    mut stateMetas.setAt(s.metaId, meta);
+    nextVal := f(s.value);
+    s.value = nextVal;
+    var mut endMeta := stateMetas[s.metaId];
+    endMeta.version = endMeta.version + 1;
+    endMeta.txDirty = true;
+    if not wasInTx {
+        endMeta.inTx = false;
+        shouldWake := endMeta.txDirty;
+        endMeta.txDirty = false;
+        subsCopy := endMeta.subscribers;
+        mut stateMetas.setAt(s.metaId, endMeta);
+        if shouldWake {
+            loop subsCopy as w {
+                _ok := w.wake();
+            }
+        }
+    } else {
+        mut stateMetas.setAt(s.metaId, endMeta);
+    }
+    nextVal
+};
+
+/** Registers `waker` to be woken on future changes and immediately replays (wakes once) if `replayNow` is true. */
+pub State<T>.subscribe := fn(s: mut Self, waker: coro.Waker, replayNow: Bool): Int {
+    if s.metaId <= 0 { s.metaId = allocStateMeta(); }
+    var mut meta := stateMetas[s.metaId];
+    mut meta.subscribers.pushBack(waker);
+    subCount := meta.subscribers.length();
+    mut stateMetas.setAt(s.metaId, meta);
+    if replayNow {
+        _ok := waker.wake();
+    }
+    subCount
+};
+
+/** Number of currently registered subscriber wakers on `s`. */
+pub State<T>.subscriberCount := fn(s: Self): Int {
+    if s.metaId <= 0 or s.metaId >= stateMetas.length() { return 0; }
+    stateMetas[s.metaId].subscribers.length()
+};

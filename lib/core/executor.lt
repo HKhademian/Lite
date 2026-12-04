@@ -1,0 +1,226 @@
+/* Single-threaded cooperative task executor backed by `core/coro.WakeQueue` and `ds/pool.SlotPool`. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+pool := import "ds/pool";
+coro := import "./coro";
+
+/** Handle id identifying a `SingleThreadExecutor` instance (`0` = inert). */
+pub ExecId := alias Int;
+
+pub EXEC_ID_NONE: ExecId = 0;
+
+/** Outcome returned by one cooperative step of a spawned task. */
+pub TaskPoll := enum {
+    Pending;
+    Done;
+};
+
+/** Step callback invoked by `SingleThreadExecutor` whenever a task is woken. */
+pub TaskStepFn := alias fn(coro.TaskId, coro.WakeQueue): TaskPoll;
+
+noopTaskStep := fn(_tid: coro.TaskId, _wq: coro.WakeQueue): TaskPoll {
+    .Done
+};
+
+ExecState := record {
+    queue: coro.WakeQueue;
+    taskPool: pool.SlotPool;
+    taskSteps: List<TaskStepFn>;
+    taskHandles: List<pool.Handle>;
+    taskAlive: List<Bool>;
+    cap: Int;
+    spawned: Int;
+    completed: Int;
+    ticks: Int;
+};
+
+var mut execSlots: List<ExecState> = [];
+var mut execInited := false;
+
+ensureExecTable := fn(): Unit {
+    if not execInited {
+        execInited = true;
+        emptySteps: List<TaskStepFn> = [];
+        emptyHandles: List<pool.Handle> = [];
+        emptyAlive: List<Bool> = [];
+        mut execSlots.pushBack(ExecState {
+            queue = coro.WakeQueue { hubId = 0 },
+            taskPool = pool.SlotPool.create(0),
+            taskSteps = emptySteps,
+            taskHandles = emptyHandles,
+            taskAlive = emptyAlive,
+            cap = 0,
+            spawned = 0,
+            completed = 0,
+            ticks = 0
+        });
+    }
+};
+
+/** Lightweight handle to a single-threaded cooperative executor using `core/coro.WakeQueue`. */
+pub SingleThreadExecutor := record {
+    execId: ExecId;
+};
+
+/** Allocates a new `SingleThreadExecutor` supporting up to `capacity` concurrent live tasks. */
+pub SingleThreadExecutor.create := fn(capacity: Int): Self {
+    ensureExecTable();
+    cap := if capacity < 8 { 8 } else { capacity };
+    mut steps: List<TaskStepFn> = [];
+    mut handles: List<pool.Handle> = [];
+    mut alive: List<Bool> = [];
+    loop 0..cap as _i {
+        mut steps.pushBack(noopTaskStep);
+        mut handles.pushBack(pool.Handle.INVALID);
+        mut alive.pushBack(false);
+    }
+    id := execSlots.length();
+    mut execSlots.pushBack(ExecState {
+        queue = coro.WakeQueue.create(cap * 2),
+        taskPool = pool.SlotPool.create(cap),
+        taskSteps = steps,
+        taskHandles = handles,
+        taskAlive = alive,
+        cap = cap,
+        spawned = 0,
+        completed = 0,
+        ticks = 0
+    });
+    Self { execId = id }
+};
+
+/** Returns the underlying `WakeQueue` used by `ex` for O(1) task and request wakeups. */
+pub SingleThreadExecutor.queue := fn(ex: Self): coro.WakeQueue {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() {
+        return coro.WakeQueue { hubId = 0 };
+    }
+    execSlots[ex.execId].queue
+};
+
+/** Spawns a task callback onto `ex`, immediately enqueueing it as ready, and returns its `TaskId`. */
+pub SingleThreadExecutor.spawn := fn(ex: Self, stepFn: TaskStepFn): coro.TaskId {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return coro.TASK_ID_NONE; }
+    var mut st := execSlots[ex.execId];
+    mut tp := st.taskPool;
+    h := mut tp.acquire();
+    if not h.isValid() { return coro.TASK_ID_NONE; }
+    st.taskPool = tp;
+    mut st.taskSteps.setAt(h.index, stepFn);
+    mut st.taskHandles.setAt(h.index, h);
+    mut st.taskAlive.setAt(h.index, true);
+    st.spawned = st.spawned + 1;
+    wq := st.queue;
+    mut execSlots.setAt(ex.execId, st);
+    _w := wq.wakeTask(h.index);
+    h.index
+};
+
+/** Cancels and releases `taskId` from `ex` if it is currently live. */
+pub SingleThreadExecutor.cancelTask := fn(ex: Self, taskId: coro.TaskId): Bool {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() or taskId < 0 { return false; }
+    var mut st := execSlots[ex.execId];
+    if taskId >= st.cap or not st.taskAlive[taskId] { return false; }
+    h := st.taskHandles[taskId];
+    mut st.taskAlive.setAt(taskId, false);
+    mut st.taskSteps.setAt(taskId, noopTaskStep);
+    mut st.taskHandles.setAt(taskId, pool.Handle.INVALID);
+    mut tp := st.taskPool;
+    _rel := mut tp.release(h);
+    st.taskPool = tp;
+    mut execSlots.setAt(ex.execId, st);
+    true
+};
+
+/** Reserves an O(1) Submit/Park request id bound to `taskId`. */
+pub SingleThreadExecutor.registerReq := fn(ex: Self, taskId: coro.TaskId): coro.ReqId {
+    ex.queue().registerReq(taskId)
+};
+
+/** Completes pending request `reqId` in O(1) and wakes its owning task. */
+pub SingleThreadExecutor.completeReq := fn(ex: Self, reqId: coro.ReqId): Option<coro.TaskId> {
+    ex.queue().completeReq(reqId)
+};
+
+/** Cancels pending request `reqId` in O(1) without waking its task. */
+pub SingleThreadExecutor.cancelReq := fn(ex: Self, reqId: coro.ReqId): Bool {
+    ex.queue().cancelReq(reqId)
+};
+
+/** Pops and steps one ready task; returns `true` if a live task was stepped. */
+pub SingleThreadExecutor.tick := fn(ex: Self): Bool {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return false; }
+    wq := execSlots[ex.execId].queue;
+    popped := wq.popReady();
+    match popped {
+        .None { return false; }
+        .Some(tid) {
+            st0 := execSlots[ex.execId];
+            if tid < 0 or tid >= st0.cap or not st0.taskAlive[tid] { return false; }
+            cb := st0.taskSteps[tid];
+            res := cb(tid, wq);
+            var mut st1 := execSlots[ex.execId];
+            st1.ticks = st1.ticks + 1;
+            match res {
+                .Done {
+                    if tid < st1.cap and st1.taskAlive[tid] {
+                        h := st1.taskHandles[tid];
+                        mut st1.taskAlive.setAt(tid, false);
+                        mut st1.taskSteps.setAt(tid, noopTaskStep);
+                        mut st1.taskHandles.setAt(tid, pool.Handle.INVALID);
+                        mut tp := st1.taskPool;
+                        _rel := mut tp.release(h);
+                        st1.taskPool = tp;
+                        st1.completed = st1.completed + 1;
+                    }
+                }
+                .Pending {}
+            }
+            mut execSlots.setAt(ex.execId, st1);
+            return true;
+        }
+    }
+};
+
+/** Runs ready tasks until the ready queue empties or `maxTicks` steps have executed. */
+pub SingleThreadExecutor.runUntilIdle := fn(ex: Self, maxTicks: Int): Int {
+    var ran := 0;
+    limit := if maxTicks <= 0 { 1000000 } else { maxTicks };
+    loop ran < limit {
+        if not ex.tick() { break; }
+        ran = ran + 1;
+    }
+    ran
+};
+
+/** Number of currently live (unfinished) tasks in `ex`. */
+pub SingleThreadExecutor.liveCount := fn(ex: Self): Int {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return 0; }
+    execSlots[ex.execId].taskPool.count()
+};
+
+/** Number of ready tasks currently queued in `ex`. */
+pub SingleThreadExecutor.readyCount := fn(ex: Self): Int {
+    ex.queue().readyCount()
+};
+
+/** Total tasks spawned onto `ex`. */
+pub SingleThreadExecutor.spawnedCount := fn(ex: Self): Int {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return 0; }
+    execSlots[ex.execId].spawned
+};
+
+/** Total tasks completed on `ex`. */
+pub SingleThreadExecutor.completedCount := fn(ex: Self): Int {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return 0; }
+    execSlots[ex.execId].completed
+};
+
+/** Total cooperative task steps executed by `ex`. */
+pub SingleThreadExecutor.tickCount := fn(ex: Self): Int {
+    if ex.execId <= 0 or ex.execId >= execSlots.length() { return 0; }
+    execSlots[ex.execId].ticks
+};
