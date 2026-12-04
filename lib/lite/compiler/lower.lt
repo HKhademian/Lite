@@ -121,7 +121,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         return;
     }
     if d.paramCount > 0 {
-        isBuiltinContainerWrapper := d.kind == .Distinct and (d.name == "Array" or d.name == "Slice" or d.name == "List" or d.name == "Map" or d.name == "Set" or d.name == "Rc" or d.name == "SoA" or d.name == "Simd");
+        isBuiltinContainerWrapper := d.kind == .Distinct and (d.name == "Array" or d.name == "Slice" or d.name == "List" or d.name == "Map" or d.name == "Set" or d.name == "Rc" or d.name == "SoA");
         if (d.kind == .Record or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0 and not isBuiltinContainerWrapper)) and d.name =!= "" {
             mut ctx.genRecModByKey.set(modKey, modPath);
             mut ctx.genRecDeclByKey.set(modKey, declId);
@@ -2558,7 +2558,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
                     mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
                 }
-                if lowerTypes.declHasTypeParams(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
+                isGenericContainerTm := d.kind == .TypeMember and (d.ownerType == "Simd" or d.ownerType == "Array" or d.ownerType == "Slice" or d.ownerType == "Map" or d.ownerType == "Set" or d.ownerType == "Rc" or d.ownerType == "SoA");
+                if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 ctx.curSelfTypeName = d.ownerType;
                 ctx.curSelfLmirTy = if d.ownerType =!= "" { lowerTypes.resolveTypeInMod(ctx, mod, mp, d.ownerType) } else { -1 };
                 rawBase := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
@@ -2698,7 +2699,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             if d.kind == .Property {
                 lowerPropertyDecl(mut mod, mut ctx, sess, m, mp, dId);
             } else if d.kind == .Fn or d.kind == .TypeMember {
-                if lowerTypes.declHasTypeParams(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
+                isGenericContainerTm2 := d.kind == .TypeMember and (d.ownerType == "Simd" or d.ownerType == "Array" or d.ownerType == "Slice" or d.ownerType == "Map" or d.ownerType == "Set" or d.ownerType == "Rc" or d.ownerType == "SoA");
+                if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm2 or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 lowerFnDecl(mut mod, mut ctx, sess, m, mp, dId);
             } else if d.kind == .Impl {
                 lowerImplDecl(mut mod, mut ctx, sess, m, mp, dId, false);
