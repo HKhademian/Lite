@@ -29,15 +29,15 @@ run := fn(rawArgs: List<String>): Unit {
                 mut positional.pushBack(mut args.popFront());
             }
             break;
-        } else if arg == "--root" {
+        } else if arg == "--root" or arg == "--stdlib" or arg == "--project" or arg == "--pkg" or arg == "--preload" {
             if args.length() == 0 or args[0] == "--" {
                 usageExit();
             }
-            hasRoot = true;
+            if arg == "--root" or arg == "--stdlib" { hasRoot = true; }
             (mut forwardArgs).pushBack(arg);
             mut forwardArgs.pushBack(mut args.popFront());
-        } else if arg.startsWith("--root=") {
-            hasRoot = true;
+        } else if arg.startsWith("--root=") or arg.startsWith("--stdlib=") or arg.startsWith("--project=") or arg.startsWith("--pkg=") or arg.startsWith("--preload=") {
+            if arg.startsWith("--root=") or arg.startsWith("--stdlib=") { hasRoot = true; }
             mut forwardArgs.pushBack(arg);
         } else if arg == "-o" or arg == "--out" {
             if args.length() == 0 or args[0] == "--" {

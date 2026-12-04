@@ -1,0 +1,141 @@
+/** Dedicated interactive Play leaf binary (`lite-play`); runs `gfx/canvas` apps in a desktop window via `lite/runner`. */
+
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+runner := import "lite/runner";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+usageExit := fn(): Unit {
+    io.errorLine("Usage: lite-play [--scale N] [--fps N|--uncap] [--fullscreen] [--debug|--hide-bar] [--capture PNG] [file.lts] [-- argument ...]");
+    io.exit(2);
+};
+
+parsePosInt := fn(raw: String): Int {
+    n := raw.length();
+    if n == 0 { return 0; }
+    var acc := 0;
+    var i := 0;
+    loop i < n {
+        ch := raw.at(i);
+        if ch < "0" or ch > "9" { return 0; }
+        acc = (acc * 10) + ch.digitValue();
+        i += 1;
+    }
+    acc
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "runner", "lite-play");
+    mut args: List<String> = rawArgs;
+    mut compileOpts: List<String> = [];
+    var sanitize := false;
+    var debugPreset := false;
+    var explicitDebugSet := false;
+    var explicitDebugVal := false;
+    var playScale := 0;
+    var playFps := 60;
+    var playUncap := false;
+    var playDebug := false;
+    var playBar := true;
+    var playFullscreen := false;
+    var playCapture := "";
+    var scriptPath := "";
+
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "-h" or arg == "--help" {
+            io.outputLine("Usage: lite-play [--scale N] [--fps N|--uncap] [--fullscreen] [--debug|--hide-bar] [--capture PNG] [file.lts] [-- argument ...]");
+            io.exit(0);
+        } else if arg == "--" {
+            if args.length() > 0 and scriptPath == "" {
+                scriptPath = mut args.popFront();
+            }
+            break;
+        } else if arg == "--uncap" {
+            playUncap = true;
+        } else if arg == "--fullscreen" {
+            playFullscreen = true;
+        } else if arg == "--debug" or arg == "--hud" {
+            playDebug = true;
+        } else if arg == "--no-bar" or arg == "--hide-bar" {
+            playBar = false;
+        } else if arg == "--scale" {
+            if args.length() == 0 { usageExit(); }
+            playScale = parsePosInt(mut args.popFront());
+        } else if arg.startsWith("--scale=") {
+            playScale = parsePosInt(arg.slice(8, arg.length()));
+        } else if arg == "--fps" {
+            if args.length() == 0 { usageExit(); }
+            playFps = parsePosInt(mut args.popFront());
+        } else if arg.startsWith("--fps=") {
+            playFps = parsePosInt(arg.slice(6, arg.length()));
+        } else if arg == "--capture" {
+            if args.length() == 0 { usageExit(); }
+            playCapture = mut args.popFront();
+        } else if arg.startsWith("--capture=") {
+            playCapture = arg.slice(10, arg.length());
+        } else if arg == "--sanitize" {
+            sanitize = true;
+            mut compileOpts.pushBack(arg);
+        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" {
+            debugPreset = arg == "-O0";
+            mut compileOpts.pushBack(arg);
+        } else if arg.startsWith("-") {
+            io.errorLine("lite-play: unknown option " + arg);
+            usageExit();
+        } else {
+            scriptPath = arg;
+            break;
+        }
+    }
+
+    if scriptPath == "" {
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        ctx := liteProject.discoverContext(cwd, tc);
+        if ctx.ok and not ctx.isEphemeral and ctx.project.entry =!= "" {
+            scriptPath = path.resolve(ctx.project.rootDir, ctx.project.entry);
+        } else {
+            usageExit();
+        }
+    }
+
+    if args.length() > 0 and args[0] == "--" {
+        _sep := mut args.popFront();
+    }
+
+    playOpts := runner.PlayOptions {
+        enabled = true,
+        scale = playScale,
+        fps = playFps,
+        uncap = playUncap,
+        debugHud = playDebug,
+        showBar = playBar,
+        startFullscreen = playFullscreen,
+        capturePath = playCapture
+    };
+    opts := runner.RunOptions {
+        =scriptPath,
+        target = runner.RunTarget.C,
+        =compileOpts,
+        =sanitize,
+        =debugPreset,
+        =explicitDebugSet,
+        =explicitDebugVal,
+        play = playOpts,
+        scriptArgs = args
+    };
+    res := runner.runScript(opts);
+    if res.error =!= "" { io.errorLine(res.error); }
+    if res.stderr =!= "" { project.errorText(res.stderr); }
+    io.exit(res.status);
+};
+
+run(io.inputArgs());

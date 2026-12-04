@@ -1,8 +1,11 @@
-/** Standalone compiler router (`lite-compile`); defaults to C11 (`bin/lite-compile-c`) and also supports `--target wasm`. */
+/** Target-routing compiler command (`lite-compile`, alias `litec`); routes to `lite-compile-c`, `lite-compile-wasm`, or `lite-compile-lvm`. */
 
 io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
 project := import "./internal/project";
-compilerBuild := import "./internal/compiler-build";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -11,11 +14,27 @@ compilerBuild := import "./internal/compiler-build";
 Target := enum : String {
     C = "c";
     Wasm = "wasm";
+    Lvm = "lvm";
 };
 
 usageExit := fn(): Unit {
-    io.errorLine("Usage: ./bin/lite-compile [--target c|wasm] [-O0|-O1|-O2|-O3] [-o OUTPUT] file.lts");
+    io.errorLine("Usage: lite compile [c|wasm|lvm] [--target c|wasm|lvm] [-O0|-O1|-O2|-O3] [-o OUTPUT] file.lts");
     io.exit(2);
+};
+
+execLeaf := fn(binPath: String, args: List<String>, envPairs: List<String>): Int {
+    rp := fs.realPath(binPath);
+    isNodeTarget := if rp.ok { rp.path.endsWith(".ts") or rp.path.endsWith(".js") } else { binPath.endsWith(".ts") or binPath.endsWith(".js") };
+    if not isNodeTarget {
+        res := proc.run(binPath, args, "", envPairs, false, "");
+        if res.error =!= "" { io.errorLine("lite-compile: " + res.error); return 1; }
+        return res.status;
+    }
+    mut nodeArgs: List<String> = [binPath];
+    loop args as a { mut nodeArgs.pushBack(a); }
+    res := proc.run(project.nodeExecPath(), nodeArgs, "", envPairs, false, "");
+    if res.error =!= "" { io.errorLine("lite-compile: " + res.error); return 1; }
+    res.status
 };
 
 run := fn(rawArgs: List<String>): Unit {
@@ -25,16 +44,17 @@ run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     if args.length() > 0 {
         first := args[0];
-        if first == Target.C.value or first == Target.Wasm.value {
+        if first == "-h" or first == "--help" {
+            io.outputLine("Usage: lite compile [c|wasm|lvm] [--target c|wasm|lvm] [-O0|-O1|-O2|-O3] [-o OUTPUT] file.lts");
+            io.exit(0);
+        } else if first == Target.C.value or first == Target.Wasm.value or first == Target.Lvm.value {
             rawTarget = mut args.popFront();
         } else if first == "ts" {
-            io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c or --target wasm");
+            io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c, wasm, or lvm");
             io.exit(2);
         } else if first == "--target" {
             _flag := mut args.popFront();
-            if args.length() == 0 {
-                usageExit();
-            }
+            if args.length() == 0 { usageExit(); }
             rawTarget = mut args.popFront();
         } else if first.startsWith("--target=") {
             _flag := mut args.popFront();
@@ -43,32 +63,24 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if rawTarget == "ts" {
-        io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c or --target wasm");
+        io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c, wasm, or lvm");
         io.exit(2);
     }
-    if rawTarget =!= Target.C.value and rawTarget =!= Target.Wasm.value {
+    if rawTarget =!= Target.C.value and rawTarget =!= Target.Wasm.value and rawTarget =!= Target.Lvm.value {
         usageExit();
     }
-    if rawTarget == Target.C.value {
-        project.forwardNode("bin/lite-compile-c", args);
-        return;
-    }
 
-    root := project.findRepoRoot();
-    sel := compilerBuild.selectCompilerPath(root, "c");
-    if not sel.ok {
-        io.errorLine("lite-compile: " + sel.error);
-        io.exit(1);
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    emptyEnv: List<String> = [];
+    envPairs := if tc.ok { toolchain.toEnvPairs(tc, "", "") } else { emptyEnv };
+    binName := "lite-compile-" + rawTarget;
+    if tc.ok and tc.binDir =!= "" {
+        leafBin := path.join(tc.binDir, binName);
+        if fs.kind(leafBin) == fs.FILE_KIND_FILE {
+            io.exit(execLeaf(leafBin, args, envPairs));
+        }
     }
-    mut wasmArgs: List<String> = ["--emit=wasm"];
-    if root =!= "" {
-        mut wasmArgs.pushBack("--root");
-        mut wasmArgs.pushBack(root);
-    }
-    loop args as a {
-        mut wasmArgs.pushBack(a);
-    }
-    io.exit(project.runCompilerArtifact(sel.path, wasmArgs));
+    project.forwardNode("bin/" + binName, args);
 };
 
 run(io.inputArgs());

@@ -1,0 +1,112 @@
+/** Project scaffold command (`lite-new`); creates a new standalone Lite project directory with manifest, source, and test files. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+usageExit := fn(): Unit {
+    io.errorLine("Usage: lite new <name> [--lt|--json] [--lib]");
+    io.exit(2);
+};
+
+writeJsonManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, error: String) {
+    kindStr := if isLib { "library" } else { "app" };
+    entryStr := if isLib { "src/lib.lt" } else { "src/main.lts" };
+    body := "{\n"
+        + "  \"name\": " + json.quoteString(projName) + ",\n"
+        + "  \"version\": \"0.1.0\",\n"
+        + "  \"kind\": " + json.quoteString(kindStr) + ",\n"
+        + "  \"entry\": " + json.quoteString(entryStr) + ",\n"
+        + "  \"srcDir\": \"src\",\n"
+        + "  \"target\": { \"platform\": \"native\", \"optLevel\": \"-O2\", \"outDir\": \"dist\" },\n"
+        + "  \"test\": { \"dir\": \"tests\", \"pattern\": \".test.lts\", \"timeoutMs\": 30000 }\n"
+        + "}\n";
+    wr := fs.writeText(path.join(dir, "lite.json"), body);
+    (ok = wr.ok, error = wr.error)
+};
+
+writeLtManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, error: String) {
+    kindExpr := if isLib { "proj.ProjectKind.Library" } else { "proj.ProjectKind.App" };
+    entryStr := if isLib { "src/lib.lt" } else { "src/main.lts" };
+    body := "proj := import \"lite/project\";\n\n"
+        + "pub project := proj.defineProject(\n"
+        + "    " + json.quoteString(projName) + ",\n"
+        + "    \"0.1.0\",\n"
+        + "    " + kindExpr + ",\n"
+        + "    " + json.quoteString(entryStr) + "\n"
+        + ");\n";
+    wr := fs.writeText(path.join(dir, "lite.lt"), body);
+    (ok = wr.ok, error = wr.error)
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "cli", "lite-new");
+    mut args: List<String> = rawArgs;
+    var useLt := false;
+    var isLib := false;
+    var targetName := "";
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "-h" or arg == "--help" {
+            io.outputLine("Usage: lite new <name> [--lt|--json] [--lib]");
+            io.exit(0);
+        } else if arg == "--lt" {
+            useLt = true;
+        } else if arg == "--json" {
+            useLt = false;
+        } else if arg == "--lib" {
+            isLib = true;
+        } else if arg.startsWith("-") {
+            io.errorLine("lite new: unknown option " + arg);
+            usageExit();
+        } else if targetName == "" {
+            targetName = arg;
+        } else {
+            usageExit();
+        }
+    }
+    if targetName == "" { usageExit(); }
+
+    destDir := if path.isAbsolute(targetName) { path.normalize(targetName) } else { path.resolve(proc.cwd(), targetName) };
+    if fs.kind(destDir) =!= fs.FILE_KIND_MISSING {
+        io.errorLine("lite new: destination already exists: " + destDir);
+        io.exit(1);
+    }
+    projName := path.baseName(destDir);
+    mkSrc := fs.makeDir(path.join(destDir, "src"));
+    if not mkSrc.ok { io.errorLine("lite new: " + mkSrc.error); io.exit(1); }
+    mkTests := fs.makeDir(path.join(destDir, "tests"));
+    if not mkTests.ok { io.errorLine("lite new: " + mkTests.error); io.exit(1); }
+
+    mRes := if useLt { writeLtManifest(destDir, projName, isLib) } else { writeJsonManifest(destDir, projName, isLib) };
+    if not mRes.ok { io.errorLine("lite new: " + mRes.error); io.exit(1); }
+
+    if isLib {
+        libSrc := "{ Int } := import \"type/int\";\n\npub add := fn(a: Int, b: Int): Int { a + b };\n";
+        wLib := fs.writeText(path.join(destDir, "src/lib.lt"), libSrc);
+        if not wLib.ok { io.errorLine("lite new: " + wLib.error); io.exit(1); }
+    } else {
+        mainSrc := "io := import \"core/io\";\n\nio.outputLine(\"hello from " + projName + "\");\n";
+        wMain := fs.writeText(path.join(destDir, "src/main.lts"), mainSrc);
+        if not wMain.ok { io.errorLine("lite new: " + wMain.error); io.exit(1); }
+    }
+
+    testSrc := if isLib {
+        "io := import \"core/io\";\nlib := import \"../src/lib\";\n\nif lib.add(2, 3) =!= 5 {\n    io.errorLine(\"expected 5\");\n    io.exit(1);\n}\nio.outputLine(\"ok\");\n"
+    } else {
+        "io := import \"core/io\";\n\nif 2 + 3 =!= 5 {\n    io.errorLine(\"expected 5\");\n    io.exit(1);\n}\nio.outputLine(\"ok\");\n"
+    };
+    wTest := fs.writeText(path.join(destDir, "tests/main.test.lts"), testSrc);
+    if not wTest.ok { io.errorLine("lite new: " + wTest.error); io.exit(1); }
+
+    io.outputLine("Created Lite project '" + projName + "' at " + destDir);
+};
+
+run(io.inputArgs());

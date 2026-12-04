@@ -1,0 +1,203 @@
+/** Pure single-purpose LiteVM bytecode compiler leaf binary (`lite-compile-lvm`); requires explicit `--stdlib` or `LITE_STDLIB_DIR` with zero silent repo-walking. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+toolchain := import "lite/toolchain";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+usageExit := fn(): Unit {
+    io.errorLine("Usage: lite-compile-lvm --stdlib DIR [--project DIR] [--pkg NAME=DIR]... [--preload FILE|--no-preload] [--dump|--run] [--fn NAME] [--gas N] [-o OUTPUT] file.lts");
+    io.exit(2);
+};
+
+parsePosInt := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch < "0" or ch > "9" { return 0; }
+        acc = (acc * 10) + ch.digitValue();
+        i += 1;
+    }
+    acc
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "compiler", "lite-compile-lvm");
+
+    mut args: List<String> = rawArgs;
+    var stdlibDir := "";
+    var projectRoot := "";
+    var preloadPath := "";
+    var noPreload := false;
+    var dumpMode := false;
+    var runMode := false;
+    var entryFn := "$main";
+    var gasLimit := 5000000;
+    var outPath := "";
+    var optRun := true;
+    mut pkgRoots: Map<String, String> = [];
+    mut positional: List<String> = [];
+
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "-h" or arg == "--help" {
+            io.outputLine("Usage: lite-compile-lvm --stdlib DIR [--project DIR] [--pkg NAME=DIR]... [--preload FILE|--no-preload] [--dump|--run] [--fn NAME] [--gas N] [-o OUTPUT] file.lts");
+            io.exit(0);
+        } else if arg == "--" {
+            loop args.length() > 0 { mut positional.pushBack(mut args.popFront()); }
+            break;
+        } else if arg == "--stdlib" {
+            if args.length() == 0 { usageExit(); }
+            stdlibDir = mut args.popFront();
+        } else if arg.startsWith("--stdlib=") {
+            stdlibDir = arg.slice(9, arg.length());
+        } else if arg == "--project" {
+            if args.length() == 0 { usageExit(); }
+            projectRoot = mut args.popFront();
+        } else if arg.startsWith("--project=") {
+            projectRoot = arg.slice(10, arg.length());
+        } else if arg == "--pkg" {
+            if args.length() == 0 { usageExit(); }
+            spec := mut args.popFront();
+            eq := spec.indexOf("=", 0);
+            if eq <= 0 or eq + 1 >= spec.length() {
+                io.errorLine("lite-compile-lvm: invalid --pkg spec (expected NAME=DIR): " + spec);
+                io.exit(2);
+            }
+            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length())));
+        } else if arg.startsWith("--pkg=") {
+            spec := arg.slice(6, arg.length());
+            eq := spec.indexOf("=", 0);
+            if eq <= 0 or eq + 1 >= spec.length() {
+                io.errorLine("lite-compile-lvm: invalid --pkg spec (expected NAME=DIR): " + spec);
+                io.exit(2);
+            }
+            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length())));
+        } else if arg == "--preload" {
+            if args.length() == 0 { usageExit(); }
+            preloadPath = mut args.popFront();
+        } else if arg.startsWith("--preload=") {
+            preloadPath = arg.slice(10, arg.length());
+        } else if arg == "--no-preload" {
+            noPreload = true;
+        } else if arg == "--dump" {
+            dumpMode = true;
+        } else if arg == "--run" {
+            runMode = true;
+        } else if arg == "--fn" {
+            if args.length() == 0 { usageExit(); }
+            entryFn = mut args.popFront();
+        } else if arg.startsWith("--fn=") {
+            entryFn = arg.slice(5, arg.length());
+        } else if arg == "--gas" {
+            if args.length() == 0 { usageExit(); }
+            gasLimit = parsePosInt(mut args.popFront());
+        } else if arg.startsWith("--gas=") {
+            gasLimit = parsePosInt(arg.slice(6, arg.length()));
+        } else if arg == "-O0" or arg == "--opt=0" {
+            optRun = false;
+        } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
+            optRun = true;
+        } else if arg == "-o" or arg == "--out" {
+            if args.length() == 0 { usageExit(); }
+            outPath = mut args.popFront();
+        } else if arg.startsWith("--out=") {
+            outPath = arg.slice(6, arg.length());
+        } else if arg.startsWith("-") {
+            io.errorLine("lite-compile-lvm: unknown option " + arg);
+            usageExit();
+        } else {
+            mut positional.pushBack(arg);
+        }
+    }
+
+    if positional.length() =!= 1 { usageExit(); }
+    source := positional[0];
+    if fs.kind(source) =!= fs.FILE_KIND_FILE {
+        io.errorLine("lite-compile-lvm: cannot read " + source);
+        io.exit(2);
+    }
+
+    if stdlibDir == "" {
+        envStd := proc.envGet(toolchain.ENV_STDLIB_DIR);
+        if envStd.found and envStd.value =!= "" {
+            stdlibDir = envStd.value;
+        }
+    }
+    if stdlibDir == "" {
+        io.errorLine("lite-compile-lvm: missing stdlib root (pass --stdlib <dir> or set LITE_STDLIB_DIR)");
+        io.exit(2);
+    }
+    absStdlib := path.normalize(stdlibDir);
+    if not toolchain.isValidStdlibDir(absStdlib) {
+        io.errorLine("lite-compile-lvm: invalid stdlib root (missing type/int.lt): " + absStdlib);
+        io.exit(2);
+    }
+
+    absSource := if path.isAbsolute(source) { path.normalize(source) } else { path.resolve(proc.cwd(), source) };
+    if projectRoot == "" {
+        envProj := proc.envGet(toolchain.ENV_PROJECT_ROOT);
+        projectRoot = if envProj.found and envProj.value =!= "" { path.normalize(envProj.value) } else { path.parentDir(absSource) };
+    } else {
+        projectRoot = path.normalize(projectRoot);
+    }
+
+    var effPreload := "";
+    if not noPreload {
+        if preloadPath =!= "" {
+            effPreload = path.normalize(preloadPath);
+        } else {
+            envPre := proc.envGet(toolchain.ENV_PRELOAD_PATH);
+            if envPre.found and envPre.value =!= "" {
+                effPreload = path.normalize(envPre.value);
+            } else {
+                cand := path.join(absStdlib, "$preload.lt");
+                if fs.kind(cand) == fs.FILE_KIND_FILE { effPreload = cand; }
+            }
+        }
+    }
+
+    var mut sess := check.newMultiRootCheckSession(projectRoot, absStdlib, pkgRoots, effPreload);
+    lm := lower.lowerProject(mut sess, absSource, lower.native64Profile(), optRun);
+    if not lm.ok {
+        io.errorLine("lite-compile-lvm: " + lm.error);
+        io.exit(2);
+    }
+    prog := lvm.compileLmirToLvm(lm);
+
+    if runMode {
+        emptyVals: List<lvm.LvmVal> = [];
+        emptyBp: Set<Int> = [];
+        r := lvm.runLvm(prog, entryFn, emptyVals, gasLimit, emptyBp);
+        if not r.ok {
+            io.errorLine("lite-compile-lvm: " + (if r.outOfGas { "out of gas" } else { r.error }));
+            io.exit(2);
+        }
+        if r.stdout =!= "" { io.output(r.stdout); }
+        if r.value.kind =!= .Unit { io.outputLine(lvm.formatLvmVal(r.value)); }
+        io.exit(0);
+    }
+
+    textOut := if dumpMode { lvm.dumpLvm(prog) } else { lvm.serializeLvm(prog) };
+    if outPath =!= "" {
+        wr := fs.writeText(outPath, textOut);
+        if not wr.ok { io.errorLine("lite-compile-lvm: " + wr.error); io.exit(1); }
+    } else {
+        io.output(textOut);
+    }
+};
+
+run(io.inputArgs());

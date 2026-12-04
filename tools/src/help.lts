@@ -1,0 +1,112 @@
+/** Dynamic `lite help` command (`lite-help`); renders focused top-level usage from active toolchain binaries and project/workspace tasks. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+isCoreCmd := fn(name: String): Bool {
+    name == "new" or name == "init" or name == "check" or name == "test"
+    or name == "build" or name == "run" or name == "play" or name == "fmt"
+    or name == "lsp" or name == "compile" or name == "toolchain" or name == "self"
+    or name == "config" or name == "help" or name == "docs"
+};
+
+isHiddenCmd := fn(name: String): Bool {
+    name == "compile-c" or name == "compile-wasm" or name == "compile-lvm"
+    or name == "compile-ts" or name == "ignite"
+};
+
+listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String> {
+    mut out: List<String> = [];
+    if binDir == "" or fs.kind(binDir) =!= fs.FILE_KIND_DIR { return out; }
+    entries := fs.listDir(binDir);
+    loop entries as entry {
+        if not entry.startsWith("lite-") or entry.length() <= 5 { continue; }
+        cmd := entry.slice(5, entry.length());
+        if isCoreCmd(cmd) or isHiddenCmd(cmd) { continue; }
+        var inTasks := false;
+        loop taskNames as tn {
+            if tn == cmd { inTasks = true; break; }
+        }
+        if not inTasks { mut out.pushBack(cmd); }
+    }
+    out
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "cli", "lite-help");
+
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    ctx := if tc.ok {
+        liteProject.discoverContext(cwd, tc)
+    } else {
+        liteProject.discoverContext(cwd, toolchain.emptyToolchain(""))
+    };
+    effTc := if ctx.ok and ctx.toolchain.ok { ctx.toolchain } else { tc };
+
+    io.outputLine("Usage: lite <command> [options]");
+    io.outputLine("");
+    io.outputLine("Core commands:");
+    io.outputLine("  new <name> [--lt|--lib]       Create a new Lite project");
+    io.outputLine("  init [--lt|--lib]             Initialize a Lite project in the current directory");
+    io.outputLine("  check [file.lts]              Type-check the active project or a single file");
+    io.outputLine("  test [options]                Run project or workspace tests");
+    io.outputLine("  build [options] [file.lts]    Build a native, WASM, or web artifact");
+    io.outputLine("  run [options] [file.lts]      Compile and run the active project or a script");
+    io.outputLine("  play [options] [file.lts]     Run a Play (`gfx/canvas`) app in a desktop window");
+    io.outputLine("  fmt [--check] [paths...]      Format Lite source files");
+    io.outputLine("  lsp                           Start the Lite Language Server (JSON-RPC 2.0 over stdio)");
+    io.outputLine("  docs [query|--check]          Browse and validate documentation");
+    io.outputLine("");
+    io.outputLine("Command groups:");
+    io.outputLine("  compile [c|wasm|lvm] ...      Invoke target-specific compilers (alias: litec)");
+    io.outputLine("  toolchain <subcmd>            Manage installed Lite toolchains and `litew` wrappers");
+    io.outputLine("  self <status|update>          Inspect or update the active Lite toolchain");
+    io.outputLine("  config [--export FMT]         Inspect, validate, or export project/workspace config");
+
+    mut taskNames: List<String> = [];
+    if ctx.ok {
+        hasProjTasks := not ctx.isEphemeral and ctx.project.tasks.length() > 0;
+        hasWsTasks := ctx.hasWorkspace and ctx.workspace.tasks.length() > 0;
+        if hasProjTasks or hasWsTasks {
+            io.outputLine("");
+            io.outputLine("Workspace & project tasks:");
+            if hasProjTasks {
+                loop ctx.project.tasks as t {
+                    mut taskNames.pushBack(t.name);
+                    desc := if t.description =!= "" { t.description } else if t.entry =!= "" { t.entry } else { t.command };
+                    io.outputLine("  " + t.name + "  " + desc);
+                }
+            }
+            if hasWsTasks {
+                loop ctx.workspace.tasks as t {
+                    var dup := false;
+                    loop taskNames as tn { if tn == t.name { dup = true; break; } }
+                    if not dup {
+                        mut taskNames.pushBack(t.name);
+                        desc := if t.description =!= "" { t.description } else if t.entry =!= "" { t.entry } else { t.command };
+                        io.outputLine("  " + t.name + "  " + desc);
+                    }
+                }
+            }
+        }
+    }
+
+    extras := listInstalledExtras(effTc.binDir, taskNames);
+    if extras.length() > 0 {
+        io.outputLine("");
+        io.outputLine("Installed tools (" + effTc.binDir + "): " + extras.join(", "));
+    }
+};
+
+run(io.inputArgs());

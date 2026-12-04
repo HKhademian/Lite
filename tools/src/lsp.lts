@@ -1,0 +1,30 @@
+/** Dedicated Lite Language Server leaf binary (`lite-lsp`); starts JSON-RPC 2.0 stdio LSP wired to `lite/project`. */
+
+io := import "core/io";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+lspSdk := import "lite/lsp";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "checker", "lite-lsp");
+    loop rawArgs as arg {
+        if arg == "-h" or arg == "--help" {
+            io.outputLine("Usage: lite-lsp [--version]");
+            io.outputLine("Starts the Lite v2 Language Server (JSON-RPC 2.0 over stdio) for the active workspace/project.");
+            io.exit(0);
+        }
+    }
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    if not tc.ok {
+        io.errorLine("lite-lsp: " + tc.error);
+        io.exit(1);
+    }
+    lspSdk.runWorkspaceStdioServer(cwd, tc);
+};
+
+run(io.inputArgs());
