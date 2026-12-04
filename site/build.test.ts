@@ -17,7 +17,9 @@ import {
   computeCursorLineCol,
   computeOutdent,
   decodeSharePayload,
+  decodeSharePayloadBest,
   encodeSharePayload,
+  encodeSharePayloadBest,
   parseErrorLines,
   renderLineNumbersHtml,
 } from './editor-client.ts';
@@ -28,7 +30,7 @@ import { createCanvasSurfaceHost, createPlayStage, createWorkerClient, mapPointe
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
-import { compileLiteWithWasm, runLiteWasm } from './compile.ts';
+import { compileLiteWithWasm, inspectLiteWithWasm, runLiteWasm } from './compile.ts';
 
 const root = dirname(import.meta.dirname);
 
@@ -559,8 +561,18 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(playground.includes('id="pg-kill"'));
   assert(playground.includes('id="pg-output-cards"'));
   assert(playground.includes('id="pg-generated-code"'));
+  assert(playground.includes('id="pg-format"'));
+  assert(playground.includes('id="pg-engine"'));
+  assert(playground.includes('id="gen-lang-tokens"'));
+  assert(playground.includes('id="gen-lang-ast"'));
+  assert(playground.includes('id="gen-lang-lmir"'));
+  assert(playground.includes('id="gen-lang-lvm"'));
   assert(playground.includes('id="gen-lang-wat"'));
   assert(playground.includes('id="gen-lang-c"'));
+  assert(playground.includes('id="gen-lang-h"'));
+  assert(playground.includes('id="pg-lmir-preopt"'));
+  assert(playground.includes('id="pg-download-ltbc"'));
+  assert(playground.includes('id="pg-gen-meta"'));
   assert(playground.includes('id="pg-compiler-opts-btn"'));
   assert(playground.includes('id="pg-compiler-opts-modal"'));
   assert(playground.includes('id="pg-opts-reset"'));
@@ -1610,7 +1622,9 @@ test('playground inline module initializes without TDZ or ReferenceError', async
     bindLiteEditor,
     bindSplitPane,
     encodeSharePayload,
+    encodeSharePayloadBest,
     decodeSharePayload,
+    decodeSharePayloadBest,
     createPlayStage,
     createWorkerClient,
     formatCodeView,
@@ -2699,6 +2713,60 @@ test('surface host exposes keysDown, edge transitions, wheelDelta, and playgroun
   assert(workerSrc.includes("action === 'wheel'"), 'playground-worker should handle wheel messages');
   assert(workerSrc.includes("action === 'keyup'"), 'playground-worker should handle keyup messages');
   assert(runtimeSrc.includes('surfaceKeyDown') && runtimeSrc.includes('surfaceKeyUp'), 'wasm-runtime should track surface keysDown across keyDown/keyUp');
+});
+
+test('Stage V3: dual-mode v1r./v1z./legacy share codec and compiler.wasm pipeline inspector + format + run-lvm', async () => {
+  /* 1. Legacy unprefixed base64url compatibility */
+  const legacyRaw = Buffer.from(JSON.stringify({ title: 'Old', code: 'x := 1;' }), 'utf8')
+    .toString('base64').replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  assert.deepEqual(decodeSharePayload(legacyRaw), { title: 'Old', code: 'x := 1;' });
+  assert.deepEqual(await decodeSharePayloadBest(legacyRaw), { title: 'Old', code: 'x := 1;' });
+
+  /* 2. Dual-mode v1r. vs v1z. compression on realistic sketch + view/engine metadata */
+  const bigCode = Array.from({ length: 18 }, (_, i) => `step_${i} := fn(x: Int): Int { x + ${i} * 2 + 1 };`).join('\n');
+  const draft = { title: 'Inspector Demo', code: bigCode, stdin: '1\n', args: 'a', view: 'lvm', engine: 'lvm' };
+  const rawTok = encodeSharePayload(draft);
+  const bestTok = await encodeSharePayloadBest(draft);
+  assert(rawTok.startsWith('v1r.'));
+  assert(bestTok.startsWith('v1z.'), `expected compressed v1z. token, got ${bestTok.slice(0, 8)}`);
+  assert(bestTok.length < rawTok.length, `expected v1z. (${bestTok.length}) < v1r. (${rawTok.length})`);
+  assert.deepEqual(decodeSharePayload(rawTok), draft);
+  assert.deepEqual(await decodeSharePayloadBest(bestTok), draft);
+  assert.equal(await decodeSharePayloadBest('v1z.!!!bad!!!'), null);
+
+  /* 3. All Pipeline Inspector views + Format + Run on LiteVM via compiler.wasm */
+  const demoSrc = 'io := import "core/io";\ncalc := fn(): Int{\nx := 2 + 3 * 4;\nx\n};\nio.outputLine("insp=" + calc().toText());\n';
+  const rTok = await inspectLiteWithWasm({ source: demoSrc, view: 'tokens' });
+  assert.equal(rTok.ok, true, rTok.stderr);
+  assert(rTok.text.includes('Name') && rTok.text.includes('Keyword'));
+
+  const rAst = await inspectLiteWithWasm({ source: demoSrc, view: 'ast' });
+  assert.equal(rAst.ok, true, rAst.stderr);
+  assert(rAst.text.includes('Module') || rAst.text.includes('Fn'));
+
+  const rPre = await inspectLiteWithWasm({ source: demoSrc, view: 'lmir-pre' });
+  const rPost = await inspectLiteWithWasm({ source: demoSrc, view: 'lmir' });
+  assert.equal(rPre.ok, true, rPre.stderr);
+  assert.equal(rPost.ok, true, rPost.stderr);
+  assert(rPre.text.includes('*'));
+  assert(rPost.text.includes('14'));
+
+  const rLvm = await inspectLiteWithWasm({ source: demoSrc, view: 'lvm' });
+  assert.equal(rLvm.ok, true, rLvm.stderr);
+  assert(rLvm.text.includes('fn $main'));
+  assert(rLvm.bytes && rLvm.bytes.length >= 12 && rLvm.bytes[0] === 76 && rLvm.bytes[1] === 84);
+
+  const rHdr = await inspectLiteWithWasm({ source: demoSrc, view: 'h' });
+  assert.equal(rHdr.ok, true, rHdr.stderr);
+  assert(rHdr.text.includes('LITE_GENERATED_H'));
+
+  const rFmt = await inspectLiteWithWasm({ source: demoSrc, view: 'format' });
+  assert.equal(rFmt.ok, true, rFmt.stderr);
+  assert(rFmt.text.includes('fn(): Int {') && rFmt.text.includes('    x := 2 + 3 * 4;'));
+
+  const rRun = await inspectLiteWithWasm({ source: demoSrc, view: 'run-lvm' });
+  assert.equal(rRun.ok, true, rRun.stderr);
+  assert.equal(rRun.text.trim(), 'insp=14');
 });
 
 test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async () => {

@@ -75,10 +75,14 @@ export interface SharePayload {
   code: string;
   stdin?: string;
   args?: string;
+  view?: string;
+  engine?: string;
 }
 
 const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const MAX_SHARE_BYTES = 32 * 1024;
+const SHARE_PREFIX_RAW = 'v1r.';
+const SHARE_PREFIX_DEFLATE = 'v1z.';
 
 function encodeBase64UrlBytes(bytes: Uint8Array): string {
   const parts: string[] = [];
@@ -122,21 +126,19 @@ function decodeBase64UrlBytes(raw: string): Uint8Array | null {
   return out;
 }
 
-/** Encodes a Lite sketch payload as a compact URL-safe base64url fragment token. */
-export function encodeSharePayload(payload: Readonly<SharePayload>): string {
+function packShareJson(payload: Readonly<SharePayload>): Uint8Array {
   const compact: Record<string, string> = { code: payload.code };
   if (payload.title) compact['title'] = payload.title;
   if (payload.stdin) compact['stdin'] = payload.stdin;
   if (payload.args) compact['args'] = payload.args;
-  const bytes = new TextEncoder().encode(JSON.stringify(compact));
-  return encodeBase64UrlBytes(bytes);
+  if (payload.view) compact['view'] = payload.view;
+  if (payload.engine) compact['engine'] = payload.engine;
+  return new TextEncoder().encode(JSON.stringify(compact));
 }
 
-/** Decodes a URL-safe base64url `#code=` payload back into a validated sketch draft, or null if malformed. */
-export function decodeSharePayload(encoded: string): SharePayload | null {
+function parseShareBytes(bytes: Uint8Array): SharePayload | null {
   try {
-    const bytes = decodeBase64UrlBytes(encoded);
-    if (!bytes) return null;
+    if (bytes.length > MAX_SHARE_BYTES) return null;
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -147,10 +149,87 @@ export function decodeSharePayload(encoded: string): SharePayload | null {
       ...(typeof rec['title'] === 'string' && rec['title'].trim() !== '' ? { title: rec['title'] } : {}),
       ...(typeof rec['stdin'] === 'string' ? { stdin: rec['stdin'] } : {}),
       ...(typeof rec['args'] === 'string' ? { args: rec['args'] } : {}),
+      ...(typeof rec['view'] === 'string' && rec['view'].trim() !== '' ? { view: rec['view'] } : {}),
+      ...(typeof rec['engine'] === 'string' && rec['engine'].trim() !== '' ? { engine: rec['engine'] } : {}),
     };
   } catch {
     return null;
   }
+}
+
+async function runWebStreamTransform(bytes: Uint8Array, streamCtor: unknown): Promise<Uint8Array | null> {
+  try {
+    if (typeof streamCtor !== 'function') return null;
+    const stream = new (streamCtor as new (format: string) => TransformStream<Uint8Array, Uint8Array>)('deflate-raw');
+    const writer = stream.writable.getWriter();
+    const readPromise = (async () => {
+      const reader = stream.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        total += next.value.byteLength;
+        if (total > MAX_SHARE_BYTES) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(next.value);
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const ch of chunks) {
+        out.set(ch, off);
+        off += ch.byteLength;
+      }
+      return out;
+    })();
+    await writer.write(bytes);
+    await writer.close();
+    return await readPromise;
+  } catch {
+    return null;
+  }
+}
+
+/** Encodes a Lite sketch payload synchronously as raw `v1r.<base64url>` fragment token. */
+export function encodeSharePayload(payload: Readonly<SharePayload>): string {
+  return SHARE_PREFIX_RAW + encodeBase64UrlBytes(packShareJson(payload));
+}
+
+/** Encodes a Lite sketch payload choosing whichever of `v1r.` (raw) or `v1z.` (`deflate-raw`) is shorter. */
+export async function encodeSharePayloadBest(payload: Readonly<SharePayload>): Promise<string> {
+  const rawBytes = packShareJson(payload);
+  const rawToken = SHARE_PREFIX_RAW + encodeBase64UrlBytes(rawBytes);
+  const compStream = (globalThis as Record<string, unknown>)['CompressionStream'];
+  const compressed = await runWebStreamTransform(rawBytes, compStream);
+  if (compressed && compressed.byteLength > 0) {
+    const zipToken = SHARE_PREFIX_DEFLATE + encodeBase64UrlBytes(compressed);
+    if (zipToken.length < rawToken.length) return zipToken;
+  }
+  return rawToken;
+}
+
+/** Decodes a synchronous `v1r.` or legacy unprefixed `#code=` payload back into a validated sketch draft, or null if malformed. */
+export function decodeSharePayload(encoded: string): SharePayload | null {
+  const raw = encoded.startsWith(SHARE_PREFIX_RAW) ? encoded.slice(SHARE_PREFIX_RAW.length) : encoded;
+  if (encoded.startsWith(SHARE_PREFIX_DEFLATE)) return null;
+  const bytes = decodeBase64UrlBytes(raw);
+  if (!bytes) return null;
+  return parseShareBytes(bytes);
+}
+
+/** Decodes `v1z.` (`deflate-raw`), `v1r.` (raw), or legacy unprefixed `#code=` payloads back into a validated sketch draft. */
+export async function decodeSharePayloadBest(encoded: string): Promise<SharePayload | null> {
+  if (encoded.startsWith(SHARE_PREFIX_DEFLATE)) {
+    const compBytes = decodeBase64UrlBytes(encoded.slice(SHARE_PREFIX_DEFLATE.length));
+    if (!compBytes) return null;
+    const decompStream = (globalThis as Record<string, unknown>)['DecompressionStream'];
+    const rawBytes = await runWebStreamTransform(compBytes, decompStream);
+    if (!rawBytes) return null;
+    return parseShareBytes(rawBytes);
+  }
+  return decodeSharePayload(encoded);
 }
 
 /** Extracts unique sorted 1-based line numbers from Lite compiler diagnostics. */
