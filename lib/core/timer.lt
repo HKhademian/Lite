@@ -9,12 +9,12 @@ time := import "core/time";
 
 /** Fixed-timestep accumulator state for deterministic simulation updates (UPS). */
 pub StepClock := record {
-    stepSec: Float;
+    pub stepSec: Float;
     maxDeltaSec: Float;
     accumulatorSec: Float;
-    totalSteps: Int;
-    lastSteps: Int;
-    alpha: Float;
+    pub totalSteps: Int;
+    pub lastSteps: Int;
+    pub alpha: Float;
 }
 
 /** Nominal cooldown timer state. */
@@ -28,7 +28,7 @@ pub Cooldown := record {
 pub Stopwatch := record {
     startNs: Int;
     lastLapNs: Int;
-    lastLapMs: Float;
+    pub lastLapMs: Float;
 }
 
 /* ============================================================================

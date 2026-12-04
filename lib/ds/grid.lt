@@ -13,8 +13,8 @@ diag := import "core/diag";
 
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {
-    width: Int;
-    height: Int;
+    pub width: Int;
+    pub height: Int;
     data: List<T>;
 }
 
