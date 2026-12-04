@@ -13,12 +13,6 @@ pub Array := distinct<T: Type, N: Int> #intrinsic;
 /** Returns the compile-time element count of fixed-length array `values`. */
 pub Array<T, N>.length := fn(values: Self): Int #intrinsic;
 
-/** Returns the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array<T, N>.$getIndex := fn(values: Self, index: Int): T #intrinsic;
-
-/** Replaces the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array<T, N>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
-
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
 

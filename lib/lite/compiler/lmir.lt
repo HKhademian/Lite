@@ -3,7 +3,7 @@
      live in flat `List<...>` arenas indexed by `Int` (`-1` = none).
    - Preserves structured control flow (`If`, `Loop`, `Block`, `Break`, `Continue`, `Return`), exact layouts
      (`bitSize`, `byteSize`, `byteAlign`, `#packed`, `#align`, niche-packed `Option<T>`), LIFO cleanup hooks
-     (`defer`/`finally`/`$drop`/`$copy`), and cooperative panic unwinding (`UnwindCheck`, `RecoverBlock`).
+     (`defer`/`finally`/`Drop`/`Copy`), and cooperative panic unwinding (`UnwindCheck`, `RecoverBlock`).
    - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */
 
 tb := import "core/text-builder";

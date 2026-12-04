@@ -1855,7 +1855,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         tmpCounter = 0
     };
 
-    /* Pass 1: Module indices, import maps, $drop/$copy hooks & properties */
+    /* Pass 1: Module indices, import maps, Drop/Copy lifecycle hooks & properties */
     var nextModIdx := 1;
     loop sess.modulePaths as mp {
         if mp == normEntryPass1 {

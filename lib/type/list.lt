@@ -37,12 +37,6 @@ pub List<T>.reverse := fn(values: Self): Self #intrinsic;
 /** Removes all elements from `values`. */
 pub List<T>.clear := fn(values: mut Self): Unit #intrinsic;
 
-/** Returns the element at zero-based `index`, faulting when out of bounds. */
-pub List<T>.$getIndex := fn(values: Self, index: Int): T #intrinsic;
-
-/** Replaces the element at zero-based `index` via `values[index] = value`. */
-pub List<T>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
-
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
 

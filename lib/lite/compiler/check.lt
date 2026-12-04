@@ -2159,6 +2159,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     d := m.decls[declId];
     loc := tokLoc(m, d.tokenId);
 
+    if d.name == "$getIndex" or d.name == "$setIndex" or d.name == "$drop" or d.name == "$copy" or d.name == "$move" or d.name == "$init" {
+        setError(mut sess, modPath, loc.line, loc.column, "legacy hook " + d.name + " has been retired; implement Index, IndexMut, Drop, or Copy instead");
+        return TY_ERROR;
+    }
+
     if declHasAttr(m, d, "host") {
         setError(mut sess, modPath, loc.line, loc.column, "#host has been retired; use #intrinsic (stdlib) or #extern (host bindings)");
         return TY_ERROR;

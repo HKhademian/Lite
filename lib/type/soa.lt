@@ -41,12 +41,6 @@ pub SoA<R>.get := fn(values: Self, index: Int): R #intrinsic;
 /** Replaces row `index` across all columns (dropping any overwritten owning fields), faulting when out of bounds. */
 pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #intrinsic;
 
-/** Indexing alias for `SoA.get`. */
-pub SoA<R>.$getIndex := fn(values: Self, index: Int): R #intrinsic;
-
-/** Indexing assignment alias for `SoA.set`. */
-pub SoA<R>.$setIndex := fn(values: mut Self, index: Int, row: R): Unit #intrinsic;
-
 /** Returns row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #intrinsic;
 

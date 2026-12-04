@@ -129,6 +129,20 @@ test.check("repo root found", root =!= "");
     "{ Int } := import \"type/int\";\n" +
     "oldFn := fn(): Int #host;\n");
     test.check("#host retired and rejected", not badHost.ok and badHost.error.contains("#host has been retired"));
+
+    /* Rejected: retired legacy $getIndex / $setIndex / $drop / $copy hooks */
+    badHook := check.checkSingleSource(root, "user/bad_hook.lts",
+    "{ Int } := import \"type/int\";\n" +
+    "Box := record { v: Int; };\n" +
+    "Box.$getIndex := fn(self: Self, i: Int): Int { self.v + i };\n");
+    test.check("$getIndex retired and rejected", not badHook.ok and badHook.error.contains("legacy hook $getIndex has been retired"));
+
+    badDropHook := check.checkSingleSource(root, "user/bad_drop_hook.lts",
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "Box := record { v: Int; };\n" +
+    "Box.$drop := fn(self: mut Self): Unit {};\n");
+    test.check("$drop retired and rejected", not badDropHook.ok and badDropHook.error.contains("legacy hook $drop has been retired"));
 }
 
 /* 3. Pure `ops.lt` operator & indexing desugaring + computed `property` lowering. */

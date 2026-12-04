@@ -40,7 +40,7 @@ pub native64Profile := fn(): TargetProfile {
     TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, wordBits = 64, simdBits = 128 }
 };
 
-/** One deferred or `$drop` cleanup action on the lexical scope stack. */
+/** One deferred or `Drop` cleanup action on the lexical scope stack. */
 pub CleanupEntry := record {
     scopeDepth: Int;
     isLoopBoundary: Bool;
@@ -1348,7 +1348,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     if hasSelfDrop and not hasChildDrop {
         return td.name + "$Drop.drop";
     }
-    fnName := "$drop_ty_" + tyId.toText();
+    fnName := "__lt_drop_ty_" + tyId.toText();
     if mod.fnIdxByName.has(fnName) { return fnName; }
     mut fnLocs: List<lmir.LmirLocal> = [
         lmir.LmirLocal { name = "self", typeId = tyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }

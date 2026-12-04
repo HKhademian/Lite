@@ -36,12 +36,6 @@ pub Map<K, V>.keys := fn(entries: Self): List<K> #intrinsic;
 /** Returns all values in insertion order in O(n). */
 pub Map<K, V>.values := fn(entries: Self): List<V> #intrinsic;
 
-/** Returns the value for `key`, faulting when absent. */
-pub Map<K, V>.$getIndex := fn(entries: Self, key: K): V #intrinsic;
-
-/** Inserts or updates `key` with `value` via `entries[key] = value`. */
-pub Map<K, V>.$setIndex := fn(entries: mut Self, key: K, value: V): Unit #intrinsic;
-
 /** True when `entries` contains zero entries. */
 pub Map<K, V>.isEmpty := fn(entries: Self): Bool {
     entries.size() == 0

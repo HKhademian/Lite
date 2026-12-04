@@ -12,6 +12,6 @@ uses its enclosing box, so a callback or cleanup can observe completed writes
 without waiting for normal return.
 
 See the [receiver regression cases](lite://repo/compiler/tests/codegen/mut-field-receiver.test.lts)
-and [index setter regression cases](lite://repo/compiler/tests/codegen/index-operator-hooks.test.lts).
+and [index/lifecycle regression cases](lite://repo/compiler/tests/codegen/litemir.test.lts).
 The browser tooling strips the accessor annotations before executing the
 generated JavaScript. See the [site regression](lite://repo/site/features.test.ts).

@@ -61,9 +61,6 @@ pub Simd<T, N>.toArray := fn(v: Self): [T; N] #intrinsic;
 /** Returns the lane value at zero-based `index`, faulting on out-of-bounds access. */
 pub Simd<T, N>.get := fn(v: Self, index: Int): T #intrinsic;
 
-/** Indexing alias for `Simd.get`. */
-pub Simd<T, N>.$getIndex := fn(v: Self, index: Int): T #intrinsic;
-
 /** Returns a new vector with lane `index` replaced by `value`, faulting on out-of-bounds access. */
 pub Simd<T, N>.withLane := fn(v: Self, index: Int, value: T): Self #intrinsic;
 

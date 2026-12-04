@@ -541,7 +541,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     needListLitPush = true;
                 }
             } else if d.initExprId >= 0 and not d.isUninit {
-                /* Emit CopyCall when initializing a `$copy`-requiring local from an existing binding */
+                /* Emit CopyCall when initializing a `Copy`-requiring local from an existing binding */
                 initNode := m.exprs[d.initExprId];
                 isRecZeroOrEmptyL := lTy >= 0 and lTy < mod.types.length() and mod.types[lTy].kind == .Record and ((initNode.kind == .IntLit and initNode.text == "0") or (initNode.kind == .Block and initNode.childCount == 0));
                 if isRecZeroOrEmptyL {
