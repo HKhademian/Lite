@@ -16,7 +16,9 @@ export type VfsExtraModule = Readonly<{
   text: string;
 }>;
 
-export type CompileWasmEmit = 'wasm' | 'wat' | 'c';
+export type CompileWasmEmit = 'wasm' | 'wat' | 'c' | 'h' | 'ltbc' | 'lmir-bin';
+
+export type InspectWasmView = 'tokens' | 'ast' | 'lmir-pre' | 'lmir' | 'lvm' | 'h' | 'wat' | 'c' | 'format' | 'run-lvm';
 
 export type CompileWasmResult = Readonly<{
   ok: boolean;
@@ -192,13 +194,84 @@ export async function compileLiteWithWasm(options: Readonly<{
   );
   const outBytes = res.files.get(outPath) ?? null;
   const text = outBytes ? decoder.decode(outBytes) : res.stdout;
+  const isBinary = options.emit === 'wasm' || options.emit === 'ltbc' || options.emit === 'lmir-bin';
   const valid = options.emit === 'wasm'
     ? Boolean(outBytes && outBytes.length > 0 && rt.validateWasm(outBytes))
-    : Boolean(text);
+    : isBinary
+      ? Boolean(outBytes && outBytes.length >= 12)
+      : Boolean(text);
   return {
     ok: res.exitCode === 0 && valid,
     bytes: outBytes,
     text,
+    stderr: res.stderr,
+  };
+}
+
+export async function inspectLiteWithWasm(options: Readonly<{
+  source: string;
+  file?: string;
+  view: InspectWasmView;
+  gas?: number;
+  extraModules?: Readonly<Record<string, VfsExtraModule>>;
+}>): Promise<CompileWasmResult> {
+  if (options.view === 'wat' || options.view === 'c' || options.view === 'h') {
+    return compileLiteWithWasm({
+      source: options.source,
+      ...(options.file !== undefined ? { file: options.file } : {}),
+      emit: options.view,
+      ...(options.extraModules !== undefined ? { extraModules: options.extraModules } : {}),
+    });
+  }
+  const [rt, mod] = await Promise.all([getRuntime(), getCompilerWasmModule()]);
+  const vfs = new Map(getStdlibVfsFiles());
+  const relEntry = (options.file ?? 'playground.lts').replace(/^\/+/, '');
+  const entryVirt = posix.normalize(`/project/${relEntry}`);
+  const entryDir = posix.dirname(entryVirt);
+  vfs.set(entryVirt, encoder.encode(options.source));
+  if (options.extraModules) {
+    for (const [spec, entry] of Object.entries(options.extraModules)) {
+      const encoded = encoder.encode(entry.text);
+      if (entry.path) {
+        const cleanPath = entry.path.replace(/^\/+/, '');
+        vfs.set(posix.normalize(`/project/${cleanPath}`), encoded);
+      }
+      if (spec.startsWith('./') || spec.startsWith('../')) {
+        const target = posix.normalize(posix.join(entryDir, spec.endsWith('.lts') ? spec : spec.replace(/(?:\.lt)?$/, '.lt')));
+        vfs.set(target, encoded);
+      } else if (!spec.startsWith('/')) {
+        const target = posix.normalize(`/project/lib/${spec.endsWith('.lts') ? spec : spec.replace(/(?:\.lt)?$/, '.lt')}`);
+        vfs.set(target, encoded);
+      }
+    }
+  }
+  const argv: string[] = ['compiler.wasm'];
+  if (options.view === 'tokens') argv.push('--dump-tokens', entryVirt);
+  else if (options.view === 'ast') argv.push('--dump-ast', entryVirt);
+  else if (options.view === 'format') argv.push('--format', entryVirt);
+  else if (options.view === 'lmir-pre') argv.push('--dump-lmir-pre', '--root', '/project', entryVirt);
+  else if (options.view === 'lmir') argv.push('--dump-lmir', '--root', '/project', entryVirt);
+  else if (options.view === 'lvm') argv.push('--dump-lvm', '--root', '/project', entryVirt);
+  else if (options.view === 'run-lvm') {
+    argv.push('--run-lvm');
+    if (typeof options.gas === 'number' && options.gas > 0) argv.push(`--gas=${Math.floor(options.gas)}`);
+    argv.push('--root', '/project', entryVirt);
+  }
+  const res = await rt.runCompilerWasm(mod, vfs, argv, { cwd: '/project' });
+  let extraBytes: Uint8Array | null = null;
+  if (options.view === 'lvm' && res.exitCode === 0) {
+    const ltbcRes = await compileLiteWithWasm({
+      source: options.source,
+      ...(options.file !== undefined ? { file: options.file } : {}),
+      emit: 'ltbc',
+      ...(options.extraModules !== undefined ? { extraModules: options.extraModules } : {}),
+    });
+    if (ltbcRes.ok) extraBytes = ltbcRes.bytes;
+  }
+  return {
+    ok: res.exitCode === 0,
+    bytes: extraBytes,
+    text: res.stdout,
     stderr: res.stderr,
   };
 }

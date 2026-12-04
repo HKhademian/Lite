@@ -92,10 +92,23 @@ async function compileWithWasm(wasmMod, stdlib, extraModules, source, emitFormat
   );
   const outBytes = res.files && res.files.get(outPath) ? res.files.get(outPath) : null;
   const outText = outBytes ? decoder.decode(outBytes) : res.stdout;
+  const isBin = emitFormat === 'wasm' || emitFormat === 'ltbc' || emitFormat === 'lmir-bin';
   return {
-    ok: res.exitCode === 0 && (emitFormat === 'wasm' ? Boolean(outBytes && outBytes.length > 0 && validateWasm(outBytes)) : Boolean(outText)),
+    ok: res.exitCode === 0 && (emitFormat === 'wasm' ? Boolean(outBytes && outBytes.length > 0 && validateWasm(outBytes)) : isBin ? Boolean(outBytes && outBytes.length >= 12) : Boolean(outText)),
     bytes: outBytes,
     text: outText || '',
+    stderr: res.stderr || '',
+  };
+}
+
+async function runCompilerFlag(wasmMod, stdlib, extraModules, source, flags) {
+  const vfsFiles = buildPlaygroundVfs(stdlib, extraModules ?? null, source ?? '');
+  const argv = ['compiler.wasm', ...flags, '/project/playground.lts'];
+  const res = await runCompilerWasm(wasmMod, vfsFiles, argv, { cwd: '/project' });
+  return {
+    ok: res.exitCode === 0,
+    exitCode: res.exitCode,
+    stdout: res.stdout || '',
     stderr: res.stderr || '',
   };
 }
@@ -191,6 +204,101 @@ self.onmessage = async (event) => {
     const [stdlib, wasmMod] = await Promise.all([loadStdlib(), loadCompilerWasmModule()]);
     if (!wasmMod) {
       self.postMessage({ id, ok: false, action, wat: '', c: '', cError: 'compiler.wasm unavailable', wasmBytes: null, stdout: '', stderr: 'compiler.wasm unavailable', diagnostics: [], timings: { compileMs: 0 }, ...(action === 'grade' ? { allPassed: false, results: [] } : {}) });
+      return;
+    }
+
+    if (action === 'format') {
+      const t0 = performance.now();
+      const fmtRes = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--format']);
+      const formatMs = Math.round((performance.now() - t0) * 10) / 10;
+      self.postMessage({
+        id,
+        ok: fmtRes.ok,
+        action: 'format',
+        formatted: fmtRes.ok ? fmtRes.stdout : (source ?? ''),
+        stderr: fmtRes.stderr,
+        timings: { formatMs },
+      });
+      return;
+    }
+
+    if (action === 'inspect') {
+      const view = String(payload.view || 'wat');
+      const t0 = performance.now();
+      let ok = false;
+      let text = '';
+      let bytes = null;
+      let stderrText = '';
+      if (view === 'tokens') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-tokens']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
+      } else if (view === 'ast') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-ast']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
+      } else if (view === 'lmir-pre') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir-pre', '--root', '/project']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
+      } else if (view === 'lmir') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir', '--root', '/project']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
+      } else if (view === 'lvm') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lvm', '--root', '/project']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
+        if (ok) {
+          const ltbc = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'ltbc');
+          if (ltbc.ok && ltbc.bytes) bytes = ltbc.bytes;
+        }
+      } else if (view === 'h' || view === 'c' || view === 'wat') {
+        const r = await compileWithWasm(wasmMod, stdlib, extraModules, source, view);
+        ok = r.ok; text = r.text; bytes = r.bytes; stderrText = r.stderr;
+      } else {
+        stderrText = 'Unsupported inspect view: ' + view;
+      }
+      const inspectMs = Math.round((performance.now() - t0) * 10) / 10;
+      const lineCount = text ? text.split('\\n').length : 0;
+      const byteLength = bytes ? bytes.length : encoder.encode(text).length;
+      self.postMessage({
+        id,
+        ok,
+        action: 'inspect',
+        view,
+        text,
+        bytes,
+        byteLength,
+        lineCount,
+        stderr: stderrText,
+        diagnostics: parseDiagnostics(stderrText),
+        timings: { inspectMs },
+      });
+      return;
+    }
+
+    if (action === 'run-lvm' || (action === 'run' && payload.engine === 'lvm')) {
+      stopActivePlay();
+      const t0 = performance.now();
+      const flags = ['--run-lvm'];
+      if (typeof payload.gas === 'number' && payload.gas > 0) flags.push('--gas=' + Math.floor(payload.gas));
+      flags.push('--root', '/project');
+      const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, flags);
+      const runMs = Math.round((performance.now() - t0) * 10) / 10;
+      self.postMessage({
+        id,
+        ok: r.ok,
+        action,
+        engine: 'lvm',
+        wat: '',
+        wasmBytes: null,
+        stdout: r.stdout,
+        stderr: r.stderr,
+        exitCode: r.exitCode,
+        needsStdin: false,
+        files: [],
+        diagnostics: parseDiagnostics(r.stderr),
+        timings: { compileMs: 0, runMs },
+        tones: [],
+        canvas: null,
+        play: null,
+      });
       return;
     }
 
