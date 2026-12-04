@@ -7,6 +7,8 @@ proc := import "core/process";
 tb := import "core/text-builder";
 mdHtml := import "data/markdown-html";
 toolHost := import "./internal/tool-host";
+project := import "./project";
+compiler := import "./compiler";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -593,6 +595,68 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     }
     if ccRes.status =!= 0 {
         return failBuild(ccRes.status, "", ccRes.stderr);
+    }
+    BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" }
+};
+
+/** Builds a resolved `project.ResolvedContext` (honoring its manifest entry, target platform, optLevel, and outDir) completely in-process. */
+pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): BuildResult {
+    if not ctx.ok {
+        return failBuild(2, "lite build: " + ctx.error, "");
+    }
+    rawEntry := ctx.project.entry;
+    if rawEntry == "" {
+        return failBuild(2, "lite build: project has no entry file", "");
+    }
+    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    platParsed := parsePlatform(ctx.project.target.platform);
+    plat := if platParsed.ok { platParsed.value } else { TargetPlatform.Native };
+    outDir := if ctx.project.target.outDir =!= "" {
+        path.resolve(ctx.project.rootDir, ctx.project.target.outDir)
+    } else {
+        path.join(ctx.project.rootDir, "dist")
+    };
+    baseStem := if ctx.project.name =!= "" { ctx.project.name } else { path.stem(absEntry) };
+    isWasmOut := plat == TargetPlatform.Wasm or plat == TargetPlatform.Wasi;
+    finalOut := if outputOverride =!= "" {
+        outputOverride
+    } else if isWasmOut {
+        path.join(outDir, baseStem + ".wasm")
+    } else {
+        path.join(outDir, baseStem)
+    };
+    _mkOut := fs.makeDir(path.parentDir(finalOut));
+
+    if isWasmOut {
+        wComp := compiler.compileInContext(ctx, absEntry, .Wasm);
+        if not wComp.ok { return failBuild(2, wComp.error, ""); }
+        wr := fs.writeBytes(finalOut, wComp.bytes);
+        if not wr.ok { return failBuild(1, "cannot write " + finalOut + ": " + wr.error, ""); }
+        return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
+    }
+
+    cComp := compiler.compileInContext(ctx, absEntry, .C);
+    if not cComp.ok { return failBuild(2, cComp.error, ""); }
+    tmpDir := fs.makeTempDir("lite-proj-build-");
+    if not tmpDir.ok { return failBuild(1, "makeTempDir failed: " + tmpDir.error, ""); }
+    cFile := path.join(tmpDir.path, baseStem + ".c");
+    wrC := fs.writeText(cFile, cComp.output);
+    if not wrC.ok {
+        _rm := fs.remove(tmpDir.path);
+        return failBuild(1, "cannot write " + cFile + ": " + wrC.error, "");
+    }
+    optFlag := if ctx.project.target.optLevel.startsWith("-") {
+        ctx.project.target.optLevel
+    } else if ctx.project.target.optLevel =!= "" {
+        "-" + ctx.project.target.optLevel
+    } else { "-O1" };
+    ccEnv := proc.envGet("CC");
+    ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    emptyEnv: List<String> = [];
+    ccRes := proc.run(ccCmd, ["-std=c11", optFlag, cFile, "-o", finalOut], tmpDir.path, emptyEnv, true, "");
+    _rm := fs.remove(tmpDir.path);
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        return failBuild(if ccRes.status =!= 0 { ccRes.status } else { 1 }, ccRes.error, ccRes.stderr);
     }
     BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" }
 };

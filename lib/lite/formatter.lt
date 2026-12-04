@@ -1,8 +1,10 @@
 /* Reusable Lite source formatter library powered by `v2/lexer` (4-space indentation, brace spacing, idempotency). */
 
 fs := import "core/file";
+path := import "core/path";
 { TextBuilder } := import "core/text-builder";
 lexer := import "./compiler/lexer";
+project := import "./project";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -232,4 +234,34 @@ pub formatFile := fn(filePath: String, write: Bool): FormatFileResult {
         }
     }
     FormatFileResult { ok = true, path = filePath, =changed, formatted = after, error = "" }
+};
+
+/** Formats all `.lt` and `.lts` source files inside `ctx`'s project source tree. */
+pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String) {
+    mut results: List<FormatFileResult> = [];
+    if not ctx.ok {
+        return (ok = false, checked = 0, changed = 0, results = results, error = ctx.error);
+    }
+    rootDir := ctx.project.rootDir;
+    srcTarget := if ctx.project.srcDir =!= "" and fs.kind(path.resolve(rootDir, ctx.project.srcDir)) == fs.FILE_KIND_DIR {
+        path.resolve(rootDir, ctx.project.srcDir)
+    } else {
+        rootDir
+    };
+    ignored := path.defaultIgnoredDirs();
+    ltFiles := path.collectFiles(rootDir, [srcTarget], ".lt", ignored, true);
+    ltsFiles := path.collectFiles(rootDir, [srcTarget], ".lts", ignored, true);
+    mut allFiles: List<String> = [];
+    loop ltFiles as f { mut allFiles.pushBack(f); }
+    loop ltsFiles as f { mut allFiles.pushBack(f); }
+
+    var changedCnt := 0;
+    var allOk := true;
+    loop allFiles as f {
+        r := formatFile(f, write);
+        if not r.ok { allOk = false; }
+        if r.changed { changedCnt += 1; }
+        mut results.pushBack(r);
+    }
+    (ok = allOk, checked = allFiles.length(), changed = changedCnt, results = results, error = "")
 };

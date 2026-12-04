@@ -4,6 +4,7 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 json := import "data/json";
+toolchain := import "../toolchain";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -19,34 +20,14 @@ pub nodeExecPath := fn(): String {
     "node"
 };
 
-walkRootUp := fn(startDir: String): String {
-    if startDir == "" { return ""; }
-    var dir := startDir;
-    loop true {
-        if fs.kind(path.join(dir, "lib/core/io.lt")) == fs.FILE_KIND_FILE {
-            rp := fs.realPath(dir);
-            return if rp.ok { rp.path } else { dir };
-        }
-        parent := path.parentDir(dir);
-        if parent == dir { break; }
-        dir = parent;
-    }
-    ""
-};
-
-/** Locates the canonical Lite repository or distribution root from entry script or cwd. */
+/** Locates the active Lite toolchain home directory via `lite/toolchain` (zero duplicated repo-marker walking). */
 pub findRepoRoot := fn(): String {
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    if tc.ok { return tc.homeDir; }
     entry := proc.entryPath();
-    cwd := proc.cwd();
     if entry =!= "" {
-        absEntry := if path.isAbsolute(entry) { path.normalize(entry) } else { path.resolve(cwd, entry) };
-        rpEntry := fs.realPath(absEntry);
-        entryDir := path.parentDir(if rpEntry.ok { rpEntry.path } else { absEntry });
-        foundEntry := walkRootUp(entryDir);
-        if foundEntry =!= "" { return foundEntry; }
-    }
-    if cwd =!= "" {
-        return walkRootUp(cwd);
+        tc2 := toolchain.discoverToolchain(entry, "");
+        if tc2.ok { return tc2.homeDir; }
     }
     ""
 };

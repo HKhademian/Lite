@@ -7,6 +7,7 @@ json := import "data/json";
 lexer := import "./compiler/lexer";
 ast := import "./compiler/ast";
 parser := import "./compiler/parser";
+project := import "./project";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -449,4 +450,27 @@ pub extractAllModulesJson := fn(rootDir: String): String {
         }
     }
     "[" + modJsonEntries.join(",") + "]"
+};
+
+/** Extracts module API documentation JSON across all `.lt` modules inside a `project.ResolvedContext`. */
+pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (ok: Bool, jsonText: String, moduleCount: Int, error: String) {
+    if not ctx.ok {
+        return (ok = false, jsonText = "[]", moduleCount = 0, error = ctx.error);
+    }
+    rootDir := ctx.project.rootDir;
+    srcRoot := if ctx.project.srcDir =!= "" and fs.kind(path.resolve(rootDir, ctx.project.srcDir)) == fs.FILE_KIND_DIR {
+        path.resolve(rootDir, ctx.project.srcDir)
+    } else {
+        rootDir
+    };
+    ignored := path.defaultIgnoredDirs();
+    files := path.collectFiles(rootDir, [srcRoot], ".lt", ignored, true);
+    ns := if ctx.project.name =!= "" { ctx.project.name } else { "project" };
+    mut entries: List<String> = [];
+    loop files as f {
+        modName := path.stem(f);
+        relFile := path.relative(rootDir, f);
+        mut entries.pushBack(extractModuleFileJson(f, ns, modName, relFile));
+    }
+    (ok = true, jsonText = "[" + entries.join(",") + "]", moduleCount = entries.length(), error = "")
 };

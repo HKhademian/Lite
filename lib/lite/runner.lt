@@ -5,6 +5,9 @@ path := import "core/path";
 proc := import "core/process";
 { TextBuilder } := import "core/text-builder";
 toolHost := import "./internal/tool-host";
+project := import "./project";
+compiler := import "./compiler";
+eval := import "./eval";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -570,4 +573,48 @@ pub runScript := fn(opts: RunOptions): RunResult {
         return failRun(1, "lite run: " + cErr, "");
     }
     RunResult { ok = cStatus == 0, status = cStatus, error = "", stderr = "" }
+};
+
+/** Runs `entryOverride` (or `ctx.project.entry` when empty) inside a resolved `project.ResolvedContext` via LiteVM or native C11. */
+pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, scriptArgs: List<String>, useLvm: Bool): RunResult {
+    if not ctx.ok {
+        return failRun(2, "lite run: " + ctx.error, "");
+    }
+    rawEntry := if entryOverride =!= "" { entryOverride } else { ctx.project.entry };
+    if rawEntry == "" {
+        return failRun(2, "lite run: no entry file specified and project manifest has no entry", "");
+    }
+    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    if useLvm {
+        ev := eval.evalFileInContext(ctx, absEntry, 5000000);
+        return RunResult { ok = ev.ok, status = if ev.ok { 0 } else { 1 }, error = ev.error, stderr = "" };
+    }
+    comp := compiler.compileInContext(ctx, absEntry, .C);
+    if not comp.ok {
+        return failRun(2, comp.error, "");
+    }
+    tmpDir := fs.makeTempDir("lite-proj-run-");
+    if not tmpDir.ok { return failRun(1, "makeTempDir failed: " + tmpDir.error, ""); }
+    cFile := path.join(tmpDir.path, "run.c");
+    binFile := path.join(tmpDir.path, "run.bin");
+    wr := fs.writeText(cFile, comp.output);
+    if not wr.ok {
+        _rm := fs.remove(tmpDir.path);
+        return failRun(1, "cannot write " + cFile + ": " + wr.error, "");
+    }
+    ccEnv := proc.envGet("CC");
+    ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    emptyEnv: List<String> = [];
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cFile, "-o", binFile], tmpDir.path, emptyEnv, true, "");
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        _rm := fs.remove(tmpDir.path);
+        return failRun(if ccRes.status =!= 0 { ccRes.status } else { 1 }, ccRes.error, ccRes.stderr);
+    }
+    runCwd := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { path.parentDir(absEntry) };
+    execRes := proc.run(binFile, scriptArgs, runCwd, emptyEnv, false, "");
+    _rm := fs.remove(tmpDir.path);
+    if execRes.error =!= "" {
+        return failRun(1, execRes.error, "");
+    }
+    RunResult { ok = execRes.status == 0, status = execRes.status, error = "", stderr = "" }
 };
