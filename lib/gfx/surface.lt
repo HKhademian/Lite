@@ -218,7 +218,7 @@ pub Surface.blitScaled := fn(surface: Self, tex: Texture, dest: Rect): Unit #ext
 pub Texture.destroy := fn(tex: Self): Unit #extern;
 
 /** Captures a checkpoint for per-frame scratch strings (O(1) no-op on GC targets, slab rewind on C11). */
-pub scratchMark := fn(): Int #extern;
+pub scratchMark := fn(): Int #extern("lite_host", "surf_scratch_mark");
 
 /** Reclaims frame-scratch strings allocated after `mark` (O(1) no-op on GC targets, frees transient C11 slabs). */
-pub scratchRewind := fn(mark: Int): Unit #extern;
+pub scratchRewind := fn(mark: Int): Unit #extern("lite_host", "surf_scratch_rewind");

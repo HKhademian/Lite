@@ -2,39 +2,63 @@
 
 file := import "core/file";
 io := import "core/io";
+tgt := import "internal/target";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
+procEnvGetFound := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
+procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
+procRunExec := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool, stdinText: String): Int #extern("lite_host", "proc_run_exec");
+procRunBytesExec := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int, stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): Int #extern("lite_host", "proc_run_bytes_exec");
+procLastStdout := fn(): String #extern("lite_host", "proc_last_stdout");
+procLastStderr := fn(): String #extern("lite_host", "proc_last_stderr");
+procLastErr := fn(): String #extern("lite_host", "proc_last_err");
+
 /** Returns the current process working directory. */
-pub cwd := fn(): String #extern;
+pub cwd := fn(): String #extern("lite_host", "proc_cwd");
 
 /** Returns the host runtime executable path. */
-pub execPath := fn(): String #extern;
+pub execPath := fn(): String #extern("lite_host", "proc_exec_path");
 
 /** Returns the executed entry path when running directly from a script entry, or `""`. */
-pub entryPath := fn(): String #extern;
+pub entryPath := fn(): String #extern("lite_host", "proc_entry_path");
 
 /** Returns the host operating system identifier (such as `"darwin"` or `"linux"`). */
-pub platform := fn(): String #extern;
+pub platform := fn(): String {
+    tgt.TARGET_OS
+};
 
 /** Returns the host CPU architecture identifier (such as `"arm64"` or `"x64"`). */
-pub arch := fn(): String #extern;
+pub arch := fn(): String {
+    tgt.TARGET_ARCH
+};
 
 /** Returns the host runtime version string. */
-pub runtimeVersion := fn(): String #extern;
+pub runtimeVersion := fn(): String {
+    "c11"
+};
 
 /** Reads environment variable `name`, reporting whether it is set in the process environment. */
-pub envGet := fn(name: String): (found: Bool, value: String) #extern;
+pub envGet := fn(name: String): (found: Bool, value: String) {
+    found := procEnvGetFound(name);
+    (found = found, value = procEnvGetVal())
+};
 
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */
 pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool,
-stdinText: String): (status: Int, stdout: String, stderr: String, error: String) #extern;
+stdinText: String): (status: Int, stdout: String, stderr: String, error: String) {
+    st := procRunExec(command, args, cwd, envOverrides, capture, stdinText);
+    (status = st, stdout = procLastStdout(), stderr = procLastStderr(), error = procLastErr())
+};
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
 pub runBytes := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int,
-stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) #extern;
+stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) {
+    st := procRunBytesExec(command, args, cwd, envOverrides, timeoutMs, stdinBytes, stdoutPath, stderrPath);
+    (status = st, error = procLastErr())
+};
 
 /** Runs `command` with `args`, feeding `stdinReader` and streaming captured stdout/stderr synchronously into `stdoutWriter` and `stderrWriter`. */
 pub runStreams := fn(

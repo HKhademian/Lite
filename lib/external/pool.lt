@@ -5,7 +5,7 @@
 { String } := import "type/string";
 { List } := import "type/list";
 
-pub cpuCount := fn(): Int #extern;
+pub cpuCount := fn(): Int #extern("lite_host", "pool_cpu_count");
 
 /** Runs `commands[i]` with JSON-encoded string-array `argListsJson[i]` in `cwd` up to `maxJobs` workers (`<= 0` uses CPU count), returning JSON `[{status,stdout,stderr,error}]`. */
-pub runPoolJson := fn(commands: List<String>, argListsJson: List<String>, cwd: String, maxJobs: Int): String #extern;
+pub runPoolJson := fn(commands: List<String>, argListsJson: List<String>, cwd: String, maxJobs: Int): String #extern("lite_host", "pool_run_json");

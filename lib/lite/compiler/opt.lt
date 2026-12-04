@@ -1606,7 +1606,7 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
-        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and not f.name.startsWith("$host_")) or not f.name.contains("$");
+        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or not f.name.contains("$");
         if isRoot and not live.has(f.name) {
             mut live.add(f.name);
             mut fnWork.pushBack(f.name);
