@@ -4,7 +4,7 @@ import { escapeHtml } from "./highlight.ts";
 export function renderPlaygroundClientScript(serialized: string, defaultSampleId: string): string {
   return `<script type="module">
   import { formatCodeView } from "./code-view.js";
-  import { bindCodeModeButtons, bindLiteEditor, bindSplitPane, decodeSharePayload, encodeSharePayload } from "./editor-client.js";
+  import { bindCodeModeButtons, bindLiteEditor, bindSplitPane, decodeSharePayload, decodeSharePayloadBest, encodeSharePayload, encodeSharePayloadBest } from "./editor-client.js";
   import { highlightLite, highlightWat, highlightC } from "./highlight.js";
   import { createPlayStage, createWorkerClient } from "./play-stage.js";
   const samples = ${serialized};
@@ -13,7 +13,9 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   const workbenchEl = document.getElementById("pg-workbench");
   const splitEl = document.getElementById("pg-split");
   const resetBtn = document.getElementById("pg-reset");
+  const formatBtn = document.getElementById("pg-format");
   const shareBtn = document.getElementById("pg-share");
+  const engineEl = document.getElementById("pg-engine");
   const compileBtn = document.getElementById("pg-compile");
   const playBtn = document.getElementById("pg-play");
   const pauseBtn = document.getElementById("pg-pause");
@@ -31,6 +33,10 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   const outputBadgeEl = document.getElementById("pg-output-badge");
   const generatedCodeEl = document.getElementById("pg-generated-code");
   const codeModesBar = document.getElementById("pg-code-modes");
+  const viewModeGroupEl = document.getElementById("pg-view-mode-group");
+  const lmirPreOptBtn = document.getElementById("pg-lmir-preopt");
+  const downloadLtbcBtn = document.getElementById("pg-download-ltbc");
+  const genMetaEl = document.getElementById("pg-gen-meta");
   const langButtons = Array.from(document.querySelectorAll(".code-lang-btn"));
   const modeButtons = Array.from(document.querySelectorAll(".code-mode-btn"));
   const tabCanvas = document.getElementById("tab-canvas");
@@ -139,12 +145,95 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   let currentSample = null;
   let lastCSource = null;
   let lastCOptLevel = null;
+  let lmirPreOpt = false;
+  let activeEngine = "wasm";
+  const inspectCache = new Map();
+  let lastLtbcBytes = null;
   const GEN_LANG_STORAGE_KEY = "lite.pg.genLang";
+  function inspectEntry(viewId) {
+    const key = viewId === "lmir" && lmirPreOpt ? "lmir-pre" : viewId;
+    return inspectCache.get(key) || null;
+  }
+  async function ensureInspectView(viewId) {
+    const key = viewId === "lmir" && lmirPreOpt ? "lmir-pre" : viewId;
+    const src = editorEl ? editorEl.value : "";
+    const cached = inspectCache.get(key);
+    if (cached && cached.source === src) {
+      if (key === "lvm" && cached.bytes) lastLtbcBytes = cached.bytes;
+      renderCodeViews();
+      return;
+    }
+    try {
+      const res = await workerClient.call("inspect", {
+        source: src,
+        view: key,
+        ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
+      });
+      inspectCache.set(key, {
+        source: src,
+        text: res.ok ? (res.text || "") : (res.stderr || "/* Inspection failed. */"),
+        bytes: res.bytes || null,
+        byteLength: res.byteLength || 0,
+        lineCount: res.lineCount || 0,
+        inspectMs: res.timings ? res.timings.inspectMs : null,
+      });
+      if (key === "lvm") lastLtbcBytes = res.bytes || null;
+      renderCodeViews();
+    } catch (err) {
+      inspectCache.set(key, { source: src, text: "/* " + (err instanceof Error ? err.message : String(err)) + " */", bytes: null, byteLength: 0, lineCount: 0, inspectMs: null });
+      renderCodeViews();
+    }
+  }
   const GENERATED_TARGETS = [
+    {
+      id: "tokens",
+      label: "Tokens",
+      shortLabel: "Tokens",
+      hasViewMode: false,
+      render() {
+        const ent = inspectEntry("tokens");
+        return escapeHtml(ent ? ent.text : "/* Select Tokens to inspect lexer token stream. */");
+      },
+      ensure() { void ensureInspectView("tokens"); },
+    },
+    {
+      id: "ast",
+      label: "AST",
+      shortLabel: "AST",
+      hasViewMode: false,
+      render() {
+        const ent = inspectEntry("ast");
+        return escapeHtml(ent ? ent.text : "/* Select AST to inspect arena abstract syntax tree. */");
+      },
+      ensure() { void ensureInspectView("ast"); },
+    },
+    {
+      id: "lmir",
+      label: "LiteMIR",
+      shortLabel: "LiteMIR",
+      hasViewMode: false,
+      render() {
+        const ent = inspectEntry("lmir");
+        return escapeHtml(ent ? ent.text : "/* Select LiteMIR to inspect typed structured IR. */");
+      },
+      ensure() { void ensureInspectView("lmir"); },
+    },
+    {
+      id: "lvm",
+      label: "LiteVM",
+      shortLabel: "LiteVM",
+      hasViewMode: false,
+      render() {
+        const ent = inspectEntry("lvm");
+        return escapeHtml(ent ? ent.text : "/* Select LiteVM to inspect bytecode disassembly and .ltbc size. */");
+      },
+      ensure() { void ensureInspectView("lvm"); },
+    },
     {
       id: "wat",
       label: "WAT",
       shortLabel: "WAT",
+      hasViewMode: true,
       render(mode) {
         return rawWat ? highlightWat(formatCodeView(rawWat, "wat", mode)) : highlightWat(";; Press Compile or Play to emit WebAssembly Text.");
       },
@@ -152,14 +241,26 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     },
     {
       id: "c",
-      label: "C",
-      shortLabel: "C",
+      label: "C11",
+      shortLabel: "C11",
+      hasViewMode: true,
       render(mode) {
         return rawC ? highlightC(formatCodeView(rawC, "c", mode)) : highlightC(cMessage);
       },
       ensure() {
         void compileCForEditor();
       },
+    },
+    {
+      id: "h",
+      label: "C Header",
+      shortLabel: ".h",
+      hasViewMode: false,
+      render() {
+        const ent = inspectEntry("h");
+        return highlightC(ent ? ent.text : "/* Select C Header to inspect generated ISO C11 .h header. */");
+      },
+      ensure() { void ensureInspectView("h"); },
     },
   ];
   const targetById = new Map(GENERATED_TARGETS.map((t) => [t.id, t]));
@@ -171,6 +272,39 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     for (const btn of langButtons) {
       btn.setAttribute("aria-pressed", btn.dataset.lang === activeGenLang ? "true" : "false");
     }
+    const target = targetById.get(activeGenLang);
+    if (viewModeGroupEl) viewModeGroupEl.hidden = Boolean(target && target.hasViewMode === false);
+    if (lmirPreOptBtn) {
+      lmirPreOptBtn.hidden = activeGenLang !== "lmir";
+      lmirPreOptBtn.setAttribute("aria-pressed", lmirPreOpt ? "true" : "false");
+    }
+    if (downloadLtbcBtn) {
+      downloadLtbcBtn.hidden = activeGenLang !== "lvm" || !lastLtbcBytes || lastLtbcBytes.length === 0;
+    }
+  }
+  if (lmirPreOptBtn) {
+    lmirPreOptBtn.addEventListener("click", () => {
+      lmirPreOpt = !lmirPreOpt;
+      syncGenLangButtons();
+      void ensureInspectView("lmir");
+    });
+  }
+  if (downloadLtbcBtn) {
+    downloadLtbcBtn.addEventListener("click", () => {
+      if (!lastLtbcBytes || lastLtbcBytes.length === 0) return;
+      const blob = new Blob([lastLtbcBytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "program.ltbc";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+  if (engineEl) {
+    engineEl.addEventListener("change", () => {
+      activeEngine = engineEl.value === "lvm" ? "lvm" : "wasm";
+    });
   }
   syncGenLangButtons();
   for (const btn of langButtons) {
@@ -859,6 +993,25 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     if (!generatedCodeEl) return;
     const target = targetById.get(activeGenLang) || GENERATED_TARGETS[0];
     generatedCodeEl.innerHTML = target.render(codeMode);
+    syncGenLangButtons();
+    if (genMetaEl) {
+      if (activeGenLang === "wat") {
+        const lines = rawWat ? rawWat.split("\\n").length : 0;
+        genMetaEl.textContent = rawWat ? (String(lines) + " lines · " + String(rawWat.length) + " B") : "";
+      } else if (activeGenLang === "c") {
+        const lines = rawC ? rawC.split("\\n").length : 0;
+        genMetaEl.textContent = rawC ? (String(lines) + " lines · " + String(rawC.length) + " B") : "";
+      } else {
+        const ent = inspectEntry(activeGenLang);
+        if (ent && ent.text) {
+          const extra = activeGenLang === "lvm" && ent.bytes ? (" · " + String(ent.bytes.length) + " B .ltbc") : (" · " + String(ent.byteLength) + " B");
+          const ms = ent.inspectMs !== null ? (" · " + String(ent.inspectMs) + " ms") : "";
+          genMetaEl.textContent = String(ent.lineCount) + " lines" + extra + ms;
+        } else {
+          genMetaEl.textContent = "";
+        }
+      }
+    }
   }
 
   bindCodeModeButtons({
@@ -1383,10 +1536,12 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     const playCompilerFlags = buildCompilerFlags();
     let streamedAny = false;
     try {
+      const workerAction = activeEngine === "lvm" ? "run-lvm" : "play";
       const res = await workerClient.call(
-        "play",
+        workerAction,
         {
           source,
+          engine: activeEngine,
           stdin: isInteractiveRun ? "" : stdin,
           args,
           optLevel,
@@ -1632,7 +1787,33 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     if (activeLibraryItem) { loadLibraryItem(activeLibraryItem); return; }
     void loadSample((currentSample && currentSample.id) || "${escapeHtml(defaultSampleId)}", "load");
   });
-  compileBtn.addEventListener("click", () => { void runAction("compile"); });
+  async function formatActiveEditor() {
+    if (!editorEl) return;
+    const prevStart = editorEl.selectionStart ?? 0;
+    const prevScroll = editorEl.scrollTop ?? 0;
+    statusEl.hidden = false;
+    statusEl.textContent = "Formatting...";
+    try {
+      const res = await workerClient.call("format", { source: editorEl.value });
+      if (res.ok && typeof res.formatted === "string") {
+        editorCtrl.setValue(res.formatted);
+        const clamped = Math.min(prevStart, res.formatted.length);
+        if (typeof editorEl.setSelectionRange === "function") editorEl.setSelectionRange(clamped, clamped);
+        editorEl.scrollTop = prevScroll;
+        updateDirtyState();
+        inspectCache.clear();
+        statusEl.textContent = "Formatted (" + String(res.timings && res.timings.formatMs ? res.timings.formatMs : 0) + " ms)";
+      } else {
+        statusEl.textContent = "Format failed";
+      }
+    } catch {
+      statusEl.textContent = "Format error";
+    }
+  }
+  if (formatBtn) {
+    formatBtn.addEventListener("click", () => { void formatActiveEditor(); });
+  }
+  compileBtn.addEventListener("click", () => { inspectCache.clear(); void runAction("compile"); });
   playBtn.addEventListener("click", () => { stage.unlockAudio(); void runAction("play"); });
 
   const shareModal = document.getElementById("pg-share-modal");
@@ -1643,18 +1824,26 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   let shareCopyTimer = 0;
   if (shareBtn) {
     shareBtn.addEventListener("click", () => {
-      const encoded = encodeSharePayload({
+      const draft = {
         title: titleEl ? titleEl.textContent || "Shared Sketch" : "Shared Sketch",
         code: editorEl.value,
         stdin: parseStdin(),
         args: argsEl.value,
-      });
-      const shareUrl = new URL(window.location.href);
-      shareUrl.search = "";
-      shareUrl.hash = "#code=" + encoded;
-      const urlText = String(shareUrl);
-      if (shareUrlEl) shareUrlEl.value = urlText;
-      if (shareMetaEl) shareMetaEl.textContent = String(urlText.length) + " chars";
+        ...(activeTab === "generated" ? { view: activeGenLang === "lmir" && lmirPreOpt ? "lmir-pre" : activeGenLang } : {}),
+        ...(activeEngine === "lvm" ? { engine: "lvm" } : {}),
+      };
+      const applyShareToken = (encoded) => {
+        const shareUrl = new URL(window.location.href);
+        shareUrl.search = "";
+        shareUrl.hash = "#code=" + encoded;
+        const urlText = String(shareUrl);
+        if (shareUrlEl) shareUrlEl.value = urlText;
+        if (shareMetaEl) {
+          const codecTag = encoded.startsWith("v1z.") ? "deflate" : "raw";
+          shareMetaEl.textContent = String(urlText.length) + " chars (" + codecTag + ")";
+        }
+      };
+      applyShareToken(encodeSharePayload(draft));
       if (shareModal) {
         shareModal.hidden = false;
         if (shareUrlEl) {
@@ -1664,6 +1853,9 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       }
       statusEl.hidden = false;
       statusEl.textContent = "Share link ready";
+      void encodeSharePayloadBest(draft).then((best) => {
+        if (best.startsWith("v1z.")) applyShareToken(best);
+      });
     });
   }
   if (shareModal) {
@@ -1692,6 +1884,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   }
 
   document.addEventListener("keydown", (ev) => {
+    if (ev.shiftKey && ev.altKey && (ev.key === "F" || ev.key === "f")) {
+      ev.preventDefault();
+      void formatActiveEditor();
+      return;
+    }
     if (ev.key === "Escape") {
       if (canvasWrap && canvasWrap.classList.contains("is-theater")) {
         canvasWrap.classList.remove("is-theater");
@@ -2346,31 +2543,59 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   const itemParam = urlParams.get("item");
   const rawHash = typeof window !== "undefined" && window.location && window.location.hash ? String(window.location.hash) : "";
   let loadedDraft = false;
+  function applySharedDraft(shared) {
+    activeSnipId = null;
+    activeLibraryItem = null;
+    currentSample = null;
+    editorCtrl.clearErrors();
+    editorCtrl.setValue(shared.code);
+    stdinEl.value = String(shared.stdin || "").replaceAll("\\n", "\\\\n");
+    argsEl.value = String(shared.args || "");
+    if (titleEl) titleEl.textContent = shared.title || "Shared Sketch";
+    fileEl.textContent = "shared#code";
+    rawWat = "";
+    rawC = "";
+    cMessage = "/* Press Compile or open Generated C to emit C. */";
+    lastCSource = null;
+    inspectCache.clear();
+    if (shared.engine === "lvm") {
+      activeEngine = "lvm";
+      if (engineEl) engineEl.value = "lvm";
+    }
+    if (shared.view) {
+      if (shared.view === "lmir-pre") {
+        activeGenLang = "lmir";
+        lmirPreOpt = true;
+      } else if (targetById.has(shared.view)) {
+        activeGenLang = shared.view;
+      }
+      syncGenLangButtons();
+      showTab("generated");
+    }
+    renderCodeViews();
+    setBaseline();
+    clearConsoleLog();
+    consoleState.lastCommand = formatCommandLine(parseArgs(), "");
+    appendConsoleSpan("sys", "Loaded shared sketch — press Play or Enter to run\\n");
+    syncConsolePromptUi();
+    renderOutputCards();
+    statusEl.textContent = "Loaded shared sketch from URL";
+  }
   if (rawHash.startsWith("#code=")) {
-    const shared = decodeSharePayload(rawHash.slice(6));
-    if (shared && typeof shared.code === "string") {
+    const rawToken = rawHash.slice(6);
+    const sharedSync = decodeSharePayload(rawToken);
+    if (sharedSync && typeof sharedSync.code === "string") {
       loadedDraft = true;
-      activeSnipId = null;
-      activeLibraryItem = null;
-      currentSample = null;
-      editorCtrl.clearErrors();
-      editorCtrl.setValue(shared.code);
-      stdinEl.value = String(shared.stdin || "").replaceAll("\\n", "\\\\n");
-      argsEl.value = String(shared.args || "");
-      if (titleEl) titleEl.textContent = shared.title || "Shared Sketch";
-      fileEl.textContent = "shared#code";
-      rawWat = "";
-      rawC = "";
-      cMessage = "/* Press Compile or open Generated C to emit C. */";
-      lastCSource = null;
-      renderCodeViews();
-      setBaseline();
-      clearConsoleLog();
-      consoleState.lastCommand = formatCommandLine(parseArgs(), "");
-      appendConsoleSpan("sys", "Loaded shared sketch — press Play or Enter to run\\n");
-      syncConsolePromptUi();
-      renderOutputCards();
-      statusEl.textContent = "Loaded shared sketch from URL";
+      applySharedDraft(sharedSync);
+    } else if (rawToken.startsWith("v1z.")) {
+      loadedDraft = true;
+      void decodeSharePayloadBest(rawToken).then((sharedAsync) => {
+        if (sharedAsync && typeof sharedAsync.code === "string") {
+          applySharedDraft(sharedAsync);
+        } else {
+          void loadSample(initial, "load");
+        }
+      });
     }
   }
   if (!loadedDraft && snipIdParam && loadSnip(snipIdParam)) {

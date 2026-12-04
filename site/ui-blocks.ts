@@ -78,8 +78,13 @@ export interface GeneratedToolbarOptions extends CodeModeBarOptions {
 }
 
 const DEFAULT_GENERATED_TARGETS: readonly Readonly<GeneratedTargetOption>[] = [
+  { id: 'tokens', label: 'Tokens', title: 'Lexer Token Stream (--dump-tokens)' },
+  { id: 'ast', label: 'AST', title: 'Arena Abstract Syntax Tree (--dump-ast)' },
+  { id: 'lmir', label: 'LiteMIR', title: 'Typed Structured LiteMIR (--dump-lmir)' },
+  { id: 'lvm', label: 'LiteVM', title: 'Flattened LiteVM Bytecode & .ltbc (--dump-lvm)' },
   { id: 'wat', label: 'WAT', title: 'Generated WebAssembly Text' },
-  { id: 'c', label: 'C', title: 'Generated C11' },
+  { id: 'c', label: 'C11', title: 'Generated C11' },
+  { id: 'h', label: 'C Header', title: 'Generated C11 Header (.h)' },
 ];
 
 /** Renders the Program / Portable / Full toggle bar shared by Play, Learn, and Gym. */
@@ -103,8 +108,8 @@ export function renderCodeModeBar(options: Readonly<CodeModeBarOptions>): string
 /** Renders the Playground Generated toolbar: target language pills (TS | C | ...) + Program / Portable / Full pills. */
 export function renderGeneratedToolbar(options: Readonly<GeneratedToolbarOptions>): string {
   const targets = options.targets ?? DEFAULT_GENERATED_TARGETS;
-  const langButtons = targets.map((entry, idx) => {
-    const pressed = idx === 0 ? 'true' : 'false';
+  const langButtons = targets.map((entry) => {
+    const pressed = entry.id === 'wat' ? 'true' : 'false';
     const titleAttr = entry.title ? ` title="${escapeHtml(entry.title)}"` : '';
     return `<button id="gen-lang-${escapeHtml(entry.id)}" class="code-lang-btn" type="button" data-lang="${escapeHtml(entry.id)}" aria-pressed="${pressed}"${titleAttr}>${escapeHtml(entry.label)}</button>`;
   }).join('\n      ');
@@ -117,16 +122,21 @@ export function renderGeneratedToolbar(options: Readonly<GeneratedToolbarOptions
   return [
     `<div id="${escapeHtml(options.id)}" class="code-modes pg-gen-toolbar">`,
     `  <div class="pg-gen-group">`,
-    `    <span class="pg-gen-label">Target</span>`,
-    `    <div class="pg-seg-group" role="group" aria-label="Target language">`,
+    `    <span class="pg-gen-label">Pipeline</span>`,
+    `    <div class="pg-seg-group" role="group" aria-label="Pipeline stage view">`,
     `      ${langButtons}`,
     `    </div>`,
     `  </div>`,
-    `  <div class="pg-gen-group">`,
+    `  <div id="pg-view-mode-group" class="pg-gen-group">`,
     `    <span class="pg-gen-label">View</span>`,
     `    <div class="pg-seg-group" role="group" aria-label="${escapeHtml(options.ariaLabel ?? 'Portability view')}">`,
     `      ${modeButtons}`,
     `    </div>`,
+    `  </div>`,
+    `  <div class="pg-gen-group">`,
+    `    <button id="pg-lmir-preopt" class="code-mode-btn" type="button" aria-pressed="false" title="Toggle pre-optimization LiteMIR (--dump-lmir-pre)" hidden>Pre-Opt</button>`,
+    `    <button id="pg-download-ltbc" class="code-mode-btn" type="button" title="Download binary .ltbc bytecode for local litevm execution" hidden>Download .ltbc</button>`,
+    `    <span id="pg-gen-meta" class="pg-status"></span>`,
     `  </div>`,
     `</div>`,
   ].join('\n');
