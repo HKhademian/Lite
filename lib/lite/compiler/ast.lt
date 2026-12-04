@@ -190,6 +190,9 @@ pub DeclNode := record {
     kind: DeclKind;
     name: String;
     ownerType: String;
+    ownerTypeId: AstTypeId;
+    ownerParamStart: Int;
+    ownerParamCount: Int;
     isPub: Bool;
     isVar: Bool;
     isMut: Bool;

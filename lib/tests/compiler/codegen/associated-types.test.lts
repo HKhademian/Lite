@@ -1,0 +1,184 @@
+/* Three-backend (C11, Direct .wasm, LiteVM) verification for interface associated types,
+   default associated types, default method bodies, cross-module impls, and full rejection matrix. */
+
+io := import "core/io";
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+
+checkAllBackends := fn(label: String, src: String, expOut: String): Unit {
+    if ccInfo.available {
+        rC := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "assoc.lts", "");
+        test.checkInt(label + " C status: " + rC.stderr, 0, rC.status);
+        test.checkText(label + " C stdout", expOut, rC.stdout);
+    }
+    rLvm := host.compileCheckRunLvm(root, src, "assoc.lts");
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, "assoc.lts");
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+/* 1. Single-module associated types, default associated types, default methods & dyn dispatch */
+assocAndDefaultsSrc := [
+"io := import \"core/io\";",
+"",
+"Show := interface {",
+"    label: fn(self: Self): String;",
+"    banner := fn(self: Self, tag: String): String {",
+"        \"[\" + tag + \"] \" + self.label()",
+"    };",
+"    tagged: fn(self: Self): String { \"default:\" + self.label() };",
+"};",
+"",
+"Source := interface {",
+"    Item: Type<Show>;",
+"    Out: Type = Self.Item;",
+"    head: fn(self: Self): Self.Item;",
+"    emit := fn(self: Self): Self.Out { self.head() };",
+"    describe: fn(self: Self): String { self.head().banner(\"src\") };",
+"};",
+"",
+"Word := record { text: String; };",
+"Word.label := fn(self: Self): String { self.text };",
+"impl Word as Show;",
+"",
+"LoudWord := record { text: String; };",
+"impl LoudWord as Show {",
+"    label := fn(self: Self): String { self.text + \"!\" };",
+"    tagged := fn(self: Self): String { \"override:\" + self.label() };",
+"};",
+"",
+"PairSrc := record { w: Word; };",
+"impl PairSrc as Source {",
+"    Item := Word;",
+"    head := fn(self: Self): Self.Item { self.w };",
+"};",
+"",
+"BoxSrc := record<T: Type<Show>> { inner: T; };",
+"impl<T: Type<Show>> BoxSrc<T> as Source {",
+"    Item := T;",
+"    head := fn(self: Self): Self.Item { self.inner };",
+"};",
+"",
+"renderDyn := fn(s: Show): String {",
+"    s.banner(\"dyn\") + \"|\" + s.tagged()",
+"};",
+"",
+"firstBanner := fn<S: Type<Source>>(src: S): String {",
+"    h: S.Item = src.emit();",
+"    h.banner(\"gen\")",
+"};",
+"",
+"main := fn(): Unit {",
+"    w := Word { text = \"alpha\" };",
+"    lw := LoudWord { text = \"beta\" };",
+"    ps := PairSrc { w = w };",
+"    bs := BoxSrc<LoudWord> { inner = lw };",
+"    x: PairSrc.Item = ps.emit();",
+"    io.outputLine(w.banner(\"w\") + \"|\" + w.tagged());",
+"    io.outputLine(lw.banner(\"lw\") + \"|\" + lw.tagged());",
+"    io.outputLine(renderDyn(w));",
+"    io.outputLine(renderDyn(lw));",
+"    io.outputLine(x.label() + \"|\" + ps.describe() + \"|\" + firstBanner(ps) + \"|\" + firstBanner(bs));",
+"};",
+"main();"
+].join("\n");
+
+expAssocOut := [
+"[w] alpha|default:alpha",
+"[lw] beta!|override:beta!",
+"[dyn] alpha|default:alpha",
+"[dyn] beta!|override:beta!",
+"alpha|[src] alpha|[gen] alpha|[gen] beta!"
+].join("\n") + "\n";
+
+checkAllBackends("assoc types and default methods", assocAndDefaultsSrc, expAssocOut);
+
+/* 2. Cross-module associated types & default method bodies */
+pkgDirRes := fs.makeTempDir("lite-assoc-cross-");
+test.check("pkgDir makeTempDir: " + pkgDirRes.error, pkgDirRes.ok);
+pkgDir := pkgDirRes.path;
+_wPkgJson := fs.writeText(path.join(pkgDir, "lite.pkg.json"), "{\"name\":\"assoccross\",\"version\":\"0.1.0\"}\n");
+_wIfaceMod := fs.writeText(path.join(pkgDir, "traits.lt"), [
+"pub Tagged := interface {",
+"    Val: Type = Int;",
+"    raw: fn(self: Self): Self.Val;",
+"    summary := fn(self: Self): String {",
+"        \"T\" + self.raw().toText()",
+"    };",
+"};",
+"pub BoxedNum := record { v: Int; };",
+"pub BoxedNum.raw := fn(self: Self): Int { self.v };",
+"pub impl BoxedNum as Tagged;",
+""
+].join("\n"));
+crossMainPath := path.join(pkgDir, "main.lts");
+_wCrossMain := fs.writeText(crossMainPath, [
+"io := import \"core/io\";",
+"tr := import \"./traits\";",
+"",
+"LocalNum := record { n: Int; };",
+"impl LocalNum as tr.Tagged {",
+"    raw := fn(self: Self): Self.Val { self.n * 2 };",
+"};",
+"",
+"showTag := fn<T: Type<tr.Tagged>>(x: T): String {",
+"    v: T.Val = x.raw();",
+"    x.summary() + \":\" + v.toText()",
+"};",
+"",
+"b := tr.BoxedNum { v = 7 };",
+"l := LocalNum { n = 9 };",
+"io.outputLine(b.summary() + \"|\" + l.summary() + \"|\" + showTag(b) + \"|\" + showTag(l));"
+].join("\n"));
+
+if ccInfo.available {
+    crossCC := host.compileFile(cComp, pkgDir, ["-O1", crossMainPath]);
+    test.check("cross-module iface C compile: " + crossCC.stderr, crossCC.status == 0 and crossCC.stderr == "");
+    crossCRun := host.compileAndRunC(crossCC.stdout, ccInfo.cc, "");
+    test.checkInt("cross-module iface C run: " + crossCRun.stderr, 0, crossCRun.status);
+    test.checkText("cross-module iface C stdout", "T7|T18|T7:7|T18:18\n", crossCRun.stdout);
+}
+_rmPkg := fs.remove(pkgDir);
+
+/* 3. Associated-type rejection matrix */
+host.assertCompileErrorContains(root, cComp, "reject bare interface on interface with associated type",
+"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nf := fn(g: fn(Iter): Unit): Unit { };",
+"cannot be used for runtime dispatch");
+
+host.assertCompileErrorContains(root, cComp, "reject missing required associated type in impl",
+"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl S as Iter { next := fn(self: Self): Int { self.x }; };",
+"missing required associated type Item");
+
+host.assertCompileErrorContains(root, cComp, "reject associated type violating interface bound",
+"Tag := interface { tag: fn(self: Self): String; };\nIter := interface { Item: Type<Tag>; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl S as Iter { Item := Int; next := fn(self: Self): Self.Item { 1 }; };",
+"does not satisfy bound");
+
+host.assertCompileErrorContains(root, cComp, "reject unknown Self.Assoc",
+"I := interface { f: fn(self: Self): Self.NoSuch; };",
+"unknown associated type Self.NoSuch");
+
+host.assertCompileErrorContains(root, cComp, "reject unknown Concrete.Assoc",
+"S := record { x: Int; };\nf := fn(v: S.NoSuch): Unit { };",
+"has no associated type NoSuch");
+
+host.assertCompileErrorContains(root, cComp, "reject ambiguous T.Item across multiple interface bounds",
+"A := interface { Item: Type; a: fn(self: Self): Self.Item; };\nB := interface { Item: Type; b: fn(self: Self): Self.Item; };\nf := fn<T: Type<A, B>>(x: T.Item): Unit { };",
+"ambiguous associated type T.Item");
+
+test.done("associated-types");

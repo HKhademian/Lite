@@ -171,10 +171,15 @@ pub LowerCtx := record {
     deferGlobalTypes: List<Int>;
     genRecModByKey: Map<String, String>;
     genRecDeclByKey: Map<String, Int>;
+    ownerTypeDeclHead: Map<String, Int>;
+    ownerTypeDeclMod: List<String>;
+    ownerTypeDeclId: List<Int>;
+    ownerTypeDeclNext: List<Int>;
     curTypeParamMap: Map<String, Int>;
     curConstParamMap: Map<String, Int>;
     aliasNameByModTypeKey: Map<String, String>;
     implMethodByTargetMethod: Map<String, String>;
+    implAssocTypes: Map<String, Int>;
     curExpectedUnionTy: Int;
     genFnModByKey: Map<String, String>;
     genFnDeclByKey: Map<String, Int>;
@@ -828,6 +833,739 @@ pub declHasTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
     false
 };
 
+/** Registers an attached type declaration `Owner.Member` (`Alias`/`Record`/`Enum`/`Distinct`/`Interface`) in the multi-specialization lookup table. */
+pub registerOwnerTypeDecl := fn(ctx: mut LowerCtx, modPath: String, fullName: String, declId: Int): Unit {
+    key := modPath + "#" + fullName;
+    prevHead := ctx.ownerTypeDeclHead.getOr(key, -1);
+    idx := ctx.ownerTypeDeclMod.length();
+    mut ctx.ownerTypeDeclMod.pushBack(modPath);
+    mut ctx.ownerTypeDeclId.pushBack(declId);
+    mut ctx.ownerTypeDeclNext.pushBack(prevHead);
+    mut ctx.ownerTypeDeclHead.set(key, idx);
+};
+
+/** Evaluates a list of AST generic type arguments `(argStart..argStart+argCount)` into `(argIsConst, argVals)`. */
+evalAstGenericArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, argStart: Int, argCount: Int): (isConst: List<Bool>, vals: List<Int>) {
+    mut argIsConst: List<Bool> = [];
+    mut argVals: List<Int> = [];
+    var ai := 0;
+    loop ai < argCount {
+        aId := m.childIds[argStart + ai];
+        aNode := m.types[aId];
+        if aNode.kind == .LiteralInt {
+            mut argIsConst.pushBack(true);
+            val := if aNode.targetId >= 0 {
+                ev := evalStaticSizeExpr(m, aNode.targetId, mod, ctx);
+                if ev >= 0 { ev } else { 0 }
+            } else {
+                parsePositiveInt(aNode.name, 0)
+            };
+            mut argVals.pushBack(val);
+        } else if aNode.kind == .Name and ctx.curConstParamMap.has(aNode.name) {
+            mut argIsConst.pushBack(true);
+            mut argVals.pushBack(ctx.curConstParamMap[aNode.name]);
+        } else {
+            mut argIsConst.pushBack(false);
+            mut argVals.pushBack(lowerTypeNode(mut mod, mut ctx, sess, m, modPath, aId));
+        }
+        ai += 1;
+    }
+    (isConst = argIsConst, vals = argVals)
+};
+
+/** Matches candidate owner header params (`d.ownerParamStart..d.ownerParamCount`) against concrete `(ownerArgIsConst, ownerArgVals)`.
+    Returns `(ok, score, tpMap, cpMap)` where exact concrete matches score +10 and free pattern vars score +1. */
+pub matchOwnerHeaderArgs := fn(mod: lmir.LmirModule, ctx: LowerCtx, gm: ast.ModuleAst, gModPath: String, gd: ast.DeclNode, ownerArgIsConst: List<Bool>, ownerArgVals: List<Int>): (ok: Bool, score: Int, tpMap: Map<String, Int>, cpMap: Map<String, Int>) {
+    mut tryTP: Map<String, Int> = [];
+    mut tryCP: Map<String, Int> = [];
+    if gd.ownerParamCount == 0 {
+        return (ok = true, score = if ownerArgVals.length() == 0 { 10 } else { 0 }, tpMap = tryTP, cpMap = tryCP);
+    }
+    if gd.ownerParamCount > ownerArgVals.length() {
+        return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+    }
+    var score := 0;
+    var oi := 0;
+    loop oi < gd.ownerParamCount {
+        op := gm.params[gd.ownerParamStart + oi];
+        isC := if oi < ownerArgIsConst.length() { ownerArgIsConst[oi] } else { false };
+        val := ownerArgVals[oi];
+        if isC {
+            if op.typeId >= 0 and op.typeId < gm.types.length() and gm.types[op.typeId].kind == .LiteralInt {
+                if parsePositiveInt(gm.types[op.typeId].name, -1) =!= val {
+                    return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+                }
+                score += 10;
+            } else if op.name =!= "" {
+                if tryCP.has(op.name) and tryCP[op.name] =!= val {
+                    return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+                }
+                mut tryCP.set(op.name, val);
+                score += 1;
+            } else {
+                return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+            }
+        } else {
+            /* Check if op is an explicitly typed param `P: Type<...>` vs a concrete type name `Int`/`String` vs a free pattern var `T`. */
+            isExplicitParam := op.typeId >= 0 and op.typeId < gm.types.length() and gm.types[op.typeId].kind =!= .Name and (gm.types[op.typeId].name == "Type" or (gm.types[op.typeId].kind == .Generic and gm.types[op.typeId].targetId >= 0 and gm.types[gm.types[op.typeId].targetId].name == "Type"));
+            isBareTypeKeyword := op.typeId >= 0 and op.typeId < gm.types.length() and gm.types[op.typeId].kind == .Name and gm.types[op.typeId].name == "Type";
+            if isExplicitParam or isBareTypeKeyword {
+                if op.name =!= "" {
+                    if tryTP.has(op.name) and tryTP[op.name] =!= val {
+                        return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+                    }
+                    mut tryTP.set(op.name, val);
+                }
+                score += 1;
+            } else if op.name =!= "" {
+                concTy := resolveTypeInMod(ctx, mod, gModPath, op.name);
+                if concTy >= 0 and concTy =!= 6 {
+                    if concTy =!= val {
+                        return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+                    }
+                    score += 10;
+                } else {
+                    if tryTP.has(op.name) and tryTP[op.name] =!= val {
+                        return (ok = false, score = -1, tpMap = tryTP, cpMap = tryCP);
+                    }
+                    mut tryTP.set(op.name, val);
+                    score += 1;
+                }
+            } else {
+                score += 1;
+            }
+        }
+        oi += 1;
+    }
+    (ok = true, score = score, tpMap = tryTP, cpMap = tryCP)
+};
+
+/** Instantiates a type-owned member declaration (`Alias`, `Distinct`, `Record`, `Enum`, `Interface`) for `(ownerMod, ownerPath, ownerLmirTy, ownerArgs)` + `(memName, memArgs)`. */
+pub instantiateOwnedTypeMember := fn(
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+sess: check.CheckSession,
+ownerMod: String,
+ownerPath: String,
+ownerLmirTy: Int,
+ownerArgIsConst: List<Bool>,
+ownerArgVals: List<Int>,
+memName: String,
+memArgIsConst: List<Bool>,
+memArgVals: List<Int>
+): Int {
+    fullName := ownerPath + "." + memName;
+    key := ownerMod + "#" + fullName;
+    if not ctx.ownerTypeDeclHead.has(key) { return -1; }
+
+    var bestIdx := -1;
+    var bestScore := -1;
+    var mut bestTP: Map<String, Int> = [];
+    var mut bestCP: Map<String, Int> = [];
+    var curIdx := ctx.ownerTypeDeclHead[key];
+    loop curIdx >= 0 {
+        cModPath := ctx.ownerTypeDeclMod[curIdx];
+        cDeclId := ctx.ownerTypeDeclId[curIdx];
+        if sess.moduleIdxByPath.has(cModPath) {
+            cm := check.getModule(sess, cModPath);
+            if cDeclId >= 0 and cDeclId < cm.decls.length() {
+                cd := cm.decls[cDeclId];
+                mr := matchOwnerHeaderArgs(mod, ctx, cm, cModPath, cd, ownerArgIsConst, ownerArgVals);
+                if mr.ok and mr.score > bestScore {
+                    bestScore = mr.score;
+                    bestIdx = curIdx;
+                    bestTP = mr.tpMap;
+                    bestCP = mr.cpMap;
+                }
+            }
+        }
+        curIdx = ctx.ownerTypeDeclNext[curIdx];
+    }
+    if bestIdx < 0 { return -1; }
+
+    gModPath := ctx.ownerTypeDeclMod[bestIdx];
+    gDeclId := ctx.ownerTypeDeclId[bestIdx];
+    gm := check.getModule(sess, gModPath);
+    gd := gm.decls[gDeclId];
+
+    prevTP := ctx.curTypeParamMap;
+    prevCP := ctx.curConstParamMap;
+    prevSelfNm := ctx.curSelfTypeName;
+    prevSelfTy := ctx.curSelfLmirTy;
+    mut nextTP := bestTP;
+    mut nextCP := bestCP;
+
+    mut fullMemIsConst: List<Bool> = [];
+    mut fullMemVals: List<Int> = [];
+    var mpi := 0;
+    loop mpi < gd.paramCount {
+        mp := gm.params[gd.paramStart + mpi];
+        var isC := false;
+        var val := 2;
+        if mpi < memArgVals.length() {
+            isC = memArgIsConst[mpi];
+            val = memArgVals[mpi];
+        } else if mp.defaultTypeId >= 0 and mp.defaultTypeId < gm.types.length() {
+            ctx.curTypeParamMap = nextTP;
+            ctx.curConstParamMap = nextCP;
+            ctx.curSelfTypeName = ownerPath;
+            ctx.curSelfLmirTy = ownerLmirTy;
+            defT := gm.types[mp.defaultTypeId];
+            if defT.kind == .LiteralInt {
+                isC = true;
+                val = parsePositiveInt(defT.name, 0);
+            } else {
+                isC = false;
+                val = lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, mp.defaultTypeId);
+            }
+        }
+        mut fullMemIsConst.pushBack(isC);
+        mut fullMemVals.pushBack(val);
+        if mp.name =!= "" {
+            if isC { mut nextCP.set(mp.name, val); }
+            else { mut nextTP.set(mp.name, val); }
+        }
+        mpi += 1;
+    }
+
+    mut combIsConst: List<Bool> = [];
+    mut combVals: List<Int> = [];
+    var oi2 := 0;
+    loop oi2 < ownerArgVals.length() {
+        mut combIsConst.pushBack(if oi2 < ownerArgIsConst.length() { ownerArgIsConst[oi2] } else { false });
+        mut combVals.pushBack(ownerArgVals[oi2]);
+        oi2 += 1;
+    }
+    var mi2 := 0;
+    loop mi2 < fullMemVals.length() {
+        mut combIsConst.pushBack(fullMemIsConst[mi2]);
+        mut combVals.pushBack(fullMemVals[mi2]);
+        mi2 += 1;
+    }
+    var sigParts := "";
+    var constFlags := "";
+    var ci := 0;
+    loop ci < combVals.length() {
+        if ci > 0 { sigParts += ","; constFlags += ","; }
+        sigParts += combVals[ci].toText();
+        constFlags += if combIsConst[ci] { "1" } else { "0" };
+        ci += 1;
+    }
+    if sigParts == "" and gd.ownerParamCount == 0 and gd.paramCount == 0 and ctx.modTypeIdMap.has(gModPath + "#" + fullName) {
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        return ctx.modTypeIdMap[gModPath + "#" + fullName];
+    }
+    specKey := gModPath + "#" + gDeclId.toText() + "#" + fullName + "<" + sigParts + ">";
+    if mod.typeIdxByKey.has(specKey) {
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        return mod.typeIdxByKey[specKey];
+    }
+
+    ctx.curTypeParamMap = nextTP;
+    ctx.curConstParamMap = nextCP;
+    ctx.curSelfTypeName = ownerPath;
+    ctx.curSelfLmirTy = ownerLmirTy;
+
+    if gd.kind == .Alias or gd.kind == .Distinct {
+        var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
+        if hasAttrName(gm, gd, "packed").found {
+            aRes = ensurePackedListTypeId(mut mod, aRes);
+        }
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        mut mod.typeIdxByKey.set(specKey, aRes);
+        return aRes;
+    }
+    if gd.kind == .Record {
+        specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        rId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Record, name = specName,
+            bitSize = 64, byteSize = 8, byteAlign = 8,
+            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+        }, specKey);
+        mut ctx.typeModByTypeIdKey.set(rId.toText(), gModPath);
+        mut ctx.recDeclModByTyKey.set(rId.toText(), gModPath);
+        mut ctx.recDeclIdByTyKey.set(rId.toText(), gDeclId);
+        mut ctx.genInstBaseByTyKey.set(rId.toText(), gModPath + "#" + fullName);
+        mut ctx.genInstSigByTyKey.set(rId.toText(), sigParts);
+        mut ctx.genInstIsConstByTyKey.set(rId.toText(), constFlags);
+        packedG := hasAttrName(gm, gd, "packed").found;
+        alnAttrG := hasAttrName(gm, gd, "align");
+        expAlnG := if alnAttrG.found and alnAttrG.argInt > 0 { alnAttrG.argInt } else { 0 };
+        mut fldsG: List<lmir.LmirField> = [];
+        var byteOffG := 0;
+        var maxAlnG := if expAlnG > 0 { expAlnG } else { 1 };
+        var gfi := 0;
+        loop gfi < gd.fieldCount {
+            fldG := gm.fields[gd.fieldStart + gfi];
+            if not fldG.isProperty {
+                rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
+                fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
+                fTdG := mod.types[fTyG];
+                fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
+                if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
+                byteOffG = alignUp(byteOffG, fAlnG);
+                mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                byteOffG += fTdG.byteSize;
+            }
+            gfi += 1;
+        }
+        totalBytesG := if packedG { byteOffG } else { alignUp(byteOffG, maxAlnG) };
+        fSpanG := lmir.pushFields(mut mod, fldsG);
+        mut mod.types.setAt(rId, lmir.LmirType {
+            kind = .Record, name = specName, bitSize = totalBytesG * 8, byteSize = totalBytesG, byteAlign = maxAlnG,
+            isPacked = packedG, explicitAlign = expAlnG, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = ctx.dropTypes.has(fullName), hasCopy = ctx.copyTypes.has(fullName), elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
+        });
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, rId);
+        return rId;
+    }
+    if gd.kind == .Enum {
+        specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        noNiche := hasAttrName(gm, gd, "no_niche").found;
+        var hasEnumPay := false;
+        var firstPayTy := 2;
+        var pfi := 0;
+        loop pfi < gd.fieldCount {
+            pf := gm.fields[gd.fieldStart + pfi];
+            if pf.typeId >= 0 {
+                hasEnumPay = true;
+                var rawPayTyId := pf.typeId;
+                ptn := gm.types[rawPayTyId];
+                if ptn.kind == .Tuple and ptn.fieldCount == 1 {
+                    rawPayTyId = gm.fields[ptn.fieldStart].typeId;
+                }
+                firstPayTy = lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, rawPayTyId);
+                break;
+            }
+            pfi += 1;
+        }
+        if hasEnumPay {
+            pTd := if firstPayTy >= 0 and firstPayTy < mod.types.length() { mod.types[firstPayTy] } else { mod.types[2] };
+            pOff := alignUp(8, if pTd.byteAlign > 0 { pTd.byteAlign } else { 1 });
+            pSz := alignUp(pOff + (if pTd.byteSize > 0 { pTd.byteSize } else { 8 }), 8);
+            mut eFlds: List<lmir.LmirField> = [];
+            mut eFlds.pushBack(lmir.LmirField { name = "__tag", typeId = 2, byteOffset = 0, bitOffset = 0 });
+            mut eFlds.pushBack(lmir.LmirField { name = "__pay", typeId = firstPayTy, byteOffset = pOff, bitOffset = pOff * 8 });
+            fSpanP := lmir.pushFields(mut mod, eFlds);
+            peId := lmir.pushType(mut mod, lmir.LmirType {
+                kind = .Record, name = specName, bitSize = pSz * 8, byteSize = pSz, byteAlign = 8,
+                isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
+                hasDrop = false, hasCopy = false, elemTypeId = firstPayTy, keyTypeId = -1, retTypeId = -1,
+                arrayLen = gd.fieldCount, fieldStart = fSpanP.start, fieldCount = fSpanP.count, paramStart = 0, paramCount = 0
+            }, specKey);
+            mut ctx.typeModByTypeIdKey.set(peId.toText(), gModPath);
+            mut ctx.genInstBaseByTyKey.set(peId.toText(), gModPath + "#" + fullName);
+            mut ctx.genInstSigByTyKey.set(peId.toText(), sigParts);
+            mut ctx.genInstIsConstByTyKey.set(peId.toText(), constFlags);
+            peNameStart := ctx.payloadEnumNamesPool.length();
+            var cfi := 0;
+            loop cfi < gd.fieldCount {
+                cf := gm.fields[gd.fieldStart + cfi];
+                mut ctx.payloadEnumCaseIdx.set(specName + "." + cf.name, cfi);
+                mut ctx.payloadEnumTypeId.set(specName + "." + cf.name, peId);
+                mut ctx.payloadEnumTypeId.set("." + cf.name, peId);
+                mut ctx.payloadEnumNamesPool.pushBack(cf.name);
+                cfi += 1;
+            }
+            mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
+            mut ctx.payloadEnumNamesCount.set(peId.toText(), gd.fieldCount);
+            ctx.curTypeParamMap = prevTP;
+            ctx.curConstParamMap = prevCP;
+            ctx.curSelfTypeName = prevSelfNm;
+            ctx.curSelfLmirTy = prevSelfTy;
+            return peId;
+        }
+        eId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Enum, name = specName, bitSize = 32, byteSize = 4, byteAlign = 4,
+            isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = 2, keyTypeId = -1, retTypeId = -1,
+            arrayLen = gd.fieldCount, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+        }, specKey);
+        mut ctx.typeModByTypeIdKey.set(eId.toText(), gModPath);
+        mut ctx.genInstBaseByTyKey.set(eId.toText(), gModPath + "#" + fullName);
+        mut ctx.genInstSigByTyKey.set(eId.toText(), sigParts);
+        mut ctx.genInstIsConstByTyKey.set(eId.toText(), constFlags);
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        return eId;
+    }
+    if gd.kind == .Interface {
+        specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        mut fldsI: List<lmir.LmirField> = [];
+        var byteOffI := 0;
+        var ifi := 0;
+        loop ifi < gd.fieldCount {
+            fldI := gm.fields[gd.fieldStart + ifi];
+            var mRetTy := 0;
+            mut mParamTys: List<Int> = [];
+            if fldI.typeId >= 0 {
+                ftNode := gm.types[fldI.typeId];
+                mRetTy = if ftNode.targetId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, ftNode.targetId) } else { 0 };
+                var fpi := 1;
+                loop fpi < ftNode.childCount {
+                    mut mParamTys.pushBack(lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gm.childIds[ftNode.childStart + fpi]));
+                    fpi += 1;
+                }
+            }
+            mpSpan := lmir.pushChildren(mut mod, mParamTys);
+            ptrB := ctx.target.ptrBits;
+            mFnTy := lmir.pushType(mut mod, lmir.LmirType {
+                kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
+                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
+                hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = mRetTy,
+                arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = mpSpan.start, paramCount = mpSpan.count
+            }, "");
+            mut fldsI.pushBack(lmir.LmirField { name = fldI.name, typeId = mFnTy, byteOffset = byteOffI, bitOffset = byteOffI * 8 });
+            mut ctx.fnRetTypes.set(specName + "." + fldI.name, mRetTy);
+            byteOffI += ctx.target.ptrBits / 8;
+            ifi += 1;
+        }
+        fSpanI := lmir.pushFields(mut mod, fldsI);
+        totalBytesI := if byteOffI > 0 { byteOffI } else { 8 };
+        iId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Record, name = specName, bitSize = totalBytesI * 8, byteSize = totalBytesI, byteAlign = ctx.target.ptrBits / 8,
+            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = fSpanI.start, fieldCount = fSpanI.count, paramStart = 0, paramCount = 0
+        }, specKey);
+        mut ctx.ifaceDeclModByName.set(specName, gModPath);
+        mut ctx.ifaceDeclIdByName.set(specName, gDeclId);
+        mut ctx.typeModByTypeIdKey.set(iId.toText(), gModPath);
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        return iId;
+    }
+    ctx.curTypeParamMap = prevTP;
+    ctx.curConstParamMap = prevCP;
+    ctx.curSelfTypeName = prevSelfNm;
+    ctx.curSelfLmirTy = prevSelfTy;
+    -1
+};
+
+/** Resolves a type-owned type access `ownerAst.memName[<memArgs>]` (supporting `Self.Member`, scoped aliases, narrowed aliases, and multi-segment owners). */
+pub resolveOwnedTypeInAst := fn(
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+sess: check.CheckSession,
+m: ast.ModuleAst,
+modPath: String,
+ownerAstId: Int,
+memName: String,
+memArgStart: Int,
+memArgCount: Int
+): Int {
+    if ownerAstId < 0 or ownerAstId >= m.types.length() { return -1; }
+    oNode := m.types[ownerAstId];
+    memEval := evalAstGenericArgs(mut mod, mut ctx, sess, m, modPath, memArgStart, memArgCount);
+
+    /* Case 1: `Self.Member[<...>]` */
+    if oNode.kind == .SelfType {
+        if ctx.curSelfTypeName =!= "" and ctx.implAssocTypes.has(ctx.curSelfTypeName + "." + memName) {
+            return ctx.implAssocTypes[ctx.curSelfTypeName + "." + memName];
+        }
+        if ctx.curSelfLmirTy >= 0 and ctx.curSelfLmirTy < mod.types.length() and ctx.implAssocTypes.has(mod.types[ctx.curSelfLmirTy].name + "." + memName) {
+            return ctx.implAssocTypes[mod.types[ctx.curSelfLmirTy].name + "." + memName];
+        }
+        if ctx.curSelfLmirTy >= 0 and ctx.curSelfLmirTy < mod.types.length() {
+            sTyKey := ctx.curSelfLmirTy.toText();
+            if ctx.genInstBaseByTyKey.has(sTyKey) {
+                baseK := ctx.genInstBaseByTyKey[sTyKey];
+                hp := baseK.indexOf("#", 0);
+                if hp >= 0 {
+                    oMod := baseK.slice(0, hp);
+                    oPath := baseK.slice(hp + 1, baseK.length());
+                    oVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(sTyKey, ""));
+                    oFlagsI := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(sTyKey, ""));
+                    mut oFlags: List<Bool> = [];
+                    loop oFlagsI as fi { mut oFlags.pushBack(fi == 1); }
+                    res := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod, oPath, ctx.curSelfLmirTy, oFlags, oVals, memName, memEval.isConst, memEval.vals);
+                    if res >= 0 { return res; }
+                }
+            }
+            sMod := ctx.typeModByTypeIdKey.getOr(sTyKey, modPath);
+            sPath := if ctx.curSelfTypeName =!= "" { ctx.curSelfTypeName } else { mod.types[ctx.curSelfLmirTy].name };
+            emptyC: List<Bool> = [];
+            emptyV: List<Int> = [];
+            res2 := instantiateOwnedTypeMember(mut mod, mut ctx, sess, sMod, sPath, ctx.curSelfLmirTy, emptyC, emptyV, memName, memEval.isConst, memEval.vals);
+            if res2 >= 0 { return res2; }
+        }
+        return -1;
+    }
+
+    /* Case 2: Direct owner check BEFORE unwrapping aliases (handles scoped aliases like `ScopedInt.Tag` & `ScopedPair<Int>.Nested<String>`, plus `TestType1<Int>.SubType1<String>`). */
+    var dirMod := "";
+    var dirName := "";
+    var dirArgStart := 0;
+    var dirArgCount := 0;
+    if oNode.kind == .Name {
+        if ctx.ownerTypeDeclHead.has(modPath + "#" + oNode.name + "." + memName) {
+            dirMod = modPath;
+            dirName = oNode.name;
+        } else if ctx.modImportSymMod.has(modPath + "#" + oNode.name) {
+            imM := ctx.modImportSymMod[modPath + "#" + oNode.name];
+            imOrig := ctx.modImportSymOrig.getOr(modPath + "#" + oNode.name, oNode.name);
+            if ctx.ownerTypeDeclHead.has(imM + "#" + imOrig + "." + memName) {
+                dirMod = imM;
+                dirName = imOrig;
+            }
+        }
+    } else if oNode.kind == .Qualified and oNode.targetId >= 0 {
+        qMod := resolveLowerModType(ctx, m, modPath, oNode.targetId);
+        if qMod =!= "" and ctx.ownerTypeDeclHead.has(qMod + "#" + oNode.name + "." + memName) {
+            dirMod = qMod;
+            dirName = oNode.name;
+        }
+    } else if oNode.kind == .Generic and oNode.targetId >= 0 and oNode.targetId < m.types.length() {
+        gb := m.types[oNode.targetId];
+        if gb.kind == .Name {
+            if ctx.ownerTypeDeclHead.has(modPath + "#" + gb.name + "." + memName) {
+                dirMod = modPath;
+                dirName = gb.name;
+                dirArgStart = oNode.childStart;
+                dirArgCount = oNode.childCount;
+            } else if ctx.modImportSymMod.has(modPath + "#" + gb.name) {
+                imM := ctx.modImportSymMod[modPath + "#" + gb.name];
+                imOrig := ctx.modImportSymOrig.getOr(modPath + "#" + gb.name, gb.name);
+                if ctx.ownerTypeDeclHead.has(imM + "#" + imOrig + "." + memName) {
+                    dirMod = imM;
+                    dirName = imOrig;
+                    dirArgStart = oNode.childStart;
+                    dirArgCount = oNode.childCount;
+                }
+            }
+        } else if gb.kind == .Qualified and gb.targetId >= 0 {
+            qMod := resolveLowerModType(ctx, m, modPath, gb.targetId);
+            if qMod =!= "" and ctx.ownerTypeDeclHead.has(qMod + "#" + gb.name + "." + memName) {
+                dirMod = qMod;
+                dirName = gb.name;
+                dirArgStart = oNode.childStart;
+                dirArgCount = oNode.childCount;
+            }
+        }
+    }
+    if dirMod =!= "" and dirName =!= "" {
+        oLmirTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, ownerAstId);
+        oEval := evalAstGenericArgs(mut mod, mut ctx, sess, m, modPath, dirArgStart, dirArgCount);
+        resDir := instantiateOwnedTypeMember(mut mod, mut ctx, sess, dirMod, dirName, oLmirTy, oEval.isConst, oEval.vals, memName, memEval.isConst, memEval.vals);
+        if resDir >= 0 { return resDir; }
+    }
+
+    /* Case 3: Lower owner AST to LMIR type (unwraps narrowed aliases like `IntPriorityQueue` -> `PriorityQueue$2,2` and multi-segment owners like `TestType1<Int>.SubRec<String>` -> `TestType1.SubRec$2,4`) */
+    oTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, ownerAstId);
+    if oTy >= 0 and oTy < mod.types.length() {
+        if ctx.implAssocTypes.has(mod.types[oTy].name + "." + memName) {
+            return ctx.implAssocTypes[mod.types[oTy].name + "." + memName];
+        }
+        oTyKey := oTy.toText();
+        if ctx.genInstBaseByTyKey.has(oTyKey) {
+            baseK := ctx.genInstBaseByTyKey[oTyKey];
+            hp := baseK.indexOf("#", 0);
+            if hp >= 0 {
+                oMod := baseK.slice(0, hp);
+                oPath := baseK.slice(hp + 1, baseK.length());
+                oVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(oTyKey, ""));
+                oFlagsI := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(oTyKey, ""));
+                mut oFlags: List<Bool> = [];
+                loop oFlagsI as fi { mut oFlags.pushBack(fi == 1); }
+                resG := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod, oPath, oTy, oFlags, oVals, memName, memEval.isConst, memEval.vals);
+                if resG >= 0 { return resG; }
+            }
+        }
+        oMod2 := ctx.typeModByTypeIdKey.getOr(oTyKey, modPath);
+        oPath2 := mod.types[oTy].name;
+        emptyC2: List<Bool> = [];
+        emptyV2: List<Int> = [];
+        resN := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod2, oPath2, oTy, emptyC2, emptyV2, memName, memEval.isConst, memEval.vals);
+        if resN >= 0 { return resN; }
+        /* Fallback to direct non-generic modTypeIdMap / typeAliases under `oMod2#oPath2.memName` */
+        fKey := oMod2 + "#" + oPath2 + "." + memName;
+        if ctx.modTypeIdMap.has(fKey) { return ctx.modTypeIdMap[fKey]; }
+        if ctx.typeAliases.has(fKey) { return ctx.typeAliases[fKey]; }
+    }
+    -1
+};
+
+/** Resolves a type-in-expression position (`Config.Meta`, `Self.Entry<String>`, `TestType1<Int>.SubRec<String>`, `TTST1<Int>`, `d.TestType1<Int>.SubRec<List<Int>>`) into an `LmirTypeId` (or `-1`). */
+pub resolveTypeExprToLmir := fn(
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+sess: check.CheckSession,
+m: ast.ModuleAst,
+modPath: String,
+exprId: Int
+): Int {
+    if exprId < 0 or exprId >= m.exprs.length() { return -1; }
+    en := m.exprs[exprId];
+    if en.kind == .Name {
+        if en.text == "Self" {
+            return ctx.curSelfLmirTy;
+        }
+        if ctx.curTypeParamMap.has(en.text) {
+            return ctx.curTypeParamMap[en.text];
+        }
+        r0 := resolveTypeInMod(ctx, mod, modPath, en.text);
+        if r0 >= 0 { return r0; }
+        var defGKey := "";
+        if ctx.genRecDeclByKey.has(modPath + "#" + en.text) {
+            defGKey = modPath + "#" + en.text;
+        } else if ctx.modImportSymMod.has(modPath + "#" + en.text) {
+            origDG := ctx.modImportSymOrig.getOr(modPath + "#" + en.text, en.text);
+            symDG := ctx.modImportSymMod[modPath + "#" + en.text] + "#" + origDG;
+            if ctx.genRecDeclByKey.has(symDG) { defGKey = symDG; }
+        } else if ctx.genRecDeclByKey.has(en.text) {
+            defGKey = en.text;
+        }
+        if defGKey =!= "" {
+            gModPathD := ctx.genRecModByKey[defGKey];
+            gDeclIdD := ctx.genRecDeclByKey[defGKey];
+            gmD := check.getModule(sess, gModPathD);
+            gdD := gmD.decls[gDeclIdD];
+            var allDef := gdD.paramCount > 0;
+            var dpi := 0;
+            loop dpi < gdD.paramCount {
+                if gmD.params[gdD.paramStart + dpi].defaultTypeId < 0 { allDef = false; break; }
+                dpi += 1;
+            }
+            if allDef {
+                empC: List<Bool> = [];
+                empV: List<Int> = [];
+                return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, defGKey, empC, empV);
+            }
+        }
+        return -1;
+    }
+    if en.kind == .Field and en.lhsId >= 0 {
+        tgtMod := resolveLowerModExpr(ctx, m, modPath, en.lhsId);
+        if tgtMod =!= "" {
+            rM := ctx.modTypeIdMap.getOr(tgtMod + "#" + en.text, -1);
+            if rM >= 0 { return rM; }
+            if ctx.typeAliases.has(tgtMod + "#" + en.text) {
+                taM := ctx.typeAliases[tgtMod + "#" + en.text];
+                if taM >= 0 { return taM; }
+            }
+            rM2 := resolveTypeInMod(ctx, mod, tgtMod, en.text);
+            if rM2 >= 0 { return rM2; }
+        }
+        if en.lhsId >= 0 and m.exprs[en.lhsId].kind == .Name and m.exprs[en.lhsId].text == "Self" {
+            if ctx.curSelfTypeName =!= "" and ctx.implAssocTypes.has(ctx.curSelfTypeName + "." + en.text) {
+                return ctx.implAssocTypes[ctx.curSelfTypeName + "." + en.text];
+            }
+            if ctx.curSelfLmirTy >= 0 and ctx.curSelfLmirTy < mod.types.length() and ctx.implAssocTypes.has(mod.types[ctx.curSelfLmirTy].name + "." + en.text) {
+                return ctx.implAssocTypes[mod.types[ctx.curSelfLmirTy].name + "." + en.text];
+            }
+        }
+        oTy := self(mut mod, mut ctx, sess, m, modPath, en.lhsId);
+        if oTy >= 0 and oTy < mod.types.length() {
+            if ctx.implAssocTypes.has(mod.types[oTy].name + "." + en.text) {
+                return ctx.implAssocTypes[mod.types[oTy].name + "." + en.text];
+            }
+            oTyKey := oTy.toText();
+            empMC: List<Bool> = [];
+            empMV: List<Int> = [];
+            if ctx.genInstBaseByTyKey.has(oTyKey) {
+                baseK := ctx.genInstBaseByTyKey[oTyKey];
+                hp := baseK.indexOf("#", 0);
+                if hp >= 0 {
+                    oMod := baseK.slice(0, hp);
+                    oPath := baseK.slice(hp + 1, baseK.length());
+                    oVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(oTyKey, ""));
+                    oFlagsI := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(oTyKey, ""));
+                    mut oFlags: List<Bool> = [];
+                    loop oFlagsI as fi { mut oFlags.pushBack(fi == 1); }
+                    resG := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod, oPath, oTy, oFlags, oVals, en.text, empMC, empMV);
+                    if resG >= 0 { return resG; }
+                }
+            }
+            oMod2 := ctx.typeModByTypeIdKey.getOr(oTyKey, modPath);
+            oPath2 := mod.types[oTy].name;
+            resN := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod2, oPath2, oTy, empMC, empMV, en.text, empMC, empMV);
+            if resN >= 0 { return resN; }
+            fKey := oMod2 + "#" + oPath2 + "." + en.text;
+            if ctx.modTypeIdMap.has(fKey) { return ctx.modTypeIdMap[fKey]; }
+            if ctx.typeAliases.has(fKey) { return ctx.typeAliases[fKey]; }
+        }
+        return -1;
+    }
+    if en.kind == .Cast and en.op == "generic" and en.lhsId >= 0 {
+        baseE := m.exprs[en.lhsId];
+        /* Attached generic member: `OwnerExpr.Member<Args>` */
+        if baseE.kind == .Field and baseE.lhsId >= 0 and resolveLowerModExpr(ctx, m, modPath, baseE.lhsId) == "" {
+            oTy := self(mut mod, mut ctx, sess, m, modPath, baseE.lhsId);
+            if oTy >= 0 and oTy < mod.types.length() {
+                memEval := evalAstGenericArgs(mut mod, mut ctx, sess, m, modPath, en.childStart, en.childCount);
+                oTyKey := oTy.toText();
+                if ctx.genInstBaseByTyKey.has(oTyKey) {
+                    baseK := ctx.genInstBaseByTyKey[oTyKey];
+                    hp := baseK.indexOf("#", 0);
+                    if hp >= 0 {
+                        oMod := baseK.slice(0, hp);
+                        oPath := baseK.slice(hp + 1, baseK.length());
+                        oVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(oTyKey, ""));
+                        oFlagsI := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(oTyKey, ""));
+                        mut oFlags: List<Bool> = [];
+                        loop oFlagsI as fi { mut oFlags.pushBack(fi == 1); }
+                        resG := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod, oPath, oTy, oFlags, oVals, baseE.text, memEval.isConst, memEval.vals);
+                        if resG >= 0 { return resG; }
+                    }
+                }
+                oMod2 := ctx.typeModByTypeIdKey.getOr(oTyKey, modPath);
+                oPath2 := mod.types[oTy].name;
+                empOC: List<Bool> = [];
+                empOV: List<Int> = [];
+                resN := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod2, oPath2, oTy, empOC, empOV, baseE.text, memEval.isConst, memEval.vals);
+                if resN >= 0 { return resN; }
+            }
+        }
+        var gBaseNm := "";
+        var gKey := "";
+        if baseE.kind == .Name {
+            gBaseNm = baseE.text;
+        } else if baseE.kind == .Field and baseE.lhsId >= 0 {
+            gBaseNm = baseE.text;
+            qMod := resolveLowerModExpr(ctx, m, modPath, baseE.lhsId);
+            if qMod =!= "" and ctx.genRecDeclByKey.has(qMod + "#" + gBaseNm) {
+                gKey = qMod + "#" + gBaseNm;
+            }
+        }
+        if gKey == "" and gBaseNm =!= "" and ctx.genRecDeclByKey.has(modPath + "#" + gBaseNm) {
+            gKey = modPath + "#" + gBaseNm;
+        }
+        if gKey == "" and gBaseNm =!= "" and ctx.modImportSymMod.has(modPath + "#" + gBaseNm) {
+            origG := ctx.modImportSymOrig.getOr(modPath + "#" + gBaseNm, gBaseNm);
+            symG := ctx.modImportSymMod[modPath + "#" + gBaseNm] + "#" + origG;
+            if ctx.genRecDeclByKey.has(symG) { gKey = symG; }
+        }
+        if gKey == "" and gBaseNm =!= "" and ctx.genRecDeclByKey.has(gBaseNm) {
+            gKey = gBaseNm;
+        }
+        if gKey =!= "" and ctx.genRecDeclByKey.has(gKey) {
+            return instantiateGenericTypeByArgs(mut mod, mut ctx, sess, m, modPath, gKey, en.childStart, en.childCount);
+        }
+        return -1;
+    }
+    -1
+};
+
 /** Instantiates a generic record/alias/distinct specialization from pre-resolved const/type arg arrays (filling omitted default type/comptime parameters). */
 pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, gKey: String, argIsConst: List<Bool>, argVals: List<Int>): Int {
     gModPath := ctx.genRecModByKey[gKey];
@@ -888,7 +1626,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         constFlags += if fullIsConst[sai] { "1" } else { "0" };
         sai += 1;
     }
-    specKey := gModPath + "#" + gd.name + "<" + sigParts + ">";
+    specKey := gModPath + "#" + gDeclId.toText() + "#" + gd.name + "<" + sigParts + ">";
     if mod.typeIdxByKey.has(specKey) {
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
@@ -1103,9 +1841,47 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         iMod := if not hasIfaceDecl or iModPath == impModPath { im } else { check.getModule(sess, iModPath) };
         iDecl := if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { idcl };
 
+        /* Pre-register impl associated types and interface defaults before method return types */
+        mut assocHandledP: Set<String> = [];
+        var ai1 := 0;
+        loop ai1 < iDecl.fieldCount {
+            iFldA := iMod.fields[iDecl.fieldStart + ai1];
+            isAssocA := iFldA.typeId >= 0 and iFldA.typeId < iMod.types.length() and (iMod.types[iFldA.typeId].name == "Type" or (iMod.types[iFldA.typeId].kind == .Generic and iMod.types[iFldA.typeId].targetId >= 0 and iMod.types[iMod.types[iFldA.typeId].targetId].name == "Type"));
+            if isAssocA {
+                var ovIdx := 0;
+                loop ovIdx < idcl.fieldCount {
+                    cFldA := im.fields[idcl.fieldStart + ovIdx];
+                    if cFldA.name == iFldA.name and cFldA.defaultExprId >= 0 {
+                        aTy := resolveTypeExprToLmir(mut mod, mut ctx, sess, im, impModPath, cFldA.defaultExprId);
+                        if aTy >= 0 {
+                            mut ctx.implAssocTypes.set(specName + "." + iFldA.name, aTy);
+                            mut assocHandledP.add(iFldA.name);
+                        }
+                        break;
+                    }
+                    ovIdx += 1;
+                }
+            }
+            ai1 += 1;
+        }
+        var ai2 := 0;
+        loop ai2 < iDecl.fieldCount {
+            iFldA := iMod.fields[iDecl.fieldStart + ai2];
+            isAssocA := iFldA.typeId >= 0 and iFldA.typeId < iMod.types.length() and (iMod.types[iFldA.typeId].name == "Type" or (iMod.types[iFldA.typeId].kind == .Generic and iMod.types[iFldA.typeId].targetId >= 0 and iMod.types[iMod.types[iFldA.typeId].targetId].name == "Type"));
+            if isAssocA and not assocHandledP.has(iFldA.name) and iFldA.defaultExprId >= 0 {
+                aTy := resolveTypeExprToLmir(mut mod, mut ctx, sess, iMod, iModPath, iFldA.defaultExprId);
+                if aTy >= 0 {
+                    mut ctx.implAssocTypes.set(specName + "." + iFldA.name, aTy);
+                }
+            }
+            ai2 += 1;
+        }
+
         var ifi := 0;
         loop ifi < iDecl.fieldCount {
             iFld := iMod.fields[iDecl.fieldStart + ifi];
+            isAssocF := iFld.typeId >= 0 and iFld.typeId < iMod.types.length() and (iMod.types[iFld.typeId].name == "Type" or (iMod.types[iFld.typeId].kind == .Generic and iMod.types[iFld.typeId].targetId >= 0 and iMod.types[iMod.types[iFld.typeId].targetId].name == "Type"));
+            if isAssocF { ifi += 1; continue; }
             var srcModPath := iModPath;
             var srcExprId := iFld.defaultExprId;
             var implIdx := 0;
@@ -1345,6 +2121,8 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     resolvedQ := resolveTypeInMod(ctx, mod, tgtMod, tn.name);
                     if resolvedQ >= 0 { return resolvedQ; }
                 }
+                ownedQ := resolveOwnedTypeInAst(mut mod, mut ctx, sess, m, modPath, tn.targetId, tn.name, 0, 0);
+                if ownedQ >= 0 { return ownedQ; }
             }
             qRes := resolveTypeInMod(ctx, mod, modPath, tn.name);
             if qRes >= 0 { return qRes; }
@@ -1353,6 +2131,13 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Generic {
             baseId := tn.targetId;
             baseNm := if baseId >= 0 and baseId < m.types.length() { lastDotTail(m.types[baseId].name) } else { "" };
+            /* Check type-owned generic member `Owner[<...>].Member<Args>` before module-qualified/stdlib generics. */
+            if baseId >= 0 and baseId < m.types.length() and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
+                if resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId) == "" {
+                    ownedG := resolveOwnedTypeInAst(mut mod, mut ctx, sess, m, modPath, m.types[baseId].targetId, m.types[baseId].name, tn.childStart, tn.childCount);
+                    if ownedG >= 0 { return ownedG; }
+                }
+            }
             /* Prioritize user-declared generic types over canonical stdlib/internal built-in layouts so shadowed names under empty `$preload` never collide. */
             if not modPath.contains("/internal/") and not modPath.startsWith("lib/internal/") and not modPath.contains("/type/") and not modPath.startsWith("lib/type/") {
                 var userGKey := "";

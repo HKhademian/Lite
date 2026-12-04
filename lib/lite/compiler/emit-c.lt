@@ -269,7 +269,7 @@ cFnSymbol := fn(f: lmir.LmirFn): String {
         if f.exportName =!= "" { return sanitizeIdent(f.exportName); }
         return sanitizeIdent(f.name);
     }
-    if f.name == "main" or f.name == "$main" { return "lt_entry_main"; }
+    if f.name == "$main" { return "lt_entry_main"; }
     "lt_fn_" + sanitizeIdent(f.name)
 };
 

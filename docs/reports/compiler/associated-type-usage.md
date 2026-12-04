@@ -50,5 +50,22 @@ The hardening suite also covers missing bindings, violated associated
 bounds, and competing bounds exposing the same member. Explicit parameters
 express these cases through type arguments, type-parameter constraints,
 and distinct bindings. They change the existing spelling and diagnostic
-boundary. Keep the associated-type contracts in the shared lookup work
-pending a language-wide migration decision.
+boundary.
+
+## Finalized v2 Compiler Resolution (Stage O1.2)
+
+The v2 self-hosted compiler preserves full associated-type conformance
+projections alongside type-owned companion declarations:
+
+- `check.lt` resolves `Self.Assoc`, concrete projections (`PairSrc.Item`),
+  default associated types (`Out: Type = Self.Item`, `Val: Type = Int`), and
+  generic-bound projections (`T.Item`), while enforcing the full diagnostic
+  contract (runtime-dispatch rejection for interfaces with associated types,
+  missing required associated types, violated bounds, unknown `Self.Assoc`,
+  ambiguous multi-bound `T.Assoc`, and ambiguity between attached type members
+  and `impl` associated types).
+- `lower-types.lt` and `lower.lt` bind concrete and default associated types
+  per `impl` (including generic `impl<T> BoxSrc<T> as Source`) and emit
+  `dyn` trampolines for both `impl`-body methods and `Type.method` attachments.
+- Verified across C11, Direct `.wasm`, and LiteVM in
+  [`associated-types.test.lts`](lite://repo/lib/tests/compiler/codegen/associated-types.test.lts).

@@ -275,4 +275,33 @@ test.check("lsp stdout has documentSymbol children (radius)", lspRes.stdout.cont
 test.check("lsp stdout has formatting edit", lspRes.stdout.contains("    x + 1\\n"));
 test.check("lsp stdout has Content-Length header", lspRes.stdout.contains("Content-Length: "));
 
+/* 8. Type-owned members (`PriorityQueue<Int, String>.Entry` and narrowed alias `IntPriorityQueue.Entry`) */
+pqPath := path.join(wsDir, "pq_owned.lts");
+pqSrc :=
+    "{ Int } := import \"type/int\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "{ PriorityQueue, IntPriorityQueue } := import \"ds/heap\";\n" +
+    "a: PriorityQueue<Int, String>.Entry = PriorityQueue<Int, String>.Entry { priority = 1, value = \"a\" };\n" +
+    "b: IntPriorityQueue.Entry = IntPriorityQueue.Entry { priority = 2, value = \"b\" };\n";
+test.check("write pq_owned.lts", fs.writeText(pqPath, pqSrc).ok);
+defPqEntry := lsp.definitionAt(mut sess, pqPath, pqSrc, 4, 32);
+test.check("def PriorityQueue<Int, String>.Entry found (file=" + defPqEntry.file + ")", defPqEntry.found and defPqEntry.file.endsWith("lib/ds/heap.lt"));
+defAliasEntry := lsp.definitionAt(mut sess, pqPath, pqSrc, 5, 22);
+test.check("def IntPriorityQueue.Entry found (file=" + defAliasEntry.file + ")", defAliasEntry.found and defAliasEntry.file.endsWith("lib/ds/heap.lt"));
+test.checkInt("def PriorityQueue.Entry == IntPriorityQueue.Entry line", defPqEntry.pos.line, defAliasEntry.pos.line);
+hovPqEntry := lsp.hoverAt(mut sess, pqPath, pqSrc, 4, 32);
+test.check("hover PriorityQueue<Int, String>.Entry found", hovPqEntry.found and hovPqEntry.symbol.contains("Entry"));
+hovAliasEntry := lsp.hoverAt(mut sess, pqPath, pqSrc, 5, 22);
+test.check("hover IntPriorityQueue.Entry found", hovAliasEntry.found and hovAliasEntry.symbol.contains("Entry"));
+pqComp1Src := pqSrc + "c := PriorityQueue<Int, String>.\n";
+compPq := lsp.completeAt(mut sess, pqPath, pqComp1Src, 6, 33);
+var compPqHasEntry := false;
+loop compPq as ci { if ci.label == "Entry" { compPqHasEntry = true; } }
+test.check("complete PriorityQueue<Int, String>. includes Entry", compPqHasEntry);
+pqComp2Src := pqSrc + "d := IntPriorityQueue.\n";
+compAlias := lsp.completeAt(mut sess, pqPath, pqComp2Src, 6, 23);
+var compAliasHasEntry := false;
+loop compAlias as ci { if ci.label == "Entry" { compAliasHasEntry = true; } }
+test.check("complete IntPriorityQueue. includes Entry", compAliasHasEntry);
+
 _rmWs := fs.remove(wsDir);

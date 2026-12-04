@@ -2629,7 +2629,8 @@ selfTyId: Int
     prevSelfTy := ctx.curSelfLmirTy;
     ctx.curSelfLmirTy = selfTyId;
     synDecl := ast.DeclNode {
-        kind = .Fn, name = fnName, ownerType = "", isPub = false, isVar = false, isMut = false,
+        kind = .Fn, name = fnName, ownerType = "", ownerTypeId = -1, ownerParamStart = 0, ownerParamCount = 0,
+        isPub = false, isVar = false, isMut = false,
         typeId = m.exprs[fnExprId].typeId, initExprId = fnExprId, specifier = "",
         paramStart = 0, paramCount = 0, fieldStart = 0, fieldCount = 0,
         nameStart = 0, nameCount = 0, attrStart = 0, attrCount = 0, tokenId = 0, endTokenId = 0
