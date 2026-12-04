@@ -1,0 +1,22 @@
+/* LiteScript root workspace manifest (`lite.lt`); dogfoods explicit stdlib, root preload, member projects, and workspace-scoped maintainer tasks. */
+
+m := import "lite/manifest";
+
+buildWorkspace := fn(): m.WorkspaceConfig {
+    var mut ws := m.defineWorkspace("litescript", ["lib", "compiler", "tools", "site"]);
+    ws.preload = m.preloadPath("./$preload.lt");
+    ws.stdlib = m.stdlibPath("./lib");
+    ws.tasks = [
+        m.taskCommand("bootstrap", "\"$LITE_BIN_DIR/lite-bootstrap\"", "Verify or promote 3-gen C11 and Direct WASM bootstrap seeds"),
+        m.taskCommand("verify", "\"$LITE_BIN_DIR/lite-verify\"", "Verify generated compiler artifacts and coverage"),
+        m.taskCommand("doctor", "\"$LITE_BIN_DIR/lite-doctor\"", "Check repository consistency and documentation"),
+        m.taskCommand("release", "\"$LITE_BIN_DIR/lite-release\"", "Package a verified source snapshot"),
+        m.taskCommand("bench", "\"$LITE_BIN_DIR/lite-bench\"", "Benchmark verified compiler cases"),
+        m.taskCommand("wipe", "\"$LITE_BIN_DIR/lite-wipe\"", "Wipe untracked/ignored files and re-ignite"),
+        m.taskCommand("site-build", "node site/build.ts", "Build the static LiteScript documentation site"),
+        m.taskCommand("site-serve", "node site/serve.ts", "Serve the LiteScript site locally")
+    ];
+    ws
+};
+
+pub workspace := buildWorkspace();

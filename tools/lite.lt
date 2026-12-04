@@ -1,0 +1,12 @@
+/* Lite CLI & developer tools workspace member manifest (`tools/lite.lt`). */
+
+m := import "lite/manifest";
+
+buildProject := fn(): m.ProjectConfig {
+    var mut cfg := m.defineProject("lite-tools", "0.1.1", .Tool, "src/cli.lts");
+    cfg.srcDir = "src";
+    cfg.test.dir = ".";
+    cfg
+};
+
+pub project := buildProject();

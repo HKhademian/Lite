@@ -1,0 +1,12 @@
+/* Lite compiler & verification suite workspace member manifest (`compiler/lite.lt`). */
+
+m := import "lite/manifest";
+
+buildProject := fn(): m.ProjectConfig {
+    var mut cfg := m.defineProject("lite-compiler", "0.2.0", .Tool, "../lib/lite/compiler/root.lts");
+    cfg.srcDir = ".";
+    cfg.test.dir = "tests";
+    cfg
+};
+
+pub project := buildProject();

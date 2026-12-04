@@ -1,0 +1,12 @@
+/* Lite standard library & public SDK workspace member manifest (`lib/lite.lt`). */
+
+m := import "lite/manifest";
+
+buildProject := fn(): m.ProjectConfig {
+    var mut cfg := m.defineProject("lite-stdlib", "0.2.0", .Library, "lite/project.lt");
+    cfg.srcDir = ".";
+    cfg.stdlib = m.stdlibPath(".");
+    cfg
+};
+
+pub project := buildProject();
