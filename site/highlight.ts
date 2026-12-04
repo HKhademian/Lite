@@ -187,7 +187,15 @@ function highlightCode(source: string, keywords: ReadonlySet<string>, types: Rea
     if (idStartStep > 0) {
       const j = consumeIdent(source, i + idStartStep, true);
       const word = source.slice(i, j);
-      if (keywords.has(word)) {
+      let isContextualModule = false;
+      if (highlightTags && word === 'module') {
+        let k = j;
+        while (k < n && (source[k] === ' ' || source[k] === '\t')) k += 1;
+        if (k < n && (source[k] === '{' || source[k] === '<')) {
+          isContextualModule = true;
+        }
+      }
+      if (keywords.has(word) || isContextualModule) {
         out.push(`<span class="tok-keyword">${escapeHtml(word)}</span>`);
       } else if (types.has(word)) {
         out.push(`<span class="tok-type">${escapeHtml(word)}</span>`);

@@ -56,6 +56,10 @@ test('syntax highlighter escapes HTML and marks keywords, strings, and comments'
   assert(liteHtml.includes('<span class="tok-type">Int</span>'));
   assert(liteHtml.includes('<span class="tok-string">&quot;ok&quot;</span>'));
   assert(liteHtml.includes('&lt;'));
+  const modHtml = highlightLite('pub m := module { pub x := 1; }; pub t := module<W: Int> {}; module := 2;');
+  assert(modHtml.includes('<span class="tok-keyword">pub</span> m <span class="tok-op">:=</span> <span class="tok-keyword">module</span> {'));
+  assert(modHtml.includes('<span class="tok-keyword">pub</span> t <span class="tok-op">:=</span> <span class="tok-keyword">module</span>&lt;'));
+  assert(modHtml.includes('}; module <span class="tok-op">:=</span>'));
 
   const tsHtml = highlightTs('const x: bigint = 1n;');
   assert(tsHtml.includes('<span class="tok-keyword">const</span>'));

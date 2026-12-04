@@ -17,6 +17,8 @@ emitC := import "lite/compiler/emit-c";
 emitWasm := import "lite/compiler/emit-wasm";
 lvm := import "lite/compiler/lvm";
 lsp := import "lite/compiler/lsp";
+format := import "lite/compiler/format";
+docgen := import "lite/docgen";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -261,5 +263,17 @@ compInline := lsp.completeAt(mut lspSess, appPath, compInlineSrc, 21, 112);
 cInlineFirst := findComp(compInline, "first");
 test.check("LSP completion inline sol.solverT<4, Int, sol.Mode.Fast>. includes first", cInlineFirst.found);
 test.check("LSP completion inline first shows concrete [Int; 4]: " + cInlineFirst.detail, cInlineFirst.detail.contains("[Int; 4]"));
+
+/* Formatter idempotency & docgen extraction for inline/parameterized modules + block-local imports */
+fmtInput := "pub math := module{\npub inner := module<W: Int>{\npub BITS := 2 ** W;\n};\n};\nf := fn(): Int {\nans := math.inner<4>.BITS;\n{ Int } := import \"type/int\";\nans\n};\n";
+fmtOnce := format.formatLite(fmtInput);
+fmtTwice := format.formatLite(fmtOnce);
+test.checkText("formatter idempotent on inline/parameterized modules & block-local imports", fmtOnce, fmtTwice);
+test.check("formatter spaces module {", fmtOnce.contains("pub math := module {"));
+test.check("formatter spaces module<W: Int> {", fmtOnce.contains("pub inner := module<W: Int> {"));
+docJson := docgen.extractModuleJson(solverSrc, "test", "solver", "solver.lt");
+test.check("docgen marks solverT as kind=module", docJson.contains("\"kind\":\"module\",\"name\":\"solverT\""));
+test.check("docgen extracts nested pub solverT.first", docJson.contains("\"name\":\"solverT.first\""));
+test.check("docgen hides private secretBias", not docJson.contains("secretBias"));
 
 _rmWs := fs.remove(wsDir);

@@ -210,3 +210,16 @@ test('type-owned nominals, aliases, multi-segment ops, and Self member reference
   has(rows, 4, 'make', 'entity.name.function.lite');
   has(rows, 4, 'Self', 'support.type.lite');
 });
+test('contextual inline and parameterized module declarations preserve module as a variable name', async () => {
+  const rows = await tokenize(
+    'pub math := module { pub x := 1; };\n' +
+    'pub solverT := module<W: Int, T: Type<Number>> { pub Vec := alias [T; W]; };\n' +
+    'module := 2;\n',
+  );
+  has(rows, 0, 'math', 'entity.name.type.lite');
+  has(rows, 0, 'module', 'storage.type.lite');
+  has(rows, 1, 'solverT', 'entity.name.type.lite');
+  has(rows, 1, 'module', 'storage.type.lite');
+  has(rows, 2, 'module', 'variable.other.lite');
+  lacks(rows, 2, 'module', 'storage.type.lite');
+});

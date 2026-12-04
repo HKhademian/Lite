@@ -189,26 +189,11 @@ extractAttachedDoc := fn(m: ast.ModuleAst, tokenId: Int, summaryIdx: Int): Strin
     doc
 };
 
-/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary. */
-extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
-    var moduleSummary := "";
-    var summaryIdx := -1;
-    if m.comments.length() > 0 and m.tokens.length() > 0 {
-        c0 := m.comments[0];
-        if c0.offset < m.tokens[0].offset {
-            if c0.kind == lexer.CommentKind.Block {
-                moduleSummary = cleanDocComment(c0.text);
-                summaryIdx = 0;
-            } else if c0.kind == lexer.CommentKind.Doc and m.tokens[0].text =!= "pub" {
-                moduleSummary = cleanDocComment(c0.text);
-                summaryIdx = 0;
-            }
-        }
-    }
-
+/** Recursively extracts `pub` symbol records from `declIds`, descending into inline/parameterized `module` blocks. */
+extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int>, namePrefix: String, summaryIdx: Int, namesOut: mut List<String>, jsonsOut: mut List<String>): Unit {
     tokens := m.tokens;
     tCount := tokens.length();
-    loop m.topDecls as dId {
+    loop declIds as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
@@ -219,11 +204,14 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
         if d.name == "" or d.tokenId < 0 or d.tokenId >= tCount { continue; }
 
         declLine := tokens[d.tokenId].line;
-        declName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        rawDeclName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        declName := if namePrefix =!= "" { namePrefix + "." + rawDeclName } else { rawDeclName };
         doc := extractAttachedDoc(m, d.tokenId, summaryIdx);
 
         var kind := "const";
-        if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or
+        if d.kind == ast.DeclKind.Module {
+            kind = "module";
+        } else if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or
         d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
         d.kind == ast.DeclKind.Distinct {
             kind = "type";
@@ -302,7 +290,38 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
         (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
         mut namesOut.pushBack(declName);
         mut jsonsOut.pushBack(symJson);
+
+        /* Recursively document nested `pub` members inside inline/parameterized `module` blocks */
+        if d.kind == ast.DeclKind.Module and d.childCount > 0 {
+            mut childDecls: List<Int> = [];
+            var ci := 0;
+            loop ci < d.childCount {
+                mut childDecls.pushBack(m.childIds[d.childStart + ci]);
+                ci += 1;
+            }
+            self(source, m, childDecls, declName, summaryIdx, mut namesOut, mut jsonsOut);
+        }
     }
+};
+
+/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary. */
+extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+    var moduleSummary := "";
+    var summaryIdx := -1;
+    if m.comments.length() > 0 and m.tokens.length() > 0 {
+        c0 := m.comments[0];
+        if c0.offset < m.tokens[0].offset {
+            if c0.kind == lexer.CommentKind.Block {
+                moduleSummary = cleanDocComment(c0.text);
+                summaryIdx = 0;
+            } else if c0.kind == lexer.CommentKind.Doc and m.tokens[0].text =!= "pub" {
+                moduleSummary = cleanDocComment(c0.text);
+                summaryIdx = 0;
+            }
+        }
+    }
+
+    extractDeclListFromAst(source, m, m.topDecls, "", summaryIdx, mut namesOut, mut jsonsOut);
     moduleSummary
 };
 
