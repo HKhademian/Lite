@@ -1,0 +1,159 @@
+/* Structured parent-child cancellation (`CancelScope`, `CancelToken`) with automatic `Drop` cascading. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Drop } := import "type/ops";
+coro := import "./coro";
+
+/** Handle id identifying a node in the cooperative cancellation tree (`0` = inert/empty). */
+pub ScopeId := alias Int;
+
+pub SCOPE_ID_NONE: ScopeId = 0;
+
+CancelNode := record {
+    cancelled: Bool;
+    parentId: ScopeId;
+    children: List<ScopeId>;
+    wakers: List<coro.Waker>;
+};
+
+var mut cancelNodes: List<CancelNode> = [];
+var mut cancelInited := false;
+
+ensureCancelTable := fn(): Unit {
+    if not cancelInited {
+        cancelInited = true;
+        emptyKids: List<ScopeId> = [];
+        emptyWakers: List<coro.Waker> = [];
+        mut cancelNodes.pushBack(CancelNode {
+            cancelled = false,
+            parentId = SCOPE_ID_NONE,
+            children = emptyKids,
+            wakers = emptyWakers
+        });
+    }
+};
+
+cancelSubtreeById := fn(rootId: ScopeId): Unit {
+    if rootId <= 0 or rootId >= cancelNodes.length() { return; }
+    mut stack: List<ScopeId> = [rootId];
+    loop stack.length() > 0 {
+        curId := mut stack.popBack();
+        if curId <= 0 or curId >= cancelNodes.length() { continue; }
+        var node := cancelNodes[curId];
+        if node.cancelled { continue; }
+        node.cancelled = true;
+        wakersCopy := node.wakers;
+        kidsCopy := node.children;
+        emptyWakers: List<coro.Waker> = [];
+        node.wakers = emptyWakers;
+        mut cancelNodes.setAt(curId, node);
+        loop wakersCopy as w {
+            _w := w.wake();
+        }
+        loop kidsCopy as kidId {
+            mut stack.pushBack(kidId);
+        }
+    }
+};
+
+/** Lightweight copyable read-only cancellation observer (O(1) `isCancelled()`, safe to capture by value). */
+pub CancelToken := record {
+    scopeId: ScopeId;
+};
+
+/** Inert token that is never cancelled (zero-initialization safe). */
+pub CancelToken.none := fn(): Self {
+    Self { scopeId = SCOPE_ID_NONE }
+};
+
+/** Returns `true` if this token's owning scope or any ancestor scope has been cancelled. */
+pub CancelToken.isCancelled := fn(t: Self): Bool {
+    if t.scopeId <= 0 or t.scopeId >= cancelNodes.length() { return false; }
+    cancelNodes[t.scopeId].cancelled
+};
+
+/** Registers `waker` to be woken when this token is cancelled (wakes immediately if already cancelled). */
+pub CancelToken.onCancel := fn(t: Self, waker: coro.Waker): Unit {
+    if t.scopeId <= 0 or t.scopeId >= cancelNodes.length() { return; }
+    var mut node := cancelNodes[t.scopeId];
+    if node.cancelled {
+        _w := waker.wake();
+        return;
+    }
+    mut node.wakers.pushBack(waker);
+    mut cancelNodes.setAt(t.scopeId, node);
+};
+
+/** Structured cancellation owner; automatically cascades `cancel()` to descendants on `Drop`. */
+pub CancelScope := record {
+    scopeId: ScopeId;
+};
+
+/** Creates a fresh root `CancelScope`. */
+pub CancelScope.create := fn(): Self {
+    ensureCancelTable();
+    emptyKids: List<ScopeId> = [];
+    emptyWakers: List<coro.Waker> = [];
+    id := cancelNodes.length();
+    mut cancelNodes.pushBack(CancelNode {
+        cancelled = false,
+        parentId = SCOPE_ID_NONE,
+        children = emptyKids,
+        wakers = emptyWakers
+    });
+    Self { scopeId = id }
+};
+
+/** Creates a child `CancelScope` linked to `parent`. If `parent` is already cancelled, the child starts cancelled. */
+pub CancelScope.child := fn(parent: Self): Self {
+    ensureCancelTable();
+    parentCancelled := parent.isCancelled();
+    emptyKids: List<ScopeId> = [];
+    emptyWakers: List<coro.Waker> = [];
+    id := cancelNodes.length();
+    mut cancelNodes.pushBack(CancelNode {
+        cancelled = parentCancelled,
+        parentId = parent.scopeId,
+        children = emptyKids,
+        wakers = emptyWakers
+    });
+    if parent.scopeId > 0 and parent.scopeId < cancelNodes.length() {
+        var mut pNode := cancelNodes[parent.scopeId];
+        mut pNode.children.pushBack(id);
+        mut cancelNodes.setAt(parent.scopeId, pNode);
+    }
+    Self { scopeId = id }
+};
+
+/** Returns a lightweight copyable `CancelToken` observing `s`. */
+pub CancelScope.token := fn(s: Self): CancelToken {
+    CancelToken { scopeId = s.scopeId }
+};
+
+/** True if `s` or any ancestor scope has been cancelled. */
+pub CancelScope.isCancelled := fn(s: Self): Bool {
+    if s.scopeId <= 0 or s.scopeId >= cancelNodes.length() { return false; }
+    cancelNodes[s.scopeId].cancelled
+};
+
+/** Cancels `s` and cascades cancellation to all descendant scopes, waking registered waiters. */
+pub CancelScope.cancel := fn(s: Self): Unit {
+    cancelSubtreeById(s.scopeId);
+};
+
+/** Disarms automatic `Drop` cancellation on this handle without cancelling the underlying scope. */
+pub CancelScope.disarm := fn(s: mut Self): Unit {
+    s.scopeId = SCOPE_ID_NONE;
+};
+
+pub impl CancelScope as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.scopeId > 0 {
+            cancelSubtreeById(self.scopeId);
+            self.scopeId = SCOPE_ID_NONE;
+        }
+    };
+};
