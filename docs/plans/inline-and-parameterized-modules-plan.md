@@ -1,6 +1,6 @@
 # Lite Inline Modules, Parameterized Modules, and Unified Block-Scoped Imports Plan
 
-Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queued Next after `Gate V5`)**. This document specifies the concrete execution plan (**`Stages M0–M5`**, **`Steps M0.1–M5.2`**, **`Gates M0–M5`**) for unifying Lite's compile-time module model across file imports, re-bindings/destructuring, parallel block-local `import`s, inline `module { ... }` blocks, and zero-cost parameterized `module<...> { ... }` templates.
+Status: **Completed (`Plan 6`, `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5`; `V2+` module functors deferred)**. This document specifies the concrete execution plan (**`Stages M0–M5`**, **`Steps M0.1–M5.2`**, **`Gates M0–M5`**) for unifying Lite's compile-time module model across file imports, re-bindings/destructuring, parallel block-local `import`s, inline `module { ... }` blocks, and zero-cost parameterized `module<...> { ... }` templates.
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**

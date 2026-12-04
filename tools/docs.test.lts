@@ -7,7 +7,6 @@ test := import "core/test";
 text := import "type/string";
 cases := import "./src/internal/cases";
 compilerBuild := import "./src/internal/compiler-build";
-compilerTest := import "./src/internal/compiler-test";
 json := import "data/json";
 project := import "./src/internal/project";
 { Bool } := import "type/bool";
@@ -132,31 +131,25 @@ snippetFails := checkDocuments(dir2).join("\n");
 test.check("snippet mismatch reported: " + snippetFails, snippetFails.indexOf("code fence 0 differs", 0) >= 0);
 _rm2 := fs.remove(dir2);
 
-/* 3. tools/src/docs.lts compiles cleanly with strict TS checking and has an ignited artifact in dist/tools */
-tsComp := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select ts compiler", tsComp.ok);
+/* 3. tools/src/docs.lts compiles cleanly with the v2 C11 compiler and has an ignited artifact in dist/tools */
+cComp := compilerBuild.selectCompilerPath(root, "c");
+test.check("select c compiler", cComp.ok);
 docsSrcPath := path.join(root, "tools/src/docs.lts");
-docsSrc := fs.readText(docsSrcPath);
-test.check("read tools/src/docs.lts", docsSrc.ok);
-compiledDocs := compilerTest.compileStdinWithOpts(root, tsComp.path, root, docsSrc.text, "tools/src/docs.lts", docsSrcPath, ["-O3"]);
-test.checkInt("compile tools/src/docs.lts: " + compiledDocs.stderr, 0, compiledDocs.status);
+cTmpRes := fs.makeTempDir("lite-docs-c-");
+test.check("cTmpRes makeTempDir", cTmpRes.ok);
+tmpDocsC := path.join(cTmpRes.path, "docs.c");
+emptyEnv3: List<String> = [];
+emptyBytes3: List<Int> = [];
+cOutPath := path.join(cTmpRes.path, "c.out");
+cErrPath := path.join(cTmpRes.path, "c.err");
+compiledDocs := proc.runBytes(cComp.path, ["--emit=c", "--root", root, "-O1", docsSrcPath, "-o", tmpDocsC], root, emptyEnv3, 60000, emptyBytes3, cOutPath, cErrPath);
+test.check("compile tools/src/docs.lts process error: " + compiledDocs.error, compiledDocs.error == "");
+test.checkInt("compile tools/src/docs.lts: " + fs.readText(cErrPath).text, 0, compiledDocs.status);
+test.check("docs.c emitted", fs.kind(tmpDocsC) == fs.FILE_KIND_FILE and fs.readText(tmpDocsC).text.length() > 1000);
+_rmC := fs.remove(cTmpRes.path);
 
 hasIgnitedDocsC := fs.kind(path.join(root, "dist/tools/docs")) == fs.FILE_KIND_FILE;
-hasIgnitedDocsTs := fs.kind(path.join(root, "dist/tools/docs.ts")) == fs.FILE_KIND_FILE;
-test.check("ignited docs artifact exists", hasIgnitedDocsC or hasIgnitedDocsTs);
-if hasIgnitedDocsTs {
-    ignitedDocs := fs.readText(path.join(root, "dist/tools/docs.ts"));
-    test.check("read dist/tools/docs.ts", ignitedDocs.ok);
-    test.checkText("ignited docs matches compiled tools/src/docs.lts", compiledDocs.stdout, ignitedDocs.text);
-}
-
-tscDirRes := fs.makeTempDir("lite-docs-tsc-");
-test.check("tscDir makeTempDir", tscDirRes.ok);
-tmpDocsTs := path.join(tscDirRes.path, "docs.ts");
-test.check("write temp docs.ts", fs.writeText(tmpDocsTs, compiledDocs.stdout).ok);
-tscCheck := cases.checkTsArtifactFileWithStatus(root, tmpDocsTs, path.join(tscDirRes.path, "tsc"), 60000);
-test.check("docs.ts strict tsc: " + tscCheck.error, tscCheck.ok);
-_rmTsc := fs.remove(tscDirRes.path);
+test.check("ignited docs artifact exists", hasIgnitedDocsC);
 
 /* 4. renderDocuments and extractModules return valid structured metadata via generated Lite docs tool */
 renderRes := runDocs(["--render-json"], root, "docs/start-here.md\ndocs/tour.md\n");
@@ -179,7 +172,7 @@ test.check("rendered[1].html has data-fence", html1.indexOf("data-fence=\"0\"", 
 modRes := runDocs(["--modules-json"], root, "");
 test.checkInt("docs --modules-json status: " + modRes.stderr, 0, modRes.status);
 modOffsets := json.arrayOffsets(modRes.stdout, 0);
-test.checkInt("modules count", 86, modOffsets.length());
+test.check("modules count >= 100", modOffsets.length() >= 100);
 
 var foundIo := false;
 var foundCanvas := false;

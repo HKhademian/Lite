@@ -688,7 +688,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     afterOpt := corpus.readToolOption(args, "after");
     outOpt := corpus.readToolOption(args, "out");
 
-    meta := corpus.readCompilerMeta(rootDir, "ts");
+    meta := corpus.readCompilerMeta(rootDir, "c");
     if not meta.ok {
         io.errorLine(meta.error);
         return 1;

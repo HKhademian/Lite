@@ -1,12 +1,10 @@
-/** Standalone source-check command (`lite check`); compiles directly via generated TS compiler and strict-typechecks emitted TS. */
+/** Standalone source-check command (`lite check`); checks via the self-hosted v2 frontend (`LiteCheck` / `LiteMIR`). */
 
 io := import "core/io";
 fs := import "core/file";
 proc := import "core/process";
 path := import "core/path";
 project := import "./internal/project";
-compilerBuild := import "./internal/compiler-build";
-cases := import "./internal/cases";
 lexer := import "lite/compiler/lexer";
 parser := import "lite/compiler/parser";
 check := import "lite/compiler/check";
@@ -75,7 +73,6 @@ parseRenameSpec := fn(raw: String): (ok: Bool, line: Int, column: Int, newName: 
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "checker", "check");
     mut args: List<String> = rawArgs;
-    mut builtinOpts: List<String> = [];
     mut positional: List<String> = [];
     var queryMode := "";
     var queryLine := 0;
@@ -179,7 +176,7 @@ run := fn(rawArgs: List<String>): Unit {
             frontendMode = arg.slice(11, arg.length());
         } else if arg == "--complete" or arg == "--definition" or arg == "--hover" {
             if args.length() == 0 or args[0] == "--" {
-                io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL|--hover LINE:COL] [--stdin] [--builtin-mode SPEC]... file.lts");
+                io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL|--hover LINE:COL] [--stdin] file.lts");
                 io.exit(2);
             }
             parsedLc := parseQueryLineCol(mut args.popFront());
@@ -226,15 +223,6 @@ run := fn(rawArgs: List<String>): Unit {
             queryLine = rnSpec.line;
             queryCol = rnSpec.column;
             renameNewName = rnSpec.newName;
-        } else if arg == "--builtin-mode" or arg == "--builtin-replace" or arg == "--default-int" or arg == "--default-float" {
-            if args.length() == 0 or args[0] == "--" {
-                io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC] [--builtin-replace SPEC]... file.lts");
-                io.exit(2);
-            }
-            (mut builtinOpts).pushBack(arg);
-            mut builtinOpts.pushBack(mut args.popFront());
-        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
-            mut builtinOpts.pushBack(arg);
         } else {
             mut positional.pushBack(arg);
         }
@@ -262,11 +250,11 @@ run := fn(rawArgs: List<String>): Unit {
             }
             io.exit(0);
         }
-        io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... [file.lts]");
+        io.errorLine("Usage: ./bin/lite check [file.lts]");
         io.exit(2);
     }
     if positional.length() > 1 and evalExpr == "" {
-        io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... [file.lts]");
+        io.errorLine("Usage: ./bin/lite check [file.lts]");
         io.exit(2);
     }
 
@@ -284,8 +272,12 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(1);
     }
 
-    if frontendMode =!= "v1" and frontendMode =!= "v2" {
-        io.errorLine("lite check: unsupported frontend \"" + frontendMode + "\" (expected v1 or v2)");
+    if frontendMode == "v1" {
+        io.errorLine("lite check: frontend v1 has been retired in Lite v2; use v2");
+        io.exit(2);
+    }
+    if frontendMode =!= "v2" {
+        io.errorLine("lite check: unsupported frontend \"" + frontendMode + "\" (expected v2)");
         io.exit(2);
     }
 
@@ -540,55 +532,6 @@ run := fn(rawArgs: List<String>): Unit {
         };
         io.outputLine(outJson);
         io.exit(0);
-    }
-
-    tmpRes := fs.makeTempDir("lite-check-");
-    if not tmpRes.ok {
-        io.errorLine("lite check: " + tmpRes.error);
-        io.exit(1);
-    }
-    work := tmpRes.path;
-
-    sel := compilerBuild.selectCompilerPath(root, "ts");
-    if not sel.ok {
-        _rm := fs.remove(work);
-        io.errorLine("lite check: " + sel.error);
-        io.exit(1);
-    }
-    mut compArgs: List<String> = [sel.path];
-    loop builtinOpts as opt {
-        mut compArgs.pushBack(opt);
-    }
-    (mut compArgs).pushBack(target);
-    outTsPath := path.join(work, "artifact.ts");
-    errPath := path.join(work, "compile.stderr");
-    emptyBytes: List<Int> = [];
-    emptyEnv: List<String> = [];
-
-    compiled := proc.runBytes(project.nodeExecPath(), compArgs, "", emptyEnv, 0, emptyBytes, outTsPath, errPath);
-    if compiled.error =!= "" {
-        _rm := fs.remove(work);
-        io.errorLine(target + ": " + compiled.error);
-        io.exit(1);
-    }
-    if compiled.status =!= 0 {
-        errRead := fs.readText(errPath);
-        errBytes := fs.readBytes(errPath);
-        _rm := fs.remove(work);
-        if errRead.ok {
-            project.errorText(errRead.text);
-        } else {
-            io.errorLine(target + ": compilation failed (" + errBytes.length().toText() + " stderr bytes)");
-        }
-        io.exit(1);
-    }
-
-    checked := cases.checkTsArtifactFile(root, outTsPath, path.join(work, "tsc"));
-    _rm := fs.remove(work);
-    if not checked.ok {
-        io.errorLine(target + ": generated TS failed strict checking");
-        project.errorText(checked.error);
-        io.exit(1);
     }
 };
 

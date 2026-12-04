@@ -405,22 +405,18 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
     compArgs: List<String> = [path.join(extracted, "bin/lite-compile"), "igniter/tests/compiler/001-001-report-int-42.lts"];
     emitted := runChecked(work, project.nodeExecPath(), compArgs, extracted, "");
-    helloPath := path.join(work, "hello.ts");
-    wrHello := fs.writeText(helloPath, emitted);
+    helloC := path.join(work, "hello.c");
+    wrHello := fs.writeText(helloC, emitted);
     if not wrHello.ok { failRelease(work, wrHello.error); }
 
-    helloRunner := path.join(work, "run-hello.ts");
-    wrHelloRunner := fs.writeText(
-    helloRunner,
-    "import { writeSync } from 'node:fs';\n" +
-    "import { main } from './hello.ts';\n" +
-    "const out = main((text: string): void => { writeSync(1, text); });\n" +
-    "if (typeof out === 'string' && out.length > 0) writeSync(1, out);\n"
-    );
-    if not wrHelloRunner.ok { failRelease(work, wrHelloRunner.error); }
+    helloBin := path.join(work, "hello-bin");
+    ccEnv := proc.envGet("CC");
+    ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    ccArgs: List<String> = ["-std=c11", "-O1", helloC, "-o", helloBin];
+    _ccOut := runChecked(work, ccBin, ccArgs, work, "");
 
-    entryArgs: List<String> = [helloRunner];
-    helloOut := runChecked(work, project.nodeExecPath(), entryArgs, extracted, "");
+    emptyArgs: List<String> = [];
+    helloOut := runChecked(work, helloBin, emptyArgs, extracted, "");
     if helloOut =!= "42\n" {
         failRelease(work, "extracted compiler roundtrip produced unexpected output: " + helloOut);
     }

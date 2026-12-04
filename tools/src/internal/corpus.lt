@@ -110,7 +110,7 @@ pub repoRevision := fn(rootDir: String): (found: Bool, rev: String) {
     (found = true, rev = headRes.stdout.trim())
 };
 
-/** Builds or selects `target` (`"ts"` or `"c"`) compiler natively and returns its metadata. */
+/** Builds or selects `target` (`"c"` or `"wasm"`) compiler natively and returns its metadata. */
 pub readCompilerMeta := fn(rootDir: String, target: String): (
 ok: Bool, artifactPath: String, sourceSha256: String, artifactSha256: String, builderSha256: String, rawJson: String, error: String
 ) {
@@ -144,12 +144,12 @@ pub checkStrictSingle := fn(rootDir: String, artifactPath: String): (ok: Bool, e
     (ok = true, elapsedMs = elapsedMs, error = "")
 };
 
-/** Resolves selected TS compiler metadata and optional explicit `--artifact` overrides. */
+/** Resolves selected C11 compiler metadata and optional explicit `--artifact` overrides. */
 pub checkSeedArtifact := fn(rootDir: String, hasArtifact: Bool, optArtifact: String): (
 ok: Bool, chosenPath: String, artifactSha256: String, sourceSha256: String,
 selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: Int, error: String
 ) {
-    meta := readCompilerMeta(rootDir, "ts");
+    meta := readCompilerMeta(rootDir, "c");
     if not meta.ok {
         return (ok = false, chosenPath = "", artifactSha256 = "", sourceSha256 = "", selectedCompilerSha256 = "", selectedBuilderSha256 = "", totalDepBytes = 0, error = meta.error);
     }
@@ -229,19 +229,19 @@ indentTwoSpaces := fn(raw: String): String {
     lines.join("\n  ")
 };
 
-/** Executes `compiler/scripts/build.ts` natively and prints `{ ts, c }` JSON metadata. */
+/** Executes `lite-compiler-build` natively and prints `{ c, wasm }` JSON metadata. */
 pub runCompilerBuildCommand := fn(rootDir: String): Int {
-    tsRes := compilerBuild.buildCompiler(rootDir, "ts");
-    if not tsRes.ok {
-        io.errorLine("compiler build: " + tsRes.error);
-        return 1;
-    }
     cRes := compilerBuild.buildCompiler(rootDir, "c");
     if not cRes.ok {
         io.errorLine("compiler build: " + cRes.error);
         return 1;
     }
-    io.outputLine("{\n  \"ts\": " + indentTwoSpaces(tsRes.jsonText) + ",\n  \"c\": " + indentTwoSpaces(cRes.jsonText) + "\n}");
+    wRes := compilerBuild.buildCompiler(rootDir, "wasm");
+    if not wRes.ok {
+        io.errorLine("compiler build: " + wRes.error);
+        return 1;
+    }
+    io.outputLine("{\n  \"c\": " + indentTwoSpaces(cRes.jsonText) + ",\n  \"wasm\": " + indentTwoSpaces(wRes.jsonText) + "\n}");
     0
 };
 
@@ -759,13 +759,13 @@ pub runCorpusParityCommand := fn(rootDir: String, args: List<String>): Int {
         return 1;
     }
     targetOpt := readToolOption(args, "target");
-    target := if targetOpt.found { targetOpt.value } else { "ts" };
-    if target =!= "ts" and target =!= "c" {
-        io.errorLine("--target must be ts or c");
+    target := if targetOpt.found { targetOpt.value } else { "c" };
+    if target == "ts" {
+        io.errorLine("corpus-parity: TypeScript target has been retired in Lite v2; use --target c or wasm");
         return 1;
     }
-    if target =!= "ts" {
-        io.errorLine("C corpus execution is deferred");
+    if target =!= "c" and target =!= "wasm" {
+        io.errorLine("--target must be c or wasm");
         return 1;
     }
 

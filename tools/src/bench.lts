@@ -63,17 +63,17 @@ computeToolingHash := fn(rootDir: String): String {
 
 readCompilerJson := fn(rootDir: String): (ok: Bool, jsonText: String, error: String) {
     emptyEnv: List<String> = [];
-    args: List<String> = [path.join(rootDir, "compiler/scripts/build.ts")];
+    args: List<String> = [path.join(rootDir, "bin/lite-compiler-build")];
     built := proc.run(project.nodeExecPath(), args, rootDir, emptyEnv, true, "");
     if built.error =!= "" { return (ok = false, jsonText = "", error = built.error); }
     if built.status =!= 0 { return (ok = false, jsonText = "", error = built.stdout + built.stderr); }
-    tsField := json.findField(built.stdout, 0, "ts");
-    if not tsField.found { return (ok = false, jsonText = "", error = "missing ts compiler metadata"); }
-    srcHash := json.readFieldString(built.stdout, tsField.valuePos, "sourceSha256");
-    artHash := json.readFieldString(built.stdout, tsField.valuePos, "artifactSha256");
-    bldHash := json.readFieldString(built.stdout, tsField.valuePos, "builderSha256");
+    cField := json.findField(built.stdout, 0, "c");
+    if not cField.found { return (ok = false, jsonText = "", error = "missing c compiler metadata"); }
+    srcHash := json.readFieldString(built.stdout, cField.valuePos, "sourceSha256");
+    artHash := json.readFieldString(built.stdout, cField.valuePos, "artifactSha256");
+    bldHash := json.readFieldString(built.stdout, cField.valuePos, "builderSha256");
     if not srcHash.found or not artHash.found or not bldHash.found {
-        return (ok = false, jsonText = "", error = "incomplete ts compiler digest metadata");
+        return (ok = false, jsonText = "", error = "incomplete c compiler digest metadata");
     }
     body := "{\"source\":" + json.quoteString(srcHash.value)
     + ",\"artifact\":" + json.quoteString(artHash.value)

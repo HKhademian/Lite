@@ -10,7 +10,6 @@ json := import "data/json";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidate: String): String {
     n := identities.length();

@@ -1,4 +1,4 @@
-# Lite compiler (Phases 1–18, dual-target TS + C11)
+# Lite compiler (v2 self-hosted: C11, Direct `.wasm`, and LiteVM)
 
 > **v2 Compiler Internals:** For the current self-hosted v2 compiler pipeline (`lib/lite/compiler/`), see the [Compiler Internals & Pipeline Overview](lite://doc/compiler/internals) and stage guides: [LiteToken](lite://doc/compiler/internals/lite-token), [LiteAST](lite://doc/compiler/internals/lite-ast), [LiteDecl](lite://doc/compiler/internals/lite-decl), [LiteCheck](lite://doc/compiler/internals/lite-check), [LiteMIR](lite://doc/compiler/internals/lite-mir), and [Backends](lite://doc/compiler/internals/backends).
 
@@ -19,12 +19,13 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 | 8 | [Zero-Magic Stdlib, Unified Generics, Transitive Interfaces & Declarative `#extern` Plan](lite://repo/docs/plans/zero-magic-stdlib-and-interfaces-plan.md) | `Stages Z0–Z8` (`Z0.1–Z8.3`) | Completed (via [Waves 1–7](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md)) |
 | 9 | [Zero-Exception `lib/internal/`-Only `#intrinsic` Architecture Plan](lite://repo/docs/plans/internal-only-intrinsics-plan.md) | `Stages I0–I7` (`I0.1–I7.3`) | Completed (via [Waves 1–7](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md)) |
 | 8+9 | [Combined Delivery Roadmap: Zero-Magic Stdlib & `lib/internal/`-Only `#intrinsic`s](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md) | `Waves 1–7` (`Z0–Z8` ↔ `I0–I7`) | Completed |
+| 10 | [Orphan Recovery, Encapsulation, `record #overlap`, Pure-Lite Containers & Language Completion Plan](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) | `Stages O0–O8` (`O0.1–O8.3`) | Active (`O0–O7`; `O8` owner-gated) |
 
-This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
+The self-hosted Lite v2 compiler lives in [`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts) and targets **native C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`** (+ `--emit wat`), and **Portable LiteVM** (`.ltbc` bytecode), backed by tracked bootstrap seeds in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`compiler.c` and `compiler.wasm`). The legacy v1 TypeScript target (`emit-ts` / `lite-compile-ts`) has been retired.
 
-Public `./bin/lite run` compiles to a temporary artifact and executes it through `entry.ts` (or a native binary when `--target c` is selected); `./bin/lite build` builds a native binary or standalone HTML5 app; `./bin/lite-compile-c` emits standalone C11; and `./bin/lite-compile-ts` emits TypeScript. Every language feature, stdlib builtin, verification case, sample, and showcase supports **both `ts` and `c`** and passes both targets in `./bin/lite verify` and `./bin/lite test`.
+Public `./bin/lite run` compiles to native C11 (or runs via `--target lvm`); `./bin/lite build` builds a native binary, WebAssembly module (`--platform wasm|wasi`), or standalone HTML5 app (`--platform web`); and `./bin/lite compile` routes to `lite-compile-c`, `lite-compile-wasm`, or `lite-compile-lvm`.
 
-The handwritten T00 compiler and numbered generated compiler chain are retired (see [bootstrap guide](lite://doc/compiler/bootstrap-readme)). Across **Phases 1–18**, the shipped compiler now supports the full core language and native runtime stack across both TS and C11:
+Across **Phases 1–18** and **Plans 1–9**, the shipped v2 compiler supports the core language and runtime stack across C11, Direct `.wasm`, and LiteVM:
 
 - **Tier-0 values & full numeric ladder:** Inline `[T; N]` (including bit-packed `Bool` and `Int1..4`/`UnsignedInt1..4`), `SignedInt1`..`SignedInt64`/`SignedInt` (`Int1`..`Int64`/`Int`), `UnsignedInt1`..`UnsignedInt64`/`UnsignedInt` (`Nibble`/`Byte`), `Float8`/`Float16`/`Float32`/`Float64`/`Float`, `distinct #host` host-declared built-in types (`lib/type/*`), wrapping arithmetic (`+%`, `-%`, `*%`), bitwise operators, 16-byte immutable SSO/external/jumbo `String`s, compact 16 B `List<T>` and 24 B `Map<K, V>`/`Set<T>`, `TextBuilder`, and deterministic ownership/ARC drop cleanup.
 - **Borrowed slices & zero-overhead layout:** Non-escaping `Slice<T>` (over lists, byte-aligned & bit-packed arrays, and `String.bytes()`), disjoint `mut s.splitAt(mid)`, `.toList()`, `Option<T>` with niche packing (including float qNaN niches and `@no_niche`), `@packed`/`@align(N)`, `Simd<T, N>`/`SimdNative<T>`, `SoA<R>`, `Rc<T>`, `VmArena`, and `SlotPool`.
@@ -62,39 +63,14 @@ For the shipped LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM e
 [Portable LiteVM & Freestanding Embedding](lite://doc/portable-vm-and-embedding), and
 [Benchmarks](lite://doc/benchmarks).
 
-## Builtin declaration markers
+## `#intrinsic`, `#protected`, and `#extern` declaration boundaries
 
-Place `#host` after a top-level function or type operation's complete
-signature. A function with a Lite body follows ordinary checking and
-evaluation. The bodyless `#host;` form requires a matching binding in a
-verified host module.
+Compiler-primitive declarations use `#intrinsic` (and compiler-invoked `#intrinsic #protected` lifecycle/coroutine contracts) strictly inside [`lib/internal/`](lite://repo/lib/internal) — the legacy `#host` attribute has been retired. Public stdlib types in [`lib/type/`](lite://repo/lib/type) wrap or re-export those primitives cleanly, while host/runtime bindings in [`lib/core/`](lite://repo/lib/core), [`lib/ds/`](lite://repo/lib/ds), and [`lib/gfx/`](lite://repo/lib/gfx) use declarative `#extern("lite_host", "...")`.
 
-For a record, enum, or interface, place the marker after the type parameters
-and any enum backing type, before the body. A distinct type places it before
-its representation, as in `distinct<T: Type> #host T`. An inline conformance
-places it before the block, as in `impl T as I #host { … }`. That marker
-belongs to the conformance. Bodyless `distinct #host;` and `impl T as I #host;`
-retain their existing binding checks. The marker takes no arguments and can
-appear once per declaration.
-
-The compiler records marker status on the original declaration, which
-remains the same through a selective rename or re-export. The legacy soft
-builtin adapter checks the marker before matching a public declaration's
-ABI. Direct numeric methods still use the resolved numeric kind, including
-on literals in projects with an empty preload. The
-[builtin inventory](lite://repo/docs/reports/compiler/type-owned-declarations-baseline.md) records the
-dispatch paths that still need to move to explicit declaration selection.
-
-The [type-library cycle pilot](lite://repo/docs/reports/compiler/type-library-cycle-pilot.md)
-records the Scalar dependency cut. The
-[associated-type usage audit](lite://repo/docs/reports/compiler/associated-type-usage.md)
-compares conformance projections with explicit generic interfaces.
-
-Selective imports introduce local transparent type bindings. An operation
-or property attached through one of these bindings is scoped to the
-extension's module. The selected `SimdNative` binding currently supplies
-its one type parameter before resolving the canonical owner. The host-type
-metadata migration will supply the parameter list from the declaration.
+For the shipped compiler internals, LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM embedding, and verified benchmarks, see
+[LiteMIR & LiteCode](lite://doc/litemir-and-litecode),
+[Portable LiteVM & Freestanding Embedding](lite://doc/portable-vm-and-embedding), and
+[Benchmarks](lite://doc/benchmarks).
 
 ## Bootstrap source subset
 

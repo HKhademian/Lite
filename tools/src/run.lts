@@ -91,12 +91,6 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg.startsWith("--target=") {
             targetRaw = arg.slice(9, arg.length());
             targetSet = true;
-        } else if arg == "--builtin-mode" or arg == "--builtin-replace" or arg == "--default-int" or arg == "--default-float" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
-            (mut compileOpts).pushBack(arg);
-            mut compileOpts.pushBack(mut args.popFront());
-        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
-            mut compileOpts.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
@@ -173,10 +167,9 @@ run := fn(rawArgs: List<String>): Unit {
         startFullscreen = playFullscreen,
         capturePath = playCapture
     };
-    runTarget := if targetRaw == "c" { runner.RunTarget.C } else { runner.RunTarget.Ts };
     opts := runner.RunOptions {
         =scriptPath,
-        target = runTarget,
+        target = runner.RunTarget.C,
         =compileOpts,
         =sanitize,
         =debugPreset,

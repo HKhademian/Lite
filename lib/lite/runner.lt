@@ -1,4 +1,4 @@
-/* Reusable Lite script runner library supporting TS and C targets plus interactive canvas play wrappers. */
+/* Reusable Lite script runner library supporting C, WASM, WASI, and LiteVM targets plus interactive canvas play wrappers. */
 
 fs := import "core/file";
 path := import "core/path";
@@ -13,8 +13,8 @@ eval := import "./eval";
 { String } := import "type/string";
 { List } := import "type/list";
 
-/** Execution target backend for `runScript` (`Ts` or `C`). */
-pub RunTarget := enum { Ts; C; };
+/** Execution target backend for `runScript` (`C`, `Wasm`, `Wasi`, or `Lvm`). */
+pub RunTarget := enum { C; Wasm; Wasi; Lvm; };
 
 /** Options for interactive `--play` surface wrapping when running canvas scripts. */
 pub PlayOptions := record {
@@ -454,9 +454,6 @@ pub runScript := fn(opts: RunOptions): RunResult {
     }
     if fs.kind(opts.scriptPath) =!= fs.FILE_KIND_FILE {
         return failRun(2, "lite run: cannot read " + opts.scriptPath, "");
-    }
-    if opts.target == RunTarget.Ts {
-        return failRun(2, "lite run: TypeScript target has been retired in Lite v2; use RunTarget.C", "");
     }
 
     root := toolHost.resolveToolchainHome();

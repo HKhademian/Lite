@@ -427,7 +427,7 @@ sourceHashField: String, hasAppend: Bool, appendText: String, text: String, erro
         }
         mut seenTargets: List<String> = [];
         loop targetItems as t {
-            if t =!= "ts" and t =!= "c" {
+            if t =!= "ts" and t =!= "c" and t =!= "wasm" and t =!= "lvm" {
                 return failManifestText(label + ".targets: unknown target " + t);
             }
             if seenTargets.contains(t) {
@@ -625,12 +625,12 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
 
 resolveCompilerBuild := fn(rootDir: String): (ok: Bool, compilerPath: String, seedArtifact: String, metaJson: String, error: String) {
     seedRead := fs.readText(path.join(rootDir, "bootstrap/seed.ts"));
-    var seedArtifact := "compiler.ts";
+    var seedArtifact := "compiler.c";
     if seedRead.ok {
         artRes := json.readFieldString(seedRead.text, seedRead.text.indexOf("{", 0), "artifact");
         if artRes.found and artRes.ok { seedArtifact = artRes.value; }
     }
-    built := compilerBuild.buildCompiler(rootDir, "ts");
+    built := compilerBuild.buildCompiler(rootDir, "c");
     if not built.ok {
         return (ok = false, compilerPath = "", seedArtifact = seedArtifact, metaJson = "", error = built.error);
     }
@@ -1025,7 +1025,7 @@ caseCacheKey := fn(runtimeHash: String, manifestId: String, kind: String, source
         "\"stderr\":" + srcText.slice(ep.start, ep.end) + ","
     } else { "" };
     payload := "{" + stdinPart + argsPart + stdoutPart + stderrPart + "\"exitCode\":" + exitCode.toText() + "}";
-    crypto.sha256Text(runtimeHash + "ts" + manifestId + kind + sourceHash + appendText + payload)
+    crypto.sha256Text(runtimeHash + "c-v2" + manifestId + kind + sourceHash + appendText + payload)
 };
 
 formatStringArrayJson := fn(items: List<String>, indent: String): String {
@@ -1161,18 +1161,17 @@ describeBytes := fn(bytes: List<Int>): String {
 };
 
 compileManifestArtifactOpt := fn(
-rootDir: String, compilerPath: String, workDir: String,
+rootDir: String, compilerPath: String, ccBin: String, workDir: String,
 sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
 ): (ok: Bool, artifactPath: String, compileNs: Int, emittedBytes: Int, error: String) {
-    displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
     absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     lvText := optLevel.toText();
-    outTsPath := path.join(workDir, "artifact-O" + lvText + ".ts");
+    outCPath := path.join(workDir, "artifact-O" + lvText + ".c");
     errPath := path.join(workDir, "compile-O" + lvText + ".stderr");
     emptyEnv: List<String> = [];
-    compArgs: List<String> = [compilerPath, "--stdin", "--name", displayName, "--root", absRootPath, "-O" + lvText];
+    compArgs: List<String> = ["--emit=c", "--stdin", "--name", absRootPath, "--root", rootDir, "-O" + lvText];
     startNs := time.monotonicNs();
-    compiled := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outTsPath, errPath);
+    compiled := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outCPath, errPath);
     elapsedNs := time.monotonicNs() - startNs;
     if compiled.error =!= "" {
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = 0, error = compiled.error);
@@ -1182,8 +1181,22 @@ sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
         diag := if errRead.ok { errRead.text.trim() } else { "compilation error" };
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = 0, error = "compiler -O" + lvText + " exited " + compiled.status.toText() + ": " + diag);
     }
-    emittedBytes := fs.readBytes(outTsPath).length();
-    (ok = true, artifactPath = outTsPath, compileNs = elapsedNs, emittedBytes = emittedBytes, error = "")
+    emittedBytes := fs.readBytes(outCPath).length();
+    outBinPath := path.join(workDir, "program-O" + lvText);
+    ccOutPath := path.join(workDir, "cc-O" + lvText + ".stdout");
+    ccErrPath := path.join(workDir, "cc-O" + lvText + ".stderr");
+    emptyBytes: List<Int> = [];
+    ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O" + lvText, outCPath, "-o", outBinPath];
+    ccRes := proc.runBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
+    if ccRes.error =!= "" {
+        return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = emittedBytes, error = ccRes.error);
+    }
+    if ccRes.status =!= 0 {
+        errRead := fs.readText(ccErrPath);
+        diag := if errRead.ok { errRead.text.trim() } else { "cc error" };
+        return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = emittedBytes, error = "cc -O" + lvText + " exited " + ccRes.status.toText() + ":\n" + diag);
+    }
+    (ok = true, artifactPath = outBinPath, compileNs = elapsedNs, emittedBytes = emittedBytes, error = "")
 };
 
 formatTenthMs := fn(ns: Int): String {
@@ -1235,13 +1248,12 @@ compileManifestArtifactC := fn(
 rootDir: String, cCompilerPath: String, ccBin: String, workDir: String,
 sourceText: String, hasSourceFile: Bool, sourcePath: String
 ): (ok: Bool, binaryPath: String, error: String) {
-    displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
     absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     outCPath := path.join(workDir, "artifact.c");
     errCPath := path.join(workDir, "compile-c.stderr");
     emptyEnv: List<String> = [];
-    compArgs: List<String> = [cCompilerPath, "--stdin", "--name", displayName, "--root", absRootPath, "-O1"];
-    compiled := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outCPath, errCPath);
+    compArgs: List<String> = ["--emit=c", "--stdin", "--name", absRootPath, "--root", rootDir, "-O1"];
+    compiled := proc.runBytes(cCompilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outCPath, errCPath);
     if compiled.error =!= "" {
         return (ok = false, binaryPath = "", error = compiled.error);
     }
@@ -1376,14 +1388,9 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
         return 1;
     }
     ccBin := probeCcBin();
-    var cCompPath := "";
-    if ccBin =!= "" and not opts.update and not opts.pedantic {
-        cBuilt := compilerBuild.buildCompiler(rootDir, "c");
-        if not cBuilt.ok {
-            io.errorLine("lite verify: C compiler build failed: " + cBuilt.error);
-            return 1;
-        }
-        cCompPath = cBuilt.path;
+    if ccBin == "" {
+        io.errorLine("lite verify: no C11 compiler (cc) found in PATH");
+        return 1;
     }
     compilerDeps := readStringArrayField(compBuild.metaJson, 0, "dependencies");
     rtHash := computeRuntimeHash(rootDir, compilerDeps);
@@ -1472,20 +1479,12 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                     if meta.sourceHashField =!= sourceHash {
                         uncachedManifests = uncachedManifests + 1;
                     } else {
-                        hasC := manifestIncludesC(mText) and cCompPath =!= "" and ccBin =!= "";
                         var manUncached := false;
                         loop allScenarios as sPos {
-                            kTs := caseCacheKey(rtHash.hex, mId, mKind, sourceHash, meta.appendText, mText, sPos);
-                            if not passedKeys.has(kTs) {
+                            kC := caseCacheKey(rtHash.hex, mId, mKind, sourceHash, meta.appendText, mText, sPos);
+                            if not passedKeys.has(kC) {
                                 manUncached = true;
                                 break;
-                            }
-                            if hasC {
-                                kC := caseCacheKey(rtHash.hex + "|c", mId, mKind, sourceHash, meta.appendText, mText, sPos);
-                                if not passedKeys.has(kC) {
-                                    manUncached = true;
-                                    break;
-                                }
                             }
                         }
                         if manUncached { uncachedManifests = uncachedManifests + 1; }
@@ -1570,7 +1569,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                     pedanticManifests = pedanticManifests + 1;
                                     var lv := 0;
                                     loop lv < 4 {
-                                        cOpt := compileManifestArtifactOpt(rootDir, compBuild.compilerPath, workDir, fullSource, meta.hasSourceFile, meta.sourcePath, lv);
+                                        cOpt := compileManifestArtifactOpt(rootDir, compBuild.compilerPath, ccBin, workDir, fullSource, meta.hasSourceFile, meta.sourcePath, lv);
                                         pedanticCompileNs[lv] += cOpt.compileNs;
                                         if not cOpt.ok {
                                             compileOk = false;
@@ -1581,26 +1580,13 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                         mut pedanticArtifacts.pushBack(cOpt.artifactPath);
                                         lv = lv + 1;
                                     }
-                                    if compileOk {
-                                        tsBatch := cases.checkTsArtifactFilesWithStatus(rootDir, pedanticArtifacts, path.join(workDir, "tsc"), 0);
-                                        if not tsBatch.ok {
-                                            compileOk = false;
-                                            compileError = "generated TS (-O0..-O3) failed strict checking:\n" + tsBatch.error;
-                                        } else {
-                                            wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-                                            if not wPkg.ok {
-                                                compileOk = false;
-                                                compileError = wPkg.error;
-                                            }
-                                        }
-                                    }
                                 } else {
-                                    compRes := compileManifestArtifact(rootDir, compBuild.compilerPath, workDir, fullSource, meta.hasSourceFile, meta.sourcePath);
+                                    compRes := compileManifestArtifactC(rootDir, compBuild.compilerPath, ccBin, workDir, fullSource, meta.hasSourceFile, meta.sourcePath);
                                     if not compRes.ok {
                                         compileOk = false;
                                         compileError = compRes.error;
                                     } else {
-                                        artifactPath = compRes.artifactPath;
+                                        artifactPath = compRes.binaryPath;
                                     }
                                 }
                             }
@@ -1611,7 +1597,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
 
                         loop selectedOffsets as sPos {
                             sName := json.readFieldString(mText, sPos, "name").value;
-                            label := mId + "/" + sName + " [ts]";
+                            label := mId + "/" + sName + " [c]";
                             cKey := caseCacheKey(rtHash.hex, mId, mKind, sourceHash, meta.appendText, mText, sPos);
 
                             if not opts.update and opts.cache and passedKeys.has(cKey) {
@@ -1685,9 +1671,9 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                         mut levelMsParts: List<String> = [];
                                         var lv := 0;
                                         loop lv < 4 {
-                                            lvLabel := mId + "/" + sName + " [ts -O" + lv.toText() + "]";
+                                            lvLabel := mId + "/" + sName + " [c -O" + lv.toText() + "]";
                                             rStart := time.monotonicNs();
-                                            ran := runArtifactScenario(rootDir, pedanticArtifacts[lv], workDir, inBytes, scenarioArgs, runSeq);
+                                            ran := runCArtifactScenario(pedanticArtifacts[lv], workDir, inBytes, scenarioArgs, runSeq);
                                             rElapsed := time.monotonicNs() - rStart;
                                             runSeq = runSeq + 1;
                                             pedanticRunNs[lv] += rElapsed;
@@ -1738,7 +1724,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                         }
                                     } else {
                                         scenarioArgs := readStringArrayField(mText, sPos, "args");
-                                        ran := runArtifactScenario(rootDir, artifactPath, workDir, inBytes, scenarioArgs, runSeq);
+                                        ran := runCArtifactScenario(artifactPath, workDir, inBytes, scenarioArgs, runSeq);
                                         runSeq = runSeq + 1;
                                         if not ran.ok {
                                             if not opts.update {
@@ -1780,116 +1766,6 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                                     mut passedAdded.pushBack(cKey);
                                                     cacheDirty = true;
                                                     if not opts.quiet { io.outputLine("PASS " + label); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if manifestIncludesC(mText) and cCompPath =!= "" and ccBin =!= "" and not opts.update and not opts.pedantic {
-                            var needsCArtifact := false;
-                            loop selectedOffsets as sPos {
-                                kC := caseCacheKey(rtHash.hex + "|c", mId, mKind, sourceHash, meta.appendText, mText, sPos);
-                                if not opts.cache or not passedKeys.has(kC) {
-                                    needsCArtifact = true;
-                                    break;
-                                }
-                            }
-                            var cCompileOk := true;
-                            var cCompileError := "";
-                            var cBinaryPath := "";
-                            if needsCArtifact {
-                                if workDir == "" {
-                                    tmpCRes := fs.makeTempDir("lite-verify-c-");
-                                    if not tmpCRes.ok {
-                                        cCompileOk = false;
-                                        cCompileError = tmpCRes.error;
-                                    } else {
-                                        workDir = tmpCRes.path;
-                                    }
-                                }
-                                if cCompileOk {
-                                    cCompRes := compileManifestArtifactC(rootDir, cCompPath, ccBin, workDir, fullSource, meta.hasSourceFile, meta.sourcePath);
-                                    if not cCompRes.ok {
-                                        cCompileOk = false;
-                                        cCompileError = cCompRes.error;
-                                    } else {
-                                        cBinaryPath = cCompRes.binaryPath;
-                                    }
-                                }
-                            }
-                            loop selectedOffsets as sPos {
-                                sName := json.readFieldString(mText, sPos, "name").value;
-                                cLabel := mId + "/" + sName + " [c]";
-                                cKeyC := caseCacheKey(rtHash.hex + "|c", mId, mKind, sourceHash, meta.appendText, mText, sPos);
-                                if opts.cache and passedKeys.has(cKeyC) {
-                                    cached = cached + 1;
-                                    if not opts.quiet { io.outputLine("PASS " + cLabel + " (cached)"); }
-                                } else {
-                                    emptyBytesC: List<Int> = [];
-                                    var cStreamsOk := true;
-                                    var cExpStdout := emptyBytesC;
-                                    var cExpStderr := emptyBytesC;
-                                    var cInBytes := emptyBytesC;
-                                    cStdinF := json.findField(mText, sPos, "stdin");
-                                    if cStdinF.found {
-                                        cInBytes = streams.readStreamBytes(mText, cStdinF.valuePos, mDir);
-                                    }
-                                    cStdoutF := json.findField(mText, sPos, "stdout");
-                                    if cStdoutF.found {
-                                        cExpStdout = streams.readStreamBytes(mText, cStdoutF.valuePos, mDir);
-                                    }
-                                    cStderrF := json.findField(mText, sPos, "stderr");
-                                    if cStderrF.found {
-                                        cExpStderr = streams.readStreamBytes(mText, cStderrF.valuePos, mDir);
-                                    }
-                                    if cStreamsOk {
-                                        executed = executed + 1;
-                                        if not cCompileOk {
-                                            _rmKeyC := mut passedKeys.remove(cKeyC);
-                                            mut passedRemoved.pushBack(cKeyC);
-                                            cacheDirty = true;
-                                            io.outputLine("FAIL " + cLabel + ": " + cCompileError);
-                                            failures = failures + 1;
-                                        } else {
-                                            cScenarioArgs := readStringArrayField(mText, sPos, "args");
-                                            cRan := runCArtifactScenario(cBinaryPath, workDir, cInBytes, cScenarioArgs, runSeq);
-                                            runSeq = runSeq + 1;
-                                            if not cRan.ok {
-                                                _rmKeyC := mut passedKeys.remove(cKeyC);
-                                                mut passedRemoved.pushBack(cKeyC);
-                                                cacheDirty = true;
-                                                io.outputLine("FAIL " + cLabel + ": " + cRan.error);
-                                                failures = failures + 1;
-                                            } else {
-                                                cStdoutBytes := fs.readBytes(cRan.outPath);
-                                                cStderrBytes := fs.readBytes(cRan.errPath);
-                                                cExpExit := json.readFieldInt(mText, sPos, "exitCode").value;
-                                                cSameOut := streams.equalBytes(cStdoutBytes, cExpStdout);
-                                                cSameErr := streams.equalBytes(cStderrBytes, cExpStderr);
-                                                cSameExit := cRan.exitCode == cExpExit;
-                                                if not cSameOut or not cSameErr or not cSameExit {
-                                                    _rmKeyC := mut passedKeys.remove(cKeyC);
-                                                    mut passedRemoved.pushBack(cKeyC);
-                                                    cacheDirty = true;
-                                                    io.outputLine("FAIL " + cLabel);
-                                                    if not cSameOut {
-                                                        io.outputLine("  stdout expected " + describeBytes(cExpStdout) + " got " + describeBytes(cStdoutBytes));
-                                                    }
-                                                    if not cSameErr {
-                                                        io.outputLine("  stderr expected " + describeBytes(cExpStderr) + " got " + describeBytes(cStderrBytes));
-                                                    }
-                                                    if not cSameExit {
-                                                        io.outputLine("  exitCode expected " + cExpExit.toText() + " got " + cRan.exitCode.toText());
-                                                    }
-                                                    failures = failures + 1;
-                                                } else {
-                                                    mut passedKeys.add(cKeyC);
-                                                    mut passedAdded.pushBack(cKeyC);
-                                                    cacheDirty = true;
-                                                    if not opts.quiet { io.outputLine("PASS " + cLabel); }
                                                 }
                                             }
                                         }

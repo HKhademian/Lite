@@ -50,9 +50,9 @@ mainPath := path.join(dir, "main.lts");
 test.check("write main.lts", fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n").ok);
 test.check("write lib.lts", fs.writeText(path.join(dir, "lib.lts"), "pub answer := 42;\n").ok);
 
-comp := runNode([path.join(root, "bin/lite-compile-ts"), mainPath], emptyEnv);
-test.checkInt("lite-compile-ts status: " + comp.stderr, 0, comp.status);
-test.checkText("lite-compile-ts stderr", "", comp.stderr);
+comp := runNode([path.join(root, "bin/lite-compile-c"), mainPath], emptyEnv);
+test.checkInt("lite-compile-c status: " + comp.stderr, 0, comp.status);
+test.checkText("lite-compile-c stderr", "", comp.stderr);
 
 chk := runNode([path.join(root, "bin/lite-check"), mainPath], emptyEnv);
 test.checkInt("lite-check status: " + chk.stderr, 0, chk.status);

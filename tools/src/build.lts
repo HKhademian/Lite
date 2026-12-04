@@ -12,7 +12,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 usageText := fn(): String {
-    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [--builtin-mode SPEC]... [-o OUTPUT] [--keep-c] [--keep-ts] [--quiet] file.lts"
+    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
 
 usageExit := fn(): Unit {
@@ -85,12 +85,6 @@ run := fn(rawArgs: List<String>): Unit {
             keepTs = true;
         } else if arg == "--quiet" or arg == "-q" {
             quiet = true;
-        } else if arg == "--builtin-mode" or arg == "--builtin-replace" or arg == "--default-int" or arg == "--default-float" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
-            (mut compileOpts).pushBack(arg);
-            mut compileOpts.pushBack(mut args.popFront());
-        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
-            mut compileOpts.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
