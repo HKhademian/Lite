@@ -34,12 +34,12 @@ pub LvmValKind := enum {
 
 /** Runtime value stored in LVM operand stack, locals, and record fields. */
 pub LvmVal := record {
-    kind: LvmValKind;
-    intVal: Int;
-    floatVal: Float;
-    boolVal: Bool;
-    strVal: String;
-    objId: LvmObjId;
+    pub kind: LvmValKind;
+    pub intVal: Int;
+    pub floatVal: Float;
+    pub boolVal: Bool;
+    pub strVal: String;
+    pub objId: LvmObjId;
 };
 
 pub valUnit := fn(): LvmVal {
@@ -127,75 +127,75 @@ pub LvmOpKind := enum {
 
 /** One bytecode instruction in `LvmProgram.ops`. */
 pub LvmOp := record {
-    kind: LvmOpKind;
-    intArg: Int;
-    intArg2: Int;
-    floatArg: Float;
-    boolArg: Bool;
-    strArg: String;
+    pub kind: LvmOpKind;
+    pub intArg: Int;
+    pub intArg2: Int;
+    pub floatArg: Float;
+    pub boolArg: Bool;
+    pub strArg: String;
 };
 
 /** Compiled function metadata inside an `LvmProgram`. */
 pub LvmFnMeta := record {
-    name: String;
-    entryPc: LvmPc;
-    paramCount: Int;
-    localCount: Int;
-    retIsVoid: Bool;
+    pub name: String;
+    pub entryPc: LvmPc;
+    pub paramCount: Int;
+    pub localCount: Int;
+    pub retIsVoid: Bool;
 };
 
 /** Flattened LVM bytecode program compiled from LMIR. */
 pub LvmProgram := record {
-    ok: Bool;
-    error: String;
-    ops: List<LvmOp>;
-    fns: List<LvmFnMeta>;
-    fnIdxByName: Map<String, LvmFnId>;
-    externNameByFnName: Map<String, String>;
-    recordFieldCounts: List<Int>;
-    fieldIdxByKey: Map<String, Int>;
-    globalNames: List<String>;
-    globalIdxByName: Map<String, Int>;
-    globalInits: List<LvmVal>;
+    pub ok: Bool;
+    pub error: String;
+    pub ops: List<LvmOp>;
+    pub fns: List<LvmFnMeta>;
+    pub fnIdxByName: Map<String, LvmFnId>;
+    pub externNameByFnName: Map<String, String>;
+    pub recordFieldCounts: List<Int>;
+    pub fieldIdxByKey: Map<String, Int>;
+    pub globalNames: List<String>;
+    pub globalIdxByName: Map<String, Int>;
+    pub globalInits: List<LvmVal>;
 };
 
 /** Call stack activation frame inside `LvmState`. */
 pub LvmFrame := record {
-    fnId: LvmFnId;
-    baseSlot: LvmSlot;
-    localCount: Int;
-    returnPc: LvmPc;
+    pub fnId: LvmFnId;
+    pub baseSlot: LvmSlot;
+    pub localCount: Int;
+    pub returnPc: LvmPc;
 };
 
 /** Mutable execution state for step-by-step debugging and bytecode execution. */
 pub LvmState := record {
-    pc: LvmPc;
-    stack: List<LvmVal>;
-    locals: List<LvmVal>;
-    globals: List<LvmVal>;
-    frames: List<LvmFrame>;
-    heapFields: List<LvmVal>;
-    heapStarts: List<Int>;
-    heapCounts: List<Int>;
-    heapCaps: List<Int>;
-    stdoutChunks: List<String>;
-    lastStrText: String;
-    lastStrErr: String;
-    panicking: Bool;
-    halted: Bool;
-    steps: Int;
-    error: String;
-    awaitingHost: Bool;
-    pendingHostName: String;
-    pendingHostArgs: List<LvmVal>;
-    persistentHeapMark: Int;
-    persistentObjMark: Int;
+    pub pc: LvmPc;
+    pub stack: List<LvmVal>;
+    pub locals: List<LvmVal>;
+    pub globals: List<LvmVal>;
+    pub frames: List<LvmFrame>;
+    pub heapFields: List<LvmVal>;
+    pub heapStarts: List<Int>;
+    pub heapCounts: List<Int>;
+    pub heapCaps: List<Int>;
+    pub stdoutChunks: List<String>;
+    pub lastStrText: String;
+    pub lastStrErr: String;
+    pub panicking: Bool;
+    pub halted: Bool;
+    pub steps: Int;
+    pub error: String;
+    pub awaitingHost: Bool;
+    pub pendingHostName: String;
+    pub pendingHostArgs: List<LvmVal>;
+    pub persistentHeapMark: Int;
+    pub persistentObjMark: Int;
 };
 
 /** Named host-callback registry for embedded LiteVM execution (C11, WASM, or Lite hosts). */
 pub LvmHostTable := record {
-    idxByName: Map<String, Int>;
-    names: List<String>;
+    pub idxByName: Map<String, Int>;
+    pub names: List<String>;
 };
 
 pub newHostTable := fn(): LvmHostTable {
@@ -222,14 +222,14 @@ pub lookupHostId := fn(tbl: LvmHostTable, name: String): Int {
 
 /** Summary result returned by `runLvm` / `evalLmir`. */
 pub LvmRunResult := record {
-    ok: Bool;
-    error: String;
-    value: LvmVal;
-    stdout: String;
-    stepsExecuted: Int;
-    outOfGas: Bool;
-    hitBreakpoint: Bool;
-    pausedPc: LvmPc;
+    pub ok: Bool;
+    pub error: String;
+    pub value: LvmVal;
+    pub stdout: String;
+    pub stepsExecuted: Int;
+    pub outOfGas: Bool;
+    pub hitBreakpoint: Bool;
+    pub pausedPc: LvmPc;
 };
 
 pub makeOp := fn(kind: LvmOpKind): LvmOp {

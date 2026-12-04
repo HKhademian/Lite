@@ -15,14 +15,14 @@ json := import "data/json";
 
 /** Result returned by `buildCompiler`. */
 pub CompilerBuildResult := record {
-    ok: Bool;
-    path: String;
-    sourceSha256: String;
-    artifactSha256: String;
-    builderSha256: String;
-    cached: Bool;
-    jsonText: String;
-    error: String;
+    pub ok: Bool;
+    pub path: String;
+    pub sourceSha256: String;
+    pub artifactSha256: String;
+    pub builderSha256: String;
+    pub cached: Bool;
+    pub jsonText: String;
+    pub error: String;
 };
 
 sha256Text := fn(value: String): String {

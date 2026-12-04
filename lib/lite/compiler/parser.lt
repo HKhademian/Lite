@@ -15,12 +15,12 @@ ast := import "./ast";
 
 /** Stateful single-pass recursive-descent parser owning the target `ModuleAst` and token cursor. */
 pub Parser := record {
-    m: ast.ModuleAst;
-    tokenId: lexer.TokenId;
-    tokenCount: Int;
-    hasError: Bool;
-    errorMsg: String;
-    errorPos: lexer.SourcePos;
+    pub m: ast.ModuleAst;
+    pub tokenId: lexer.TokenId;
+    pub tokenCount: Int;
+    pub hasError: Bool;
+    pub errorMsg: String;
+    pub errorPos: lexer.SourcePos;
 };
 
 pub newParser := fn(m: ast.ModuleAst): Parser {
@@ -875,7 +875,7 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
     }
     ast.FieldNode {
         name = "",
-        isPub = true,
+        isPub = false,
         isMut = false,
         isVar = false,
         isProperty = true,
@@ -901,7 +901,7 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         fTokIdx := p.tokenId;
-        var fPub := true;
+        var fPub := false;
         if p.peek().isKw("pub") {
             fPub = true;
             _pk := mut p.advance();

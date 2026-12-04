@@ -24,39 +24,39 @@ pub JsonKind := enum {
 
 /** Result of scanning one complete JSON value (`next` points immediately after it). */
 pub JsonScan := record {
-    ok: Bool;
-    next: Int;
-    error: String;
+    pub ok: Bool;
+    pub next: Int;
+    pub error: String;
 }
 
 /** Result of decoding one JSON string literal. */
 pub JsonString := record {
-    ok: Bool;
-    value: String;
-    next: Int;
-    error: String;
+    pub ok: Bool;
+    pub value: String;
+    pub next: Int;
+    pub error: String;
 }
 
 /** Result of reading one signed 64-bit JSON integer token. */
 pub JsonInt := record {
-    ok: Bool;
-    value: Int;
-    next: Int;
-    error: String;
+    pub ok: Bool;
+    pub value: Int;
+    pub next: Int;
+    pub error: String;
 }
 
 /** Result of reading one JSON boolean token. */
 pub JsonBool := record {
-    ok: Bool;
-    value: Bool;
-    next: Int;
-    error: String;
+    pub ok: Bool;
+    pub value: Bool;
+    pub next: Int;
+    pub error: String;
 }
 
 /** Result of locating a direct object property's value offset. */
 pub JsonField := record {
-    found: Bool;
-    valuePos: Int;
+    pub found: Bool;
+    pub valuePos: Int;
 }
 
 skipSpaces := fn(source: String, start: Int): Int {

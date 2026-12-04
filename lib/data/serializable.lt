@@ -463,23 +463,23 @@ pub DataKind := enum {
 
 /** One node in `DataDoc.nodes` (arrays use `childStart..childStart+childCount`; objects also use `keyStart..keyStart+childCount`). */
 pub DataNode := record {
-    kind: DataKind;
-    boolVal: Bool;
-    intVal: Int;
-    strVal: String;
-    childStart: Int;
-    childCount: Int;
-    keyStart: Int;
+    pub kind: DataKind;
+    pub boolVal: Bool;
+    pub intVal: Int;
+    pub strVal: String;
+    pub childStart: Int;
+    pub childCount: Int;
+    pub keyStart: Int;
 };
 
 /** Format-agnostic flat-arena document tree for structured configs and multi-format round-trips. */
 pub DataDoc := record {
-    ok: Bool;
-    error: String;
-    rootId: Int;
-    nodes: List<DataNode>;
-    childIds: List<Int>;
-    keyPool: List<String>;
+    pub ok: Bool;
+    pub error: String;
+    pub rootId: Int;
+    pub nodes: List<DataNode>;
+    pub childIds: List<Int>;
+    pub keyPool: List<String>;
 };
 
 /** Creates an empty mutable `DataDoc`. */
@@ -798,6 +798,11 @@ pub DataDocEncoder := record {
 pub DataDocEncoder.create := fn(): DataDocEncoder {
     emptyFrames: List<DocEncFrame> = [];
     DataDocEncoder { doc = newDataDoc(), frames = emptyFrames }
+};
+
+/** Returns the built `DataDoc` arena snapshot. */
+pub DataDocEncoder.document := fn(self: Self): DataDoc {
+    self.doc
 };
 
 docEncAttach := fn(enc: mut DataDocEncoder, nid: Int): Unit {

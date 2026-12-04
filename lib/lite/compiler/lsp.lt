@@ -26,30 +26,30 @@ format := import "./format";
 
 /** Live diagnostic entry reported for a checked Lite module. */
 pub LspDiagnostic := record {
-    file: String;
-    span: lexer.SourceSpan;
-    severity: Int;
-    message: String;
+    pub file: String;
+    pub span: lexer.SourceSpan;
+    pub severity: Int;
+    pub message: String;
 };
 
 /** Resolved Go-to-Definition location. */
 pub LspLocation := record {
-    found: Bool;
-    name: String;
-    kind: String;
-    detail: String;
-    file: String;
-    pos: lexer.SourcePos;
+    pub found: Bool;
+    pub name: String;
+    pub kind: String;
+    pub detail: String;
+    pub file: String;
+    pub pos: lexer.SourcePos;
 };
 
 /** Hover payload with semantic type and extracted doc comment. */
 pub LspHover := record {
-    found: Bool;
-    symbol: String;
-    typeText: String;
-    doc: String;
-    file: String;
-    pos: lexer.SourcePos;
+    pub found: Bool;
+    pub symbol: String;
+    pub typeText: String;
+    pub doc: String;
+    pub file: String;
+    pub pos: lexer.SourcePos;
 };
 
 /** Typed LSP completion item kind with wire label and numeric protocol mapping. */
@@ -110,27 +110,27 @@ pub LspCompletionKind.lspNum := fn(k: Self): Int {
 
 /** Semantic completion candidate. */
 pub LspCompletion := record {
-    label: String;
-    kind: LspCompletionKind;
-    detail: String;
-    file: String;
-    pos: lexer.SourcePos;
+    pub label: String;
+    pub kind: LspCompletionKind;
+    pub detail: String;
+    pub file: String;
+    pub pos: lexer.SourcePos;
 };
 
 /** One source edit for symbol rename. */
 pub LspTextEdit := record {
-    file: String;
-    span: lexer.SourceSpan;
-    newText: String;
+    pub file: String;
+    pub span: lexer.SourceSpan;
+    pub newText: String;
 };
 
 /** Result of computing a symbol rename. */
 pub LspRenameResult := record {
-    ok: Bool;
-    oldName: String;
-    newName: String;
-    edits: List<LspTextEdit>;
-    error: String;
+    pub ok: Bool;
+    pub oldName: String;
+    pub newName: String;
+    pub edits: List<LspTextEdit>;
+    pub error: String;
 };
 
 /** Typed LSP `SymbolKind` enum for `textDocument/documentSymbol`. */
@@ -187,12 +187,12 @@ pub LspSymbolKind.lspNum := fn(k: Self): Int {
 
 /** One outline symbol reported by `documentSymbolsForFile`. */
 pub LspSymbol := record {
-    name: String;
-    detail: String;
-    kind: LspSymbolKind;
-    containerName: String;
-    range: lexer.SourceSpan;
-    selectionRange: lexer.SourceSpan;
+    pub name: String;
+    pub detail: String;
+    pub kind: LspSymbolKind;
+    pub containerName: String;
+    pub range: lexer.SourceSpan;
+    pub selectionRange: lexer.SourceSpan;
 };
 
 emptyLoc := fn(): LspLocation {
@@ -550,11 +550,12 @@ findFieldOrVariantLocation := fn(sess: mut checker.CheckSession, typeId: checker
                     fi = fi + 1;
                 }
             }
+            visPrefix := if td.kind == .Record { if fld.isPub { "pub " } else { "private " } } else { "" };
             return LspLocation {
                 found = true,
                 name = memberName,
                 kind = fKind,
-                detail = td.name + "." + memberName + ": " + fTyStr,
+                detail = visPrefix + td.name + "." + memberName + ": " + fTyStr,
                 file = displayModulePath(sess, td.modulePath),
                 pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
             };
@@ -822,6 +823,9 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
             var fi := 0;
             loop fi < td.fieldCount {
                 if sess.tyFieldNames[td.fieldNamesStart + fi] == seg {
+                    if td.kind == .Record and not checker.isSameDefiningModule(modPath, td.modulePath) and not sess.tyFieldIsPub[td.fieldNamesStart + fi] {
+                        break;
+                    }
                     nextTy = sess.tyFieldTypes[td.fieldTypesStart + fi];
                     break;
                 }
@@ -1348,14 +1352,19 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
     var fi := 0;
     loop fi < td.fieldCount {
         fnm := sess.tyFieldNames[td.fieldNamesStart + fi];
+        if td.kind == .Record and not checker.isSameDefiningModule(currentModulePath, td.modulePath) and not sess.tyFieldIsPub[td.fieldNamesStart + fi] {
+            fi = fi + 1;
+            continue;
+        }
         if (prefix == "" or fnm.startsWith(prefix)) and not seen.has(fnm) {
             mut seen.add(fnm);
             fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
             fKind: LspCompletionKind = if td.kind == .Enum { .EnumMember } else { .Field };
+            fVis := if td.kind == .Record { if sess.tyFieldIsPub[td.fieldNamesStart + fi] { "pub " } else { "private " } } else { "" };
             mut out.pushBack(LspCompletion {
                 label = fnm,
                 kind = fKind,
-                detail = td.name + "." + fnm + ": " + checker.formatType(sess, fTy),
+                detail = fVis + td.name + "." + fnm + ": " + checker.formatType(sess, fTy),
                 file = displayModulePath(sess, td.modulePath),
                 pos = lexer.makeSourcePos(0, 1, 1)
             });

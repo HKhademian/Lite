@@ -24,15 +24,15 @@ pub ColumnNumber := alias Int;
 
 /** 1-based source position paired with 0-based byte offset. */
 pub SourcePos := record {
-    offset: ByteOffset;
-    line: LineNumber;
-    column: ColumnNumber;
+    pub offset: ByteOffset;
+    pub line: LineNumber;
+    pub column: ColumnNumber;
 };
 
 /** Half-open source range from `start` to `end`. */
 pub SourceSpan := record {
-    start: SourcePos;
-    end: SourcePos;
+    pub start: SourcePos;
+    pub end: SourcePos;
 };
 
 pub zeroSourcePos := fn(): SourcePos {
@@ -69,27 +69,27 @@ pub CommentKind := enum {
 
 /** One lexical comment record with attachment index to the following token. */
 pub Comment := record {
-    kind: CommentKind;
-    text: String;
-    offset: ByteOffset;
-    endOffset: ByteOffset;
-    line: Int;
-    column: Int;
-    attachedToken: TokenId;
+    pub kind: CommentKind;
+    pub text: String;
+    pub offset: ByteOffset;
+    pub endOffset: ByteOffset;
+    pub line: Int;
+    pub column: Int;
+    pub attachedToken: TokenId;
 };
 
 /** One lexical token with matched bracket partner index (`matchTokenId`) and attached leading comments. */
 pub Token := record {
-    kind: TokenKind;
-    text: String;
-    rawText: String;
-    offset: ByteOffset;
-    endOffset: ByteOffset;
-    line: Int;
-    column: Int;
-    matchTokenId: TokenId;
-    firstComment: Int;
-    commentCount: Int;
+    pub kind: TokenKind;
+    pub text: String;
+    pub rawText: String;
+    pub offset: ByteOffset;
+    pub endOffset: ByteOffset;
+    pub line: Int;
+    pub column: Int;
+    pub matchTokenId: TokenId;
+    pub firstComment: Int;
+    pub commentCount: Int;
 };
 
 pub Token.isSym := fn(tok: Self, sym: String): Bool {
@@ -118,16 +118,16 @@ pub Token.isEof := fn(tok: Self): Bool {
 
 /** Stateful single-pass lexical scanner for Lite source text. */
 pub Lexer := record {
-    source: String;
-    size: Int;
-    pos: Int;
-    line: Int;
-    lineStart: Int;
-    pendingFirstComment: Int;
-    pendingCommentCount: Int;
-    tokens: List<Token>;
-    comments: List<Comment>;
-    bracketStack: List<(tokenId: TokenId, opener: String)>;
+    pub source: String;
+    pub size: Int;
+    pub pos: Int;
+    pub line: Int;
+    pub lineStart: Int;
+    pub pendingFirstComment: Int;
+    pub pendingCommentCount: Int;
+    pub tokens: List<Token>;
+    pub comments: List<Comment>;
+    pub bracketStack: List<(tokenId: TokenId, opener: String)>;
 };
 
 pub newLexer := fn(source: String): Lexer {
@@ -204,11 +204,11 @@ Lexer.fail := fn(lx: Self, msg: String, off: ByteOffset, ln: Int, col: Int): Lex
 
 /** Complete single-pass tokenization result. */
 pub LexResult := record {
-    ok: Bool;
-    error: String;
-    errorPos: SourcePos;
-    tokens: List<Token>;
-    comments: List<Comment>;
+    pub ok: Bool;
+    pub error: String;
+    pub errorPos: SourcePos;
+    pub tokens: List<Token>;
+    pub comments: List<Comment>;
 };
 
 isWhitespaceChar := fn(ch: String): Bool {

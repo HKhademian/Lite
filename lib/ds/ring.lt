@@ -176,6 +176,6 @@ pub impl<T: Type> Ring<T> as Iterable<T, ListIter<T>> {
         loop 0..self.count as i {
             mut items.pushBack(self.data[(self.head + i) % self.cap]);
         }
-        ListIter<T> { =items, index = 0 }
+        ListIter<T>.create(items)
     };
 };

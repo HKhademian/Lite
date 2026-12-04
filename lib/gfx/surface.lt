@@ -10,8 +10,8 @@ pub { Rect } := import "math/geom";
 
 /** 2D point in logical surface coordinates. */
 pub Point := record {
-    x: Float;
-    y: Float;
+    pub x: Float;
+    pub y: Float;
 }
 
 /** Opaque nominal handle identifying an open abstract drawing surface. */
@@ -21,14 +21,14 @@ pub Surface := record {
 
 /** Snapshot of surface state and user input for the current frame. */
 pub FrameInput := record {
-    open: Bool;
-    width: Int;
-    height: Int;
-    pointerX: Float;
-    pointerY: Float;
-    pointerDown: Bool;
-    key: String;
-    deltaMs: Int;
+    pub open: Bool;
+    pub width: Int;
+    pub height: Int;
+    pub pointerX: Float;
+    pub pointerY: Float;
+    pub pointerDown: Bool;
+    pub key: String;
+    pub deltaMs: Int;
 }
 
 /** Owner-qualified alias for `FrameInput`. */
@@ -36,16 +36,16 @@ pub Surface.FrameInput := alias FrameInput;
 
 /** Runtime performance and resource vitals for an active surface. */
 pub Vitals := record {
-    frameCount: Int;
-    frameTimeMs: Float;
-    avgFrameTimeMs: Float;
-    fps: Float;
-    targetFps: Float;
-    cpuTimeMs: Float;
-    memoryBytes: Int;
-    heapAllocs: Int;
-    liveBytes: Int;
-    tempPeakBytes: Int;
+    pub frameCount: Int;
+    pub frameTimeMs: Float;
+    pub avgFrameTimeMs: Float;
+    pub fps: Float;
+    pub targetFps: Float;
+    pub cpuTimeMs: Float;
+    pub memoryBytes: Int;
+    pub heapAllocs: Int;
+    pub liveBytes: Int;
+    pub tempPeakBytes: Int;
 }
 
 /** Owner-qualified alias for `Vitals`. */
@@ -53,18 +53,18 @@ pub Surface.Vitals := alias Vitals;
 
 /** Window geometry and fullscreen state snapshot for an active surface. */
 pub Bounds := record {
-    x: Int;
-    y: Int;
-    width: Int;
-    height: Int;
-    fullscreen: Bool;
+    pub x: Int;
+    pub y: Int;
+    pub width: Int;
+    pub height: Int;
+    pub fullscreen: Bool;
 }
 
 /** Opaque nominal offscreen RGBA pixel texture handle created by `Texture.create`. */
 pub Texture := record {
     handle: Int;
-    width: Int;
-    height: Int;
+    pub width: Int;
+    pub height: Int;
 };
 
 /** Constructs a `Point` from `(x, y)` coordinates. */

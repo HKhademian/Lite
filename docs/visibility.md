@@ -1,14 +1,19 @@
 # Visibility and capability defaults
 
-Status: **minimal exposure established as a goal; file block `pub` clarified 2026-11-15; exact modifier grammar open**.
+Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Plan 10 Stage O2`): module declarations and record fields are private to their defining module by default; `pub` explicitly exposes chosen declarations, record fields, and inline record properties**.
 
 ## Purpose
 
-Declarations and values should expose less until a programmer explicitly supplies broader abilities. This principle applies to public APIs, mutable access, dynamic dispatch, and potentially effects.
+Declarations and values should expose less until a programmer explicitly supplies broader abilities. This principle applies to public APIs, record fields, mutable access, dynamic dispatch, and potentially effects.
 
 ## Initial visibility direction
 
-Clarified **2026-11-15**: a LiteLang source file is an invisible-brace root code block with **no parent block**, and `pub` is its sole structural difference from an inner braced `{ ... }` block (which cannot be imported as a namespace). Declarations in a module/file block are private by default and type fields are private by default; `pub` exposes chosen top-level symbols (`fn`, `type`, `var`, `mut`, immutable values) across the file boundary. Exposing `pub var` or `pub mut` is valid in the design (keeping state private and exposing `pub` getter/setter helpers remains a common alternative; the current generated TS compiler exposes `pub` functions, types, and immutable scalar values). Detailed privacy units, modifier placement, and export contracts remain to be finalized.
+A Lite source file is an invisible-brace root module block, and inline `module { ... }` / `module<...> { ... }` blocks enforce the same strict per-module privacy boundary as file modules:
+
+- **Top-level declarations** are private by default; `pub` exports chosen symbols (`fn`, `record`, `enum`, `distinct`, `interface`, `alias`, `module`, `var`, `mut`, and constants).
+- **Record fields and inline record properties** are private to their defining module by default; only fields marked `pub` are readable, writable, or matchable outside that module.
+- **Record literal construction** (`MyRecord { ... }`) outside the defining module is permitted only when **every** storage field of the record is `pub`. If a record declares any private storage field (even one with a default value), external callers must construct it via a same-module `pub` factory function (e.g., `MyRecord.createFrom(...)`).
+- **Tooling alignment:** `lsp` hides private record fields from cross-module completions and displays field visibility (`pub` vs. `private`) on hover; `docgen` publishes only `pub` fields and records `hasPrivateFields`.
 
 ## Conceptual template
 

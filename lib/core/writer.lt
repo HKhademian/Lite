@@ -101,6 +101,11 @@ pub IoWriter.wrap := fn(writer: io.Writer): Self {
     Self { inner = writer }
 };
 
+/** Returns the underlying `core/io.Writer` handle. */
+pub IoWriter.writer := fn(self: Self): io.Writer {
+    self.inner
+};
+
 pub impl IoWriter as Writer {
     write := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
         if not self.inner.ok() {

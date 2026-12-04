@@ -16,15 +16,15 @@ pub ProjectionKind := enum: Int {
 
 /** 3D camera storing eye/target/up basis and perspective or orthographic frustum settings. */
 pub Camera3D := record {
-    eye: FVec3;
-    target: FVec3;
-    up: FVec3;
-    fovYRad: Float;
-    aspect: Float;
-    near: Float;
-    far: Float;
-    orthoHalfHeight: Float;
-    projection: ProjectionKind;
+    pub eye: FVec3;
+    pub target: FVec3;
+    pub up: FVec3;
+    pub fovYRad: Float;
+    pub aspect: Float;
+    pub near: Float;
+    pub far: Float;
+    pub orthoHalfHeight: Float;
+    pub projection: ProjectionKind;
 }
 
 /** Constructs a perspective `Camera3D` with vertical field of view `fovYRad` (radians). */
@@ -141,15 +141,15 @@ pub Camera3D.unprojectRay := fn(cam: Self, screenX: Float, screenY: Float, viewp
 
 /** Interactive spherical orbit camera around a 3D `target` point. */
 pub OrbitCamera := record {
-    target: FVec3;
-    yaw: Float;
-    pitch: Float;
-    distance: Float;
-    minDistance: Float;
-    maxDistance: Float;
-    fovYRad: Float;
-    near: Float;
-    far: Float;
+    pub target: FVec3;
+    pub yaw: Float;
+    pub pitch: Float;
+    pub distance: Float;
+    pub minDistance: Float;
+    pub maxDistance: Float;
+    pub fovYRad: Float;
+    pub near: Float;
+    pub far: Float;
 }
 
 /** Constructs an `OrbitCamera` looking at `target` from spherical `(yaw, pitch, distance)` radians/units. */

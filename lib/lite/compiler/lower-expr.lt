@@ -495,6 +495,31 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         }
         dmi += 1;
     }
+    blkTag := ctx.curExprTag;
+    ctx.curExprTag = "";
+    var tagResNm := "";
+    var tagLocalIdx := -1;
+    var tagDeclOutIdx := -1;
+    var savedTagHad := false;
+    var savedTagLoc := "";
+    var savedTagTy := 6;
+    var savedTagClean := 0;
+    if blkTag =!= "" {
+        tagResNm = "$tag_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        tagLocalIdx = ctx.curFnLocals.length();
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tagResNm, typeId = 2, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut dsTag := lmir.makeStmt(.LocalDecl); dsTag.strVal = tagResNm; dsTag.exprId = lowerTypes.zeroExprForLmirType(mut mod, 2);
+        tagDeclOutIdx = outStmts.length();
+        mut outStmts.pushBack(dsTag);
+        savedTagHad = ctx.tagValLocalByTag.has(blkTag);
+        savedTagLoc = ctx.tagValLocalByTag.getOr(blkTag, "");
+        savedTagTy = ctx.tagValTyByTag.getOr(blkTag, 6);
+        savedTagClean = ctx.tagCleanupDepthByTag.getOr(blkTag, 0);
+        mut ctx.tagValLocalByTag.set(blkTag, tagResNm);
+        mut ctx.tagValTyByTag.set(blkTag, 6);
+        mut ctx.tagCleanupDepthByTag.set(blkTag, ctx.cleanupStack.length());
+    }
     mut blkStmts: List<lmir.LmirStmt> = [];
     blkScopeMark := ctx.scopeRenameKeys.length();
     /* Pre-box sibling declarations referenced inside FnLit/Lambda closures or mutual/self recursion */
@@ -661,6 +686,42 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             _rmSa2 := mut ctx.symAliasDeclByKey.remove(savedSymAlKeys[rsai]);
         }
         rsai -= 1;
+    }
+    if blkTag =!= "" {
+        var finalTagTy := ctx.tagValTyByTag.getOr(blkTag, 6);
+        if resId >= 0 and mod.exprs[resId].typeId =!= 0 and mod.exprs[resId].kind =!= .UnitConst {
+            finalTagTy = mod.exprs[resId].typeId;
+            mut setTag := lmir.makeStmt(.LocalSet);
+            setTag.strVal = tagResNm;
+            setTag.exprId = resId;
+            mut blkStmts.pushBack(setTag);
+        }
+        if finalTagTy < 0 or finalTagTy == 6 { finalTagTy = 2; }
+        if tagLocalIdx >= 0 and tagLocalIdx < ctx.curFnLocals.length() {
+            var mut tlUpd := ctx.curFnLocals[tagLocalIdx];
+            tlUpd.typeId = finalTagTy;
+            mut ctx.curFnLocals.setAt(tagLocalIdx, tlUpd);
+        }
+        if tagDeclOutIdx >= 0 and tagDeclOutIdx < outStmts.length() {
+            var mut dsUpd := outStmts[tagDeclOutIdx];
+            dsUpd.exprId = lowerTypes.zeroExprForLmirType(mut mod, finalTagTy);
+            mut outStmts.setAt(tagDeclOutIdx, dsUpd);
+        }
+        if savedTagHad {
+            mut ctx.tagValLocalByTag.set(blkTag, savedTagLoc);
+            mut ctx.tagValTyByTag.set(blkTag, savedTagTy);
+            mut ctx.tagCleanupDepthByTag.set(blkTag, savedTagClean);
+        } else {
+            mut ctx.tagValLocalByTag.set(blkTag, "");
+        }
+        bIdTag := lmir.pushBlock(mut mod, blkStmts, -1);
+        mut bsTag := lmir.makeStmt(.Block);
+        bsTag.bodyBlockId = bIdTag;
+        bsTag.label = blkTag;
+        mut outStmts.pushBack(bsTag);
+        mut lgTag := lmir.makeExpr(.LocalGet, finalTagTy);
+        lgTag.strVal = tagResNm;
+        return lmir.pushExpr(mut mod, lgTag);
     }
     bId := lmir.pushBlock(mut mod, blkStmts, resId);
     mut bs := lmir.makeStmt(.Block);
@@ -3408,8 +3469,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 sz.intVal = val;
                 return lmir.pushExpr(mut mod, sz);
             }
-            if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found {
-                tId := lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
+            if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
+                qModL := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
+                tId := lowerTypes.resolveTypeInMod(ctx, mod, qModL, lhsNode.text);
                 if tId >= 0 {
                     td := mod.types[tId];
                     val := if e.text == "bitSize" { td.bitSize } else if e.text == "byteSize" { td.byteSize } else { td.byteAlign };
@@ -3419,9 +3481,10 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     return lmir.pushExpr(mut mod, sz);
                 }
             }
-            if (e.text == "MAX" or e.text == "MIN") and lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found {
-                var tIdM := lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
-                if tIdM < 0 or tIdM >= mod.types.length() or (mod.types[tIdM].kind =!= .UnsignedBits and mod.types[tIdM].kind =!= .SignedBits) {
+            if (e.text == "MAX" or e.text == "MIN") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
+                qModM := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
+                var tIdM := lowerTypes.resolveTypeInMod(ctx, mod, qModM, lhsNode.text);
+                if tIdM < 0 or tIdM >= mod.types.length() or (mod.types[tIdM].kind =!= .UnsignedBits and mod.types[tIdM].kind =!= .SignedBits and tIdM =!= 2) {
                     bn := lhsNode.text;
                     if bn == "UnsignedInt4" or bn == "Nibble" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 4); }
                     else if bn == "UnsignedInt8" or bn == "Byte" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 8); }
@@ -3432,11 +3495,11 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     else if bn == "Int8" or bn == "SignedInt8" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 8); }
                     else if bn == "Int16" or bn == "SignedInt16" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 16); }
                     else if bn == "Int32" or bn == "SignedInt32" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 32); }
-                    else if bn == "Int64" or bn == "SignedInt64" or bn == "Int" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 64); }
+                    else if bn == "Int64" or bn == "SignedInt64" or bn == "Int" { tIdM = 2; }
                 }
                 if tIdM >= 0 and tIdM < mod.types.length() {
                     tdM := mod.types[tIdM];
-                    if tdM.kind == .UnsignedBits or tdM.kind == .SignedBits {
+                    if tdM.kind == .UnsignedBits or tdM.kind == .SignedBits or tIdM == 2 {
                         var bVal := 0;
                         if tdM.kind == .UnsignedBits {
                             if e.text == "MAX" {
@@ -3458,7 +3521,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                                 else if tdM.bitSize == 8 { bVal = -128; }
                                 else if tdM.bitSize == 16 { bVal = -32768; }
                                 else if tdM.bitSize == 32 { bVal = -2147483648; }
-                                else { bVal = -9223372036854775807; }
+                                else { bVal = -9223372036854775807 - 1; }
                             }
                         }
                         mut mc := lmir.makeExpr(.IntConst, tIdM);
@@ -3538,6 +3601,31 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         ge.strVal = gName;
                         return lmir.pushExpr(mut mod, ge);
                     }
+                    if sess.moduleIdxByPath.has(symModC) {
+                        smAl := check.getModule(sess, symModC);
+                        var curAlNm := origSymC;
+                        var hops := 0;
+                        loop hops < 6 {
+                            var nextAlNm := "";
+                            loop smAl.topDecls as adId {
+                                ad := smAl.decls[adId];
+                                if ad.kind == .Alias and ad.ownerType == "" and ad.name == curAlNm and ad.typeId >= 0 and ad.typeId < smAl.types.length() {
+                                    nextAlNm = smAl.types[ad.typeId].name;
+                                    break;
+                                }
+                            }
+                            if nextAlNm == "" or nextAlNm == curAlNm { break; }
+                            if ctx.modConstGlobalName.has(symModC + "#" + nextAlNm + "." + e.text) {
+                                gName := ctx.modConstGlobalName[symModC + "#" + nextAlNm + "." + e.text];
+                                gTy := ctx.globalVarTypes.getOr(gName, 6);
+                                mut ge := lmir.makeExpr(.GlobalGet, gTy);
+                                ge.strVal = gName;
+                                return lmir.pushExpr(mut mod, ge);
+                            }
+                            curAlNm = nextAlNm;
+                            hops += 1;
+                        }
+                    }
                 }
                 peKey := lhsNode.text + "." + e.text;
                 if ctx.payloadEnumCaseIdx.has(peKey) and ctx.payloadEnumTypeId.has(peKey) {
@@ -3578,6 +3666,31 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         mut ge := lmir.makeExpr(.GlobalGet, gTy);
                         ge.strVal = gName;
                         return lmir.pushExpr(mut mod, ge);
+                    }
+                    if sess.moduleIdxByPath.has(tgtMod) {
+                        tmAl := check.getModule(sess, tgtMod);
+                        var curAlNmT := lhsNode.text;
+                        var hopsT := 0;
+                        loop hopsT < 6 {
+                            var nextAlNmT := "";
+                            loop tmAl.topDecls as adId {
+                                ad := tmAl.decls[adId];
+                                if ad.kind == .Alias and ad.ownerType == "" and ad.name == curAlNmT and ad.typeId >= 0 and ad.typeId < tmAl.types.length() {
+                                    nextAlNmT = tmAl.types[ad.typeId].name;
+                                    break;
+                                }
+                            }
+                            if nextAlNmT == "" or nextAlNmT == curAlNmT { break; }
+                            if ctx.modConstGlobalName.has(tgtMod + "#" + nextAlNmT + "." + e.text) {
+                                gName := ctx.modConstGlobalName[tgtMod + "#" + nextAlNmT + "." + e.text];
+                                gTy := ctx.globalVarTypes.getOr(gName, 6);
+                                mut ge := lmir.makeExpr(.GlobalGet, gTy);
+                                ge.strVal = gName;
+                                return lmir.pushExpr(mut mod, ge);
+                            }
+                            curAlNmT = nextAlNmT;
+                            hopsT += 1;
+                        }
                     }
                     enTy := lowerTypes.resolveTypeInMod(ctx, mod, tgtMod, lhsNode.text);
                     if enTy >= 0 and enTy < mod.types.length() and mod.types[enTy].kind == .Enum {

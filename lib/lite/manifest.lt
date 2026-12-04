@@ -23,8 +23,8 @@ pub PreloadMode := enum {
 
 /** Resolved preload configuration (`Default`, `None`, or explicit `Path`). */
 pub PreloadConfig := record {
-    mode: PreloadMode;
-    path: String;
+    pub mode: PreloadMode;
+    pub path: String;
 };
 
 /** Stdlib root policy (`Default` toolchain stdlib or explicit `Path` override). */
@@ -35,87 +35,87 @@ pub StdlibMode := enum {
 
 /** Resolved stdlib configuration. */
 pub StdlibConfig := record {
-    mode: StdlibMode;
-    path: String;
+    pub mode: StdlibMode;
+    pub path: String;
 };
 
 /** Default compilation target settings for a project. */
 pub TargetConfig := record {
-    platform: String;
-    optLevel: String;
-    outDir: String;
+    pub platform: String;
+    pub optLevel: String;
+    pub outDir: String;
 };
 
 /** Named build profile (e.g. `debug`, `release`, `size`). */
 pub BuildProfile := record {
-    name: String;
-    optLevel: String;
-    sanitize: Bool;
-    emitFormat: String;
+    pub name: String;
+    pub optLevel: String;
+    pub sanitize: Bool;
+    pub emitFormat: String;
 };
 
 /** Path or versioned package dependency entry. */
 pub DependencySpec := record {
-    name: String;
-    path: String;
-    version: String;
+    pub name: String;
+    pub path: String;
+    pub version: String;
 };
 
 /** Project test runner settings. */
 pub TestConfig := record {
-    dir: String;
-    pattern: String;
-    timeoutMs: Int;
+    pub dir: String;
+    pub pattern: String;
+    pub timeoutMs: Int;
 };
 
 /** Project source formatter settings. */
 pub FormatConfig := record {
-    indentWidth: Int;
-    lineWidth: Int;
+    pub indentWidth: Int;
+    pub lineWidth: Int;
 };
 
 /** Named workspace or project task/tool binding. */
 pub TaskConfig := record {
-    name: String;
-    command: String;
-    entry: String;
-    description: String;
+    pub name: String;
+    pub command: String;
+    pub entry: String;
+    pub description: String;
 };
 
 /** Canonical typed configuration for one Lite project. */
 pub ProjectConfig := record {
-    ok: Bool;
-    error: String;
-    rootDir: String;
-    manifestPath: String;
-    name: String;
-    version: String;
-    kind: ProjectKind;
-    entry: String;
-    srcDir: String;
-    toolchain: String;
-    preload: PreloadConfig;
-    stdlib: StdlibConfig;
-    target: TargetConfig;
-    profiles: List<BuildProfile>;
-    dependencies: List<DependencySpec>;
-    test: TestConfig;
-    format: FormatConfig;
-    tasks: List<TaskConfig>;
+    pub ok: Bool;
+    pub error: String;
+    pub rootDir: String;
+    pub manifestPath: String;
+    pub name: String;
+    pub version: String;
+    pub kind: ProjectKind;
+    pub entry: String;
+    pub srcDir: String;
+    pub toolchain: String;
+    pub preload: PreloadConfig;
+    pub stdlib: StdlibConfig;
+    pub target: TargetConfig;
+    pub profiles: List<BuildProfile>;
+    pub dependencies: List<DependencySpec>;
+    pub test: TestConfig;
+    pub format: FormatConfig;
+    pub tasks: List<TaskConfig>;
 };
 
 /** Canonical typed configuration for a multi-project Lite workspace. */
 pub WorkspaceConfig := record {
-    ok: Bool;
-    error: String;
-    rootDir: String;
-    manifestPath: String;
-    name: String;
-    toolchain: String;
-    preload: PreloadConfig;
-    stdlib: StdlibConfig;
-    members: List<String>;
-    tasks: List<TaskConfig>;
+    pub ok: Bool;
+    pub error: String;
+    pub rootDir: String;
+    pub manifestPath: String;
+    pub name: String;
+    pub toolchain: String;
+    pub preload: PreloadConfig;
+    pub stdlib: StdlibConfig;
+    pub members: List<String>;
+    pub tasks: List<TaskConfig>;
 };
 
 /* --- Default constructors & ergonomic builders --- */

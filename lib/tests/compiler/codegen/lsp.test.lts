@@ -59,7 +59,7 @@ mainPath := path.join(wsDir, "main.lts");
 
 mathSrc := [
 "pub Circle := record {",
-"    radius: Int;",
+"    pub radius: Int;",
 "};",
 "pub Circle.area := fn(self: Self): Int {",
 "    self.radius * self.radius",
@@ -73,6 +73,13 @@ mathSrc := [
 "    South;",
 "    East;",
 "    West;",
+"};",
+"pub Vault := record {",
+"    secretPin: Int;",
+"    pub label: String;",
+"};",
+"pub Vault.create := fn(pin: Int, label: String): Self {",
+"    Self { secretPin = pin, label = label }",
 "};",
 ""
 ].join("\n");
@@ -161,6 +168,18 @@ compRecSrc := mainSrc.replaceAll("total + c.radius", "total + c.");
 compRec := lsp.completeAt(mut sess, mainPath, compRecSrc, 15, 15);
 test.check("comp c. includes radius", hasCompletionLabel(compRec, "radius"));
 test.check("comp c. includes area", hasCompletionLabel(compRec, "area"));
+
+vaultMainPath := path.join(wsDir, "vault_main.lts");
+vaultMainSrc := [
+"mm := import \"./math_mod\";",
+"v := mm.Vault.create(1234, \"gold\");",
+"x := v.",
+""
+].join("\n");
+test.check("write vault_main.lts", fs.writeText(vaultMainPath, vaultMainSrc).ok);
+compVault := lsp.completeAt(mut sess, vaultMainPath, vaultMainSrc, 3, 8);
+test.check("comp v. includes pub field label", hasCompletionLabel(compVault, "label"));
+test.check("comp v. hides private field secretPin", not hasCompletionLabel(compVault, "secretPin"));
 
 compEnumSrc := mainSrc.replaceAll(".North { 1 }", ". { 1 }");
 compEnum := lsp.completeAt(mut sess, mainPath, compEnumSrc, 11, 10);

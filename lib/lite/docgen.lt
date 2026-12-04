@@ -308,6 +308,22 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         else if firstParamIsSelf(m, d, tokens, firstParenTok) { "instance" }
         else { "static" };
         aliasTarget := if d.kind == ast.DeclKind.Alias { formatAliasTarget(m, d.typeId) } else { "" };
+        var recFieldsJson := "";
+        if d.kind == ast.DeclKind.Record {
+            mut pubFieldJsons: List<String> = [];
+            var hasPrivField := false;
+            var rfi := 0;
+            loop rfi < d.fieldCount {
+                rf := m.fields[d.fieldStart + rfi];
+                if rf.isPub {
+                    mut pubFieldJsons.pushBack(json.quoteString(rf.name));
+                } else if not rf.isProperty {
+                    hasPrivField = true;
+                }
+                rfi += 1;
+            }
+            recFieldsJson = ",\"publicFields\":[" + pubFieldJsons.join(",") + "],\"hasPrivateFields\":" + (if hasPrivField { "true" } else { "false" });
+        }
 
         symJson := "{\"kind\":" + json.quoteString(kind) +
         ",\"name\":" + json.quoteString(declName) +
@@ -316,6 +332,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         ",\"originKind\":" + json.quoteString(originKindLabel(originKind)) +
         ",\"doc\":" + json.quoteString(doc) +
         ",\"line\":" + declLine.toText() +
+        recFieldsJson +
         (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
         (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
         mut namesOut.pushBack(declName);

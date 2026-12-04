@@ -372,30 +372,30 @@ pub WasmMiscOp.code := fn(op: Self): Int {
 
 /** Internal WASM function IDs for core freestanding runtime helpers. */
 pub WasmRtIds := record {
-    allocFn: Int;
-    freeFn: Int;
-    strToSliceFn: Int;
-    strToSlotFn: Int;
-    strFromSliceFn: Int;
-    cpToByteFn: Int;
-    byteToCpFn: Int;
-    scalarLenFn: Int;
-    strEqFn: Int;
-    strCmpFn: Int;
-    strConcatFn: Int;
-    intToTextFn: Int;
-    memEqFn: Int;
-    listGrowFn: Int;
-    hashStrFn: Int;
-    hashI64Fn: Int;
-    mapSiRehashFn: Int;
-    mapSiFindFn: Int;
-    mapSsRehashFn: Int;
-    mapSsFindFn: Int;
-    mapIiRehashFn: Int;
-    mapIiFindFn: Int;
-    mapIsRehashFn: Int;
-    mapIsFindFn: Int;
+    pub allocFn: Int;
+    pub freeFn: Int;
+    pub strToSliceFn: Int;
+    pub strToSlotFn: Int;
+    pub strFromSliceFn: Int;
+    pub cpToByteFn: Int;
+    pub byteToCpFn: Int;
+    pub scalarLenFn: Int;
+    pub strEqFn: Int;
+    pub strCmpFn: Int;
+    pub strConcatFn: Int;
+    pub intToTextFn: Int;
+    pub memEqFn: Int;
+    pub listGrowFn: Int;
+    pub hashStrFn: Int;
+    pub hashI64Fn: Int;
+    pub mapSiRehashFn: Int;
+    pub mapSiFindFn: Int;
+    pub mapSsRehashFn: Int;
+    pub mapSsFindFn: Int;
+    pub mapIiRehashFn: Int;
+    pub mapIiFindFn: Int;
+    pub mapIsRehashFn: Int;
+    pub mapIsFindFn: Int;
 };
 
 /* Compact LEB128 & instruction encoders */

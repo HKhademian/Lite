@@ -14,22 +14,22 @@ eval := import "./eval";
 
 /** Result of executing one test file. */
 pub TestCaseResult := record {
-    ok: Bool;
-    path: String;
-    stdout: String;
-    stderr: String;
-    error: String;
-    durationMs: Int;
+    pub ok: Bool;
+    pub path: String;
+    pub stdout: String;
+    pub stderr: String;
+    pub error: String;
+    pub durationMs: Int;
 };
 
 /** Aggregate result of executing a project test suite. */
 pub TestSuiteResult := record {
-    ok: Bool;
-    total: Int;
-    passed: Int;
-    failed: Int;
-    results: List<TestCaseResult>;
-    error: String;
+    pub ok: Bool;
+    pub total: Int;
+    pub passed: Int;
+    pub failed: Int;
+    pub results: List<TestCaseResult>;
+    pub error: String;
 };
 
 resolveCcBin := fn(): String {

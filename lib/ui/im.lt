@@ -11,14 +11,14 @@ surf := import "gfx/surface";
 
 /** Color palette styling immediate-mode `ui/im` panels, buttons, toggles, and sliders. */
 pub UiTheme := record {
-    panelBg: color.Color;
-    panelBorder: color.Color;
-    buttonBg: color.Color;
-    buttonHover: color.Color;
-    buttonActive: color.Color;
-    accent: color.Color;
-    text: color.Color;
-    mutedText: color.Color;
+    pub panelBg: color.Color;
+    pub panelBorder: color.Color;
+    pub buttonBg: color.Color;
+    pub buttonHover: color.Color;
+    pub buttonActive: color.Color;
+    pub accent: color.Color;
+    pub text: color.Color;
+    pub mutedText: color.Color;
 };
 
 /** Returns the default dark HUD theme for 3D scenes and games. */

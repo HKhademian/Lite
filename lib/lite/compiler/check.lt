@@ -72,74 +72,74 @@ pub TyKind := enum {
 
 /** Semantic type node stored flatly in `CheckSession.types`. */
 pub TyDesc := record {
-    kind: TyKind;
-    name: String;
-    modulePath: String;
-    declId: Int;
-    elemTy: Int;
-    keyTy: Int;
-    retTy: Int;
-    childStart: Int;
-    childCount: Int;
-    fieldNamesStart: Int;
-    fieldTypesStart: Int;
-    fieldCount: Int;
+    pub kind: TyKind;
+    pub name: String;
+    pub modulePath: String;
+    pub declId: Int;
+    pub elemTy: Int;
+    pub keyTy: Int;
+    pub retTy: Int;
+    pub childStart: Int;
+    pub childCount: Int;
+    pub fieldNamesStart: Int;
+    pub fieldTypesStart: Int;
+    pub fieldCount: Int;
 };
 
 /** Symbol summary returned for inspection / tooling. */
 pub SymbolInfo := record {
-    name: String;
-    modulePath: String;
-    kind: String;
-    typeText: String;
-    isPub: Bool;
-    line: Int;
-    column: Int;
+    pub name: String;
+    pub modulePath: String;
+    pub kind: String;
+    pub typeText: String;
+    pub isPub: Bool;
+    pub line: Int;
+    pub column: Int;
 };
 
 /** Records a typechecker-desugared computed `property` read, write, or compound update. */
 pub DesugaredPropertyAccess := record {
-    exprId: Int;
-    typeName: String;
-    propName: String;
-    accessKind: String;
-    targetCall: String;
-    line: Int;
-    column: Int;
+    pub exprId: Int;
+    pub typeName: String;
+    pub propName: String;
+    pub accessKind: String;
+    pub targetCall: String;
+    pub line: Int;
+    pub column: Int;
 };
 
 /** Type-attached computed property registration. */
 pub PropertyInfo := record {
-    ownerKey: String;
-    ownerName: String;
-    propName: String;
-    propTypeId: CheckTypeId;
-    hasGet: Bool;
-    hasSet: Bool;
-    getFnTyId: CheckTypeId;
-    setFnTyId: CheckTypeId;
+    pub ownerKey: String;
+    pub ownerName: String;
+    pub propName: String;
+    pub propTypeId: CheckTypeId;
+    pub hasGet: Bool;
+    pub hasSet: Bool;
+    pub getFnTyId: CheckTypeId;
+    pub setFnTyId: CheckTypeId;
 };
 
 /** Comptime argument bound to a parameterized `module<...>` instantiation. */
 pub ModConstArg := record {
-    name: String;
-    typeId: Int;
+    pub name: String;
+    pub typeId: Int;
     /* 0 = type, 1 = int, 2 = bool, 3 = string, 4 = enumVariant */
-    kind: Int;
-    boundTypeId: Int;
-    intVal: Int;
-    boolVal: Bool;
-    strVal: String;
+    pub kind: Int;
+    pub boundTypeId: Int;
+    pub intVal: Int;
+    pub boolVal: Bool;
+    pub strVal: String;
 };
 
 /** Metadata for one memoized parameterized module instantiation. */
 pub ModInstMeta := record {
-    instModPath: String;
-    templateModPath: String;
-    templateDeclId: Int;
-    displayLabel: String;
-    argStart: Int;
-    argCount: Int;
+    pub instModPath: String;
+    pub templateModPath: String;
+    pub templateDeclId: Int;
+    pub displayLabel: String;
+    pub argStart: Int;
+    pub argCount: Int;
 };
 
 /** Demand-driven per-declaration state. */
@@ -159,23 +159,23 @@ DeclEntry := record {
 
 /** Lexical variable binding inside one function / block scope. */
 pub LocalBinding := record {
-    name: String;
-    typeId: CheckTypeId;
-    isMut: Bool;
-    isVar: Bool;
-    isUninit: Bool;
-    isMoved: Bool;
-    declFnDepth: Int;
-    fnBodyExprId: ast.AstExprId;
-    isModule: Bool;
-    modulePath: ModulePath;
-    isType: Bool;
-    representedTyId: CheckTypeId;
-    createdEpoch: Int;
-    isBorrowView: Bool;
-    depth: Int;
-    line: Int;
-    column: Int;
+    pub name: String;
+    pub typeId: CheckTypeId;
+    pub isMut: Bool;
+    pub isVar: Bool;
+    pub isUninit: Bool;
+    pub isMoved: Bool;
+    pub declFnDepth: Int;
+    pub fnBodyExprId: ast.AstExprId;
+    pub isModule: Bool;
+    pub modulePath: ModulePath;
+    pub isType: Bool;
+    pub representedTyId: CheckTypeId;
+    pub createdEpoch: Int;
+    pub isBorrowView: Bool;
+    pub depth: Int;
+    pub line: Int;
+    pub column: Int;
 };
 
 makeLocalBinding := fn(name: String, typeId: CheckTypeId, isMut: Bool, isVar: Bool, depth: Int, line: Int, column: Int): LocalBinding {
@@ -190,24 +190,24 @@ makeLocalBinding := fn(name: String, typeId: CheckTypeId, isMut: Bool, isVar: Bo
 
 /** Complete typecheck result for a root module/project check. */
 pub CheckResult := record {
-    ok: Bool;
-    error: String;
-    errorFile: ModulePath;
-    errorPos: lexer.SourcePos;
-    exitCode: Int;
-    sourceHash: ContentHash;
-    ifaceHash: ContentHash;
-    artifactKey: ContentHash;
-    checkedModules: Int;
-    checkedDecls: Int;
-    demandOnlyDeclsSkipped: Int;
-    astHits: Int;
-    astMisses: Int;
-    checkHits: Int;
-    checkMisses: Int;
-    earlyCutoffHits: Int;
-    desugaredProperties: List<DesugaredPropertyAccess>;
-    symbols: List<SymbolInfo>;
+    pub ok: Bool;
+    pub error: String;
+    pub errorFile: ModulePath;
+    pub errorPos: lexer.SourcePos;
+    pub exitCode: Int;
+    pub sourceHash: ContentHash;
+    pub ifaceHash: ContentHash;
+    pub artifactKey: ContentHash;
+    pub checkedModules: Int;
+    pub checkedDecls: Int;
+    pub demandOnlyDeclsSkipped: Int;
+    pub astHits: Int;
+    pub astMisses: Int;
+    pub checkHits: Int;
+    pub checkMisses: Int;
+    pub earlyCutoffHits: Int;
+    pub desugaredProperties: List<DesugaredPropertyAccess>;
+    pub symbols: List<SymbolInfo>;
 };
 
 /** Pending function/property body to typecheck after publishing its signature. */
@@ -275,107 +275,109 @@ ImplDeclEntry := record {
 
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
 pub CheckSession := record {
-    cacheSess: cache.CacheSession;
-    rootDir: String;
-    projectRoot: String;
-    stdlibRoot: String;
-    packageRoots: Map<String, String>;
-    preloadPath: String;
-    virtualFiles: Map<String, String>;
-    hasVirtualOnly: Bool;
-    loadedAsts: List<ast.ModuleAst>;
-    moduleIdxByPath: Map<String, Int>;
-    modulePaths: List<String>;
-    importCacheList: List<CachedImportTarget>;
-    importCacheIdx: Map<String, Int>;
-    localSymList: List<CachedLocalSym>;
-    localSymIdx: Map<String, Int>;
-    typeMemberList: List<CachedTypeMember>;
-    typeMemberIdx: Map<String, Int>;
-    localBlockDeclKeys: List<String>;
-    localBlockDeclIds: List<Int>;
-    localBlockDeclMods: List<String>;
-    activeTpNames: List<String>;
-    activeTpBoundTys: List<Int>;
-    topDeclByModName: Map<String, Int>;
-    destrList: List<DestrImportEntry>;
-    destrStartByMod: Map<String, Int>;
-    destrCountByMod: Map<String, Int>;
-    expDeclList: List<CachedExpDecl>;
-    expDeclIdx: Map<String, Int>;
-    declKindByKey: Map<String, Int>;
-    declIsVarKeys: Set<String>;
-    declIsMutKeys: Set<String>;
-    implPairs: Set<String>;
-    implEdgeSources: List<String>;
-    implEdgeTargets: List<String>;
-    implEdgeSet: Set<String>;
-    implDeclList: List<ImplDeclEntry>;
-    implDeclIdx: Map<String, Int>;
-    intrinsicProtectedIfaces: Set<String>;
-    protectedIfacesOwnerMod: Map<String, String>;
-    ifaceIntrinsicProtectedMethods: List<String>;
-    ifaceProtectedMethods: List<String>;
-    uninitTopVars: Map<String, Int>;
-    curFnDepth: Int;
-    loopTailMatchId: Int;
-    lastSingleIfCondId: Int;
-    lastSingleIfDepth: Int;
-    lastSingleIfInitedLocs: List<Int>;
-    lastSingleIfInitedTops: List<String>;
-    modTopDeclCountByPath: Map<String, Int>;
-    activeModules: Set<String>;
-    prevDepSrcFlat: Map<String, String>;
-    prevSeenRoots: Set<String>;
-    types: List<TyDesc>;
-    tyChildren: List<Int>;
-    tyFieldNames: List<String>;
-    tyFieldTypes: List<Int>;
-    declEntryList: List<DeclEntry>;
-    declEntryIdxByKey: Map<String, Int>;
-    declKeys: List<String>;
-    propertyList: List<PropertyInfo>;
-    propertyIdxByKey: Map<String, Int>;
-    resolvingLayouts: Set<String>;
-    resolvingAliases: Set<String>;
-    resolvingConsts: Set<String>;
-    pendingBodies: List<PendingBody>;
-    desugaredProperties: List<DesugaredPropertyAccess>;
-    symbols: List<SymbolInfo>;
-    checkedDeclsCount: Int;
-    checkedModulesSet: Set<String>;
-    currentFnRetTy: Int;
-    localAliasTypes: Map<String, Int>;
-    localModAliases: Map<String, String>;
-    virtualParentModPath: Map<String, String>;
-    virtualModOriginPath: Map<String, String>;
-    forbiddenCaptureLocals: Set<String>;
-    modConstArgPool: List<ModConstArg>;
-    modInstMetaList: List<ModInstMeta>;
-    modInstMetaIdx: Map<String, Int>;
-    modParamLookup: Map<String, Int>;
-    instModPathBySite: Map<String, String>;
-    aliasInstCache: Map<String, Int>;
-    modInstDepth: Int;
-    coroActive: Bool;
-    coroKind: String;
-    coroYieldTy: Int;
-    coroInTy: Int;
-    coroRetTy: Int;
-    coroInferredYieldTy: Int;
-    coroInferredRetTy: Int;
-    coroInDropOrFinally: Bool;
-    coroIsBlock: Bool;
-    coroBlockFnDepth: Int;
-    coroSuspendEpoch: Int;
-    coroLoopResultTy: Int;
-    curLoopValTy: Int;
-    lastLoopBodyTy: Int;
-    inTransparentHofArg: Bool;
-    hasError: Bool;
-    errorMsg: String;
-    errorFile: ModulePath;
-    errorPos: lexer.SourcePos;
+    pub cacheSess: cache.CacheSession;
+    pub rootDir: String;
+    pub projectRoot: String;
+    pub stdlibRoot: String;
+    pub packageRoots: Map<String, String>;
+    pub preloadPath: String;
+    pub virtualFiles: Map<String, String>;
+    pub hasVirtualOnly: Bool;
+    pub loadedAsts: List<ast.ModuleAst>;
+    pub moduleIdxByPath: Map<String, Int>;
+    pub modulePaths: List<String>;
+    pub importCacheList: List<CachedImportTarget>;
+    pub importCacheIdx: Map<String, Int>;
+    pub localSymList: List<CachedLocalSym>;
+    pub localSymIdx: Map<String, Int>;
+    pub typeMemberList: List<CachedTypeMember>;
+    pub typeMemberIdx: Map<String, Int>;
+    pub localBlockDeclKeys: List<String>;
+    pub localBlockDeclIds: List<Int>;
+    pub localBlockDeclMods: List<String>;
+    pub activeTpNames: List<String>;
+    pub activeTpBoundTys: List<Int>;
+    pub topDeclByModName: Map<String, Int>;
+    pub destrList: List<DestrImportEntry>;
+    pub destrStartByMod: Map<String, Int>;
+    pub destrCountByMod: Map<String, Int>;
+    pub expDeclList: List<CachedExpDecl>;
+    pub expDeclIdx: Map<String, Int>;
+    pub declKindByKey: Map<String, Int>;
+    pub declIsVarKeys: Set<String>;
+    pub declIsMutKeys: Set<String>;
+    pub implPairs: Set<String>;
+    pub implEdgeSources: List<String>;
+    pub implEdgeTargets: List<String>;
+    pub implEdgeSet: Set<String>;
+    pub implDeclList: List<ImplDeclEntry>;
+    pub implDeclIdx: Map<String, Int>;
+    pub intrinsicProtectedIfaces: Set<String>;
+    pub protectedIfacesOwnerMod: Map<String, String>;
+    pub ifaceIntrinsicProtectedMethods: List<String>;
+    pub ifaceProtectedMethods: List<String>;
+    pub uninitTopVars: Map<String, Int>;
+    pub curFnDepth: Int;
+    pub loopTailMatchId: Int;
+    pub lastSingleIfCondId: Int;
+    pub lastSingleIfDepth: Int;
+    pub lastSingleIfInitedLocs: List<Int>;
+    pub lastSingleIfInitedTops: List<String>;
+    pub modTopDeclCountByPath: Map<String, Int>;
+    pub activeModules: Set<String>;
+    pub prevDepSrcFlat: Map<String, String>;
+    pub prevSeenRoots: Set<String>;
+    pub types: List<TyDesc>;
+    pub tyChildren: List<Int>;
+    pub tyFieldNames: List<String>;
+    pub tyFieldTypes: List<Int>;
+    pub tyFieldIsPub: List<Bool>;
+    pub tyFieldIsProp: List<Bool>;
+    pub declEntryList: List<DeclEntry>;
+    pub declEntryIdxByKey: Map<String, Int>;
+    pub declKeys: List<String>;
+    pub propertyList: List<PropertyInfo>;
+    pub propertyIdxByKey: Map<String, Int>;
+    pub resolvingLayouts: Set<String>;
+    pub resolvingAliases: Set<String>;
+    pub resolvingConsts: Set<String>;
+    pub pendingBodies: List<PendingBody>;
+    pub desugaredProperties: List<DesugaredPropertyAccess>;
+    pub symbols: List<SymbolInfo>;
+    pub checkedDeclsCount: Int;
+    pub checkedModulesSet: Set<String>;
+    pub currentFnRetTy: Int;
+    pub localAliasTypes: Map<String, Int>;
+    pub localModAliases: Map<String, String>;
+    pub virtualParentModPath: Map<String, String>;
+    pub virtualModOriginPath: Map<String, String>;
+    pub forbiddenCaptureLocals: Set<String>;
+    pub modConstArgPool: List<ModConstArg>;
+    pub modInstMetaList: List<ModInstMeta>;
+    pub modInstMetaIdx: Map<String, Int>;
+    pub modParamLookup: Map<String, Int>;
+    pub instModPathBySite: Map<String, String>;
+    pub aliasInstCache: Map<String, Int>;
+    pub modInstDepth: Int;
+    pub coroActive: Bool;
+    pub coroKind: String;
+    pub coroYieldTy: Int;
+    pub coroInTy: Int;
+    pub coroRetTy: Int;
+    pub coroInferredYieldTy: Int;
+    pub coroInferredRetTy: Int;
+    pub coroInDropOrFinally: Bool;
+    pub coroIsBlock: Bool;
+    pub coroBlockFnDepth: Int;
+    pub coroSuspendEpoch: Int;
+    pub coroLoopResultTy: Int;
+    pub curLoopValTy: Int;
+    pub lastLoopBodyTy: Int;
+    pub inTransparentHofArg: Bool;
+    pub hasError: Bool;
+    pub errorMsg: String;
+    pub errorFile: ModulePath;
+    pub errorPos: lexer.SourcePos;
 };
 
 /* Preallocated builtin TypeIds */
@@ -516,6 +518,8 @@ preloadPath: String,
     emptyImplEdgeTargets: List<String> = [];
     emptyImplEdgeSet: Set<String> = [];
 
+    emptyBoolsF: List<Bool> = [];
+    emptyBoolsP: List<Bool> = [];
     CheckSession {
         cacheSess = cache.newCacheSession(),
         rootDir = normProj,
@@ -573,6 +577,8 @@ preloadPath: String,
         tyChildren = emptyInts,
         tyFieldNames = emptyStrs,
         tyFieldTypes = emptyInts,
+        tyFieldIsPub = emptyBoolsF,
+        tyFieldIsProp = emptyBoolsP,
         declEntryList = emptyDeclList,
         declEntryIdxByKey = emptyDeclIdx,
         declKeys = emptyStrs,
@@ -1277,12 +1283,31 @@ pushTyChildren := fn(sess: mut CheckSession, ids: List<Int>): (start: Int, count
     (start = start, count = ids.length())
 };
 
-pushTyFields := fn(sess: mut CheckSession, names: List<String>, tys: List<Int>): (namesStart: Int, typesStart: Int, count: Int) {
+pushTyFieldsWithVis := fn(sess: mut CheckSession, names: List<String>, tys: List<Int>, isPubs: List<Bool>, isProps: List<Bool>): (namesStart: Int, typesStart: Int, count: Int) {
     nStart := sess.tyFieldNames.length();
     tStart := sess.tyFieldTypes.length();
     loop names as nm { mut sess.tyFieldNames.pushBack(nm); }
     loop tys as ty { mut sess.tyFieldTypes.pushBack(ty); }
+    loop isPubs as p { mut sess.tyFieldIsPub.pushBack(p); }
+    loop isProps as pr { mut sess.tyFieldIsProp.pushBack(pr); }
     (namesStart = nStart, typesStart = tStart, count = names.length())
+};
+
+pushTyFields := fn(sess: mut CheckSession, names: List<String>, tys: List<Int>): (namesStart: Int, typesStart: Int, count: Int) {
+    mut pubs: List<Bool> = [];
+    mut props: List<Bool> = [];
+    var i := 0;
+    loop i < names.length() {
+        mut pubs.pushBack(true);
+        mut props.pushBack(false);
+        i += 1;
+    }
+    pushTyFieldsWithVis(mut sess, names, tys, pubs, props)
+};
+
+/** Strict per-module privacy boundary: returns true only when `curModPath` is the record's own defining module (including distinct inline `module { ... }` virtual paths). */
+pub isSameDefiningModule := fn(curModPath: String, defModPath: String): Bool {
+    defModPath == "" or curModPath == defModPath
 };
 
 /** Human-readable formatting of `tyId`. */
@@ -3973,16 +3998,20 @@ fromExpr: Bool
                 });
                 mut fNms: List<String> = [];
                 mut fTys: List<Int> = [];
+                mut fPubs: List<Bool> = [];
+                mut fProps: List<Bool> = [];
                 var fi := 0;
                 loop fi < gd.fieldCount {
                     fld := gm.fields[gd.fieldStart + fi];
                     mut fNms.pushBack(fld.name);
                     mut fTys.pushBack(resolveAstTypeIn(mut sess, gm, gMod, fld.typeId, ownerTyId, []));
+                    mut fPubs.pushBack(fld.isPub);
+                    mut fProps.pushBack(fld.isProperty);
                     if sess.hasError { break; }
                     fi += 1;
                 }
                 _remL := mut sess.resolvingLayouts.remove(cycleKey);
-                fSpan := pushTyFields(mut sess, fNms, fTys);
+                fSpan := pushTyFieldsWithVis(mut sess, fNms, fTys, fPubs, fProps);
                 var upd := sess.types[recTyId];
                 upd.fieldNamesStart = fSpan.namesStart;
                 upd.fieldTypesStart = fSpan.typesStart;
@@ -4786,14 +4815,18 @@ loc: (line: Int, column: Int)
         mut sess.aliasInstCache.set(cacheKey, recTyId);
         mut fNms: List<String> = [];
         mut fTys: List<Int> = [];
+        mut fPubs: List<Bool> = [];
+        mut fProps: List<Bool> = [];
         var fi := 0;
         loop fi < d.fieldCount {
             fld := dm.fields[d.fieldStart + fi];
             mut fNms.pushBack(fld.name);
             mut fTys.pushBack(resolveAstTypeIn(mut sess, dm, declMod, fld.typeId, recTyId, []));
+            mut fPubs.pushBack(fld.isPub);
+            mut fProps.pushBack(fld.isProperty);
             fi += 1;
         }
-        fSpan := pushTyFields(mut sess, fNms, fTys);
+        fSpan := pushTyFieldsWithVis(mut sess, fNms, fTys, fPubs, fProps);
         var upd := sess.types[recTyId];
         upd.fieldNamesStart = fSpan.namesStart;
         upd.fieldTypesStart = fSpan.typesStart;
@@ -5268,10 +5301,14 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
 
         mut fNames: List<String> = [];
         mut fTys: List<Int> = [];
+        mut fPubs: List<Bool> = [];
+        mut fProps: List<Bool> = [];
         var fi := 0;
         loop fi < d.fieldCount {
             fld := m.fields[d.fieldStart + fi];
             mut fNames.pushBack(fld.name);
+            mut fPubs.pushBack(fld.isPub);
+            mut fProps.pushBack(fld.isProperty);
             if fld.isProperty {
                 propTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 mut fTys.pushBack(propTy);
@@ -5303,7 +5340,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             }
             fi = fi + 1;
         }
-        fSpan := pushTyFields(mut sess, fNames, fTys);
+        fSpan := pushTyFieldsWithVis(mut sess, fNames, fTys, fPubs, fProps);
         var updated := sess.types[recTyId];
         updated.fieldNamesStart = fSpan.namesStart;
         updated.fieldTypesStart = fSpan.typesStart;
@@ -6473,6 +6510,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 var afi := 0;
                 loop afi < altTd.fieldCount {
                     if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
+                        if altTd.kind == .Record and not isSameDefiningModule(modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
+                            setError(mut sess, modPath, loc.line, loc.column, "cannot write private field '" + e.text + "' of record '" + altTd.name + "' outside its defining module");
+                            return (ok = false, expectedTy = TY_ERROR);
+                        }
                         foundAlt = true;
                         altFTy = sess.tyFieldTypes[altTd.fieldTypesStart + afi];
                         break;
@@ -6494,6 +6535,11 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         var fi := 0;
         loop fi < rTd.fieldCount {
             if sess.tyFieldNames[rTd.fieldNamesStart + fi] == e.text {
+                if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
+                    kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fi] { "property" } else { "field" };
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot write private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
                 fTy := sess.tyFieldTypes[rTd.fieldTypesStart + fi];
                 if not typesCompatible(sess, fTy, rhsTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to field " + e.text + " of type " + formatType(sess, fTy));
@@ -7148,6 +7194,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     var afi := 0;
                     loop afi < altTd.fieldCount {
                         if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
+                            if altTd.kind == .Record and not isSameDefiningModule(modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
+                                setError(mut sess, modPath, loc.line, loc.column, "cannot read private field '" + e.text + "' of record '" + altTd.name + "' outside its defining module");
+                                return TY_ERROR;
+                            }
                             foundAlt = true;
                             altFTy = sess.tyFieldTypes[altTd.fieldTypesStart + afi];
                             break;
@@ -7168,6 +7218,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 var fiRec := 0;
                 loop fiRec < rTd.fieldCount {
                     if sess.tyFieldNames[rTd.fieldNamesStart + fiRec] == e.text {
+                        if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fiRec] {
+                            kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fiRec] { "property" } else { "field" };
+                            setError(mut sess, modPath, loc.line, loc.column, "cannot read private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
+                            return TY_ERROR;
+                        }
                         return sess.tyFieldTypes[rTd.fieldTypesStart + fiRec];
                     }
                     fiRec = fiRec + 1;
@@ -7237,6 +7292,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         }
                         vSpan := pushTyChildren(mut sess, vParams);
                         return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    }
+                    if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
+                        kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fi] { "property" } else { "field" };
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot read private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
+                        return TY_ERROR;
                     }
                     return sess.tyFieldTypes[rTd.fieldTypesStart + fi];
                 }
@@ -8438,6 +8498,36 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                     }
                                 }
                             }
+                            if pSubjTy > 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Record and not isSameDefiningModule(modPath, sess.types[pSubjTy].modulePath) {
+                                sTdPriv := sess.types[pSubjTy];
+                                var chkFldNm := "";
+                                if pFld.kind == .Name and pFld.text =!= "_" {
+                                    chkFldNm = pFld.text;
+                                } else if pFld.kind == .Binary and pFld.lhsId >= 0 and m.exprs[pFld.lhsId].kind == ast.ExprKind.Name {
+                                    chkFldNm = m.exprs[pFld.lhsId].text;
+                                } else if pFld.kind == .Assign {
+                                    if pFld.text =!= "" {
+                                        chkFldNm = pFld.text;
+                                    } else if pFld.rhsId >= 0 and m.exprs[pFld.rhsId].kind == ast.ExprKind.Name {
+                                        chkFldNm = m.exprs[pFld.rhsId].text;
+                                    }
+                                }
+                                if chkFldNm =!= "" {
+                                    var pfi := 0;
+                                    loop pfi < sTdPriv.fieldCount {
+                                        if sess.tyFieldNames[sTdPriv.fieldNamesStart + pfi] == chkFldNm {
+                                            if not sess.tyFieldIsPub[sTdPriv.fieldNamesStart + pfi] {
+                                                pLoc := tokLoc(m, pFld.tokenId);
+                                                setError(mut sess, modPath, pLoc.line, pLoc.column, "cannot match private field '" + chkFldNm + "' of record '" + sTdPriv.name + "' outside its defining module");
+                                                restoreLocals(mut locals, armSavedLen);
+                                                return TY_ERROR;
+                                            }
+                                            break;
+                                        }
+                                        pfi += 1;
+                                    }
+                                }
+                            }
                             if pFld.kind == .Name and pFld.text =!= "_" {
                                 var fTy := TY_UNKNOWN;
                                 if pSubjTy > 0 and pSubjTy < sess.types.length() {
@@ -8705,6 +8795,19 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .RecordLit {
             recTy := if e.lhsId >= 0 { self(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth) } else { expectedTy };
             if sess.hasError { return TY_ERROR; }
+            if recTy >= 0 and recTy < sess.types.length() and sess.types[recTy].kind == .Record {
+                rLitTd := sess.types[recTy];
+                if not isSameDefiningModule(modPath, rLitTd.modulePath) {
+                    var pCheckIdx := 0;
+                    loop pCheckIdx < rLitTd.fieldCount {
+                        if not sess.tyFieldIsProp[rLitTd.fieldNamesStart + pCheckIdx] and not sess.tyFieldIsPub[rLitTd.fieldNamesStart + pCheckIdx] {
+                            setError(mut sess, modPath, loc.line, loc.column, "cannot construct record '" + rLitTd.name + "' with private fields outside its defining module; use a public factory method");
+                            return TY_ERROR;
+                        }
+                        pCheckIdx += 1;
+                    }
+                }
+            }
             var i := 0;
             loop i < e.childCount {
                 fId := m.childIds[e.childStart + i];

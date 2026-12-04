@@ -85,7 +85,7 @@ Generation is a behavior policy, not a complete storage model. It does not by it
 - Referenced collections are frozen.
 - The value has no observable identity.
 - An instance never allocates.
-- All private fields are publicly matchable.
+- Private fields become publicly matchable (private record fields are never readable, writable, constructible, or matchable outside their defining module).
 
 For LiteScript, generated operations must also respect explicit visibility, access capabilities, effects, and ownership. An automatically generated copy operation cannot silently clone a noncopyable field.
 

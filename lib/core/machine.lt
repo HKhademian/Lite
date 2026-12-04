@@ -20,9 +20,9 @@ pub TransitionKind := enum {
 
 /** Pure transition decision returned by a state machine step function. */
 pub Transition := record<S: Type, Eff: Type> {
-    kind: TransitionKind;
-    nextState: S;
-    effects: List<Eff>;
+    pub kind: TransitionKind;
+    pub nextState: S;
+    pub effects: List<Eff>;
 };
 
 /** External transition to `state` with no side effects. */
@@ -61,8 +61,8 @@ pub Transition<S, Eff>.isStay := fn(t: Self): Bool {
 
 /** Pure step outcome carrying updated extended context `ctx` and `transition`. */
 pub StepOutput := record<S: Type, Ctx: Type, Eff: Type> {
-    ctx: Ctx;
-    transition: Transition<S, Eff>;
+    pub ctx: Ctx;
+    pub transition: Transition<S, Eff>;
 };
 
 /** Declarative state-machine contract with optional `onEnter` / `onExit` lifecycle hooks. */
@@ -80,11 +80,11 @@ pub Machine := interface<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> {
 
 /** Recorded transition snapshot for logging, replay, and deterministic assertions. */
 pub TraceEntry := record<S: Type, Ev: Type, Eff: Type> {
-    prev: S;
-    event: Ev;
-    next: S;
-    kind: TransitionKind;
-    effects: List<Eff>;
+    pub prev: S;
+    pub event: Ev;
+    pub next: S;
+    pub kind: TransitionKind;
+    pub effects: List<Eff>;
 };
 
 /* Non-generic Drop hook table so any generic `MachineRunner<...>` runs its final `onExit`

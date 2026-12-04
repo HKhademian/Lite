@@ -16,19 +16,19 @@ math := import "math/scalar";
 
 /** Indexed triangle mesh storing 3D object-space positions and triangle index triples. */
 pub Mesh := record {
-    vertices: List<FVec3>;
-    indices: List<Int>;
+    pub vertices: List<FVec3>;
+    pub indices: List<Int>;
 }
 
 /** Surface shading parameters controlling diffuse, specular highlight, wireframe overlay, and culling. */
 pub Material := record {
-    baseColor: Color;
-    ambient: Float;
-    diffuse: Float;
-    specular: Float;
-    shininess: Float;
-    wireframe: Bool;
-    doubleSided: Bool;
+    pub baseColor: Color;
+    pub ambient: Float;
+    pub diffuse: Float;
+    pub specular: Float;
+    pub shininess: Float;
+    pub wireframe: Bool;
+    pub doubleSided: Bool;
 }
 
 /** Constructs a matte material tinted with `baseColor`. */
@@ -85,9 +85,9 @@ pub Material.withDoubleSided := fn(m: Self, doubleSided: Bool): Self {
 
 /** World-space directional light illuminating a `Scene`. */
 pub DirectionalLight := record {
-    direction: FVec3;
-    color: Color;
-    intensity: Float;
+    pub direction: FVec3;
+    pub color: Color;
+    pub intensity: Float;
 }
 
 /** Constructs a `DirectionalLight` shining in direction `dir` (vector toward surface; normalized automatically). */
@@ -102,26 +102,26 @@ pub DirectionalLight.new := fn(dir: FVec3, c: Color, intensity: Float): Self {
 
 /** Per-frame rasterization statistics returned by `Scene.render`. */
 pub RenderStats := record {
-    totalTriangles: Int;
-    drawnTriangles: Int;
-    culledTriangles: Int;
+    pub totalTriangles: Int;
+    pub drawnTriangles: Int;
+    pub culledTriangles: Int;
 }
 
 /** One placed mesh object inside a 3D `Scene`. */
 pub MeshInstance := record {
-    mesh: Mesh;
-    transform: Transform3D;
-    material: Material;
+    pub mesh: Mesh;
+    pub transform: Transform3D;
+    pub material: Material;
 }
 
 /** Immediate 3D scene container with directional lighting, distance fog, and mesh instances. */
 pub Scene := record {
-    instances: List<MeshInstance>;
-    light: DirectionalLight;
-    ambientColor: Color;
-    fogColor: Color;
-    fogStart: Float;
-    fogEnd: Float;
+    pub instances: List<MeshInstance>;
+    pub light: DirectionalLight;
+    pub ambientColor: Color;
+    pub fogColor: Color;
+    pub fogStart: Float;
+    pub fogEnd: Float;
 }
 
 /** Creates an empty 3D `Scene` with default sunlight and fog disabled. */

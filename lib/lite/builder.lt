@@ -19,29 +19,29 @@ pub TargetPlatform := enum { Native; Macos; Linux; Windows; Headless; Web; Wasm;
 
 /** Configuration for compiling one `.lts` script into an executable or web bundle. */
 pub BuildOptions := record {
-    scriptPath: String;
-    outputPath: String;
-    platform: TargetPlatform;
-    compileOpts: List<String>;
-    hasOpt: Bool;
-    sizeOpt: Bool;
-    ccOpt: String;
-    explicitCcOpt: Bool;
-    sanitize: Bool;
-    debugPreset: Bool;
-    explicitDebugSet: Bool;
-    explicitDebugVal: Bool;
-    keepC: Bool;
-    keepTs: Bool;
+    pub scriptPath: String;
+    pub outputPath: String;
+    pub platform: TargetPlatform;
+    pub compileOpts: List<String>;
+    pub hasOpt: Bool;
+    pub sizeOpt: Bool;
+    pub ccOpt: String;
+    pub explicitCcOpt: Bool;
+    pub sanitize: Bool;
+    pub debugPreset: Bool;
+    pub explicitDebugSet: Bool;
+    pub explicitDebugVal: Bool;
+    pub keepC: Bool;
+    pub keepTs: Bool;
 };
 
 /** Structured result of `buildScript` (zero side-effect process exit). */
 pub BuildResult := record {
-    ok: Bool;
-    status: Int;
-    outputPath: String;
-    error: String;
-    stderr: String;
+    pub ok: Bool;
+    pub status: Int;
+    pub outputPath: String;
+    pub error: String;
+    pub stderr: String;
 };
 
 /** Parses a target platform string (`native`, `macos`, `linux`, `windows`, `headless`, `web`, `wasm`, `wasi`). */

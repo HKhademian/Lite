@@ -21,16 +21,16 @@ pub ENV_TOOLCHAIN: String = "LITE_TOOLCHAIN";
 
 /** Layout descriptor for one installed or active Lite toolchain. */
 pub ToolchainInfo := record {
-    ok: Bool;
-    error: String;
-    homeDir: String;
-    binDir: String;
-    stdlibDir: String;
-    defaultPreloadPath: String;
-    compilerCPath: String;
-    compilerWasmPath: String;
-    version: String;
-    channel: String;
+    pub ok: Bool;
+    pub error: String;
+    pub homeDir: String;
+    pub binDir: String;
+    pub stdlibDir: String;
+    pub defaultPreloadPath: String;
+    pub compilerCPath: String;
+    pub compilerWasmPath: String;
+    pub version: String;
+    pub channel: String;
 };
 
 /** Constructs a failed `ToolchainInfo` with diagnostic `err`. */

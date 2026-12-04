@@ -23,13 +23,13 @@ lowerStmt := import "./lower-stmt";
 
 /** Parsed resumable return signature extracted from `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, or `Flow<T[, R]>`. */
 pub ResumableSig := record {
-    isResumable: Bool;
-    kindName: String;
-    yTy: Int;
-    inTy: Int;
-    rTy: Int;
-    isFlow: Bool;
-    flowItemTy: Int;
+    pub isResumable: Bool;
+    pub kindName: String;
+    pub yTy: Int;
+    pub inTy: Int;
+    pub rTy: Int;
+    pub isFlow: Bool;
+    pub flowItemTy: Int;
 };
 
 /** Resolves the real lowered `TaskWait` enum type from `lib/type/resumable.lt` (no compiler-synthesized enum). */

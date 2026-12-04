@@ -15,13 +15,13 @@ emitWasm := import "./emit-wasm";
 
 /** Result of writing a distributable Mode 1 (`.lmir`) or Mode 2 (`.wasm`/`.a`) package + headers. */
 pub PkgBuildResult := record {
-    ok: Bool;
-    error: String;
-    lmirPath: String;
-    ltiPath: String;
-    hPath: String;
-    witPath: String;
-    binPath: String;
+    pub ok: Bool;
+    pub error: String;
+    pub lmirPath: String;
+    pub ltiPath: String;
+    pub hPath: String;
+    pub witPath: String;
+    pub binPath: String;
 };
 
 ltiTypeName := fn(m: lmir.LmirModule, typeId: Int): String {

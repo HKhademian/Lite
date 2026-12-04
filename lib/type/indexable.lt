@@ -5,6 +5,6 @@ pub { Index, IndexMut } := import "./ops";
 
 /** Half-open integer index range `[start..end)` passed to `Index<Range, R>` containers. */
 pub Range := record {
-    start: Int;
-    end: Int;
+    pub start: Int;
+    pub end: Int;
 };

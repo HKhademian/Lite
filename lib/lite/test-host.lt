@@ -20,9 +20,9 @@ litevm := import "./compiler/lvm";
 
 /** Result of compiling or executing a Lite program across any v2 backend. */
 pub RunOutput := record {
-    status: Int;
-    stdout: String;
-    stderr: String;
+    pub status: Int;
+    pub stdout: String;
+    pub stderr: String;
 };
 
 emptyEnv := fn(): List<String> {
@@ -57,8 +57,8 @@ pub buildCompiler := fn(root: String, target: String): (ok: Bool, path: String, 
 
 /** Prepared compiled native C11 test binary inside `workDir`. */
 pub PreparedBin := record {
-    workDir: String;
-    exePath: String;
+    pub workDir: String;
+    pub exePath: String;
 };
 
 /** Default C11 compiler executable (`$CC` or `cc`). */
@@ -413,8 +413,8 @@ pub assertCompileError := fn(rootDir: String, compilerPath: String, label: Strin
 
 /** Prepared C11-compiled phase driver executable inside `workDir`. */
 pub TestDriver := record {
-    workDir: String;
-    exePath: String;
+    pub workDir: String;
+    pub exePath: String;
 };
 
 /** Compiles `relSourcePath` once with v2 `compilerPath` to a strict C11 binary inside a temporary directory. */

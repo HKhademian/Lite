@@ -68,34 +68,34 @@ pub LmirTypeKind := enum {
 
 /** Layout-resolved LMIR type descriptor. */
 pub LmirType := record {
-    kind: LmirTypeKind;
-    name: String;
-    bitSize: BitSize;
-    byteSize: ByteSize;
-    byteAlign: ByteAlign;
-    isPacked: Bool;
-    explicitAlign: ByteAlign;
-    noNiche: Bool;
-    hasNiche: Bool;
-    nicheTagBits: Int;
-    hasDrop: Bool;
-    hasCopy: Bool;
-    elemTypeId: LmirTypeId;
-    keyTypeId: LmirTypeId;
-    retTypeId: LmirTypeId;
-    arrayLen: Int;
-    fieldStart: Int;
-    fieldCount: Int;
-    paramStart: Int;
-    paramCount: Int;
+    pub kind: LmirTypeKind;
+    pub name: String;
+    pub bitSize: BitSize;
+    pub byteSize: ByteSize;
+    pub byteAlign: ByteAlign;
+    pub isPacked: Bool;
+    pub explicitAlign: ByteAlign;
+    pub noNiche: Bool;
+    pub hasNiche: Bool;
+    pub nicheTagBits: Int;
+    pub hasDrop: Bool;
+    pub hasCopy: Bool;
+    pub elemTypeId: LmirTypeId;
+    pub keyTypeId: LmirTypeId;
+    pub retTypeId: LmirTypeId;
+    pub arrayLen: Int;
+    pub fieldStart: Int;
+    pub fieldCount: Int;
+    pub paramStart: Int;
+    pub paramCount: Int;
 };
 
 /** Field or enum variant layout entry inside `LmirModule.fields`. */
 pub LmirField := record {
-    name: String;
-    typeId: LmirTypeId;
-    byteOffset: Int;
-    bitOffset: Int;
+    pub name: String;
+    pub typeId: LmirTypeId;
+    pub byteOffset: Int;
+    pub bitOffset: Int;
 };
 
 /** LMIR expression node kind. */
@@ -610,20 +610,20 @@ pub unaryOpFromSyntax := fn(rawOp: String): LmirUnaryOp {
 
 /** Typed LMIR expression node. */
 pub LmirExpr := record {
-    kind: LmirExprKind;
-    intrinsicOp: LmirIntrinsicOp;
-    binaryOp: LmirBinaryOp;
-    unaryOp: LmirUnaryOp;
-    typeId: LmirTypeId;
-    op: String;
-    strVal: String;
-    intVal: Int;
-    boolVal: Bool;
-    lhsId: LmirExprId;
-    rhsId: LmirExprId;
-    extraId: LmirExprId;
-    argStart: Int;
-    argCount: Int;
+    pub kind: LmirExprKind;
+    pub intrinsicOp: LmirIntrinsicOp;
+    pub binaryOp: LmirBinaryOp;
+    pub unaryOp: LmirUnaryOp;
+    pub typeId: LmirTypeId;
+    pub op: String;
+    pub strVal: String;
+    pub intVal: Int;
+    pub boolVal: Bool;
+    pub lhsId: LmirExprId;
+    pub rhsId: LmirExprId;
+    pub extraId: LmirExprId;
+    pub argStart: Int;
+    pub argCount: Int;
 };
 
 /** LMIR structured control-flow and memory statement kind. */
@@ -651,35 +651,35 @@ pub LmirStmtKind := enum {
 
 /** Typed structured LMIR statement node. */
 pub LmirStmt := record {
-    kind: LmirStmtKind;
-    label: String;
-    targetId: Int;
-    exprId: LmirExprId;
-    condId: LmirExprId;
-    thenBlockId: LmirBlockId;
-    elseBlockId: LmirBlockId;
-    bodyBlockId: LmirBlockId;
-    cleanupBlockId: LmirBlockId;
-    intVal: Int;
-    strVal: String;
+    pub kind: LmirStmtKind;
+    pub label: String;
+    pub targetId: Int;
+    pub exprId: LmirExprId;
+    pub condId: LmirExprId;
+    pub thenBlockId: LmirBlockId;
+    pub elseBlockId: LmirBlockId;
+    pub bodyBlockId: LmirBlockId;
+    pub cleanupBlockId: LmirBlockId;
+    pub intVal: Int;
+    pub strVal: String;
 };
 
 /** Lexical block containing flat indices into `LmirModule.stmts`. */
 pub LmirBlock := record {
-    stmtStart: Int;
-    stmtCount: Int;
-    resultExprId: LmirExprId;
+    pub stmtStart: Int;
+    pub stmtCount: Int;
+    pub resultExprId: LmirExprId;
 };
 
 /** Function-local variable slot with definite-initialization guard metadata. */
 pub LmirLocal := record {
-    name: String;
-    typeId: LmirTypeId;
-    isMut: Bool;
-    hasInitGuard: Bool;
-    needsZeroInit: Bool;
-    needsDrop: Bool;
-    defInitProven: Bool;
+    pub name: String;
+    pub typeId: LmirTypeId;
+    pub isMut: Bool;
+    pub hasInitGuard: Bool;
+    pub needsZeroInit: Bool;
+    pub needsDrop: Bool;
+    pub defInitProven: Bool;
 };
 
 /** Compile-time function inlining policy (`#inline`, `#inline(always)`, `#inline(never)`). */
@@ -692,45 +692,45 @@ pub InlinePolicy := enum {
 
 /** Lowered LMIR function descriptor. */
 pub LmirFn := record {
-    name: String;
-    fnTypeId: LmirTypeId;
-    retTypeId: LmirTypeId;
-    paramStart: Int;
-    paramCount: Int;
-    localStart: Int;
-    localCount: Int;
-    bodyBlockId: LmirBlockId;
-    cleanupBlockId: LmirBlockId;
-    noPanic: Bool;
-    noSuspend: Bool;
-    inlinePolicy: InlinePolicy;
-    isExport: Bool;
-    exportName: String;
-    isExtern: Bool;
-    externMod: String;
-    externName: String;
-    isIntrinsic: Bool;
-    intrinsicName: String;
+    pub name: String;
+    pub fnTypeId: LmirTypeId;
+    pub retTypeId: LmirTypeId;
+    pub paramStart: Int;
+    pub paramCount: Int;
+    pub localStart: Int;
+    pub localCount: Int;
+    pub bodyBlockId: LmirBlockId;
+    pub cleanupBlockId: LmirBlockId;
+    pub noPanic: Bool;
+    pub noSuspend: Bool;
+    pub inlinePolicy: InlinePolicy;
+    pub isExport: Bool;
+    pub exportName: String;
+    pub isExtern: Bool;
+    pub externMod: String;
+    pub externName: String;
+    pub isIntrinsic: Bool;
+    pub intrinsicName: String;
 };
 
 /** Lowered module-level constant or static variable. */
 pub LmirGlobal := record {
-    name: String;
-    typeId: LmirTypeId;
-    initExprId: LmirExprId;
-    isMut: Bool;
-    isPub: Bool;
-    isIntrinsic: Bool;
+    pub name: String;
+    pub typeId: LmirTypeId;
+    pub initExprId: LmirExprId;
+    pub isMut: Bool;
+    pub isPub: Bool;
+    pub isIntrinsic: Bool;
 };
 
 /** Counts of transformations performed by target-agnostic LMIR optimization passes. */
 pub LmirOptStats := record {
-    constFolded: Int;
-    copyDropElided: Int;
-    zeroInitElided: Int;
-    dceRemoved: Int;
-    wrappersInlined: Int;
-    devirtualized: Int;
+    pub constFolded: Int;
+    pub copyDropElided: Int;
+    pub zeroInitElided: Int;
+    pub dceRemoved: Int;
+    pub wrappersInlined: Int;
+    pub devirtualized: Int;
 };
 
 /** Complete lowered LMIR program/package module.
@@ -740,26 +740,26 @@ pub LmirOptStats := record {
     a single `distinct` ID type; read slices through typed accessors (`exprArgId`,
     `fnParamTypeId`, `typeParamId`). */
 pub LmirModule := record {
-    ok: Bool;
-    error: String;
-    entryPath: String;
-    targetOs: String;
-    targetArch: String;
-    targetPtrBits: Int;
-    targetWordBits: Int;
-    targetSimdBits: Int;
-    types: List<LmirType>;
-    typeIdxByKey: Map<String, LmirTypeId>;
-    fields: List<LmirField>;
-    childIds: List<Int>;
-    exprs: List<LmirExpr>;
-    stmts: List<LmirStmt>;
-    blocks: List<LmirBlock>;
-    locals: List<LmirLocal>;
-    fns: List<LmirFn>;
-    fnIdxByName: Map<String, LmirFnId>;
-    globals: List<LmirGlobal>;
-    optStats: LmirOptStats;
+    pub ok: Bool;
+    pub error: String;
+    pub entryPath: String;
+    pub targetOs: String;
+    pub targetArch: String;
+    pub targetPtrBits: Int;
+    pub targetWordBits: Int;
+    pub targetSimdBits: Int;
+    pub types: List<LmirType>;
+    pub typeIdxByKey: Map<String, LmirTypeId>;
+    pub fields: List<LmirField>;
+    pub childIds: List<Int>;
+    pub exprs: List<LmirExpr>;
+    pub stmts: List<LmirStmt>;
+    pub blocks: List<LmirBlock>;
+    pub locals: List<LmirLocal>;
+    pub fns: List<LmirFn>;
+    pub fnIdxByName: Map<String, LmirFnId>;
+    pub globals: List<LmirGlobal>;
+    pub optStats: LmirOptStats;
 };
 
 /** Constructs a blank `LmirExpr` with all IDs initialized to `-1`. */

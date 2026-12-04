@@ -15,10 +15,10 @@
 
 /** Generic 4-channel RGBA color parameterized over numeric channel scalar `T`. */
 pub Rgba := record<T: Type<Number>> {
-    r: T;
-    g: T;
-    b: T;
-    a: T;
+    pub r: T;
+    pub g: T;
+    pub b: T;
+    pub a: T;
 };
 
 /** Default linear/normalized 64-bit floating RGBA color value. */

@@ -18,29 +18,29 @@ UINT32_MOD := cast<Int>(UnsignedInt32.MAX) + 1;
 
 /** A byte allocation span returned by `Arena` or `VmArena`. */
 pub ArenaSlice := record {
-    offset: Int;
-    length: Int;
+    pub offset: Int;
+    pub length: Int;
 };
 
 /** Saved arena watermark with generation stamp for safe O(1) rewind. */
 pub Mark := record {
-    offset: Int;
-    gen: Int;
+    pub offset: Int;
+    pub gen: Int;
 };
 
 /** A contiguous slot range inside a `TypedArena<T>`. */
 pub Span := record {
-    offset: Int;
-    length: Int;
+    pub offset: Int;
+    pub length: Int;
 };
 
 /** High-water and occupancy summary returned by `Arena.stats` and `VmArena.stats`. */
 pub ArenaStats := record {
-    usedBytes: Int;
-    capacityBytes: Int;
-    remainingBytes: Int;
-    peakBytes: Int;
-    resetCount: Int;
+    pub usedBytes: Int;
+    pub capacityBytes: Int;
+    pub remainingBytes: Int;
+    pub peakBytes: Int;
+    pub resetCount: Int;
 };
 
 /** Pre-allocated packed-byte bump arena with O(1) rewind marks and full reset. */

@@ -243,11 +243,11 @@ _wDefs := fs.writeText(path.join(tmpDir.path, "defs.lt"),
 "{ Int } := import \"type/int\";\n" +
 "{ String } := import \"type/string\";\n" +
 "{ List } := import \"type/list\";\n" +
-"pub Config := record { id: Int; };\n" +
-"pub Config.Rec := record { name: String; count: Int = 5; };\n" +
+"pub Config := record { pub id: Int; };\n" +
+"pub Config.Rec := record { pub name: String; pub count: Int = 5; };\n" +
 "pub Config.Mode := enum { On; Off; };\n" +
 "pub Config.Key := distinct Int;\n" +
-"pub TestType1 := record<T: Type> { head: T; };\n" +
+"pub TestType1 := record<T: Type> { pub head: T; };\n" +
 "pub TestType1<T>.SubEnum := enum<U: Type> {\n" +
 "    Zero,\n" +
 "    Pair(T, U),\n" +

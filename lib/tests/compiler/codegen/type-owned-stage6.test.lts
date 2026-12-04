@@ -171,7 +171,7 @@ _wOrig := fs.writeText(path.join(tmpDir.path, "orig.lt"),
 _wOwner := fs.writeText(path.join(tmpDir.path, "owner.lt"),
 "orig := import \"./orig\";\n" +
 "{ Int } := import \"type/int\";\n" +
-"pub Box := record<T: Type> { val: T; };\n" +
+"pub Box := record<T: Type> { pub val: T; };\n" +
 "pub Box<T>.Iface := alias orig.OrigIface;\n" +
 "pub Box<T>.Code := distinct Int;\n" +
 "pub Box<T>.SubEnum := enum<U: Type> { Empty, Pair(T, U) };\n" +
@@ -193,7 +193,7 @@ _wImpler := fs.writeText(path.join(tmpDir.path, "impler.lt"),
 "{ Box } := import \"./barrel\";\n" +
 "{ Int } := import \"type/int\";\n" +
 "{ String } := import \"type/string\";\n" +
-"pub Imp := record { code: Int; };\n" +
+"pub Imp := record { pub code: Int; };\n" +
 "impl Imp as Box<Int>.Iface {\n" +
 "    label := fn(self: Self): String { \"imp:\" + self.code.toText() };\n" +
 "};\n"

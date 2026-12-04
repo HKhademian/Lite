@@ -19,11 +19,11 @@ wasmColl := import "./emit-wasm-rt-coll";
 
 /** Result of emitting WebAssembly binary bytes and WebAssembly Text (`wat`) from an `LmirModule`. */
 pub WasmEmitResult := record {
-    ok: Bool;
-    error: String;
-    bytes: List<Int>;
-    wat: String;
-    exportNames: List<String>;
+    pub ok: Bool;
+    pub error: String;
+    pub bytes: List<Int>;
+    pub wat: String;
+    pub exportNames: List<String>;
 };
 
 /** Typed Direct-.wasm arena IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
@@ -280,6 +280,7 @@ WasmLocalSlot := record {
 WasmLoopFrame := record {
     breakDepth: Int;
     continueDepth: Int;
+    label: String;
 };
 
 WasmImportEntry := record {
@@ -308,22 +309,22 @@ DataEntry := record {
 };
 
 pub WasmEmitter := record {
-    sigs: List<WasmFuncSig>;
-    sigIdByKey: Map<String, WasmTypeId>;
-    imports: List<WasmImportEntry>;
-    defs: List<WasmDefFnEntry>;
-    fnWasmIdByName: Map<String, WasmFnId>;
-    fnLmirIdByName: Map<String, lmir.LmirFnId>;
-    globalIdByName: Map<String, Int>;
-    globalTypes: List<WasmValType>;
-    globalInitConsts: List<Int>;
-    globalFloatInits: List<String>;
-    dataEntries: List<DataEntry>;
-    dataIdxByStr: Map<String, Int>;
-    dataBytes: List<Int>;
-    staticBase: Int;
-    stackTop: Int;
-    rtIds: wasmRt.WasmRtIds;
+    pub sigs: List<WasmFuncSig>;
+    pub sigIdByKey: Map<String, WasmTypeId>;
+    pub imports: List<WasmImportEntry>;
+    pub defs: List<WasmDefFnEntry>;
+    pub fnWasmIdByName: Map<String, WasmFnId>;
+    pub fnLmirIdByName: Map<String, lmir.LmirFnId>;
+    pub globalIdByName: Map<String, Int>;
+    pub globalTypes: List<WasmValType>;
+    pub globalInitConsts: List<Int>;
+    pub globalFloatInits: List<String>;
+    pub dataEntries: List<DataEntry>;
+    pub dataIdxByStr: Map<String, Int>;
+    pub dataBytes: List<Int>;
+    pub staticBase: Int;
+    pub stackTop: Int;
+    pub rtIds: wasmRt.WasmRtIds;
 };
 
 /** Creates a clean `WasmEmitter` instance with initialized section/data arenas. */
@@ -3072,8 +3073,15 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             .Block {
                 emitOp(mut code, .Block); /* 0x02 block */
                 mut code.pushBack(WasmValType.Void.byte());
+                blkD := st.ctrlDepth;
                 st.ctrlDepth += 1;
+                if s.label =!= "" {
+                    mut st.loopStack.pushBack(WasmLoopFrame { breakDepth = blkD, continueDepth = -1, label = s.label });
+                }
                 self(ctx, m, mut st, mut code, s.bodyBlockId);
+                if s.label =!= "" {
+                    _popB := mut st.loopStack.popBack();
+                }
                 st.ctrlDepth -= 1;
                 emitOp(mut code, .End); /* 0x0B end */
             }
@@ -3101,7 +3109,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 cntD := st.ctrlDepth;
                 st.ctrlDepth += 1;
 
-                mut st.loopStack.pushBack(WasmLoopFrame { breakDepth = brkD, continueDepth = cntD });
+                mut st.loopStack.pushBack(WasmLoopFrame { breakDepth = brkD, continueDepth = cntD, label = s.label });
                 if s.condId >= 0 {
                     emitExpr(ctx, m, mut st, mut code, s.condId);
                     emitOp(mut code, .I32Eqz); /* 0x45 i32.eqz */
@@ -3119,7 +3127,27 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             }
             .Break {
                 if st.loopStack.length() > 0 {
-                    top := st.loopStack[st.loopStack.length() - 1];
+                    var targetIdx := st.loopStack.length() - 1;
+                    if s.label =!= "" {
+                        var si := st.loopStack.length() - 1;
+                        loop si >= 0 {
+                            if st.loopStack[si].label == s.label {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    } else {
+                        var si := st.loopStack.length() - 1;
+                        loop si >= 0 {
+                            if st.loopStack[si].continueDepth >= 0 {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    }
+                    top := st.loopStack[targetIdx];
                     rel := st.ctrlDepth - top.breakDepth - 1;
                     emitOp(mut code, .Br); /* 0x0C br */
                     pushU32Leb(mut code, if rel < 0 { 0 } else { rel });
@@ -3127,7 +3155,27 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             }
             .Continue {
                 if st.loopStack.length() > 0 {
-                    top := st.loopStack[st.loopStack.length() - 1];
+                    var targetIdx := st.loopStack.length() - 1;
+                    if s.label =!= "" {
+                        var si := st.loopStack.length() - 1;
+                        loop si >= 0 {
+                            if st.loopStack[si].label == s.label and st.loopStack[si].continueDepth >= 0 {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    } else {
+                        var si := st.loopStack.length() - 1;
+                        loop si >= 0 {
+                            if st.loopStack[si].continueDepth >= 0 {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    }
+                    top := st.loopStack[targetIdx];
                     rel := st.ctrlDepth - top.continueDepth - 1;
                     emitOp(mut code, .Br); /* 0x0C br */
                     pushU32Leb(mut code, if rel < 0 { 0 } else { rel });

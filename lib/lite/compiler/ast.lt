@@ -56,17 +56,17 @@ pub TypeKind := enum {
 
 /** One arena-allocated type AST node. Child references use `-1` when absent or `(childStart, childCount)` into `childIds`. */
 pub TypeNode := record {
-    kind: TypeKind;
-    name: String;
-    targetId: AstTypeId;
-    secondaryId: AstTypeId;
-    childStart: Int;
-    childCount: Int;
-    paramStart: Int;
-    paramCount: Int;
-    fieldStart: Int;
-    fieldCount: Int;
-    tokenId: lexer.TokenId;
+    pub kind: TypeKind;
+    pub name: String;
+    pub targetId: AstTypeId;
+    pub secondaryId: AstTypeId;
+    pub childStart: Int;
+    pub childCount: Int;
+    pub paramStart: Int;
+    pub paramCount: Int;
+    pub fieldStart: Int;
+    pub fieldCount: Int;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Expression syntax node discriminator. */
@@ -114,22 +114,22 @@ pub ExprKind := enum {
 
 /** One arena-allocated expression node. */
 pub ExprNode := record {
-    kind: ExprKind;
-    op: String;
-    text: String;
-    flag: Bool;
-    lhsId: AstExprId;
-    rhsId: AstExprId;
-    extraId: AstExprId;
-    typeId: AstTypeId;
-    childStart: Int;
-    childCount: Int;
-    paramStart: Int;
-    paramCount: Int;
-    armStart: Int;
-    armCount: Int;
-    tokenId: lexer.TokenId;
-    endTokenId: lexer.TokenId;
+    pub kind: ExprKind;
+    pub op: String;
+    pub text: String;
+    pub flag: Bool;
+    pub lhsId: AstExprId;
+    pub rhsId: AstExprId;
+    pub extraId: AstExprId;
+    pub typeId: AstTypeId;
+    pub childStart: Int;
+    pub childCount: Int;
+    pub paramStart: Int;
+    pub paramCount: Int;
+    pub armStart: Int;
+    pub armCount: Int;
+    pub tokenId: lexer.TokenId;
+    pub endTokenId: lexer.TokenId;
 };
 
 /** Statement syntax node discriminator. */
@@ -152,13 +152,13 @@ pub StmtKind := enum {
 
 /** One arena-allocated statement node. */
 pub StmtNode := record {
-    kind: StmtKind;
-    op: String;
-    label: String;
-    lhsId: AstExprId;
-    rhsId: AstExprId;
-    declId: AstDeclId;
-    tokenId: lexer.TokenId;
+    pub kind: StmtKind;
+    pub op: String;
+    pub label: String;
+    pub lhsId: AstExprId;
+    pub rhsId: AstExprId;
+    pub declId: AstDeclId;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Top-level and local declaration discriminator. */
@@ -187,102 +187,102 @@ pub DeclKind := enum {
 
 /** One arena-allocated declaration node. */
 pub DeclNode := record {
-    kind: DeclKind;
-    name: String;
-    ownerType: String;
-    ownerTypeId: AstTypeId;
-    ownerParamStart: Int;
-    ownerParamCount: Int;
-    isPub: Bool;
-    isVar: Bool;
-    isMut: Bool;
-    isUninit: Bool;
-    isReexport: Bool;
-    specifier: String;
-    typeId: AstTypeId;
-    initExprId: AstExprId;
-    paramStart: Int;
-    paramCount: Int;
-    fieldStart: Int;
-    fieldCount: Int;
-    attrStart: Int;
-    attrCount: Int;
-    childStart: Int;
-    childCount: Int;
-    nameStart: Int;
-    nameCount: Int;
-    tokenId: lexer.TokenId;
-    endTokenId: lexer.TokenId;
+    pub kind: DeclKind;
+    pub name: String;
+    pub ownerType: String;
+    pub ownerTypeId: AstTypeId;
+    pub ownerParamStart: Int;
+    pub ownerParamCount: Int;
+    pub isPub: Bool;
+    pub isVar: Bool;
+    pub isMut: Bool;
+    pub isUninit: Bool;
+    pub isReexport: Bool;
+    pub specifier: String;
+    pub typeId: AstTypeId;
+    pub initExprId: AstExprId;
+    pub paramStart: Int;
+    pub paramCount: Int;
+    pub fieldStart: Int;
+    pub fieldCount: Int;
+    pub attrStart: Int;
+    pub attrCount: Int;
+    pub childStart: Int;
+    pub childCount: Int;
+    pub nameStart: Int;
+    pub nameCount: Int;
+    pub tokenId: lexer.TokenId;
+    pub endTokenId: lexer.TokenId;
 };
 
 /** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#protected`, etc.). */
 pub AttrNode := record {
-    name: String;
-    argStart: Int;
-    argCount: Int;
-    tokenId: lexer.TokenId;
+    pub name: String;
+    pub argStart: Int;
+    pub argCount: Int;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Parameter or generic type-parameter node. */
 pub ParamNode := record {
-    name: String;
-    isRest: Bool;
-    isOptional: Bool;
-    isMut: Bool;
-    isVar: Bool;
-    isTypeParam: Bool;
-    typeId: AstTypeId;
-    defaultTypeId: AstTypeId;
-    defaultExprId: AstExprId;
-    tokenId: lexer.TokenId;
+    pub name: String;
+    pub isRest: Bool;
+    pub isOptional: Bool;
+    pub isMut: Bool;
+    pub isVar: Bool;
+    pub isTypeParam: Bool;
+    pub typeId: AstTypeId;
+    pub defaultTypeId: AstTypeId;
+    pub defaultExprId: AstExprId;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Record field, enum variant, interface member/property, or named call/record argument entry. */
 pub FieldNode := record {
-    name: String;
-    isPub: Bool;
-    isMut: Bool;
-    isVar: Bool;
-    isProperty: Bool;
-    hasGet: Bool;
-    hasSet: Bool;
-    typeId: AstTypeId;
-    defaultExprId: AstExprId;
-    getExprId: AstExprId;
-    setExprId: AstExprId;
-    attrStart: Int;
-    attrCount: Int;
-    tokenId: lexer.TokenId;
+    pub name: String;
+    pub isPub: Bool;
+    pub isMut: Bool;
+    pub isVar: Bool;
+    pub isProperty: Bool;
+    pub hasGet: Bool;
+    pub hasSet: Bool;
+    pub typeId: AstTypeId;
+    pub defaultExprId: AstExprId;
+    pub getExprId: AstExprId;
+    pub setExprId: AstExprId;
+    pub attrStart: Int;
+    pub attrCount: Int;
+    pub tokenId: lexer.TokenId;
 };
 
 /** One match arm `(pattern(s), guard, bodyExprId)`. */
 pub MatchArmNode := record {
-    patStart: Int;
-    patCount: Int;
-    guardExprId: AstExprId;
-    bodyExprId: AstExprId;
-    tokenId: lexer.TokenId;
+    pub patStart: Int;
+    pub patCount: Int;
+    pub guardExprId: AstExprId;
+    pub bodyExprId: AstExprId;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Lightweight top-level `pub` export entry indexed before typechecking. */
 pub PubExport := record {
-    name: String;
-    declId: AstDeclId;
-    ownerType: String;
-    kind: DeclKind;
-    isReexport: Bool;
-    sourceModule: String;
+    pub name: String;
+    pub declId: AstDeclId;
+    pub ownerType: String;
+    pub kind: DeclKind;
+    pub isReexport: Bool;
+    pub sourceModule: String;
 };
 
 /** Static import edge (`import "..."`) discovered syntactically during single-pass parsing. */
 pub ImportEdge := record {
-    specifier: String;
-    bindingName: String;
-    isPubBarrel: Bool;
-    nameStart: Int;
-    nameCount: Int;
-    declId: AstDeclId;
-    tokenId: lexer.TokenId;
+    pub specifier: String;
+    pub bindingName: String;
+    pub isPubBarrel: Bool;
+    pub nameStart: Int;
+    pub nameCount: Int;
+    pub declId: AstDeclId;
+    pub tokenId: lexer.TokenId;
 };
 
 /** Complete parsed Arena AST for one LiteScript source file.
@@ -293,27 +293,27 @@ pub ImportEdge := record {
     Do NOT coerce `childIds` uniformly to a single `distinct` ID type; read slices through
     typed parent-specific accessors (`typeChildId`, `exprChildId`, `blockStmtId`, `declChildId`). */
 pub ModuleAst := record {
-    ok: Bool;
-    error: String;
-    errorPos: lexer.SourcePos;
-    path: String;
-    sourceHash: String;
-    tokens: List<lexer.Token>;
-    comments: List<lexer.Comment>;
-    types: List<TypeNode>;
-    exprs: List<ExprNode>;
-    stmts: List<StmtNode>;
-    decls: List<DeclNode>;
-    attrs: List<AttrNode>;
-    params: List<ParamNode>;
-    fields: List<FieldNode>;
-    arms: List<MatchArmNode>;
-    childIds: List<Int>;
-    namePool: List<String>;
-    topDecls: List<AstDeclId>;
-    pubIndex: Map<String, AstDeclId>;
-    pubExports: List<PubExport>;
-    imports: List<ImportEdge>;
+    pub ok: Bool;
+    pub error: String;
+    pub errorPos: lexer.SourcePos;
+    pub path: String;
+    pub sourceHash: String;
+    pub tokens: List<lexer.Token>;
+    pub comments: List<lexer.Comment>;
+    pub types: List<TypeNode>;
+    pub exprs: List<ExprNode>;
+    pub stmts: List<StmtNode>;
+    pub decls: List<DeclNode>;
+    pub attrs: List<AttrNode>;
+    pub params: List<ParamNode>;
+    pub fields: List<FieldNode>;
+    pub arms: List<MatchArmNode>;
+    pub childIds: List<Int>;
+    pub namePool: List<String>;
+    pub topDecls: List<AstDeclId>;
+    pub pubIndex: Map<String, AstDeclId>;
+    pub pubExports: List<PubExport>;
+    pub imports: List<ImportEdge>;
 };
 
 /** Creates an empty `ModuleAst` ready for single-pass arena appends. */

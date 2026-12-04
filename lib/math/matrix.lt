@@ -11,7 +11,7 @@ math := import "math/scalar";
 
 /** Generic R×C numeric matrix stored row-major as `[Vec<T, C>; R]`. */
 pub Mat := record<T: Type<Number>, R: Int, C: Int> {
-    rows: [Vec<T, C>; R];
+    pub rows: [Vec<T, C>; R];
 }
 
 /** Integer matrix with `R` rows and `C` columns. */

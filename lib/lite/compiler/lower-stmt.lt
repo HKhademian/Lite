@@ -1128,6 +1128,25 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
         }
         .Return {
+            if s.label =!= "" and ctx.tagValLocalByTag.has(s.label) and ctx.tagValLocalByTag[s.label] =!= "" {
+                tgtTagLoc := ctx.tagValLocalByTag[s.label];
+                if s.rhsId >= 0 {
+                    tagValE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
+                    if tagValE >= 0 and tagValE < mod.exprs.length() and mod.exprs[tagValE].typeId =!= 0 {
+                        mut ctx.tagValTyByTag.set(s.label, mod.exprs[tagValE].typeId);
+                        mut setTv := lmir.makeStmt(.LocalSet);
+                        setTv.strVal = tgtTagLoc;
+                        setTv.exprId = tagValE;
+                        mut outStmts.pushBack(setTv);
+                    }
+                }
+                cleanTarget := ctx.tagCleanupDepthByTag.getOr(s.label, 0);
+                emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut outStmts, cleanTarget, depth, false);
+                mut brkTag := lmir.makeStmt(.Break);
+                brkTag.label = s.label;
+                mut outStmts.pushBack(brkTag);
+                return 0;
+            }
             savedEnRet := ctx.curExpectedEnumTy;
             savedOptRet := ctx.curExpectedOptionTy;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, ctx.curFnRetTy);

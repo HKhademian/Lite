@@ -147,9 +147,9 @@ pub Quat.toMat4 := fn(q: Self): FMat4 {
 
 /** 3D spatial transform storing world/local `position`, `rotation` quaternion, and non-uniform `scale`. */
 pub Transform3D := record {
-    position: FVec3;
-    rotation: Quat;
-    scale: FVec3;
+    pub position: FVec3;
+    pub rotation: Quat;
+    pub scale: FVec3;
 }
 
 /** Static identity 3D transform on `Transform3D`. */

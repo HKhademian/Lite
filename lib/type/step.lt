@@ -5,9 +5,9 @@
 /** Single step outcome produced by resuming a coroutine or state machine.
     Failure is intentionally orthogonal: compose with `T ! E` directly. */
 pub Step := record<Y: Type, R: Type> {
-    isDone: Bool;
-    yielded: Y;
-    done: R;
+    pub isDone: Bool;
+    pub yielded: Y;
+    pub done: R;
 };
 
 /** Constructs a yielded step carrying `val`. */

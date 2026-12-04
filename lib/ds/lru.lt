@@ -12,18 +12,18 @@
 
 /** Cache occupancy and hit/miss/eviction counters. */
 pub LruStats := record {
-    count: Int;
-    capacity: Int;
-    hits: Int;
-    misses: Int;
-    evictions: Int;
+    pub count: Int;
+    pub capacity: Int;
+    pub hits: Int;
+    pub misses: Int;
+    pub evictions: Int;
 }
 
 /** Eviction report returned by `Lru.put` and `Lru.evictOldest`. */
 pub LruEviction := record<K: Type<Equatable, Hashable>, V: Type> {
-    evicted: Bool;
-    key: K;
-    value: V;
+    pub evicted: Bool;
+    pub key: K;
+    pub value: V;
 }
 
 /** Generic bounded-capacity O(1) LRU cache mapping `K` keys to `V` values. */

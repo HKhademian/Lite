@@ -72,7 +72,7 @@ encodeSampleDoc := fn(): ser.DataDoc {
     mut enc.endObject();
     mut enc.endArray();
     mut enc.endObject();
-    enc.doc
+    enc.document()
 };
 
 verifyDataDocDecoder := fn(label: String, doc: ser.DataDoc): Unit {

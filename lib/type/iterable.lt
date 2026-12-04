@@ -56,6 +56,11 @@ pub ListIter := record<T: Type> {
     index: Int;
 };
 
+/** Constructs a forward `ListIter<T>` starting at index `0`. */
+pub ListIter<T>.create := fn(items: List<T>): ListIter<T> {
+    ListIter<T> { items = items, index = 0 }
+};
+
 pub impl<T: Type> ListIter<T> as Iterator<T> {
     next := fn(self: mut Self): Option<T> {
         if self.index >= self.items.length() { return .None; }
@@ -91,8 +96,8 @@ pub impl<T: Type> Set<T> as Iterable<T, ListIter<T>> {
 
 /** Key-value pair yielded by `MapIter<K, V>`. */
 pub MapEntry := record<K: Type, V: Type> {
-    key: K;
-    value: V;
+    pub key: K;
+    pub value: V;
 };
 
 /** Insertion-order forward iterator over a `Map<K, V>`. */

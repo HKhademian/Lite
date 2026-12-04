@@ -409,7 +409,7 @@ pub impl XmlEncoder as ser.Encoder {
     writeBool := fn(self: mut Self, value: Bool): Unit { mut self.inner.writeBool(value); };
     writeInt := fn(self: mut Self, value: Int): Unit { mut self.inner.writeInt(value); };
     writeString := fn(self: mut Self, value: String): Unit { mut self.inner.writeString(value); };
-    finish := fn(self: Self): String { formatXmlDoc(self.inner.doc) };
+    finish := fn(self: Self): String { formatXmlDoc(self.inner.document()) };
 };
 
 /** XML decoder implementing `ser.Decoder`. */

@@ -6,9 +6,9 @@
 
 /** Value-semantic general recoverable error used by `T!` (`T ! Error`). */
 pub Error := record {
-    kind: String = "Error";
-    message: String = "";
-    code: Int = 0;
+    pub kind: String = "Error";
+    pub message: String = "";
+    pub code: Int = 0;
 };
 
 /** Constructs an `Error` with `kind`, `message`, and `code = 0`. */

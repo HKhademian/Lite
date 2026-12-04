@@ -122,7 +122,7 @@ _wIfaceMod := fs.writeText(path.join(pkgDir, "traits.lt"), [
 "        \"T\" + self.raw().toText()",
 "    };",
 "};",
-"pub BoxedNum := record { v: Int; };",
+"pub BoxedNum := record { pub v: Int; };",
 "pub BoxedNum.raw := fn(self: Self): Int { self.v };",
 "pub impl BoxedNum as Tagged;",
 ""

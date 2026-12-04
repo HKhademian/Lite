@@ -14,8 +14,8 @@ math := import "math/scalar";
 
 /** Axis-aligned bounding box in `N` dimensions with component scalar type `T`. */
 pub Box := record<T: Type<Number>, N: Int> {
-    min: Vec<T, N>;
-    max: Vec<T, N>;
+    pub min: Vec<T, N>;
+    pub max: Vec<T, N>;
 }
 
 /** Constructs an axis-aligned `Box<T, N>` from `min` and `max` corners. */
@@ -66,8 +66,8 @@ pub Box<T, N>.unionBox := fn(a: Self, b: Self): Self {
 
 /** Infinite ray `origin + dir * t` (`t >= 0`) in `N` dimensions. */
 pub Ray := record<T: Type<Floating>, N: Int> {
-    origin: Vec<T, N>;
-    dir: Vec<T, N>;
+    pub origin: Vec<T, N>;
+    pub dir: Vec<T, N>;
 }
 
 /** Constructs an N-dimensional ray from `origin` and `dir`. */
@@ -131,8 +131,8 @@ pub Ray<Float, N>.hitBall := fn(r: Self, s: Ball<Float, N>): Option<Float> {
 
 /** Line segment between endpoints `a` and `b` in `N` dimensions. */
 pub Segment := record<T: Type<Floating>, N: Int> {
-    a: Vec<T, N>;
-    b: Vec<T, N>;
+    pub a: Vec<T, N>;
+    pub b: Vec<T, N>;
 }
 
 /** Constructs an N-dimensional line segment between `a` and `b`. */
@@ -156,10 +156,10 @@ pub Segment<Float, N>.length := fn(s: Self): Float {
 
 /** 2D axis-aligned rectangle stored as top-left `(x, y)` and `(width, height)`. */
 pub Rect := record {
-    x: Float;
-    y: Float;
-    width: Float;
-    height: Float;
+    pub x: Float;
+    pub y: Float;
+    pub width: Float;
+    pub height: Float;
 }
 
 /** Constructs a 2D `Rect` from `(x, y, width, height)`. */
@@ -202,8 +202,8 @@ pub Rect.inset := fn(r: Self, pad: Float): Self {
 
 /** Generic N-dimensional sphere (`Ball<T, N>`) with `center` and `radius`. */
 pub Ball := record<T: Type<Floating>, N: Int> {
-    center: Vec<T, N>;
-    radius: T;
+    pub center: Vec<T, N>;
+    pub radius: T;
 }
 
 /** 2D circle alias over `Ball<Float, 2>`. */

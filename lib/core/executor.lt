@@ -48,7 +48,7 @@ ensureExecTable := fn(): Unit {
         emptyHandles: List<pool.Handle> = [];
         emptyAlive: List<Bool> = [];
         mut execSlots.pushBack(ExecState {
-            queue = coro.WakeQueue { hubId = 0 },
+            queue = coro.WakeQueue.empty(),
             taskPool = pool.SlotPool.create(0),
             taskSteps = emptySteps,
             taskHandles = emptyHandles,

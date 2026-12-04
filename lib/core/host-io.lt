@@ -39,10 +39,10 @@ pub HostEventKind := enum {
 
 /** Event delivered from the host loop into a Lite coroutine or combinator. */
 pub HostEvent := record {
-    kind: HostEventKind;
-    reqId: coro.ReqId;
-    dtMs: Float;
-    payload: String;
+    pub kind: HostEventKind;
+    pub reqId: coro.ReqId;
+    pub dtMs: Float;
+    pub payload: String;
 };
 
 /** Ready/no-op host event (safe for initial poll). */

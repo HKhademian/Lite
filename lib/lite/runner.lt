@@ -18,35 +18,35 @@ pub RunTarget := enum { C; Wasm; Wasi; Lvm; };
 
 /** Options for interactive `--play` surface wrapping when running canvas scripts. */
 pub PlayOptions := record {
-    enabled: Bool;
-    scale: Int;
-    fps: Int;
-    uncap: Bool;
-    debugHud: Bool;
-    showBar: Bool;
-    startFullscreen: Bool;
-    capturePath: String;
+    pub enabled: Bool;
+    pub scale: Int;
+    pub fps: Int;
+    pub uncap: Bool;
+    pub debugHud: Bool;
+    pub showBar: Bool;
+    pub startFullscreen: Bool;
+    pub capturePath: String;
 };
 
 /** Configuration for compiling and executing one `.lts` script. */
 pub RunOptions := record {
-    scriptPath: String;
-    target: RunTarget;
-    compileOpts: List<String>;
-    sanitize: Bool;
-    debugPreset: Bool;
-    explicitDebugSet: Bool;
-    explicitDebugVal: Bool;
-    play: PlayOptions;
-    scriptArgs: List<String>;
+    pub scriptPath: String;
+    pub target: RunTarget;
+    pub compileOpts: List<String>;
+    pub sanitize: Bool;
+    pub debugPreset: Bool;
+    pub explicitDebugSet: Bool;
+    pub explicitDebugVal: Bool;
+    pub play: PlayOptions;
+    pub scriptArgs: List<String>;
 };
 
 /** Structured result of `runScript` (zero side-effect process exit). */
 pub RunResult := record {
-    ok: Bool;
-    status: Int;
-    error: String;
-    stderr: String;
+    pub ok: Bool;
+    pub status: Int;
+    pub error: String;
+    pub stderr: String;
 };
 
 /** Returns default `PlayOptions` (disabled, 60fps, auto-scale, stage bar shown). */

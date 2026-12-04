@@ -15,19 +15,19 @@ lmir := import "./lmir";
 
 /** Complete C11 translation result from an `LmirModule`. */
 pub CEmitResult := record {
-    ok: Bool;
-    error: String;
-    code: String;
-    header: String;
+    pub ok: Bool;
+    pub error: String;
+    pub code: String;
+    pub header: String;
 };
 
 /** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, non-SSO literal pool, and build mode. */
 pub C11Emitter := record {
-    m: lmir.LmirModule;
-    fnSymByName: Map<String, String>;
-    strPoolIdx: Map<String, Int>;
-    strPoolVals: List<String>;
-    libraryMode: Bool;
+    pub m: lmir.LmirModule;
+    pub fnSymByName: Map<String, String>;
+    pub strPoolIdx: Map<String, Int>;
+    pub strPoolVals: List<String>;
+    pub libraryMode: Bool;
 };
 
 isC11Keyword := fn(s: String): Bool {
@@ -1802,6 +1802,13 @@ C11Emitter.emitBlockStmtsRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut 
                 em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", recoverLabel, mut tmpId);
                 mut b.append(indent);
                 mut b.append("}\n");
+                if s.label =!= "" {
+                    bLblSfx := sanitizeIdent(s.label);
+                    mut b.append(indent);
+                    mut b.append("if (0) { goto lt_brk_"); mut b.append(bLblSfx); mut b.append("; }\n");
+                    mut b.append(indent);
+                    mut b.append("lt_brk_"); mut b.append(bLblSfx); mut b.append(": ;\n");
+                }
             }
             .If {
                 mut preB: tb.TextBuilder;

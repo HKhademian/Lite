@@ -23,19 +23,19 @@ pub Target := enum { C; Wasm; Wat; Lvm; H; Lti; Wit; Pkg; };
 
 /** Options controlling an in-process Lite compilation. */
 pub CompileOptions := record {
-    target: Target;
-    logicalName: String;
-    projectRoot: String;
-    cwd: String;
+    pub target: Target;
+    pub logicalName: String;
+    pub projectRoot: String;
+    pub cwd: String;
 };
 
 /** Structured result returned by `compileSource`, `compileFile`, and context-aware compilation helpers. */
 pub CompileResult := record {
-    ok: Bool;
-    output: String;
-    bytes: List<Int>;
-    error: String;
-    modules: List<String>;
+    pub ok: Bool;
+    pub output: String;
+    pub bytes: List<Int>;
+    pub error: String;
+    pub modules: List<String>;
 };
 
 /** Returns default `CompileOptions` for `target`. */

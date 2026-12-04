@@ -2103,6 +2103,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyEnumFloatStrs: List<String> = [];
     emptyTagValLocals: Map<String, String> = [];
     emptyTagValTys: Map<String, Int> = [];
+    emptyTagCleanDepths: Map<String, Int> = [];
     emptyLoopIdxByTag: Map<String, String> = [];
     emptyRecDeclMods: Map<String, String> = [];
     emptyRecDeclIds: Map<String, Int> = [];
@@ -2242,6 +2243,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         inUnwindCleanup = false,
         tagValLocalByTag = emptyTagValLocals,
         tagValTyByTag = emptyTagValTys,
+        tagCleanupDepthByTag = emptyTagCleanDepths,
         loopIdxByTag = emptyLoopIdxByTag,
         recDeclModByTyKey = emptyRecDeclMods,
         recDeclIdByTyKey = emptyRecDeclIds,
@@ -2694,10 +2696,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
-            isStaticGfx := mp.contains("/gfx/") or mp.contains("/ui/") or mp.endsWith("math/vector.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt");
+            isStaticGfx := mp.contains("/gfx/") or mp.contains("/ui/") or mp.endsWith("math/vector.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("type/int.lt") or mp.endsWith("type/uint.lt") or mp.endsWith("type/float.lt");
             if d.kind == .TypeMember and d.ownerType =!= "" and d.ownerParamCount == 0 and d.name =!= "" and d.initExprId >= 0 and (isEntryTmC or sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) or isStaticGfx) {
                 ik := m.exprs[d.initExprId].kind;
-                if ik =!= .FnLit and ik =!= .Lambda and not lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN).found and not lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found and not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType) {
+                if ik =!= .FnLit and ik =!= .Lambda and not lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN).found and not lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found and not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType) and not ctx.ifaceDeclIdByName.has(d.ownerType) {
                     prevSelfNmS := ctx.curSelfTypeName;
                     prevSelfTyS := ctx.curSelfLmirTy;
                     ctx.curSelfTypeName = d.ownerType;
@@ -2712,7 +2714,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     }
                     ctx.curSelfTypeName = prevSelfNmS;
                     ctx.curSelfLmirTy = prevSelfTyS;
-                    if sTy >= 1 and sTy =!= 6 {
+                    if sTy >= 1 and sTy =!= 6 and sTy < mod.types.length() and mod.types[sTy].kind =!= .Interface {
                         gName := lowerTypes.mangleSymbolForMod(ctx, mp, d.ownerType + "." + d.name, false);
                         _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                             name = gName, typeId = sTy, initExprId = -1,

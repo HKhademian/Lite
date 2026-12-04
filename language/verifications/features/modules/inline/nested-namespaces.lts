@@ -6,7 +6,7 @@ OUTER_BIAS := 5;
 
 math := module {
     secret := fn(x: Int): Int { (x + OUTER_BIAS) * 2 };
-    pub Vec1 := record { v: Int; };
+    pub Vec1 := record { pub v: Int; };
     pub Vec1.scaled := fn(self: Self, k: Int): Int { self.v * k };
     pub eval := fn(p: Vec1): Int { secret(p.v) };
     pub inner := module {

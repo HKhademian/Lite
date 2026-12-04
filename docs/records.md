@@ -1,16 +1,17 @@
 # Records
 
-Status: **nominal records (`:= record { ... }`), declared defaults, dependent field defaults (Phase 13), inferred structural records (`{ ... }`, Phase 17), `=name` shorthand, destructuring patterns, and distinct identity per declaration implemented across both TS and C11**.
+Status: **implemented across C11, Direct `.wasm`, and LiteVM**: nominal records (`:= record { ... }`), private-by-default fields with explicit `pub` visibility (`Plan 10 Stage O2`), declared and dependent field defaults, `= name` shorthand, destructuring patterns, and distinct identity per declaration.
 
 ## Purpose
 
-Combine named fields in one value. A record contains all its fields together; an enum instead selects one case.
+Combine named fields in one value. A record contains all its fields together; an enum instead selects one case. Record fields are **private to their defining module by default**; mark externally accessible data fields with `pub` (see [visibility](lite://doc/visibility)).
 
 ## Template
 
 ```text
-Name := record {
-    field: Type;
+pub Name := record {
+    internalState: Int;
+    pub field: Type;
 }
 ```
 

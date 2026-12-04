@@ -14,8 +14,8 @@ ALIVE_BIT := GEN_MASK + 1;
 
 /** Generational handle identifying a slot inside a `SlotPool` or `Pool<T>`. */
 pub Handle := record {
-    index: Int;
-    generation: Int;
+    pub index: Int;
+    pub generation: Int;
 };
 
 /** Sentinel invalid handle (`index = -1, generation = 0`). */

@@ -114,6 +114,7 @@ CompileFnCtx := record {
     fieldIdxByKey: Map<String, Int>;
     retIsVoid: Bool;
     loopHeadPcs: List<Int>;
+    loopLabels: List<String>;
     breakPatchOpIdxs: List<Int>;
     breakPatchDepths: List<Int>;
     unwindPatchOpIdxs: List<Int>;
@@ -534,7 +535,34 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 }
             }
             .Block {
-                self(m, mut fCtx, mut ops, s.bodyBlockId);
+                if s.label =!= "" {
+                    blkDepth := fCtx.loopHeadPcs.length();
+                    mut fCtx.loopHeadPcs.pushBack(-1);
+                    mut fCtx.loopLabels.pushBack(s.label);
+                    self(m, mut fCtx, mut ops, s.bodyBlockId);
+                    endBlkPc := ops.length();
+                    mut remIdxs: List<Int> = [];
+                    mut remDeps: List<Int> = [];
+                    var bpi := 0;
+                    loop bpi < fCtx.breakPatchDepths.length() {
+                        if fCtx.breakPatchDepths[bpi] == blkDepth {
+                            bpOpPc := fCtx.breakPatchOpIdxs[bpi];
+                            var mut bpOp := ops[bpOpPc];
+                            bpOp.intArg = endBlkPc;
+                            mut ops.setAt(bpOpPc, bpOp);
+                        } else {
+                            mut remIdxs.pushBack(fCtx.breakPatchOpIdxs[bpi]);
+                            mut remDeps.pushBack(fCtx.breakPatchDepths[bpi]);
+                        }
+                        bpi += 1;
+                    }
+                    fCtx.breakPatchOpIdxs = remIdxs;
+                    fCtx.breakPatchDepths = remDeps;
+                    _pHeadB := mut fCtx.loopHeadPcs.popBack();
+                    _pLblB := mut fCtx.loopLabels.popBack();
+                } else {
+                    self(m, mut fCtx, mut ops, s.bodyBlockId);
+                }
             }
             .If {
                 compileExprToLvm(m, fCtx, mut ops, s.condId);
@@ -564,6 +592,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 loopDepth := fCtx.loopHeadPcs.length();
                 headPc := ops.length();
                 mut fCtx.loopHeadPcs.pushBack(headPc);
+                mut fCtx.loopLabels.pushBack(s.label);
                 var condExitPc := -1;
                 if s.condId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.condId);
@@ -580,33 +609,81 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     ceOp.intArg = endPc;
                     mut ops.setAt(condExitPc, ceOp);
                 }
-                loop fCtx.breakPatchDepths.length() > 0 {
-                    topIdx := fCtx.breakPatchDepths.length() - 1;
-                    if fCtx.breakPatchDepths[topIdx] =!= loopDepth { break; }
-                    bpOpPc := fCtx.breakPatchOpIdxs[topIdx];
-                    var mut bpOp := ops[bpOpPc];
-                    bpOp.intArg = endPc;
-                    mut ops.setAt(bpOpPc, bpOp);
-                    _p1 := mut fCtx.breakPatchDepths.popBack();
-                    _p2 := mut fCtx.breakPatchOpIdxs.popBack();
+                mut remIdxsL: List<Int> = [];
+                mut remDepsL: List<Int> = [];
+                var bpiL := 0;
+                loop bpiL < fCtx.breakPatchDepths.length() {
+                    if fCtx.breakPatchDepths[bpiL] == loopDepth {
+                        bpOpPc := fCtx.breakPatchOpIdxs[bpiL];
+                        var mut bpOp := ops[bpOpPc];
+                        bpOp.intArg = endPc;
+                        mut ops.setAt(bpOpPc, bpOp);
+                    } else {
+                        mut remIdxsL.pushBack(fCtx.breakPatchOpIdxs[bpiL]);
+                        mut remDepsL.pushBack(fCtx.breakPatchDepths[bpiL]);
+                    }
+                    bpiL += 1;
                 }
+                fCtx.breakPatchOpIdxs = remIdxsL;
+                fCtx.breakPatchDepths = remDepsL;
                 _pHead := mut fCtx.loopHeadPcs.popBack();
+                _pLbl := mut fCtx.loopLabels.popBack();
             }
             .Continue {
                 if fCtx.loopHeadPcs.length() > 0 {
-                    target := fCtx.loopHeadPcs[fCtx.loopHeadPcs.length() - 1];
-                    mut op := makeOp(.Jump);
-                    op.intArg = target;
-                    mut ops.pushBack(op);
+                    var targetIdx := -1;
+                    if s.label =!= "" {
+                        var si := fCtx.loopLabels.length() - 1;
+                        loop si >= 0 {
+                            if fCtx.loopLabels[si] == s.label and fCtx.loopHeadPcs[si] >= 0 {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    } else {
+                        var si := fCtx.loopHeadPcs.length() - 1;
+                        loop si >= 0 {
+                            if fCtx.loopHeadPcs[si] >= 0 {
+                                targetIdx = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    }
+                    if targetIdx >= 0 {
+                        mut op := makeOp(.Jump);
+                        op.intArg = fCtx.loopHeadPcs[targetIdx];
+                        mut ops.pushBack(op);
+                    }
                 }
             }
             .Break {
                 if fCtx.loopHeadPcs.length() > 0 {
-                    curDepth := fCtx.loopHeadPcs.length() - 1;
+                    var targetDepth := fCtx.loopHeadPcs.length() - 1;
+                    if s.label =!= "" {
+                        var si := fCtx.loopLabels.length() - 1;
+                        loop si >= 0 {
+                            if fCtx.loopLabels[si] == s.label {
+                                targetDepth = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    } else {
+                        var si := fCtx.loopHeadPcs.length() - 1;
+                        loop si >= 0 {
+                            if fCtx.loopHeadPcs[si] >= 0 {
+                                targetDepth = si;
+                                break;
+                            }
+                            si -= 1;
+                        }
+                    }
                     jPc := ops.length();
                     mut ops.pushBack(makeOp(.Jump));
                     mut fCtx.breakPatchOpIdxs.pushBack(jPc);
-                    mut fCtx.breakPatchDepths.pushBack(curDepth);
+                    mut fCtx.breakPatchDepths.pushBack(targetDepth);
                 }
             }
             .Return {
@@ -808,6 +885,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             li += 1;
         }
         emptyL1: List<Int> = [];
+        emptyLbls: List<String> = [];
         emptyL2: List<Int> = [];
         emptyL3: List<Int> = [];
         emptyL4: List<Int> = [];
@@ -820,6 +898,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             fieldIdxByKey = fieldMap,
             retIsVoid = f.retTypeId == 0,
             loopHeadPcs = emptyL1,
+            loopLabels = emptyLbls,
             breakPatchOpIdxs = emptyL2,
             breakPatchDepths = emptyL3,
             unwindPatchOpIdxs = emptyL4,

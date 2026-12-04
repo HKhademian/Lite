@@ -53,7 +53,7 @@ closeResource(mut bw);
 mut ioW := IoWriter.wrap(io.Writer.buffer());
 writeText(mut ioW, "streamed") else(_e) { };
 mut ioW.flush() else(_e) { };
-test.checkText("IoWriter contract text", "streamed", ioW.inner.text().text);
+test.checkText("IoWriter contract text", "streamed", ioW.writer().text().text);
 closeResource(mut ioW);
 
 mut builder: tb.TextBuilder;

@@ -30,10 +30,10 @@ pub Interner := record {
 
 /** Deduplication statistics snapshot for an `Interner`. */
 pub Interner.Stats := record {
-    uniqueCount: Int;
-    totalChars: Int;
-    internCalls: Int;
-    hitCalls: Int;
+    pub uniqueCount: Int;
+    pub totalChars: Int;
+    pub internCalls: Int;
+    pub hitCalls: Int;
 };
 
 /** Compatibility alias for `Interner.Stats`. */

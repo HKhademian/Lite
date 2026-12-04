@@ -207,8 +207,8 @@ _wDefs := fs.writeText(path.join(tmpDir.path, "defs.lt"),
 "{ Int } := import \"type/int\";\n" +
 "{ String } := import \"type/string\";\n" +
 "{ List } := import \"type/list\";\n" +
-"pub TestType1 := record<T: Type> { head: T; };\n" +
-"pub TestType1<T>.SubRec := record<U: Type> { first: T; second: U; };\n" +
+"pub TestType1 := record<T: Type> { pub head: T; };\n" +
+"pub TestType1<T>.SubRec := record<U: Type> { pub first: T; pub second: U; };\n" +
 "pub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self { Self { first = a, second = b } };\n" +
 "pub TestType1<T>.SubRec<U>.score := fn(self: Self, bonus: Int): Int { bonus };\n" +
 "pub TTST1 := alias<V: Type> TestType1<V>.SubRec<List<V>>;\n" +

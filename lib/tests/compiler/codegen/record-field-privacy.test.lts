@@ -1,0 +1,230 @@
+/* Stage O2 verification: private-by-default record fields across file modules and inline `module { ... }`
+   boundaries (reads, writes, literal construction including default-valued private fields, match destructuring,
+   inline properties, same-module factories, docgen filtering, and 3-backend C11 + Direct .wasm + LiteVM parity). */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+host := import "lite/test-host";
+docgen := import "lite/docgen";
+json := import "data/json";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-o2-privacy-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+vaultModPath := path.join(wsDir, "vault.lt");
+vaultModSrc := [
+"pub Point := record {",
+"    pub x: Int;",
+"    pub y: Int;",
+"};",
+"pub Account := record {",
+"    balance: Int;",
+"    pin: Int = 9999;",
+"    pub owner: String;",
+"    secretBonus: property: Int {",
+"        get := fn(self: Self): Int { self.balance + 1 };",
+"    };",
+"    pub doubled: property: Int {",
+"        get := fn(self: Self): Int { self.balance * 2 };",
+"    };",
+"};",
+"pub Account.createFrom := fn(owner: String, initial: Int): Account {",
+"    Account { balance = initial, owner = owner }",
+"};",
+"pub Account.deposit := fn(self: mut Self, amount: Int): Unit {",
+"    self.balance += amount;",
+"};",
+"pub Account.peekBalance := fn(self: Self): Int {",
+"    self.balance + (self.pin - 9999)",
+"};",
+"pub Account.peekBonus := fn(self: Self): Int {",
+"    self.secretBonus",
+"};",
+"pub Account.matchInternal := fn(self: Self): Int {",
+"    match self {",
+"        { balance } { balance }",
+"    }",
+"};",
+"pub DefaultSecret := record {",
+"    pub label: String;",
+"    hidden: Int = 42;",
+"};",
+"pub DefaultSecret.make := fn(label: String): DefaultSecret {",
+"    DefaultSecret { label = label }",
+"};",
+""
+].join("\n");
+test.check("write vault.lt", fs.writeText(vaultModPath, vaultModSrc).ok);
+
+checkAllBackendsInWs := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectRejectInWs := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Positive: public DTOs, encapsulated factory records, and strict inline module privacy across all 3 backends */
+checkAllBackendsInWs("privacy-positive-all-backends", "ok_main.lts", [
+"io := import \"core/io\";",
+"vault := import \"./vault\";",
+"Inner := module {",
+"    pub Counter := record {",
+"        count: Int;",
+"        pub tag: String;",
+"    };",
+"    pub Counter.create := fn(tag: String, init: Int): Counter {",
+"        Counter { count = init, tag = tag }",
+"    };",
+"    pub Counter.inc := fn(self: mut Self, d: Int): Unit {",
+"        self.count += d;",
+"    };",
+"    pub Counter.value := fn(self: Self): Int {",
+"        self.count",
+"    };",
+"};",
+"mut pt := vault.Point { x = 3, y = 4 };",
+"pt.x += 7;",
+"pSum := match pt { { x, y } { x + y } };",
+"mut acc := vault.Account.createFrom(\"Ada\", 100);",
+"mut acc.deposit(25);",
+"ownerName := match acc { { owner } { owner } };",
+"ds := vault.DefaultSecret.make(\"tag\");",
+"mut ctr := Inner.Counter.create(\"hits\", 10);",
+"mut ctr.inc(5);",
+"io.outputLine(pSum, ownerName, acc.peekBalance(), acc.matchInternal(), ds.label, ctr.tag, ctr.value());",
+""
+].join("\n"),
+"14 Ada 125 125 tag hits 15\n");
+
+/* 2. Negative: cross-module private field read */
+expectRejectInWs("reject-cross-mod-read", "bad_read.lts", [
+"vault := import \"./vault\";",
+"acc := vault.Account.createFrom(\"Ada\", 10);",
+"x := acc.balance;",
+""
+].join("\n"), "cannot read private field 'balance' of record 'Account' outside its defining module");
+
+/* 3. Negative: cross-module private field write (=) */
+expectRejectInWs("reject-cross-mod-write", "bad_write.lts", [
+"vault := import \"./vault\";",
+"mut acc := vault.Account.createFrom(\"Ada\", 10);",
+"acc.balance = 999;",
+""
+].join("\n"), "cannot write private field 'balance' of record 'Account' outside its defining module");
+
+/* 4. Negative: cross-module private field compound write (+=) */
+expectRejectInWs("reject-cross-mod-compound-write", "bad_cwrite.lts", [
+"vault := import \"./vault\";",
+"mut acc := vault.Account.createFrom(\"Ada\", 10);",
+"acc.balance += 5;",
+""
+].join("\n"), "cannot write private field 'balance' of record 'Account' outside its defining module");
+
+/* 5. Negative: cross-module literal construction of record with private field */
+expectRejectInWs("reject-cross-mod-literal", "bad_lit.lts", [
+"vault := import \"./vault\";",
+"acc := vault.Account { balance = 1, owner = \"Ada\" };",
+""
+].join("\n"), "cannot construct record 'Account' with private fields outside its defining module");
+
+/* 6. Negative: cross-module literal construction when private field has default value */
+expectRejectInWs("reject-cross-mod-default-private-lit", "bad_def_lit.lts", [
+"vault := import \"./vault\";",
+"ds := vault.DefaultSecret { label = \"ok\" };",
+""
+].join("\n"), "cannot construct record 'DefaultSecret' with private fields outside its defining module");
+
+/* 7. Negative: cross-module match destructuring of private field (punning & rename) */
+expectRejectInWs("reject-cross-mod-match-pun", "bad_match_pun.lts", [
+"vault := import \"./vault\";",
+"acc := vault.Account.createFrom(\"Ada\", 10);",
+"v := match acc { { balance } { balance } };",
+""
+].join("\n"), "cannot match private field 'balance' of record 'Account' outside its defining module");
+
+expectRejectInWs("reject-cross-mod-match-rename", "bad_match_ren.lts", [
+"vault := import \"./vault\";",
+"acc := vault.Account.createFrom(\"Ada\", 10);",
+"v := match acc { { b = balance } { b } };",
+""
+].join("\n"), "cannot match private field 'balance' of record 'Account' outside its defining module");
+
+/* 8. Negative: cross-module read of private inline record property */
+expectRejectInWs("reject-cross-mod-priv-prop", "bad_prop.lts", [
+"vault := import \"./vault\";",
+"acc := vault.Account.createFrom(\"Ada\", 10);",
+"v := acc.secretBonus;",
+""
+].join("\n"), "cannot read private property 'secretBonus' of record 'Account' outside its defining module");
+
+/* 9. Negative: strict inline `module { ... }` privacy boundary (outer file cannot read, write, construct, or match) */
+expectRejectInWs("reject-inline-mod-read", "bad_inline_read.lts", [
+"Inner := module {",
+"    pub Box := record { secret: Int; pub tag: String; };",
+"    pub Box.make := fn(): Box { Box { secret = 7, tag = \"ok\" } };",
+"};",
+"b := Inner.Box.make();",
+"x := b.secret;",
+""
+].join("\n"), "cannot read private field 'secret' of record 'Box' outside its defining module");
+
+expectRejectInWs("reject-inline-mod-lit", "bad_inline_lit.lts", [
+"Inner := module {",
+"    pub Box := record { secret: Int = 1; pub tag: String; };",
+"};",
+"b := Inner.Box { tag = \"ok\" };",
+""
+].join("\n"), "cannot construct record 'Box' with private fields outside its defining module");
+
+expectRejectInWs("reject-inline-mod-match", "bad_inline_match.lts", [
+"Inner := module {",
+"    pub Box := record { secret: Int; pub tag: String; };",
+"    pub Box.make := fn(): Box { Box { secret = 7, tag = \"ok\" } };",
+"};",
+"b := Inner.Box.make();",
+"x := match b { { secret } { secret } };",
+""
+].join("\n"), "cannot match private field 'secret' of record 'Box' outside its defining module");
+
+/* 10. Docgen JSON exposes only pub fields and flags hasPrivateFields */
+docJson := docgen.extractModuleJson(vaultModSrc, "test", "vault", "vault.lt");
+test.check("docgen valid json", json.validate(docJson).ok);
+test.check("docgen Point all public", docJson.contains("\"name\":\"Point\"") and docJson.contains("\"publicFields\":[\"x\",\"y\"],\"hasPrivateFields\":false"));
+test.check("docgen Account hides private fields", docJson.contains("\"name\":\"Account\"") and docJson.contains("\"publicFields\":[\"owner\",\"doubled\"],\"hasPrivateFields\":true"));
+test.check("docgen Account does not expose secret balance in publicFields", not docJson.contains("\"balance\"") and not docJson.contains("\"pin\""));
+
+test.done("record-field-privacy");

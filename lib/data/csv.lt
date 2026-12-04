@@ -10,9 +10,9 @@ text := import "type/string";
 
 /** Flat-backed parsed CSV table supporting variable-width rows across TS and C11. */
 pub CsvTable := record {
-    fields: List<String>;
-    rowStarts: List<Int>;
-    rowLens: List<Int>;
+    pub fields: List<String>;
+    pub rowStarts: List<Int>;
+    pub rowLens: List<Int>;
 }
 
 effectiveDelim := fn(delimiter: String): String {

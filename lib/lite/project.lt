@@ -41,27 +41,27 @@ pub MANIFEST_EVAL_GAS: Int = 500000;
 
 /** Fully resolved toolchain + workspace + project execution context. */
 pub ResolvedContext := record {
-    ok: Bool;
-    error: String;
-    toolchain: toolchain.ToolchainInfo;
-    hasWorkspace: Bool;
-    workspace: WorkspaceConfig;
-    project: ProjectConfig;
-    isEphemeral: Bool;
-    resolvedStdlibDir: String;
-    resolvedPreloadPath: String;
-    packageRoots: Map<String, String>;
+    pub ok: Bool;
+    pub error: String;
+    pub toolchain: toolchain.ToolchainInfo;
+    pub hasWorkspace: Bool;
+    pub workspace: WorkspaceConfig;
+    pub project: ProjectConfig;
+    pub isEphemeral: Bool;
+    pub resolvedStdlibDir: String;
+    pub resolvedPreloadPath: String;
+    pub packageRoots: Map<String, String>;
 };
 
 /** Result of loading a single manifest file (may provide a workspace, a project, or both). */
 pub ManifestLoadResult := record {
-    ok: Bool;
-    error: String;
-    manifestPath: String;
-    hasWorkspace: Bool;
-    workspace: WorkspaceConfig;
-    hasProject: Bool;
-    project: ProjectConfig;
+    pub ok: Bool;
+    pub error: String;
+    pub manifestPath: String;
+    pub hasWorkspace: Bool;
+    pub workspace: WorkspaceConfig;
+    pub hasProject: Bool;
+    pub project: ProjectConfig;
 };
 
 pub preloadDefault := fn(): PreloadConfig { manifestMod.preloadDefault() };

@@ -48,8 +48,8 @@ pub PriorityQueue := record<P: Type<Comparable>, T: Type> {
 
 /** Entry stored in a keyed `PriorityQueue<P, T>`. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.Entry := record {
-    priority: P;
-    item: T;
+    pub priority: P;
+    pub item: T;
 };
 
 /** Compatibility alias for `PriorityQueue<P, T>.Entry`. */

@@ -6,9 +6,9 @@
 { List } := import "type/list";
 
 pub Note := record {
-    frequency: Int;
-    durationMs: Int;
-    volume: Int;
+    pub frequency: Int;
+    pub durationMs: Int;
+    pub volume: Int;
 }
 
 /** Constructs a `Note` with `frequency` Hz, `durationMs` ms, and `volume` (1..100). */

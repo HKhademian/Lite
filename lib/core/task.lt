@@ -16,9 +16,9 @@ hostIo := import "./host-io";
 
 /** Outcome of polling one cooperative task step in a combinator. */
 pub PollOut := record<T: Type> {
-    isDone: Bool;
-    waitReqId: coro.ReqId;
-    value: T;
+    pub isDone: Bool;
+    pub waitReqId: coro.ReqId;
+    pub value: T;
 };
 
 /** Constructs a pending poll result parked on `reqId`. */
@@ -190,9 +190,9 @@ pub RaceWinner := enum {
 
 /** Typed outcome of `race2<A, B>`. */
 pub RaceResult := record<A: Type, B: Type> {
-    winner: RaceWinner;
-    leftVal: A;
-    rightVal: B;
+    pub winner: RaceWinner;
+    pub leftVal: A;
+    pub rightVal: B;
 };
 
 /** Concurrent 2-way `race`: steps BOTH branches immediately so both Submit I/O concurrently;

@@ -14,18 +14,18 @@ surfLib := import "./surface";
 
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {
-    width: Int;
-    height: Int;
-    title: String;
+    pub width: Int;
+    pub height: Int;
+    pub title: String;
 }
 
 /** Play-stage snapshot of canvas dimensions, title, mode, and redraw counter. */
 pub Snapshot := record {
-    width: Int;
-    height: Int;
-    title: String;
-    playing: Bool;
-    drawCount: Int;
+    pub width: Int;
+    pub height: Int;
+    pub title: String;
+    pub playing: Bool;
+    pub drawCount: Int;
 }
 
 /** Encoded canvas draw command opcode matching the Play stage wire format. */

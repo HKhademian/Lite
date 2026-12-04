@@ -12,7 +12,7 @@ math := import "math/scalar";
 
 /** Generic N-dimensional numeric vector backed by a fixed-length array `[T; N]`. */
 pub Vec := record<T: Type<Number>, N: Int> {
-    data: [T; N];
+    pub data: [T; N];
 }
 
 /** Integer vector with `N` components. */

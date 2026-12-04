@@ -86,6 +86,11 @@ pub WakeQueue := record {
     hubId: WakeHubId;
 };
 
+/** Returns an unallocated sentinel `WakeQueue` handle (used as a placeholder slot). */
+pub WakeQueue.empty := fn(): Self {
+    Self { hubId = 0 }
+};
+
 /** Allocates a new `WakeQueue` with capacity `capacity` for ready tasks and pending requests. */
 pub WakeQueue.create := fn(capacity: Int): Self {
     ensureWakeHubTable();

@@ -56,7 +56,7 @@ pub fnv1a32 := fn(bytes: List<Int>, startOffset: ByteOffset): Checksum32 {
 
 /** Mutable byte buffer builder (`0..255` octets). */
 pub BinWriter := record {
-    bytes: List<Int>;
+    pub bytes: List<Int>;
 };
 
 pub newWriter := fn(): BinWriter {
@@ -251,9 +251,9 @@ pub writeUtf8 := fn(w: mut BinWriter, s: String): Unit {
 
 /** Bounds-checked binary cursor reader (`error != ""` latches failure). */
 pub BinReader := record {
-    bytes: List<Int>;
-    pos: ByteOffset;
-    error: String;
+    pub bytes: List<Int>;
+    pub pos: ByteOffset;
+    pub error: String;
 };
 
 pub newReader := fn(bytes: List<Int>, startPos: ByteOffset): BinReader {
@@ -397,8 +397,8 @@ pub readUtf8 := fn(r: mut BinReader): String {
 
 /** Deduplicated UTF-8 string pool (index `0` is always `""`). */
 pub StringPool := record {
-    items: List<String>;
-    idxByStr: Map<String, PoolIndex>;
+    pub items: List<String>;
+    pub idxByStr: Map<String, PoolIndex>;
 };
 
 pub newStringPool := fn(): StringPool {
@@ -449,8 +449,8 @@ pub readPoolString := fn(r: mut BinReader, pool: List<String>): String {
 
 /** Deduplicated IEEE-754 float64 pool keyed by exact 64-bit pattern. */
 pub FloatPool := record {
-    items: List<Float>;
-    idxByBitsKey: Map<String, PoolIndex>;
+    pub items: List<Float>;
+    pub idxByBitsKey: Map<String, PoolIndex>;
 };
 
 pub newFloatPool := fn(): FloatPool {

@@ -23,30 +23,30 @@ pub ModulePath := alias String;
 
 /** Cached typecheck status for one module path + its dependency interface hashes. */
 pub CachedCheckEntry := record {
-    path: ModulePath;
-    sourceHash: ContentHash;
-    ifaceHash: ContentHash;
-    artifactKey: ContentHash;
-    depPaths: List<ModulePath>;
-    depIfaceHashes: List<ContentHash>;
-    ok: Bool;
-    error: String;
-    errorPos: lexer.SourcePos;
-    checkedDeclCount: Int;
+    pub path: ModulePath;
+    pub sourceHash: ContentHash;
+    pub ifaceHash: ContentHash;
+    pub artifactKey: ContentHash;
+    pub depPaths: List<ModulePath>;
+    pub depIfaceHashes: List<ContentHash>;
+    pub ok: Bool;
+    pub error: String;
+    pub errorPos: lexer.SourcePos;
+    pub checkedDeclCount: Int;
 };
 
 /** Persistent 3-layer incremental cache state across checks/builds (C11-compatible flat arenas + `Map<String, Int>`/`Map<String, String>`). */
 pub CacheSession := record {
-    astList: List<ast.ModuleAst>;
-    astIdByHash: Map<ContentHash, Int>;
-    ifaceByHash: Map<ContentHash, ContentHash>;
-    checkedList: List<CachedCheckEntry>;
-    checkedIdByPath: Map<ModulePath, Int>;
-    astHits: Int;
-    astMisses: Int;
-    checkHits: Int;
-    checkMisses: Int;
-    earlyCutoffHits: Int;
+    pub astList: List<ast.ModuleAst>;
+    pub astIdByHash: Map<ContentHash, Int>;
+    pub ifaceByHash: Map<ContentHash, ContentHash>;
+    pub checkedList: List<CachedCheckEntry>;
+    pub checkedIdByPath: Map<ModulePath, Int>;
+    pub astHits: Int;
+    pub astMisses: Int;
+    pub checkHits: Int;
+    pub checkMisses: Int;
+    pub earlyCutoffHits: Int;
 };
 
 /** Creates a fresh empty 3-layer incremental cache session. */

@@ -11,11 +11,11 @@ project := import "./project";
 
 /** Structured result of checking or formatting a file on disk. */
 pub FormatFileResult := record {
-    ok: Bool;
-    path: String;
-    changed: Bool;
-    formatted: String;
-    error: String;
+    pub ok: Bool;
+    pub path: String;
+    pub changed: Bool;
+    pub formatted: String;
+    pub error: String;
 };
 
 /** Formats Lite source text cleanly and idempotently (4-space indentation, LF, single trailing newline). */

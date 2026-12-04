@@ -12,8 +12,8 @@ MAX_VALIDATION_ERRORS := 64;
 
 /** Result returned by `validateLmir`. */
 pub LmirValidationResult := record {
-    ok: Bool;
-    errors: List<String>;
+    pub ok: Bool;
+    pub errors: List<String>;
 };
 
 addError := fn(errors: mut List<String>, msg: String): Unit {

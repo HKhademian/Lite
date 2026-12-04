@@ -1,4 +1,4 @@
-/* L0 core and shared library test runner on v2 C11. */
+/* L0 shared libraries have direct bootstrap tests (v2 C11 runner). */
 
 fs := import "core/file";
 path := import "core/path";

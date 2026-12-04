@@ -1,6 +1,6 @@
 # Record creation: zero initialization and declared defaults
 
-Status: **updated 2026-11-27 (Phase 13): declared defaults, written-order supplied field evaluation followed by declaration-order omitted/dependent defaults (`end: Int = start + 10`), forward/self field rejection in defaults, zero initialization (`= 0`), and `= {}` / `User {}` implemented on TS and C11**. Detailed spread/cycle scheduling and anonymous records remain open design items.
+Status: **implemented across C11, Direct `.wasm`, and LiteVM**: declared defaults, written-order supplied field evaluation followed by declaration-order omitted/dependent defaults (`end: Int = start + 10`), forward/self field rejection in defaults, zero initialization (`= 0`), `= {}` / `User {}`, and private-field construction encapsulation (`Plan 10 Stage O2`: records with any private storage field require a same-module factory for external construction). General spread/partial initialization remains in `Stage O8.3`.
 
 The user's later [union-construction review](lite://doc/union-initialization-policy#selected-rejection-and-explicit-member-choice) proposes A{0} as a compact expression that names a member and zeroes the entire A, bypassing defaults. The sole-zero marker remains proposed grammar; it is not a selected positional-field literal. Existing A{} and contextual = {} keep their declared-default meaning where record construction is valid.
 
