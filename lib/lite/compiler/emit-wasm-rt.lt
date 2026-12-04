@@ -8,12 +8,14 @@
 
 /* Fixed linear-memory layout below STATIC_BASE = 4096:
    [0..64)      null guard
+   [64..80)     16B SIMD dynamic-lane scratch buffer (RT_SIMD_SCRATCH, 16-byte aligned)
    [128..132)   SSO edge-materialization ring cursor (i32)
    [160..1184)  64-slot UTF-8 cursor cache (64 x 16B: ptr, byteLen, cpIdx, byteOff)
    [1184..1280) 3 x 32B internal scratch slots (SCRATCH_0/1/2) for SSO unpacking
    [1280..1408) 32 segregated free-list heads (i32 x 32: 0..15 = 16..256B step 16B, 16..31 = 512B..16MB)
    [2048..4096) 2048B SSO edge-materialization ring buffer (128 x 16B slots)
    [4096..)     static interned string literals (> 14 bytes) */
+pub RT_SIMD_SCRATCH := 64;
 pub RT_FREE_HEADS := 1280;
 pub RT_SSO_RING_POS := 128;
 pub RT_UTF8_CACHE := 160;

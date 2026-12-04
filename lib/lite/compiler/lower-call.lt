@@ -2838,12 +2838,39 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     isIntr := not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and intrOp =!= lmir.LmirIntrinsicOp.None;
     if intrOp == .Trap or calleeName == "diag.fail" { ctx.fnMayPanic = true; }
     var retTy := 6;
+    var intrSimdLaneTag := 0;
     if mod.fnIdxByName.has(calleeName) {
         fnInfo := mod.fns[mod.fnIdxByName[calleeName]];
         retTy = fnInfo.retTypeId;
         if not fnInfo.noPanic { ctx.fnMayPanic = true; }
     } else if isIntr {
         arg0Ty := if argIds.length() >= 1 { mod.exprs[argIds[0]].typeId } else { 2 };
+        /* Extract explicit SIMD lane type `<T, BITS>` from generic intrinsic call AST if present. */
+        var simdLaneTy := -1;
+        var simdForceI32Legacy := false;
+        isLaneTypedSimd := intrOp == .SimdSplat or intrOp == .SimdExtractLane or intrOp == .SimdReplaceLane
+            or intrOp == .SimdLaneAdd or intrOp == .SimdLaneSub or intrOp == .SimdLaneMul or intrOp == .SimdLaneDiv
+            or intrOp == .SimdLaneMin or intrOp == .SimdLaneMax or intrOp == .SimdLaneCmp or intrOp == .SimdLaneSqrt or intrOp == .SimdLaneFma;
+        if isLaneTypedSimd and calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            simdLaneTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+            if calleeNode.childCount >= 2 {
+                bArgAst := m.types[m.childIds[calleeNode.childStart + 1]];
+                if bArgAst.kind == .LiteralInt and bArgAst.name == "4" and simdLaneTy >= 0 and simdLaneTy < mod.types.length() and mod.types[simdLaneTy].kind == .SignedBits and mod.types[simdLaneTy].bitSize == 64 {
+                    simdForceI32Legacy = true;
+                }
+            }
+        }
+        if isLaneTypedSimd {
+            if simdForceI32Legacy {
+                intrSimdLaneTag = lmir.LmirSimdLane.LaneI32.tag();
+            } else if simdLaneTy >= 0 {
+                intrSimdLaneTag = lmir.simdLaneFromLmirType(mod, simdLaneTy).tag();
+            } else if intrOp == .SimdSplat and arg0Ty >= 0 {
+                intrSimdLaneTag = lmir.simdLaneFromLmirType(mod, arg0Ty).tag();
+            } else if intrOp == .SimdReplaceLane and argIds.length() >= 3 {
+                intrSimdLaneTag = lmir.simdLaneFromLmirType(mod, mod.exprs[argIds[2]].typeId).tag();
+            }
+        }
         match intrOp {
             .Trap { retTy = 5; }
             .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatEq or .FloatLt or .FloatLe { retTy = 1; }
@@ -2859,8 +2886,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             .FloatToSignedInt or .FloatToUnsignedInt or .PtrDiff {
                 retTy = 2;
             }
-            .MemCmp or .SimdExtractLane or .SimdExtractI32 {
+            .MemCmp or .SimdExtractI32 {
                 retTy = 2;
+            }
+            .SimdExtractLane {
+                retTy = if simdForceI32Legacy { 2 } else if simdLaneTy >= 0 { simdLaneTy } else { 2 };
             }
             .MemCopy or .MemMove or .MemZero or .PtrStore {
                 retTy = 0;
@@ -2908,6 +2938,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     mut ce := lmir.makeExpr(if isIntr { .IntrinsicCall } else { .DirectCall }, retTy);
     ce.intrinsicOp = if isIntr { intrOp } else { lmir.LmirIntrinsicOp.None };
     ce.strVal = if isIntr { intrOp.canonicalName() } else { calleeName };
+    if isIntr { ce.intVal = intrSimdLaneTag; }
     ce.argStart = aSpan.start;
     ce.argCount = aSpan.count;
     callId := lmir.pushExpr(mut mod, ce);

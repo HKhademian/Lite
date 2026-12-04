@@ -327,8 +327,7 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
         mut b.append(td.name);
         mut b.append(" */\n");
     } else if td.kind == .Simd or td.kind == .SimdBus {
-        isF32 := td.kind == .Simd and td.elemTypeId >= 0 and td.elemTypeId < m.types.length() and m.types[td.elemTypeId].kind == .FloatBits;
-        mut b.append(if isF32 { "typedef struct { float v[4]; } lt_t_" } else { "typedef struct { int32_t v[4]; } lt_t_" });
+        mut b.append("typedef lt_v128 lt_t_");
         mut b.append(ti.toText());
         mut b.append("; /* ");
         mut b.append(td.name);
@@ -447,6 +446,19 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
     mut b.append("    return UINT32_C(0x80000000) | (uint32_t)cp_len;\n}\n");
     mut b.append("LT_INLINE const char *lt_str_data(const lt_str *s) {\n");
     mut b.append("    return lt_str_is_ext(*s) ? (s->ext.data != NULL ? s->ext.data : \"\") : s->sso.buf;\n}\n");
+    mut b.append("typedef union {\n");
+    mut b.append("    _Alignas(16) uint8_t u8[16];\n");
+    mut b.append("    int8_t i8[16];\n");
+    mut b.append("    uint16_t u16[8];\n");
+    mut b.append("    int16_t i16[8];\n");
+    mut b.append("    uint32_t u32[4];\n");
+    mut b.append("    int32_t i32[4];\n");
+    mut b.append("    uint64_t u64[2];\n");
+    mut b.append("    int64_t i64[2];\n");
+    mut b.append("    float f32[4];\n");
+    mut b.append("    double f64[2];\n");
+    mut b.append("} lt_v128;\n");
+    mut b.append("_Static_assert(sizeof(lt_v128) == 16, \"lt_v128 must be 16 bytes\");\n");
     mut b.append("typedef struct { uint32_t rc; uint32_t _pad[3]; } lt_buf_hdr;\n");
     mut b.append("typedef struct { int64_t *data; uint32_t len; uint32_t cap; } lt_list_i64;\n");
     mut b.append("typedef struct { lt_str *data; uint32_t len; uint32_t cap; } lt_list_str;\n");
@@ -1161,8 +1173,8 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 .SimdSplatI32 or .SimdSplat {
                     if e.argCount >= 1 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + ")}})";
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_splat_" + laneSfx + "(" + a0 + ")";
                     }
                 }
                 .SimdMakeI32x4 {
@@ -1171,31 +1183,76 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
                         a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
                         a3 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 3], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a1 + "), (int32_t)(" + a2 + "), (int32_t)(" + a3 + ")}})";
+                        res = "((lt_v128){.i32 = {(int32_t)(" + a0 + "), (int32_t)(" + a1 + "), (int32_t)(" + a2 + "), (int32_t)(" + a3 + ")}})";
                     }
                 }
-                .SimdMulI32 {
+                .SimdMulI32 or .SimdLaneMul {
                     if e.argCount >= 2 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3]}})";
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_mul_" + laneSfx + "(" + a0 + ", " + a1 + ")";
                     }
                 }
                 .SimdAddI32 or .SimdLaneAdd {
                     if e.argCount >= 2 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(" + a0 + ").v[0] + (" + a1 + ").v[0], (" + a0 + ").v[1] + (" + a1 + ").v[1], (" + a0 + ").v[2] + (" + a1 + ").v[2], (" + a0 + ").v[3] + (" + a1 + ").v[3]}})";
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_add_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneSub {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_sub_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneDiv {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_div_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneMin {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_min_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneMax {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_max_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneCmp {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_cmp_" + laneSfx + "(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdLaneSqrt {
+                    if e.argCount >= 1 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        lane := lmir.simdLaneForExpr(m, e);
+                        res = if lane == .LaneF64 { "lt_simd_sqrt_f64(" + a0 + ")" } else { "lt_simd_sqrt_f32(" + a0 + ")" };
                     }
                 }
                 .SimdSplatF32 {
                     if e.argCount >= 1 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + ")}})";
+                        res = "lt_simd_splat_f32((float)(" + a0 + "))";
                     }
                 }
                 .SimdMakeF32x4 {
@@ -1204,8 +1261,7 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
                         a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
                         a3 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 3], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a1 + "), (float)(" + a2 + "), (float)(" + a3 + ")}})";
+                        res = "((lt_v128){.f32 = {(float)(" + a0 + "), (float)(" + a1 + "), (float)(" + a2 + "), (float)(" + a3 + ")}})";
                     }
                 }
                 .SimdFmaF32x4 or .SimdLaneFma {
@@ -1213,33 +1269,77 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
                         a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
-                        tyS := cTypeName(m, e.typeId);
-                        res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0] + (" + a2 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1] + (" + a2 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2] + (" + a2 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3] + (" + a2 + ").v[3]}})";
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_fma_" + laneSfx + "(" + a0 + ", " + a1 + ", " + a2 + ")";
                     }
                 }
                 .SimdExtractF32 {
                     if e.argCount >= 2 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                        lId := m.childIds[e.argStart + 1];
-                        if lId >= 0 and m.exprs[lId].kind == .IntConst {
-                            lIdx := m.exprs[lId].intVal % 4;
-                            res = "((float)((" + a0 + ").v[" + lIdx.toText() + "]))";
-                        } else {
-                            ls := em.emitExprWithCtx(fnIdx, lId, true, false, canHoist, mut stCtx);
-                            res = "((float)((" + a0 + ").v[(" + ls + ") & 3]))";
-                        }
+                        ls := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_extract_f32(" + a0 + ", (int64_t)(" + ls + "))";
                     }
                 }
                 .SimdExtractI32 or .SimdExtractLane {
                     if e.argCount >= 2 {
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                        lId := m.childIds[e.argStart + 1];
-                        lIdx := if lId >= 0 and m.exprs[lId].kind == .IntConst { m.exprs[lId].intVal % 4 } else { 0 };
-                        res = "((int64_t)((" + a0 + ").v[" + lIdx.toText() + "]))";
+                        ls := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        resC := cTypeName(m, e.typeId);
+                        res = "((" + resC + ")lt_simd_extract_" + laneSfx + "(" + a0 + ", (int64_t)(" + ls + ")))";
                     }
                 }
-                .SimdBitAnd or .SimdBitOr or .SimdBitXor or .SimdBitNot or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt {
-                    res = "((lt_t_" + e.typeId.toText() + "){0})";
+                .SimdReplaceLane {
+                    if e.argCount >= 3 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        ls := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
+                        laneSfx := lmir.simdLaneForExpr(m, e).suffix();
+                        res = "lt_simd_replace_" + laneSfx + "(" + a0 + ", (int64_t)(" + ls + "), " + a2 + ")";
+                    }
+                }
+                .SimdBitAnd {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_and(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdBitOr {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_or(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdBitXor {
+                    if e.argCount >= 2 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_xor(" + a0 + ", " + a1 + ")";
+                    }
+                }
+                .SimdBitNot {
+                    if e.argCount >= 1 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_not(" + a0 + ")";
+                    }
+                }
+                .SimdBitSelect {
+                    if e.argCount >= 3 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_bitselect(" + a0 + ", " + a1 + ", " + a2 + ")";
+                    }
+                }
+                .SimdShuffle {
+                    if e.argCount >= 3 {
+                        a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                        a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                        a2 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 2], true, false, canHoist, mut stCtx);
+                        res = "lt_simd_shuffle(" + a0 + ", " + a1 + ", " + a2 + ")";
+                    }
                 }
             }
         }
@@ -2474,6 +2574,57 @@ emitCFreestandingMath := fn(b: mut tb.TextBuilder, needFloatBits: Bool, needMath
     mut b.append("LT_INLINE double lt_math_tan(double x) { double c = lt_math_cos(x); return c == 0.0 ? lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)) : (lt_math_sin(x) / c); }\n\n");
 };
 
+emitCSimdHelpers := fn(b: mut tb.TextBuilder, needSimd: Bool, needSimdSqrt: Bool): Unit {
+    if not needSimd { return; }
+    mut b.append("LT_INLINE lt_v128 lt_simd_and(lt_v128 a, lt_v128 b) { lt_v128 o; o.u64[0] = a.u64[0] & b.u64[0]; o.u64[1] = a.u64[1] & b.u64[1]; return o; }\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_or(lt_v128 a, lt_v128 b) { lt_v128 o; o.u64[0] = a.u64[0] | b.u64[0]; o.u64[1] = a.u64[1] | b.u64[1]; return o; }\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_xor(lt_v128 a, lt_v128 b) { lt_v128 o; o.u64[0] = a.u64[0] ^ b.u64[0]; o.u64[1] = a.u64[1] ^ b.u64[1]; return o; }\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_not(lt_v128 a) { lt_v128 o; o.u64[0] = ~a.u64[0]; o.u64[1] = ~a.u64[1]; return o; }\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_bitselect(lt_v128 m, lt_v128 a, lt_v128 b) { lt_v128 o; o.u64[0] = (a.u64[0] & m.u64[0]) | (b.u64[0] & ~m.u64[0]); o.u64[1] = (a.u64[1] & m.u64[1]) | (b.u64[1] & ~m.u64[1]); return o; }\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_shuffle(lt_v128 a, lt_v128 b, lt_v128 m) { lt_v128 o; for (int i = 0; i < 16; i++) { uint8_t idx = m.u8[i]; o.u8[i] = idx < 16u ? a.u8[idx] : (idx < 32u ? b.u8[idx - 16u] : 0u); } return o; }\n");
+    mut b.append("#define LT_SIMD_DEF_INT(SFX, FIELD, T, UT, UFIELD, N, MASK) \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_splat_##SFX(T v) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = v; } return o; } \\\n");
+    mut b.append("LT_INLINE T lt_simd_extract_##SFX(lt_v128 v, int64_t lane) { return v.FIELD[(size_t)(lane & (MASK))]; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_replace_##SFX(lt_v128 v, int64_t lane, T elem) { v.FIELD[(size_t)(lane & (MASK))] = elem; return v; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_add_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] + b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_sub_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] - b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_mul_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] * b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_div_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = b.FIELD[i] == 0 ? (T)0 : (T)(a.FIELD[i] / b.FIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_min_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] < b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_max_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] > b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_cmp_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (a.FIELD[i] == b.FIELD[i]) ? (UT)(~(UT)0) : (UT)0; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_fma_##SFX(lt_v128 a, lt_v128 b, lt_v128 c) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UT)(a.UFIELD[i] * b.UFIELD[i]) + c.UFIELD[i]); } return o; }\n");
+    mut b.append("LT_SIMD_DEF_INT(i8, i8, int8_t, uint8_t, u8, 16, 15)\n");
+    mut b.append("LT_SIMD_DEF_INT(u8, u8, uint8_t, uint8_t, u8, 16, 15)\n");
+    mut b.append("LT_SIMD_DEF_INT(i16, i16, int16_t, uint16_t, u16, 8, 7)\n");
+    mut b.append("LT_SIMD_DEF_INT(u16, u16, uint16_t, uint16_t, u16, 8, 7)\n");
+    mut b.append("LT_SIMD_DEF_INT(i32, i32, int32_t, uint32_t, u32, 4, 3)\n");
+    mut b.append("LT_SIMD_DEF_INT(u32, u32, uint32_t, uint32_t, u32, 4, 3)\n");
+    mut b.append("LT_SIMD_DEF_INT(i64, i64, int64_t, uint64_t, u64, 2, 1)\n");
+    mut b.append("LT_SIMD_DEF_INT(u64, u64, uint64_t, uint64_t, u64, 2, 1)\n");
+    mut b.append("#undef LT_SIMD_DEF_INT\n");
+    mut b.append("#define LT_SIMD_DEF_FLT(SFX, FIELD, T, UT, UFIELD, N, MASK) \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_splat_##SFX(T v) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = v; } return o; } \\\n");
+    mut b.append("LT_INLINE T lt_simd_extract_##SFX(lt_v128 v, int64_t lane) { return v.FIELD[(size_t)(lane & (MASK))]; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_replace_##SFX(lt_v128 v, int64_t lane, T elem) { v.FIELD[(size_t)(lane & (MASK))] = elem; return v; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_add_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] + b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_sub_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] - b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_mul_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] * b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_div_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] / b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_min_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] < b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_max_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] > b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_cmp_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (a.FIELD[i] == b.FIELD[i]) ? (UT)(~(UT)0) : (UT)0; } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_fma_##SFX(lt_v128 a, lt_v128 b, lt_v128 c) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] * b.FIELD[i] + c.FIELD[i]; } return o; }\n");
+    mut b.append("LT_SIMD_DEF_FLT(f32, f32, float, uint32_t, u32, 4, 3)\n");
+    mut b.append("LT_SIMD_DEF_FLT(f64, f64, double, uint64_t, u64, 2, 1)\n");
+    mut b.append("#undef LT_SIMD_DEF_FLT\n");
+    if needSimdSqrt {
+        mut b.append("LT_INLINE lt_v128 lt_simd_sqrt_f32(lt_v128 a) { lt_v128 o; for (int i = 0; i < 4; i++) { o.f32[i] = (float)lt_math_sqrt((double)a.f32[i]); } return o; }\n");
+        mut b.append("LT_INLINE lt_v128 lt_simd_sqrt_f64(lt_v128 a) { lt_v128 o; for (int i = 0; i < 2; i++) { o.f64[i] = lt_math_sqrt(a.f64[i]); } return o; }\n");
+    }
+    mut b.append("\n");
+};
+
 emitCFreestandingFmtAndSort := fn(b: mut tb.TextBuilder, needIntFmt: Bool, needSort: Bool, needFloatFmt: Bool): Unit {
     if needIntFmt {
         mut b.append("LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {\n");
@@ -3397,11 +3548,20 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         }
         tiScan += 1;
     }
-    if not needClosures {
-        loop m.exprs as exScan {
-            if exScan.kind == .Closure or exScan.kind == .CallIndirect {
-                needClosures = true;
-                break;
+    var needSimd := false;
+    var needSimdSqrt := false;
+    loop m.exprs as exScan {
+        if exScan.kind == .Closure or exScan.kind == .CallIndirect {
+            needClosures = true;
+        }
+        if exScan.kind == .IntrinsicCall {
+            opS := exScan.intrinsicOp;
+            if opS == .SimdLaneSqrt {
+                needSimd = true;
+                needSimdSqrt = true;
+                needMath = true;
+            } else if opS == .SimdBitAnd or opS == .SimdBitOr or opS == .SimdBitXor or opS == .SimdBitNot or opS == .SimdBitSelect or opS == .SimdSplat or opS == .SimdSplatI32 or opS == .SimdSplatF32 or opS == .SimdMakeI32x4 or opS == .SimdMakeF32x4 or opS == .SimdExtractLane or opS == .SimdExtractI32 or opS == .SimdExtractF32 or opS == .SimdReplaceLane or opS == .SimdShuffle or opS == .SimdLaneAdd or opS == .SimdLaneSub or opS == .SimdLaneMul or opS == .SimdLaneDiv or opS == .SimdLaneMin or opS == .SimdLaneMax or opS == .SimdLaneCmp or opS == .SimdLaneFma or opS == .SimdAddI32 or opS == .SimdMulI32 or opS == .SimdFmaF32x4 {
+                needSimd = true;
             }
         }
     }
@@ -3451,8 +3611,9 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     emitCMemPrimitives(mut b);
     emitCPlatformEdgeAndAlloc(mut b, hasLiteHost, needTime, needAlloc);
     emitCStrAndUtf8Primitives(mut b, needAlloc, needStrRich);
+    emitCFreestandingMath(mut b, needFloatBits, needMath);
+    emitCSimdHelpers(mut b, needSimd, needSimdSqrt);
     if hasLiteHost {
-        emitCFreestandingMath(mut b, needFloatBits, needMath);
         emitCFreestandingFmtAndSort(mut b, needIntFmt, needSort, needFloatFmt);
     }
     var ovfTi := 0;

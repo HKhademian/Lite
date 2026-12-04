@@ -400,6 +400,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     mut op := makeOp(.SimdOp);
                     op.strArg = e.intrinsicOp.canonicalName();
                     op.intArg = e.argCount;
+                    op.intArg2 = lmir.simdLaneForExpr(m, e).tag();
                     mut ops.pushBack(op);
                 }
             }

@@ -83,6 +83,7 @@ pub WasmOpcode := enum {
     Call;
     CallIndirect;
     Drop;
+    Select;
     LocalGet;
     LocalSet;
     LocalTee;
@@ -122,6 +123,7 @@ pub WasmOpcode := enum {
     I64LtS;
     I64LtU;
     I64GtS;
+    I64GtU;
     I64LeS;
     I64GeS;
     F32Eq;
@@ -216,6 +218,7 @@ pub WasmOpcode.byte := fn(op: Self): Int {
         .Call { 16 }           /* 0x10 */
         .CallIndirect { 17 }   /* 0x11 */
         .Drop { 26 }           /* 0x1A */
+        .Select { 27 }         /* 0x1B */
         .LocalGet { 32 }       /* 0x20 */
         .LocalSet { 33 }       /* 0x21 */
         .LocalTee { 34 }       /* 0x22 */
@@ -255,6 +258,7 @@ pub WasmOpcode.byte := fn(op: Self): Int {
         .I64LtS { 83 }         /* 0x53 */
         .I64LtU { 84 }         /* 0x54 */
         .I64GtS { 85 }         /* 0x55 */
+        .I64GtU { 86 }         /* 0x56 */
         .I64LeS { 87 }         /* 0x57 */
         .I64GeS { 89 }         /* 0x59 */
         .F32Eq { 91 }          /* 0x5B */
@@ -339,26 +343,235 @@ emitOp := fn(out: mut List<Int>, op: WasmOpcode): Unit {
     mut out.pushBack(op.byte());
 };
 
-/** 0xFC bulk-memory sub-opcodes and 0xFD SIMD128 sub-opcodes. */
-WASM_MISC_MEMORY_COPY := 10;
-WASM_MISC_MEMORY_FILL := 11;
-WASM_SIMD_V128_LOAD := 0;
-WASM_SIMD_V128_STORE := 11;
-WASM_SIMD_V128_CONST := 12;
-WASM_SIMD_I32X4_SPLAT := 17;
-WASM_SIMD_F32X4_SPLAT := 19;
-WASM_SIMD_I32X4_EXTRACT_LANE := 27;
-WASM_SIMD_I32X4_REPLACE_LANE := 28;
-WASM_SIMD_F32X4_EXTRACT_LANE := 31;
-WASM_SIMD_F32X4_REPLACE_LANE := 32;
-WASM_SIMD_V128_NOT := 77;
-WASM_SIMD_V128_AND := 78;
-WASM_SIMD_V128_OR := 80;
-WASM_SIMD_V128_XOR := 81;
-WASM_SIMD_I32X4_ADD := 174;
-WASM_SIMD_I32X4_MUL := 181;
-WASM_SIMD_F32X4_ADD := 228;
-WASM_SIMD_F32X4_MUL := 230;
+/** Typed 0xFC bulk-memory sub-opcodes. */
+WasmMiscOp := enum {
+    MemoryCopy;
+    MemoryFill;
+};
+
+WasmMiscOp.code := fn(op: Self): Int {
+    match op {
+        .MemoryCopy { 10 }
+        .MemoryFill { 11 }
+    }
+};
+
+/** Typed 0xFD SIMD128 sub-opcodes (WebAssembly SIMD128 specification). */
+WasmSimdOp := enum {
+    V128Load;
+    V128Store;
+    V128Const;
+    I8x16Shuffle;
+    I8x16Swizzle;
+    I8x16Splat;
+    I16x8Splat;
+    I32x4Splat;
+    I64x2Splat;
+    F32x4Splat;
+    F64x2Splat;
+    I8x16ExtractLaneS;
+    I8x16ExtractLaneU;
+    I8x16ReplaceLane;
+    I16x8ExtractLaneS;
+    I16x8ExtractLaneU;
+    I16x8ReplaceLane;
+    I32x4ExtractLane;
+    I32x4ReplaceLane;
+    I64x2ExtractLane;
+    I64x2ReplaceLane;
+    F32x4ExtractLane;
+    F32x4ReplaceLane;
+    F64x2ExtractLane;
+    F64x2ReplaceLane;
+    I8x16Eq;
+    I16x8Eq;
+    I32x4Eq;
+    F32x4Eq;
+    F64x2Eq;
+    V128Not;
+    V128And;
+    V128Or;
+    V128Xor;
+    V128Bitselect;
+    I8x16Add;
+    I8x16Sub;
+    I8x16MinS;
+    I8x16MinU;
+    I8x16MaxS;
+    I8x16MaxU;
+    I16x8ExtendLowI8x16U;
+    I16x8ExtendHighI8x16U;
+    I16x8Add;
+    I16x8Sub;
+    I16x8Mul;
+    I16x8MinS;
+    I16x8MinU;
+    I16x8MaxS;
+    I16x8MaxU;
+    I32x4Add;
+    I32x4Sub;
+    I32x4Mul;
+    I32x4MinS;
+    I32x4MinU;
+    I32x4MaxS;
+    I32x4MaxU;
+    I64x2Add;
+    I64x2Sub;
+    I64x2Mul;
+    I64x2Eq;
+    I64x2LtS;
+    I64x2GtS;
+    F32x4Sqrt;
+    F32x4Add;
+    F32x4Sub;
+    F32x4Mul;
+    F32x4Div;
+    F32x4Min;
+    F32x4Max;
+    F64x2Sqrt;
+    F64x2Add;
+    F64x2Sub;
+    F64x2Mul;
+    F64x2Div;
+    F64x2Min;
+    F64x2Max;
+};
+
+WasmSimdOp.code := fn(op: Self): Int {
+    match op {
+        .V128Load { 0 }
+        .V128Store { 11 }
+        .V128Const { 12 }
+        .I8x16Shuffle { 13 }
+        .I8x16Swizzle { 14 }
+        .I8x16Splat { 15 }
+        .I16x8Splat { 16 }
+        .I32x4Splat { 17 }
+        .I64x2Splat { 18 }
+        .F32x4Splat { 19 }
+        .F64x2Splat { 20 }
+        .I8x16ExtractLaneS { 21 }
+        .I8x16ExtractLaneU { 22 }
+        .I8x16ReplaceLane { 23 }
+        .I16x8ExtractLaneS { 24 }
+        .I16x8ExtractLaneU { 25 }
+        .I16x8ReplaceLane { 26 }
+        .I32x4ExtractLane { 27 }
+        .I32x4ReplaceLane { 28 }
+        .I64x2ExtractLane { 29 }
+        .I64x2ReplaceLane { 30 }
+        .F32x4ExtractLane { 31 }
+        .F32x4ReplaceLane { 32 }
+        .F64x2ExtractLane { 33 }
+        .F64x2ReplaceLane { 34 }
+        .I8x16Eq { 35 }
+        .I16x8Eq { 45 }
+        .I32x4Eq { 55 }
+        .F32x4Eq { 65 }
+        .F64x2Eq { 71 }
+        .V128Not { 77 }
+        .V128And { 78 }
+        .V128Or { 80 }
+        .V128Xor { 81 }
+        .V128Bitselect { 82 }
+        .I8x16Add { 110 }
+        .I8x16Sub { 113 }
+        .I8x16MinS { 118 }
+        .I8x16MinU { 119 }
+        .I8x16MaxS { 120 }
+        .I8x16MaxU { 121 }
+        .I16x8ExtendLowI8x16U { 137 }
+        .I16x8ExtendHighI8x16U { 138 }
+        .I16x8Add { 142 }
+        .I16x8Sub { 145 }
+        .I16x8Mul { 149 }
+        .I16x8MinS { 150 }
+        .I16x8MinU { 151 }
+        .I16x8MaxS { 152 }
+        .I16x8MaxU { 153 }
+        .I32x4Add { 174 }
+        .I32x4Sub { 177 }
+        .I32x4Mul { 181 }
+        .I32x4MinS { 182 }
+        .I32x4MinU { 183 }
+        .I32x4MaxS { 184 }
+        .I32x4MaxU { 185 }
+        .I64x2Add { 206 }
+        .I64x2Sub { 209 }
+        .I64x2Mul { 213 }
+        .I64x2Eq { 214 }
+        .I64x2LtS { 216 }
+        .I64x2GtS { 217 }
+        .F32x4Sqrt { 227 }
+        .F32x4Add { 228 }
+        .F32x4Sub { 229 }
+        .F32x4Mul { 230 }
+        .F32x4Div { 231 }
+        .F32x4Min { 232 }
+        .F32x4Max { 233 }
+        .F64x2Sqrt { 239 }
+        .F64x2Add { 240 }
+        .F64x2Sub { 241 }
+        .F64x2Mul { 242 }
+        .F64x2Div { 243 }
+        .F64x2Min { 244 }
+        .F64x2Max { 245 }
+    }
+};
+
+emitSimd := fn(out: mut List<Int>, op: WasmSimdOp): Unit {
+    emitOp(mut out, .PrefixSimd);
+    pushU32Leb(mut out, op.code());
+};
+
+emitMisc := fn(out: mut List<Int>, op: WasmMiscOp): Unit {
+    emitOp(mut out, .PrefixMisc);
+    pushU32Leb(mut out, op.code());
+};
+
+wasmSimdScalarValType := fn(lane: lmir.LmirSimdLane): WasmValType {
+    match lane {
+        .LaneF32 { WasmValType.F32 }
+        .LaneF64 { WasmValType.F64 }
+        .LaneI64 or .LaneU64 { WasmValType.I64 }
+        _ { WasmValType.I32 }
+    }
+};
+
+wasmSimdSplatOp := fn(lane: lmir.LmirSimdLane): WasmSimdOp {
+    match lane {
+        .LaneI8 or .LaneU8 { .I8x16Splat }
+        .LaneI16 or .LaneU16 { .I16x8Splat }
+        .LaneI32 or .LaneU32 { .I32x4Splat }
+        .LaneI64 or .LaneU64 { .I64x2Splat }
+        .LaneF32 { .F32x4Splat }
+        .LaneF64 { .F64x2Splat }
+    }
+};
+
+wasmSimdExtractOp := fn(lane: lmir.LmirSimdLane): WasmSimdOp {
+    match lane {
+        .LaneI8 { .I8x16ExtractLaneS }
+        .LaneU8 { .I8x16ExtractLaneU }
+        .LaneI16 { .I16x8ExtractLaneS }
+        .LaneU16 { .I16x8ExtractLaneU }
+        .LaneI32 or .LaneU32 { .I32x4ExtractLane }
+        .LaneI64 or .LaneU64 { .I64x2ExtractLane }
+        .LaneF32 { .F32x4ExtractLane }
+        .LaneF64 { .F64x2ExtractLane }
+    }
+};
+
+wasmSimdReplaceOp := fn(lane: lmir.LmirSimdLane): WasmSimdOp {
+    match lane {
+        .LaneI8 or .LaneU8 { .I8x16ReplaceLane }
+        .LaneI16 or .LaneU16 { .I16x8ReplaceLane }
+        .LaneI32 or .LaneU32 { .I32x4ReplaceLane }
+        .LaneI64 or .LaneU64 { .I64x2ReplaceLane }
+        .LaneF32 { .F32x4ReplaceLane }
+        .LaneF64 { .F64x2ReplaceLane }
+    }
+};
 
 WasmFuncSig := record {
     key: String;
@@ -1461,7 +1674,7 @@ emitF64Const := fn(code: mut List<Int>, text: String): Unit {
 emitStoreAtOffset := fn(code: mut List<Int>, wt: WasmValType, byteOffset: Int): Unit {
     if wt == .V128 {
         emitOp(mut code, .PrefixSimd); /* 0xFD v128.store */
-        pushU32Leb(mut code, WASM_SIMD_V128_STORE);
+        pushU32Leb(mut code, WasmSimdOp.V128Store.code());
         pushU32Leb(mut code, 4);
         pushU32Leb(mut code, byteOffset);
     } else if wt == .I64 {
@@ -1486,7 +1699,7 @@ emitStoreAtOffset := fn(code: mut List<Int>, wt: WasmValType, byteOffset: Int): 
 emitLoadAtOffset := fn(code: mut List<Int>, wt: WasmValType, byteOffset: Int): Unit {
     if wt == .V128 {
         emitOp(mut code, .PrefixSimd); /* 0xFD v128.load */
-        pushU32Leb(mut code, WASM_SIMD_V128_LOAD);
+        pushU32Leb(mut code, WasmSimdOp.V128Load.code());
         pushU32Leb(mut code, 4);
         pushU32Leb(mut code, byteOffset);
     } else if wt == .I64 {
@@ -1565,7 +1778,7 @@ emitWasmZeroVal := fn(code: mut List<Int>, wt: WasmValType): Unit {
     } else if wt == .F32 {
         emitOp(mut code, .F32Const); mut code.pushBack(0); mut code.pushBack(0); mut code.pushBack(0); mut code.pushBack(0);
     } else if wt == .V128 {
-        emitOp(mut code, .PrefixSimd); mut code.pushBack(WASM_SIMD_V128_CONST);
+        emitSimd(mut code, .V128Const);
         var zi := 0;
         loop zi < 16 { mut code.pushBack(0); zi += 1; }
     } else {
@@ -1879,7 +2092,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         self(ctx, m, mut st, mut code, a1);
                         self(ctx, m, mut st, mut code, a2);
                         if primaryValType(m, a2) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); } /* wrap_i64 */
-                        emitOp(mut code, .PrefixMisc); pushU32Leb(mut code, WASM_MISC_MEMORY_COPY); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy */
+                        emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy */
                         return;
                     }
                 }
@@ -1892,7 +2105,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         self(ctx, m, mut st, mut code, a1);
                         self(ctx, m, mut st, mut code, a2);
                         if primaryValType(m, a2) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                        emitOp(mut code, .PrefixMisc); pushU32Leb(mut code, WASM_MISC_MEMORY_COPY); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy handles overlap per WASM spec */
+                        emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy handles overlap per WASM spec */
                         return;
                     }
                 }
@@ -1904,7 +2117,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         emitI32Const(mut code, 0);
                         self(ctx, m, mut st, mut code, a1);
                         if primaryValType(m, a1) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                        emitOp(mut code, .PrefixMisc); pushU32Leb(mut code, WASM_MISC_MEMORY_FILL); mut code.pushBack(0); /* memory.fill */
+                        emitMisc(mut code, .MemoryFill); mut code.pushBack(0); /* memory.fill */
                         return;
                     }
                 }
@@ -1916,10 +2129,13 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 }
                 .SimdSplatI32 or .SimdSplat {
                     if e.argCount >= 1 {
+                        lane := lmir.simdLaneForExpr(m, e);
                         a0 := m.childIds[e.argStart];
                         self(ctx, m, mut st, mut code, a0);
-                        if primaryValType(m, a0) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_SPLAT); /* i32x4.splat */
+                        wantWt := wasmSimdScalarValType(lane);
+                        gotWt := primaryValType(m, a0);
+                        if gotWt =!= wantWt { emitWasmCoerceValType(mut code, gotWt, wantWt); }
+                        emitSimd(mut code, wasmSimdSplatOp(lane));
                         return;
                     }
                 }
@@ -1928,41 +2144,367 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         a0 := m.childIds[e.argStart];
                         self(ctx, m, mut st, mut code, a0);
                         if primaryValType(m, a0) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_SPLAT); /* i32x4.splat */
+                        emitSimd(mut code, .I32x4Splat);
                         var lmi := 1;
                         loop lmi < 4 {
                             al := m.childIds[e.argStart + lmi];
                             self(ctx, m, mut st, mut code, al);
                             if primaryValType(m, al) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                            emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_REPLACE_LANE); mut code.pushBack(lmi); /* i32x4.replace_lane */
+                            emitSimd(mut code, .I32x4ReplaceLane); mut code.pushBack(lmi);
                             lmi += 1;
                         }
                         return;
                     }
                 }
-                .SimdMulI32 {
+                .SimdMulI32 or .SimdLaneMul {
                     if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_MUL); /* i32x4.mul */
+                        match lane {
+                            .LaneI8 or .LaneU8 {
+                                vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                                vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitSimd(mut code, .I16x8ExtendLowI8x16U);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitSimd(mut code, .I16x8ExtendLowI8x16U);
+                                emitSimd(mut code, .I16x8Mul);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitSimd(mut code, .I16x8ExtendHighI8x16U);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitSimd(mut code, .I16x8ExtendHighI8x16U);
+                                emitSimd(mut code, .I16x8Mul);
+                                emitSimd(mut code, .I8x16Shuffle);
+                                var si := 0;
+                                loop si < 16 { mut code.pushBack(si * 2); si += 1; }
+                            }
+                            .LaneI16 or .LaneU16 { emitSimd(mut code, .I16x8Mul); }
+                            .LaneI32 or .LaneU32 { emitSimd(mut code, .I32x4Mul); }
+                            .LaneI64 or .LaneU64 { emitSimd(mut code, .I64x2Mul); }
+                            .LaneF32 { emitSimd(mut code, .F32x4Mul); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Mul); }
+                        }
                         return;
                     }
                 }
                 .SimdAddI32 or .SimdLaneAdd {
                     if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_ADD); /* i32x4.add */
+                        match lane {
+                            .LaneI8 or .LaneU8 { emitSimd(mut code, .I8x16Add); }
+                            .LaneI16 or .LaneU16 { emitSimd(mut code, .I16x8Add); }
+                            .LaneI32 or .LaneU32 { emitSimd(mut code, .I32x4Add); }
+                            .LaneI64 or .LaneU64 { emitSimd(mut code, .I64x2Add); }
+                            .LaneF32 { emitSimd(mut code, .F32x4Add); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Add); }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneSub {
+                    if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        match lane {
+                            .LaneI8 or .LaneU8 { emitSimd(mut code, .I8x16Sub); }
+                            .LaneI16 or .LaneU16 { emitSimd(mut code, .I16x8Sub); }
+                            .LaneI32 or .LaneU32 { emitSimd(mut code, .I32x4Sub); }
+                            .LaneI64 or .LaneU64 { emitSimd(mut code, .I64x2Sub); }
+                            .LaneF32 { emitSimd(mut code, .F32x4Sub); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Sub); }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneDiv {
+                    if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        if lane == .LaneF32 {
+                            emitSimd(mut code, .F32x4Div);
+                        } else if lane == .LaneF64 {
+                            emitSimd(mut code, .F64x2Div);
+                        } else {
+                            vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                            vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                            emitWasmZeroVal(mut code, WasmValType.V128);
+                            is64 := lane == .LaneI64 or lane == .LaneU64;
+                            isUns := lane == .LaneU8 or lane == .LaneU16 or lane == .LaneU32 or lane == .LaneU64;
+                            nLanes := lane.laneCount();
+                            exOp := wasmSimdExtractOp(lane);
+                            repOp := wasmSimdReplaceOp(lane);
+                            var dk := 0;
+                            loop dk < nLanes {
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitSimd(mut code, exOp); mut code.pushBack(dk);
+                                if is64 {
+                                    emitI64Const(mut code, 0);
+                                    emitOp(mut code, .I64Eq);
+                                    emitOp(mut code, .If); mut code.pushBack(WasmValType.I64.byte());
+                                    emitI64Const(mut code, 0);
+                                    emitOp(mut code, .Else);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                    emitSimd(mut code, exOp); mut code.pushBack(dk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                    emitSimd(mut code, exOp); mut code.pushBack(dk);
+                                    emitOp(mut code, if isUns { .I64DivU } else { .I64DivS });
+                                    emitOp(mut code, .End);
+                                } else {
+                                    emitOp(mut code, .I32Eqz);
+                                    emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte());
+                                    emitI32Const(mut code, 0);
+                                    emitOp(mut code, .Else);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                    emitSimd(mut code, exOp); mut code.pushBack(dk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                    emitSimd(mut code, exOp); mut code.pushBack(dk);
+                                    emitOp(mut code, if isUns { .I32DivU } else { .I32DivS });
+                                    emitOp(mut code, .End);
+                                }
+                                emitSimd(mut code, repOp); mut code.pushBack(dk);
+                                dk += 1;
+                            }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneMin {
+                    if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        match lane {
+                            .LaneI8 { emitSimd(mut code, .I8x16MinS); }
+                            .LaneU8 { emitSimd(mut code, .I8x16MinU); }
+                            .LaneI16 { emitSimd(mut code, .I16x8MinS); }
+                            .LaneU16 { emitSimd(mut code, .I16x8MinU); }
+                            .LaneI32 { emitSimd(mut code, .I32x4MinS); }
+                            .LaneU32 { emitSimd(mut code, .I32x4MinU); }
+                            .LaneI64 {
+                                vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                                vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitSimd(mut code, .I64x2LtS);
+                                emitSimd(mut code, .V128Bitselect);
+                            }
+                            .LaneU64 {
+                                vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                                vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                                emitWasmZeroVal(mut code, WasmValType.V128);
+                                var uk := 0;
+                                loop uk < 2 {
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .I64LtU);
+                                    emitOp(mut code, .Select);
+                                    emitSimd(mut code, .I64x2ReplaceLane); mut code.pushBack(uk);
+                                    uk += 1;
+                                }
+                            }
+                            .LaneF32 { emitSimd(mut code, .F32x4Min); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Min); }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneMax {
+                    if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        match lane {
+                            .LaneI8 { emitSimd(mut code, .I8x16MaxS); }
+                            .LaneU8 { emitSimd(mut code, .I8x16MaxU); }
+                            .LaneI16 { emitSimd(mut code, .I16x8MaxS); }
+                            .LaneU16 { emitSimd(mut code, .I16x8MaxU); }
+                            .LaneI32 { emitSimd(mut code, .I32x4MaxS); }
+                            .LaneU32 { emitSimd(mut code, .I32x4MaxU); }
+                            .LaneI64 {
+                                vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                                vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                                emitSimd(mut code, .I64x2GtS);
+                                emitSimd(mut code, .V128Bitselect);
+                            }
+                            .LaneU64 {
+                                vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                                vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                                emitWasmZeroVal(mut code, WasmValType.V128);
+                                var uk := 0;
+                                loop uk < 2 {
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                                    emitOp(mut code, .I64GtU);
+                                    emitOp(mut code, .Select);
+                                    emitSimd(mut code, .I64x2ReplaceLane); mut code.pushBack(uk);
+                                    uk += 1;
+                                }
+                            }
+                            .LaneF32 { emitSimd(mut code, .F32x4Max); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Max); }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneCmp {
+                    if e.argCount >= 2 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        match lane {
+                            .LaneI8 or .LaneU8 { emitSimd(mut code, .I8x16Eq); }
+                            .LaneI16 or .LaneU16 { emitSimd(mut code, .I16x8Eq); }
+                            .LaneI32 or .LaneU32 { emitSimd(mut code, .I32x4Eq); }
+                            .LaneI64 or .LaneU64 { emitSimd(mut code, .I64x2Eq); }
+                            .LaneF32 { emitSimd(mut code, .F32x4Eq); }
+                            .LaneF64 { emitSimd(mut code, .F64x2Eq); }
+                        }
+                        return;
+                    }
+                }
+                .SimdLaneSqrt {
+                    if e.argCount >= 1 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        emitSimd(mut code, if lane == .LaneF64 { .F64x2Sqrt } else { .F32x4Sqrt });
                         return;
                     }
                 }
                 .SimdExtractI32 or .SimdExtractLane {
                     if e.argCount >= 2 {
-                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        lane := lmir.simdLaneForExpr(m, e);
+                        nLanes := lane.laneCount();
+                        elemB := lane.elemBytes();
                         laneId := m.childIds[e.argStart + 1];
-                        laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal } else { 0 };
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_I32X4_EXTRACT_LANE); mut code.pushBack(laneIdx % 4);
-                        emitOp(mut code, .I64ExtendI32S); /* i64.extend_i32_s */
+                        outWt := wasmSimdScalarValType(lane);
+                        if laneId >= 0 and m.exprs[laneId].kind == .IntConst {
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            lIdx := m.exprs[laneId].intVal % nLanes;
+                            emitSimd(mut code, wasmSimdExtractOp(lane)); mut code.pushBack(if lIdx < 0 { 0 } else { lIdx });
+                        } else {
+                            vTmp := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                            pTmp := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, vTmp);
+                            self(ctx, m, mut st, mut code, laneId);
+                            if primaryValType(m, laneId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
+                            emitI32Const(mut code, nLanes - 1);
+                            emitOp(mut code, .I32And);
+                            if elemB > 1 { emitI32Const(mut code, elemB); emitOp(mut code, .I32Mul); }
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitOp(mut code, .I32Add);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, pTmp);
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vTmp);
+                            emitSimd(mut code, .V128Store); pushU32Leb(mut code, 4); pushU32Leb(mut code, 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, pTmp);
+                            match lane {
+                                .LaneI8 { emitOp(mut code, .I32Load8S); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0); }
+                                .LaneU8 { emitOp(mut code, .I32Load8U); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0); }
+                                .LaneI16 { emitOp(mut code, .I32Load16S); pushU32Leb(mut code, 1); pushU32Leb(mut code, 0); }
+                                .LaneU16 { emitOp(mut code, .I32Load16U); pushU32Leb(mut code, 1); pushU32Leb(mut code, 0); }
+                                .LaneI32 or .LaneU32 { emitOp(mut code, .I32Load); pushU32Leb(mut code, 2); pushU32Leb(mut code, 0); }
+                                .LaneI64 or .LaneU64 { emitOp(mut code, .I64Load); pushU32Leb(mut code, 3); pushU32Leb(mut code, 0); }
+                                .LaneF32 { emitOp(mut code, .F32Load); pushU32Leb(mut code, 2); pushU32Leb(mut code, 0); }
+                                .LaneF64 { emitOp(mut code, .F64Load); pushU32Leb(mut code, 3); pushU32Leb(mut code, 0); }
+                            }
+                        }
+                        resVts := valTypesForLmirType(m, e.typeId);
+                        resWt := if resVts.length() > 0 { resVts[0] } else { outWt };
+                        if outWt == WasmValType.I32 and resWt == WasmValType.I64 {
+                            isUnsEx := lane == .LaneU8 or lane == .LaneU16 or lane == .LaneU32;
+                            emitOp(mut code, if isUnsEx { .I64ExtendI32U } else { .I64ExtendI32S });
+                        } else if outWt =!= resWt {
+                            emitWasmCoerceValType(mut code, outWt, resWt);
+                        }
+                        return;
+                    }
+                }
+                .SimdReplaceLane {
+                    if e.argCount >= 3 {
+                        lane := lmir.simdLaneForExpr(m, e);
+                        nLanes := lane.laneCount();
+                        elemB := lane.elemBytes();
+                        laneId := m.childIds[e.argStart + 1];
+                        elemId := m.childIds[e.argStart + 2];
+                        wantWt := wasmSimdScalarValType(lane);
+                        if laneId >= 0 and m.exprs[laneId].kind == .IntConst {
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            self(ctx, m, mut st, mut code, elemId);
+                            gotWt := primaryValType(m, elemId);
+                            if gotWt =!= wantWt { emitWasmCoerceValType(mut code, gotWt, wantWt); }
+                            lIdx := m.exprs[laneId].intVal % nLanes;
+                            emitSimd(mut code, wasmSimdReplaceOp(lane)); mut code.pushBack(if lIdx < 0 { 0 } else { lIdx });
+                        } else {
+                            vTmp := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                            pTmp := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+                            eI32Tmp := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+                            eI64Tmp := st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId;
+                            eF32Tmp := st.slots[st.slotIdxByName["$__tmp_f32"]].baseLocalId;
+                            eF64Tmp := st.slots[st.slotIdxByName["$__tmp_f64"]].baseLocalId;
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, vTmp);
+                            self(ctx, m, mut st, mut code, laneId);
+                            if primaryValType(m, laneId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
+                            emitI32Const(mut code, nLanes - 1);
+                            emitOp(mut code, .I32And);
+                            if elemB > 1 { emitI32Const(mut code, elemB); emitOp(mut code, .I32Mul); }
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitOp(mut code, .I32Add);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, pTmp);
+                            self(ctx, m, mut st, mut code, elemId);
+                            gotWt := primaryValType(m, elemId);
+                            if gotWt =!= wantWt { emitWasmCoerceValType(mut code, gotWt, wantWt); }
+                            if wantWt == WasmValType.I32 { emitOp(mut code, .LocalSet); pushU32Leb(mut code, eI32Tmp); }
+                            else if wantWt == WasmValType.I64 { emitOp(mut code, .LocalSet); pushU32Leb(mut code, eI64Tmp); }
+                            else if wantWt == WasmValType.F32 { emitOp(mut code, .LocalSet); pushU32Leb(mut code, eF32Tmp); }
+                            else { emitOp(mut code, .LocalSet); pushU32Leb(mut code, eF64Tmp); }
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vTmp);
+                            emitSimd(mut code, .V128Store); pushU32Leb(mut code, 4); pushU32Leb(mut code, 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, pTmp);
+                            if wantWt == WasmValType.I32 { emitOp(mut code, .LocalGet); pushU32Leb(mut code, eI32Tmp); }
+                            else if wantWt == WasmValType.I64 { emitOp(mut code, .LocalGet); pushU32Leb(mut code, eI64Tmp); }
+                            else if wantWt == WasmValType.F32 { emitOp(mut code, .LocalGet); pushU32Leb(mut code, eF32Tmp); }
+                            else { emitOp(mut code, .LocalGet); pushU32Leb(mut code, eF64Tmp); }
+                            match lane {
+                                .LaneI8 or .LaneU8 { emitOp(mut code, .I32Store8); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0); }
+                                .LaneI16 or .LaneU16 { emitOp(mut code, .I32Store16); pushU32Leb(mut code, 1); pushU32Leb(mut code, 0); }
+                                .LaneI32 or .LaneU32 { emitOp(mut code, .I32Store); pushU32Leb(mut code, 2); pushU32Leb(mut code, 0); }
+                                .LaneI64 or .LaneU64 { emitOp(mut code, .I64Store); pushU32Leb(mut code, 3); pushU32Leb(mut code, 0); }
+                                .LaneF32 { emitOp(mut code, .F32Store); pushU32Leb(mut code, 2); pushU32Leb(mut code, 0); }
+                                .LaneF64 { emitOp(mut code, .F64Store); pushU32Leb(mut code, 3); pushU32Leb(mut code, 0); }
+                            }
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitSimd(mut code, .V128Load); pushU32Leb(mut code, 4); pushU32Leb(mut code, 0);
+                        }
                         return;
                     }
                 }
@@ -1972,7 +2514,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         self(ctx, m, mut st, mut code, a0);
                         wt0 := primaryValType(m, a0);
                         if wt0 =!= WasmValType.F32 { emitWasmCoerceValType(mut code, wt0, WasmValType.F32); }
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_SPLAT); /* f32x4.splat */
+                        emitSimd(mut code, .F32x4Splat);
                         return;
                     }
                 }
@@ -1982,14 +2524,14 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         self(ctx, m, mut st, mut code, a0);
                         wt0 := primaryValType(m, a0);
                         if wt0 =!= WasmValType.F32 { emitWasmCoerceValType(mut code, wt0, WasmValType.F32); }
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_SPLAT);
+                        emitSimd(mut code, .F32x4Splat);
                         var li := 1;
                         loop li < 4 {
                             ai := m.childIds[e.argStart + li];
                             self(ctx, m, mut st, mut code, ai);
                             wti := primaryValType(m, ai);
                             if wti =!= WasmValType.F32 { emitWasmCoerceValType(mut code, wti, WasmValType.F32); }
-                            emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_REPLACE_LANE); mut code.pushBack(li);
+                            emitSimd(mut code, .F32x4ReplaceLane); mut code.pushBack(li);
                             li += 1;
                         }
                         return;
@@ -1997,20 +2539,63 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 }
                 .SimdFmaF32x4 or .SimdLaneFma {
                     if e.argCount >= 3 {
+                        lane := lmir.simdLaneForExpr(m, e);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_MUL); /* f32x4.mul */
-                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_ADD); /* f32x4.add */
+                        match lane {
+                            .LaneF64 {
+                                emitSimd(mut code, .F64x2Mul);
+                                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                                emitSimd(mut code, .F64x2Add);
+                            }
+                            .LaneF32 {
+                                emitSimd(mut code, .F32x4Mul);
+                                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                                emitSimd(mut code, .F32x4Add);
+                            }
+                            .LaneI64 or .LaneU64 {
+                                emitSimd(mut code, .I64x2Mul);
+                                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                                emitSimd(mut code, .I64x2Add);
+                            }
+                            .LaneI16 or .LaneU16 {
+                                emitSimd(mut code, .I16x8Mul);
+                                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                                emitSimd(mut code, .I16x8Add);
+                            }
+                            _ {
+                                emitSimd(mut code, .I32x4Mul);
+                                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                                emitSimd(mut code, .I32x4Add);
+                            }
+                        }
                         return;
                     }
                 }
                 .SimdExtractF32 {
                     if e.argCount >= 2 {
-                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         laneId := m.childIds[e.argStart + 1];
-                        laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal % 4 } else { 0 };
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_F32X4_EXTRACT_LANE); mut code.pushBack(laneIdx); /* f32x4.extract_lane */
+                        if laneId >= 0 and m.exprs[laneId].kind == .IntConst {
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            laneIdx := m.exprs[laneId].intVal % 4;
+                            emitSimd(mut code, .F32x4ExtractLane); mut code.pushBack(if laneIdx < 0 { 0 } else { laneIdx });
+                        } else {
+                            vTmp := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                            pTmp := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+                            self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, vTmp);
+                            self(ctx, m, mut st, mut code, laneId);
+                            if primaryValType(m, laneId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
+                            emitI32Const(mut code, 3); emitOp(mut code, .I32And);
+                            emitI32Const(mut code, 4); emitOp(mut code, .I32Mul);
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH); emitOp(mut code, .I32Add);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, pTmp);
+                            emitI32Const(mut code, wasmRt.RT_SIMD_SCRATCH);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vTmp);
+                            emitSimd(mut code, .V128Store); pushU32Leb(mut code, 4); pushU32Leb(mut code, 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, pTmp);
+                            emitOp(mut code, .F32Load); pushU32Leb(mut code, 2); pushU32Leb(mut code, 0);
+                        }
                         return;
                     }
                 }
@@ -2018,7 +2603,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     if e.argCount >= 2 {
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_V128_AND); /* v128.and */
+                        emitSimd(mut code, .V128And);
                         return;
                     }
                 }
@@ -2026,7 +2611,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     if e.argCount >= 2 {
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_V128_OR); /* v128.or */
+                        emitSimd(mut code, .V128Or);
                         return;
                     }
                 }
@@ -2034,20 +2619,52 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     if e.argCount >= 2 {
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_V128_XOR); /* v128.xor */
+                        emitSimd(mut code, .V128Xor);
                         return;
                     }
                 }
                 .SimdBitNot {
                     if e.argCount >= 1 {
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                        emitOp(mut code, .PrefixSimd); pushU32Leb(mut code, WASM_SIMD_V128_NOT); /* v128.not */
+                        emitSimd(mut code, .V128Not);
                         return;
                     }
                 }
-                .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt {
-                    emitWasmZeroVal(mut code, WasmValType.V128);
-                    return;
+                .SimdBitSelect {
+                    if e.argCount >= 3 {
+                        vC := st.slots[st.slotIdxByName["$__tmp_v128_c"]].baseLocalId;
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, vC);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vC);
+                        emitSimd(mut code, .V128Bitselect);
+                        return;
+                    }
+                }
+                .SimdShuffle {
+                    if e.argCount >= 3 {
+                        vA := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+                        vB := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+                        vC := st.slots[st.slotIdxByName["$__tmp_v128_c"]].baseLocalId;
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, vC);
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vC);
+                        emitSimd(mut code, .I8x16Swizzle);
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vC);
+                        emitI32Const(mut code, 16);
+                        emitSimd(mut code, .I8x16Splat);
+                        emitSimd(mut code, .I8x16Sub);
+                        emitSimd(mut code, .I8x16Swizzle);
+                        emitSimd(mut code, .V128Or);
+                        return;
+                    }
                 }
                 .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
                     if e.argCount >= 1 {
@@ -3064,6 +3681,18 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
         slotCount = 1, valType1 = WasmValType.V128, valType2 = WasmValType.Void
     });
     mut declLocs.pushBack(WasmValType.V128);
+    mut st.slotIdxByName.set("$__tmp_v128_b", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_v128_b", lmirTypeId = 0, baseLocalId = tmpWasmIdx + 9,
+        slotCount = 1, valType1 = WasmValType.V128, valType2 = WasmValType.Void
+    });
+    mut declLocs.pushBack(WasmValType.V128);
+    mut st.slotIdxByName.set("$__tmp_v128_c", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_v128_c", lmirTypeId = 0, baseLocalId = tmpWasmIdx + 10,
+        slotCount = 1, valType1 = WasmValType.V128, valType2 = WasmValType.Void
+    });
+    mut declLocs.pushBack(WasmValType.V128);
 
     mut insns: List<Int> = [];
     if f.bodyBlockId >= 0 {
@@ -3281,7 +3910,7 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
         } else if wt == .F32 {
             emitOp(mut secGlb, .F32Const); mut secGlb.pushBack(0); mut secGlb.pushBack(0); mut secGlb.pushBack(0); mut secGlb.pushBack(0);
         } else if wt == WasmValType.V128 {
-            emitOp(mut secGlb, .PrefixSimd); mut secGlb.pushBack(WASM_SIMD_V128_CONST);
+            emitSimd(mut secGlb, .V128Const);
             var vzi := 0;
             loop vzi < 16 { mut secGlb.pushBack(0); vzi += 1; }
         } else {

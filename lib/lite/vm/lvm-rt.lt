@@ -34,6 +34,421 @@ pub formatLvmVal := fn(v: LvmVal): String {
 
 
 /* =========================================================================
+   Portable 128-bit SIMD Byte-Vector Helpers (Canonical 16-Byte Little-Endian)
+   ========================================================================= */
+
+lvmFloatSqrt := fn(x: Float): Float {
+    if x <= 0.0 { return 0.0; }
+    var r := if x >= 1.0 { x } else { 1.0 };
+    var it := 0;
+    loop it < 32 {
+        next := 0.5 * (r + x / r);
+        if next == r { break; }
+        r = next;
+        it += 1;
+    }
+    r
+};
+
+lvmF32ToBytes := fn(fv: Float): List<Int> {
+    if fv == 0.0 { return [0, 0, 0, 0]; }
+    neg := fv < 0.0;
+    var v := if neg { 0.0 - fv } else { fv };
+    var exp := 127;
+    loop v >= 2.0 and exp < 254 { v = v / 2.0; exp += 1; }
+    loop v < 1.0 and exp > 0 { v = v * 2.0; exp -= 1; }
+    var frac := v - 1.0;
+    var mant := 0;
+    var bi := 0;
+    loop bi < 23 {
+        frac = frac * 2.0;
+        if frac >= 1.0 { frac = frac - 1.0; mant = mant * 2 + 1; }
+        else { mant = mant * 2; }
+        bi += 1;
+    }
+    if frac * 2.0 >= 1.0 {
+        mant += 1;
+        if mant >= 8388608 { mant = 0; exp += 1; }
+    }
+    bits := (if neg { 2147483648 } else { 0 }).bitOr(exp.shiftLeft(23)).bitOr(mant);
+    [bits.bitAnd(255), bits.shiftRight(8).bitAnd(255), bits.shiftRight(16).bitAnd(255), bits.shiftRight(24).bitAnd(255)]
+};
+
+lvmBytesToF32 := fn(b0: Int, b1: Int, b2: Int, b3: Int): Float {
+    bits := b0.bitAnd(255).bitOr(b1.bitAnd(255).shiftLeft(8)).bitOr(b2.bitAnd(255).shiftLeft(16)).bitOr(b3.bitAnd(255).shiftLeft(24));
+    sign := bits.shiftRight(31).bitAnd(1);
+    exp := bits.shiftRight(23).bitAnd(255);
+    mant := bits.bitAnd(8388607);
+    if exp == 0 and mant == 0 { return 0.0; }
+    var val := 1.0 + cast<Float>(mant) / 8388608.0;
+    var e := exp - 127;
+    if exp == 0 {
+        val = cast<Float>(mant) / 8388608.0;
+        e = -126;
+    }
+    loop e > 0 { val = val * 2.0; e -= 1; }
+    loop e < 0 { val = val / 2.0; e += 1; }
+    if sign =!= 0 { 0.0 - val } else { val }
+};
+
+lvmF64ToBytes := fn(fv: Float): List<Int> {
+    if fv == 0.0 { return [0, 0, 0, 0, 0, 0, 0, 0]; }
+    neg := fv < 0.0;
+    var v := if neg { 0.0 - fv } else { fv };
+    var exp := 1023;
+    loop v >= 2.0 and exp < 2046 { v = v / 2.0; exp += 1; }
+    loop v < 1.0 and exp > 0 { v = v * 2.0; exp -= 1; }
+    var frac := v - 1.0;
+    var hi20 := 0;
+    var bi := 0;
+    loop bi < 20 {
+        frac = frac * 2.0;
+        if frac >= 1.0 { frac = frac - 1.0; hi20 = hi20 * 2 + 1; }
+        else { hi20 = hi20 * 2; }
+        bi += 1;
+    }
+    var lo32 := 0;
+    bi = 0;
+    loop bi < 32 {
+        frac = frac * 2.0;
+        if frac >= 1.0 { frac = frac - 1.0; lo32 = lo32 * 2 + 1; }
+        else { lo32 = lo32 * 2; }
+        bi += 1;
+    }
+    if frac * 2.0 >= 1.0 {
+        lo32 += 1;
+        if lo32 >= 4294967296 {
+            lo32 = 0;
+            hi20 += 1;
+            if hi20 >= 1048576 { hi20 = 0; exp += 1; }
+        }
+    }
+    hi32 := (if neg { 2147483648 } else { 0 }).bitOr(exp.shiftLeft(20)).bitOr(hi20);
+    [
+        lo32.bitAnd(255), lo32.shiftRight(8).bitAnd(255), lo32.shiftRight(16).bitAnd(255), lo32.shiftRight(24).bitAnd(255),
+        hi32.bitAnd(255), hi32.shiftRight(8).bitAnd(255), hi32.shiftRight(16).bitAnd(255), hi32.shiftRight(24).bitAnd(255)
+    ]
+};
+
+lvmBytesToF64 := fn(bs: List<Int>, off: Int): Float {
+    lo32 := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).shiftLeft(16)).bitOr(bs[off + 3].bitAnd(255).shiftLeft(24));
+    hi32 := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 6].bitAnd(255).shiftLeft(16)).bitOr(bs[off + 7].bitAnd(255).shiftLeft(24));
+    sign := hi32.shiftRight(31).bitAnd(1);
+    exp := hi32.shiftRight(20).bitAnd(2047);
+    hi20 := hi32.bitAnd(1048575);
+    if exp == 0 and hi20 == 0 and lo32 == 0 { return 0.0; }
+    var val := 1.0 + (cast<Float>(hi20) * 4294967296.0 + cast<Float>(lo32)) / 4503599627370496.0;
+    var e := exp - 1023;
+    if exp == 0 {
+        val = (cast<Float>(hi20) * 4294967296.0 + cast<Float>(lo32)) / 4503599627370496.0;
+        e = -1022;
+    }
+    loop e > 0 { val = val * 2.0; e -= 1; }
+    loop e < 0 { val = val / 2.0; e += 1; }
+    if sign =!= 0 { 0.0 - val } else { val }
+};
+
+lvmSimdGetBytes := fn(vm: LvmState, v: LvmVal): List<Int> {
+    mut out: List<Int> = [];
+    id := v.objId;
+    if id >= 0 and id < vm.heapStarts.length() and vm.heapCounts[id] >= 16 {
+        st := vm.heapStarts[id];
+        var k := 0;
+        loop k < 16 {
+            mut out.pushBack(asNumInt(vm.heapFields[st + k]).bitAnd(255));
+            k += 1;
+        }
+        return out;
+    }
+    var k := 0;
+    loop k < 16 { mut out.pushBack(0); k += 1; }
+    out
+};
+
+lvmSimdFromBytes := fn(vm: mut LvmState, bs: List<Int>): LvmVal {
+    vec := lvmListNew(mut vm);
+    var k := 0;
+    loop k < 16 {
+        b := if k < bs.length() { bs[k].bitAnd(255) } else { 0 };
+        lvmListPush(mut vm, vec.objId, valInt(b));
+        k += 1;
+    }
+    vec
+};
+
+lvmSimdLaneCount := fn(tag: Int): Int {
+    if tag == 3 or tag == 4 { return 16; }
+    if tag == 5 or tag == 6 { return 8; }
+    if tag == 7 or tag == 8 or tag == 10 { return 2; }
+    4
+};
+
+lvmSimdLaneBytes := fn(tag: Int): Int {
+    if tag == 3 or tag == 4 { return 1; }
+    if tag == 5 or tag == 6 { return 2; }
+    if tag == 7 or tag == 8 or tag == 10 { return 8; }
+    4
+};
+
+lvmSimdReadIntLane := fn(bs: List<Int>, tag: Int, idx: Int): Int {
+    eb := lvmSimdLaneBytes(tag);
+    off := idx * eb;
+    if eb == 1 {
+        u := bs[off].bitAnd(255);
+        return if tag == 3 and u >= 128 { u - 256 } else { u };
+    }
+    if eb == 2 {
+        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8));
+        return if tag == 5 and u >= 32768 { u - 65536 } else { u };
+    }
+    if eb == 4 {
+        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).shiftLeft(16)).bitOr(bs[off + 3].bitAnd(255).shiftLeft(24));
+        return if (tag == 0 or tag == 1) and u >= 2147483648 { u - 4294967296 } else { u };
+    }
+    lo := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).shiftLeft(16)).bitOr(bs[off + 3].bitAnd(255).shiftLeft(24));
+    hi := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 6].bitAnd(255).shiftLeft(16)).bitOr(bs[off + 7].bitAnd(255).shiftLeft(24));
+    lo.bitOr(hi.shiftLeft(32))
+};
+
+lvmSimdWriteIntLane := fn(bs: mut List<Int>, tag: Int, idx: Int, val: Int): Unit {
+    eb := lvmSimdLaneBytes(tag);
+    off := idx * eb;
+    var k := 0;
+    loop k < eb {
+        mut bs.setAt(off + k, val.shiftRight(k * 8).bitAnd(255));
+        k += 1;
+    }
+};
+
+lvmSimdReadFloatLane := fn(bs: List<Int>, tag: Int, idx: Int): Float {
+    if tag == 10 { return lvmBytesToF64(bs, idx * 8); }
+    off := idx * 4;
+    lvmBytesToF32(bs[off], bs[off + 1], bs[off + 2], bs[off + 3])
+};
+
+lvmSimdWriteFloatLane := fn(bs: mut List<Int>, tag: Int, idx: Int, fv: Float): Unit {
+    if tag == 10 {
+        eb := lvmF64ToBytes(fv);
+        off := idx * 8;
+        var k := 0;
+        loop k < 8 { mut bs.setAt(off + k, eb[k]); k += 1; }
+    } else {
+        eb := lvmF32ToBytes(fv);
+        off := idx * 4;
+        var k := 0;
+        loop k < 4 { mut bs.setAt(off + k, eb[k]); k += 1; }
+    }
+};
+
+lvmLtU64 := fn(a: Int, b: Int): Bool {
+    if (a >= 0) == (b >= 0) { a < b } else { a >= 0 }
+};
+
+lvmWrapAdd64 := fn(a: Int, b: Int): Int {
+    lo := a.bitAnd(4294967295) + b.bitAnd(4294967295);
+    carry := lo.shiftRight(32).bitAnd(1);
+    hi := (a.shiftRight(32).bitAnd(4294967295) + b.shiftRight(32).bitAnd(4294967295) + carry).bitAnd(4294967295);
+    lo.bitAnd(4294967295).bitOr(hi.shiftLeft(32))
+};
+
+lvmWrapSub64 := fn(a: Int, b: Int): Int {
+    lvmWrapAdd64(a, lvmWrapAdd64(b.bitNot(), 1))
+};
+
+lvmWrapMul64 := fn(a: Int, b: Int): Int {
+    a0 := a.bitAnd(65535); a1 := a.shiftRight(16).bitAnd(65535); a2 := a.shiftRight(32).bitAnd(65535); a3 := a.shiftRight(48).bitAnd(65535);
+    b0 := b.bitAnd(65535); b1 := b.shiftRight(16).bitAnd(65535); b2 := b.shiftRight(32).bitAnd(65535); b3 := b.shiftRight(48).bitAnd(65535);
+    p0 := a0 * b0;
+    p1 := a0 * b1 + a1 * b0 + p0.shiftRight(16);
+    p2 := a0 * b2 + a1 * b1 + a2 * b0 + p1.shiftRight(16);
+    p3 := (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + p2.shiftRight(16)).bitAnd(65535);
+    p0.bitAnd(65535).bitOr(p1.bitAnd(65535).shiftLeft(16)).bitOr(p2.bitAnd(65535).shiftLeft(32)).bitOr(p3.shiftLeft(48))
+};
+
+lvmDivU64 := fn(a: Int, b: Int): Int {
+    if b == 0 { return 0; }
+    if a >= 0 and b > 0 { return a / b; }
+    var q := 0;
+    var rem := 0;
+    var bit := 63;
+    loop bit >= 0 {
+        rem = rem.shiftLeft(1);
+        aBit := if bit == 0 { a.bitAnd(1) } else {
+            if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+            else { ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+        };
+        rem = rem.bitOr(aBit);
+        if not lvmLtU64(rem, b) {
+            rem = lvmWrapSub64(rem, b);
+            q = q.bitOr(1.shiftLeft(bit));
+        }
+        bit = bit - 1;
+    }
+    q
+};
+
+lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVal>): LvmVal {
+    effTag := if nm == "simdSplatF32" or nm == "simdMakeF32x4" or nm == "simdFmaF32x4" or nm == "simdExtractF32" { 9 }
+        else if nm == "simdSplatI32" or nm == "simdMakeI32x4" or nm == "simdAddI32" or nm == "simdMulI32" or nm == "simdExtractI32" { 1 }
+        else if laneTag > 0 { laneTag }
+        else { 1 };
+    isFlt := effTag == 9 or effTag == 10;
+    nLanes := lvmSimdLaneCount(effTag);
+    if nm == "simdBitAnd" and args.length() >= 2 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
+        mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitAnd(b[k])); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdBitOr" and args.length() >= 2 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
+        mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitOr(b[k])); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdBitXor" and args.length() >= 2 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
+        mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitXor(b[k])); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdBitNot" and args.length() >= 1 {
+        a := lvmSimdGetBytes(vm, args[0]);
+        mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitNot().bitAnd(255)); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdBitSelect" and args.length() >= 3 {
+        msk := lvmSimdGetBytes(vm, args[0]); a := lvmSimdGetBytes(vm, args[1]); b := lvmSimdGetBytes(vm, args[2]);
+        mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitAnd(msk[k]).bitOr(b[k].bitAnd(msk[k].bitNot().bitAnd(255)))); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdShuffle" and args.length() >= 3 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]); msk := lvmSimdGetBytes(vm, args[2]);
+        mut o: List<Int> = [];
+        var k := 0;
+        loop k < 16 {
+            idx := msk[k].bitAnd(255);
+            bv := if idx < 16 { a[idx] } else if idx < 32 { b[idx - 16] } else { 0 };
+            mut o.pushBack(bv);
+            k += 1;
+        }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if (nm == "simdSplat" or nm == "simdSplatI32" or nm == "simdSplatF32") and args.length() >= 1 {
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0;
+        if isFlt {
+            fv := asNumFloat(args[0]);
+            loop k < nLanes { lvmSimdWriteFloatLane(mut o, effTag, k, fv); k += 1; }
+        } else {
+            iv := asNumInt(args[0]);
+            loop k < nLanes { lvmSimdWriteIntLane(mut o, effTag, k, iv); k += 1; }
+        }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdMakeF32x4" and args.length() >= 4 {
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0; loop k < 4 { lvmSimdWriteFloatLane(mut o, 9, k, asNumFloat(args[k])); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdMakeI32x4" and args.length() >= 4 {
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0; loop k < 4 { lvmSimdWriteIntLane(mut o, 1, k, asNumInt(args[k])); k += 1; }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if (nm == "simdExtractLane" or nm == "simdExtractI32" or nm == "simdExtractF32") and args.length() >= 2 {
+        a := lvmSimdGetBytes(vm, args[0]);
+        laneIdx := asNumInt(args[1]).bitAnd(nLanes - 1);
+        if isFlt { return valFloat(lvmSimdReadFloatLane(a, effTag, laneIdx)); }
+        return valInt(lvmSimdReadIntLane(a, effTag, laneIdx));
+    }
+    if nm == "simdReplaceLane" and args.length() >= 3 {
+        mut o := lvmSimdGetBytes(vm, args[0]);
+        laneIdx := asNumInt(args[1]).bitAnd(nLanes - 1);
+        if isFlt { lvmSimdWriteFloatLane(mut o, effTag, laneIdx, asNumFloat(args[2])); }
+        else { lvmSimdWriteIntLane(mut o, effTag, laneIdx, asNumInt(args[2])); }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if (nm == "simdLaneAdd" or nm == "simdAddI32" or nm == "simdLaneSub" or nm == "simdLaneMul" or nm == "simdMulI32" or nm == "simdLaneDiv" or nm == "simdLaneMin" or nm == "simdLaneMax" or nm == "simdLaneCmp") and args.length() >= 2 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0;
+        loop k < nLanes {
+            if isFlt {
+                fa := lvmSimdReadFloatLane(a, effTag, k);
+                fb := lvmSimdReadFloatLane(b, effTag, k);
+                if nm == "simdLaneCmp" {
+                    lvmSimdWriteIntLane(mut o, if effTag == 10 { 8 } else { 2 }, k, if fa == fb { -1 } else { 0 });
+                } else {
+                    fr := if nm == "simdLaneAdd" { fa + fb }
+                        else if nm == "simdLaneSub" { fa - fb }
+                        else if nm == "simdLaneMul" { fa * fb }
+                        else if nm == "simdLaneDiv" { fa / fb }
+                        else if nm == "simdLaneMin" { if fa < fb { fa } else { fb } }
+                        else { if fa > fb { fa } else { fb } };
+                    lvmSimdWriteFloatLane(mut o, effTag, k, fr);
+                }
+            } else {
+                ia := lvmSimdReadIntLane(a, effTag, k);
+                ib := lvmSimdReadIntLane(b, effTag, k);
+                is64 := effTag == 7 or effTag == 8;
+                if nm == "simdLaneCmp" {
+                    lvmSimdWriteIntLane(mut o, effTag, k, if ia == ib { -1 } else { 0 });
+                } else if nm == "simdLaneAdd" or nm == "simdAddI32" {
+                    lvmSimdWriteIntLane(mut o, effTag, k, if is64 { lvmWrapAdd64(ia, ib) } else { ia + ib });
+                } else if nm == "simdLaneSub" {
+                    lvmSimdWriteIntLane(mut o, effTag, k, if is64 { lvmWrapSub64(ia, ib) } else { ia - ib });
+                } else if nm == "simdLaneMul" or nm == "simdMulI32" {
+                    lvmSimdWriteIntLane(mut o, effTag, k, if is64 { lvmWrapMul64(ia, ib) } else { ia * ib });
+                } else if nm == "simdLaneDiv" {
+                    rDiv := if ib == 0 { 0 } else if effTag == 8 { lvmDivU64(ia, ib) } else { ia / ib };
+                    lvmSimdWriteIntLane(mut o, effTag, k, rDiv);
+                } else if nm == "simdLaneMin" {
+                    lt := if effTag == 8 { lvmLtU64(ia, ib) } else { ia < ib };
+                    lvmSimdWriteIntLane(mut o, effTag, k, if lt { ia } else { ib });
+                } else {
+                    gt := if effTag == 8 { lvmLtU64(ib, ia) } else { ia > ib };
+                    lvmSimdWriteIntLane(mut o, effTag, k, if gt { ia } else { ib });
+                }
+            }
+            k += 1;
+        }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if nm == "simdLaneSqrt" and args.length() >= 1 {
+        a := lvmSimdGetBytes(vm, args[0]);
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0;
+        loop k < nLanes {
+            fa := lvmSimdReadFloatLane(a, effTag, k);
+            lvmSimdWriteFloatLane(mut o, effTag, k, lvmFloatSqrt(fa));
+            k += 1;
+        }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    if (nm == "simdLaneFma" or nm == "simdFmaF32x4") and args.length() >= 3 {
+        a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]); c := lvmSimdGetBytes(vm, args[2]);
+        mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
+        var k := 0;
+        loop k < nLanes {
+            if isFlt {
+                fa := lvmSimdReadFloatLane(a, effTag, k);
+                fb := lvmSimdReadFloatLane(b, effTag, k);
+                fc := lvmSimdReadFloatLane(c, effTag, k);
+                lvmSimdWriteFloatLane(mut o, effTag, k, fa * fb + fc);
+            } else {
+                ia := lvmSimdReadIntLane(a, effTag, k);
+                ib := lvmSimdReadIntLane(b, effTag, k);
+                ic := lvmSimdReadIntLane(c, effTag, k);
+                is64 := effTag == 7 or effTag == 8;
+                lvmSimdWriteIntLane(mut o, effTag, k, if is64 { lvmWrapAdd64(lvmWrapMul64(ia, ib), ic) } else { ia * ib + ic });
+            }
+            k += 1;
+        }
+        return lvmSimdFromBytes(mut vm, o);
+    }
+    mut zeroBs: List<Int> = []; var zk := 0; loop zk < 16 { mut zeroBs.pushBack(0); zk += 1; }
+    lvmSimdFromBytes(mut vm, zeroBs)
+};
+
+/* =========================================================================
    VM State Initialization & Single-Step Execution
    ========================================================================= */
 
@@ -1366,61 +1781,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 mut args.pushBack(argsRev[fi]);
                 fi = fi - 1;
             }
-            nm := op.strArg;
-            if nm == "simdSplatF32" and args.length() >= 1 {
-                fv := valFloat(asNumFloat(args[0]));
-                vec := lvmListNew(mut vm);
-                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, fv); k += 1; }
-                mut vm.stack.pushBack(vec);
-            } else if (nm == "simdSplatI32" or nm == "simdSplat") and args.length() >= 1 {
-                iv := valInt(asNumInt(args[0]));
-                vec := lvmListNew(mut vm);
-                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, iv); k += 1; }
-                mut vm.stack.pushBack(vec);
-            } else if nm == "simdMakeF32x4" and args.length() >= 4 {
-                vec := lvmListNew(mut vm);
-                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, valFloat(asNumFloat(args[k]))); k += 1; }
-                mut vm.stack.pushBack(vec);
-            } else if nm == "simdMakeI32x4" and args.length() >= 4 {
-                vec := lvmListNew(mut vm);
-                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, valInt(asNumInt(args[k]))); k += 1; }
-                mut vm.stack.pushBack(vec);
-            } else if nm == "simdFmaF32x4" and args.length() >= 3 {
-                id0 := args[0].objId; id1 := args[1].objId; id2 := args[2].objId;
-                vec := lvmListNew(mut vm);
-                var k := 0;
-                loop k < 4 {
-                    f0 := if id0 >= 0 and id0 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id0] + k]) } else { 0.0 };
-                    f1 := if id1 >= 0 and id1 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id1] + k]) } else { 0.0 };
-                    f2 := if id2 >= 0 and id2 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id2] + k]) } else { 0.0 };
-                    lvmListPush(mut vm, vec.objId, valFloat(f0 * f1 + f2));
-                    k += 1;
-                }
-                mut vm.stack.pushBack(vec);
-            } else if nm == "simdMulI32" and args.length() >= 2 {
-                id0 := args[0].objId; id1 := args[1].objId;
-                vec := lvmListNew(mut vm);
-                var k := 0;
-                loop k < 4 {
-                    i0 := if id0 >= 0 and id0 < vm.heapStarts.length() { asNumInt(vm.heapFields[vm.heapStarts[id0] + k]) } else { 0 };
-                    i1 := if id1 >= 0 and id1 < vm.heapStarts.length() { asNumInt(vm.heapFields[vm.heapStarts[id1] + k]) } else { 0 };
-                    lvmListPush(mut vm, vec.objId, valInt(i0 * i1));
-                    k += 1;
-                }
-                mut vm.stack.pushBack(vec);
-            } else if nm == "simdExtractF32" and args.length() >= 2 {
-                id0 := args[0].objId;
-                lane := asNumInt(args[1]) % 4;
-                r := if id0 >= 0 and id0 < vm.heapStarts.length() and lane >= 0 { vm.heapFields[vm.heapStarts[id0] + lane] } else { valFloat(0.0) };
-                mut vm.stack.pushBack(valFloat(asNumFloat(r)));
-            } else if (nm == "simdExtractI32" or nm == "simdExtractLane") and args.length() >= 2 {
-                id0 := args[0].objId;
-                lane := asNumInt(args[1]) % 4;
-                r := if id0 >= 0 and id0 < vm.heapStarts.length() and lane >= 0 { vm.heapFields[vm.heapStarts[id0] + lane] } else { valInt(0) };
-                mut vm.stack.pushBack(valInt(asNumInt(r)));
-            } else {
-                mut vm.stack.pushBack(valUnit());
-            }
+            mut vm.stack.pushBack(lvmExecSimdOp(mut vm, op.strArg, op.intArg2, args));
             vm.pc += 1;
         }
         .Return {
