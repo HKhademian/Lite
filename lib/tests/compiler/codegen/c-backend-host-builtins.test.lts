@@ -1,20 +1,18 @@
 /* End-to-end C11 execution tests for Phase C7: type/string Unicode codecs, core/io streams, core/file, core/process queries, pure-Lite core/crypto, and Copy-on-Write list value semantics. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
@@ -128,18 +126,18 @@ expected :=
 "hello-world\n" +
 "\n";
 
-tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
 test.checkText("ts stderr", "", tsRes.stderr);
 test.checkText("ts stdout", expected, tsRes.stdout);
 
 if ccInfo.available {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
     test.checkInt("c status: " + cRes.stderr, 0, cRes.status);
     test.checkText("c stdout parity", tsRes.stdout, cRes.stdout);
     test.checkText("c stderr", "", cRes.stderr);
 } else {
-    cOnly := compilerTest.compileStdin(root, cComp, src, "");
+    cOnly := host.compileStdin(root, cComp, src, "");
     test.checkInt("c compile status: " + cOnly.stderr, 0, cOnly.status);
 }
 

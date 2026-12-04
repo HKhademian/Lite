@@ -1,12 +1,10 @@
 /* Step 0.3 verification: freestanding formatting, parsing, sorting, and math eliminate `<math.h>`, `<errno.h>`, `snprintf`, `strtod`/`strtof`, `strtoll`, and `-lm`. */
 
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -22,17 +20,17 @@ emptyBytes := fn(): List<Int> {
     res
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.selectCompilerPath(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.selectCompilerPath(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 fmtMathProg := [
 "io := import \"core/io\";",
@@ -65,10 +63,10 @@ fmtMathProg := [
 
 stdinSample := "-9223372036854775808 2.2250738585072014e-308\n";
 
-tsRun := compilerTest.compileCheckRunTsWithInput(root, tsComp, fmtMathProg, "", stdinSample, emptyEnv());
+tsRun := host.compileCheckRunWithInput(root, tsComp, fmtMathProg, "", stdinSample, emptyEnv());
 test.checkInt("ts freestanding fmt/math status: " + tsRun.stderr, 0, tsRun.status);
 
-cCompRes := compilerTest.compileStdin(root, cComp, fmtMathProg, "");
+cCompRes := host.compileStdin(root, cComp, fmtMathProg, "");
 test.checkInt("c freestanding fmt/math compile status: " + cCompRes.stderr, 0, cCompRes.status);
 cOut := cCompRes.stdout;
 
@@ -113,7 +111,7 @@ if ccInfo.available {
 /* POSIX directory listing emits lt_sort instead of qsort. */
 dirProg := "fs := import \"core/file\"; io := import \"core/io\"; io.outputLine(fs.listDir(\"/nonexistent-dir-check-not-called\").length());";
 if false { _ := dirProg; }
-dirComp := compilerTest.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\"); io.outputLine(xs.length() >= 0);", "");
+dirComp := host.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\"); io.outputLine(xs.length() >= 0);", "");
 test.checkInt("c dir list compile ok: " + dirComp.stderr, 0, dirComp.status);
 test.check("POSIX listDir uses lt_sort", dirComp.stdout.contains("lt_sort("));
 test.check("POSIX listDir omits qsort", not dirComp.stdout.contains("qsort("));

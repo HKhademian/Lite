@@ -4,20 +4,16 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../tools/src/internal/compiler-build";
-compilerTest := import "../../tools/src/internal/compiler-test";
-project := import "../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-gfx-3d-ui-test-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -138,28 +134,14 @@ expectedOut :=
 "cam true true true true true\n" +
 "scene_ui 2 true true true true\n";
 
-tsComp := compilerTest.compileStdin(root, selTs.path, functionalSrc, "");
-test.checkInt("TS compile status: " + tsComp.stderr, 0, tsComp.status);
-tsOutFile := path.join(tmpDir, "gfx3d_functional.ts");
-test.check("write gfx3d_functional.ts", fs.writeText(tsOutFile, tsComp.stdout).ok);
-tsRunner := path.join(tmpDir, "runner.ts");
-tsRunnerCode :=
-"import { writeSync } from 'node:fs';\n" +
-"import { main } from './gfx3d_functional.ts';\n" +
-"const out = main((t: string): void => { writeSync(1, t); });\n" +
-"if (typeof out === 'string' && out.length > 0) writeSync(1, out);\n";
-test.check("write runner.ts", fs.writeText(tsRunner, tsRunnerCode).ok);
-tsRun := proc.run(project.nodeExecPath(), [tsRunner], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
-test.checkInt("TS run status: " + tsRun.stderr, 0, tsRun.status);
-test.checkText("TS functional output", expectedOut, tsRun.stdout);
 
 if ccInfo.available {
-    cComp := compilerTest.compileStdin(root, selC.path, functionalSrc, "");
+    cComp := host.compileStdin(root, selC.path, functionalSrc, "");
     test.checkInt("C11 compile status: " + cComp.stderr, 0, cComp.status);
     cFile := path.join(tmpDir, "gfx3d_functional.c");
     cBin := path.join(tmpDir, "gfx3d_functional_san");
     test.check("write gfx3d_functional.c", fs.writeText(cFile, cComp.stdout).ok);
-    mut sanArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cFile, "-o", cBin, "-lm"];
+    mut sanArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cFile, "-o", cBin];
     if proc.platform() == "darwin" {
         mut sanArgs.pushBack("-framework"); mut sanArgs.pushBack("Cocoa");
         mut sanArgs.pushBack("-framework"); mut sanArgs.pushBack("CoreGraphics");

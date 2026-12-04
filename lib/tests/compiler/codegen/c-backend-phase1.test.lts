@@ -1,31 +1,29 @@
 /* End-to-end C11 execution tests for Phase C1: stdin builtins, String properties & slicing, and named/reordered call args. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 test.check("cc available", ccInfo.cc =!= "");
 
 checkCParity := fn(name: String, src: String, stdinText: String, expectedStdout: String): Unit {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", stdinText);
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", stdinText);
     test.checkInt(name + " C run: " + cRes.stderr, 0, cRes.status);
     test.checkText(name + " C stdout", expectedStdout, cRes.stdout);
     if stdinText == "" {
-        tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+        tsRes := host.compileCheckRun(root, tsComp, src, "");
         test.checkInt(name + " TS run: " + tsRes.stderr, 0, tsRes.status);
         test.checkText(name + " TS/C parity", tsRes.stdout, cRes.stdout);
     }

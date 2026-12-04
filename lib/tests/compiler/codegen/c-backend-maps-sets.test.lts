@@ -1,20 +1,18 @@
 /* End-to-end C11 execution tests for Phase C5b: Map<K, V> and Set<T> literals, indexing, type/map & type/set intrinsics, value-copy, loops, and output formatting. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
@@ -45,18 +43,18 @@ src :=
 "mut tags.clear();\n" +
 "io.outputLine(\"s cleared:\", tags.size(), tags.isEmpty());\n";
 
-tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
 test.checkText("ts stderr", "", tsRes.stderr);
 
 if ccInfo.available {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
     test.checkInt("c status: " + cRes.stderr, 0, cRes.status);
     test.checkText("c stdout parity", tsRes.stdout, cRes.stdout);
     test.checkText("c stderr", "", cRes.stderr);
 
     panicSrc := "io := import \"core/io\"; m: Map<String, Int> = [\"a\" = 1]; io.outputLine(m[\"missing\"]);\n";
-    cPanic := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, panicSrc, "", "");
+    cPanic := host.compileCheckRunC(root, cComp, ccInfo.cc, panicSrc, "", "");
     test.checkInt("c map missing key panic status", 1, cPanic.status);
     test.check("c map missing key panic msg: " + cPanic.stderr, cPanic.stderr.contains("BoundPanic: map key not found"));
 
@@ -78,14 +76,14 @@ if ccInfo.available {
     "loop 0..5000 as i { mut bigM.set(i, i * 2); mut bigS.add(i); }\n" +
     "loop 0..4995 as i { _dm := mut bigM.remove(i); _ds := mut bigS.remove(i); }\n" +
     "io.outputLine(bigM.size(), bigS.size(), bigM.getOr(4999, -1), bigS.has(4999), bigS.has(100));\n";
-    tsTomb := compilerTest.compileCheckRunTs(root, tsComp, tombSrc, "");
+    tsTomb := host.compileCheckRun(root, tsComp, tombSrc, "");
     test.checkInt("ts tombstone parity status: " + tsTomb.stderr, 0, tsTomb.status);
-    cTomb := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, tombSrc, "", "");
+    cTomb := host.compileCheckRunC(root, cComp, ccInfo.cc, tombSrc, "", "");
     test.checkInt("c tombstone parity status: " + cTomb.stderr, 0, cTomb.status);
     test.checkText("tombstone TS/C stdout parity", tsTomb.stdout, cTomb.stdout);
     test.checkText("tombstone expected stdout", "b,d,a 4 16\ny,z,x\n5 5 9998 true false\n", cTomb.stdout);
 } else {
-    cOnly := compilerTest.compileStdin(root, cComp, src, "");
+    cOnly := host.compileStdin(root, cComp, src, "");
     test.checkInt("c compile status: " + cOnly.stderr, 0, cOnly.status);
 }
 

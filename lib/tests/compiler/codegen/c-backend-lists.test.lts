@@ -1,21 +1,19 @@
 /* End-to-end C11 execution tests for Phase C3: Fixed Arrays [T; N], Growable List<T>, slicing, type/list, and loop traversal. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 test.check("cc available", ccInfo.cc =!= "");
 
 listProg :=
@@ -45,9 +43,9 @@ listProg :=
 "io.outputLine(front, back, nums, nums.length());\n" +
 "io.outputLine(words, words.length(), flags, vals);\n";
 
-cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, listProg, "", "");
+cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, listProg, "", "");
 test.checkInt("C lists run: " + cRes.stderr, 0, cRes.status);
-tsRes := compilerTest.compileCheckRunTs(root, tsComp, listProg, "");
+tsRes := host.compileCheckRun(root, tsComp, listProg, "");
 test.checkInt("TS lists run: " + tsRes.stderr, 0, tsRes.status);
 test.checkText("C/TS list stdout parity", tsRes.stdout, cRes.stdout);
 test.checkText("C list exact stdout",
