@@ -15,7 +15,7 @@ Lite. Continue automatically within that target and the existing language subset
 No new Lite syntax, helper, ABI or build framework is needed for a first native
 experiment over the same source class as the TS emitter.
 
-[c-emitter.lts](../../compiler/c-emitter.lts) is a Lite-written
+c-emitter.lts (`compiler/c-emitter.lts`, retired) is a Lite-written
 compiler application for one signed-decimal Int report source line. It reuses
 the TS emitter's validation/normalization as self-contained source because imports remain
 outside the FVP. Validate the admitted line and signed range before emitting C;

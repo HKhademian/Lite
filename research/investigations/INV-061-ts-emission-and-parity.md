@@ -10,7 +10,7 @@ Direction: [TS bootstrap, web, C native/export and possible AS/Wasm](INV-061-fir
 
 The user selects toy-like TS emission for the first bootstrap path and clarifies
 the safety criterion as identical program output bytes. Implement
-[ts-emitter.lts](../../compiler/ts-emitter.lts) as a small
+ts-emitter.lts (`compiler/ts-emitter.lts`, retired) as a small
 compiler application written in already supported Lite. It admits one source
 line of report(signed decimal Int literal), optional surrounding spaces/tabs and
 final semicolon. Unsupported expressions, strings, additional statements and

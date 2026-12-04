@@ -9,8 +9,8 @@ Compatible interpreter: no igniter change; runs on alpha.22 and the later alias 
 ## Selected scope
 
 Under automatic selected-scope progression from the alias checkpoint, the
-restricted [TS](../../compiler/ts-emitter.lts) and
-[C](../../compiler/c-emitter.lts) compiler applications advance from
+restricted TS (`compiler/ts-emitter.lts`, retired) and
+C (`compiler/c-emitter.lts`, retired) compiler applications advance from
 sequences of literal `report(integer);` statements to:
 
 - `report(<integer expression>);` over decimal Int literals and previously

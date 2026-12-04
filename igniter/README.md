@@ -200,7 +200,7 @@ The manifests historically included `compiler/manifests/ts.json` (retired) and
 [c.json](lite://repo/compiler/manifests/c.json). Each names one Lite root. Imports in
 `compiler/src/` and `lib/core/` use module aliases; the compiler visitor follows
 the graph and build provenance records the resolved dependency paths. The
-production route enters through [`tools/src/compile-ts.lts`](lite://repo/tools/src/compile-ts.lts).
+production route enters through [`tools/src/compile-c.lts`](lite://repo/tools/src/compile-c.lts).
 
 P3 adds the Lite-written lexer in `../compiler/src/lexer.lts`
 with a token-dump driver at

@@ -58,7 +58,7 @@ self-rebuild remain goals, not current results.
 
 ## Current first TS experiment
 
-[ts-emitter.lts](../../compiler/ts-emitter.lts) compiles one
+ts-emitter.lts (`compiler/ts-emitter.lts`, retired) compiles one
 source line containing a report of a signed decimal Int literal into a readable
 TypeScript module. It uses only approved Lite features and temporary I/O/text
 helpers. Validate the complete admitted line before emitting any source bytes;

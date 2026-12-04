@@ -136,8 +136,9 @@ test('public CLI commands compile, check, run, and build WASM with spaces and re
     const wasmBytes = readFileSync(outWasm);
     assert.equal(wasmBytes.subarray(0, 4).toString('hex'), '0061736d');
 
-    const retiredTs = spawnSync(join(root, 'bin/lite-compile-ts'), [progPath], { cwd: userDir, env, timeout: 30000 });
-    assert.equal(retiredTs.status, 2);
+    assert.equal(existsSync(join(root, 'bin/lite-compile-ts')), false);
+    const retiredTs = spawnSync(join(root, 'bin/lite-compile'), ['--target', 'ts', progPath], { cwd: userDir, env, timeout: 30000 });
+    assert.notEqual(retiredTs.status, 0);
     assert.match(retiredTs.stderr.toString(), /retired in Lite v2/);
 
     writeFileSync(join(userDir, 'helper.lts'), 'twice := fn(n: Int): Int { n * 2 }\n');

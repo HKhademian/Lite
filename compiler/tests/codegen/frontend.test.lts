@@ -120,7 +120,7 @@ test.check("repo root found", root =!= "");
     loop allFiles as f {
         if f.contains("/002-") or f.contains("reject") or f.contains("invalid") or
         f.contains("/compiler/tests/lexer/") or f.contains("/subject-match-guard/starter.lts") or
-        f.contains("/prefix-mut-loop-mut/starter.lts") or f.endsWith("/compiler/c-emitter.lts") or f.endsWith("/compiler/ts-emitter.lts") {
+        f.contains("/prefix-mut-loop-mut/starter.lts") {
             continue;
         }
         r := fs.readText(f);

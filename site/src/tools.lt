@@ -87,15 +87,15 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     "./bin/lite bench OUTPUT [FILTER] | ./bin/lite release OUTPUT [TAG]"
     ];
     cmdSummaries: List<String> = [
-    "Compiles a Lite source file to a temporary TypeScript or native C11 artifact and executes it immediately, forwarding arguments and stdin.",
+    "Compiles a Lite source file to a native C11 binary or LiteVM bytecode and executes it immediately, forwarding arguments and stdin.",
     "Launches interactive `gfx/canvas` and `media/audio` Play games in a native resizable/fullscreenable desktop window (`gfx/surface` + Play Stage bar, `F` fullscreen, `T` FPS, `F12` bar).",
-    "Compiles a Lite source file through the C11 backend and links a standalone native executable with zero Node.js runtime dependency.",
-    "Emits generated TypeScript (`--target ts`) or standalone C11 (`--target c`) to stdout with `-O0..-O3/-Os` optimization levels. Direct wrappers `./bin/lite-compile-ts` and `./bin/lite-compile-c` target each backend directly.",
-    "Parses, typechecks, and validates execution-trace safety on a Lite file across both TS and C11 without executing it.",
+    "Compiles a Lite source file through the C11 or Direct WASM backend and links a standalone native executable or HTML5 web app.",
+    "Emits standalone C11 (`--target c`), Direct WebAssembly (`--target wasm`), or LiteVM bytecode (`--target lvm`) with `-O0..-O3/-Os` optimization levels. Direct wrappers `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and `./bin/lite-compile-lvm` target each backend directly.",
+    "Parses, typechecks, and validates execution-trace safety on a Lite file without executing it.",
     "Formats Lite files idempotently with canonical indentation and brace spacing. Passes malformed files unchanged; `--check` verifies formatting without writing.",
-    "Materializes and verifies Lite-written CLI tools into `dist/tools/` (native C11 binaries by default, or TypeScript with `--target ts`) against `compiler/bootstrap/seed.ts`.",
+    "Materializes and verifies native C11 Lite-written CLI tools into `dist/tools/` against `compiler/bootstrap/seed.ts`.",
     "Runs repository verification suites (quiet smoke suite by default, `--fast`, `--full` release-grade sweep, `--unit NAME`, or `--cases` declarative fixture runner).",
-    "Verifies dual-target TS and C11 compilation, strict typechecking, and runtime outputs across declarative `.case.json` and artifact manifests; `--coverage` checks documented feature/example parity.",
+    "Verifies compilation, strict typechecking, and runtime outputs across declarative `.case.json` and artifact manifests; `--coverage` checks documented feature/example parity.",
     "Searches repository Markdown documentation, extracts clean HTML/TOC/module API JSON via `data/markdown-html` and `lite/docgen`, or validates all local links with `--check`.",
     "Checks repository health, compiler seed integrity, layout consistency, and documentation structure.",
     "Benchmarks verified compiler workloads (`bench`) or packages a reproducible source snapshot (`release`)."
@@ -215,7 +215,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     + "      </div>\n"
     + "      <p>\n"
     + "        Run <code>./bin/lite &lt;command&gt;</code> from the repository root. Direct compiler wrappers are also available at\n"
-    + "        <code>./bin/lite-compile</code>, <code>./bin/lite-compile-ts</code>, and <code>./bin/lite-compile-c</code>.\n"
+    + "        <code>./bin/lite-compile</code>, <code>./bin/lite-compile-c</code>, <code>./bin/lite-compile-wasm</code>, and <code>./bin/lite-compile-lvm</code>.\n"
     + "      </p>\n"
     + "      <p>Follow <a href=\"../docs/design/start-here.html#prepare-the-checkout\">local setup</a> for the first run, or see <a href=\"#cmd-run\">run</a>, <a href=\"#cmd-check\">check</a>, and <a href=\"#cmd-build\">build</a> for command options.</p>\n"
     + "      <div class=\"portal-grid-2\">\n"

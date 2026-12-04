@@ -130,7 +130,6 @@ function toolForEntry(rawEntry: string): string {
     case 'ci.ts': return 'ci';
     case 'self-host.ts': return 'self-host';
     case 'corpus-parity.ts': return 'corpus-parity';
-    case 'run-ts-artifact.ts': return 'run-ts-artifact';
     case 'compiler-performance.ts': return 'compiler-performance';
     case 'compiler-worker.ts': return 'compiler-worker';
     case 'text-cache.ts': return 'text-cache';

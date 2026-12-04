@@ -22,7 +22,7 @@ isCoreCmd := fn(name: String): Bool {
 
 isHiddenCmd := fn(name: String): Bool {
     name == "compile-c" or name == "compile-wasm" or name == "compile-lvm"
-    or name == "compile-ts" or name == "ignite"
+    or name == "ignite"
 };
 
 listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String> {

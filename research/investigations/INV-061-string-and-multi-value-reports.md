@@ -8,8 +8,8 @@ Compatible interpreter: no igniter change; runs on alpha.22 and the later alias 
 
 ## Selected scope
 
-The restricted [TS](../../compiler/ts-emitter.lts) and
-[C](../../compiler/c-emitter.lts) compiler applications gain a second
+The restricted TS (`compiler/ts-emitter.lts`, retired) and
+C (`compiler/c-emitter.lts`, retired) compiler applications gain a second
 scalar type and a broader report surface:
 
 - String literals with `\"`, `\\`, `\n`, `\r`, `\t`, raw UTF-8 and literal

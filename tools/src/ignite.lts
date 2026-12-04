@@ -34,7 +34,6 @@ toolForEntry := fn(rawEntry: String): String {
         base == "ci.ts" { "ci" }
         base == "self-host.ts" { "self-host" }
         base == "corpus-parity.ts" { "corpus-parity" }
-        base == "run-ts-artifact.ts" { "run-ts-artifact" }
         base == "compiler-performance.ts" { "compiler-performance" }
         base == "compiler-worker.ts" { "compiler-worker" }
         base == "text-cache.ts" { "text-cache" }
