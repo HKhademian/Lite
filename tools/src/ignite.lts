@@ -27,20 +27,10 @@ toolForEntry := fn(rawEntry: String): String {
     match {
         base == "igniter" or base == "igniter-c" or base == "igniter.ts" or base == "lite-ignite" or base == "lite-wipe" { "" }
         base == "lite" { "cli" }
-        base == "lite-bench" { "bench" }
-        base == "lite-bootstrap" { "bootstrap" }
-        base == "lite-build" { "build" }
+        base == "litec" { "compile" }
         base == "lite-check" { "checker" }
-        base == "lite-compile" { "compile" }
-        base == "lite-compile-c" { "compile-c" }
-        base == "lite-compile-ts" { "compile-ts" }
-        base == "lite-docs" { "docs" }
         base == "lite-doctor" { "check" }
-        base == "lite-fmt" { "fmt" }
-        base == "lite-release" { "release" }
-        base == "lite-run" { "run" }
         base == "lite-test" { "test-runner" }
-        base == "lite-verify" { "verify" }
         base == "ci.ts" { "ci" }
         base == "self-host.ts" { "self-host" }
         base == "corpus-parity.ts" { "corpus-parity" }
@@ -63,6 +53,7 @@ toolForEntry := fn(rawEntry: String): String {
         base == "validate.ts" { "challenge-validate" }
         base == "validate_benchmark.ts" { "challenge-validate-benchmark" }
         base == "release.ts" and parent == "scripts" { "compiler-release" }
+        base.startsWith("lite-") and base.length() > 5 { base.slice(5, base.length()) }
         _ { "" }
     }
 };

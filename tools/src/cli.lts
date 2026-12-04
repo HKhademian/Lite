@@ -1,65 +1,147 @@
-/** Lite CLI router (`./bin/lite`); delegates subcommands to the dedicated tool entrypoints. */
+/** Pure `lite` CLI router (`./bin/lite`); resolves toolchain + workspace/project, exports `LITE_*` env vars, and dynamically dispatches `lite <cmd>` across workspace tasks, active toolchain `LITE_BIN_DIR`, and `PATH` `lite-*` plugins. */
 
 io := import "core/io";
-cli := import "./internal/cli";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
 project := import "./internal/project";
 { Unit } := import "type/unit";
+{ Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-{ Map } := import "type/map";
 
-usageText := fn(): String {
-    "Usage: ./bin/lite <command> [options]\n\nCommands:\n" +
-    "  check [--builtin-mode SPEC] file.lts     Check source only\n" +
-    "  lsp                                       Start the v2 Language Server (JSON-RPC 2.0 over stdio)\n" +
-    "  fmt [--check] [FILE_OR_DIR... | -]        Format Lite source files\n" +
-    "  compile [--target ts|c] [-O0|-O1|-O2|-O3] [--builtin-mode SPEC] file.lts  Compile to a TS or C11 artifact\n" +
-    "  build [--platform native|web|headless] [-O0|-O1|-O2|-O3] [--cc-opt -O2] [-o OUTPUT] [--keep-c] file.lts  Build a native binary or standalone HTML5 app\n" +
-    "  run [--target ts|c] [-O0|-O1|-O2|-O3] [--builtin-mode SPEC] file.lts [-- argument ...]  Compile to a temporary artifact and execute it\n" +
-    "  play [--target c|ts] [--scale N] [--fps N|--uncap] [--fullscreen] [--debug|--hide-bar] [--capture PNG] file.lts  Run a Play (`gfx/canvas`) sample in a desktop window (F=fullscreen, F12=bar)\n" +
-    "  verify [--all|--update|--coverage|--pedantic]  Verify generated TS artifacts\n" +
-    "  test [--smoke|--fast|--full] [--verbose|--mute|--silence]  Fast, quiet smoke by default\n" +
-    "  test --pedantic [--filter ID] [--shard i/n]  Verify & benchmark all cases across -O0..-O3\n" +
-    "  docs [QUERY|--json|--check]               Browse and search documentation\n" +
-    "  doctor [--docs]                           Check repository consistency\n" +
-    "  test --cases [FILTER|FILE.case.json]      Run declarative cases\n" +
-    "  test --unit [--jobs N] [FILTER]           Run parallel .test.lts unit tests\n" +
-    "  verify FILE.case.json                     Verify one declarative manifest\n" +
-    "  bench OUTPUT [FILTER]                     Benchmark verified cases\n" +
-    "  release OUTPUT [TAG]                      Package a verified source snapshot\n" +
-    "  bootstrap <verify|promote> [--cc CC] [--json]  Verify or promote 3-gen TS & C11 bootstrap seeds\n" +
-    "  wipe [--no-install] [--no-check] [--verify]  Wipe untracked/ignored files and re-ignite\n" +
-    "  help                                      Show this help\n\n" +
-    "Compiler entry points: ./bin/lite-compile, ./bin/lite compile\n" +
-    "Target commands: ./bin/lite-compile-ts, ./bin/lite-compile-c\n" +
-    "Reserved names: ./ltl/lite link"
+fallbackUsage := fn(): String {
+    "Usage: lite <command> [options]\n\n" +
+    "Run `lite help` for installed commands and workspace tasks."
 };
 
-ROUTE_TARGETS: Map<String, String> = [
-"check" = "lite-check",
-"lsp" = "lite-check",
-"fmt" = "lite-fmt",
-"compile" = "lite-compile",
-"build" = "lite-build",
-"run" = "lite-run",
-"play" = "lite-run",
-"verify" = "lite-verify",
-"test" = "lite-test",
-"docs" = "lite-docs",
-"doctor" = "lite-doctor",
-"bench" = "lite-bench",
-"release" = "lite-release",
-"bootstrap" = "lite-bootstrap",
-"wipe" = "lite-wipe",
-];
-
-supportedCommands := fn(): List<String> {
-    ROUTE_TARGETS.keys()
+isSafeCommandName := fn(cmd: String): Bool {
+    if cmd == "" { return false; }
+    var i := 0;
+    loop i < cmd.length() {
+        ch := cmd.at(i);
+        ok := (ch >= "a" and ch <= "z")
+            or (ch >= "0" and ch <= "9")
+            or ch == "-"
+            or ch == "_";
+        if not ok { return false; }
+        i += 1;
+    }
+    true
 };
 
-routeTarget := fn(command: String): String {
-    ROUTE_TARGETS.getOr(command, "")
+execBinary := fn(binPath: String, args: List<String>, workDir: String, envPairs: List<String>): Int {
+    rp := fs.realPath(binPath);
+    isNodeTarget := if rp.ok { rp.path.endsWith(".ts") or rp.path.endsWith(".js") } else { binPath.endsWith(".ts") or binPath.endsWith(".js") };
+    if not isNodeTarget {
+        res := proc.run(binPath, args, workDir, envPairs, false, "");
+        if res.error =!= "" {
+            io.errorLine("lite: " + res.error);
+            return 1;
+        }
+        return res.status;
+    }
+    mut nodeArgs: List<String> = [binPath];
+    loop args as arg {
+        mut nodeArgs.pushBack(arg);
+    }
+    res := proc.run(project.nodeExecPath(), nodeArgs, workDir, envPairs, false, "");
+    if res.error =!= "" {
+        io.errorLine("lite: " + res.error);
+        return 1;
+    }
+    res.status
+};
+
+findInPath := fn(exeName: String): String {
+    pathEnv := proc.envGet("PATH");
+    if not pathEnv.found or pathEnv.value == "" { return ""; }
+    sep := if proc.platform() == "win32" { ";" } else { ":" };
+    dirs := pathEnv.value.split(sep);
+    loop dirs as dir {
+        clean := dir.trim();
+        if clean == "" { continue; }
+        cand := path.join(clean, exeName);
+        if fs.kind(cand) == fs.FILE_KIND_FILE { return cand; }
+    }
+    ""
+};
+
+findTask := fn(tasks: List<liteProject.TaskConfig>, name: String): (found: Bool, task: liteProject.TaskConfig) {
+    loop tasks as t {
+        if t.name == name {
+            return (found = true, task = t);
+        }
+    }
+    (found = false, task = liteProject.TaskConfig { name = "", command = "", entry = "", description = "" })
+};
+
+buildEnvPairs := fn(tc: toolchain.ToolchainInfo, ctx: liteProject.ResolvedContext): List<String> {
+    wsRoot := if ctx.ok and ctx.hasWorkspace { ctx.workspace.rootDir } else { "" };
+    projRoot := if ctx.ok and not ctx.isEphemeral { ctx.project.rootDir } else { "" };
+    effStd := if ctx.ok and ctx.resolvedStdlibDir =!= "" { ctx.resolvedStdlibDir } else { tc.stdlibDir };
+    effPre := if ctx.ok { ctx.resolvedPreloadPath } else { tc.defaultPreloadPath };
+    effTc := toolchain.ToolchainInfo {
+        ok = tc.ok,
+        error = tc.error,
+        homeDir = tc.homeDir,
+        binDir = tc.binDir,
+        stdlibDir = effStd,
+        defaultPreloadPath = effPre,
+        compilerCPath = tc.compilerCPath,
+        compilerWasmPath = tc.compilerWasmPath,
+        version = tc.version,
+        channel = tc.channel
+    };
+    toolchain.toEnvPairs(effTc, wsRoot, projRoot)
+};
+
+runTask := fn(task: liteProject.TaskConfig, taskRoot: String, binDir: String, args: List<String>, envPairs: List<String>): Int {
+    if task.entry =!= "" {
+        runnerBin := path.join(binDir, "lite-run");
+        if fs.kind(runnerBin) =!= fs.FILE_KIND_FILE {
+            io.errorLine("lite: task '" + task.name + "' requires lite-run in " + binDir);
+            return 1;
+        }
+        entryPath := path.resolve(taskRoot, task.entry);
+        mut runArgs: List<String> = [entryPath];
+        if args.length() > 0 {
+            mut runArgs.pushBack("--");
+            loop args as a { mut runArgs.pushBack(a); }
+        }
+        return execBinary(runnerBin, runArgs, taskRoot, envPairs);
+    }
+    if task.command =!= "" {
+        mut shArgs: List<String> = ["-c", task.command + " \"$@\"", "--"];
+        loop args as a { mut shArgs.pushBack(a); }
+        res := proc.run("/bin/sh", shArgs, taskRoot, envPairs, false, "");
+        if res.error =!= "" {
+            io.errorLine("lite: task '" + task.name + "': " + res.error);
+            return 1;
+        }
+        return res.status;
+    }
+    io.errorLine("lite: task '" + task.name + "' defines neither entry nor command");
+    2
+};
+
+dispatchHelp := fn(binDir: String, args: List<String>, envPairs: List<String>, exitCodeIfFallback: Int): Unit {
+    if binDir =!= "" {
+        helpBin := path.join(binDir, "lite-help");
+        if fs.kind(helpBin) == fs.FILE_KIND_FILE {
+            code := execBinary(helpBin, args, "", envPairs);
+            io.exit(if exitCodeIfFallback =!= 0 and code == 0 { exitCodeIfFallback } else { code });
+        }
+    }
+    if exitCodeIfFallback == 0 {
+        io.outputLine(fallbackUsage());
+    } else {
+        io.errorLine(fallbackUsage());
+    }
+    io.exit(exitCodeIfFallback);
 };
 
 run := fn(rawArgs: List<String>): Unit {
@@ -68,38 +150,88 @@ run := fn(rawArgs: List<String>): Unit {
         _sep := mut args.popFront();
     }
     project.handleVersionFlag(args, "cli", "cli");
+
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    ctx := if tc.ok {
+        liteProject.discoverContext(cwd, tc)
+    } else {
+        liteProject.discoverContext(cwd, toolchain.emptyToolchain(""))
+    };
+    effTc := if ctx.ok and ctx.toolchain.ok { ctx.toolchain } else { tc };
+    envPairs := buildEnvPairs(effTc, ctx);
+
     if args.length() == 0 {
-        io.errorLine(usageText());
-        io.exit(2);
+        dispatchHelp(effTc.binDir, [], envPairs, 2);
+        return;
     }
+
     commandToken := mut args.popFront();
-    if commandToken == "help" or commandToken == "--help" or commandToken == "-h" {
-        io.outputLine(usageText());
-        io.exit(0);
+    lowerCmd := commandToken.toLowerAscii();
+    if lowerCmd == "help" or lowerCmd == "--help" or lowerCmd == "-h" {
+        dispatchHelp(effTc.binDir, args, envPairs, 0);
+        return;
     }
-    command := cli.normalizeSubcommand(commandToken, supportedCommands());
-    target := routeTarget(command);
-    if target == "" {
-        io.errorLine(usageText());
+
+    if not ctx.ok {
+        io.errorLine("lite: " + ctx.error);
+        io.exit(1);
+    }
+
+    if not isSafeCommandName(lowerCmd) {
+        io.errorLine("lite: unknown command '" + commandToken + "' (run 'lite help' for available commands)");
         io.exit(2);
     }
-    if command == "play" {
-        mut playArgs: List<String> = ["--play"];
-        loop args as a {
-            mut playArgs.pushBack(a);
+
+    /* 1. Active project tasks, then active workspace tasks. */
+    if not ctx.isEphemeral {
+        pt := findTask(ctx.project.tasks, lowerCmd);
+        if pt.found {
+            io.exit(runTask(pt.task, ctx.project.rootDir, effTc.binDir, args, envPairs));
         }
-        project.forwardNode("bin/" + target, playArgs);
-        return;
     }
-    if command == "lsp" {
-        mut lspArgs: List<String> = ["--lsp"];
-        loop args as a {
-            mut lspArgs.pushBack(a);
+    if ctx.hasWorkspace {
+        wt := findTask(ctx.workspace.tasks, lowerCmd);
+        if wt.found {
+            io.exit(runTask(wt.task, ctx.workspace.rootDir, effTc.binDir, args, envPairs));
         }
-        project.forwardNode("bin/" + target, lspArgs);
-        return;
     }
-    project.forwardNode("bin/" + target, args);
+
+    /* 2. Active toolchain LITE_BIN_DIR (`lite-<cmd>`). */
+    exeName := "lite-" + lowerCmd;
+    if effTc.binDir =!= "" {
+        tcBin := path.join(effTc.binDir, exeName);
+        if fs.kind(tcBin) == fs.FILE_KIND_FILE {
+            io.exit(execBinary(tcBin, args, "", envPairs));
+        }
+    }
+
+    /* 3. External `lite-*` plugin on PATH. */
+    pathBin := findInPath(exeName);
+    if pathBin =!= "" {
+        io.exit(execBinary(pathBin, args, "", envPairs));
+    }
+
+    /* 4. Legacy compatibility shim until `lite-lsp` / `lite-play` leaf binaries are installed. */
+    if lowerCmd == "lsp" and effTc.binDir =!= "" {
+        chkBin := path.join(effTc.binDir, "lite-check");
+        if fs.kind(chkBin) == fs.FILE_KIND_FILE {
+            mut lspArgs: List<String> = ["--lsp"];
+            loop args as a { mut lspArgs.pushBack(a); }
+            io.exit(execBinary(chkBin, lspArgs, "", envPairs));
+        }
+    }
+    if lowerCmd == "play" and effTc.binDir =!= "" {
+        runBin := path.join(effTc.binDir, "lite-run");
+        if fs.kind(runBin) == fs.FILE_KIND_FILE {
+            mut playArgs: List<String> = ["--play"];
+            loop args as a { mut playArgs.pushBack(a); }
+            io.exit(execBinary(runBin, playArgs, "", envPairs));
+        }
+    }
+
+    io.errorLine("lite: unknown command '" + commandToken + "' (run 'lite help' for available commands)");
+    io.exit(2);
 };
 
 run(io.inputArgs());

@@ -123,20 +123,10 @@ function toolForEntry(rawEntry: string): string {
     case 'lite-wipe':
       return '';
     case 'lite': return 'cli';
-    case 'lite-bench': return 'bench';
-    case 'lite-bootstrap': return 'bootstrap';
-    case 'lite-build': return 'build';
+    case 'litec': return 'compile';
     case 'lite-check': return 'checker';
-    case 'lite-compile': return 'compile';
-    case 'lite-compile-c': return 'compile-c';
-    case 'lite-compile-ts': return 'compile-ts';
-    case 'lite-docs': return 'docs';
     case 'lite-doctor': return 'check';
-    case 'lite-fmt': return 'fmt';
-    case 'lite-release': return 'release';
-    case 'lite-run': return 'run';
     case 'lite-test': return 'test-runner';
-    case 'lite-verify': return 'verify';
     case 'ci.ts': return 'ci';
     case 'self-host.ts': return 'self-host';
     case 'corpus-parity.ts': return 'corpus-parity';
@@ -160,7 +150,9 @@ function toolForEntry(rawEntry: string): string {
     case 'validate.ts': return 'challenge-validate';
     case 'validate_benchmark.ts': return 'challenge-validate-benchmark';
     case 'release.ts': return parent === 'scripts' ? 'compiler-release' : '';
-    default: return '';
+    default:
+      if (base.startsWith('lite-') && base.length > 5) return base.slice(5);
+      return '';
   }
 }
 

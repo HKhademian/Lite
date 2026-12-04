@@ -264,22 +264,31 @@ pub discoverToolchain := fn(startDir: String, pinnedName: String): ToolchainInfo
         if defTc.ok { return defTc; }
     }
 
-    var dir := if startDir =!= "" {
-        if fs.kind(startDir) == fs.FILE_KIND_DIR { path.normalize(startDir) } else { path.parentDir(path.normalize(startDir)) }
-    } else {
-        proc.cwd()
-    };
-    var step := 0;
-    loop step < 16 and dir =!= "" {
-        if isValidStdlibDir(path.join(dir, "lib")) {
-            tc := toolchainFromRoot(dir, "", "workspace");
-            if tc.ok { return tc; }
+    walkToolchainUp := fn(origin: String): ToolchainInfo {
+        if origin == "" { return emptyToolchain(""); }
+        var d := if fs.kind(origin) == fs.FILE_KIND_DIR { path.normalize(origin) } else { path.parentDir(path.normalize(origin)) };
+        var step := 0;
+        loop step < 16 and d =!= "" {
+            if isValidStdlibDir(path.join(d, "lib")) {
+                tc := toolchainFromRoot(d, "", "workspace");
+                if tc.ok { return tc; }
+            }
+            next := path.parentDir(d);
+            if next == "" or next == d { break; }
+            d = next;
+            step += 1;
         }
-        next := path.parentDir(dir);
-        if next == "" or next == dir { break; }
-        dir = next;
-        step += 1;
-    }
+        emptyToolchain("")
+    };
+
+    var fromStart := walkToolchainUp(if startDir =!= "" { startDir } else { proc.cwd() });
+    if fromStart.ok { return fromStart; }
+
+    fromEntry := walkToolchainUp(proc.entryPath());
+    if fromEntry.ok { return fromEntry; }
+
+    fromExec := walkToolchainUp(proc.execPath());
+    if fromExec.ok { return fromExec; }
 
     emptyToolchain("could not locate a Lite toolchain (set LITE_STDLIB_DIR or install a toolchain with `lite toolchain`)")
 };
