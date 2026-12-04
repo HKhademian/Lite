@@ -106,9 +106,9 @@ test.check("repo root found", root =!= "");
     test.check("step04a ast.tokenAt & ast.declAt work", m04a.ok and ast.tokenAt(m04a, ast.declAt(m04a, m04a.topDecls[0]).tokenId).text == "x");
 }
 
-/* 2. Full-repo parse sweep across lib/, compiler/, tools/, site/, language/. */
+/* 2. Full-repo parse sweep across lib/, tools/, site/, language/. */
 {
-    dirs: List<String> = ["lib", "compiler", "tools", "site", "language"];
+    dirs: List<String> = ["lib", "tools", "site", "language"];
     filesLt := path.collectFiles(root, dirs, ".lt", [], false);
     filesLts := path.collectFiles(root, dirs, ".lts", [], false);
     mut allFiles: List<String> = filesLt;
@@ -119,7 +119,7 @@ test.check("repo root found", root =!= "");
     mut failures: List<String> = [];
     loop allFiles as f {
         if f.contains("/002-") or f.contains("reject") or f.contains("invalid") or
-        f.contains("/compiler/tests/lexer/") or f.contains("/subject-match-guard/starter.lts") or
+        f.contains("/lib/tests/compiler/lexer/") or f.contains("/subject-match-guard/starter.lts") or
         f.contains("/prefix-mut-loop-mut/starter.lts") {
             continue;
         }

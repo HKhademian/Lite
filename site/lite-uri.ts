@@ -829,7 +829,8 @@ export function buildLiteAcademyGraph(options: Readonly<{
       if (doc.sourcePath === 'docs/README.md') aliases.push('lite://doc/overview');
       if (doc.sourcePath === 'docs/spec/README.md') aliases.push('lite://doc/spec-overview');
       if (doc.sourcePath === 'docs/proposals/README.md') aliases.push('lite://doc/proposals');
-      if (doc.sourcePath === 'compiler/internals/README.md') aliases.push('lite://doc/compiler/internals', 'lite://doc/compiler/internals/overview');
+      if (doc.sourcePath === 'docs/compiler/internals/README.md') aliases.push('lite://doc/compiler/internals', 'lite://doc/compiler/internals/overview');
+      if (doc.sourcePath === 'bootstrap/README.md') aliases.push('lite://doc/compiler/bootstrap-readme', 'lite://doc/compiler/bootstrap/README');
       if (doc.sourcePath === 'CONTRIBUTING.md') aliases.push('lite://doc/CONTRIBUTING', 'lite://doc/compiler/contributing');
       if (doc.sourcePath === 'igniter/tests/README.md') aliases.push('lite://doc/compiler/igniter/tests/README');
 
