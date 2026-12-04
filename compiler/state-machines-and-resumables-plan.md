@@ -163,7 +163,7 @@ Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**
 - Implement `lib/core/coro.lt`:
   - `pub Step := enum<Y: Type, R: Type> { Yielded(Y); Done(R); };`
   - `pub Resumable := interface<Y: Type, In: Type, R: Type> { resume: fn(self: mut Self, input: In): Step<Y, R>; };`
-  - **Submit + Park/Wake protocol (`TaskId`, `Waker`, `WakeQueue`):** defines the shared single-threaded waiter registration and wakeup hook upfront so `Channel`, `State`, `Semaphore`, `Mutex`, `SingleThreadExecutor`, and Stage C4 host bridges all plug into one wake ABI without later rewrites.
+  - **Submit + Park/Wake protocol (`TaskId`, `Waker`, `WakeQueue`):** defines the shared single-threaded waiter registration and **O(1) wakeup routing** (`reqId -> TaskId` via [`SlotPool`](lite://repo/lib/ds/pool.lt), avoiding $O(N^2)$ polling on `join(1000 tasks)`) upfront so `Channel`, `State`, `Semaphore`, `Mutex`, `SingleThreadExecutor`, and Stage C4 host bridges all plug into one wake ABI without later rewrites.
   - Helper adapter bridging any `Resumable<T, Unit, Unit>` to Lite's existing [`Iterator<T>`](lite://repo/lib/type/iterable.lt).
 - Implement `lib/core/cancel.lt`:
   - Handle-based `CancelToken` (O(1) `isCancelled(): Bool`) and `CancelScope` (parent-child tree backed by [`Rc`](lite://repo/lib/type/rc.lt)/slot storage so it captures safely by value, cascading `cancel()`, and `impl CancelScope as Drop` so exiting a scope cancels active children automatically).
@@ -231,6 +231,8 @@ Add minimal, return-type-driven resumable syntax and static safety checks in `Li
   - Enforce **move-only (non-`Copy`)** semantics on live `Coro`/`Gen`/`Task`/`Flow` frame values (rejecting implicit value copies that would cause double-`Drop` / double-cancel; factories remain copyable).
   - Check `task { ... }` / `gen { ... }` captures: allow by-value captures of copyable values and shared handle types (`State`, `Channel`, `Broadcast`, `Semaphore`, `Mutex`, `CancelScope`), and reject escaping raw mutable references to outer stack locals.
   - Reject any non-escaping `Slice<T>` or local `mut`/`var` reference/grant that remains live across a `yield`, `.await`, `.yieldAll`, or suspending `loop` step.
+  - **Synchronous `Drop` & `finally` rule:** reject `yield`, `.await`, and `.yieldAll` inside `Drop.drop` and `finally` blocks so synchronous `Drop` cancellation never collides with `AsyncDrop` (protocols needing async teardown use an explicit shutdown step before `Drop`).
+  - **`context(...)` across suspension:** immutable/handle `context(...)` dependencies (e.g., `AppConfig`, `Executor`, `CancelScope`) are captured by value/handle at frame creation time; raw `mut` stack-borrowed `context(...)` cannot remain live across a suspension point.
   - Permit temporary borrows whose lifetime begins and ends strictly *between* two suspension points (e.g., borrowing a local slice to parse a line, finishing before the next `yield`).
   - Enforce explicit suspension contracts on `dyn Interface` / function-pointer signatures so indirect call sites always have statically known frame/ABI behavior.
 
@@ -255,6 +257,7 @@ Lower every resumable function and block into ordinary, monomorphic, structured 
 
 #### Step C3.2 — Suspension Liveness & Optimal Frame `Record` Synthesis (`lower-coro.lt`)
 - Create a dedicated, self-contained pass `lib/lite/compiler/lower-coro.lt`:
+  - Treat `yield`/`.await`/`.yieldAll` as **effectful Selective ANF barriers** in `lower-expr.lt` so sub-expressions (`foo(a(), fetch(u).await, b())`) preserve Lite's strict left-to-right evaluation order (hoisting `a()` into `$anf_0` before suspension and dropping `$anf_0` if cancelled before `foo`).
   - Compute exact liveness across every `yield`/`.await`/`.yieldAll` suspension point.
   - Keep short-lived temporaries used strictly between suspension points as ordinary CPU stack locals (never stored in the frame).
   - Synthesize a monomorphic `LmirType` (`Record`) containing:
@@ -266,6 +269,7 @@ Lower every resumable function and block into ordinary, monomorphic, structured 
 #### Step C3.3 — Flat Structured State-Transition Loop Lowering, `!` Exits & `loop` Integration
 - Lower the resumable body into a standard `LmirFn` (`resume(self: mut Frame, input: In): Step<Y, R>`) preserving LiteMIR's **strict structured control-flow invariant** (zero `goto`, zero irreducible loops):
   - Flatten nested `If`, `Loop`, `Match`, and `RecoverBlock` regions that contain suspension points into a **single structured state-transition loop** (`loop { match self.$state { ... } }`) where each basic region between suspension points (and loop headers/exits) transitions via `self.$state = next; continue;`. This compiles directly to one `br_table` in Direct `.wasm` and one jump-table `switch` in C11 with zero `goto` reconstruction.
+  - **Scoped `RecoverBlock` invariant:** any `{ ... } else { ... }` `RecoverBlock` active inside a resumable enters and exits strictly within a single state arm's execution—never remaining active across a `return Step.Yielded(...)` boundary back into the host.
   - Lower `.await` / `.yieldAll` into inline child stepping: initialize the child slot on entry, forward `Child.Yielded(y)` outward (widening into parent union `Y` when applicable), pass subsequent `input` straight to the child, and on `Child.Done(r)` drop/clear the child slot and bind `r`.
   - Lower `!` fallible propagation and early `return` inside a resumable: run active inner-to-outer `Drop`/`finally` cleanups, set `self.$state = 0`, and return `Step.Done(.Err(e))` (or `Step.Done(val)`), ensuring any subsequent `.resume()` returns done/zero safely.
   - Lower `loop gen as x { ... } then { .result }` and `loop flow as x { ... }` onto the generated `resume` calls.
@@ -301,8 +305,8 @@ Build the user-facing concurrency library, lazy `Flow<T>` pipeline, and bidirect
 #### Step C4.1 — Pure Concurrent Combinators (`lib/core/task.lt`)
 - Implement overloaded, lazy, pure task combinators:
   - `join(a, b)`, `join(a, b, c)`, `join(a, b, c, d)` — fixed-arity heterogeneous fan-out returning typed tuples, **100% stack-allocated (unboxed)**.
-  - `join(tasks: List<T>)` (homogeneous concrete task `List<Frame$fetch>` with 0 boxing, plus `List<BoxedTask<T>>` / `List<dyn Task<T>>` for heterogeneous dynamic fan-out) — steps all children on first poll so every child **Submits** its I/O command immediately before yielding a single `.Pending`, running all N requests in flight simultaneously on 1 thread!
-  - `race(a, b)` & `timeout(task, duration)` — steps both children on first poll (both Submit immediately!), returns the first winner, and **immediately drops the loser** so its `Drop` impl submits cancellation (`AbortController.abort()` / `close(fd)`).
+  - `join(tasks: List<T>)` (homogeneous concrete task `List<Frame$fetch>` with 0 boxing, plus `List<BoxedTask<T>>` / `List<dyn Task<T>>` for heterogeneous dynamic fan-out) — steps all children on first poll so every child **Submits** its I/O command immediately before yielding a single `.Pending`, and routes each `HostIn` completion to **only** its waiting child in **O(1)** via `reqId -> childIdx` (`SlotPool`, zero $O(N^2)$ polling).
+  - `race(a: Task<A>, b: Task<B>): Task<A | B>` & `timeout(task, duration)` — steps both children on first poll (both Submit immediately!), returns a **normalized union `A | B`** (giving full Go/Rust-style `select` via ordinary `match` with zero extra syntax!), and **immediately drops the loser** so its `Drop` impl submits cancellation (`AbortController.abort()` / `close(fd)`).
   - `sleep(duration)` and `yieldNow()`.
   - `withScope(fn(scope: mut CancelScope): Task<R>)` — structured concurrency boundary guaranteeing all child tasks finish or unwind via `Drop` before the scope exits.
 
