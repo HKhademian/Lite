@@ -196,7 +196,7 @@ pub DeclNode := record {
     endTokenId: lexer.TokenId;
 };
 
-/** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#host`, etc.). */
+/** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#protected`, etc.). */
 pub AttrNode := record {
     name: String;
     argStart: Int;

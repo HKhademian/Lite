@@ -7,6 +7,6 @@ prim := import "internal/primitives";
 pub Unit := distinct prim.IntegerBits<0>;
 
 /** Host-provided uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
-pub Never := distinct #host;
+pub Never := distinct #intrinsic;
 
 pub impl Unit as Scalar {};

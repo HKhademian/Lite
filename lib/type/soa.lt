@@ -6,52 +6,52 @@
 { Index, IndexMut } := import "./ops";
 
 /** Host-provided parallel-column structure-of-arrays container `SoA<R>`. */
-pub SoA := distinct<R: Type> #host;
+pub SoA := distinct<R: Type> #intrinsic;
 
 /** Creates an empty `SoA<R>` container with parallel column buffers allocated lazily on demand. */
-pub SoA<R>.create := fn(): Self #host;
+pub SoA<R>.create := fn(): Self #intrinsic;
 
 /** Creates an empty `SoA<R>` container with space for at least `cap` rows preallocated across all columns. */
-pub SoA<R>.withCapacity := fn(cap: Int): Self #host;
+pub SoA<R>.withCapacity := fn(cap: Int): Self #intrinsic;
 
 /** Returns the number of rows currently stored in `values`. */
-pub SoA<R>.length := fn(values: Self): Int #host;
+pub SoA<R>.length := fn(values: Self): Int #intrinsic;
 
 /** True when `values` contains zero rows. */
-pub SoA<R>.isEmpty := fn(values: Self): Bool #host;
+pub SoA<R>.isEmpty := fn(values: Self): Bool #intrinsic;
 
 /** Ensures capacity for at least `minCap` rows without changing length, faulting if `minCap < 0`. */
-pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit #host;
+pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit #intrinsic;
 
 /** Removes all rows and drops owning field values while retaining allocated column capacity. */
-pub SoA<R>.clear := fn(values: mut Self): Unit #host;
+pub SoA<R>.clear := fn(values: mut Self): Unit #intrinsic;
 
 /** Appends one row `row` by distributing its fields across parallel column arrays. */
-pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit #host;
+pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit #intrinsic;
 
 /** Removes and returns the last row, faulting when empty. */
-pub SoA<R>.popBack := fn(values: mut Self): R #host;
+pub SoA<R>.popBack := fn(values: mut Self): R #intrinsic;
 
 /** Removes row `index` in O(1) time by moving the last row into its slot, faulting when out of bounds. */
-pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R #host;
+pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R #intrinsic;
 
 /** Materializes and returns row `index` (deep-copying owning fields), faulting when out of bounds. */
-pub SoA<R>.get := fn(values: Self, index: Int): R #host;
+pub SoA<R>.get := fn(values: Self, index: Int): R #intrinsic;
 
 /** Replaces row `index` across all columns (dropping any overwritten owning fields), faulting when out of bounds. */
-pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #host;
+pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #intrinsic;
 
 /** Indexing alias for `SoA.get`. */
-pub SoA<R>.$getIndex := fn(values: Self, index: Int): R #host;
+pub SoA<R>.$getIndex := fn(values: Self, index: Int): R #intrinsic;
 
 /** Indexing assignment alias for `SoA.set`. */
-pub SoA<R>.$setIndex := fn(values: mut Self, index: Int, row: R): Unit #host;
+pub SoA<R>.$setIndex := fn(values: mut Self, index: Int, row: R): Unit #intrinsic;
 
 /** Returns row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #host;
+pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #intrinsic;
 
 /** Replaces row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #host;
+pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #intrinsic;
 
-pub impl<R: Type> SoA<R> as Index<Int, R> #host;
-pub impl<R: Type> SoA<R> as IndexMut<Int, R> #host;
+pub impl<R: Type> SoA<R> as Index<Int, R> #intrinsic;
+pub impl<R: Type> SoA<R> as IndexMut<Int, R> #intrinsic;

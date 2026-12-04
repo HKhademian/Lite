@@ -80,19 +80,19 @@ pub IntArena := alias TypedArena<Int>;
 pub FloatArena := alias TypedArena<Float>;
 
 /** Internal host binding: creates a VM-backed byte arena with `capacityBytes` bytes. */
-pub vmArenaCreate := fn(capacityBytes: Int): Int #host;
+pub vmArenaCreate := fn(capacityBytes: Int): Int #intrinsic;
 /** Internal host binding: writes one unsigned byte `value` at `offset` inside `handle`. */
-pub vmArenaWriteByte := fn(handle: Int, offset: Int, value: Int): Bool #host;
+pub vmArenaWriteByte := fn(handle: Int, offset: Int, value: Int): Bool #intrinsic;
 /** Internal host binding: reads one unsigned byte at `offset` inside `handle`, or `-1`. */
-pub vmArenaReadByte := fn(handle: Int, offset: Int): Int #host;
+pub vmArenaReadByte := fn(handle: Int, offset: Int): Int #intrinsic;
 /** Internal host binding: writes one little-endian 32-bit signed integer at `offset`. */
-pub vmArenaWriteInt32 := fn(handle: Int, offset: Int, value: Int): Bool #host;
+pub vmArenaWriteInt32 := fn(handle: Int, offset: Int, value: Int): Bool #intrinsic;
 /** Internal host binding: reads one little-endian 32-bit signed integer at `offset`. */
-pub vmArenaReadInt32 := fn(handle: Int, offset: Int): Int #host;
+pub vmArenaReadInt32 := fn(handle: Int, offset: Int): Int #intrinsic;
 /** Internal host binding: resets runtime tracking for `handle`. */
-pub vmArenaReset := fn(handle: Int): Unit #host;
+pub vmArenaReset := fn(handle: Int): Unit #intrinsic;
 /** Internal host binding: releases native VM memory for `handle`. */
-pub vmArenaDestroy := fn(handle: Int): Unit #host;
+pub vmArenaDestroy := fn(handle: Int): Unit #intrinsic;
 
 isPowerOfTwo := fn(align: Int): Bool {
     align >= 1 and align.bitAnd(align - 1) == 0

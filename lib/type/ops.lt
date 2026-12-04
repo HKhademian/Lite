@@ -166,21 +166,21 @@ pub impl Integer as Number {};
 pub impl SignedNumber as Number {};
 pub impl Number as Scalar {};
 
-pub impl Number as Equatable #host;
-pub impl Number as Plus<Self, Self> #host;
-pub impl Number as Minus<Self, Self> #host;
-pub impl Number as Mul<Self, Self> #host;
-pub impl Number as Div<Self, Self> #host;
-pub impl Number as Pow<Self, Float> #host;
-pub impl Number as Cloneable #host;
-pub impl Number as Defaultable #host;
+pub impl Number as Equatable #intrinsic;
+pub impl Number as Plus<Self, Self> #intrinsic;
+pub impl Number as Minus<Self, Self> #intrinsic;
+pub impl Number as Mul<Self, Self> #intrinsic;
+pub impl Number as Div<Self, Self> #intrinsic;
+pub impl Number as Pow<Self, Float> #intrinsic;
+pub impl Number as Cloneable #intrinsic;
+pub impl Number as Defaultable #intrinsic;
 
-pub impl Integer as Comparable #host;
-pub impl Integer as FloorDiv<Self, Self> #host;
-pub impl Integer as Rem<Self, Self> #host;
-pub impl Integer as FloorRem<Self, Self> #host;
+pub impl Integer as Comparable #intrinsic;
+pub impl Integer as FloorDiv<Self, Self> #intrinsic;
+pub impl Integer as Rem<Self, Self> #intrinsic;
+pub impl Integer as FloorRem<Self, Self> #intrinsic;
 
-pub impl SignedNumber as Neg<Self> #host;
+pub impl SignedNumber as Neg<Self> #intrinsic;
 
 /** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
 pub SignedNumber.abs := fn(value: Self): Self {
@@ -223,7 +223,7 @@ pub impl Ordering as Comparable {
     };
 };
 
-pub impl Bool as Equatable #host;
+pub impl Bool as Equatable #intrinsic;
 
 pub impl Bool as Comparable {
     cmp := fn(self: Self, other: Self): Ordering {
@@ -231,8 +231,8 @@ pub impl Bool as Comparable {
     };
 };
 
-pub impl Bool as Cloneable #host;
-pub impl Bool as Defaultable #host;
+pub impl Bool as Cloneable #intrinsic;
+pub impl Bool as Defaultable #intrinsic;
 
 pub impl Floating as SignedNumber {};
 

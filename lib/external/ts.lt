@@ -4,4 +4,4 @@
 { Bool } := import "type/bool";
 { String } := import "type/string";
 
-pub stripTypes := fn(source: String): (ok: Bool, code: String, error: String) #host;
+pub stripTypes := fn(source: String): (ok: Bool, code: String, error: String) #extern;

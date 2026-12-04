@@ -15,7 +15,7 @@ BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);
 
 /** Generates `count` cryptographically strong random `0..255` byte values. */
-pub randomBytes := fn(count: Int): List<Int> #host;
+pub randomBytes := fn(count: Int): List<Int> #extern;
 
 b64Alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 hexAlphabet := "0123456789abcdef";
@@ -234,7 +234,7 @@ pub sha256Reader := fn(reader: io.Reader): (ok: Bool, hex: String, error: String
 };
 
 /** Returns the lowercase hexadecimal SHA-256 digest of raw `0..255` byte values. */
-pub sha256Bytes := fn(bytes: List<Int>): String #host {
+pub sha256Bytes := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
     total := bytes.length();
     var h0: UnsignedInt32 = 1779033703;
@@ -261,12 +261,12 @@ pub sha256Bytes := fn(bytes: List<Int>): String #host {
 };
 
 /** Returns the lowercase hexadecimal SHA-256 digest of UTF-8 `value`. */
-pub sha256Text := fn(value: String): String #host {
+pub sha256Text := fn(value: String): String {
     sha256Bytes(value.utf8Encode())
 };
 
 /** Returns the lowercase hexadecimal SHA-256 digest of the raw bytes of the file at `path`. */
-pub sha256File := fn(path: String): (ok: Bool, hex: String, error: String) #host {
+pub sha256File := fn(path: String): (ok: Bool, hex: String, error: String) {
     reader := file.openReader(path);
     if not reader.ok() {
         return (ok = false, hex = "", error = reader.error());
@@ -283,7 +283,7 @@ pub sha256File := fn(path: String): (ok: Bool, hex: String, error: String) #host
 };
 
 /** Returns the lowercase hexadecimal SHA-512 digest of raw `0..255` byte values. */
-pub sha512Bytes := fn(bytes: List<Int>): String #host {
+pub sha512Bytes := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
     total := bytes.length();
     mut padded: List<Int> = [];
@@ -378,7 +378,7 @@ pub sha512Bytes := fn(bytes: List<Int>): String #host {
 };
 
 /** Returns the lowercase hexadecimal SHA-512 digest of UTF-8 `value`. */
-pub sha512Text := fn(value: String): String #host {
+pub sha512Text := fn(value: String): String {
     sha512Bytes(value.utf8Encode())
 };
 
@@ -398,7 +398,7 @@ byteXor := fn(left: Int, right: Int): Int {
 }
 
 /** Returns true when `encoded` is valid standard RFC 4648 padded base64 text. */
-pub isValidBase64 := fn(encoded: String): Bool #host {
+pub isValidBase64 := fn(encoded: String): Bool {
     size := encoded.length();
     if size == 0 { return true; }
     if size % 4 =!= 0 { return false; }
@@ -416,7 +416,7 @@ pub isValidBase64 := fn(encoded: String): Bool #host {
 }
 
 /** Returns true when `encoded` is valid even-length hexadecimal byte text. */
-pub isValidHex := fn(encoded: String): Bool #host {
+pub isValidHex := fn(encoded: String): Bool {
     size := encoded.length();
     if size % 2 =!= 0 { return false; }
     loop 0..size as index {
@@ -426,7 +426,7 @@ pub isValidHex := fn(encoded: String): Bool #host {
 }
 
 /** Encodes raw `0..255` byte values as standard RFC 4648 base64 text. */
-pub base64Encode := fn(bytes: List<Int>): String #host {
+pub base64Encode := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
     count := bytes.length();
     mut parts: List<String> = [];
@@ -454,7 +454,7 @@ pub base64Encode := fn(bytes: List<Int>): String #host {
 }
 
 /** Decodes standard RFC 4648 base64 text into `0..255` byte values, faulting on malformed input. */
-pub base64Decode := fn(encoded: String): List<Int> #host {
+pub base64Decode := fn(encoded: String): List<Int> {
     if not isValidBase64(encoded) {
         diag.fail("", "invalid base64 input");
         return [];
@@ -482,7 +482,7 @@ pub base64Decode := fn(encoded: String): List<Int> #host {
 }
 
 /** Encodes raw `0..255` byte values as lowercase hexadecimal text. */
-pub hexEncode := fn(bytes: List<Int>): String #host {
+pub hexEncode := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
     mut parts: List<String> = [];
     loop bytes as b {
@@ -492,7 +492,7 @@ pub hexEncode := fn(bytes: List<Int>): String #host {
 }
 
 /** Decodes hexadecimal text into `0..255` byte values, faulting on malformed input. */
-pub hexDecode := fn(encoded: String): List<Int> #host {
+pub hexDecode := fn(encoded: String): List<Int> {
     if not isValidHex(encoded) {
         diag.fail("", "invalid hex input");
         return [];
@@ -510,7 +510,7 @@ pub hexDecode := fn(encoded: String): List<Int> #host {
 }
 
 /** Returns the lowercase hexadecimal HMAC-SHA256 tag of `data` using secret `key` bytes. */
-pub hmacSha256Bytes := fn(key: List<Int>, data: List<Int>): String #host {
+pub hmacSha256Bytes := fn(key: List<Int>, data: List<Int>): String {
     checkByteRange(key);
     keySize := key.length();
     normalized := if keySize > 64 { hexDecode(sha256Bytes(key)) } else { key };

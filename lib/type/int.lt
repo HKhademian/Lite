@@ -186,7 +186,7 @@ pub SignedInt64.checkedNeg := fn(value: Self): (value: Self, ok: Bool) {
 };
 
 /** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
-pub SignedInt64.toText := fn(value: Self): String #host {
+pub SignedInt64.toText := fn(value: Self): String {
     if value == 0 { return "0"; }
     if value == SignedInt64.MIN { return "-9223372036854775808"; }
     if value < 0 { return "-" + self(-value); }

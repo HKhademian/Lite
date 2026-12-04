@@ -6,7 +6,7 @@
 { String } := import "type/string";
 { List } := import "type/list";
 
-pub fetchToFile := fn(url: String, outPath: String, timeoutMs: Int, headers: List<String>): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) #host;
+pub fetchToFile := fn(url: String, outPath: String, timeoutMs: Int, headers: List<String>): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) #extern;
 
 /** Serves static files from `siteDir` (and `/brand/` from `brandDir`) on `host:port`. */
-pub serveStatic := fn(siteDir: String, brandDir: String, host: String, port: Int): Int #host;
+pub serveStatic := fn(siteDir: String, brandDir: String, host: String, port: Int): Int #extern;

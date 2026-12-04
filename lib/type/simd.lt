@@ -41,102 +41,102 @@ pub Float64x2 := alias Simd<Float, 2>;
 pub Float64x4 := alias Simd<Float, 4>;
 
 /** Constructs a `Simd<T, N>` vector with every lane set to `value`. */
-pub Simd<T, N>.splat := fn(value: T): Self #host;
+pub Simd<T, N>.splat := fn(value: T): Self #intrinsic;
 
 /** Constructs a `Simd<T, N>` vector from a fixed-length array `[T; N]`. */
-pub Simd<T, N>.fromArray := fn(values: [T; N]): Self #host;
+pub Simd<T, N>.fromArray := fn(values: [T; N]): Self #intrinsic;
 
 /** Loads `N` contiguous lanes starting at `slice[offset..offset + N)`, faulting on out-of-bounds access. */
-pub Simd<T, N>.load := fn(slice: sliceLib.Slice<T>, offset: Int): Self #host;
+pub Simd<T, N>.load := fn(slice: sliceLib.Slice<T>, offset: Int): Self #intrinsic;
 
 /** Returns the compile-time target lane count for `SimdNative<T>` (`16 / sizeof(T)` for 128-bit baseline). */
-pub Simd.nativeLanes := fn<T: Type>(): Int #host;
+pub Simd.nativeLanes := fn<T: Type>(): Int #intrinsic;
 
 /** Returns the fixed compile-time lane count `N` of `v`. */
-pub Simd<T, N>.lanes := fn(v: Self): Int #host;
+pub Simd<T, N>.lanes := fn(v: Self): Int #intrinsic;
 
 /** Copies all lanes of `v` into a fixed-length array `[T; N]` in lane order `0..N-1`. */
-pub Simd<T, N>.toArray := fn(v: Self): [T; N] #host;
+pub Simd<T, N>.toArray := fn(v: Self): [T; N] #intrinsic;
 
 /** Returns the lane value at zero-based `index`, faulting on out-of-bounds access. */
-pub Simd<T, N>.get := fn(v: Self, index: Int): T #host;
+pub Simd<T, N>.get := fn(v: Self, index: Int): T #intrinsic;
 
 /** Indexing alias for `Simd.get`. */
-pub Simd<T, N>.$getIndex := fn(v: Self, index: Int): T #host;
+pub Simd<T, N>.$getIndex := fn(v: Self, index: Int): T #intrinsic;
 
 /** Returns a new vector with lane `index` replaced by `value`, faulting on out-of-bounds access. */
-pub Simd<T, N>.withLane := fn(v: Self, index: Int, value: T): Self #host;
+pub Simd<T, N>.withLane := fn(v: Self, index: Int, value: T): Self #intrinsic;
 
 /** Stores all `N` lanes of `v` into `dst[offset..offset + N)`, faulting on out-of-bounds access. */
-pub Simd<T, N>.store := fn(v: Self, dst: mut sliceLib.Slice<T>, offset: Int): Unit #host;
+pub Simd<T, N>.store := fn(v: Self, dst: mut sliceLib.Slice<T>, offset: Int): Unit #intrinsic;
 
 /** Lane-wise checked addition (`a[i] + b[i]`), faulting on overflow or non-finite float results. */
-pub Simd<T, N>.add := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.add := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise checked subtraction (`a[i] - b[i]`), faulting on overflow or non-finite float results. */
-pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise checked multiplication (`a[i] * b[i]`), faulting on overflow or non-finite float results. */
-pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise checked division (`a[i] / b[i]`), faulting on division by zero, `MIN / -1`, or non-finite float results. */
-pub Simd<T, N>.div := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.div := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise checked negation (`-v[i]`) for signed integer or float vectors. */
-pub Simd<T, N>.neg := fn(v: Self): Self #host;
+pub Simd<T, N>.neg := fn(v: Self): Self #intrinsic;
 
 /** Lane-wise checked absolute value (`|v[i]|`) for signed integer or float vectors. */
-pub Simd<T, N>.abs := fn(v: Self): Self #host;
+pub Simd<T, N>.abs := fn(v: Self): Self #intrinsic;
 
 /** Lane-wise minimum of `a` and `b`. */
-pub Simd<T, N>.min := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.min := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise maximum of `a` and `b`. */
-pub Simd<T, N>.max := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.max := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise two's-complement wraparound addition for integer vectors. */
-pub Simd<T, N>.wrappingAdd := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.wrappingAdd := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise two's-complement wraparound subtraction for integer vectors. */
-pub Simd<T, N>.wrappingSub := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.wrappingSub := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise two's-complement wraparound multiplication for integer vectors. */
-pub Simd<T, N>.wrappingMul := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.wrappingMul := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise bitwise AND for integer vectors. */
-pub Simd<T, N>.bitAnd := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.bitAnd := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise bitwise OR for integer vectors. */
-pub Simd<T, N>.bitOr := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.bitOr := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise bitwise XOR for integer vectors. */
-pub Simd<T, N>.bitXor := fn(a: Self, b: Self): Self #host;
+pub Simd<T, N>.bitXor := fn(a: Self, b: Self): Self #intrinsic;
 
 /** Lane-wise bitwise complement for integer vectors. */
-pub Simd<T, N>.bitNot := fn(v: Self): Self #host;
+pub Simd<T, N>.bitNot := fn(v: Self): Self #intrinsic;
 
 /** Lane-wise single-rounding fused multiply-add (`a * b + c`) for float vectors. */
-pub Simd<T, N>.fma := fn(a: Self, b: Self, c: Self): Self #host;
+pub Simd<T, N>.fma := fn(a: Self, b: Self, c: Self): Self #intrinsic;
 
 /** Lane-wise square root for float vectors, faulting when any lane is negative. */
-pub Simd<T, N>.sqrt := fn(v: Self): Self #host;
+pub Simd<T, N>.sqrt := fn(v: Self): Self #intrinsic;
 
 /** Strict left-to-right checked sum of all lanes (`(((v[0] + v[1]) + v[2]) + ...)`). */
-pub Simd<T, N>.reduceAdd := fn(v: Self): T #host;
+pub Simd<T, N>.reduceAdd := fn(v: Self): T #intrinsic;
 
 /** Strict left-to-right wrapping sum of all lanes for integer vectors. */
-pub Simd<T, N>.wrappingReduceAdd := fn(v: Self): T #host;
+pub Simd<T, N>.wrappingReduceAdd := fn(v: Self): T #intrinsic;
 
 /** Minimum lane value across `v`. */
-pub Simd<T, N>.reduceMin := fn(v: Self): T #host;
+pub Simd<T, N>.reduceMin := fn(v: Self): T #intrinsic;
 
 /** Maximum lane value across `v`. */
-pub Simd<T, N>.reduceMax := fn(v: Self): T #host;
+pub Simd<T, N>.reduceMax := fn(v: Self): T #intrinsic;
 
 /** Checked lane-wise dot product `a.mul(b).reduceAdd()`. */
-pub Simd<T, N>.dot := fn(a: Self, b: Self): T #host;
+pub Simd<T, N>.dot := fn(a: Self, b: Self): T #intrinsic;
 
 /** Lane-wise blend returning `whenTrue[i]` where `mask[i]` is `true`, otherwise `whenFalse[i]`. */
-pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): Self #host;
+pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): Self #intrinsic;
 
-pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> #host;
+pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> #intrinsic;

@@ -8,46 +8,46 @@
 { Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided growable owning array container `List<T>`. */
-pub List := distinct<T: Type> #host;
+pub List := distinct<T: Type> #intrinsic;
 
 /** Appends `value` to the end of `values`. */
-pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #host;
+pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #intrinsic;
 
 /** Removes and returns the last element of `values`, faulting when empty. */
-pub List<T>.popBack := fn(values: mut Self): T #host;
+pub List<T>.popBack := fn(values: mut Self): T #intrinsic;
 
 /** Prepends `value` to the front of `values`. */
-pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #host;
+pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #intrinsic;
 
 /** Removes and returns the first element of `values`, faulting when empty. */
-pub List<T>.popFront := fn(values: mut Self): T #host;
+pub List<T>.popFront := fn(values: mut Self): T #intrinsic;
 
 /** Returns the number of elements in `values`. */
-pub List<T>.length := fn(values: Self): Int #host;
+pub List<T>.length := fn(values: Self): Int #intrinsic;
 
 /** Replaces the element at zero-based `index` in `values`, faulting when out of bounds. */
-pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #host;
+pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
 
 /** Returns a new list containing the half-open slice `values[start..end)`. */
-pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #host;
+pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #intrinsic;
 
 /** Returns a new list with the elements of `values` in reverse order. */
-pub List<T>.reverse := fn(values: Self): Self #host;
+pub List<T>.reverse := fn(values: Self): Self #intrinsic;
 
 /** Removes all elements from `values`. */
-pub List<T>.clear := fn(values: mut Self): Unit #host;
+pub List<T>.clear := fn(values: mut Self): Unit #intrinsic;
 
 /** Returns the element at zero-based `index`, faulting when out of bounds. */
-pub List<T>.$getIndex := fn(values: Self, index: Int): T #host;
+pub List<T>.$getIndex := fn(values: Self, index: Int): T #intrinsic;
 
 /** Replaces the element at zero-based `index` via `values[index] = value`. */
-pub List<T>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #host;
+pub List<T>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #host;
+pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
 
 /** Replaces the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #host;
+pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
 
 /** True when `values` has zero elements. */
 pub List<T>.isEmpty := fn(values: Self): Bool {
@@ -231,7 +231,7 @@ pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T)
 };
 
 /** Fills `length` bytes of `dst` starting at `offset` with `value`, faulting when out of bounds. */
-pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit #host {
+pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit {
     if offset < 0 or length < 0 or length > dst.length() or offset > dst.length() - length {
         _ := dst[-1];
         return;
@@ -242,7 +242,7 @@ pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: B
 };
 
 /** Copies `length` bytes from `src[srcOffset..]` into `dst[dstOffset..]`, overlap-safe and bounds-checked. */
-pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit #host {
+pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit {
     if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length() or dstOffset > dst.length() - length or length > src.length() or srcOffset > src.length() - length {
         _ := dst[-1];
         return;
@@ -262,7 +262,7 @@ pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffs
 };
 
 /** Returns the index of the first occurrence of `needle` at or after `start`, or `-1` when absent. */
-pub List<Byte>.indexOfByte := fn(values: Self, needle: Byte, start: Int): Int #host {
+pub List<Byte>.indexOfByte := fn(values: Self, needle: Byte, start: Int): Int {
     startPos := if start < 0 { 0 } else { start };
     n := values.length();
     loop startPos..n as i {
@@ -330,19 +330,19 @@ pub impl<T: Type> List<T> as Plus<List<T>, List<T>> {
 };
 
 /** Built-in indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type> List<T> as Index<Int, T> #host;
+pub impl<T: Type> List<T> as Index<Int, T> #intrinsic;
 
 /** Built-in indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type> List<T> as IndexMut<Int, T> #host;
+pub impl<T: Type> List<T> as IndexMut<Int, T> #intrinsic;
 
 /** Value-duplication conformance for `List<T>`. */
-pub impl<T: Type> List<T> as Cloneable #host;
+pub impl<T: Type> List<T> as Cloneable #intrinsic;
 
 /** Default empty-list conformance for `List<T>`. */
-pub impl<T: Type> List<T> as Defaultable #host;
+pub impl<T: Type> List<T> as Defaultable #intrinsic;
 
 /** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
-pub List<String>.join := fn(values: Self, separator: String): String #host {
+pub List<String>.join := fn(values: Self, separator: String): String {
     n := values.length();
     if n == 0 { return ""; }
     if n == 1 { return values[0]; }

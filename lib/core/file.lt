@@ -35,7 +35,7 @@ BYTE_MIN := 0;
 BYTE_MAX := cast<Int>(Byte.MAX);
 
 /** Returns `"missing"`, `"file"`, `"dir"`, or `"other"` for the resolved filesystem entry at `path`. */
-pub kind := fn(path: String): String #host;
+pub kind := fn(path: String): String #extern;
 
 /** Returns the typed `FileKind` for the resolved filesystem entry at `path`. */
 pub kindOf := fn(path: String): FileKind {
@@ -47,34 +47,34 @@ pub kindOf := fn(path: String): FileKind {
 };
 
 /** Opens `path` as a synchronous `io.Reader` (recording open errors on the returned handle). */
-pub openReader := fn(path: String): io.Reader #host;
+pub openReader := fn(path: String): io.Reader #extern;
 
 /** Opens `path` for writing as a synchronous `io.Writer`, creating or truncating the file. */
-pub openWriter := fn(path: String): io.Writer #host;
+pub openWriter := fn(path: String): io.Writer #extern;
 
 /** Opens `path` for appending as a synchronous `io.Writer`, creating the file when absent. */
-pub openAppender := fn(path: String): io.Writer #host;
+pub openAppender := fn(path: String): io.Writer #extern;
 
 /** Returns direct entry names in directory `path` in sorted order, faulting when `path` cannot be read as a directory. */
-pub listDir := fn(path: String): List<String> #host;
+pub listDir := fn(path: String): List<String> #extern;
 
 /** Ensures directory `path` and any missing parent directories exist. */
-pub makeDir := fn(path: String): (ok: Bool, error: String) #host;
+pub makeDir := fn(path: String): (ok: Bool, error: String) #extern;
 
 /** Removes `path` recursively if present, succeeding when already absent. */
-pub remove := fn(path: String): (ok: Bool, error: String) #host;
+pub remove := fn(path: String): (ok: Bool, error: String) #extern;
 
 /** Copies a file or directory recursively from `fromPath` to `toPath`, replacing an existing destination. */
-pub copy := fn(fromPath: String, toPath: String): (ok: Bool, error: String) #host;
+pub copy := fn(fromPath: String, toPath: String): (ok: Bool, error: String) #extern;
 
 /** Creates a symbolic link at `linkPath` pointing to `targetPath`. */
-pub symlink := fn(targetPath: String, linkPath: String): (ok: Bool, error: String) #host;
+pub symlink := fn(targetPath: String, linkPath: String): (ok: Bool, error: String) #extern;
 
 /** Resolves symlinks and relative segments in `path` to its canonical real path. */
-pub realPath := fn(path: String): (ok: Bool, path: String, error: String) #host;
+pub realPath := fn(path: String): (ok: Bool, path: String, error: String) #extern;
 
 /** Creates a new unique temporary directory whose name starts with `prefix`. */
-pub makeTempDir := fn(prefix: String): (ok: Bool, path: String, error: String) #host;
+pub makeTempDir := fn(prefix: String): (ok: Bool, path: String, error: String) #extern;
 
 /** Validates that every integer in `bytes` fits in `0..255`. */
 validateBytes := fn(bytes: List<Int>): (ok: Bool, error: String) {
@@ -87,7 +87,7 @@ validateBytes := fn(bytes: List<Int>): (ok: Bool, error: String) {
 }
 
 /** Reads raw `0..255` byte values from `path`, faulting when `path` cannot be read. */
-pub readBytes := fn(path: String): List<Int> #host {
+pub readBytes := fn(path: String): List<Int> {
     reader := openReader(path);
     if not reader.ok() {
         diag.fail("", reader.error());
@@ -108,7 +108,7 @@ pub readBytes := fn(path: String): List<Int> #host {
 }
 
 /** Reads strict UTF-8 text from `path`. */
-pub readText := fn(path: String): (ok: Bool, text: String, error: String) #host {
+pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
     reader := openReader(path);
     if not reader.ok() {
         return (ok = false, text = "", error = reader.error());
@@ -126,25 +126,25 @@ pub readText := fn(path: String): (ok: Bool, text: String, error: String) #host 
 }
 
 /** Writes raw `0..255` byte values to `path`, creating or truncating the file. */
-pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) #host {
+pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
     checked := validateBytes(bytes);
     if not checked.ok { return checked; }
     openWriter(path).writeAndClose(bytes)
 }
 
 /** Writes UTF-8 `text` to `path`, creating or truncating the file. */
-pub writeText := fn(path: String, text: String): (ok: Bool, error: String) #host {
+pub writeText := fn(path: String, text: String): (ok: Bool, error: String) {
     writeBytes(path, text.utf8Encode())
 }
 
 /** Appends raw `0..255` byte values to `path`, creating the file when absent. */
-pub appendBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) #host {
+pub appendBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
     checked := validateBytes(bytes);
     if not checked.ok { return checked; }
     openAppender(path).writeAndClose(bytes)
 }
 
 /** Appends UTF-8 `text` to `path`, creating the file when absent. */
-pub appendText := fn(path: String, text: String): (ok: Bool, error: String) #host {
+pub appendText := fn(path: String, text: String): (ok: Bool, error: String) {
     appendBytes(path, text.utf8Encode())
 }

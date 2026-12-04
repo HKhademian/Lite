@@ -2339,7 +2339,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
     }
 
     initId := mut p.parseExpr(0, true);
-    /* Optional trailing attributes e.g. #host / #export(...) */
+    /* Optional trailing attributes e.g. #intrinsic / #extern / #export(...) */
     var aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
     kind: ast.DeclKind = if ownerType =!= "" {
         .TypeMember

@@ -118,11 +118,17 @@ test.check("repo root found", root =!= "");
     "x := mem.ptrNull();\n");
     test.check("user import of internal/* rejected", not badImp.ok and badImp.error.contains("internal/*"));
 
-    /* Rejected: user code declaring #intrinsic outside lib/internal/ */
+    /* Rejected: user code declaring #intrinsic outside trusted stdlib */
     badIntr := check.checkSingleSource(root, "user/bad_intr.lts",
     "{ Int } := import \"type/int\";\n" +
     "myTrap := fn(): Int #intrinsic;\n");
     test.check("#intrinsic in user code rejected", not badIntr.ok and badIntr.error.contains("#intrinsic"));
+
+    /* Rejected: retired legacy #host attribute */
+    badHost := check.checkSingleSource(root, "user/bad_host.lts",
+    "{ Int } := import \"type/int\";\n" +
+    "oldFn := fn(): Int #host;\n");
+    test.check("#host retired and rejected", not badHost.ok and badHost.error.contains("#host has been retired"));
 }
 
 /* 3. Pure `ops.lt` operator & indexing desugaring + computed `property` lowering. */

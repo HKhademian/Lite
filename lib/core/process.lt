@@ -8,33 +8,33 @@ io := import "core/io";
 { List } := import "type/list";
 
 /** Returns the current process working directory. */
-pub cwd := fn(): String #host;
+pub cwd := fn(): String #extern;
 
 /** Returns the host runtime executable path. */
-pub execPath := fn(): String #host;
+pub execPath := fn(): String #extern;
 
 /** Returns the executed entry path when running directly from a script entry, or `""`. */
-pub entryPath := fn(): String #host;
+pub entryPath := fn(): String #extern;
 
 /** Returns the host operating system identifier (such as `"darwin"` or `"linux"`). */
-pub platform := fn(): String #host;
+pub platform := fn(): String #extern;
 
 /** Returns the host CPU architecture identifier (such as `"arm64"` or `"x64"`). */
-pub arch := fn(): String #host;
+pub arch := fn(): String #extern;
 
 /** Returns the host runtime version string. */
-pub runtimeVersion := fn(): String #host;
+pub runtimeVersion := fn(): String #extern;
 
 /** Reads environment variable `name`, reporting whether it is set in the process environment. */
-pub envGet := fn(name: String): (found: Bool, value: String) #host;
+pub envGet := fn(name: String): (found: Bool, value: String) #extern;
 
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */
 pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool,
-stdinText: String): (status: Int, stdout: String, stderr: String, error: String) #host;
+stdinText: String): (status: Int, stdout: String, stderr: String, error: String) #extern;
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
 pub runBytes := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int,
-stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) #host;
+stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) #extern;
 
 /** Runs `command` with `args`, feeding `stdinReader` and streaming captured stdout/stderr synchronously into `stdoutWriter` and `stderrWriter`. */
 pub runStreams := fn(

@@ -8,22 +8,22 @@
 { List } := import "./list";
 
 /** Host-provided inline fixed-length value array `[T; N]` / `Array<T, N>`. */
-pub Array := distinct<T: Type, N: Int> #host;
+pub Array := distinct<T: Type, N: Int> #intrinsic;
 
 /** Returns the compile-time element count of fixed-length array `values`. */
-pub Array<T, N>.length := fn(values: Self): Int #host;
+pub Array<T, N>.length := fn(values: Self): Int #intrinsic;
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array<T, N>.$getIndex := fn(values: Self, index: Int): T #host;
+pub Array<T, N>.$getIndex := fn(values: Self, index: Int): T #intrinsic;
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array<T, N>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #host;
+pub Array<T, N>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #host;
+pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #host;
+pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
 
 /** True when fixed-length array `values` has zero elements. */
 pub Array<T, N>.isEmpty := fn(values: Self): Bool {
@@ -152,13 +152,13 @@ pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
 };
 
 /** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as Index<Int, T> #host;
+pub impl<T: Type, N: Int> [T; N] as Index<Int, T> #intrinsic;
 
 /** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> #host;
+pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> #intrinsic;
 
 /** Value-duplication conformance for fixed-length arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as Cloneable #host;
+pub impl<T: Type, N: Int> [T; N] as Cloneable #intrinsic;
 
 /** Zero-initialized default conformance for fixed-length arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as Defaultable #host;
+pub impl<T: Type, N: Int> [T; N] as Defaultable #intrinsic;

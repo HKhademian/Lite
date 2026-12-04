@@ -73,46 +73,46 @@ pub Point.of := fn(x: Float, y: Float): Self {
 };
 
 /** Opens an abstract drawing surface with the requested logical title and dimensions. */
-pub Surface.open := fn(title: String, width: Int, height: Int): Self #host;
+pub Surface.open := fn(title: String, width: Int, height: Int): Self #extern;
 
 /** Polls current surface state and input events for the next frame. */
-pub Surface.poll := fn(surface: Self): FrameInput #host;
+pub Surface.poll := fn(surface: Self): FrameInput #extern;
 
 /** Presents the current frame to the backing display target. */
-pub Surface.present := fn(surface: Self): Unit #host;
+pub Surface.present := fn(surface: Self): Unit #extern;
 
 /** Closes the surface and releases its host resources. */
-pub Surface.close := fn(surface: Self): Unit #host;
+pub Surface.close := fn(surface: Self): Unit #extern;
 
 /** Frame callback invoked once per frame by `Surface.run`; return `false` to stop the loop. */
 pub FrameCallback := alias fn(FrameInput): Bool;
 
 /** Runs a portable host-driven frame loop (`poll -> onFrame -> present`) across desktop, headless, and browser hosts until the surface closes or `onFrame` returns `false`. */
-pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit #host;
+pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit #extern;
 
 /** Clears the entire surface to `fill`. */
-pub Surface.clear := fn(surface: Self, fill: Color): Unit #host;
+pub Surface.clear := fn(surface: Self, fill: Color): Unit #extern;
 
 /** Fills `area` with `fill`. */
-pub Surface.fillRect := fn(surface: Self, area: Rect, fill: Color): Unit #host;
+pub Surface.fillRect := fn(surface: Self, area: Rect, fill: Color): Unit #extern;
 
 /** Strokes the outline of `area` with thickness `lineWidth` and color `stroke`. */
-pub Surface.strokeRect := fn(surface: Self, area: Rect, lineWidth: Float, stroke: Color): Unit #host;
+pub Surface.strokeRect := fn(surface: Self, area: Rect, lineWidth: Float, stroke: Color): Unit #extern;
 
 /** Fills a circle centered at `center` with `radius` and color `fill`. */
-pub Surface.fillCircle := fn(surface: Self, center: Point, radius: Float, fill: Color): Unit #host;
+pub Surface.fillCircle := fn(surface: Self, center: Point, radius: Float, fill: Color): Unit #extern;
 
 /** Strokes a line segment from `start` to `finish` with thickness `lineWidth` and color `stroke`. */
-pub Surface.strokeLine := fn(surface: Self, start: Point, finish: Point, lineWidth: Float, stroke: Color): Unit #host;
+pub Surface.strokeLine := fn(surface: Self, start: Point, finish: Point, lineWidth: Float, stroke: Color): Unit #extern;
 
 /** Draws `content` at `at` using logical pixel height `size` and color `fill`. */
-pub Surface.drawText := fn(surface: Self, content: String, at: Point, size: Float, fill: Color): Unit #host;
+pub Surface.drawText := fn(surface: Self, content: String, at: Point, size: Float, fill: Color): Unit #extern;
 
 /** Captures the current surface contents to an image file at `outPath` (backend-encoded PNG). */
-pub Surface.capture := fn(surface: Self, outPath: String): (ok: Bool, error: String) #host;
+pub Surface.capture := fn(surface: Self, outPath: String): (ok: Bool, error: String) #extern;
 
 /** Sets the target frame rate in frames per second (`<= 0.0` releases the cap and runs uncapped; default is `60.0`). */
-pub Surface.setTargetFps := fn(surface: Self, fps: Float): Unit #host;
+pub Surface.setTargetFps := fn(surface: Self, fps: Float): Unit #extern;
 
 /** Sets the target frame time in milliseconds (`<= 0.0` releases the cap and runs uncapped). */
 pub Surface.setFrameTimeMs := fn(surface: Self, ms: Float): Unit {
@@ -129,19 +129,19 @@ pub Surface.uncapFrameRate := fn(surface: Self): Unit {
 };
 
 /** Reads live performance and resource vitals (frame count, frame time, FPS, CPU time, and resident memory bytes). */
-pub Surface.vitals := fn(surface: Self): Vitals #host;
+pub Surface.vitals := fn(surface: Self): Vitals #extern;
 
 /** Plays a short synthesized sine tone (`frequency` Hz, `durationMs` ms, `volume` 1..100) asynchronously on desktop hosts. */
-pub Surface.playTone := fn(surface: Self, frequency: Int, durationMs: Int, volume: Int): Unit #host;
+pub Surface.playTone := fn(surface: Self, frequency: Int, durationMs: Int, volume: Int): Unit #extern;
 
 /** Returns passive window geometry (`x`, `y`, `width`, `height`) and `fullscreen` state for `surface`. */
-pub Surface.bounds := fn(surface: Self): Bounds #host;
+pub Surface.bounds := fn(surface: Self): Bounds #extern;
 
 /** Resizes `surface` and its backing framebuffer to `width x height` logical pixels. */
-pub Surface.resize := fn(surface: Self, width: Int, height: Int): Unit #host;
+pub Surface.resize := fn(surface: Self, width: Int, height: Int): Unit #extern;
 
 /** Enters or exits native fullscreen mode on desktop hosts. */
-pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit #host;
+pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit #extern;
 
 /** Returns the current logical width of `surface` in pixels. */
 pub Surface.width := fn(surface: Self): Int {
@@ -176,49 +176,49 @@ pub Surface.toggleFullscreen := fn(surface: Self): Unit {
 };
 
 /** True while key `key` is currently held down on `surface`. */
-pub Surface.isKeyDown := fn(surface: Self, key: String): Bool #host;
+pub Surface.isKeyDown := fn(surface: Self, key: String): Bool #extern;
 
 /** True only on the frame key `key` transitions from up to down on `surface`. */
-pub Surface.isKeyPressed := fn(surface: Self, key: String): Bool #host;
+pub Surface.isKeyPressed := fn(surface: Self, key: String): Bool #extern;
 
 /** True only on the frame key `key` transitions from down to up on `surface`. */
-pub Surface.isKeyReleased := fn(surface: Self, key: String): Bool #host;
+pub Surface.isKeyReleased := fn(surface: Self, key: String): Bool #extern;
 
 /** True only on the frame the primary pointer button transitions from up to down. */
-pub Surface.isPointerPressed := fn(surface: Self): Bool #host;
+pub Surface.isPointerPressed := fn(surface: Self): Bool #extern;
 
 /** True only on the frame the primary pointer button transitions from down to up. */
-pub Surface.isPointerReleased := fn(surface: Self): Bool #host;
+pub Surface.isPointerReleased := fn(surface: Self): Bool #extern;
 
 /** Vertical scroll wheel delta accumulated since the previous frame. */
-pub Surface.wheelDelta := fn(surface: Self): Float #host;
+pub Surface.wheelDelta := fn(surface: Self): Float #extern;
 
 /** Restricts subsequent drawing calls on `surface` to `area`. */
-pub Surface.setClipRect := fn(surface: Self, area: Rect): Unit #host;
+pub Surface.setClipRect := fn(surface: Self, area: Rect): Unit #extern;
 
 /** Clears the active clipping rectangle so drawing spans the full surface. */
-pub Surface.clearClipRect := fn(surface: Self): Unit #host;
+pub Surface.clearClipRect := fn(surface: Self): Unit #extern;
 
 /** Fills the solid triangle `(a, b, c)` on `surface` with color `fill`. */
-pub Surface.fillTriangle := fn(surface: Self, a: Point, b: Point, c: Point, fill: Color): Unit #host;
+pub Surface.fillTriangle := fn(surface: Self, a: Point, b: Point, c: Point, fill: Color): Unit #extern;
 
 /** Allocates a transparent `width x height` offscreen RGBA texture. */
-pub Texture.create := fn(width: Int, height: Int): Self #host;
+pub Texture.create := fn(width: Int, height: Int): Self #extern;
 
 /** Writes color `fill` directly to pixel `(x, y)` inside offscreen texture `tex`. */
-pub Texture.setPixel := fn(tex: Self, x: Int, y: Int, fill: Color): Unit #host;
+pub Texture.setPixel := fn(tex: Self, x: Int, y: Int, fill: Color): Unit #extern;
 
 /** Alpha-blends offscreen texture `tex` onto `surface` at top-left `at`. */
-pub Surface.blit := fn(surface: Self, tex: Texture, at: Point): Unit #host;
+pub Surface.blit := fn(surface: Self, tex: Texture, at: Point): Unit #extern;
 
 /** Alpha-blends offscreen texture `tex` scaled to `dest` on `surface`. */
-pub Surface.blitScaled := fn(surface: Self, tex: Texture, dest: Rect): Unit #host;
+pub Surface.blitScaled := fn(surface: Self, tex: Texture, dest: Rect): Unit #extern;
 
 /** Releases offscreen texture `tex` and recycles its handle slot. */
-pub Texture.destroy := fn(tex: Self): Unit #host;
+pub Texture.destroy := fn(tex: Self): Unit #extern;
 
 /** Captures a checkpoint for per-frame scratch strings (O(1) no-op on GC targets, slab rewind on C11). */
-pub scratchMark := fn(): Int #host;
+pub scratchMark := fn(): Int #extern;
 
 /** Reclaims frame-scratch strings allocated after `mark` (O(1) no-op on GC targets, frees transient C11 slabs). */
-pub scratchRewind := fn(mark: Int): Unit #host;
+pub scratchRewind := fn(mark: Int): Unit #extern;

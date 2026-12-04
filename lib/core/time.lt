@@ -5,16 +5,16 @@
 { String } := import "type/string";
 
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
-pub monotonicNs := fn(): Int #host;
+pub monotonicNs := fn(): Int #extern;
 
 /** Returns wall-clock nanoseconds since the Unix epoch. */
-pub epochNs := fn(): Int #host;
+pub epochNs := fn(): Int #extern;
 
 /** Blocks execution synchronously for at least `ms` milliseconds when `ms > 0`. */
-pub sleepMs := fn(ms: Int): Unit #host;
+pub sleepMs := fn(ms: Int): Unit #extern;
 
 /** Returns the current local calendar date formatted as `YYYY-MM-DD`. */
-pub localDate := fn(): String #host;
+pub localDate := fn(): String #extern;
 
 /** Returns wall-clock milliseconds since the Unix epoch. */
 pub epochMs := fn(): Int {

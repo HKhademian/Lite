@@ -7,40 +7,40 @@
 { Index, IndexMut, Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided hash map container `Map<K, V>` preserving insertion order. */
-pub Map := distinct<K: Type, V: Type> #host;
+pub Map := distinct<K: Type, V: Type> #intrinsic;
 
 /** Inserts or updates `key` with `value` in O(1). */
-pub Map<K, V>.set := fn(entries: mut Self, key: K, value: V): Unit #host;
+pub Map<K, V>.set := fn(entries: mut Self, key: K, value: V): Unit #intrinsic;
 
 /** Returns `(found = true, value = v)` when present, or `(found = false, value = zero(V))` in O(1). */
-pub Map<K, V>.get := fn(entries: Self, key: K): (found: Bool, value: V) #host;
+pub Map<K, V>.get := fn(entries: Self, key: K): (found: Bool, value: V) #intrinsic;
 
 /** Returns the stored value for `key` or `fallback` when absent in O(1). */
-pub Map<K, V>.getOr := fn(entries: Self, key: K, fallback: V): V #host;
+pub Map<K, V>.getOr := fn(entries: Self, key: K, fallback: V): V #intrinsic;
 
 /** True when `entries` contains `key` in O(1). */
-pub Map<K, V>.has := fn(entries: Self, key: K): Bool #host;
+pub Map<K, V>.has := fn(entries: Self, key: K): Bool #intrinsic;
 
 /** Removes `key` and returns true when it was present in O(1). */
-pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool #host;
+pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool #intrinsic;
 
 /** Returns the number of entries in `entries` in O(1). */
-pub Map<K, V>.size := fn(entries: Self): Int #host;
+pub Map<K, V>.size := fn(entries: Self): Int #intrinsic;
 
 /** Removes all entries from `entries` in O(1). */
-pub Map<K, V>.clear := fn(entries: mut Self): Unit #host;
+pub Map<K, V>.clear := fn(entries: mut Self): Unit #intrinsic;
 
 /** Returns all keys in insertion order in O(n). */
-pub Map<K, V>.keys := fn(entries: Self): List<K> #host;
+pub Map<K, V>.keys := fn(entries: Self): List<K> #intrinsic;
 
 /** Returns all values in insertion order in O(n). */
-pub Map<K, V>.values := fn(entries: Self): List<V> #host;
+pub Map<K, V>.values := fn(entries: Self): List<V> #intrinsic;
 
 /** Returns the value for `key`, faulting when absent. */
-pub Map<K, V>.$getIndex := fn(entries: Self, key: K): V #host;
+pub Map<K, V>.$getIndex := fn(entries: Self, key: K): V #intrinsic;
 
 /** Inserts or updates `key` with `value` via `entries[key] = value`. */
-pub Map<K, V>.$setIndex := fn(entries: mut Self, key: K, value: V): Unit #host;
+pub Map<K, V>.$setIndex := fn(entries: mut Self, key: K, value: V): Unit #intrinsic;
 
 /** True when `entries` contains zero entries. */
 pub Map<K, V>.isEmpty := fn(entries: Self): Bool {
@@ -48,13 +48,13 @@ pub Map<K, V>.isEmpty := fn(entries: Self): Bool {
 };
 
 /** Built-in keyed read conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as Index<K, V> #host;
+pub impl<K: Type, V: Type> Map<K, V> as Index<K, V> #intrinsic;
 
 /** Built-in keyed write conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as IndexMut<K, V> #host;
+pub impl<K: Type, V: Type> Map<K, V> as IndexMut<K, V> #intrinsic;
 
 /** Value-duplication conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as Cloneable #host;
+pub impl<K: Type, V: Type> Map<K, V> as Cloneable #intrinsic;
 
 /** Default empty-map conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as Defaultable #host;
+pub impl<K: Type, V: Type> Map<K, V> as Defaultable #intrinsic;

@@ -2159,6 +2159,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     d := m.decls[declId];
     loc := tokLoc(m, d.tokenId);
 
+    if declHasAttr(m, d, "host") {
+        setError(mut sess, modPath, loc.line, loc.column, "#host has been retired; use #intrinsic (stdlib) or #extern (host bindings)");
+        return TY_ERROR;
+    }
+
     if declHasAttr(m, d, "intrinsic") {
         if declHasAttr(m, d, "protected") {
             if not isTrustedStdlibCaller(sess, modPath) {
