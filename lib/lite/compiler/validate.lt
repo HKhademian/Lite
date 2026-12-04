@@ -267,6 +267,25 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         fi += 1;
     }
 
+    /* Step C3.5: Coroutine frame structural invariants (`$state` field 0 & registered `Drop` impl) */
+    var cti := 0;
+    loop cti < m.types.length() and errors.length() < MAX_VALIDATION_ERRORS {
+        td := m.types[cti];
+        if td.kind == .Record and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
+            if td.fieldCount < 1 or m.fields[td.fieldStart].name =!= "$state" {
+                addError(mut errors, "coro frame " + td.name + ": missing $state field at index 0");
+            }
+            if not td.hasDrop {
+                addError(mut errors, "coro frame " + td.name + ": missing hasDrop flag");
+            }
+            dropNm := td.name + "$Drop.drop";
+            if not m.fnIdxByName.has(dropNm) {
+                addError(mut errors, "coro frame " + td.name + ": missing synthesized Drop function " + dropNm);
+            }
+        }
+        cti += 1;
+    }
+
     LmirValidationResult {
         ok = errors.length() == 0,
         errors = errors

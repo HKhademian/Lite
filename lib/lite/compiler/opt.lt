@@ -859,6 +859,78 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     false
 };
 
+/** Step C3.5: Bottom-up fixed-point `[no-suspend]` propagation (mirror of `propagateNoPanicFixedPoint`).
+    Marks every function with zero reachable suspension points as `noSuspend = true`. */
+exprMaySuspend := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 64 { return false; }
+    e := m.exprs[exprId];
+    if e.kind == .DirectCall and e.strVal =!= "" and m.fnIdxByName.has(e.strVal) {
+        if not m.fns[m.fnIdxByName[e.strVal]].noSuspend { return true; }
+    }
+    if e.lhsId >= 0 and self(m, e.lhsId, depth + 1) { return true; }
+    if e.rhsId >= 0 and self(m, e.rhsId, depth + 1) { return true; }
+    if e.argCount > 0 {
+        var ai := 0;
+        loop ai < e.argCount {
+            if self(m, m.childIds[e.argStart + ai], depth + 1) { return true; }
+            ai += 1;
+        }
+    }
+    false
+};
+
+blockMaySuspend := fn(m: lmir.LmirModule, blockId: Int, depth: Int): Bool {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return false; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.exprId >= 0 and exprMaySuspend(m, s.exprId, 0) { return true; }
+        if s.condId >= 0 and exprMaySuspend(m, s.condId, 0) { return true; }
+        if s.targetId >= 0 and exprMaySuspend(m, s.targetId, 0) { return true; }
+        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+        si += 1;
+    }
+    false
+};
+
+propagateNoSuspendFixedPoint := fn(m: mut lmir.LmirModule): Unit {
+    /* Seed: every non-resumable function (not a multi-state `Coro*.resume`) starts optimistically `noSuspend = true`. */
+    var fi0 := 0;
+    loop fi0 < m.fns.length() {
+        f0 := m.fns[fi0];
+        isSuspendingResume := (f0.name.startsWith("CoroFrame$") or f0.name.startsWith("CoroBlock$")) and f0.name.endsWith(".resume") and not f0.noSuspend;
+        if not isSuspendingResume and not f0.noSuspend {
+            var mut u0 := m.fns[fi0];
+            u0.noSuspend = true;
+            mut m.fns.setAt(fi0, u0);
+        }
+        fi0 += 1;
+    }
+    var iter := 0;
+    maxIter := m.fns.length() + 4;
+    loop iter < maxIter {
+        var changed := false;
+        var fi := 0;
+        loop fi < m.fns.length() {
+            f := m.fns[fi];
+            if f.noSuspend and not f.isExtern and f.bodyBlockId >= 0 {
+                if blockMaySuspend(m, f.bodyBlockId, 0) {
+                    var mut upd := m.fns[fi];
+                    upd.noSuspend = false;
+                    mut m.fns.setAt(fi, upd);
+                    changed = true;
+                }
+            }
+            fi += 1;
+        }
+        if not changed { break; }
+        iter += 1;
+    }
+};
+
 /** Step 2.3.2: Bottom-up fixed-point `no-panic` propagation across all nested control-flow blocks. */
 propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
     var iter := 0;
@@ -1538,8 +1610,9 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 2b. Constant-condition branch folding, empty-block cleanup, and dead devirt temp DCE (Step 2.4.2) */
     foldConstBranchesAndDeadTemps(mut m);
 
-    /* 2c. True recursive fixed-point `noPanic` call-graph propagation (Step 2.3.2) */
+    /* 2c. True recursive fixed-point `noPanic` and `[no-suspend]` call-graph propagation */
     propagateNoPanicFixedPoint(mut m);
+    propagateNoSuspendFixedPoint(mut m);
 
     /* 3. Block-level passes: Generalized last-use Copy+Drop -> Move elision, No-panic UnwindCheck removal, and DCE (Step 2.3) */
     var bi := 0;

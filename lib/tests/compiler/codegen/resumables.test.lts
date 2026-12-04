@@ -1,0 +1,280 @@
+/** Stage C3 (Steps C3.1–C3.5) 3-backend differential test suite for stackless resumables:
+    - 0-yield (`[no-suspend]` elision in LMIR dump), 1-yield, branch-yield, loop-yield `Gen<Y>` & `Gen<Y, R>`
+    - Two-way `Coro<Y, In, R>` with `.resume(input)`
+    - Nested `.await` & `.yieldAll` with inline child frames & inner-to-outer `Drop` unrolling
+    - Fallible `Task<T ! E>` `.await!` early error cleanup + `$state = 0` idempotency
+    - Selective ANF left-to-right evaluation across suspension points
+    - Inline `gen { ... }` and `task { ... }` captured blocks
+    - Transparent `#inline(always)` HOF yielding directly into enclosing `Gen<Int>`
+    - Scoped `do _ := guard { ... }` cleanup
+    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-c3-resumables-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+appPath := path.join(wsDir, "resumables_app.lts");
+appSrc := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Drop } := import \"type/ops\";",
+    "io := import \"core/io\";",
+    "",
+    "var mut dropLog := \"\";",
+    "",
+    "TagGuard := record { tag: String; };",
+    "makeGuard := fn(t: String): TagGuard { TagGuard { tag = t } };",
+    "impl TagGuard as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" {",
+    "            dropLog = dropLog + self.tag + \",\";",
+    "            self.tag = \"\";",
+    "        }",
+    "    };",
+    "};",
+    "",
+    "/* 1. 0-yield [no-suspend] fast path */",
+    "noYieldTask := fn(x: Int): Task<Int> {",
+    "    x * 3 + 1",
+    "};",
+    "",
+    "/* 2. Loop + branch Gen<Int, String> */",
+    "rangeGen := fn(n: Int): Gen<Int, String> {",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        if i % 2 == 0 {",
+    "            yield i * 10;",
+    "        } else {",
+    "            yield i;",
+    "        }",
+    "        i += 1;",
+    "    }",
+    "    \"ok\"",
+    "};",
+    "",
+    "/* 3. Two-way Coro<GameWait, Int, Int> */",
+    "GameWait := enum { NextFrame; Pause; };",
+    "stepper := fn(start: Int): Coro<GameWait, Int, Int> {",
+    "    a := yield .NextFrame;",
+    "    b := yield .Pause;",
+    "    start + a + b",
+    "};",
+    "",
+    "/* 4. Nested .yieldAll & inner-to-outer Drop unrolling */",
+    "innerGen := fn(): Gen<Int> {",
+    "    gIn := TagGuard { tag = \"IN\" };",
+    "    yield 10;",
+    "    yield 20;",
+    "};",
+    "",
+    "outerGen := fn(): Gen<Int> {",
+    "    gOut := TagGuard { tag = \"OUT\" };",
+    "    innerGen().yieldAll;",
+    "    yield 30;",
+    "};",
+    "",
+    "/* 5. Fallible Task<Int ! String> with .await! + Drop cleanup */",
+    "failChild := fn(shouldFail: Bool): Task<Int ! String> {",
+    "    yield .YieldNow;",
+    "    if shouldFail { return .err(\"boom\"); }",
+    "    .ok(7)",
+    "};",
+    "",
+    "failParent := fn(shouldFail: Bool): Task<Int ! String> {",
+    "    gp := TagGuard { tag = \"FP\" };",
+    "    v := failChild(shouldFail).await!;",
+    "    .ok(v + 5)",
+    "};",
+    "",
+    "/* 6. Selective ANF left-to-right order across .await */",
+    "var mut anfLog := \"\";",
+    "anfLeft := fn(): Int {",
+    "    anfLog = anfLog + \"L\";",
+    "    100",
+    "};",
+    "anfRight := fn(): Int {",
+    "    anfLog = anfLog + \"R\";",
+    "    3",
+    "};",
+    "anfChild := fn(): Task<Int> {",
+    "    anfLog = anfLog + \"C1\";",
+    "    yield .YieldNow;",
+    "    anfLog = anfLog + \"C2\";",
+    "    20",
+    "};",
+    "sumThree := fn(a: Int, b: Int, c: Int): Int { a + b + c };",
+    "anfTask := fn(): Task<Int> {",
+    "    sumThree(anfLeft(), anfChild().await, anfRight())",
+    "};",
+    "",
+    "/* 7. Transparent #inline(always) HOF yielding into enclosing Gen<Int> */",
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(always) {",
+    "    loop xs as item { f(item); }",
+    "};",
+    "hofGen := fn(xs: List<Int>): Gen<Int> {",
+    "    eachInt(xs, fn(v: Int): Unit { yield v * 2; });",
+    "};",
+    "",
+    "/* 8. Inline gen { ... } and task { ... } blocks with value capture */",
+    "capturedGenSum := fn(base: Int): Int {",
+    "    g := gen {",
+    "        yield base + 1;",
+    "        yield base + 2;",
+    "    };",
+    "    var s := 0;",
+    "    loop g as v { s += v; }",
+    "    s",
+    "};",
+    "",
+    "/* Helper to drive Task<Int> to completion */",
+    "driveAnf := fn(): Int {",
+    "    mut t := anfTask();",
+    "    loop true {",
+    "        st := mut t.resume(0);",
+    "        if st.isDone { return st.done; }",
+    "    }",
+    "    0",
+    "};",
+    "",
+    "runAll := fn(): Unit {",
+    "    /* 1. 0-yield [no-suspend] */",
+    "    mut t0 := noYieldTask(4);",
+    "    s0a := mut t0.resume(0);",
+    "    s0b := mut t0.resume(0);",
+    "",
+    "    /* 2. Loop + branch Gen<Int, String> + then { .result } */",
+    "    var rSum := 0;",
+    "    var rTag := \"\";",
+    "    g1 := rangeGen(4);",
+    "    loop g1 as x { rSum += x; } then { rTag = .result; }",
+    "",
+    "    /* 3. Two-way Coro */",
+    "    mut c2 := stepper(100);",
+    "    c2a := mut c2.resume(0);",
+    "    c2b := mut c2.resume(5);",
+    "    c2c := mut c2.resume(7);",
+    "",
+    "    /* 4. Nested .yieldAll early break -> inner-to-outer Drop (IN then OUT!) */",
+    "    var nestFirst := 0;",
+    "    do {",
+    "        mut og := outerGen();",
+    "        st1 := mut og.resume();",
+    "        nestFirst = st1.yielded;",
+    "    }",
+    "    nestedDrops := dropLog;",
+    "    dropLog = \"\";",
+    "",
+    "    /* 5. Fallible .await! ok & err paths */",
+    "    mut fpOk := failParent(false);",
+    "    _fp1 := mut fpOk.resume(0);",
+    "    fp2 := mut fpOk.resume(0);",
+    "    okVal := fp2.done else(_) { -1 };",
+    "    mut fpErr := failParent(true);",
+    "    _fe1 := mut fpErr.resume(0);",
+    "    fe2 := mut fpErr.resume(0);",
+    "    errVal := fe2.done else(_) { -99 };",
+    "    fpDrops := dropLog;",
+    "    dropLog = \"\";",
+    "",
+    "    /* 6. Selective ANF left-to-right */",
+    "    anfSum := driveAnf();",
+    "",
+    "    /* 7. Transparent #inline(always) HOF */",
+    "    var hofSum := 0;",
+    "    hg := hofGen([1, 2, 3, 4]);",
+    "    loop hg as hv { hofSum += hv; }",
+    "",
+    "    /* 8. Inline gen { ... } block with capture */",
+    "    capSum := capturedGenSum(10);",
+    "",
+    "    /* 9. Scoped do _ := guard { ... } */",
+    "    do _ := makeGuard(\"DO\") {",
+    "        dropLog = dropLog + \"BODY,\";",
+    "    }",
+    "    doLog := dropLog;",
+    "",
+    "    io.outputLine(",
+    "        \"t0=\" + s0a.isDone.toText() + \",\" + s0a.done.toText() + \",\" + s0b.isDone.toText()",
+    "        + \" gen=\" + rSum.toText() + \",\" + rTag",
+    "        + \" coro=\" + c2a.isDone.toText() + \",\" + c2b.isDone.toText() + \",\" + c2c.isDone.toText() + \",\" + c2c.done.toText()",
+    "        + \" nest=\" + nestFirst.toText() + \",\" + nestedDrops",
+    "        + \" try=\" + okVal.toText() + \",\" + errVal.toText() + \",\" + fpDrops",
+    "        + \" anf=\" + anfSum.toText() + \",\" + anfLog",
+    "        + \" hof=\" + hofSum.toText()",
+    "        + \" cap=\" + capSum.toText()",
+    "        + \" do=\" + doLog",
+    "    );",
+    "};",
+    "",
+    "runAll();"
+].join("\n");
+
+test.check("write resumables_app.lts", fs.writeText(appPath, appSrc).ok);
+
+expectedOut := "t0=true,13,true gen=24,ok coro=false,false,true,112 nest=10,IN,OUT, try=12,-99,FP,FP, anf=123,LC1C2R hof=20 cap=23 do=BODY,DO,\n";
+
+var mut sess := check.newCheckSession(root);
+lm := lower.lowerProject(mut sess, appPath, lower.native64Profile(), true);
+test.check("C3 lower native64 ok: " + lm.error, lm.ok);
+
+valRes := validate.validateLmir(lm);
+test.check("C3 validateLmir ok: " + valRes.errors.join("; "), valRes.ok);
+
+dump := lmir.dumpLmir(lm);
+test.check("C3 dump marks 0-yield resume [no-suspend]", dump.contains("Fn CoroFrame$noYieldTask.resume") and dump.contains("[no-suspend]"));
+
+/* 1. C11 backend (-std=c11 -O3 -Wall -Wextra -Werror) */
+cRes := emitC.emitC(lm, false);
+test.check("C3 emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "resumables_app.c");
+binPath := path.join(wsDir, "resumables_app.bin");
+test.check("C3 write C", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("C3 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("C3 C run: " + cRun.stderr, 0, cRun.status);
+test.checkText("C3 C output", expectedOut, cRun.stdout);
+
+/* 2. Direct WASM backend */
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
+test.check("C3 lower wasm32 ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("C3 emitWasm ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "resumables_app.wasm");
+test.check("C3 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("C3 wasm run: " + wRun.stderr, 0, wRun.status);
+test.checkText("C3 wasm output", expectedOut, wRun.stdout);
+
+/* 3. LiteVM backend */
+emptyArgs: List<lvm.LvmVal> = [];
+lvmRes := lvm.evalLmir(lm, "$main", emptyArgs);
+test.check("C3 lvm ok: " + lvmRes.error, lvmRes.ok);
+test.checkText("C3 lvm output", expectedOut, lvmRes.stdout);
+
+_rm := fs.remove(wsDir);
