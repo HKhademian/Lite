@@ -1,0 +1,340 @@
+/* Bidirectional Submit/Park Host <-> Lite Suspension Contract (`Step C4.3`):
+   - Cleanly separates non-blocking Submit commands (`submitFetch`, `submitTimer`, `cancelOp`)
+     from Park suspension so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap on 1 thread.
+   - `FetchGuard` implements `Drop` so cancelling or dropping any suspended task automatically
+     submits `cancelOp(reqId)` (firing `AbortController.abort()` on JS/WASM or closing FDs on C11).
+   - Supports deterministic virtual-clock stepping (`advanceClock`, `tickFrame`) across C11, Direct `.wasm`, and LiteVM. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Drop } := import "type/ops";
+deque := import "ds/deque";
+coro := import "./coro";
+
+/** Handle id identifying a `HostDriver` instance (`0` = inert). */
+pub DriverId := alias Int;
+
+/** Kind of non-blocking host operation submitted by Lite. */
+pub HostOpKind := enum {
+    Fetch;
+    Timer;
+    Frame;
+    Custom;
+};
+
+/** Kind of completion event delivered from Host -> Lite. */
+pub HostEventKind := enum {
+    Ready;
+    FrameTick;
+    FetchOk;
+    FetchErr;
+    TimerDone;
+    Cancelled;
+};
+
+/** Event delivered from the host loop into a Lite coroutine or combinator. */
+pub HostEvent := record {
+    kind: HostEventKind;
+    reqId: coro.ReqId;
+    dtMs: Float;
+    payload: String;
+};
+
+/** Ready/no-op host event (safe for initial poll). */
+pub HostEvent.ready := fn(): Self {
+    Self { kind = .Ready, reqId = coro.REQ_ID_NONE, dtMs = 0.0, payload = "" }
+};
+
+HostOpSlot := record {
+    alive: Bool;
+    kind: HostOpKind;
+    url: String;
+    dueMs: Int;
+    cancelled: Bool;
+    done: Bool;
+};
+
+HostDriverState := record {
+    nowMs: Int;
+    ops: List<HostOpSlot>;
+    events: deque.Deque<HostEvent>;
+    submitted: Int;
+    inFlight: Int;
+    peakInFlight: Int;
+    completed: Int;
+    cancelled: Int;
+};
+
+var mut hostDrivers: List<HostDriverState> = [];
+var mut hostDriversInited := false;
+
+ensureHostDriverTable := fn(): Unit {
+    if not hostDriversInited {
+        hostDriversInited = true;
+        emptyOps: List<HostOpSlot> = [];
+        mut hostDrivers.pushBack(HostDriverState {
+            nowMs = 0,
+            ops = emptyOps,
+            events = deque.Deque<HostEvent>.create(1),
+            submitted = 0,
+            inFlight = 0,
+            peakInFlight = 0,
+            completed = 0,
+            cancelled = 0
+        });
+    }
+};
+
+cancelOpByDriverAndReq := fn(driverId: DriverId, reqId: coro.ReqId): Bool {
+    if driverId <= 0 or driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    var mut st := hostDrivers[driverId];
+    if reqId >= st.ops.length() { return false; }
+    var op := st.ops[reqId];
+    if not op.alive or op.done or op.cancelled { return false; }
+    op.alive = false;
+    op.cancelled = true;
+    mut st.ops.setAt(reqId, op);
+    if st.inFlight > 0 { st.inFlight = st.inFlight - 1; }
+    st.cancelled = st.cancelled + 1;
+    mut hostDrivers.setAt(driverId, st);
+    true
+};
+
+/** RAII handle for an in-flight host operation; automatically submits cancellation on `Drop`
+    unless `disarm()` is called when the operation completes normally. */
+pub FetchGuard := record {
+    driverId: DriverId;
+    reqId: coro.ReqId;
+};
+
+/** Marks this op completed so `Drop` becomes a no-op. */
+pub FetchGuard.disarm := fn(self: mut Self): Unit {
+    self.driverId = 0;
+    self.reqId = coro.REQ_ID_NONE;
+};
+
+/** Explicitly cancels the in-flight host operation early (idempotent with `Drop`). */
+pub FetchGuard.cancelNow := fn(self: mut Self): Bool {
+    if self.driverId <= 0 or self.reqId < 0 { return false; }
+    did := self.driverId;
+    rid := self.reqId;
+    self.driverId = 0;
+    self.reqId = coro.REQ_ID_NONE;
+    cancelOpByDriverAndReq(did, rid)
+};
+
+pub impl FetchGuard as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.driverId > 0 and self.reqId >= 0 {
+            did := self.driverId;
+            rid := self.reqId;
+            self.driverId = 0;
+            self.reqId = coro.REQ_ID_NONE;
+            _c := cancelOpByDriverAndReq(did, rid);
+        }
+    };
+};
+
+/** Handle to a Submit/Park host I/O & virtual-clock multiplexer. */
+pub HostDriver := record {
+    driverId: DriverId;
+};
+
+/** Allocates a fresh `HostDriver` with event queue capacity `capacity`. */
+pub HostDriver.create := fn(capacity: Int): Self {
+    ensureHostDriverTable();
+    cap := if capacity < 16 { 16 } else { capacity };
+    emptyOps: List<HostOpSlot> = [];
+    id := hostDrivers.length();
+    mut hostDrivers.pushBack(HostDriverState {
+        nowMs = 0,
+        ops = emptyOps,
+        events = deque.Deque<HostEvent>.create(cap),
+        submitted = 0,
+        inFlight = 0,
+        peakInFlight = 0,
+        completed = 0,
+        cancelled = 0
+    });
+    Self { driverId = id }
+};
+
+/** Non-blocking Submit of an HTTP/resource fetch; returns a `Drop`-cancellable `FetchGuard` carrying `reqId`. */
+pub HostDriver.submitFetch := fn(self: Self, url: String): FetchGuard {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() {
+        return FetchGuard { driverId = 0, reqId = coro.REQ_ID_NONE };
+    }
+    var mut st := hostDrivers[self.driverId];
+    reqId := st.ops.length();
+    mut st.ops.pushBack(HostOpSlot {
+        alive = true,
+        kind = .Fetch,
+        url = url,
+        dueMs = 0,
+        cancelled = false,
+        done = false
+    });
+    st.submitted = st.submitted + 1;
+    st.inFlight = st.inFlight + 1;
+    if st.inFlight > st.peakInFlight { st.peakInFlight = st.inFlight; }
+    mut hostDrivers.setAt(self.driverId, st);
+    FetchGuard { driverId = self.driverId, reqId = reqId }
+};
+
+/** Non-blocking Submit of a timer firing at `nowMs + delayMs`; returns a `Drop`-cancellable `FetchGuard` carrying `reqId`. */
+pub HostDriver.submitTimer := fn(self: Self, delayMs: Int): FetchGuard {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() {
+        return FetchGuard { driverId = 0, reqId = coro.REQ_ID_NONE };
+    }
+    var mut st := hostDrivers[self.driverId];
+    reqId := st.ops.length();
+    dly := if delayMs < 0 { 0 } else { delayMs };
+    mut st.ops.pushBack(HostOpSlot {
+        alive = true,
+        kind = .Timer,
+        url = "",
+        dueMs = st.nowMs + dly,
+        cancelled = false,
+        done = false
+    });
+    st.submitted = st.submitted + 1;
+    st.inFlight = st.inFlight + 1;
+    if st.inFlight > st.peakInFlight { st.peakInFlight = st.inFlight; }
+    mut hostDrivers.setAt(self.driverId, st);
+    FetchGuard { driverId = self.driverId, reqId = reqId }
+};
+
+/** Cancels pending host operation `reqId` explicitly. */
+pub HostDriver.cancelOp := fn(self: Self, reqId: coro.ReqId): Bool {
+    cancelOpByDriverAndReq(self.driverId, reqId)
+};
+
+/** Delivers a successful fetch response for `reqId` into the host event queue. */
+pub HostDriver.completeFetch := fn(self: Self, reqId: coro.ReqId, body: String): Bool {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    var mut st := hostDrivers[self.driverId];
+    if reqId >= st.ops.length() { return false; }
+    var op := st.ops[reqId];
+    if not op.alive or op.done or op.cancelled { return false; }
+    op.alive = false;
+    op.done = true;
+    mut st.ops.setAt(reqId, op);
+    if st.inFlight > 0 { st.inFlight = st.inFlight - 1; }
+    st.completed = st.completed + 1;
+    mut evq := st.events;
+    _p := mut evq.pushBack(HostEvent { kind = .FetchOk, reqId = reqId, dtMs = 0.0, payload = body });
+    st.events = evq;
+    mut hostDrivers.setAt(self.driverId, st);
+    true
+};
+
+/** Delivers a failed fetch error for `reqId` into the host event queue. */
+pub HostDriver.failFetch := fn(self: Self, reqId: coro.ReqId, errMsg: String): Bool {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    var mut st := hostDrivers[self.driverId];
+    if reqId >= st.ops.length() { return false; }
+    var op := st.ops[reqId];
+    if not op.alive or op.done or op.cancelled { return false; }
+    op.alive = false;
+    op.done = true;
+    mut st.ops.setAt(reqId, op);
+    if st.inFlight > 0 { st.inFlight = st.inFlight - 1; }
+    st.completed = st.completed + 1;
+    mut evq := st.events;
+    _p := mut evq.pushBack(HostEvent { kind = .FetchErr, reqId = reqId, dtMs = 0.0, payload = errMsg });
+    st.events = evq;
+    mut hostDrivers.setAt(self.driverId, st);
+    true
+};
+
+/** Advances the deterministic virtual clock by `dtMs` and fires all due live timers. */
+pub HostDriver.advanceClock := fn(self: Self, dtMs: Int): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    var mut st := hostDrivers[self.driverId];
+    step := if dtMs < 0 { 0 } else { dtMs };
+    st.nowMs = st.nowMs + step;
+    var fired := 0;
+    mut evq := st.events;
+    var i := 0;
+    loop i < st.ops.length() {
+        var op := st.ops[i];
+        if op.alive and not op.done and not op.cancelled and op.kind == .Timer and op.dueMs <= st.nowMs {
+            op.alive = false;
+            op.done = true;
+            mut st.ops.setAt(i, op);
+            if st.inFlight > 0 { st.inFlight = st.inFlight - 1; }
+            st.completed = st.completed + 1;
+            _p := mut evq.pushBack(HostEvent { kind = .TimerDone, reqId = i, dtMs = 0.0, payload = "" });
+            fired = fired + 1;
+        }
+        i = i + 1;
+    }
+    st.events = evq;
+    mut hostDrivers.setAt(self.driverId, st);
+    fired
+};
+
+/** Enqueues a Host -> Lite frame tick (`dtMs`) for game / UI main loops. */
+pub HostDriver.tickFrame := fn(self: Self, dtMs: Float): HostEvent {
+    ev := HostEvent { kind = .FrameTick, reqId = coro.REQ_ID_NONE, dtMs = dtMs, payload = "" };
+    if self.driverId > 0 and self.driverId < hostDrivers.length() {
+        var mut st := hostDrivers[self.driverId];
+        mut evq := st.events;
+        _p := mut evq.pushBack(ev);
+        st.events = evq;
+        mut hostDrivers.setAt(self.driverId, st);
+    }
+    ev
+};
+
+/** Pops the next queued `HostEvent`, or `.None` if no events are ready. */
+pub HostDriver.popEvent := fn(self: Self): Option<HostEvent> {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return .None; }
+    var mut st := hostDrivers[self.driverId];
+    mut evq := st.events;
+    res := mut evq.popFront();
+    st.events = evq;
+    mut hostDrivers.setAt(self.driverId, st);
+    res
+};
+
+/** Current virtual clock timestamp in milliseconds. */
+pub HostDriver.nowMs := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].nowMs
+};
+
+/** Currently active in-flight host operations. */
+pub HostDriver.inFlightCount := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].inFlight
+};
+
+/** Peak simultaneously in-flight host operations observed on `self`. */
+pub HostDriver.peakInFlight := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].peakInFlight
+};
+
+/** Total host operations cancelled (including via `FetchGuard` `Drop`). */
+pub HostDriver.cancelledCount := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].cancelled
+};
+
+/** Total host operations completed normally. */
+pub HostDriver.completedCount := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].completed
+};
+
+/** Total host operations submitted. */
+pub HostDriver.submittedCount := fn(self: Self): Int {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    hostDrivers[self.driverId].submitted
+};

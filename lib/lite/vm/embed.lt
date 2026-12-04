@@ -32,6 +32,7 @@ var mut gBreakpoints: List<Set<Int>> = [];
 var mut gAlive: List<Bool> = [];
 var mut gOutStrBytes: List<Int> = [];
 var mut gStdoutBytes: List<Int> = [];
+var mut gVirtualClockMs: Int = 0;
 
 setError := fn(msg: String): Unit {
     gLastError = msg.utf8Encode();
@@ -415,4 +416,19 @@ pub vmStdoutPrepare := fn(vmId: Int): Int #export("lite_vm_stdout_len") {
 pub vmStdoutByte := fn(idx: Int): Int #export("lite_vm_stdout_byte") {
     if idx < 0 or idx >= gStdoutBytes.length() { return 0; }
     gStdoutBytes[idx]
+};
+
+/* ---- Deterministic Virtual Clock Helpers (Step C4.3) ---- */
+
+pub vmClockReset := fn(): Unit #export("lite_vm_clock_reset") {
+    gVirtualClockMs = 0;
+};
+
+pub vmClockAdvanceMs := fn(deltaMs: Int): Int #export("lite_vm_clock_advance_ms") {
+    if deltaMs > 0 { gVirtualClockMs = gVirtualClockMs + deltaMs; }
+    gVirtualClockMs
+};
+
+pub vmClockNowMs := fn(): Int #export("lite_vm_clock_now_ms") {
+    gVirtualClockMs
 };

@@ -1431,4 +1431,50 @@ export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'
   };
   return { exitCode, stdout: concat(outChunks), stderr: concat(errChunks), files: fileMap };
 }
+
+/** Step C4.3: Multiplexed Submit/Park JS/WASM host trampoline (\`Promise.race\` + \`AbortController\`).
+    Zero Asyncify, zero main-thread blocking: Lite submits non-blocking fetches/timers via \`hostStartFetch\` /
+    \`hostStartTimer\` and parks; JS races all in-flight Promises and resumes Lite with the winning \`reqId\`. */
+export async function runMultiplexedHostLoop(driver, opts = {}) {
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const maxTurns = opts.maxTurns || 10000;
+  const pending = new Map();
+  let abortedCount = 0;
+
+  const hostBridge = {
+    submitFetch(reqId, url) {
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const p = Promise.resolve().then(() => fetchImpl(url, ac ? { signal: ac.signal } : undefined))
+        .then(async (resp) => ({ reqId, ok: true, payload: typeof resp === 'string' ? resp : await resp.text() }))
+        .catch((err) => ({ reqId, ok: false, payload: String(err) }));
+      pending.set(reqId, { kind: 'fetch', promise: p, abort: () => { if (ac) ac.abort(); abortedCount += 1; } });
+    },
+    submitTimer(reqId, ms) {
+      let tid = null;
+      const p = new Promise((resolve) => {
+        tid = setTimeout(() => resolve({ reqId, ok: true, payload: '' }), Math.max(0, ms | 0));
+      });
+      pending.set(reqId, { kind: 'timer', promise: p, abort: () => { if (tid !== null) clearTimeout(tid); abortedCount += 1; } });
+    },
+    cancelOp(reqId) {
+      const entry = pending.get(reqId);
+      if (!entry) return false;
+      pending.delete(reqId);
+      entry.abort();
+      return true;
+    },
+  };
+
+  let step = driver.start(hostBridge);
+  let turns = 0;
+  while (step && !step.done && turns < maxTurns) {
+    if (pending.size === 0) break;
+    const winner = await Promise.race(Array.from(pending.values()).map((e) => e.promise));
+    pending.delete(winner.reqId);
+    step = driver.resume(winner, hostBridge);
+    turns += 1;
+  }
+  for (const [rid] of Array.from(pending.entries())) hostBridge.cancelOp(rid);
+  return { done: Boolean(step && step.done), value: step ? step.value : undefined, turns, abortedCount };
+}
 `;

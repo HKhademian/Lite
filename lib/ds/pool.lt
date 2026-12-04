@@ -87,7 +87,7 @@ pub SlotPool.create := fn(capacity: Int): Self {
 
 /** Acquires one free slot handle in O(1), or `Handle.INVALID` when full. */
 pub SlotPool.acquire := fn(p: mut Self): Handle {
-    if p.freeList.length() == 0 { return Handle.INVALID; }
+    if p.freeList.length() == 0 { return Handle { index = -1, generation = 0 }; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
     gen := metaGen(p.slotMeta[slotIdx]);
     mut p.slotMeta.setAt(slotIdx, packMeta(gen, true));

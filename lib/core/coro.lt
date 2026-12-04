@@ -135,7 +135,7 @@ pub WakeQueue.create := fn(capacity: Int): Self {
     mut aliveSlots: List<Bool> = [];
     loop 0..cap as _i {
         mut taskSlots.pushBack(TASK_ID_NONE);
-        mut handleSlots.pushBack(pool.Handle.INVALID);
+        mut handleSlots.pushBack(pool.Handle { index = -1, generation = 0 });
         mut aliveSlots.pushBack(false);
     }
     hubId := wakeHubs.length();
@@ -231,7 +231,7 @@ pub WakeQueue.completeReq := fn(q: Self, reqId: ReqId): Option<TaskId> {
     tid := st.reqTaskBySlot[reqId];
     h := st.reqHandleBySlot[reqId];
     mut st.reqTaskBySlot.setAt(reqId, TASK_ID_NONE);
-    mut st.reqHandleBySlot.setAt(reqId, pool.Handle.INVALID);
+    mut st.reqHandleBySlot.setAt(reqId, pool.Handle { index = -1, generation = 0 });
     mut st.reqAliveBySlot.setAt(reqId, false);
     mut rp := st.reqPool;
     _rel := mut rp.release(h);
@@ -248,7 +248,7 @@ pub WakeQueue.cancelReq := fn(q: Self, reqId: ReqId): Bool {
     if reqId >= st.reqCap or not st.reqAliveBySlot[reqId] { return false; }
     h := st.reqHandleBySlot[reqId];
     mut st.reqTaskBySlot.setAt(reqId, TASK_ID_NONE);
-    mut st.reqHandleBySlot.setAt(reqId, pool.Handle.INVALID);
+    mut st.reqHandleBySlot.setAt(reqId, pool.Handle { index = -1, generation = 0 });
     mut st.reqAliveBySlot.setAt(reqId, false);
     mut rp := st.reqPool;
     _rel := mut rp.release(h);
