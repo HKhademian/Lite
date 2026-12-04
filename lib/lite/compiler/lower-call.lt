@@ -219,6 +219,150 @@ pub lowerBoxedOrCapMethodRecv := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lo
 pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     e := m.exprs[exprId];
     calleeNode := m.exprs[e.lhsId];
+
+    /* General non-type callable symbol alias (`mkCfg(...)`, `mkBoxV<String>(...)`, `intPair<String>(...)`, `intStrPair(...)`, `pairV<Int, String>(...)`, `bumpIntBox(...)`, `dupAlias(...)`) */
+    {
+        var saName := "";
+        mut saCallExpTys: List<Int> = [];
+        if calleeNode.kind == .Name {
+            saName = calleeNode.text;
+        } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Name {
+            saName = m.exprs[calleeNode.lhsId].text;
+            var sai := 0;
+            loop sai < calleeNode.childCount {
+                mut saCallExpTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + sai]));
+                sai += 1;
+            }
+        }
+        if saName =!= "" {
+            sa := lowerTypes.lookupSymAlias(ctx, modPath, saName);
+            if sa.found and sess.moduleIdxByPath.has(sa.declMod) {
+                alM := check.getModule(sess, sa.declMod);
+                alD := alM.decls[sa.declId];
+                if alD.typeId >= 0 and alD.typeId < alM.types.length() {
+                    prevTPAl := ctx.curTypeParamMap;
+                    mut alTPMap := prevTPAl;
+                    var api := 0;
+                    loop api < alD.paramCount and api < saCallExpTys.length() {
+                        ap := alM.params[alD.paramStart + api];
+                        if ap.name =!= "" { mut alTPMap.set(ap.name, saCallExpTys[api]); }
+                        api += 1;
+                    }
+                    mut extraMethTys: List<Int> = [];
+                    var emi := alD.paramCount;
+                    loop emi < saCallExpTys.length() {
+                        mut extraMethTys.pushBack(saCallExpTys[emi]);
+                        emi += 1;
+                    }
+                    ctx.curTypeParamMap = alTPMap;
+                    var tgtTn := alM.types[alD.typeId];
+                    mut combinedMethTys: List<Int> = [];
+                    if tgtTn.kind == .Generic and tgtTn.targetId >= 0 and alM.types[tgtTn.targetId].kind == .Qualified {
+                        var tgi := 0;
+                        loop tgi < tgtTn.childCount {
+                            mut combinedMethTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, alM, sa.declMod, alM.childIds[tgtTn.childStart + tgi]));
+                            tgi += 1;
+                        }
+                        tgtTn = alM.types[tgtTn.targetId];
+                    }
+                    loop extraMethTys as emt { mut combinedMethTys.pushBack(emt); }
+
+                    var resolvedAlFn := "";
+                    var isResolvedAl := false;
+                    mut alArgIds: List<Int> = [];
+                    mut alArgTys: List<Int> = [];
+                    if tgtTn.kind == .Name {
+                        fnCand := ctx.modFnNameMap.getOr(sa.declMod + "#" + tgtTn.name, "");
+                        if fnCand =!= "" and (mod.fnIdxByName.has(fnCand) or ctx.fnRetTypes.has(fnCand)) {
+                            ctx.curTypeParamMap = prevTPAl;
+                            var cai := 0;
+                            loop cai < e.childCount {
+                                rawCA := m.childIds[e.childStart + cai];
+                                valCA := if m.exprs[rawCA].kind == .Assign { m.exprs[rawCA].rhsId } else { rawCA };
+                                aE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valCA, mut outStmts, depth);
+                                mut alArgIds.pushBack(aE);
+                                mut alArgTys.pushBack(if aE >= 0 and aE < mod.exprs.length() { mod.exprs[aE].typeId } else { 2 });
+                                cai += 1;
+                            }
+                            resolvedAlFn = fnCand;
+                            isResolvedAl = true;
+                        } else if ctx.genFnDeclByKey.has(sa.declMod + "#" + tgtTn.name) {
+                            ctx.curTypeParamMap = prevTPAl;
+                            var cai := 0;
+                            loop cai < e.childCount {
+                                rawCA := m.childIds[e.childStart + cai];
+                                valCA := if m.exprs[rawCA].kind == .Assign { m.exprs[rawCA].rhsId } else { rawCA };
+                                aE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valCA, mut outStmts, depth);
+                                mut alArgIds.pushBack(aE);
+                                mut alArgTys.pushBack(if aE >= 0 and aE < mod.exprs.length() { mod.exprs[aE].typeId } else { 2 });
+                                cai += 1;
+                            }
+                            resolvedAlFn = lowerDecl.instantiateGenericFnCall(mut mod, mut ctx, sess, sa.declMod + "#" + tgtTn.name, alArgIds, combinedMethTys);
+                            if resolvedAlFn =!= "" { isResolvedAl = true; }
+                        }
+                    } else if tgtTn.kind == .Qualified and tgtTn.targetId >= 0 {
+                        ownerTyAl := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, alM, sa.declMod, tgtTn.targetId);
+                        ctx.curTypeParamMap = prevTPAl;
+                        if ownerTyAl >= 0 and ownerTyAl < mod.types.length() {
+                            var cai := 0;
+                            loop cai < e.childCount {
+                                rawCA := m.childIds[e.childStart + cai];
+                                valCA := if m.exprs[rawCA].kind == .Assign { m.exprs[rawCA].rhsId } else { rawCA };
+                                aE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valCA, mut outStmts, depth);
+                                mut alArgIds.pushBack(aE);
+                                mut alArgTys.pushBack(if aE >= 0 and aE < mod.exprs.length() { mod.exprs[aE].typeId } else { 2 });
+                                cai += 1;
+                            }
+                            if ctx.genInstBaseByTyKey.has(ownerTyAl.toText()) {
+                                gBaseAl := ctx.genInstBaseByTyKey[ownerTyAl.toText()];
+                                hpAl := gBaseAl.indexOf("#", 0);
+                                if hpAl > 0 {
+                                    gModAl := gBaseAl.slice(0, hpAl);
+                                    gRecAl := gBaseAl.slice(hpAl + 1, gBaseAl.length());
+                                    resolvedAlFn = lowerDecl.instantiateGenericTypeMemberWithArgs(mut mod, mut ctx, sess, gModAl, gRecAl, [gRecAl], tgtTn.name, ownerTyAl, alArgTys, combinedMethTys);
+                                    if resolvedAlFn =!= "" { isResolvedAl = true; }
+                                }
+                            } else {
+                                ownerNmAl := mod.types[ownerTyAl].name;
+                                ownerModAl := ctx.typeModByTypeIdKey.getOr(ownerTyAl.toText(), sa.declMod);
+                                rawBaseAl := ownerNmAl + "." + tgtTn.name;
+                                if ctx.overloadedFnNames.has(ownerModAl + "#" + rawBaseAl) {
+                                    var sigAl := rawBaseAl;
+                                    loop alArgTys as aT {
+                                        if aT >= 0 and aT < mod.types.length() { sigAl += "$" + mod.types[aT].name; }
+                                    }
+                                    if ctx.modFnNameMap.has(ownerModAl + "#" + sigAl) {
+                                        resolvedAlFn = ctx.modFnNameMap[ownerModAl + "#" + sigAl];
+                                        isResolvedAl = true;
+                                    }
+                                }
+                                if not isResolvedAl {
+                                    resolvedAlFn = lowerTypes.resolveStaticMethodInMod(ctx, mod, ownerModAl, ownerNmAl, tgtTn.name);
+                                    if resolvedAlFn == "" {
+                                        resolvedAlFn = lowerTypes.resolveStaticMethodInMod(ctx, mod, sa.declMod, ownerNmAl, tgtTn.name);
+                                    }
+                                    if resolvedAlFn =!= "" and (mod.fnIdxByName.has(resolvedAlFn) or ctx.fnRetTypes.has(resolvedAlFn)) {
+                                        isResolvedAl = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ctx.curTypeParamMap = prevTPAl;
+                    if isResolvedAl and resolvedAlFn =!= "" {
+                        retTyAl := ctx.fnRetTypes.getOr(resolvedAlFn, 0);
+                        aSpanAl := lmir.pushChildren(mut mod, alArgIds);
+                        mut ceAl := lmir.makeExpr(.DirectCall, retTyAl);
+                        ceAl.strVal = resolvedAlFn;
+                        ceAl.argStart = aSpanAl.start;
+                        ceAl.argCount = aSpanAl.count;
+                        return lmir.pushExpr(mut mod, ceAl);
+                    }
+                }
+            }
+        }
+    }
+
     if calleeNode.kind == .Field and calleeNode.text == "length" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Call {
         innerC := m.exprs[calleeNode.lhsId];
         if innerC.lhsId >= 0 and m.exprs[innerC.lhsId].kind == .Field and m.exprs[innerC.lhsId].text == "utf8Encode" {

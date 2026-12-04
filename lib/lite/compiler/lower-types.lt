@@ -175,6 +175,8 @@ pub LowerCtx := record {
     ownerTypeDeclMod: List<String>;
     ownerTypeDeclId: List<Int>;
     ownerTypeDeclNext: List<Int>;
+    symAliasModByKey: Map<String, String>;
+    symAliasDeclByKey: Map<String, Int>;
     curTypeParamMap: Map<String, Int>;
     curConstParamMap: Map<String, Int>;
     aliasNameByModTypeKey: Map<String, String>;
@@ -842,6 +844,31 @@ pub registerOwnerTypeDecl := fn(ctx: mut LowerCtx, modPath: String, fullName: St
     mut ctx.ownerTypeDeclId.pushBack(declId);
     mut ctx.ownerTypeDeclNext.pushBack(prevHead);
     mut ctx.ownerTypeDeclHead.set(key, idx);
+};
+
+/** Looks up a top-level, imported, barrel-re-exported, or block-local `alias` declaration for `name` in `modPath`. */
+pub lookupSymAlias := fn(ctx: LowerCtx, modPath: String, name: String): (found: Bool, declMod: String, declId: Int) {
+    k0 := modPath + "#" + name;
+    if ctx.symAliasDeclByKey.has(k0) {
+        return (found = true, declMod = ctx.symAliasModByKey[k0], declId = ctx.symAliasDeclByKey[k0]);
+    }
+    var curM := modPath;
+    var curN := name;
+    var hop := 0;
+    loop hop < 6 {
+        hk := curM + "#" + curN;
+        if not ctx.modImportSymMod.has(hk) { break; }
+        nextM := ctx.modImportSymMod[hk];
+        nextN := ctx.modImportSymOrig.getOr(hk, curN);
+        nk := nextM + "#" + nextN;
+        if ctx.symAliasDeclByKey.has(nk) {
+            return (found = true, declMod = ctx.symAliasModByKey[nk], declId = ctx.symAliasDeclByKey[nk]);
+        }
+        curM = nextM;
+        curN = nextN;
+        hop += 1;
+    }
+    (found = false, declMod = "", declId = -1)
 };
 
 /** Evaluates a list of AST generic type arguments `(argStart..argStart+argCount)` into `(argIsConst, argVals)`. */

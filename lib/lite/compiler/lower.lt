@@ -1485,6 +1485,16 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     om := check.getModule(sess, ownerModPath);
 
     var matchedDeclId := -1;
+    var bestMatchScore := -1;
+    var matchedNpCnt := 0;
+    var overloadCnt := 0;
+    loop om.topDecls as cntId {
+        cd0 := om.decls[cntId];
+        if cd0.kind == .TypeMember and cd0.name == methodName and ownerNames.contains(cd0.ownerType) and cd0.initExprId >= 0 {
+            fk0 := om.exprs[cd0.initExprId].kind;
+            if fk0 == .FnLit or fk0 == .Lambda { overloadCnt += 1; }
+        }
+    }
     var mut candTP: Map<String, Int> = [];
     var mut candCP: Map<String, Int> = [];
 
@@ -1493,10 +1503,18 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         if d.kind =!= .TypeMember or d.name =!= methodName or not ownerNames.contains(d.ownerType) or d.initExprId < 0 { continue; }
         fnE0 := om.exprs[d.initExprId];
         if fnE0.kind =!= .FnLit and fnE0.kind =!= .Lambda { continue; }
+        var npCnt := 0;
+        var npi := 0;
+        loop npi < d.paramCount {
+            if not om.params[d.paramStart + npi].isTypeParam { npCnt += 1; }
+            npi += 1;
+        }
+        if overloadCnt > 1 and allArgTys.length() > 0 and npCnt =!= allArgTys.length() { continue; }
         oa := extractTypeMemberOwnerArgs(om, d);
         mut tryTP: Map<String, Int> = [];
         mut tryCP: Map<String, Int> = [];
         var okMatch := true;
+        var sc := 0;
         if d.ownerType == gRecName {
             if oa.length() > 0 and oa.length() =!= argVals.length() { okMatch = false; }
             var k := 0;
@@ -1507,15 +1525,19 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
                     firstCh := if aStr.length() > 0 { aStr.slice(0, 1) } else { "" };
                     if firstCh >= "0" and firstCh <= "9" {
                         if lowerTypes.parsePositiveInt(aStr, -1) =!= argVals[k] { okMatch = false; }
+                        else { sc += 10; }
                     } else {
                         mut tryCP.set(aStr, argVals[k]);
+                        sc += 1;
                     }
                 } else {
                     cTy := lowerTypes.resolveTypeInMod(ctx, mod, ownerModPath, aStr);
                     if cTy >= 0 {
                         if cTy =!= argVals[k] { okMatch = false; }
+                        else { sc += 10; }
                     } else {
                         mut tryTP.set(aStr, argVals[k]);
+                        sc += 1;
                     }
                 }
                 k += 1;
@@ -1526,13 +1548,15 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             if d.ownerType == "Vec4" and (argVals.length() < 2 or argVals[1] =!= 4) { okMatch = false; }
             if okMatch and oa.length() >= 1 and argVals.length() >= 1 {
                 mut tryTP.set(oa[0], argVals[0]);
+                sc += 1;
             }
         }
-        if okMatch {
+        if okMatch and sc > bestMatchScore {
+            bestMatchScore = sc;
             matchedDeclId = dId;
+            matchedNpCnt = npCnt;
             candTP = tryTP;
             candCP = tryCP;
-            break;
         }
     }
     if matchedDeclId < 0 { return ""; }
@@ -1541,7 +1565,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     fnE := om.exprs[gd.initExprId];
 
     /* Bind method-level generic type parameters (`fn<V: Type>(...)`) from explicitTys or call arg types */
-    var methSig := "";
+    var methSig := if overloadCnt > 1 { "$a" + matchedNpCnt.toText() } else { "" };
     if fnE.childCount > 0 and (explicitTys.length() > 0 or allArgTys.length() > 0) {
         var mtpi := 0;
         loop mtpi < fnE.childCount {
@@ -1788,6 +1812,7 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
     if ie.kind == .FloatLit { return 3; }
     if ie.kind == .BoolLit { return 1; }
     if ie.kind == .StringLit { return 4; }
+    if ie.kind == .Comptime { return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
     if ie.kind == .Unary {
         if ie.op == "not" { return 1; }
         if ie.op == "-" { return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
@@ -2055,6 +2080,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyOwnerTypeDeclMod: List<String> = [];
     emptyOwnerTypeDeclId: List<Int> = [];
     emptyOwnerTypeDeclNext: List<Int> = [];
+    emptySymAliasModByKey: Map<String, String> = [];
+    emptySymAliasDeclByKey: Map<String, Int> = [];
     emptyCurTypeParamMap: Map<String, Int> = [];
     emptyCurConstParamMap: Map<String, Int> = [];
     emptyAliasNameByModTypeKey: Map<String, String> = [];
@@ -2187,6 +2214,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         ownerTypeDeclMod = emptyOwnerTypeDeclMod,
         ownerTypeDeclId = emptyOwnerTypeDeclId,
         ownerTypeDeclNext = emptyOwnerTypeDeclNext,
+        symAliasModByKey = emptySymAliasModByKey,
+        symAliasDeclByKey = emptySymAliasDeclByKey,
         curTypeParamMap = emptyCurTypeParamMap,
         curConstParamMap = emptyCurConstParamMap,
         aliasNameByModTypeKey = emptyAliasNameByModTypeKey,
@@ -2476,6 +2505,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             fullName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
             if d.ownerType =!= "" and d.name =!= "" and (d.kind == .Record or d.kind == .Enum or d.kind == .Interface or d.kind == .Distinct or d.kind == .Alias) {
                 lowerTypes.registerOwnerTypeDecl(mut ctx, mp, fullName, dId);
+            }
+            if d.ownerType == "" and d.name =!= "" and d.kind == .Alias and d.typeId >= 0 {
+                mut ctx.symAliasModByKey.set(mp + "#" + d.name, mp);
+                mut ctx.symAliasDeclByKey.set(mp + "#" + d.name, dId);
             }
             if d.ownerParamCount > 0 { continue; }
             if d.paramCount > 0 and fullName =!= "" and (d.kind == .Record or d.kind == .Enum or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) {

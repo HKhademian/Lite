@@ -2468,6 +2468,9 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         var targetId := -1;
         var initExprId := -1;
         targetId = mut p.parseTypeExpr();
+        if p.hasError and not p.errorMsg.contains("alias") {
+            p.errorMsg = "invalid alias target: " + p.errorMsg;
+        }
         aSpan := mut p.parseAttrs();
         mut d := makeDecl(.Alias, dIdx);
         d.name = declName;

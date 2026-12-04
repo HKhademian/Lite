@@ -3791,6 +3791,63 @@ fromExpr: Bool
             }
             ci += 1;
         }
+        if bestI < 0 {
+            /* Fallback: non-type symbol alias to a visible `TypeMember` (e.g. `alias Config.DEFAULT`, `alias Box<Int>.make`, `alias Box<Int>.pairWith<String>`) */
+            var bestTmI := -1;
+            var bestTmScore := -1;
+            var tci := 0;
+            loop tci < candIds.length() {
+                cMod := candMods[tci];
+                cId := candIds[tci];
+                cm := getModule(sess, cMod);
+                cd := cm.decls[cId];
+                if cd.kind == ast.DeclKind.TypeMember and (cMod == modPath or cd.isPub) {
+                    var okM := true;
+                    var sc := 0;
+                    if cd.ownerParamCount > 0 {
+                        if ownerArgs.length() == 0 and isSelfOwner {
+                            sc = cd.ownerParamCount;
+                        } else if cd.ownerParamCount > ownerArgs.length() {
+                            okM = false;
+                        } else {
+                            var oi := 0;
+                            loop oi < cd.ownerParamCount {
+                                op := cm.params[cd.ownerParamStart + oi];
+                                oArg := ownerArgs[oi];
+                                isExpP := op.typeId >= 0 and op.typeId < cm.types.length() and (cm.types[op.typeId].name == "Type" or (cm.types[op.typeId].kind == .Generic and cm.types[op.typeId].targetId >= 0 and cm.types[cm.types[op.typeId].targetId].name == "Type"));
+                                if isExpP {
+                                    sc += 1;
+                                } else if op.name =!= "" {
+                                    cTy := resolveOwnerTypeByName(mut sess, cMod, op.name);
+                                    if cTy >= 0 and cTy =!= TY_UNKNOWN {
+                                        if not typesCompatible(sess, cTy, oArg) {
+                                            okM = false;
+                                            break;
+                                        }
+                                        sc += 10;
+                                    } else {
+                                        sc += 1;
+                                    }
+                                } else {
+                                    sc += 1;
+                                }
+                                oi += 1;
+                            }
+                        }
+                    } else {
+                        sc = if ownerArgs.length() == 0 { 10 } else { 1 };
+                    }
+                    if okM and sc > bestTmScore {
+                        bestTmScore = sc;
+                        bestTmI = tci;
+                    }
+                }
+                tci += 1;
+            }
+            if bestTmI >= 0 {
+                return ensureDeclResolved(mut sess, candMods[bestTmI], candIds[bestTmI], true);
+            }
+        }
         if bestI >= 0 {
             gMod := candMods[bestI];
             gId := candIds[bestI];
@@ -4949,6 +5006,24 @@ appendOwnerTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode, tParams: mut List
     }
 };
 
+/** Returns true when `tyId` is or contains a borrowed `Slice<T>` (including `Distinct` wrappers, tuples, options, or fallibles). */
+containsBorrowedSliceType := fn(sess: CheckSession, tyId: Int, depth: Int): Bool {
+    if tyId < 0 or tyId >= sess.types.length() or depth > 16 { return false; }
+    td := sess.types[tyId];
+    if td.kind == .Slice { return true; }
+    if td.kind == .Distinct or td.kind == .Option or td.kind == .Fallible {
+        return self(sess, td.elemTy, depth + 1);
+    }
+    if td.kind == .Tuple {
+        var fi := 0;
+        loop fi < td.fieldCount {
+            if self(sess, sess.tyFieldTypes[td.fieldTypesStart + fi], depth + 1) { return true; }
+            fi += 1;
+        }
+    }
+    false
+};
+
 /** Demand-driven resolver & checker for one top-level declaration `declId` inside `modPath`.
     If `signatureOnly` is true, publishes `Fn`/`TypeMember` signature first and defers body checking cleanly for cyclic imports! */
 pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, signatureOnly: Bool): Int {
@@ -5552,6 +5627,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             _pb := mut sess.activeTpBoundTys.popBack();
         }
         if sess.hasError { return TY_ERROR; }
+        allowBorrowedSliceReturn := isStdTypeOrInternalPath(sess, modPath) and (declHasAttr(m, d, ast.ATTR_INTRINSIC) or modPath.endsWith("type/string.lt") or modPath.endsWith("type/slice.lt"));
+        if not allowBorrowedSliceReturn and containsBorrowedSliceType(sess, retTy, 0) {
+            setError(mut sess, modPath, loc.line, loc.column, "borrowed Slice<T> cannot escape via function return type");
+            return TY_ERROR;
+        }
         pSpan := pushTyChildren(mut sess, pTys);
         fnTy := pushTy(mut sess, TyDesc {
             kind = .Fn, name = d.name, modulePath = modPath, declId = declId,
@@ -5811,6 +5891,20 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     storeDeclEntry(mut sess, key, DeclEntry { state = .Resolved, typeId = resultTy, constInt = resolvedConstInt, hasConstInt = hasResolvedConstInt });
     sess.checkedDeclsCount += 1;
     mut sess.checkedModulesSet.add(modPath);
+    if d.name =!= "" and (d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or d.kind == ast.DeclKind.Distinct) {
+        var rii := 0;
+        loop rii < sess.implDeclList.length() {
+            ieR := sess.implDeclList[rii];
+            if ieR.modPath == modPath and ieR.targetName == d.name {
+                ieKey := ieR.modPath + "#" + ieR.declId.toText();
+                if not sess.declEntryIdxByKey.has(ieKey) {
+                    _impTy := ensureDeclResolved(mut sess, ieR.modPath, ieR.declId, true);
+                    if sess.hasError { return TY_ERROR; }
+                }
+            }
+            rii += 1;
+        }
+    }
     if d.name =!= "" and d.kind =!= ast.DeclKind.TopStmt {
         fullNm := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
         mut sess.symbols.pushBack(SymbolInfo {
@@ -6386,7 +6480,41 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
         }
         .Decl {
             d := m.decls[st.declId];
-            if d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or d.kind == ast.DeclKind.Distinct or d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.Module {
+            if d.kind == ast.DeclKind.Alias {
+                if d.ownerType == "" and d.name =!= "" and d.typeId >= 0 {
+                    var locAlTy := TY_UNKNOWN;
+                    var isLocValAlias := false;
+                    tNodeA := m.types[d.typeId];
+                    if tNodeA.kind == .Name {
+                        lrA := lookupLocal(locals, tNodeA.name);
+                        if lrA.found and not lrA.binding.isModule and not lrA.binding.isType {
+                            locAlTy = lrA.binding.typeId;
+                            isLocValAlias = true;
+                        }
+                    }
+                    if not isLocValAlias {
+                        cachedAlTy := sess.localAliasTypes.getOr(d.name, -1);
+                        if cachedAlTy >= 0 and cachedAlTy < sess.types.length() and cachedAlTy =!= TY_UNKNOWN and sess.types[cachedAlTy].kind =!= .Module {
+                            locAlTy = cachedAlTy;
+                            isLocValAlias = true;
+                        }
+                    }
+                    if isLocValAlias {
+                        var hasAlLoc := false;
+                        var lciA := locals.length() - 1;
+                        loop lciA >= 0 {
+                            if locals[lciA].depth == depth and locals[lciA].name == d.name { hasAlLoc = true; break; }
+                            lciA -= 1;
+                        }
+                        if not hasAlLoc {
+                            alLoc := tokLoc(m, d.tokenId);
+                            mut locals.pushBack(makeLocalBinding(d.name, locAlTy, false, false, depth, alLoc.line, alLoc.column));
+                        }
+                    }
+                }
+                return TY_UNIT;
+            }
+            if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or d.kind == ast.DeclKind.Distinct or d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.Module {
                 return TY_UNIT;
             }
             if d.kind == ast.DeclKind.Destructure and d.specifier == "{" and d.initExprId >= 0 {
@@ -7199,6 +7327,25 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             }
                         }
                         ovIdx = ovTm.nextIdx;
+                    }
+                }
+            } else if lhsE.kind == ast.ExprKind.Name and effCalleeTy >= 0 and effCalleeTy < sess.types.length() and sess.types[effCalleeTy].kind == .Fn {
+                cFnTdN := sess.types[effCalleeTy];
+                if cFnTdN.childCount =!= e.childCount and cFnTdN.elemTy >= 0 and cFnTdN.elemTy < sess.types.length() and cFnTdN.name =!= "" {
+                    ovOwnerNmN := sess.types[cFnTdN.elemTy].name;
+                    ovModN := if cFnTdN.modulePath =!= "" { cFnTdN.modulePath } else { modPath };
+                    ovKeyN := ovModN + "\n" + ovOwnerNmN + "\n" + cFnTdN.name;
+                    var ovIdxN := sess.typeMemberIdx.getOr(ovKeyN, -1);
+                    loop ovIdxN >= 0 {
+                        ovTmN := sess.typeMemberList[ovIdxN];
+                        ovTyN := ensureDeclResolved(mut sess, ovTmN.declMod, ovTmN.declId, true);
+                        if ovTyN >= 0 and ovTyN < sess.types.length() and sess.types[ovTyN].kind == .Fn {
+                            if sess.types[ovTyN].childCount == e.childCount {
+                                effCalleeTy = ovTyN;
+                                break;
+                            }
+                        }
+                        ovIdxN = ovTmN.nextIdx;
                     }
                 }
             }
@@ -8495,9 +8642,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         gm := getModule(sess, gDeclMod);
                         gd := gm.decls[gDeclId];
                         if gd.paramCount > 0 and (gd.kind == ast.DeclKind.Record or gd.kind == ast.DeclKind.Enum or gd.kind == ast.DeclKind.Distinct or gd.kind == ast.DeclKind.Interface or gd.kind == ast.DeclKind.Alias) {
+                            argLimit := if gd.kind == ast.DeclKind.Alias and e.childCount > gd.paramCount { gd.paramCount } else { e.childCount };
                             mut gArgs: List<Int> = [];
                             var gai := 0;
-                            loop gai < e.childCount {
+                            loop gai < argLimit {
                                 mut gArgs.pushBack(resolveAstTypeIn(mut sess, m, modPath, m.childIds[e.childStart + gai], selfTyId, tParams));
                                 if sess.hasError { return TY_ERROR; }
                                 gai += 1;

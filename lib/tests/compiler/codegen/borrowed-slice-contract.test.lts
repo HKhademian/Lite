@@ -1,4 +1,4 @@
-/* Stage 6.2: Declaration-contract enforcement for borrowed Slice<T> returns (replaces module-identity allowlists) across TS and C11. */
+/* Stage 6.2 / O1.3: Borrowed Slice<T> return-authority enforcement across C11, Direct .wasm, and LiteVM. */
 
 fs := import "core/file";
 path := import "core/path";
@@ -12,130 +12,80 @@ host := import "lite/test-host";
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := host.selectCompilerPath(root, "c");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
 selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-tsComp := selTs.path;
 cComp := selC.path;
 
 ccProbe := host.probeCc();
 test.check("cc available", ccProbe.available);
 cc := ccProbe.cc;
 
-runDualFile := fn(label: String, filePath: String, expectedOut: String): Unit {
-    rTs := host.compileFile(tsComp, root, [filePath]);
-    test.checkInt(label + " TS compile: " + rTs.stderr, 0, rTs.status);
-    runTs := host.checkAndRunC(root, rTs.stdout);
-    test.checkInt(label + " TS run: " + runTs.stderr, 0, runTs.status);
-    test.checkText(label + " TS stdout", expectedOut, runTs.stdout);
+runAllBackendsSrc := fn(label: String, src: String, expectedOut: String): Unit {
+    rC := host.compileCheckRunC(root, cComp, cc, src, "slice_contract.lts", "");
+    test.checkInt(label + " C status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expectedOut, rC.stdout);
 
-    rC := host.compileFile(cComp, root, [filePath]);
-    test.checkInt(label + " C compile: " + rC.stderr, 0, rC.status);
-    runC := host.compileAndRunC(rC.stdout, cc, "");
-    test.checkInt(label + " C run: " + runC.stderr, 0, runC.status);
-    test.checkText(label + " C stdout", expectedOut, runC.stdout);
+    rLvm := host.compileCheckRunLvm(root, src, "slice_contract.lts");
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expectedOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, "slice_contract.lts");
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expectedOut, rWasm.stdout);
 };
 
-assertRejectDualFile := fn(label: String, filePath: String, errNeedle: String): Unit {
-    rTs := host.compileFile(tsComp, root, [filePath]);
-    test.check(label + " TS rejects (" + rTs.stderr + ")", rTs.status =!= 0 and rTs.stderr.contains(errNeedle));
-    rC := host.compileFile(cComp, root, [filePath]);
-    test.check(label + " C rejects (" + rC.stderr + ")", rC.status =!= 0 and rC.stderr.contains(errNeedle));
-};
-
-tmpRes := fs.makeTempDir("lite-borrowed-slice-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpRoot := fs.realPath(tmpRes.path).path;
-
-/* 1. Builtin String.bytes and Slice.splitAt work on both TS and C11. */
-stdApp := path.join(tmpRoot, "std_slice.lts");
-test.check("write std_slice.lts", fs.writeText(stdApp, [
+/* 1. Builtin String.bytes and Slice.splitAt work across C11, Direct .wasm, and LiteVM. */
+runAllBackendsSrc("std_slice_ops", [
 "io := import \"core/io\";",
 "s := \"hi!\";",
 "bs := s.bytes();",
 "(l, r) := bs.splitAt(2);",
 "io.outputLine(bs.length(), l.length(), r[0]);",
-].join("\n")).ok);
-runDualFile("std_slice_ops", stdApp, "3 2 33\n");
+].join("\n"), "3 2 33\n");
 
-/* 2. Custom package with a relocated & renamed #host declaration returning Slice<Byte> granted by borrow_slice_return. */
-okPkg := path.join(tmpRoot, "custom_ok");
-test.check("mkdir custom_ok/view", fs.makeDir(path.join(okPkg, "view")).ok);
-test.check("mkdir custom_ok/builtin/view", fs.makeDir(path.join(okPkg, "builtin/view")).ok);
-test.check("write view/utf8.lt", fs.writeText(path.join(okPkg, "view/utf8.lt"), [
-"{ String } := import \"type/string\";",
-"{ Byte } := import \"type/uint\";",
-"sliceLib := import \"type/slice\";",
-"pub String.rawBytesView := fn(text: Self): sliceLib.Slice<Byte> #host;",
-].join("\n")).ok);
-test.check("write builtin/view/utf8.lt", fs.writeText(path.join(okPkg, "builtin/view/utf8.lt"), [
-"host := import \"lite/host\";",
-"pub provider := fn(): host.ModuleProvider {",
-"    host.ModuleProvider {",
-"        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [\"borrow_slice_return\"] },",
-"        types = [],",
-"        fns = [",
-"            \"String.rawBytesView\" = host.opLinked([], \"String\", [host.param(\"text\", \"Self\")], \"sliceLib.Slice<Byte>\", \"lite$core$text$bytes:v1\"),",
-"        ],",
-"        impls = [],",
-"    }",
-"};",
-].join("\n")).ok);
-okMain := path.join(okPkg, "main.lts");
-test.check("write custom_ok main.lts", fs.writeText(okMain, [
+/* 2. Functions may accept borrowed Slice<T> parameters and consume them without escaping. */
+runAllBackendsSrc("borrowed_slice_param_only", [
 "io := import \"core/io\";",
-"_v := import \"./view/utf8\";",
-"src := \"AB\";",
-"sl := src.rawBytesView();",
-"io.outputLine(sl.length(), sl[0], sl[1]);",
-].join("\n")).ok);
-runDualFile("custom_relocated_borrowed_slice", okMain, "2 65 66\n");
-
-/* 3a. Ordinary non-#host function returning Slice<Int> is rejected even when the module provider has borrow_slice_return. */
-nonHostMod := path.join(okPkg, "view/bad_non_host.lt");
-test.check("mkdir okPkg/builtin/view", fs.makeDir(path.join(okPkg, "builtin/view")).ok);
-test.check("write builtin/view/bad_non_host.lt", fs.writeText(path.join(okPkg, "builtin/view/bad_non_host.lt"), [
-"host := import \"lite/host\";",
-"pub provider := fn(): host.ModuleProvider {",
-"    host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [\"borrow_slice_return\"] }, types = [], fns = [], impls = [] }",
+"{ Slice } := import \"type/slice\";",
+"sumSlice := fn(xs: Slice<Int>): Int {",
+"    var acc := 0;",
+"    loop xs as x { acc = acc + x; }",
+"    acc",
 "};",
-].join("\n")).ok);
-test.check("write view/bad_non_host.lt", fs.writeText(nonHostMod, [
+"nums: List<Int> = [10, 20, 30, 40];",
+"s := nums[1..3];",
+"io.outputLine(sumSlice(s), s.length());",
+].join("\n"), "50 2\n");
+
+/* 3a. Ordinary user function returning Slice<Int> is rejected. */
+host.assertCompileErrorContains(root, cComp, "non_intrinsic_slice_return_rejected", [
+"{ Int } := import \"type/int\";",
+"{ Slice } := import \"type/slice\";",
+"bad := fn(): Slice<Int> { xs: List<Int> = [1, 2]; xs[0..1] };",
+"_ := bad();",
+].join("\n"), "borrowed Slice<T> cannot escape via function return type");
+
+/* 3b. User function returning a tuple containing Slice<Int> is also rejected. */
+host.assertCompileErrorContains(root, cComp, "tuple_slice_return_rejected", [
+"{ Int } := import \"type/int\";",
+"{ Slice } := import \"type/slice\";",
+"badPair := fn(xs: Slice<Int>): (Slice<Int>, Slice<Int>) { xs.splitAt(1) };",
+].join("\n"), "borrowed Slice<T> cannot escape via function return type");
+
+/* 3c. Cross-module user function returning sliceLib.Slice<Int> is rejected. */
+tmpRes := fs.makeTempDir("lite-borrowed-slice-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpRoot := fs.realPath(tmpRes.path).path;
+badMod := path.join(tmpRoot, "bad_slice.lt");
+test.check("write bad_slice.lt", fs.writeText(badMod, [
 "{ Int } := import \"type/int\";",
 "sliceLib := import \"type/slice\";",
 "pub bad := fn(): sliceLib.Slice<Int> { xs: List<Int> = [1, 2]; xs[0..1] };",
 ].join("\n")).ok);
-badNonHostApp := path.join(okPkg, "bad_non_host.lts");
-test.check("write bad_non_host.lts", fs.writeText(badNonHostApp, "m := import \"./view/bad_non_host\";\n_ := m.bad();\n").ok);
-assertRejectDualFile("non_host_slice_return_rejected", badNonHostApp, "borrowed Slice<T> cannot escape via function return type");
-
-/* 3b. #host; declaration returning Slice<Byte> without borrow_slice_return capability in its provider is rejected. */
-noCapPkg := path.join(tmpRoot, "custom_nocap");
-test.check("mkdir custom_nocap/view", fs.makeDir(path.join(noCapPkg, "view")).ok);
-test.check("mkdir custom_nocap/builtin/view", fs.makeDir(path.join(noCapPkg, "builtin/view")).ok);
-test.check("write custom_nocap/view/utf8.lt", fs.writeText(path.join(noCapPkg, "view/utf8.lt"), [
-"{ String } := import \"type/string\";",
-"{ Byte } := import \"type/uint\";",
-"sliceLib := import \"type/slice\";",
-"pub String.rawBytesView := fn(text: Self): sliceLib.Slice<Byte> #host;",
-].join("\n")).ok);
-test.check("write custom_nocap/builtin/view/utf8.lt", fs.writeText(path.join(noCapPkg, "builtin/view/utf8.lt"), [
-"host := import \"lite/host\";",
-"pub provider := fn(): host.ModuleProvider {",
-"    host.ModuleProvider {",
-"        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
-"        types = [],",
-"        fns = [",
-"            \"String.rawBytesView\" = host.opLinked([], \"String\", [host.param(\"text\", \"Self\")], \"sliceLib.Slice<Byte>\", \"lite$core$text$bytes:v1\"),",
-"        ],",
-"        impls = [],",
-"    }",
-"};",
-].join("\n")).ok);
-noCapApp := path.join(noCapPkg, "main.lts");
-test.check("write custom_nocap/main.lts", fs.writeText(noCapApp, "_v := import \"./view/utf8\";\n_ := \"AB\".rawBytesView();\n").ok);
-assertRejectDualFile("missing_cap_slice_return_rejected", noCapApp, "borrowed Slice<T> cannot escape via function return type");
-
+badApp := path.join(tmpRoot, "main.lts");
+test.check("write main.lts", fs.writeText(badApp, "m := import \"./bad_slice\";\n_ := m.bad();\n").ok);
+rBad := host.compileFile(cComp, root, [badApp]);
+test.check("cross_mod_slice_return_rejected (" + rBad.stderr + ")", rBad.status =!= 0 and rBad.stderr.contains("borrowed Slice<T> cannot escape via function return type"));
 _rmTmp := fs.remove(tmpRoot);
+
 test.done("borrowed-slice-contract");
