@@ -1,0 +1,569 @@
+/* Endian-independent binary wire codec primitives shared by `LTBC` (LiteVM bytecode) and `LMIR` (LiteMIR) codecs.
+   - Zero compiler dependencies: imports only core primitive/collection types.
+   - Provides unsigned LEB128 (`uvarint`), zigzag-encoded signed LEB128 (`svarint`), exact IEEE-754 little-endian `f64`,
+     FNV-1a 32-bit framing checksums, deduplicated UTF-8 string & float64 pools, and deterministic key sorting. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+
+pub ByteOffset := alias Int;
+pub PoolIndex := alias Int;
+pub Checksum32 := alias Int;
+
+pub FRAME_HEADER_BYTES := 12;
+MAX_I64 := 9223372036854775807;
+BIT_62 := 4611686018427387904;
+FNV1A_OFFSET_BASIS := 2166136261;
+FNV1A_PRIME := 16777619;
+MASK_U32 := 4294967295;
+
+/** Logical (unsigned) right shift by 1 bit on a 64-bit `Int` bit pattern. */
+pub shrU1 := fn(v: Int): Int {
+    if v >= 0 { return v.shiftRight(1); }
+    ((v.bitAnd(MAX_I64)).shiftRight(1)).bitOr(BIT_62)
+};
+
+/** Logical (unsigned) right shift by 7 bits on a 64-bit `Int` bit pattern. */
+pub shrU7 := fn(v: Int): Int {
+    if v >= 0 { return v.shiftRight(7); }
+    shrU1(v).shiftRight(6)
+};
+
+/** Logical (unsigned) right shift by 8 bits on a 64-bit `Int` bit pattern. */
+pub shrU8 := fn(v: Int): Int {
+    if v >= 0 { return v.shiftRight(8); }
+    shrU1(v).shiftRight(7)
+};
+
+/** Computes deterministic 32-bit FNV-1a checksum over `bytes[startOffset .. len)`. */
+pub fnv1a32 := fn(bytes: List<Int>, startOffset: ByteOffset): Checksum32 {
+    var h := FNV1A_OFFSET_BASIS;
+    var i := startOffset;
+    n := bytes.length();
+    loop i < n {
+        b := bytes[i].bitAnd(255);
+        h = h.bitXor(b);
+        h = (h * FNV1A_PRIME).bitAnd(MASK_U32);
+        i += 1;
+    }
+    h
+};
+
+/** Mutable byte buffer builder (`0..255` octets). */
+pub BinWriter := record {
+    bytes: List<Int>;
+};
+
+pub newWriter := fn(): BinWriter {
+    empty: List<Int> = [];
+    BinWriter { bytes = empty }
+};
+
+pub writeByte := fn(w: mut BinWriter, b: Int): Unit {
+    mut w.bytes.pushBack(b.bitAnd(255));
+};
+
+pub writeBool := fn(w: mut BinWriter, b: Bool): Unit {
+    mut w.bytes.pushBack(if b { 1 } else { 0 });
+};
+
+pub writeU16Le := fn(w: mut BinWriter, v: Int): Unit {
+    mut w.bytes.pushBack(v.bitAnd(255));
+    mut w.bytes.pushBack(shrU8(v).bitAnd(255));
+};
+
+pub writeU32Le := fn(w: mut BinWriter, v: Int): Unit {
+    mut w.bytes.pushBack(v.bitAnd(255));
+    s1 := shrU8(v);
+    mut w.bytes.pushBack(s1.bitAnd(255));
+    s2 := shrU8(s1);
+    mut w.bytes.pushBack(s2.bitAnd(255));
+    s3 := shrU8(s2);
+    mut w.bytes.pushBack(s3.bitAnd(255));
+};
+
+/** Writes a 64-bit bit pattern as unsigned LEB128 (1..10 bytes). */
+pub writeUvarint := fn(w: mut BinWriter, rawVal: Int): Unit {
+    var u := rawVal;
+    loop true {
+        low7 := u.bitAnd(127);
+        next := shrU7(u);
+        if next == 0 {
+            mut w.bytes.pushBack(low7);
+            break;
+        }
+        mut w.bytes.pushBack(low7.bitOr(128));
+        u = next;
+    }
+};
+
+/** Writes a signed 64-bit `Int` via zigzag-encoded LEB128 (bijective across all 2^64 values). */
+pub writeSvarint := fn(w: mut BinWriter, v: Int): Unit {
+    zz := if v >= 0 { v.shiftLeft(1) } else { (v.shiftLeft(1)).bitXor(-1) };
+    writeUvarint(mut w, zz);
+};
+
+/** Logical (unsigned) right shift by `n` (`0..63`) bits on a 64-bit `Int` bit pattern. */
+pub shrU := fn(v: Int, n: Int): Int {
+    if n <= 0 { return v; }
+    if n >= 64 { return 0; }
+    if v >= 0 { return v.shiftRight(n); }
+    shrU1(v).shiftRight(n - 1)
+};
+
+/** Exact multiplication by `2^exp` (`exp` in `-1074..1023`) using IEEE-754 exact powers of two. */
+scalePow2 := fn(val: Float, exp: Int): Float {
+    var x := val;
+    var e := exp;
+    loop e >= 512 { x = x * 1.3407807929942597e+154; e -= 512; }
+    if e >= 256 { x = x * 1.157920892373162e+77; e -= 256; }
+    if e >= 128 { x = x * 3.4028236692093846e+38; e -= 128; }
+    if e >= 64 { x = x * 18446744073709551616.0; e -= 64; }
+    if e >= 32 { x = x * 4294967296.0; e -= 32; }
+    if e >= 16 { x = x * 65536.0; e -= 16; }
+    if e >= 8 { x = x * 256.0; e -= 8; }
+    if e >= 4 { x = x * 16.0; e -= 4; }
+    if e >= 2 { x = x * 4.0; e -= 2; }
+    if e >= 1 { x = x * 2.0; e -= 1; }
+    loop e <= -512 { x = x * 7.458340731200207e-155; e += 512; }
+    if e <= -256 { x = x * 8.636168555094445e-78; e += 256; }
+    if e <= -128 { x = x * 2.9387358770557188e-39; e += 128; }
+    if e <= -64 { x = x * 5.421010862427522e-20; e += 64; }
+    if e <= -32 { x = x * 2.3283064365386963e-10; e += 32; }
+    if e <= -16 { x = x * 0.0000152587890625; e += 16; }
+    if e <= -8 { x = x * 0.00390625; e += 8; }
+    if e <= -4 { x = x * 0.0625; e += 4; }
+    if e <= -2 { x = x * 0.25; e += 2; }
+    if e <= -1 { x = x * 0.5; e += 1; }
+    x
+};
+
+/** Portable bit-exact IEEE-754 binary64 -> 64-bit `Int` bit pattern (C11, WASM, LiteVM). */
+pub f64ToBits := fn(f: Float): Int {
+    if f =!= f {
+        /* Canonical quiet NaN: 0x7FF8000000000000 */
+        return 9221120237041090560;
+    }
+    var signBit := 0;
+    var x := f;
+    if x == 0.0 {
+        if 1.0 / x < 0.0 {
+            /* -0.0: 0x8000000000000000 */
+            return (-9223372036854775807) - 1;
+        }
+        return 0;
+    }
+    if x < 0.0 {
+        signBit = (-9223372036854775807) - 1;
+        x = -x;
+    }
+    /* Infinity check: x > DBL_MAX (x == x * 2.0) */
+    if x == x * 2.0 {
+        return signBit.bitOr(9218868437227405312); /* 0x7FF0000000000000 */
+    }
+    /* Subnormal check: x < 2^-1022 */
+    minNorm := 2.2250738585072014e-308;
+    if x < minNorm {
+        scaled := scalePow2(scalePow2(x, 1022), 52);
+        mant := cast<Int>(scaled);
+        return signBit.bitOr(mant.bitAnd(4503599627370495));
+    }
+    /* Normal: binary-search exponent e in [-1022, 1023] so 1.0 <= x < 2.0 */
+    var e := 0;
+    if x >= 1.3407807929942597e+154 { x = x * 7.458340731200207e-155; e += 512; }
+    if x >= 1.157920892373162e+77 { x = x * 8.636168555094445e-78; e += 256; }
+    if x >= 3.4028236692093846e+38 { x = x * 2.9387358770557188e-39; e += 128; }
+    if x >= 18446744073709551616.0 { x = x * 5.421010862427522e-20; e += 64; }
+    if x >= 4294967296.0 { x = x * 2.3283064365386963e-10; e += 32; }
+    if x >= 65536.0 { x = x * 0.0000152587890625; e += 16; }
+    if x >= 256.0 { x = x * 0.00390625; e += 8; }
+    if x >= 16.0 { x = x * 0.0625; e += 4; }
+    if x >= 4.0 { x = x * 0.25; e += 2; }
+    if x >= 2.0 { x = x * 0.5; e += 1; }
+
+    if x < 7.458340731200207e-155 { x = x * 1.3407807929942597e+154; e -= 512; }
+    if x < 8.636168555094445e-78 { x = x * 1.157920892373162e+77; e -= 256; }
+    if x < 2.9387358770557188e-39 { x = x * 3.4028236692093846e+38; e -= 128; }
+    if x < 5.421010862427522e-20 { x = x * 18446744073709551616.0; e -= 64; }
+    if x < 2.3283064365386963e-10 { x = x * 4294967296.0; e -= 32; }
+    if x < 0.0000152587890625 { x = x * 65536.0; e -= 16; }
+    if x < 0.00390625 { x = x * 256.0; e -= 8; }
+    if x < 0.0625 { x = x * 16.0; e -= 4; }
+    if x < 0.25 { x = x * 4.0; e -= 2; }
+    if x < 0.5 { x = x * 2.0; e -= 1; }
+    if x < 1.0 { x = x * 2.0; e -= 1; }
+
+    biased := (e + 1023).bitAnd(2047);
+    mant := cast<Int>((x - 1.0) * 4503599627370496.0);
+    signBit.bitOr(biased.shiftLeft(52)).bitOr(mant.bitAnd(4503599627370495))
+};
+
+/** Portable bit-exact 64-bit `Int` bit pattern -> IEEE-754 binary64 `Float`. */
+pub bitsToF64 := fn(bits: Int): Float {
+    isNeg := bits < 0;
+    exp := shrU(bits, 52).bitAnd(2047);
+    mant := bits.bitAnd(4503599627370495);
+    if exp == 2047 {
+        if mant == 0 {
+            inf := 1.0 / 0.0;
+            return if isNeg { -inf } else { inf };
+        }
+        return 0.0 / 0.0;
+    }
+    if exp == 0 {
+        if mant == 0 {
+            return if isNeg { -0.0 } else { 0.0 };
+        }
+        sub := scalePow2(scalePow2(cast<Float>(mant), -52), -1022);
+        return if isNeg { -sub } else { sub };
+    }
+    val := scalePow2(1.0 + cast<Float>(mant) * 2.220446049250313e-16, exp - 1023);
+    if isNeg { -val } else { val }
+};
+
+/** Writes an exact IEEE-754 little-endian 64-bit float (`8` bytes). */
+pub writeF64Le := fn(w: mut BinWriter, f: Float): Unit {
+    var bits: Int = f64ToBits(f);
+    var i := 0;
+    loop i < 8 {
+        mut w.bytes.pushBack(bits.bitAnd(255));
+        bits = shrU8(bits);
+        i += 1;
+    }
+};
+
+/** Writes a UTF-8 string prefixed by its byte length (`uvarint`). */
+pub writeUtf8 := fn(w: mut BinWriter, s: String): Unit {
+    raw := s.utf8Encode();
+    writeUvarint(mut w, raw.length());
+    var i := 0;
+    n := raw.length();
+    loop i < n {
+        mut w.bytes.pushBack(raw[i].bitAnd(255));
+        i += 1;
+    }
+};
+
+/** Bounds-checked binary cursor reader (`error != ""` latches failure). */
+pub BinReader := record {
+    bytes: List<Int>;
+    pos: ByteOffset;
+    error: String;
+};
+
+pub newReader := fn(bytes: List<Int>, startPos: ByteOffset): BinReader {
+    BinReader { bytes = bytes, pos = startPos, error = "" }
+};
+
+pub readerOk := fn(r: BinReader): Bool {
+    r.error == ""
+};
+
+pub readerAtEnd := fn(r: BinReader): Bool {
+    r.pos == r.bytes.length()
+};
+
+pub failReader := fn(r: mut BinReader, msg: String): Unit {
+    if r.error == "" {
+        r.error = msg;
+    }
+};
+
+pub readByte := fn(r: mut BinReader): Int {
+    if r.error =!= "" { return 0; }
+    if r.pos < 0 or r.pos >= r.bytes.length() {
+        r.error = "unexpected EOF at byte " + r.pos.toText();
+        return 0;
+    }
+    b := r.bytes[r.pos].bitAnd(255);
+    r.pos += 1;
+    b
+};
+
+pub readBool := fn(r: mut BinReader): Bool {
+    b := readByte(mut r);
+    if r.error =!= "" { return false; }
+    if b =!= 0 and b =!= 1 {
+        failReader(mut r, "invalid boolean byte " + b.toText());
+        return false;
+    }
+    b == 1
+};
+
+pub readU16Le := fn(r: mut BinReader): Int {
+    b0 := readByte(mut r);
+    b1 := readByte(mut r);
+    if r.error =!= "" { return 0; }
+    b0.bitOr(b1.shiftLeft(8))
+};
+
+pub readU32Le := fn(r: mut BinReader): Int {
+    b0 := readByte(mut r);
+    b1 := readByte(mut r);
+    b2 := readByte(mut r);
+    b3 := readByte(mut r);
+    if r.error =!= "" { return 0; }
+    b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24))
+};
+
+/** Reads an unsigned LEB128 64-bit bit pattern (at most 10 bytes). */
+pub readUvarint := fn(r: mut BinReader): Int {
+    if r.error =!= "" { return 0; }
+    var res := 0;
+    var shift := 0;
+    var count := 0;
+    loop true {
+        if count >= 10 {
+            failReader(mut r, "varint exceeds 10 bytes");
+            return 0;
+        }
+        b := readByte(mut r);
+        if r.error =!= "" { return 0; }
+        if count == 9 and b > 1 {
+            failReader(mut r, "varint overflows 64 bits");
+            return 0;
+        }
+        low7 := b.bitAnd(127);
+        res = res.bitOr(low7.shiftLeft(shift));
+        if b.bitAnd(128) == 0 { break; }
+        shift += 7;
+        count += 1;
+    }
+    res
+};
+
+/** Reads a non-negative count/index and validates `0 <= v <= maxAllowed`. */
+pub readCheckedCount := fn(r: mut BinReader, label: String, maxAllowed: Int): Int {
+    v := readUvarint(mut r);
+    if r.error =!= "" { return 0; }
+    if v < 0 or v > maxAllowed {
+        failReader(mut r, label + " out of range: " + v.toText());
+        return 0;
+    }
+    v
+};
+
+/** Reads a zigzag-encoded signed 64-bit `Int`. */
+pub readSvarint := fn(r: mut BinReader): Int {
+    u := readUvarint(mut r);
+    if r.error =!= "" { return 0; }
+    half := shrU1(u);
+    if u.bitAnd(1) == 0 { half } else { half.bitXor(-1) }
+};
+
+/** Reads an exact IEEE-754 little-endian 64-bit float (`8` bytes). */
+pub readF64Le := fn(r: mut BinReader): Float {
+    if r.error =!= "" { return 0.0; }
+    if r.pos + 8 > r.bytes.length() {
+        failReader(mut r, "unexpected EOF reading f64");
+        return 0.0;
+    }
+    var bits := 0;
+    var i := 0;
+    loop i < 8 {
+        b := r.bytes[r.pos + i].bitAnd(255);
+        bits = bits.bitOr(b.shiftLeft(i * 8));
+        i += 1;
+    }
+    r.pos += 8;
+    bitsToF64(bits)
+};
+
+/** Reads a length-prefixed strict UTF-8 string. */
+pub readUtf8 := fn(r: mut BinReader): String {
+    remaining := r.bytes.length() - r.pos;
+    n := readCheckedCount(mut r, "utf8 length", remaining);
+    if r.error =!= "" { return ""; }
+    if n == 0 { return ""; }
+    mut raw: List<Int> = [];
+    var i := 0;
+    loop i < n {
+        mut raw.pushBack(r.bytes[r.pos + i].bitAnd(255));
+        i += 1;
+    }
+    r.pos += n;
+    dec := String.fromUtf8Strict(raw);
+    if not dec.ok {
+        failReader(mut r, "invalid UTF-8 string: " + dec.error);
+        return "";
+    }
+    dec.text
+};
+
+/** Deduplicated UTF-8 string pool (index `0` is always `""`). */
+pub StringPool := record {
+    items: List<String>;
+    idxByStr: Map<String, PoolIndex>;
+};
+
+pub newStringPool := fn(): StringPool {
+    mut items: List<String> = [""];
+    mut idx: Map<String, PoolIndex> = [];
+    mut idx.set("", 0);
+    StringPool { items = items, idxByStr = idx }
+};
+
+pub internString := fn(pool: mut StringPool, s: String): PoolIndex {
+    hit := pool.idxByStr.get(s);
+    if hit.found { return hit.value; }
+    id := pool.items.length();
+    mut pool.items.pushBack(s);
+    mut pool.idxByStr.set(s, id);
+    id
+};
+
+pub writeStringPool := fn(w: mut BinWriter, pool: StringPool): Unit {
+    n := pool.items.length();
+    writeUvarint(mut w, n);
+    var i := 0;
+    loop i < n {
+        writeUtf8(mut w, pool.items[i]);
+        i += 1;
+    }
+};
+
+pub readStringPool := fn(r: mut BinReader): List<String> {
+    n := readCheckedCount(mut r, "string pool size", r.bytes.length());
+    mut out: List<String> = [];
+    if r.error =!= "" { return out; }
+    var i := 0;
+    loop i < n {
+        s := readUtf8(mut r);
+        if r.error =!= "" { return out; }
+        mut out.pushBack(s);
+        i += 1;
+    }
+    out
+};
+
+pub readPoolString := fn(r: mut BinReader, pool: List<String>): String {
+    idx := readCheckedCount(mut r, "string pool index", pool.length() - 1);
+    if r.error =!= "" { return ""; }
+    pool[idx]
+};
+
+/** Deduplicated IEEE-754 float64 pool keyed by exact 64-bit pattern. */
+pub FloatPool := record {
+    items: List<Float>;
+    idxByBitsKey: Map<String, PoolIndex>;
+};
+
+pub newFloatPool := fn(): FloatPool {
+    empty: List<Float> = [];
+    emptyMap: Map<String, PoolIndex> = [];
+    FloatPool { items = empty, idxByBitsKey = emptyMap }
+};
+
+pub internFloat := fn(pool: mut FloatPool, f: Float): PoolIndex {
+    bits: Int = f64ToBits(f);
+    key := bits.toText();
+    hit := pool.idxByBitsKey.get(key);
+    if hit.found { return hit.value; }
+    id := pool.items.length();
+    mut pool.items.pushBack(f);
+    mut pool.idxByBitsKey.set(key, id);
+    id
+};
+
+pub writeFloatPool := fn(w: mut BinWriter, pool: FloatPool): Unit {
+    n := pool.items.length();
+    writeUvarint(mut w, n);
+    var i := 0;
+    loop i < n {
+        writeF64Le(mut w, pool.items[i]);
+        i += 1;
+    }
+};
+
+pub readFloatPool := fn(r: mut BinReader): List<Float> {
+    maxCount := (r.bytes.length() - r.pos) / 8;
+    n := readCheckedCount(mut r, "float pool size", maxCount);
+    mut out: List<Float> = [];
+    if r.error =!= "" { return out; }
+    var i := 0;
+    loop i < n {
+        f := readF64Le(mut r);
+        if r.error =!= "" { return out; }
+        mut out.pushBack(f);
+        i += 1;
+    }
+    out
+};
+
+pub readPoolFloat := fn(r: mut BinReader, pool: List<Float>): Float {
+    idx := readCheckedCount(mut r, "float pool index", pool.length() - 1);
+    if r.error =!= "" { return 0.0; }
+    pool[idx]
+};
+
+/** Wraps `payload` with a 12-byte header: 4-byte magic, u16 version, u16 flags, u32 FNV-1a checksum. */
+pub wrapFrame := fn(m0: Int, m1: Int, m2: Int, m3: Int, version: Int, flags: Int, payload: List<Int>): List<Int> {
+    var mut w := newWriter();
+    writeByte(mut w, m0);
+    writeByte(mut w, m1);
+    writeByte(mut w, m2);
+    writeByte(mut w, m3);
+    writeU16Le(mut w, version);
+    writeU16Le(mut w, flags);
+    csum := fnv1a32(payload, 0);
+    writeU32Le(mut w, csum);
+    var i := 0;
+    n := payload.length();
+    loop i < n {
+        mut w.bytes.pushBack(payload[i].bitAnd(255));
+        i += 1;
+    }
+    w.bytes
+};
+
+/** Validates a 12-byte binary frame header (magic, version, FNV-1a checksum) and returns a reader positioned at payload byte 0. */
+pub unwrapFrame := fn(
+bytes: List<Int>, m0: Int, m1: Int, m2: Int, m3: Int, expectedVersion: Int, label: String
+): (ok: Bool, flags: Int, reader: BinReader, error: String) {
+    if bytes.length() < FRAME_HEADER_BYTES {
+        err := label + ": truncated header (" + bytes.length().toText() + " bytes)";
+        return (ok = false, flags = 0, reader = newReader(bytes, 0), error = err);
+    }
+    if bytes[0].bitAnd(255) =!= m0 or bytes[1].bitAnd(255) =!= m1 or bytes[2].bitAnd(255) =!= m2 or bytes[3].bitAnd(255) =!= m3 {
+        err := label + ": invalid magic header";
+        return (ok = false, flags = 0, reader = newReader(bytes, 0), error = err);
+    }
+    var mut hdr := newReader(bytes, 4);
+    ver := readU16Le(mut hdr);
+    flags := readU16Le(mut hdr);
+    wantSum := readU32Le(mut hdr);
+    if ver =!= expectedVersion {
+        err := label + ": unsupported format version " + ver.toText() + " (expected " + expectedVersion.toText() + ")";
+        return (ok = false, flags = flags, reader = hdr, error = err);
+    }
+    gotSum := fnv1a32(bytes, FRAME_HEADER_BYTES);
+    if gotSum =!= wantSum {
+        err := label + ": checksum mismatch (expected " + wantSum.toText() + ", got " + gotSum.toText() + ")";
+        return (ok = false, flags = flags, reader = hdr, error = err);
+    }
+    (ok = true, flags = flags, reader = hdr, error = "")
+};
+
+/** Deterministically sorts a list of strings in ascending lexicographical order. */
+pub sortStrings := fn(input: List<String>): List<String> {
+    mut out: List<String> = [];
+    loop input as s { mut out.pushBack(s); }
+    n := out.length();
+    var i := 1;
+    loop i < n {
+        key := out[i];
+        var j := i - 1;
+        loop j >= 0 and out[j] > key {
+            out[j + 1] = out[j];
+            j -= 1;
+        }
+        out[j + 1] = key;
+        i += 1;
+    }
+    out
+};
