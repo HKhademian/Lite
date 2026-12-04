@@ -1,8 +1,37 @@
-/* Public test-host helpers (`lite/test-host`) so test suites import repo/runtime paths via package imports instead of relative `../../tools/` climbs. */
+/* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */
 
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
 toolHost := import "./internal/tool-host";
+check := import "./compiler/check";
+lower := import "./compiler/lower";
+emitWasm := import "./compiler/emit-wasm";
+litevm := import "./compiler/lvm";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
+{ Int } := import "type/int";
 { String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+/** Result of compiling or executing a Lite program across any v2 backend. */
+pub RunOutput := record {
+    status: Int;
+    stdout: String;
+    stderr: String;
+};
+
+emptyEnv := fn(): List<String> {
+    res: List<String> = [];
+    res
+};
+
+emptyBytes := fn(): List<Int> {
+    res: List<Int> = [];
+    res
+};
 
 /** Locates the active Lite workspace/repository root via `lite/toolchain`. */
 pub findRepoRoot := fn(): String {
@@ -17,4 +46,365 @@ pub nodeExecPath := fn(): String {
 /** Resolves the selected v2 compiler artifact (`c` or `wasm`) for `root`. */
 pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: String, error: String) {
     toolHost.selectCompilerPath(root, target)
+};
+
+/** Alias for `selectCompilerPath` used by migrated compiler test suites. */
+pub buildCompiler := fn(root: String, target: String): (ok: Bool, path: String, error: String) {
+    toolHost.selectCompilerPath(root, target)
+};
+
+/** Prepared compiled native C11 test binary inside `workDir`. */
+pub PreparedBin := record {
+    workDir: String;
+    exePath: String;
+};
+
+/** Default C11 compiler executable (`$CC` or `cc`). */
+defaultCc := fn(): String {
+    ccEnv := proc.envGet("CC");
+    if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" }
+};
+
+/** Probes for a local C11 compiler (`$CC` or `cc`), returning `(available = false)` when unavailable or skipped via `LITE_SKIP_NATIVE=1`. */
+pub probeCc := fn(): (available: Bool, cc: String) {
+    skipVar := proc.envGet("LITE_SKIP_NATIVE");
+    if skipVar.found and skipVar.value == "1" {
+        return (available = false, cc = "");
+    }
+    ccEnv := proc.envGet("CC");
+    cc := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    tmpRes := fs.makeTempDir("lite-cc-probe-");
+    if not tmpRes.ok { return (available = false, cc = ""); }
+    outP := path.join(tmpRes.path, "out");
+    errP := path.join(tmpRes.path, "err");
+    res := proc.runBytes(cc, ["--version"], tmpRes.path, emptyEnv(), 10000, emptyBytes(), outP, errP);
+    _rm := fs.remove(tmpRes.path);
+    if res.error =!= "" or res.status =!= 0 {
+        return (available = false, cc = "");
+    }
+    (available = true, cc = cc)
+};
+
+/** Compiles inline `source` using v2 native `compilerPath` via `--stdin`, with custom `cwdDir`, project/root override, and extra flags. */
+pub compileStdinWithOpts := fn(
+rootDir: String,
+compilerPath: String,
+cwdDir: String,
+source: String,
+logicalName: String,
+rootTargetOverride: String,
+extraCompilerArgs: List<String>
+): RunOutput {
+    tmpRes := fs.makeTempDir("lite-comp-");
+    test.check("compileStdin makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    effName := if logicalName =!= "" { logicalName } else { "__lite_stdin__.lts" };
+    mut args: List<String> = ["--emit=c", "--stdin", "--name", effName, "--stdlib", path.join(rootDir, "lib")];
+    if rootTargetOverride =!= "" {
+        projDir := if fs.kind(rootTargetOverride) == fs.FILE_KIND_DIR { rootTargetOverride } else { path.parentDir(rootTargetOverride) };
+        mut args.pushBack("--project");
+        mut args.pushBack(projDir);
+    } else {
+        mut args.pushBack("--project");
+        mut args.pushBack(rootDir);
+    }
+    loop extraCompilerArgs as extra {
+        mut args.pushBack(extra);
+    }
+    outPath := path.join(workDir, "out");
+    errPath := path.join(workDir, "err");
+    res := proc.runBytes(compilerPath, args, cwdDir, emptyEnv(), 60000, source.utf8Encode(), outPath, errPath);
+    test.check("compileStdin error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(workDir);
+    RunOutput { status = res.status, stdout = outText, stderr = errText }
+};
+
+/** Compiles inline `source` to C11 using v2 native `compilerPath` via `--stdin`. */
+pub compileStdin := fn(rootDir: String, compilerPath: String, source: String, logicalName: String): RunOutput {
+    compileStdinWithOpts(rootDir, compilerPath, rootDir, source, logicalName, "", emptyEnv())
+};
+
+/** Invokes v2 native `compilerPath` directly with `args` inside `cwdDir` (defaults to `--emit=c` unless an `--emit=` flag is already present). */
+pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>): RunOutput {
+    tmpRes := fs.makeTempDir("lite-comp-file-");
+    test.check("compileFile makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    var hasEmit := false;
+    var hasStdlib := false;
+    loop args as a {
+        if a.startsWith("--emit=") or a == "--emit" { hasEmit = true; }
+        if a == "--stdlib" { hasStdlib = true; }
+    }
+    mut effArgs: List<String> = [];
+    if not hasEmit { mut effArgs.pushBack("--emit=c"); }
+    if not hasStdlib {
+        repoRoot := findRepoRoot();
+        if repoRoot =!= "" {
+            mut effArgs.pushBack("--stdlib");
+            mut effArgs.pushBack(path.join(repoRoot, "lib"));
+        }
+    }
+    loop args as a { mut effArgs.pushBack(a); }
+
+    outPath := path.join(workDir, "out");
+    errPath := path.join(workDir, "err");
+    res := proc.runBytes(compilerPath, effArgs, cwdDir, emptyEnv(), 60000, emptyBytes(), outPath, errPath);
+    test.check("compileFile error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(workDir);
+    RunOutput { status = res.status, stdout = outText, stderr = errText }
+};
+
+/** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror` and runs the binary with `stdinText` and `extraArgs`. */
+pub compileAndRunCWithArgs := fn(cCode: String, cc: String, stdinText: String, extraArgs: List<String>): RunOutput {
+    tmpRes := fs.makeTempDir("lite-run-c-");
+    test.check("compileAndRunC makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    cPath := path.join(workDir, "artifact.c");
+    exePath := path.join(workDir, "artifact");
+    wC := fs.writeText(cPath, cCode);
+    test.check("compileAndRunC write artifact.c", wC.ok);
+
+    ccOut := path.join(workDir, "cc.stdout");
+    ccErr := path.join(workDir, "cc.stderr");
+    mut ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath];
+    if proc.platform() == "darwin" and cCode.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("Cocoa");
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("CoreGraphics");
+    }
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("compileAndRunC cc error: " + ccRes.error, ccRes.error == "");
+    if ccRes.status =!= 0 {
+        msg := fs.readText(ccErr).text;
+        _rmCc := fs.remove(workDir);
+        test.check("compileAndRunC cc failed: " + msg, false);
+    }
+
+    runOut := path.join(workDir, "run.stdout");
+    runErr := path.join(workDir, "run.stderr");
+    ran := proc.runBytes(exePath, extraArgs, workDir, emptyEnv(), 10000, stdinText.utf8Encode(), runOut, runErr);
+    test.check("compileAndRunC run error: " + ran.error, ran.error == "");
+    outText := fs.readText(runOut).text;
+    errText := fs.readText(runErr).text;
+    _rm := fs.remove(workDir);
+    RunOutput { status = ran.status, stdout = outText, stderr = errText }
+};
+
+/** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror` and runs the binary with `stdinText`. */
+pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutput {
+    compileAndRunCWithArgs(cCode, cc, stdinText, emptyEnv())
+};
+
+/** Compiles inline `source` with v2 `cCompilerPath`, builds with `-std=c11 -Wall -Wextra -Werror`, and runs with `stdinText` and `extraArgs`. */
+pub compileCheckRunCWithInput := fn(rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String, extraArgs: List<String>): RunOutput {
+    compiled := compileStdin(rootDir, cCompilerPath, source, logicalName);
+    test.check("compileCheckRunC compile: " + compiled.stderr, compiled.status == 0 and compiled.stderr == "");
+    compileAndRunCWithArgs(compiled.stdout, cc, stdinText, extraArgs)
+};
+
+/** Compiles inline `source` with v2 `cCompilerPath`, builds with `-std=c11 -Wall -Wextra -Werror`, and runs with `stdinText`. */
+pub compileCheckRunC := fn(rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String): RunOutput {
+    compileCheckRunCWithInput(rootDir, cCompilerPath, cc, source, logicalName, stdinText, emptyEnv())
+};
+
+/** Lowers and executes inline `source` in-process on LiteVM, returning `(status, stdout, stderr)`. */
+pub compileCheckRunLvm := fn(rootDir: String, source: String, logicalName: String): RunOutput {
+    vPath := if logicalName =!= "" { logicalName } else { "__lvm_test__.lts" };
+    var mut sess := check.newCheckSession(rootDir);
+    check.setVirtualFile(mut sess, vPath, source);
+    lm := lower.lowerProject(mut sess, vPath, lower.native64Profile(), true);
+    if not lm.ok {
+        return RunOutput { status = 2, stdout = "", stderr = lm.error };
+    }
+    prog := litevm.compileLmirToLvm(lm);
+    if not prog.ok {
+        return RunOutput { status = 2, stdout = "", stderr = prog.error };
+    }
+    emptyBps: Set<Int> = [];
+    ran := litevm.runLvm(prog, "$main", [], 2000000, emptyBps);
+    if not ran.ok {
+        return RunOutput { status = 1, stdout = ran.stdout, stderr = ran.error };
+    }
+    RunOutput { status = 0, stdout = ran.stdout, stderr = "" }
+};
+
+/** Lowers inline `source` to Direct `.wasm`, validates via `WebAssembly.validate`, and runs in Node. */
+pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: String): RunOutput {
+    vPath := if logicalName =!= "" { logicalName } else { "__wasm_test__.lts" };
+    var mut sess := check.newCheckSession(rootDir);
+    check.setVirtualFile(mut sess, vPath, source);
+    lm := lower.lowerProject(mut sess, vPath, lower.wasm32Profile(), true);
+    if not lm.ok {
+        return RunOutput { status = 2, stdout = "", stderr = lm.error };
+    }
+    wRes := emitWasm.emitWasm(lm);
+    if not wRes.ok {
+        return RunOutput { status = 2, stdout = "", stderr = wRes.error };
+    }
+    tmpRes := fs.makeTempDir("lite-run-wasm-");
+    test.check("compileCheckRunWasm makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+    wasmPath := path.join(workDir, "mod.wasm");
+    rtPath := path.join(workDir, "wasm-runtime.mjs");
+    runnerPath := path.join(workDir, "run.mjs");
+    _w1 := fs.writeBytes(wasmPath, wRes.bytes);
+    _w2 := fs.writeText(runnerPath, [
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        "import { pathToFileURL } from 'node:url';",
+        "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+        "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+        "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+        "const rt = await import(pathToFileURL(rtOutPath).href);",
+        "const bytes = fs.readFileSync(wasmPath);",
+        "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+        "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+        "if (!res.ok) { console.error(res.error); process.exit(1); }",
+        "process.stdout.write(res.stdout);",
+        ""
+    ].join("\n"));
+    outPath := path.join(workDir, "out");
+    errPath := path.join(workDir, "err");
+    ran := proc.runBytes(nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, emptyBytes(), outPath, errPath);
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(workDir);
+    RunOutput { status = ran.status, stdout = outText, stderr = errText }
+};
+
+/** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
+pub assertCompileRunCNamed := fn(rootDir: String, cComp: String, cc: String, label: String, source: String, logicalName: String, expectedOut: String): Unit {
+    res := compileCheckRunC(rootDir, cComp, cc, source, logicalName, "");
+    test.checkInt(label + " status", 0, res.status);
+    test.checkText(label + " stdout", expectedOut, res.stdout);
+    test.checkText(label + " stderr", "", res.stderr);
+};
+
+/** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
+pub assertCompileRunC := fn(rootDir: String, cComp: String, cc: String, label: String, source: String, expectedOut: String): Unit {
+    assertCompileRunCNamed(rootDir, cComp, cc, label, source, "", expectedOut);
+};
+
+/** Compiles C source `cCode` once into a native binary under a temporary directory for repeated runs. */
+pub prepareBin := fn(_rootDir: String, cCode: String): PreparedBin {
+    tmpRes := fs.makeTempDir("lite-prep-c-");
+    test.check("prepareBin makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+    cPath := path.join(workDir, "artifact.c");
+    exePath := path.join(workDir, "artifact");
+    test.check("prepareBin write artifact.c", fs.writeText(cPath, cCode).ok);
+    ccOut := path.join(workDir, "cc.stdout");
+    ccErr := path.join(workDir, "cc.stderr");
+    mut ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath];
+    if proc.platform() == "darwin" and cCode.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+        mut ccArgs.pushBack("-framework"); mut ccArgs.pushBack("Cocoa");
+        mut ccArgs.pushBack("-framework"); mut ccArgs.pushBack("CoreGraphics");
+    }
+    ccRes := proc.runBytes(defaultCc(), ccArgs, workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("prepareBin cc error: " + ccRes.error, ccRes.error == "");
+    if ccRes.status =!= 0 {
+        msg := fs.readText(ccErr).text;
+        _rmCc := fs.remove(workDir);
+        test.check("prepareBin cc failed: " + msg, false);
+    }
+    PreparedBin { workDir = workDir, exePath = exePath }
+};
+
+/** Executes a prepared native binary with raw `stdinBytes` and `extraArgs`. */
+pub runPreparedBinWithBytes := fn(prep: PreparedBin, stdinBytes: List<Int>, extraArgs: List<String>): RunOutput {
+    runOut := path.join(prep.workDir, "run.stdout");
+    runErr := path.join(prep.workDir, "run.stderr");
+    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, stdinBytes, runOut, runErr);
+    test.check("runPreparedBin error: " + ran.error, ran.error == "");
+    RunOutput { status = ran.status, stdout = fs.readText(runOut).text, stderr = fs.readText(runErr).text }
+};
+
+/** Executes a prepared native binary with `stdinText` and `extraArgs`. */
+pub runPreparedBinWithInput := fn(prep: PreparedBin, stdinText: String, extraArgs: List<String>): RunOutput {
+    runPreparedBinWithBytes(prep, stdinText.utf8Encode(), extraArgs)
+};
+
+/** Removes the temporary directory created by `prepareBin`. */
+pub cleanupPreparedBin := fn(prep: PreparedBin): Unit {
+    _rm := fs.remove(prep.workDir);
+};
+
+/** Syntax-checks C11 source `cCode` with `-std=c11 -Wall -Wextra -Werror -fsyntax-only`. */
+pub checkCCode := fn(_rootDir: String, cCode: String): (ok: Bool, error: String) {
+    tmpRes := fs.makeTempDir("lite-chk-c-");
+    if not tmpRes.ok { return (ok = false, error = tmpRes.error); }
+    workDir := tmpRes.path;
+    cPath := path.join(workDir, "artifact.c");
+    if not fs.writeText(cPath, cCode).ok { _rm := fs.remove(workDir); return (ok = false, error = "write artifact.c failed"); }
+    outP := path.join(workDir, "out");
+    errP := path.join(workDir, "err");
+    res := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000, emptyBytes(), outP, errP);
+    errText := fs.readText(errP).text;
+    _rm := fs.remove(workDir);
+    if res.error =!= "" { return (ok = false, error = res.error); }
+    (ok = res.status == 0, error = errText)
+};
+
+/** Compiles C source `cCode` with `defaultCc()` and runs it with `stdinText` and `extraArgs`. */
+pub checkAndRunCWithInput := fn(_rootDir: String, cCode: String, stdinText: String, extraArgs: List<String>): RunOutput {
+    compileAndRunCWithArgs(cCode, defaultCc(), stdinText, extraArgs)
+};
+
+/** Compiles C source `cCode` with `defaultCc()` and runs it with empty stdin and args. */
+pub checkAndRunC := fn(_rootDir: String, cCode: String): RunOutput {
+    compileAndRunCWithArgs(cCode, defaultCc(), "", emptyEnv())
+};
+
+/** Compiles inline `source` via v2 `cCompilerPath`, builds with C11, and runs with `stdinText` and `extraArgs`. */
+pub compileCheckRunWithInput := fn(rootDir: String, cCompilerPath: String, source: String, logicalName: String, stdinText: String, extraArgs: List<String>): RunOutput {
+    compileCheckRunCWithInput(rootDir, cCompilerPath, defaultCc(), source, logicalName, stdinText, extraArgs)
+};
+
+/** Compiles inline `source` via v2 `cCompilerPath`, builds with C11, and runs with empty stdin/args. */
+pub compileCheckRun := fn(rootDir: String, cCompilerPath: String, source: String, logicalName: String): RunOutput {
+    compileCheckRunCWithInput(rootDir, cCompilerPath, defaultCc(), source, logicalName, "", emptyEnv())
+};
+
+/** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
+pub assertCompileRunNamed := fn(rootDir: String, cComp: String, label: String, source: String, logicalName: String, expectedOut: String): Unit {
+    assertCompileRunCNamed(rootDir, cComp, defaultCc(), label, source, logicalName, expectedOut);
+};
+
+/** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
+pub assertCompileRun := fn(rootDir: String, cComp: String, label: String, source: String, expectedOut: String): Unit {
+    assertCompileRunCNamed(rootDir, cComp, defaultCc(), label, source, "", expectedOut);
+};
+
+/** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and `expectedSub` inside stderr. */
+pub assertCompileErrorContainsNamed := fn(rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedSub: String): Unit {
+    res := compileStdin(rootDir, compilerPath, source, logicalName);
+    test.checkInt(label + " status", 2, res.status);
+    test.checkText(label + " stdout", "", res.stdout);
+    test.check(label + " stderr contains \"" + expectedSub + "\" (got: " + res.stderr + ")", res.stderr.contains(expectedSub));
+};
+
+/** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and `expectedSub` inside stderr. */
+pub assertCompileErrorContains := fn(rootDir: String, compilerPath: String, label: String, source: String, expectedSub: String): Unit {
+    assertCompileErrorContainsNamed(rootDir, compilerPath, label, source, "", expectedSub);
+};
+
+/** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and exact stderr. */
+pub assertCompileErrorNamed := fn(rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedErr: String): Unit {
+    res := compileStdin(rootDir, compilerPath, source, logicalName);
+    test.checkInt(label + " status", 2, res.status);
+    test.checkText(label + " stdout", "", res.stdout);
+    test.checkText(label + " stderr", expectedErr, res.stderr);
+};
+
+/** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and exact stderr. */
+pub assertCompileError := fn(rootDir: String, compilerPath: String, label: String, source: String, expectedErr: String): Unit {
+    assertCompileErrorNamed(rootDir, compilerPath, label, source, "", expectedErr);
 };

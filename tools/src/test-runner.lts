@@ -222,15 +222,14 @@ run := fn(rawArgs: List<String>): Unit {
     }
     if mode == "--full" {
         liteBin := if root == "" { "bin/lite" } else { path.join(root, "bin/lite") };
-        nodeExe := project.nodeExecPath();
         emptyEnv: List<String> = [];
         gateRoot := if root == "" { "." } else { root };
-        covArgs: List<String> = [liteBin, "verify", "--coverage"];
-        allArgs: List<String> = [liteBin, "verify", "--all"];
-        docsArgs: List<String> = [liteBin, "docs", "--check"];
-        runPostTestGate(nodeExe, covArgs, gateRoot, emptyEnv, outputMode, quiet);
-        runPostTestGate(nodeExe, allArgs, gateRoot, emptyEnv, outputMode, quiet);
-        runPostTestGate(nodeExe, docsArgs, gateRoot, emptyEnv, outputMode, quiet);
+        covArgs: List<String> = ["verify", "--coverage"];
+        allArgs: List<String> = ["verify", "--all"];
+        docsArgs: List<String> = ["docs", "--check"];
+        runPostTestGate(liteBin, covArgs, gateRoot, emptyEnv, outputMode, quiet);
+        runPostTestGate(liteBin, allArgs, gateRoot, emptyEnv, outputMode, quiet);
+        runPostTestGate(liteBin, docsArgs, gateRoot, emptyEnv, outputMode, quiet);
     }
     io.exit(res.status);
 };

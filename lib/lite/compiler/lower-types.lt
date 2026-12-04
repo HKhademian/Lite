@@ -188,11 +188,15 @@ pub LowerCtx := record {
     genImplLoweredTypes: Set<Int>;
     genImplRegisteredTypes: Set<Int>;
     enumIsFloatBacked: Set<String>;
+    enumIsBoolBacked: Set<String>;
     enumCaseFloatStrValsPool: List<String>;
+    loopWantCount: Bool;
+    loopWantValue: Bool;
     curExprTag: String;
     inUnwindCleanup: Bool;
     tagValLocalByTag: Map<String, String>;
     tagValTyByTag: Map<String, Int>;
+    loopIdxByTag: Map<String, String>;
     recDeclModByTyKey: Map<String, String>;
     recDeclIdByTyKey: Map<String, Int>;
     boxedLocalValTy: Map<String, Int>;
@@ -2502,7 +2506,8 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
 
     isStrBacked := ctx.enumIsStrBacked.has(td.name);
     isFloatBacked := ctx.enumIsFloatBacked.has(td.name);
-    outTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else { 2 };
+    isBoolBacked := ctx.enumIsBoolBacked.has(td.name);
+    outTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else if isBoolBacked { 1 } else { 2 };
     mut ctx.curFnLocals.pushBack(LowerLocal {
         name = tmpOut, typeId = outTy, isMut = true,
         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
@@ -2516,6 +2521,10 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
         mut initZeroF := lmir.makeExpr(.FloatConst, 3);
         initZeroF.strVal = "0.0";
         initExpr = lmir.pushExpr(mut mod, initZeroF);
+    } else if isBoolBacked {
+        mut initFalse := lmir.makeExpr(.BoolConst, 1);
+        initFalse.boolVal = false;
+        initExpr = lmir.pushExpr(mut mod, initFalse);
     } else {
         mut initZero := lmir.makeExpr(.IntConst, 2);
         initZero.intVal = 0;
@@ -2544,6 +2553,11 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
             mut fConst := lmir.makeExpr(.FloatConst, 3);
             fConst.strVal = caseFStr;
             valExprId = lmir.pushExpr(mut mod, fConst);
+        } else if isBoolBacked {
+            caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+            mut bConst := lmir.makeExpr(.BoolConst, 1);
+            bConst.boolVal = caseValB =!= 0;
+            valExprId = lmir.pushExpr(mut mod, bConst);
         } else {
             caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
             mut iConst := lmir.makeExpr(.IntConst, 2);
@@ -3267,7 +3281,8 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
     optTd := mod.types[optTy];
     isStrBacked := ctx.enumIsStrBacked.has(td.name);
     isFloatBacked := ctx.enumIsFloatBacked.has(td.name);
-    inTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else { 2 };
+    isBoolBacked := ctx.enumIsBoolBacked.has(td.name);
+    inTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else if isBoolBacked { 1 } else { 2 };
     tmpIn := "$efv_" + ctx.tmpCounter.toText();
     tmpOut := "$efo_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
@@ -3307,6 +3322,10 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
             caseFStr := if hasMap and ci < vCnt { ctx.enumCaseFloatStrValsPool[vStart + ci] } else { ci.toText() + ".0" };
             mut fConst := lmir.makeExpr(.FloatConst, 3); fConst.strVal = caseFStr;
             cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, fConst));
+        } else if isBoolBacked {
+            caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+            mut bConst := lmir.makeExpr(.BoolConst, 1); bConst.boolVal = caseValB =!= 0;
+            cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, bConst));
         } else {
             caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
             mut iConst := lmir.makeExpr(.IntConst, 2); iConst.intVal = caseVal; iConst.strVal = caseVal.toText();
@@ -3525,6 +3544,25 @@ pub lowerValueToStringDepth := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, v
         }
         mut lgRs := lmir.makeExpr(.LocalGet, 4); lgRs.strVal = resNm;
         return lmir.pushExpr(mut mod, lgRs);
+    }
+    if isSliceType(mod, typeId) {
+        bufTy := if td.keyTypeId >= 0 { td.keyTypeId } else { ensureListTypeId(mut mod, 2) };
+        pfx := listHostPfx(mod, bufTy);
+        slNm := "$fsl_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(LowerLocal { name = slNm, typeId = typeId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut dsSl := lmir.makeStmt(.LocalDecl); dsSl.strVal = slNm; dsSl.exprId = valExpr; mut outStmts.pushBack(dsSl);
+        mut lg1 := lmir.makeExpr(.LocalGet, typeId); lg1.strVal = slNm;
+        mut lg2 := lmir.makeExpr(.LocalGet, typeId); lg2.strVal = slNm;
+        mut lg3 := lmir.makeExpr(.LocalGet, typeId); lg3.strVal = slNm;
+        mut lg4 := lmir.makeExpr(.LocalGet, typeId); lg4.strVal = slNm;
+        mut fgBuf := lmir.makeExpr(.FieldGet, bufTy); fgBuf.lhsId = lmir.pushExpr(mut mod, lg1); fgBuf.strVal = "buf";
+        mut fgSt1 := lmir.makeExpr(.FieldGet, 2); fgSt1.lhsId = lmir.pushExpr(mut mod, lg2); fgSt1.strVal = "start";
+        mut fgSt2 := lmir.makeExpr(.FieldGet, 2); fgSt2.lhsId = lmir.pushExpr(mut mod, lg3); fgSt2.strVal = "start";
+        mut fgLen := lmir.makeExpr(.FieldGet, 2); fgLen.lhsId = lmir.pushExpr(mut mod, lg4); fgLen.strVal = "len";
+        endE := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [lmir.pushExpr(mut mod, fgSt2), lmir.pushExpr(mut mod, fgLen)]);
+        subListE := mkHostCall(mut mod, "$host_" + pfx + "_slice", pfx + "_slice", [bufTy, 2, 2], bufTy, [lmir.pushExpr(mut mod, fgBuf), lmir.pushExpr(mut mod, fgSt1), endE]);
+        return self(mut mod, mut ctx, subListE, bufTy, mut outStmts, depth, recDepth + 1);
     }
     if isSetType(mod, typeId) {
         spfx := if setElemIsString(mod, typeId) { "set_str" } else { "set_i64" };

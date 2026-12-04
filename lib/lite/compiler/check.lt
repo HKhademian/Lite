@@ -363,6 +363,8 @@ pub CheckSession := record {
     coroBlockFnDepth: Int;
     coroSuspendEpoch: Int;
     coroLoopResultTy: Int;
+    curLoopValTy: Int;
+    lastLoopBodyTy: Int;
     inTransparentHofArg: Bool;
     hasError: Bool;
     errorMsg: String;
@@ -598,6 +600,8 @@ pub newMultiRootCheckSession := fn(
         coroBlockFnDepth = 0,
         coroSuspendEpoch = 0,
         coroLoopResultTy = TY_UNKNOWN,
+        curLoopValTy = TY_UNKNOWN,
+        lastLoopBodyTy = TY_UNKNOWN,
         inTransparentHofArg = false,
         hasError = false,
         errorMsg = "",
@@ -848,6 +852,8 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.coroBlockFnDepth = 0;
     sess.coroSuspendEpoch = 0;
     sess.coroLoopResultTy = TY_UNKNOWN;
+    sess.curLoopValTy = TY_UNKNOWN;
+    sess.lastLoopBodyTy = TY_UNKNOWN;
     sess.inTransparentHofArg = false;
     sess.hasError = false;
     sess.errorMsg = "";
@@ -5709,6 +5715,12 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.text == "result" and sess.coroLoopResultTy > 0 and sess.coroLoopResultTy =!= TY_UNKNOWN {
                 return sess.coroLoopResultTy;
             }
+            if e.text == "value" and sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN {
+                return sess.curLoopValTy;
+            }
+            if e.text == "count" or e.text == "index" {
+                return TY_INT;
+            }
             if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Enum {
                 expTd := sess.types[expectedTy];
                 var i := 0;
@@ -5843,6 +5855,16 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return if lTy =!= TY_UNKNOWN { lTy } else { rTy };
         }
         .Field {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length() {
+                lNode := m.exprs[e.lhsId];
+                isLoopLhs := lNode.kind == .Loop or (lNode.kind == .MacroTag and lNode.rhsId >= 0 and m.exprs[lNode.rhsId].kind == .Loop);
+                if isLoopLhs and (e.text == "count" or e.text == "value") {
+                    _lt := self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    if e.text == "count" { return TY_INT; }
+                    return if sess.lastLoopBodyTy =!= TY_UNKNOWN and sess.lastLoopBodyTy =!= TY_UNIT { sess.lastLoopBodyTy } else { TY_ANY };
+                }
+            }
             recvTy := self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             if recvTy < 0 or recvTy >= sess.types.length() { return TY_UNKNOWN; }
@@ -6933,10 +6955,18 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     mut locals.pushBack(makeLocalBinding(e.text, itemTy, false, false, depth + 1, loc.line, loc.column));
                     prevTailM := sess.loopTailMatchId;
                     sess.loopTailMatchId = loopTailMatchExprId(m, e.rhsId);
-                    _b := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
+                    bTy := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
                     sess.loopTailMatchId = prevTailM;
                     restoreLocals(mut locals, savedLen);
                     if loopCoroRet =!= TY_UNKNOWN { sess.coroLoopResultTy = loopCoroRet; }
+                    sess.lastLoopBodyTy = bTy;
+                    if e.extraId >= 0 {
+                        prevLoopVal := sess.curLoopValTy;
+                        sess.curLoopValTy = if bTy =!= TY_UNKNOWN and bTy =!= TY_UNIT { bTy } else { TY_ANY };
+                        thenTy := self(mut sess, m, modPath, e.extraId, expectedTy, selfTyId, tParams, mut locals, depth);
+                        sess.curLoopValTy = prevLoopVal;
+                        return thenTy;
+                    }
                     return TY_UNIT;
                 } else {
                     cTy := self(mut sess, m, modPath, e.lhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
@@ -6950,8 +6980,16 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             prevTailM2 := sess.loopTailMatchId;
             sess.loopTailMatchId = loopTailMatchExprId(m, e.rhsId);
-            _b := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
+            bTy2 := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
             sess.loopTailMatchId = prevTailM2;
+            sess.lastLoopBodyTy = bTy2;
+            if e.extraId >= 0 {
+                prevLoopVal2 := sess.curLoopValTy;
+                sess.curLoopValTy = if bTy2 =!= TY_UNKNOWN and bTy2 =!= TY_UNIT { bTy2 } else { TY_ANY };
+                thenTy2 := self(mut sess, m, modPath, e.extraId, expectedTy, selfTyId, tParams, mut locals, depth);
+                sess.curLoopValTy = prevLoopVal2;
+                return thenTy2;
+            }
             return TY_UNIT;
         }
         .Match {

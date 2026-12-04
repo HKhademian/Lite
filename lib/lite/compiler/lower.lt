@@ -332,6 +332,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         enumBackTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 2 };
         isStrEnum := enumBackTy == 4;
         isFloatEnum := enumBackTy == 3;
+        isBoolEnum := enumBackTy == 1;
         valStart := ctx.enumCaseValsPool.length();
         var nextVal := 0;
         var fi := 0;
@@ -353,6 +354,8 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     fStr = "-" + m.exprs[dv.rhsId].text;
                 } else if dv.kind == .StringLit {
                     sVal = dv.text;
+                } else if dv.kind == .BoolLit {
+                    nextVal = if dv.text == "true" { 1 } else { 0 };
                 }
             }
             mut ctx.enumCaseValsPool.pushBack(nextVal);
@@ -370,6 +373,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         mut ctx.enumValCountByName.set(d.name, d.fieldCount);
         if isStrEnum { mut ctx.enumIsStrBacked.add(d.name); }
         if isFloatEnum { mut ctx.enumIsFloatBacked.add(d.name); }
+        if isBoolEnum { mut ctx.enumIsBoolBacked.add(d.name); }
         hasPay := maxPay > 0;
         bytes := if hasPay { lowerTypes.alignUp(1, maxAln) + maxPay } else { 1 };
         canNiche := not noNiche and d.fieldCount < 255;
@@ -1882,9 +1886,11 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyGenImplLoweredTypes: Set<Int> = [];
     emptyGenImplRegisteredTypes: Set<Int> = [];
     emptyEnumIsFloat: Set<String> = [];
+    emptyEnumIsBool: Set<String> = [];
     emptyEnumFloatStrs: List<String> = [];
     emptyTagValLocals: Map<String, String> = [];
     emptyTagValTys: Map<String, Int> = [];
+    emptyLoopIdxByTag: Map<String, String> = [];
     emptyRecDeclMods: Map<String, String> = [];
     emptyRecDeclIds: Map<String, Int> = [];
     emptyBoxedLocalValTy: Map<String, Int> = [];
@@ -2008,11 +2014,15 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         genImplLoweredTypes = emptyGenImplLoweredTypes,
         genImplRegisteredTypes = emptyGenImplRegisteredTypes,
         enumIsFloatBacked = emptyEnumIsFloat,
+        enumIsBoolBacked = emptyEnumIsBool,
         enumCaseFloatStrValsPool = emptyEnumFloatStrs,
+        loopWantCount = false,
+        loopWantValue = false,
         curExprTag = "",
         inUnwindCleanup = false,
         tagValLocalByTag = emptyTagValLocals,
         tagValTyByTag = emptyTagValTys,
+        loopIdxByTag = emptyLoopIdxByTag,
         recDeclModByTyKey = emptyRecDeclMods,
         recDeclIdByTyKey = emptyRecDeclIds,
         boxedLocalValTy = emptyBoxedLocalValTy,
