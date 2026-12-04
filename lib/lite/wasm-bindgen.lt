@@ -146,11 +146,39 @@ witScalar := fn(t: String): String {
     else { "f64" }
 };
 
+AbiTypeKind := enum {
+    Unit;
+    Scalar;
+    Enum;
+    Str;
+    Seq;
+    Simd;
+    Option;
+    Result;
+    Record;
+    Unknown;
+};
+
+parseAbiTypeKind := fn(raw: String): AbiTypeKind {
+    match raw {
+        "unit" { .Unit }
+        "scalar" { .Scalar }
+        "enum" { .Enum }
+        "string" { .Str }
+        "slice" or "list" { .Seq }
+        "simd" { .Simd }
+        "option" { .Option }
+        "result" { .Result }
+        "record" { .Record }
+        _ { .Unknown }
+    }
+};
+
 witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNames: mut List<String>): String {
-    kind := readStrField(src, typePos, "k", "unit");
-    if kind == "unit" { return "_"; }
-    if kind == "scalar" { return witScalar(readStrField(src, typePos, "t", "i32")); }
-    if kind == "enum" {
+    kind := parseAbiTypeKind(readStrField(src, typePos, "k", "unit"));
+    if kind == .Unit { return "_"; }
+    if kind == .Scalar { return witScalar(readStrField(src, typePos, "t", "i32")); }
+    if kind == .Enum {
         rawName := readStrField(src, typePos, "name", "enum_t");
         wName := toKebab(rawName);
         if not seenNames.contains(wName) {
@@ -171,22 +199,22 @@ witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNa
         }
         return wName;
     }
-    if kind == "string" { return "string"; }
-    if kind == "slice" or kind == "list" {
+    if kind == .Str { return "string"; }
+    if kind == .Seq {
         elF := json.findField(src, typePos, "elem");
         elW := if elF.found { self(src, elF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
         return "list<" + (if elW == "_" { "u8" } else { elW }) + ">";
     }
-    if kind == "simd" {
+    if kind == .Simd {
         elemT := readStrField(src, typePos, "elemT", "i32");
         return "list<" + witScalar(elemT) + ">";
     }
-    if kind == "option" {
+    if kind == .Option {
         inF := json.findField(src, typePos, "inner");
         inW := if inF.found { self(src, inF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
         return "option<" + (if inW == "_" { "tuple<>" } else { inW }) + ">";
     }
-    if kind == "result" {
+    if kind == .Result {
         okF := json.findField(src, typePos, "ok");
         errF := json.findField(src, typePos, "err");
         okW := if okF.found { self(src, okF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
@@ -195,7 +223,7 @@ witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNa
         else if errW == "_" { "result<" + okW + ">" }
         else { "result<" + okW + ", " + errW + ">" };
     }
-    if kind == "record" {
+    if kind == .Record {
         rawName := readStrField(src, typePos, "name", "record_t");
         wName := toKebab(rawName);
         if not seenNames.contains(wName) {

@@ -2995,14 +2995,14 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 18 { return wasmColl.encodeRtListGrow(ctx.rtIds); }
     if def.kindTag == 19 { return wasmColl.encodeRtHashStr(ctx.rtIds); }
     if def.kindTag == 20 { return wasmColl.encodeRtHashI64(); }
-    if def.kindTag == 21 { return wasmColl.encodeRtMapRehash(0, ctx.rtIds); }
-    if def.kindTag == 22 { return wasmColl.encodeRtMapFind(0, ctx.rtIds); }
-    if def.kindTag == 23 { return wasmColl.encodeRtMapRehash(1, ctx.rtIds); }
-    if def.kindTag == 24 { return wasmColl.encodeRtMapFind(1, ctx.rtIds); }
-    if def.kindTag == 25 { return wasmColl.encodeRtMapRehash(2, ctx.rtIds); }
-    if def.kindTag == 26 { return wasmColl.encodeRtMapFind(2, ctx.rtIds); }
-    if def.kindTag == 27 { return wasmColl.encodeRtMapRehash(3, ctx.rtIds); }
-    if def.kindTag == 28 { return wasmColl.encodeRtMapFind(3, ctx.rtIds); }
+    if def.kindTag == 21 { return wasmColl.encodeRtMapRehash(.StrInt, ctx.rtIds); }
+    if def.kindTag == 22 { return wasmColl.encodeRtMapFind(.StrInt, ctx.rtIds); }
+    if def.kindTag == 23 { return wasmColl.encodeRtMapRehash(.StrStr, ctx.rtIds); }
+    if def.kindTag == 24 { return wasmColl.encodeRtMapFind(.StrStr, ctx.rtIds); }
+    if def.kindTag == 25 { return wasmColl.encodeRtMapRehash(.IntInt, ctx.rtIds); }
+    if def.kindTag == 26 { return wasmColl.encodeRtMapFind(.IntInt, ctx.rtIds); }
+    if def.kindTag == 27 { return wasmColl.encodeRtMapRehash(.IntStr, ctx.rtIds); }
+    if def.kindTag == 28 { return wasmColl.encodeRtMapFind(.IntStr, ctx.rtIds); }
     f := m.fns[def.lmirFnId];
     built := buildFnLocals(m, f);
     var mut st := built.state;

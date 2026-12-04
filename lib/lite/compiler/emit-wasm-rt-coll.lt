@@ -8,33 +8,35 @@ rt := import "./emit-wasm-rt";
 { List } := import "type/list";
 
 /* List family tags: 0=i64(8B), 1=i32(4B), 2=bool(4B), 3=f64(8B), 4=str(16B), 5=f32(4B packed), 6=pair32(8B), 7=f64_as_f32(8B f64 storage, f32 ABI), 8=i64_as_i32(8B i64 storage, i32 ABI) */
-FAM_I64 := 0;
-FAM_I32 := 1;
-FAM_BOOL := 2;
-FAM_F64 := 3;
-FAM_STR := 4;
-FAM_F32 := 5;
-FAM_PAIR32 := 6;
-FAM_F64_F32 := 7;
-FAM_I64_I32 := 8;
+ListFamily := enum {
+    I64;
+    I32;
+    Bool;
+    F64;
+    Str;
+    F32;
+    Pair32;
+    F64AsF32;
+    I64AsI32;
+};
 
-listElemSize := fn(fam: Int): Int {
-    if fam == FAM_I32 or fam == FAM_BOOL or fam == FAM_F32 { return 4; }
-    if fam == FAM_STR { return 16; }
+listElemSize := fn(fam: ListFamily): Int {
+    if fam == ListFamily.I32 or fam == ListFamily.Bool or fam == ListFamily.F32 { return 4; }
+    if fam == ListFamily.Str { return 16; }
     8
 };
 
-emitListZero := fn(b: mut List<Int>, fam: Int): Unit {
-    if fam == FAM_I64 { rt.wI64(mut b, 0); }
-    else if fam == FAM_I32 or fam == FAM_BOOL or fam == FAM_I64_I32 { rt.wI32(mut b, 0); }
-    else if fam == FAM_F32 or fam == FAM_F64_F32 { rt.wF32Zero(mut b); }
-    else if fam == FAM_F64 { rt.wF64Zero(mut b); }
-    else if fam == FAM_PAIR32 { rt.wI32(mut b, 0); rt.wI32(mut b, 0); }
+emitListZero := fn(b: mut List<Int>, fam: ListFamily): Unit {
+    if fam == ListFamily.I64 { rt.wI64(mut b, 0); }
+    else if fam == ListFamily.I32 or fam == ListFamily.Bool or fam == ListFamily.I64AsI32 { rt.wI32(mut b, 0); }
+    else if fam == ListFamily.F32 or fam == ListFamily.F64AsF32 { rt.wF32Zero(mut b); }
+    else if fam == ListFamily.F64 { rt.wF64Zero(mut b); }
+    else if fam == ListFamily.Pair32 { rt.wI32(mut b, 0); rt.wI32(mut b, 0); }
     else { rt.wI64(mut b, 0); rt.wI64(mut b, 0); }
 };
 
 /** Emits address `(data + idx * elemSize)` onto stack given locals `dataLoc`, `idxLoc`. */
-emitListElemAddr := fn(b: mut List<Int>, dataLoc: Int, idxLoc: Int, fam: Int): Unit {
+emitListElemAddr := fn(b: mut List<Int>, dataLoc: Int, idxLoc: Int, fam: ListFamily): Unit {
     rt.wLGet(mut b, dataLoc);
     rt.wLGet(mut b, idxLoc);
     rt.wI32(mut b, listElemSize(fam));
@@ -42,21 +44,21 @@ emitListElemAddr := fn(b: mut List<Int>, dataLoc: Int, idxLoc: Int, fam: Int): U
     rt.wOp(mut b, rt.OP_I32_ADD);
 };
 
-/** Loads element at `addrLoc` onto stack (1 value, or 2 values for FAM_STR / FAM_PAIR32). */
-emitListLoadAt := fn(b: mut List<Int>, addrLoc: Int, fam: Int): Unit {
-    if fam == FAM_I64 {
+/** Loads element at `addrLoc` onto stack (1 value, or 2 values for ListFamily.Str / ListFamily.Pair32). */
+emitListLoadAt := fn(b: mut List<Int>, addrLoc: Int, fam: ListFamily): Unit {
+    if fam == ListFamily.I64 {
         rt.wLGet(mut b, addrLoc); rt.wLoad64(mut b, 0);
-    } else if fam == FAM_I64_I32 {
+    } else if fam == ListFamily.I64AsI32 {
         rt.wLGet(mut b, addrLoc); rt.wLoad64(mut b, 0); rt.wOp(mut b, rt.OP_I32_WRAP_I64);
-    } else if fam == FAM_I32 or fam == FAM_BOOL {
+    } else if fam == ListFamily.I32 or fam == ListFamily.Bool {
         rt.wLGet(mut b, addrLoc); rt.wLoad32(mut b, 0);
-    } else if fam == FAM_F32 {
+    } else if fam == ListFamily.F32 {
         rt.wLGet(mut b, addrLoc); rt.wLoadF32(mut b, 0);
-    } else if fam == FAM_F64_F32 {
+    } else if fam == ListFamily.F64AsF32 {
         rt.wLGet(mut b, addrLoc); rt.wLoadF64(mut b, 0); rt.wOp(mut b, rt.OP_F32_DEMOTE_F64);
-    } else if fam == FAM_F64 {
+    } else if fam == ListFamily.F64 {
         rt.wLGet(mut b, addrLoc); rt.wLoadF64(mut b, 0);
-    } else if fam == FAM_PAIR32 {
+    } else if fam == ListFamily.Pair32 {
         rt.wLGet(mut b, addrLoc); rt.wLoad32(mut b, 0);
         rt.wLGet(mut b, addrLoc); rt.wLoad32(mut b, 4);
     } else {
@@ -65,21 +67,21 @@ emitListLoadAt := fn(b: mut List<Int>, addrLoc: Int, fam: Int): Unit {
     }
 };
 
-/** Stores value from `valLoc` (and `valLoc+1` for FAM_STR / FAM_PAIR32) into `addrLoc`. */
-emitListStoreAt := fn(b: mut List<Int>, addrLoc: Int, valLoc: Int, fam: Int): Unit {
-    if fam == FAM_I64 {
+/** Stores value from `valLoc` (and `valLoc+1` for ListFamily.Str / ListFamily.Pair32) into `addrLoc`. */
+emitListStoreAt := fn(b: mut List<Int>, addrLoc: Int, valLoc: Int, fam: ListFamily): Unit {
+    if fam == ListFamily.I64 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, 0);
-    } else if fam == FAM_I64_I32 {
+    } else if fam == ListFamily.I64AsI32 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wOp(mut b, rt.OP_I64_EXTEND_I32_S); rt.wStore64(mut b, 0);
-    } else if fam == FAM_I32 or fam == FAM_BOOL {
+    } else if fam == ListFamily.I32 or fam == ListFamily.Bool {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStore32(mut b, 0);
-    } else if fam == FAM_F32 {
+    } else if fam == ListFamily.F32 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStoreF32(mut b, 0);
-    } else if fam == FAM_F64_F32 {
+    } else if fam == ListFamily.F64AsF32 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wOp(mut b, rt.OP_F64_PROMOTE_F32); rt.wStoreF64(mut b, 0);
-    } else if fam == FAM_F64 {
+    } else if fam == ListFamily.F64 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStoreF64(mut b, 0);
-    } else if fam == FAM_PAIR32 {
+    } else if fam == ListFamily.Pair32 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStore32(mut b, 0);
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc + 1); rt.wStore32(mut b, 4);
     } else {
@@ -224,7 +226,7 @@ pub encodeRtHashI64 := fn(): List<Int> {
    2. Parameterized Linear-Memory `List<T>` Operations (all 5 families)
    ========================================================================= */
 
-encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
+encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
     eSz := listElemSize(fam);
     mut b: List<Int> = [];
     if op == "new" {
@@ -273,7 +275,7 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
     }
     if op == "set" {
         /* Params: 0=h(i32), 1=idx(i64), 2=val (and 3=w1 for STR/PAIR32). Locals (i32): base=if 2-slot {4} else {3}: +0=i, +1=data, +2=addr */
-        loc0 := if fam == FAM_STR or fam == FAM_PAIR32 { 4 } else { 3 };
+        loc0 := if fam == ListFamily.Str or fam == ListFamily.Pair32 { 4 } else { 3 };
         rt.wLGet(mut b, 0); rt.wOp(mut b, rt.OP_I32_EQZ);
         rt.wLGet(mut b, 1); rt.wI64(mut b, 0); rt.wOp(mut b, rt.OP_I64_LT_S); rt.wOp(mut b, rt.OP_I32_OR);
         rt.wIf(mut b, rt.VT_VOID); rt.wOp(mut b, rt.OP_RETURN); rt.wOp(mut b, rt.OP_END);
@@ -289,7 +291,7 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
     }
     if op == "push" {
         /* Params: 0=h(i32), 1=val (and 2=w1 for STR/PAIR32). Locals (i32): loc0=len, loc0+1=data, loc0+2=addr */
-        loc0 := if fam == FAM_STR or fam == FAM_PAIR32 { 3 } else { 2 };
+        loc0 := if fam == ListFamily.Str or fam == ListFamily.Pair32 { 3 } else { 2 };
         rt.wLGet(mut b, 0); rt.wOp(mut b, rt.OP_I32_EQZ);
         rt.wIf(mut b, rt.VT_VOID); rt.wOp(mut b, rt.OP_RETURN); rt.wOp(mut b, rt.OP_END);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, loc0);
@@ -302,7 +304,7 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
         return rt.finishBody(3, 0, b);
     }
     if op == "push_front" {
-        loc0 := if fam == FAM_STR or fam == FAM_PAIR32 { 3 } else { 2 };
+        loc0 := if fam == ListFamily.Str or fam == ListFamily.Pair32 { 3 } else { 2 };
         rt.wLGet(mut b, 0); rt.wOp(mut b, rt.OP_I32_EQZ);
         rt.wIf(mut b, rt.VT_VOID); rt.wOp(mut b, rt.OP_RETURN); rt.wOp(mut b, rt.OP_END);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, loc0);
@@ -343,11 +345,11 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
         rt.wIf(mut b, rt.VT_VOID); emitListZero(mut b, fam); rt.wOp(mut b, rt.OP_RETURN); rt.wOp(mut b, rt.OP_END);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 2);
         emitListLoadAt(mut b, 2, fam);
-        if fam == FAM_STR { rt.wLSet(mut b, 6); rt.wLSet(mut b, 5); }
-        else if fam == FAM_PAIR32 { rt.wLSet(mut b, 4); rt.wLSet(mut b, 3); }
-        else if fam == FAM_I64 { rt.wLSet(mut b, 5); }
-        else if fam == FAM_F32 or fam == FAM_F64_F32 { rt.wLSet(mut b, 7); }
-        else if fam == FAM_F64 { rt.wLSet(mut b, 8); }
+        if fam == ListFamily.Str { rt.wLSet(mut b, 6); rt.wLSet(mut b, 5); }
+        else if fam == ListFamily.Pair32 { rt.wLSet(mut b, 4); rt.wLSet(mut b, 3); }
+        else if fam == ListFamily.I64 { rt.wLSet(mut b, 5); }
+        else if fam == ListFamily.F32 or fam == ListFamily.F64AsF32 { rt.wLSet(mut b, 7); }
+        else if fam == ListFamily.F64 { rt.wLSet(mut b, 8); }
         else { rt.wLSet(mut b, 3); }
         rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wOp(mut b, rt.OP_I32_SUB); rt.wLTee(mut b, 1);
         rt.wIf(mut b, rt.VT_VOID);
@@ -360,11 +362,11 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
             rt.wMemCopy(mut b);
         rt.wOp(mut b, rt.OP_END);
         rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wStore32(mut b, 4);
-        if fam == FAM_STR { rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); }
-        else if fam == FAM_PAIR32 { rt.wLGet(mut b, 3); rt.wLGet(mut b, 4); }
-        else if fam == FAM_I64 { rt.wLGet(mut b, 5); }
-        else if fam == FAM_F32 or fam == FAM_F64_F32 { rt.wLGet(mut b, 7); }
-        else if fam == FAM_F64 { rt.wLGet(mut b, 8); }
+        if fam == ListFamily.Str { rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); }
+        else if fam == ListFamily.Pair32 { rt.wLGet(mut b, 3); rt.wLGet(mut b, 4); }
+        else if fam == ListFamily.I64 { rt.wLGet(mut b, 5); }
+        else if fam == ListFamily.F32 or fam == ListFamily.F64AsF32 { rt.wLGet(mut b, 7); }
+        else if fam == ListFamily.F64 { rt.wLGet(mut b, 8); }
         else { rt.wLGet(mut b, 3); }
         return rt.finishBodyFull4(4, 2, 1, 1, b);
     }
@@ -431,7 +433,7 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
     }
     if op == "index_of" or op == "contains" {
         isCnt := op == "contains";
-        loc0 := if fam == FAM_STR or fam == FAM_PAIR32 { 3 } else { 2 };
+        loc0 := if fam == ListFamily.Str or fam == ListFamily.Pair32 { 3 } else { 2 };
         /* Locals (i32): loc0=len, loc0+1=data, loc0+2=i, loc0+3=addr */
         rt.wLGet(mut b, 0); rt.wOp(mut b, rt.OP_I32_EQZ);
         rt.wIf(mut b, rt.VT_VOID);
@@ -445,19 +447,19 @@ encodeListOp := fn(fam: Int, op: String, ids: rt.WasmRtIds): List<Int> {
         rt.wLoop(mut b, rt.VT_VOID);
             rt.wLGet(mut b, loc0 + 2); rt.wLGet(mut b, loc0); rt.wOp(mut b, rt.OP_I32_GE_S); rt.wBrIf(mut b, 1);
             emitListElemAddr(mut b, loc0 + 1, loc0 + 2, fam); rt.wLSet(mut b, loc0 + 3);
-            if fam == FAM_PAIR32 {
+            if fam == ListFamily.Pair32 {
                 rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 0); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.OP_I32_EQ);
                 rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 4); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.OP_I32_EQ);
                 rt.wOp(mut b, rt.OP_I32_AND);
             } else {
                 emitListLoadAt(mut b, loc0 + 3, fam);
-                if fam == FAM_STR {
+                if fam == ListFamily.Str {
                     rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wCall(mut b, ids.strEqFn);
-                } else if fam == FAM_I64 {
+                } else if fam == ListFamily.I64 {
                     rt.wLGet(mut b, 1); rt.wOp(mut b, rt.OP_I64_EQ);
-                } else if fam == FAM_F32 or fam == FAM_F64_F32 {
+                } else if fam == ListFamily.F32 or fam == ListFamily.F64AsF32 {
                     rt.wLGet(mut b, 1); rt.wOp(mut b, rt.OP_F32_EQ);
-                } else if fam == FAM_F64 {
+                } else if fam == ListFamily.F64 {
                     rt.wLGet(mut b, 1); rt.wOp(mut b, rt.OP_F64_EQ);
                 } else {
                     rt.wLGet(mut b, 1); rt.wOp(mut b, rt.OP_I32_EQ);
@@ -907,39 +909,41 @@ encodeStrFromCodepoints := fn(ids: rt.WasmRtIds): List<Int> {
    1 = map_ss (str->str, stride 40: k0@0, k1@8, v0@16, v1@24, alive@32)
    2 = map_ii (i64->i64, stride 24: k@0, val@8, alive@16)
    3 = map_is (i64->str, stride 32: k@0, v0@8, v1@16, alive@24) */
-MFAM_SI := 0;
-MFAM_SS := 1;
-MFAM_II := 2;
-MFAM_IS := 3;
+pub MapFamily := enum {
+    StrInt;
+    StrStr;
+    IntInt;
+    IntStr;
+};
 
-mapKeyIsStr := fn(mf: Int): Bool { mf == MFAM_SI or mf == MFAM_SS };
-mapValIsStr := fn(mf: Int): Bool { mf == MFAM_SS or mf == MFAM_IS };
-mapEntryStride := fn(mf: Int): Int {
-    if mf == MFAM_SS { return 40; }
-    if mf == MFAM_II { return 24; }
+mapKeyIsStr := fn(mf: MapFamily): Bool { mf == MapFamily.StrInt or mf == MapFamily.StrStr };
+mapValIsStr := fn(mf: MapFamily): Bool { mf == MapFamily.StrStr or mf == MapFamily.IntStr };
+mapEntryStride := fn(mf: MapFamily): Int {
+    if mf == MapFamily.StrStr { return 40; }
+    if mf == MapFamily.IntInt { return 24; }
     32
 };
-mapValOff := fn(mf: Int): Int { if mapKeyIsStr(mf) { 16 } else { 8 } };
-mapAliveOff := fn(mf: Int): Int {
-    if mf == MFAM_SS { return 32; }
-    if mf == MFAM_II { return 16; }
+mapValOff := fn(mf: MapFamily): Int { if mapKeyIsStr(mf) { 16 } else { 8 } };
+mapAliveOff := fn(mf: MapFamily): Int {
+    if mf == MapFamily.StrStr { return 32; }
+    if mf == MapFamily.IntInt { return 16; }
     24
 };
-mapRehashFn := fn(mf: Int, ids: rt.WasmRtIds): Int {
-    if mf == MFAM_SI { return ids.mapSiRehashFn; }
-    if mf == MFAM_SS { return ids.mapSsRehashFn; }
-    if mf == MFAM_II { return ids.mapIiRehashFn; }
+mapRehashFn := fn(mf: MapFamily, ids: rt.WasmRtIds): Int {
+    if mf == MapFamily.StrInt { return ids.mapSiRehashFn; }
+    if mf == MapFamily.StrStr { return ids.mapSsRehashFn; }
+    if mf == MapFamily.IntInt { return ids.mapIiRehashFn; }
     ids.mapIsRehashFn
 };
-mapFindFn := fn(mf: Int, ids: rt.WasmRtIds): Int {
-    if mf == MFAM_SI { return ids.mapSiFindFn; }
-    if mf == MFAM_SS { return ids.mapSsFindFn; }
-    if mf == MFAM_II { return ids.mapIiFindFn; }
+mapFindFn := fn(mf: MapFamily, ids: rt.WasmRtIds): Int {
+    if mf == MapFamily.StrInt { return ids.mapSiFindFn; }
+    if mf == MapFamily.StrStr { return ids.mapSsFindFn; }
+    if mf == MapFamily.IntInt { return ids.mapIiFindFn; }
     ids.mapIsFindFn
 };
 
 /** `__rt_map_<mf>_rehash(m: i32, ncap: i32)` */
-pub encodeRtMapRehash := fn(mf: Int, ids: rt.WasmRtIds): List<Int> {
+pub encodeRtMapRehash := fn(mf: MapFamily, ids: rt.WasmRtIds): List<Int> {
     stride := mapEntryStride(mf);
     aOff := mapAliveOff(mf);
     kStr := mapKeyIsStr(mf);
@@ -1007,7 +1011,7 @@ pub encodeRtMapRehash := fn(mf: Int, ids: rt.WasmRtIds): List<Int> {
 };
 
 /** `__rt_map_<mf>_find(m: i32, key...) -> i32`: returns entry index >= 0 or -1. */
-pub encodeRtMapFind := fn(mf: Int, ids: rt.WasmRtIds): List<Int> {
+pub encodeRtMapFind := fn(mf: MapFamily, ids: rt.WasmRtIds): List<Int> {
     stride := mapEntryStride(mf);
     aOff := mapAliveOff(mf);
     kStr := mapKeyIsStr(mf);
@@ -1062,7 +1066,7 @@ pub encodeRtMapFind := fn(mf: Int, ids: rt.WasmRtIds): List<Int> {
 };
 
 /* valKind: 0=i64, 1=i32, 2=f64, 3=f32 */
-encodeMapOp := fn(mf: Int, op: String, valKind: Int, keyIsI32: Bool, isSetAdd: Bool, ids: rt.WasmRtIds): List<Int> {
+encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSetAdd: Bool, ids: rt.WasmRtIds): List<Int> {
     stride := mapEntryStride(mf);
     vOff := mapValOff(mf);
     aOff := mapAliveOff(mf);
@@ -1418,36 +1422,36 @@ pub encodeNativeCollHostBody := fn(fldNm: String, ids: rt.WasmRtIds): List<Int> 
     if fldNm == "str_utf8_encode" { return encodeStrUtf8Encode(ids); }
     if fldNm == "str_to_codepoints" { return encodeStrToCodepoints(ids); }
     if fldNm == "str_from_codepoints" { return encodeStrFromCodepoints(ids); }
-    if fldNm.startsWith("list_i64_") { return encodeListOp(FAM_I64, fldNm.slice(9, fldNm.length()), ids); }
-    if fldNm.startsWith("list_i64i32_") { return encodeListOp(FAM_I64_I32, fldNm.slice(12, fldNm.length()), ids); }
-    if fldNm.startsWith("list_i32_") { return encodeListOp(FAM_I32, fldNm.slice(9, fldNm.length()), ids); }
-    if fldNm.startsWith("list_bool_") { return encodeListOp(FAM_BOOL, fldNm.slice(10, fldNm.length()), ids); }
-    if fldNm.startsWith("list_f64_") { return encodeListOp(FAM_F64, fldNm.slice(9, fldNm.length()), ids); }
-    if fldNm.startsWith("list_f64f32_") { return encodeListOp(FAM_F64_F32, fldNm.slice(12, fldNm.length()), ids); }
-    if fldNm.startsWith("list_f32_") { return encodeListOp(FAM_F32, fldNm.slice(9, fldNm.length()), ids); }
-    if fldNm.startsWith("list_pair32_") { return encodeListOp(FAM_PAIR32, fldNm.slice(12, fldNm.length()), ids); }
-    if fldNm.startsWith("list_str_") { return encodeListOp(FAM_STR, fldNm.slice(9, fldNm.length()), ids); }
-    if fldNm.startsWith("map_si_") { return encodeMapOp(MFAM_SI, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
-    if fldNm.startsWith("map_si32_") { return encodeMapOp(MFAM_SI, fldNm.slice(9, fldNm.length()), 1, false, false, ids); }
-    if fldNm.startsWith("map_sf64_") { return encodeMapOp(MFAM_SI, fldNm.slice(9, fldNm.length()), 2, false, false, ids); }
-    if fldNm.startsWith("map_sf32_") { return encodeMapOp(MFAM_SI, fldNm.slice(9, fldNm.length()), 3, false, false, ids); }
-    if fldNm.startsWith("map_ss_") { return encodeMapOp(MFAM_SS, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
-    if fldNm.startsWith("map_ii_") { return encodeMapOp(MFAM_II, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
-    if fldNm.startsWith("map_ii32_") { return encodeMapOp(MFAM_II, fldNm.slice(9, fldNm.length()), 1, false, false, ids); }
-    if fldNm.startsWith("map_if64_") { return encodeMapOp(MFAM_II, fldNm.slice(9, fldNm.length()), 2, false, false, ids); }
-    if fldNm.startsWith("map_if32_") { return encodeMapOp(MFAM_II, fldNm.slice(9, fldNm.length()), 3, false, false, ids); }
-    if fldNm.startsWith("map_is_") { return encodeMapOp(MFAM_IS, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
+    if fldNm.startsWith("list_i64_") { return encodeListOp(ListFamily.I64, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("list_i64i32_") { return encodeListOp(ListFamily.I64AsI32, fldNm.slice(12, fldNm.length()), ids); }
+    if fldNm.startsWith("list_i32_") { return encodeListOp(ListFamily.I32, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("list_bool_") { return encodeListOp(ListFamily.Bool, fldNm.slice(10, fldNm.length()), ids); }
+    if fldNm.startsWith("list_f64_") { return encodeListOp(ListFamily.F64, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("list_f64f32_") { return encodeListOp(ListFamily.F64AsF32, fldNm.slice(12, fldNm.length()), ids); }
+    if fldNm.startsWith("list_f32_") { return encodeListOp(ListFamily.F32, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("list_pair32_") { return encodeListOp(ListFamily.Pair32, fldNm.slice(12, fldNm.length()), ids); }
+    if fldNm.startsWith("list_str_") { return encodeListOp(ListFamily.Str, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("map_si_") { return encodeMapOp(MapFamily.StrInt, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
+    if fldNm.startsWith("map_si32_") { return encodeMapOp(MapFamily.StrInt, fldNm.slice(9, fldNm.length()), 1, false, false, ids); }
+    if fldNm.startsWith("map_sf64_") { return encodeMapOp(MapFamily.StrInt, fldNm.slice(9, fldNm.length()), 2, false, false, ids); }
+    if fldNm.startsWith("map_sf32_") { return encodeMapOp(MapFamily.StrInt, fldNm.slice(9, fldNm.length()), 3, false, false, ids); }
+    if fldNm.startsWith("map_ss_") { return encodeMapOp(MapFamily.StrStr, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
+    if fldNm.startsWith("map_ii_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
+    if fldNm.startsWith("map_ii32_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(9, fldNm.length()), 1, false, false, ids); }
+    if fldNm.startsWith("map_if64_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(9, fldNm.length()), 2, false, false, ids); }
+    if fldNm.startsWith("map_if32_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(9, fldNm.length()), 3, false, false, ids); }
+    if fldNm.startsWith("map_is_") { return encodeMapOp(MapFamily.IntStr, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
     if fldNm.startsWith("set_str_") {
         op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MFAM_SI, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
+        return encodeMapOp(MapFamily.StrInt, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
     }
     if fldNm.startsWith("set_i64_") {
         op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MFAM_II, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
+        return encodeMapOp(MapFamily.IntInt, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
     }
     if fldNm.startsWith("set_i32_") {
         op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MFAM_II, if op == "add" { "set" } else { op }, 0, true, op == "add", ids);
+        return encodeMapOp(MapFamily.IntInt, if op == "add" { "set" } else { op }, 0, true, op == "add", ids);
     }
     rt.finishBody(0, 0, [])
 };
