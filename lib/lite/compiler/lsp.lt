@@ -352,6 +352,7 @@ completionKindForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId:
         .Record { return LspCompletionKind.Record; }
         .Enum { return LspCompletionKind.Enum; }
         .Interface { return LspCompletionKind.Interface; }
+        .Module { return LspCompletionKind.Module; }
         .Alias { return LspCompletionKind.Type; }
         .Distinct { return LspCompletionKind.Type; }
         .Import { return LspCompletionKind.Module; }
@@ -380,12 +381,13 @@ kindNameForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId: Int):
 
 /** Resolves full filesystem/display path for a normalized module path relative to `rootDir`. */
 displayModulePath := fn(sess: checker.CheckSession, modPath: String): String {
-    if modPath == "" or path.isAbsolute(modPath) or sess.rootDir == "" {
-        return modPath;
+    effPath := sess.virtualModOriginPath.getOr(modPath, modPath);
+    if effPath == "" or path.isAbsolute(effPath) or sess.rootDir == "" {
+        return effPath;
     }
-    cand := path.resolve(sess.rootDir, modPath);
+    cand := path.resolve(sess.rootDir, effPath);
     if path.isFile(cand) { return cand; }
-    modPath
+    effPath
 };
 
 /** Masks range `[fromOff .. toOff)` with spaces (preserving `\n`) so incomplete edits parse cleanly. */
@@ -406,6 +408,16 @@ maskSpanWithSpaces := fn(src: String, fromOff: Int, toOff: Int): String {
     }
     if endClamp < n { mut b.append(src.slice(endClamp, n)); }
     b.build()
+};
+
+clearTransientCheckErrors := fn(sess: mut checker.CheckSession): Unit {
+    sess.hasError = false;
+    emptySet1: Set<String> = [];
+    emptySet2: Set<String> = [];
+    emptySet3: Set<String> = [];
+    sess.resolvingLayouts = emptySet1;
+    sess.resolvingAliases = emptySet2;
+    sess.resolvingConsts = emptySet3;
 };
 
 /** Evaluates `sourceText` into `sess`, optionally tolerating incomplete trailing `.` near cursor. */
@@ -452,9 +464,12 @@ prepareSessionForFile := fn(sess: mut checker.CheckSession, filePath: String, so
             res2 := checker.checkProject(mut sess, norm, checker.CheckMode.ActiveAll);
             /* Restore original virtual text so line/offset remain untouched when queried directly */
             checker.setVirtualFile(mut sess, norm, sourceText);
+            /* Clear transient type error & in-flight resolution guards so LSP follow-up queries can resolve valid symbols */
+            clearTransientCheckErrors(mut sess);
             return (normPath = norm, res = res2, okAst = res2.ok);
         }
     }
+    clearTransientCheckErrors(mut sess);
     (normPath = norm, res = res1, okAst = false)
 };
 
@@ -737,6 +752,55 @@ inferNameOrChainType := fn(sess: mut checker.CheckSession, modPath: String, name
     (found = false, isModule = false, targetMod = "", typeId = 0, declMod = "", declId = -1, localIdx = -1)
 };
 
+/** Resolves a dotted chain of names ending at `endTokIdx` (e.g. `outer.inner`) to a module or typed receiver. */
+resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, tokens: List<lexer.Token>, endTokIdx: Int, locals: List<checker.LocalBinding>): (found: Bool, isModule: Bool, targetMod: String, typeId: Int) {
+    mut segs: List<String> = [];
+    var cur := endTokIdx;
+    loop cur >= 0 and tokens[cur].kind == lexer.TokenKind.Name {
+        mut segs.pushBack(tokens[cur].text);
+        if cur >= 2 and tokens[cur - 1].kind == lexer.TokenKind.Symbol and tokens[cur - 1].text == "." and tokens[cur - 2].kind == lexer.TokenKind.Name {
+            cur = cur - 2;
+        } else {
+            break;
+        }
+    }
+    if segs.length() == 0 {
+        return (found = false, isModule = false, targetMod = "", typeId = 0);
+    }
+    rootInfo := inferNameOrChainType(mut sess, modPath, segs[segs.length() - 1], locals);
+    if not rootInfo.found {
+        return (found = false, isModule = false, targetMod = "", typeId = 0);
+    }
+    var isMod := rootInfo.isModule;
+    var curMod := rootInfo.targetMod;
+    var curTy := rootInfo.typeId;
+    var si := segs.length() - 2;
+    loop si >= 0 {
+        seg := segs[si];
+        if isMod {
+            mut vis: Set<String> = [];
+            exp := checker.lookupExportedDecl(mut sess, curMod, seg, mut vis);
+            if not exp.found {
+                return (found = false, isModule = false, targetMod = "", typeId = 0);
+            }
+            expTy := checker.ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+            if expTy >= 0 and expTy < sess.types.length() and sess.types[expTy].kind == .Module {
+                isMod = true;
+                curMod = sess.types[expTy].modulePath;
+                curTy = expTy;
+            } else {
+                isMod = false;
+                curMod = "";
+                curTy = expTy;
+            }
+        } else {
+            return (found = false, isModule = false, targetMod = "", typeId = 0);
+        }
+        si = si - 1;
+    }
+    (found = true, isModule = isMod, targetMod = curMod, typeId = curTy)
+};
+
 /** Finds Go-to-Definition target for `(line, column)` in `filePath` (`sourceText`). */
 pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String, line: Int, column: Int): LspLocation {
     prep := prepareSessionForFile(mut sess, filePath, sourceText, line, column, true);
@@ -754,11 +818,11 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     mut localToks: List<Int> = [];
     _scope := findScopeAtOffset(mut sess, norm, tok.offset, mut locals, mut localToks);
 
-    /* Case A: Dotted member lookup (`recv.member` or `mod.member`) */
+    /* Case A: Dotted member lookup (`recv.member`, `mod.member`, `outer.inner.member`) */
     if tokenId >= 2 and lr.tokens[tokenId - 1].kind == lexer.TokenKind.Symbol and lr.tokens[tokenId - 1].text == "." {
         recvTok := lr.tokens[tokenId - 2];
         if recvTok.kind == lexer.TokenKind.Name {
-            rInfo := inferNameOrChainType(mut sess, norm, recvTok.text, locals);
+            rInfo := resolveDottedRecvChain(mut sess, norm, lr.tokens, tokenId - 2, locals);
             if rInfo.found {
                 if rInfo.isModule {
                     mut vis: Set<String> = [];
@@ -815,6 +879,23 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     sym := checker.lookupLocalModuleSymbol(mut sess, norm, symName);
     if sym.found {
         if sym.kind == .Module {
+            if sym.targetDeclId >= 0 and sess.moduleIdxByPath.has(norm) {
+                pm := checker.getModule(sess, norm);
+                if sym.targetDeclId < pm.decls.length() {
+                    md := pm.decls[sym.targetDeclId];
+                    if md.kind == ast.DeclKind.Module and md.tokenId >= 0 and md.tokenId < pm.tokens.length() {
+                        mtok := pm.tokens[md.tokenId];
+                        return LspLocation {
+                            found = true,
+                            name = symName,
+                            kind = "module",
+                            detail = "module " + symName,
+                            file = displayModulePath(sess, norm),
+                            pos = lexer.makeSourcePos(mtok.offset, mtok.line, mtok.column)
+                        };
+                    }
+                }
+            }
             return LspLocation {
                 found = true,
                 name = symName,
@@ -848,7 +929,7 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
         _sc := findScopeAtOffset(mut sess, norm, lr.tokens[tokenId].offset, mut locals, mut localToks);
     }
     if tokenId >= 2 and lr.tokens[tokenId - 1].kind == lexer.TokenKind.Symbol and lr.tokens[tokenId - 1].text == "." and lr.tokens[tokenId - 2].kind == lexer.TokenKind.Name {
-        rInfo := inferNameOrChainType(mut sess, norm, lr.tokens[tokenId - 2].text, locals);
+        rInfo := resolveDottedRecvChain(mut sess, norm, lr.tokens, tokenId - 2, locals);
         if rInfo.found and rInfo.isModule {
             mut vis: Set<String> = [];
             exp := checker.lookupExportedDecl(mut sess, rInfo.targetMod, symName, mut vis);
@@ -866,9 +947,14 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
         }
     } else {
         sym := checker.lookupLocalModuleSymbol(mut sess, declMod, symName);
-        if sym.found and sym.kind == .Decl and sym.targetDeclId >= 0 {
-            tm := checker.getModule(sess, sym.targetMod);
-            docText = extractDocForToken(tm, tm.decls[sym.targetDeclId].tokenId);
+        if sym.found and sym.targetDeclId >= 0 {
+            docMod := if sym.kind == .Module { declMod } else { sym.targetMod };
+            if sess.moduleIdxByPath.has(docMod) {
+                tm := checker.getModule(sess, docMod);
+                if sym.targetDeclId < tm.decls.length() {
+                    docText = extractDocForToken(tm, tm.decls[sym.targetDeclId].tokenId);
+                }
+            }
         }
     }
 
@@ -1078,7 +1164,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
         /* Dotted completion: check if receiver or contextual `.Case` */
         hasRecv := dotIdx >= 1 and (lr.tokens[dotIdx - 1].kind == lexer.TokenKind.Name or lr.tokens[dotIdx - 1].text == ")" or lr.tokens[dotIdx - 1].text == "]");
         if hasRecv and lr.tokens[dotIdx - 1].kind == lexer.TokenKind.Name {
-            rInfo := inferNameOrChainType(mut sess, norm, lr.tokens[dotIdx - 1].text, locals);
+            rInfo := resolveDottedRecvChain(mut sess, norm, lr.tokens, dotIdx - 1, locals);
             if rInfo.found {
                 if rInfo.isModule {
                     mut visMods: Set<String> = [];
@@ -1240,6 +1326,7 @@ symbolKindForDecl := fn(d: ast.DeclNode): LspSymbolKind {
         .Record { LspSymbolKind.Struct }
         .Enum { LspSymbolKind.Enum }
         .Interface { LspSymbolKind.Interface }
+        .Module { LspSymbolKind.Module }
         .Alias { LspSymbolKind.TypeParameter }
         .Distinct { LspSymbolKind.TypeParameter }
         .Import { LspSymbolKind.Module }
