@@ -49,15 +49,20 @@ flowchart TB
    - **Failure is NOT baked into `Step`:** compose orthogonally with Lite's existing `T ! E` (`Step<Wait, T> ! E` for fallible tasks, `Step<T ! E, Unit>` for streams with per-item errors, `Step<T, Unit>` for infallible generators with zero dead branches).
    - **Restart / Retry is NOT baked into `Step`:** keep the reusable **recipe/factory** separate from the **live running instance** (mirroring [`Iterable` vs `Iterator`](lite://repo/lib/type/iterable.lt)). Retrying drops the failed frame (running `Drop` cleanup) and re-instantiates the factory; explicit in-place retry/reset belongs in Tier 1 FSM transitions.
    - **Generators support arbitrary final return values `R`:** `Gen<Y, R = Unit>` is `Coro<Y, Unit, R>`. When `R == Unit`, `Step<Y, Unit>` is isomorphic to `Option<Y>` and auto-conforms to `Iterator<Y>`. When `R != Unit` (e.g., `Gen<Token, Stats ! ParseErr>`), `R` is returned via `.Done(r)` or `loop ... then { .result }`.
-2. **Yielding Ordinary Domain Enum Tags Is the Hidden Sauce (Outsourced Scheduling):**
+2. **Yielding Ordinary Domain Enum Tags + Submit/Park Multiplexing (Outsourced Scheduling):**
    - The compiler **never** hardcodes `Wait`, `Promise`, `Timer`, or `IoWait`. It only lowers `yield expr` into `Step<Y, R>.Yielded(expr)`.
-   - Domain libraries define `Y` as plain Lite enums (`GameWait`, `IoWait`, `StreamStep<T>`, `ParseNeed`). Schedulers and host loops are just ordinary `match` loops over `Y`—passed explicitly via `context(...)` or a runner (0 bytes of hidden global runtime when unused).
+   - Domain libraries define `Y` as plain Lite enums (`GameWait`, `IoWait`, `StreamStep<T>`, `ParseNeed`). Schedulers and host loops are ordinary `match` loops over `Y`—passed explicitly via `context(...)` or a runner (0 bytes of hidden global runtime when unused).
+   - **Submit vs. Park multiplexing:** To allow concurrent fan-out (`join(10 fetches)` and `race(fetch, sleep)`) on 1 thread, host I/O cleanly separates **non-blocking Submit commands** (e.g., `hostStartFetch(reqId, url)`, `hostStartTimer(reqId, ms)`—registering ops without suspending Lite) from **Park suspension** (`yield .Pending`—handing control back to JS `Promise.race` or C11 `poll`/`kqueue` until *any* pending `reqId` completes).
+   - **Union-based yield composition:** Leveraging Lite's normalized unions (`A | B`), `Task<R>` = `Coro<Wait, HostIn, R>` and `Flow<T, R>` = `Coro<Item<T> | Wait, HostIn, R>`, so delegating `fetch().await` inside a `Flow<T>` widens `Wait` into `Item<T> | Wait` automatically with no special lifting syntax.
 3. **Lifecycle Strictly via the `Drop` Interface (Zero `$drop` Magic):**
    - Every lowered coroutine or state-machine frame conforms strictly to [`Drop`](lite://repo/lib/type/ops.lt) (`impl Frame as Drop { drop := fn(self: mut Self): Unit { ... }; }`).
    - Dropping a suspended frame (from `break`, early `return`, `!` propagation, `race` cancellation, or `CancelScope.cancel()`) sets `$state = 0`, drops any active nested child frame **first** (inner-to-outer stack unrolling), and executes active `finally` cleanups and initialized local `Drop`s using LiteMIR's existing 1-byte `$alive_*` guards.
-4. **Stack-Stored Value Frames & Zero `Pin` Complexity:**
+4. **Move-Only Stack-Stored Value Frames, Unboxed vs. Erased Tasks & Zero `Pin`:**
    - Frames are plain, fixed-size value `Record`s stored on the caller's stack, in `[T; N]`, or in a `SlotPool` by default (zero heap allocation).
-   - Non-recursive nested delegations (`.await` / `.yieldAll`) embed child frames **inline** inside the parent frame, union-overlapping sequential sub-calls so `sizeof(Parent) ≈ live_locals + max(sizeof(Child_i))`. Recursive coroutines or heterogeneous dynamic queues opt into explicit heap/pool storage (`Rc`/`SlotPool`) only at that boundary.
+   - **Move-only (non-`Copy`) ownership:** Live `Coro`/`Gen`/`Task`/`Flow` frames are strictly **move-only** so a suspended frame owning a `FetchOp`, `Permit`, or `File` can never be accidentally copied and double-dropped/double-cancelled. Only the *factory* (`fn(): Gen<T>`) is copyable/reusable.
+   - **Concrete unboxed vs. explicit erased handles:** Fixed-arity `join(a, b, c)`, `race(a, b)`, and homogeneous `List<Frame$fetch>` stay 100% unboxed; heterogeneous queues (`List<dyn Task<R>>`, `SingleThreadExecutor` queues, recursive coroutines) opt into explicit heap/pool erasure (`BoxedTask<R>` / `dyn Resumable`).
+   - Non-recursive nested delegations (`.await` / `.yieldAll`) embed child frames **inline** inside the parent frame, union-overlapping sequential sub-calls so `sizeof(Parent) ≈ live_locals + max(sizeof(Child_i))`.
+   - **Safe `task { ... }` / `gen { ... }` captures without raw stack refs:** Shared coordination primitives (`State`, `Channel`, `Broadcast`, `Semaphore`, `Mutex`, `CancelScope`) are lightweight **handle values** (internally backed by `Rc`/pool storage), so capturing them **by value** into `task { ... }` is safe without needing deferred mutable-reference closure captures.
    - **No `Pin`:** `LiteCheck` statically rejects non-escaping `Slice<T>` or local `mut`/`var` views remaining live across a `yield`/delegation point. Because Lite containers are value-semantic handles, every frame is unconditionally movable by value.
 5. **Universal Zero-Initialization Invariant:**
    - Reserve `$state = 0` for **Exhausted / Done**; freshly constructed frames initialize `$state = 1` (Ready). All-zero storage is always valid, safe to `.resume()` (returns zero/done) and safe to `Drop` (no-op).
@@ -87,7 +92,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    C0["Stage C0 (C0.1–C0.2)<br/>Contracts & Test Matrix"] --> C1["Stage C1 (C1.1–C1.4)<br/>Layer 0 Pure-Lite Stdlib<br/>FSM, Step, Cancel, State, Channel, Sync"]
+    C0["Stage C0 (C0.1–C0.2)<br/>Contracts & Test Matrix"] --> C1["Stage C1 (C1.0–C1.4)<br/>Layer 0 Pure-Lite Stdlib<br/>Drop Audit, Waker, FSM, State, Channel, Sync"]
     C1 --> C2["Stage C2 (C2.1–C2.4)<br/>Frontend Syntax, Typing,<br/>No-Borrow-Across-Yield & Inline HOFs"]
     C2 --> C3["Stage C3 (C3.1–C3.5)<br/>LiteMIR Frame Synthesis, Drop Unrolling,<br/>[no-suspend] Opt (0 Emitter Changes)"]
     C3 --> C4["Stage C4 (C4.1–C4.4)<br/>join/race, Cold Flow,<br/>Bidirectional JS/WASM/C11 Host Bridges"]
@@ -97,7 +102,7 @@ flowchart LR
 ```
 
 Atomic commit ordering across the V1 track:
-`C0.1 -> C0.2 -> [Gate C0] -> C1.1 -> C1.2 -> C1.3 -> C1.4 -> [Gate C1] -> C2.1 -> C2.2 -> C2.3 -> C2.4 -> [Gate C2] -> C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5 -> [Gate C3] -> C4.1 -> C4.2 -> C4.3 -> C4.4 -> [Gate C4] -> C5.1 -> C5.2 -> C5.3 -> [Gate C5]`
+`C0.1 -> C0.2 -> [Gate C0] -> C1.0 -> C1.1 -> C1.2 -> C1.3 -> C1.4 -> [Gate C1] -> C2.1 -> C2.2 -> C2.3 -> C2.4 -> [Gate C2] -> C3.1 -> C3.2 -> C3.3 -> C3.4 -> C3.5 -> [Gate C3] -> C4.1 -> C4.2 -> C4.3 -> C4.4 -> [Gate C4] -> C5.1 -> C5.2 -> C5.3 -> [Gate C5]`
 
 ### Compiler & Stdlib Touch Map
 
@@ -122,10 +127,12 @@ Establish the exact specification, anti-coloring guarantees, and test-aspect mat
 
 #### Step C0.1 — Contract Specification & Investigation Ledger Registration
 - Record the V1 contract covering:
-  - `Step<Y, R>` (`Yielded(Y) | Done(R)`), `Coro<Y, In, R>`, and stdlib aliases (`Gen<Y, R = Unit>`, `Task<R>`, `Flow<T, R = Unit>`).
+  - `Step<Y, R>` (`Yielded(Y) | Done(R)`), `Coro<Y, In, R>`, and stdlib aliases (`Gen<Y, R = Unit>`, `Task<R>` = `Coro<Wait, HostIn, R>`, `Flow<T, R = Unit>` = `Coro<Item<T> | Wait, HostIn, R>`).
+  - Move-only (non-`Copy`) frame ownership vs. reusable factories; concrete unboxed frames vs. explicit `dyn Resumable` / `BoxedTask<R>`.
   - Zero-initialization (`$state = 0` = exhausted/done; freshly created = `$state = 1`).
-  - Standard [`Drop`](lite://repo/lib/type/ops.lt) unrolling order (inner child frame first, then LIFO `finally` + `$alive_*`-guarded local drops).
-  - Borrow-escape invariant (forbidding non-escaping `Slice<T>` and local `mut`/`var` views from crossing suspension points).
+  - Standard [`Drop`](lite://repo/lib/type/ops.lt) unrolling order (inner child frame first, then LIFO `finally` + `$alive_*`-guarded local drops) and `!` early-exit cleanup (`$state = 0`, `Step.Done(.Err(e))`).
+  - Borrow-escape invariant (forbidding non-escaping `Slice<T>` and local `mut`/`var` views from crossing suspension points) and value-capture handle semantics for `task { ... }` / `gen { ... }`.
+  - Submit vs. Park host multiplexing contract so `join(10 fetches)` and `race(fetch, sleep)` overlap cleanly on 1 thread.
   - Anti-coloring boundary rules (sync consumption vs. explicit outward propagation, transparent inline HOFs, `[no-suspend]` elision, explicit `dyn Interface` suspension contract).
   - Explicit syntax-consent checklist distinguishing zero-syntax `Stage C1` (approved for immediate pure-Lite library work) from syntax-bearing `Stages C2+` (requiring explicit user sign-off on exact spellings before parser edits).
 - Register tracking links in [`research/investigations/TOPICS.md`](lite://repo/research/investigations/TOPICS.md) under `INV-068` (Concurrency & parallelism) and `INV-069` (Memory ordering) without mutating accepted normative language specs prematurely.
@@ -144,18 +151,25 @@ Establish the exact specification, anti-coloring guarantees, and test-aspect mat
 
 ### Stage C1 — Layer 0 Pure-Lite Stdlib Foundation (Zero Compiler Changes)
 
-Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**, **`CancelScope`/`CancelToken`**, **Hot `State<T>` & `Channel<T>`**, and **single-thread-real sync primitives** in pure Lite (`C1.1 -> C1.2 -> C1.3 -> C1.4`). Validates real-world ergonomics across **C11, Direct `.wasm`, and LiteVM** before adding a single parser token.
+Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**, **Submit/Park Waker protocol**, **`CancelScope`/`CancelToken`**, **Hot `State<T>` & `Channel<T>`**, and **single-thread-real sync primitives** in pure Lite (`C1.0 -> C1.1 -> C1.2 -> C1.3 -> C1.4`). Validates real-world ergonomics across **C11, Direct `.wasm`, and LiteVM** before adding a single parser token.
 
-#### Step C1.1 — Core Protocol & Structured Cancellation (`lib/core/coro.lt`, `lib/core/cancel.lt`)
+#### Step C1.0 — Prerequisite 3-Backend `Drop` Audit
+- Verify user-defined `impl MyRecord as Drop` behavior across **C11, Direct `.wasm`, and LiteVM**, specifically covering:
+  - Normal scope exit, early `return`, `break`/`continue`, `!` error propagation, and panic unwinding,
+  - `Drop` types nested inside `record` fields and payload `enum` variants.
+- Fix or document any pre-existing `Drop` parity gap before building `Permit`, `MutexGuard`, `CancelScope`, and `MachineRunner` on top of `Drop`.
+
+#### Step C1.1 — Core Protocol, Submit/Park Waker & Structured Cancellation (`lib/core/coro.lt`, `lib/core/cancel.lt`)
 - Implement `lib/core/coro.lt`:
   - `pub Step := enum<Y: Type, R: Type> { Yielded(Y); Done(R); };`
   - `pub Resumable := interface<Y: Type, In: Type, R: Type> { resume: fn(self: mut Self, input: In): Step<Y, R>; };`
+  - **Submit + Park/Wake protocol (`TaskId`, `Waker`, `WakeQueue`):** defines the shared single-threaded waiter registration and wakeup hook upfront so `Channel`, `State`, `Semaphore`, `Mutex`, `SingleThreadExecutor`, and Stage C4 host bridges all plug into one wake ABI without later rewrites.
   - Helper adapter bridging any `Resumable<T, Unit, Unit>` to Lite's existing [`Iterator<T>`](lite://repo/lib/type/iterable.lt).
 - Implement `lib/core/cancel.lt`:
-  - `CancelToken` (lightweight handle with O(1) `isCancelled(): Bool`) and `CancelScope` (parent-child tree using [`Rc`](lite://repo/lib/type/rc.lt) / slot storage, cascading `cancel()`, and `impl CancelScope as Drop` so exiting a scope cancels active children automatically).
+  - Handle-based `CancelToken` (O(1) `isCancelled(): Bool`) and `CancelScope` (parent-child tree backed by [`Rc`](lite://repo/lib/type/rc.lt)/slot storage so it captures safely by value, cascading `cancel()`, and `impl CancelScope as Drop` so exiting a scope cancels active children automatically).
 
 #### Step C1.2 — Production Explicit Finite State Machine Module (`lib/core/machine.lt`)
-- Implement `lib/core/machine.lt` following the pure **Sans-I/O** architecture:
+- Implement `lib/core/machine.lt` following the pure **Sans-I/O** architecture (zero dependency on async or executors):
   - `pub Transition := enum<S: Type, Eff: Type> { Next(S, List<Eff>); Stay(List<Eff>); };` (plus convenience constructors `Transition.to(s)`, `Transition.toWith(s, effs)`, `Transition.stay()`, `Transition.stayWith(effs)`).
   - `pub Machine := interface<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type>`:
     - `step: fn(self: Self, state: S, ctx: mut Ctx, event: Ev): Transition<S, Eff> ! Err`
@@ -166,20 +180,21 @@ Deliver immediately usable, production-grade **Explicit FSMs**, **`Step<Y, R>`**
     - Exposes observer/trace hooks (`prev`, `event`, `next`, `effects`) for logging, assertions, and replay.
     - Implements `Drop` to invoke `onExit` for the active state on destruction.
 
-#### Step C1.3 — Hot Reactive Streams & Single-Thread Sync Primitives (`lib/core/state.lt`, `lib/core/channel.lt`, `lib/core/sync.lt`)
-- Implement `lib/core/state.lt`:
-  - `State<T>` (hot observable state, like Kotlin `StateFlow`): always holds a valid value `T` (zero-init friendly), deduplicates writes when `T: Equatable`, immediately replays latest value to new subscribers, provides atomic `update(fn(T): T)` / `transact` (non-yielding critical batch), and integrates directly with `MachineRunner` so any FSM's current state is observable as a `State<S>`.
-- Implement `lib/core/channel.lt`:
+#### Step C1.3 — `SingleThreadExecutor`, Hot `State<T>` & `Channel<T>`/`Broadcast<T>` (`lib/core/executor.lt`, `lib/core/state.lt`, `lib/core/channel.lt`)
+- Implement `lib/core/executor.lt`:
+  - `SingleThreadExecutor` backed by [`lib/ds/deque.lt`](lite://repo/lib/ds/deque.lt) and [`lib/ds/pool.lt`](lite://repo/lib/ds/pool.lt) implementing the `C1.1` Submit/Park `Waker` loop.
+- Implement handle-based `lib/core/state.lt`:
+  - `State<T>` (hot observable state, like Kotlin `StateFlow`, internally `Rc`-backed handle for value capture): always holds a valid value `T` (zero-init friendly), deduplicates writes when `T: Equatable`, immediately replays latest value to new subscribers, provides atomic `update(fn(T): T)` / `transact` (non-yielding critical batch), wakes waiting subscribers via `C1.1` `Waker`, and integrates directly with `MachineRunner` so any FSM's current state is observable as a `State<S>`.
+- Implement handle-based `lib/core/channel.lt`:
   - `OverflowPolicy := enum { DropOldest; DropNewest; Wait; };`
-  - Bounded `Channel<T>` and 1-to-many `Broadcast<T>` backed by [`lib/ds/ring.lt`](lite://repo/lib/ds/ring.lt), returning explicit push outcomes and subscription cursors (`next()` / `Wait` token when empty).
-- Implement `lib/core/sync.lt`:
+  - Bounded `Channel<T>` and 1-to-many `Broadcast<T>` backed by [`lib/ds/ring.lt`](lite://repo/lib/ds/ring.lt), waking waiting consumers/producers through `C1.1` `Waker`.
+
+#### Step C1.4 — Single-Thread Sync Primitives & Layer 0 Verification Suite (`lib/core/sync.lt`)
+- Implement handle-based `lib/core/sync.lt` wired directly into `C1.1` `Waker`:
   - `Semaphore` + `Permit` (`impl Permit as Drop` releases permit & wakes next FIFO waiter automatically).
   - `Mutex<T>` + `MutexGuard<T>` (`impl MutexGuard<T> as Drop` unlocks & wakes next waiter—prevents logical races across `yield`/`.await` on 1 thread today, upgrades to OS mutex in `Stage C7`).
   - `Atomic<T>` (`load`, `store`, `swap`, `compareExchange`, `fetchAdd`—zero-cost inline on 1 thread today, C11 `<stdatomic.h>` in `Stage C7`).
-
-#### Step C1.4 — Pure-Lite Cooperative Single-Thread Driver & Layer 0 Verification Suite
-- Implement a minimal `SingleThreadExecutor` / `TaskQueue` in `lib/core/executor.lt` (using [`lib/ds/deque.lt`](lite://repo/lib/ds/deque.lt) and [`lib/ds/pool.lt`](lite://repo/lib/ds/pool.lt)) demonstrating hand-written `Resumable` state machines, `Semaphore(4)` throttling, `CancelScope` unrolling, and FSM-driven effects.
-- Add comprehensive unit tests (`lib/tests/core-machine.test.lts`, `lib/tests/core-streams-sync.test.lts`) covering every C1 aspect from `Step C0.2`.
+- Add comprehensive unit tests (`lib/tests/core-machine.test.lts`, `lib/tests/core-streams-sync.test.lts`) covering every C1 aspect from `Step C0.2` (FSM lifecycle, `Drop` cleanup, `Semaphore(4)` throttling, `CancelScope` cascading, `State`/`Channel` wakeups).
 
 #### Gate C1
 - All Layer 0 modules and tests pass identically across **C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`**, and **LiteVM**.
@@ -205,13 +220,16 @@ Add minimal, return-type-driven resumable syntax and static safety checks in `Li
 - Recognize functions whose declared return type resolves to `Coro<Y, In, R>` (including transparent aliases `Gen<Y, R>`, `Task<R>`, `Flow<Y, R>`) or inline `gen { ... }` / `task { ... }` blocks as resumable bodies.
 - Type-check `yield expr` against `Y` (enabling contextual `.Case` enum shorthand like `yield .NextFrame`) and type the `yield` expression result as `In`.
 - Type-check `.await` and `.yieldAll`:
-  - Require the child's `Y`/`In` types to match (or embed into) the enclosing resumable's `Y`/`In`.
+  - Require the child's `Y` to equal or widen into the enclosing resumable's `Y` via Lite's normalized unions (so `Task`'s `Wait` widens automatically into `Flow`'s `Item<T> | Wait`), and match `In`.
   - Evaluate the expression to the child's final return type `R` (so `.await!` composes directly with `T ! E`).
+- Distinguish concrete unboxed frames (returned by named resumable `fn`s and `task { ... }` / `gen { ... }`) from explicit erased `dyn Resumable` / `BoxedTask<R>` when stored in heterogeneous `List`s or executor queues.
 - Auto-satisfy `Iterator<Y>` whenever a generator has `In == Unit` and `R == Unit`; expose `.result: R` in `loop ... then { ... }` when iterating a generator with non-`Unit` `R`.
 - Emit clear, actionable diagnostics when `yield`, `.await`, `.yieldAll`, or async `loop flow` appears inside a non-resumable sync function—pointing to local drivers (`runSync`) or `task { ... }` (mirroring `T ! E` diagnostics).
 
-#### Step C2.3 — Borrow-Escape Safety Across Suspension Points (Zero `Pin`!)
-- Add a path-sensitive live-borrow check in [`check.lt`](lite://repo/lib/lite/compiler/check.lt):
+#### Step C2.3 — Move-Only Frames, Capture Rules & Borrow-Escape Safety Across Suspension Points (Zero `Pin`!)
+- Add path-sensitive safety checks in [`check.lt`](lite://repo/lib/lite/compiler/check.lt):
+  - Enforce **move-only (non-`Copy`)** semantics on live `Coro`/`Gen`/`Task`/`Flow` frame values (rejecting implicit value copies that would cause double-`Drop` / double-cancel; factories remain copyable).
+  - Check `task { ... }` / `gen { ... }` captures: allow by-value captures of copyable values and shared handle types (`State`, `Channel`, `Broadcast`, `Semaphore`, `Mutex`, `CancelScope`), and reject escaping raw mutable references to outer stack locals.
   - Reject any non-escaping `Slice<T>` or local `mut`/`var` reference/grant that remains live across a `yield`, `.await`, `.yieldAll`, or suspending `loop` step.
   - Permit temporary borrows whose lifetime begins and ends strictly *between* two suspension points (e.g., borrowing a local slice to parse a line, finishing before the next `yield`).
   - Enforce explicit suspension contracts on `dyn Interface` / function-pointer signatures so indirect call sites always have statically known frame/ABI behavior.
@@ -245,12 +263,13 @@ Lower every resumable function and block into ordinary, monomorphic, structured 
     - An active-child tagged/overlapped slot for sequential inline `.await`/`.yieldAll` child frames so `sizeof(Parent) ≈ live_locals + max(sizeof(Child_i))`.
   - Detect direct static cycles (recursive coroutines) and emit a clear diagnostic pointing to explicit heap/pool indirection (`Rc`/`SlotPool`).
 
-#### Step C3.3 — Structured LiteMIR `resume(...)` Lowering & `loop` Integration
-- Lower the resumable body into a standard `LmirFn` (`resume(self: mut Frame, input: In): Step<Y, R>`) preserving LiteMIR's **strict structured control-flow invariant** (no arbitrary `goto`, no irreducible loops):
-  - Emit a top-level structured state dispatch (`Loop` + `If`/state-switch on `self.$state`) that cleanly handles suspension inside nested `If`, `Loop`, `Match`, and `RecoverBlock` constructs.
-  - Lower `.await` / `.yieldAll` into inline child stepping: initialize the child slot on entry, forward `Child.Yielded(y)` outward, pass subsequent `input` straight to the child, and on `Child.Done(r)` drop/clear the child slot and bind `r`.
+#### Step C3.3 — Flat Structured State-Transition Loop Lowering, `!` Exits & `loop` Integration
+- Lower the resumable body into a standard `LmirFn` (`resume(self: mut Frame, input: In): Step<Y, R>`) preserving LiteMIR's **strict structured control-flow invariant** (zero `goto`, zero irreducible loops):
+  - Flatten nested `If`, `Loop`, `Match`, and `RecoverBlock` regions that contain suspension points into a **single structured state-transition loop** (`loop { match self.$state { ... } }`) where each basic region between suspension points (and loop headers/exits) transitions via `self.$state = next; continue;`. This compiles directly to one `br_table` in Direct `.wasm` and one jump-table `switch` in C11 with zero `goto` reconstruction.
+  - Lower `.await` / `.yieldAll` into inline child stepping: initialize the child slot on entry, forward `Child.Yielded(y)` outward (widening into parent union `Y` when applicable), pass subsequent `input` straight to the child, and on `Child.Done(r)` drop/clear the child slot and bind `r`.
+  - Lower `!` fallible propagation and early `return` inside a resumable: run active inner-to-outer `Drop`/`finally` cleanups, set `self.$state = 0`, and return `Step.Done(.Err(e))` (or `Step.Done(val)`), ensuring any subsequent `.resume()` returns done/zero safely.
   - Lower `loop gen as x { ... } then { .result }` and `loop flow as x { ... }` onto the generated `resume` calls.
-  - Emit the constructor function (original resumable function signature) that populates argument fields, sets `$state = 1`, and returns the frame by value on the stack.
+  - Emit the constructor function (original resumable function signature) that populates argument/capture fields, sets `$state = 1`, and returns the move-only frame by value on the stack.
 
 #### Step C3.4 — Deterministic Inner-to-Outer Unrolling via `impl Frame as Drop`
 - Synthesize a standard `impl Frame as Drop` (`drop(self: mut Frame): Unit`) for every generated frame type:
@@ -281,9 +300,9 @@ Build the user-facing concurrency library, lazy `Flow<T>` pipeline, and bidirect
 
 #### Step C4.1 — Pure Concurrent Combinators (`lib/core/task.lt`)
 - Implement overloaded, lazy, pure task combinators:
-  - `join(a, b)`, `join(a, b, c)`, `join(a, b, c, d)` — fixed-arity heterogeneous fan-out returning typed tuples, **100% stack-allocated**.
-  - `join(tasks: List<Task<T>>)` — dynamic N-way fan-out (e.g., 10 concurrent `fetch`es on 1 thread!), stepping all children on first poll so all I/O runs in flight simultaneously.
-  - `race(a, b)` & `timeout(task, duration)` — returns the first winner and **immediately drops the loser** so its `Drop` impl cancels the in-flight request/timer.
+  - `join(a, b)`, `join(a, b, c)`, `join(a, b, c, d)` — fixed-arity heterogeneous fan-out returning typed tuples, **100% stack-allocated (unboxed)**.
+  - `join(tasks: List<T>)` (homogeneous concrete task `List<Frame$fetch>` with 0 boxing, plus `List<BoxedTask<T>>` / `List<dyn Task<T>>` for heterogeneous dynamic fan-out) — steps all children on first poll so every child **Submits** its I/O command immediately before yielding a single `.Pending`, running all N requests in flight simultaneously on 1 thread!
+  - `race(a, b)` & `timeout(task, duration)` — steps both children on first poll (both Submit immediately!), returns the first winner, and **immediately drops the loser** so its `Drop` impl submits cancellation (`AbortController.abort()` / `close(fd)`).
   - `sleep(duration)` and `yieldNow()`.
   - `withScope(fn(scope: mut CancelScope): Task<R>)` — structured concurrency boundary guaranteeing all child tasks finish or unwind via `Drop` before the scope exits.
 
@@ -293,12 +312,13 @@ Build the user-facing concurrency library, lazy `Flow<T>` pipeline, and bidirect
   - Zero-magic operators: `.map`, `.filter`, `.take(n)` (cancels upstream immediately via `Drop` on the Nth item!), `.flatMap`, `.zip`, `.merge`, `.buffer(n)`, `.collect`, `.toList`.
   - Honors [`INV-060`](lite://repo/research/investigations/INV-060-sequence-execution-and-surface-models.md): explicit cold-vs-hot distinction, automatic pull backpressure, no silent draining or error swallowing.
 
-#### Step C4.3 — Bidirectional Host ↔ Lite Suspension Bridges (JS/WASM, C11 & LiteVM)
-- Define the standard host request/response enum contract (`HostOut` / `HostIn` in `lib/core/host-io.lt`):
-  - **Host → Lite (Game / UI Main Loop):** Export `create` / `resume(handle, HostIn.Tick(dt))` / `drop(handle)` so browser `requestAnimationFrame(dt)` or a C11 SDL/tick loop drives Lite coroutines frame-by-frame with zero main-thread blocking.
-  - **Lite → Host (`extern fetch`, timers, sockets):**
-    - **JS / Direct `.wasm` host (~15-line trampoline):** Receives `Step.Yielded(HostOut.Fetch(reqId, url))`, fires native non-blocking `fetch(url)` (with an `AbortController` wired to `HostOut.Cancel(reqId)` from Lite's `Drop`!), and calls `lite_resume(handle, HostIn.FetchDone(reqId, bytes))` when the Promise settles. **Zero Asyncify. Zero main-thread blocking.**
-    - **C11 native driver:** Non-blocking `poll`/`kqueue`/`epoll` event loop + `runSync(task)` local synchronous driver so C11 CLI/sync callers can consume a `Task`/`Flow` locally with zero upward coloring.
+#### Step C4.3 — Bidirectional Submit/Park Host ↔ Lite Suspension Bridges (JS/WASM, C11 & LiteVM)
+- Define the two-part host contract (`lib/core/host-io.lt`) separating **non-blocking Submit commands** from **Park (`yield .Pending` / `yield .NextFrame`)**:
+  - **Host → Lite (Game / UI Main Loop):** Export `create` / `resume(handle, HostIn.Frame(dt))` / `drop(handle)` so browser `requestAnimationFrame(dt)` or a C11 SDL/tick loop drives Lite coroutines frame-by-frame with zero main-thread blocking.
+  - **Lite → Host (`extern fetch`, timers, sockets — multiplexed!):**
+    - On first poll, `fetch(url)` / `sleep(ms)` calls a non-blocking host submit (`hostStartFetch(reqId, url)` / `hostStartTimer(reqId, ms)`), then parks with `yield .Pending(reqId)`.
+    - **JS / Direct `.wasm` host (~25-line multiplexed trampoline):** Tracks all active pending Promises in a map (`reqId -> { promise, abortController }`), awaits **`Promise.race`** over all active pending ops (so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap in flight!), and calls `lite_resume(handle, HostIn.FetchOk/FetchErr/TimerDone)`. `Drop` on a cancelled op fires `hostCancel(reqId)` → `AbortController.abort()`. **Zero Asyncify. Zero main-thread blocking.**
+    - **C11 native driver:** Registers all submitted FDs/timers with non-blocking `poll`/`kqueue`/`epoll` (sleeping at **0% CPU** until any op wakes) + `runSync(task)` local synchronous driver so C11 CLI/worker callers can consume a `Task`/`Flow` locally with zero upward coloring.
     - **LiteVM driver:** Deterministic virtual-clock + mock-host driver (building on `Stage V2`'s `liblitevm` host-hook registration and `--lvm-gas` from [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md)) for instant, flake-free testing of timeouts, races, and retries.
 
 #### Step C4.4 — End-to-End Integration & Stress Suite
@@ -390,7 +410,7 @@ Bring every repository consumer up to first-class parity and promote the verifie
 | Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
 |---|---|---|---|---|
 | **Stage C0** | `C0.1–C0.2` | Normative contracts & verification matrix | Locked V1 contracts (`Step`, `Coro`, `Drop` unrolling, anti-coloring rules, consent checklist) | **Gate C0:** `docs --check` green, matrix locked |
-| **Stage C1** | `C1.1–C1.4` | Layer 0 pure-Lite stdlib (0 compiler changes) | Immediate production FSM (`machine.lt`), `Step`, `CancelScope`, `State<T>`, `Channel<T>`, `Semaphore`/`Mutex`/`Atomic`, `SingleThreadExecutor` | **Gate C1:** 3-backend parity + `--full` green |
+| **Stage C1** | `C1.0–C1.4` | Layer 0 pure-Lite stdlib (0 compiler changes) | 3-backend `Drop` audit, `Step` + Submit/Park `Waker`, production FSM (`machine.lt`), `SingleThreadExecutor`, handle-based `State<T>`/`Channel<T>`/`Semaphore`/`Mutex`/`Atomic` | **Gate C1:** 3-backend parity + `--full` green |
 | **Stage C2** | `C2.1–C2.4` | Frontend syntax, typing & borrow safety | `yield`, `.await`, `.yieldAll`, `gen`/`task` blocks, no-borrow-across-`yield` (no `Pin`), transparent inline HOFs | **Gate C2:** Frontend positive/negative suite + `--fast` green |
 | **Stage C3** | `C3.1–C3.5` | LiteMIR lowering, `Drop` unrolling & `[no-suspend]` | Stack-stored frames, structured `resume`, `impl Frame as Drop`, `[no-suspend]` elision, **0 emitter edits** | **Gate C3:** 3-backend parity + `--full` + `corpus-parity` + `bootstrap verify` |
 | **Stage C4** | `C4.1–C4.4` | Combinators, cold `Flow` & bidirectional host bridges | Overloaded `join`/`race`, 10+ concurrent fetches on 1 thread, `Flow<T>`, JS/WASM/C11/LiteVM bidirectional trampolines | **Gate C4:** End-to-end stress/cancellation suite green on all 3 backends |
