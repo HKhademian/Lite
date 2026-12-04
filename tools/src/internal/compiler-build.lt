@@ -87,31 +87,31 @@ computeCompilerSourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: Strin
     (ok = true, sourceSha256 = sha256Text(buf), =depsQuoted, error = "")
 };
 
-/** Reads v2 bootstrap provenance from `compiler/bootstrap/seed.ts`. */
+/** Reads v2 bootstrap provenance from `bootstrap/seed.ts`. */
 readBootstrapSeed := fn(rootDir: String): (
     ok: Bool, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
-    seedPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
+    seedPath := path.join(rootDir, "bootstrap/seed.ts");
     metaRead := fs.readText(seedPath);
     if not metaRead.ok {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = metaRead.error);
     }
     brace := metaRead.text.indexOf("{", 0);
     if brace < 0 {
-        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "invalid compiler/bootstrap/seed.ts object");
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "invalid bootstrap/seed.ts object");
     }
     srcField := json.readFieldString(metaRead.text, brace, "sourceSha256");
     cField := json.readFieldString(metaRead.text, brace, "cArtifactSha256");
     wField := json.readFieldString(metaRead.text, brace, "wasmArtifactSha256");
     if not srcField.found or not srcField.ok or not cField.found or not cField.ok or not wField.found or not wField.ok {
-        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "incomplete compiler/bootstrap/seed.ts v2 metadata");
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "incomplete bootstrap/seed.ts v2 metadata");
     }
-    cSeedPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    cSeedPath := path.join(rootDir, "bootstrap/compiler.c");
     cHash := crypto.sha256File(cSeedPath);
     if not cHash.ok or cHash.hex =!= cField.value {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected C11 bootstrap seed hash mismatch");
     }
-    wSeedPath := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
+    wSeedPath := path.join(rootDir, "bootstrap/compiler.wasm");
     wHash := crypto.sha256File(wSeedPath);
     if not wHash.ok or wHash.hex =!= wField.value {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected WASM bootstrap seed hash mismatch");
@@ -119,7 +119,7 @@ readBootstrapSeed := fn(rootDir: String): (
     (ok = true, sourceSha256 = srcField.value, cArtifactSha256 = cField.value, wasmArtifactSha256 = wField.value, error = "")
 };
 
-/** Ensures `dist/bootstrap/litec` is compiled from `compiler/bootstrap/compiler.c` and matches `expectedCSha`. */
+/** Ensures `dist/bootstrap/litec` is compiled from `bootstrap/compiler.c` and matches `expectedCSha`. */
 ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, path: String, error: String) {
     bootDir := path.join(rootDir, "dist/bootstrap");
     mk := fs.makeDir(bootDir);
@@ -144,7 +144,7 @@ ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, pat
         }
     }
 
-    seedC := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    seedC := path.join(rootDir, "bootstrap/compiler.c");
     tmpRes := fs.makeTempDir("lite-boot-c-");
     if not tmpRes.ok { return (ok = false, path = "", error = tmpRes.error); }
     tmpBin := path.join(tmpRes.path, "litec");
@@ -277,7 +277,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         distWasm := path.join(rootDir, "dist/bootstrap/compiler.wasm");
         wDisk := crypto.sha256File(distWasm);
         if not wDisk.ok or wDisk.hex =!= seedInfo.wasmArtifactSha256 {
-            cp := fs.copy(path.join(rootDir, "compiler/bootstrap/compiler.wasm"), distWasm);
+            cp := fs.copy(path.join(rootDir, "bootstrap/compiler.wasm"), distWasm);
             if not cp.ok { return failBuild(cp.error); }
         }
         outJson := formatBuildJson("wasm", distWasm, srcInfo.sourceSha256, seedInfo.wasmArtifactSha256, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
@@ -381,7 +381,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
 pub selectCompilerPath := fn(rootDir: String, target: String): (ok: Bool, path: String, error: String) {
     if rootDir == "" {
         if target == "wasm" {
-            return (ok = true, path = "compiler/bootstrap/compiler.wasm", error = "");
+            return (ok = true, path = "bootstrap/compiler.wasm", error = "");
         }
         if target == "c" {
             return (ok = true, path = "dist/bootstrap/litec", error = "");

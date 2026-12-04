@@ -136,7 +136,7 @@ Compile other sources the same way. Arguments follow the artifact path directly,
 for example `node compiler/entry.ts /tmp/args.ts "a b" "" --check`.
 Check-only never executes program effects or reads program stdin. Unsupported
 source fails explicitly, without T00 fallback; the
-[current inventory](lite://repo/compiler/reports/current-t00-t11-inventory.md) lists gaps.
+[current inventory](lite://repo/docs/reports/compiler/current-t00-t11-inventory.md) lists gaps.
 The former `node igniter/cli.ts` T00 entry has been removed.
 
 Install and typecheck the igniter once:
@@ -162,7 +162,7 @@ execution stays deferred. Known
 unsupported semantic contracts continue to fail visibly in `lite verify --all`.
 
 The root [lite launcher](lite://repo/bin/lite) links directly to the Lite-generated
-igniter [`compiler/bootstrap/igniter.ts`](lite://repo/compiler/bootstrap/igniter.ts). Compile/check locate their adapters relative to
+igniter [`compiler/bootstrap/igniter.ts`](lite://repo/bootstrap/igniter.ts). Compile/check locate their adapters relative to
 the launcher while source paths remain relative to the caller. Generated standalone
 TS programs execute directly via `node`, preserving program arguments,
 stdin, streamed output and exit status. No runtime npm dependencies are required;
@@ -196,8 +196,8 @@ so it bounds memory capture rather than temporary disk usage. Files are truncate
 between runs and removed with the artifact directory. Host regressions cover
 large raw Unicode/NUL output, repeated reports, prompts, faults and early exit.
 
-The manifests historically included `compiler/manifests/ts.json` (retired) and
-[c.json](lite://repo/compiler/manifests/c.json). Each names one Lite root. Imports in
+The manifests historically included `compiler/manifests/ts.json` and
+`compiler/manifests/c.json` (both retired in Lite v2). Each named one Lite root. Imports in
 `compiler/src/` and `lib/core/` use module aliases; the compiler visitor follows
 the graph and build provenance records the resolved dependency paths. The
 production route enters through [`tools/src/compile-c.lts`](lite://repo/tools/src/compile-c.lts).
@@ -210,7 +210,7 @@ nested/raw comments; decodes the selected string escapes; checks Int64 magnitude
 and records offset plus line/column. Operators use longest-match over the
 selected spellings; incomplete `=!` and the unsupported `&&`/`||` spellings are
 rejected with guidance. Focused fixtures live under
-[`../compiler/tests/lexer/`](lite://repo/compiler/tests/lexer). Phase drivers import the
+[`../compiler/tests/lexer/`](lite://repo/lib/tests/compiler/lexer). Phase drivers import the
 lexer, parser, and checker by module alias and compile through Lite's graph.
 Compiler host regressions cover imported file identities, source-hash
 invalidation and both output targets. See the test-consumer
@@ -222,13 +222,13 @@ functions in `../compiler/src/parser.lts`. It parses
 expanded S, L0, the lexer source and all program cases; value `if` branches are
 currently single-expression blocks. Compiler source imports now follow Lite
 module aliases; unsupported declarations are rejected by name. Fixtures live under
-[`../compiler/tests/parser/`](lite://repo/compiler/tests/parser).
+[`../compiler/tests/parser/`](lite://repo/lib/tests/compiler/parser).
 
 P5 adds the Lite checker in `../compiler/src/check.lts`.
 It collects symbols, validates type names and aliases, checks block scopes,
 local and assignment types, Bool conditions, arity/arguments/returns,
 tuple/list/field/index types, mutation grants and break/return placement.
-Fixtures live under [`../compiler/tests/checker/`](lite://repo/compiler/tests/checker).
+Fixtures live under [`../compiler/tests/checker/`](lite://repo/lib/tests/compiler/checker).
 Expanded S checks, the restricted 42-case corpus keeps exact diagnostics, and
 invalid focused fixtures are rejected before emission.
 Token and parse-node kind tags are centralized as zero-argument accessors
@@ -861,7 +861,7 @@ arithmetic runtime faults. The schema
 and workflow are documented in [tests/README.md](lite://doc/compiler/igniter-tests). The suite
 loads all cases and does not keep separate inline source, input, and
 expected-output arrays. Invalid UTF-8 compiler input, source-name diagnostics,
-exact artifact shape, and `--check` are covered by [cli-contracts.test.lts](lite://repo/compiler/tests/cli-contracts.test.lts).
+exact artifact shape, and `--check` are covered by [cli-contracts.test.lts](lite://repo/lib/tests/compiler/cli-contracts.test.lts).
 
 References checked for the toolchain: [Node release/downloads](https://nodejs.org/en/download),
 [Node TypeScript execution](https://nodejs.org/api/typescript.html),
@@ -893,9 +893,9 @@ node compiler/entry.ts /tmp/program.ts
 ./bin/lite-compile ts program.lts
 ```
 
-Inspect the checked-in [TS reference](lite://repo/compiler/tests/references/generated/report-42.ts),
-[explicit adapter](lite://repo/compiler/tests/references/generated/run-report.ts), and
-[C reference](lite://repo/compiler/tests/references/generated/report-42.c). Strictly check the TS
+Inspect the checked-in [TS reference](lite://repo/lib/tests/compiler/references/generated/report-42.ts),
+[explicit adapter](lite://repo/lib/tests/compiler/references/generated/run-report.ts), and
+[C reference](lite://repo/lib/tests/compiler/references/generated/report-42.c). Strictly check the TS
 reference/adapter with the shared igniter check:
 `node igniter/node_modules/typescript/bin/tsc -p igniter/tsconfig.json`.
 

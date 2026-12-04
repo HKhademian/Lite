@@ -101,11 +101,11 @@ toRepoRelPath := fn(canonRoot: String, absPath: String): String {
     canon
 };
 
-/** Reads `compiler/bootstrap/seed.ts` hashes and validates `compiler/bootstrap/compiler.c`. */
+/** Reads `bootstrap/seed.ts` hashes and validates `bootstrap/compiler.c`. */
 readSeedInfo := fn(rootDir: String): (
     ok: Bool, igniterSha256: String, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
-    seedFile := path.join(rootDir, "compiler/bootstrap/seed.ts");
+    seedFile := path.join(rootDir, "bootstrap/seed.ts");
     seedRead := fs.readText(seedFile);
     if not seedRead.ok {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: cannot read seed metadata: " + seedRead.error);
@@ -121,10 +121,10 @@ readSeedInfo := fn(rootDir: String): (
     if not cArtField.found or not cArtField.ok or cArtField.value == "" {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: missing cArtifactSha256 in seed.ts");
     }
-    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    seedCPath := path.join(rootDir, "bootstrap/compiler.c");
     cHash := crypto.sha256File(seedCPath);
     if not cHash.ok or cHash.hex =!= cArtField.value {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: compiler/bootstrap/compiler.c hash mismatch against seed.ts");
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: bootstrap/compiler.c hash mismatch against seed.ts");
     }
     ignVal := if ignField.found and ignField.ok { ignField.value } else { "" };
     srcVal := if srcField.found and srcField.ok { srcField.value } else { "" };
@@ -164,7 +164,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
         return (ok = false, path = "", error = mkRes.error);
     }
 
-    trackedWasm := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
+    trackedWasm := path.join(rootDir, "bootstrap/compiler.wasm");
     distWasm := path.join(bootDir, "compiler.wasm");
     if expectedWasmSha =!= "" and fs.kind(trackedWasm) == fs.FILE_KIND_FILE {
         curW := crypto.sha256File(distWasm);
@@ -190,7 +190,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
         }
     }
 
-    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    seedCPath := path.join(rootDir, "bootstrap/compiler.c");
     tmpDir := fs.makeTempDir("lite-boot-litec-");
     if not tmpDir.ok {
         return (ok = false, path = "", error = tmpDir.error);
@@ -553,7 +553,7 @@ run := fn(rawArgs: List<String>): Unit {
     if entryTool =!= "" {
         ccProbe := probeCc();
         if not ccProbe.available {
-            io.errorLine("ignite: no working C compiler (cc) found; compiler/bootstrap/compiler.wasm is available for zero-CC WASM compilation");
+            io.errorLine("ignite: no working C compiler (cc) found; bootstrap/compiler.wasm is available for zero-CC WASM compilation");
             io.exit(1);
         }
         seedInfo := readSeedInfo(rootDir);
@@ -686,7 +686,7 @@ run := fn(rawArgs: List<String>): Unit {
 
     ccProbe := probeCc();
     if not ccProbe.available {
-        io.errorLine("ignite: no working C compiler (cc) found; compiler/bootstrap/compiler.wasm is available for zero-CC WASM compilation");
+        io.errorLine("ignite: no working C compiler (cc) found; bootstrap/compiler.wasm is available for zero-CC WASM compilation");
         io.exit(1);
     }
     seedInfo := readSeedInfo(rootDir);

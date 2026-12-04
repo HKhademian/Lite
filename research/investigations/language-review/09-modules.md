@@ -4,7 +4,7 @@ Status: **preliminary, 2026-11-15; awaiting joint review**. All recommendations 
 
 ## Baseline and sources
 
-- [Compiler module import stages](../../../compiler/module-import-stages.md)
+- [Compiler module import stages](../../../docs/compiler/module-import-stages.md)
 - [Modules and packages](../../../docs/modules-and-packages.md)
 - [Visibility](../../../docs/visibility.md)
 - Related investigation catalog areas: INV-006, INV-007, INV-071.
@@ -59,7 +59,7 @@ Use explicit module qualification and minimal public surface as the starting poi
 
 ### Compiler evidence and boundaries
 
-The generated compiler uses a Lite-written import graph; namespace aliases expose documented public functions, immutable scalar values and public types. The compiler and core sources themselves use namespace imports, and the full verifier passes module consumers. A direct `core/io` namespace source passes checking. Cycle termination does not prove mutual declaration resolution; runtime source spans, package resolution, complete visibility and runtime initialization remain limited or open. [Module implementation](../../../compiler/module-import-stages.md); [baseline](compiler-baseline.md).
+The generated compiler uses a Lite-written import graph; namespace aliases expose documented public functions, immutable scalar values and public types. The compiler and core sources themselves use namespace imports, and the full verifier passes module consumers. A direct `core/io` namespace source passes checking. Cycle termination does not prove mutual declaration resolution; runtime source spans, package resolution, complete visibility and runtime initialization remain limited or open. [Module implementation](../../../docs/compiler/module-import-stages.md); [baseline](compiler-baseline.md).
 
 ### Benefits, costs, and constraints
 

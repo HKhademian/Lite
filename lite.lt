@@ -3,7 +3,7 @@
 m := import "lite/manifest";
 
 buildWorkspace := fn(): m.WorkspaceConfig {
-    var mut ws := m.defineWorkspace("litescript", ["lib", "compiler", "tools", "site"]);
+    var mut ws := m.defineWorkspace("litescript", ["lib", "tools", "site"]);
     ws.preload = m.preloadPath("./$preload.lt");
     ws.stdlib = m.stdlibPath("./lib");
     ws.tasks = [

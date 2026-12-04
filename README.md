@@ -41,8 +41,8 @@ Enter `7` and `5` on separate lines to get `24`. The [first-program guide](https
 
 Lite is alpha software; the compiler currently supports a growing subset of the language design.
 
-- [Compiler reference](compiler/README.md) — compiler architecture, targets, and current coverage.
-- [Bootstrap guide](compiler/bootstrap/README.md) — self-rebuilding seed and verification.
+- [Compiler reference](docs/compiler/README.md) — compiler architecture, targets, and current coverage.
+- [Bootstrap guide](bootstrap/README.md) — self-rebuilding seed and verification.
 - [Build and preview the docs site](docs/site-architecture.md#build-and-preview-locally) — local workflow for documentation contributors.
 - [Releases](docs/release-automation.md) & [Changelog](CHANGELOG.md) — versioning, gates, and milestones.
 - [Contributing](CONTRIBUTING.md) — development workflow and tests.

@@ -14,7 +14,7 @@
     },
     {
       "label": "Compiler",
-      "path": "compiler/README.md"
+      "path": "docs/compiler/README.md"
     },
     {
       "label": "Fixtures",

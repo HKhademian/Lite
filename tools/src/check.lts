@@ -36,7 +36,7 @@ runCheckedTsc := fn(rootDir: String, configPath: String): Unit {
 }
 
 runIgniteCheck := fn(rootDir: String): Unit {
-    igniteScript := "compiler/bootstrap/igniter.ts";
+    igniteScript := "bootstrap/igniter.ts";
     igniteArgs: List<String> = [igniteScript, "--check"];
     emptyEnv: List<String> = [];
     res := proc.run(project.nodeExecPath(), igniteArgs, rootDir, emptyEnv, true, "");
@@ -51,9 +51,7 @@ runIgniteCheck := fn(rootDir: String): Unit {
 checkTestImportHygiene := fn(rootDir: String): Unit {
     ignored: List<String> = ["node_modules", "dist", "tmp", "build"];
     mut roots: List<String> = [];
-    cTests := path.join(rootDir, "compiler/tests");
     lTests := path.join(rootDir, "lib/tests/compiler");
-    if fs.kind(cTests) == fs.FILE_KIND_DIR { mut roots.pushBack(cTests); }
     if fs.kind(lTests) == fs.FILE_KIND_DIR { mut roots.pushBack(lTests); }
     if roots.length() == 0 { return; }
     files := path.collectFiles(rootDir, roots, ".test.lts", ignored, true);
@@ -150,7 +148,7 @@ run := fn(rawArgs: List<String>): Unit {
 
     if not docsOnly {
         runCheckedTsc(rootDir, "igniter/tsconfig.json");
-        runCheckedTsc(rootDir, "compiler/bootstrap/tsconfig.json");
+        runCheckedTsc(rootDir, "bootstrap/tsconfig.json");
         runIgniteCheck(rootDir);
     }
 

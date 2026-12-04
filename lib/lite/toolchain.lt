@@ -91,12 +91,12 @@ pub toolchainFromRoot := fn(homeDir: String, versionOverride: String, channel: S
     preloadCand := path.join(stdDir, "$preload.lt");
     defaultPreload := if fs.kind(preloadCand) == fs.FILE_KIND_FILE { preloadCand } else { "" };
 
-    var cPath := path.join(absHome, "compiler/bootstrap/compiler.c");
+    var cPath := path.join(absHome, "bootstrap/compiler.c");
     if fs.kind(cPath) =!= fs.FILE_KIND_FILE {
         altC := path.join(absHome, "share/compiler.c");
         cPath = if fs.kind(altC) == fs.FILE_KIND_FILE { altC } else { "" };
     }
-    var wPath := path.join(absHome, "compiler/bootstrap/compiler.wasm");
+    var wPath := path.join(absHome, "bootstrap/compiler.wasm");
     if fs.kind(wPath) =!= fs.FILE_KIND_FILE {
         altW := path.join(absHome, "share/compiler.wasm");
         wPath = if fs.kind(altW) == fs.FILE_KIND_FILE { altW } else { "" };
@@ -205,9 +205,9 @@ pub discoverFromEnv := fn(): ToolchainInfo {
             cand := path.join(stdDir, "$preload.lt");
             if fs.kind(cand) == fs.FILE_KIND_FILE { cand } else { "" }
         };
-        var cPath := path.join(homeDir, "compiler/bootstrap/compiler.c");
+        var cPath := path.join(homeDir, "bootstrap/compiler.c");
         if fs.kind(cPath) =!= fs.FILE_KIND_FILE { cPath = ""; }
-        var wPath := path.join(homeDir, "compiler/bootstrap/compiler.wasm");
+        var wPath := path.join(homeDir, "bootstrap/compiler.wasm");
         if fs.kind(wPath) =!= fs.FILE_KIND_FILE { wPath = ""; }
         return ToolchainInfo {
             ok = true,

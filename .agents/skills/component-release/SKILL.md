@@ -45,7 +45,7 @@ Before modifying any version files:
 2. Verify consistency and tests BEFORE committing:
    ```sh
    ./bin/lite doctor
-   ./bin/lite test --unit compiler/scripts/release-streams.test.lts
+   ./bin/lite test --unit tools/release-streams.test.lts
    ./bin/lite test --unit tools/release.test.lts
    ./bin/lite test --unit tools/cases.test.lts
    ```

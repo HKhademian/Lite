@@ -118,8 +118,8 @@ bytes or artifact inspection rather than program input/output.
 - The corpus covers empty/Unicode/multiline strings, quotes and backslashes,
   tabs, `%` and trigraph-prone `??/`, concatenation, String locals, multi-value
   reports, mixed-type rejections, malformed literals and the previous Int cases.
-- The checked-in [TS](../../compiler/tests/references/generated/report-42.ts) and
-  [C](../../compiler/tests/references/generated/report-42.c) references are unchanged and still
+- The checked-in [TS](../../lib/tests/compiler/references/generated/report-42.ts) and
+  [C](../../lib/tests/compiler/references/generated/report-42.c) references are unchanged and still
   reproduce `42`.
 
 ## Limits

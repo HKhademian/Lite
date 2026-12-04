@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
-const igniterScript = join(repoRoot, 'compiler/bootstrap/igniter.ts');
+const igniterScript = join(repoRoot, 'bootstrap/igniter.ts');
 const ensuredTools = new Map<string, string>();
 
 export const sha256 = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');

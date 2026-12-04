@@ -196,7 +196,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     versObj := rel.formatComponentVersionsJson(rootDir, "  ");
     if not versObj.ok { io.errorLine(versObj.error); return 1; }
 
-    tscRes := runCheckedText(project.nodeExecPath(), [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", path.join(rootDir, "compiler/bootstrap/tsconfig.json")], rootDir);
+    tscRes := runCheckedText(project.nodeExecPath(), [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", path.join(rootDir, "bootstrap/tsconfig.json")], rootDir);
     if not tscRes.ok { io.errorLine(tscRes.error); return 1; }
 
     tmpWork := fs.makeTempDir("lite-release-");

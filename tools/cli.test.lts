@@ -127,7 +127,7 @@ command("lite", ["test", "--cases", "tools/cases/tooling/fixtures/proposal.fixtu
 /* 4. lite test --unit runs parallel .test.lts unit tests and validates flags */
 unitRes := command("lite", ["test", "--unit", "--jobs", "2", "--verbose", "compiler-smoke"]);
 test.checkInt("lite test --unit status: " + unitRes.stderr, 0, unitRes.status);
-test.check("lite test --unit PASS line", unitRes.stdout.indexOf("PASS compiler/tests/compiler-smoke.test.lts", 0) >= 0);
+test.check("lite test --unit PASS line", unitRes.stdout.indexOf("PASS lib/tests/compiler/compiler-smoke.test.lts", 0) >= 0);
 test.check("lite test --unit summary", unitRes.stdout.indexOf("Unit tests: 1 passed, 0 failed.", 0) >= 0);
 assertSameCmd(
 "lite test --unit --mute",
@@ -219,8 +219,8 @@ loop ti < o3Count {
     ti = ti + 1;
 }
 _rmO3 := fs.remove(o3Dir);
-trackedIgniter := stripShebang(fs.readText(path.join(root, "compiler/bootstrap/igniter.ts")).text);
-test.checkText("compiler/bootstrap/igniter.ts out of date", compiledIgniteTs, trackedIgniter);
+trackedIgniter := stripShebang(fs.readText(path.join(root, "bootstrap/igniter.ts")).text);
+test.checkText("bootstrap/igniter.ts out of date", compiledIgniteTs, trackedIgniter);
 
 /* 9. lite router help, version, and unknown command handling match exit and output contracts */
 help := command("lite", ["help"]);
@@ -259,7 +259,7 @@ igniterVer := command("lite-ignite", ["--version"]);
 test.checkInt("lite-ignite --version status: " + igniterVer.stderr, 0, igniterVer.status);
 test.check("lite-ignite --version header", igniterVer.stdout.startsWithAt(0, "lite-ignite "));
 test.check("lite-ignite --version kind", igniterVer.stdout.indexOf("\nkind: bootstrap-igniter-ts (target: ts)\n", 0) >= 0);
-iArtNeedle := "artifact: compiler/bootstrap/igniter.ts (sha256: ";
+iArtNeedle := "artifact: bootstrap/igniter.ts (sha256: ";
 iArtIdx := igniterVer.stdout.indexOf(iArtNeedle, 0);
 test.check("lite-ignite --version artifact", iArtIdx >= 0);
 test.check("lite-ignite --version sha12", isHex12(igniterVer.stdout.slice(iArtIdx + iArtNeedle.length(), iArtIdx + iArtNeedle.length() + 12)));
@@ -285,8 +285,8 @@ test.check("probeDir makeTempDir", probeDirRes.ok);
 probeDir := probeDirRes.path;
 probePaths: List<String> = [
 "package.json", "config/versions.json", "bin/lite", "bin/lite-fmt", "bin/lite-ignite",
-"builtin", "compiler/package.json", "lib/lite", "compiler/manifests",
-"compiler/bootstrap/igniter", "compiler/bootstrap/igniter.ts", "compiler/bootstrap/seed.ts",
+"lib/lite",
+"bootstrap/igniter", "bootstrap/igniter.ts", "bootstrap/seed.ts",
 "igniter/artifacts.ts", "igniter/package.json", "igniter/tsconfig.json",
 "tools/src/cli.lts", "tools/src/fmt.lts", "tools/src/internal", "lib/$preload.lt", "lib/type", "lib/core", "lib/data"
 ];
@@ -305,12 +305,12 @@ checkToolsRebuilt := fn(label: String, jsonText: String, expCli: Bool, expFmt: B
     test.check(label + " [1].rebuilt", json.readFieldBool(jsonText, offs[1], "rebuilt").value == expFmt);
 };
 
-firstIg := runIn(project.nodeExecPath(), [path.join(probeDir, "compiler/bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
+firstIg := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
 test.checkInt("first ignite: " + firstIg.stderr, 0, firstIg.status);
 checkToolsRebuilt("first ignite", firstIg.stdout, true, true);
 test.check("dist/tools/fmt.ts created", fs.kind(path.join(probeDir, "dist/tools/fmt.ts")) == fs.FILE_KIND_FILE);
 
-secondIg := runIn(project.nodeExecPath(), [path.join(probeDir, "compiler/bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
+secondIg := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
 test.checkInt("second ignite: " + secondIg.stderr, 0, secondIg.status);
 checkToolsRebuilt("second ignite", secondIg.stdout, false, false);
 
@@ -321,13 +321,13 @@ test.check("tamper removed", fs.readText(path.join(probeDir, "dist/tools/fmt.ts"
 
 cliLibPath := path.join(probeDir, "tools/src/internal/cli.lt");
 test.check("touch cli.lt", fs.writeText(cliLibPath, fs.readText(cliLibPath).text + "\n").ok);
-afterDep := runIn(project.nodeExecPath(), [path.join(probeDir, "compiler/bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
+afterDep := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
 test.checkInt("afterDep ignite: " + afterDep.stderr, 0, afterDep.status);
 checkToolsRebuilt("afterDep ignite", afterDep.stdout, true, false);
 
 projLibPath := path.join(probeDir, "tools/src/internal/project.lt");
 test.check("touch project.lt", fs.writeText(projLibPath, fs.readText(projLibPath).text + "\n").ok);
-afterShared := runIn(project.nodeExecPath(), [path.join(probeDir, "compiler/bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
+afterShared := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 60000);
 test.checkInt("afterShared ignite: " + afterShared.stderr, 0, afterShared.status);
 checkToolsRebuilt("afterShared ignite", afterShared.stdout, true, true);
 
@@ -344,7 +344,7 @@ wipeDirRes := fs.makeTempDir("lite-wipe-probe-");
 test.check("wipeDir makeTempDir", wipeDirRes.ok);
 wipeDir := wipeDirRes.path;
 wipePaths: List<String> = [
-".gitignore", "builtin", "config", "compiler/manifests", "compiler/bootstrap",
+".gitignore", "config", "bootstrap",
 "lib", "site/src", "tools/src", "bin/lite", "bin/lite-ignite", "bin/lite-wipe"
 ];
 loop wipePaths as rel {
@@ -406,20 +406,20 @@ if ccProbe.status == 0 {
     test.check("cProbeDir makeTempDir", cProbeDirRes.ok);
     cProbeDir := cProbeDirRes.path;
     cProbePaths: List<String> = [
-    "package.json", "config/versions.json", "builtin", "lib/lite", "compiler/manifests",
-    "compiler/bootstrap/compiler.c", "compiler/bootstrap/seed.ts",
+    "package.json", "config/versions.json", "lib/lite",
+    "bootstrap/compiler.c", "bootstrap/seed.ts",
     "tools/src/ignite.lts", "tools/src/cli.lts", "tools/src/fmt.lts",
     "lib/$preload.lt", "lib/type", "lib/core", "lib/data", "tools/src/internal", "lib/external"
     ];
     loop cProbePaths as rel {
         copyRepoTree(cProbeDir, rel);
     }
-    test.check("c-only probe omits igniter.ts", fs.kind(path.join(cProbeDir, "compiler/bootstrap/igniter.ts")) == fs.FILE_KIND_MISSING);
+    test.check("c-only probe omits igniter.ts", fs.kind(path.join(cProbeDir, "bootstrap/igniter.ts")) == fs.FILE_KIND_MISSING);
 
     distBootDir := path.join(cProbeDir, "dist/bootstrap");
     test.check("mkdir c-only dist/bootstrap", fs.makeDir(distBootDir).ok);
     cBootCompiler := path.join(distBootDir, "compiler-c");
-    cBootBuild := runIn(ccBin, ["-std=c11", "-O0", path.join(cProbeDir, "compiler/bootstrap/compiler.c"), "-o", cBootCompiler, "-lm"], cProbeDir, 60000);
+    cBootBuild := runIn(ccBin, ["-std=c11", "-O0", path.join(cProbeDir, "bootstrap/compiler.c"), "-o", cBootCompiler], cProbeDir, 60000);
     test.checkInt("compile c-only bootstrap compiler: " + cBootBuild.stderr, 0, cBootBuild.status);
 
     cIgniteSrc := path.join(distBootDir, "igniter-c.c");
@@ -431,14 +431,14 @@ if ccProbe.status == 0 {
     test.checkInt("compile c-only igniter: " + cCompileIgnite.stderr, 0, cCompileIgnite.status);
     _rmCIgnSrc := fs.remove(cIgniteSrc);
 
-    slBoot := fs.symlink("../../dist/bootstrap/igniter-c", path.join(cProbeDir, "compiler/bootstrap/igniter"));
+    slBoot := fs.symlink("../dist/bootstrap/igniter-c", path.join(cProbeDir, "bootstrap/igniter"));
     test.check("symlink c-only igniter: " + slBoot.error, slBoot.ok);
     test.check("mkdir c-only bin", fs.makeDir(path.join(cProbeDir, "bin")).ok);
-    slLite := fs.symlink("../compiler/bootstrap/igniter", path.join(cProbeDir, "bin/lite"));
+    slLite := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite"));
     test.check("symlink c-only bin/lite: " + slLite.error, slLite.ok);
-    slFmt := fs.symlink("../compiler/bootstrap/igniter", path.join(cProbeDir, "bin/lite-fmt"));
+    slFmt := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite-fmt"));
     test.check("symlink c-only bin/lite-fmt: " + slFmt.error, slFmt.ok);
-    slIgn := fs.symlink("../compiler/bootstrap/igniter", path.join(cProbeDir, "bin/lite-ignite"));
+    slIgn := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite-ignite"));
     test.check("symlink c-only bin/lite-ignite: " + slIgn.error, slIgn.ok);
 
     cVer := runIn(path.join(cProbeDir, "bin/lite-ignite"), ["--version"], cProbeDir, 30000);

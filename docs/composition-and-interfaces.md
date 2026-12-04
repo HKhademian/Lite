@@ -350,5 +350,5 @@ behavior for the new contract.
 - [Types and inference](lite://doc/types-and-inference)
 - [Caller mutation grants](lite://doc/caller-mutation-grants)
 - [Composition and collection capabilities](lite://doc/collection-capabilities)
-- [Interface compiler tests](lite://repo/compiler/tests/codegen/phase9-interfaces.test.lts)
+- [Interface compiler tests](lite://repo/lib/tests/compiler/codegen/phase9-interfaces.test.lts)
 - [Documentation index](lite://doc/overview)

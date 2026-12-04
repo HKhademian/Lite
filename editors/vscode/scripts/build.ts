@@ -1,1 +1,1 @@
-../../../compiler/bootstrap/igniter
+../../../bootstrap/igniter

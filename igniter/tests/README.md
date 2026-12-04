@@ -179,7 +179,7 @@ The corpus uses every source and stream form:
 ## Notes
 
 - Invalid UTF-8 compiler input, `--check`, source-name prefixes and exact
-  artifact-shape assertions are covered in [cli-contracts.test.lts](lite://repo/compiler/tests/cli-contracts.test.lts)
+  artifact-shape assertions are covered in [cli-contracts.test.lts](lite://repo/lib/tests/compiler/cli-contracts.test.lts)
   because they need bytes, CLI arguments or artifact inspection rather than the
   program input/output stream model.
 - Strict TypeScript checking: `npm run check`.
@@ -189,10 +189,10 @@ The corpus uses every source and stream form:
 The active generated compiler/phase/artifact regressions live in `.test.lts` unit
 suites (`./bin/lite test --unit`, shared helpers in [compiler-test.lt](lite://repo/tools/src/internal/compiler-test.lt)).
 T00-only interpreter assertions were retired with the handwritten implementation;
-the [test migration ledger](lite://repo/compiler/tests/test-migration.json) records
+the [test migration ledger](lite://repo/lib/tests/compiler/test-migration.json) records
 their original names and assertion counts.
 
 Compiler/corpus fixture loading and parity live in [corpus.lt](lite://repo/tools/src/internal/corpus.lt).
-Generated regressions use [recorded process contracts](lite://repo/compiler/tests/contracts/README.md)
+Generated regressions use [recorded process contracts](lite://repo/lib/tests/compiler/contracts/README.md)
 instead of live T00 expectation lookups. Unknown source/input/argument/name
 combinations fail explicitly.

@@ -93,7 +93,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     "Emits standalone C11 (`--target c`), Direct WebAssembly (`--target wasm`), or LiteVM bytecode (`--target lvm`) with `-O0..-O3/-Os` optimization levels. Direct wrappers `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and `./bin/lite-compile-lvm` target each backend directly.",
     "Parses, typechecks, and validates execution-trace safety on a Lite file without executing it.",
     "Formats Lite files idempotently with canonical indentation and brace spacing. Passes malformed files unchanged; `--check` verifies formatting without writing.",
-    "Materializes and verifies native C11 Lite-written CLI tools into `dist/tools/` against `compiler/bootstrap/seed.ts`.",
+    "Materializes and verifies native C11 Lite-written CLI tools into `dist/tools/` against `bootstrap/seed.ts`.",
     "Runs repository verification suites (quiet smoke suite by default, `--fast`, `--full` release-grade sweep, `--unit NAME`, or `--cases` declarative fixture runner).",
     "Verifies compilation, strict typechecking, and runtime outputs across declarative `.case.json` and artifact manifests; `--coverage` checks documented feature/example parity.",
     "Searches repository Markdown documentation, extracts clean HTML/TOC/module API JSON via `data/markdown-html` and `lite/docgen`, or validates all local links with `--check`.",
@@ -166,7 +166,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     mut searchEntries.pushBack("{\"kind\":\"tool\",\"title\":\"Self-Hosting 3-Generation Ladder\",\"subtitle\":\"Compile lib/lite/compiler/ through three fixed-point generations\",\"href\":\"tools/#bootstrap\",\"keywords\":\"self-host bootstrap fixed-point compiler\",\"badge\":\"Compiler\"}");
 
     repoVscodeHref := if repoUrl =!= "" { repoUrl + "/tree/main/editors/vscode" } else { "../" };
-    repoSelfHostHref := if repoUrl =!= "" { repoUrl + "/blob/main/compiler/scripts/self-host.ts" } else { "../" };
+    repoSelfHostHref := if repoUrl =!= "" { repoUrl + "/blob/main/bootstrap/self-host-c.sh" } else { "../" };
 
     body := "<div class=\"portal-layout\">\n"
     + "  <aside class=\"portal-sidebar\" aria-label=\"Tools navigation\">\n"
@@ -273,13 +273,13 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     + "      </div>\n"
     + "      <p>\n"
     + "        Lite&#39;s compiler sources live in <code>lib/lite/compiler/*.lt</code> and compile against the verified seed in\n"
-    + "        <code>compiler/bootstrap/igniter.ts</code>. To prove fixed-point self-hosting, the ladder script compiles\n"
+    + "        <code>bootstrap/igniter.ts</code>. To prove fixed-point self-hosting, the bootstrap verifier compiles\n"
     + "        the compiler through three consecutive generations and verifies identical SHA-256 outputs across generations:\n"
     + "      </p>\n"
-    + "      <pre class=\"code-block\"><code>$ node compiler/scripts/self-host.ts</code></pre>\n"
+    + "      <pre class=\"code-block\"><code>$ ./bin/lite bootstrap verify</code></pre>\n"
     + "      <p>\n"
     + "        Both native C11 and Direct <code>LiteMIR -&gt; .wasm</code> pipelines verify three-generation fixed-point parity across self-hosting runs.\n"
-    + "        <a href=\"" + escapeSiteHtml(repoSelfHostHref) + "\">Inspect <code>compiler/scripts/self-host.ts</code> &rarr;</a>\n"
+    + "        <a href=\"" + escapeSiteHtml(repoSelfHostHref) + "\">Inspect <code>bootstrap/self-host-c.sh</code> &rarr;</a>\n"
     + "      </p>\n"
     + "    </section>\n"
     + "  </article>\n\n"

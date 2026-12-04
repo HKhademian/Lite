@@ -624,7 +624,7 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
 };
 
 resolveCompilerBuild := fn(rootDir: String): (ok: Bool, compilerPath: String, seedArtifact: String, metaJson: String, error: String) {
-    seedRead := fs.readText(path.join(rootDir, "compiler/bootstrap/seed.ts"));
+    seedRead := fs.readText(path.join(rootDir, "bootstrap/seed.ts"));
     var seedArtifact := "compiler.ts";
     if seedRead.ok {
         artRes := json.readFieldString(seedRead.text, seedRead.text.indexOf("{", 0), "artifact");
@@ -655,8 +655,8 @@ computeRuntimeHash := fn(rootDir: String, compilerDeps: List<String>): (ok: Bool
     "lib/data/json.lt",
     "tools/src/internal/compiler-build.lt",
     "tools/src/compiler-build.lts",
-    "compiler/bootstrap/igniter.ts",
-    "compiler/bootstrap/seed.ts"
+    "bootstrap/igniter.ts",
+    "bootstrap/seed.ts"
     ];
     loop staticFiles as rel {
         full := path.join(rootDir, rel);
@@ -980,8 +980,7 @@ invalidatesVerification := fn(relPath: String): Bool {
     if exact.contains(relPath) { return true; }
     prefixes: List<String> = [
     "lib/lite/compiler/",
-    "compiler/bootstrap/",
-    "compiler/manifests/",
+    "bootstrap/",
     "lib/type/",
     "lib/core/",
     "lib/external/"

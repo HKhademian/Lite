@@ -27,7 +27,7 @@ smokeTestFiles := fn(): List<String> {
 
 smokeUnitTestFiles := fn(): List<String> {
     files: List<String> = [
-    "compiler/scripts/release-streams.test.lts",
+    "tools/release-streams.test.lts",
     "igniter/source-files.test.lts",
     "tools/cli.test.lts",
     "tools/docs.test.lts",

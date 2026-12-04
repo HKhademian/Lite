@@ -122,7 +122,7 @@ Shards partition scenarios before execution.
 The former T00 comparison recorded 81 scenarios: 60 passed and 21 failed
 (13 feature contracts and eight examples still needed TS ports). That audit is
 archived; active verification uses recorded contracts. The [live gaps](lite://doc/compiler/gaps) and
-[current inventory](lite://repo/compiler/reports/current-t00-t11-inventory.md) track the
+[current inventory](lite://repo/docs/reports/compiler/current-t00-t11-inventory.md) track the
 remaining work. Coverage reports only manifest registration, not compiler support.
 
 ## Performance and scaling

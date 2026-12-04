@@ -954,7 +954,7 @@ initialization policies; its proposals are unselected. Implementation not claime
 
 **Starter subtopics:** [4 bounded questions](SUBTOPICS.md#inv-068).
 
-**Investigation:** architecture & staged plan recorded (non-normative; `C2+` syntax awaits explicit consent); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](../../compiler/state-machines-and-resumables-plan.md) (`Stages C0–C7`: Layer 0 pure-Lite FSM/streams/sync in `C1`, stackless LiteMIR resumables with `Drop` unrolling and `[no-suspend]` optimization in `C2–C4`, future `machine` sugar in `C6`, and future multi-core `ThreadPool`/`Sendable` parallelism in `C7`).
+**Investigation:** architecture & staged plan recorded (non-normative; `C2+` syntax awaits explicit consent); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](../../docs/plans/state-machines-and-resumables-plan.md) (`Stages C0–C7`: Layer 0 pure-Lite FSM/streams/sync in `C1`, stackless LiteMIR resumables with `Drop` unrolling and `[no-suspend]` optimization in `C2–C4`, future `machine` sugar in `C6`, and future multi-core `ThreadPool`/`Sendable` parallelism in `C7`).
 
 <a id="inv-069"></a>
 
@@ -968,7 +968,7 @@ initialization policies; its proposals are unselected. Implementation not claime
 
 **Starter subtopics:** [4 bounded questions](SUBTOPICS.md#inv-069).
 
-**Investigation:** Stage 2 parallelism & memory-safety boundary recorded (deferred behind single-threaded Stage 1); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan — Stage C7](../../compiler/state-machines-and-resumables-plan.md#stage-c7--deferred-future-horizon-b-multi-core-parallelism--memory-safety-inv-068--inv-069) (`Sendable`, exclusive `mut` across tasks, single-threaded `Rc` vs `Arc`, C11 CoW refcount safety, scoped `splitAt` data parallelism, and C11 `<stdatomic.h>` upgrades).
+**Investigation:** Stage 2 parallelism & memory-safety boundary recorded (deferred behind single-threaded Stage 1); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan — Stage C7](../../docs/plans/state-machines-and-resumables-plan.md#stage-c7--deferred-future-horizon-b-multi-core-parallelism--memory-safety-inv-068--inv-069) (`Sendable`, exclusive `mut` across tasks, single-threaded `Rc` vs `Arc`, C11 CoW refcount safety, scoped `splitAt` data parallelism, and C11 `<stdatomic.h>` upgrades).
 
 <a id="inv-070"></a>
 

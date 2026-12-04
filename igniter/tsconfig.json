@@ -27,15 +27,12 @@
   },
   "include": [
     "*.ts",
-    "../compiler/*.ts",
-    "../compiler/bootstrap/*-seed.ts",
-    "../compiler/bootstrap/seed.ts",
-    "../compiler/tests/host.test.ts",
-    "../compiler/tests/contracts*.ts",
-    "../compiler/scripts/*.ts",
+    "../bootstrap/seed.ts",
+    "../lib/tests/compiler/host.test.ts",
+    "../lib/tests/compiler/contracts*.ts",
     "../benchmark/*.ts",
     "../editors/vscode/test/*.ts",
-    "../compiler/tests/references/generated/*.ts",
+    "../lib/tests/compiler/references/generated/*.ts",
     "../tools/*.ts",
     "../site/*.ts"
   ]

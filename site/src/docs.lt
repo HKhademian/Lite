@@ -301,28 +301,28 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
     }
 
     intOrder: List<String> = [
-        "compiler/internals/README.md",
-        "compiler/internals/lite-token.md",
-        "compiler/internals/lite-ast.md",
-        "compiler/internals/lite-decl.md",
-        "compiler/internals/lite-check.md",
-        "compiler/internals/lite-mir.md",
-        "compiler/internals/backends.md"
+        "docs/compiler/internals/README.md",
+        "docs/compiler/internals/lite-token.md",
+        "docs/compiler/internals/lite-ast.md",
+        "docs/compiler/internals/lite-decl.md",
+        "docs/compiler/internals/lite-check.md",
+        "docs/compiler/internals/lite-mir.md",
+        "docs/compiler/internals/backends.md"
     ];
     mut intAll: List<String> = [];
     loop intOrder as ip {
         if fs.kind(path.join(rootDir, ip)) == fs.FILE_KIND_FILE { mut intAll.pushBack(ip); }
     }
-    loop listSortedMdInDir(path.join(rootDir, "compiler/internals")) as file {
-        ip := "compiler/internals/" + file;
+    loop listSortedMdInDir(path.join(rootDir, "docs/compiler/internals")) as file {
+        ip := "docs/compiler/internals/" + file;
         if not intOrder.contains(ip) { mut intAll.pushBack(ip); }
     }
     mut intSeen: Set<String>;
     loop intAll as src {
         if intSeen.has(src) { continue; }
         (mut intSeen).add(src);
-        outName := if src == "compiler/internals/README.md" { "overview.html" } else { siteLib.posixBasename(src, ".md") + ".html" };
-        navLbl := if src == "compiler/internals/README.md" { "Pipeline overview" } else { siteLib.posixBasename(src, ".md") };
+        outName := if src == "docs/compiler/internals/README.md" { "overview.html" } else { siteLib.posixBasename(src, ".md") + ".html" };
+        navLbl := if src == "docs/compiler/internals/README.md" { "Pipeline overview" } else { siteLib.posixBasename(src, ".md") };
         outPath := claimOutPath(mut usedOut, "docs/compiler/internals/" + outName);
         mut metaSrcs.pushBack(src);
         mut metaOuts.pushBack(outPath);
@@ -334,21 +334,25 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         mut metaVerified.pushBack(verifiedDocs.has(src));
     }
 
-    compOrder: List<String> = ["compiler/README.md", "compiler/gaps.md", "compiler/architecture-roadmap.md"];
+    compOrder: List<String> = ["docs/compiler/README.md", "docs/compiler/gaps.md", "docs/compiler/architecture-roadmap.md"];
     mut compAll: List<String> = [];
     loop compOrder as cp {
         if fs.kind(path.join(rootDir, cp)) == fs.FILE_KIND_FILE { mut compAll.pushBack(cp); }
     }
-    loop listSortedMdInDir(path.join(rootDir, "compiler")) as file {
-        cp := "compiler/" + file;
+    loop listSortedMdInDir(path.join(rootDir, "docs/compiler")) as file {
+        cp := "docs/compiler/" + file;
         if not compOrder.contains(cp) { mut compAll.pushBack(cp); }
+    }
+    loop listSortedMdInDir(path.join(rootDir, "docs/plans")) as file {
+        pp := "docs/plans/" + file;
+        if not compOrder.contains(pp) { mut compAll.pushBack(pp); }
     }
     mut compSeen: Set<String>;
     loop compAll as src {
         if compSeen.has(src) { continue; }
         (mut compSeen).add(src);
-        outName := if src == "compiler/README.md" { "overview.html" } else { siteLib.posixBasename(src, ".md") + ".html" };
-        navLbl := if src == "compiler/README.md" { "compiler overview" } else { siteLib.posixBasename(src, ".md") };
+        outName := if src == "docs/compiler/README.md" { "overview.html" } else { siteLib.posixBasename(src, ".md") + ".html" };
+        navLbl := if src == "docs/compiler/README.md" { "compiler overview" } else { siteLib.posixBasename(src, ".md") };
         outPath := claimOutPath(mut usedOut, "docs/compiler/" + outName);
         mut metaSrcs.pushBack(src);
         mut metaOuts.pushBack(outPath);
@@ -360,11 +364,11 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         mut metaVerified.pushBack(verifiedDocs.has(src));
     }
 
-    extraSrcs: List<String> = ["compiler/bootstrap/README.md", "compiler/manifests/README.md", "igniter/tests/README.md", "CONTRIBUTING.md"];
-    extraOuts: List<String> = ["bootstrap-readme.html", "manifests-readme.html", "igniter-tests.html", "contributing.html"];
-    extraLbls: List<String> = ["compiler/bootstrap", "compiler/manifests", "igniter/tests", "CONTRIBUTING"];
+    extraSrcs: List<String> = ["bootstrap/README.md", "igniter/tests/README.md", "CONTRIBUTING.md"];
+    extraOuts: List<String> = ["bootstrap-readme.html", "igniter-tests.html", "contributing.html"];
+    extraLbls: List<String> = ["bootstrap", "igniter/tests", "CONTRIBUTING"];
     var ei := 0;
-    loop ei < 4 {
+    loop ei < 3 {
         src := extraSrcs[ei];
         if fs.kind(path.join(rootDir, src)) == fs.FILE_KIND_FILE {
             outPath := claimOutPath(mut usedOut, "docs/compiler/" + extraOuts[ei]);
@@ -1087,7 +1091,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
     mut specHighlights: List<String> = [];
     var si := 0;
     loop si < spCount {
-        if (spGroups[si] == "start" or spSrcs[si] == "compiler/README.md" or spSrcs[si] == "compiler/internals/README.md") and specHighlights.length() < 6 {
+        if (spGroups[si] == "start" or spSrcs[si] == "docs/compiler/README.md" or spSrcs[si] == "docs/compiler/internals/README.md") and specHighlights.length() < 6 {
             lbl := statusPillLabel("spec", spGroups[si], spStatuses[si]);
             cls := statusPillClass("spec", spGroups[si], spStatuses[si]);
             href := relativeHref("docs/index.html", spOuts[si]);

@@ -82,7 +82,7 @@ helper names are selected below; their detailed contracts remain open.
 Requested and implemented **2026-10-31**: use
 `./bin/lite run language/examples/006-fixed-tuples.lts` from the project root. The executable
 [lite](lite://repo/bin/lite) command now links to the Lite-generated
-[`compiler/bootstrap/igniter.ts`](lite://repo/compiler/bootstrap/igniter.ts), which routes and runs tools through
+[`compiler/bootstrap/igniter.ts`](lite://repo/bootstrap/igniter.ts), which routes and runs tools through
 node from PATH. It resolves the implementation from its own location, preserves
 caller-relative source paths, arguments, stdin, output and exit status, and also
 forwards the existing run --check form. No language syntax, builtin, compilation

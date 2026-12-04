@@ -1,6 +1,0 @@
-{
-  "target": "c",
-  "files": [
-    "../../lib/lite/compiler/root.lts"
-  ]
-}

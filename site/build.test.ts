@@ -191,7 +191,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(toolsHtml.includes('./bin/lite run'));
   assert(toolsHtml.includes('./bin/lite fmt'));
   assert(toolsHtml.includes('editors/vscode'));
-  assert(toolsHtml.includes('node compiler/scripts/self-host.ts'));
+  assert(toolsHtml.includes('./bin/lite bootstrap verify'));
   assert(toolsHtml.includes('onCanvasUpdate'));
   assert(toolsHtml.includes('href="../docs/design/start-here.html#prepare-the-checkout">local setup</a>'));
 
@@ -2517,7 +2517,7 @@ test('unified Markdown docs under brand, docs, compiler, language, and repo guid
   const mdFiles = [
     ...collectMd(join(root, 'brand')),
     ...collectMd(join(root, 'docs')),
-    ...collectMd(join(root, 'compiler')),
+    ...collectMd(join(root, 'bootstrap')),
     ...collectMd(join(root, 'language')),
     ...collectMd(join(root, 'igniter')),
     join(root, 'samples', 'README.md'),

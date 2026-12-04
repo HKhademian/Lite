@@ -34,7 +34,7 @@ pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: Str
     }
     if root == "" {
         if target == "wasm" {
-            return (ok = true, path = "compiler/bootstrap/compiler.wasm", error = "");
+            return (ok = true, path = "bootstrap/compiler.wasm", error = "");
         }
         return (ok = true, path = "dist/bootstrap/litec", error = "");
     }
@@ -51,7 +51,7 @@ pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: Str
             if fs.kind(distWasm) == fs.FILE_KIND_FILE {
                 return (ok = true, path = distWasm, error = "");
             }
-            return (ok = true, path = path.join(root, "compiler/bootstrap/compiler.wasm"), error = "");
+            return (ok = true, path = path.join(root, "bootstrap/compiler.wasm"), error = "");
         }
         distLitec := path.join(root, "dist/bootstrap/litec");
         if fs.kind(distLitec) == fs.FILE_KIND_FILE {

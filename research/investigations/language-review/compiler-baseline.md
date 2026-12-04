@@ -42,8 +42,8 @@ absence of a particular helper proves a native lowering cost.
 - `./bin/lite verify --coverage`: 41 registered features, 41 feature cases,
   22/22 example manifests and 22/22 sample manifests. This checks registry and
   consumer coverage; it does not execute features or prove completeness.
-- `./bin/lite --help`, [compiler README](../../../compiler/README.md), and
-  [module implementation](../../../compiler/module-import-stages.md) identify
+- `./bin/lite --help`, [compiler README](../../../docs/compiler/README.md), and
+  [module implementation](../../../docs/compiler/module-import-stages.md) identify
   the active generated path and import restrictions. Some old spec and gap
   sections describe earlier checkpoints; fresh results above supersede their
   historical counts for this snapshot.

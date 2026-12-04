@@ -686,7 +686,7 @@ token-dump helper `compiler/tests/lexer/lexer-dump.lts`.
 It emits name, keyword, Int, String, Bool, symbol and EOF tokens with offset,
 line and column; skips nested and raw comments; decodes the selected string
 escapes; and rejects Int magnitudes above the signed-minimum magnitude. Focused
-fixtures live under [`compiler/tests/lexer/`](lite://repo/compiler/tests/lexer).
+fixtures live under [`compiler/tests/lexer/`](lite://repo/lib/tests/compiler/lexer).
 
 The full gate tokenizes the expanded TS S, the C emitter, the lexer sources and
 all 92 compiler cases. Five rejection fixtures fail lexically for their expected
@@ -718,7 +718,7 @@ It collects source-order symbols and signatures; validates type names, aliases a
 cycles; and checks scopes, local/assignment/initializer types, Bool conditions,
 arity, arguments, returns, tuple/list/field/index types, mutation grants and
 break/return placement. Fixtures live under
-[`compiler/tests/checker/`](lite://repo/compiler/tests/checker). Expanded S checks, the
+[`compiler/tests/checker/`](lite://repo/lib/tests/compiler/checker). Expanded S checks, the
 50 program and 42 rejection cases keep exact artifacts/diagnostics, and invalid
 focused cases are rejected before emission. Current
 artifacts and diagnostics are unchanged. See

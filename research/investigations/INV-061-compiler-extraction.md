@@ -14,7 +14,7 @@ became the first Lite-written compiler stage: roughly 900 lines of parser,
 checked evaluation and target code generation. They had stopped being examples
 and had become compiler implementation, while `language/examples/` remained their home.
 
-The compiler sources now live under [compiler](../../compiler/README.md):
+The compiler sources now live under [compiler](../../docs/compiler/README.md):
 
 ```text
 compiler/

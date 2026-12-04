@@ -20,7 +20,7 @@ usageText := fn(): String {
     "Usage: ./bin/lite bootstrap <verify|promote> [--cc COMPILER] [--json]\n\n" +
     "Subcommands:\n" +
     "  verify   Verify strict tsc, seed provenance, C11 & WASM 3-gen fixed points, WASM->C11 parity, and ignition\n" +
-    "  promote  Rebuild C11 & Direct WASM 3-gen seeds, check cross-bootstrap parity, update compiler/bootstrap/, and verify\n\n" +
+    "  promote  Rebuild C11 & Direct WASM 3-gen seeds, check cross-bootstrap parity, update bootstrap/, and verify\n\n" +
     "Options:\n" +
     "  --json   Stream JSON Lines progress events per step followed by a final summary JSON line"
 };
@@ -101,20 +101,20 @@ computeCompilerSourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, e
     (ok = true, sha256 = crypto.sha256Bytes(buf.utf8Encode()), error = "")
 };
 
-/** Reads the recorded SHA-256 provenance fields from `compiler/bootstrap/seed.ts`. */
+/** Reads the recorded SHA-256 provenance fields from `bootstrap/seed.ts`. */
 readSeedProvenance := fn(rootDir: String): (
     ok: Bool, igniterSha256: String, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
-    seedPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
+    seedPath := path.join(rootDir, "bootstrap/seed.ts");
     seedRead := fs.readText(seedPath);
     if not seedRead.ok {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: cannot read compiler/bootstrap/seed.ts: " + seedRead.error);
+        error = "bootstrap: cannot read bootstrap/seed.ts: " + seedRead.error);
     }
     brace := seedRead.text.indexOf("{", 0);
     if brace < 0 {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: invalid compiler/bootstrap/seed.ts object");
+        error = "bootstrap: invalid bootstrap/seed.ts object");
     }
     ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
     srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
@@ -125,17 +125,17 @@ readSeedProvenance := fn(rootDir: String): (
        not cArtField.found or not cArtField.ok or
        not wArtField.found or not wArtField.ok {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: missing v2 SHA-256 fields in compiler/bootstrap/seed.ts");
+        error = "bootstrap: missing v2 SHA-256 fields in bootstrap/seed.ts");
     }
     (ok = true, igniterSha256 = ignField.value, sourceSha256 = srcField.value, cArtifactSha256 = cArtField.value, wasmArtifactSha256 = wArtField.value, error = "")
 };
 
-/** Runs `compiler/scripts/self-host-c.sh --out <cOutDir>` and checks all 3 C11 generations match each other. */
+/** Runs `bootstrap/self-host-c.sh --out <cOutDir>` and checks all 3 C11 generations match each other. */
 runCSelfHost := fn(rootDir: String, ccBin: String, cOutDir: String, requireSeedMatch: Bool): (
     ok: Bool, sha256: String, gen3Path: String, error: String
 ) {
     emptyEnv: List<String> = [];
-    mut args: List<String> = [path.join(rootDir, "compiler/scripts/self-host-c.sh")];
+    mut args: List<String> = [path.join(rootDir, "bootstrap/self-host-c.sh")];
     if ccBin =!= "" {
         mut args.pushBack("--cc");
         mut args.pushBack(ccBin);
@@ -295,10 +295,10 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
     nodeBin := project.nodeExecPath();
 
     tscStart := time.monotonicNs();
-    tscArgs: List<String> = [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", path.join(rootDir, "compiler/bootstrap/tsconfig.json")];
+    tscArgs: List<String> = [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", path.join(rootDir, "bootstrap/tsconfig.json")];
     tscRes := proc.run(nodeBin, tscArgs, rootDir, emptyEnv, true, "");
     if tscRes.error =!= "" or tscRes.status =!= 0 {
-        err := formatProcFailure("tsc -p compiler/bootstrap/tsconfig.json", tscRes);
+        err := formatProcFailure("tsc -p bootstrap/tsconfig.json", tscRes);
         emitStep(jsonOut, "tsc", false, elapsedMs(tscStart), "", err);
         return (ok = false, error = err);
     }
@@ -310,21 +310,21 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", seed.error);
         return (ok = false, error = seed.error);
     }
-    trackedC := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/compiler.c"));
+    trackedC := crypto.sha256File(path.join(rootDir, "bootstrap/compiler.c"));
     if not trackedC.ok or trackedC.hex =!= seed.cArtifactSha256 {
-        err := "bootstrap: tracked compiler/bootstrap/compiler.c differs from seed.ts cArtifactSha256";
+        err := "bootstrap: tracked bootstrap/compiler.c differs from seed.ts cArtifactSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
-    trackedWasm := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/compiler.wasm"));
+    trackedWasm := crypto.sha256File(path.join(rootDir, "bootstrap/compiler.wasm"));
     if not trackedWasm.ok or trackedWasm.hex =!= seed.wasmArtifactSha256 {
-        err := "bootstrap: tracked compiler/bootstrap/compiler.wasm differs from seed.ts wasmArtifactSha256";
+        err := "bootstrap: tracked bootstrap/compiler.wasm differs from seed.ts wasmArtifactSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
-    trackedIgn := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/igniter.ts"));
+    trackedIgn := crypto.sha256File(path.join(rootDir, "bootstrap/igniter.ts"));
     if not trackedIgn.ok or trackedIgn.hex =!= seed.igniterSha256 {
-        err := "bootstrap: tracked compiler/bootstrap/igniter.ts differs from seed.ts igniterSha256";
+        err := "bootstrap: tracked bootstrap/igniter.ts differs from seed.ts igniterSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
@@ -359,7 +359,7 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
     emitStep(jsonOut, "c-self-host", true, elapsedMs(cStart), ",\"sha256\":" + json.quoteString(cRes.sha256), "");
 
     wasmStart := time.monotonicNs();
-    wasmRes := runWasmSelfHostAndCrossC(rootDir, path.join(rootDir, "compiler/bootstrap/compiler.wasm"), path.join(tmpDir, "wasm"));
+    wasmRes := runWasmSelfHostAndCrossC(rootDir, path.join(rootDir, "bootstrap/compiler.wasm"), path.join(tmpDir, "wasm"));
     if not wasmRes.ok {
         _rm := fs.remove(tmpDir);
         emitStep(jsonOut, "wasm-self-host", false, elapsedMs(wasmStart), "", wasmRes.error);
@@ -384,7 +384,7 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
     emitStep(jsonOut, "cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(wasmRes.crossCSha256), "");
 
     ignStart := time.monotonicNs();
-    ignArgs: List<String> = [path.join(rootDir, "compiler/bootstrap/igniter.ts"), "--force", "--skip-ts-only"];
+    ignArgs: List<String> = [path.join(rootDir, "bootstrap/igniter.ts"), "--force", "--skip-ts-only"];
     ignRes := proc.run(nodeBin, ignArgs, rootDir, emptyEnv, true, "");
     if ignRes.error =!= "" or ignRes.status =!= 0 {
         err := formatProcFailure("igniter.ts --force --skip-ts-only", ignRes);
@@ -459,28 +459,28 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", srcInfo.error);
         return (ok = false, error = srcInfo.error);
     }
-    ignHash := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/igniter.ts"));
+    ignHash := crypto.sha256File(path.join(rootDir, "bootstrap/igniter.ts"));
     if not ignHash.ok {
         _rm := fs.remove(tmpDir);
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", ignHash.error);
         return (ok = false, error = ignHash.error);
     }
 
-    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
-    seedWasmPath := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
-    seedMetaPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
+    seedCPath := path.join(rootDir, "bootstrap/compiler.c");
+    seedWasmPath := path.join(rootDir, "bootstrap/compiler.wasm");
+    seedMetaPath := path.join(rootDir, "bootstrap/seed.ts");
 
     cpC := fs.copy(cRes.gen3Path, seedCPath);
     if not cpC.ok {
         _rm := fs.remove(tmpDir);
-        err := "bootstrap: failed to write compiler/bootstrap/compiler.c: " + cpC.error;
+        err := "bootstrap: failed to write bootstrap/compiler.c: " + cpC.error;
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
     cpW := fs.copy(wasmRes.gen2Path, seedWasmPath);
     _rm := fs.remove(tmpDir);
     if not cpW.ok {
-        err := "bootstrap: failed to write compiler/bootstrap/compiler.wasm: " + cpW.error;
+        err := "bootstrap: failed to write bootstrap/compiler.wasm: " + cpW.error;
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
@@ -504,7 +504,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     + "} as const;\n";
     wrSeed := fs.writeText(seedMetaPath, seedText);
     if not wrSeed.ok {
-        err := "bootstrap: failed to write compiler/bootstrap/seed.ts: " + wrSeed.error;
+        err := "bootstrap: failed to write bootstrap/seed.ts: " + wrSeed.error;
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }

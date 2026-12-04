@@ -24,8 +24,8 @@ ASCII decimal text and an optional minus sign enter the emitted string literal;
 arbitrary source is never evaluated or copied into executable TS.
 
 For report(42); the output is exactly the checked-in readable
-[TS module](../../compiler/tests/references/generated/report-42.ts). Its exported main returns
-42 plus newline. The separate [Node adapter](../../compiler/tests/references/generated/run-report.ts)
+[TS module](../../lib/tests/compiler/references/generated/report-42.ts). Its exported main returns
+42 plus newline. The separate [Node adapter](../../lib/tests/compiler/references/generated/run-report.ts)
 writes that value. This tiny constant-output lowering is sufficient for this
 admitted class; it does not select buffering all effects for general programs.
 

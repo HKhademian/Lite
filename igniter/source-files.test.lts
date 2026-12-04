@@ -103,7 +103,7 @@ dataExts: List<String> = [
 ".tokens", ".nodes", ".symbols", ".stderr", ".stdin", ".stdout"
 ];
 sourceExts: List<String> = [".lt", ".lts", ".lite", ".ts", ".json"];
-allowedTsConfigs: List<String> = ["igniter/tsconfig.json", "compiler/bootstrap/tsconfig.json"];
+allowedTsConfigs: List<String> = ["igniter/tsconfig.json", "bootstrap/tsconfig.json"];
 
 mut violations: List<String> = [];
 rootPrefix := root + "/";
@@ -126,8 +126,8 @@ loop files as name {
     }
     if inList(sourceExts, ext) or inList(dataExts, ext) { continue; }
     if ext == ".html" and name.startsWithAt(0, "brand/investigation/") { continue; }
-    if ext == ".c" and (name.startsWithAt(0, "compiler/tests/references/generated/") or name.startsWithAt(0, "compiler/bootstrap/")) { continue; }
-    if ext == ".sh" and (name == "compiler/scripts/self-host-c.sh" or name == "compiler/scripts/build-native-cli.sh") { continue; }
+    if (ext == ".c" or ext == ".wasm") and (name.startsWithAt(0, "lib/tests/compiler/references/generated/") or name.startsWithAt(0, "bootstrap/")) { continue; }
+    if ext == ".sh" and (name == "bootstrap/self-host-c.sh" or name == "bootstrap/build-native-cli.sh") { continue; }
     if ext == ".code-snippets" and name.startsWithAt(0, "editors/vscode/snippets/") { continue; }
     content := fs.readBytes(absPath);
     hasShebang := content.length() >= 2 and content[0] == 35 and content[1] == 33;
@@ -136,7 +136,7 @@ loop files as name {
 }
 
 test.checkText(
-"Keep handwritten code in .lt/.lts/.lite/.ts files; generated C references belong under compiler/tests/references/generated or compiler/bootstrap.",
+"Keep handwritten code in .lt/.lts/.lite/.ts files; generated C/WASM bootstrap references belong under lib/tests/compiler/references/generated or bootstrap.",
 "",
 violations.join("\n")
 );

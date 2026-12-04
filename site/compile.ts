@@ -92,7 +92,7 @@ async function getRuntime(): Promise<RuntimeExports> {
 export function resolveCompilerWasmPath(): string {
   const bootstrapWasm = join(rootDir, 'dist', 'bootstrap', 'compiler.wasm');
   if (existsSync(bootstrapWasm)) return bootstrapWasm;
-  const trackedWasm = join(rootDir, 'compiler', 'bootstrap', 'compiler.wasm');
+  const trackedWasm = join(rootDir, 'bootstrap', 'compiler.wasm');
   if (existsSync(trackedWasm)) return trackedWasm;
   const checkerPath = join(rootDir, 'dist', 'tools', 'checker');
   if (existsSync(checkerPath)) {

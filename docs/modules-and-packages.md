@@ -127,7 +127,7 @@ no blanket ban or effect-checking mechanism is selected.
 
 ### Compile-time-known initial definitions
 
-Selected 2026-11-14 for the **first compiler stage** (and implemented in Phase 16 via `compiler/src/comptime-eval.lt`): applicable top-level value definitions in `.lt` modules must have compile-time-known initial values. Bare top-level initializers are statically checked against direct/transitive host effects and mutable module globals before evaluation; effectful compile-time initialization uses an explicit `comptime { ... }` block, and supported scalar and owned compound results (`Record`, `List`, `[T; N]`, `Map`, `Set`, `Union`, `Result`, `Enum`, `Tuple`) materialize identically on TypeScript and C11. See [phase16-comptime-eval.test.lts](lite://repo/compiler/tests/codegen/phase16-comptime-eval.test.lts).
+Selected 2026-11-14 for the **first compiler stage** (and implemented in Phase 16 via `compiler/src/comptime-eval.lt`): applicable top-level value definitions in `.lt` modules must have compile-time-known initial values. Bare top-level initializers are statically checked against direct/transitive host effects and mutable module globals before evaluation; effectful compile-time initialization uses an explicit `comptime { ... }` block, and supported scalar and owned compound results (`Record`, `List`, `[T; N]`, `Map`, `Set`, `Union`, `Result`, `Enum`, `Tuple`) materialize identically on TypeScript and C11. See [phase16-comptime-eval.test.lts](lite://repo/lib/tests/compiler/codegen/phase16-comptime-eval.test.lts).
 
 ```text
 /* Illustrative module fragments: imports and visibility omitted. */

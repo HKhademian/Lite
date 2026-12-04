@@ -21,7 +21,7 @@ the TS emitter's validation/normalization as self-contained source because impor
 outside the FVP. Validate the admitted line and signed range before emitting C;
 reject unsupported expressions/statements instead of copying arbitrary source.
 
-The [readable C reference](../../compiler/tests/references/generated/report-42.c) for report(42);
+The [readable C reference](../../lib/tests/compiler/references/generated/report-42.c) for report(42);
 contains a stdio include and main that writes the exact constant output text.
 Only validated decimal text and an optional sign enter the C string literal.
 The compiler and output have no eval, subprocess helper or injected arbitrary

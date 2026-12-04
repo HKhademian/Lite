@@ -282,10 +282,9 @@ resolveLiteDocSource := fn(directory: String, rawTarget: String): (found: Bool, 
     if clean == "overview" { mut candidates.pushBack("docs/README.md"); }
     else if clean == "spec-overview" { mut candidates.pushBack("docs/spec/README.md"); }
     else if clean == "contributing" or clean == "CONTRIBUTING" { mut candidates.pushBack("CONTRIBUTING.md"); }
-    else if clean == "compiler/overview" { mut candidates.pushBack("compiler/README.md"); }
-    else if clean == "compiler/internals" or clean == "compiler/internals/overview" or clean == "compiler/internals/README" { mut candidates.pushBack("compiler/internals/README.md"); }
-    else if clean == "compiler/bootstrap-readme" or clean == "compiler/bootstrap/README" { mut candidates.pushBack("compiler/bootstrap/README.md"); }
-    else if clean == "compiler/manifests-readme" or clean == "compiler/manifests/README" { mut candidates.pushBack("compiler/manifests/README.md"); }
+    else if clean == "compiler/overview" { mut candidates.pushBack("docs/compiler/README.md"); }
+    else if clean == "compiler/internals" or clean == "compiler/internals/overview" or clean == "compiler/internals/README" { mut candidates.pushBack("docs/compiler/internals/README.md"); }
+    else if clean == "compiler/bootstrap-readme" or clean == "compiler/bootstrap/README" or clean == "bootstrap/README" { mut candidates.pushBack("bootstrap/README.md"); }
     else if clean == "compiler/igniter-tests" or clean == "igniter/tests/README" or clean == "compiler/igniter/tests/README" { mut candidates.pushBack("igniter/tests/README.md"); }
     else if clean == "compiler/contributing" { mut candidates.pushBack("CONTRIBUTING.md"); }
     else if clean.startsWith("spec/") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
@@ -293,13 +292,20 @@ resolveLiteDocSource := fn(directory: String, rawTarget: String): (found: Bool, 
     else if clean.startsWith("research/") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
     else if clean.startsWith("research-") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
     else if clean.startsWith("proposals/") { mut candidates.pushBack("docs/proposals/" + clean.slice(10, clean.length()) + ".md"); }
-    else if clean.startsWith("compiler/") { mut candidates.pushBack(clean + ".md"); }
+    else if clean.startsWith("compiler/") {
+        rest := clean.slice(9, clean.length());
+        mut candidates.pushBack("docs/compiler/" + rest + ".md");
+        mut candidates.pushBack("docs/plans/" + rest + ".md");
+        mut candidates.pushBack(clean + ".md");
+    }
     else if clean.startsWith("docs/") { mut candidates.pushBack(clean + ".md"); }
     else {
         mut candidates.pushBack("docs/" + clean + ".md");
         mut candidates.pushBack("docs/spec/" + clean + ".md");
         mut candidates.pushBack("docs/research/" + clean + ".md");
         mut candidates.pushBack("docs/proposals/" + clean + ".md");
+        mut candidates.pushBack("docs/compiler/" + clean + ".md");
+        mut candidates.pushBack("docs/plans/" + clean + ".md");
         mut candidates.pushBack("compiler/" + clean + ".md");
     }
     loop candidates as rel {

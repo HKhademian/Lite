@@ -110,7 +110,7 @@ pub runUnitWorker := fn(taskJson: String): Int {
 
 /** True when `relFile` spawns nested CLI/smoke suites and must run serially after parallel unit tests. */
 isSerialUnitTest := fn(relFile: String): Bool {
-    relFile == "tools/cli.test.lts" or relFile == "compiler/tests/cli-contracts.test.lts"
+    relFile == "tools/cli.test.lts" or relFile == "lib/tests/compiler/cli-contracts.test.lts"
 };
 
 /** Executes one batch of `.test.lts` files through `external/pool` with concurrency `batchJobs`. */

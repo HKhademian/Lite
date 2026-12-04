@@ -431,7 +431,7 @@ pub assertCompileRunTs := fn(rootDir: String, compilerPath: String, label: Strin
 
 /** Reads `compiler/tests/contracts/process.json` for recorded phase-driver expectations. */
 pub readProcessContracts := fn(rootDir: String): String {
-    readRes := fs.readText(path.join(rootDir, "compiler/tests/contracts/process.json"));
+    readRes := fs.readText(path.join(rootDir, "lib/tests/compiler/contracts/process.json"));
     test.check("read process.json: " + readRes.error, readRes.ok);
     readRes.text
 };

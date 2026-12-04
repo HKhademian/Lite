@@ -64,8 +64,8 @@ classifyArtifactKind := fn(relEntry: String): String {
     if relEntry.startsWith("dist/tools/") {
         return if relEntry.endsWith(".ts") { "ignited-ts" } else { "ignited-c" };
     }
-    if relEntry == "compiler/bootstrap/igniter.ts" { return "bootstrap-igniter-ts"; }
-    if relEntry == "dist/bootstrap/igniter-c" or relEntry == "compiler/bootstrap/igniter-c" { return "bootstrap-igniter-c"; }
+    if relEntry == "bootstrap/igniter.ts" { return "bootstrap-igniter-ts"; }
+    if relEntry == "dist/bootstrap/igniter-c" or relEntry == "bootstrap/igniter-c" { return "bootstrap-igniter-c"; }
     if relEntry.startsWith("dist/bootstrap/") {
         return if relEntry.endsWith(".ts") { "bootstrap-compiler-ts" } else { "bootstrap-compiler-c" };
     }
@@ -82,12 +82,12 @@ shortHash := fn(hex: String): String {
     hex.slice(0, 12)
 };
 
-/** Reads optional seed metadata from `compiler/bootstrap/seed.ts`. */
+/** Reads optional seed metadata from `bootstrap/seed.ts`. */
 readSeedMeta := fn(root: String): (target: String, recorded: String, igniterSha256: String, sourceSha256: String, artifactSha256: String) {
     if root == "" {
         return (target = "", recorded = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "");
     }
-    seedRead := fs.readText(path.resolve(root, "compiler/bootstrap/seed.ts"));
+    seedRead := fs.readText(path.resolve(root, "bootstrap/seed.ts"));
     if not seedRead.ok {
         return (target = "", recorded = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "");
     }

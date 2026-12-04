@@ -87,8 +87,8 @@ stay inside Int, locals that depend on earlier locals, locals named `status`,
   stdout/stderr bytes, status and signal for every admitted program. The native
   group ran with Apple clang 21.0.0 targeting arm64-apple-darwin27.0.0; it skips
   explicitly where a C compiler is unavailable.
-- The checked-in [TS](../../compiler/tests/references/generated/report-42.ts) and
-  [C](../../compiler/tests/references/generated/report-42.c) references were regenerated from
+- The checked-in [TS](../../lib/tests/compiler/references/generated/report-42.ts) and
+  [C](../../lib/tests/compiler/references/generated/report-42.c) references were regenerated from
   `report(42);` and the checked-in TS adapter still prints `42`.
 - Dedicated tests assert the exact emitted bytes for a program combining locals,
   arithmetic and reports, and confirm arithmetic faults fail before output.
