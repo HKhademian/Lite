@@ -504,6 +504,9 @@ pub newMultiRootCheckSession := fn(
     emptyModParamMap: Map<String, Int> = [];
     emptyInstSiteMap: Map<String, String> = [];
     emptyAliasInstCache: Map<String, Int> = [];
+    emptyImplEdgeSources: List<String> = [];
+    emptyImplEdgeTargets: List<String> = [];
+    emptyImplEdgeSet: Set<String> = [];
 
     CheckSession {
         cacheSess = cache.newCacheSession(),
@@ -533,9 +536,9 @@ pub newMultiRootCheckSession := fn(
         declIsVarKeys = emptyVarKeys,
         declIsMutKeys = emptyMutKeys,
         implPairs = emptyImplPairs,
-        implEdgeSources = [],
-        implEdgeTargets = [],
-        implEdgeSet = [],
+        implEdgeSources = emptyImplEdgeSources,
+        implEdgeTargets = emptyImplEdgeTargets,
+        implEdgeSet = emptyImplEdgeSet,
         implDeclList = emptyImplDeclList,
         implDeclIdx = emptyImplDeclIdx,
         intrinsicProtectedIfaces = emptyIntProtIfaces,
