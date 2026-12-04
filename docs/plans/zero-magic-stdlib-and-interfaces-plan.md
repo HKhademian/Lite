@@ -63,13 +63,13 @@ flowchart LR
 
 ### Stage Z2 — Unified `impl` Monomorphization, Transitive Interface Graph, `Comparable` Fix & `Iterable`/`Iterator` Loops (`Steps Z2.1–Z2.4`, `Gate Z2`)
 - **`Z2.1` — Transitive `impl` Graph Traversal + Reachability Cache (`check.lt`):**
-  - Record directed `impl` edges (`source -> target`) in `CheckSession` (`implEdgesBySource: Map<String, List<String>>`) and replace the hardcoded super-interface chains in `typeImplementsInterface` ([`check.lt:1362-1405`](lite://repo/lib/lite/compiler/check.lt#L1362-L1405)) with bounded BFS/DFS traversal.
+  - Record directed `impl` edges (`source -> target`) in `CheckSession` (`implEdgesBySource: Map<String, List<String>>`) and replace the hardcoded super-interface chains in `typeImplementsInterface` ([`check.lt:1362-1405`](lite://repo/lib/lite/compiler/check.lt)) with bounded BFS/DFS traversal.
   - Memoize results in `sess.implReachCache: Map<String, Bool>` so repeat checks remain `O(1)`.
 - **`Z2.2` — Unified `impl` Monomorphizer (`paramCount >= 0`) in `lower.lt` / `lower-types.lt`:**
-  - Replace the concrete-only `targetTy < 0` early return in `lowerImplDecl` ([`lower.lt:749-757`](lite://repo/lib/lite/compiler/lower.lt#L749-L757)) with a unified on-demand instantiator handling both `0`-param concrete `impl`s and `N`-param generic `impl<T...> Target<T...> as Iface<...>` declarations.
+  - Replace the concrete-only `targetTy < 0` early return in `lowerImplDecl` ([`lower.lt:749-757`](lite://repo/lib/lite/compiler/lower.lt)) with a unified on-demand instantiator handling both `0`-param concrete `impl`s and `N`-param generic `impl<T...> Target<T...> as Iface<...>` declarations.
   - Activates real execution for `ListIter<T> as Iterator<T>`, `MapIter<K, V> as Iterator<MapEntry<K, V>>`, `Option<T> as Cloneable/Defaultable`, `ColdFlow<T> as Resumable/Yieldable/Iterator`, and any user `impl<T> Box<T> as Drop/Plus/Equatable/Comparable/Awaitable`.
 - **`Z2.3` — Fix `Comparable.cmp` (`Ordering.Equal == 1`) & Audit Unary `Neg.neg`:**
-  - Fix [`lower-expr.lt:2694-2703`](lite://repo/lib/lite/compiler/lower-expr.lt#L2694-L2703) so `<`/`<=`/`>`/`>=` compare `Comparable.cmp(a, b)` against `1` (`Ordering.Equal`, matching `Ordering := enum { Less; Equal; Greater; }` in [`ops.lt:54`](lite://repo/lib/type/ops.lt#L54)) rather than `0`.
+  - Fix [`lower-expr.lt:2694-2703`](lite://repo/lib/lite/compiler/lower-expr.lt) so `<`/`<=`/`>`/`>=` compare `Comparable.cmp(a, b)` against `1` (`Ordering.Equal`, matching `Ordering := enum { Less; Equal; Greater; }` in [`ops.lt:54`](lite://repo/lib/type/ops.lt)) rather than `0`.
   - Verify unary `-x` dispatches `Neg.neg` for user types consistently with binary operators.
 - **`Z2.4` — Interface-Dispatched `loop expr as x` for `Iterable<T, I>` & `Iterator<T>`:**
   - Wire `check.lt`, `lower-expr.lt`, and `lower-coro.lt` so any user type implementing `Iterable<T, I>` (calling `T$Iterable.iter(seq)` -> polling `I$Iterator.next(mut it)` until `.None`) or `Iterator<T>` directly works natively in `loop expr as x`, running `Drop` on early `break`/exit while preserving zero-allocation indexed loops for `Range`/`List`/`Slice`/`Array`.
@@ -83,7 +83,7 @@ flowchart LR
   - Expand resumable return types in [`lower-coro.lt`](lite://repo/lib/lite/compiler/lower-coro.lt) through real alias targets down to the single `#intrinsic` `Coro<Y, In, R>` declaration.
   - Lower `Step<Y, R>` and `TaskWait` directly from `lib/type/resumable.lt`'s real record/enum declarations—eliminating parallel `CoroStep$*` / synthetic `TaskWait` structs.
 - **`Z3.3` — Delete Hardcoded `Coro.resume` Dispatch:**
-  - Remove hardcoded `rTd.kind == .Coro and e.text == "resume"` typing in [`check.lt:5109`](lite://repo/lib/lite/compiler/check.lt#L5109) and the special-case branch in [`lower-call.lt:554`](lite://repo/lib/lite/compiler/lower-call.lt#L554); resolve `.resume` uniformly via `Coro<Y, In, R>.resume` / `Resumable<Y, In, R>.resume` (retaining 0-arg `.resume()` when `In == Unit` via normal unit-arg handling).
+  - Remove hardcoded `rTd.kind == .Coro and e.text == "resume"` typing in [`check.lt:5109`](lite://repo/lib/lite/compiler/check.lt) and the special-case branch in [`lower-call.lt:554`](lite://repo/lib/lite/compiler/lower-call.lt); resolve `.resume` uniformly via `Coro<Y, In, R>.resume` / `Resumable<Y, In, R>.resume` (retaining 0-arg `.resume()` when `In == Unit` via normal unit-arg handling).
 - **`Gate Z3`:** All 8 Plan 7 suites + 3 resumable verification contracts pass across C11 (`-O3 -Werror`), Direct `.wasm`, and LiteVM; zero `TY_TASK_WAIT` / `ensureTaskWaitType` / `ensureCoroStepType` symbols remain.
 
 ### Stage Z4 — Declared `Type` & `Enum` Reflection Metadata (`Steps Z4.1–Z4.2`, `Gate Z4`)
@@ -97,7 +97,7 @@ flowchart LR
 - **`Z5.1` — Post-Inlining Unreachable LMIR Function DCE (`opt.lt`):**
   - Add a reachable-call-graph pruning pass in `optimizeLmir` (after `inlineSmallWrappers`), seeding from `$main`, `#export`s, function-value/vtable references, and `Drop` hooks so fully-inlined pure-Lite helpers are stripped before `emit-c` / `emit-wasm` / `lvm` (shrinking binary size and speeding up `cc -O3`).
 - **`Z5.2` — Retire `Array.filled`, `List.zeroed`/`List.filled`, `List.map` Fast Paths:**
-  - Mark hot pure-Lite implementations `#inline` / `#inline(always)` in [`lib/type/array.lt`](lite://repo/lib/type/array.lt) and [`lib/type/list.lt`](lite://repo/lib/type/list.lt), delete the bespoke inline lowering branches in [`lower-call.lt:479-481, 573`](lite://repo/lib/lite/compiler/lower-call.lt#L479-L481), and verify zero runtime regression across all 3 backends.
+  - Mark hot pure-Lite implementations `#inline` / `#inline(always)` in [`lib/type/array.lt`](lite://repo/lib/type/array.lt) and [`lib/type/list.lt`](lite://repo/lib/type/list.lt), delete the bespoke inline lowering branches in [`lower-call.lt:479-481, 573`](lite://repo/lib/lite/compiler/lower-call.lt), and verify zero runtime regression across all 3 backends.
 - **`Z5.3` — Standard Contextual Enum Lookup for `.Some`/`.None`:**
   - Remove special-cased `.Some`/`.None` branches in `check.lt:4999` and `lower-call.lt:311` so `Option<T>` variants resolve via ordinary contextual enum variant lookup against [`lib/type/option.lt`](lite://repo/lib/type/option.lt).
 - **`Z5.4` — Declared Fallible `.ok`/`.err` Contract in `lib/type/error.lt`:**
@@ -115,14 +115,14 @@ flowchart LR
 - **`Z7.1` — Unified `#extern("lite_host", "sym")` Lowering Across All 3 Backends:**
   - Ensure `lower.lt` / `lower-call.lt` lower any `fn ... #extern("lite_host", "sym")` directly to a typed host call (`HostCall` / `ExternCall`) using its declared Lite parameter & return types (including multi-field return tuples, `String`, and `List<Int>`), with consistent ABI across `emit-c.lt`, `emit-wasm.lt`, and `lvm.lt`.
 - **`Z7.2` — Migrate `lib/core/{io,file,process,time,crypto,math,random,sys}.lt`:**
-  - Declare low-level host imports via `#extern("lite_host", "...")` alongside thin pure-Lite wrappers in each module, and delete the ~200 lines of hardcoded `if calleeNode.text == "cwd" | "envGet" | "run" | ...` dispatch in [`lower-call.lt:1186-1350`](lite://repo/lib/lite/compiler/lower-call.lt#L1186-L1350).
+  - Declare low-level host imports via `#extern("lite_host", "...")` alongside thin pure-Lite wrappers in each module, and delete the ~200 lines of hardcoded `if calleeNode.text == "cwd" | "envGet" | "run" | ...` dispatch in [`lower-call.lt:1186-1350`](lite://repo/lib/lite/compiler/lower-call.lt).
 - **`Z7.3` — Full Host, WASM & Embedder Verification:**
   - Verify all `core/*` suites, `compiler-wasm.test.lts`, `site/build.test.ts`, and `host.test.ts` across C11, Direct `.wasm`, and LiteVM.
 - **`Gate Z7`:** Zero hardcoded `core/*` function-name tables remain in `lower-call.lt`; all host & WASM tests pass.
 
 ### Stage Z8 — Cleanliness Audit Guard, Living Docs & 3-Gen Bootstrap Seed Promotion (`Steps Z8.1–Z8.3`, `Gate Z8`)
 - **`Z8.1` — Regression Cleanliness Audit Test:** Add `lib/tests/compiler/codegen/zero-magic-audit.test.lts` verifying that retired magic symbols (`TY_TASK_WAIT`, `ensureTaskWaitType`, `ensureCoroStepType`, hardcoded super-interface chains, hardcoded `core/*` host-name tables, etc.) cannot regress back into `lib/lite/compiler/`.
-- **`Z8.2` — Documentation Updates:** Update [`docs/packages-and-preload.md`](lite://doc/packages-and-preload), [`docs/implementation-status.md`](lite://doc/implementation-status), [`docs/compiler/README.md`](lite://doc/compiler/README), and this plan (strictly `lite://` links).
+- **`Z8.2` — Documentation Updates:** Update [`docs/packages-and-preload.md`](lite://doc/packages-and-preload), [`docs/implementation-status.md`](lite://doc/implementation-status), [`docs/compiler/README.md`](lite://repo/docs/compiler/README.md), and this plan (strictly `lite://` links).
 - **`Z8.3` — Dedicated Atomic 3-Gen Bootstrap Promotion:** Run `./bin/lite bootstrap promote`, commit seeds in their own commit, and run full cross-plan verification (`host.test.ts`, `contracts.test.ts`, `grammar.test.ts`, `site/build.test.ts`, all Plan 5–8 suites).
 - **`Gate Z8`:** Full 3-gen fixed point (C11, Direct `.wasm`, cross-bootstrap) and all verification suites green.
 

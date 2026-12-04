@@ -25,6 +25,7 @@ export type ModuleSymbolDoc = Readonly<{
   name: string;
   signature: string;
   isHostDeclaration: boolean;
+  originKind?: 'pureLite' | 'intrinsic' | 'intrinsicProtected' | 'extern';
   doc: string;
   line: number;
 }>;

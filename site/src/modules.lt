@@ -50,9 +50,17 @@ formatInlineDoc := fn(docText: String): String {
 
 renderSymbolCard := fn(
 modFile: String, kind: String, name: String, sigHtml: String,
-isHost: Bool, docText: String, line: Int, repoUrl: String, aliasTarget: String
+originKind: String, docText: String, line: Int, repoUrl: String, aliasTarget: String
 ): String {
-    hostBadge := if isHost { "<span class=\"status-pill status-pill-cli\">Host-backed</span>" } else { "" };
+    hostBadge := if originKind == "extern" {
+        "<span class=\"status-pill status-pill-cli\">Extern · Host-backed</span>"
+    } else if originKind == "intrinsicProtected" {
+        "<span class=\"status-pill status-pill-cli\">Compiler Hook</span>"
+    } else if originKind == "intrinsic" {
+        "<span class=\"status-pill status-pill-cli\">Compiler Intrinsic</span>"
+    } else {
+        ""
+    };
     lineLink := if repoUrl =!= "" {
         "<a class=\"code-card-meta\" href=\"" + escapeHtml(repoUrl + "/blob/main/" + modFile + "#L" + line.toText()) + "\">L" + line.toText() + "</a>"
     } else {
@@ -482,6 +490,14 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             sSigHtmlR := json.readFieldString(inputJson, sPos, "signatureHtml");
             sSigHtml := if sSigHtmlR.found and sSigHtmlR.ok { sSigHtmlR.value } else { escapeHtml(sSig) };
             sIsHost := json.readFieldBool(inputJson, sPos, "isHostDeclaration").value;
+            sOriginR := json.readFieldString(inputJson, sPos, "originKind");
+            sOrigin := if sOriginR.found and sOriginR.ok and sOriginR.value =!= "" {
+                sOriginR.value
+            } else if sIsHost {
+                "extern"
+            } else {
+                "pureLite"
+            };
             sAliasR := json.readFieldString(inputJson, sPos, "aliasTarget");
             sAliasRaw := if sAliasR.found and sAliasR.ok { sAliasR.value } else { "" };
             sAliasTarget := if sAliasRaw =!= "" and modSymNames.has(sAliasRaw) { sAliasRaw } else { "" };
@@ -489,7 +505,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             sDoc := if sDocR.found and sDocR.ok { sDocR.value } else { "" };
             sLine := json.readFieldInt(inputJson, sPos, "line").value;
 
-            card := renderSymbolCard(mFile, label, sName, sSigHtml, sIsHost, sDoc, sLine, repoUrl, sAliasTarget);
+            card := renderSymbolCard(mFile, label, sName, sSigHtml, sOrigin, sDoc, sLine, repoUrl, sAliasTarget);
             tocLi := "<li class=\"toc-l3\"><a href=\"#" + escapeHtml(sName) + "\">" + escapeHtml(sName) + "</a></li>";
             if sKind == "type" {
                 mut typeCards.pushBack(card);

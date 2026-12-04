@@ -25,7 +25,7 @@ Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compil
 
 ## 1. Baseline Audit (234 `#intrinsic` Declarations Across 15 Stdlib Files)
 
-Today, `lib/core/` already has **`0`** `#intrinsic` declarations (all OS/host bindings in `lib/core/*`, `lib/gfx/surface.lt`, and `lib/external/*` use `#extern`). However, during Step `V0.1` (`fc251bc0`), `#host` declarations across `lib/type/*` and `lib/ds/arena.lt` were migrated directly to `#intrinsic`, widening [`check.lt:1752-1764`](lite://repo/lib/lite/compiler/check.lt#L1752-L1764) (`isTrustedIntrinsicDeclPath`) beyond the original `lib/internal/`-only design documented in [`docs/compiler/internals/lite-check.md`](lite://repo/docs/compiler/internals/lite-check.md) (line 49).
+Today, `lib/core/` already has **`0`** `#intrinsic` declarations (all OS/host bindings in `lib/core/*`, `lib/gfx/surface.lt`, and `lib/external/*` use `#extern`). However, during Step `V0.1` (`fc251bc0`), `#host` declarations across `lib/type/*` and `lib/ds/arena.lt` were migrated directly to `#intrinsic`, widening [`check.lt:1752-1764`](lite://repo/lib/lite/compiler/check.lt) (`isTrustedIntrinsicDeclPath`) beyond the original `lib/internal/`-only design documented in [`docs/compiler/internals/lite-check.md`](lite://repo/docs/compiler/internals/lite-check.md) (line 49).
 
 | Current File | Count | Current `#intrinsic` Declarations | Target Module & Disposition | Stage |
 |---|---:|---|---|---|
@@ -60,8 +60,8 @@ Today, `lib/core/` already has **`0`** `#intrinsic` declarations (all OS/host bi
    - `lib/internal/primitives.lt` imports **nothing** (declares `IntegerBits`, `FloatBits`, `SimdBus`, `RawPtr`, `Never`, `TARGET_PTR_BITS`/`WORD_BITS`/`SIMD_BITS`, CPU/SIMD ops, `trap`).
    - `lib/internal/mem.lt` imports only `internal/primitives` and `type/unit` — **never `type/string`**, so `lib/type/string.lt` and containers can freely build on `internal/mem.lt` without circular imports.
 4. **Two Clear Public Exposure Patterns in `lib/type/*`:**
-   - **Pattern A — `distinct` wrapper over raw `internal/*` handle** (for types that attach pure-Lite methods in `lib/type/*.lt`): already proven by `SignedInt*`/`UnsignedInt*`/`Bool`/`Float*`/`Simd`, extended uniformly to `String`, `Array`, `Slice`, `List`, `Map`, `Set`, `Rc`, `SoA`. Keeps `TyDesc.modulePath` on `lib/type/*.lt` so `lookupTypeOwnedMember` ([`check.lt:3110-3140`](lite://repo/lib/lite/compiler/check.lt#L3110-L3140)) resolves all pure-Lite methods in `O(1)` and lets containers swap from `distinct raw.Raw*` to pure-Lite `record`s over `RawPtr<T>` with zero public API churn.
-   - **Pattern B — Direct `pub { ... } := import "internal/...";` re-export** (for marker/hook interfaces & primitives that do not attach external methods in `lib/type/*.lt`): `Never` (`type/unit.lt`), `Init`/`Move`/`Copy`/`Drop` (`type/lifecycle.lt` & `type/ops.lt`), `Coro` (`type/resumable.lt`), and `Type`/`Enum` metadata (`type/meta.lt` in Plan 8 `Z4`). `lookupExportedDecl` ([`check.lt:2072-2092`](lite://repo/lib/lite/compiler/check.lt#L2072-L2092)) already follows `DestructureImport` re-exports transitively and runs `storeModule` on the `lib/internal/*` target.
+   - **Pattern A — `distinct` wrapper over raw `internal/*` handle** (for types that attach pure-Lite methods in `lib/type/*.lt`): already proven by `SignedInt*`/`UnsignedInt*`/`Bool`/`Float*`/`Simd`, extended uniformly to `String`, `Array`, `Slice`, `List`, `Map`, `Set`, `Rc`, `SoA`. Keeps `TyDesc.modulePath` on `lib/type/*.lt` so `lookupTypeOwnedMember` ([`check.lt:3110-3140`](lite://repo/lib/lite/compiler/check.lt)) resolves all pure-Lite methods in `O(1)` and lets containers swap from `distinct raw.Raw*` to pure-Lite `record`s over `RawPtr<T>` with zero public API churn.
+   - **Pattern B — Direct `pub { ... } := import "internal/...";` re-export** (for marker/hook interfaces & primitives that do not attach external methods in `lib/type/*.lt`): `Never` (`type/unit.lt`), `Init`/`Move`/`Copy`/`Drop` (`type/lifecycle.lt` & `type/ops.lt`), `Coro` (`type/resumable.lt`), and `Type`/`Enum` metadata (`type/meta.lt` in Plan 8 `Z4`). `lookupExportedDecl` ([`check.lt:2072-2092`](lite://repo/lib/lite/compiler/check.lt)) already follows `DestructureImport` re-exports transitively and runs `storeModule` on the `lib/internal/*` target.
 5. **Explicit `#intrinsic` Registry Validation (Zero Silent Stubs):** Every `#intrinsic` declaration inside `lib/internal/*` must match a registered compiler/LMIR intrinsic op, compiler-recognized primitive type/interface, or registered runtime hook. Unknown `#intrinsic` declarations fail fast in `LiteCheck` / `LiteMIR` validation instead of silently compiling to broken/empty stubs.
 6. **Clean 3-Way Attribute Semantics (`#intrinsic` ≠ `#intrinsic #protected` ≠ `#extern`):**
    - `#intrinsic` (`lib/internal/*` only): compiler/LMIR-provided freestanding primitive (works on C11, Direct `.wasm`, LiteVM with zero host imports).
@@ -127,12 +127,12 @@ flowchart TB
 Clean out the single non-`type/` leak (`ds/arena.lt`), remove the circular `lib/internal/` ↔ `lib/type/` imports, and move the four `#intrinsic #protected` lifecycle interfaces into `lib/internal/lifecycle.lt` with backwards-compatible re-exports. **100% compatible with today's bootstrap seed.**
 
 #### Step I0.1 — Migrate `vmArena*` in `lib/ds/arena.lt` from `#intrinsic` to `#extern`
-- Change lines `83–95` of [`lib/ds/arena.lt`](lite://repo/lib/ds/arena.lt#L83-L95) (`vmArenaCreate`, `vmArenaWriteByte`, `vmArenaReadByte`, `vmArenaWriteInt32`, `vmArenaReadInt32`, `vmArenaReset`, `vmArenaDestroy`) from `#intrinsic` to `#extern` (matching `lib/gfx/surface.lt` and `lib/core/*`, and already lowered via `mkHostCall("$host_vm_arena_*", ...)` in [`lower-call.lt:1366-1388`](lite://repo/lib/lite/compiler/lower-call.lt#L1366-L1388) & [`3138-3158`](lite://repo/lib/lite/compiler/lower-call.lt#L3138-L3158)).
-- Delete the hardcoded `lib/ds/arena.lt` carve-out from `isTrustedIntrinsicDeclPath` in [`lib/lite/compiler/check.lt:1754-1760`](lite://repo/lib/lite/compiler/check.lt#L1754-L1760).
+- Change lines `83–95` of [`lib/ds/arena.lt`](lite://repo/lib/ds/arena.lt) (`vmArenaCreate`, `vmArenaWriteByte`, `vmArenaReadByte`, `vmArenaWriteInt32`, `vmArenaReadInt32`, `vmArenaReset`, `vmArenaDestroy`) from `#intrinsic` to `#extern` (matching `lib/gfx/surface.lt` and `lib/core/*`, and already lowered via `mkHostCall("$host_vm_arena_*", ...)` in [`lower-call.lt:1366-1388`](lite://repo/lib/lite/compiler/lower-call.lt) & [`3138-3158`](lite://repo/lib/lite/compiler/lower-call.lt)).
+- Delete the hardcoded `lib/ds/arena.lt` carve-out from `isTrustedIntrinsicDeclPath` in [`lib/lite/compiler/check.lt:1754-1760`](lite://repo/lib/lite/compiler/check.lt).
 - Verify `lib/tests/ds-arena.test.lts` (and any arena tests in `lib/tests/`) across C11, Direct `.wasm`, and LiteVM.
 
 #### Step I0.2 — Break `lib/internal/` ↔ `lib/type/` Circular Imports (`Never` & `target.lt`)
-- Move `pub Never := distinct #intrinsic;` from [`lib/type/unit.lt:10`](lite://repo/lib/type/unit.lt#L10) into [`lib/internal/primitives.lt`](lite://repo/lib/internal/primitives.lt), deleting `{ Never } := import "type/unit";` from [`primitives.lt:4`](lite://repo/lib/internal/primitives.lt#L4) so `lib/internal/primitives.lt` has **zero imports**.
+- Move `pub Never := distinct #intrinsic;` from [`lib/type/unit.lt:10`](lite://repo/lib/type/unit.lt) into [`lib/internal/primitives.lt`](lite://repo/lib/internal/primitives.lt), deleting `{ Never } := import "type/unit";` from [`primitives.lt:4`](lite://repo/lib/internal/primitives.lt) so `lib/internal/primitives.lt` has **zero imports**.
 - In [`lib/type/unit.lt`](lite://repo/lib/type/unit.lt), re-export `pub { Never } := import "internal/primitives";` alongside `pub Unit := distinct prim.IntegerBits<0>;`.
 - Create `lib/internal/target.lt` owning `pub TARGET_OS: String #intrinsic;` and `pub TARGET_ARCH: String #intrinsic;` (plus re-exporting `TARGET_PTR_BITS`, `TARGET_WORD_BITS`, `TARGET_SIMD_BITS` from `./primitives`).
 - Remove `TARGET_OS`, `TARGET_ARCH`, and `{ String } := import "type/string";` from [`lib/internal/mem.lt`](lite://repo/lib/internal/mem.lt), leaving `mem.lt` dependent only on `./primitives` and `type/unit`.
@@ -151,7 +151,7 @@ Clean out the single non-`type/` leak (`ds/arena.lt`), remove the circular `lib/
   };
   ```
 - Re-export `pub { Init, Move, Copy, Drop } := import "internal/lifecycle";` in both [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt) and [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) (preserving 100% compatibility for `$preload.lt`, `import "type/lifecycle"`, and `import "type/ops"`).
-- Audit [`check.lt:983-1007`](lite://repo/lib/lite/compiler/check.lt#L983-L1007) (`storeModule`) and [`check.lt:2072-2092`](lite://repo/lib/lite/compiler/check.lt#L2072-L2092) (`lookupExportedDecl`): verify that resolving `Init`/`Move`/`Copy`/`Drop` through `lib/$preload.lt` → `lib/type/lifecycle.lt` → `lib/internal/lifecycle.lt` loads `lib/internal/lifecycle.lt` and populates `sess.intrinsicProtectedIfaces` and `sess.ifaceIntrinsicProtectedMethods` identically.
+- Audit [`check.lt:983-1007`](lite://repo/lib/lite/compiler/check.lt) (`storeModule`) and [`check.lt:2072-2092`](lite://repo/lib/lite/compiler/check.lt) (`lookupExportedDecl`): verify that resolving `Init`/`Move`/`Copy`/`Drop` through `lib/$preload.lt` → `lib/type/lifecycle.lt` → `lib/internal/lifecycle.lt` loads `lib/internal/lifecycle.lt` and populates `sess.intrinsicProtectedIfaces` and `sess.ifaceIntrinsicProtectedMethods` identically.
 - Verify `lib/tests/compiler/codegen/lifecycle-defer.test.lts` and `lib/tests/core-drop-audit.test.lts` across C11, Direct `.wasm`, and LiteVM.
 
 #### `Gate I0`
@@ -167,11 +167,11 @@ Eliminate **35** `#intrinsic` declarations in `lib/type/float.lt` (2) and `lib/t
 #### Step I1.1 — Move Float Formatting Hooks to `lib/internal/format.lt`
 - Add `pub float64ToText := fn(value: Float64): String #intrinsic;` and `pub float32ToText := fn(value: Float32): String #intrinsic;` to [`lib/internal/format.lt`](lite://repo/lib/internal/format.lt) (alongside existing `decimalDigitChar`).
 - Wire `float64ToText` / `float32ToText` lowering in [`lib/lite/compiler/lower-call.lt`](lite://repo/lib/lite/compiler/lower-call.lt) (alongside existing `$host_float_to_text` at line `1552`) so direct calls lower identically across C11, Direct `.wasm`, and LiteVM.
-- Replace the two `#intrinsic` methods in [`lib/type/float.lt:59-62`](lite://repo/lib/type/float.lt#L59-L62) with `#inline(always)` pure-Lite wrappers delegating to `fmt.float64ToText` / `fmt.float32ToText`.
+- Replace the two `#intrinsic` methods in [`lib/type/float.lt:59-62`](lite://repo/lib/type/float.lt) with `#inline(always)` pure-Lite wrappers delegating to `fmt.float64ToText` / `fmt.float32ToText`.
 - Result: **`0` `#intrinsic` declarations in `lib/type/float.lt`**.
 
 #### Step I1.2 — Implement `lib/type/simd.lt` Over `lib/internal/primitives.lt`
-- Audit the 32 `#intrinsic` methods in [`lib/type/simd.lt:44-137`](lite://repo/lib/type/simd.lt#L44-L137) against [`lib/internal/primitives.lt:86-104`](lite://repo/lib/internal/primitives.lt#L86-L104) and `LmirIntrinsicOp` in [`lib/lite/compiler/lmir.lt:350-376`](lite://repo/lib/lite/compiler/lmir.lt#L350-L376):
+- Audit the 32 `#intrinsic` methods in [`lib/type/simd.lt:44-137`](lite://repo/lib/type/simd.lt) against [`lib/internal/primitives.lt:86-104`](lite://repo/lib/internal/primitives.lt) and `LmirIntrinsicOp` in [`lib/lite/compiler/lmir.lt:350-376`](lite://repo/lib/lite/compiler/lmir.lt):
   - Already backed directly by `prim.simd*`: `splat` (`simdSplat`), `get` (`simdExtractLane`), `withLane` (`simdReplaceLane`), `bitAnd`/`bitOr`/`bitXor`/`bitNot`/`select` (`simdBit*`), `add`/`sub`/`mul`/`div`/`min`/`max`/`fma`/`sqrt` (`simdLane*`), `nativeLanes` (`prim.TARGET_SIMD_BITS / T.bitSize`), `lanes` (`N`).
   - Add any missing low-level SIMD primitives strictly to `lib/internal/primitives.lt` + `lmir.lt` (`simdLoad`, `simdStore`, `simdFromArray`, `simdToArray`, `simdWrappingAdd/Sub/Mul`, `simdNeg`, `simdAbs`, `simdReduceAdd/Min/Max` or pure-Lite lane reductions where zero-overhead).
 - Replace all 32 `#intrinsic` method stubs in [`lib/type/simd.lt`](lite://repo/lib/type/simd.lt) with `#inline(always)` pure-Lite wrappers calling `prim.simd*`, and replace `pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> #intrinsic;` (line `139`) with a pure-Lite `impl` delegating to `self.get(index)`.
@@ -207,7 +207,7 @@ Move the remaining language-level `#intrinsic` declarations (`Coro` and built-in
 - Result: **`0` `#intrinsic` declarations in `lib/type/resumable.lt`**.
 
 #### Step I2.2 — Eliminate `#intrinsic` from `lib/type/ops.lt` via `lib/internal/ops.lt`
-- Convert trivial scalar `impl`s in [`lib/type/ops.lt:175-176, 226, 234-235`](lite://repo/lib/type/ops.lt#L175-L235) directly to pure Lite (no `#intrinsic` needed):
+- Convert trivial scalar `impl`s in [`lib/type/ops.lt:175-176, 226, 234-235`](lite://repo/lib/type/ops.lt) directly to pure Lite (no `#intrinsic` needed):
   - `impl Number as Cloneable` (`clone := fn(self: Self): Self { self };`)
   - `impl Number as Defaultable` (`default := fn(): Self { z: Self; z };`)
   - `impl Bool as Equatable` (`eq := fn(self: Self, other: Self): Bool #inline(always) { prim.intEq(self, other) };`)
@@ -277,8 +277,8 @@ Move all remaining **87** `#intrinsic` declarations across the 8 built-in contai
 Now that **zero** `#intrinsic` declarations exist outside `lib/internal/`, lock the compiler permanently to the zero-exception rule and validate every `#intrinsic` declaration against an explicit compiler registry.
 
 #### Step I4.1 — Delete `isTrustedIntrinsicDeclPath` & Enforce Strict `lib/internal/*` Boundary in `check.lt`
-- Remove `isTrustedIntrinsicDeclPath` ([`check.lt:1752-1764`](lite://repo/lib/lite/compiler/check.lt#L1752-L1764)).
-- Update both declaration check sites ([`check.lt:3614-3624`](lite://repo/lib/lite/compiler/check.lt#L3614-L3624) for top-level declarations/`impl`s, and [`check.lt:3735-3746`](lite://repo/lib/lite/compiler/check.lt#L3735-L3746) for interface/record fields) to enforce ONE uniform rule with zero exceptions:
+- Remove `isTrustedIntrinsicDeclPath` ([`check.lt:1752-1764`](lite://repo/lib/lite/compiler/check.lt)).
+- Update both declaration check sites ([`check.lt:3614-3624`](lite://repo/lib/lite/compiler/check.lt) for top-level declarations/`impl`s, and [`check.lt:3735-3746`](lite://repo/lib/lite/compiler/check.lt) for interface/record fields) to enforce ONE uniform rule with zero exceptions:
   ```lite
   if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
       if not isInternalModulePath(sess, modPath) {
@@ -292,11 +292,11 @@ Now that **zero** `#intrinsic` declarations exist outside `lib/internal/`, lock 
       }
   }
   ```
-- Keep `isTrustedStdlibCaller(sess, modPath)` ([`check.lt:1767-1776`](lite://repo/lib/lite/compiler/check.lt#L1767-L1776)) restricting `import "internal/..."` strictly to `lib/internal/*`, `lib/type/*`, and `lib/core/*`.
+- Keep `isTrustedStdlibCaller(sess, modPath)` ([`check.lt:1767-1776`](lite://repo/lib/lite/compiler/check.lt)) restricting `import "internal/..."` strictly to `lib/internal/*`, `lib/type/*`, and `lib/core/*`.
 
 #### Step I4.2 — Explicit `#intrinsic` Symbol Registry Validation (`check.lt` + `validate.lt`)
 - Add a centralized compiler registry `isKnownIntrinsicDecl(declKind, name)` (covering:
-  - `LmirIntrinsicOp` names from [`lmir.lt:300-379`](lite://repo/lib/lite/compiler/lmir.lt#L300-L379),
+  - `LmirIntrinsicOp` names from [`lmir.lt:300-379`](lite://repo/lib/lite/compiler/lmir.lt),
   - Known `#intrinsic` primitive types (`CompilerInt`, `IntegerBits`, `FloatBits`, `SimdBus`, `RawPtr`, `Never`, `Coro`, `RawString`, `RawArray`, `RawSlice`, `RawList`, `RawMap`, `RawSet`, `RawRc`, `RawSoA`),
   - Known `#intrinsic` target constants (`TARGET_WORD_BITS`, `TARGET_SIMD_BITS`, `TARGET_OS`, `TARGET_ARCH`),
   - Known `#intrinsic #protected` lifecycle hooks (`Init`, `Move`, `Copy.copy`, `Drop.drop`),
@@ -304,7 +304,7 @@ Now that **zero** `#intrinsic` declarations exist outside `lib/internal/`, lock 
 - Reject unknown `#intrinsic` declarations in `lib/internal/*` with a precise compile-time diagnostic (`"unknown #intrinsic declaration <name>"`) instead of silently compiling to broken stubs. *(Preserve an explicit test-only escape hatch or test known `#intrinsic #protected` forms cleanly — see `I4.3`.)*
 
 #### Step I4.3 — Update Lifecycle Tests & Add Dedicated `intrinsic-boundary.test.lts` Suite
-- Update [`lib/tests/compiler/codegen/lifecycle-defer.test.lts:49-83`](lite://repo/lib/tests/compiler/codegen/lifecycle-defer.test.lts#L49-L83) so its virtual custom `#intrinsic #protected` declarations live in `lib/internal/custom_sealed.lt` and are re-exported by `lib/type/custom_sealed.lt` (directly exercising the re-export enforcement path!).
+- Update [`lib/tests/compiler/codegen/lifecycle-defer.test.lts:49-83`](lite://repo/lib/tests/compiler/codegen/lifecycle-defer.test.lts) so its virtual custom `#intrinsic #protected` declarations live in `lib/internal/custom_sealed.lt` and are re-exported by `lib/type/custom_sealed.lt` (directly exercising the re-export enforcement path!).
 - Add `lib/tests/compiler/codegen/intrinsic-boundary.test.lts` testing every positive & negative boundary case:
   - **Accepted:** `#intrinsic` and `#intrinsic #protected` inside `lib/internal/*`; `lib/type/*` and `lib/core/*` importing & re-exporting from `lib/internal/*`; user code importing public re-exports from `lib/type/*`.
   - **Rejected:** `#intrinsic` in `lib/type/*`, `lib/core/*`, `lib/ds/*`, and user modules; `#intrinsic #protected` in `lib/type/*`, `lib/core/*`, and user modules; direct user or `lib/ds/*` imports of `internal/*`; direct user calls to re-exported `#intrinsic #protected` hooks (`Drop.drop`, `Copy.copy`) or `impl` of `Init`/`Move`; unknown `#intrinsic` function name in `lib/internal/*`.
@@ -320,7 +320,7 @@ Now that **zero** `#intrinsic` declarations exist outside `lib/internal/`, lock 
 Surface the clean 3-way distinction in API docs, Playground, and IDE hover/completions while keeping `lib/internal/*` invisible to user-facing autocomplete.
 
 #### Step I5.1 — Split `isHost` in `lib/lite/docgen.lt` & Site Badges
-- Replace the collapsed `isHost := declHasAttr(..., ATTR_EXTERN) or declHasAttr(..., ATTR_INTRINSIC) ...` in [`lib/lite/docgen.lt:276`](lite://repo/lib/lite/docgen.lt#L276) with a typed value-enum `DeclOriginKind := enum { PureLite; Intrinsic; IntrinsicProtected; Extern; };`.
+- Replace the collapsed `isHost := declHasAttr(..., ATTR_EXTERN) or declHasAttr(..., ATTR_INTRINSIC) ...` in [`lib/lite/docgen.lt:276`](lite://repo/lib/lite/docgen.lt) with a typed value-enum `DeclOriginKind := enum { PureLite; Intrinsic; IntrinsicProtected; Extern; };`.
 - Emit distinct metadata and badges in docgen/site output:
   - **Pure Lite** (normal stdlib implementations & `distinct` wrappers),
   - **Compiler Hook (`#intrinsic #protected`)** (e.g., `Init`, `Move`, `Copy.copy`, `Drop.drop` — clearly marked compiler-invoked/non-callable),

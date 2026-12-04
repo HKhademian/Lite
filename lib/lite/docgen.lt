@@ -189,6 +189,23 @@ extractAttachedDoc := fn(m: ast.ModuleAst, tokenId: Int, summaryIdx: Int): Strin
     doc
 };
 
+/** 3-way declaration origin taxonomy separating pure Lite, compiler intrinsics, sealed compiler hooks, and host `#extern` FFI. */
+pub DeclOriginKind := enum {
+    PureLite;
+    Intrinsic;
+    IntrinsicProtected;
+    Extern;
+};
+
+originKindLabel := fn(k: DeclOriginKind): String {
+    match k {
+        .PureLite { "pureLite" }
+        .Intrinsic { "intrinsic" }
+        .IntrinsicProtected { "intrinsicProtected" }
+        .Extern { "extern" }
+    }
+};
+
 /** Recursively extracts `pub` symbol records from `declIds`, descending into inline/parameterized `module` blocks. */
 extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int>, namePrefix: String, summaryIdx: Int, namesOut: mut List<String>, jsonsOut: mut List<String>): Unit {
     tokens := m.tokens;
@@ -262,6 +279,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         };
         if stoppedAt == "" and endLim < tCount and tokens[endLim].text == ";" {
             stoppedAt = ";";
+        } else if stoppedAt == "" and kind == "fn" and endLim + 1 < tCount and tokens[endLim + 1].text == ";" {
+            stoppedAt = ";";
         }
 
         var sig := "";
@@ -273,7 +292,17 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
             sig = normalizeSignature(source.slice(headStartOff, stopOff)) + (if stoppedAt == ";" { ";" } else { "" });
         }
 
-        isHost := declHasAttr(m, d, ast.ATTR_EXTERN) or declHasAttr(m, d, ast.ATTR_INTRINSIC) or (kind == "fn" and stoppedAt == ";");
+        hasIntr := declHasAttr(m, d, ast.ATTR_INTRINSIC);
+        hasProt := declHasAttr(m, d, ast.ATTR_PROTECTED);
+        hasExt := declHasAttr(m, d, ast.ATTR_EXTERN);
+        originKind: DeclOriginKind = if hasIntr {
+            if hasProt { DeclOriginKind.IntrinsicProtected } else { DeclOriginKind.Intrinsic }
+        } else if hasExt or (kind == "fn" and stoppedAt == ";") {
+            DeclOriginKind.Extern
+        } else {
+            DeclOriginKind.PureLite
+        };
+        isHost := originKind == DeclOriginKind.Extern;
         functionKind := if kind =!= "fn" { "" }
         else if d.ownerType == "" { "module" }
         else if firstParamIsSelf(m, d, tokens, firstParenTok) { "instance" }
@@ -284,6 +313,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         ",\"name\":" + json.quoteString(declName) +
         ",\"signature\":" + json.quoteString(sig) +
         ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
+        ",\"originKind\":" + json.quoteString(originKindLabel(originKind)) +
         ",\"doc\":" + json.quoteString(doc) +
         ",\"line\":" + declLine.toText() +
         (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +

@@ -1020,6 +1020,47 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     emptyLoc()
 };
 
+/** True when `m`/`d` carries attribute `#attrName` (either on `d` or on one of its interface fields). */
+declOrFieldHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): Bool {
+    var ai := 0;
+    loop ai < d.attrCount {
+        if m.attrs[d.attrStart + ai].name == attrName { return true; }
+        ai += 1;
+    }
+    var fi := 0;
+    loop fi < d.fieldCount {
+        fld := m.fields[d.fieldStart + fi];
+        var fai := 0;
+        loop fai < fld.attrCount {
+            if m.attrs[fld.attrStart + fai].name == attrName { return true; }
+            fai += 1;
+        }
+        fi += 1;
+    }
+    false
+};
+
+/** Appends a clear compiler-enforcement note to hover docs on `#intrinsic #protected` declarations. */
+enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
+    if not (declOrFieldHasAttr(tm, d, ast.ATTR_INTRINSIC) and declOrFieldHasAttr(tm, d, ast.ATTR_PROTECTED)) {
+        return baseDoc;
+    }
+    note := if d.name == "Init" or d.name == "Move" or d.name == "Copy" or d.name == "Drop" {
+        "Compiler-managed lifecycle contract (`#intrinsic #protected`)."
+    } else {
+        "Compiler-managed protected contract (`#intrinsic #protected`)."
+    };
+    if baseDoc == "" { note } else { baseDoc + "\n\n" + note }
+};
+
+/** True when `symName` is an internal raw container/primitive backing symbol hidden from user completions. */
+isHiddenInternalCompletionSym := fn(modPath: String, symName: String): Bool {
+    if modPath.contains("/internal/") or modPath.startsWith("lib/internal/") { return true; }
+    symName == "RawString" or symName == "RawArray" or symName == "RawSlice" or symName == "RawList"
+        or symName == "RawMap" or symName == "RawSet" or symName == "RawRc" or symName == "RawSoA"
+        or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
+};
+
 /** Returns hover type signature and doc comment for symbol at `(line, column)`. */
 pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String, line: Int, column: Int): LspHover {
     loc := definitionAt(mut sess, filePath, sourceText, line, column);
@@ -1071,7 +1112,8 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
             if sess.moduleIdxByPath.has(docMod) {
                 tm := checker.getModule(sess, docMod);
                 if sym.targetDeclId < tm.decls.length() {
-                    docText = extractDocForToken(tm, tm.decls[sym.targetDeclId].tokenId);
+                    tdDecl := tm.decls[sym.targetDeclId];
+                    docText = enrichProtectedHoverDoc(tm, tdDecl, extractDocForToken(tm, tdDecl.tokenId));
                 }
             }
         }
@@ -1180,6 +1222,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
                 self(mut sess, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
         } else if exp.name =!= "" and exp.ownerType == "" {
+            if isHiddenInternalCompletionSym(modPath, exp.name) { continue; }
             if (prefix == "" or exp.name.startsWith(prefix)) and not seen.has(exp.name) {
                 mut seen.add(exp.name);
                 typeId := checker.ensureDeclResolved(mut sess, modPath, exp.declId, true);

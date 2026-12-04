@@ -166,11 +166,12 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(modulesIndex.includes('Lite Play'));
   assert(modulesIndex.includes('CLI / Host OS'));
   const coreTextHtml = readFileSync(join(out, 'modules/type/string.html'), 'utf8');
-  assert(coreTextHtml.includes('Host-backed'));
+  assert(!coreTextHtml.includes('Host-backed'));
   assert(coreTextHtml.includes('<span class="tok-keyword">pub</span>'));
   assert(coreTextHtml.includes('Browser + CLI'));
   assert(coreTextHtml.includes('Used Across Lite Academy'));
   const coreIoHtml = readFileSync(join(out, 'modules/core/io.html'), 'utf8');
+  assert(coreIoHtml.includes('Host-backed'));
   assert(coreIoHtml.includes('Used in Showcases &amp; Gallery'));
   const vectorHtml = readFileSync(join(out, 'modules/math/vector.html'), 'utf8');
   for (const [symbol, label] of [
