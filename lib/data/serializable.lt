@@ -448,3 +448,271 @@ pub fromCsvRow := fn<T: Type<Deserializable>>(line: String, delimiter: String): 
     mut dec := CsvRowDecoder.create(line, delimiter);
     T.decode(mut dec)
 };
+
+/* --- Format-agnostic flat-arena `DataDoc` (shared across JSON, TOML, YAML, XML) --- */
+
+/** Value classification inside a flat-arena `DataDoc`. */
+pub DataKind := enum {
+    Null;
+    Bool;
+    Int;
+    String;
+    Array;
+    Object;
+};
+
+/** One node in `DataDoc.nodes` (arrays use `childStart..childStart+childCount`; objects also use `keyStart..keyStart+childCount`). */
+pub DataNode := record {
+    kind: DataKind;
+    boolVal: Bool;
+    intVal: Int;
+    strVal: String;
+    childStart: Int;
+    childCount: Int;
+    keyStart: Int;
+};
+
+/** Format-agnostic flat-arena document tree for structured configs and multi-format round-trips. */
+pub DataDoc := record {
+    ok: Bool;
+    error: String;
+    rootId: Int;
+    nodes: List<DataNode>;
+    childIds: List<Int>;
+    keyPool: List<String>;
+};
+
+/** Creates an empty mutable `DataDoc`. */
+pub newDataDoc := fn(): DataDoc {
+    emptyNodes: List<DataNode> = [];
+    emptyChildren: List<Int> = [];
+    emptyKeys: List<String> = [];
+    DataDoc { ok = true, error = "", rootId = -1, nodes = emptyNodes, childIds = emptyChildren, keyPool = emptyKeys }
+};
+
+/** Appends a null node and returns its ID. */
+pub docPushNull := fn(doc: mut DataDoc): Int {
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .Null, boolVal = false, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    id
+};
+
+/** Appends a bool node and returns its ID. */
+pub docPushBool := fn(doc: mut DataDoc, v: Bool): Int {
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .Bool, boolVal = v, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    id
+};
+
+/** Appends an int node and returns its ID. */
+pub docPushInt := fn(doc: mut DataDoc, v: Int): Int {
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .Int, boolVal = false, intVal = v, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    id
+};
+
+/** Appends a string node and returns its ID. */
+pub docPushString := fn(doc: mut DataDoc, v: String): Int {
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .String, boolVal = false, intVal = 0, strVal = v, childStart = 0, childCount = 0, keyStart = 0 });
+    id
+};
+
+/** Appends an array node with child node IDs `items` and returns its ID. */
+pub docPushArray := fn(doc: mut DataDoc, items: List<Int>): Int {
+    cStart := doc.childIds.length();
+    loop items as it { mut doc.childIds.pushBack(it); }
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = items.length(), keyStart = 0 });
+    id
+};
+
+/** Appends an object node with parallel `keys` and `vals` and returns its ID. */
+pub docPushObject := fn(doc: mut DataDoc, keys: List<String>, vals: List<Int>): Int {
+    cStart := doc.childIds.length();
+    kStart := doc.keyPool.length();
+    n := if keys.length() < vals.length() { keys.length() } else { vals.length() };
+    var i := 0;
+    loop i < n {
+        mut doc.keyPool.pushBack(keys[i]);
+        mut doc.childIds.pushBack(vals[i]);
+        i += 1;
+    }
+    id := doc.nodes.length();
+    mut doc.nodes.pushBack(DataNode { kind = .Object, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = n, keyStart = kStart });
+    id
+};
+
+/** Finds direct field `key` on object node `objId`; returns `-1` when absent. */
+pub docField := fn(doc: DataDoc, objId: Int, key: String): Int {
+    if objId < 0 or objId >= doc.nodes.length() { return -1; }
+    nd := doc.nodes[objId];
+    if nd.kind =!= .Object { return -1; }
+    var i := 0;
+    loop i < nd.childCount {
+        if doc.keyPool[nd.keyStart + i] == key {
+            return doc.childIds[nd.childStart + i];
+        }
+        i += 1;
+    }
+    -1
+};
+
+/** Reads string field `key` on `objId`, returning `fallback` if absent or non-string. */
+pub docFieldStringOr := fn(doc: DataDoc, objId: Int, key: String, fallback: String): String {
+    id := docField(doc, objId, key);
+    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .String {
+        return doc.nodes[id].strVal;
+    }
+    fallback
+};
+
+/** Reads int field `key` on `objId`, returning `fallback` if absent or non-int. */
+pub docFieldIntOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Int): Int {
+    id := docField(doc, objId, key);
+    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .Int {
+        return doc.nodes[id].intVal;
+    }
+    fallback
+};
+
+/** Reads bool field `key` on `objId`, returning `fallback` if absent or non-bool. */
+pub docFieldBoolOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Bool): Bool {
+    id := docField(doc, objId, key);
+    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .Bool {
+        return doc.nodes[id].boolVal;
+    }
+    fallback
+};
+
+/** Reads string-array field `key` on `objId` (empty list if absent). */
+pub docFieldStringList := fn(doc: DataDoc, objId: Int, key: String): List<String> {
+    mut out: List<String> = [];
+    id := docField(doc, objId, key);
+    if id < 0 or id >= doc.nodes.length() or doc.nodes[id].kind =!= .Array { return out; }
+    nd := doc.nodes[id];
+    var i := 0;
+    loop i < nd.childCount {
+        cid := doc.childIds[nd.childStart + i];
+        if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .String {
+            mut out.pushBack(doc.nodes[cid].strVal);
+        }
+        i += 1;
+    }
+    out
+};
+
+parseJsonNodeAt := fn(doc: mut DataDoc, source: String, pos: Int, depth: Int): Int {
+    if depth > 48 {
+        doc.ok = false;
+        doc.error = "JSON nesting depth exceeded";
+        return -1;
+    }
+    k := json.kindAt(source, pos);
+    match k {
+        .Null { docPushNull(mut doc) }
+        .Bool {
+            r := json.readBoolAt(source, pos);
+            if not r.ok { doc.ok = false; doc.error = r.error; return -1; }
+            docPushBool(mut doc, r.value)
+        }
+        .Number {
+            r := json.readIntAt(source, pos);
+            if r.ok { return docPushInt(mut doc, r.value); }
+            sp := json.valueSpan(source, pos);
+            if not sp.ok { doc.ok = false; doc.error = sp.error; return -1; }
+            docPushString(mut doc, source.slice(sp.start, sp.end))
+        }
+        .String {
+            r := json.readStringAt(source, pos);
+            if not r.ok { doc.ok = false; doc.error = r.error; return -1; }
+            docPushString(mut doc, r.value)
+        }
+        .Array {
+            offs := json.arrayOffsets(source, pos);
+            mut cids: List<Int> = [];
+            loop offs as off {
+                cid := self(mut doc, source, off, depth + 1);
+                if not doc.ok { return -1; }
+                mut cids.pushBack(cid);
+            }
+            docPushArray(mut doc, cids)
+        }
+        .Object {
+            ks := json.objectKeys(source, pos);
+            mut keys: List<String> = [];
+            mut vals: List<Int> = [];
+            loop ks as fk {
+                f := json.findField(source, pos, fk);
+                if f.found {
+                    cid := self(mut doc, source, f.valuePos, depth + 1);
+                    if not doc.ok { return -1; }
+                    mut keys.pushBack(fk);
+                    mut vals.pushBack(cid);
+                }
+            }
+            docPushObject(mut doc, keys, vals)
+        }
+        _ {
+            doc.ok = false;
+            doc.error = "invalid JSON value";
+            -1
+        }
+    }
+};
+
+/** Parses RFC-8259 JSON `source` into a flat-arena `DataDoc`. */
+pub parseJsonDoc := fn(source: String): DataDoc {
+    v := json.validate(source);
+    var mut doc := newDataDoc();
+    if not v.ok {
+        doc.ok = false;
+        doc.error = v.error;
+        return doc;
+    }
+    doc.rootId = parseJsonNodeAt(mut doc, source, 0, 0);
+    doc
+};
+
+formatJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, depth: Int): Unit {
+    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+        mut b.append("null");
+        return;
+    }
+    nd := doc.nodes[nodeId];
+    match nd.kind {
+        .Null { mut b.append("null"); }
+        .Bool { mut b.append(json.encodeBool(nd.boolVal)); }
+        .Int { mut b.append(json.encodeInt(nd.intVal)); }
+        .String { mut b.append(json.quoteString(nd.strVal)); }
+        .Array {
+            mut b.append("[");
+            var i := 0;
+            loop i < nd.childCount {
+                if i > 0 { mut b.append(","); }
+                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                i += 1;
+            }
+            mut b.append("]");
+        }
+        .Object {
+            mut b.append("{");
+            var i := 0;
+            loop i < nd.childCount {
+                if i > 0 { mut b.append(","); }
+                mut b.append(json.quoteString(doc.keyPool[nd.keyStart + i]));
+                mut b.append(":");
+                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                i += 1;
+            }
+            mut b.append("}");
+        }
+    };
+};
+
+/** Formats `doc` into compact RFC-8259 JSON text. */
+pub formatJsonDoc := fn(doc: DataDoc): String {
+    mut b: TextBuilder;
+    formatJsonNodeInto(doc, doc.rootId, mut b, 0);
+    b.build()
+};
