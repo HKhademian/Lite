@@ -1716,10 +1716,11 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         }
     }
     blkId := lmir.pushBlock(mut mod, dStmts, -1);
+    pSpan := lmir.pushChildren(mut mod, [tyId]);
     lSpan := lmir.pushLocals(mut mod, fnLocs);
     _fIdx := lmir.pushFn(mut mod, lmir.LmirFn {
         name = fnName, fnTypeId = -1, retTypeId = 0,
-        paramStart = lSpan.start, paramCount = 1,
+        paramStart = pSpan.start, paramCount = 1,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
         noPanic = false, inlinePolicy = .Default, isExport = false, exportName = "",
