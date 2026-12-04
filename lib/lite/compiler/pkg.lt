@@ -245,7 +245,7 @@ pub buildLmirPackage := fn(m: lmir.LmirModule, outDir: String, pkgName: String):
     ltiP := path.join(outDir, pkgName + ".lti");
     hP := path.join(outDir, pkgName + ".h");
     witP := path.join(outDir, pkgName + ".wit");
-    r1 := fs.writeText(lmirP, lmir.serializeLmir(m));
+    r1 := fs.writeBytes(lmirP, lmir.encodeLmirBinary(m));
     if not r1.ok { return makeErrPkg(r1.error); }
     r2 := fs.writeText(ltiP, emitLtiHeader(m));
     if not r2.ok { return makeErrPkg(r2.error); }

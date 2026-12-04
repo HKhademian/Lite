@@ -7,6 +7,7 @@
    - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */
 
 tb := import "core/text-builder";
+bin := import "./bin-codec";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -1141,7 +1142,800 @@ pub dumpLmir := fn(m: LmirModule): String {
     b.build()
 };
 
-/** Serializes `LmirModule` into a deterministic canonical string (`.lmir` package cache format). */
+/** Serializes `LmirModule` into a deterministic canonical string (`.lmir` text dump format). */
 pub serializeLmir := fn(m: LmirModule): String {
     "LMIR_FORMAT_V2\n" + dumpLmir(m)
+};
+
+/* =========================================================================
+   Portable Binary LMIR v2 Wire Codec (`encodeLmirBinary` / `decodeLmirBinary`)
+   ========================================================================= */
+
+pub LMIR_MAGIC_0 := 76;  /* 'L' */
+pub LMIR_MAGIC_1 := 77;  /* 'M' */
+pub LMIR_MAGIC_2 := 73;  /* 'I' */
+pub LMIR_MAGIC_3 := 82;  /* 'R' */
+pub LMIR_VERSION := 2;
+
+TagLmirTypeKind := record { ok: Bool; kind: LmirTypeKind; };
+TagLmirExprKind := record { ok: Bool; kind: LmirExprKind; };
+TagLmirBinaryOp := record { ok: Bool; op: LmirBinaryOp; };
+TagLmirUnaryOp := record { ok: Bool; op: LmirUnaryOp; };
+TagLmirStmtKind := record { ok: Bool; kind: LmirStmtKind; };
+TagInlinePolicy := record { ok: Bool; policy: InlinePolicy; };
+
+lmirTypeKindToTag := fn(k: LmirTypeKind): Int {
+    match k {
+        .Unit { 0 }
+        .Bool { 1 }
+        .SignedBits { 2 }
+        .UnsignedBits { 3 }
+        .FloatBits { 4 }
+        .SimdBus { 5 }
+        .Simd { 6 }
+        .RawPtr { 7 }
+        .String { 8 }
+        .Array { 9 }
+        .Slice { 10 }
+        .Record { 11 }
+        .Enum { 12 }
+        .Option { 13 }
+        .Union { 14 }
+        .Fallible { 15 }
+        .Tuple { 16 }
+        .Fn { 17 }
+        .Dyn { 18 }
+        .Never { 19 }
+        .Any { 20 }
+    }
+};
+
+tagToLmirTypeKind := fn(tag: Int): TagLmirTypeKind {
+    if tag == 0 { return TagLmirTypeKind { ok = true, kind = .Unit }; }
+    if tag == 1 { return TagLmirTypeKind { ok = true, kind = .Bool }; }
+    if tag == 2 { return TagLmirTypeKind { ok = true, kind = .SignedBits }; }
+    if tag == 3 { return TagLmirTypeKind { ok = true, kind = .UnsignedBits }; }
+    if tag == 4 { return TagLmirTypeKind { ok = true, kind = .FloatBits }; }
+    if tag == 5 { return TagLmirTypeKind { ok = true, kind = .SimdBus }; }
+    if tag == 6 { return TagLmirTypeKind { ok = true, kind = .Simd }; }
+    if tag == 7 { return TagLmirTypeKind { ok = true, kind = .RawPtr }; }
+    if tag == 8 { return TagLmirTypeKind { ok = true, kind = .String }; }
+    if tag == 9 { return TagLmirTypeKind { ok = true, kind = .Array }; }
+    if tag == 10 { return TagLmirTypeKind { ok = true, kind = .Slice }; }
+    if tag == 11 { return TagLmirTypeKind { ok = true, kind = .Record }; }
+    if tag == 12 { return TagLmirTypeKind { ok = true, kind = .Enum }; }
+    if tag == 13 { return TagLmirTypeKind { ok = true, kind = .Option }; }
+    if tag == 14 { return TagLmirTypeKind { ok = true, kind = .Union }; }
+    if tag == 15 { return TagLmirTypeKind { ok = true, kind = .Fallible }; }
+    if tag == 16 { return TagLmirTypeKind { ok = true, kind = .Tuple }; }
+    if tag == 17 { return TagLmirTypeKind { ok = true, kind = .Fn }; }
+    if tag == 18 { return TagLmirTypeKind { ok = true, kind = .Dyn }; }
+    if tag == 19 { return TagLmirTypeKind { ok = true, kind = .Never }; }
+    if tag == 20 { return TagLmirTypeKind { ok = true, kind = .Any }; }
+    TagLmirTypeKind { ok = false, kind = .Unit }
+};
+
+lmirExprKindToTag := fn(k: LmirExprKind): Int {
+    match k {
+        .IntConst { 0 }
+        .FloatConst { 1 }
+        .BoolConst { 2 }
+        .StringConst { 3 }
+        .UnitConst { 4 }
+        .LocalGet { 5 }
+        .GlobalGet { 6 }
+        .Unary { 7 }
+        .Binary { 8 }
+        .IntrinsicCall { 9 }
+        .DirectCall { 10 }
+        .IndirectCall { 11 }
+        .DynCall { 12 }
+        .FieldGet { 13 }
+        .IndexGet { 14 }
+        .RecordInit { 15 }
+        .TupleInit { 16 }
+        .ArrayInit { 17 }
+        .EnumInit { 18 }
+        .UnionWrap { 19 }
+        .FallibleOk { 20 }
+        .FallibleErr { 21 }
+        .Cast { 22 }
+        .BitCast { 23 }
+        .AddrOf { 24 }
+        .PtrLoad { 25 }
+        .SizeOf { 26 }
+        .AlignOf { 27 }
+        .TargetConst { 28 }
+    }
+};
+
+tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
+    if tag == 0 { return TagLmirExprKind { ok = true, kind = .IntConst }; }
+    if tag == 1 { return TagLmirExprKind { ok = true, kind = .FloatConst }; }
+    if tag == 2 { return TagLmirExprKind { ok = true, kind = .BoolConst }; }
+    if tag == 3 { return TagLmirExprKind { ok = true, kind = .StringConst }; }
+    if tag == 4 { return TagLmirExprKind { ok = true, kind = .UnitConst }; }
+    if tag == 5 { return TagLmirExprKind { ok = true, kind = .LocalGet }; }
+    if tag == 6 { return TagLmirExprKind { ok = true, kind = .GlobalGet }; }
+    if tag == 7 { return TagLmirExprKind { ok = true, kind = .Unary }; }
+    if tag == 8 { return TagLmirExprKind { ok = true, kind = .Binary }; }
+    if tag == 9 { return TagLmirExprKind { ok = true, kind = .IntrinsicCall }; }
+    if tag == 10 { return TagLmirExprKind { ok = true, kind = .DirectCall }; }
+    if tag == 11 { return TagLmirExprKind { ok = true, kind = .IndirectCall }; }
+    if tag == 12 { return TagLmirExprKind { ok = true, kind = .DynCall }; }
+    if tag == 13 { return TagLmirExprKind { ok = true, kind = .FieldGet }; }
+    if tag == 14 { return TagLmirExprKind { ok = true, kind = .IndexGet }; }
+    if tag == 15 { return TagLmirExprKind { ok = true, kind = .RecordInit }; }
+    if tag == 16 { return TagLmirExprKind { ok = true, kind = .TupleInit }; }
+    if tag == 17 { return TagLmirExprKind { ok = true, kind = .ArrayInit }; }
+    if tag == 18 { return TagLmirExprKind { ok = true, kind = .EnumInit }; }
+    if tag == 19 { return TagLmirExprKind { ok = true, kind = .UnionWrap }; }
+    if tag == 20 { return TagLmirExprKind { ok = true, kind = .FallibleOk }; }
+    if tag == 21 { return TagLmirExprKind { ok = true, kind = .FallibleErr }; }
+    if tag == 22 { return TagLmirExprKind { ok = true, kind = .Cast }; }
+    if tag == 23 { return TagLmirExprKind { ok = true, kind = .BitCast }; }
+    if tag == 24 { return TagLmirExprKind { ok = true, kind = .AddrOf }; }
+    if tag == 25 { return TagLmirExprKind { ok = true, kind = .PtrLoad }; }
+    if tag == 26 { return TagLmirExprKind { ok = true, kind = .SizeOf }; }
+    if tag == 27 { return TagLmirExprKind { ok = true, kind = .AlignOf }; }
+    if tag == 28 { return TagLmirExprKind { ok = true, kind = .TargetConst }; }
+    TagLmirExprKind { ok = false, kind = .UnitConst }
+};
+
+lmirBinaryOpToTag := fn(op: LmirBinaryOp): Int {
+    match op {
+        .None { 0 }
+        .Add { 1 }
+        .Sub { 2 }
+        .Mul { 3 }
+        .Div { 4 }
+        .Rem { 5 }
+        .Eq { 6 }
+        .Ne { 7 }
+        .Lt { 8 }
+        .Le { 9 }
+        .Gt { 10 }
+        .Ge { 11 }
+        .And { 12 }
+        .Or { 13 }
+        .BitAnd { 14 }
+        .BitOr { 15 }
+        .BitXor { 16 }
+        .Shl { 17 }
+        .ShrS { 18 }
+        .ShrU { 19 }
+    }
+};
+
+tagToLmirBinaryOp := fn(tag: Int): TagLmirBinaryOp {
+    if tag == 0 { return TagLmirBinaryOp { ok = true, op = .None }; }
+    if tag == 1 { return TagLmirBinaryOp { ok = true, op = .Add }; }
+    if tag == 2 { return TagLmirBinaryOp { ok = true, op = .Sub }; }
+    if tag == 3 { return TagLmirBinaryOp { ok = true, op = .Mul }; }
+    if tag == 4 { return TagLmirBinaryOp { ok = true, op = .Div }; }
+    if tag == 5 { return TagLmirBinaryOp { ok = true, op = .Rem }; }
+    if tag == 6 { return TagLmirBinaryOp { ok = true, op = .Eq }; }
+    if tag == 7 { return TagLmirBinaryOp { ok = true, op = .Ne }; }
+    if tag == 8 { return TagLmirBinaryOp { ok = true, op = .Lt }; }
+    if tag == 9 { return TagLmirBinaryOp { ok = true, op = .Le }; }
+    if tag == 10 { return TagLmirBinaryOp { ok = true, op = .Gt }; }
+    if tag == 11 { return TagLmirBinaryOp { ok = true, op = .Ge }; }
+    if tag == 12 { return TagLmirBinaryOp { ok = true, op = .And }; }
+    if tag == 13 { return TagLmirBinaryOp { ok = true, op = .Or }; }
+    if tag == 14 { return TagLmirBinaryOp { ok = true, op = .BitAnd }; }
+    if tag == 15 { return TagLmirBinaryOp { ok = true, op = .BitOr }; }
+    if tag == 16 { return TagLmirBinaryOp { ok = true, op = .BitXor }; }
+    if tag == 17 { return TagLmirBinaryOp { ok = true, op = .Shl }; }
+    if tag == 18 { return TagLmirBinaryOp { ok = true, op = .ShrS }; }
+    if tag == 19 { return TagLmirBinaryOp { ok = true, op = .ShrU }; }
+    TagLmirBinaryOp { ok = false, op = .None }
+};
+
+lmirUnaryOpToTag := fn(op: LmirUnaryOp): Int {
+    match op {
+        .None { 0 }
+        .Neg { 1 }
+        .Not { 2 }
+        .BitNot { 3 }
+        .Plus { 4 }
+    }
+};
+
+tagToLmirUnaryOp := fn(tag: Int): TagLmirUnaryOp {
+    if tag == 0 { return TagLmirUnaryOp { ok = true, op = .None }; }
+    if tag == 1 { return TagLmirUnaryOp { ok = true, op = .Neg }; }
+    if tag == 2 { return TagLmirUnaryOp { ok = true, op = .Not }; }
+    if tag == 3 { return TagLmirUnaryOp { ok = true, op = .BitNot }; }
+    if tag == 4 { return TagLmirUnaryOp { ok = true, op = .Plus }; }
+    TagLmirUnaryOp { ok = false, op = .None }
+};
+
+lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
+    match k {
+        .LocalDecl { 0 }
+        .LocalSet { 1 }
+        .FieldSet { 2 }
+        .IndexSet { 3 }
+        .PtrStore { 4 }
+        .ExprEval { 5 }
+        .If { 6 }
+        .Loop { 7 }
+        .Block { 8 }
+        .Break { 9 }
+        .Continue { 10 }
+        .Return { 11 }
+        .DeferCleanup { 12 }
+        .DropCall { 13 }
+        .CopyCall { 14 }
+        .UnwindCheck { 15 }
+        .PanicTrap { 16 }
+        .RecoverBlock { 17 }
+        .Nop { 18 }
+    }
+};
+
+tagToLmirStmtKind := fn(tag: Int): TagLmirStmtKind {
+    if tag == 0 { return TagLmirStmtKind { ok = true, kind = .LocalDecl }; }
+    if tag == 1 { return TagLmirStmtKind { ok = true, kind = .LocalSet }; }
+    if tag == 2 { return TagLmirStmtKind { ok = true, kind = .FieldSet }; }
+    if tag == 3 { return TagLmirStmtKind { ok = true, kind = .IndexSet }; }
+    if tag == 4 { return TagLmirStmtKind { ok = true, kind = .PtrStore }; }
+    if tag == 5 { return TagLmirStmtKind { ok = true, kind = .ExprEval }; }
+    if tag == 6 { return TagLmirStmtKind { ok = true, kind = .If }; }
+    if tag == 7 { return TagLmirStmtKind { ok = true, kind = .Loop }; }
+    if tag == 8 { return TagLmirStmtKind { ok = true, kind = .Block }; }
+    if tag == 9 { return TagLmirStmtKind { ok = true, kind = .Break }; }
+    if tag == 10 { return TagLmirStmtKind { ok = true, kind = .Continue }; }
+    if tag == 11 { return TagLmirStmtKind { ok = true, kind = .Return }; }
+    if tag == 12 { return TagLmirStmtKind { ok = true, kind = .DeferCleanup }; }
+    if tag == 13 { return TagLmirStmtKind { ok = true, kind = .DropCall }; }
+    if tag == 14 { return TagLmirStmtKind { ok = true, kind = .CopyCall }; }
+    if tag == 15 { return TagLmirStmtKind { ok = true, kind = .UnwindCheck }; }
+    if tag == 16 { return TagLmirStmtKind { ok = true, kind = .PanicTrap }; }
+    if tag == 17 { return TagLmirStmtKind { ok = true, kind = .RecoverBlock }; }
+    if tag == 18 { return TagLmirStmtKind { ok = true, kind = .Nop }; }
+    TagLmirStmtKind { ok = false, kind = .Nop }
+};
+
+inlinePolicyToTag := fn(p: InlinePolicy): Int {
+    match p {
+        .Default { 0 }
+        .Hint { 1 }
+        .Always { 2 }
+        .Never { 3 }
+    }
+};
+
+tagToInlinePolicy := fn(tag: Int): TagInlinePolicy {
+    if tag == 0 { return TagInlinePolicy { ok = true, policy = .Default }; }
+    if tag == 1 { return TagInlinePolicy { ok = true, policy = .Hint }; }
+    if tag == 2 { return TagInlinePolicy { ok = true, policy = .Always }; }
+    if tag == 3 { return TagInlinePolicy { ok = true, policy = .Never }; }
+    TagInlinePolicy { ok = false, policy = .Default }
+};
+
+emptyBadLmirModule := fn(err: String): LmirModule {
+    emptyTypes: List<LmirType> = [];
+    emptyTypeMap: Map<String, LmirTypeId> = [];
+    emptyFields: List<LmirField> = [];
+    emptyChilds: List<Int> = [];
+    emptyExprs: List<LmirExpr> = [];
+    emptyStmts: List<LmirStmt> = [];
+    emptyBlocks: List<LmirBlock> = [];
+    emptyLocals: List<LmirLocal> = [];
+    emptyFns: List<LmirFn> = [];
+    emptyFnMap: Map<String, LmirFnId> = [];
+    emptyGlobals: List<LmirGlobal> = [];
+    LmirModule {
+        ok = false, error = err, entryPath = "", targetOs = "", targetArch = "",
+        targetPtrBits = 64, targetWordBits = 64, targetSimdBits = 128,
+        types = emptyTypes, typeIdxByKey = emptyTypeMap, fields = emptyFields,
+        childIds = emptyChilds, exprs = emptyExprs, stmts = emptyStmts,
+        blocks = emptyBlocks, locals = emptyLocals, fns = emptyFns,
+        fnIdxByName = emptyFnMap, globals = emptyGlobals,
+        optStats = LmirOptStats { constFolded = 0, copyDropElided = 0, zeroInitElided = 0, dceRemoved = 0, wrappersInlined = 0, devirtualized = 0 }
+    }
+};
+
+/** Encodes `m` into the compact, lossless, endian-independent binary `LMIR` v2 wire format. */
+pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
+    if not m.ok {
+        empty: List<Int> = [];
+        return empty;
+    }
+
+    var mut sp := bin.newStringPool();
+    typeKeys := bin.sortStrings(m.typeIdxByKey.keys());
+
+    /* Pre-intern every string in deterministic order so the string pool precedes all arenas */
+    _s0 := bin.internString(mut sp, m.entryPath);
+    _s1 := bin.internString(mut sp, m.targetOs);
+    _s2 := bin.internString(mut sp, m.targetArch);
+    loop m.types as td { _st := bin.internString(mut sp, td.name); }
+    loop typeKeys as tk { _sk := bin.internString(mut sp, tk); }
+    loop m.fields as fld { _sf := bin.internString(mut sp, fld.name); }
+    loop m.exprs as ex {
+        if ex.intrinsicOp =!= .None {
+            _si := bin.internString(mut sp, ex.intrinsicOp.canonicalName());
+        }
+        _so := bin.internString(mut sp, ex.op);
+        _sv := bin.internString(mut sp, ex.strVal);
+    }
+    loop m.stmts as st {
+        _sl := bin.internString(mut sp, st.label);
+        _ss := bin.internString(mut sp, st.strVal);
+    }
+    loop m.locals as loc { _sloc := bin.internString(mut sp, loc.name); }
+    loop m.fns as f {
+        _fn0 := bin.internString(mut sp, f.name);
+        _fn1 := bin.internString(mut sp, f.exportName);
+        _fn2 := bin.internString(mut sp, f.externMod);
+        _fn3 := bin.internString(mut sp, f.externName);
+        _fn4 := bin.internString(mut sp, f.intrinsicName);
+    }
+    loop m.globals as g { _sg := bin.internString(mut sp, g.name); }
+
+    var mut w := bin.newWriter();
+
+    /* Section 1: String Pool */
+    bin.writeStringPool(mut w, sp);
+
+    /* Section 2: Module Header & OptStats */
+    bin.writeUvarint(mut w, bin.internString(mut sp, m.entryPath));
+    bin.writeUvarint(mut w, bin.internString(mut sp, m.targetOs));
+    bin.writeUvarint(mut w, bin.internString(mut sp, m.targetArch));
+    bin.writeUvarint(mut w, m.targetPtrBits);
+    bin.writeUvarint(mut w, m.targetWordBits);
+    bin.writeUvarint(mut w, m.targetSimdBits);
+    bin.writeUvarint(mut w, m.optStats.constFolded);
+    bin.writeUvarint(mut w, m.optStats.copyDropElided);
+    bin.writeUvarint(mut w, m.optStats.zeroInitElided);
+    bin.writeUvarint(mut w, m.optStats.dceRemoved);
+    bin.writeUvarint(mut w, m.optStats.wrappersInlined);
+    bin.writeUvarint(mut w, m.optStats.devirtualized);
+
+    /* Section 3: Types Arena */
+    bin.writeUvarint(mut w, m.types.length());
+    loop m.types as td {
+        bin.writeByte(mut w, lmirTypeKindToTag(td.kind));
+        bin.writeUvarint(mut w, bin.internString(mut sp, td.name));
+        bin.writeSvarint(mut w, td.bitSize);
+        bin.writeSvarint(mut w, td.byteSize);
+        bin.writeSvarint(mut w, td.byteAlign);
+        var tf := 0;
+        if td.isPacked { tf = tf.bitOr(1); }
+        if td.noNiche { tf = tf.bitOr(2); }
+        if td.hasNiche { tf = tf.bitOr(4); }
+        if td.hasDrop { tf = tf.bitOr(8); }
+        if td.hasCopy { tf = tf.bitOr(16); }
+        bin.writeByte(mut w, tf);
+        bin.writeSvarint(mut w, td.explicitAlign);
+        bin.writeSvarint(mut w, td.nicheTagBits);
+        bin.writeSvarint(mut w, td.elemTypeId);
+        bin.writeSvarint(mut w, td.keyTypeId);
+        bin.writeSvarint(mut w, td.retTypeId);
+        bin.writeSvarint(mut w, td.arrayLen);
+        bin.writeUvarint(mut w, td.fieldStart);
+        bin.writeUvarint(mut w, td.fieldCount);
+        bin.writeUvarint(mut w, td.paramStart);
+        bin.writeUvarint(mut w, td.paramCount);
+    }
+
+    /* Section 4: Type Key Index */
+    bin.writeUvarint(mut w, typeKeys.length());
+    loop typeKeys as tk {
+        bin.writeUvarint(mut w, bin.internString(mut sp, tk));
+        tv := m.typeIdxByKey.get(tk);
+        bin.writeSvarint(mut w, if tv.found { tv.value } else { NO_LMIR_TYPE_ID });
+    }
+
+    /* Section 5: Fields Arena */
+    bin.writeUvarint(mut w, m.fields.length());
+    loop m.fields as fld {
+        bin.writeUvarint(mut w, bin.internString(mut sp, fld.name));
+        bin.writeSvarint(mut w, fld.typeId);
+        bin.writeSvarint(mut w, fld.byteOffset);
+        bin.writeSvarint(mut w, fld.bitOffset);
+    }
+
+    /* Section 6: Child IDs Arena */
+    bin.writeUvarint(mut w, m.childIds.length());
+    loop m.childIds as cid {
+        bin.writeSvarint(mut w, cid);
+    }
+
+    /* Section 7: Expressions Arena */
+    bin.writeUvarint(mut w, m.exprs.length());
+    loop m.exprs as ex {
+        bin.writeByte(mut w, lmirExprKindToTag(ex.kind));
+        intrStr := if ex.intrinsicOp == .None { "" } else { ex.intrinsicOp.canonicalName() };
+        bin.writeUvarint(mut w, bin.internString(mut sp, intrStr));
+        bin.writeByte(mut w, lmirBinaryOpToTag(ex.binaryOp));
+        bin.writeByte(mut w, lmirUnaryOpToTag(ex.unaryOp));
+        bin.writeSvarint(mut w, ex.typeId);
+        bin.writeUvarint(mut w, bin.internString(mut sp, ex.op));
+        bin.writeUvarint(mut w, bin.internString(mut sp, ex.strVal));
+        bin.writeSvarint(mut w, ex.intVal);
+        bin.writeBool(mut w, ex.boolVal);
+        bin.writeSvarint(mut w, ex.lhsId);
+        bin.writeSvarint(mut w, ex.rhsId);
+        bin.writeSvarint(mut w, ex.extraId);
+        bin.writeUvarint(mut w, ex.argStart);
+        bin.writeUvarint(mut w, ex.argCount);
+    }
+
+    /* Section 8: Statements Arena */
+    bin.writeUvarint(mut w, m.stmts.length());
+    loop m.stmts as st {
+        bin.writeByte(mut w, lmirStmtKindToTag(st.kind));
+        bin.writeUvarint(mut w, bin.internString(mut sp, st.label));
+        bin.writeSvarint(mut w, st.targetId);
+        bin.writeSvarint(mut w, st.exprId);
+        bin.writeSvarint(mut w, st.condId);
+        bin.writeSvarint(mut w, st.thenBlockId);
+        bin.writeSvarint(mut w, st.elseBlockId);
+        bin.writeSvarint(mut w, st.bodyBlockId);
+        bin.writeSvarint(mut w, st.cleanupBlockId);
+        bin.writeSvarint(mut w, st.intVal);
+        bin.writeUvarint(mut w, bin.internString(mut sp, st.strVal));
+    }
+
+    /* Section 9: Blocks Arena */
+    bin.writeUvarint(mut w, m.blocks.length());
+    loop m.blocks as blk {
+        bin.writeUvarint(mut w, blk.stmtStart);
+        bin.writeUvarint(mut w, blk.stmtCount);
+        bin.writeSvarint(mut w, blk.resultExprId);
+    }
+
+    /* Section 10: Locals Arena */
+    bin.writeUvarint(mut w, m.locals.length());
+    loop m.locals as loc {
+        bin.writeUvarint(mut w, bin.internString(mut sp, loc.name));
+        bin.writeSvarint(mut w, loc.typeId);
+        var lf := 0;
+        if loc.isMut { lf = lf.bitOr(1); }
+        if loc.hasInitGuard { lf = lf.bitOr(2); }
+        if loc.needsZeroInit { lf = lf.bitOr(4); }
+        if loc.needsDrop { lf = lf.bitOr(8); }
+        if loc.defInitProven { lf = lf.bitOr(16); }
+        bin.writeByte(mut w, lf);
+    }
+
+    /* Section 11: Functions Arena */
+    bin.writeUvarint(mut w, m.fns.length());
+    loop m.fns as f {
+        bin.writeUvarint(mut w, bin.internString(mut sp, f.name));
+        bin.writeSvarint(mut w, f.fnTypeId);
+        bin.writeSvarint(mut w, f.retTypeId);
+        bin.writeUvarint(mut w, f.paramStart);
+        bin.writeUvarint(mut w, f.paramCount);
+        bin.writeUvarint(mut w, f.localStart);
+        bin.writeUvarint(mut w, f.localCount);
+        bin.writeSvarint(mut w, f.bodyBlockId);
+        bin.writeSvarint(mut w, f.cleanupBlockId);
+        var ff := 0;
+        if f.noPanic { ff = ff.bitOr(1); }
+        if f.isExport { ff = ff.bitOr(2); }
+        if f.isExtern { ff = ff.bitOr(4); }
+        if f.isIntrinsic { ff = ff.bitOr(8); }
+        bin.writeByte(mut w, ff);
+        bin.writeByte(mut w, inlinePolicyToTag(f.inlinePolicy));
+        bin.writeUvarint(mut w, bin.internString(mut sp, f.exportName));
+        bin.writeUvarint(mut w, bin.internString(mut sp, f.externMod));
+        bin.writeUvarint(mut w, bin.internString(mut sp, f.externName));
+        bin.writeUvarint(mut w, bin.internString(mut sp, f.intrinsicName));
+    }
+
+    /* Section 12: Globals Arena */
+    bin.writeUvarint(mut w, m.globals.length());
+    loop m.globals as g {
+        bin.writeUvarint(mut w, bin.internString(mut sp, g.name));
+        bin.writeSvarint(mut w, g.typeId);
+        bin.writeSvarint(mut w, g.initExprId);
+        var gf := 0;
+        if g.isMut { gf = gf.bitOr(1); }
+        if g.isPub { gf = gf.bitOr(2); }
+        if g.isIntrinsic { gf = gf.bitOr(4); }
+        bin.writeByte(mut w, gf);
+    }
+
+    bin.wrapFrame(LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, 0, w.bytes)
+};
+
+/** Decodes and bounds-validates a binary `LMIR` v2 byte stream into an `LmirModule`. */
+pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
+    hdr := bin.unwrapFrame(bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir");
+    if not hdr.ok {
+        return emptyBadLmirModule(hdr.error);
+    }
+    var mut r := hdr.reader;
+    maxItems := bytes.length();
+
+    /* Section 1: String Pool */
+    strPool := bin.readStringPool(mut r);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    if strPool.length() == 0 { return emptyBadLmirModule("lmir: empty string pool"); }
+
+    /* Section 2: Module Header & OptStats */
+    entryPath := bin.readPoolString(mut r, strPool);
+    targetOs := bin.readPoolString(mut r, strPool);
+    targetArch := bin.readPoolString(mut r, strPool);
+    targetPtrBits := bin.readUvarint(mut r);
+    targetWordBits := bin.readUvarint(mut r);
+    targetSimdBits := bin.readUvarint(mut r);
+    constFolded := bin.readUvarint(mut r);
+    copyDropElided := bin.readUvarint(mut r);
+    zeroInitElided := bin.readUvarint(mut r);
+    dceRemoved := bin.readUvarint(mut r);
+    wrappersInlined := bin.readUvarint(mut r);
+    devirtualized := bin.readUvarint(mut r);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+
+    /* Section 3: Types Arena */
+    typeCount := bin.readCheckedCount(mut r, "types count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut types: List<LmirType> = [];
+    var ti := 0;
+    loop ti < typeCount {
+        kTag := bin.readByte(mut r);
+        kRes := tagToLmirTypeKind(kTag);
+        if not bin.readerOk(r) or not kRes.ok {
+            return emptyBadLmirModule("lmir: invalid type kind tag " + kTag.toText());
+        }
+        tName := bin.readPoolString(mut r, strPool);
+        bitSize := bin.readSvarint(mut r);
+        byteSize := bin.readSvarint(mut r);
+        byteAlign := bin.readSvarint(mut r);
+        tf := bin.readByte(mut r);
+        explicitAlign := bin.readSvarint(mut r);
+        nicheTagBits := bin.readSvarint(mut r);
+        elemTypeId := bin.readSvarint(mut r);
+        keyTypeId := bin.readSvarint(mut r);
+        retTypeId := bin.readSvarint(mut r);
+        arrayLen := bin.readSvarint(mut r);
+        fieldStart := bin.readUvarint(mut r);
+        fieldCount := bin.readUvarint(mut r);
+        paramStart := bin.readUvarint(mut r);
+        paramCount := bin.readUvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut types.pushBack(LmirType {
+            kind = kRes.kind, name = tName, bitSize = bitSize, byteSize = byteSize, byteAlign = byteAlign,
+            isPacked = tf.bitAnd(1) =!= 0, explicitAlign = explicitAlign, noNiche = tf.bitAnd(2) =!= 0,
+            hasNiche = tf.bitAnd(4) =!= 0, nicheTagBits = nicheTagBits,
+            hasDrop = tf.bitAnd(8) =!= 0, hasCopy = tf.bitAnd(16) =!= 0,
+            elemTypeId = elemTypeId, keyTypeId = keyTypeId, retTypeId = retTypeId,
+            arrayLen = arrayLen, fieldStart = fieldStart, fieldCount = fieldCount,
+            paramStart = paramStart, paramCount = paramCount
+        });
+        ti += 1;
+    }
+
+    /* Section 4: Type Key Index */
+    tkCount := bin.readCheckedCount(mut r, "type key count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut typeIdxByKey: Map<String, LmirTypeId> = [];
+    var tki := 0;
+    loop tki < tkCount {
+        tk := bin.readPoolString(mut r, strPool);
+        tid := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut typeIdxByKey.set(tk, tid);
+        tki += 1;
+    }
+
+    /* Section 5: Fields Arena */
+    fieldCount := bin.readCheckedCount(mut r, "fields count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut fields: List<LmirField> = [];
+    var fi := 0;
+    loop fi < fieldCount {
+        fName := bin.readPoolString(mut r, strPool);
+        fTypeId := bin.readSvarint(mut r);
+        fByteOff := bin.readSvarint(mut r);
+        fBitOff := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut fields.pushBack(LmirField { name = fName, typeId = fTypeId, byteOffset = fByteOff, bitOffset = fBitOff });
+        fi += 1;
+    }
+
+    /* Section 6: Child IDs Arena */
+    childCount := bin.readCheckedCount(mut r, "childIds count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut childIds: List<Int> = [];
+    var ci := 0;
+    loop ci < childCount {
+        cid := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut childIds.pushBack(cid);
+        ci += 1;
+    }
+
+    /* Section 7: Expressions Arena */
+    exprCount := bin.readCheckedCount(mut r, "exprs count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut exprs: List<LmirExpr> = [];
+    var ei := 0;
+    loop ei < exprCount {
+        ekTag := bin.readByte(mut r);
+        ekRes := tagToLmirExprKind(ekTag);
+        if not bin.readerOk(r) or not ekRes.ok {
+            return emptyBadLmirModule("lmir: invalid expr kind tag " + ekTag.toText());
+        }
+        intrName := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        var intrOp := LmirIntrinsicOp.None;
+        if intrName =!= "" {
+            intrOp = intrinsicOpFromName(intrName);
+            if intrOp == .None {
+                return emptyBadLmirModule("lmir: unknown intrinsic op '" + intrName + "'");
+            }
+        }
+        bTag := bin.readByte(mut r);
+        bRes := tagToLmirBinaryOp(bTag);
+        if not bin.readerOk(r) or not bRes.ok {
+            return emptyBadLmirModule("lmir: invalid binary op tag " + bTag.toText());
+        }
+        uTag := bin.readByte(mut r);
+        uRes := tagToLmirUnaryOp(uTag);
+        if not bin.readerOk(r) or not uRes.ok {
+            return emptyBadLmirModule("lmir: invalid unary op tag " + uTag.toText());
+        }
+        eTypeId := bin.readSvarint(mut r);
+        eOp := bin.readPoolString(mut r, strPool);
+        eStrVal := bin.readPoolString(mut r, strPool);
+        eIntVal := bin.readSvarint(mut r);
+        eBoolVal := bin.readBool(mut r);
+        eLhs := bin.readSvarint(mut r);
+        eRhs := bin.readSvarint(mut r);
+        eExtra := bin.readSvarint(mut r);
+        eArgStart := bin.readUvarint(mut r);
+        eArgCount := bin.readUvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut exprs.pushBack(LmirExpr {
+            kind = ekRes.kind, intrinsicOp = intrOp, binaryOp = bRes.op, unaryOp = uRes.op,
+            typeId = eTypeId, op = eOp, strVal = eStrVal, intVal = eIntVal, boolVal = eBoolVal,
+            lhsId = eLhs, rhsId = eRhs, extraId = eExtra, argStart = eArgStart, argCount = eArgCount
+        });
+        ei += 1;
+    }
+
+    /* Section 8: Statements Arena */
+    stmtCount := bin.readCheckedCount(mut r, "stmts count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut stmts: List<LmirStmt> = [];
+    var si := 0;
+    loop si < stmtCount {
+        skTag := bin.readByte(mut r);
+        skRes := tagToLmirStmtKind(skTag);
+        if not bin.readerOk(r) or not skRes.ok {
+            return emptyBadLmirModule("lmir: invalid stmt kind tag " + skTag.toText());
+        }
+        sLabel := bin.readPoolString(mut r, strPool);
+        sTarget := bin.readSvarint(mut r);
+        sExpr := bin.readSvarint(mut r);
+        sCond := bin.readSvarint(mut r);
+        sThen := bin.readSvarint(mut r);
+        sElse := bin.readSvarint(mut r);
+        sBody := bin.readSvarint(mut r);
+        sClean := bin.readSvarint(mut r);
+        sInt := bin.readSvarint(mut r);
+        sStr := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut stmts.pushBack(LmirStmt {
+            kind = skRes.kind, label = sLabel, targetId = sTarget, exprId = sExpr, condId = sCond,
+            thenBlockId = sThen, elseBlockId = sElse, bodyBlockId = sBody, cleanupBlockId = sClean,
+            intVal = sInt, strVal = sStr
+        });
+        si += 1;
+    }
+
+    /* Section 9: Blocks Arena */
+    blockCount := bin.readCheckedCount(mut r, "blocks count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut blocks: List<LmirBlock> = [];
+    var bi := 0;
+    loop bi < blockCount {
+        bStart := bin.readUvarint(mut r);
+        bCount := bin.readUvarint(mut r);
+        bResExpr := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut blocks.pushBack(LmirBlock { stmtStart = bStart, stmtCount = bCount, resultExprId = bResExpr });
+        bi += 1;
+    }
+
+    /* Section 10: Locals Arena */
+    localCount := bin.readCheckedCount(mut r, "locals count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut locals: List<LmirLocal> = [];
+    var li := 0;
+    loop li < localCount {
+        lName := bin.readPoolString(mut r, strPool);
+        lType := bin.readSvarint(mut r);
+        lf := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut locals.pushBack(LmirLocal {
+            name = lName, typeId = lType,
+            isMut = lf.bitAnd(1) =!= 0,
+            hasInitGuard = lf.bitAnd(2) =!= 0,
+            needsZeroInit = lf.bitAnd(4) =!= 0,
+            needsDrop = lf.bitAnd(8) =!= 0,
+            defInitProven = lf.bitAnd(16) =!= 0
+        });
+        li += 1;
+    }
+
+    /* Section 11: Functions Arena */
+    fnCount := bin.readCheckedCount(mut r, "fns count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut fns: List<LmirFn> = [];
+    mut fnIdxByName: Map<String, LmirFnId> = [];
+    var fni := 0;
+    loop fni < fnCount {
+        fnName := bin.readPoolString(mut r, strPool);
+        fnTypeId := bin.readSvarint(mut r);
+        retTypeId := bin.readSvarint(mut r);
+        pStart := bin.readUvarint(mut r);
+        pCount := bin.readUvarint(mut r);
+        lStart := bin.readUvarint(mut r);
+        lCount := bin.readUvarint(mut r);
+        bodyBlk := bin.readSvarint(mut r);
+        cleanBlk := bin.readSvarint(mut r);
+        ff := bin.readByte(mut r);
+        ipTag := bin.readByte(mut r);
+        ipRes := tagToInlinePolicy(ipTag);
+        if not bin.readerOk(r) or not ipRes.ok {
+            return emptyBadLmirModule("lmir: invalid inline policy tag " + ipTag.toText());
+        }
+        expName := bin.readPoolString(mut r, strPool);
+        extMod := bin.readPoolString(mut r, strPool);
+        extName := bin.readPoolString(mut r, strPool);
+        intrName := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut fnIdxByName.set(fnName, fni);
+        mut fns.pushBack(LmirFn {
+            name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId,
+            paramStart = pStart, paramCount = pCount, localStart = lStart, localCount = lCount,
+            bodyBlockId = bodyBlk, cleanupBlockId = cleanBlk,
+            noPanic = ff.bitAnd(1) =!= 0, inlinePolicy = ipRes.policy,
+            isExport = ff.bitAnd(2) =!= 0, exportName = expName,
+            isExtern = ff.bitAnd(4) =!= 0, externMod = extMod, externName = extName,
+            isIntrinsic = ff.bitAnd(8) =!= 0, intrinsicName = intrName
+        });
+        fni += 1;
+    }
+
+    /* Section 12: Globals Arena */
+    globalCount := bin.readCheckedCount(mut r, "globals count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut globals: List<LmirGlobal> = [];
+    var gi := 0;
+    loop gi < globalCount {
+        gName := bin.readPoolString(mut r, strPool);
+        gType := bin.readSvarint(mut r);
+        gInit := bin.readSvarint(mut r);
+        gf := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut globals.pushBack(LmirGlobal {
+            name = gName, typeId = gType, initExprId = gInit,
+            isMut = gf.bitAnd(1) =!= 0, isPub = gf.bitAnd(2) =!= 0, isIntrinsic = gf.bitAnd(4) =!= 0
+        });
+        gi += 1;
+    }
+
+    if not bin.readerAtEnd(r) {
+        return emptyBadLmirModule("lmir: trailing bytes at offset " + r.pos.toText());
+    }
+
+    LmirModule {
+        ok = true, error = "", entryPath = entryPath, targetOs = targetOs, targetArch = targetArch,
+        targetPtrBits = targetPtrBits, targetWordBits = targetWordBits, targetSimdBits = targetSimdBits,
+        types = types, typeIdxByKey = typeIdxByKey, fields = fields, childIds = childIds,
+        exprs = exprs, stmts = stmts, blocks = blocks, locals = locals,
+        fns = fns, fnIdxByName = fnIdxByName, globals = globals,
+        optStats = LmirOptStats {
+            constFolded = constFolded, copyDropElided = copyDropElided, zeroInitElided = zeroInitElided,
+            dceRemoved = dceRemoved, wrappersInlined = wrappersInlined, devirtualized = devirtualized
+        }
+    }
 };
