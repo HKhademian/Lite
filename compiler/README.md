@@ -12,6 +12,7 @@
 | 4 | [Workspace, Project Config, Toolchain & Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) | `Stages W1–W5` (`W1.1–W5.2`) | Completed |
 | 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) | `Stages V1–V5` (`V1.1–V5.2`) | Active Next |
 | 6 | [Inline Modules, Parameterized Modules & Block-Scoped Imports Plan](lite://repo/compiler/inline-and-parameterized-modules-plan.md) | `Stages M0–M5` (`M0.1–M5.2`) | Queued Next |
+| 7 | [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](lite://repo/compiler/state-machines-and-resumables-plan.md) | `Stages C0–C7` (`C0.1–C7.3`) | Queued Next (`C1` independent) |
 
 This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
 
