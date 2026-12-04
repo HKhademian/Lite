@@ -1,11 +1,14 @@
-/* Public in-process Lite compiler barrel supporting C11, Direct WASM, WAT, and LiteVM bytecode. */
+/* Public in-process Lite compiler SDK supporting C11, Direct WASM, WAT, LiteVM bytecode, ABI headers/WIT/LTI/pkg, and multi-root `lite/project` contexts. */
 
 check := import "./compiler/check";
 lower := import "./compiler/lower";
+validate := import "./compiler/validate";
 emitC := import "./compiler/emit-c";
 emitWasm := import "./compiler/emit-wasm";
+pkg := import "./compiler/pkg";
 litevm := import "./compiler/lvm";
-toolHost := import "./internal/tool-host";
+toolchain := import "./toolchain";
+project := import "./project";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
@@ -13,9 +16,10 @@ proc := import "core/process";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
 
-/** Code generation target backend (`C`, `Wasm`, `Wat`, or `Lvm`). */
-pub Target := enum { C; Wasm; Wat; Lvm; };
+/** Code generation target backend (`C`, `Wasm`, `Wat`, `Lvm`, `H`, `Lti`, `Wit`, `Pkg`). */
+pub Target := enum { C; Wasm; Wat; Lvm; H; Lti; Wit; Pkg; };
 
 /** Options controlling an in-process Lite compilation. */
 pub CompileOptions := record {
@@ -25,12 +29,13 @@ pub CompileOptions := record {
     cwd: String;
 };
 
-/** Structured result returned by `compileSource` and `compileFile`. */
+/** Structured result returned by `compileSource`, `compileFile`, and context-aware compilation helpers. */
 pub CompileResult := record {
     ok: Bool;
     output: String;
     bytes: List<Int>;
     error: String;
+    modules: List<String>;
 };
 
 /** Returns default `CompileOptions` for `target`. */
@@ -43,12 +48,130 @@ pub defaultCompileOptions := fn(target: Target): CompileOptions {
     }
 };
 
+compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target): CompileResult {
+    emptyBytes: List<Int> = [];
+    emptyMods: List<String> = [];
+    prof := match target {
+        .Wasm or .Wat or .Wit or .Pkg { lower.wasm32Profile() }
+        .C or .Lvm or .H or .Lti { lower.native64Profile() }
+    };
+    lm := lower.lowerProject(mut sess, targetPath, prof, true);
+    if not lm.ok {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = lm.error, modules = sess.modulePaths };
+    }
+    vr := validate.validateLmir(lm);
+    if not vr.ok {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = "lmir-validate: " + vr.errors.join("; "), modules = sess.modulePaths };
+    }
+    mods := sess.modulePaths;
+    match target {
+        .C {
+            cRes := emitC.emitC(lm, false);
+            CompileResult { ok = cRes.ok, output = cRes.code, bytes = emptyBytes, error = cRes.error, modules = mods }
+        }
+        .H {
+            cRes := emitC.emitC(lm, true);
+            CompileResult { ok = cRes.ok, output = cRes.header, bytes = emptyBytes, error = cRes.error, modules = mods }
+        }
+        .Wasm {
+            wRes := emitWasm.emitWasm(lm);
+            CompileResult { ok = wRes.ok, output = "", bytes = wRes.bytes, error = wRes.error, modules = mods }
+        }
+        .Wat {
+            wat := emitWasm.emitWat(lm);
+            CompileResult { ok = wat =!= "", output = wat, bytes = emptyBytes, error = "", modules = mods }
+        }
+        .Lvm {
+            prog := litevm.compileLmirToLvm(lm);
+            if not prog.ok {
+                return CompileResult { ok = false, output = "", bytes = emptyBytes, error = prog.error, modules = mods };
+            }
+            CompileResult { ok = true, output = litevm.serializeLvm(prog), bytes = emptyBytes, error = "", modules = mods }
+        }
+        .Lti {
+            CompileResult { ok = true, output = pkg.emitLtiHeader(lm), bytes = emptyBytes, error = "", modules = mods }
+        }
+        .Wit {
+            CompileResult { ok = true, output = pkg.emitWitHeader(lm), bytes = emptyBytes, error = "", modules = mods }
+        }
+        .Pkg {
+            CompileResult { ok = true, output = pkg.emitLtiHeader(lm) + "\n" + pkg.emitWitHeader(lm), bytes = emptyBytes, error = "", modules = mods }
+        }
+    }
+};
+
+/** Compiles in-memory `source` inside a resolved multi-root `project.ResolvedContext`. */
+pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: String, source: String, target: Target): CompileResult {
+    emptyBytes: List<Int> = [];
+    emptyMods: List<String> = [];
+    if not ctx.ok {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = ctx.error, modules = emptyMods };
+    }
+    logical := if logicalName =!= "" { logicalName } else { "input.lts" };
+    targetPath := if path.isAbsolute(logical) {
+        logical
+    } else if ctx.project.rootDir =!= "" {
+        path.join(ctx.project.rootDir, logical)
+    } else {
+        logical
+    };
+    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    check.setVirtualFile(mut sess, targetPath, source);
+    compileWithSession(mut sess, targetPath, target)
+};
+
+/** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
+pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, target: Target): CompileResult {
+    emptyBytes: List<Int> = [];
+    emptyMods: List<String> = [];
+    if not ctx.ok {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = ctx.error, modules = emptyMods };
+    }
+    rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
+    if rawEntry == "" {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = "no entry file specified and project manifest has no entry", modules = emptyMods };
+    }
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else if ctx.project.rootDir =!= "" {
+        path.resolve(ctx.project.rootDir, rawEntry)
+    } else {
+        rawEntry
+    };
+    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    compileWithSession(mut sess, absEntry, target)
+};
+
+/** Programmatic dependency-graph query returning every module loaded from `entryPath` inside `ctx`. */
+pub inspectDependencies := fn(ctx: project.ResolvedContext, entryPath: String): (ok: Bool, modules: List<String>, error: String) {
+    emptyMods: List<String> = [];
+    if not ctx.ok { return (ok = false, modules = emptyMods, error = ctx.error); }
+    rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
+    if rawEntry == "" { return (ok = false, modules = emptyMods, error = "no entry file specified"); }
+    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    res := check.checkProject(mut sess, absEntry, .ActiveAll);
+    (ok = res.ok, modules = sess.modulePaths, error = res.error)
+};
+
 /** Compiles in-memory Lite `source` using `opts` and returns generated text/bytes as a `CompileResult`. */
 pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
-    emptyBytes: List<Int> = [];
     effectiveCwd := if opts.cwd =!= "" { opts.cwd } else { proc.cwd() };
     logical := if opts.logicalName =!= "" { opts.logicalName } else { "input.lts" };
-    effectiveRoot := if opts.projectRoot =!= "" { opts.projectRoot } else { toolHost.findRepoRoot() };
+    startDir := if opts.projectRoot =!= "" { opts.projectRoot } else { effectiveCwd };
+    tc := toolchain.discoverToolchain(startDir, "");
+    stdDir := if tc.ok {
+        tc.stdlibDir
+    } else if opts.projectRoot =!= "" {
+        path.join(opts.projectRoot, "lib")
+    } else { "" };
+    effectiveRoot := if opts.projectRoot =!= "" {
+        opts.projectRoot
+    } else if tc.ok {
+        tc.homeDir
+    } else {
+        effectiveCwd
+    };
     targetPath := if path.isAbsolute(logical) {
         logical
     } else if effectiveCwd =!= "" {
@@ -59,46 +182,19 @@ pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
         logical
     };
 
-    var mut sess := check.newCheckSession(effectiveRoot);
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(effectiveRoot, stdDir, emptyPkgs, tc.defaultPreloadPath);
     check.setVirtualFile(mut sess, targetPath, source);
-    prof := match opts.target {
-        Target.Wasm or Target.Wat { lower.wasm32Profile() }
-        Target.C or Target.Lvm { lower.native64Profile() }
-    };
-    lm := lower.lowerProject(mut sess, targetPath, prof, true);
-    if not lm.ok {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = lm.error };
-    }
-
-    match opts.target {
-        Target.C {
-            cRes := emitC.emitC(lm, false);
-            CompileResult { ok = cRes.ok, output = cRes.code, bytes = emptyBytes, error = cRes.error }
-        }
-        Target.Wasm {
-            wRes := emitWasm.emitWasm(lm);
-            CompileResult { ok = wRes.ok, output = "", bytes = wRes.bytes, error = wRes.error }
-        }
-        Target.Wat {
-            wat := emitWasm.emitWat(lm);
-            CompileResult { ok = wat =!= "", output = wat, bytes = emptyBytes, error = "" }
-        }
-        Target.Lvm {
-            prog := litevm.compileLmirToLvm(lm);
-            if not prog.ok {
-                return CompileResult { ok = false, output = "", bytes = emptyBytes, error = prog.error };
-            }
-            CompileResult { ok = true, output = litevm.serializeLvm(prog), bytes = emptyBytes, error = "" }
-        }
-    }
+    compileWithSession(mut sess, targetPath, opts.target)
 };
 
 /** Reads `filePath` and compiles it using `opts` (defaulting `logicalName` to `filePath`). */
 pub compileFile := fn(filePath: String, opts: CompileOptions): CompileResult {
     emptyBytes: List<Int> = [];
+    emptyMods: List<String> = [];
     readRes := fs.readText(filePath);
     if not readRes.ok {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + readRes.error };
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + readRes.error, modules = emptyMods };
     }
     resolvedName := if opts.logicalName == "" or opts.logicalName == "input.lts" { filePath } else { opts.logicalName };
     effectiveOpts := CompileOptions {

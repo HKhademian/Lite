@@ -1,8 +1,10 @@
-/* Public LiteVM evaluator barrel re-exporting bytecode compilation and execution helpers. */
+/* Public LiteVM evaluator SDK supporting single-file and multi-root `lite/project` execution. */
 
 check := import "./compiler/check";
 lower := import "./compiler/lower";
 impl := import "./compiler/lvm";
+project := import "./project";
+fs := import "core/file";
 path := import "core/path";
 pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
 pub LiteVMVal := alias LvmVal;
@@ -25,12 +27,8 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
     impl.runLvm(prog, entryFn, args, gasLimit, emptyBreaks)
 };
 
-/** Lowers and executes an in-memory Lite `source` string on LVM with optional `gasLimit`. */
-pub evalSource := fn(source: String, rootDir: String, gasLimit: Int): LvmRunResult {
-    var mut sess := check.newCheckSession(rootDir);
-    virt := if rootDir == "" { "eval.lts" } else { path.join(rootDir, "eval.lts") };
-    check.setVirtualFile(mut sess, virt, source);
-    lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
+evalWithSession := fn(sess: mut check.CheckSession, entryPath: String, gasLimit: Int): LvmRunResult {
+    lm := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
     if not lm.ok {
         return LvmRunResult {
             ok = false, error = lm.error, value = impl.valUnit(),
@@ -51,4 +49,52 @@ pub evalSource := fn(source: String, rootDir: String, gasLimit: Int): LvmRunResu
     emptyArgs: List<LvmVal> = [];
     emptyBreaks: Set<Int>;
     impl.runLvm(prog, entryFn, emptyArgs, gasLimit, emptyBreaks)
+};
+
+/** Lowers and executes an in-memory Lite `source` string on LVM with optional `gasLimit`. */
+pub evalSource := fn(source: String, rootDir: String, gasLimit: Int): LvmRunResult {
+    var mut sess := check.newCheckSession(rootDir);
+    virt := if rootDir == "" { "eval.lts" } else { path.join(rootDir, "eval.lts") };
+    check.setVirtualFile(mut sess, virt, source);
+    evalWithSession(mut sess, virt, gasLimit)
+};
+
+/** Lowers and executes an in-memory `source` string inside a resolved multi-root `project.ResolvedContext`. */
+pub evalSourceInContext := fn(ctx: project.ResolvedContext, source: String, gasLimit: Int): LvmRunResult {
+    if not ctx.ok {
+        return LvmRunResult {
+            ok = false, error = ctx.error, value = impl.valUnit(),
+            stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
+        };
+    }
+    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    virt := if ctx.project.rootDir == "" { "eval.lts" } else { path.join(ctx.project.rootDir, "$eval.lts") };
+    check.setVirtualFile(mut sess, virt, source);
+    evalWithSession(mut sess, virt, gasLimit)
+};
+
+/** Executes `filePath` (or `ctx.project.entry` when empty) inside a resolved `project.ResolvedContext` on LiteVM. */
+pub evalFileInContext := fn(ctx: project.ResolvedContext, filePath: String, gasLimit: Int): LvmRunResult {
+    if not ctx.ok {
+        return LvmRunResult {
+            ok = false, error = ctx.error, value = impl.valUnit(),
+            stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
+        };
+    }
+    rawEntry := if filePath =!= "" { filePath } else { ctx.project.entry };
+    if rawEntry == "" {
+        return LvmRunResult {
+            ok = false, error = "no entry file specified", value = impl.valUnit(),
+            stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
+        };
+    }
+    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    if fs.kind(absEntry) =!= fs.FILE_KIND_FILE {
+        return LvmRunResult {
+            ok = false, error = "cannot read " + absEntry, value = impl.valUnit(),
+            stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
+        };
+    }
+    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    evalWithSession(mut sess, absEntry, gasLimit)
 };

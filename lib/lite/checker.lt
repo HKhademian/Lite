@@ -1,16 +1,34 @@
-/* Public checker barrel re-exporting LiteCheck semantic checker session and project APIs. */
+/* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */
 
 impl := import "./compiler/check";
+project := import "./project";
+path := import "core/path";
 pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
 pub LiteCheckMode := alias CheckMode;
 pub LiteCheckResult := alias CheckResult;
 pub LiteCheckSession := alias CheckSession;
 { Unit } := import "type/unit";
 { String } := import "type/string";
+{ Map } := import "type/map";
 
 /** Creates a demand-driven `LiteCheckSession` (`CheckSession`) rooted at `rootDir`. */
 pub newCheckSession := fn(rootDir: String): CheckSession {
     impl.newCheckSession(rootDir)
+};
+
+/** Creates a multi-root `CheckSession` with explicit `projectRoot`, `stdlibRoot`, `packageRoots`, and `preloadPath`. */
+pub newMultiRootCheckSession := fn(
+    projectRoot: String,
+    stdlibRoot: String,
+    packageRoots: Map<String, String>,
+    preloadPath: String,
+): CheckSession {
+    impl.newMultiRootCheckSession(projectRoot, stdlibRoot, packageRoots, preloadPath)
+};
+
+/** Creates a multi-root `CheckSession` pre-wired to a resolved `project.ResolvedContext`. */
+pub newSessionForContext := fn(ctx: project.ResolvedContext): CheckSession {
+    impl.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath)
 };
 
 /** Attaches or updates in-memory source `content` for virtual `filePath`. */
@@ -21,6 +39,22 @@ pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: Stri
 /** Typechecks `entryPath` and its transitive module graph using `mode`. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     impl.checkProject(mut sess, entryPath, mode)
+};
+
+/** Typechecks `entryPath` (or `ctx.project.entry` when empty) inside `ctx`. */
+pub checkContext := fn(ctx: project.ResolvedContext, entryPath: String, mode: CheckMode): CheckResult {
+    var mut sess := newSessionForContext(ctx);
+    rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
+    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    impl.checkProject(mut sess, absEntry, mode)
+};
+
+/** Checks an in-memory `source` module inside a resolved `project.ResolvedContext`. */
+pub checkSourceInContext := fn(ctx: project.ResolvedContext, filePath: String, source: String): CheckResult {
+    var mut sess := newSessionForContext(ctx);
+    absPath := if path.isAbsolute(filePath) { path.normalize(filePath) } else { path.resolve(ctx.project.rootDir, filePath) };
+    impl.setVirtualFile(mut sess, absPath, source);
+    impl.checkProject(mut sess, absPath, .ActiveAll)
 };
 
 /** Checks an in-memory `source` module rooted at `rootDir`. */
