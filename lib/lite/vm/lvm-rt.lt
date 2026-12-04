@@ -1,0 +1,1588 @@
+/* Standalone LiteVM bytecode interpreter runtime (`lib/lite/vm/lvm-rt.lt`).
+   Zero compiler dependencies: imports ONLY `core/crypto`, `lite/vm/lvm-types`, and core primitive/collection types. */
+
+crypto := import "core/crypto";
+{
+    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget, NO_LVM_PC, NO_LVM_FN_ID, NO_LVM_OBJ_ID,
+    LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
+    LvmOpKind, LvmOp, LvmFnMeta, LvmProgram, LvmFrame, LvmState, LvmRunResult,
+    LvmHostTable, lookupHostId
+} := import "./lvm-types";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+/** Formats a single `LvmVal` cleanly for CLI and differential parity output. */
+pub formatLvmVal := fn(v: LvmVal): String {
+    var res := "";
+    match v.kind {
+        .Unit { res = "()"; }
+        .Bool { res = if v.boolVal { "true" } else { "false" }; }
+        .Int { res = v.intVal.toText(); }
+        .Float { res = v.floatVal.toText(); }
+        .String { res = v.strVal; }
+        .Enum { res = "enum#" + v.intVal.toText(); }
+        .Record { res = "record#" + v.objId.toText(); }
+    };
+    res
+};
+
+
+/* =========================================================================
+   VM State Initialization & Single-Step Execution
+   ========================================================================= */
+
+/** Creates an initial debugger/execution `LvmState` positioned at `entryFn`'s `entryPc`. */
+pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): LvmState {
+    emptyStack: List<LvmVal> = [];
+    emptyLocs: List<LvmVal> = [];
+    mut gVals: List<LvmVal> = [];
+    loop prog.globalInits as gv { mut gVals.pushBack(gv); }
+    emptyFrames: List<LvmFrame> = [];
+    emptyHeapVals: List<LvmVal> = [];
+    emptyStarts: List<Int> = [];
+    emptyCounts: List<Int> = [];
+    emptyCaps: List<Int> = [];
+    emptyOut: List<String> = [];
+
+    if not prog.ok {
+        return LvmState {
+            pc = 0, stack = emptyStack, locals = emptyLocs, globals = gVals, frames = emptyFrames,
+            heapFields = emptyHeapVals, heapStarts = emptyStarts, heapCounts = emptyCounts,
+            heapCaps = emptyCaps, stdoutChunks = emptyOut, lastStrText = "", lastStrErr = "",
+            panicking = false, halted = true, steps = 0, error = prog.error, awaitingHost = false, pendingHostName = "", pendingHostArgs = [], persistentHeapMark = 0, persistentObjMark = 0
+        };
+    }
+    if not prog.fnIdxByName.has(entryFn) {
+        return LvmState {
+            pc = 0, stack = emptyStack, locals = emptyLocs, globals = gVals, frames = emptyFrames,
+            heapFields = emptyHeapVals, heapStarts = emptyStarts, heapCounts = emptyCounts,
+            heapCaps = emptyCaps, stdoutChunks = emptyOut, lastStrText = "", lastStrErr = "",
+            panicking = false, halted = true, steps = 0, error = "unknown LVM entry function \"" + entryFn + "\""
+        };
+    }
+
+    fIdx := prog.fnIdxByName[entryFn];
+    fnMeta := prog.fns[fIdx];
+    mut locs := emptyLocs;
+    var i := 0;
+    loop i < fnMeta.localCount {
+        if i < args.length() { mut locs.pushBack(args[i]); } else { mut locs.pushBack(valUnit()); }
+        i += 1;
+    }
+    mut frames := emptyFrames;
+    mut frames.pushBack(LvmFrame { fnId = fIdx, baseSlot = 0, localCount = fnMeta.localCount, returnPc = NO_LVM_PC });
+
+    LvmState {
+        pc = fnMeta.entryPc,
+        stack = emptyStack,
+        locals = locs,
+        globals = gVals,
+        frames = frames,
+        heapFields = emptyHeapVals,
+        heapStarts = emptyStarts,
+        heapCounts = emptyCounts,
+        heapCaps = emptyCaps,
+        stdoutChunks = emptyOut,
+        lastStrText = "",
+        lastStrErr = "",
+        panicking = false,
+        halted = false,
+        steps = 0,
+        error = ""
+    }
+};
+
+popStack := fn(vm: mut LvmState): LvmVal {
+    if vm.stack.length() == 0 { return valUnit(); }
+    mut vm.stack.popBack()
+};
+
+asNumInt := fn(v: LvmVal): Int {
+    if v.kind == .Int or v.kind == .Enum or v.kind == .Bool { return v.intVal; }
+    if v.kind == .Float { return cast<Int>(v.floatVal); }
+    0
+};
+
+asNumFloat := fn(v: LvmVal): Float {
+    if v.kind == .Float { return v.floatVal; }
+    if v.kind == .Int or v.kind == .Enum or v.kind == .Bool { return cast<Float>(v.intVal); }
+    0.0
+};
+
+lvmValEqual := fn(a: LvmVal, b: LvmVal): Bool {
+    if a.kind == .String or b.kind == .String { return a.strVal == b.strVal; }
+    if a.kind == .Float or b.kind == .Float { return asNumFloat(a) == asNumFloat(b); }
+    if a.kind == .Bool and b.kind == .Bool { return a.boolVal == b.boolVal; }
+    asNumInt(a) == asNumInt(b)
+};
+
+lvmPadLeftWith := fn(s: String, width: Int, fill: String): String {
+    cur := s.length();
+    if cur >= width { return s; }
+    need := width - cur;
+    f := if fill == "" { " " } else { fill };
+    flen := f.length();
+    mut b: tb.TextBuilder;
+    var i := 0;
+    loop i < need {
+        mut b.append(if flen == 1 { f } else { f.at(i % flen) });
+        i += 1;
+    }
+    mut b.append(s);
+    b.build()
+};
+
+lvmPadRight := fn(s: String, width: Int): String {
+    cur := s.length();
+    if cur >= width { return s; }
+    need := width - cur;
+    mut b: tb.TextBuilder;
+    mut b.append(s);
+    var i := 0;
+    loop i < need {
+        mut b.append(" ");
+        i += 1;
+    }
+    b.build()
+};
+
+lvmUtf8ToCodepoints := fn(s: String): List<Int> {
+    bs := s.utf8Encode();
+    mut out: List<Int> = [];
+    var i := 0;
+    n := bs.length();
+    loop i < n {
+        c := bs[i];
+        if c < 128 {
+            mut out.pushBack(c);
+            i += 1;
+        } else if c >= 192 and c < 224 and i + 1 < n {
+            cp := (c % 32) * 64 + (bs[i + 1] % 64);
+            mut out.pushBack(cp);
+            i += 2;
+        } else if c >= 224 and c < 240 and i + 2 < n {
+            cp := (c % 16) * 4096 + (bs[i + 1] % 64) * 64 + (bs[i + 2] % 64);
+            mut out.pushBack(cp);
+            i += 3;
+        } else if c >= 240 and i + 3 < n {
+            cp := (c % 8) * 262144 + (bs[i + 1] % 64) * 4096 + (bs[i + 2] % 64) * 64 + (bs[i + 3] % 64);
+            mut out.pushBack(cp);
+            i += 4;
+        } else {
+            mut out.pushBack(c);
+            i += 1;
+        }
+    }
+    out
+};
+
+lvmStrFromCodepoints := fn(vm: LvmState, listId: Int): String {
+    if listId < 0 or listId >= vm.heapCounts.length() { return ""; }
+    cnt := vm.heapCounts[listId];
+    st := vm.heapStarts[listId];
+    mut b: tb.TextBuilder;
+    var i := 0;
+    loop i < cnt {
+        cp := vm.heapFields[st + i].intVal;
+        r := String.fromCodePoint(cp);
+        if r.ok { mut b.append(r.text); }
+        i += 1;
+    }
+    b.build()
+};
+
+lvmUtf8ValidateAndDecode := fn(vm: mut LvmState, listId: Int): Bool {
+    if listId < 0 or listId >= vm.heapCounts.length() {
+        vm.lastStrText = "";
+        vm.lastStrErr = "";
+        return true;
+    }
+    cnt := vm.heapCounts[listId];
+    st := vm.heapStarts[listId];
+    var i := 0;
+    mut b: tb.TextBuilder;
+    loop i < cnt {
+        v := vm.heapFields[st + i].intVal;
+        if v < 0 or v > 255 {
+            vm.lastStrText = "";
+            vm.lastStrErr = "byte out of range";
+            return false;
+        }
+        var cp := 0;
+        if v < 128 {
+            cp = v;
+            i += 1;
+        } else if v >= 194 and v < 224 {
+            if i + 1 >= cnt {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            b1 := vm.heapFields[st + i + 1].intVal;
+            if b1 < 128 or b1 >= 192 {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            cp = (v - 192) * 64 + (b1 - 128);
+            i += 2;
+        } else if v >= 224 and v < 240 {
+            if i + 2 >= cnt {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            b1 := vm.heapFields[st + i + 1].intVal;
+            b2 := vm.heapFields[st + i + 2].intVal;
+            if b1 < 128 or b1 >= 192 or b2 < 128 or b2 >= 192 or (v == 224 and b1 < 160) or (v == 237 and b1 >= 160) {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            cp = (v - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128);
+            i += 3;
+        } else if v >= 240 and v <= 244 {
+            if i + 3 >= cnt {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            b1 := vm.heapFields[st + i + 1].intVal;
+            b2 := vm.heapFields[st + i + 2].intVal;
+            b3 := vm.heapFields[st + i + 3].intVal;
+            if b1 < 128 or b1 >= 192 or b2 < 128 or b2 >= 192 or b3 < 128 or b3 >= 192 or (v == 240 and b1 < 144) or (v == 244 and b1 > 143) {
+                vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+            }
+            cp = (v - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128);
+            i += 4;
+        } else {
+            vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+        }
+        r := String.fromCodePoint(cp);
+        if not r.ok {
+            vm.lastStrText = ""; vm.lastStrErr = "invalid UTF-8"; return false;
+        }
+        mut b.append(r.text);
+    }
+    vm.lastStrText = b.build();
+    vm.lastStrErr = "";
+    true
+};
+
+lvmListNew := fn(vm: mut LvmState): LvmVal {
+    objId := vm.heapStarts.length();
+    startIdx := vm.heapFields.length();
+    var k := 0;
+    loop k < 8 {
+        mut vm.heapFields.pushBack(valUnit());
+        k += 1;
+    }
+    mut vm.heapStarts.pushBack(startIdx);
+    mut vm.heapCounts.pushBack(0);
+    mut vm.heapCaps.pushBack(8);
+    LvmVal { kind = .Record, intVal = objId, floatVal = 0.0, boolVal = false, strVal = "list", objId = objId }
+};
+
+lvmListPush := fn(vm: mut LvmState, listId: Int, v: LvmVal): Unit {
+    if listId < 0 or listId >= vm.heapStarts.length() { return; }
+    cnt := vm.heapCounts[listId];
+    cap := vm.heapCaps[listId];
+    st := vm.heapStarts[listId];
+    if cnt < cap {
+        mut vm.heapFields.setAt(st + cnt, v);
+        mut vm.heapCounts.setAt(listId, cnt + 1);
+        return;
+    }
+    newCap := if cap < 8 { 8 } else { cap * 2 };
+    newStart := vm.heapFields.length();
+    var i := 0;
+    loop i < cnt {
+        mut vm.heapFields.pushBack(vm.heapFields[st + i]);
+        i += 1;
+    }
+    mut vm.heapFields.pushBack(v);
+    i = cnt + 1;
+    loop i < newCap {
+        mut vm.heapFields.pushBack(valUnit());
+        i += 1;
+    }
+    mut vm.heapStarts.setAt(listId, newStart);
+    mut vm.heapCounts.setAt(listId, cnt + 1);
+    mut vm.heapCaps.setAt(listId, newCap);
+};
+
+lvmListPop := fn(vm: mut LvmState, listId: Int): LvmVal {
+    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    cnt := vm.heapCounts[listId];
+    if cnt <= 0 { return valUnit(); }
+    st := vm.heapStarts[listId];
+    v := vm.heapFields[st + cnt - 1];
+    mut vm.heapCounts.setAt(listId, cnt - 1);
+    v
+};
+
+lvmListPopFront := fn(vm: mut LvmState, listId: Int): LvmVal {
+    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    cnt := vm.heapCounts[listId];
+    if cnt <= 0 { return valUnit(); }
+    st := vm.heapStarts[listId];
+    first := vm.heapFields[st];
+    var i := 1;
+    loop i < cnt {
+        mut vm.heapFields.setAt(st + i - 1, vm.heapFields[st + i]);
+        i += 1;
+    }
+    mut vm.heapCounts.setAt(listId, cnt - 1);
+    first
+};
+
+lvmListGet := fn(vm: LvmState, listId: Int, idx: Int): LvmVal {
+    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    cnt := vm.heapCounts[listId];
+    if idx < 0 or idx >= cnt { return valUnit(); }
+    vm.heapFields[vm.heapStarts[listId] + idx]
+};
+
+lvmListSet := fn(vm: mut LvmState, listId: Int, idx: Int, v: LvmVal): Unit {
+    if listId < 0 or listId >= vm.heapStarts.length() { return; }
+    cnt := vm.heapCounts[listId];
+    if idx < 0 or idx >= cnt { return; }
+    mut vm.heapFields.setAt(vm.heapStarts[listId] + idx, v);
+};
+
+lvmListClone := fn(vm: mut LvmState, listId: Int): LvmVal {
+    res := lvmListNew(mut vm);
+    if listId < 0 or listId >= vm.heapStarts.length() { return res; }
+    cnt := vm.heapCounts[listId];
+    st := vm.heapStarts[listId];
+    var i := 0;
+    loop i < cnt {
+        lvmListPush(mut vm, res.objId, vm.heapFields[st + i]);
+        i += 1;
+    }
+    res
+};
+
+lvmListContains := fn(vm: LvmState, listId: Int, v: LvmVal): Bool {
+    if listId < 0 or listId >= vm.heapStarts.length() { return false; }
+    cnt := vm.heapCounts[listId];
+    st := vm.heapStarts[listId];
+    var i := 0;
+    loop i < cnt {
+        el := vm.heapFields[st + i];
+        eq := if el.kind == .String { el.strVal == v.strVal }
+        else if el.kind == .Float { el.floatVal == v.floatVal }
+        else if el.kind == .Bool { el.boolVal == v.boolVal }
+        else { el.intVal == v.intVal };
+        if eq { return true; }
+        i += 1;
+    }
+    false
+};
+
+lvmListIndexOf := fn(vm: LvmState, listId: Int, v: LvmVal): Int {
+    if listId < 0 or listId >= vm.heapStarts.length() { return -1; }
+    cnt := vm.heapCounts[listId];
+    st := vm.heapStarts[listId];
+    var i := 0;
+    loop i < cnt {
+        el := vm.heapFields[st + i];
+        eq := if el.kind == .String { el.strVal == v.strVal }
+        else if el.kind == .Float { el.floatVal == v.floatVal }
+        else if el.kind == .Bool { el.boolVal == v.boolVal }
+        else { el.intVal == v.intVal };
+        if eq { return i; }
+        i += 1;
+    }
+    -1
+};
+
+lvmFloorDiv := fn(a: Int, b: Int): Int {
+    if b == 0 { return 0; }
+    q := a / b;
+    r := a % b;
+    if r =!= 0 and ((a < 0) =!= (b < 0)) { q - 1 } else { q }
+};
+
+lvmFloorRem := fn(a: Int, b: Int): Int {
+    if b == 0 { return 0; }
+    r := a % b;
+    if r =!= 0 and ((a < 0) =!= (b < 0)) { r + b } else { r }
+};
+
+lvmIntPow := fn(base: Int, exp: Int): Int {
+    if exp < 0 { return 0; }
+    var res := 1;
+    var b := base;
+    var e := exp;
+    loop e > 0 {
+        if (e % 2) =!= 0 { res = res * b; }
+        b = b * b;
+        e = e / 2;
+    }
+    res
+};
+
+lvmFloatPow := fn(a: Float, b: Float): Float {
+    if b == 0.0 { return 1.0; }
+    ei := cast<Int>(b);
+    var res := 1.0;
+    var base := a;
+    var e := if ei < 0 { -ei } else { ei };
+    loop e > 0 {
+        if (e % 2) =!= 0 { res = res * base; }
+        base = base * base;
+        e = e / 2;
+    }
+    if ei < 0 { 1.0 / res } else { res }
+};
+
+callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
+    if extNm == "write_line_int" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].intVal.toText() + "\n");
+        return valUnit();
+    }
+    if extNm == "write_int" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].intVal.toText());
+        return valUnit();
+    }
+    if extNm == "write_line_float" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].floatVal.toText() + "\n");
+        return valUnit();
+    }
+    if extNm == "write_float" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].floatVal.toText());
+        return valUnit();
+    }
+    if extNm == "write_line_bool" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack((if args[0].boolVal { "true" } else { "false" }) + "\n");
+        return valUnit();
+    }
+    if extNm == "write_bool" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(if args[0].boolVal { "true" } else { "false" });
+        return valUnit();
+    }
+    if extNm == "write_line_str" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].strVal + "\n");
+        return valUnit();
+    }
+    if extNm == "write_str" and args.length() >= 1 {
+        mut vm.stdoutChunks.pushBack(args[0].strVal);
+        return valUnit();
+    }
+    if extNm == "error_line_str" and args.length() >= 1 {
+        return valUnit();
+    }
+    if extNm == "int_to_text" and args.length() >= 1 { return valString(args[0].intVal.toText()); }
+    if extNm == "float_to_text" and args.length() >= 1 { return valString(args[0].floatVal.toText()); }
+    if extNm == "bool_to_text" and args.length() >= 1 { return valString(if args[0].boolVal { "true" } else { "false" }); }
+    if extNm == "floor_div" and args.length() >= 2 { return valInt(lvmFloorDiv(args[0].intVal, args[1].intVal)); }
+    if extNm == "floor_rem" and args.length() >= 2 { return valInt(lvmFloorRem(args[0].intVal, args[1].intVal)); }
+    if extNm == "int_pow" and args.length() >= 2 { return valInt(lvmIntPow(args[0].intVal, args[1].intVal)); }
+    if extNm == "float_pow" and args.length() >= 2 { return valFloat(lvmFloatPow(asNumFloat(args[0]), asNumFloat(args[1]))); }
+    if extNm == "str_concat" and args.length() >= 2 { return valString(args[0].strVal + args[1].strVal); }
+    if extNm == "str_eq" and args.length() >= 2 { return valBool(args[0].strVal == args[1].strVal); }
+    if extNm == "str_cmp" and args.length() >= 2 {
+        return valInt(if args[0].strVal < args[1].strVal { -1 } else if args[0].strVal > args[1].strVal { 1 } else { 0 });
+    }
+    if extNm == "str_trim" and args.length() >= 1 { return valString(args[0].strVal.trim()); }
+    if extNm == "str_trim_start" and args.length() >= 1 { return valString(args[0].strVal.trimStart()); }
+    if extNm == "str_trim_end" and args.length() >= 1 { return valString(args[0].strVal.trimEnd()); }
+    if extNm == "str_repeat" and args.length() >= 2 { return valString(args[0].strVal.repeat(args[1].intVal)); }
+    if extNm == "str_skip_spaces" and args.length() >= 2 { return valInt(args[0].strVal.skipSpaces(args[1].intVal)); }
+    if extNm == "str_code_point_at" and args.length() >= 2 { return valInt(args[0].strVal.codePointAt(args[1].intVal)); }
+    if extNm == "str_to_lower" and args.length() >= 1 { return valString(args[0].strVal.toLowerAscii()); }
+    if extNm == "str_to_upper" and args.length() >= 1 { return valString(args[0].strVal.toUpperAscii()); }
+    if extNm == "str_scalar_len" and args.length() >= 1 { return valInt(args[0].strVal.length()); }
+    if extNm == "str_utf8_len" and args.length() >= 1 { return valInt(args[0].strVal.utf8Encode().length()); }
+    if extNm == "str_utf8_encode" and args.length() >= 1 {
+        bs := args[0].strVal.utf8Encode();
+        res := lvmListNew(mut vm);
+        loop bs as bv { lvmListPush(mut vm, res.objId, valInt(bv)); }
+        return res;
+    }
+    if extNm == "str_at" and args.length() >= 2 { return valString(args[0].strVal.at(args[1].intVal)); }
+    if extNm == "str_slice" and args.length() >= 3 { return valString(args[0].strVal.slice(args[1].intVal, args[2].intVal)); }
+    if extNm == "str_contains" and args.length() >= 2 { return valBool(args[0].strVal.contains(args[1].strVal)); }
+    if extNm == "str_starts_with" and args.length() >= 2 { return valBool(args[0].strVal.startsWith(args[1].strVal)); }
+    if extNm == "str_ends_with" and args.length() >= 2 { return valBool(args[0].strVal.endsWith(args[1].strVal)); }
+    if extNm == "str_starts_with_at" and args.length() >= 3 { return valBool(args[0].strVal.startsWithAt(args[1].intVal, args[2].strVal)); }
+    if extNm == "str_index_of" and args.length() >= 3 { return valInt(args[0].strVal.indexOf(args[1].strVal, args[2].intVal)); }
+    if extNm == "str_earliest_index" and args.length() >= 2 {
+        a := args[0].intVal;
+        b := args[1].intVal;
+        return valInt(if a >= 0 and (b < 0 or a <= b) { a } else if b >= 0 { b } else { -1 });
+    }
+    if extNm == "str_skip_spaces" and args.length() >= 2 {
+        s := args[0].strVal;
+        var p := args[1].intVal;
+        n := s.length();
+        loop p < n {
+            ch := s.at(p);
+            if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p += 1; } else { break; }
+        }
+        return valInt(p);
+    }
+    if extNm == "str_replace" and args.length() >= 3 {
+        if args[1].strVal == "" { return valString(args[0].strVal); }
+        return valString(args[0].strVal.split(args[1].strVal).join(args[2].strVal));
+    }
+    if extNm == "str_split" and args.length() >= 2 {
+        parts := args[0].strVal.split(args[1].strVal);
+        res := lvmListNew(mut vm);
+        loop parts as p { lvmListPush(mut vm, res.objId, valString(p)); }
+        return res;
+    }
+    if extNm == "str_to_int_ok" and args.length() >= 1 { return valBool(args[0].strVal.toInt().ok); }
+    if extNm == "str_to_int_val" and args.length() >= 1 { return valInt(args[0].strVal.toInt().value); }
+    if extNm == "str_is_digit" and args.length() >= 1 { return valBool(args[0].strVal.isDigit()); }
+    if extNm == "str_is_ws" and args.length() >= 1 { return valBool(args[0].strVal.isWhitespace()); }
+    if extNm == "str_digit_val" and args.length() >= 1 { return valInt(args[0].strVal.digitValue()); }
+    if extNm == "str_is_ascii_letter" and args.length() >= 1 { return valBool(args[0].strVal.isAsciiLetter()); }
+    if extNm == "str_is_name_start" and args.length() >= 1 { return valBool(args[0].strVal.isNameStart()); }
+    if extNm == "str_skip_name" and args.length() >= 2 { return valInt(args[0].strVal.skipName(args[1].intVal)); }
+    if extNm == "str_from_cp_ok" and args.length() >= 1 { return valBool(String.fromCodePoint(args[0].intVal).ok); }
+    if extNm == "str_from_cp_text" and args.length() >= 1 { return valString(String.fromCodePoint(args[0].intVal).text); }
+    if extNm == "io_exit" and args.length() >= 1 {
+        code := args[0].intVal;
+        vm.halted = true;
+        if code =!= 0 { vm.error = "exit(" + code.toText() + ")"; }
+        return valUnit();
+    }
+    if extNm == "sha256_text" and args.length() >= 1 {
+        return valString(crypto.sha256Text(args[0].strVal));
+    }
+    if extNm == "str_pad_left" and args.length() >= 2 {
+        return valString(lvmPadLeftWith(args[0].strVal, args[1].intVal, " "));
+    }
+    if extNm == "str_pad_left_with" and args.length() >= 3 {
+        return valString(lvmPadLeftWith(args[0].strVal, args[1].intVal, args[2].strVal));
+    }
+    if extNm == "str_pad_right" and args.length() >= 2 {
+        return valString(lvmPadRight(args[0].strVal, args[1].intVal));
+    }
+    if extNm == "str_to_codepoints" and args.length() >= 1 {
+        cps := lvmUtf8ToCodepoints(args[0].strVal);
+        res := lvmListNew(mut vm);
+        loop cps as cp { lvmListPush(mut vm, res.objId, valInt(cp)); }
+        return res;
+    }
+    if extNm == "str_from_codepoints" and args.length() >= 1 {
+        return valString(lvmStrFromCodepoints(vm, args[0].objId));
+    }
+    if extNm == "str_from_utf8_ok" and args.length() >= 1 {
+        return valBool(lvmUtf8ValidateAndDecode(mut vm, args[0].objId));
+    }
+    if extNm == "str_from_utf8_lossy" and args.length() >= 1 {
+        id := args[0].objId;
+        mut bs: List<Int> = [];
+        if id >= 0 and id < vm.heapCounts.length() {
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i < cnt { mut bs.pushBack(vm.heapFields[st + i].intVal); i += 1; }
+        }
+        return valString(String.fromUtf8Lossy(bs));
+    }
+    if extNm == "str_last_text" { return valString(vm.lastStrText); }
+    if extNm == "str_last_err" { return valString(vm.lastStrErr); }
+    if extNm.startsWith("map_") {
+        if extNm.endsWith("_new") { return lvmListNew(mut vm); }
+        id := if args.length() >= 1 { args[0].objId } else { -1 };
+        if extNm.endsWith("_clear") {
+            if id >= 0 and id < vm.heapCounts.length() { mut vm.heapCounts.setAt(id, 0); }
+            return valUnit();
+        }
+        if extNm.endsWith("_size") or extNm.endsWith("_len") {
+            cnt := if id >= 0 and id < vm.heapCounts.length() { vm.heapCounts[id] } else { 0 };
+            return valInt(cnt / 2);
+        }
+        if extNm.endsWith("_keys") {
+            out := lvmListNew(mut vm);
+            if id >= 0 and id < vm.heapCounts.length() {
+                cnt := vm.heapCounts[id];
+                st := vm.heapStarts[id];
+                var i := 0;
+                loop i + 1 < cnt {
+                    lvmListPush(mut vm, out.objId, vm.heapFields[st + i]);
+                    i += 2;
+                }
+            }
+            return out;
+        }
+        if extNm.endsWith("_values") {
+            out := lvmListNew(mut vm);
+            if id >= 0 and id < vm.heapCounts.length() {
+                cnt := vm.heapCounts[id];
+                st := vm.heapStarts[id];
+                var i := 0;
+                loop i + 1 < cnt {
+                    lvmListPush(mut vm, out.objId, vm.heapFields[st + i + 1]);
+                    i += 2;
+                }
+            }
+            return out;
+        }
+        if extNm.endsWith("_has") and args.length() >= 2 {
+            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i + 1 < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) { return valBool(true); }
+                i += 2;
+            }
+            return valBool(false);
+        }
+        if extNm.endsWith("_get_or") and args.length() >= 3 {
+            if id < 0 or id >= vm.heapCounts.length() { return args[2]; }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i + 1 < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) { return vm.heapFields[st + i + 1]; }
+                i += 2;
+            }
+            return args[2];
+        }
+        if extNm.endsWith("_get") and args.length() >= 2 {
+            defV := if extNm.startsWith("map_ss") { valString("") } else { valInt(0) };
+            if id < 0 or id >= vm.heapCounts.length() { return defV; }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i + 1 < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) { return vm.heapFields[st + i + 1]; }
+                i += 2;
+            }
+            return defV;
+        }
+        if extNm.endsWith("_set") and args.length() >= 3 {
+            if id >= 0 and id < vm.heapCounts.length() {
+                cnt := vm.heapCounts[id];
+                st := vm.heapStarts[id];
+                var i := 0;
+                var found := false;
+                loop i + 1 < cnt {
+                    if lvmValEqual(vm.heapFields[st + i], args[1]) {
+                        mut vm.heapFields.setAt(st + i + 1, args[2]);
+                        found = true;
+                        break;
+                    }
+                    i += 2;
+                }
+                if not found {
+                    lvmListPush(mut vm, id, args[1]);
+                    lvmListPush(mut vm, id, args[2]);
+                }
+            }
+            return valUnit();
+        }
+        if extNm.endsWith("_remove") and args.length() >= 2 {
+            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i + 1 < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) {
+                    var j := i + 2;
+                    loop j + 1 < cnt {
+                        mut vm.heapFields.setAt(st + j - 2, vm.heapFields[st + j]);
+                        mut vm.heapFields.setAt(st + j - 1, vm.heapFields[st + j + 1]);
+                        j += 2;
+                    }
+                    mut vm.heapCounts.setAt(id, cnt - 2);
+                    return valBool(true);
+                }
+                i += 2;
+            }
+            return valBool(false);
+        }
+        if extNm.endsWith("_clone") and args.length() >= 1 {
+            return lvmListClone(mut vm, id);
+        }
+    }
+    if extNm.startsWith("set_") {
+        if extNm.endsWith("_new") { return lvmListNew(mut vm); }
+        id := if args.length() >= 1 { args[0].objId } else { -1 };
+        if extNm.endsWith("_clear") {
+            if id >= 0 and id < vm.heapCounts.length() { mut vm.heapCounts.setAt(id, 0); }
+            return valUnit();
+        }
+        if extNm.endsWith("_size") or extNm.endsWith("_len") {
+            return valInt(if id >= 0 and id < vm.heapCounts.length() { vm.heapCounts[id] } else { 0 });
+        }
+        if extNm.endsWith("_has") and args.length() >= 2 {
+            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) { return valBool(true); }
+                i += 1;
+            }
+            return valBool(false);
+        }
+        if extNm.endsWith("_add") and args.length() >= 2 {
+            if id >= 0 and id < vm.heapCounts.length() {
+                cnt := vm.heapCounts[id];
+                st := vm.heapStarts[id];
+                var i := 0;
+                var found := false;
+                loop i < cnt {
+                    if lvmValEqual(vm.heapFields[st + i], args[1]) { found = true; break; }
+                    i += 1;
+                }
+                if not found { lvmListPush(mut vm, id, args[1]); }
+            }
+            return valUnit();
+        }
+        if extNm.endsWith("_remove") and args.length() >= 2 {
+            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            var i := 0;
+            loop i < cnt {
+                if lvmValEqual(vm.heapFields[st + i], args[1]) {
+                    var j := i + 1;
+                    loop j < cnt {
+                        mut vm.heapFields.setAt(st + j - 1, vm.heapFields[st + j]);
+                        j += 1;
+                    }
+                    mut vm.heapCounts.setAt(id, cnt - 1);
+                    return valBool(true);
+                }
+                i += 1;
+            }
+            return valBool(false);
+        }
+        if extNm.endsWith("_keys") or extNm.endsWith("_values") or extNm.endsWith("_clone") {
+            return lvmListClone(mut vm, id);
+        }
+    }
+    if extNm.startsWith("list_") {
+        if extNm.endsWith("_new") { return lvmListNew(mut vm); }
+        if extNm.endsWith("_push") and args.length() >= 2 {
+            lvmListPush(mut vm, args[0].objId, args[1]);
+            return valUnit();
+        }
+        if extNm.endsWith("_pop_front") and args.length() >= 1 {
+            return lvmListPopFront(mut vm, args[0].objId);
+        }
+        if extNm.endsWith("_pop") and args.length() >= 1 {
+            return lvmListPop(mut vm, args[0].objId);
+        }
+        if extNm.endsWith("_len") and args.length() >= 1 {
+            id := args[0].objId;
+            return valInt(if id >= 0 and id < vm.heapCounts.length() { vm.heapCounts[id] } else { 0 });
+        }
+        if extNm.endsWith("_get") and args.length() >= 2 {
+            return lvmListGet(vm, args[0].objId, args[1].intVal);
+        }
+        if (extNm.endsWith("_set") or extNm.endsWith("_set_inplace")) and args.length() >= 3 {
+            lvmListSet(mut vm, args[0].objId, args[1].intVal, args[2]);
+            return valUnit();
+        }
+        if extNm.endsWith("_clone") and args.length() >= 1 {
+            return lvmListClone(mut vm, args[0].objId);
+        }
+        if extNm.endsWith("_clear") and args.length() >= 1 {
+            id := args[0].objId;
+            if id >= 0 and id < vm.heapCounts.length() { mut vm.heapCounts.setAt(id, 0); }
+            return valUnit();
+        }
+        if extNm.endsWith("_contains") and args.length() >= 2 {
+            return valBool(lvmListContains(vm, args[0].objId, args[1]));
+        }
+        if extNm.endsWith("_index_of") and args.length() >= 2 {
+            return valInt(lvmListIndexOf(vm, args[0].objId, args[1]));
+        }
+        if extNm.endsWith("_join") and args.length() >= 2 {
+            id := args[0].objId;
+            if id < 0 or id >= vm.heapCounts.length() { return valString(""); }
+            cnt := vm.heapCounts[id];
+            st := vm.heapStarts[id];
+            mut parts: List<String> = [];
+            var i := 0;
+            loop i < cnt {
+                mut parts.pushBack(vm.heapFields[st + i].strVal);
+                i += 1;
+            }
+            return valString(parts.join(args[1].strVal));
+        }
+    }
+    vm.halted = true;
+    vm.error = "unsupported LVM host builtin \"" + extNm + "\"";
+    valUnit()
+};
+
+/** Executes a single bytecode instruction at `vm.pc`. Returns `true` if execution may continue. */
+pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
+    if vm.halted { return false; }
+    if vm.pc < 0 or vm.pc >= prog.ops.length() {
+        vm.halted = true;
+        vm.error = "LVM pc out of bounds: " + vm.pc.toText();
+        return false;
+    }
+    op := prog.ops[vm.pc];
+    vm.steps += 1;
+    curFrame := if vm.frames.length() > 0 { vm.frames[vm.frames.length() - 1] } else { LvmFrame { fnId = 0, baseSlot = 0, localCount = 0, returnPc = NO_LVM_PC } };
+
+    match op.kind {
+        .Nop { vm.pc += 1; }
+        .Halt { vm.halted = true; return false; }
+        .PushInt { mut vm.stack.pushBack(valInt(op.intArg)); vm.pc += 1; }
+        .PushFloat { mut vm.stack.pushBack(valFloat(op.floatArg)); vm.pc += 1; }
+        .PushBool { mut vm.stack.pushBack(valBool(op.boolArg)); vm.pc += 1; }
+        .PushStr { mut vm.stack.pushBack(valString(op.strArg)); vm.pc += 1; }
+        .PushUnit { mut vm.stack.pushBack(valUnit()); vm.pc += 1; }
+        .PushEnum { mut vm.stack.pushBack(valEnum(op.intArg)); vm.pc += 1; }
+        .LoadLocal {
+            slot := curFrame.baseSlot + op.intArg;
+            v := if slot >= 0 and slot < vm.locals.length() { vm.locals[slot] } else { valUnit() };
+            mut vm.stack.pushBack(v);
+            vm.pc += 1;
+        }
+        .StoreLocal {
+            slot := curFrame.baseSlot + op.intArg;
+            v := popStack(mut vm);
+            if slot >= 0 and slot < vm.locals.length() {
+                mut vm.locals.setAt(slot, v);
+            }
+            vm.pc += 1;
+        }
+        .LoadGlobal {
+            v := if op.intArg >= 0 and op.intArg < vm.globals.length() { vm.globals[op.intArg] } else { valUnit() };
+            mut vm.stack.pushBack(v);
+            vm.pc += 1;
+        }
+        .StoreGlobal {
+            v := popStack(mut vm);
+            if op.intArg >= 0 and op.intArg < vm.globals.length() {
+                mut vm.globals.setAt(op.intArg, v);
+            }
+            vm.pc += 1;
+        }
+        .Add {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            if a.kind == .Float or b.kind == .Float {
+                mut vm.stack.pushBack(valFloat(asNumFloat(a) + asNumFloat(b)));
+            } else if a.kind == .String {
+                mut vm.stack.pushBack(valString(a.strVal + b.strVal));
+            } else {
+                mut vm.stack.pushBack(valInt(asNumInt(a) + asNumInt(b)));
+            }
+            vm.pc += 1;
+        }
+        .Sub {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            if a.kind == .Float or b.kind == .Float { mut vm.stack.pushBack(valFloat(asNumFloat(a) - asNumFloat(b))); }
+            else { mut vm.stack.pushBack(valInt(asNumInt(a) - asNumInt(b))); }
+            vm.pc += 1;
+        }
+        .Mul {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            if a.kind == .Float or b.kind == .Float { mut vm.stack.pushBack(valFloat(asNumFloat(a) * asNumFloat(b))); }
+            else { mut vm.stack.pushBack(valInt(asNumInt(a) * asNumInt(b))); }
+            vm.pc += 1;
+        }
+        .Div {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            if a.kind == .Float or b.kind == .Float {
+                mut vm.stack.pushBack(valFloat(asNumFloat(a) / asNumFloat(b)));
+            } else if b.intVal == 0 {
+                vm.panicking = true;
+                vm.error = "division by zero";
+                vm.halted = true;
+                return false;
+            } else {
+                mut vm.stack.pushBack(valInt(a.intVal / b.intVal));
+            }
+            vm.pc += 1;
+        }
+        .Rem {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            if b.intVal == 0 {
+                vm.panicking = true;
+                vm.error = "modulo by zero";
+                vm.halted = true;
+                return false;
+            }
+            mut vm.stack.pushBack(valInt(a.intVal % b.intVal));
+            vm.pc += 1;
+        }
+        .Neg {
+            a := popStack(mut vm);
+            if a.kind == .Float { mut vm.stack.pushBack(valFloat(0.0 - a.floatVal)); }
+            else { mut vm.stack.pushBack(valInt(0 - a.intVal)); }
+            vm.pc += 1;
+        }
+        .Not {
+            a := popStack(mut vm);
+            mut vm.stack.pushBack(valBool(not a.boolVal));
+            vm.pc += 1;
+        }
+        .Eq {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            eq := if a.kind == .Float or b.kind == .Float { asNumFloat(a) == asNumFloat(b) }
+            else if a.kind == .String { a.strVal == b.strVal }
+            else if a.kind == .Bool and b.kind == .Bool { a.boolVal == b.boolVal }
+            else { a.intVal == b.intVal };
+            mut vm.stack.pushBack(valBool(eq));
+            vm.pc += 1;
+        }
+        .Ne {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            ne := if a.kind == .Float or b.kind == .Float { asNumFloat(a) =!= asNumFloat(b) }
+            else if a.kind == .String { a.strVal =!= b.strVal }
+            else if a.kind == .Bool and b.kind == .Bool { a.boolVal =!= b.boolVal }
+            else { a.intVal =!= b.intVal };
+            mut vm.stack.pushBack(valBool(ne));
+            vm.pc += 1;
+        }
+        .Lt {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            lt := if a.kind == .Float or b.kind == .Float { asNumFloat(a) < asNumFloat(b) } else { asNumInt(a) < asNumInt(b) };
+            mut vm.stack.pushBack(valBool(lt));
+            vm.pc += 1;
+        }
+        .Le {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            le := if a.kind == .Float or b.kind == .Float { asNumFloat(a) <= asNumFloat(b) } else { asNumInt(a) <= asNumInt(b) };
+            mut vm.stack.pushBack(valBool(le));
+            vm.pc += 1;
+        }
+        .Gt {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            gt := if a.kind == .Float or b.kind == .Float { asNumFloat(a) > asNumFloat(b) } else { asNumInt(a) > asNumInt(b) };
+            mut vm.stack.pushBack(valBool(gt));
+            vm.pc += 1;
+        }
+        .Ge {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            ge := if a.kind == .Float or b.kind == .Float { asNumFloat(a) >= asNumFloat(b) } else { asNumInt(a) >= asNumInt(b) };
+            mut vm.stack.pushBack(valBool(ge));
+            vm.pc += 1;
+        }
+        .And {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            mut vm.stack.pushBack(valBool(a.boolVal and b.boolVal));
+            vm.pc += 1;
+        }
+        .Or {
+            b := popStack(mut vm);
+            a := popStack(mut vm);
+            mut vm.stack.pushBack(valBool(a.boolVal or b.boolVal));
+            vm.pc += 1;
+        }
+        .Pop {
+            _d := popStack(mut vm);
+            vm.pc += 1;
+        }
+        .Jump {
+            vm.pc = op.intArg;
+        }
+        .JumpIfFalse {
+            cond := popStack(mut vm);
+            if not cond.boolVal { vm.pc = op.intArg; } else { vm.pc += 1; }
+        }
+        .JumpIfPanic {
+            if vm.panicking { vm.pc = op.intArg; } else { vm.pc += 1; }
+        }
+        .Panic {
+            vm.panicking = true;
+            vm.pc += 1;
+        }
+        .ClearPanic {
+            vm.panicking = false;
+            vm.pc += 1;
+        }
+        .AllocRecord {
+            cnt := op.intArg;
+            mut vals: List<LvmVal> = [];
+            var k := 0;
+            loop k < cnt { mut vals.pushBack(valUnit()); k += 1; }
+            var ri := cnt - 1;
+            loop ri >= 0 {
+                mut vals.setAt(ri, popStack(mut vm));
+                ri = ri - 1;
+            }
+            objId := vm.heapStarts.length();
+            startIdx := vm.heapFields.length();
+            loop vals as fv { mut vm.heapFields.pushBack(fv); }
+            mut vm.heapStarts.pushBack(startIdx);
+            mut vm.heapCounts.pushBack(cnt);
+            mut vm.heapCaps.pushBack(cnt);
+            mut vm.stack.pushBack(LvmVal { kind = .Record, intVal = 0, floatVal = 0.0, boolVal = false, strVal = op.strArg, objId = objId });
+            vm.pc += 1;
+        }
+        .GetField {
+            rec := popStack(mut vm);
+            fIdx := op.intArg;
+            var res := valUnit();
+            if rec.objId >= 0 and rec.objId < vm.heapStarts.length() {
+                stIdx := vm.heapStarts[rec.objId] + fIdx;
+                if stIdx >= 0 and stIdx < vm.heapFields.length() {
+                    res = vm.heapFields[stIdx];
+                }
+            }
+            mut vm.stack.pushBack(res);
+            vm.pc += 1;
+        }
+        .SetField {
+            val := popStack(mut vm);
+            rec := popStack(mut vm);
+            fIdx := op.intArg;
+            if rec.objId >= 0 and rec.objId < vm.heapStarts.length() {
+                stIdx := vm.heapStarts[rec.objId] + fIdx;
+                if stIdx >= 0 and stIdx < vm.heapFields.length() {
+                    mut vm.heapFields.setAt(stIdx, val);
+                }
+            }
+            vm.pc += 1;
+        }
+        .Call {
+            var fnIdx := op.intArg2;
+            if fnIdx < 0 and prog.fnIdxByName.has(op.strArg) {
+                fnIdx = prog.fnIdxByName[op.strArg];
+            }
+            if fnIdx < 0 and prog.externNameByFnName.has(op.strArg) {
+                nArgs := op.intArg;
+                mut argsRev: List<LvmVal> = [];
+                var ai := 0;
+                loop ai < nArgs {
+                    mut argsRev.pushBack(popStack(mut vm));
+                    ai += 1;
+                }
+                mut fwdArgs: List<LvmVal> = [];
+                var fi := nArgs - 1;
+                loop fi >= 0 {
+                    mut fwdArgs.pushBack(argsRev[fi]);
+                    fi = fi - 1;
+                }
+                res := callLvmHost(mut vm, prog.externNameByFnName[op.strArg], fwdArgs);
+                if vm.halted { return false; }
+                mut vm.stack.pushBack(res);
+                vm.pc += 1;
+                return true;
+            }
+            if fnIdx < 0 or fnIdx >= prog.fns.length() {
+                vm.halted = true;
+                vm.error = "unknown LVM call target \"" + op.strArg + "\"";
+                return false;
+            }
+            callee := prog.fns[fnIdx];
+            nArgs := op.intArg;
+            mut argsRev: List<LvmVal> = [];
+            var ai := 0;
+            loop ai < nArgs {
+                mut argsRev.pushBack(popStack(mut vm));
+                ai += 1;
+            }
+            baseSlot := vm.locals.length();
+            var li := 0;
+            loop li < callee.localCount {
+                if li < nArgs {
+                    mut vm.locals.pushBack(argsRev[nArgs - 1 - li]);
+                } else {
+                    mut vm.locals.pushBack(valUnit());
+                }
+                li += 1;
+            }
+            mut vm.frames.pushBack(LvmFrame {
+                fnId = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
+            });
+            vm.pc = callee.entryPc;
+        }
+        .MakeClosure {
+            envVal := popStack(mut vm);
+            box := lvmListNew(mut vm);
+            lvmListPush(mut vm, box.objId, envVal);
+            var fnIdx := op.intArg2;
+            if fnIdx < 0 and prog.fnIdxByName.has(op.strArg) {
+                fnIdx = prog.fnIdxByName[op.strArg];
+            }
+            mut vm.stack.pushBack(LvmVal {
+                kind = .Record, intVal = fnIdx, floatVal = 0.0, boolVal = false,
+                strVal = op.strArg, objId = box.objId
+            });
+            vm.pc += 1;
+        }
+        .CallIndirect {
+            nArgs := op.intArg;
+            mut argsRev: List<LvmVal> = [];
+            var ai := 0;
+            loop ai < nArgs {
+                mut argsRev.pushBack(popStack(mut vm));
+                ai += 1;
+            }
+            clsVal := popStack(mut vm);
+            var fnIdx := clsVal.intVal;
+            if fnIdx < 0 and prog.fnIdxByName.has(clsVal.strVal) {
+                fnIdx = prog.fnIdxByName[clsVal.strVal];
+            }
+            if fnIdx < 0 or fnIdx >= prog.fns.length() {
+                vm.halted = true;
+                vm.error = "unknown LVM indirect closure target \"" + clsVal.strVal + "\"";
+                return false;
+            }
+            envVal := if clsVal.objId >= 0 and clsVal.objId < vm.heapStarts.length() and vm.heapCounts[clsVal.objId] >= 1 {
+                vm.heapFields[vm.heapStarts[clsVal.objId]]
+            } else {
+                valUnit()
+            };
+            callee := prog.fns[fnIdx];
+            baseSlot := vm.locals.length();
+            var li := 0;
+            loop li < callee.localCount {
+                if li == 0 {
+                    mut vm.locals.pushBack(envVal);
+                } else if li <= nArgs {
+                    mut vm.locals.pushBack(argsRev[nArgs - li]);
+                } else {
+                    mut vm.locals.pushBack(valUnit());
+                }
+                li += 1;
+            }
+            mut vm.frames.pushBack(LvmFrame {
+                fnId = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
+            });
+            vm.pc = callee.entryPc;
+        }
+        .CastToFloat {
+            v := popStack(mut vm);
+            mut vm.stack.pushBack(valFloat(asNumFloat(v)));
+            vm.pc += 1;
+        }
+        .CastToInt {
+            v := popStack(mut vm);
+            mut vm.stack.pushBack(valInt(asNumInt(v)));
+            vm.pc += 1;
+        }
+        .CastToBool {
+            v := popStack(mut vm);
+            b := if v.kind == .Bool { v.boolVal } else { asNumInt(v) =!= 0 };
+            mut vm.stack.pushBack(valBool(b));
+            vm.pc += 1;
+        }
+        .BitAnd {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitAnd(b)));
+            vm.pc += 1;
+        }
+        .BitOr {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitOr(b)));
+            vm.pc += 1;
+        }
+        .BitXor {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitXor(b)));
+            vm.pc += 1;
+        }
+        .BitNot {
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitNot()));
+            vm.pc += 1;
+        }
+        .Shl {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.shiftLeft(s)));
+            vm.pc += 1;
+        }
+        .ShrS {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.shiftRight(s)));
+            vm.pc += 1;
+        }
+        .ShrU {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            var r := a;
+            if s > 0 {
+                if a >= 0 {
+                    r = a.shiftRight(s);
+                } else {
+                    step1 := (a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904);
+                    r = if s > 1 { step1.shiftRight(s - 1) } else { step1 };
+                }
+            }
+            mut vm.stack.pushBack(valInt(r));
+            vm.pc += 1;
+        }
+        .LtU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            resLt := if (a >= 0) == (b >= 0) { a < b } else { a >= 0 };
+            mut vm.stack.pushBack(valBool(resLt));
+            vm.pc += 1;
+        }
+        .DivU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            if b == 0 {
+                vm.panicking = true;
+                vm.error = "division by zero";
+                vm.halted = true;
+                return false;
+            }
+            if a >= 0 and b > 0 {
+                mut vm.stack.pushBack(valInt(a / b));
+            } else {
+                var q := 0;
+                var rem := 0;
+                var bit := 63;
+                loop bit >= 0 {
+                    rem = rem.shiftLeft(1);
+                    aBit := if bit == 0 { a.bitAnd(1) } else {
+                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        else { ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                    };
+                    rem = rem.bitOr(aBit);
+                    remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                    if not remLtB {
+                        rem = rem.wrappingSub(b);
+                        q = q.bitOr((1).shiftLeft(bit));
+                    }
+                    bit -= 1;
+                }
+                mut vm.stack.pushBack(valInt(q));
+            }
+            vm.pc += 1;
+        }
+        .RemU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            if b == 0 {
+                vm.panicking = true;
+                vm.error = "modulo by zero";
+                vm.halted = true;
+                return false;
+            }
+            if a >= 0 and b > 0 {
+                mut vm.stack.pushBack(valInt(a % b));
+            } else {
+                var rem := 0;
+                var bit := 63;
+                loop bit >= 0 {
+                    rem = rem.shiftLeft(1);
+                    aBit := if bit == 0 { a.bitAnd(1) } else {
+                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        else { ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                    };
+                    rem = rem.bitOr(aBit);
+                    remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                    if not remLtB { rem = rem.wrappingSub(b); }
+                    bit -= 1;
+                }
+                mut vm.stack.pushBack(valInt(rem));
+            }
+            vm.pc += 1;
+        }
+        .OverflowOp {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            minBase := -9223372036854775807;
+            oneOff := 1;
+            minI64 := minBase - oneOff;
+            maxI64 := 9223372036854775807;
+            var resVal := 0;
+            var ovf := false;
+            if op.strArg == "signedIntAddOverflow" {
+                resVal = a.wrappingAdd(b);
+                ovf = (b > 0 and a > maxI64 - b) or (b < 0 and a < minI64 - b);
+            } else if op.strArg == "unsignedIntAddOverflow" {
+                resVal = a.wrappingAdd(b);
+                ovf = if (resVal >= 0) == (a >= 0) { resVal < a } else { resVal >= 0 };
+            } else if op.strArg == "signedIntSubOverflow" {
+                resVal = a.wrappingSub(b);
+                ovf = (b < 0 and a > maxI64 + b) or (b > 0 and a < minI64 + b);
+            } else if op.strArg == "unsignedIntSubOverflow" {
+                resVal = a.wrappingSub(b);
+                ovf = if (a >= 0) == (b >= 0) { a < b } else { a >= 0 };
+            } else if op.strArg == "signedIntMulOverflow" {
+                resVal = a.wrappingMul(b);
+                if b =!= 0 {
+                    if (a == -1 and b == minI64) or (b == -1 and a == minI64) { ovf = true; }
+                    else { ovf = (resVal / b) =!= a; }
+                }
+            } else {
+                resVal = a.wrappingMul(b);
+                if a =!= 0 and b =!= 0 {
+                    var q := 0;
+                    if resVal >= 0 and b > 0 { q = resVal / b; }
+                    else {
+                        var rem := 0;
+                        var bit := 63;
+                        loop bit >= 0 {
+                            rem = rem.shiftLeft(1);
+                            aBit := if bit == 0 { resVal.bitAnd(1) } else {
+                                if resVal >= 0 { resVal.shiftRight(bit).bitAnd(1) }
+                                else { ((resVal.bitAnd(maxI64).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                            };
+                            rem = rem.bitOr(aBit);
+                            remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                            if not remLtB { rem = rem.wrappingSub(b); q = q.bitOr((1).shiftLeft(bit)); }
+                            bit -= 1;
+                        }
+                    }
+                    ovf = q =!= a;
+                }
+            }
+            objId := vm.heapStarts.length();
+            startIdx := vm.heapFields.length();
+            mut vm.heapFields.pushBack(valInt(resVal));
+            mut vm.heapFields.pushBack(valBool(ovf));
+            mut vm.heapStarts.pushBack(startIdx);
+            mut vm.heapCounts.pushBack(2);
+            mut vm.heapCaps.pushBack(2);
+            mut vm.stack.pushBack(LvmVal { kind = .Record, intVal = 0, floatVal = 0.0, boolVal = false, strVal = "(Int, Bool)", objId = objId });
+            vm.pc += 1;
+        }
+        .SimdOp {
+            nArgs := op.intArg;
+            mut argsRev: List<LvmVal> = [];
+            var ai := 0;
+            loop ai < nArgs {
+                mut argsRev.pushBack(popStack(mut vm));
+                ai += 1;
+            }
+            mut args: List<LvmVal> = [];
+            var fi := nArgs - 1;
+            loop fi >= 0 {
+                mut args.pushBack(argsRev[fi]);
+                fi = fi - 1;
+            }
+            nm := op.strArg;
+            if nm == "simdSplatF32" and args.length() >= 1 {
+                fv := valFloat(asNumFloat(args[0]));
+                vec := lvmListNew(mut vm);
+                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, fv); k += 1; }
+                mut vm.stack.pushBack(vec);
+            } else if (nm == "simdSplatI32" or nm == "simdSplat") and args.length() >= 1 {
+                iv := valInt(asNumInt(args[0]));
+                vec := lvmListNew(mut vm);
+                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, iv); k += 1; }
+                mut vm.stack.pushBack(vec);
+            } else if nm == "simdMakeF32x4" and args.length() >= 4 {
+                vec := lvmListNew(mut vm);
+                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, valFloat(asNumFloat(args[k]))); k += 1; }
+                mut vm.stack.pushBack(vec);
+            } else if nm == "simdMakeI32x4" and args.length() >= 4 {
+                vec := lvmListNew(mut vm);
+                var k := 0; loop k < 4 { lvmListPush(mut vm, vec.objId, valInt(asNumInt(args[k]))); k += 1; }
+                mut vm.stack.pushBack(vec);
+            } else if nm == "simdFmaF32x4" and args.length() >= 3 {
+                id0 := args[0].objId; id1 := args[1].objId; id2 := args[2].objId;
+                vec := lvmListNew(mut vm);
+                var k := 0;
+                loop k < 4 {
+                    f0 := if id0 >= 0 and id0 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id0] + k]) } else { 0.0 };
+                    f1 := if id1 >= 0 and id1 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id1] + k]) } else { 0.0 };
+                    f2 := if id2 >= 0 and id2 < vm.heapStarts.length() { asNumFloat(vm.heapFields[vm.heapStarts[id2] + k]) } else { 0.0 };
+                    lvmListPush(mut vm, vec.objId, valFloat(f0 * f1 + f2));
+                    k += 1;
+                }
+                mut vm.stack.pushBack(vec);
+            } else if nm == "simdMulI32" and args.length() >= 2 {
+                id0 := args[0].objId; id1 := args[1].objId;
+                vec := lvmListNew(mut vm);
+                var k := 0;
+                loop k < 4 {
+                    i0 := if id0 >= 0 and id0 < vm.heapStarts.length() { asNumInt(vm.heapFields[vm.heapStarts[id0] + k]) } else { 0 };
+                    i1 := if id1 >= 0 and id1 < vm.heapStarts.length() { asNumInt(vm.heapFields[vm.heapStarts[id1] + k]) } else { 0 };
+                    lvmListPush(mut vm, vec.objId, valInt(i0 * i1));
+                    k += 1;
+                }
+                mut vm.stack.pushBack(vec);
+            } else if nm == "simdExtractF32" and args.length() >= 2 {
+                id0 := args[0].objId;
+                lane := asNumInt(args[1]) % 4;
+                r := if id0 >= 0 and id0 < vm.heapStarts.length() and lane >= 0 { vm.heapFields[vm.heapStarts[id0] + lane] } else { valFloat(0.0) };
+                mut vm.stack.pushBack(valFloat(asNumFloat(r)));
+            } else if (nm == "simdExtractI32" or nm == "simdExtractLane") and args.length() >= 2 {
+                id0 := args[0].objId;
+                lane := asNumInt(args[1]) % 4;
+                r := if id0 >= 0 and id0 < vm.heapStarts.length() and lane >= 0 { vm.heapFields[vm.heapStarts[id0] + lane] } else { valInt(0) };
+                mut vm.stack.pushBack(valInt(asNumInt(r)));
+            } else {
+                mut vm.stack.pushBack(valUnit());
+            }
+            vm.pc += 1;
+        }
+        .Return {
+            retVal := if op.intArg == 1 { popStack(mut vm) } else { valUnit() };
+            if vm.frames.length() == 0 {
+                mut vm.stack.pushBack(retVal);
+                vm.halted = true;
+                return false;
+            }
+            fr := mut vm.frames.popBack();
+            loop vm.locals.length() > fr.baseSlot {
+                _p := mut vm.locals.popBack();
+            }
+            mut vm.stack.pushBack(retVal);
+            if fr.returnPc < 0 {
+                vm.halted = true;
+                return false;
+            }
+            vm.pc = fr.returnPc;
+        }
+    };
+    true
+};
+
+/** Executes `prog` from `entryFn(args)` respecting optional `gasLimit` (`0` = unlimited) and debugger `breakpoints`. */
+pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, breakpoints: Set<Int>): LvmRunResult {
+    var mut vm := initLvmState(prog, entryFn, args);
+    if vm.halted {
+        return LvmRunResult {
+            ok = vm.error == "", error = vm.error, value = valUnit(), stdout = "",
+            stepsExecuted = vm.steps, outOfGas = false, hitBreakpoint = false, pausedPc = vm.pc
+        };
+    }
+
+    var hitBp := false;
+    var outGas := false;
+    loop not vm.halted {
+        if breakpoints.has(vm.pc) {
+            hitBp = true;
+            break;
+        }
+        if gasLimit > 0 and vm.steps >= gasLimit {
+            outGas = true;
+            break;
+        }
+        _cont := stepLvm(mut vm, prog);
+    }
+
+    resVal := if vm.stack.length() > 0 { vm.stack[vm.stack.length() - 1] } else { valUnit() };
+    okNow := vm.error == "" and not hitBp and not outGas;
+    LvmRunResult {
+        ok = okNow,
+        error = vm.error,
+        value = resVal,
+        stdout = vm.stdoutChunks.join(""),
+        stepsExecuted = vm.steps,
+        outOfGas = outGas,
+        hitBreakpoint = hitBp,
+        pausedPc = vm.pc
+    }
+};
+
+
+/** Marks the current heap watermarks as persistent so `resetLvmFrame` preserves global state while reclaiming per-frame scratch. */
+pub snapshotPersistentHeap := fn(vm: mut LvmState): Unit {
+    vm.persistentHeapMark = vm.heapFields.length();
+    vm.persistentObjMark = vm.heapStarts.length();
+};
+
+/** Reclaims per-frame transient stack/locals/frames/stdout/scratch-heap while preserving persistent `vm.globals`. */
+pub resetLvmFrame := fn(vm: mut LvmState): Unit {
+    loop vm.stack.length() > 0 { _p := mut vm.stack.popBack(); }
+    loop vm.locals.length() > 0 { _p := mut vm.locals.popBack(); }
+    loop vm.frames.length() > 0 { _p := mut vm.frames.popBack(); }
+    loop vm.stdoutChunks.length() > 0 { _p := mut vm.stdoutChunks.popBack(); }
+    loop vm.pendingHostArgs.length() > 0 { _p := mut vm.pendingHostArgs.popBack(); }
+    loop vm.heapFields.length() > vm.persistentHeapMark { _p := mut vm.heapFields.popBack(); }
+    loop vm.heapStarts.length() > vm.persistentObjMark { _p := mut vm.heapStarts.popBack(); }
+    loop vm.heapCounts.length() > vm.persistentObjMark { _p := mut vm.heapCounts.popBack(); }
+    loop vm.heapCaps.length() > vm.persistentObjMark { _p := mut vm.heapCaps.popBack(); }
+    vm.panicking = false;
+    vm.halted = false;
+    vm.awaitingHost = false;
+    vm.pendingHostName = "";
+    vm.error = "";
+    vm.steps = 0;
+};
+
+/** Prepares an existing `LvmState` to invoke `entryFn(args)` while preserving `vm.globals` across frames. */
+pub prepareLvmCall := fn(vm: mut LvmState, prog: LvmProgram, entryFn: String, args: List<LvmVal>): Bool {
+    resetLvmFrame(mut vm);
+    if not prog.ok {
+        vm.halted = true;
+        vm.error = prog.error;
+        return false;
+    }
+    if not prog.fnIdxByName.has(entryFn) {
+        vm.halted = true;
+        vm.error = "unknown LVM entry function: " + entryFn;
+        return false;
+    }
+    fnId := prog.fnIdxByName[entryFn];
+    fnMeta := prog.fns[fnId];
+    var li := 0;
+    loop li < fnMeta.localCount {
+        if li < args.length() {
+            mut vm.locals.pushBack(args[li]);
+        } else {
+            mut vm.locals.pushBack(valUnit());
+        }
+        li += 1;
+    }
+    mut vm.frames.pushBack(LvmFrame { fnId = fnId, baseSlot = 0, localCount = fnMeta.localCount, returnPc = -1 });
+    vm.pc = fnMeta.entryPc;
+    true
+};
+
+/** Resumes a VM paused with `vm.awaitingHost == true` by pushing the host callback return value and advancing `pc`. */
+pub resumeLvmHost := fn(vm: mut LvmState, hostResult: LvmVal): Unit {
+    if not vm.awaitingHost { return; }
+    vm.awaitingHost = false;
+    vm.pendingHostName = "";
+    loop vm.pendingHostArgs.length() > 0 { _p := mut vm.pendingHostArgs.popBack(); }
+    mut vm.stack.pushBack(hostResult);
+    vm.pc += 1;
+};
+
+/** Advances one instruction; if the next call targets a hook registered in `hostTable`, pauses with `vm.awaitingHost = true`. */
+pub stepLvmWithHosts := fn(vm: mut LvmState, prog: LvmProgram, hostTable: LvmHostTable): Bool {
+    if vm.halted or vm.awaitingHost { return false; }
+    if vm.pc >= 0 and vm.pc < prog.ops.length() {
+        op := prog.ops[vm.pc];
+        if op.kind == .Call {
+            var fnIdx := op.intArg2;
+            if fnIdx < 0 and prog.fnIdxByName.has(op.strArg) {
+                fnIdx = prog.fnIdxByName[op.strArg];
+            }
+            if fnIdx < 0 and prog.externNameByFnName.has(op.strArg) {
+                extName := prog.externNameByFnName[op.strArg];
+                if lookupHostId(hostTable, extName) >= 0 or lookupHostId(hostTable, op.strArg) >= 0 {
+                    hookKey := if lookupHostId(hostTable, extName) >= 0 { extName } else { op.strArg };
+                    nArgs := op.intArg;
+                    mut argsRev: List<LvmVal> = [];
+                    var ai := 0;
+                    loop ai < nArgs {
+                        mut argsRev.pushBack(popStack(mut vm));
+                        ai += 1;
+                    }
+                    mut fwdArgs: List<LvmVal> = [];
+                    var fi := nArgs - 1;
+                    loop fi >= 0 {
+                        mut fwdArgs.pushBack(argsRev[fi]);
+                        fi = fi - 1;
+                    }
+                    vm.awaitingHost = true;
+                    vm.pendingHostName = hookKey;
+                    vm.pendingHostArgs = fwdArgs;
+                    vm.steps += 1;
+                    return false;
+                }
+            }
+        }
+    }
+    stepLvm(mut vm, prog)
+};

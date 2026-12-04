@@ -1,0 +1,238 @@
+/* LiteVM runtime value, opcode, program, frame, state, and host-table types (`lib/lite/vm/lvm-types.lt`).
+   Zero compiler dependencies: imports only core primitive & collection types. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+/** Typed LVM arena/slot/PC IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
+pub LvmPc := alias Int;
+pub LvmSlot := alias Int;
+pub LvmFnId := alias Int;
+pub LvmObjId := alias Int;
+pub GasBudget := alias Int;
+
+pub NO_LVM_PC: LvmPc = -1;
+pub NO_LVM_FN_ID: LvmFnId = -1;
+pub NO_LVM_OBJ_ID: LvmObjId = -1;
+
+/** Runtime value tag inside the LVM bytecode machine. */
+pub LvmValKind := enum {
+    Unit;
+    Bool;
+    Int;
+    Float;
+    String;
+    Record;
+    Enum;
+};
+
+/** Runtime value stored in LVM operand stack, locals, and record fields. */
+pub LvmVal := record {
+    kind: LvmValKind;
+    intVal: Int;
+    floatVal: Float;
+    boolVal: Bool;
+    strVal: String;
+    objId: LvmObjId;
+};
+
+pub valUnit := fn(): LvmVal {
+    LvmVal { kind = .Unit, intVal = 0, floatVal = 0.0, boolVal = false, strVal = "", objId = -1 }
+};
+
+pub valBool := fn(b: Bool): LvmVal {
+    LvmVal { kind = .Bool, intVal = if b { 1 } else { 0 }, floatVal = 0.0, boolVal = b, strVal = "", objId = -1 }
+};
+
+pub valInt := fn(v: Int): LvmVal {
+    LvmVal { kind = .Int, intVal = v, floatVal = 0.0, boolVal = false, strVal = "", objId = -1 }
+};
+
+pub valFloat := fn(f: Float): LvmVal {
+    LvmVal { kind = .Float, intVal = 0, floatVal = f, boolVal = false, strVal = "", objId = -1 }
+};
+
+pub valString := fn(s: String): LvmVal {
+    LvmVal { kind = .String, intVal = 0, floatVal = 0.0, boolVal = false, strVal = s, objId = -1 }
+};
+
+pub valEnum := fn(tag: Int): LvmVal {
+    LvmVal { kind = .Enum, intVal = tag, floatVal = 0.0, boolVal = false, strVal = "", objId = -1 }
+};
+
+/** Flattened LVM bytecode opcode. */
+pub LvmOpKind := enum {
+    PushInt;
+    PushFloat;
+    PushBool;
+    PushStr;
+    PushUnit;
+    PushEnum;
+    LoadLocal;
+    StoreLocal;
+    LoadGlobal;
+    StoreGlobal;
+    Add;
+    Sub;
+    Mul;
+    Div;
+    Rem;
+    Neg;
+    Not;
+    Eq;
+    Ne;
+    Lt;
+    Le;
+    Gt;
+    Ge;
+    And;
+    Or;
+    Jump;
+    JumpIfFalse;
+    Call;
+    Return;
+    AllocRecord;
+    GetField;
+    SetField;
+    Pop;
+    Panic;
+    ClearPanic;
+    JumpIfPanic;
+    MakeClosure;
+    CallIndirect;
+    CastToFloat;
+    CastToInt;
+    CastToBool;
+    BitAnd;
+    BitOr;
+    BitXor;
+    BitNot;
+    Shl;
+    ShrS;
+    ShrU;
+    DivU;
+    RemU;
+    LtU;
+    OverflowOp;
+    SimdOp;
+    Nop;
+    Halt;
+};
+
+/** One bytecode instruction in `LvmProgram.ops`. */
+pub LvmOp := record {
+    kind: LvmOpKind;
+    intArg: Int;
+    intArg2: Int;
+    floatArg: Float;
+    boolArg: Bool;
+    strArg: String;
+};
+
+/** Compiled function metadata inside an `LvmProgram`. */
+pub LvmFnMeta := record {
+    name: String;
+    entryPc: LvmPc;
+    paramCount: Int;
+    localCount: Int;
+    retIsVoid: Bool;
+};
+
+/** Flattened LVM bytecode program compiled from LMIR. */
+pub LvmProgram := record {
+    ok: Bool;
+    error: String;
+    ops: List<LvmOp>;
+    fns: List<LvmFnMeta>;
+    fnIdxByName: Map<String, LvmFnId>;
+    externNameByFnName: Map<String, String>;
+    recordFieldCounts: List<Int>;
+    fieldIdxByKey: Map<String, Int>;
+    globalNames: List<String>;
+    globalIdxByName: Map<String, Int>;
+    globalInits: List<LvmVal>;
+};
+
+/** Call stack activation frame inside `LvmState`. */
+pub LvmFrame := record {
+    fnId: LvmFnId;
+    baseSlot: LvmSlot;
+    localCount: Int;
+    returnPc: LvmPc;
+};
+
+/** Mutable execution state for step-by-step debugging and bytecode execution. */
+pub LvmState := record {
+    pc: LvmPc;
+    stack: List<LvmVal>;
+    locals: List<LvmVal>;
+    globals: List<LvmVal>;
+    frames: List<LvmFrame>;
+    heapFields: List<LvmVal>;
+    heapStarts: List<Int>;
+    heapCounts: List<Int>;
+    heapCaps: List<Int>;
+    stdoutChunks: List<String>;
+    lastStrText: String;
+    lastStrErr: String;
+    panicking: Bool;
+    halted: Bool;
+    steps: Int;
+    error: String;
+    awaitingHost: Bool;
+    pendingHostName: String;
+    pendingHostArgs: List<LvmVal>;
+    persistentHeapMark: Int;
+    persistentObjMark: Int;
+};
+
+/** Named host-callback registry for embedded LiteVM execution (C11, WASM, or Lite hosts). */
+pub LvmHostTable := record {
+    idxByName: Map<String, Int>;
+    names: List<String>;
+};
+
+pub newHostTable := fn(): LvmHostTable {
+    emptyMap: Map<String, Int> = [];
+    emptyNames: List<String> = [];
+    LvmHostTable { idxByName = emptyMap, names = emptyNames }
+};
+
+/** Registers a named host hook in `tbl` and returns its stable integer callback ID. */
+pub registerHostName := fn(tbl: mut LvmHostTable, name: String): Int {
+    hit := tbl.idxByName.get(name);
+    if hit.found { return hit.value; }
+    id := tbl.names.length();
+    mut tbl.names.pushBack(name);
+    mut tbl.idxByName.set(name, id);
+    id
+};
+
+/** Looks up a registered host callback ID by name (`-1` when absent). */
+pub lookupHostId := fn(tbl: LvmHostTable, name: String): Int {
+    hit := tbl.idxByName.get(name);
+    if hit.found { hit.value } else { -1 }
+};
+
+/** Summary result returned by `runLvm` / `evalLmir`. */
+pub LvmRunResult := record {
+    ok: Bool;
+    error: String;
+    value: LvmVal;
+    stdout: String;
+    stepsExecuted: Int;
+    outOfGas: Bool;
+    hitBreakpoint: Bool;
+    pausedPc: LvmPc;
+};
+
+pub makeOp := fn(kind: LvmOpKind): LvmOp {
+    LvmOp { kind = kind, intArg = 0, intArg2 = 0, floatArg = 0.0, boolArg = false, strArg = "" }
+};
+

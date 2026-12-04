@@ -1,0 +1,570 @@
+/* Portable LTBC v1 binary wire codec and human-readable disassembler (`lib/lite/vm/lvm-codec.lt`).
+   Zero compiler dependencies: imports only `core/text-builder`, `lite/vm/bin-codec`, and `lite/vm/lvm-types`. */
+
+tb := import "core/text-builder";
+bin := import "./bin-codec";
+{
+    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget,
+    LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
+    LvmOpKind, LvmOp, LvmFnMeta, LvmProgram
+} := import "./lvm-types";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+/** Formats flattened `LvmProgram` instructions deterministically with `pc` offsets. */
+pub dumpLvm := fn(prog: LvmProgram): String {
+    if not prog.ok { return "LVM_ERROR: " + prog.error + "\n"; }
+    mut b: tb.TextBuilder;
+    loop prog.fns as f {
+        mut b.append("fn ");
+        mut b.append(f.name);
+        mut b.append(" pc=");
+        mut b.append(f.entryPc.toText());
+        mut b.append(" params=");
+        mut b.append(f.paramCount.toText());
+        mut b.append(" locals=");
+        mut b.append(f.localCount.toText());
+        mut b.append("\n");
+    }
+    var pc := 0;
+    loop pc < prog.ops.length() {
+        op := prog.ops[pc];
+        mut b.append("  ");
+        mut b.append(pc.toText());
+        mut b.append(": ");
+        mut b.append(op.kind.name);
+        if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .Call or op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
+            mut b.append(" ");
+            mut b.append(op.intArg.toText());
+        }
+        if op.strArg =!= "" {
+            mut b.append(" \"");
+            mut b.append(op.strArg);
+            mut b.append("\"");
+        }
+        mut b.append("\n");
+        pc += 1;
+    }
+    b.build()
+};
+
+/** Serializes `prog` into legacy text disassembly format (`LTBC_V1` header + `dumpLvm`). */
+pub serializeLvm := fn(prog: LvmProgram): String {
+    "LTBC_V1\n" + dumpLvm(prog)
+};
+
+/* =========================================================================
+   Portable Binary LTBC v1 Wire Codec (`encodeLvmBinary` / `decodeLvmBinary`)
+   ========================================================================= */
+
+pub LTBC_MAGIC_0 := 76;  /* 'L' */
+pub LTBC_MAGIC_1 := 84;  /* 'T' */
+pub LTBC_MAGIC_2 := 66;  /* 'B' */
+pub LTBC_MAGIC_3 := 67;  /* 'C' */
+pub LTBC_VERSION := 1;
+
+OP_MASK_INT1 := 1;
+OP_MASK_INT2 := 2;
+OP_MASK_FLOAT := 4;
+OP_MASK_BOOL := 8;
+OP_MASK_STR := 16;
+
+valKindToTag := fn(k: LvmValKind): Int {
+    match k {
+        .Unit { 0 }
+        .Bool { 1 }
+        .Int { 2 }
+        .Float { 3 }
+        .String { 4 }
+        .Record { 5 }
+        .Enum { 6 }
+    }
+};
+
+TagValKind := record {
+    ok: Bool;
+    kind: LvmValKind;
+};
+
+TagOpKind := record {
+    ok: Bool;
+    kind: LvmOpKind;
+};
+
+tagToValKind := fn(tag: Int): TagValKind {
+    if tag == 0 { return TagValKind { ok = true, kind = .Unit }; }
+    if tag == 1 { return TagValKind { ok = true, kind = .Bool }; }
+    if tag == 2 { return TagValKind { ok = true, kind = .Int }; }
+    if tag == 3 { return TagValKind { ok = true, kind = .Float }; }
+    if tag == 4 { return TagValKind { ok = true, kind = .String }; }
+    if tag == 5 { return TagValKind { ok = true, kind = .Record }; }
+    if tag == 6 { return TagValKind { ok = true, kind = .Enum }; }
+    TagValKind { ok = false, kind = .Unit }
+};
+
+opKindToTag := fn(k: LvmOpKind): Int {
+    match k {
+        .PushInt { 0 }
+        .PushFloat { 1 }
+        .PushBool { 2 }
+        .PushStr { 3 }
+        .PushUnit { 4 }
+        .PushEnum { 5 }
+        .LoadLocal { 6 }
+        .StoreLocal { 7 }
+        .LoadGlobal { 8 }
+        .StoreGlobal { 9 }
+        .Add { 10 }
+        .Sub { 11 }
+        .Mul { 12 }
+        .Div { 13 }
+        .Rem { 14 }
+        .Neg { 15 }
+        .Not { 16 }
+        .Eq { 17 }
+        .Ne { 18 }
+        .Lt { 19 }
+        .Le { 20 }
+        .Gt { 21 }
+        .Ge { 22 }
+        .And { 23 }
+        .Or { 24 }
+        .Jump { 25 }
+        .JumpIfFalse { 26 }
+        .Call { 27 }
+        .Return { 28 }
+        .AllocRecord { 29 }
+        .GetField { 30 }
+        .SetField { 31 }
+        .Pop { 32 }
+        .Panic { 33 }
+        .ClearPanic { 34 }
+        .JumpIfPanic { 35 }
+        .MakeClosure { 36 }
+        .CallIndirect { 37 }
+        .CastToFloat { 38 }
+        .CastToInt { 39 }
+        .CastToBool { 40 }
+        .BitAnd { 41 }
+        .BitOr { 42 }
+        .BitXor { 43 }
+        .BitNot { 44 }
+        .Shl { 45 }
+        .ShrS { 46 }
+        .ShrU { 47 }
+        .DivU { 48 }
+        .RemU { 49 }
+        .LtU { 50 }
+        .OverflowOp { 51 }
+        .SimdOp { 52 }
+        .Nop { 53 }
+        .Halt { 54 }
+    }
+};
+
+tagToOpKind := fn(tag: Int): TagOpKind {
+    if tag == 0 { return TagOpKind { ok = true, kind = .PushInt }; }
+    if tag == 1 { return TagOpKind { ok = true, kind = .PushFloat }; }
+    if tag == 2 { return TagOpKind { ok = true, kind = .PushBool }; }
+    if tag == 3 { return TagOpKind { ok = true, kind = .PushStr }; }
+    if tag == 4 { return TagOpKind { ok = true, kind = .PushUnit }; }
+    if tag == 5 { return TagOpKind { ok = true, kind = .PushEnum }; }
+    if tag == 6 { return TagOpKind { ok = true, kind = .LoadLocal }; }
+    if tag == 7 { return TagOpKind { ok = true, kind = .StoreLocal }; }
+    if tag == 8 { return TagOpKind { ok = true, kind = .LoadGlobal }; }
+    if tag == 9 { return TagOpKind { ok = true, kind = .StoreGlobal }; }
+    if tag == 10 { return TagOpKind { ok = true, kind = .Add }; }
+    if tag == 11 { return TagOpKind { ok = true, kind = .Sub }; }
+    if tag == 12 { return TagOpKind { ok = true, kind = .Mul }; }
+    if tag == 13 { return TagOpKind { ok = true, kind = .Div }; }
+    if tag == 14 { return TagOpKind { ok = true, kind = .Rem }; }
+    if tag == 15 { return TagOpKind { ok = true, kind = .Neg }; }
+    if tag == 16 { return TagOpKind { ok = true, kind = .Not }; }
+    if tag == 17 { return TagOpKind { ok = true, kind = .Eq }; }
+    if tag == 18 { return TagOpKind { ok = true, kind = .Ne }; }
+    if tag == 19 { return TagOpKind { ok = true, kind = .Lt }; }
+    if tag == 20 { return TagOpKind { ok = true, kind = .Le }; }
+    if tag == 21 { return TagOpKind { ok = true, kind = .Gt }; }
+    if tag == 22 { return TagOpKind { ok = true, kind = .Ge }; }
+    if tag == 23 { return TagOpKind { ok = true, kind = .And }; }
+    if tag == 24 { return TagOpKind { ok = true, kind = .Or }; }
+    if tag == 25 { return TagOpKind { ok = true, kind = .Jump }; }
+    if tag == 26 { return TagOpKind { ok = true, kind = .JumpIfFalse }; }
+    if tag == 27 { return TagOpKind { ok = true, kind = .Call }; }
+    if tag == 28 { return TagOpKind { ok = true, kind = .Return }; }
+    if tag == 29 { return TagOpKind { ok = true, kind = .AllocRecord }; }
+    if tag == 30 { return TagOpKind { ok = true, kind = .GetField }; }
+    if tag == 31 { return TagOpKind { ok = true, kind = .SetField }; }
+    if tag == 32 { return TagOpKind { ok = true, kind = .Pop }; }
+    if tag == 33 { return TagOpKind { ok = true, kind = .Panic }; }
+    if tag == 34 { return TagOpKind { ok = true, kind = .ClearPanic }; }
+    if tag == 35 { return TagOpKind { ok = true, kind = .JumpIfPanic }; }
+    if tag == 36 { return TagOpKind { ok = true, kind = .MakeClosure }; }
+    if tag == 37 { return TagOpKind { ok = true, kind = .CallIndirect }; }
+    if tag == 38 { return TagOpKind { ok = true, kind = .CastToFloat }; }
+    if tag == 39 { return TagOpKind { ok = true, kind = .CastToInt }; }
+    if tag == 40 { return TagOpKind { ok = true, kind = .CastToBool }; }
+    if tag == 41 { return TagOpKind { ok = true, kind = .BitAnd }; }
+    if tag == 42 { return TagOpKind { ok = true, kind = .BitOr }; }
+    if tag == 43 { return TagOpKind { ok = true, kind = .BitXor }; }
+    if tag == 44 { return TagOpKind { ok = true, kind = .BitNot }; }
+    if tag == 45 { return TagOpKind { ok = true, kind = .Shl }; }
+    if tag == 46 { return TagOpKind { ok = true, kind = .ShrS }; }
+    if tag == 47 { return TagOpKind { ok = true, kind = .ShrU }; }
+    if tag == 48 { return TagOpKind { ok = true, kind = .DivU }; }
+    if tag == 49 { return TagOpKind { ok = true, kind = .RemU }; }
+    if tag == 50 { return TagOpKind { ok = true, kind = .LtU }; }
+    if tag == 51 { return TagOpKind { ok = true, kind = .OverflowOp }; }
+    if tag == 52 { return TagOpKind { ok = true, kind = .SimdOp }; }
+    if tag == 53 { return TagOpKind { ok = true, kind = .Nop }; }
+    if tag == 54 { return TagOpKind { ok = true, kind = .Halt }; }
+    TagOpKind { ok = false, kind = .Nop }
+};
+
+emptyBadProgram := fn(err: String): LvmProgram {
+    emptyOps: List<LvmOp> = [];
+    emptyFns: List<LvmFnMeta> = [];
+    emptyFnMap: Map<String, LvmFnId> = [];
+    emptyExtMap: Map<String, String> = [];
+    emptyRecCounts: List<Int> = [];
+    emptyFieldMap: Map<String, Int> = [];
+    emptyGlobalNames: List<String> = [];
+    emptyGlobalMap: Map<String, Int> = [];
+    emptyGlobalInits: List<LvmVal> = [];
+    LvmProgram {
+        ok = false, error = err, ops = emptyOps, fns = emptyFns, fnIdxByName = emptyFnMap,
+        externNameByFnName = emptyExtMap, recordFieldCounts = emptyRecCounts, fieldIdxByKey = emptyFieldMap,
+        globalNames = emptyGlobalNames, globalIdxByName = emptyGlobalMap, globalInits = emptyGlobalInits
+    }
+};
+
+/** Returns the deduplicated, lexicographically sorted list of host extern hook names required by `prog`. */
+pub lvmRequiredExterns := fn(prog: LvmProgram): List<String> {
+    mut seen: Set<String> = [];
+    mut raw: List<String> = [];
+    extKeys := bin.sortStrings(prog.externNameByFnName.keys());
+    loop extKeys as k {
+        v := prog.externNameByFnName.get(k);
+        if v.found and v.value =!= "" and not seen.has(v.value) {
+            mut seen.add(v.value);
+            mut raw.pushBack(v.value);
+        }
+    }
+    bin.sortStrings(raw)
+};
+
+/** Encodes `prog` into the compact, endian-independent binary `LTBC` v1 wire format. */
+pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
+    if not prog.ok {
+        empty: List<Int> = [];
+        return empty;
+    }
+
+    var mut strPool := bin.newStringPool();
+    var mut fltPool := bin.newFloatPool();
+
+    /* Deterministic sorted key lists for maps */
+    fieldKeys := bin.sortStrings(prog.fieldIdxByKey.keys());
+    externKeys := bin.sortStrings(prog.externNameByFnName.keys());
+
+    /* Pre-intern all strings and floats in canonical order so pools precede body */
+    loop fieldKeys as fk {
+        _s := bin.internString(mut strPool, fk);
+    }
+    var gi := 0;
+    loop gi < prog.globalNames.length() {
+        _sn := bin.internString(mut strPool, prog.globalNames[gi]);
+        if gi < prog.globalInits.length() {
+            gv := prog.globalInits[gi];
+            if gv.kind == .String or gv.kind == .Record {
+                _sv := bin.internString(mut strPool, gv.strVal);
+            } else if gv.kind == .Float {
+                _fv := bin.internFloat(mut fltPool, gv.floatVal);
+            }
+        }
+        gi += 1;
+    }
+    loop prog.fns as f {
+        _fn := bin.internString(mut strPool, f.name);
+    }
+    loop externKeys as ek {
+        _ek := bin.internString(mut strPool, ek);
+        ev := prog.externNameByFnName.get(ek);
+        if ev.found {
+            _ev := bin.internString(mut strPool, ev.value);
+        }
+    }
+    loop prog.ops as op {
+        if op.kind == .PushFloat or op.floatArg =!= 0.0 {
+            _of := bin.internFloat(mut fltPool, op.floatArg);
+        }
+        if op.strArg =!= "" {
+            _os := bin.internString(mut strPool, op.strArg);
+        }
+    }
+
+    var mut body := bin.newWriter();
+
+    /* Section 1: String Pool */
+    bin.writeStringPool(mut body, strPool);
+
+    /* Section 2: Float64 Pool */
+    bin.writeFloatPool(mut body, fltPool);
+
+    /* Section 3: Record field counts & field key map */
+    bin.writeUvarint(mut body, prog.recordFieldCounts.length());
+    loop prog.recordFieldCounts as rc {
+        bin.writeUvarint(mut body, rc);
+    }
+    bin.writeUvarint(mut body, fieldKeys.length());
+    loop fieldKeys as fk {
+        bin.writeUvarint(mut body, bin.internString(mut strPool, fk));
+        fv := prog.fieldIdxByKey.get(fk);
+        bin.writeUvarint(mut body, if fv.found { fv.value } else { 0 });
+    }
+
+    /* Section 4: Globals & initializers */
+    gCount := prog.globalNames.length();
+    bin.writeUvarint(mut body, gCount);
+    var gj := 0;
+    loop gj < gCount {
+        bin.writeUvarint(mut body, bin.internString(mut strPool, prog.globalNames[gj]));
+        gv := if gj < prog.globalInits.length() { prog.globalInits[gj] } else { valUnit() };
+        bin.writeByte(mut body, valKindToTag(gv.kind));
+        match gv.kind {
+            .Unit { }
+            .Bool { bin.writeBool(mut body, gv.boolVal); }
+            .Int { bin.writeSvarint(mut body, gv.intVal); }
+            .Float { bin.writeUvarint(mut body, bin.internFloat(mut fltPool, gv.floatVal)); }
+            .String { bin.writeUvarint(mut body, bin.internString(mut strPool, gv.strVal)); }
+            .Record {
+                bin.writeUvarint(mut body, bin.internString(mut strPool, gv.strVal));
+                bin.writeSvarint(mut body, gv.objId);
+            }
+            .Enum { bin.writeSvarint(mut body, gv.intVal); }
+        };
+        gj += 1;
+    }
+
+    /* Section 5: Function Table */
+    bin.writeUvarint(mut body, prog.fns.length());
+    loop prog.fns as f {
+        bin.writeUvarint(mut body, bin.internString(mut strPool, f.name));
+        bin.writeUvarint(mut body, f.entryPc);
+        bin.writeUvarint(mut body, f.paramCount);
+        bin.writeUvarint(mut body, f.localCount);
+        bin.writeByte(mut body, if f.retIsVoid { 1 } else { 0 });
+    }
+
+    /* Section 6: Host Extern Table */
+    bin.writeUvarint(mut body, externKeys.length());
+    loop externKeys as ek {
+        bin.writeUvarint(mut body, bin.internString(mut strPool, ek));
+        ev := prog.externNameByFnName.get(ek);
+        bin.writeUvarint(mut body, bin.internString(mut strPool, if ev.found { ev.value } else { "" }));
+    }
+
+    /* Section 7: Instruction Stream */
+    bin.writeUvarint(mut body, prog.ops.length());
+    loop prog.ops as op {
+        bin.writeByte(mut body, opKindToTag(op.kind));
+        hasF := op.kind == .PushFloat or op.floatArg =!= 0.0;
+        var mask := 0;
+        if op.intArg =!= 0 { mask = mask.bitOr(OP_MASK_INT1); }
+        if op.intArg2 =!= 0 { mask = mask.bitOr(OP_MASK_INT2); }
+        if hasF { mask = mask.bitOr(OP_MASK_FLOAT); }
+        if op.boolArg { mask = mask.bitOr(OP_MASK_BOOL); }
+        if op.strArg =!= "" { mask = mask.bitOr(OP_MASK_STR); }
+        bin.writeByte(mut body, mask);
+        if op.intArg =!= 0 { bin.writeSvarint(mut body, op.intArg); }
+        if op.intArg2 =!= 0 { bin.writeSvarint(mut body, op.intArg2); }
+        if hasF { bin.writeUvarint(mut body, bin.internFloat(mut fltPool, op.floatArg)); }
+        if op.strArg =!= "" { bin.writeUvarint(mut body, bin.internString(mut strPool, op.strArg)); }
+    }
+
+    bin.wrapFrame(LTBC_MAGIC_0, LTBC_MAGIC_1, LTBC_MAGIC_2, LTBC_MAGIC_3, LTBC_VERSION, 0, body.bytes)
+};
+
+/** Decodes and strictly validates a binary `LTBC` v1 byte stream into an executable `LvmProgram`. */
+pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
+    hdr := bin.unwrapFrame(bytes, LTBC_MAGIC_0, LTBC_MAGIC_1, LTBC_MAGIC_2, LTBC_MAGIC_3, LTBC_VERSION, "ltbc");
+    if not hdr.ok {
+        return emptyBadProgram(hdr.error);
+    }
+    var mut r := hdr.reader;
+
+    /* Section 1 & 2: Constant pools */
+    strPool := bin.readStringPool(mut r);
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if strPool.length() == 0 { return emptyBadProgram("ltbc: empty string pool"); }
+    fltPool := bin.readFloatPool(mut r);
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+
+    /* Section 3: Record layouts */
+    recCount := bin.readCheckedCount(mut r, "record count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut recFieldCounts: List<Int> = [];
+    var ri := 0;
+    loop ri < recCount {
+        fc := bin.readUvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        if fc < 0 { return emptyBadProgram("ltbc: negative record field count"); }
+        mut recFieldCounts.pushBack(fc);
+        ri += 1;
+    }
+    fkCount := bin.readCheckedCount(mut r, "field map count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut fieldIdxByKey: Map<String, Int> = [];
+    var fi := 0;
+    loop fi < fkCount {
+        fk := bin.readPoolString(mut r, strPool);
+        fv := bin.readUvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        mut fieldIdxByKey.set(fk, fv);
+        fi += 1;
+    }
+
+    /* Section 4: Globals */
+    gCount := bin.readCheckedCount(mut r, "global count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut globalNames: List<String> = [];
+    mut globalIdxByName: Map<String, Int> = [];
+    mut globalInits: List<LvmVal> = [];
+    var gi := 0;
+    loop gi < gCount {
+        gn := bin.readPoolString(mut r, strPool);
+        tag := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        vk := tagToValKind(tag);
+        if not vk.ok { return emptyBadProgram("ltbc: invalid global value tag " + tag.toText()); }
+        var gv := valUnit();
+        match vk.kind {
+            .Unit { gv = valUnit(); }
+            .Bool { gv = valBool(bin.readBool(mut r)); }
+            .Int { gv = valInt(bin.readSvarint(mut r)); }
+            .Float { gv = valFloat(bin.readPoolFloat(mut r, fltPool)); }
+            .String { gv = valString(bin.readPoolString(mut r, strPool)); }
+            .Record {
+                rs := bin.readPoolString(mut r, strPool);
+                oid := bin.readSvarint(mut r);
+                gv = LvmVal { kind = .Record, intVal = 0, floatVal = 0.0, boolVal = false, strVal = rs, objId = oid };
+            }
+            .Enum { gv = valEnum(bin.readSvarint(mut r)); }
+        };
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        mut globalIdxByName.set(gn, gi);
+        mut globalNames.pushBack(gn);
+        mut globalInits.pushBack(gv);
+        gi += 1;
+    }
+
+    /* Section 5: Functions */
+    fnCount := bin.readCheckedCount(mut r, "function count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut fns: List<LvmFnMeta> = [];
+    mut fnIdxByName: Map<String, LvmFnId> = [];
+    var fni := 0;
+    loop fni < fnCount {
+        fnName := bin.readPoolString(mut r, strPool);
+        entryPc := bin.readUvarint(mut r);
+        paramCount := bin.readUvarint(mut r);
+        localCount := bin.readUvarint(mut r);
+        flags := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        if paramCount < 0 or localCount < 0 {
+            return emptyBadProgram("ltbc: negative function slot count in " + fnName);
+        }
+        mut fnIdxByName.set(fnName, fni);
+        mut fns.pushBack(LvmFnMeta {
+            name = fnName,
+            entryPc = entryPc,
+            paramCount = paramCount,
+            localCount = localCount,
+            retIsVoid = flags.bitAnd(1) =!= 0
+        });
+        fni += 1;
+    }
+
+    /* Section 6: Host Extern Table */
+    extCount := bin.readCheckedCount(mut r, "extern count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut externNameByFnName: Map<String, String> = [];
+    var ei := 0;
+    loop ei < extCount {
+        efn := bin.readPoolString(mut r, strPool);
+        enm := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        mut externNameByFnName.set(efn, enm);
+        ei += 1;
+    }
+
+    /* Section 7: Instruction Stream */
+    opCount := bin.readCheckedCount(mut r, "opcode count", bytes.length());
+    if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    mut ops: List<LvmOp> = [];
+    var oi := 0;
+    loop oi < opCount {
+        opTag := bin.readByte(mut r);
+        mask := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        okKind := tagToOpKind(opTag);
+        if not okKind.ok {
+            return emptyBadProgram("ltbc: unknown opcode tag " + opTag.toText() + " at pc " + oi.toText());
+        }
+        if mask.bitAnd(31) =!= mask {
+            return emptyBadProgram("ltbc: invalid operand mask " + mask.toText() + " at pc " + oi.toText());
+        }
+        intArg := if mask.bitAnd(OP_MASK_INT1) =!= 0 { bin.readSvarint(mut r) } else { 0 };
+        intArg2 := if mask.bitAnd(OP_MASK_INT2) =!= 0 { bin.readSvarint(mut r) } else { 0 };
+        floatArg := if mask.bitAnd(OP_MASK_FLOAT) =!= 0 { bin.readPoolFloat(mut r, fltPool) } else { 0.0 };
+        boolArg := mask.bitAnd(OP_MASK_BOOL) =!= 0;
+        strArg := if mask.bitAnd(OP_MASK_STR) =!= 0 { bin.readPoolString(mut r, strPool) } else { "" };
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        mut ops.pushBack(LvmOp {
+            kind = okKind.kind,
+            intArg = intArg,
+            intArg2 = intArg2,
+            floatArg = floatArg,
+            boolArg = boolArg,
+            strArg = strArg
+        });
+        oi += 1;
+    }
+
+    if not bin.readerAtEnd(r) {
+        return emptyBadProgram("ltbc: trailing bytes at offset " + r.pos.toText());
+    }
+
+    /* Post-decode CFG integrity validation: entry PCs and jump targets */
+    var vi := 0;
+    loop vi < fns.length() {
+        f := fns[vi];
+        if f.entryPc < 0 or f.entryPc > opCount {
+            return emptyBadProgram("ltbc: function '" + f.name + "' entryPc out of range: " + f.entryPc.toText());
+        }
+        vi += 1;
+    }
+    var pi := 0;
+    loop pi < opCount {
+        op := ops[pi];
+        if op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpIfPanic {
+            if op.intArg < 0 or op.intArg > opCount {
+                return emptyBadProgram("ltbc: jump target out of range at pc " + pi.toText() + ": " + op.intArg.toText());
+            }
+        }
+        pi += 1;
+    }
+
+    LvmProgram {
+        ok = true, error = "", ops = ops, fns = fns, fnIdxByName = fnIdxByName,
+        externNameByFnName = externNameByFnName, recordFieldCounts = recFieldCounts, fieldIdxByKey = fieldIdxByKey,
+        globalNames = globalNames, globalIdxByName = globalIdxByName, globalInits = globalInits
+    }
+};
+

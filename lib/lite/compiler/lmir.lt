@@ -7,7 +7,7 @@
    - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */
 
 tb := import "core/text-builder";
-bin := import "./bin-codec";
+bin := import "lite/vm/bin-codec";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
