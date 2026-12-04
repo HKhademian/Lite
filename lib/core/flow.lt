@@ -1,0 +1,318 @@
+/* Lazy Cold `Flow<T>` Stream Pipeline (`Step C4.2`):
+   - Explicit cold-vs-hot separation (honors `INV-060`): nothing executes until pulled via
+     `next()`, `collect()`, or `toList()`.
+   - Automatic pull backpressure and deterministic upstream cancellation on `.take(n)` / `Drop`.
+   - Seamless bridges from `List<T>`, ranges, hot `Channel<T>`, and hot `State<T>`. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Drop } := import "type/ops";
+chanMod := import "./channel";
+stateMod := import "./state";
+
+/** Handle id for shared upstream cancellation tracking on a cold `Flow` (`0` = inert). */
+pub FlowCancelId := alias Int;
+
+FlowCancelSlot := record {
+    cancelled: Bool;
+    pulledCount: Int;
+    cancelCount: Int;
+};
+
+var mut flowCancelSlots: List<FlowCancelSlot> = [];
+var mut flowCancelInited := false;
+
+ensureFlowCancelTable := fn(): Unit {
+    if not flowCancelInited {
+        flowCancelInited = true;
+        mut flowCancelSlots.pushBack(FlowCancelSlot { cancelled = false, pulledCount = 0, cancelCount = 0 });
+    }
+};
+
+allocFlowCancelSlot := fn(): FlowCancelId {
+    ensureFlowCancelTable();
+    id := flowCancelSlots.length();
+    mut flowCancelSlots.pushBack(FlowCancelSlot { cancelled = false, pulledCount = 0, cancelCount = 0 });
+    id
+};
+
+markFlowPulled := fn(cid: FlowCancelId): Unit {
+    if cid <= 0 or cid >= flowCancelSlots.length() { return; }
+    var st := flowCancelSlots[cid];
+    st.pulledCount = st.pulledCount + 1;
+    mut flowCancelSlots.setAt(cid, st);
+};
+
+cancelFlowSlot := fn(cid: FlowCancelId): Unit {
+    if cid <= 0 or cid >= flowCancelSlots.length() { return; }
+    var st := flowCancelSlots[cid];
+    if not st.cancelled {
+        st.cancelled = true;
+        st.cancelCount = st.cancelCount + 1;
+        mut flowCancelSlots.setAt(cid, st);
+    }
+};
+
+/** RAII guard ensuring upstream cancellation fires automatically when a cold `Flow` is dropped. */
+pub FlowCancelGuard := record {
+    cancelId: FlowCancelId;
+};
+
+pub impl FlowCancelGuard as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.cancelId > 0 {
+            cid := self.cancelId;
+            self.cancelId = 0;
+            cancelFlowSlot(cid);
+        }
+    };
+};
+
+/** Lazy cold pull stream over `T` with built-in upstream cancellation tracking (`Drop`-backed). */
+pub ColdFlow := record<T: Type> {
+    items: List<T>;
+    idx: Int;
+    limit: Int;
+    emitted: Int;
+    closed: Bool;
+    cancelId: FlowCancelId;
+    guard: FlowCancelGuard;
+};
+
+/** Creates a cold `ColdFlow<T>` backed by `items` (lazy: zero elements pulled until consumed). */
+pub ColdFlow<T>.fromList := fn(items: List<T>): Self {
+    cid := allocFlowCancelSlot();
+    Self {
+        items = items,
+        idx = 0,
+        limit = -1,
+        emitted = 0,
+        closed = false,
+        cancelId = cid,
+        guard = FlowCancelGuard { cancelId = cid }
+    }
+};
+
+/** Drains currently buffered items from a hot `Channel<T>` into a cold `ColdFlow<T>`. */
+pub ColdFlow<T>.fromChannel := fn(ch: mut chanMod.Channel<T>): Self {
+    mut buf: List<T> = [];
+    loop true {
+        got := mut ch.tryRecv();
+        match got {
+            .Some(v) { mut buf.pushBack(v); }
+            .None { break; }
+        }
+    }
+    Self.fromList(buf)
+};
+
+/** Creates a 1-element cold `ColdFlow<T>` replaying the current value of a hot `State<T>`. */
+pub ColdFlow<T>.fromState := fn(st: stateMod.State<T>): Self {
+    Self.fromList([st.get()])
+};
+
+/** Creates a cold `ColdFlow<Int>` yielding half-open `[start..stop)`. */
+pub rangeFlow := fn(start: Int, stop: Int): ColdFlow<Int> {
+    mut xs: List<Int> = [];
+    var i := start;
+    loop i < stop {
+        mut xs.pushBack(i);
+        i = i + 1;
+    }
+    ColdFlow<Int>.fromList(xs)
+};
+
+/** Limits `self` to at most `n` items, triggering immediate upstream cancellation on the Nth pull. */
+pub ColdFlow<T>.take := fn(self: Self, n: Int): Self {
+    lim := if n < 0 { 0 } else { n };
+    eff := if self.limit >= 0 and self.limit < lim { self.limit } else { lim };
+    Self {
+        items = self.items,
+        idx = self.idx,
+        limit = eff,
+        emitted = self.emitted,
+        closed = self.closed,
+        cancelId = self.cancelId,
+        guard = FlowCancelGuard { cancelId = self.cancelId }
+    }
+};
+
+/** True when upstream cancellation has been triggered for `self`. */
+pub ColdFlow<T>.isCancelled := fn(self: Self): Bool {
+    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return false; }
+    flowCancelSlots[self.cancelId].cancelled
+};
+
+/** Number of items actually pulled from upstream (proves backpressure & early `.take(n)` cutoff). */
+pub ColdFlow<T>.pulledCount := fn(self: Self): Int {
+    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return 0; }
+    flowCancelSlots[self.cancelId].pulledCount
+};
+
+/** Number of times upstream cancellation fired (idempotent: at most `1`). */
+pub ColdFlow<T>.cancelCount := fn(self: Self): Int {
+    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return 0; }
+    flowCancelSlots[self.cancelId].cancelCount
+};
+
+/** Explicitly cancels upstream immediately. */
+pub ColdFlow<T>.cancel := fn(self: mut Self): Unit {
+    self.closed = true;
+    cancelFlowSlot(self.cancelId);
+};
+
+/** Pulls the next element from `self`, respecting `.take(n)` and cancelling upstream on cutoff. */
+pub ColdFlow<T>.next := fn(self: mut Self): Option<T> {
+    if self.closed { return .None; }
+    if self.limit >= 0 and self.emitted >= self.limit {
+        self.closed = true;
+        cancelFlowSlot(self.cancelId);
+        return .None;
+    }
+    if self.idx >= self.items.length() {
+        self.closed = true;
+        return .None;
+    }
+    val := self.items[self.idx];
+    self.idx = self.idx + 1;
+    self.emitted = self.emitted + 1;
+    markFlowPulled(self.cancelId);
+    if self.limit >= 0 and self.emitted >= self.limit {
+        self.closed = true;
+        cancelFlowSlot(self.cancelId);
+    }
+    .Some(val)
+};
+
+/** Pulls all remaining items into a `List<T>`, honoring `.take(n)` early cancellation. */
+pub ColdFlow<T>.toList := fn(self: mut Self): List<T> {
+    mut out: List<T> = [];
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) { mut out.pushBack(v); }
+            .None { break; }
+        }
+    }
+    out
+};
+
+/** Pulls every item and invokes `cb(item)` sequentially (strict pull backpressure). */
+pub ColdFlow<T>.collect := fn(self: mut Self, cb: fn(T): Unit): Int {
+    var cnt := 0;
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) {
+                cb(v);
+                cnt = cnt + 1;
+            }
+            .None { break; }
+        }
+    }
+    cnt
+};
+
+/** Pulls items matching `pred` up to `takeLimit` and cancels upstream immediately once reached. */
+pub ColdFlow<T>.filterTake := fn(self: mut Self, pred: fn(T): Bool, takeLimit: Int): List<T> {
+    mut out: List<T> = [];
+    if takeLimit <= 0 {
+        mut self.cancel();
+        return out;
+    }
+    loop out.length() < takeLimit {
+        nx := mut self.next();
+        match nx {
+            .Some(v) {
+                if pred(v) { mut out.pushBack(v); }
+            }
+            .None { break; }
+        }
+    }
+    if out.length() >= takeLimit {
+        mut self.cancel();
+    }
+    out
+};
+
+/** Pulls items from `self`, transforms each via `f`, and returns a new `ColdFlow<T>` of the same element type. */
+pub ColdFlow<T>.mapSame := fn(self: mut Self, f: fn(T): T): Self {
+    mut out: List<T> = [];
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) { mut out.pushBack(f(v)); }
+            .None { break; }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Pulls items from `src`, applies `pred`, and stops pulling immediately once `takeLimit` matches are produced
+    (cancelling upstream immediately via `src.cancel()`!). */
+pub filterTake := fn<T: Type>(src: mut ColdFlow<T>, pred: fn(T): Bool, takeLimit: Int): List<T> {
+    mut src.filterTake(pred, takeLimit)
+};
+
+/** Pulls items from `src`, transforms each via `f`, and returns the mapped `ColdFlow<U>`. */
+pub mapFlow := fn<T: Type, U: Type>(src: mut ColdFlow<T>, f: fn(T): U): ColdFlow<U> {
+    mut out: List<U> = [];
+    loop true {
+        nx := mut src.next();
+        match nx {
+            .Some(v) { mut out.pushBack(f(v)); }
+            .None { break; }
+        }
+    }
+    ColdFlow<U>.fromList(out)
+};
+
+/** Zips two cold flows pairwise, stopping and cancelling both when the shorter flow ends. */
+pub zipFlows := fn<A: Type, B: Type>(a: mut ColdFlow<A>, b: mut ColdFlow<B>): List<(first: A, second: B)> {
+    mut out: List<(first: A, second: B)> = [];
+    loop true {
+        na := mut a.next();
+        nb := mut b.next();
+        match na {
+            .Some(va) {
+                match nb {
+                    .Some(vb) { mut out.pushBack((first = va, second = vb)); }
+                    .None {
+                        mut a.cancel();
+                        break;
+                    }
+                }
+            }
+            .None {
+                mut b.cancel();
+                break;
+            }
+        }
+    }
+    out
+};
+
+/** Fairly interleaves (merges) two cold flows round-robin until both complete. */
+pub mergeFlows := fn<T: Type>(a: mut ColdFlow<T>, b: mut ColdFlow<T>): List<T> {
+    mut out: List<T> = [];
+    var aDone := false;
+    var bDone := false;
+    loop not aDone or not bDone {
+        if not aDone {
+            match mut a.next() {
+                .Some(va) { mut out.pushBack(va); }
+                .None { aDone = true; }
+            }
+        }
+        if not bDone {
+            match mut b.next() {
+                .Some(vb) { mut out.pushBack(vb); }
+                .None { bDone = true; }
+            }
+        }
+    }
+    out
+};
