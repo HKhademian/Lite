@@ -2521,21 +2521,21 @@ static lt_utf8_meta * LT_UNUSED lt_utf8_get_meta(lt_str str) {
     return slot;
 }
 
-LT_INLINE uint64_t lt_f64_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }
-LT_INLINE double lt_bits_to_f64(uint64_t u) { double v = 0.0; lt_memcpy(&v, &u, 8u); return v; }
-LT_INLINE bool lt_isnan_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) > UINT64_C(0x7FF0000000000000); }
-LT_INLINE bool lt_isinf_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) == UINT64_C(0x7FF0000000000000); }
-LT_INLINE bool lt_isfinite_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FF0000000000000)) != UINT64_C(0x7FF0000000000000); }
-LT_INLINE bool lt_signbit_f64(double x) { return (lt_f64_bits(x) >> 63) != 0u; }
-LT_INLINE double lt_fabs(double x) { return lt_bits_to_f64(lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)); }
-LT_INLINE double lt_trunc(double x) {
-    uint64_t u = lt_f64_bits(x); int32_t exp = (int32_t)((u >> 52) & 0x7FFu) - 1023;
-    if (exp < 0) { if ((u & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0u) { return x; } return lt_bits_to_f64(u & UINT64_C(0x8000000000000000)); }
+LT_INLINE uint64_t lt_math_f64_to_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }
+LT_INLINE double lt_math_bits_to_f64(uint64_t u) { double v = 0.0; lt_memcpy(&v, &u, 8u); return v; }
+LT_INLINE bool lt_math_isnan(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) > UINT64_C(0x7FF0000000000000); }
+LT_INLINE bool lt_math_isinf(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) == UINT64_C(0x7FF0000000000000); }
+LT_INLINE bool lt_math_isfinite(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FF0000000000000)) != UINT64_C(0x7FF0000000000000); }
+LT_INLINE bool lt_math_signbit(double x) { return (lt_math_f64_to_bits(x) >> 63) != 0u; }
+LT_INLINE double lt_math_fabs(double x) { return lt_math_bits_to_f64(lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)); }
+LT_INLINE double lt_math_trunc(double x) {
+    uint64_t u = lt_math_f64_to_bits(x); int32_t exp = (int32_t)((u >> 52) & 0x7FFu) - 1023;
+    if (exp < 0) { if ((u & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0u) { return x; } return lt_math_bits_to_f64(u & UINT64_C(0x8000000000000000)); }
     if (exp >= 52) { return x; }
-    return lt_bits_to_f64(u & ~(UINT64_C(0x000FFFFFFFFFFFFF) >> exp));
+    return lt_math_bits_to_f64(u & ~(UINT64_C(0x000FFFFFFFFFFFFF) >> exp));
 }
-LT_INLINE double lt_floor(double x) { double t = lt_trunc(x); return (t != x && lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t - 1.0) : t; }
-LT_INLINE double lt_ceil(double x) { double t = lt_trunc(x); return (t != x && !lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t + 1.0) : t; }
+LT_INLINE double lt_math_floor(double x) { double t = lt_math_trunc(x); return (t != x && lt_math_signbit(x) && lt_math_isfinite(x)) ? (t - 1.0) : t; }
+LT_INLINE double lt_math_ceil(double x) { double t = lt_math_trunc(x); return (t != x && !lt_math_signbit(x) && lt_math_isfinite(x)) ? (t + 1.0) : t; }
 LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {
     char rev[24]; size_t n = 0u;
     do { rev[n++] = (char)('0' + (v % UINT64_C(10))); v /= UINT64_C(10); } while (v > 0u);
@@ -2591,17 +2591,17 @@ LT_INLINE void lt_bi_shl(lt_bi *a, int shift) { if (a->n == 0 || shift <= 0) { r
 LT_INLINE void lt_bi_mul_pow5(lt_bi *a, int p) { while (p >= 13) { lt_bi_mul_u32(a, UINT32_C(1220703125), 0u); p -= 13; } if (p > 0) { uint32_t m = 1u; for (int i = 0; i < p; i += 1) { m *= 5u; } lt_bi_mul_u32(a, m, 0u); } }
 LT_INLINE int lt_bi_bitlen(const lt_bi *a) { if (a->n == 0) { return 0; } uint32_t top = a->d[a->n - 1]; int b = 0; while (top > 0u) { top >>= 1; b += 1; } return (a->n - 1) * 32 + b; }
 static size_t LT_UNUSED lt_f64_to_str(double value, char *out) {
-    if (lt_isnan_f64(value)) { lt_memcpy(out, "NaN", 4u); return 3u; }
-    if (lt_isinf_f64(value)) { if (lt_signbit_f64(value)) { lt_memcpy(out, "-Infinity", 10u); return 9u; } lt_memcpy(out, "Infinity", 9u); return 8u; }
+    if (lt_math_isnan(value)) { lt_memcpy(out, "NaN", 4u); return 3u; }
+    if (lt_math_isinf(value)) { if (lt_math_signbit(value)) { lt_memcpy(out, "-Infinity", 10u); return 9u; } lt_memcpy(out, "Infinity", 9u); return 8u; }
     if (value == 0.0) { out[0] = '0'; out[1] = '\0'; return 1u; }
-    uint64_t u = lt_f64_bits(value); bool neg = (u >> 63) != 0u;
+    uint64_t u = lt_math_f64_to_bits(value); bool neg = (u >> 63) != 0u;
     int raw_exp = (int)((u >> 52) & 0x7FFu); uint64_t frac = u & UINT64_C(0x000FFFFFFFFFFFFF);
     bool unequal = (frac == 0u && raw_exp > 1);
     uint64_t sig = raw_exp > 0 ? (frac | UINT64_C(0x0010000000000000)) : frac;
     int e2 = raw_exp > 0 ? (raw_exp - 1023 - 52) : (1 - 1023 - 52);
     int sig_bits = 0; { uint64_t t = sig; while (t > 0u) { t >>= 1; sig_bits += 1; } }
     int exp2_msb = e2 + sig_bits - 1;
-    int k = (int)lt_ceil((double)exp2_msb * 0.30102999566398119521);
+    int k = (int)lt_math_ceil((double)exp2_msb * 0.30102999566398119521);
     lt_bi r, s, mp, mm; lt_bi_set_u64(&r, sig); lt_bi_set_u64(&s, 1u); lt_bi_set_u64(&mp, 1u); lt_bi_set_u64(&mm, 1u);
     int r_sh2 = (e2 >= 0 ? e2 : 0) + 1; int s_sh2 = (e2 >= 0 ? 0 : -e2) + 1;
     int mp_sh2 = (e2 >= 0 ? e2 : 0); int mm_sh2 = mp_sh2;
@@ -2654,7 +2654,7 @@ static double LT_UNUSED lt_str_to_f64(const char *s, const char **end_out) {
     while (ndig > 0 && digs[ndig - 1] == '0') { ndig -= 1; exp10 += 1; }
     if (ndig == 0) { return neg ? -0.0 : 0.0; }
     int total_exp = exp10 + ndig - 1;
-    if (total_exp > 310) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
+    if (total_exp > 310) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
     if (total_exp < -330) { return neg ? -0.0 : 0.0; }
     if (!sticky && ndig <= 15 && exp10 >= -22 && exp10 <= 22) {
         static const double pow10_tbl[23] = { 1e0,1e1,1e2,1e3,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15,1e16,1e17,1e18,1e19,1e20,1e21,1e22 };
@@ -2676,13 +2676,13 @@ static double LT_UNUSED lt_str_to_f64(const char *s, const char **end_out) {
         lt_bi high_b = den; lt_bi_shl(&high_b, 52);
         while (lt_bi_cmp(&num, &high_b) >= 0) { lt_bi next_b = high_b; lt_bi_shl(&next_b, 1); if (lt_bi_cmp(&num, &next_b) >= 0) { e2 += 1; lt_bi_shl(&den, 1); high_b = next_b; } else { break; } }
     }
-    if (e2 + 52 > 1023) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
+    if (e2 + 52 > 1023) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
     uint64_t q = 0u; for (int bit = 52; bit >= 0; bit -= 1) { lt_bi shifted = den; lt_bi_shl(&shifted, bit); if (lt_bi_cmp(&num, &shifted) >= 0) { lt_bi_sub(&num, &shifted); q |= UINT64_C(1) << bit; } }
     lt_bi r2 = num; lt_bi_shl(&r2, 1); int cmp = lt_bi_cmp(&r2, &den);
     if (cmp > 0 || (cmp == 0 && (q & 1u) != 0u)) { q += 1u; if (q == (UINT64_C(1) << 53)) { q >>= 1; e2 += 1; } }
     int32_t b64 = (q >> 52) == 0u ? 0 : (e2 + 52 + 1023);
-    if (b64 >= 2047) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
-    return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | ((uint64_t)b64 << 52) | (q & UINT64_C(0x000FFFFFFFFFFFFF)));
+    if (b64 >= 2047) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }
+    return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | ((uint64_t)b64 << 52) | (q & UINT64_C(0x000FFFFFFFFFFFFF)));
 }
 
 typedef void (*lt_any_fn_t)(void);
@@ -57310,57 +57310,57 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingMath(lt_t_94 *lt_v_b, bool lt
             }
         }
         ((void)0);
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE uint64_t lt_f64_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }\n", 95, 95));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_bits_to_f64(uint64_t u) { double v = 0.0; lt_memcpy(&v, &u, 8u); return v; }\n", 97, 97));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_isnan_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) > UINT64_C(0x7FF0000000000000); }\n", 129, 129));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_isinf_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) == UINT64_C(0x7FF0000000000000); }\n", 130, 130));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_isfinite_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FF0000000000000)) != UINT64_C(0x7FF0000000000000); }\n", 133, 133));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_signbit_f64(double x) { return (lt_f64_bits(x) >> 63) != 0u; }\n", 81, 81));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_fabs(double x) { return lt_bits_to_f64(lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)); }\n", 109, 109));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_trunc(double x) {\n", 38, 38));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_f64_bits(x); int32_t exp = (int32_t)((u >> 52) & 0x7FFu) - 1023;\n", 85, 85));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (exp < 0) { if ((u & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0u) { return x; } return lt_bits_to_f64(u & UINT64_C(0x8000000000000000)); }\n", 138, 138));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE uint64_t lt_math_f64_to_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }\n", 103, 103));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_bits_to_f64(uint64_t u) { double v = 0.0; lt_memcpy(&v, &u, 8u); return v; }\n", 102, 102));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_math_isnan(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) > UINT64_C(0x7FF0000000000000); }\n", 138, 138));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_math_isinf(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) == UINT64_C(0x7FF0000000000000); }\n", 139, 139));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_math_isfinite(double x) { return (lt_math_f64_to_bits(x) & UINT64_C(0x7FF0000000000000)) != UINT64_C(0x7FF0000000000000); }\n", 142, 142));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE bool lt_math_signbit(double x) { return (lt_math_f64_to_bits(x) >> 63) != 0u; }\n", 90, 90));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_fabs(double x) { return lt_math_bits_to_f64(lt_math_f64_to_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)); }\n", 127, 127));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_trunc(double x) {\n", 43, 43));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_math_f64_to_bits(x); int32_t exp = (int32_t)((u >> 52) & 0x7FFu) - 1023;\n", 93, 93));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (exp < 0) { if ((u & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0u) { return x; } return lt_math_bits_to_f64(u & UINT64_C(0x8000000000000000)); }\n", 143, 143));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (exp >= 52) { return x; }\n", 33, 33));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_bits_to_f64(u & ~(UINT64_C(0x000FFFFFFFFFFFFF) >> exp));\n}\n", 73, 73));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_floor(double x) { double t = lt_trunc(x); return (t != x && lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t - 1.0) : t; }\n", 140, 140));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_ceil(double x) { double t = lt_trunc(x); return (t != x && !lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t + 1.0) : t; }\n", 140, 140));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_bits_to_f64(u & ~(UINT64_C(0x000FFFFFFFFFFFFF) >> exp));\n}\n", 78, 78));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_floor(double x) { double t = lt_math_trunc(x); return (t != x && lt_math_signbit(x) && lt_math_isfinite(x)) ? (t - 1.0) : t; }\n", 152, 152));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_ceil(double x) { double t = lt_math_trunc(x); return (t != x && !lt_math_signbit(x) && lt_math_isfinite(x)) ? (t + 1.0) : t; }\n", 152, 152));
         if ((!(lt_v_needMath))) {
             {
                 return;
             }
         }
         ((void)0);
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_round(double x) { if (!lt_isfinite_f64(x) || x == 0.0) { return x; } return lt_signbit_f64(x) ? lt_ceil(x - 0.5) : lt_floor(x + 0.5); }\n", 156, 156));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_fmod(double x, double y) { if (!lt_isfinite_f64(x) || lt_isnan_f64(y) || y == 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); } if (lt_isinf_f64(y)) { return x; } double q = lt_trunc(x / y); return x - q * y; }\n", 243, 243));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_frexp(double x, int *eptr) {\n", 49, 49));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0 || !lt_isfinite_f64(x)) { *eptr = 0; return x; }\n", 66, 66));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_f64_bits(x); int32_t e = (int32_t)((u >> 52) & 0x7FFu); int32_t bias = 1022;\n", 97, 97));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (e == 0) { x *= 0x1p54; u = lt_f64_bits(x); e = (int32_t)((u >> 52) & 0x7FFu); bias += 54; }\n", 100, 100));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_round(double x) { if (!lt_math_isfinite(x) || x == 0.0) { return x; } return lt_math_signbit(x) ? lt_math_ceil(x - 0.5) : lt_math_floor(x + 0.5); }\n", 173, 173));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_fmod(double x, double y) { if (!lt_math_isfinite(x) || lt_math_isnan(y) || y == 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); } if (lt_math_isinf(y)) { return x; } double q = lt_math_trunc(x / y); return x - q * y; }\n", 261, 261));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_frexp(double x, int *eptr) {\n", 54, 54));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0 || !lt_math_isfinite(x)) { *eptr = 0; return x; }\n", 67, 67));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_math_f64_to_bits(x); int32_t e = (int32_t)((u >> 52) & 0x7FFu); int32_t bias = 1022;\n", 105, 105));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (e == 0) { x *= 0x1p54; u = lt_math_f64_to_bits(x); e = (int32_t)((u >> 52) & 0x7FFu); bias += 54; }\n", 108, 108));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    *eptr = (int)(e - bias);\n", 29, 29));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_bits_to_f64((u & UINT64_C(0x800FFFFFFFFFFFFF)) | UINT64_C(0x3FE0000000000000));\n}\n", 96, 96));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_ldexp(double x, int n) {\n", 45, 45));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0 || !lt_isfinite_f64(x) || n == 0) { return x; }\n", 65, 65));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    while (n > 1023) { x *= lt_bits_to_f64(UINT64_C(0x7FE0000000000000)); n -= 1023; if (!lt_isfinite_f64(x)) { return x; } }\n", 126, 126));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    while (n < -1022) { x *= lt_bits_to_f64(UINT64_C(0x0010000000000000)); n += 1022; if (x == 0.0) { return x; } }\n", 116, 116));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return x * lt_bits_to_f64((uint64_t)(1023 + n) << 52);\n}\n", 61, 61));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_mul64_u128(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {\n", 83, 83));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_bits_to_f64((u & UINT64_C(0x800FFFFFFFFFFFFF)) | UINT64_C(0x3FE0000000000000));\n}\n", 101, 101));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_ldexp(double x, int n) {\n", 50, 50));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0 || !lt_math_isfinite(x) || n == 0) { return x; }\n", 66, 66));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    while (n > 1023) { x *= lt_math_bits_to_f64(UINT64_C(0x7FE0000000000000)); n -= 1023; if (!lt_math_isfinite(x)) { return x; } }\n", 132, 132));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    while (n < -1022) { x *= lt_math_bits_to_f64(UINT64_C(0x0010000000000000)); n += 1022; if (x == 0.0) { return x; } }\n", 121, 121));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return x * lt_math_bits_to_f64((uint64_t)(1023 + n) << 52);\n}\n", 66, 66));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_math_mul64_u128(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {\n", 88, 88));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t a0 = a & UINT32_C(0xFFFFFFFF), a1 = a >> 32, b0 = b & UINT32_C(0xFFFFFFFF), b1 = b >> 32;\n", 103, 103));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;\n", 73, 73));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t mid = (p00 >> 32) + (p01 & UINT32_C(0xFFFFFFFF)) + (p10 & UINT32_C(0xFFFFFFFF));\n", 94, 94));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    *lo = (p00 & UINT32_C(0xFFFFFFFF)) | (mid << 32);\n", 54, 54));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);\n}\n", 59, 59));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_unpack_f64(double x, int *sgn, int32_t *exp2, uint64_t *man) {\n", 81, 81));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_f64_bits(x); *sgn = (int)(u >> 63); int32_t e = (int32_t)((u >> 52) & 0x7FFu); uint64_t f = u & UINT64_C(0x000FFFFFFFFFFFFF);\n", 146, 146));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_math_unpack_f64(double x, int *sgn, int32_t *exp2, uint64_t *man) {\n", 86, 86));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_math_f64_to_bits(x); *sgn = (int)(u >> 63); int32_t e = (int32_t)((u >> 52) & 0x7FFu); uint64_t f = u & UINT64_C(0x000FFFFFFFFFFFFF);\n", 154, 154));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (e == 0) { if (f == 0u) { *exp2 = 0; *man = 0u; return; } e = 1 - 1023 - 52; while ((f >> 52) == 0u) { f <<= 1; e -= 1; } *exp2 = e; *man = f; }\n", 152, 152));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    else { *exp2 = e - 1023 - 52; *man = f | UINT64_C(0x0010000000000000); }\n}\n", 79, 79));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_fma(double a, double b, double c) {\n", 56, 56));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (!lt_isfinite_f64(a) || !lt_isfinite_f64(b) || !lt_isfinite_f64(c)) { return a * b + c; }\n", 97, 97));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_fma(double a, double b, double c) {\n", 61, 61));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (!lt_math_isfinite(a) || !lt_math_isfinite(b) || !lt_math_isfinite(c)) { return a * b + c; }\n", 100, 100));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (a == 0.0 || b == 0.0) { return a * b + c; }\n", 52, 52));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (c == 0.0) { return a * b; }\n", 36, 36));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int sa = 0, sb = 0, sc = 0; int32_t ea = 0, eb = 0, ec = 0; uint64_t ma = 0u, mb = 0u, mc = 0u;\n", 100, 100));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_unpack_f64(a, &sa, &ea, &ma); lt_unpack_f64(b, &sb, &eb, &mb); lt_unpack_f64(c, &sc, &ec, &mc);\n", 103, 103));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_unpack_f64(a, &sa, &ea, &ma); lt_math_unpack_f64(b, &sb, &eb, &mb); lt_math_unpack_f64(c, &sc, &ec, &mc);\n", 118, 118));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int sp = sa ^ sb; int32_t ep = ea + eb; uint64_t phi = 0u, plo = 0u;\n", 73, 73));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_mul64_u128(ma, mb, &phi, &plo);\n", 39, 39));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_mul64_u128(ma, mb, &phi, &plo);\n", 44, 44));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int p_top = (phi >> 41) != 0u ? 105 : 104;\n", 47, 47));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int32_t p_msb = ep + p_top, c_msb = ec + 52;\n", 49, 49));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int32_t base_exp = (p_msb > c_msb ? p_msb : c_msb) - 180;\n", 62, 62));
@@ -57399,9 +57399,9 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingMath(lt_t_94 *lt_v_b, bool lt
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int w = 2; w >= 0; w -= 1) { if (rw[w] != 0u) { int bit = 63; while (((rw[w] >> bit) & 1u) == 0u) { bit -= 1; } msb = w * 64 + bit; break; } }\n", 152, 152));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (msb < 0) { return 0.0; }\n", 33, 33));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int32_t res_exp = base_exp + msb;\n", 38, 38));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (res_exp > 1023) { return lt_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); }\n", 104, 104));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (res_exp > 1023) { return lt_math_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); }\n", 109, 109));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int want_lsb = msb - 52; int32_t out_exp_biased = res_exp + 1023;\n", 70, 70));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (res_exp < -1022) { want_lsb = msb - (52 - (-1022 - res_exp)); if (want_lsb > msb + 2) { return lt_bits_to_f64((uint64_t)rs << 63); } out_exp_biased = 0; }\n", 163, 163));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (res_exp < -1022) { want_lsb = msb - (52 - (-1022 - res_exp)); if (want_lsb > msb + 2) { return lt_math_bits_to_f64((uint64_t)rs << 63); } out_exp_biased = 0; }\n", 168, 168));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t sig = 0u;\n", 23, 23));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (want_lsb >= 0) { for (int bi = 0; bi < 53; bi += 1) { int pos = want_lsb + bi; if (pos < 192 && ((rw[pos / 64] >> (pos % 64)) & 1u) != 0u) { sig |= UINT64_C(1) << bi; } } }\n", 181, 181));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    else { int sh = -want_lsb; if (sh < 53) { for (int pos = 0; pos <= msb; pos += 1) { if (((rw[pos / 64] >> (pos % 64)) & 1u) != 0u) { sig |= UINT64_C(1) << (pos + sh); } } } }\n", 179, 179));
@@ -57413,83 +57413,83 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingMath(lt_t_94 *lt_v_b, bool lt
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (half && (sticky || (sig & 1u) != 0u)) {\n", 48, 48));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        sig += 1u;\n", 19, 19));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        if (out_exp_biased == 0) { if ((sig >> 52) != 0u) { out_exp_biased = 1; } }\n", 84, 84));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        else if ((sig >> 53) != 0u) { sig >>= 1; out_exp_biased += 1; if (out_exp_biased >= 2047) { return lt_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); } }\n", 180, 180));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        else if ((sig >> 53) != 0u) { sig >>= 1; out_exp_biased += 1; if (out_exp_biased >= 2047) { return lt_math_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); } }\n", 185, 185));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_SSO("    }\n", 6));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_bits_to_f64(((uint64_t)rs << 63) | ((uint64_t)out_exp_biased << 52) | (sig & UINT64_C(0x000FFFFFFFFFFFFF)));\n}\n", 125, 125));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_sqrt(double x) {\n", 37, 37));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_bits_to_f64(((uint64_t)rs << 63) | ((uint64_t)out_exp_biased << 52) | (sig & UINT64_C(0x000FFFFFFFFFFFFF)));\n}\n", 130, 130));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_sqrt(double x) {\n", 42, 42));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0) { return x; }\n", 32, 32));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isnan_f64(x) || x < 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 93, 93));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isinf_f64(x)) { return x; }\n", 39, 39));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int e = 0; double m = lt_frexp(x, &e); if ((e & 1) != 0) { m *= 2.0; e -= 1; }\n", 83, 83));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isnan(x) || x < 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 99, 99));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isinf(x)) { return x; }\n", 40, 40));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int e = 0; double m = lt_math_frexp(x, &e); if ((e & 1) != 0) { m *= 2.0; e -= 1; }\n", 88, 88));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double r = 0.5 + 0.5 * m; for (int i = 0; i < 6; i += 1) { r = 0.5 * (r + m / r); }\n", 88, 88));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double d = lt_fma(-r, r, m);\n", 33, 33));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (d != 0.0) { double step = lt_fabs(d) / (2.0 * r); uint64_t ru = lt_f64_bits(r); double up = lt_bits_to_f64(ru + 1u), dn = lt_bits_to_f64(ru - 1u); if (d > 0.0 && step > 0.5 * (up - r)) { r = up; } else if (d < 0.0 && step > 0.5 * (r - dn)) { r = dn; } }\n", 262, 262));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_ldexp(r, e / 2);\n}\n", 33, 33));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("typedef struct { double hi; double lo; } lt_dd;\n", 48, 48));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_dd lt_dd_add(lt_dd a, lt_dd b) { double s = a.hi + b.hi; if (!lt_isfinite_f64(s)) { return (lt_dd){ s, 0.0 }; } double v = s - a.hi; double lo = (a.hi - (s - v)) + (b.hi - v) + a.lo + b.lo; double hi = s + lo; return (lt_dd){ hi, (s - hi) + lo }; }\n", 262, 262));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_dd lt_dd_mul(lt_dd a, lt_dd b) { double p = a.hi * b.hi; if (!lt_isfinite_f64(p)) { return (lt_dd){ p, 0.0 }; } double e = lt_fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi; double hi = p + e; return (lt_dd){ hi, (p - hi) + e }; }\n", 245, 245));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_dd lt_dd_div(lt_dd a, lt_dd b) { double q1 = a.hi / b.hi; if (!lt_isfinite_f64(q1)) { return (lt_dd){ q1, 0.0 }; } lt_dd r = lt_dd_add(a, lt_dd_mul((lt_dd){ -q1, 0.0 }, b)); double q2 = r.hi / b.hi; r = lt_dd_add(r, lt_dd_mul((lt_dd){ -q2, 0.0 }, b)); double q3 = r.hi / b.hi; lt_dd s12 = lt_dd_add((lt_dd){ q1, 0.0 }, (lt_dd){ q2, 0.0 }); return lt_dd_add(s12, (lt_dd){ q3, 0.0 }); }\n", 398, 398));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_log(double x) {\n", 36, 36));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isnan_f64(x) || x < 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 93, 93));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0) { return lt_bits_to_f64(UINT64_C(0xFFF0000000000000)); }\n", 75, 75));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isinf_f64(x)) { return x; }\n", 39, 39));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = 0; double m = lt_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n", 93, 93));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd u = lt_dd_div((lt_dd){ m - 1.0, 0.0 }, (lt_dd){ m + 1.0, 0.0 });\n", 75, 75));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd u2 = lt_dd_mul(u, u); lt_dd pwr = u; lt_dd sum = u;\n", 62, 62));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 14; j += 1) { pwr = lt_dd_mul(pwr, u2); sum = lt_dd_add(sum, lt_dd_div(pwr, (lt_dd){ (double)(2 * j + 1), 0.0 })); }\n", 142, 142));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double d = lt_math_fma(-r, r, m);\n", 38, 38));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (d != 0.0) { double step = lt_math_fabs(d) / (2.0 * r); uint64_t ru = lt_math_f64_to_bits(r); double up = lt_math_bits_to_f64(ru + 1u), dn = lt_math_bits_to_f64(ru - 1u); if (d > 0.0 && step > 0.5 * (up - r)) { r = up; } else if (d < 0.0 && step > 0.5 * (r - dn)) { r = dn; } }\n", 285, 285));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_ldexp(r, e / 2);\n}\n", 38, 38));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("typedef struct { double hi; double lo; } lt_math_dd;\n", 53, 53));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_math_dd lt_math_dd_add(lt_math_dd a, lt_math_dd b) { double s = a.hi + b.hi; if (!lt_math_isfinite(s)) { return (lt_math_dd){ s, 0.0 }; } double v = s - a.hi; double lo = (a.hi - (s - v)) + (b.hi - v) + a.lo + b.lo; double hi = s + lo; return (lt_math_dd){ hi, (s - hi) + lo }; }\n", 293, 293));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_math_dd lt_math_dd_mul(lt_math_dd a, lt_math_dd b) { double p = a.hi * b.hi; if (!lt_math_isfinite(p)) { return (lt_math_dd){ p, 0.0 }; } double e = lt_math_fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi; double hi = p + e; return (lt_math_dd){ hi, (p - hi) + e }; }\n", 281, 281));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_math_dd lt_math_dd_div(lt_math_dd a, lt_math_dd b) { double q1 = a.hi / b.hi; if (!lt_math_isfinite(q1)) { return (lt_math_dd){ q1, 0.0 }; } lt_math_dd r = lt_math_dd_add(a, lt_math_dd_mul((lt_math_dd){ -q1, 0.0 }, b)); double q2 = r.hi / b.hi; r = lt_math_dd_add(r, lt_math_dd_mul((lt_math_dd){ -q2, 0.0 }, b)); double q3 = r.hi / b.hi; lt_math_dd s12 = lt_math_dd_add((lt_math_dd){ q1, 0.0 }, (lt_math_dd){ q2, 0.0 }); return lt_math_dd_add(s12, (lt_math_dd){ q3, 0.0 }); }\n", 489, 489));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_log(double x) {\n", 41, 41));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isnan(x) || x < 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 99, 99));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0) { return lt_math_bits_to_f64(UINT64_C(0xFFF0000000000000)); }\n", 80, 80));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isinf(x)) { return x; }\n", 40, 40));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = 0; double m = lt_math_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n", 98, 98));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd u = lt_math_dd_div((lt_math_dd){ m - 1.0, 0.0 }, (lt_math_dd){ m + 1.0, 0.0 });\n", 95, 95));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd u2 = lt_math_dd_mul(u, u); lt_math_dd pwr = u; lt_math_dd sum = u;\n", 82, 82));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 14; j += 1) { pwr = lt_math_dd_mul(pwr, u2); sum = lt_math_dd_add(sum, lt_math_dd_div(pwr, (lt_math_dd){ (double)(2 * j + 1), 0.0 })); }\n", 162, 162));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    sum.hi *= 2.0; sum.lo *= 2.0;\n", 34, 34));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd ln2 = { lt_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 94, 94));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd res = lt_dd_add(sum, lt_dd_mul((lt_dd){ (double)k, 0.0 }, ln2)); return res.hi + res.lo;\n}\n", 101, 101));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_exp(double x) {\n", 36, 36));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isnan_f64(x)) { return x; }\n", 39, 39));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x > 709.782712893384) { return lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n", 87, 87));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 104, 104));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd res = lt_math_dd_add(sum, lt_math_dd_mul((lt_math_dd){ (double)k, 0.0 }, ln2)); return res.hi + res.lo;\n}\n", 121, 121));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_exp(double x) {\n", 41, 41));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isnan(x)) { return x; }\n", 40, 40));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x > 709.782712893384) { return lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n", 92, 92));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x < -745.1332191019412) { return 0.0; }\n", 48, 48));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd ln2 = { lt_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 94, 94));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double kf = lt_floor(x * 1.4426950408889634 + 0.5);\n", 56, 56));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd r = lt_dd_add((lt_dd){ x, 0.0 }, lt_dd_mul((lt_dd){ -kf, 0.0 }, ln2));\n", 81, 81));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd term = { 1.0, 0.0 }; lt_dd acc = { 1.0, 0.0 };\n", 57, 57));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 18; j += 1) { term = lt_dd_div(lt_dd_mul(term, r), (lt_dd){ (double)j, 0.0 }); acc = lt_dd_add(acc, term); }\n", 134, 134));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_ldexp(acc.hi + acc.lo, (int)kf);\n}\n", 49, 49));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_pow(double x, double y) {\n", 46, 46));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 104, 104));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double kf = lt_math_floor(x * 1.4426950408889634 + 0.5);\n", 61, 61));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd r = lt_math_dd_add((lt_math_dd){ x, 0.0 }, lt_math_dd_mul((lt_math_dd){ -kf, 0.0 }, ln2));\n", 106, 106));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd term = { 1.0, 0.0 }; lt_math_dd acc = { 1.0, 0.0 };\n", 67, 67));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 18; j += 1) { term = lt_math_dd_div(lt_math_dd_mul(term, r), (lt_math_dd){ (double)j, 0.0 }); acc = lt_math_dd_add(acc, term); }\n", 154, 154));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_ldexp(acc.hi + acc.lo, (int)kf);\n}\n", 54, 54));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_pow(double x, double y) {\n", 51, 51));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (y == 0.0 || x == 1.0) { return 1.0; }\n", 46, 46));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isnan_f64(x) || lt_isnan_f64(y)) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 101, 101));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    bool y_is_int = lt_isfinite_f64(y) && y == lt_trunc(y);\n", 60, 60));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    bool y_is_odd = y_is_int && lt_fabs(y) < 9007199254740992.0 && (((uint64_t)lt_fabs(y)) & 1u) != 0u;\n", 104, 104));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0) { double inf = lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); return y < 0.0 ? ((lt_signbit_f64(x) && y_is_odd) ? -inf : inf) : ((lt_signbit_f64(x) && y_is_odd) ? -0.0 : 0.0); }\n", 195, 195));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isinf_f64(y)) { double ax = lt_fabs(x); if (ax == 1.0) { return 1.0; } return ((ax > 1.0) == (y > 0.0)) ? lt_bits_to_f64(UINT64_C(0x7FF0000000000000)) : 0.0; }\n", 171, 171));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isinf_f64(x)) { bool neg = lt_signbit_f64(x) && y_is_odd; double inf = lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); return (y > 0.0) ? (neg ? -inf : inf) : (neg ? -0.0 : 0.0); }\n", 190, 190));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (y_is_int && lt_fabs(y) <= 4503599627370496.0) {\n", 56, 56));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        uint64_t n = (uint64_t)lt_fabs(y);\n", 43, 43));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        lt_dd base = y < 0.0 ? lt_dd_div((lt_dd){ 1.0, 0.0 }, (lt_dd){ x, 0.0 }) : (lt_dd){ x, 0.0 };\n", 102, 102));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        lt_dd acc = { 1.0, 0.0 };\n", 34, 34));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        while (n > 0u) { if ((n & 1u) != 0u) { acc = lt_dd_mul(acc, base); } n >>= 1; if (n > 0u) { base = lt_dd_mul(base, base); } }\n", 134, 134));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isnan(x) || lt_math_isnan(y)) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 108, 108));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    bool y_is_int = lt_math_isfinite(y) && y == lt_math_trunc(y);\n", 66, 66));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    bool y_is_odd = y_is_int && lt_math_fabs(y) < 9007199254740992.0 && (((uint64_t)lt_math_fabs(y)) & 1u) != 0u;\n", 114, 114));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x == 0.0) { double inf = lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); return y < 0.0 ? ((lt_math_signbit(x) && y_is_odd) ? -inf : inf) : ((lt_math_signbit(x) && y_is_odd) ? -0.0 : 0.0); }\n", 202, 202));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isinf(y)) { double ax = lt_math_fabs(x); if (ax == 1.0) { return 1.0; } return ((ax > 1.0) == (y > 0.0)) ? lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)) : 0.0; }\n", 182, 182));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isinf(x)) { bool neg = lt_math_signbit(x) && y_is_odd; double inf = lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); return (y > 0.0) ? (neg ? -inf : inf) : (neg ? -0.0 : 0.0); }\n", 197, 197));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (y_is_int && lt_math_fabs(y) <= 4503599627370496.0) {\n", 61, 61));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        uint64_t n = (uint64_t)lt_math_fabs(y);\n", 48, 48));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        lt_math_dd base = y < 0.0 ? lt_math_dd_div((lt_math_dd){ 1.0, 0.0 }, (lt_math_dd){ x, 0.0 }) : (lt_math_dd){ x, 0.0 };\n", 127, 127));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        lt_math_dd acc = { 1.0, 0.0 };\n", 39, 39));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        while (n > 0u) { if ((n & 1u) != 0u) { acc = lt_math_dd_mul(acc, base); } n >>= 1; if (n > 0u) { base = lt_math_dd_mul(base, base); } }\n", 144, 144));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        return acc.hi + acc.lo;\n", 32, 32));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_SSO("    }\n", 6));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x < 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 74, 74));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = 0; double m = lt_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n", 93, 93));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd u = lt_dd_div((lt_dd){ m - 1.0, 0.0 }, (lt_dd){ m + 1.0, 0.0 });\n", 75, 75));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd u2 = lt_dd_mul(u, u); lt_dd pwr = u; lt_dd sum = u;\n", 62, 62));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 14; j += 1) { pwr = lt_dd_mul(pwr, u2); sum = lt_dd_add(sum, lt_dd_div(pwr, (lt_dd){ (double)(2 * j + 1), 0.0 })); }\n", 142, 142));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (x < 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 79, 79));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = 0; double m = lt_math_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n", 98, 98));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd u = lt_math_dd_div((lt_math_dd){ m - 1.0, 0.0 }, (lt_math_dd){ m + 1.0, 0.0 });\n", 95, 95));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd u2 = lt_math_dd_mul(u, u); lt_math_dd pwr = u; lt_math_dd sum = u;\n", 82, 82));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 14; j += 1) { pwr = lt_math_dd_mul(pwr, u2); sum = lt_math_dd_add(sum, lt_math_dd_div(pwr, (lt_math_dd){ (double)(2 * j + 1), 0.0 })); }\n", 162, 162));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    sum.hi *= 2.0; sum.lo *= 2.0;\n", 34, 34));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd ln2 = { lt_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 94, 94));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd lnx = lt_dd_add(sum, lt_dd_mul((lt_dd){ (double)k, 0.0 }, ln2));\n", 75, 75));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd z = lt_dd_mul((lt_dd){ y, 0.0 }, lnx);\n", 49, 49));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (z.hi > 709.782712893384) { return lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n", 90, 90));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n", 104, 104));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd lnx = lt_math_dd_add(sum, lt_math_dd_mul((lt_math_dd){ (double)k, 0.0 }, ln2));\n", 95, 95));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd z = lt_math_dd_mul((lt_math_dd){ y, 0.0 }, lnx);\n", 64, 64));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (z.hi > 709.782712893384) { return lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n", 95, 95));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (z.hi < -745.1332191019412) { return 0.0; }\n", 51, 51));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double kf = lt_floor(z.hi * 1.4426950408889634 + 0.5);\n", 59, 59));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd r = lt_dd_add(z, lt_dd_mul((lt_dd){ -kf, 0.0 }, ln2));\n", 65, 65));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_dd term = { 1.0, 0.0 }; lt_dd acc = { 1.0, 0.0 };\n", 57, 57));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 18; j += 1) { term = lt_dd_div(lt_dd_mul(term, r), (lt_dd){ (double)j, 0.0 }); acc = lt_dd_add(acc, term); }\n", 134, 134));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_ldexp(acc.hi + acc.lo, (int)kf);\n}\n", 49, 49));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_sin(double x) {\n", 36, 36));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (!lt_isfinite_f64(x)) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 86, 86));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double qf = lt_floor(x * 0.6366197723675814 + 0.5); int q = (int)((int64_t)qf & 3);\n", 88, 88));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double kf = lt_math_floor(z.hi * 1.4426950408889634 + 0.5);\n", 64, 64));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd r = lt_math_dd_add(z, lt_math_dd_mul((lt_math_dd){ -kf, 0.0 }, ln2));\n", 85, 85));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_math_dd term = { 1.0, 0.0 }; lt_math_dd acc = { 1.0, 0.0 };\n", 67, 67));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    for (int j = 1; j <= 18; j += 1) { term = lt_math_dd_div(lt_math_dd_mul(term, r), (lt_math_dd){ (double)j, 0.0 }); acc = lt_math_dd_add(acc, term); }\n", 154, 154));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_ldexp(acc.hi + acc.lo, (int)kf);\n}\n", 54, 54));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_sin(double x) {\n", 41, 41));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (!lt_math_isfinite(x)) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n", 92, 92));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double qf = lt_math_floor(x * 0.6366197723675814 + 0.5); int q = (int)((int64_t)qf & 3);\n", 93, 93));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double r = ((x - qf * 1.5707963267341256) - qf * 6.077100506506192e-11); double r2 = r * r;\n", 96, 96));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double s = r * (1.0 + r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 + r2 * (-1.0 / 5040.0 + r2 * (1.0 / 362880.0 + r2 * (-1.0 / 39916800.0 + r2 * (1.0 / 6227020800.0 - r2 / 1307674368000.0)))))));\n", 192, 192));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    double c = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24.0 + r2 * (-1.0 / 720.0 + r2 * (1.0 / 40320.0 + r2 * (-1.0 / 3628800.0 + r2 * (1.0 / 479001600.0 - r2 / 87178291200.0))))));\n", 173, 173));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return q == 0 ? s : q == 1 ? c : q == 2 ? -s : -c;\n}\n", 57, 57));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_cos(double x) { return lt_sin(x + 1.5707963267948966); }\n", 77, 77));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_tan(double x) { double c = lt_cos(x); return c == 0.0 ? lt_bits_to_f64(UINT64_C(0x7FF8000000000000)) : (lt_sin(x) / c); }\n\n", 143, 143));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_cos(double x) { return lt_math_sin(x + 1.5707963267948966); }\n", 87, 87));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE double lt_math_tan(double x) { double c = lt_math_cos(x); return c == 0.0 ? lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)) : (lt_math_sin(x) / c); }\n\n", 163, 163));
     }
 }
 
@@ -57565,17 +57565,17 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingFmtAndSort(lt_t_94 *lt_v_b, b
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_bi_mul_pow5(lt_bi *a, int p) { while (p >= 13) { lt_bi_mul_u32(a, UINT32_C(1220703125), 0u); p -= 13; } if (p > 0) { uint32_t m = 1u; for (int i = 0; i < p; i += 1) { m *= 5u; } lt_bi_mul_u32(a, m, 0u); } }\n", 225, 225));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE int lt_bi_bitlen(const lt_bi *a) { if (a->n == 0) { return 0; } uint32_t top = a->d[a->n - 1]; int b = 0; while (top > 0u) { top >>= 1; b += 1; } return (a->n - 1) * 32 + b; }\n", 186, 186));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("static size_t LT_UNUSED lt_f64_to_str(double value, char *out) {\n", 65, 65));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isnan_f64(value)) { lt_memcpy(out, \"NaN\", 4u); return 3u; }\n", 71, 71));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_isinf_f64(value)) { if (lt_signbit_f64(value)) { lt_memcpy(out, \"-Infinity\", 10u); return 9u; } lt_memcpy(out, \"Infinity\", 9u); return 8u; }\n", 152, 152));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isnan(value)) { lt_memcpy(out, \"NaN\", 4u); return 3u; }\n", 72, 72));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (lt_math_isinf(value)) { if (lt_math_signbit(value)) { lt_memcpy(out, \"-Infinity\", 10u); return 9u; } lt_memcpy(out, \"Infinity\", 9u); return 8u; }\n", 154, 154));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (value == 0.0) { out[0] = '0'; out[1] = '\\0'; return 1u; }\n", 66, 66));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_f64_bits(value); bool neg = (u >> 63) != 0u;\n", 65, 65));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t u = lt_math_f64_to_bits(value); bool neg = (u >> 63) != 0u;\n", 73, 73));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int raw_exp = (int)((u >> 52) & 0x7FFu); uint64_t frac = u & UINT64_C(0x000FFFFFFFFFFFFF);\n", 95, 95));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    bool unequal = (frac == 0u && raw_exp > 1);\n", 48, 48));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t sig = raw_exp > 0 ? (frac | UINT64_C(0x0010000000000000)) : frac;\n", 79, 79));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int e2 = raw_exp > 0 ? (raw_exp - 1023 - 52) : (1 - 1023 - 52);\n", 68, 68));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int sig_bits = 0; { uint64_t t = sig; while (t > 0u) { t >>= 1; sig_bits += 1; } }\n", 87, 87));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int exp2_msb = e2 + sig_bits - 1;\n", 38, 38));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = (int)lt_ceil((double)exp2_msb * 0.30102999566398119521);\n", 69, 69));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int k = (int)lt_math_ceil((double)exp2_msb * 0.30102999566398119521);\n", 74, 74));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_bi r, s, mp, mm; lt_bi_set_u64(&r, sig); lt_bi_set_u64(&s, 1u); lt_bi_set_u64(&mp, 1u); lt_bi_set_u64(&mm, 1u);\n", 119, 119));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int r_sh2 = (e2 >= 0 ? e2 : 0) + 1; int s_sh2 = (e2 >= 0 ? 0 : -e2) + 1;\n", 77, 77));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int mp_sh2 = (e2 >= 0 ? e2 : 0); int mm_sh2 = mp_sh2;\n", 58, 58));
@@ -57627,7 +57627,7 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingFmtAndSort(lt_t_94 *lt_v_b, b
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    while (ndig > 0 && digs[ndig - 1] == '0') { ndig -= 1; exp10 += 1; }\n", 73, 73));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (ndig == 0) { return neg ? -0.0 : 0.0; }\n", 48, 48));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int total_exp = exp10 + ndig - 1;\n", 38, 38));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (total_exp > 310) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 135, 135));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (total_exp > 310) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 140, 140));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (total_exp < -330) { return neg ? -0.0 : 0.0; }\n", 55, 55));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (!sticky && ndig <= 15 && exp10 >= -22 && exp10 <= 22) {\n", 64, 64));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        static const double pow10_tbl[23] = { 1e0,1e1,1e2,1e3,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15,1e16,1e17,1e18,1e19,1e20,1e21,1e22 };\n", 154, 154));
@@ -57648,13 +57648,13 @@ static LT_UNUSED void lt_fn_m10_d_emitCFreestandingFmtAndSort(lt_t_94 *lt_v_b, b
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        lt_bi high_b = den; lt_bi_shl(&high_b, 52);\n", 52, 52));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        while (lt_bi_cmp(&num, &high_b) >= 0) { lt_bi next_b = high_b; lt_bi_shl(&next_b, 1); if (lt_bi_cmp(&num, &next_b) >= 0) { e2 += 1; lt_bi_shl(&den, 1); high_b = next_b; } else { break; } }\n", 197, 197));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_SSO("    }\n", 6));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (e2 + 52 > 1023) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 134, 134));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (e2 + 52 > 1023) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 139, 139));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint64_t q = 0u; for (int bit = 52; bit >= 0; bit -= 1) { lt_bi shifted = den; lt_bi_shl(&shifted, bit); if (lt_bi_cmp(&num, &shifted) >= 0) { lt_bi_sub(&num, &shifted); q |= UINT64_C(1) << bit; } }\n", 203, 203));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_bi r2 = num; lt_bi_shl(&r2, 1); int cmp = lt_bi_cmp(&r2, &den);\n", 71, 71));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (cmp > 0 || (cmp == 0 && (q & 1u) != 0u)) { q += 1u; if (q == (UINT64_C(1) << 53)) { q >>= 1; e2 += 1; } }\n", 114, 114));
         lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    int32_t b64 = (q >> 52) == 0u ? 0 : (e2 + 52 + 1023);\n", 58, 58));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (b64 >= 2047) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 131, 131));
-        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | ((uint64_t)b64 << 52) | (q & UINT64_C(0x000FFFFFFFFFFFFF)));\n}\n\n", 143, 143));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (b64 >= 2047) { return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }\n", 136, 136));
+        lt_fn_m23_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return lt_math_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | ((uint64_t)b64 << 52) | (q & UINT64_C(0x000FFFFFFFFFFFFF)));\n}\n\n", 148, 148));
     }
 }
 
@@ -60457,7 +60457,7 @@ static LT_UNUSED lt_t_66 lt_fn_m10_d_C11Emitter__emit(const lt_t_67 *lt_v_em) {
                 lt_fn_m23_d_TextBuilder__append((&lt_v_b), LT_STR_LIT("static int64_t LT_UNUSED int_pow(int64_t b, int64_t e) { if (e < 0) { return 0; } uint64_t r = 1u, base = (uint64_t)b, exp = (uint64_t)e; while (exp > 0u) { if (exp & 1u) { r *= base; } base *= base; exp >>= 1u; } return (int64_t)r; }\n", 235, 235));
                 if (lt_v_needMath) {
                     {
-                        lt_fn_m23_d_TextBuilder__append((&lt_v_b), LT_STR_LIT("static double LT_UNUSED float_pow(double a, double b) { return lt_pow(a, b); }\n", 79, 79));
+                        lt_fn_m23_d_TextBuilder__append((&lt_v_b), LT_STR_LIT("static double LT_UNUSED float_pow(double a, double b) { return lt_math_pow(a, b); }\n", 84, 84));
                     }
                 }
                 ((void)0);
