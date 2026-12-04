@@ -1,4 +1,8 @@
-/* v2 Lexer and parser source-graph sweeps across L0 stdlib and compiler modules (in-process via lite/compiler). */
+/* Migrated ledger coverage:
+   - Lite lexer tokenizes all bootstrap S and compiler cases
+   - Lite parser parses L0 libraries and original program cases
+   - Lite parser coverage follows the compiler source graph
+   - Lite checker collects symbols from the assembled S */
 
 fs := import "core/file";
 path := import "core/path";

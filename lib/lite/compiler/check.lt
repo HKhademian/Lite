@@ -4409,7 +4409,8 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 prm := m.params[tn.paramStart + i];
                 pTy := if prm.typeId >= 0 { self(mut sess, m, modPath, prm.typeId, selfTyId, typeParams) } else { TY_ANY };
                 if sess.hasError { return TY_ERROR; }
-                if pTy >= 0 and pTy < sess.types.length() and ifaceHasAssocTypes(sess, sess.types[pTy]) and (prm.typeId < 0 or m.types[prm.typeId].kind =!= .SelfType) {
+                isSelfRefP := prm.typeId >= 0 and (m.types[prm.typeId].kind == .SelfType or ((m.types[prm.typeId].kind == .Mut or m.types[prm.typeId].kind == .Var) and m.types[prm.typeId].targetId >= 0 and m.types[m.types[prm.typeId].targetId].kind == .SelfType));
+                if pTy >= 0 and pTy < sess.types.length() and ifaceHasAssocTypes(sess, sess.types[pTy]) and not isSelfRefP {
                     pLoc := tokLoc(m, prm.tokenId);
                     setError(mut sess, modPath, pLoc.line, pLoc.column, "interface " + sess.types[pTy].name + " declares associated types and cannot be used for runtime dispatch");
                     return TY_ERROR;
@@ -5694,7 +5695,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                     }
                     return TY_ERROR;
                 }
-                if pt >= 0 and pt < sess.types.length() and ifaceHasAssocTypes(sess, sess.types[pt]) and (prm.typeId < 0 or m.types[prm.typeId].kind =!= .SelfType) {
+                isSelfRefP2 := prm.typeId >= 0 and (m.types[prm.typeId].kind == .SelfType or ((m.types[prm.typeId].kind == .Mut or m.types[prm.typeId].kind == .Var) and m.types[prm.typeId].targetId >= 0 and m.types[m.types[prm.typeId].targetId].kind == .SelfType));
+                if pt >= 0 and pt < sess.types.length() and ifaceHasAssocTypes(sess, sess.types[pt]) and not isSelfRefP2 {
                     pLoc := tokLoc(m, prm.tokenId);
                     setError(mut sess, modPath, pLoc.line, pLoc.column, "interface " + sess.types[pt].name + " declares associated types and cannot be used for runtime dispatch");
                     loop sess.activeTpNames.length() > savedAtpLen {

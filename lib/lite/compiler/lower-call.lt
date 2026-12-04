@@ -220,6 +220,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     e := m.exprs[exprId];
     calleeNode := m.exprs[e.lhsId];
 
+    var calleeNameFromSymAlias := "";
     /* General non-type callable symbol alias (`mkCfg(...)`, `mkBoxV<String>(...)`, `intPair<String>(...)`, `intStrPair(...)`, `pairV<Int, String>(...)`, `bumpIntBox(...)`, `dupAlias(...)`) */
     {
         var saName := "";
@@ -271,21 +272,12 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     var isResolvedAl := false;
                     mut alArgIds: List<Int> = [];
                     mut alArgTys: List<Int> = [];
+                    var symAliasPlainFn := "";
                     if tgtTn.kind == .Name {
                         fnCand := ctx.modFnNameMap.getOr(sa.declMod + "#" + tgtTn.name, "");
                         if fnCand =!= "" and (mod.fnIdxByName.has(fnCand) or ctx.fnRetTypes.has(fnCand)) {
                             ctx.curTypeParamMap = prevTPAl;
-                            var cai := 0;
-                            loop cai < e.childCount {
-                                rawCA := m.childIds[e.childStart + cai];
-                                valCA := if m.exprs[rawCA].kind == .Assign { m.exprs[rawCA].rhsId } else { rawCA };
-                                aE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valCA, mut outStmts, depth);
-                                mut alArgIds.pushBack(aE);
-                                mut alArgTys.pushBack(if aE >= 0 and aE < mod.exprs.length() { mod.exprs[aE].typeId } else { 2 });
-                                cai += 1;
-                            }
-                            resolvedAlFn = fnCand;
-                            isResolvedAl = true;
+                            symAliasPlainFn = fnCand;
                         } else if ctx.genFnDeclByKey.has(sa.declMod + "#" + tgtTn.name) {
                             ctx.curTypeParamMap = prevTPAl;
                             var cai := 0;
@@ -349,7 +341,9 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                         }
                     }
                     ctx.curTypeParamMap = prevTPAl;
-                    if isResolvedAl and resolvedAlFn =!= "" {
+                    if symAliasPlainFn =!= "" {
+                        calleeNameFromSymAlias = symAliasPlainFn;
+                    } else if isResolvedAl and resolvedAlFn =!= "" {
                         retTyAl := ctx.fnRetTypes.getOr(resolvedAlFn, 0);
                         aSpanAl := lmir.pushChildren(mut mod, alArgIds);
                         mut ceAl := lmir.makeExpr(.DirectCall, retTyAl);
@@ -376,9 +370,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             return lmir.pushExpr(mut mod, ce);
         }
     }
-    var calleeName := "";
+    var calleeName := calleeNameFromSymAlias;
     var recvArg := -1;
-    if calleeNode.kind == .Name {
+    if calleeName =!= "" {
+        /* Already resolved via non-type symbol alias to a concrete function; proceed to slot/default-arg resolution. */
+    } else if calleeNode.kind == .Name {
         locNm := lowerTypes.resolveLocalName(ctx, calleeNode.text);
         locFnRes := lowerTypes.findLowerLocal(ctx, locNm);
         locFnIsBoxed := locFnRes.found and ctx.boxedLocalValTy.has(locNm);

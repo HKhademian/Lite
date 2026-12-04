@@ -4301,14 +4301,10 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     mut es := lmir.makeStmt(.LocalSet); es.strVal = resNm; es.exprId = coercedErr; mut elseStmts.pushBack(es);
                 } else {
                     outTy = lowerTypes.ensureUnionTypeId(mut mod, [okTy, errResTy]);
-                    mut tg0 := lmir.makeExpr(.IntConst, 2); tg0.intVal = 0;
-                    okWrapArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, tg0), okVal, lowerTypes.zeroExprForLmirType(mut mod, errResTy)]);
-                    mut okWrap := lmir.makeExpr(.RecordInit, outTy); okWrap.strVal = mod.types[outTy].name; okWrap.argStart = okWrapArgs.start; okWrap.argCount = okWrapArgs.count;
-                    mut ts := lmir.makeStmt(.LocalSet); ts.strVal = resNm; ts.exprId = lmir.pushExpr(mut mod, okWrap); mut thenStmts.pushBack(ts);
-                    mut tg1 := lmir.makeExpr(.IntConst, 2); tg1.intVal = 1;
-                    errWrapArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, tg1), lowerTypes.zeroExprForLmirType(mut mod, okTy), errRes]);
-                    mut errWrap := lmir.makeExpr(.RecordInit, outTy); errWrap.strVal = mod.types[outTy].name; errWrap.argStart = errWrapArgs.start; errWrap.argCount = errWrapArgs.count;
-                    mut es := lmir.makeStmt(.LocalSet); es.strVal = resNm; es.exprId = lmir.pushExpr(mut mod, errWrap); mut elseStmts.pushBack(es);
+                    okWrapped := lowerTypes.coerceUnionExpr(mut mod, mut ctx, outTy, okVal, mut thenStmts, depth + 1);
+                    mut ts := lmir.makeStmt(.LocalSet); ts.strVal = resNm; ts.exprId = okWrapped; mut thenStmts.pushBack(ts);
+                    errWrapped := lowerTypes.coerceUnionExpr(mut mod, mut ctx, outTy, errRes, mut elseStmts, depth + 1);
+                    mut es := lmir.makeStmt(.LocalSet); es.strVal = resNm; es.exprId = errWrapped; mut elseStmts.pushBack(es);
                 }
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = resNm, typeId = outTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
                 mut dsRes := lmir.makeStmt(.LocalDecl); dsRes.strVal = resNm; mut outStmts.pushBack(dsRes);
