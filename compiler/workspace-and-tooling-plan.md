@@ -1,13 +1,13 @@
 # Lite Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan
 
-Status: **Draft post-hardening execution plan, 2026-12-03**. This document specifies the staged execution plan (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`) to run **after** the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–4`, `Steps 0.1–4.2`) completes.
+Status: **Completed, 2026-12-04 (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` all complete and verified)**. This document records the staged execution plan that ran after the [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–4`, `Steps 0.1–4.2`) and [Freestanding Runtime Plan](lite://repo/compiler/freestanding-runtime-plan.md) (`Stages R0–R4`).
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
-> 2. **Active (prerequisite):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
-> 3. **Inserted after `Gate 0` (prerequisite):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*).
-> 4. **Next (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*, preventing ID collisions with `Stages 0–4` and `R0–R4` across cross-links, commits, and progress reports).
+> 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
+> 3. **Completed:** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*).
+> 4. **Completed (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*).
 
 Its goal is to turn Lite from a repo-bound self-contained tree into a **standalone, user-facing developer toolchain** with first-class **Workspaces**, **Projects**, **format-agnostic Config**, **Library-First SDKs**, and a **single user-facing `lite` orchestrator/router** backed by focused single-purpose leaf tools.
 
