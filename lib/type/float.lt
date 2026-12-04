@@ -1,6 +1,7 @@
 /* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`) and bounds. */
 
 prim := import "internal/primitives";
+fmt := import "internal/format";
 { String } := import "./string";
 { Formattable, Debug } := import "./formattable";
 
@@ -56,10 +57,14 @@ pub Float64.MAX: Float64 := 1.7976931348623157e308;
 pub Float64.EPSILON: Float64 := 2.2204460492503131e-16;
 
 /** Formats one 64-bit IEEE-754 `Float64` (`Float`) as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
-pub Float64.toText := fn(value: Self): String #intrinsic;
+pub Float64.toText := fn(value: Self): String #inline(always) {
+    fmt.float64ToText(cast<prim.FloatBits<64>>(value))
+};
 
 /** Formats one 32-bit IEEE-754 `Float32` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
-pub Float32.toText := fn(value: Self): String #intrinsic;
+pub Float32.toText := fn(value: Self): String #inline(always) {
+    fmt.float32ToText(cast<prim.FloatBits<32>>(value))
+};
 
 pub impl Floating as Formattable {
     toText := fn(self: Self): String { Float64.toText(cast<Float64>(self)) };
