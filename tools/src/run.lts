@@ -1,6 +1,9 @@
 /** Compile one script to a temporary artifact, execute it with the selected runtime target, and forward its status. */
 
 io := import "core/io";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
 runner := import "lite/runner";
 project := import "./internal/project";
 { Unit } := import "type/unit";
@@ -127,14 +130,11 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if targetRaw == "ts" {
-        io.errorLine("lite run: TypeScript target has been retired in Lite v2; use --target c or --platform wasm");
+        io.errorLine("lite run: TypeScript target has been retired in Lite v2; use --target c or --target lvm");
         io.exit(2);
     }
-    if targetRaw =!= "c" {
-        io.errorLine("lite run: unknown target " + targetRaw + " (expected c)");
-        usageExit();
-    }
-    if scriptPath == "" {
+    if targetRaw =!= "c" and targetRaw =!= "lvm" {
+        io.errorLine("lite run: unknown target " + targetRaw + " (expected c or lvm)");
         usageExit();
     }
     if scriptPath == "--check" {
@@ -148,6 +148,19 @@ run := fn(rawArgs: List<String>): Unit {
 
     if args.length() > 0 and args[0] == "--" {
         _sep := mut args.popFront();
+    }
+
+    if scriptPath == "" or targetRaw == "lvm" {
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        ctx := liteProject.discoverContext(cwd, tc);
+        if scriptPath == "" and (not ctx.ok or ctx.isEphemeral or ctx.project.entry == "") {
+            usageExit();
+        }
+        pRes := runner.runProject(ctx, scriptPath, args, targetRaw == "lvm");
+        if pRes.error =!= "" { io.errorLine(pRes.error); }
+        if pRes.stderr =!= "" { project.errorText(pRes.stderr); }
+        io.exit(pRes.status);
     }
 
     playOpts := runner.PlayOptions {

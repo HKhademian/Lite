@@ -1,6 +1,9 @@
 /** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */
 
 io := import "core/io";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
 builder := import "lite/builder";
 project := import "./internal/project";
 { Unit } := import "type/unit";
@@ -33,6 +36,7 @@ run := fn(rawArgs: List<String>): Unit {
     var quiet := false;
     var hasOpt := false;
     var platformRaw := "native";
+    var platformSet := false;
     var scriptPath := "";
 
     loop args.length() > 0 {
@@ -52,14 +56,19 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--platform" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             platformRaw = mut args.popFront();
+            platformSet = true;
         } else if arg.startsWith("--platform=") {
             platformRaw = arg.slice(11, arg.length());
+            platformSet = true;
         } else if arg == "--web" {
             platformRaw = "web";
+            platformSet = true;
         } else if arg == "--wasm" {
             platformRaw = "wasm";
+            platformSet = true;
         } else if arg == "--headless" {
             platformRaw = "headless";
+            platformSet = true;
         } else if arg == "--cc-opt" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             ccOpt = mut args.popFront();
@@ -124,7 +133,38 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
     if scriptPath == "" {
-        usageExit();
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        var ctx := liteProject.discoverContext(cwd, tc);
+        if not ctx.ok or ctx.isEphemeral or ctx.project.entry == "" {
+            usageExit();
+        }
+        if platformSet {
+            var mut projCopy := ctx.project;
+            var mut tgtCopy := projCopy.target;
+            tgtCopy.platform = platformRaw;
+            projCopy.target = tgtCopy;
+            ctx = liteProject.ResolvedContext {
+                ok = ctx.ok,
+                error = ctx.error,
+                toolchain = ctx.toolchain,
+                hasWorkspace = ctx.hasWorkspace,
+                workspace = ctx.workspace,
+                project = projCopy,
+                isEphemeral = ctx.isEphemeral,
+                resolvedStdlibDir = ctx.resolvedStdlibDir,
+                resolvedPreloadPath = ctx.resolvedPreloadPath,
+                packageRoots = ctx.packageRoots
+            };
+        }
+        pRes := builder.buildProject(ctx, outPath);
+        if pRes.error =!= "" { io.errorLine(pRes.error); }
+        if pRes.stderr =!= "" { project.errorText(pRes.stderr); }
+        if not pRes.ok { io.exit(pRes.status); }
+        if not quiet {
+            io.outputLine(pRes.outputPath);
+        }
+        io.exit(0);
     }
 
     opts := builder.BuildOptions {

@@ -17,6 +17,10 @@ emitWasm := import "lite/compiler/emit-wasm";
 emitC := import "lite/compiler/emit-c";
 pkg := import "lite/compiler/pkg";
 litevm := import "lite/compiler/lvm";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+liteChecker := import "lite/checker";
+lspSdk := import "lite/lsp";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -236,25 +240,43 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
     if lspMode {
-        root := project.findRepoRoot();
-        if root == "" {
-            io.errorLine("lite lsp: could not locate LiteScript repository root");
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        if not tc.ok {
+            io.errorLine("lite lsp: " + tc.error);
             io.exit(1);
         }
-        lsp.runStdioServer(root);
+        lspSdk.runWorkspaceStdioServer(cwd, tc);
         io.exit(0);
     }
-    if positional.length() =!= 1 and evalExpr == "" {
-        io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... file.lts");
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    if positional.length() == 0 and evalExpr == "" {
+        ctx := liteProject.discoverContext(cwd, tc);
+        if ctx.ok and not ctx.isEphemeral and ctx.project.entry =!= "" {
+            res := liteChecker.checkContext(ctx, "", check.CheckMode.ActiveAll);
+            if not res.ok {
+                errPrefix := if res.errorFile =!= "" { res.errorFile } else { ctx.project.entry };
+                io.errorLine(errPrefix + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error);
+                io.exit(2);
+            }
+            io.exit(0);
+        }
+        io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... [file.lts]");
+        io.exit(2);
+    }
+    if positional.length() > 1 and evalExpr == "" {
+        io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... [file.lts]");
         io.exit(2);
     }
 
     root := project.findRepoRoot();
-    if root == "" {
-        io.errorLine("lite check: could not locate LiteScript repository root");
+    target := if positional.length() == 1 { positional[0] } else if root =!= "" { path.join(root, "eval.lts") } else { path.join(cwd, "eval.lts") };
+    targetCtx := liteProject.discoverContext(target, tc);
+    if root == "" and (not targetCtx.ok or targetCtx.resolvedStdlibDir == "") {
+        io.errorLine("lite check: could not locate a Lite toolchain or stdlib root");
         io.exit(1);
     }
-    target := if positional.length() == 1 { positional[0] } else { path.join(root, "eval.lts") };
 
     if frontendMode =!= "v1" and frontendMode =!= "v2" {
         io.errorLine("lite check: unsupported frontend \"" + frontendMode + "\" (expected v1 or v2)");
@@ -299,7 +321,11 @@ run := fn(rawArgs: List<String>): Unit {
             io.output(parser.dumpAst(m));
             io.exit(if m.ok { 0 } else { 2 });
         }
-        var mut sess := check.newCheckSession(root);
+        var mut sess := if targetCtx.ok and targetCtx.resolvedStdlibDir =!= "" {
+            liteChecker.newSessionForContext(targetCtx)
+        } else {
+            check.newCheckSession(root)
+        };
         var srcText := "";
         if evalExpr =!= "" {
             trimmedEv := evalExpr.trim();
@@ -480,7 +506,11 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if queryMode =!= "" {
-        var mut sess := check.newCheckSession(root);
+        var mut sess := if targetCtx.ok and targetCtx.resolvedStdlibDir =!= "" {
+            liteChecker.newSessionForContext(targetCtx)
+        } else {
+            check.newCheckSession(root)
+        };
         var srcText := "";
         if readStdin {
             srcText = io.inputAll("");

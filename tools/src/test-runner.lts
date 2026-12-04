@@ -8,6 +8,9 @@ cases := import "./internal/cases";
 project := import "./internal/project";
 unitTests := import "./internal/unit-tests";
 verify := import "./internal/verify";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+tester := import "lite/tester";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -98,6 +101,51 @@ run := fn(rawArgs: List<String>): Unit {
     }
     if args.length() > 0 and args[0] == "--pedantic" {
         io.exit(verify.runVerification(project.findRepoRoot(), args));
+    }
+
+    /* Zero-arg or --project/--lvm standalone project test runner outside the LiteScript repo. */
+    var wantsProject := false;
+    var useLvm := false;
+    mut extraTestPaths: List<String> = [];
+    var allProjectFlags := true;
+    var pi := 0;
+    loop pi < args.length() {
+        pa := args[pi];
+        if pa == "--project" {
+            wantsProject = true;
+        } else if pa == "--lvm" {
+            useLvm = true;
+            wantsProject = true;
+        } else if not pa.startsWith("-") {
+            mut extraTestPaths.pushBack(pa);
+            wantsProject = true;
+        } else {
+            allProjectFlags = false;
+            break;
+        }
+        pi += 1;
+    }
+    if allProjectFlags and (args.length() == 0 or wantsProject) {
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        ctx := liteProject.discoverContext(cwd, tc);
+        isLiteRepo := ctx.ok and fs.kind(path.join(ctx.project.rootDir, "igniter/test-suites.ts")) == fs.FILE_KIND_FILE;
+        if ctx.ok and not ctx.isEphemeral and (wantsProject or not isLiteRepo) {
+            suiteRes := tester.runProjectTests(ctx, extraTestPaths, useLvm);
+            if suiteRes.error =!= "" {
+                io.errorLine("lite test: " + suiteRes.error);
+                io.exit(1);
+            }
+            loop suiteRes.results as tr {
+                if tr.ok {
+                    io.outputLine("PASS " + tr.path + " (" + tr.durationMs.toText() + "ms)");
+                } else {
+                    io.errorLine("FAIL " + tr.path + ": " + tr.error);
+                }
+            }
+            io.outputLine("Tests: " + suiteRes.passed.toText() + " passed, " + suiteRes.failed.toText() + " failed (" + suiteRes.total.toText() + " total)");
+            io.exit(if suiteRes.ok { 0 } else { 1 });
+        }
     }
 
     var mode := "";

@@ -1,6 +1,8 @@
 /** Format Lite (.lts / .lt) source files with canonical indentation and spacing. */
 
 formatter := import "lite/formatter";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
@@ -40,6 +42,27 @@ run := fn(rawArgs: List<String>): Unit {
 
     targetCount := targets.length();
     if targetCount == 0 {
+        cwd := proc.cwd();
+        tc := toolchain.discoverToolchain(cwd, "");
+        ctx := liteProject.discoverContext(cwd, tc);
+        if ctx.ok and not ctx.isEphemeral {
+            pRes := formatter.formatProject(ctx, not checkOnly);
+            if pRes.error =!= "" {
+                io.errorLine("lite fmt: " + pRes.error);
+                io.exit(1);
+            }
+            loop pRes.results as fr {
+                if not fr.ok {
+                    io.errorLine(fr.path + ": " + fr.error);
+                    io.exit(1);
+                }
+                if checkOnly and fr.changed {
+                    io.outputLine(fr.path);
+                }
+            }
+            if checkOnly and pRes.changed > 0 { io.exit(1); }
+            io.exit(0);
+        }
         io.errorLine("Usage: ./bin/lite fmt [--check] [FILE_OR_DIR... | -]");
         io.exit(2);
     }
