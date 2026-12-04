@@ -390,8 +390,13 @@ TY_UINT64 := 15;
 TY_FLOAT32 := 16;
 TY_FLOAT64 := 17;
 TY_NEVER := 18;
-TY_TASK_WAIT := 19;
-TY_HOST_IN := 20;
+
+/** Returns `true` when `tyId` is the pure-Lite `TaskWait` enum from `lib/type/resumable.lt`. */
+isTaskWaitTy := fn(sess: CheckSession, tyId: Int): Bool {
+    if tyId < 0 or tyId >= sess.types.length() { return false; }
+    td := sess.types[tyId];
+    td.kind == .Enum and td.name == "TaskWait"
+};
 
 baseTy := fn(k: TyKind, nm: String): TyDesc {
     TyDesc {
@@ -445,14 +450,7 @@ pub newMultiRootCheckSession := fn(
         baseTy(.UInt, "UnsignedInt64"),
         baseTy(.Float, "Float32"),
         baseTy(.Float, "Float64"),
-        baseTy(.Never, "Never"),
-        TyDesc {
-            kind = .Enum, name = "Wait", modulePath = "", declId = -1,
-            elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0,
-            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 3
-        },
-        baseTy(.Int, "HostIn")
+        baseTy(.Never, "Never")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -557,8 +555,8 @@ pub newMultiRootCheckSession := fn(
         prevSeenRoots = emptyPrevRoots,
         types = initTypes,
         tyChildren = emptyInts,
-        tyFieldNames = ["YieldNow", "Pending", "NextFrame"],
-        tyFieldTypes = [TY_INT, TY_INT, TY_INT],
+        tyFieldNames = emptyStrs,
+        tyFieldTypes = emptyInts,
         declEntryList = emptyDeclList,
         declEntryIdxByKey = emptyDeclIdx,
         declKeys = emptyStrs,
@@ -1353,8 +1351,8 @@ pub formatType := fn(sess: CheckSession, tyId: Int): String {
                 if td.elemTy >= 0 and td.elemTy < sess.types.length() and sess.types[td.elemTy].kind == .Union and sess.types[td.elemTy].childCount == 2 {
                     c0 := sess.tyChildren[sess.types[td.elemTy].childStart];
                     c1 := sess.tyChildren[sess.types[td.elemTy].childStart + 1];
-                    if c1 == TY_TASK_WAIT { itemDisp = self(sess, c0); }
-                    else if c0 == TY_TASK_WAIT { itemDisp = self(sess, c1); }
+                    if isTaskWaitTy(sess, c1) { itemDisp = self(sess, c0); }
+                    else if isTaskWaitTy(sess, c0) { itemDisp = self(sess, c1); }
                 }
                 if td.retTy == TY_UNIT {
                     dynPfx + "Flow<" + itemDisp + ">"
@@ -3161,6 +3159,29 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
             }
         }
     }
+    /* Package-level automatic `$preload.lt` fallback for non-stdlib user modules */
+    if sess.preloadPath =!= "" and modPath =!= sess.preloadPath and not isExternalStdlibPath(sess, modPath) and sess.moduleIdxByPath.has(sess.preloadPath) {
+        pkPre := "preload#" + modPath + "#" + symName;
+        if not vis.has(pkPre) {
+            mut vis.add(pkPre);
+            mut preEVis: Set<String> = [];
+            preExp := lookupExportedDecl(mut sess, sess.preloadPath, symName, mut preEVis);
+            _rmPre := mut vis.remove(pkPre);
+            if preExp.found {
+                mPre := resolveDeclAsModule(mut sess, preExp.ownerMod, preExp.declId, mut vis);
+                if mPre.found {
+                    if vis.size() == 0 {
+                        _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, mPre.targetMod, -1);
+                    }
+                    return (found = true, kind = SymbolKind.Module, targetMod = mPre.targetMod, targetDeclId = -1, cycle = false);
+                }
+                if vis.size() == 0 {
+                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, preExp.ownerMod, preExp.declId);
+                }
+                return (found = true, kind = SymbolKind.Decl, targetMod = preExp.ownerMod, targetDeclId = preExp.declId, cycle = false);
+            }
+        }
+    }
     if vis.size() == 0 {
         _s := storeLocalSymCache(mut sess, symKey, false, SymbolKind.None, "", -1);
     }
@@ -3367,8 +3388,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             if nm == "Float" or nm == "Float64" { return TY_FLOAT; }
             if nm == "Float16" or nm == "Float32" { return TY_FLOAT32; }
             if nm == "String" { return TY_STRING; }
-            if nm == "TaskWait" { return TY_TASK_WAIT; }
-            if nm == "HostIn" { return TY_HOST_IN; }
             if sess.localAliasTypes.has(nm) {
                 laTy := sess.localAliasTypes[nm];
                 if laTy >= 0 { return laTy; }
@@ -3471,29 +3490,9 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Option" {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Step" {
-                    stepSym := lookupLocalModuleSymbol(mut sess, modPath, "Step");
-                    stepMod := if stepSym.found { stepSym.targetMod } else { "" };
-                    stepDeclId := if stepSym.found { stepSym.targetDeclId } else { -1 };
-                    fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, a0, a1]);
-                    return pushTy(mut sess, TyDesc { kind = .Record, name = "Step", modulePath = stepMod, declId = stepDeclId, elemTy = a0, keyTy = TY_UNKNOWN, retTy = a1, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
-                }
                 if baseName == "Coro" {
                     a2 := if tn.childCount >= 3 { self(mut sess, m, modPath, m.childIds[tn.childStart + 2], selfTyId, typeParams) } else { TY_UNIT };
                     return pushTy(mut sess, TyDesc { kind = .Coro, name = "Coro", modulePath = "", declId = 0, elemTy = a0, keyTy = a1, retTy = a2, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
-                if baseName == "Gen" {
-                    genRet := if tn.childCount >= 2 { a1 } else { TY_UNIT };
-                    return pushTy(mut sess, TyDesc { kind = .Coro, name = "Gen", modulePath = "", declId = 0, elemTy = a0, keyTy = TY_UNIT, retTy = genRet, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
-                if baseName == "Task" {
-                    return pushTy(mut sess, TyDesc { kind = .Coro, name = "Task", modulePath = "", declId = 0, elemTy = TY_TASK_WAIT, keyTy = TY_HOST_IN, retTy = a0, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
-                if baseName == "Flow" {
-                    flowRet := if tn.childCount >= 2 { a1 } else { TY_UNIT };
-                    uSpan := pushTyChildren(mut sess, [a0, TY_TASK_WAIT]);
-                    flowY := pushTy(mut sess, TyDesc { kind = .Union, name = "Union", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = uSpan.start, childCount = uSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                    return pushTy(mut sess, TyDesc { kind = .Coro, name = "Flow", modulePath = "", declId = 0, elemTy = flowY, keyTy = TY_HOST_IN, retTy = flowRet, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
                 if baseName == "IntegerBits" { return TY_UINT64; }
                 if baseName == "SignedBits" { return TY_INT; }
@@ -3656,6 +3655,11 @@ instantiateDeclWithTypeArgs := fn(
     var outTy := TY_UNKNOWN;
     if d.kind == ast.DeclKind.Alias and d.typeId >= 0 {
         outTy = resolveAstTypeIn(mut sess, dm, declMod, d.typeId, -1, []);
+        if outTy >= 0 and outTy < sess.types.length() and sess.types[outTy].kind == .Coro and d.name =!= "" {
+            var aliasedCoro := sess.types[outTy];
+            aliasedCoro.name = d.name;
+            outTy = pushTy(mut sess, aliasedCoro);
+        }
     } else if d.kind == ast.DeclKind.Distinct and d.typeId >= 0 {
         innerTy := resolveAstTypeIn(mut sess, dm, declMod, d.typeId, -1, []);
         cSpan := pushTyChildren(mut sess, fullArgs);
@@ -3760,7 +3764,13 @@ pub resolveResumableContract := fn(
     }
     rTd := sess.types[recvTy];
     if rTd.kind == .Coro {
-        return (ok = true, yTy = rTd.elemTy, inTy = rTd.keyTy, rTy = rTd.retTy, isFlow = (rTd.name == "Flow"), viaIface = "Coro");
+        var isFl := rTd.name == "Flow";
+        if not isFl and rTd.elemTy >= 0 and rTd.elemTy < sess.types.length() and sess.types[rTd.elemTy].kind == .Union and sess.types[rTd.elemTy].childCount == 2 {
+            fc0 := sess.tyChildren[sess.types[rTd.elemTy].childStart];
+            fc1 := sess.tyChildren[sess.types[rTd.elemTy].childStart + 1];
+            if isTaskWaitTy(sess, fc0) or isTaskWaitTy(sess, fc1) { isFl = true; }
+        }
+        return (ok = true, yTy = rTd.elemTy, inTy = rTd.keyTy, rTy = rTd.retTy, isFlow = isFl, viaIface = "Coro");
     }
     if rTd.name == "" {
         return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
@@ -5562,13 +5572,30 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return TY_ERROR;
             }
             if rTd.kind == .Coro and e.text == "resume" {
-                fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, rTd.elemTy, rTd.retTy]);
-                stepTy := pushTy(mut sess, TyDesc {
-                    kind = .Record, name = "Step", modulePath = "", declId = -1,
-                    elemTy = rTd.elemTy, keyTy = TY_UNKNOWN, retTy = rTd.retTy,
-                    childStart = 0, childCount = 0,
-                    fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count
-                });
+                var stepTy := TY_UNKNOWN;
+                stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
+                if stepSymR.found and stepSymR.kind == .Decl {
+                    stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
+                } else {
+                    loop sess.modulePaths as smp {
+                        if smp.endsWith("type/step.lt") {
+                            smStep := getModule(sess, smp);
+                            if smStep.pubIndex.has("Step") {
+                                stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {
+                    fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, rTd.elemTy, rTd.retTy]);
+                    stepTy = pushTy(mut sess, TyDesc {
+                        kind = .Record, name = "Step", modulePath = "", declId = -1,
+                        elemTy = rTd.elemTy, keyTy = TY_UNKNOWN, retTy = rTd.retTy,
+                        childStart = 0, childCount = 0,
+                        fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count
+                    });
+                }
                 pSpan := if rTd.keyTy == TY_UNIT {
                     pushTyChildren(mut sess, [])
                 } else {
@@ -5655,6 +5682,17 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if rTd.kind == .Enum and e.text == "name" {
                 return TY_STRING;
             }
+            /* Check record/tuple real storage fields FIRST on value receivers (not `Type<...>.member` static refs!) */
+            isGenericTypeRecv := lhsE.kind == .Cast and lhsE.op == "generic";
+            if not isGenericTypeRecv and (rTd.kind == .Record or rTd.kind == .Tuple) {
+                var fiRec := 0;
+                loop fiRec < rTd.fieldCount {
+                    if sess.tyFieldNames[rTd.fieldNamesStart + fiRec] == e.text {
+                        return sess.tyFieldTypes[rTd.fieldTypesStart + fiRec];
+                    }
+                    fiRec = fiRec + 1;
+                }
+            }
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
             if mem.found and mem.kind == .Property {
@@ -5681,7 +5719,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
             }
 
-            /* Check record/tuple real storage fields and qualified enum variants */
+            /* Check qualified enum variants (and fallback record/tuple fields) */
             var fi := 0;
             loop fi < rTd.fieldCount {
                 if sess.tyFieldNames[rTd.fieldNamesStart + fi] == e.text {
@@ -6599,8 +6637,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                     if rc.yTy >= 0 and rc.yTy < sess.types.length() and sess.types[rc.yTy].kind == .Union and sess.types[rc.yTy].childCount == 2 {
                                         c0 := sess.tyChildren[sess.types[rc.yTy].childStart];
                                         c1 := sess.tyChildren[sess.types[rc.yTy].childStart + 1];
-                                        if c1 == TY_TASK_WAIT { itemTy = c0; }
-                                        else if c0 == TY_TASK_WAIT { itemTy = c1; }
+                                        if isTaskWaitTy(sess, c1) { itemTy = c0; }
+                                        else if isTaskWaitTy(sess, c0) { itemTy = c1; }
                                     }
                                 } else {
                                     itemTy = rc.yTy;
@@ -7132,8 +7170,30 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .ResumableBlock {
             isTaskBlk := e.op == "task";
             expIsCoro := expectedTy >= 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Coro;
-            blkY := if expIsCoro { sess.types[expectedTy].elemTy } else if isTaskBlk { TY_TASK_WAIT } else { TY_UNKNOWN };
-            blkIn := if expIsCoro { sess.types[expectedTy].keyTy } else if isTaskBlk { TY_HOST_IN } else { TY_UNIT };
+            var taskWaitTy := TY_UNKNOWN;
+            var hostInTy := TY_INT;
+            if isTaskBlk and not expIsCoro {
+                twSym := lookupLocalModuleSymbol(mut sess, modPath, "TaskWait");
+                if twSym.found and twSym.kind == .Decl {
+                    taskWaitTy = ensureDeclResolved(mut sess, twSym.targetMod, twSym.targetDeclId, true);
+                } else {
+                    loop sess.modulePaths as rmp {
+                        if rmp.endsWith("type/resumable.lt") {
+                            rm := getModule(sess, rmp);
+                            if rm.pubIndex.has("TaskWait") {
+                                taskWaitTy = ensureDeclResolved(mut sess, rmp, rm.pubIndex["TaskWait"], true);
+                                break;
+                            }
+                        }
+                    }
+                }
+                hiSym := lookupLocalModuleSymbol(mut sess, modPath, "HostIn");
+                if hiSym.found and hiSym.kind == .Decl {
+                    hostInTy = ensureDeclResolved(mut sess, hiSym.targetMod, hiSym.targetDeclId, true);
+                }
+            }
+            blkY := if expIsCoro { sess.types[expectedTy].elemTy } else if isTaskBlk { taskWaitTy } else { TY_UNKNOWN };
+            blkIn := if expIsCoro { sess.types[expectedTy].keyTy } else if isTaskBlk { hostInTy } else { TY_UNIT };
             blkR := if expIsCoro { sess.types[expectedTy].retTy } else { TY_UNKNOWN };
             blkKindNm := if isTaskBlk { "Task" } else { "Gen" };
 
@@ -7228,6 +7288,21 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
             desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
         };
+    }
+
+    /* 1b. Load configured package `$preload.lt` (if present and non-empty) so user modules resolve preloaded stdlib symbols */
+    if sess.preloadPath =!= "" and sess.preloadPath =!= normEntry and readModuleSource(sess, sess.preloadPath).ok {
+        _preDep := collectDepGraph(mut sess, sess.preloadPath);
+        if sess.hasError {
+            return CheckResult {
+                ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+                exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
+                checkedModules = sess.checkedModulesSet.size(), checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+                astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+                checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+                desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+            };
+        }
     }
 
     entryAst := getModule(sess, normEntry);

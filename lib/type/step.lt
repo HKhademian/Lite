@@ -1,0 +1,28 @@
+/* Single step outcome record (`Step<Y, R>`) shared by `internal/coro` and `type/resumable`. */
+
+{ Bool } := import "./bool";
+
+/** Single step outcome produced by resuming a coroutine or state machine.
+    Failure is intentionally orthogonal: compose with `T ! E` directly. */
+pub Step := record<Y: Type, R: Type> {
+    isDone: Bool;
+    yielded: Y;
+    done: R;
+};
+
+/** Constructs a yielded step carrying `val`. */
+pub Step<Y, R>.yielded := fn(val: Y): Self {
+    zDone: R;
+    Self { isDone = false, yielded = val, done = zDone }
+};
+
+/** Constructs a completed step carrying final return `val`. */
+pub Step<Y, R>.done := fn(val: R): Self {
+    zYield: Y;
+    Self { isDone = true, yielded = zYield, done = val }
+};
+
+/** True when `s` yielded an intermediate value rather than completing. */
+pub Step<Y, R>.isYielded := fn(s: Self): Bool {
+    not s.isDone
+};

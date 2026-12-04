@@ -535,7 +535,10 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 lowerDestructureDecl(mut mod, mut ctx, sess, m, modPath, d, mut outStmts, depth);
                 return 0;
             }
-            var lTy := if d.kind =!= .Fn and d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 6 };
+            var lTy := if d.kind =!= .Fn and d.typeId >= 0 {
+                rawL := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId);
+                if rawL == 0 { 2 } else { rawL }
+            } else { 6 };
             var initE := -1;
             var needListLitPush := false;
             if (lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy) or lowerTypes.isSetType(mod, lTy)) and (d.initExprId < 0 or d.isUninit or m.exprs[d.initExprId].kind == .ListLit) {

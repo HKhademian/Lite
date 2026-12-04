@@ -1,36 +1,11 @@
 /* Core stackless resumable protocol (`Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`,
    `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`) and pure-Lite aliases (`Gen`, `Task`, `Flow`)
-   built on top of the minimal `#intrinsic` `Coro<Y, In, R>` state-machine family. */
+   built on top of the minimal compiler-intrinsic `Coro<Y, In, R>` state-machine family in `lib/internal/coro.lt`. */
 
 { Unit } := import "./unit";
-{ Bool } := import "./bool";
 { Int } := import "./int";
-{ Drop } := import "./ops";
-
-/** Single step outcome produced by resuming a coroutine or state machine.
-    Failure is intentionally orthogonal: compose with `T ! E` directly. */
-pub Step := record<Y: Type, R: Type> {
-    isDone: Bool;
-    yielded: Y;
-    done: R;
-};
-
-/** Constructs a yielded step carrying `val`. */
-pub Step<Y, R>.yielded := fn(val: Y): Self {
-    zDone: R;
-    Self { isDone = false, yielded = val, done = zDone }
-};
-
-/** Constructs a completed step carrying final return `val`. */
-pub Step<Y, R>.done := fn(val: R): Self {
-    zYield: Y;
-    Self { isDone = true, yielded = zYield, done = val }
-};
-
-/** True when `s` yielded an intermediate value rather than completing. */
-pub Step<Y, R>.isYielded := fn(s: Self): Bool {
-    not s.isDone
-};
+pub { Step } := import "./step";
+pub { Coro } := import "internal/coro";
 
 /** Standard cooperative wait tag yielded by `Task<R>` and `Flow<T, R>` resumables. */
 pub TaskWait := enum {
@@ -62,27 +37,25 @@ pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, 
     yieldAll: fn(self: Self): C;
 };
 
-/** Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
-    Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
-pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic;
+/** Pure-Lite `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
+    resume := fn(self: mut Self, input: In): Step<Y, R> #inline(always) {
+        mut self.resume(input)
+    };
+};
 
-/** Advances the compiler-lowered resumable state machine by one step with `input`. */
-pub Coro<Y, In, R>.resume := fn(self: mut Self, input: In): Step<Y, R> #intrinsic;
+/** Pure-Lite `Awaitable` conformance enabling `coro.await` delegation. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<Y, In, R>> {
+    await := fn(self: Self): Self #inline(always) { self };
+};
 
-/** Built-in `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
-pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> #intrinsic;
-
-/** Built-in `Awaitable` conformance enabling `coro.await` delegation. */
-pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<Y, In, R>> #intrinsic;
-
-/** Built-in `Yieldable` conformance enabling `coro.yieldAll` delegation. */
-pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Yieldable<Y, In, R, Coro<Y, In, R>> #intrinsic;
-
-/** Built-in `Drop` conformance running inner-to-outer cleanup on abandoned frames. */
-pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Drop #intrinsic;
+/** Pure-Lite `Yieldable` conformance enabling `coro.yieldAll` delegation. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Yieldable<Y, In, R, Coro<Y, In, R>> {
+    yieldAll := fn(self: Self): Self #inline(always) { self };
+};
 
 /** Pure-Lite generator alias (`Coro<Y, Unit, R>`; 1-arg `Gen<Y>` defaults `R` to `Unit`). */
-pub Gen := alias<Y: Type, R: Type> Coro<Y, Unit, R>;
+pub Gen := alias<Y: Type, R: Type = Unit> Coro<Y, Unit, R>;
 
 /** Pure-Lite cooperative task alias (`Coro<TaskWait, HostIn, R>`). */
 pub Task := alias<R: Type> Coro<TaskWait, HostIn, R>;
@@ -91,4 +64,4 @@ pub Task := alias<R: Type> Coro<TaskWait, HostIn, R>;
 pub FlowStep := alias<T: Type> T | TaskWait;
 
 /** Pure-Lite cold async stream alias (`Coro<FlowStep<T>, HostIn, R>`; 1-arg `Flow<T>` defaults `R` to `Unit`). */
-pub Flow := alias<T: Type, R: Type> Coro<FlowStep<T>, HostIn, R>;
+pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;

@@ -571,7 +571,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     keepRaw := expAttr.found or extAttr.found or (modPath.endsWith("type/error.lt") and d.ownerType == "Error");
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
     coroRetAst := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
-    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(m, coroRetAst) {
+    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, modPath, coroRetAst) {
         lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, d, fnName);
         return;
     }
@@ -815,7 +815,7 @@ lowerImplForConcreteTarget := fn(
         }
         srcMod := if srcExprId < 0 { m } else if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
         var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
-        isCoroImpl := srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 and lowerCoro.isResumableAstType(srcMod, srcMod.exprs[srcExprId].typeId);
+        isCoroImpl := srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 and lowerCoro.isResumableAstType(ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
         if isCoroImpl {
             mRetTy = lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcMod.exprs[srcExprId].typeId);
         } else if (mRetTy == 0 or mRetTy == 6) and srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) {
@@ -1448,13 +1448,14 @@ pub instantiateGenericTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowerT
     loop pi < gd.paramCount {
         prm := om.params[gd.paramStart + pi];
         if not prm.isTypeParam {
-            pTy := if pi == 0 and prm.name == "self" {
+            rawPTyM := if pi == 0 and prm.name == "self" {
                 selfTyId
             } else if prm.typeId >= 0 {
                 lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, om, ownerModPath, prm.typeId)
             } else {
                 2
             };
+            pTy := if rawPTyM == 0 { 2 } else { rawPTyM };
             mut paramIds.pushBack(pTy);
             mut ctx.fnParamNamesPool.pushBack(prm.name);
             mut ctx.fnParamTypesPool.pushBack(pTy);
@@ -2228,6 +2229,27 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         modAliasRound += 1;
     }
 
+    /* Collapse transitive symbol re-exports (`pub { X } := import "./mod"`) in `modImportSymMod` */
+    var symHopRound := 0;
+    loop symHopRound < 8 {
+        var symHopChanged := false;
+        loop ctx.modImportSymMod.keys() as sk {
+            tgtM := ctx.modImportSymMod[sk];
+            origNm := ctx.modImportSymOrig.getOr(sk, "");
+            if origNm =!= "" and ctx.modImportSymMod.has(tgtM + "#" + origNm) {
+                nextM := ctx.modImportSymMod[tgtM + "#" + origNm];
+                nextOrig := ctx.modImportSymOrig.getOr(tgtM + "#" + origNm, origNm);
+                if nextM =!= tgtM or nextOrig =!= origNm {
+                    mut ctx.modImportSymMod.set(sk, nextM);
+                    mut ctx.modImportSymOrig.set(sk, nextOrig);
+                    symHopChanged = true;
+                }
+            }
+        }
+        if not symHopChanged { break; }
+        symHopRound += 1;
+    }
+
     /* Pass 1a: Pre-allocate shell LMIR TypeIds for all nominal types so forward & cross-module field refs resolve */
     loop sess.modulePaths as mp {
         if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
@@ -2562,7 +2584,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     }
                 }
                 coroRetAst15 := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
-                rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(m, coroRetAst15) {
+                rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, mp, coroRetAst15) {
                     lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, m, mp, fnName, coroRetAst15)
                 } else if d.typeId >= 0 {
                     lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId)

@@ -32,21 +32,18 @@ pub ResumableSig := record {
     flowItemTy: Int;
 };
 
-/** Ensures the canonical built-in `Wait` enum type exists in `mod` for `Task<R>` / `Flow<T>`. */
-pub ensureTaskWaitType := fn(mod: mut lmir.LmirModule): Int {
-    k := "CoroWait#Enum";
-    if mod.typeIdxByKey.has(k) { return mod.typeIdxByKey[k]; }
-    fSpan := lmir.pushFields(mut mod, [
-        lmir.LmirField { name = "YieldNow", typeId = 2, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "Pending", typeId = 2, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "NextFrame", typeId = 2, byteOffset = 0, bitOffset = 0 }
-    ]);
-    lmir.pushType(mut mod, lmir.LmirType {
-        kind = .Enum, name = "Wait", bitSize = 32, byteSize = 4, byteAlign = 4,
-        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = true, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-    }, k)
+/** Resolves the real lowered `TaskWait` enum type from `lib/type/resumable.lt` (no compiler-synthesized enum). */
+pub resolveTaskWaitType := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx): Int {
+    if ctx.modTypeIdMap.has("TaskWait") { return ctx.modTypeIdMap["TaskWait"]; }
+    var ti := 0;
+    loop ti < mod.types.length() {
+        td := mod.types[ti];
+        if td.kind == .Enum and (td.name == "TaskWait" or td.name.endsWith(".TaskWait") or td.name.endsWith("$TaskWait")) {
+            return ti;
+        }
+        ti += 1;
+    }
+    2
 };
 
 /** Storage-safe type id: C11 structs and parameters cannot hold `Unit` (`void`), so `0` maps to `Int` (`2`). */
@@ -151,10 +148,25 @@ pub resolveResumableValueForPoll := fn(
     (found = false, childVal = curVal, childTy = curTy, meta = emptyMeta, resumeHasInputParam = false)
 };
 
-/** Ensures the canonical `CoroStep$<yTy>_<rTy>` record type (`isDone`, `yielded`, `done`) exists in `mod`. */
-pub ensureCoroStepType := fn(mod: mut lmir.LmirModule, yTy: Int, rTy: Int): Int {
+/** Instantiates the pure-Lite `Step<Y, R>` generic record from `lib/type/step.lt` (no compiler-synthesized Step). */
+pub instantiateStepType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, yTy: Int, rTy: Int): Int {
     yS := storageTyId(yTy);
     rS := storageTyId(rTy);
+    var stepGKey := "";
+    if ctx.genRecDeclByKey.has("Step") {
+        stepGKey = "Step";
+    } else {
+        loop sess.modulePaths as smp {
+            if smp.endsWith("type/step.lt") and ctx.genRecDeclByKey.has(smp + "#Step") {
+                stepGKey = smp + "#Step";
+                break;
+            }
+        }
+    }
+    if stepGKey =!= "" {
+        return lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, stepGKey, [false, false], [yS, rS]);
+    }
+    /* Minimal fallback only if `lib/type/step.lt` was never loaded */
     k := "CoroStep#" + yS.toText() + "#" + rS.toText();
     if mod.typeIdxByKey.has(k) { return mod.typeIdxByKey[k]; }
     yTd := mod.types[yS];
@@ -178,7 +190,7 @@ pub ensureCoroStepType := fn(mod: mut lmir.LmirModule, yTy: Int, rTy: Int): Int 
         lmir.LmirField { name = "done", typeId = rS, byteOffset = rOff, bitOffset = rOff * 8 }
     ]);
     lmir.pushType(mut mod, lmir.LmirType {
-        kind = .Record, name = "CoroStep$" + yS.toText() + "_" + rS.toText(),
+        kind = .Record, name = "Step$" + yS.toText() + "," + rS.toText(),
         bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxA,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = yS, keyTypeId = -1, retTypeId = rS,
@@ -186,37 +198,80 @@ pub ensureCoroStepType := fn(mod: mut lmir.LmirModule, yTy: Int, rTy: Int): Int 
     }, k)
 };
 
-/** Checks whether AST type `typeId` is `Coro<...>`, `Gen<...>`, `Task<...>`, or `Flow<...>`. */
-pub isResumableAstType := fn(m: ast.ModuleAst, typeId: Int): Bool {
+/** Resolves a generic type alias key `(gModPath#name)` for `baseNode` in `modPath`. */
+resolveAliasGenKey := fn(ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, modPath: String, baseNode: ast.TypeNode): String {
+    var baseNm := "";
+    if baseNode.kind == .Name {
+        baseNm = baseNode.name;
+    } else if baseNode.kind == .Qualified and baseNode.targetId >= 0 {
+        baseNm = baseNode.name;
+        qBase := m.types[baseNode.targetId];
+        if qBase.kind == .Name and ctx.modImportAlias.has(modPath + "#" + qBase.name) {
+            candQ := ctx.modImportAlias[modPath + "#" + qBase.name] + "#" + baseNm;
+            if ctx.genRecDeclByKey.has(candQ) { return candQ; }
+        }
+    }
+    if baseNm == "" { return ""; }
+    if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) { return modPath + "#" + baseNm; }
+    if ctx.modImportSymMod.has(modPath + "#" + baseNm) {
+        origN := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
+        candS := ctx.modImportSymMod[modPath + "#" + baseNm] + "#" + origN;
+        if ctx.genRecDeclByKey.has(candS) { return candS; }
+    }
+    if ctx.genRecDeclByKey.has(baseNm) { return baseNm; }
+    ""
+};
+
+/** Checks whether AST type `typeId` is `Coro<...>` directly or via ANY pure-Lite generic `alias` chain (e.g. `Gen`, `Task`, `Flow`, or user alias). */
+pub isResumableAstType := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int): Bool {
     if typeId < 0 or typeId >= m.types.length() { return false; }
+    var curMod := m;
+    var curModPath := modPath;
     var cur := typeId;
     var guard := 0;
-    loop guard < 8 and cur >= 0 and cur < m.types.length() {
-        tn := m.types[cur];
+    loop guard < 10 and cur >= 0 and cur < curMod.types.length() {
+        tn := curMod.types[cur];
         if tn.kind == .Dyn or tn.kind == .Mut or tn.kind == .Var {
             cur = tn.targetId;
             guard += 1;
             continue;
         }
-        if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < m.types.length() {
-            bn := m.types[tn.targetId].name;
-            return bn == "Coro" or bn == "Gen" or bn == "Task" or bn == "Flow";
+        if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < curMod.types.length() {
+            baseNode := curMod.types[tn.targetId];
+            if baseNode.name == "Coro" { return true; }
+            gKey := resolveAliasGenKey(ctx, curMod, curModPath, baseNode);
+            if gKey =!= "" and ctx.genRecDeclByKey.has(gKey) {
+                gModPath := ctx.genRecModByKey[gKey];
+                gDeclId := ctx.genRecDeclByKey[gKey];
+                if sess.moduleIdxByPath.has(gModPath) {
+                    gm := check.getModule(sess, gModPath);
+                    gd := gm.decls[gDeclId];
+                    if gd.kind == .Alias and gd.typeId >= 0 {
+                        curMod = gm;
+                        curModPath = gModPath;
+                        cur = gd.typeId;
+                        guard += 1;
+                        continue;
+                    }
+                }
+            }
         }
         return false;
     }
     false
 };
 
-/** Extracts lowered `(yTy, inTy, rTy, isFlow, flowItemTy)` from an AST resumable return type node. */
-pub extractResumableSig := fn(
+/** Recursively expands ANY generic `alias` chain down to `Coro<Y, In, R>` and lowers `(yTy, inTy, rTy)`. */
+extractResumableSigDepth := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
     sess: check.CheckSession,
     m: ast.ModuleAst,
     modPath: String,
-    typeId: Int
+    typeId: Int,
+    depth: Int,
 ): ResumableSig {
-    if not isResumableAstType(m, typeId) {
+    if depth > 10 or typeId < 0 or typeId >= m.types.length() {
         return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
     }
     var cur := typeId;
@@ -230,25 +285,96 @@ pub extractResumableSig := fn(
         }
         break;
     }
+    if cur < 0 or cur >= m.types.length() {
+        return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
+    }
     tn := m.types[cur];
-    bn := m.types[tn.targetId].name;
-    a0 := if tn.childCount >= 1 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 0 };
-    a1 := if tn.childCount >= 2 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + 1]) } else { 0 };
-    a2 := if tn.childCount >= 3 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + 2]) } else { 0 };
-    if bn == "Coro" {
-        return ResumableSig { isResumable = true, kindName = "Coro", yTy = a0, inTy = a1, rTy = a2, isFlow = false, flowItemTy = -1 };
+    if tn.kind =!= .Generic or tn.targetId < 0 or tn.targetId >= m.types.length() {
+        return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
     }
-    if bn == "Gen" {
-        return ResumableSig { isResumable = true, kindName = "Gen", yTy = a0, inTy = 0, rTy = if tn.childCount >= 2 { a1 } else { 0 }, isFlow = false, flowItemTy = -1 };
+    baseNode := m.types[tn.targetId];
+    if baseNode.name == "Coro" {
+        yTy := if tn.childCount >= 1 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 0 };
+        inTy := if tn.childCount >= 2 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + 1]) } else { 0 };
+        rTy := if tn.childCount >= 3 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + 2]) } else { 0 };
+        /* Detect Flow structurally: `yTy` is a 2-arm union containing `TaskWait` */
+        var isFl := false;
+        var flItem := -1;
+        if yTy >= 0 and yTy < mod.types.length() and mod.types[yTy].kind == .Union and mod.types[yTy].fieldCount == 3 {
+            waitTy := resolveTaskWaitType(mod, ctx);
+            f0Ty := mod.fields[mod.types[yTy].fieldStart + 1].typeId;
+            f1Ty := mod.fields[mod.types[yTy].fieldStart + 2].typeId;
+            if f1Ty == waitTy {
+                isFl = true;
+                flItem = f0Ty;
+            } else if f0Ty == waitTy {
+                isFl = true;
+                flItem = f1Ty;
+            }
+        }
+        return ResumableSig { isResumable = true, kindName = "Coro", yTy = yTy, inTy = inTy, rTy = rTy, isFlow = isFl, flowItemTy = flItem };
     }
-    if bn == "Task" {
-        waitTy := ensureTaskWaitType(mut mod);
-        return ResumableSig { isResumable = true, kindName = "Task", yTy = waitTy, inTy = 2, rTy = a0, isFlow = false, flowItemTy = -1 };
+    gKey := resolveAliasGenKey(ctx, m, modPath, baseNode);
+    if gKey == "" or not ctx.genRecDeclByKey.has(gKey) {
+        return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
     }
-    /* Flow<T[, R]> */
-    waitTy := ensureTaskWaitType(mut mod);
-    uTy := lowerTypes.ensureUnionTypeId(mut mod, [a0, waitTy]);
-    ResumableSig { isResumable = true, kindName = "Flow", yTy = uTy, inTy = 2, rTy = if tn.childCount >= 2 { a1 } else { 0 }, isFlow = true, flowItemTy = a0 }
+    gModPath := ctx.genRecModByKey[gKey];
+    gDeclId := ctx.genRecDeclByKey[gKey];
+    if not sess.moduleIdxByPath.has(gModPath) {
+        return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
+    }
+    gm := check.getModule(sess, gModPath);
+    gd := gm.decls[gDeclId];
+    if gd.kind =!= .Alias or gd.typeId < 0 {
+        return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
+    }
+    mut loweredArgs: List<Int> = [];
+    var ai := 0;
+    loop ai < tn.childCount {
+        mut loweredArgs.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + ai]));
+        ai += 1;
+    }
+    prevTP := ctx.curTypeParamMap;
+    prevCP := ctx.curConstParamMap;
+    mut nextTP: Map<String, Int> = [];
+    mut nextCP: Map<String, Int> = [];
+    var gpi := 0;
+    loop gpi < gd.paramCount {
+        gp := gm.params[gd.paramStart + gpi];
+        var aVal := 0;
+        if gpi < loweredArgs.length() {
+            aVal = loweredArgs[gpi];
+        } else if gp.defaultTypeId >= 0 {
+            ctx.curTypeParamMap = nextTP;
+            ctx.curConstParamMap = nextCP;
+            aVal = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gp.defaultTypeId);
+        }
+        if gp.name =!= "" {
+            mut nextTP.set(gp.name, aVal);
+        }
+        gpi += 1;
+    }
+    ctx.curTypeParamMap = nextTP;
+    ctx.curConstParamMap = nextCP;
+    var res := self(mut mod, mut ctx, sess, gm, gModPath, gd.typeId, depth + 1);
+    ctx.curTypeParamMap = prevTP;
+    ctx.curConstParamMap = prevCP;
+    if res.isResumable and gd.name =!= "" {
+        res.kindName = gd.name;
+    }
+    res
+};
+
+/** Extracts lowered `(yTy, inTy, rTy, isFlow, flowItemTy)` from an AST resumable return type node (expanding any pure-Lite alias chain). */
+pub extractResumableSig := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    typeId: Int
+): ResumableSig {
+    extractResumableSigDepth(mut mod, mut ctx, sess, m, modPath, typeId, 0)
 };
 
 /* --- AST Suspension & Capture Scanners --- */
@@ -1597,7 +1723,7 @@ lowerCoroExpr := fn(
                         isWait := lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, fgTag), "==", lmir.pushExpr(mut mod, oneT));
 
                         mut lgY2 := lmir.makeExpr(.LocalGet, fMeta.yTyId); lgY2.strVal = yTmpNm;
-                        mut fgW := lmir.makeExpr(.FieldGet, ensureTaskWaitType(mut mod)); fgW.lhsId = lmir.pushExpr(mut mod, lgY2); fgW.strVal = "__v1";
+                        mut fgW := lmir.makeExpr(.FieldGet, resolveTaskWaitType(mod, ctx)); fgW.lhsId = lmir.pushExpr(mut mod, lgY2); fgW.strVal = "__v1";
                         fwdW := makeStepYieldedExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lmir.pushExpr(mut mod, fgW));
                         mut retW := lmir.makeStmt(.Return); retW.exprId = fwdW;
                         mut ifW := lmir.makeStmt(.If);
@@ -2314,7 +2440,7 @@ pub preRegisterResumableFn := fn(
         hasDrop = true, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
     }, frameKey);
-    stepTyId := ensureCoroStepType(mut mod, sig.yTy, sig.rTy);
+    stepTyId := instantiateStepType(mut mod, mut ctx, sess, sig.yTy, sig.rTy);
     resumeFnName := frameName + ".resume";
     dropFnName := frameName + "$Drop.drop";
     meta := lowerTypes.CoroFrameMeta {
@@ -2587,7 +2713,7 @@ pub lowerResumableBlockExpr := fn(
         }
     }
 
-    yTy := if isTask { ensureTaskWaitType(mut mod) } else { inferGenYieldType(mut mod, mut ctx, sess, m, modPath, e.rhsId) };
+    yTy := if isTask { resolveTaskWaitType(mod, ctx) } else { inferGenYieldType(mut mod, mut ctx, sess, m, modPath, e.rhsId) };
     inTy := if isTask { 2 } else { 0 };
     /* Probe return type of block (tail expression if any) */
     var rTy := 0;
@@ -2617,7 +2743,7 @@ pub lowerResumableBlockExpr := fn(
         hasDrop = true, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
     }, frameKey);
-    stepTyId := ensureCoroStepType(mut mod, yTy, rTy);
+    stepTyId := instantiateStepType(mut mod, mut ctx, sess, yTy, rTy);
     hasSusp := exprContainsSuspend(m, e.rhsId);
 
     savedFnName := ctx.curFnName;
@@ -2650,7 +2776,7 @@ pub lowerResumableBlockExpr := fn(
     if not cb.curStateTerminated {
         if rTy <= 0 and tailVal >= 0 and tailVal < mod.exprs.length() and mod.exprs[tailVal].typeId > 0 {
             cb.rTy = mod.exprs[tailVal].typeId;
-            cb.stepTyId = ensureCoroStepType(mut mod, cb.yTy, cb.rTy);
+            cb.stepTyId = instantiateStepType(mut mod, mut ctx, sess, cb.yTy, cb.rTy);
         }
         emitCoroComplete(mut mod, mut ctx, sess, mut cb, tailVal);
     }
