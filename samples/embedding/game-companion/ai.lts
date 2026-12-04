@@ -1,0 +1,36 @@
+/* Game-AI companion script compiled AOT to `.ltbc` and embedded in `host.c` via `liblitevm`. */
+
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ Unit } := import "type/unit";
+
+/** Host-provided query returning the player's current X coordinate. */
+get_player_x := fn(): Float #extern("game_host", "get_player_x");
+
+/** Host-provided command spawning a particle burst at `(tick, x)`. */
+spawn_particle := fn(tick: Int, x: Float): Int #extern("game_host", "spawn_particle");
+
+/** Persistent cross-frame AI state preserved across `lite_vm_reset_frame_state()`. */
+var mut gTicks: Int = 0;
+var mut gEnemyX: Float = 0.0;
+
+/** Called once per frame by the C host game loop with bounded gas budget. */
+pub on_tick := fn(dt: Float): Float {
+    gTicks += 1;
+    playerX := get_player_x();
+    diff := playerX - gEnemyX;
+    gEnemyX = gEnemyX + diff * dt * 2.0;
+    if gTicks % 100 == 0 {
+        _ := spawn_particle(gTicks, gEnemyX);
+    }
+    gEnemyX
+};
+
+/** Intentionally unbounded loop used to verify deterministic gas-limit preemption. */
+pub infinite_spin := fn(): Int {
+    var acc := 0;
+    loop true {
+        acc += 1;
+    }
+    acc
+};

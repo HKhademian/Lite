@@ -1,0 +1,131 @@
+/** Stage V2 regression suite: 3-tier VM binary size & tree-shaking ladder, freestanding liblitevm build, and 10,000-frame C11 host companion execution. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runCmd := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-v2-cmd-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outP := path.join(tmpRes.path, "out");
+    errP := path.join(tmpRes.path, "err");
+    emptyEnv: List<String> = [];
+    emptyBytes: List<Int> = [];
+    r := proc.runBytes(exe, args, cwd, emptyEnv, 180000, emptyBytes, outP, errP);
+    o := fs.readText(outP).text;
+    e := fs.readText(errP).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = r.status, stdout = o, stderr = e)
+};
+
+tmpDir := fs.makeTempDir("lite-v2-tiers-");
+test.check("tmpDir ok", tmpDir.ok);
+work := tmpDir.path;
+
+/* 1. Build fresh compiler driver from current sources (with --library and _LITE_FREESTANDING) */
+seedLitec := path.join(root, "dist/bootstrap/litec");
+freshC := path.join(work, "litec.c");
+freshBin := path.join(work, "litec");
+rGen := runCmd(seedLitec, ["--emit=c", "--root", root, path.join(root, "lib/lite/compiler/root.lts"), "-o", freshC], root);
+test.checkInt("emit fresh litec.c: " + rGen.stderr, 0, rGen.status);
+rCc := runCmd(ccBin, ["-std=c11", "-O1", freshC, "-o", freshBin], root);
+test.checkInt("compile fresh litec: " + rCc.stderr, 0, rCc.status);
+
+/* 2. Build Tier 3 (litevm), Tier 2 (liteir-run), Tier 1 (lite-eval) at -O3 */
+t3C := path.join(work, "litevm.c");
+t2C := path.join(work, "liteir-run.c");
+t1C := path.join(work, "lite-eval.c");
+t3Bin := path.join(work, "litevm");
+t2Bin := path.join(work, "liteir-run");
+t1Bin := path.join(work, "lite-eval");
+
+r3c := runCmd(freshBin, ["--emit=c", "--root", root, path.join(root, "tools/src/litevm.lts"), "-o", t3C], root);
+r2c := runCmd(freshBin, ["--emit=c", "--root", root, path.join(root, "tools/src/liteir-run.lts"), "-o", t2C], root);
+r1c := runCmd(freshBin, ["--emit=c", "--root", root, path.join(root, "tools/src/lite-eval.lts"), "-o", t1C], root);
+test.checkInt("emit Tier 3 litevm.c: " + r3c.stderr, 0, r3c.status);
+test.checkInt("emit Tier 2 liteir-run.c: " + r2c.stderr, 0, r2c.status);
+test.checkInt("emit Tier 1 lite-eval.c: " + r1c.stderr, 0, r1c.status);
+
+/* Verify Tier 3 C source has ZERO compiler frontend/emitter symbols */
+t3Src := fs.readText(t3C).text;
+test.check("Tier 3 has zero tokenize symbol", not t3Src.contains("tokenize"));
+test.check("Tier 3 has zero parseSource symbol", not t3Src.contains("parseSource"));
+test.check("Tier 3 has zero checkProject symbol", not t3Src.contains("checkProject"));
+test.check("Tier 3 has zero lowerProject symbol", not t3Src.contains("lowerProject"));
+test.check("Tier 3 has zero emitWasm symbol", not t3Src.contains("emitWasm"));
+test.check("Tier 3 has zero emitC symbol", not t3Src.contains("emitC"));
+
+r3b := runCmd(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", t3C, "-o", t3Bin], root);
+r2b := runCmd(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", t2C, "-o", t2Bin], root);
+r1b := runCmd(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", t1C, "-o", t1Bin], root);
+test.checkInt("compile Tier 3 -O3: " + r3b.stderr, 0, r3b.status);
+test.checkInt("compile Tier 2 -O3: " + r2b.stderr, 0, r2b.status);
+test.checkInt("compile Tier 1 -O3: " + r1b.stderr, 0, r1b.status);
+
+/* Verify strict 3-tier binary size ladder */
+sz3 := fs.readBytes(t3Bin).length();
+sz2 := fs.readBytes(t2Bin).length();
+sz1 := fs.readBytes(t1Bin).length();
+test.check("Tier 3 binary < 512 KB (got " + sz3.toText() + ")", sz3 > 0 and sz3 < 524288);
+test.check("size(Tier 3) < size(Tier 2) (" + sz3.toText() + " < " + sz2.toText() + ")", sz3 < sz2);
+test.check("size(Tier 2) < size(Tier 1) (" + sz2.toText() + " < " + sz1.toText() + ")", sz2 < sz1);
+
+/* 3. Verify all 3 tiers execute the same program with identical output */
+progSrc := "io := import \"core/io\";\n"
+    + "fib := fn(n: Int): Int { if n <= 1 { return n; } fib(n - 1) + fib(n - 2) };\n"
+    + "io.outputLine(\"tier-fib=\" + fib(10).toText());\n";
+progLts := path.join(work, "prog.lts");
+progLtbc := path.join(work, "prog.ltbc");
+progLmir := path.join(work, "prog.lmir");
+test.check("write prog.lts", fs.writeText(progLts, progSrc).ok);
+test.checkInt("emit prog.ltbc", 0, runCmd(freshBin, ["--emit=ltbc", "--root", root, progLts, "-o", progLtbc], root).status);
+test.checkInt("emit prog.lmir", 0, runCmd(freshBin, ["--emit=lmir-bin", "--root", root, progLts, "-o", progLmir], root).status);
+
+outT3 := runCmd(t3Bin, [progLtbc], work);
+outT2 := runCmd(t2Bin, ["--opt", progLmir], work);
+outT1 := runCmd(t1Bin, ["--root", root, progLts], root);
+test.checkInt("Tier 3 run exit 0: " + outT3.stderr, 0, outT3.status);
+test.checkInt("Tier 2 run exit 0: " + outT2.stderr, 0, outT2.status);
+test.checkInt("Tier 1 run exit 0: " + outT1.stderr, 0, outT1.status);
+test.checkText("Tier 3 stdout", "tier-fib=55\n", outT3.stdout);
+test.checkText("Tier 2 stdout parity", outT3.stdout, outT2.stdout);
+test.checkText("Tier 1 stdout parity", outT3.stdout, outT1.stdout);
+
+/* 4. Emit liblitevm.c, verify -ffreestanding -D_LITE_FREESTANDING, and run 10,000-frame C host companion */
+libC := path.join(work, "liblitevm.c");
+libFsObj := path.join(work, "liblitevm_fs.o");
+rLib := runCmd(freshBin, ["--emit=c", "--library", "--root", root, path.join(root, "lib/lite/vm/embed.lt"), "-o", libC], root);
+test.checkInt("emit liblitevm.c: " + rLib.stderr, 0, rLib.status);
+rFs := runCmd(ccBin, ["-std=c11", "-ffreestanding", "-D_LITE_FREESTANDING", "-O3", "-Wall", "-Wextra", "-Werror", "-c", libC, "-o", libFsObj], root);
+test.checkInt("freestanding liblitevm.c compile: " + rFs.stderr, 0, rFs.status);
+
+aiLtbc := path.join(work, "ai.ltbc");
+rAi := runCmd(freshBin, ["--emit=ltbc", "--root", root, path.join(root, "samples/embedding/game-companion/ai.lts"), "-o", aiLtbc], root);
+test.checkInt("emit ai.ltbc: " + rAi.stderr, 0, rAi.status);
+
+hostBin := path.join(work, "game-companion");
+rHost := runCmd(ccBin, [
+    "-std=c11", "-O3", "-Wall", "-Wextra", "-Werror",
+    "-I" + path.join(root, "lib/lite/vm"),
+    path.join(root, "samples/embedding/game-companion/host.c"),
+    libC,
+    "-o", hostBin
+], root);
+test.checkInt("compile game-companion host: " + rHost.stderr, 0, rHost.status);
+
+rRunHost := runCmd(hostBin, [aiLtbc], work);
+test.checkInt("run 10k-frame game-companion: " + rRunHost.stderr, 0, rRunHost.status);
+test.checkText("10k-frame game-companion output", "frames=10000 particles=100 final_x=100.00 gas_preempt=ok step_bp=ok\n", rRunHost.stdout);
+
+_rmWork := fs.remove(work);
