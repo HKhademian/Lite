@@ -459,7 +459,7 @@ pub runScript := fn(opts: RunOptions): RunResult {
         return failRun(2, "lite run: TypeScript target has been retired in Lite v2; use RunTarget.C", "");
     }
 
-    root := toolHost.findRepoRoot();
+    root := toolHost.resolveToolchainHome();
     sel := toolHost.selectCompilerPath(root, "c");
     if not sel.ok {
         return failRun(1, "lite run: " + sel.error, "");

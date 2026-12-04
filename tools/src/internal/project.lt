@@ -7,33 +7,25 @@ proc := import "core/process";
 text := import "type/string";
 path := import "core/path";
 json := import "data/json";
+toolchain := import "lite/toolchain";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-findRepoRootFrom := fn(startPath: String): String {
-    if startPath == "" { return ""; }
-    var dir := path.normalize(startPath);
-    if fs.kind(dir) =!= fs.FILE_KIND_DIR { dir = path.parentDir(dir); }
-    var steps := 0;
-    loop steps < 16 {
-        versionsPath := path.resolve(dir, "config/versions.json");
-        if fs.kind(versionsPath) == fs.FILE_KIND_FILE { return dir; }
-        next := path.parentDir(dir);
-        if next == dir { break; }
-        dir = next;
-        steps = steps + 1;
-    }
-    ""
-}
-
-/** Walks up from the running entrypoint or working directory to find the repo root containing `config/versions.json`, or `""`. */
+/** Resolves the active Lite workspace or toolchain root via `LITE_WORKSPACE_ROOT` and `lite/toolchain` (zero repo-marker walking). */
 pub findRepoRoot := fn(): String {
-    root := findRepoRootFrom(proc.entryPath());
-    if root =!= "" { return root; }
-    findRepoRootFrom(proc.cwd())
+    envWs := proc.envGet(toolchain.ENV_WORKSPACE_ROOT);
+    if envWs.found and envWs.value =!= "" {
+        wsDir := path.normalize(envWs.value);
+        if fs.kind(path.join(wsDir, "config/versions.json")) == fs.FILE_KIND_FILE {
+            return wsDir;
+        }
+    }
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    if tc.ok { return tc.homeDir; }
+    ""
 }
 
 /** Reads the version string for `component` inside `root` from `config/versions.json`, or `"unassigned"`. */

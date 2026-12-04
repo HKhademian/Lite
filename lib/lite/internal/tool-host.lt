@@ -20,15 +20,10 @@ pub nodeExecPath := fn(): String {
     "node"
 };
 
-/** Locates the active Lite toolchain home directory via `lite/toolchain` (zero duplicated repo-marker walking). */
-pub findRepoRoot := fn(): String {
+/** Locates the active Lite toolchain home directory via `lite/toolchain`. */
+pub resolveToolchainHome := fn(): String {
     tc := toolchain.discoverToolchain(proc.cwd(), "");
     if tc.ok { return tc.homeDir; }
-    entry := proc.entryPath();
-    if entry =!= "" {
-        tc2 := toolchain.discoverToolchain(entry, "");
-        if tc2.ok { return tc2.homeDir; }
-    }
     ""
 };
 

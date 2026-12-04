@@ -238,7 +238,7 @@ resolveLitec := fn(): (ok: Bool, path: String, error: String) {
     if nat =!= "" {
         return (ok = true, path = nat, error = "");
     }
-    root := toolHost.findRepoRoot();
+    root := toolHost.resolveToolchainHome();
     toolHost.selectCompilerPath(root, "c")
 };
 
@@ -476,7 +476,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         return failBuild(1, "lite build: " + tempDir.error, "");
     }
     emptyEnv: List<String> = [];
-    root := toolHost.findRepoRoot();
+    root := toolHost.resolveToolchainHome();
     litec := resolveLitec();
     if not litec.ok {
         fs.remove(tempDir.path);
