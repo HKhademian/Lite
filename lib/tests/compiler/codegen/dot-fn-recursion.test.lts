@@ -1,0 +1,116 @@
+/* Plan 11 Step D0.5a regression suite: leading-dot `.fn(...)` current-function recursion
+   across C11, Direct .wasm, and LiteVM:
+   1. Named top-level function recursion via `.fn(...)`
+   2. Shadowed-binding recursion (`step` shadowing earlier `step`)
+   3. Type-attached method with receiver named `self: Self` calling `.fn(self, ...)` (zero collision!)
+   4. Anonymous & capturing recursive lambdas via `.fn(...)`
+   5. Compile-time rejections: `.fn` outside a function, wrong arity, wrong argument type */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-dot-fn-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Positive: named fn, shadowed fn, method with `self: Self`, anonymous & capturing lambdas */
+checkAllBackends("dot-fn-all-forms", "pos_dot_fn.lts", [
+"io := import \"core/io\";",
+"fact := fn(n: Int): Int {",
+"    if n <= 1 { 1 } else { n * .fn(n - 1) }",
+"};",
+"Acc := record { pub base: Int; };",
+"Acc.addDown := fn(self: Self, n: Int): Int {",
+"    if n <= 0 { self.base } else { .fn(self, n - 1) + n }",
+"};",
+"runShadow := fn(): Int {",
+"    step := fn(n: Int): Int { n * 100 };",
+"    {",
+"        step := fn(n: Int): Int {",
+"            if n == 0 { 7 } else { .fn(n - 1) + 1 }",
+"        };",
+"        step(3)",
+"    }",
+"};",
+"runReassign := fn(): Int {",
+"    var h := fn(n: Int): Int { if n <= 0 { 1 } else { n * .fn(n - 1) } };",
+"    saved := h;",
+"    h = fn(n: Int): Int { n + 999 };",
+"    saved(4)",
+"};",
+"runLambdas := fn(scale: Int): Int {",
+"    anon := (n: Int): Int { if n <= 0 { 0 } else { n + .fn(n - 1) } };",
+"    cap := (n: Int): Int { if n <= 0 { 0 } else { scale + .fn(n - 1) } };",
+"    anon(4) + cap(3)",
+"};",
+"apply1 := fn(f: fn(Int): Int, x: Int): Int { f(x) };",
+"runAsVal := fn(base: Int): Int {",
+"    dec := (n: Int): Int { if n <= 0 { base } else { apply1(.fn, n - 1) + 1 } };",
+"    dec(3)",
+"};",
+"a := Acc { base = 100 };",
+"io.outputLine(fact(5), a.addDown(4), runShadow(), runReassign(), runLambdas(5), runAsVal(10));",
+""
+].join("\n"), "120 110 10 24 25 13\n");
+
+/* 2. Negative: `.fn` outside a function */
+expectReject("dot-fn-top-level", "neg_top.lts", [
+"x := .fn(1);",
+""
+].join("\n"), ".fn can only be used inside a function body");
+
+/* 3. Negative: wrong arity */
+expectReject("dot-fn-wrong-arity", "neg_arity.lts", [
+"f := fn(n: Int): Int { if n <= 0 { 0 } else { .fn(n, 1) } };",
+"x := f(2);",
+""
+].join("\n"), ".fn expects 1 argument(s), got 2");
+
+/* 4. Negative: wrong argument type */
+expectReject("dot-fn-wrong-arg-type", "neg_arg_ty.lts", [
+"f := fn(n: Int): Int { if n <= 0 { 0 } else { .fn(\"bad\") } };",
+"x := f(2);",
+""
+].join("\n"), ".fn argument 1 expected Int, got String");
+
+test.done("dot-fn-recursion");

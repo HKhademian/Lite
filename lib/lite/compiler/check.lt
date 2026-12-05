@@ -352,6 +352,7 @@ pub CheckSession := record {
     pub checkedDeclsCount: Int;
     pub checkedModulesSet: Set<String>;
     pub currentFnRetTy: Int;
+    pub currentFnTy: Int;
     pub localAliasTypes: Map<String, Int>;
     pub localModAliases: Map<String, String>;
     pub virtualParentModPath: Map<String, String>;
@@ -601,6 +602,7 @@ preloadPath: String,
         checkedDeclsCount = 0,
         checkedModulesSet = emptyModSet,
         currentFnRetTy = -1,
+        currentFnTy = -1,
         localAliasTypes = emptyLocalAliases,
         localModAliases = emptyLocalModAliases,
         virtualParentModPath = emptyVirtParent,
@@ -862,6 +864,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.checkedDeclsCount = 0;
     sess.checkedModulesSet = emptyModSet;
     sess.currentFnRetTy = -1;
+    sess.currentFnTy = -1;
     sess.localAliasTypes = emptyLocalAliases;
     sess.localModAliases = emptyLocalModAliases;
     sess.virtualParentModPath = emptyVirtParent;
@@ -6017,7 +6020,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                         mut emptyLocals.pushBack(makeLocalBinding("self", fnTy, false, false, 0, loc.line, loc.column));
                     }
                 }
+                prevFnTyD := sess.currentFnTy;
+                sess.currentFnTy = fnTy;
                 _bTy := checkExpr(mut sess, m, modPath, d.initExprId, fnTy, selfTy, tParams, mut emptyLocals, 0);
+                sess.currentFnTy = prevFnTyD;
             }
         }
     } else if d.kind == ast.DeclKind.Module {
@@ -7238,7 +7244,14 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return TY_ERROR;
         }
         .DotName {
-            /* Contextual dot expression: `.Case`, `.Some`, `.None`, `.staticFn`, `.ok`, `.err`, `.result` */
+            /* Contextual dot expression: `.fn`, `.Case`, `.Some`, `.None`, `.staticFn`, `.ok`, `.err`, `.result` */
+            if e.text == "fn" {
+                if sess.currentFnTy >= 0 and sess.currentFnTy < sess.types.length() {
+                    return sess.currentFnTy;
+                }
+                setError(mut sess, modPath, loc.line, loc.column, ".fn can only be used inside a function body");
+                return TY_ERROR;
+            }
             if e.text == "result" and sess.coroLoopResultTy > 0 and sess.coroLoopResultTy =!= TY_UNKNOWN {
                 return sess.coroLoopResultTy;
             }
@@ -7695,13 +7708,26 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if lhsE.kind == ast.ExprKind.DotName {
                 calleeTy = self(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                isDotFnCall := lhsE.text == "fn" and calleeTy >= 0 and calleeTy < sess.types.length() and sess.types[calleeTy].kind == .Fn;
+                if isDotFnCall {
+                    fnTdDot := sess.types[calleeTy];
+                    if e.childCount =!= fnTdDot.childCount {
+                        setError(mut sess, modPath, loc.line, loc.column, ".fn expects " + fnTdDot.childCount.toText() + " argument(s), got " + e.childCount.toText());
+                        return TY_ERROR;
+                    }
+                }
                 var ai := 0;
                 loop ai < e.childCount {
                     argId := m.childIds[e.childStart + ai];
                     var valId := argId;
                     if m.exprs[argId].kind == ast.ExprKind.Assign { valId = m.exprs[argId].rhsId; }
-                    aTy := self(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    expArgTy := if isDotFnCall and ai < sess.types[calleeTy].childCount { sess.tyChildren[sess.types[calleeTy].childStart + ai] } else { TY_UNKNOWN };
+                    aTy := self(mut sess, m, modPath, valId, expArgTy, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
+                    if isDotFnCall and expArgTy =!= TY_UNKNOWN and aTy =!= TY_UNKNOWN and not typesCompatible(sess, expArgTy, aTy) {
+                        setError(mut sess, modPath, loc.line, loc.column, ".fn argument " + (ai + 1).toText() + " expected " + formatType(sess, expArgTy) + ", got " + formatType(sess, aTy));
+                        return TY_ERROR;
+                    }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, valId, aTy, mut locals) { return TY_ERROR; }
                     ai = ai + 1;
                 }
@@ -9073,13 +9099,14 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.typeId < 0 and hasExpFn and sess.types[expFnU].retTy =!= TY_UNKNOWN {
                 retTy = sess.types[expFnU].retTy;
             }
+            selfFnSpan := pushTyChildren(mut sess, pTys);
+            curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
             if not hasSelfParam {
-                selfFnSpan := pushTyChildren(mut sess, pTys);
-                selfFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                mut locals.pushBack(makeLocalBinding("self", selfFnTy, false, false, depth + 1, loc.line, loc.column));
+                mut locals.pushBack(makeLocalBinding("self", curFnTy, false, false, depth + 1, loc.line, loc.column));
             }
             if e.rhsId >= 0 {
                 prevRetTy := sess.currentFnRetTy;
+                prevFnTy := sess.currentFnTy;
                 prevCoroActive := sess.coroActive;
                 prevCoroKind := sess.coroKind;
                 prevCoroY := sess.coroYieldTy;
@@ -9118,6 +9145,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
 
                 sess.currentFnRetTy = effBodyExpRet;
+                sess.currentFnTy = curFnTy;
                 sess.curFnDepth += 1;
                 sess.lastSingleIfCondId = -1;
                 sess.lastSingleIfDepth = -1;
@@ -9126,6 +9154,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 sess.lastSingleIfDepth = -1;
                 sess.curFnDepth -= 1;
                 sess.currentFnRetTy = prevRetTy;
+                sess.currentFnTy = prevFnTy;
                 sess.coroActive = prevCoroActive;
                 sess.coroKind = prevCoroKind;
                 sess.coroYieldTy = prevCoroY;
@@ -9791,11 +9820,18 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             }
         }
         prevDropFin := sess.coroInDropOrFinally;
+        prevFnTyPB := sess.currentFnTy;
+        if pb.propTyId >= 0 {
+            sess.currentFnTy = pbExpTy;
+        } else if dTy >= 0 and dTy < sess.types.length() and sess.types[dTy].kind == .Fn {
+            sess.currentFnTy = dTy;
+        }
         if d.kind == ast.DeclKind.Impl and astTypeBaseName(pbMod, d.initExprId) == "Drop" {
             sess.coroInDropOrFinally = true;
         }
         _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, pbExpTy, pb.selfTyId, tParams, mut emptyLocals, 0);
         sess.coroInDropOrFinally = prevDropFin;
+        sess.currentFnTy = prevFnTyPB;
         bIdx = bIdx + 1;
     }
 

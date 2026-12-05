@@ -447,6 +447,13 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             resFn := lowerTypes.lookupModFnWithParents(ctx, modPath, calleeNode.text);
             calleeName = if resFn =!= "" { resFn } else { calleeNode.text };
         }
+    } else if calleeNode.kind == .DotName and calleeNode.text == "fn" and ctx.curFnName =!= "" {
+        calleeName = ctx.curFnName;
+        if ctx.curClosureEnvParam =!= "" {
+            mut lgClsEnv := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy);
+            lgClsEnv.strVal = ctx.curClosureEnvParam;
+            recvArg = lmir.pushExpr(mut mod, lgClsEnv);
+        }
     } else if calleeNode.kind == .DotName {
         if calleeNode.text == "Some" {
             vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)) };

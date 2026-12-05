@@ -2745,12 +2745,18 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
 
     mut lmirPIds: List<Int> = [envTy];
     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = "__env", typeId = envTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+    clsPtSt := ctx.fnParamTypesPool.length();
+    mut ctx.fnParamTypesPool.pushBack(envTy);
     var li := 0;
     loop li < paramNames.length() {
         mut lmirPIds.pushBack(paramTys[li]);
+        mut ctx.fnParamTypesPool.pushBack(paramTys[li]);
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = paramNames[li], typeId = paramTys[li], isMut = paramMuts[li], hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
         li += 1;
     }
+    ctx.fnParamTypeStartByName[clsFnName] = clsPtSt;
+    ctx.fnParamTypeCountByName[clsFnName] = lmirPIds.length();
+    ctx.fnRetTypes[clsFnName] = ctx.curFnRetTy;
     mut clsStmts: List<lmir.LmirStmt> = [];
     var bodyBlkId := -1;
     var actualRetTy := declRetTy;
@@ -2773,6 +2779,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     } else if actualRetTy < 0 {
         actualRetTy = 0;
     }
+    ctx.fnRetTypes[clsFnName] = actualRetTy;
     mut lmirClsLocals: List<lmir.LmirLocal> = [];
     loop ctx.curFnLocals as cloc {
         mut lmirClsLocals.pushBack(lmir.LmirLocal {
@@ -2877,6 +2884,39 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             return lmir.pushExpr(mut mod, le);
         }
         .DotName {
+            if e.text == "fn" and ctx.curFnName =!= "" {
+                if ctx.curClosureEnvParam =!= "" {
+                    retTyF := if mod.fnIdxByName.has(ctx.curFnName) { mod.fns[mod.fnIdxByName[ctx.curFnName]].retTypeId } else { ctx.fnRetTypes.getOr(ctx.curFnName, 0) };
+                    ptStF := ctx.fnParamTypeStartByName.getOr(ctx.curFnName, 0);
+                    ptCntF := ctx.fnParamTypeCountByName.getOr(ctx.curFnName, 0);
+                    mut pTysF: List<Int> = [];
+                    mut kPartsF: List<String> = [];
+                    var pif := 1;
+                    loop pif < ptCntF {
+                        pTyF := ctx.fnParamTypesPool[ptStF + pif];
+                        mut pTysF.pushBack(pTyF);
+                        mut kPartsF.pushBack(pTyF.toText());
+                        pif += 1;
+                    }
+                    fnKeyF := "Fn#" + kPartsF.join(",") + "->" + retTyF.toText();
+                    ptrBF := ctx.target.ptrBits;
+                    fnSpF := lmir.pushChildren(mut mod, pTysF);
+                    fnTyF := lmir.pushType(mut mod, lmir.LmirType {
+                        kind = .Fn, name = fnKeyF,
+                        bitSize = ptrBF, byteSize = ptrBF / 8, byteAlign = ptrBF / 8,
+                        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
+                        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = retTyF,
+                        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = fnSpF.start, paramCount = fnSpF.count
+                    }, fnKeyF);
+                    mut lgEnvF := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy);
+                    lgEnvF.strVal = ctx.curClosureEnvParam;
+                    mut aoF := lmir.makeExpr(.AddrOf, fnTyF);
+                    aoF.strVal = ctx.curFnName;
+                    aoF.lhsId = lmir.pushExpr(mut mod, lgEnvF);
+                    return lmir.pushExpr(mut mod, aoF);
+                }
+                return emitFnValueRef(mut mod, mut ctx, sess, ctx.curFnName);
+            }
             if e.text == "result" and ctx.curLoopResultLocal =!= "" {
                 mut lgLR := lmir.makeExpr(.LocalGet, ctx.curLoopResultTy);
                 lgLR.strVal = ctx.curLoopResultLocal;
