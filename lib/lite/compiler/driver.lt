@@ -144,6 +144,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     var projectDir := "";
     var stdlibDir := "";
     var preloadFile := "";
+    var hasPreloadFlag := false;
     mut pkgRoots: Map<String, String> = [];
     var outFile := "";
     var depsOutFile := "";
@@ -289,8 +290,13 @@ pub run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             preloadFile = mut args.popFront();
+            hasPreloadFlag = true;
         } else if arg.startsWith("--preload=") {
             preloadFile = arg.slice(10, arg.length());
+            hasPreloadFlag = true;
+        } else if arg == "--no-preload" {
+            preloadFile = "";
+            hasPreloadFlag = true;
         } else if arg == "--pkg" {
             if args.length() == 0 {
                 io.errorLine("lite: missing name=dir after --pkg");
@@ -452,10 +458,21 @@ pub run := fn(rawArgs: List<String>): Unit {
         path.join(effProject, "lib")
     } else { "" };
 
-    effPreload := if preloadFile =!= "" {
+    targetPre := if entryArg =!= "" { path.join(path.parentDir(target), "$preload.lt") } else { "" };
+    projPre := if effProject =!= "" { path.join(effProject, "$preload.lt") } else { "" };
+    stdPre := if effStdlib =!= "" { path.join(effStdlib, "$preload.lt") } else { "" };
+    inEffProj := effProject =!= "" and (target == effProject or target.startsWith(effProject + "/"));
+    envPreMatchesProj := envPre.found and envPre.value =!= "" and projPre =!= "" and path.normalize(envPre.value) == path.normalize(projPre);
+    effPreload := if hasPreloadFlag {
         preloadFile
-    } else if envPre.found and envPre.value =!= "" {
+    } else if targetPre =!= "" and fs.kind(targetPre) == fs.FILE_KIND_FILE {
+        targetPre
+    } else if envPre.found and envPre.value =!= "" and (inEffProj or not envPreMatchesProj) {
         envPre.value
+    } else if inEffProj and projPre =!= "" and fs.kind(projPre) == fs.FILE_KIND_FILE {
+        projPre
+    } else if stdPre =!= "" and fs.kind(stdPre) == fs.FILE_KIND_FILE {
+        stdPre
     } else { "" };
 
     if formatFlag or dumpTokensFlag or dumpAstFlag {

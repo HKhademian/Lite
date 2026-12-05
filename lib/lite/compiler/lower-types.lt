@@ -144,6 +144,8 @@ pub LowerCtx := record {
     pub curExpectedEnumTy: Int;
     pub curExpectedSoaTy: Int;
     pub curExpectedRecordTy: Int;
+    pub curExpectedResumableAstTy: Int;
+    pub curExpectedResumableModPath: String;
     pub loopCollectDidMatchNm: String;
     pub surfModPath: String;
     pub fnAliasTarget: Map<String, String>;

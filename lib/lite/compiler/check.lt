@@ -9141,7 +9141,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if sess.hasError { return TY_ERROR; }
                 if not rejectModuleValueUse(mut sess, modPath, loc, bodyTy, "as a runtime return value") { return TY_ERROR; }
                 checkRetTarget := if isResumableFn { effBodyExpRet } else { retTy };
-                if checkRetTarget =!= TY_UNKNOWN and checkRetTarget =!= TY_UNIT and bodyTy =!= TY_UNIT and not typesCompatible(sess, checkRetTarget, bodyTy) {
+                returnsMatchingCoro := isResumableFn and bodyTy >= 0 and bodyTy < sess.types.length() and sess.types[bodyTy].kind == .Coro and typesCompatible(sess, retTy, bodyTy);
+                if not returnsMatchingCoro and checkRetTarget =!= TY_UNKNOWN and checkRetTarget =!= TY_UNIT and bodyTy =!= TY_UNIT and not typesCompatible(sess, checkRetTarget, bodyTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, bodyTy) + " from function returning " + formatType(sess, checkRetTarget));
                     return TY_ERROR;
                 }

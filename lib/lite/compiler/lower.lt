@@ -768,13 +768,14 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     keepRaw := expAttr.found or (extAttr.found and not isLiteHostExtFn) or (modPath.endsWith("type/error.lt") and d.ownerType == "Error");
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
     coroRetAst := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
-    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, modPath, coroRetAst) {
+    returnsResBlock := d.initExprId >= 0 and lowerCoro.bodyReturnsResumableBlock(m, d.initExprId);
+    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, modPath, coroRetAst) and not returnsResBlock {
         lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, d, fnName);
         return;
     }
     ctx.curSelfTypeName = d.ownerType;
     ctx.curSelfLmirTy = if d.ownerType =!= "" { lowerTypes.resolveTypeInMod(ctx, mod, modPath, d.ownerType) } else { -1 };
-    retTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 0 };
+    var retTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 0 };
     ctx.curFnName = fnName;
     ctx.curFnRetTy = retTy;
     emptyLocals: List<lowerTypes.LowerLocal> = [];
@@ -843,11 +844,25 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         if fnE.rhsId >= 0 {
             savedEnFn := ctx.curExpectedEnumTy;
             savedOptFn := ctx.curExpectedOptionTy;
+            savedResAstFn := ctx.curExpectedResumableAstTy;
+            savedResModFn := ctx.curExpectedResumableModPath;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
             if retTy >= 0 and retTy < mod.types.length() and mod.types[retTy].kind == .Option { ctx.curExpectedOptionTy = retTy; }
+            if returnsResBlock and coroRetAst >= 0 {
+                ctx.curExpectedResumableAstTy = coroRetAst;
+                ctx.curExpectedResumableModPath = modPath;
+            }
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEnFn;
             ctx.curExpectedOptionTy = savedOptFn;
+            ctx.curExpectedResumableAstTy = savedResAstFn;
+            ctx.curExpectedResumableModPath = savedResModFn;
+            if returnsResBlock and resE >= 0 and resE < mod.exprs.length() and mod.exprs[resE].typeId > 0 and mod.exprs[resE].typeId =!= 6 {
+                retTy = mod.exprs[resE].typeId;
+                ctx.curFnRetTy = retTy;
+                mut ctx.fnRetTypes.set(fnName, retTy);
+                mut ctx.coroRetFrameByFnName.set(fnName, retTy);
+            }
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut bodyStmts, 0, 1, false);
             var hasTerm := false;
             if bodyStmts.length() > 0 {
@@ -2656,6 +2671,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         curExpectedEnumTy = -1,
         curExpectedSoaTy = -1,
         curExpectedRecordTy = -1,
+        curExpectedResumableAstTy = -1,
+        curExpectedResumableModPath = "",
         loopCollectDidMatchNm = "",
         surfModPath = "",
         fnAliasTarget = emptyFnAliases,
@@ -3373,7 +3390,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     }
                 }
                 coroRetAst15 := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
-                rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, mp, coroRetAst15) {
+                rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, mp, coroRetAst15) and not lowerCoro.bodyReturnsResumableBlock(m, d.initExprId) {
                     lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, m, mp, fnName, coroRetAst15)
                 } else if d.typeId >= 0 {
                     lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId)

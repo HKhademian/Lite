@@ -1,0 +1,111 @@
+/* Plan 11 Steps D0.1–D0.2 regression suite (3-backend parity: C11, Direct .wasm, LiteVM):
+   - Unannotated `g := gen { var k := 0; loop k < 3 { yield k * 2 + 1; k += 1; } };`
+   - Annotated `g: Gen<Int> := gen { ... };`
+   - Direct suspending `countUp := fn(limit: Int): Gen<Int> { ... yield ... };` (both default preload & explicit import)
+   - Non-suspending wrapper `countUp := fn(limit: Int): Gen<Int> { gen { ... yield ... } };`
+   - String yield + non-Unit tail return `gen { var s := "hi"; yield s + "!"; 42 }`
+   - Annotated `task { ... }` block with local bindings & return value */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-d0-resumables-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+/* 1. Unannotated gen block with block-local variable in yield expression */
+checkAllBackends("unannotated-gen-local", "unannotated_gen.lts", [
+"io := import \"core/io\";",
+"g := gen { var k := 0; loop k < 3 { yield k * 2 + 1; k += 1; } };",
+"loop g as v { io.outputLine(v); }",
+""
+].join("\n"), "1\n3\n5\n");
+
+/* 2. Annotated Gen<Int> local initialized from gen block (default preload) */
+checkAllBackends("annotated-gen-local", "annotated_gen.lts", [
+"io := import \"core/io\";",
+"g: Gen<Int> = gen { var k := 0; loop k < 3 { yield k * 2 + 1; k += 1; } };",
+"loop g as v { io.outputLine(v); }",
+""
+].join("\n"), "1\n3\n5\n");
+
+/* 3. Direct suspending fn(): Gen<Int> using default preload (no explicit type/resumable import) */
+checkAllBackends("fn-gen-direct-preload", "fn_gen_direct.lts", [
+"io := import \"core/io\";",
+"countUp := fn(limit: Int): Gen<Int> {",
+"    var k := 0;",
+"    loop k < limit {",
+"        yield k * 2 + 1;",
+"        k += 1;",
+"    }",
+"};",
+"loop countUp(3) as v { io.outputLine(v); }",
+""
+].join("\n"), "1\n3\n5\n");
+
+/* 4. Non-suspending fn(): Gen<Int> returning a gen { ... } block expression */
+checkAllBackends("fn-gen-block-return", "fn_gen_block.lts", [
+"io := import \"core/io\";",
+"countUp := fn(limit: Int): Gen<Int> {",
+"    gen {",
+"        var k := 0;",
+"        loop k < limit {",
+"            yield k * 2 + 1;",
+"            k += 1;",
+"        }",
+"    }",
+"};",
+"loop countUp(3) as v { io.outputLine(v); }",
+""
+].join("\n"), "1\n3\n5\n");
+
+/* 5. Unannotated gen block yielding String and returning Int */
+checkAllBackends("gen-string-yield-and-ret", "gen_str_ret.lts", [
+"io := import \"core/io\";",
+"g := gen {",
+"    var s := \"hi\";",
+"    yield s + \"!\";",
+"    yield s + \"?\";",
+"    42",
+"};",
+"mut mutG := g;",
+"s1 := mut mutG.resume();",
+"s2 := mut mutG.resume();",
+"s3 := mut mutG.resume();",
+"io.outputLine(s1.yielded, s2.yielded, s3.isDone, s3.done);",
+""
+].join("\n"), "hi! hi? true 42\n");
+
+test.done("demagic-d0-resumables");

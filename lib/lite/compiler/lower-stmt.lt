@@ -581,6 +581,12 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     savedSoaL := ctx.curExpectedSoaTy;
                     savedUnL := ctx.curExpectedUnionTy;
                     savedRecL := ctx.curExpectedRecordTy;
+                    savedResAstL := ctx.curExpectedResumableAstTy;
+                    savedResModL := ctx.curExpectedResumableModPath;
+                    if d.typeId >= 0 {
+                        ctx.curExpectedResumableAstTy = d.typeId;
+                        ctx.curExpectedResumableModPath = modPath;
+                    }
                     if lTy >= 0 and lTy < mod.types.length() {
                         if mod.types[lTy].kind == .Option { ctx.curExpectedOptionTy = lTy; }
                         ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, lTy);
@@ -601,6 +607,8 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     ctx.curExpectedSoaTy = savedSoaL;
                     ctx.curExpectedUnionTy = savedUnL;
                     ctx.curExpectedRecordTy = savedRecL;
+                    ctx.curExpectedResumableAstTy = savedResAstL;
+                    ctx.curExpectedResumableModPath = savedResModL;
                     if lTy == 6 { lTy = mod.exprs[initE].typeId; }
                     initE = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
                     if lTy >= 0 and lTy < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and initE >= 0 and initE < mod.exprs.length() and mod.exprs[initE].typeId =!= lTy {

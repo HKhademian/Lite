@@ -220,7 +220,11 @@ pub compileCheckRunC := fn(rootDir: String, cCompilerPath: String, cc: String, s
 /** Lowers and executes inline `source` in-process on LiteVM, returning `(status, stdout, stderr)`. */
 pub compileCheckRunLvm := fn(rootDir: String, source: String, logicalName: String): RunOutput {
     vPath := if logicalName =!= "" { logicalName } else { "__lvm_test__.lts" };
-    var mut sess := check.newCheckSession(rootDir);
+    stdDir := if rootDir =!= "" { path.join(rootDir, "lib") } else { "" };
+    preCand := if stdDir =!= "" { path.join(stdDir, "$preload.lt") } else { "" };
+    effPre := if preCand =!= "" and fs.kind(preCand) == fs.FILE_KIND_FILE { preCand } else { "" };
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(rootDir, stdDir, emptyPkgs, effPre);
     check.setVirtualFile(mut sess, vPath, source);
     lm := lower.lowerProject(mut sess, vPath, lower.native64Profile(), true);
     if not lm.ok {
@@ -241,7 +245,11 @@ pub compileCheckRunLvm := fn(rootDir: String, source: String, logicalName: Strin
 /** Lowers inline `source` to Direct `.wasm`, validates via `WebAssembly.validate`, and runs in Node. */
 pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: String): RunOutput {
     vPath := if logicalName =!= "" { logicalName } else { "__wasm_test__.lts" };
-    var mut sess := check.newCheckSession(rootDir);
+    stdDir := if rootDir =!= "" { path.join(rootDir, "lib") } else { "" };
+    preCand := if stdDir =!= "" { path.join(stdDir, "$preload.lt") } else { "" };
+    effPre := if preCand =!= "" and fs.kind(preCand) == fs.FILE_KIND_FILE { preCand } else { "" };
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(rootDir, stdDir, emptyPkgs, effPre);
     check.setVirtualFile(mut sess, vPath, source);
     lm := lower.lowerProject(mut sess, vPath, lower.wasm32Profile(), true);
     if not lm.ok {
