@@ -1829,7 +1829,7 @@ scanBlockSafeDrop := fn(m: lmir.LmirModule, blockId: Int, disqualified: mut Map<
                         var copied := false;
                         if se.typeId >= 0 and se.typeId < m.types.length() {
                             td := m.types[se.typeId];
-                            copied = td.kind == .Record and td.byteSize > 0 and not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and (td.isOverlap or td.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                            copied = td.kind == .Record and td.byteSize > 0 and not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and not td.name.contains("$Slice$") and (td.isOverlap or td.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         }
                         if not copied {
                             mut disqualified.set(s.strVal, true);
@@ -1879,7 +1879,7 @@ collectSafeDropFreeNames := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.Lmi
         if not disqualified.has(loc.name) and isHeapCompositeType(ctx, m, loc.typeId) {
             td := m.types[loc.typeId];
             vts := valTypesForLmirType(m, loc.typeId);
-            if not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and vts.length() == 1 and vts[0] == .I32 {
+            if not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and not td.name.contains("$Slice$") and vts.length() == 1 and vts[0] == .I32 {
                 mut res.set(loc.name, true);
             }
         }
@@ -3982,7 +3982,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     if srcExprL.typeId >= 0 and srcExprL.typeId < m.types.length() and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
                         srcTdL := m.types[srcExprL.typeId];
                         isCopySrc := (srcExprL.kind == .LocalGet and not srcExprL.strVal.startsWith("$cw_") and not st.freshInlrNames.has(srcExprL.strVal)) or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy") and not ctx.fnReturnsFreshPtr.has(srcExprL.strVal));
-                        needRecValCopy := isCopySrc and srcTdL.kind == .Record and srcTdL.byteSize > 0 and not srcTdL.name.startsWith("$CoroFrame_") and not srcTdL.name.startsWith("$Dyn_") and not srcTdL.name.startsWith("$Closure_") and not srcTdL.name.startsWith("Slice$") and (srcTdL.isOverlap or srcTdL.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        needRecValCopy := isCopySrc and srcTdL.kind == .Record and srcTdL.byteSize > 0 and not srcTdL.name.startsWith("$CoroFrame_") and not srcTdL.name.startsWith("$Dyn_") and not srcTdL.name.startsWith("$Closure_") and not srcTdL.name.startsWith("Slice$") and not srcTdL.name.contains("$Slice$") and (srcTdL.isOverlap or srcTdL.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         if needRecValCopy {
                             /* Value-copy record struct bytes so mutations on the copy never alias the source */
                             ovSz := srcTdL.byteSize;

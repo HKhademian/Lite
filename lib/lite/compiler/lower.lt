@@ -585,8 +585,12 @@ pol: lmir.InlinePolicy
             mut pIds: List<Int> = [oTy];
             var selfNm := "self";
             var bodyExprId := pf.getExprId;
+            var getPol := pol;
             if bodyExprId >= 0 and (m.exprs[bodyExprId].kind == .FnLit or m.exprs[bodyExprId].kind == .Lambda) {
                 fnE := m.exprs[bodyExprId];
+                if fnE.kind == .FnLit {
+                    getPol = lowerTypes.inlinePolicyOfAttrSpan(m, fnE.armStart, fnE.armCount, pol);
+                }
                 if fnE.paramCount > 0 {
                     selfNm = m.params[fnE.paramStart].name;
                 }
@@ -632,7 +636,7 @@ pol: lmir.InlinePolicy
                 paramStart = pSpan.start, paramCount = pSpan.count,
                 localStart = lSpan.start, localCount = lSpan.count,
                 bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                inlinePolicy = pol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                inlinePolicy = getPol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
             });
         }
     }
@@ -1581,9 +1585,15 @@ pub drainPendingGenImpls := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         loop gi < ctx.genImplBasePool.length() {
             if ctx.genImplBasePool[gi] == baseRecName {
                 impModPath := ctx.genImplModPool[gi];
-                if baseModPath =!= "" and impModPath =!= baseModPath and sess.topDeclByModName.has(impModPath + "#" + baseRecName) {
-                    gi += 1;
-                    continue;
+                if baseModPath =!= "" and impModPath =!= baseModPath {
+                    if ctx.genRecDeclByKey.has(impModPath + "#" + baseRecName) {
+                        gi += 1;
+                        continue;
+                    }
+                    if ctx.modImportSymMod.has(impModPath + "#" + baseRecName) and ctx.modImportSymMod[impModPath + "#" + baseRecName] =!= baseModPath {
+                        gi += 1;
+                        continue;
+                    }
                 }
                 impDeclId := ctx.genImplDeclPool[gi];
                 if sess.moduleIdxByPath.has(impModPath) {
@@ -3462,7 +3472,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
-            isStringCoreFn := isStringMod and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl);
+            isStringCoreFn := isStringMod and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl or d.kind == .Property);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (d.kind == .TypeMember and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
@@ -3717,7 +3727,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
-            isStringCoreFn2 := isStringMod2 and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl);
+            isStringCoreFn2 := isStringMod2 and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl or d.kind == .Property);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or ((d.kind == .TypeMember or d.kind == .Property) and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extD2Attr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl2 := extD2Attr.found and extD2Attr.argStr1 == "lite_host" and extD2Attr.argStr2 =!= "";

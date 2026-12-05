@@ -741,7 +741,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() {
                         srcTdV := m.types[srcEL.typeId];
                         isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet or (srcEL.kind == .DirectCall and srcEL.strVal.endsWith("$Copy.copy"));
-                        needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and not srcTdV.name.contains("$Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         if needValCopyV {
                             mut mcOp := makeOp(.MemClone);
                             mcOp.intArg = if srcTdV.byteSize > 0 { srcTdV.byteSize } else { 8 };

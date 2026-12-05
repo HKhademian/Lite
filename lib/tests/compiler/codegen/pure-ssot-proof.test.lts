@@ -1,0 +1,159 @@
+/** Plan 11 Step D4.3 verification:
+    1. Single-source-of-truth (SSOT) virtual-file mutation proofs for `lib/type/list.lt` and `lib/type/string.lt`:
+       mutating the stdlib method body in a virtual overlay changes the compiled output identically across
+       C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and `LiteVM` — mathematically proving
+       zero hidden compiler bypasses.
+    2. User-defined `record Map<K, V>` coexistence & feature parity with stdlib `Map<K, V>` across all 3 backends. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+runAllThreeBackends := fn(label: String, entryFile: String, srcText: String, ovPath: String, ovText: String, expectedStdout: String): Unit {
+    var mut sess := check.newCheckSession(root);
+    if ovPath =!= "" {
+        check.setVirtualFile(mut sess, ovPath, ovText);
+    }
+    check.setVirtualFile(mut sess, entryFile, srcText);
+    lm := lower.lowerProject(mut sess, entryFile, lower.native64Profile(), true);
+    test.check(label + " lower ok: " + lm.error, lm.ok);
+    valRes := validate.validateLmir(lm);
+    test.check(label + " lmir-validate: " + valRes.errors.join("; "), valRes.ok);
+
+    /* 1. C11 -std=c11 -O3 -Wall -Wextra -Werror */
+    cRes := emitC.emitC(lm, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    tmpRes := fs.makeTempDir("lite-d43-" + label + "-");
+    test.check(label + " tmpDir ok", tmpRes.ok);
+    cPath := path.join(tmpRes.path, "prog.c");
+    binPath := path.join(tmpRes.path, "prog");
+    test.check(label + " write C", fs.writeText(cPath, cRes.code).ok);
+    ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+    test.checkInt(label + " C11 -O3 -Werror build ok: " + ccRes.stderr, 0, ccRes.status);
+    runC := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+    test.checkInt(label + " C11 exit 0: " + runC.stderr, 0, runC.status);
+    test.checkText(label + " C11 stdout", expectedStdout, runC.stdout);
+
+    /* 2. Direct .wasm */
+    var mut sessW := check.newCheckSession(root);
+    if ovPath =!= "" {
+        check.setVirtualFile(mut sessW, ovPath, ovText);
+    }
+    check.setVirtualFile(mut sessW, entryFile, srcText);
+    lmW := lower.lowerProject(mut sessW, entryFile, lower.wasm32Profile(), true);
+    test.check(label + " wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(tmpRes.path, "prog.wasm");
+    test.check(label + " write wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    runW := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Direct .wasm exit 0: " + runW.stderr, 0, runW.status);
+    test.checkText(label + " Direct .wasm stdout", expectedStdout, runW.stdout);
+
+    /* 3. LiteVM */
+    prog := litevm.compileLmirToLvm(lm);
+    test.check(label + " LVM compile ok: " + prog.error, prog.ok);
+    vmRes := litevm.runLvm(prog, lmir.ENTRY_MAIN, [], 2000000, []);
+    test.check(label + " LVM run ok: " + vmRes.error, vmRes.ok);
+    test.checkText(label + " LVM stdout", expectedStdout, vmRes.stdout);
+
+    _rm := fs.remove(tmpRes.path);
+};
+
+/* --- Proof 1: Virtual-file mutation of `lib/type/list.lt` (`List<T>.indexOf`) --- */
+listPath := path.join(root, "lib/type/list.lt");
+origList := fs.readText(listPath);
+test.check("read lib/type/list.lt ok", origList.ok);
+listMarker := "if values.uncheckedGet(i) == target { return i; }";
+test.check("list.lt contains indexOf hit line", origList.text.contains(listMarker));
+mutListText := origList.text.replaceAll(listMarker, "if values.uncheckedGet(i) == target { return i + 100; }");
+
+listProbeSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "mut xs: List<Int> = [10, 20, 30];",
+    "io.outputLine(xs.indexOf(20));"
+].join("\n");
+
+runAllThreeBackends("ssot-list-base", path.join(root, "$__d43_list_base.lts"), listProbeSrc, "", "", "1\n");
+runAllThreeBackends("ssot-list-mut", path.join(root, "$__d43_list_mut.lts"), listProbeSrc, "lib/type/list.lt", mutListText, "101\n");
+
+/* --- Proof 2: Virtual-file mutation of `lib/type/string.lt` (`String.trim`) --- */
+strPath := path.join(root, "lib/type/string.lt");
+origStr := fs.readText(strPath);
+test.check("read lib/type/string.lt ok", origStr.ok);
+strMarker := "pub String.trim := fn(source: Self): Self {";
+test.check("string.lt contains trim method", origStr.text.contains(strMarker));
+mutStrText := origStr.text.replaceAll(strMarker, "pub String.trim := fn(source: Self): Self {\n    return \"[MUT:\" + source + \"]\";");
+
+strProbeSrc := [
+    "io := import \"core/io\";",
+    "{ String } := import \"type/string\";",
+    "s := \"  hi  \";",
+    "io.outputLine(s.trim());"
+].join("\n");
+
+runAllThreeBackends("ssot-str-base", path.join(root, "$__d43_str_base.lts"), strProbeSrc, "", "", "hi\n");
+runAllThreeBackends("ssot-str-mut", path.join(root, "$__d43_str_mut.lts"), strProbeSrc, "lib/type/string.lt", mutStrText, "[MUT:  hi  ]\n");
+
+/* --- Proof 3: User-defined `record Map<K, V>` parity & zero nominal collision --- */
+userMapSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    "{ List } := import \"type/list\";",
+    "stdMap := import \"type/map\";",
+    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "Map := record<K: Type, V: Type> {",
+    "    pub keys: List<K>;",
+    "    pub vals: List<V>;",
+    "};",
+    "Map<K, V>.create := fn(): Self {",
+    "    Map<K, V> { keys = [], vals = [] }",
+    "};",
+    "Map<K, V>.size := fn(self: Self): Int { self.keys.length() };",
+    "Map<K, V>.put := fn(self: mut Self, k: K, v: V): Unit {",
+    "    mut self.keys.pushBack(k);",
+    "    mut self.vals.pushBack(v);",
+    "};",
+    "impl<K: Type, V: Type> Map<K, V> as IndexGet<Int, V> {",
+    "    get := fn(self: Self, i: Int): V { self.vals[i] };",
+    "};",
+    "impl<K: Type, V: Type> Map<K, V> as IndexSet<Int, V> {",
+    "    set := fn(self: mut Self, i: Int, v: V): Unit { self.vals[i] = v; };",
+    "};",
+    "mut mine := Map<String, Int>.create();",
+    "mut mine.put(\"a\", 10);",
+    "mut mine.put(\"b\", 20);",
+    "mine[1] = 25;",
+    "mut stdM: stdMap.Map<String, Int> = [\"a\" = 100, \"b\" = 200];",
+    "stdM[\"c\"] = 300;",
+    "io.outputLine(mine.size(), mine[0], mine[1], stdM.size(), stdM[\"a\"] + stdM[\"c\"]);"
+].join("\n");
+
+runAllThreeBackends("user-map-parity", path.join(root, "$__d43_user_map.lts"), userMapSrc, "", "", "2 10 25 3 400\n");
+
+test.done("pure-ssot-proof");

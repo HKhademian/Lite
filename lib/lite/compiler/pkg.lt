@@ -79,7 +79,7 @@ witIdent := fn(raw: String): String {
 witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length() { return "s64"; }
     td := m.types[typeId];
-    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.startsWith("Slice<") or td.name.startsWith("Slice$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
         el := witTypeName(m, td.elemTypeId);
         return "list<" + (if el == "_" { "u8" } else { el }) + ">";
     }
@@ -375,10 +375,10 @@ abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
 emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     if depth > 8 or typeId < 0 or typeId >= m.types.length() { return "{\"k\":\"unit\"}"; }
     td := m.types[typeId];
-    if (td.name.startsWith("List<") or td.name.startsWith("List$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
-    if (td.name.startsWith("Slice<") or td.name.startsWith("Slice$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
     if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {

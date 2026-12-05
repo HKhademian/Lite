@@ -294,7 +294,9 @@ pub mangleSymbolForMod := fn(ctx: LowerCtx, mp: String, rawName: String, keepRaw
     if keepRaw or mp == "" or mp == ctx.normEntryPath { return rawName; }
     idx := ctx.modIdxByPath.getOr(mp, -1);
     if idx <= 0 { return rawName; }
-    "m" + idx.toText() + "$" + rawName
+    pfx := "m" + idx.toText() + "$";
+    if rawName.startsWith(pfx) { return rawName; }
+    pfx + rawName
 };
 
 pub resolveLocalName := fn(ctx: LowerCtx, rawName: String): String {
@@ -1819,7 +1821,8 @@ memArgVals: List<Int>
             return aRes;
         }
         bTdD := mod.types[aRes];
-        specNameD := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        qualNameD := mangleSymbolForMod(ctx, gModPath, fullName, false);
+        specNameD := if sigParts =!= "" { qualNameD + "$" + sigParts } else { qualNameD };
         dId := lmir.pushType(mut mod, lmir.LmirType {
             kind = bTdD.kind, name = specNameD,
             bitSize = bTdD.bitSize, byteSize = bTdD.byteSize, byteAlign = bTdD.byteAlign,
@@ -1838,7 +1841,8 @@ memArgVals: List<Int>
         return dId;
     }
     if gd.kind == .Record {
-        specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        qualNameR := mangleSymbolForMod(ctx, gModPath, fullName, false);
+        specName := if sigParts =!= "" { qualNameR + "$" + sigParts } else { qualNameR };
         rId := lmir.pushType(mut mod, lmir.LmirType {
             kind = .Record, name = specName,
             bitSize = 64, byteSize = 8, byteAlign = 8,
@@ -1879,7 +1883,7 @@ memArgVals: List<Int>
         mut mod.types.setAt(rId, lmir.LmirType {
             kind = .Record, name = specName, bitSize = totalBytesG * 8, byteSize = totalBytesG, byteAlign = maxAlnG,
             isPacked = packedG, explicitAlign = expAlnG, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = ctx.dropTypes.has(fullName), hasCopy = ctx.copyTypes.has(fullName), elemTypeId = firstArgElG, keyTypeId = -1, retTypeId = -1,
+            hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElG, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
         });
         ctx.curTypeParamMap = prevTP;
@@ -1890,7 +1894,8 @@ memArgVals: List<Int>
         return rId;
     }
     if gd.kind == .Enum {
-        specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        qualNameE := mangleSymbolForMod(ctx, gModPath, fullName, false);
+        specName := if sigParts =!= "" { qualNameE + "$" + sigParts } else { qualNameE };
         noNiche := hasAttrName(gm, gd, "no_niche").found;
         var hasEnumPay := false;
         var firstPayTy := 2;
@@ -2415,7 +2420,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             return aRes;
         }
         bTdD2 := mod.types[aRes];
-        specNameD2 := gd.name + "$" + sigParts;
+        specNameD2 := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
         dId2 := lmir.pushType(mut mod, lmir.LmirType {
             kind = bTdD2.kind, name = specNameD2,
             bitSize = bTdD2.bitSize, byteSize = bTdD2.byteSize, byteAlign = bTdD2.byteAlign,
@@ -2434,7 +2439,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         return dId2;
     }
     if gd.kind == .Record {
-        specName := gd.name + "$" + sigParts;
+        specName := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
         rId := lmir.pushType(mut mod, lmir.LmirType {
             kind = .Record, name = specName,
             bitSize = 64, byteSize = 8, byteAlign = 8,
@@ -2481,7 +2486,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut mod.types.setAt(rId, lmir.LmirType {
             kind = .Record, name = specName, bitSize = totalBytesG * 8, byteSize = totalBytesG, byteAlign = maxAlnG,
             isPacked = packedG, isOverlap = overlapG, explicitAlign = expAlnG, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = ctx.dropTypes.has(gd.name), hasCopy = ctx.copyTypes.has(gd.name), elemTypeId = firstArgElC, keyTypeId = -1, retTypeId = -1,
+            hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElC, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
         });
         ctx.curTypeParamMap = prevTP;
@@ -2593,9 +2598,15 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             continue;
         }
         impModPath := ctx.genImplModPool[gi];
-        if baseModPath =!= "" and impModPath =!= baseModPath and sess.topDeclByModName.has(impModPath + "#" + baseRecName) {
-            gi += 1;
-            continue;
+        if baseModPath =!= "" and impModPath =!= baseModPath {
+            if ctx.genRecDeclByKey.has(impModPath + "#" + baseRecName) {
+                gi += 1;
+                continue;
+            }
+            if ctx.modImportSymMod.has(impModPath + "#" + baseRecName) and ctx.modImportSymMod[impModPath + "#" + baseRecName] =!= baseModPath {
+                gi += 1;
+                continue;
+            }
         }
         impDeclId := ctx.genImplDeclPool[gi];
         if not sess.moduleIdxByPath.has(impModPath) {
