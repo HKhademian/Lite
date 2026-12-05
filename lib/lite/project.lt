@@ -37,7 +37,7 @@ litevm := import "./compiler/lvm";
 { Map } := import "type/map";
 
 /** Gas cap for deterministic `lite.lt` manifest evaluation in LiteVM. */
-pub MANIFEST_EVAL_GAS: Int = 500000;
+pub MANIFEST_EVAL_GAS: Int = 5000000;
 
 /** Fully resolved toolchain + workspace + project execution context. */
 pub ResolvedContext := record {
@@ -427,8 +427,9 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
     }
     vmRes := litevm.runLvm(prog, "$main", [], MANIFEST_EVAL_GAS, []);
     if not vmRes.ok {
+        vmErr := if vmRes.error =!= "" { vmRes.error } else if vmRes.outOfGas { "out of gas (limit " + MANIFEST_EVAL_GAS.toText() + " steps)" } else { "halted abnormally" };
         return ManifestLoadResult {
-            ok = false, error = manifestPath + ": manifest evaluation failed: " + vmRes.error, manifestPath = manifestPath,
+            ok = false, error = manifestPath + ": manifest evaluation failed: " + vmErr, manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
             hasProject = false, project = defaultProjectConfig()
         };

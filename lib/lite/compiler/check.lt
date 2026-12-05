@@ -6182,6 +6182,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             }
         }
         mut pTys: List<Int> = [];
+        mut pNames: List<String> = [];
         var pi := 0;
         loop pi < d.paramCount {
             prm := m.params[d.paramStart + pi];
@@ -6221,6 +6222,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
                     return TY_ERROR;
                 }
                 mut pTys.pushBack(pt);
+                mut pNames.pushBack(prm.name);
             }
             pi = pi + 1;
         }
@@ -6236,11 +6238,12 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             return TY_ERROR;
         }
         pSpan := pushTyChildren(mut sess, pTys);
+        pFlds := pushTyFields(mut sess, pNames, pTys);
         fnTy := pushTy(mut sess, TyDesc {
             kind = .Fn, name = d.name, modulePath = modPath, declId = declId,
             elemTy = selfTy, keyTy = TY_UNKNOWN, retTy = retTy,
             childStart = pSpan.start, childCount = pSpan.count,
-            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count
         });
         resultTy = fnTy;
         storeDeclEntry(mut sess, key, DeclEntry { state = .SigReady, typeId = fnTy, constInt = 0, hasConstInt = false });
@@ -8894,14 +8897,29 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             loop ai < e.childCount {
                 argId := m.childIds[e.childStart + ai];
                 var valId := argId;
-                if m.exprs[argId].kind == ast.ExprKind.Assign { valId = m.exprs[argId].rhsId; }
+                var argName := "";
+                if m.exprs[argId].kind == ast.ExprKind.Assign {
+                    argName = m.exprs[argId].text;
+                    valId = m.exprs[argId].rhsId;
+                }
                 var paramExp := TY_UNKNOWN;
                 if effCalleeTy >= 0 and effCalleeTy < sess.types.length() and sess.types[effCalleeTy].kind == .Fn {
                     fnTd := sess.types[effCalleeTy];
-                    /* For bound method `x.method(a)` skip implicit `self` at index 0 if arity differs */
-                    pOffset := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount == e.childCount + 1 { ai + 1 } else { ai };
-                    if pOffset < fnTd.childCount {
-                        paramExp = sess.tyChildren[fnTd.childStart + pOffset];
+                    if argName =!= "" {
+                        var fi := 0;
+                        loop fi < fnTd.fieldCount {
+                            if sess.tyFieldNames[fnTd.fieldNamesStart + fi] == argName {
+                                paramExp = sess.tyFieldTypes[fnTd.fieldTypesStart + fi];
+                                break;
+                            }
+                            fi += 1;
+                        }
+                    } else {
+                        /* For bound method `x.method(a)` skip implicit `self` at index 0 if arity differs */
+                        pOffset := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount == e.childCount + 1 { ai + 1 } else { ai };
+                        if pOffset < fnTd.childCount {
+                            paramExp = sess.tyChildren[fnTd.childStart + pOffset];
+                        }
                     }
                 }
                 prevHofArg := sess.inTransparentHofArg;
@@ -10059,6 +10077,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             expFnU := if expectedTy >= 0 and expectedTy < sess.types.length() { unwrapBaseTy(sess, expectedTy) } else { -1 };
             hasExpFn := expFnU >= 0 and expFnU < sess.types.length() and sess.types[expFnU].kind == .Fn;
             mut pTys: List<Int> = [];
+            mut pNames: List<String> = [];
             var valParamIdx := 0;
             var pi := 0;
             loop pi < e.paramCount {
@@ -10075,6 +10094,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         }
                     }
                     mut pTys.pushBack(pTy);
+                    mut pNames.pushBack(prm.name);
                     if prm.name =!= "" {
                         pLoc := tokLoc(m, prm.tokenId);
                         bodyLocalTy := if prm.isRest {
@@ -10094,7 +10114,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 retTy = sess.types[expFnU].retTy;
             }
             selfFnSpan := pushTyChildren(mut sess, pTys);
-            curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            selfFnFlds := pushTyFields(mut sess, pNames, pTys);
+            curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = selfFnFlds.namesStart, fieldTypesStart = selfFnFlds.typesStart, fieldCount = selfFnFlds.count });
             if e.rhsId >= 0 {
                 prevRetTy := sess.currentFnRetTy;
                 prevFnTy := sess.currentFnTy;
@@ -10168,11 +10189,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 finalRet := if retTy =!= TY_UNKNOWN { retTy } else { bodyTy };
                 pSpan := pushTyChildren(mut sess, pTys);
-                return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = finalRet, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                pFlds := pushTyFields(mut sess, pNames, pTys);
+                return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = finalRet, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count });
             }
             restoreLocals(mut locals, savedLen);
             pSpan := pushTyChildren(mut sess, pTys);
-            return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            pFlds := pushTyFields(mut sess, pNames, pTys);
+            return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count });
         }
         .RecordLit {
             recTy := if e.lhsId >= 0 { checkExpr(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth) } else { expectedTy };

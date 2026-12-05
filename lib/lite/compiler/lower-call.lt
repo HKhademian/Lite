@@ -1266,20 +1266,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             return lowerTypes.emitPrimitiveCompare(mut mod, recvE, "==", argIds[1]);
         }
     }
-    if calleeNode.kind == .Field and calleeNode.text == "trim" and argIds.length() >= 1 {
-        recvE := argIds[0];
-        rtId := mod.exprs[recvE].typeId;
-        rtKind := if rtId >= 0 and rtId < mod.types.length() { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
-        if rtKind == .String or rtId == 4 {
-            lowerTypes.ensurePureLiteHostImport(mut mod, "$host_str_trim", "str_trim", [4], 4);
-            aSp := lmir.pushChildren(mut mod, [recvE]);
-            mut ce := lmir.makeExpr(.DirectCall, 4);
-            ce.strVal = "$host_str_trim";
-            ce.argStart = aSp.start;
-            ce.argCount = aSp.count;
-            return lmir.pushExpr(mut mod, ce);
-        }
-    }
     if calleeNode.kind == .Field and calleeNode.text == "length" and argIds.length() >= 1 {
         recvE := argIds[0];
         rtId := mod.exprs[recvE].typeId;
@@ -1451,41 +1437,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 return lmir.makeIntrinsicCall(mut mod, .SimdMakeF32x4, simdF32Ty, lanesE);
             }
         }
-    }
-    if calleeNode.kind == .Field and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Name and m.exprs[calleeNode.lhsId].text == "String" and calleeNode.text == "fromCodePoint" and argIds.length() >= 1 {
-        var cpRef := argIds[0];
-        if mod.exprs[cpRef].kind =!= .LocalGet {
-            cpNm := "$scp_" + ctx.tmpCounter.toText();
-            ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = cpNm, typeId = 2, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-            mut dsCp := lmir.makeStmt(.LocalDecl); dsCp.strVal = cpNm; dsCp.exprId = cpRef;
-            mut outStmts.pushBack(dsCp);
-            mut lgCp := lmir.makeExpr(.LocalGet, 2); lgCp.strVal = cpNm;
-            cpRef = lmir.pushExpr(mut mod, lgCp);
-        }
-        okE := lowerTypes.mkHostCall(mut mod, "$host_str_from_cp_ok", "str_from_cp_ok", [2], 1, [cpRef]);
-        txtE := lowerTypes.mkHostCall(mut mod, "$host_str_from_cp_text", "str_from_cp_text", [2], 4, [cpRef]);
-        mut errZero := lmir.makeExpr(.StringConst, 4); errZero.strVal = "";
-        var resTy := if mod.typeIdxByKey.has("$StrFromCpRes") { mod.typeIdxByKey["$StrFromCpRes"] } else { -1 };
-        if resTy < 0 {
-            mut flds: List<lmir.LmirField> = [];
-            mut flds.pushBack(lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 });
-            mut flds.pushBack(lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 });
-            mut flds.pushBack(lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 });
-            fSpan := lmir.pushFields(mut mod, flds);
-            resTy = lmir.pushType(mut mod, lmir.LmirType {
-                kind = .Record, name = "$StrFromCpRes", bitSize = 320, byteSize = 40, byteAlign = 8,
-                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-                arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-            }, "$StrFromCpRes");
-        }
-        aSp := lmir.pushChildren(mut mod, [okE, txtE, lmir.pushExpr(mut mod, errZero)]);
-        mut ri := lmir.makeExpr(.RecordInit, resTy);
-        ri.strVal = "$StrFromCpRes";
-        ri.argStart = aSp.start;
-        ri.argCount = aSp.count;
-        return lmir.pushExpr(mut mod, ri);
     }
     soaTargetTy := if ctx.curExpectedSoaTy >= 0 and ctx.curExpectedSoaTy < mod.types.length() {
         ctx.curExpectedSoaTy
@@ -1783,40 +1734,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         if rtKind == .String or rtId == 4 {
             if mNm == "at" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_at", "str_at", [4, 2], 4, [recvE, argIds[1]]); }
-            if mNm == "codePointAt" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_code_point_at", "str_code_point_at", [4, 2], 2, [recvE, argIds[1]]); }
             if mNm == "slice" and argIds.length() >= 3 { return lowerTypes.mkHostCall(mut mod, "$host_str_slice", "str_slice", [4, 2, 2], 4, [recvE, argIds[1], argIds[2]]); }
-            if mNm == "padLeft" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_pad_left", "str_pad_left", [4, 2], 4, [recvE, argIds[1]]); }
-            if mNm == "padLeftWith" and argIds.length() >= 3 { return lowerTypes.mkHostCall(mut mod, "$host_str_pad_left_with", "str_pad_left_with", [4, 2, 4], 4, [recvE, argIds[1], argIds[2]]); }
-            if mNm == "padRight" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_pad_right", "str_pad_right", [4, 2], 4, [recvE, argIds[1]]); }
-            if mNm == "trimStart" { return lowerTypes.mkHostCall(mut mod, "$host_str_trim_start", "str_trim_start", [4], 4, [recvE]); }
-            if mNm == "trimEnd" { return lowerTypes.mkHostCall(mut mod, "$host_str_trim_end", "str_trim_end", [4], 4, [recvE]); }
-            if mNm == "repeat" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_repeat", "str_repeat", [4, 2], 4, [recvE, argIds[1]]); }
-            if mNm == "compare" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_cmp", "str_cmp", [4, 4], 2, [recvE, argIds[1]]); }
-            if mNm == "skipSpaces" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_skip_spaces", "str_skip_spaces", [4, 2], 2, [recvE, argIds[1]]); }
-            if mNm == "isEmpty" {
-                sLen := lowerTypes.mkHostCall(mut mod, "$host_str_scalar_len", "str_scalar_len", [4], 2, [recvE]);
-                mut zeroC := lmir.makeExpr(.IntConst, 2); zeroC.intVal = 0;
-                return lowerTypes.emitPrimitiveCompare(mut mod, sLen, "==", lmir.pushExpr(mut mod, zeroC));
-            }
-            if mNm == "contains" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_contains", "str_contains", [4, 4], 1, [recvE, argIds[1]]); }
-            if mNm == "startsWith" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_starts_with", "str_starts_with", [4, 4], 1, [recvE, argIds[1]]); }
-            if mNm == "startsWithAt" and argIds.length() >= 3 { return lowerTypes.mkHostCall(mut mod, "$host_str_starts_with_at", "str_starts_with_at", [4, 2, 4], 1, [recvE, argIds[1], argIds[2]]); }
-            if mNm == "endsWith" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_ends_with", "str_ends_with", [4, 4], 1, [recvE, argIds[1]]); }
-            if mNm == "indexOf" and argIds.length() >= 2 {
-                fromExpr := if argIds.length() >= 3 { argIds[2] } else {
-                    mut zc := lmir.makeExpr(.IntConst, 2); zc.intVal = 0; lmir.pushExpr(mut mod, zc)
-                };
-                return lowerTypes.mkHostCall(mut mod, "$host_str_index_of", "str_index_of", [4, 4, 2], 2, [recvE, argIds[1], fromExpr]);
-            }
-            if mNm == "isWhitespace" { return lowerTypes.mkHostCall(mut mod, "$host_str_is_ws", "str_is_ws", [4], 1, [recvE]); }
-            if mNm == "isNameContinue" { return lowerTypes.mkHostCall(mut mod, "$host_str_is_name_cont", "str_is_name_cont", [4], 1, [recvE]); }
-            if mNm == "isNameStart" { return lowerTypes.mkHostCall(mut mod, "$host_str_is_name_start", "str_is_name_start", [4], 1, [recvE]); }
-            if mNm == "skipName" and argIds.length() >= 2 { return lowerTypes.mkHostCall(mut mod, "$host_str_skip_name", "str_skip_name", [4, 2], 2, [recvE, argIds[1]]); }
-            if mNm == "isAsciiLetter" { return lowerTypes.mkHostCall(mut mod, "$host_str_is_ascii_letter", "str_is_ascii_letter", [4], 1, [recvE]); }
-            if mNm == "digitValue" { return lowerTypes.mkHostCall(mut mod, "$host_str_digit_val", "str_digit_val", [4], 2, [recvE]); }
-            if mNm == "isDigit" or mNm == "isAsciiDigit" { return lowerTypes.mkHostCall(mut mod, "$host_str_is_digit", "str_is_digit", [4], 1, [recvE]); }
-            if mNm == "toLowerAscii" { return lowerTypes.mkHostCall(mut mod, "$host_str_to_lower", "str_to_lower", [4], 4, [recvE]); }
-            if mNm == "toUpperAscii" { return lowerTypes.mkHostCall(mut mod, "$host_str_to_upper", "str_to_upper", [4], 4, [recvE]); }
             if mNm == "bytes" {
                 isSPlace := recvE >= 0 and recvE < mod.exprs.length() and (mod.exprs[recvE].kind == .LocalGet or mod.exprs[recvE].kind == .GlobalGet or mod.exprs[recvE].kind == .FieldGet);
                 sBRef := if isSPlace { recvE } else {
@@ -1841,36 +1759,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 frSpB := lmir.pushChildren(mut mod, [ptrE, lenL]);
                 mut dcFrB := lmir.makeExpr(.DirectCall, slBTy); dcFrB.strVal = fromRawB; dcFrB.argStart = frSpB.start; dcFrB.argCount = frSpB.count;
                 return lmir.pushExpr(mut mod, dcFrB);
-            }
-            if mNm == "toInt" {
-                var sRef := recvE;
-                if mod.exprs[recvE].kind =!= .LocalGet {
-                    tiNm := "$ti_" + ctx.tmpCounter.toText();
-                    ctx.tmpCounter += 1;
-                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tiNm, typeId = 4, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-                    mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tiNm; dsT.exprId = recvE;
-                    mut outStmts.pushBack(dsT);
-                    mut lgT := lmir.makeExpr(.LocalGet, 4); lgT.strVal = tiNm;
-                    sRef = lmir.pushExpr(mut mod, lgT);
-                }
-                okE := lowerTypes.mkHostCall(mut mod, "$host_str_to_int_ok", "str_to_int_ok", [4], 1, [sRef]);
-                valE := lowerTypes.mkHostCall(mut mod, "$host_str_to_int_val", "str_to_int_val", [4], 2, [sRef]);
-                mut iFlds: List<lmir.LmirField> = [];
-                mut iFlds.pushBack(lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 });
-                mut iFlds.pushBack(lmir.LmirField { name = "value", typeId = 2, byteOffset = 8, bitOffset = 64 });
-                fSpan := lmir.pushFields(mut mod, iFlds);
-                ipResTy := lmir.pushType(mut mod, lmir.LmirType {
-                    kind = .Record, name = "$IntParseRes", bitSize = 128, byteSize = 16, byteAlign = 8,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-                    arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-                }, "$IntParseRes");
-                aSp := lmir.pushChildren(mut mod, [okE, valE]);
-                mut ri := lmir.makeExpr(.RecordInit, ipResTy);
-                ri.strVal = "$IntParseRes";
-                ri.argStart = aSp.start;
-                ri.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, ri);
             }
         }
         if rtKind == .FloatBits and mNm == "fma" and argIds.length() >= 3 {

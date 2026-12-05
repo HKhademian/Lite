@@ -99,23 +99,8 @@ ownerDeclHasTypeParams := fn(m: ast.ModuleAst, ownerType: String): Bool {
     lowerTypes.declHasTypeParams(m, m.decls[oId])
 };
 
-isStringPureCodecDecl := fn(d: ast.DeclNode): Bool {
-    if d.kind == .Value and d.ownerType == "" {
-        return d.name == "UNICODE_MAX_SCALAR" or d.name == "UNICODE_REPLACEMENT_CHAR" or
-        d.name.startsWith("UTF8_") or d.name.startsWith("UTF16_") or d.name == "BYTE_MAX";
-    }
-    if d.kind == .Fn and d.ownerType == "" {
-        return d.name == "isValidScalar" or d.name == "formatIntText" or d.name == "utf8DecodeInternal" or d.name == "earliestIndex" or d.name == "strHashRaw" or d.name == "strCodePointAtRaw" or d.name == "strFromCpTextRaw";
-    }
-    if d.kind == .TypeMember and d.ownerType == "String" {
-        return d.name == "fromUtf8Strict" or d.name == "fromUtf8Lossy" or
-        d.name == "fromUtf16Strict" or d.name == "isValidUtf8" or
-        d.name == "isWhitespace" or d.name == "skipSpaces" or d.name == "hash64" or
-        d.name == "split" or d.name == "splitLines" or d.name == "toCodePoints" or
-        d.name == "fromCodePoints" or d.name == "utf8Encode" or d.name == "utf16Length" or
-        d.name == "utf16Encode" or d.name == "replaceAll" or d.name == "replace";
-    }
-    false
+declIsGenericTemplate := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
+    lowerTypes.declHasTypeParams(m, d) or (d.kind == .TypeMember and (d.ownerParamCount > 0 or ownerDeclHasTypeParams(m, d.ownerType)))
 };
 
 lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int): Unit {
@@ -3358,7 +3343,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if mp.endsWith("type/string.lt") and not isStringPureCodecDecl(d) { continue; }
             if (d.kind == .Value or d.kind == .Var or d.kind == .Context) and d.name =!= "" {
                 var cExprId := -1;
                 var cTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId) } else { 6 };
@@ -3432,13 +3416,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         mut modFnCounts: Map<String, Int> = [];
         loop m.topDecls as dIdC {
             dc := m.decls[dIdC];
-            if isStringMod and not isStringPureCodecDecl(dc) { continue; }
-            isStringPureDc := isStringMod and isStringPureCodecDecl(dc);
+            if isStringMod and dc.kind == .TypeMember and dc.ownerType == "String" and dc.name == "bytes" { continue; }
             extDcAttr := lowerTypes.hasAttrName(m, dc, ast.ATTR_EXTERN);
             isLiteHostDc := extDcAttr.found and extDcAttr.argStr1 == "lite_host" and extDcAttr.argStr2 =!= "";
             isExternOrIntrDc := (extDcAttr.found and not isLiteHostDc) or lowerTypes.hasAttrName(m, dc, ast.ATTR_INTRINSIC).found;
             isFnOrTmDc := (dc.kind == .Fn and dc.ownerType == "") or (dc.kind == .TypeMember and dc.ownerType =!= "" and dc.ownerParamCount == 0 and dc.initExprId >= 0 and (m.exprs[dc.initExprId].kind == .FnLit or m.exprs[dc.initExprId].kind == .Lambda));
-            if isFnOrTmDc and dc.name =!= "" and (isEntry or ((sess.declEntryIdxByKey.has(mp + "#" + dIdC.toText()) or includeModAll or isStringPureDc or isLiteHostDc) and not isExternOrIntrDc)) {
+            if isFnOrTmDc and dc.name =!= "" and (isEntry or ((sess.declEntryIdxByKey.has(mp + "#" + dIdC.toText()) or includeModAll or isStringMod or isLiteHostDc) and not isExternOrIntrDc)) {
                 rawOverKeyC := if dc.ownerType =!= "" { dc.ownerType + "." + dc.name } else { dc.name };
                 cntC := modFnCounts.getOr(rawOverKeyC, 0) + 1;
                 mut modFnCounts.set(rawOverKeyC, cntC);
@@ -3452,7 +3435,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if isStringMod and not isStringPureCodecDecl(d) { continue; }
+            if isStringMod and not ctx.typeModByTypeIdKey.has("4") {
+                mut ctx.typeModByTypeIdKey.set("4", mp);
+                mut ctx.aliasNameByModTypeKey.set(mp + "#4", "String");
+                mut ctx.aliasNameByModTypeKey.set("4", "String");
+            }
+            if isStringMod and d.kind == .TypeMember and d.ownerType == "String" and d.name == "bytes" { continue; }
             if mp.endsWith("type/int.lt") and not ctx.typeModByTypeIdKey.has("2") {
                 mut ctx.typeModByTypeIdKey.set("2", mp);
                 mut ctx.aliasNameByModTypeKey.set(mp + "#2", "SignedInt64");
@@ -3474,7 +3462,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
-            isStringPureFn := isStringMod and isStringPureCodecDecl(d);
+            isStringCoreFn := isStringMod and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (d.kind == .TypeMember and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
@@ -3483,11 +3471,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
                 mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
             }
-            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
+            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringCoreFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
-                isGenericContainerTm := d.kind == .TypeMember and (d.ownerParamCount > 0 or ownerDeclHasTypeParams(m, d.ownerType));
-                if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
+                if declIsGenericTemplate(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 ctx.curSelfTypeName = d.ownerType;
                 ctx.curSelfLmirTy = if d.ownerType =!= "" { lowerTypes.resolveTypeInMod(ctx, mod, mp, d.ownerType) } else { -1 };
                 if isIntCoreFn and ctx.curSelfLmirTy >= 0 and not ctx.typeModByTypeIdKey.has(ctx.curSelfLmirTy.toText()) {
@@ -3703,7 +3690,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if isStringMod2 and not isStringPureCodecDecl(d) { continue; }
+            if isStringMod2 and not ctx.typeModByTypeIdKey.has("4") {
+                mut ctx.typeModByTypeIdKey.set("4", mp);
+                mut ctx.aliasNameByModTypeKey.set(mp + "#4", "String");
+                mut ctx.aliasNameByModTypeKey.set("4", "String");
+            }
+            if isStringMod2 and d.kind == .TypeMember and d.ownerType == "String" and d.name == "bytes" { continue; }
             if mp.endsWith("type/int.lt") and not ctx.typeModByTypeIdKey.has("2") {
                 mut ctx.typeModByTypeIdKey.set("2", mp);
                 mut ctx.aliasNameByModTypeKey.set(mp + "#2", "SignedInt64");
@@ -3725,12 +3717,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
-            isStringPureFn2 := isStringMod2 and isStringPureCodecDecl(d);
+            isStringCoreFn2 := isStringMod2 and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or ((d.kind == .TypeMember or d.kind == .Property) and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extD2Attr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl2 := extD2Attr.found and extD2Attr.argStr1 == "lite_host" and extD2Attr.argStr2 =!= "";
             isExternOrIntrDecl := (extD2Attr.found and not isLiteHostDecl2) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
-            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringPureFn2 and not isImportedImpl and not isLiteHostDecl2)) {
+            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringCoreFn2 and not isImportedImpl and not isLiteHostDecl2)) {
                 continue;
             }
             if d.kind == .Property {
@@ -3762,8 +3754,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     }
                 }
             } else if d.kind == .Fn or d.kind == .TypeMember {
-                isGenericContainerTm2 := d.kind == .TypeMember and (d.ownerParamCount > 0 or ownerDeclHasTypeParams(m, d.ownerType));
-                if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm2 or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
+                if declIsGenericTemplate(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 lowerFnDecl(mut mod, mut ctx, sess, m, mp, dId);
             } else if d.kind == .Impl {
                 lowerImplDecl(mut mod, mut ctx, sess, m, mp, dId, false);

@@ -2540,16 +2540,29 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 .PtrCast or .AddrOf {
                     if e.argCount >= 1 {
                         argIdA := m.childIds[e.argStart];
-                        if e.intrinsicOp == .AddrOf and argIdA >= 0 and argIdA < m.exprs.length() and m.exprs[argIdA].typeId == 4 and ctx.fnWasmIdByName.has(FN_ALLOC) and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__tmp_i64") and st.slotIdxByName.has("$__tmp_i64_b") {
+                        if e.intrinsicOp == .AddrOf and argIdA >= 0 and argIdA < m.exprs.length() and m.exprs[argIdA].typeId == 4 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__tmp_i64") and st.slotIdxByName.has("$__tmp_i64_b") {
                             tmpP := st.slots[st.slotIdxByName["$__ptr_tmp"]];
                             tmpW0 := st.slots[st.slotIdxByName["$__tmp_i64"]];
                             tmpW1 := st.slots[st.slotIdxByName["$__tmp_i64_b"]];
                             emitExpr(ctx, m, mut st, mut code, argIdA);
                             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpW1.baseLocalId);
                             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpW0.baseLocalId);
-                            emitI32Const(mut code, 16);
-                            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
-                            emitOp(mut code, .LocalTee); pushU32Leb(mut code, tmpP.baseLocalId);
+                            /* Materialize 16B SSO/ext String into 128-slot RT_SSO_RING_BASE (zero heap alloc) */
+                            emitI32Const(mut code, 0);
+                            emitLoadAtOffset(mut code, .I32, wasmRt.RT_SSO_RING_POS);
+                            emitI32Const(mut code, 2032);
+                            emitOp(mut code, .I32And);
+                            emitI32Const(mut code, wasmRt.RT_SSO_RING_BASE);
+                            emitOp(mut code, .I32Add);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpP.baseLocalId);
+                            emitI32Const(mut code, 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpP.baseLocalId);
+                            emitI32Const(mut code, wasmRt.RT_SSO_RING_BASE - 16);
+                            emitOp(mut code, .I32Sub);
+                            emitI32Const(mut code, 2032);
+                            emitOp(mut code, .I32And);
+                            emitStoreAtOffset(mut code, .I32, wasmRt.RT_SSO_RING_POS);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpP.baseLocalId);
                             emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpW0.baseLocalId);
                             emitStoreAtOffset(mut code, .I64, 0);
                             emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpP.baseLocalId);
