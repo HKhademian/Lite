@@ -3836,16 +3836,78 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     }
                 }
             }
-            if e.text == "ZERO" {
-                var enZeroTy := -1;
+            /* General generic static type constants (`GenericType.CONST`, e.g. `FVec3.ZERO`, `FVec<3>.DIM`) */
+            {
+                var stConstTy := -1;
                 if lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found {
-                    enZeroTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
+                    stConstTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
                 } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name and ctx.modImportAlias.has(modPath + "#" + m.exprs[lhsNode.lhsId].text) {
-                    tgtMZ := ctx.modImportAlias[modPath + "#" + m.exprs[lhsNode.lhsId].text];
-                    enZeroTy = lowerTypes.resolveTypeInMod(ctx, mod, tgtMZ, lhsNode.text);
+                    tgtMC := ctx.modImportAlias[modPath + "#" + m.exprs[lhsNode.lhsId].text];
+                    stConstTy = lowerTypes.resolveTypeInMod(ctx, mod, tgtMC, lhsNode.text);
+                } else if lhsNode.kind == .Cast and lhsNode.op == "generic" {
+                    stConstTy = lowerTypes.resolveTypeExprToLmir(mut mod, mut ctx, sess, m, modPath, e.lhsId);
                 }
-                if enZeroTy >= 0 and ctx.genInstBaseByTyKey.getOr(enZeroTy.toText(), "").endsWith("#Vec") {
-                    return lowerTypes.zeroExprForLmirType(mut mod, enZeroTy);
+                if stConstTy >= 0 and ctx.genInstBaseByTyKey.has(stConstTy.toText()) {
+                    gBaseC := ctx.genInstBaseByTyKey[stConstTy.toText()];
+                    hpGC := gBaseC.indexOf("#", 0);
+                    if hpGC > 0 {
+                        gModGC := gBaseC.slice(0, hpGC);
+                        gRecGC := gBaseC.slice(hpGC + 1, gBaseC.length());
+                        sigValsGC := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(stConstTy.toText(), ""));
+                        sigConstsGC := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(stConstTy.toText(), ""));
+                        if sess.moduleIdxByPath.has(gModGC) {
+                            omGC := check.getModule(sess, gModGC);
+                            loop omGC.topDecls as oDIdGC {
+                                odGC := omGC.decls[oDIdGC];
+                                if odGC.kind =!= .TypeMember or odGC.ownerType =!= gRecGC or odGC.name =!= e.text { continue; }
+                                if odGC.initExprId < 0 or odGC.initExprId >= omGC.exprs.length() { continue; }
+                                ieGC := omGC.exprs[odGC.initExprId];
+                                if ieGC.kind == .FnLit or ieGC.kind == .Lambda or ieGC.kind == .PropertyExpr { continue; }
+                                var matchPatGC := true;
+                                mut tpMapGC: Map<String, Int> = [];
+                                mut cpMapGC: Map<String, Int> = [];
+                                var opi := 0;
+                                loop opi < odGC.ownerParamCount and opi < sigValsGC.length() {
+                                    opGC := omGC.params[odGC.ownerParamStart + opi];
+                                    oStrGC := if opGC.name =!= "" { opGC.name } else if opGC.typeId >= 0 and opGC.typeId < omGC.types.length() { omGC.types[opGC.typeId].name } else { "" };
+                                    isCGC := opi < sigConstsGC.length() and sigConstsGC[opi] == 1;
+                                    if isCGC {
+                                        firstChGC := if oStrGC.length() > 0 { oStrGC.slice(0, 1) } else { "" };
+                                        if firstChGC >= "0" and firstChGC <= "9" {
+                                            if lowerTypes.parsePositiveInt(oStrGC, -1) =!= sigValsGC[opi] { matchPatGC = false; break; }
+                                        } else if oStrGC =!= "" {
+                                            if cpMapGC.has(oStrGC) and cpMapGC[oStrGC] =!= sigValsGC[opi] { matchPatGC = false; break; }
+                                            mut cpMapGC.set(oStrGC, sigValsGC[opi]);
+                                        }
+                                    } else {
+                                        concTyGC := lowerTypes.resolveTypeInMod(ctx, mod, gModGC, oStrGC);
+                                        if concTyGC >= 0 {
+                                            if concTyGC =!= sigValsGC[opi] { matchPatGC = false; break; }
+                                        } else if oStrGC =!= "" {
+                                            mut tpMapGC.set(oStrGC, sigValsGC[opi]);
+                                        }
+                                    }
+                                    opi += 1;
+                                }
+                                if matchPatGC {
+                                    prevSelfNmGC := ctx.curSelfTypeName;
+                                    prevSelfTyGC := ctx.curSelfLmirTy;
+                                    prevTpGC := ctx.curTypeParamMap;
+                                    prevCpGC := ctx.curConstParamMap;
+                                    ctx.curSelfTypeName = mod.types[stConstTy].name;
+                                    ctx.curSelfLmirTy = stConstTy;
+                                    ctx.curTypeParamMap = tpMapGC;
+                                    ctx.curConstParamMap = cpMapGC;
+                                    valGC := lowerExpr(mut mod, mut ctx, sess, omGC, gModGC, odGC.initExprId, mut outStmts, depth + 1);
+                                    ctx.curSelfTypeName = prevSelfNmGC;
+                                    ctx.curSelfLmirTy = prevSelfTyGC;
+                                    ctx.curTypeParamMap = prevTpGC;
+                                    ctx.curConstParamMap = prevCpGC;
+                                    return valGC;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             /* Imported module constant `alias.CONST` / `file1.solver.CONST`, static `Type.CONST`, or enum case */
@@ -4237,12 +4299,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if hpP > 0 {
                     gModP := gBaseP.slice(0, hpP);
                     gRecP := gBaseP.slice(hpP + 1, gBaseP.length());
-                    mut oNamesP: List<String> = [gRecP];
-                    if gRecP == "Vec" {
-                        mut oNamesP.pushBack("Vec2");
-                        mut oNamesP.pushBack("Vec3");
-                        mut oNamesP.pushBack("Vec4");
-                    }
+                    oNamesP := lowerTypes.collectGenericAliasOwners(sess, gModP, gRecP);
                     resolvedPropFn = lowerDecl.instantiateGenericProperty(mut mod, mut ctx, sess, gModP, gRecP, oNamesP, e.text, rTy);
                 }
             }
@@ -4502,17 +4559,6 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 return mGetE;
             }
             var rKind := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
-            if rKind == .Record and ctx.genInstBaseByTyKey.getOr(rTy.toText(), "").endsWith("#Vec") {
-                dataFld := lowerTypes.findFieldTypeAndIdx(mod, rTy, "data");
-                if dataFld.found {
-                    mut fgData := lmir.makeExpr(.FieldGet, dataFld.typeId);
-                    fgData.lhsId = recv;
-                    fgData.strVal = "data";
-                    recv = lmir.pushExpr(mut mod, fgData);
-                    rTy = dataFld.typeId;
-                    rKind = mod.types[rTy].kind;
-                }
-            }
             if rKind == .Array and mod.types[rTy].fieldCount > 0 {
                 aTd := mod.types[rTy];
                 elTy := if aTd.elemTypeId >= 0 { aTd.elemTypeId } else { 2 };

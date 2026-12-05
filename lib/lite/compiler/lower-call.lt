@@ -3264,28 +3264,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             gKeyC = gBaseNmC;
         }
         if gKeyC =!= "" and ctx.genRecDeclByKey.has(gKeyC) {
-            a0TC := mod.exprs[argIds[0]].typeId;
-            var staticTyC := -1;
-            if (gKeyC.endsWith("#Mat") or gKeyC == "Mat") and calleeNode.text == "from" and a0TC >= 0 and a0TC < mod.types.length() and mod.types[a0TC].kind == .Array {
-                rDim := mod.types[a0TC].arrayLen;
-                rowTyM := mod.types[a0TC].elemTypeId;
-                if rowTyM >= 0 and rowTyM < mod.types.length() and mod.types[rowTyM].fieldCount >= 1 {
-                    dataTyM := mod.fields[mod.types[rowTyM].fieldStart].typeId;
-                    if dataTyM >= 0 and dataTyM < mod.types.length() and mod.types[dataTyM].kind == .Array {
-                        cDim := mod.types[dataTyM].arrayLen;
-                        elemTM := mod.types[dataTyM].elemTypeId;
-                        staticTyC = lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKeyC, [false, true, true], [elemTM, rDim, cDim]);
-                    }
-                }
-            }
-            if staticTyC < 0 {
-                var infTC := if a0TC == 6 or a0TC == 0 { 3 } else { a0TC };
-                if a0TC >= 0 and a0TC < mod.types.length() and mod.types[a0TC].kind == .Record and ctx.genInstBaseByTyKey.getOr(a0TC.toText(), "").endsWith("#Vec") {
-                    vSig := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(a0TC.toText(), ""));
-                    if vSig.length() > 0 { infTC = vSig[0]; }
-                }
-                staticTyC = lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKeyC, [false], [infTC]);
-            }
+            staticTyC := lowerTypes.inferGenericStaticTypeForCall(mut mod, mut ctx, sess, gKeyC, calleeNode.text, argIds);
             if staticTyC >= 0 and ctx.genInstBaseByTyKey.has(staticTyC.toText()) {
                 gBaseStrC := ctx.genInstBaseByTyKey[staticTyC.toText()];
                 hpC := gBaseStrC.indexOf("#", 0);

@@ -50,7 +50,7 @@ pub FVec4 := alias FVec<4>;
 
 /** Read-only indexed component access (`v[i]`). */
 pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T { self.data[key] };
+    get := fn(self: Self, key: Int): T #inline(always) { self.data[key] };
 };
 
 /** Mutable indexed component assignment (`v[i] = val`). */

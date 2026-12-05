@@ -1194,12 +1194,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     if hpS > 0 {
                         gModS := gBaseS.slice(0, hpS);
                         gRecS := gBaseS.slice(hpS + 1, gBaseS.length());
-                        mut oNamesS: List<String> = [gRecS];
-                        if gRecS == "Vec" {
-                            mut oNamesS.pushBack("Vec2");
-                            mut oNamesS.pushBack("Vec3");
-                            mut oNamesS.pushBack("Vec4");
-                        }
+                        oNamesS := lowerTypes.collectGenericAliasOwners(sess, gModS, gRecS);
                         propFull = lowerDecl.instantiateGenericProperty(mut mod, mut ctx, sess, gModS, gRecS, oNamesS, lhsNode.text, rTy);
                     }
                 }

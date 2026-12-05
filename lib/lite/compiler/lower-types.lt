@@ -984,6 +984,412 @@ pub flushPlaceWritebacks := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, mark
     _d := depth;
 };
 
+/** Recursively unifies an AST parameter type `astTyId` against a concrete lowered LMIR type `actualTy`
+    to bind generic type parameters (`inferredTys`) and const-`Int` parameters (`inferredConsts`). */
+unifyParamAstWithLmirType := fn(
+mod: lmir.LmirModule,
+ctx: LowerCtx,
+m: ast.ModuleAst,
+astTyId: Int,
+actualTy: Int,
+typeParamSet: Set<String>,
+constParamSet: Set<String>,
+inferredTys: mut Map<String, Int>,
+inferredConsts: mut Map<String, Int>,
+depth: Int,
+): Unit {
+    if depth > 12 or astTyId < 0 or astTyId >= m.types.length() or actualTy < 0 or actualTy >= mod.types.length() { return; }
+    tn := m.types[astTyId];
+    if tn.kind == .Mut or tn.kind == .Var {
+        unifyParamAstWithLmirType(mod, ctx, m, tn.targetId, actualTy, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+        return;
+    }
+    if tn.kind == .Name and tn.name =!= "" {
+        if typeParamSet.has(tn.name) and not inferredTys.has(tn.name) {
+            mut inferredTys.set(tn.name, actualTy);
+        }
+        return;
+    }
+    td := mod.types[actualTy];
+    if tn.kind == .Array and td.kind == .Array {
+        unifyParamAstWithLmirType(mod, ctx, m, tn.targetId, td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+        if tn.secondaryId >= 0 and tn.secondaryId < m.exprs.length() {
+            lenE := m.exprs[tn.secondaryId];
+            if lenE.kind == .Name and constParamSet.has(lenE.text) and not inferredConsts.has(lenE.text) {
+                mut inferredConsts.set(lenE.text, td.arrayLen);
+            }
+        }
+        return;
+    }
+    if tn.kind == .Tuple and td.kind == .Tuple and tn.childCount == td.fieldCount {
+        var fi := 0;
+        loop fi < tn.childCount {
+            unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart + fi], mod.fields[td.fieldStart + fi].typeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            fi += 1;
+        }
+        return;
+    }
+    if tn.kind == .Generic and tn.childCount > 0 {
+        if (td.kind == .List or td.kind == .Set or td.kind == .Option or td.kind == .Slice) and td.elemTypeId >= 0 {
+            unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            return;
+        }
+        if td.kind == .Map and tn.childCount >= 2 {
+            if td.keyTypeId >= 0 {
+                unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.keyTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            }
+            if td.elemTypeId >= 0 {
+                unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart + 1], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            }
+            return;
+        }
+        tyKey := actualTy.toText();
+        if ctx.genInstSigByTyKey.has(tyKey) {
+            sigVals := parseCommaInts(ctx.genInstSigByTyKey[tyKey]);
+            sigConsts := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+            var gi := 0;
+            loop gi < tn.childCount and gi < sigVals.length() {
+                cAstId := m.childIds[tn.childStart + gi];
+                isC := gi < sigConsts.length() and sigConsts[gi] == 1;
+                if isC {
+                    if cAstId >= 0 and cAstId < m.types.length() {
+                        cTn := m.types[cAstId];
+                        if cTn.kind == .Name and constParamSet.has(cTn.name) and not inferredConsts.has(cTn.name) {
+                            mut inferredConsts.set(cTn.name, sigVals[gi]);
+                        }
+                    }
+                } else {
+                    unifyParamAstWithLmirType(mod, ctx, m, cAstId, sigVals[gi], typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+                }
+                gi += 1;
+            }
+        }
+    }
+};
+
+/** Infers generic type and const-`Int` arguments for an unannotated static call `GenericRec.method(args...)`
+    by recursively unifying the static method's parameter AST types against the lowered call arguments. */
+pub inferGenericStaticTypeForCall := fn(
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+sess: check.CheckSession,
+gKeyC: String,
+methodNm: String,
+argIds: List<Int>,
+): Int {
+    if not ctx.genRecDeclByKey.has(gKeyC) or not ctx.genRecModByKey.has(gKeyC) { return -1; }
+    gModPath := ctx.genRecModByKey[gKeyC];
+    gDeclId := ctx.genRecDeclByKey[gKeyC];
+    if not sess.moduleIdxByPath.has(gModPath) { return -1; }
+    gm := check.getModule(sess, gModPath);
+    if gDeclId < 0 or gDeclId >= gm.decls.length() { return -1; }
+    gd := gm.decls[gDeclId];
+    if gd.paramCount <= 0 { return -1; }
+
+    mut typeParamSet: Set<String> = [];
+    mut constParamSet: Set<String> = [];
+    mut paramNames: List<String> = [];
+    mut paramIsConst: List<Bool> = [];
+    var pi := 0;
+    loop pi < gd.paramCount {
+        p := gm.params[gd.paramStart + pi];
+        isC := p.typeId >= 0 and p.typeId < gm.types.length() and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "CompilerInt" or gm.types[p.typeId].name == "RawInt");
+        mut paramNames.pushBack(p.name);
+        mut paramIsConst.pushBack(isC);
+        if isC { mut constParamSet.add(p.name); } else { mut typeParamSet.add(p.name); }
+        pi += 1;
+    }
+
+    mut inferredTys: Map<String, Int> = [];
+    mut inferredConsts: Map<String, Int> = [];
+    /* If `gd` is a generic alias (e.g. `Mat4<T> := Mat<T, 4, 4>`), also inspect `.TypeMember`
+       declarations on its underlying generic target record (`Mat`). */
+    var aliasBaseMod := "";
+    var aliasBaseRec := "";
+    var aliasTargetTyId := -1;
+    if gd.kind == .Alias and gd.typeId >= 0 and gd.typeId < gm.types.length() {
+        alTn := gm.types[gd.typeId];
+        if alTn.kind == .Generic and alTn.targetId >= 0 and alTn.targetId < gm.types.length() {
+            baseTn := gm.types[alTn.targetId];
+            if baseTn.kind == .Name and baseTn.name =!= "" {
+                aliasTargetTyId = gd.typeId;
+                if ctx.genRecDeclByKey.has(gModPath + "#" + baseTn.name) {
+                    aliasBaseMod = gModPath;
+                    aliasBaseRec = baseTn.name;
+                } else if ctx.modImportSymMod.has(gModPath + "#" + baseTn.name) {
+                    imMod := ctx.modImportSymMod[gModPath + "#" + baseTn.name];
+                    imOrig := ctx.modImportSymOrig.getOr(gModPath + "#" + baseTn.name, baseTn.name);
+                    if ctx.genRecDeclByKey.has(imMod + "#" + imOrig) {
+                        aliasBaseMod = imMod;
+                        aliasBaseRec = imOrig;
+                    }
+                }
+            }
+        }
+    }
+
+    mut searchMods: List<String> = [gModPath];
+    if aliasBaseMod =!= "" and aliasBaseMod =!= gModPath { mut searchMods.pushBack(aliasBaseMod); }
+
+    loop searchMods as sModP {
+        if not sess.moduleIdxByPath.has(sModP) { continue; }
+        om := check.getModule(sess, sModP);
+        loop om.topDecls as oDId {
+            od := om.decls[oDId];
+            if od.kind =!= .TypeMember or od.name =!= methodNm or od.initExprId < 0 or od.initExprId >= om.exprs.length() { continue; }
+            isDirectOwner := od.ownerType == gd.name;
+            isAliasBaseOwner := aliasBaseRec =!= "" and od.ownerType == aliasBaseRec;
+            if not isDirectOwner and not isAliasBaseOwner { continue; }
+            fnE := om.exprs[od.initExprId];
+            if (fnE.kind =!= .FnLit and fnE.kind =!= .Lambda) or fnE.paramCount =!= argIds.length() { continue; }
+
+            mut candTys: Map<String, Int> = [];
+            mut candConsts: Map<String, Int> = [];
+            mut candTypeSet: Set<String> = [];
+            mut candConstSet: Set<String> = [];
+            loop paramNames as pnI {
+                if typeParamSet.has(pnI) { mut candTypeSet.add(pnI); }
+                if constParamSet.has(pnI) { mut candConstSet.add(pnI); }
+            }
+
+            /* Extract owner pattern strings (supports both `op.name` and `m.types[op.typeId].name`) */
+            mut ownerArgs: List<String> = [];
+            var oi := 0;
+            loop oi < od.ownerParamCount {
+                op := om.params[od.ownerParamStart + oi];
+                oStr := if op.name =!= "" { op.name } else if op.typeId >= 0 and op.typeId < om.types.length() { om.types[op.typeId].name } else { "" };
+                mut ownerArgs.pushBack(oStr);
+                oi += 1;
+            }
+
+            var ownerOk := true;
+            if isDirectOwner {
+                var di := 0;
+                loop di < ownerArgs.length() and di < gd.paramCount {
+                    aStr := ownerArgs[di];
+                    if aStr =!= "" {
+                        if paramIsConst[di] {
+                            firstCh := aStr.slice(0, 1);
+                            if firstCh >= "0" and firstCh <= "9" {
+                                mut candConsts.set(paramNames[di], parsePositiveInt(aStr, -1));
+                            } else {
+                                mut candConstSet.add(aStr);
+                            }
+                        } else {
+                            cTy := resolveTypeInMod(ctx, mod, sModP, aStr);
+                            if cTy >= 0 {
+                                mut candTys.set(paramNames[di], cTy);
+                            } else {
+                                mut candTypeSet.add(aStr);
+                            }
+                        }
+                    }
+                    di += 1;
+                }
+            } else if isAliasBaseOwner and aliasTargetTyId >= 0 {
+                alTn := gm.types[aliasTargetTyId];
+                if ownerArgs.length() =!= alTn.childCount { ownerOk = false; }
+                var bi := 0;
+                loop ownerOk and bi < alTn.childCount and bi < ownerArgs.length() {
+                    alChildId := gm.childIds[alTn.childStart + bi];
+                    aStr := ownerArgs[bi];
+                    if alChildId >= 0 and alChildId < gm.types.length() {
+                        alChild := gm.types[alChildId];
+                        if alChild.kind == .LiteralInt {
+                            firstCh := if aStr.length() > 0 { aStr.slice(0, 1) } else { "" };
+                            if firstCh >= "0" and firstCh <= "9" {
+                                if parsePositiveInt(aStr, -1) =!= parsePositiveInt(alChild.name, -2) { ownerOk = false; }
+                            } else if aStr =!= "" {
+                                mut candConstSet.add(aStr);
+                            }
+                        } else if alChild.kind == .Name and constParamSet.has(alChild.name) {
+                            firstCh := if aStr.length() > 0 { aStr.slice(0, 1) } else { "" };
+                            if firstCh >= "0" and firstCh <= "9" {
+                                mut candConsts.set(alChild.name, parsePositiveInt(aStr, -1));
+                            } else if aStr =!= "" {
+                                mut candConstSet.add(aStr);
+                            }
+                        } else if alChild.kind == .Name and typeParamSet.has(alChild.name) {
+                            cTy := resolveTypeInMod(ctx, mod, sModP, aStr);
+                            if cTy >= 0 {
+                                mut candTys.set(alChild.name, cTy);
+                            } else if aStr =!= "" {
+                                mut candTypeSet.add(aStr);
+                            }
+                        } else if alChild.kind == .Name {
+                            alCTy := resolveTypeInMod(ctx, mod, gModPath, alChild.name);
+                            odCTy := resolveTypeInMod(ctx, mod, sModP, aStr);
+                            if alCTy >= 0 and odCTy >= 0 and alCTy =!= odCTy { ownerOk = false; }
+                        }
+                    }
+                    bi += 1;
+                }
+            }
+            if not ownerOk { continue; }
+
+            var ai := 0;
+            loop ai < argIds.length() {
+                fp := om.params[fnE.paramStart + ai];
+                aTy := mod.exprs[argIds[ai]].typeId;
+                if fp.typeId >= 0 {
+                    unifyParamAstWithLmirType(mod, ctx, om, fp.typeId, aTy, candTypeSet, candConstSet, mut candTys, mut candConsts, 0);
+                }
+                ai += 1;
+            }
+
+            /* Map matched owner pattern names onto canonical `gd` parameter names */
+            if isDirectOwner {
+                var oj := 0;
+                loop oj < ownerArgs.length() and oj < gd.paramCount {
+                    aStr := ownerArgs[oj];
+                    recPNm := paramNames[oj];
+                    if paramIsConst[oj] {
+                        if candConsts.has(aStr) and not inferredConsts.has(recPNm) {
+                            mut inferredConsts.set(recPNm, candConsts[aStr]);
+                        }
+                    } else {
+                        if candTys.has(aStr) and not inferredTys.has(recPNm) {
+                            mut inferredTys.set(recPNm, candTys[aStr]);
+                        }
+                    }
+                    oj += 1;
+                }
+            } else if isAliasBaseOwner and aliasTargetTyId >= 0 {
+                alTn := gm.types[aliasTargetTyId];
+                var bj := 0;
+                loop bj < alTn.childCount and bj < ownerArgs.length() {
+                    alChildId := gm.childIds[alTn.childStart + bj];
+                    aStr := ownerArgs[bj];
+                    if alChildId >= 0 and alChildId < gm.types.length() {
+                        alChild := gm.types[alChildId];
+                        if alChild.kind == .Name and constParamSet.has(alChild.name) {
+                            if candConsts.has(aStr) and not inferredConsts.has(alChild.name) {
+                                mut inferredConsts.set(alChild.name, candConsts[aStr]);
+                            }
+                        } else if alChild.kind == .Name and typeParamSet.has(alChild.name) {
+                            if candTys.has(aStr) and not inferredTys.has(alChild.name) {
+                                mut inferredTys.set(alChild.name, candTys[aStr]);
+                            }
+                        }
+                    }
+                    bj += 1;
+                }
+            }
+            var pk := 0;
+            loop pk < gd.paramCount {
+                recPNm := paramNames[pk];
+                if paramIsConst[pk] {
+                    if candConsts.has(recPNm) and not inferredConsts.has(recPNm) {
+                        mut inferredConsts.set(recPNm, candConsts[recPNm]);
+                    }
+                } else {
+                    if candTys.has(recPNm) and not inferredTys.has(recPNm) {
+                        mut inferredTys.set(recPNm, candTys[recPNm]);
+                    }
+                }
+                pk += 1;
+            }
+            if inferredTys.size() + inferredConsts.size() >= gd.paramCount { break; }
+        }
+        if inferredTys.size() + inferredConsts.size() >= gd.paramCount { break; }
+    }
+
+    var allBound := true;
+    mut finalIsConst: List<Bool> = [];
+    mut finalVals: List<Int> = [];
+    var bk := 0;
+    loop bk < gd.paramCount {
+        pNm := paramNames[bk];
+        if paramIsConst[bk] {
+            if not inferredConsts.has(pNm) { allBound = false; break; }
+            mut finalIsConst.pushBack(true);
+            mut finalVals.pushBack(inferredConsts[pNm]);
+        } else {
+            if not inferredTys.has(pNm) { allBound = false; break; }
+            mut finalIsConst.pushBack(false);
+            mut finalVals.pushBack(inferredTys[pNm]);
+        }
+        bk += 1;
+    }
+    if allBound {
+        return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKeyC, finalIsConst, finalVals);
+    }
+    if argIds.length() >= 1 and gd.paramCount == 1 and not paramIsConst[0] {
+        a0TC := mod.exprs[argIds[0]].typeId;
+        infTC := if a0TC == 6 or a0TC == 0 { 3 } else { a0TC };
+        return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKeyC, [false], [infTC]);
+    }
+    -1
+};
+
+/** Collects `gRecName` plus all same-module `.Alias` names targeting `gRecName` (up to 3 alias hops). */
+pub collectGenericAliasOwners := fn(sess: check.CheckSession, ownerModPath: String, gRecName: String): List<String> {
+    mut out: List<String> = [gRecName];
+    if not sess.moduleIdxByPath.has(ownerModPath) { return out; }
+    om := check.getModule(sess, ownerModPath);
+    var hop := 0;
+    loop hop < 3 {
+        var added := false;
+        loop om.topDecls as dId {
+            d := om.decls[dId];
+            if d.kind =!= .Alias or d.name == "" or d.typeId < 0 or d.typeId >= om.types.length() or out.contains(d.name) { continue; }
+            tn := om.types[d.typeId];
+            var baseNm := "";
+            if tn.kind == .Name { baseNm = tn.name; }
+            else if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < om.types.length() { baseNm = om.types[tn.targetId].name; }
+            if baseNm =!= "" and out.contains(baseNm) {
+                mut out.pushBack(d.name);
+                added = true;
+            }
+        }
+        if not added { break; }
+        hop += 1;
+    }
+    out
+};
+
+/** Expands alias owner arguments (`ownerType<oa...>`) down to target generic record arguments (`gRecName<...>`). */
+pub expandAliasOwnerArgs := fn(om: ast.ModuleAst, gRecName: String, ownerType: String, oa: List<String>, depth: Int): List<String> {
+    if ownerType == gRecName or depth > 6 { return oa; }
+    loop om.topDecls as dId {
+        d := om.decls[dId];
+        if d.kind =!= .Alias or d.name =!= ownerType or d.typeId < 0 or d.typeId >= om.types.length() { continue; }
+        tn := om.types[d.typeId];
+        var nextOwner := "";
+        mut nextArgs: List<String> = [];
+        if tn.kind == .Name {
+            nextOwner = tn.name;
+        } else if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < om.types.length() {
+            nextOwner = om.types[tn.targetId].name;
+            var ci := 0;
+            loop ci < tn.childCount {
+                cid := om.childIds[tn.childStart + ci];
+                var argStr := "";
+                if cid >= 0 and cid < om.types.length() {
+                    cTn := om.types[cid];
+                    argStr = cTn.name;
+                    if cTn.kind == .Name {
+                        var pi := 0;
+                        loop pi < d.paramCount and pi < oa.length() {
+                            if om.params[d.paramStart + pi].name == cTn.name {
+                                argStr = oa[pi];
+                                break;
+                            }
+                            pi += 1;
+                        }
+                    }
+                }
+                mut nextArgs.pushBack(argStr);
+                ci += 1;
+            }
+        }
+        if nextOwner =!= "" {
+            return expandAliasOwnerArgs(om, gRecName, nextOwner, nextArgs, depth + 1);
+        }
+    }
+    oa
+};
+
 /** Infers the element LMIR TypeId collected by `loop ... { body }.collected`. */
 pub inferLoopCollectElemTy := fn(m: ast.ModuleAst, exprId: Int, depth: Int): Int {
     if exprId < 0 or exprId >= m.exprs.length() or depth > 6 { return 2; }
