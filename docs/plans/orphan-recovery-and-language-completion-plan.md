@@ -1,6 +1,6 @@
 # Lite Orphan Recovery, Encapsulation, `record #overlap`, Pure-Lite Containers & Language Completion Plan (`Plan 10`)
 
-Status: **Active Execution (`Plan 10`, `Stages O0–O7` executing sequentially; `Stage O8` owner-gated)**.
+Status: **Completed (`Stages O0–O7` shipped through `bd4a22bf`; `Stage O8` closed 2026-12-05 in [Implementation status](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83) and [Decisions](lite://doc/decisions-and-open-questions); remaining `O5` pure-Lite cutover & `O3.5` Tier B properties tracked in [`Plan 11 Stage D4`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md))**.
 
 This document was produced from a line-by-line forensic code audit of **Plans 1–9** (including the five plans retired in commit `2576d540`: `wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestanding-runtime-plan`, `workspace-and-tooling-plan`, and `type-owned-declarations-plan`, plus `docs/plans/*` Plans 5–9) against `HEAD`. Its purpose is to recover **every silently dropped, regressed, stubbed, or orphaned deliverable** in dependency order—with **zero silent deferrals** and explicit owner decision gates wherever language policy is involved.
 

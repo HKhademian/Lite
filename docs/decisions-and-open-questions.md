@@ -5,6 +5,14 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## `Plan 10 Stage O8` closeout: `#comptime` deferral, future IR backends, and permanent Deferred-Horizons Registry, 2026-12-05
+
+Closing [`Plan 10 Stage O8`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) (`Stages O0–O7` shipped through `bd4a22bf`; remaining `O5`/`O3.5` pure-Lite cutovers executing in [`Plan 11 Stage D4`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md)) per [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md):
+
+1. **`#comptime` shorthand deferred (`O8.1`):** Keep explicit `comptime { ... }` blocks and value-level `fn(comptime x: T)` parameters (staged in [`Plan 13 Stage K4`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md)) as the canonical forms; do not add a `#comptime` attribute shorthand at this stage.
+2. **Downstream native IR backends & `wasm64` deferred (`O8.2`):** Keep C11, Direct `.wasm` (`wasm32`), and Portable LiteVM as the three active backends through `Plans 11–14`. Record `--target wasm64` (`memory64`), pluggable LMIR backends (LLVM `.ll`, QBE `.ssa`, Cranelift `.clif`), and Dragonbox/Ryu `lt_f64_to_str` optimization as explicitly deferred future plans in the [Permanent Deferred-Horizons Registry](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83).
+3. **Permanent Deferred-Horizons Registry published (`O8.3`):** Every remaining deferred track from Plans 1–10 is now permanently indexed in [Implementation status](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83) and cross-linked from [Compiler overview](lite://doc/compiler/overview), with `Module<Contract>`, record spread initialization, and `try { ... }` panic capture graduated into [`Plan 12`](lite://repo/docs/plans/type-spreads-and-composition-plan.md).
+
 ## Privacy, explicit receivers, `.fn(...)` recursion, assignment `mut`, and true de-magicification, 2026-12-05
 
 Owner-confirmed language decisions and tracked follow-up scope (queued in [`Plan 11`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md) and [`Plan 10 Stage O8`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md); compiler implementation pending unless noted):

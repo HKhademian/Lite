@@ -1,17 +1,17 @@
 # Lite Unified Type & Value Spreads (`...`), Embedded Composition & Language Polish Plan (`Plan 12`)
 
-Status: **Draft architectural design & staged execution plan, 2026-12-05 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — Queued after `Plan 10` / `Plan 11`; syntax additions await explicit owner consent)**.
+Status: **Draft architectural design & staged execution plan, 2026-12-05 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — Queued after `Plan 11` & `Plan 13` per [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md); syntax additions await explicit owner consent)**.
 
-This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), **expanded `meta.lt` metatypes + zero-vtable `Module<Contract>` parameters**, and focused language-ergonomics polish (`defer`, `do <header> { ... }`, unified closure captures, and `try { ... }` panic capture).
+This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), **`Module` metatype & zero-vtable `Module<Contract>` parameters** (extending `Plan 13 Stage K3`'s canonical `lib/lite/intrinsic/meta.lt`), and focused language-ergonomics polish (`defer`, `do <header> { ... }`, unified closure captures, and `try { ... }` panic capture).
 
 Every `...` type spread in `Stages S1–S3` is **100% compile-time sugar** expanded during `LiteDecl` / `LiteCheck`—requiring **0 bytes of runtime metadata** and **0 lines of backend emitter logic** in `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.
 
 > [!NOTE]
-> **Plan Chain Alignment (Current `main` State):**
-> - **Completed:** Plans 1–9 (`V0–V5`, `M0–M5`, `C0–C5`, `Z0–Z8` + `I0–I7`), plus `Plan 10` `Stages O0–O4` (**private-by-default record fields `O2`**, **computed `property` `O3`**, and **`record #overlap` / inline sub-records `O4`**).
-> - **Active / Draft Ahead:** [`orphan-recovery-and-language-completion-plan.md`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) (`Plan 10`, `Stages O5–O8`) and `Plan 11` (`Stages D0–D6`, compiler correctness & modularization).
-> - **This Plan (`Plan 12`):** **`Stages S0–S5`**, **`Steps S0.1–S5.3`**, **`Gates S0–S5`** (`S` = *Spreads & Ergonomic Composition*, zero ID collision with `R`, `W`, `V`, `M`, `C`, `Z`, `I`, `O`, `D`).
-> - **Reuses Existing Foundations:** Directly aligns with Lite's selected three-dot `...` tuple spread ([`docs/tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)), `Stage O2` record field privacy, `Stage O4` inline sub-record layouts, and existing LiteMIR `DeferCleanup`, `Drop`, and `RecoverBlock`.
+> **Plan Chain Alignment (Aligned with [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md)):**
+> - **Completed:** Plans 1–9 (`V0–V5`, `M0–M5`, `C0–C5`, `Z0–Z8` + `I0–I7`), plus [`Plan 10`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) (`Stages O0–O7` shipped at `bd4a22bf`; `Stage O8` closed 2026-12-05; remaining `O5`/`O3.5` pure-Lite cutovers finishing in `Plan 11 Stage D4`).
+> - **Ahead in Queue:** [`Plan 11`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md) (`Stages D0–D6`, active now — zero-dark-magic lowering and splitting all 34 mega-functions > 250 lines) and [`Plan 13`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) (`Stages K0–K7`, Wave 3 — `lib/lite/intrinsic/`, `IntrinsicId`, `#sealed`/non-`pub` interface members, canonical `meta.lt` with `Record`/`Tuple`/`Union`/`Distinct<Base>`/`Array`/`Function`/`Interface`, `fn(comptime x: T)`, and `$preload.lt` defaults).
+> - **This Plan (`Plan 12`):** **`Stages S0–S5`**, **`Steps S0.1–S5.3`**, **`Gates S0–S5`** (`S` = *Spreads & Ergonomic Composition*, zero ID collision with `R`, `W`, `V`, `M`, `C`, `Z`, `I`, `O`, `D`, `K`, `Q`). Executes in **Wave 4** after `Plan 11` and `Plan 13` so `S1–S4` land cleanly on modularized `≤ 250`-line passes, `IntrinsicId`-keyed interface checking, and canonical `lib/lite/intrinsic/meta.lt`.
+> - **Reuses Existing Foundations:** Directly aligns with Lite's selected three-dot `...` tuple spread ([`docs/tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)), `Stage O2` record field privacy, `Stage O4` inline sub-record layouts, `Stage O7` `.lite-cache` / Mode 1–2 package serialization, and existing LiteMIR `DeferCleanup`, `Drop`, and `RecoverBlock`.
 
 Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), [atomic commit rules](lite://repo/.agents/rules/atomic-commits.md), and the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes).
 
@@ -63,7 +63,7 @@ Matching Lite's already-selected tuple syntax (`...Params` vs. `...rest: T` in [
 
 ```mermaid
 flowchart LR
-    S0["Stage S0 (S0.1–S0.2)<br/>Contracts, Option 1/2 Lock & Matrix"] --> S1["Stage S1 (S1.1–S1.3)<br/>Value Record Spread &<br/>Record-to-Tuple / Call Spread"]
+    S0["Stage S0 (S0.1–S0.2)<br/>Contracts, Option 1 Lock & Matrix"] --> S1["Stage S1 (S1.1–S1.3)<br/>Value Record Spread &<br/>Record-to-Tuple / Call Spread"]
     S1 --> S2["Stage S2 (S2.1–S2.3)<br/>Flat Type Spreads (...)<br/>Record, Tuple, Enum, Interface"]
     S2 --> S3["Stage S3 (S3.1–S3.3)<br/>Named Embed (...base: Base)<br/>& impl T as I via base"]
     S3 --> S4["Stage S4 (S4.1–S4.4)<br/>defer, do header, Captures,<br/>try { ... } & meta.lt / Module Params"]
@@ -93,9 +93,9 @@ Atomic commit ordering:
 - Define test coverage across all 3 backends (**C11 `-std=c11 -Wall -Wextra -Werror`**, **Direct `.wasm`**, **LiteVM**):
   - Value record spread: single/multi spread, override order, left-to-right side-effect evaluation, `Drop` of superseded values, `O2` private-field preservation on same-type update, rejection of unknown/duplicate explicit fields.
   - Record-to-tuple & call spread (`(...pt)`, `draw(...pt, color = .Red)`).
-  - Flat type spread: `record → record` (override type/default, cross-module private-field rejection), `named tuple → record` (unnamed slot rejection), `record → fn params` & `enum` payload, `enum → enum` (variant flattening, duplicate rejection, non-coercion), `interface → interface` (schema copy vs. nominal `impl ReadWriter as Reader {}`).
+  - Flat type spread: `record → record` (override type/default, cross-module private-field rejection), `named tuple → record` (unnamed slot rejection), `record → fn params` & `enum` payload, `enum → enum` (variant flattening, duplicate rejection, non-coercion), `interface → interface` (schema copy vs. bodyless nominal `impl ReadWriter as Reader;`).
   - Named embed `...base: Base;`: field reads/writes, `mut` path forwarding, `e.base` zero-copy pass-through, intact `Drop` of `Base`, collision rejection, `impl Entity as I via base;`.
-  - `defer` LIFO ordering (normal exit, early `return`, `break`, `!`, panic), `do guard := expr { ... }` scoping, closure capture rules, and `({ ... })?` panic capture.
+  - `defer` suspension rejection (`yield`/`.await` forbidden inside `defer`), anonymous & multi-header `do [binding :=] expr, ... { ... }` LIFO scoping, unified closure capture rules, `try { ... }` panic capture into `T ! (E | Panic)`, and `meta.lt` / `Module<Contract>` specialization (including `.lite-cache` & Mode 1/2 library parity).
 
 #### Gate S0
 - `./bin/lite docs --check` passes; all owner checkpoints recorded clearly.
@@ -105,8 +105,7 @@ Atomic commit ordering:
 ### Stage S1 — Value-Level Record Spread & Record-to-Call Unpacking
 
 #### Step S1.1 — Record Functional Update Spread (`Record { ...base, field = val }`)
-- Extend [`parser.lt`](lite://repo/lib/lite/compiler/parser.lt) and [`ast.lt`](lite://repo/lib/lite/compiler/ast.lt) to accept `...expr` entries inside record literals (both nominal `Dashboard { ...d, btcPrice = price }` and inferred `{ ...d, extra = 1 }`).
-- Implement checking & lowering in [`check.lt`](lite://repo/lib/lite/compiler/check.lt) and [`lower-expr.lt`](lite://repo/lib/lite/compiler/lower-expr.lt):
+- Build on existing `ExprKind.Spread` parsing in [`parser.lt`](lite://repo/lib/lite/compiler/parser.lt) (`parser.lt:2001`) and replace the stub spread branch in [`check.lt`](lite://repo/lib/lite/compiler/check.lt) (`check.lt:9208`) + missing spread lowering in `lowerRecordLitExpr` ([`lower-expr.lt`](lite://repo/lib/lite/compiler/lower-expr.lt), `lower-expr.lt:2429`) to support `...expr` entries inside both nominal (`Dashboard { ...d, btcPrice = price }`) and inferred (`{ ...d, extra = 1 }`) record literals:
   - Evaluate all entries strictly left-to-right once (preserving side effects and running `Drop` on any superseded values).
   - Follow the exact tuple collision rule: later explicit fields or later spreads replace earlier spread values; duplicate explicit fields remain compile errors.
   - Respect `Stage O2` field privacy: copying private fields intact is allowed when spreading a value of the **same** record type into itself (`User { ...u, name = "Ali" }`), while spreading a foreign record with private fields into a *different* record type is rejected.
@@ -170,9 +169,10 @@ Atomic commit ordering:
 
 ### Stage S4 — Scoped Resources (`defer`, `do` Headers), Captures, `try { ... }` & `meta.lt` / `Module<Contract>`
 
-#### Step S4.1 — `defer { ... }` & Scoped `do [binding :=] expr { ... }` Guard Header
-- Add lexical `defer { ... }` statement lowering directly onto LiteMIR's existing `DeferCleanup` LIFO stack (pure sugar around `Drop`, running on normal exit, early `return`, `break`/`continue`, `!` propagation, and panic unwinding; forbidding `yield`/`.await` inside `defer` per `Plan 7` `C2.3`).
-- Add optional `do` block headers—supporting both anonymous guards (`do sem.acquire().await { ... }`) and named bindings (`do file := openFile(path)! { ... }`, plus comma-separated multi-headers dropping in reverse LIFO order) scoped strictly to the `do` block's lifetime.
+#### Step S4.1 — `defer` Suspension Guard & Extended `do [binding :=] expr, ... { ... }` Headers
+- Note: Core `defer` statement parsing/checking/LIFO `DeferCleanup` lowering (`parser.lt:3099`, `check.lt:6943`, `lower-stmt.lt:545`, verified in `lifecycle-defer.test.lts`) and single named `do [mut] name [: T] := expr { ... } [finally { ... }]` (`parser.lt:1234`) already ship on `main`. Complete the remaining gaps:
+  - Enforce in `LiteCheck` that `yield` and `.await` are forbidden inside `defer` blocks (per `Plan 7` `C2.3`; currently unchecked in `check.lt:6943`).
+  - Extend `parseDoGuardBlockExpr` (`parser.lt:1234`) to support **anonymous expression headers** (`do sem.acquire().await { ... }` without requiring `_ :=`) and **comma-separated multi-headers** (`do a := openA()!, b := openB()! { ... }` dropping in reverse LIFO order) scoped strictly to the `do` block's lifetime.
 
 #### Step S4.2 — Unified Closure Capture Contracts ([`docs/closures.md`](lite://repo/docs/closures.md))
 - Align closure captures with `Plan 7` `Stage C2.3` (`task { ... }` / `gen { ... }`) under one single rule:
@@ -187,8 +187,8 @@ Atomic commit ordering:
   4. Panics propagate implicitly by default.
   5. **`try { ... }`** captures panics (and inner Results) into a flat `T ! Panic` / `T ! (E | Panic)` value (e.g., `x := try { a * b };`, `z := try { y[1000] } else { -1 };`), lowering directly onto LiteMIR's existing `RecoverBlock` and freeing `?` completely.
 
-#### Step S4.4 — Expanded `lib/internal/meta.lt` Metatypes & Zero-Vtable `Module<Contract>` Parameters
-- Expand [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (currently `Type` and `Enum`) with the complete metatype family: `Module`, `Record`, `Tuple`, `Union`, and `Interface` for shape constraints (`fn<R: Record>`, `fn<U: Union>`) and compile-time reflection.
+#### Step S4.4 — `Module` Metatype on `lib/lite/intrinsic/meta.lt` & Zero-Vtable `Module<Contract>` Parameters
+- Extend `lib/lite/intrinsic/meta.lt` (already established in [`Plan 13 Stage K3`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) with `Type`, `Enum`, `Record`, `Tuple`, `Union`, `Distinct<Base>`, `Array`, `Function`, and `Interface`, re-exported via [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt)) with the `Module` metatype (`#sealed #intrinsic(IntrinsicId.MetaModule)`) and any Batch-3 structural reflection hooks needed by spreads.
 - Support **`module interface`** contracts and **`Module<Contract>`** comptime parameters (`App := module<Io: Module<HostIo>> { ... }`, `fn<Io: Module<HostIo>>(...)`), specializing module-bundled types and functions completely at compile time with **0 vtables, 0 heap allocation, and full inlining** (erased cleanly before LiteMIR).
 
 #### Gate S4
@@ -198,8 +198,8 @@ Atomic commit ordering:
 
 ### Stage S5 — Ecosystem Consumers, Docs & 3-Generation Bootstrap Promotion
 
-#### Step S5.1 — Formatter, Docgen, LSP & Highlighters
-- Update [`formatter.lt`](lite://repo/lib/lite/formatter.lt), [`docgen.lt`](lite://repo/lib/lite/docgen.lt), [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) (dot-completion on promoted `...base: Base` fields and hover showing expanded spread schemas), VS Code grammar, and [`site/highlight.ts`](lite://repo/site/highlight.ts).
+#### Step S5.1 — Formatter, Docgen, LSP, Cache/Packages & Highlighters
+- Update [`formatter.lt`](lite://repo/lib/lite/formatter.lt), [`docgen.lt`](lite://repo/lib/lite/docgen.lt), [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) (dot-completion on promoted `...base: Base` fields and hover showing expanded spread schemas), [`cache.lt`](lite://repo/lib/lite/compiler/cache.lt) / [`pkg.lt`](lite://repo/lib/lite/compiler/pkg.lt) (ensuring type spreads, `via` delegations, `try { ... }`, and `Module<Contract>` templates round-trip cleanly through `Stage O7`'s persistent `.lite-cache` and Mode 1/2 packages), VS Code grammar, and [`site/highlight.ts`](lite://repo/site/highlight.ts).
 
 #### Step S5.2 — Official Verifications, Docs & Examples
 - Register verification manifests under `language/verifications/` and update [`docs/records.md`](lite://repo/docs/records.md), [`docs/enums-and-variants.md`](lite://repo/docs/enums-and-variants.md), [`docs/composition-and-interfaces.md`](lite://repo/docs/composition-and-interfaces.md), [`docs/closures.md`](lite://repo/docs/closures.md), [`docs/deferred-cleanup-and-resources.md`](lite://repo/docs/deferred-cleanup-and-resources.md), and [`docs/compiler/gaps.md`](lite://repo/docs/compiler/gaps.md).
