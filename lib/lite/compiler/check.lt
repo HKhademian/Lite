@@ -6771,8 +6771,9 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         return (ok = true, expectedTy = locRes.binding.typeId);
     }
 
-    if e.kind == ast.ExprKind.Unary and e.op == "mut" {
-        return self(mut sess, m, modPath, e.rhsId, rhsTy, op, mut locals);
+    if e.kind == ast.ExprKind.Unary and (e.op == "mut" or e.op == "var") {
+        setError(mut sess, modPath, loc.line, loc.column, "unexpected '" + e.op + "' prefix on assignment target; write 'target " + op + " value' directly ('" + e.op + "' is only for declarations and call-site grants)");
+        return (ok = false, expectedTy = TY_ERROR);
     }
 
     if e.kind == ast.ExprKind.Field {
