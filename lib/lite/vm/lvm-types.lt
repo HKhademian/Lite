@@ -203,6 +203,7 @@ pub LvmState := record {
     pub persistentHeapMark: Int;
     pub persistentObjMark: Int;
     pub mem: List<Int> = [];
+    pub memVals: List<LvmVal> = [];
     pub memTop: Int = 64;
     pub memMaxBytes: Int = 16777216;
     pub persistentMemMark: Int = 64;

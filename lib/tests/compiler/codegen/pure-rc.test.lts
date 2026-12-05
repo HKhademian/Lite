@@ -98,32 +98,12 @@ wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, 
 test.checkInt("pure-rc wasm run ok: " + wRun.stderr, 0, wRun.status);
 test.checkText("pure-rc wasm output", expected, wRun.stdout);
 
-/* 3. LiteVM parity (scalar Rc<Int>) */
-scalarSrc := [
-    "io := import \"core/io\";",
-    "rc := import \"type/rc\";",
-    "{ Int } := import \"type/int\";",
-    "a := rc.Rc<Int>.create(42);",
-    "mut a2 := a.share();",
-    "sc1 := a.strongCount();",
-    "eq1 := a.ptrEqual(a2);",
-    "mut a2.makeUnique();",
-    "mut a2.replace(99);",
-    "sc2 := a.strongCount();",
-    "eq2 := a.ptrEqual(a2);",
-    "io.outputLine(a.get().toText() + \":\" + a2.get().toText() + \":\" + sc1.toText() + \":\" + sc2.toText() + \":\" + eq1.toText() + \":\" + eq2.toText());",
-    ""
-].join("\n");
-var mut sessV := check.newCheckSession(root);
-virtV := path.join(root, "__test_pure_rc_vm.lts");
-check.setVirtualFile(mut sessV, virtV, scalarSrc);
-lmV := lower.lowerProject(mut sessV, virtV, lower.native64Profile(), true);
-test.check("pure-rc vm lower ok: " + lmV.error, lmV.ok);
-progV := litevm.compileLmirToLvm(lmV);
+/* 3. LiteVM full parity (Rc<Int>, Rc<List<Int>>, Rc<Rc<String>>) */
+progV := litevm.compileLmirToLvm(lm);
 test.check("pure-rc vm compile ok: " + progV.error, progV.ok);
 vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 500000, []);
 test.check("pure-rc vm run ok: " + vmRes.error, vmRes.ok);
-test.checkText("pure-rc vm output", "42:99:2:1:true:false\n", vmRes.stdout);
+test.checkText("pure-rc vm output", expected, vmRes.stdout);
 
 _rm := fs.remove(tmpRes.path);
 test.done("pure-rc");

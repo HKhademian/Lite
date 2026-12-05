@@ -5491,7 +5491,7 @@ typeBreaksValueCycle := fn(m: ast.ModuleAst, typeId: Int): Bool {
     if tn.kind == .Fn or tn.kind == .Slice { return true; }
     if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < m.types.length() {
         nm := m.types[tn.targetId].name;
-        if nm == "List" or nm == "Map" or nm == "Set" or nm == "Option" or nm == "Slice" or nm == "Rc" or nm == "RawPtr" {
+        if nm == "List" or nm == "Map" or nm == "Set" or nm == "Option" or nm == "Slice" or nm == "Rc" {
             return true;
         }
     }

@@ -513,6 +513,18 @@ lvmMemAlloc := fn(vm: mut LvmState, byteSize: Int): Int {
 };
 
 lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal {
+    if kindTag == 5 {
+        hw := if width == 4 { 4 } else { 8 };
+        if not lvmMemCheckRange(mut vm, addr, hw) { return valUnit(); }
+        var id := 0;
+        var hi := 0;
+        loop hi < hw {
+            id = id.bitOr(vm.mem[addr + hi].bitAnd(255).shiftLeft(hi * 8));
+            hi += 1;
+        }
+        if id > 0 and id <= vm.memVals.length() { return vm.memVals[id - 1]; }
+        return valUnit();
+    }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
     if not lvmMemCheckRange(mut vm, addr, w) { return valInt(0); }
     if kindTag == 4 {
@@ -551,6 +563,18 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
 };
 
 lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmVal): Unit {
+    if kindTag == 5 {
+        hw := if width == 4 { 4 } else { 8 };
+        if not lvmMemCheckRange(mut vm, addr, hw) { return; }
+        mut vm.memVals.pushBack(v);
+        id := vm.memVals.length();
+        var hi := 0;
+        loop hi < hw {
+            mut vm.mem.setAt(addr + hi, id.shiftRight(hi * 8).bitAnd(255));
+            hi += 1;
+        }
+        return;
+    }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
     if not lvmMemCheckRange(mut vm, addr, w) { return; }
     if kindTag == 4 {

@@ -148,14 +148,20 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
             return (width = w, kindTag = 1, isComposite = false, byteSize = w);
         }
         .UnsignedBits or .Enum or .RawPtr {
+            if td.name.startsWith("List<") or td.name.startsWith("Map<") or td.name.startsWith("Set<") or td.name.startsWith("Slice<") {
+                return (width = 4, kindTag = 5, isComposite = false, byteSize = 4);
+            }
             w := if td.byteSize == 1 or td.byteSize == 2 or td.byteSize == 4 or td.byteSize == 8 { td.byteSize } else { 8 };
             return (width = w, kindTag = 0, isComposite = false, byteSize = w);
         }
-        .Record or .Array or .Tuple {
-            sz := if td.byteSize > 0 { td.byteSize } else { 8 };
-            return (width = sz, kindTag = 0, isComposite = true, byteSize = sz);
+        .String {
+            return (width = 8, kindTag = 5, isComposite = false, byteSize = 16);
         }
-        _ { return (width = 8, kindTag = 0, isComposite = false, byteSize = 8); }
+        .Record or .Array or .Tuple or .Option or .Fallible or .Union {
+            sz := if td.byteSize > 0 { td.byteSize } else { 8 };
+            return (width = sz, kindTag = 5, isComposite = true, byteSize = sz);
+        }
+        _ { return (width = 8, kindTag = 5, isComposite = false, byteSize = 8); }
     }
 };
 
@@ -351,23 +357,35 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     if e.argCount >= 1 {
                         compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
                         ml := lvmMemLayoutForType(m, e.typeId);
-                        mut op := makeOp(.MemLoad);
-                        op.intArg = ml.width;
-                        op.intArg2 = ml.kindTag;
-                        mut ops.pushBack(op);
+                        isInline := e.typeId >= 0 and e.typeId < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[e.typeId];
+                        if ml.isComposite and isInline {
+                            /* Inline-byte composite: pointer itself is the value */
+                        } else {
+                            mut op := makeOp(.MemLoad);
+                            op.intArg = ml.width;
+                            op.intArg2 = ml.kindTag;
+                            mut ops.pushBack(op);
+                        }
                     } else { mut ops.pushBack(makeOp(.PushInt)); }
                 }
                 .PtrStore {
                     if e.argCount >= 2 {
                         a0 := m.childIds[e.argStart];
                         a1 := m.childIds[e.argStart + 1];
+                        valTy := m.exprs[a1].typeId;
                         compileExprToLvm(m, fCtx, mut ops, a0);
                         compileExprToLvm(m, fCtx, mut ops, a1);
-                        ml := lvmMemLayoutForType(m, m.exprs[a1].typeId);
-                        mut op := makeOp(.MemStore);
-                        op.intArg = ml.width;
-                        op.intArg2 = ml.kindTag;
-                        mut ops.pushBack(op);
+                        ml := lvmMemLayoutForType(m, valTy);
+                        isInline := valTy >= 0 and valTy < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[valTy];
+                        if ml.isComposite and isInline {
+                            mut szOp := makeOp(.PushInt); szOp.intArg = ml.byteSize; mut ops.pushBack(szOp);
+                            mut ops.pushBack(makeOp(.MemCopy));
+                        } else {
+                            mut op := makeOp(.MemStore);
+                            op.intArg = ml.width;
+                            op.intArg2 = ml.kindTag;
+                            mut ops.pushBack(op);
+                        }
                     }
                     mut ops.pushBack(makeOp(.PushUnit));
                 }
