@@ -20,6 +20,7 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 | 9 | [Zero-Exception `lib/internal/`-Only `#intrinsic` Architecture Plan](lite://repo/docs/plans/internal-only-intrinsics-plan.md) | `Stages I0–I7` (`I0.1–I7.3`) | Completed (via [Waves 1–7](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md)) |
 | 8+9 | [Combined Delivery Roadmap: Zero-Magic Stdlib & `lib/internal/`-Only `#intrinsic`s](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md) | `Waves 1–7` (`Z0–Z8` ↔ `I0–I7`) | Completed |
 | 10 | [Orphan Recovery, Encapsulation, `record #overlap`, Pure-Lite Containers & Language Completion Plan](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) | `Stages O0–O8` (`O0.1–O8.3`) | Active (`O0–O7`; `O8` owner-gated) |
+| 12 | [Unified Type & Value Spreads (`...`), Embedded Composition & Language Polish Plan](lite://repo/docs/plans/type-spreads-and-composition-plan.md) | `Stages S0–S5` (`S0.1–S5.3`) | Draft (Queued after `Plans 10–11`) |
 
 The self-hosted Lite v2 compiler lives in [`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts) and targets **native C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`** (+ `--emit wat`), and **Portable LiteVM** (`.ltbc` bytecode), backed by tracked bootstrap seeds in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`compiler.c` and `compiler.wasm`). The legacy v1 TypeScript target (`emit-ts` / `lite-compile-ts`) has been retired.
 

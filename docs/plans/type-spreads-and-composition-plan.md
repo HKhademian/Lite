@@ -1,0 +1,220 @@
+# Lite Unified Type & Value Spreads (`...`), Embedded Composition & Language Polish Plan (`Plan 12`)
+
+Status: **Draft architectural design & staged execution plan, 2026-12-05 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — Queued after `Plan 10` / `Plan 11`; syntax additions await explicit owner consent)**.
+
+This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), and focused language-ergonomics polish (`defer`, `do guard := expr { ... }`, unified closure captures, and `({ ... })?` flat panic capture).
+
+Every `...` type spread in `Stages S1–S3` is **100% compile-time sugar** expanded during `LiteDecl` / `LiteCheck`—requiring **0 bytes of runtime metadata** and **0 lines of backend emitter logic** in `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.
+
+> [!NOTE]
+> **Plan Chain Alignment (Current `main` State):**
+> - **Completed:** Plans 1–9 (`V0–V5`, `M0–M5`, `C0–C5`, `Z0–Z8` + `I0–I7`), plus `Plan 10` `Stages O0–O4` (**private-by-default record fields `O2`**, **computed `property` `O3`**, and **`record #overlap` / inline sub-records `O4`**).
+> - **Active / Draft Ahead:** [`orphan-recovery-and-language-completion-plan.md`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) (`Plan 10`, `Stages O5–O8`) and `Plan 11` (`Stages D0–D6`, compiler correctness & modularization).
+> - **This Plan (`Plan 12`):** **`Stages S0–S5`**, **`Steps S0.1–S5.3`**, **`Gates S0–S5`** (`S` = *Spreads & Ergonomic Composition*, zero ID collision with `R`, `W`, `V`, `M`, `C`, `Z`, `I`, `O`, `D`).
+> - **Reuses Existing Foundations:** Directly aligns with Lite's selected three-dot `...` tuple spread ([`docs/tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)), `Stage O2` record field privacy, `Stage O4` inline sub-record layouts, and existing LiteMIR `DeferCleanup`, `Drop`, and `RecoverBlock`.
+
+Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), [atomic commit rules](lite://repo/.agents/rules/atomic-commits.md), and the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes).
+
+---
+
+## 1. Core Design Laws (Zero Hidden OOP Inheritance)
+
+### Law 1 — One Uniform `...` Operator & One Colon Distinction
+Matching Lite's already-selected tuple syntax (`...Params` vs. `...rest: T` in [`tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md#type-construction-and-declared-array-tails-selected)):
+
+1. **Flat Schema Spread (`...Base;` — NO colon, NO field name):**
+   - **Pure comptime schema copy ONLY.** Copies fields & defaults (records), variants (enums), or method signatures & defaults (interfaces) into the target declaration.
+   - **Zero nominal inheritance:** `UserDto := record { ...Base; name: String; }` is **NOT** a `Base`; `ReadWriter := interface { ...Reader; ...Writer; }` is **NOT** nominally a `Reader`; `AppErr := enum { ...IoErr; ...ParseErr; }` is an independent nominal enum.
+   - **Slot-replacement rule (identical to tuples):** A later explicit member or later spread replaces an earlier spread slot's type/default in place; duplicate explicit declarations remain compile errors.
+   - **`Drop` & methods:** Not inherited (only individual copied fields' own `Drop`s run).
+   - **`Stage O2` privacy guard:** Cross-module flat `...other.Base;` requires all fields of `other.Base` to be `pub` (rejecting flat-copying a foreign record's private invariants!).
+
+2. **Named Embedded Spread (`...base: Base;` — WITH colon + field name, in `record`):**
+   - **Honest composition with syntactic forwarding:** Stores an intact sub-record `base: Base` inside `Entity` (reusing `Stage O4` inline sub-record layout!), preserving `Base`'s memory layout, private fields, invariants, and `impl Base as Drop`.
+   - **`pub`-only field promotion:** `e.id` forwards to `e.base.id` and `mut e.id = 5` forwards to `mut e.base.id = 5` (only for `Base`'s visible fields; `Base`'s private fields remain encapsulated inside `e.base`).
+   - **Whole sub-value access:** `e.base` is a real `Base` usable directly with `fn(b: Base)` or `mut e.base.reset()` with **0 copy**.
+   - **No field-type clobbering:** Unlike flat `...Base;`, you cannot override `base.id`'s type in `Entity` (preserving `Base`'s layout and invariants); field-name collision between `Entity` and `...base: Base;` or across two embeds (`...a: A; ...b: B;`) is a compile error.
+   - **Operations & `impl`s (V1 safe default — Option 1):**
+     - Records in Lite do not own methods (`Type.op` and `impl` are compile-time extensions). Therefore V1 defaults to **fields-only forwarding**: `e.base.baseOp()` and `mut e.base.baseOp()` stay explicit (zero conflict or third-party `Alias.op` collision surprises!).
+     - Optional **Option 2** (forwarding *inherent* `Base.op` from `Base`'s owning module with `mut e.op()` strictly desugaring to `mut e.base.op()`, `Entity.op` winning, and multi-embed collisions rejected) is explicitly tracked as an owner-gated decision in `Step S0.1`.
+   - **Explicit interface delegation (never silent!):** `impl Base as I` is **never** silently inherited (preventing broken `Equatable`/`Hashable`/`Serializable` that ignore `Entity`'s own fields!). Instead, users opt in with a visible 1-line declaration: `impl Entity as Auditable via base;`.
+
+### Law 2 — Algebraic Cross-Structure Compatibility Matrix
+
+**Product spreads into Product; Sum spreads into Sum; Contract spreads into Contract.** Mixing Product ↔ Sum or synthesizing compile-time schemas from runtime-sized collections is always rejected.
+
+| Spread `...Source` → `Target` | Admitted? | Compile-Time Expansion Rule |
+|---|---|---|
+| **`record` → `record`** | **Yes** | Flat `...Base;` (schema copy, `O2` all-`pub` cross-module) or named `...base: Base;` (intact sub-record + visible field forwarding). |
+| **Named `tuple` → `record`** | **Yes** *(all slots named)* | Expands labeled tuple slots into record fields; rejects unnamed positional tuple slots. |
+| **`record` → `tuple` / `fn` params / `enum` payload** | **Yes** | Expands `record`'s declared fields in order as labeled tuple slots `(x: Int, y: Int)`—unifying tuple types, `fn(...Point, color: Color)` params, `draw(...pt, color = .Red)` calls, and `Event.Click(...Point, button: Int)` payloads! |
+| **`[T; N]` → `tuple`** | **Already selected** | Emits `N` unnamed `T` slots ([`tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)). |
+| **`enum` → `enum`** | **Yes** | Flattens variants into target enum (`AppErr := enum { ...IoErr; ...ParseErr; Custom(String); }`); duplicate variant names rejected. Pure schema copy—explicit conversion (`AppErr.from(ioErr)` / `From<IoErr>`) or named wrapper (`Io(IoErr)`) stays explicit. |
+| **`interface` → `interface`** | **Yes** | Pure requirement-schema copy (`ReadWriter := interface { ...Reader; ...Writer; }`); distinct from nominal refinement (`impl ReadWriter as Reader {}`). Combining both explicitly yields single-`impl` convenience + nominal subtyping! |
+| **`module` → `module`** | **Deferred (`M` V2+)** | `pub ...subMod;` deferred pending shadowing, private-symbol filtering, scoped-extension propagation, and cycle review. |
+| **`enum` ↔ `record`** | **No (reject)** | Product (AND) ≠ Sum (OR); no honest flat layout. |
+| **`List<T>` / runtime array → `record` / `enum`** | **No (reject)** | Runtime-sized collections cannot manufacture compile-time fields or variants. |
+
+---
+
+## 2. Stage Sequencing Overview
+
+```mermaid
+flowchart LR
+    S0["Stage S0 (S0.1–S0.2)<br/>Contracts, Option 1/2 Lock & Matrix"] --> S1["Stage S1 (S1.1–S1.3)<br/>Value Record Spread &<br/>Record-to-Tuple / Call Spread"]
+    S1 --> S2["Stage S2 (S2.1–S2.3)<br/>Flat Type Spreads (...)<br/>Record, Tuple, Enum, Interface"]
+    S2 --> S3["Stage S3 (S3.1–S3.3)<br/>Named Embed (...base: Base)<br/>& impl T as I via base"]
+    S3 --> S4["Stage S4 (S4.1–S4.3)<br/>defer, do guard, Closure Captures<br/>& Flat Panic Capture ({ ... })?"]
+    S4 --> S5["Stage S5 (S5.1–S5.3)<br/>Formatter, LSP, Verifications,<br/>Docs & 3-Gen Seed Promotion"]
+```
+
+Atomic commit ordering:
+`S0.1 -> S0.2 -> [Gate S0] -> S1.1 -> S1.2 -> S1.3 -> [Gate S1] -> S2.1 -> S2.2 -> S2.3 -> [Gate S2] -> S3.1 -> S3.2 -> S3.3 -> [Gate S3] -> S4.1 -> S4.2 -> S4.3 -> [Gate S4] -> S5.1 -> S5.2 -> S5.3 -> [Gate S5]`
+
+---
+
+## 3. Detailed Stages, Named Steps & Exit Gates
+
+---
+
+### Stage S0 — Normative Specification Lock & Verification Matrix
+
+#### Step S0.1 — Contract Lock & Owner Decision Checkpoints
+- Lock all V1 rules for `...` value and type spreads:
+  - `Stage O2` privacy rules for cross-module flat spread (`all-pub` required), same-type value update (`Dashboard { ...d, btcPrice = price }` preserving private fields intact), and named embed (`pub`-only promoted fields).
+  - Interface spread (`interface { ...Reader; ...Writer; }`) vs. nominal refinement (`impl ReadWriter as Reader {}`) contract.
+  - Explicit owner decision on **Named Embed Forwarding**: **Option 1** (fields-only, explicit `e.base.op()` — default) vs. **Option 2** (fields + inherent `Base.op` forwarding with `mut e.op()` → `mut e.base.op()`).
+  - Explicit owner consent before parser edits in `Stages S1–S4`.
+
+#### Step S0.2 — Focused & Combined-Feature Verification Matrix
+- Define test coverage across all 3 backends (**C11 `-std=c11 -Wall -Wextra -Werror`**, **Direct `.wasm`**, **LiteVM**):
+  - Value record spread: single/multi spread, override order, left-to-right side-effect evaluation, `Drop` of superseded values, `O2` private-field preservation on same-type update, rejection of unknown/duplicate explicit fields.
+  - Record-to-tuple & call spread (`(...pt)`, `draw(...pt, color = .Red)`).
+  - Flat type spread: `record → record` (override type/default, cross-module private-field rejection), `named tuple → record` (unnamed slot rejection), `record → fn params` & `enum` payload, `enum → enum` (variant flattening, duplicate rejection, non-coercion), `interface → interface` (schema copy vs. nominal `impl ReadWriter as Reader {}`).
+  - Named embed `...base: Base;`: field reads/writes, `mut` path forwarding, `e.base` zero-copy pass-through, intact `Drop` of `Base`, collision rejection, `impl Entity as I via base;`.
+  - `defer` LIFO ordering (normal exit, early `return`, `break`, `!`, panic), `do guard := expr { ... }` scoping, closure capture rules, and `({ ... })?` panic capture.
+
+#### Gate S0
+- `./bin/lite docs --check` passes; all owner checkpoints recorded clearly.
+
+---
+
+### Stage S1 — Value-Level Record Spread & Record-to-Call Unpacking
+
+#### Step S1.1 — Record Functional Update Spread (`Record { ...base, field = val }`)
+- Extend [`parser.lt`](lite://repo/lib/lite/compiler/parser.lt) and [`ast.lt`](lite://repo/lib/lite/compiler/ast.lt) to accept `...expr` entries inside record literals (both nominal `Dashboard { ...d, btcPrice = price }` and inferred `{ ...d, extra = 1 }`).
+- Implement checking & lowering in [`check.lt`](lite://repo/lib/lite/compiler/check.lt) and [`lower-expr.lt`](lite://repo/lib/lite/compiler/lower-expr.lt):
+  - Evaluate all entries strictly left-to-right once (preserving side effects and running `Drop` on any superseded values).
+  - Follow the exact tuple collision rule: later explicit fields or later spreads replace earlier spread values; duplicate explicit fields remain compile errors.
+  - Respect `Stage O2` field privacy: copying private fields intact is allowed when spreading a value of the **same** record type into itself (`User { ...u, name = "Ali" }`), while spreading a foreign record with private fields into a *different* record type is rejected.
+
+#### Step S1.2 — Value `record → tuple` & Named-Argument Call Spread (`(...pt)`, `draw(...pt)`)
+- Allow `...recExpr` in tuple construction and function call argument lists, expanding `recExpr`'s visible fields in declaration order as labeled arguments (`x = rec.x, y = rec.y`), composing seamlessly with Lite's existing tuple spread and named-argument routing.
+
+#### Step S1.3 — Stage S1 3-Backend Test Suite
+- Add focused positive, evaluation-order, `Drop`-on-override, `O2`-privacy, and rejection tests across **C11, Direct `.wasm`, and LiteVM**.
+
+#### Gate S1
+- **0 emitter changes**; all Stage S1 tests pass on C11, Direct `.wasm`, and LiteVM; `./bin/lite test --full` green.
+
+---
+
+### Stage S2 — Flat Compile-Time Type Spreads (`record`, `tuple`, `enum`, `interface`)
+
+#### Step S2.1 — Product Type Spreads (`record` ↔ `tuple` / `fn` Params / `enum` Payloads)
+- Support flat `...TypeExpr;` inside `record { ... }`, tuple type expressions `(...Point, z: Int)`, `fn(...Point, color: Color)` parameter schemas, and `enum` variant payloads `Click(...Point, button: Int)`.
+- Expand completely during `LiteDecl` / `LiteCheck` (supporting generic instantiations like `...Box<Int>;` and transitive spreads with cycle detection!).
+- Enforce `Stage O2` all-`pub` guard for cross-module flat `record` spreads and reject unnamed positional tuples inside `record`.
+
+#### Step S2.2 — Sum & Contract Type Spreads (`enum → enum` and `interface → interface`)
+- Support flat `...SourceEnum;` inside `enum { ... }`:
+  - Flattens all variants (plain and payload-bearing) into the target enum; rejects duplicate variant names and incompatible backing types.
+  - Preserves independent nominal identity (no silent `IoErr` → `AppErr` coercion; explicit conversion helpers or `From` conformances remain explicit).
+- Support flat `...SourceInterface;` inside `interface { ... }`:
+  - Copies required method signatures, associated types, and default bodies into the target interface (pure schema copy, **never** implying nominal subtyping!).
+  - Verifies clean composition with explicit nominal refinement (`impl ReadWriter as Reader {}; impl ReadWriter as Writer {};`).
+- Explicitly reject `enum ↔ record` and runtime `List<T>` spreads with clear algebraic diagnostics.
+
+#### Step S2.3 — Stage S2 3-Backend Test Suite & Cycle/Rejection Coverage
+- Verify generic type spreads, multi-spread overrides, cycle diagnostics, `O2` privacy rejections, and `interface` spread vs. refinement semantics across **C11, Direct `.wasm`, and LiteVM**.
+
+#### Gate S2
+- **0 emitter changes**; all Stage S2 positive and negative tests pass across all 3 backends; `./bin/lite test --full` and `./bin/lite bootstrap verify` green.
+
+---
+
+### Stage S3 — Named Embedded Spread (`...base: Base;`) & Explicit Interface Delegation (`via`)
+
+#### Step S3.1 — Named Embedded Field Declaration & Visible Field Forwarding (`...base: Base;`)
+- Extend record field syntax to accept `[pub] ...name: Type [= default];`:
+  - Stores `name: Type` as an intact inline sub-record (building directly on `Stage O4` inline sub-records and preserving `Base`'s exact layout, private fields, and `Drop`).
+  - Promotes `Base`'s visible (`pub`, or module-local) fields onto the parent record for both reads (`e.id` → `e.base.id`) and `mut` writes/field grants (`mut e.id = 5` → `mut e.base.id = 5`).
+  - Rejects field-name collisions with the parent's own fields or across multiple named embeds (`...a: A; ...b: B;`), directing users to qualify `e.a.field` / `e.b.field`.
+  - *(If owner approves Option 2 in `Step S0.1`: additionally forward inherent `Base.op` from `Base`'s owning module with strict `mut e.op()` → `mut e.base.op()` desugaring and ambiguity rejection.)*
+
+#### Step S3.2 — Explicit 1-Line Interface Delegation (`impl Entity as Iface via base;`)
+- Add `impl Target as Iface via fieldPath;` syntax (optionally with an override block `impl Target as Iface via base { ... }`):
+  - Compiler synthesizes forwarding methods in `LiteCheck` / `LiteMIR` delegating each un-overridden interface method to `self.base.method(...)` (respecting `self: Self` vs `self: mut Self` and associated types).
+  - Rejects delegating an interface that `fieldPath`'s type does not conform to, and never delegates silently without the explicit `via` clause.
+
+#### Step S3.3 — Stage S3 3-Backend Test Suite
+- Verify zero-copy `e.base` pass-through, `mut` forwarding, `Stage O2` private-field encapsulation inside `e.base`, intact `Drop` of `Base`, collision diagnostics, and `impl ... via base;` across **C11, Direct `.wasm`, and LiteVM**.
+
+#### Gate S3
+- **0 emitter changes**; all Stage S3 tests pass on all 3 backends; `./bin/lite test --full` and `./bin/lite bootstrap verify` green.
+
+---
+
+### Stage S4 — Scoped Resources (`defer`, `do guard`), Unified Closure Captures & Flat Panic Capture
+
+#### Step S4.1 — `defer { ... }` & Scoped `do binding := expr { ... }` Guard Header
+- Add lexical `defer { ... }` statement lowering directly onto LiteMIR's existing `DeferCleanup` LIFO stack (running on normal exit, early `return`, `break`/`continue`, `!` propagation, and panic unwinding; forbidding `yield`/`.await` inside `defer` per `Plan 7` `C2.3`).
+- Add `do binding := expr { ... }` (and `do _ := expr { ... }`) scoped guard sugar binding a `Drop` resource (`File`, `Permit`, `MutexGuard`, `CancelScope`) strictly to the `do` block's lifetime.
+
+#### Step S4.2 — Unified Closure Capture Contracts ([`docs/closures.md`](lite://repo/docs/closures.md))
+- Align closure captures with `Plan 7` `Stage C2.3` (`task { ... }` / `gen { ... }`) under one single rule:
+  - Explicit value/handle captures (`[x, sem]`) are freely movable and safe to return/escape.
+  - Live `mut`/`var` stack captures (`[mut acc]`) are strictly non-escaping (valid in immediate / `#inline(always)` callbacks; rejected if returned or stored).
+
+#### Step S4.3 — Flat Panic Capture (`({ ... })?`, `LP-0009`)
+- Implement postfix `expr?` / `({ ... })?` panic capture lowering onto LiteMIR's existing `RecoverBlock`, converting supported typed panics into recoverable `T ! Failure` values at the explicit expression boundary.
+
+#### Gate S4
+- All Stage S4 tests pass across **C11, Direct `.wasm`, and LiteVM** with zero emitter changes; `./bin/lite test --full` green.
+
+---
+
+### Stage S5 — Ecosystem Consumers, Docs & 3-Generation Bootstrap Promotion
+
+#### Step S5.1 — Formatter, Docgen, LSP & Highlighters
+- Update [`formatter.lt`](lite://repo/lib/lite/formatter.lt), [`docgen.lt`](lite://repo/lib/lite/docgen.lt), [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) (dot-completion on promoted `...base: Base` fields and hover showing expanded spread schemas), VS Code grammar, and [`site/highlight.ts`](lite://repo/site/highlight.ts).
+
+#### Step S5.2 — Official Verifications, Docs & Examples
+- Register verification manifests under `language/verifications/` and update [`docs/records.md`](lite://repo/docs/records.md), [`docs/enums-and-variants.md`](lite://repo/docs/enums-and-variants.md), [`docs/composition-and-interfaces.md`](lite://repo/docs/composition-and-interfaces.md), [`docs/closures.md`](lite://repo/docs/closures.md), [`docs/deferred-cleanup-and-resources.md`](lite://repo/docs/deferred-cleanup-and-resources.md), and [`docs/compiler/gaps.md`](lite://repo/docs/compiler/gaps.md).
+
+#### Step S5.3 — 3-Generation Bootstrap Seed Promotion
+- Run `./bin/lite bootstrap promote` in its own dedicated atomic commit and verify 3-generation fixed points on C11 and Direct `.wasm`.
+
+#### Gate S5
+- `./bin/lite bootstrap verify`, `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite docs --check`, and `site/build.test.ts` all pass 100%.
+
+---
+
+## 4. Milestone Summary
+
+| Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
+|---|---|---|---|---|
+| **Stage S0** | `S0.1–S0.2` | Spec lock & verification matrix | Locked `...` privacy/spread/delegation contracts & Option 1 vs 2 decision | **Gate S0:** `docs --check` green |
+| **Stage S1** | `S1.1–S1.3` | Value record spread & call unpacking | `Dashboard { ...d, btcPrice = price }`, `(...pt)`, `draw(...pt)` | **Gate S1:** 3-backend parity + `--full` green |
+| **Stage S2** | `S2.1–S2.3` | Flat compile-time type spreads | `record`, `tuple`, `fn` params, `enum`, `interface` pure schema copy (**0 emitter edits**) | **Gate S2:** 3-backend parity + `bootstrap verify` green |
+| **Stage S3** | `S3.1–S3.3` | Named embed & `via` delegation | `...base: Base;` intact sub-record + visible field forwarding + `impl T as I via base;` | **Gate S3:** 3-backend parity + `bootstrap verify` green |
+| **Stage S4** | `S4.1–S4.3` | Scoped cleanup, closures & `({ ... })?` | `defer`, `do guard := ...`, unified capture escape rule, `LP-0009` flat panic capture | **Gate S4:** 3-backend parity + `--full` green |
+| **Stage S5** | `S5.1–S5.3` | Tooling, docs & seed promotion | Formatter, LSP, docgen, highlighters, verifications, 3-gen promoted seeds | **Gate S5:** 3-gen `bootstrap verify`, `--full`, `docs --check` green |
+
+---
+
+## 5. Explicitly Deferred Horizons
+
+1. **`module → module` spread (`pub ...subMod;`):** Deferred to `Plan 6` (`M` V2+) pending shadowing, private-symbol filtering, scoped-extension propagation, and cycle rules.
+2. **Inherent `Base.op` forwarding on `...base: Base;` (Option 2):** Backwards-compatible opt-in if V1 fields-only forwarding (`Option 1`) proves verbose in practice.
+3. **Declarative `machine { ... }` sugar (`Plan 7 Stage C6`):** Cross-linked in [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) (`Stage C6`, evaluating State-First blocks vs. Flat Table syntax alongside Playground Mermaid/DOT export).
