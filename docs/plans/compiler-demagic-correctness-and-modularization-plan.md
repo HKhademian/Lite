@@ -13,7 +13,7 @@ This plan was produced from an empirical performance, correctness, and compiler-
   - `validate.lt` `IntrinsicCall` arity validation (`7664d4a5`),
   - Base statement inliner & `resolveKnownAddrOf` in `opt.lt` (`cf648660`).
 - **Still live & verified on `HEAD` (`bd4a22bf`) — targeted by Plan 11:**
-  1. **4 live correctness bugs** (3 original resumable/`Array<Int, 8>.filled(7)` bugs + **1 critical silent data-loss bug** where `mut xs[1] = 99;` silently drops the write and leaves `xs[1]` unchanged!),
+  1. **Live correctness bugs** (resumable `gen`/`task` yield inference & `fn(): Gen<T>` return/preload discovery, `Array<Int, 8>.filled(7)`, and fixed-array compound assignment `arr[0] *= 3;`; note `mut xs[1] = 99;` LHS rejection already landed in `9eded66c`),
   2. **All remaining hardcoded "dark magic" bridges & bypasses** across `check.lt`, `lower.lt`, `lower-call.lt`, `lower-expr.lt`, `lower-coro.lt`, `lower-types.lt`, and `emit-wasm.lt` (including **58** container `mkHostCall` bypasses, **16** `list_t_*`/`map_st_*`/`set_i64_*` string-prefix dispatches, **64** bare `#extern;` decls across `core/*`/`gfx/*`/`external/*`, `#Vec`/`#Mat` hacks, `.Coro`/`.Some`/`.ok`/`TaskWait` shortcuts, and `isPureReadOnlyHostFn` `_len`/`_get` suffix guessing), and
   3. **34 functions exceeding 250 lines** (grew from 29 under Plan 10!) — topped by `lowerCallExpr` (**3,331** lines), `checkExpr` (**2,436** lines incl. nested `restoreBlockComptime`), `lowerExpr` (**2,168** lines), `emitExpr` in `emit-wasm.lt` (**1,490** lines), `lowerProject` (**1,329** lines), `lowerCoroExpr` (**1,034** lines), `ensureDeclResolved` (**997** lines), `C11Emitter.emit` (**902** lines), and `lowerStmt` (**826** lines).
 
@@ -33,7 +33,7 @@ Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compil
 2. **Single source of truth for stdlib lowering:** Public stdlib methods in `lib/type/*`, `lib/core/*`, `lib/math/*`, `lib/gfx/*`, `lib/ds/*`, and `lib/external/*` MUST execute through their declared Lite bodies or declarative `#extern("lite_host", "sym")` bindings — never silently intercepted by name/path branches in `lower-call.lt` or `lower-expr.lt`.
 3. **Zero string-encoded IR semantics:** Backends (`emit-c.lt`, `emit-wasm.lt`, `lvm.lt`) and optimizers (`opt.lt`, `lower-types.lt`) MUST dispatch on typed `LmirExprKind` / `LmirIntrinsicOp` / `LmirFn.effect` — never on `rawFldNm.startsWith("list_t_")` or `fnName.endsWith("_len")`.
 4. **Hard function-size budget:** After `Stage D5`, **0** functions in `lib/lite/compiler/*.lt` may exceed **250 lines** (enforced by a permanent CI audit test).
-5. **Zero performance regression:** Typed intrinsics + `mut self` `#inline(always)` inlining + post-inline DCE MUST land *before* deleting the container fast-paths so C11 `-O3` and Direct `.wasm` never regress in speed or binary size.
+5. **Zero performance regression:** Pure-Lite container protocols + `mut self` `#inline(always)` inlining + post-inline DCE MUST land *before* deleting the container fast-paths so C11 `-O3` and Direct `.wasm` never regress in speed or binary size.
 
 ---
 
@@ -59,9 +59,9 @@ flowchart TB
 
 ---
 
-## Stage D0 — Fix the 4 Live Correctness Bugs Without Any Dark Magic
+## Stage D0 — Fix Live Correctness Bugs & Land Owner Language Surface Alignments Without Dark Magic
 
-All 4 bugs below were empirically reproduced on `HEAD` (`bd4a22bf`).
+All live bugs below were empirically reproduced on `HEAD`.
 
 ### Step D0.1 — Bidirectional & Yield-Driven Type Inference for `gen { ... }` / `task { ... }` Blocks
 - **Repro (`bd4a22bf`):** Both `g := gen { yield k * 2 + 1; };` and `g: Gen<Int> := gen { yield k * 2 + 1; };` fail C11 compilation with `incompatible integer to pointer conversion initializing 'void *' with an expression of type 'int64_t'`.
@@ -75,7 +75,7 @@ All 4 bugs below were empirically reproduced on `HEAD` (`bd4a22bf`).
   1. `countUp := fn(limit: Int): Gen<Int> { yield k * 2 + 1; };` fails `LiteCheck` with `yield can only be used inside a resumable function (Coro/Gen/Task/Flow) or gen/task block`.
   2. `countUp := fn(limit: Int): Gen<Int> { gen { yield k * 2 + 1; } };` fails C11 with `returning 'lt_t_84' from a function with incompatible result type 'void *'`.
 - **General fix (zero magic):**
-  - Always normalize a function's return type AST through `resolveAstTypeIn` + alias expansion in both [`lib/lite/compiler/check.lt`](lite://repo/lib/lite/compiler/check.lt) and [`lib/lite/compiler/lower-coro.lt`](lite://repo/lib/lite/compiler/lower-coro.lt) before deciding whether the body is a direct suspending coroutine vs. a regular function returning a coroutine value.
+  - Always normalize a function's return type AST through `resolveAstTypeIn` + alias expansion in both [`lib/lite/compiler/check.lt`](lite://repo/lib/lite/compiler/check.lt) and [`lib/lite/compiler/lower-coro.lt`](lite://repo/lib/lite/compiler/lower-coro.lt) before deciding whether the body is a direct suspending coroutine vs. a regular function returning a coroutine value, and ensure [`lib/lite/compiler/driver.lt`](lite://repo/lib/lite/compiler/driver.lt) auto-discovers `<targetDir>/$preload.lt` → `<project>/$preload.lt` → `<stdlib>/$preload.lt` when `--preload`/`--no-preload` is not specified.
   - When a non-suspending function returns a `gen { ... }` / `task { ... }` block expression, unify the function's lowered LMIR return type with the returned `CoroBlock` concrete frame struct (or box into `dyn Resumable<...>` only when the annotation explicitly specifies `dyn`), never emitting `Any` (`void *`).
 
 ### Step D0.3 — Unified Generic `distinct` Static Member Calls (`Array<Int, 8>.filled(7)`)
@@ -85,12 +85,11 @@ All 4 bugs below were empirically reproduced on `HEAD` (`bd4a22bf`).
   - Replace the `cBase.text == "Array" or cBase.text == "List"` branch in [`lib/lite/compiler/lower-call.lt`](lite://repo/lib/lite/compiler/lower-call.lt) (line 695) with general `Owner<Args...>.staticMember(...)` lowering that works identically for `Array`, `List`, `Rc`, and any user generic `record`/`distinct`/`alias`.
   - Fail fast with a hard compiler diagnostic if a lowered static call resolves to `calleeName == ""` (making `lt_fn__` impossible).
 
-### Step D0.4 — Reject Leading `mut`/`var` on Assignment LHS & Add Uniform `[idx]` Mutation Traversal
-- **Repro (`bd4a22bf`):** `var mut xs: List<Int> = [1, 2, 3]; mut xs[1] = 99; io.outputLine(xs[1].toText());` compiles cleanly with zero errors and **silently drops the write** (prints `2` instead of `99`!).
-- **Root cause & Owner Decision (2026-12-05):** In Lite, assignments **never** take a leading `mut` (`person.age = 2;`, `p.m.decls[dId] = dn;`); call-site `mut` is strictly for caller mutation grants (`mut p.m.decls.setAt(dId, dn);`). [`lib/lite/compiler/check.lt`](lite://repo/lib/lite/compiler/check.lt) (line 6774) permissively unwrapped `Unary("mut")` on assignment LHS, while [`lib/lite/compiler/lower-stmt.lt`](lite://repo/lib/lite/compiler/lower-stmt.lt) (line 686) ignored it.
-- **General fix (2 parts):**
-  1. **Reject `mut`/`var` prefix on assignment LHS** in `checkAssignTarget` (`check.lt:6774`) with a clear diagnostic pointing to direct `target = value`.
-  2. **Uniform `[idx]` & `property` `get` / `set` / `modify` traversal:** Split indexing into `IndexGet<K, V>` (`get`), `IndexSet<K, V>` (`set`), and `IndexModify<K, V>` (`modify`) mirroring `property`'s `get` / `set` / `modify` (direct zero-copy `{ mut slot }` projection now + the 7-case `g`/`s`/`m` property capability matrix; general scoped `yield` in non-`gen` functions tracked separately as a holistic language feature), so `a[i].field = v`, `mut a[i].bump()`, `edit(mut a[i])`, `r.prop.field = v`, and `mut r.prop.bump()` work uniformly with zero copies across built-in containers (`Array`, `List`, `Slice`, `Map`), user containers, and properties.
+### Step D0.4 — Reject Leading `mut`/`var` on Assignment LHS, Fix Fixed-Array Compound Index Assign & Add Uniform `get`/`set`/`modify` Traversal
+- **Done (`9eded66c`):** Reject leading `mut`/`var` prefixes on assignment targets in `checkAssignTarget` (`check.lt:6774`) with 3-backend regression test `reject-assign-lhs-qualifier.test.lts`.
+- **Remaining fixes (2 parts):**
+  1. **Fixed-array compound index assignment (`lower-stmt.lt:970`):** Apply the compound binary operator (`+=`, `*=`, etc.) on `[T; N]` element writes instead of overwriting with bare `rhsE` (`arr[0] *= 3;` currently writes `3` instead of `12`!).
+  2. **Uniform `[idx]` & `property` `get` / `set` / `modify` traversal:** Split indexing into `IndexGet<K, V>` (`get`), `IndexSet<K, V>` (`set`), and `IndexModify<K, V>` (`modify`) mirroring `property`'s `get` / `set` / `modify` (direct zero-copy `{ mut slot }` projection + zero-copy borrowed direct-slot `get` reads + the 7-case `g`/`s`/`m` property capability matrix; general scoped `yield` in non-`gen` functions tracked separately as a holistic language feature), so `a[i].field = v`, `mut a[i].bump()`, `edit(mut a[i])`, `r.prop.field = v`, and `mut r.prop.bump()` work uniformly with zero copies across built-in containers (`Array`, `List`, `Slice`, `Map`), user containers, and properties.
 
 ### Step D0.5 — Owner-Confirmed Language Surface & Privacy Alignments (2026-12-05)
 Apply the confirmed 2026-12-05 rules recorded in [`docs/decisions-and-open-questions.md`](lite://repo/docs/decisions-and-open-questions.md):
@@ -164,7 +163,7 @@ Apply the confirmed 2026-12-05 rules recorded in [`docs/decisions-and-open-quest
   - [`lib/lite/compiler/lower-expr.lt`](lite://repo/lib/lite/compiler/lower-expr.lt) lines 3639 & 4259 (`endsWith("#Vec")` `.data` unwrapping).
 - Replace them with two **100% general** compiler mechanisms:
   1. **Recursive structural type-arg inference for generic static calls (`GenericType.staticFn(args...)`):** Match parameter AST types recursively against lowered argument types to bind type & const-`Int` parameters (`T`, `R`, `C`, `N`) for **any** generic record.
-  2. **General `Index` / `IndexMut` lowering for `expr[idx]` in `lower-expr.lt`:** Dispatch `expr[idx]` on any `Record`/`distinct` implementing `Index`/`IndexMut` through its resolved `$Index.getIndex` / `$IndexMut.setIndex` impl method (inlined via `#inline(always)`).
+  2. **General `IndexGet` / `IndexSet` / `IndexModify` lowering for `expr[idx]` in `lower-expr.lt`:** Dispatch `expr[idx]` on any `Record`/`distinct` implementing `IndexGet`/`IndexSet`/`IndexModify` through its resolved `$IndexGet.get` / `$IndexSet.set` / `$IndexModify.modify` impl method (inlined via `#inline(always)`).
 
 ### Gate D2
 - `grep -rn 'gfx/surface\|core/io\|core/crypto\|math/scalar\|#Vec\|#Mat\|isCryptoAllowedDecl\|ioAliases\|\$IoWriter\|\$IoReader' lib/lite/compiler/` returns **0 matches**.
@@ -173,7 +172,7 @@ Apply the confirmed 2026-12-05 rules recorded in [`docs/decisions-and-open-quest
 
 ---
 
-## Stage D3 — Typed LMIR Effects, Nested `AddrOf` Inliner & Typed Container Intrinsics *(Prerequisite Before Stage D4)*
+## Stage D3 — Typed LMIR Effects, Nested `AddrOf` Inliner & Pure-Lite Container Protocols *(Prerequisite Before Stage D4)*
 
 Build the typed IR, explicit purity metadata, and `AddrOf`-aware `#inline(always)` inliner **before** deleting `lower-call.lt`'s 58-hit container switch in `Stage D4`.
 
@@ -187,7 +186,7 @@ Build the typed IR, explicit purity metadata, and `AddrOf`-aware `#inline(always
 - Extend `checkInlineBodyExpr` and `cloneExprWithSub` to accept `.AddrOf` targeting a `mut` parameter (rewriting `AddrOf(param)` directly to the caller's `AddrOf(place)` argument!) so 100% of `lib/type/*.lt` mutating wrappers inline to 0 residual calls.
 
 ### Step D3.3 — Pure-Lite Container Protocol Readiness (`FromListLiteral` / `Equatable` / `Hashable` / `Copy` / `Drop`)
-- Verify generic `record<T>` monomorphization, `Copy`/`Drop` synthesis on generic records containing `RawPtr<T>`, and `Index`/`IndexMut`/`Iterable` dispatch work identically on user-defined and stdlib containers across C11, Direct `.wasm`, and LiteVM.
+- Verify generic `record<T>` monomorphization, `Copy`/`Drop` synthesis on generic records containing `RawPtr<T>`, and `IndexGet`/`IndexSet`/`IndexModify`/`Iterable` dispatch work identically on user-defined and stdlib containers across C11, Direct `.wasm`, and LiteVM.
 - Ensure `[a, b, c]` and `["k" = v]` literal lowering routes cleanly through general container construction rather than hardcoded `list_*_new` / `map_*_new` host shims, so user-defined containers enjoy the exact same compiler capabilities as `lib/type/*`.
 
 ### Gate D3
@@ -202,7 +201,7 @@ Build the typed IR, explicit purity metadata, and `AddrOf`-aware `#inline(always
 Make `lib/type/*.lt` the **true single source of truth** compiled through the exact same generic Lite pipeline as any user `record` — finishing the swap that `Plan 10 Stage O5` started in [`lib/internal/alloc.lt`](lite://repo/lib/internal/alloc.lt), [`lib/internal/sso-string.lt`](lite://repo/lib/internal/sso-string.lt), and [`lib/internal/pure-containers.lt`](lite://repo/lib/internal/pure-containers.lt)!
 
 ### Step D4.1 — Swap `lib/type/{string,slice,list,map,set,rc,soa}.lt` onto Pure-Lite `record` Implementations
-- Replace `distinct c.RawString` / `RawSlice` / `RawList` / `RawMap` / `RawSet` / `RawRc` / `RawSoA` wrappers with real pure-Lite `record` implementations over `RawPtr<T>`, `internal/mem`, `internal/alloc`, `record #overlap` (16-byte SSO `String`), and standard `Copy`/`Drop`/`Equatable`/`Hashable`/`Index`/`IndexMut`/`Iterable` protocols.
+- Replace `distinct c.RawString` / `RawSlice` / `RawList` / `RawMap` / `RawSet` / `RawRc` / `RawSoA` wrappers with real pure-Lite `record` implementations over `RawPtr<T>`, `internal/mem`, `internal/alloc`, `record #overlap` (16-byte SSO `String`), and standard `Copy`/`Drop`/`Equatable`/`Hashable`/`IndexGet`/`IndexSet`/`IndexModify`/`Iterable` protocols.
 - Retire `RawString`, `RawSlice`, `RawList`, `RawMap`, `RawSet`, `RawRc`, and `RawSoA` from [`lib/internal/containers.lt`](lite://repo/lib/internal/containers.lt) (leaving only irreducible hardware/machine primitives in `lib/internal/{primitives,mem,alloc,target,lifecycle,meta,coro,format}.lt` plus fixed-size `[T; N]`).
 - Apply **Owner-Confirmed Tier B Property Unification** (`String`/`Array`/`Slice`/`List`/`Map`/`Set`/`SoA` `.length`, `.size`, `.isEmpty` as zero-overhead computed properties) consistently across `lib/type/*` and repo callers.
 
