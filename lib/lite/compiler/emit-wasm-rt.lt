@@ -18,12 +18,13 @@
 pub RT_SIMD_SCRATCH := 64;
 pub RT_FREE_HEADS := 1280;
 pub RT_SSO_RING_POS := 128;
-pub RT_UTF8_CACHE := 160;
+pub RT_HEAP_BASE := 132;
+pub RT_UTF8_CACHE := 4096;
 pub RT_SCRATCH_0 := 1184;
 pub RT_SCRATCH_1 := 1216;
 pub RT_SCRATCH_2 := 1248;
 pub RT_SSO_RING_BASE := 2048;
-pub RT_STATIC_BASE := 4096;
+pub RT_STATIC_BASE := 8192;
 
 /** Reserved fixed WASM linear-memory / runtime global indices. */
 pub WasmGlobalId := enum {
@@ -785,10 +786,10 @@ pub encodeRtCpToByte := fn(): List<Int> {
     wI32(mut b, 0); wLSet(mut b, 3);
     wI32(mut b, 0); wLSet(mut b, 4);
 
-    /* slot = RT_UTF8_CACHE + ((((ptr >>> 3) ^ byteLen) & 63) << 4) */
+    /* slot = RT_UTF8_CACHE + ((((ptr >>> 3) ^ byteLen) & 255) << 4) */
     wLGet(mut b, 0); wI32(mut b, 3); wOp(mut b, WasmOpcode.I32ShrU);
     wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32Xor);
-    wI32(mut b, 63); wOp(mut b, WasmOpcode.I32And);
+    wI32(mut b, 255); wOp(mut b, WasmOpcode.I32And);
     wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Shl);
     wI32(mut b, RT_UTF8_CACHE); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 5);
 
@@ -945,7 +946,10 @@ pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "str_repeat" or fldNm == "str_replace" or
     fldNm == "str_from_cp_ok" or fldNm == "str_from_cp_text" or
     fldNm == "str_to_int_ok" or fldNm == "str_to_int_val" or
-    fldNm == "int_to_text" or fldNm == "int_pow"
+    fldNm == "int_to_text" or fldNm == "int_pow" or
+    fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
+    fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
+    fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes"
 };
 
 /** `str_eq(a0, a1, b0, b1) -> i32`: 2-instruction SSO fast-path, else length + memEq. */
@@ -1438,7 +1442,7 @@ encodeStrSkipName := fn(ids: WasmRtIds): List<Int> {
     wLGet(mut b, 3); wI32(mut b, RT_STATIC_BASE); wOp(mut b, WasmOpcode.I32GeU);
     wIf(mut b, WasmValType.Void);
     wLGet(mut b, 3); wI32(mut b, 3); wOp(mut b, WasmOpcode.I32ShrU);
-    wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32Xor); wI32(mut b, 63); wOp(mut b, WasmOpcode.I32And);
+    wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32Xor); wI32(mut b, 255); wOp(mut b, WasmOpcode.I32And);
     wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Shl); wI32(mut b, RT_UTF8_CACHE); wOp(mut b, WasmOpcode.I32Add); wLTee(mut b, 8);
     wLGet(mut b, 3); wStore32(mut b, 0);
     wLGet(mut b, 8); wLGet(mut b, 4); wStore32(mut b, 4);
@@ -1473,7 +1477,7 @@ encodeStrSkipSpaces := fn(ids: WasmRtIds): List<Int> {
     wLGet(mut b, 3); wI32(mut b, RT_STATIC_BASE); wOp(mut b, WasmOpcode.I32GeU);
     wIf(mut b, WasmValType.Void);
     wLGet(mut b, 3); wI32(mut b, 3); wOp(mut b, WasmOpcode.I32ShrU);
-    wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32Xor); wI32(mut b, 63); wOp(mut b, WasmOpcode.I32And);
+    wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32Xor); wI32(mut b, 255); wOp(mut b, WasmOpcode.I32And);
     wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Shl); wI32(mut b, RT_UTF8_CACHE); wOp(mut b, WasmOpcode.I32Add); wLTee(mut b, 8);
     wLGet(mut b, 3); wStore32(mut b, 0);
     wLGet(mut b, 8); wLGet(mut b, 4); wStore32(mut b, 4);
@@ -1961,5 +1965,59 @@ pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_to_int_val" { return encodeStrToIntVal(ids); }
     if fldNm == "int_to_text" { return encodeIntToText(ids); }
     if fldNm == "int_pow" { return encodeIntPow(); }
+    if fldNm == "rt_alloc_bytes" {
+        mut b: List<Int> = [];
+        /* Param 0: n(i64) -> i32 */
+        wLGet(mut b, 0); wOp(mut b, WasmOpcode.I32WrapI64);
+        wCall(mut b, ids.allocFn);
+        return finishBody(0, 0, b);
+    }
+    if fldNm == "rt_calloc_bytes" {
+        mut b: List<Int> = [];
+        /* Params 0: count(i64), 1: elemSize(i64). Locals (i32): 2=total, 3=ptr */
+        wLGet(mut b, 0); wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64Mul);
+        wOp(mut b, WasmOpcode.I32WrapI64); wLTee(mut b, 2);
+        wCall(mut b, ids.allocFn); wLTee(mut b, 3);
+        wI32(mut b, 0); wLGet(mut b, 2); wMemFill(mut b);
+        wLGet(mut b, 3);
+        return finishBody(2, 0, b);
+    }
+    if fldNm == "rt_realloc_bytes" {
+        mut b: List<Int> = [];
+        /* Params 0: ptr(i32), 1: oldBytes(i64), 2: newBytes(i64). Locals (i32): 3=newPtr, 4=oldN, 5=newN, 6=copyN */
+        wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32WrapI64); wLSet(mut b, 4);
+        wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32WrapI64); wLTee(mut b, 5);
+        wCall(mut b, ids.allocFn); wLSet(mut b, 3);
+        wLGet(mut b, 0); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32Ne);
+        wIf(mut b, WasmValType.Void);
+        wLGet(mut b, 4); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32LtU);
+        wIf(mut b, WasmValType.I32); wLGet(mut b, 4); wOp(mut b, WasmOpcode.Else); wLGet(mut b, 5); wOp(mut b, WasmOpcode.End);
+        wLTee(mut b, 6);
+        wI32(mut b, 0); wOp(mut b, WasmOpcode.I32GtU);
+        wIf(mut b, WasmValType.Void);
+        wLGet(mut b, 3); wLGet(mut b, 0); wLGet(mut b, 6); wMemCopy(mut b);
+        wOp(mut b, WasmOpcode.End);
+        wLGet(mut b, 0); wCall(mut b, ids.freeFn);
+        wOp(mut b, WasmOpcode.End);
+        wLGet(mut b, 3);
+        return finishBody(4, 0, b);
+    }
+    if fldNm == "rt_free_bytes" {
+        mut b: List<Int> = [];
+        wLGet(mut b, 0); wCall(mut b, ids.freeFn);
+        return finishBody(0, 0, b);
+    }
+    if fldNm == "rt_arena_reset" {
+        mut b: List<Int> = [];
+        wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wGSet(mut b, WasmGlobalId.HeapPtr);
+        wI32(mut b, RT_FREE_HEADS); wI32(mut b, 0); wI32(mut b, 128); wMemFill(mut b);
+        return finishBody(0, 0, b);
+    }
+    if fldNm == "rt_arena_used_bytes" {
+        mut b: List<Int> = [];
+        wGGet(mut b, WasmGlobalId.HeapPtr); wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wOp(mut b, WasmOpcode.I32Sub);
+        wOp(mut b, WasmOpcode.I64ExtendI32U);
+        return finishBody(0, 0, b);
+    }
     finishBody(0, 0, [])
 };

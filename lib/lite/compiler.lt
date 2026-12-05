@@ -48,12 +48,12 @@ pub defaultCompileOptions := fn(target: Target): CompileOptions {
     }
 };
 
-compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target): CompileResult {
+compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target, freestanding: Bool = false): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     prof := match target {
         .Wasm or .Wat or .Wit or .Pkg { lower.wasm32Profile() }
-        .C or .Lvm or .H or .Lti { lower.native64Profile() }
+        .C or .Lvm or .H or .Lti { if freestanding { lower.native64FreestandingProfile() } else { lower.native64Profile() } }
     };
     lm := lower.lowerProject(mut sess, targetPath, prof, true);
     if not lm.ok {
@@ -117,7 +117,7 @@ pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: Stri
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     check.setVirtualFile(mut sess, targetPath, source);
-    compileWithSession(mut sess, targetPath, target)
+    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding")
 };
 
 /** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
@@ -139,7 +139,7 @@ pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, targ
         rawEntry
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
-    compileWithSession(mut sess, absEntry, target)
+    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding")
 };
 
 /** Programmatic dependency-graph query returning every module loaded from `entryPath` inside `ctx`. */

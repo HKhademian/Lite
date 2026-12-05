@@ -1960,7 +1960,7 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
         or declName == "trap";
     }
     if modPath.endsWith("/internal/target.lt") or modPath == "lib/internal/target.lt" {
-        return declName == "TARGET_OS" or declName == "TARGET_ARCH";
+        return declName == "TARGET_OS" or declName == "TARGET_ARCH" or declName == "TARGET_FREESTANDING";
     }
     if modPath.endsWith("/internal/mem.lt") or modPath == "lib/internal/mem.lt" {
         return declName == "ptrNull" or declName == "ptrAdd" or declName == "ptrDiff" or declName == "ptrCast"
@@ -2545,7 +2545,7 @@ isPodTypeForOverlap := fn(sess: CheckSession, tyId: Int, allowTypeParam: Bool, d
     if depth > 16 { return false; }
     if tyId < 0 or tyId >= sess.types.length() { return false; }
     td := sess.types[tyId];
-    if td.name == "RawPtr" or td.name == "Simd" or td.name == "SimdBus" { return true; }
+    if td.name == "RawPtr" or td.name.startsWith("RawPtr<") or td.name == "Simd" or td.name.startsWith("Simd<") or td.name == "SimdBus" or td.name.startsWith("SimdBus<") { return true; }
     if td.name == "Rc" or td.name == "SoA" { return false; }
     match td.kind {
         .Unit or .Bool or .Int or .UInt or .Float { return true; }
@@ -2619,6 +2619,8 @@ computeTypeLayout := fn(sess: CheckSession, tyId: Int, depth: Int): (ok: Bool, b
         .List or .Map or .Set { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
         .Fn { return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8); }
         .Distinct {
+            if td.name == "RawPtr" { return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8); }
+            if td.name == "Simd" or td.name == "SimdBus" { return (ok = true, bitSize = 128, byteSize = 16, byteAlign = 16); }
             if td.elemTy >= 0 and td.elemTy =!= tyId {
                 return self(sess, td.elemTy, depth + 1);
             }
@@ -4997,8 +4999,8 @@ loc: (line: Int, column: Int)
             aliasedCoro.name = d.name;
             outTy = pushTy(mut sess, aliasedCoro);
         }
-    } else if d.kind == ast.DeclKind.Distinct and d.typeId >= 0 {
-        innerTy := resolveAstTypeIn(mut sess, dm, declMod, d.typeId, -1, []);
+    } else if d.kind == ast.DeclKind.Distinct {
+        innerTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, dm, declMod, d.typeId, -1, []) } else if fullArgs.length() > 0 { fullArgs[0] } else { TY_UNKNOWN };
         cSpan := pushTyChildren(mut sess, fullArgs);
         outTy = pushTy(mut sess, TyDesc {
             kind = .Distinct, name = d.name, modulePath = declMod, declId = declId,
@@ -7211,6 +7213,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.text == "Never" { return TY_NEVER; }
             if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_WORD_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
             if e.text == "TARGET_OS" or e.text == "TARGET_ARCH" { return TY_STRING; }
+            if e.text == "TARGET_FREESTANDING" { return TY_BOOL; }
             if e.text == "Self" { return if selfTyId >= 0 { selfTyId } else { TY_ANY }; }
             if e.text == "true" or e.text == "false" { return TY_BOOL; }
             if sess.forbiddenCaptureLocals.has(e.text) {

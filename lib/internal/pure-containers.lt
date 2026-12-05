@@ -1,0 +1,640 @@
+/* Pure-Lite core containers (`PureSlice<T>`, `PureList<T>`, `PureRc<T>`, `PureSoA2<A, B>`,
+   `PureIntMap<V>`, `PureIntSet`) implemented strictly over `RawPtr<T>`, `internal/mem`,
+   `internal/alloc`, and `Copy`/`Drop` lifecycle hooks — zero emitter-baked container codegen. */
+
+{ RawPtr, IntegerBits } := import "./primitives";
+mem := import "./mem";
+alloc := import "./alloc";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Byte } := import "type/uint";
+{ Copy, Drop } := import "type/ops";
+
+/* --- PureSlice<T> --- */
+
+/** Zero-copy contiguous slice `(ptr, len)` over raw typed memory. */
+pub PureSlice := record<T: Type> {
+    pub ptr: RawPtr<T>;
+    pub len: Int;
+};
+
+/** Constructs a `PureSlice<T>` from raw pointer `ptr` and element count `len`. */
+pub PureSlice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self {
+    n := if len > 0 { len } else { 0 };
+    PureSlice<T> { ptr = ptr, len = n }
+};
+
+/** Returns element count of `s`. */
+pub PureSlice<T>.length := fn(s: Self): Int { s.len };
+
+/** True when `s` contains zero elements. */
+pub PureSlice<T>.isEmpty := fn(s: Self): Bool { s.len == 0 };
+
+/** Reads element at `idx`. */
+pub PureSlice<T>.get := fn(s: Self, idx: Int): T {
+    mem.ptrLoad<T>(mem.ptrAdd<T>(s.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))
+};
+
+/** Writes `val` at element `idx`. */
+pub PureSlice<T>.set := fn(s: mut Self, idx: Int, val: T): Unit {
+    mem.ptrStore<T>(mem.ptrAdd<T>(s.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), val);
+};
+
+/** Returns a sub-slice `[start, end)` sharing the same underlying memory. */
+pub PureSlice<T>.slice := fn(s: Self, start: Int, end: Int): Self {
+    lo := if start < 0 { 0 } else if start > s.len { s.len } else { start };
+    hi := if end < lo { lo } else if end > s.len { s.len } else { end };
+    PureSlice<T> {
+        ptr = mem.ptrAdd<T>(s.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(lo)),
+        len = hi - lo
+    }
+};
+
+/** Splits `s` at `mid` into disjoint left `[0, mid)` and right `[mid, len)` slices. */
+pub PureSlice<T>.splitAt := fn(s: Self, mid: Int): (left: Self, right: Self) {
+    m := if mid < 0 { 0 } else if mid > s.len { s.len } else { mid };
+    (left = s.slice(0, m), right = s.slice(m, s.len))
+};
+
+/* --- PureList<T> (Copy-on-Write Refcounted Growable Buffer) --- */
+
+/** Refcounted Copy-on-Write dynamic list over `RawPtr<T>` and `internal/alloc`. */
+pub PureList := record<T: Type> {
+    rcPtr: RawPtr<Int>;
+    data: RawPtr<T>;
+    len: Int;
+    cap: Int;
+};
+
+/** Creates an empty `PureList<T>` with zero heap allocation. */
+pub PureList<T>.create := fn(): Self {
+    PureList<T> { rcPtr = mem.ptrNull<Int>(), data = mem.ptrNull<T>(), len = 0, cap = 0 }
+};
+
+/** Creates an empty `PureList<T>` with space preallocated for at least `minCap` elements. */
+pub PureList<T>.withCapacity := fn(minCap: Int): Self {
+    if minCap <= 0 { return PureList<T>.create(); }
+    rc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(rc, 1);
+    buf := alloc.allocTyped<T>(minCap);
+    PureList<T> { rcPtr = rc, data = buf, len = 0, cap = minCap }
+};
+
+/** Returns the number of elements stored in `xs`. */
+pub PureList<T>.length := fn(xs: Self): Int { xs.len };
+
+/** Returns allocated element capacity of `xs`. */
+pub PureList<T>.capacity := fn(xs: Self): Int { xs.cap };
+
+/** True when `xs` is empty. */
+pub PureList<T>.isEmpty := fn(xs: Self): Bool { xs.len == 0 };
+
+/** Returns strong reference count of `xs`'s backing buffer (`0` when unallocated). */
+pub PureList<T>.strongCount := fn(xs: Self): Int {
+    if xs.cap == 0 { return 0; }
+    mem.ptrLoad<Int>(xs.rcPtr)
+};
+
+/** Ensures `xs` has a uniquely owned buffer with capacity at least `minCap` (CoW detach if shared). */
+pub PureList<T>.ensureUnique := fn(xs: mut Self, minCap: Int): Unit {
+    need := if minCap > xs.len { minCap } else { xs.len };
+    if xs.cap == 0 {
+        if need <= 0 { return; }
+        newCap := if need < 4 { 4 } else { need };
+        rc := alloc.allocTyped<Int>(1);
+        mem.ptrStore<Int>(rc, 1);
+        xs.rcPtr = rc;
+        xs.data = alloc.allocTyped<T>(newCap);
+        xs.cap = newCap;
+        return;
+    }
+    rcVal := mem.ptrLoad<Int>(xs.rcPtr);
+    if rcVal == 1 and xs.cap >= need { return; }
+    var newCap := if xs.cap > 0 { xs.cap } else { 4 };
+    loop newCap < need { newCap = newCap * 2; }
+    if rcVal == 1 {
+        oldBytes := xs.cap * T.byteSize;
+        newBytes := newCap * T.byteSize;
+        reRaw := alloc.reallocBytes(mem.ptrCast<T, Byte>(xs.data), oldBytes, newBytes);
+        xs.data = mem.ptrCast<Byte, T>(reRaw);
+        xs.cap = newCap;
+        return;
+    }
+    /* Shared buffer: detach into fresh unique copy and decrement old refcount. */
+    newRc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(newRc, 1);
+    newBuf := alloc.allocTyped<T>(newCap);
+    if xs.len > 0 {
+        mem.memCopy<T>(newBuf, xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(xs.len * T.byteSize));
+    }
+    mem.ptrStore<Int>(xs.rcPtr, rcVal - 1);
+    xs.rcPtr = newRc;
+    xs.data = newBuf;
+    xs.cap = newCap;
+};
+
+/** Appends `val` to the back of `xs`, growing or detaching CoW storage as needed. */
+pub PureList<T>.pushBack := fn(xs: mut Self, val: T): Unit {
+    mut xs.ensureUnique(xs.len + 1);
+    mem.ptrStore<T>(mem.ptrAdd<T>(xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(xs.len)), val);
+    xs.len += 1;
+};
+
+/** Removes and returns the last element of `xs`. */
+pub PureList<T>.popBack := fn(xs: mut Self): T {
+    mut xs.ensureUnique(xs.len);
+    xs.len -= 1;
+    mem.ptrLoad<T>(mem.ptrAdd<T>(xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(xs.len)))
+};
+
+/** Reads element `idx`. */
+pub PureList<T>.get := fn(xs: Self, idx: Int): T {
+    mem.ptrLoad<T>(mem.ptrAdd<T>(xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))
+};
+
+/** Writes `val` at element `idx` (detaching CoW storage if shared). */
+pub PureList<T>.set := fn(xs: mut Self, idx: Int, val: T): Unit {
+    mut xs.ensureUnique(xs.len);
+    mem.ptrStore<T>(mem.ptrAdd<T>(xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), val);
+};
+
+/** Returns a zero-copy `PureSlice<T>` view over `xs`'s elements. */
+pub PureList<T>.asSlice := fn(xs: Self): PureSlice<T> {
+    PureSlice<T>.fromRaw(xs.data, xs.len)
+};
+
+/** Removes all elements while keeping unique capacity when unshared. */
+pub PureList<T>.clear := fn(xs: mut Self): Unit {
+    if xs.cap == 0 { xs.len = 0; return; }
+    rcVal := mem.ptrLoad<Int>(xs.rcPtr);
+    if rcVal > 1 {
+        mem.ptrStore<Int>(xs.rcPtr, rcVal - 1);
+        xs.rcPtr = mem.ptrNull<Int>();
+        xs.data = mem.ptrNull<T>();
+        xs.cap = 0;
+    }
+    xs.len = 0;
+};
+
+pub impl<T: Type> PureList<T> as Copy {
+    copy := fn(self: Self): Self {
+        if self.cap > 0 {
+            cur := mem.ptrLoad<Int>(self.rcPtr);
+            mem.ptrStore<Int>(self.rcPtr, cur + 1);
+        }
+        self
+    };
+};
+
+pub impl<T: Type> PureList<T> as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.cap > 0 {
+            next := mem.ptrLoad<Int>(self.rcPtr) - 1;
+            if next <= 0 {
+                alloc.freeTyped<T>(self.data);
+                alloc.freeTyped<Int>(self.rcPtr);
+            } else {
+                mem.ptrStore<Int>(self.rcPtr, next);
+            }
+            self.rcPtr = mem.ptrNull<Int>();
+            self.data = mem.ptrNull<T>();
+            self.len = 0;
+            self.cap = 0;
+        }
+    };
+};
+
+/* --- PureRc<T> (Explicit Reference-Counted Box) --- */
+
+/** Reference-counted shared heap box over `RawPtr<T>` and `Copy`/`Drop`. */
+pub PureRc := record<T: Type> {
+    rcPtr: RawPtr<Int>;
+    valPtr: RawPtr<T>;
+    valid: Bool;
+};
+
+/** Creates an empty `PureRc<T>` handle (`strongCount() == 0`). */
+pub PureRc<T>.empty := fn(): Self {
+    PureRc<T> { rcPtr = mem.ptrNull<Int>(), valPtr = mem.ptrNull<T>(), valid = false }
+};
+
+/** Allocates a reference-counted heap box holding `value` (`strongCount() == 1`). */
+pub PureRc<T>.create := fn(value: T): Self {
+    rc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(rc, 1);
+    vp := alloc.allocTyped<T>(1);
+    mem.ptrStore<T>(vp, value);
+    PureRc<T> { rcPtr = rc, valPtr = vp, valid = true }
+};
+
+/** True when `r` holds no allocation. */
+pub PureRc<T>.isEmpty := fn(r: Self): Bool { not r.valid };
+
+/** Returns current strong reference count (`0` when empty). */
+pub PureRc<T>.strongCount := fn(r: Self): Int {
+    if not r.valid { return 0; }
+    mem.ptrLoad<Int>(r.rcPtr)
+};
+
+/** True when `r` is the sole owner (`strongCount() == 1`). */
+pub PureRc<T>.isUnique := fn(r: Self): Bool { r.strongCount() == 1 };
+
+/** Reads the payload stored inside `r`. */
+pub PureRc<T>.get := fn(r: Self): T {
+    mem.ptrLoad<T>(r.valPtr)
+};
+
+/** Detaches `r` into a fresh unique allocation if currently shared. */
+pub PureRc<T>.makeUnique := fn(r: mut Self): Unit {
+    if not r.valid { return; }
+    rcVal := mem.ptrLoad<Int>(r.rcPtr);
+    if rcVal <= 1 { return; }
+    val := mem.ptrLoad<T>(r.valPtr);
+    newRc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(newRc, 1);
+    newVp := alloc.allocTyped<T>(1);
+    mem.ptrStore<T>(newVp, val);
+    mem.ptrStore<Int>(r.rcPtr, rcVal - 1);
+    r.rcPtr = newRc;
+    r.valPtr = newVp;
+};
+
+/** Replaces the payload in `r` (allocating when empty, detaching when shared). */
+pub PureRc<T>.replace := fn(r: mut Self, value: T): Unit {
+    if not r.valid {
+        rc := alloc.allocTyped<Int>(1);
+        mem.ptrStore<Int>(rc, 1);
+        vp := alloc.allocTyped<T>(1);
+        mem.ptrStore<T>(vp, value);
+        r.rcPtr = rc;
+        r.valPtr = vp;
+        r.valid = true;
+        return;
+    }
+    mut r.makeUnique();
+    mem.ptrStore<T>(r.valPtr, value);
+};
+
+/** Releases this handle's reference and resets `r` to empty. */
+pub PureRc<T>.reset := fn(r: mut Self): Unit {
+    if r.valid {
+        next := mem.ptrLoad<Int>(r.rcPtr) - 1;
+        if next <= 0 {
+            alloc.freeTyped<T>(r.valPtr);
+            alloc.freeTyped<Int>(r.rcPtr);
+        } else {
+            mem.ptrStore<Int>(r.rcPtr, next);
+        }
+        r.rcPtr = mem.ptrNull<Int>();
+        r.valPtr = mem.ptrNull<T>();
+        r.valid = false;
+    }
+};
+
+pub impl<T: Type> PureRc<T> as Copy {
+    copy := fn(self: Self): Self {
+        if self.valid {
+            cur := mem.ptrLoad<Int>(self.rcPtr);
+            mem.ptrStore<Int>(self.rcPtr, cur + 1);
+        }
+        self
+    };
+};
+
+pub impl<T: Type> PureRc<T> as Drop {
+    drop := fn(self: mut Self): Unit {
+        mut self.reset();
+    };
+};
+
+/* --- PureSoA2<A, B> (Columnar Structure-of-Arrays) --- */
+
+/** Pure-Lite 2-column Structure-of-Arrays over disjoint `RawPtr<A>` and `RawPtr<B>` column buffers. */
+pub PureSoA2 := record<A: Type, B: Type> {
+    colA: RawPtr<A>;
+    colB: RawPtr<B>;
+    len: Int;
+    cap: Int;
+};
+
+/** Creates an empty `PureSoA2<A, B>`. */
+pub PureSoA2<A, B>.create := fn(): Self {
+    PureSoA2<A, B> { colA = mem.ptrNull<A>(), colB = mem.ptrNull<B>(), len = 0, cap = 0 }
+};
+
+/** Returns row count. */
+pub PureSoA2<A, B>.length := fn(s: Self): Int { s.len };
+
+/** Ensures column buffers hold at least `minCap` rows. */
+pub PureSoA2<A, B>.reserve := fn(s: mut Self, minCap: Int): Unit {
+    if minCap <= s.cap { return; }
+    var newCap := if s.cap > 0 { s.cap } else { 4 };
+    loop newCap < minCap { newCap = newCap * 2; }
+    if s.cap == 0 {
+        s.colA = alloc.allocTyped<A>(newCap);
+        s.colB = alloc.allocTyped<B>(newCap);
+    } else {
+        ra := alloc.reallocBytes(mem.ptrCast<A, Byte>(s.colA), s.cap * A.byteSize, newCap * A.byteSize);
+        rb := alloc.reallocBytes(mem.ptrCast<B, Byte>(s.colB), s.cap * B.byteSize, newCap * B.byteSize);
+        s.colA = mem.ptrCast<Byte, A>(ra);
+        s.colB = mem.ptrCast<Byte, B>(rb);
+    }
+    s.cap = newCap;
+};
+
+/** Appends one row `(a, b)` into the parallel column arrays. */
+pub PureSoA2<A, B>.pushBack := fn(s: mut Self, a: A, b: B): Unit {
+    mut s.reserve(s.len + 1);
+    mem.ptrStore<A>(mem.ptrAdd<A>(s.colA, cast<IntegerBits<mem.TARGET_PTR_BITS>>(s.len)), a);
+    mem.ptrStore<B>(mem.ptrAdd<B>(s.colB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(s.len)), b);
+    s.len += 1;
+};
+
+/** Reads column A at row `idx`. */
+pub PureSoA2<A, B>.getA := fn(s: Self, idx: Int): A {
+    mem.ptrLoad<A>(mem.ptrAdd<A>(s.colA, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))
+};
+
+/** Reads column B at row `idx`. */
+pub PureSoA2<A, B>.getB := fn(s: Self, idx: Int): B {
+    mem.ptrLoad<B>(mem.ptrAdd<B>(s.colB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))
+};
+
+/** Returns zero-copy slice over column A. */
+pub PureSoA2<A, B>.sliceA := fn(s: Self): PureSlice<A> {
+    PureSlice<A>.fromRaw(s.colA, s.len)
+};
+
+/** Returns zero-copy slice over column B. */
+pub PureSoA2<A, B>.sliceB := fn(s: Self): PureSlice<B> {
+    PureSlice<B>.fromRaw(s.colB, s.len)
+};
+
+/** Removes row `idx` in O(1) by swapping with the last row. */
+pub PureSoA2<A, B>.swapRemove := fn(s: mut Self, idx: Int): Unit {
+    last := s.len - 1;
+    if idx < last {
+        lastA := mem.ptrLoad<A>(mem.ptrAdd<A>(s.colA, cast<IntegerBits<mem.TARGET_PTR_BITS>>(last)));
+        lastB := mem.ptrLoad<B>(mem.ptrAdd<B>(s.colB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(last)));
+        mem.ptrStore<A>(mem.ptrAdd<A>(s.colA, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), lastA);
+        mem.ptrStore<B>(mem.ptrAdd<B>(s.colB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), lastB);
+    }
+    s.len = last;
+};
+
+pub impl<A: Type, B: Type> PureSoA2<A, B> as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.cap > 0 {
+            alloc.freeTyped<A>(self.colA);
+            alloc.freeTyped<B>(self.colB);
+            self.colA = mem.ptrNull<A>();
+            self.colB = mem.ptrNull<B>();
+            self.len = 0;
+            self.cap = 0;
+        }
+    };
+};
+
+/* --- PureIntMap<V> & PureIntSet (Open-Addressing Linear-Probing Hash Table with CoW) --- */
+
+/* Slot state tags: 0 = empty, 1 = occupied, 2 = tombstone */
+hashIntKey := fn(k: Int): Int {
+    /* Deterministic multiplicative mix (Knuth/SplitMix-inspired, positive modulo-safe) */
+    h := (k * 2654435761) + (k / 17) + 1469598103;
+    if h < 0 { 0 - h } else { h }
+};
+
+/** Pure-Lite open-addressing hash map (`Int -> V`) over `RawPtr` with refcounted CoW `Copy`/`Drop`. */
+pub PureIntMap := record<V: Type> {
+    rcPtr: RawPtr<Int>;
+    keys: RawPtr<Int>;
+    vals: RawPtr<V>;
+    states: RawPtr<Byte>;
+    len: Int;
+    used: Int;
+    cap: Int;
+};
+
+/** Creates an empty `PureIntMap<V>` with zero heap allocation. */
+pub PureIntMap<V>.create := fn(): Self {
+    PureIntMap<V> {
+        rcPtr = mem.ptrNull<Int>(),
+        keys = mem.ptrNull<Int>(),
+        vals = mem.ptrNull<V>(),
+        states = mem.ptrNull<Byte>(),
+        len = 0,
+        used = 0,
+        cap = 0
+    }
+};
+
+/** Returns live entry count. */
+pub PureIntMap<V>.size := fn(m: Self): Int { m.len };
+
+/** True when `m` contains no entries. */
+pub PureIntMap<V>.isEmpty := fn(m: Self): Bool { m.len == 0 };
+
+/** Rehashes or detaches `m` into a uniquely owned table with `newCap` buckets (power of two). */
+pub PureIntMap<V>.rehash := fn(m: mut Self, newCap: Int): Unit {
+    oldCap := m.cap;
+    oldRc := m.rcPtr;
+    oldKeys := m.keys;
+    oldVals := m.vals;
+    oldStates := m.states;
+
+    rc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(rc, 1);
+    nk := alloc.allocTyped<Int>(newCap);
+    nv := alloc.allocTyped<V>(newCap);
+    ns := alloc.callocBytes(newCap, 1);
+
+    var newLen := 0;
+    if oldCap > 0 {
+        var i := 0;
+        loop i < oldCap {
+            st := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(oldStates, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i))));
+            if st == 1 {
+                k := mem.ptrLoad<Int>(mem.ptrAdd<Int>(oldKeys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
+                v := mem.ptrLoad<V>(mem.ptrAdd<V>(oldVals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
+                var idx := hashIntKey(k) % newCap;
+                loop cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(ns, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))) == 1 {
+                    idx = (idx + 1) % newCap;
+                }
+                mem.ptrStore<Int>(mem.ptrAdd<Int>(nk, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), k);
+                mem.ptrStore<V>(mem.ptrAdd<V>(nv, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), v);
+                mem.ptrStore<Byte>(mem.ptrAdd<Byte>(ns, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), cast<Byte>(1));
+                newLen += 1;
+            }
+            i += 1;
+        }
+        nextRc := mem.ptrLoad<Int>(oldRc) - 1;
+        if nextRc <= 0 {
+            alloc.freeTyped<Int>(oldKeys);
+            alloc.freeTyped<V>(oldVals);
+            alloc.freeBytes(oldStates);
+            alloc.freeTyped<Int>(oldRc);
+        } else {
+            mem.ptrStore<Int>(oldRc, nextRc);
+        }
+    }
+    m.rcPtr = rc;
+    m.keys = nk;
+    m.vals = nv;
+    m.states = ns;
+    m.len = newLen;
+    m.used = newLen;
+    m.cap = newCap;
+};
+
+/** Inserts or updates `key -> val` (CoW-detaching if shared, growing at > 70% load). */
+pub PureIntMap<V>.set := fn(m: mut Self, key: Int, val: V): Unit {
+    if m.cap == 0 {
+        mut m.rehash(8);
+    } else if mem.ptrLoad<Int>(m.rcPtr) > 1 {
+        mut m.rehash(m.cap);
+    } else if (m.used + 1) * 10 >= m.cap * 7 {
+        mut m.rehash(m.cap * 2);
+    }
+    var idx := hashIntKey(key) % m.cap;
+    var firstTomb := -1;
+    var probes := 0;
+    loop probes < m.cap {
+        st := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))));
+        if st == 0 {
+            dst := if firstTomb >= 0 { firstTomb } else { idx };
+            mem.ptrStore<Int>(mem.ptrAdd<Int>(m.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(dst)), key);
+            mem.ptrStore<V>(mem.ptrAdd<V>(m.vals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(dst)), val);
+            mem.ptrStore<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(dst)), cast<Byte>(1));
+            m.len += 1;
+            if firstTomb < 0 { m.used += 1; }
+            return;
+        }
+        if st == 1 {
+            k := mem.ptrLoad<Int>(mem.ptrAdd<Int>(m.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)));
+            if k == key {
+                mem.ptrStore<V>(mem.ptrAdd<V>(m.vals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), val);
+                return;
+            }
+        } else if firstTomb < 0 {
+            firstTomb = idx;
+        }
+        idx = (idx + 1) % m.cap;
+        probes += 1;
+    }
+};
+
+/** Returns true when `key` is present in `m`. */
+pub PureIntMap<V>.has := fn(m: Self, key: Int): Bool {
+    if m.cap == 0 { return false; }
+    var idx := hashIntKey(key) % m.cap;
+    var probes := 0;
+    loop probes < m.cap {
+        st := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))));
+        if st == 0 { return false; }
+        if st == 1 and mem.ptrLoad<Int>(mem.ptrAdd<Int>(m.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))) == key {
+            return true;
+        }
+        idx = (idx + 1) % m.cap;
+        probes += 1;
+    }
+    false
+};
+
+/** Returns the value for `key`, or `fallback` when absent. */
+pub PureIntMap<V>.getOr := fn(m: Self, key: Int, fallback: V): V {
+    if m.cap == 0 { return fallback; }
+    var idx := hashIntKey(key) % m.cap;
+    var probes := 0;
+    loop probes < m.cap {
+        st := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))));
+        if st == 0 { return fallback; }
+        if st == 1 and mem.ptrLoad<Int>(mem.ptrAdd<Int>(m.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))) == key {
+            return mem.ptrLoad<V>(mem.ptrAdd<V>(m.vals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)));
+        }
+        idx = (idx + 1) % m.cap;
+        probes += 1;
+    }
+    fallback
+};
+
+/** Removes `key` from `m`, returning true if it was present. */
+pub PureIntMap<V>.remove := fn(m: mut Self, key: Int): Bool {
+    if m.cap == 0 { return false; }
+    if mem.ptrLoad<Int>(m.rcPtr) > 1 {
+        mut m.rehash(m.cap);
+    }
+    var idx := hashIntKey(key) % m.cap;
+    var probes := 0;
+    loop probes < m.cap {
+        st := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))));
+        if st == 0 { return false; }
+        if st == 1 and mem.ptrLoad<Int>(mem.ptrAdd<Int>(m.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))) == key {
+            mem.ptrStore<Byte>(mem.ptrAdd<Byte>(m.states, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), cast<Byte>(2));
+            m.len -= 1;
+            return true;
+        }
+        idx = (idx + 1) % m.cap;
+        probes += 1;
+    }
+    false
+};
+
+pub impl<V: Type> PureIntMap<V> as Copy {
+    copy := fn(self: Self): Self {
+        if self.cap > 0 {
+            cur := mem.ptrLoad<Int>(self.rcPtr);
+            mem.ptrStore<Int>(self.rcPtr, cur + 1);
+        }
+        self
+    };
+};
+
+pub impl<V: Type> PureIntMap<V> as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.cap > 0 {
+            next := mem.ptrLoad<Int>(self.rcPtr) - 1;
+            if next <= 0 {
+                alloc.freeTyped<Int>(self.keys);
+                alloc.freeTyped<V>(self.vals);
+                alloc.freeBytes(self.states);
+                alloc.freeTyped<Int>(self.rcPtr);
+            } else {
+                mem.ptrStore<Int>(self.rcPtr, next);
+            }
+            self.rcPtr = mem.ptrNull<Int>();
+            self.keys = mem.ptrNull<Int>();
+            self.vals = mem.ptrNull<V>();
+            self.states = mem.ptrNull<Byte>();
+            self.len = 0;
+            self.used = 0;
+            self.cap = 0;
+        }
+    };
+};
+
+/** Pure-Lite open-addressing integer hash set backed by `PureIntMap<Byte>`. */
+pub PureIntSet := record {
+    inner: PureIntMap<Byte>;
+};
+
+/** Creates an empty `PureIntSet`. */
+pub PureIntSet.create := fn(): PureIntSet {
+    PureIntSet { inner = PureIntMap<Byte>.create() }
+};
+
+/** Returns number of elements in `s`. */
+pub PureIntSet.size := fn(s: Self): Int { s.inner.size() };
+
+/** True when `v` is in `s`. */
+pub PureIntSet.has := fn(s: Self, v: Int): Bool { s.inner.has(v) };
+
+/** Adds `v` to `s`. */
+pub PureIntSet.add := fn(s: mut Self, v: Int): Unit {
+    mut s.inner.set(v, cast<Byte>(1));
+};
+
+/** Removes `v` from `s`, returning true if present. */
+pub PureIntSet.remove := fn(s: mut Self, v: Int): Bool {
+    mut s.inner.remove(v)
+};

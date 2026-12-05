@@ -23,21 +23,27 @@ pub TargetProfile := record {
     pub ptrBits: Int;
     pub wordBits: Int;
     pub simdBits: Int;
+    pub freestanding: Bool = false;
 };
 
 /** Standard freestanding wasm32 profile (32-bit pointers, 64-bit scalar word, 128-bit simd128). */
 pub wasm32Profile := fn(): TargetProfile {
-    TargetProfile { os = "wasm", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128 }
+    TargetProfile { os = "wasm", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128, freestanding = true }
 };
 
 /** Standard WASI preview 1 profile (32-bit pointers, 64-bit scalar word, 128-bit simd128). */
 pub wasiProfile := fn(): TargetProfile {
-    TargetProfile { os = "wasi", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128 }
+    TargetProfile { os = "wasi", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128, freestanding = true }
 };
 
-/** Standard 64-bit native desktop/server profile. */
+/** Standard 64-bit native desktop/server hosted profile (`TARGET_FREESTANDING == false`). */
 pub native64Profile := fn(): TargetProfile {
-    TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, wordBits = 64, simdBits = 128 }
+    TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = false }
+};
+
+/** Standard 64-bit native freestanding profile (`--freestanding` / `-DLITE_FREESTANDING`). */
+pub native64FreestandingProfile := fn(): TargetProfile {
+    TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = true }
 };
 
 /** One deferred or `Drop` cleanup action on the lexical scope stack. */
@@ -842,6 +848,8 @@ pub resolveStaticMethodInMod := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath:
             tCand := ownerM + "#" + mod.types[rt].name + "." + methodNm;
             if ctx.modFnNameMap.has(tCand) { return ctx.modFnNameMap[tCand]; }
         }
+        implCand := mod.types[rt].name + "." + methodNm;
+        if ctx.implMethodByTargetMethod.has(implCand) { return ctx.implMethodByTargetMethod[implCand]; }
     }
     ""
 };
@@ -3090,7 +3098,7 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
         return srcExprId;
     }
     srcK := mod.exprs[srcExprId].kind;
-    isPlace := srcK == .LocalGet or srcK == .GlobalGet or srcK == .FieldGet or srcK == .IndexGet;
+    isPlace := (srcK == .LocalGet and not mod.exprs[srcExprId].strVal.startsWith("$")) or srcK == .GlobalGet or srcK == .FieldGet or srcK == .IndexGet;
     tTd := mod.types[targetTy];
     if isPlace and tTd.name =!= "" and ctx.copyTypes.has(tTd.name) {
         copyFn := tTd.name + "$Copy.copy";

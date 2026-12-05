@@ -1772,15 +1772,35 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         a1 := m.childIds[e.argStart + 1];
                         self(ctx, m, mut st, mut code, a1);
                         if primaryValType(m, a1) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); } /* 0xA7 i32.wrap_i64 */
+                        var elSz := 1;
+                        if e.typeId >= 0 and e.typeId < m.types.length() {
+                            elTy := m.types[e.typeId].elemTypeId;
+                            if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                        }
+                        if elSz > 1 {
+                            emitI32Const(mut code, elSz);
+                            emitOp(mut code, .I32Mul);
+                        }
                         emitOp(mut code, .I32Add); /* i32.add */
                         return;
                     }
                 }
                 .PtrDiff {
                     if e.argCount >= 2 {
-                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        a0Id := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0Id);
                         self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
                         emitOp(mut code, .I32Sub); /* i32.sub */
+                        var elSz := 1;
+                        a0Ty := if a0Id >= 0 and a0Id < m.exprs.length() { m.exprs[a0Id].typeId } else { -1 };
+                        if a0Ty >= 0 and a0Ty < m.types.length() {
+                            elTy := m.types[a0Ty].elemTypeId;
+                            if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                        }
+                        if elSz > 1 {
+                            emitI32Const(mut code, elSz);
+                            emitOp(mut code, .I32DivS);
+                        }
                         emitOp(mut code, .I64ExtendI32S); /* 0xAC i64.extend_i32_s */
                         return;
                     }
@@ -3096,19 +3116,28 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 if s.exprId >= 0 {
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
                     srcExprL := m.exprs[s.exprId];
-                    if srcExprL.typeId >= 0 and srcExprL.typeId < m.types.length() and m.types[srcExprL.typeId].isOverlap and (srcExprL.kind == .LocalGet or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet) and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
-                        /* Deep-copy `#overlap` record on value copy so mutations never alias the source */
-                        ovSz := if m.types[srcExprL.typeId].byteSize > 0 { m.types[srcExprL.typeId].byteSize } else { 8 };
-                        tSrcOv := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
-                        tDstOv := st.slots[st.slotIdxByName["$__ptr_tmp"]];
-                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tSrcOv.baseLocalId);
-                        emitI32Const(mut code, ovSz);
-                        emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
-                        emitOp(mut code, .LocalTee); pushU32Leb(mut code, tDstOv.baseLocalId);
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tSrcOv.baseLocalId);
-                        emitI32Const(mut code, ovSz);
-                        emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0);
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tDstOv.baseLocalId);
+                    if srcExprL.typeId >= 0 and srcExprL.typeId < m.types.length() and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
+                        srcTdL := m.types[srcExprL.typeId];
+                        isCopySrc := srcExprL.kind == .LocalGet or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy"));
+                        needRecValCopy := isCopySrc and srcTdL.kind == .Record and srcTdL.byteSize > 0 and not srcTdL.name.startsWith("$CoroFrame_") and not srcTdL.name.startsWith("$Dyn_") and not srcTdL.name.startsWith("$Closure_") and not srcTdL.name.startsWith("Slice$") and (srcTdL.isOverlap or srcTdL.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        if needRecValCopy {
+                            /* Value-copy record struct bytes so mutations on the copy never alias the source */
+                            ovSz := srcTdL.byteSize;
+                            tSrcOv := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                            tDstOv := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            emitOp(mut code, .LocalTee); pushU32Leb(mut code, tSrcOv.baseLocalId);
+                            emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte());
+                            emitI32Const(mut code, ovSz);
+                            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
+                            emitOp(mut code, .LocalTee); pushU32Leb(mut code, tDstOv.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tSrcOv.baseLocalId);
+                            emitI32Const(mut code, ovSz);
+                            emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tDstOv.baseLocalId);
+                            emitOp(mut code, .Else);
+                            emitI32Const(mut code, 0);
+                            emitOp(mut code, .End);
+                        }
                     }
                     srcVts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
                     if st.slotIdxByName.has(s.strVal) {
@@ -3873,14 +3902,26 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     pushSection(mut out, 10, secCode);
 
     /* Section 11: Data */
-    if ctx.dataBytes.length() > 0 {
+    {
         mut secData: List<Int> = [];
-        pushU32Leb(mut secData, 1);
-        mut secData.pushBack(0); /* active mem 0 */
-        emitI32Const(mut secData, ctx.staticBase);
+        segCount := if ctx.dataBytes.length() > 0 { 2 } else { 1 };
+        pushU32Leb(mut secData, segCount);
+        /* Segment 0: 4-byte little-endian initial HeapPtr at RT_HEAP_BASE for rt_arena_reset/used */
+        mut secData.pushBack(0);
+        emitI32Const(mut secData, wasmRt.RT_HEAP_BASE);
         emitOp(mut secData, .End);
-        pushU32Leb(mut secData, ctx.dataBytes.length());
-        appendBytes(mut secData, ctx.dataBytes);
+        pushU32Leb(mut secData, 4);
+        mut secData.pushBack(ctx.stackTop % 256);
+        mut secData.pushBack((ctx.stackTop / 256) % 256);
+        mut secData.pushBack((ctx.stackTop / 65536) % 256);
+        mut secData.pushBack((ctx.stackTop / 16777216) % 256);
+        if ctx.dataBytes.length() > 0 {
+            mut secData.pushBack(0); /* active mem 0 */
+            emitI32Const(mut secData, ctx.staticBase);
+            emitOp(mut secData, .End);
+            pushU32Leb(mut secData, ctx.dataBytes.length());
+            appendBytes(mut secData, ctx.dataBytes);
+        }
         pushSection(mut out, 11, secData);
     }
 

@@ -12,7 +12,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 usageExit := fn(): Unit {
-    io.errorLine("Usage: ./bin/lite run [--target c] [-O0|-O1|-O2|-O3] [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
+    io.errorLine("Usage: ./bin/lite run [--target c|lvm] [--freestanding] [-O0|-O1|-O2|-O3] [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
     io.exit(2);
 };
 
@@ -39,6 +39,7 @@ run := fn(rawArgs: List<String>): Unit {
     mut compileOpts: List<String> = [];
     var targetRaw := "c";
     var targetSet := false;
+    var freestanding := false;
     var sanitize := false;
     var debugPreset := false;
     var explicitDebugSet := false;
@@ -97,6 +98,9 @@ run := fn(rawArgs: List<String>): Unit {
             mut compileOpts.pushBack(mut args.popFront());
         } else if arg == "--sanitize" {
             sanitize = true;
+            mut compileOpts.pushBack(arg);
+        } else if arg == "--freestanding" {
+            freestanding = true;
             mut compileOpts.pushBack(arg);
         } else if arg == "-fdebug-info" {
             explicitDebugSet = true;
@@ -176,7 +180,8 @@ run := fn(rawArgs: List<String>): Unit {
         =explicitDebugSet,
         =explicitDebugVal,
         play = playOpts,
-        scriptArgs = args
+        scriptArgs = args,
+        freestanding = freestanding
     };
     res := runner.runScript(opts);
     if res.error =!= "" { io.errorLine(res.error); }

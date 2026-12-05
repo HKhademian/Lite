@@ -271,11 +271,40 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     mut op := makeOp(.PushInt); op.intArg = 0;
                     mut ops.pushBack(op);
                 }
-                .PtrAdd or .PtrDiff {
+                .PtrAdd {
                     if e.argCount >= 2 {
                         self(m, fCtx, mut ops, m.childIds[e.argStart]);
                         self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
-                        mut ops.pushBack(makeOp(if e.intrinsicOp == .PtrAdd { .Add } else { .Sub }));
+                        var elSz := 1;
+                        if e.typeId >= 0 and e.typeId < m.types.length() {
+                            elTy := m.types[e.typeId].elemTypeId;
+                            if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                        }
+                        if elSz > 1 {
+                            mut szOp := makeOp(.PushInt); szOp.intArg = elSz;
+                            mut ops.pushBack(szOp);
+                            mut ops.pushBack(makeOp(.Mul));
+                        }
+                        mut ops.pushBack(makeOp(.Add));
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
+                .PtrDiff {
+                    if e.argCount >= 2 {
+                        a0Id := m.childIds[e.argStart];
+                        self(m, fCtx, mut ops, a0Id);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        mut ops.pushBack(makeOp(.Sub));
+                        var elSz := 1;
+                        a0Ty := if a0Id >= 0 and a0Id < m.exprs.length() { m.exprs[a0Id].typeId } else { -1 };
+                        if a0Ty >= 0 and a0Ty < m.types.length() {
+                            elTy := m.types[a0Ty].elemTypeId;
+                            if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                        }
+                        if elSz > 1 {
+                            mut szOp := makeOp(.PushInt); szOp.intArg = elSz;
+                            mut ops.pushBack(szOp);
+                            mut ops.pushBack(makeOp(.Div));
+                        }
                     } else { mut ops.pushBack(makeOp(.PushInt)); }
                 }
                 .PtrCast or .AddrOf or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .BitCast {
@@ -634,10 +663,15 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 if s.exprId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.exprId);
                     srcEL := m.exprs[s.exprId];
-                    if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() and m.types[srcEL.typeId].isOverlap and (srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet) {
-                        mut mcOp := makeOp(.MemClone);
-                        mcOp.intArg = if m.types[srcEL.typeId].byteSize > 0 { m.types[srcEL.typeId].byteSize } else { 8 };
-                        mut ops.pushBack(mcOp);
+                    if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() {
+                        srcTdV := m.types[srcEL.typeId];
+                        isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet or (srcEL.kind == .DirectCall and srcEL.strVal.endsWith("$Copy.copy"));
+                        needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        if needValCopyV {
+                            mut mcOp := makeOp(.MemClone);
+                            mcOp.intArg = if srcTdV.byteSize > 0 { srcTdV.byteSize } else { 8 };
+                            mut ops.pushBack(mcOp);
+                        }
                     }
                     if s.kind == .LocalSet and not fCtx.localSlotByName.has(s.strVal) and fCtx.globalIdxByName.has(s.strVal) {
                         mut op := makeOp(.StoreGlobal);

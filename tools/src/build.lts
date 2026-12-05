@@ -12,7 +12,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 usageText := fn(): String {
-    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
+    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
 
 usageExit := fn(): Unit {
@@ -37,6 +37,7 @@ run := fn(rawArgs: List<String>): Unit {
     var hasOpt := false;
     var platformRaw := "native";
     var platformSet := false;
+    var freestanding := false;
     var scriptPath := "";
 
     loop args.length() > 0 {
@@ -79,6 +80,8 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--sanitize" {
             sanitize = true;
             mut compileOpts.pushBack(arg);
+        } else if arg == "--freestanding" {
+            freestanding = true;
         } else if arg == "--keep-c" {
             keepC = true;
         } else if arg == "--keep-ts" {
@@ -175,7 +178,8 @@ run := fn(rawArgs: List<String>): Unit {
         =explicitDebugSet,
         =explicitDebugVal,
         =keepC,
-        =keepTs
+        =keepTs,
+        =freestanding
     };
     res := builder.buildScript(opts);
     if res.error =!= "" { io.errorLine(res.error); }

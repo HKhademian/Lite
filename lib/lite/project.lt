@@ -185,6 +185,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
         cfg.target.platform = ser.docFieldStringOr(doc, tId, "platform", cfg.target.platform);
         cfg.target.optLevel = ser.docFieldStringOr(doc, tId, "optLevel", cfg.target.optLevel);
         cfg.target.outDir = ser.docFieldStringOr(doc, tId, "outDir", cfg.target.outDir);
+        cfg.target.runtime = ser.docFieldStringOr(doc, tId, "runtime", cfg.target.runtime);
     }
 
     pId := ser.docField(doc, objId, "profiles");

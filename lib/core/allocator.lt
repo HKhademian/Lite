@@ -1,6 +1,8 @@
-/* Explicit byte-buffer allocator contract (`Allocator`). */
+/* Explicit byte-buffer allocator contract (`Allocator`) and runtime allocator controls. */
 
+alloc := import "internal/alloc";
 { Unit } := import "type/unit";
+{ Bool } := import "type/bool";
 { Int } := import "type/int";
 { Byte } := import "type/uint";
 { List } := import "type/list";
@@ -9,4 +11,19 @@
 pub Allocator := interface {
     alloc: fn(self: mut Self, bytes: Int): List<Byte>;
     reset: fn(self: mut Self): Unit;
+};
+
+/** True when compiled for the freestanding runtime (`--freestanding` or `wasm32`/`wasi`). */
+pub isFreestandingRuntime := fn(): Bool {
+    alloc.isFreestanding()
+};
+
+/** Resets the freestanding runtime arena to 0 live bytes (O(1) frame reset for embedded hosts). */
+pub arenaReset := fn(): Unit {
+    alloc.arenaReset();
+};
+
+/** Returns currently used bytes in the active runtime arena/heap tracker. */
+pub arenaUsedBytes := fn(): Int {
+    alloc.arenaUsedBytes()
 };

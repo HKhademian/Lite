@@ -39,6 +39,7 @@ pub RunOptions := record {
     pub explicitDebugVal: Bool;
     pub play: PlayOptions;
     pub scriptArgs: List<String>;
+    pub freestanding: Bool = false;
 };
 
 /** Structured result of `runScript` (zero side-effect process exit). */
@@ -531,6 +532,10 @@ pub runScript := fn(opts: RunOptions): RunResult {
     cRead := fs.readText(cArtifact);
     binPath := path.join(tempDir.path, baseNoExt);
     mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath];
+    if opts.freestanding {
+        mut ccArgs.pushBack("-ffreestanding");
+        mut ccArgs.pushBack("-DLITE_FREESTANDING");
+    }
     if opts.sanitize {
         mut ccArgs.pushBack("-fsanitize=address,undefined");
         mut ccArgs.pushBack("-DLITE_ALLOC_SYSTEM");

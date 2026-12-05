@@ -134,6 +134,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     var explicitEmit := false;
     var binaryFlag := false;
     var libraryFlag := false;
+    var freestandingFlag := false;
     var rootDir := "";
     var projectDir := "";
     var stdlibDir := "";
@@ -167,6 +168,8 @@ pub run := fn(rawArgs: List<String>): Unit {
             binaryFlag = true;
         } else if arg == "--library" {
             libraryFlag = true;
+        } else if arg == "--freestanding" {
+            freestandingFlag = true;
         } else if arg == "--format" {
             formatFlag = true;
         } else if arg == "--dump-tokens" {
@@ -491,7 +494,13 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else {
         emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg
     };
-    prof := if useWasmProf { lower.wasm32Profile() } else { lower.native64Profile() };
+    prof := if useWasmProf {
+        lower.wasm32Profile()
+    } else if freestandingFlag {
+        lower.native64FreestandingProfile()
+    } else {
+        lower.native64Profile()
+    };
     runOpt := not dumpLmirPreFlag;
     lm := lower.lowerProject(mut sess, target, prof, runOpt);
     if not lm.ok {

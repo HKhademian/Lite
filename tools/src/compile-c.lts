@@ -55,7 +55,7 @@ run := fn(rawArgs: List<String>): Unit {
             mut forwardArgs.pushBack(mut args.popFront());
         } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") {
             mut forwardArgs.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWith("--opt=") or arg.startsWith("-f") {
+        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg == "--freestanding" or arg.startsWith("--opt=") or arg.startsWith("-f") {
             mut forwardArgs.pushBack(arg);
         } else if arg == "--opt" {
             if args.length() == 0 or args[0] == "--" {

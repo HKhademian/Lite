@@ -1178,6 +1178,33 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     }
     if extNm == "str_last_text" { return valString(vm.lastStrText); }
     if extNm == "str_last_err" { return valString(vm.lastStrErr); }
+    if extNm == "rt_alloc_bytes" and args.length() >= 1 {
+        return valInt(lvmMemAlloc(mut vm, args[0].intVal));
+    }
+    if extNm == "rt_calloc_bytes" and args.length() >= 2 {
+        return valInt(lvmMemAlloc(mut vm, args[0].intVal * args[1].intVal));
+    }
+    if extNm == "rt_realloc_bytes" and args.length() >= 3 {
+        oldPtr := args[0].intVal;
+        oldN := args[1].intVal;
+        newN := args[2].intVal;
+        if newN <= 0 { return valInt(0); }
+        newPtr := lvmMemAlloc(mut vm, newN);
+        if oldPtr > 0 and oldN > 0 {
+            cpN := if oldN < newN { oldN } else { newN };
+            lvmMemCopyBytes(mut vm, newPtr, oldPtr, cpN);
+        }
+        return valInt(newPtr);
+    }
+    if extNm == "rt_free_bytes" { return valUnit(); }
+    if extNm == "rt_arena_reset" {
+        vm.memTop = if vm.persistentMemMark >= 64 { vm.persistentMemMark } else { 64 };
+        return valUnit();
+    }
+    if extNm == "rt_arena_used_bytes" {
+        used := vm.memTop - 64;
+        return valInt(if used > 0 { used } else { 0 });
+    }
     if extNm.startsWith("map_") {
         if extNm.endsWith("_new") { return lvmListNew(mut vm); }
         id := if args.length() >= 1 { args[0].objId } else { -1 };
@@ -2010,12 +2037,28 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .MemClone {
             srcV := popStack(mut vm);
-            sz := if op.intArg > 0 { op.intArg } else { 8 };
-            dstAddr := lvmMemAlloc(mut vm, sz);
-            if not vm.halted and srcV.intVal > 0 {
-                lvmMemCopyBytes(mut vm, dstAddr, srcV.intVal, sz);
+            if srcV.kind == .Record and srcV.objId >= 0 and srcV.objId < vm.heapStarts.length() {
+                cnt := vm.heapCounts[srcV.objId];
+                st := vm.heapStarts[srcV.objId];
+                newObjId := vm.heapStarts.length();
+                newStart := vm.heapFields.length();
+                var ci := 0;
+                loop ci < cnt {
+                    mut vm.heapFields.pushBack(vm.heapFields[st + ci]);
+                    ci += 1;
+                }
+                mut vm.heapStarts.pushBack(newStart);
+                mut vm.heapCounts.pushBack(cnt);
+                mut vm.heapCaps.pushBack(cnt);
+                mut vm.stack.pushBack(LvmVal { kind = .Record, intVal = srcV.intVal, floatVal = 0.0, boolVal = false, strVal = srcV.strVal, objId = newObjId });
+            } else {
+                sz := if op.intArg > 0 { op.intArg } else { 8 };
+                dstAddr := lvmMemAlloc(mut vm, sz);
+                if not vm.halted and srcV.intVal > 0 {
+                    lvmMemCopyBytes(mut vm, dstAddr, srcV.intVal, sz);
+                }
+                mut vm.stack.pushBack(valInt(dstAddr));
             }
-            mut vm.stack.pushBack(valInt(dstAddr));
             vm.pc += 1;
         }
         .Return {

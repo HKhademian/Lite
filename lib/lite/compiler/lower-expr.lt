@@ -2920,6 +2920,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 le.strVal = ctx.target.arch;
                 return lmir.pushExpr(mut mod, le);
             }
+            if e.text == "TARGET_FREESTANDING" {
+                mut le := lmir.makeExpr(.BoolConst, 1);
+                le.strVal = "TARGET_FREESTANDING";
+                le.boolVal = ctx.target.freestanding;
+                return lmir.pushExpr(mut mod, le);
+            }
             lookupNm := lowerTypes.resolveLocalName(ctx, e.text);
             locRes := lowerTypes.findLowerLocal(ctx, lookupNm);
             if locRes.found {
@@ -3490,7 +3496,11 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
                 qModL := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
-                tId := lowerTypes.resolveTypeInMod(ctx, mod, qModL, lhsNode.text);
+                tId := if lhsNode.kind == .Name and ctx.curTypeParamMap.has(lhsNode.text) {
+                    ctx.curTypeParamMap[lhsNode.text]
+                } else {
+                    lowerTypes.resolveTypeInMod(ctx, mod, qModL, lhsNode.text)
+                };
                 if tId >= 0 {
                     td := mod.types[tId];
                     val := if e.text == "bitSize" { td.bitSize } else if e.text == "byteSize" { td.byteSize } else { td.byteAlign };
@@ -3508,7 +3518,11 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             if (e.text == "MAX" or e.text == "MIN") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
                 qModM := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
-                var tIdM := lowerTypes.resolveTypeInMod(ctx, mod, qModM, lhsNode.text);
+                var tIdM := if lhsNode.kind == .Name and ctx.curTypeParamMap.has(lhsNode.text) {
+                    ctx.curTypeParamMap[lhsNode.text]
+                } else {
+                    lowerTypes.resolveTypeInMod(ctx, mod, qModM, lhsNode.text)
+                };
                 if tIdM < 0 or tIdM >= mod.types.length() or (mod.types[tIdM].kind =!= .UnsignedBits and mod.types[tIdM].kind =!= .SignedBits and tIdM =!= 2) {
                     bn := lhsNode.text;
                     if bn == "UnsignedInt4" or bn == "Nibble" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 4); }
@@ -3588,6 +3602,10 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 }
                 if e.text == "TARGET_ARCH" {
                     mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch;
+                    return lmir.pushExpr(mut mod, lc);
+                }
+                if e.text == "TARGET_FREESTANDING" {
+                    mut lc := lmir.makeExpr(.BoolConst, 1); lc.strVal = "TARGET_FREESTANDING"; lc.boolVal = ctx.target.freestanding;
                     return lmir.pushExpr(mut mod, lc);
                 }
                 constK := chainMod + "#" + e.text;

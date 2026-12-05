@@ -2,14 +2,15 @@
 
 LiteScript's runtime stack is engineered to run identically from full desktop CLI tools down to freestanding C11/WebAssembly sandboxes and Lua-like game-companion hosts — with zero `libc`/`libm` dependencies in core execution.
 
-## 1. Freestanding Runtime Architecture (`emit-c.lt`, `emit-wasm.lt`)
+## 1. Dual-Mode Hosted vs. Freestanding Runtime (`emit-c.lt`, `emit-wasm.lt`, `core/runtime`)
 
-Core Lite programs compiled to C11 (`-std=c11 -Wall -Wextra -Werror`) or Direct `.wasm` depend only on freestanding compiler headers (`<stdint.h>`, `<stdbool.h>`, `<stddef.h>`):
+Lite compiles to **hosted native C11 by default** and supports an explicit **freestanding mode** (`--freestanding`, `runtime = "freestanding"` in `lite.lt`/`lite.json`, or `-ffreestanding -DLITE_FREESTANDING`; always active on `wasm32`/`wasi`). Programs can inspect the active mode at compile time via `TARGET_FREESTANDING` (`core/runtime.isFreestanding()`):
 
-- **16-byte immutable SSO `lt_str`:** Strings `<= 14 B` live inline in registers with zero heap allocation; longer literals (`> 14 B`) deduplicate into a static read-only `lt_slit_N` `.rodata` pool; UTF-8 code-point slicing uses SWAR ASCII fast paths plus a 256-slot cursor cache.
-- **Compact CoW containers:** 16-byte `List<T>` (plus `#packed List<Bool>` bit-packed 1-bit storage and compact `Int32`/`Float32` lists) and 24-byte open-addressed `Map<K, V>` / `Set<T>` with deterministic scope-exit `Drop` cleanup.
+- **Default Hosted Mode (`!LITE_FREESTANDING`):** Delegates memory primitives to compiler builtins / hardware-tuned platform paths and routes `lt_alloc`/`lt_calloc`/`lt_realloc`/`lt_free` directly to system `malloc`/`calloc`/`realloc`/`free` for native C-FFI, ASan/UBSan, Valgrind, and allocator compatibility.
+- **Explicit Freestanding Mode (`--freestanding` / `-ffreestanding -DLITE_FREESTANDING` / `wasm32`):** Includes **zero `libc`/`libm` headers** (only ISO C11 compiler headers `<stddef.h>`, `<stdint.h>`, `<stdbool.h>`, `<stdalign.h>`, `<limits.h>`, `<float.h>`), runs 64-bit word-fast memory loops and a deterministic segregated free-list + resettable arena (`lite_arena_reset()` / `core/runtime.arenaReset()`), supports custom host edge hooks (`-DLT_CUSTOM_HOST_HOOKS`), and supports zero-mutable-global library builds via `-DLITE_MULTI_INSTANCE`.
+- **16-byte immutable SSO `String` + Pure-Lite `SsoString`:** Strings `<= 14 B` live inline in 16 bytes with zero heap allocation; longer literals (`> 14 B`) deduplicate into `.rodata`; UTF-8 code-point slicing uses 64-bit SWAR ASCII fast paths plus a **256-slot 4-way cursor cache** on both C11 and Direct `.wasm`, and UTF-8/UTF-16 codecs (`String.fromUtf8Strict`, `String.fromUtf8Lossy`, `String.fromUtf16Strict`) run in pure Lite across all backends with zero JS codec imports.
+- **Pure-Lite containers & compact CoW storage:** [`lib/internal/pure-containers.lt`](lite://repo/lib/internal/pure-containers.lt) and [`lib/core/runtime.lt`](lite://repo/lib/core/runtime.lt) provide pure-Lite `PureSlice`, `PureList`, `PureRc`, `PureSoA2`, `PureIntMap`, and `PureIntSet` directly over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` alongside compact CoW built-in containers.
 - **Freestanding math & formatting (`lt_math_*`):** IEEE-754 `lt_math_fabs`, `lt_math_floor`, `lt_math_ceil`, `lt_math_round`, `lt_math_fmod`, `lt_math_frexp`, `lt_math_ldexp`, `lt_math_fma`, `lt_math_sqrt`, `lt_math_exp`, `lt_math_log`, `lt_math_pow`, `lt_math_sin`, `lt_math_cos`, and `lt_math_tan` eliminate `-lm` entirely.
-- **Static-arena freestanding mode (`-ffreestanding -D_LITE_FREESTANDING`):** Compiles cleanly with zero `<stdlib.h>`/`<stdio.h>`/`malloc` calls by routing allocations into a deterministic static bump arena.
 
 ## 2. Zero-Compiler-Dependency LiteVM Split (`lib/lite/vm/`)
 

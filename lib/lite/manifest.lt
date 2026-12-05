@@ -44,6 +44,7 @@ pub TargetConfig := record {
     pub platform: String;
     pub optLevel: String;
     pub outDir: String;
+    pub runtime: String = "hosted";
 };
 
 /** Named build profile (e.g. `debug`, `release`, `size`). */
@@ -128,7 +129,7 @@ pub stdlibDefault := fn(): StdlibConfig { StdlibConfig { mode = .Default, path =
 pub stdlibPath := fn(p: String): StdlibConfig { StdlibConfig { mode = .Path, path = p } };
 
 pub defaultTargetConfig := fn(): TargetConfig {
-    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist" }
+    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist", runtime = "hosted" }
 };
 
 pub defaultTestConfig := fn(): TestConfig {
@@ -260,10 +261,11 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks.pushBack("stdlib");
     mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
 
-    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir"], [
+    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir", "runtime"], [
         ser.docPushString(mut doc, cfg.target.platform),
         ser.docPushString(mut doc, cfg.target.optLevel),
-        ser.docPushString(mut doc, cfg.target.outDir)
+        ser.docPushString(mut doc, cfg.target.outDir),
+        ser.docPushString(mut doc, if cfg.target.runtime =!= "" { cfg.target.runtime } else { "hosted" })
     ]);
     mut ks.pushBack("target");
     mut vs.pushBack(tObj);

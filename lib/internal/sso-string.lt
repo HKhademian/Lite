@@ -1,0 +1,394 @@
+/* Pure-Lite 16-byte `record #overlap` SSO String, 64-bit SWAR UTF-8 scanner,
+   256-slot 4-way cursor cache, and pure-Lite UTF-8 / UTF-16 scalar codecs.
+   Backed solely by `RawPtr<Byte>`, `internal/mem`, and `internal/alloc` — zero
+   emitter-baked string codegen required. */
+
+{ RawPtr, IntegerBits } := import "./primitives";
+mem := import "./mem";
+alloc := import "./alloc";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
+{ Array } := import "type/array";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Maximum inline byte capacity inside the 16-byte SSO layout (14 payload bytes + NUL + tag). */
+pub SSO_MAX_INLINE := 14;
+
+/** External-storage marker bit (`0x80000000`) stored in `SsoExt.meta`. */
+pub SSO_EXT_FLAG: UnsignedInt32 := 2147483648;
+
+/** Sentinel unknown-codepoint-count mask (`0x7FFFFFFF`) stored in lower 31 bits of `SsoExt.meta`. */
+pub SSO_UNKNOWN_CP: UnsignedInt32 := 2147483647;
+
+/** Inline 16-byte arm: 14 UTF-8 payload bytes, NUL pad byte, and length/ext tag byte. */
+pub SsoInline := record {
+    pub buf: Array<Byte, 14>;
+    pub pad: Byte;
+    pub tag: Byte;
+};
+
+/** External heap/static pointer arm: pointer + 32-bit byteLen + 32-bit (extFlag | cpLen). */
+pub SsoExt := record {
+    pub ptr: RawPtr<Byte>;
+    pub byteLen: UnsignedInt32;
+    pub meta: UnsignedInt32;
+};
+
+/** Raw 2x64-bit SWAR view over the exact same 16 bytes for word-parallel ASCII/equality checks. */
+pub SsoWords := record {
+    pub w0: UnsignedInt64;
+    pub w1: UnsignedInt64;
+};
+
+/** 16-byte overlapped SSO representation (`SsoRepr.byteSize == 16` on both 64-bit and 32-bit targets). */
+pub SsoRepr := record #overlap {
+    pub sso: SsoInline;
+    pub ext: SsoExt;
+    pub raw: SsoWords;
+};
+
+/** Pure-Lite 16-byte SSO UTF-8 string value. */
+pub SsoString := record {
+    pub repr: SsoRepr;
+};
+
+/** Returns 64-bit SWAR high-bit mask (`0x8080808080808080`) without overflowing signed 64-bit literals. */
+swarAsciiMask := fn(): UnsignedInt64 {
+    lo: UnsignedInt64 = 2155905152; /* 0x80808080 */
+    lo.shiftLeft(32).bitOr(lo)
+};
+
+/** Returns true when every byte in 64-bit word `w` is ASCII (`< 0x80`). */
+pub swarWordIsAscii := fn(w: UnsignedInt64): Bool {
+    zero: UnsignedInt64 = 0;
+    w.bitAnd(swarAsciiMask()) == zero
+};
+
+/** Counts non-continuation UTF-8 leading bytes in 64-bit word `w` (up to 8 bytes). */
+pub swarCountLeadBytesWord := fn(w: UnsignedInt64): Int {
+    /* A byte `b` is a continuation byte iff `(b & 0xC0) == 0x80`, i.e. bit7 == 1 and bit6 == 0.
+       Count non-continuation bytes using pure word arithmetic. */
+    var acc := 0;
+    var cur := w;
+    var i := 0;
+    mC0: UnsignedInt64 = 192;
+    m80: UnsignedInt64 = 128;
+    loop i < 8 {
+        b := cur.bitAnd(mC0);
+        if b =!= m80 { acc += 1; }
+        cur = cur.shiftRight(8);
+        i += 1;
+    }
+    acc
+};
+
+/** Checks whether `n` bytes at `ptr` are pure ASCII using 8-byte SWAR word loads. */
+pub isAsciiBytes := fn(ptr: RawPtr<Byte>, n: Int): Bool {
+    var i := 0;
+    zero64: UnsignedInt64 = 0;
+    asciiMask := swarAsciiMask();
+    loop i + 8 <= n {
+        wp := mem.ptrCast<Byte, UnsignedInt64>(mem.ptrAdd<Byte>(ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
+        w := mem.ptrLoad<UnsignedInt64>(wp);
+        if w.bitAnd(asciiMask) =!= zero64 { return false; }
+        i += 8;
+    }
+    loop i < n {
+        b := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i))));
+        if b >= 128 { return false; }
+        i += 1;
+    }
+    true
+};
+
+/** Counts Unicode scalar code points in `n` UTF-8 bytes at `ptr` using 8-byte SWAR chunks. */
+pub countCodePointsSwar := fn(ptr: RawPtr<Byte>, n: Int): Int {
+    var i := 0;
+    var cps := 0;
+    zero64: UnsignedInt64 = 0;
+    asciiMask := swarAsciiMask();
+    loop i + 8 <= n {
+        wp := mem.ptrCast<Byte, UnsignedInt64>(mem.ptrAdd<Byte>(ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
+        w := mem.ptrLoad<UnsignedInt64>(wp);
+        if w.bitAnd(asciiMask) == zero64 {
+            cps += 8;
+        } else {
+            cps += swarCountLeadBytesWord(w);
+        }
+        i += 8;
+    }
+    loop i < n {
+        b := cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i))));
+        if b < 128 or b >= 192 { cps += 1; }
+        i += 1;
+    }
+    cps
+};
+
+/** Constructs an empty inline `SsoString` (`0` bytes, `0` heap allocations). */
+pub SsoString.empty := fn(): SsoString {
+    SsoString { repr = SsoRepr { raw = SsoWords { w0 = cast<UnsignedInt64>(0), w1 = cast<UnsignedInt64>(0) } } }
+};
+
+/** True when `s` is stored inline in the 14-byte SSO buffer. */
+pub SsoString.isInline := fn(s: Self): Bool {
+    cast<Int>(s.repr.sso.tag) < 128
+};
+
+/** Returns the UTF-8 byte length of `s` in O(1). */
+pub SsoString.byteLen := fn(s: Self): Int {
+    tag := cast<Int>(s.repr.sso.tag);
+    if tag < 128 { tag } else { cast<Int>(s.repr.ext.byteLen) }
+};
+
+/** Constructs an `SsoString` by copying `bytes` (inline when `<= 14` bytes, heap-allocated via `internal/alloc` when `> 14`). */
+pub SsoString.fromByteList := fn(bytes: List<Int>): SsoString {
+    n := bytes.length();
+    if n <= 0 { return SsoString.empty(); }
+    if n <= SSO_MAX_INLINE {
+        var mut buf: Array<Byte, 14> = [
+            cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0),
+            cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0)
+        ];
+        var i := 0;
+        loop i < n {
+            buf[i] = cast<Byte>(bytes[i] % 256);
+            i += 1;
+        }
+        return SsoString { repr = SsoRepr { sso = SsoInline { buf = buf, pad = cast<Byte>(0), tag = cast<Byte>(n) } } };
+    }
+    p := alloc.allocBytes(n + 1);
+    var i := 0;
+    loop i < n {
+        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i] % 256));
+        i += 1;
+    }
+    mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(n)), cast<Byte>(0));
+    cps := countCodePointsSwar(p, n);
+    metaVal := SSO_EXT_FLAG.bitOr(cast<UnsignedInt32>(cps));
+    var mut r := SsoRepr { ext = SsoExt { ptr = p, byteLen = cast<UnsignedInt32>(n), meta = metaVal } };
+    if mem.TARGET_PTR_BITS == 32 {
+        r.sso.tag = cast<Byte>(128);
+    }
+    SsoString { repr = r }
+};
+
+/** Returns byte `idx` (`0..byteLen-1`) of `s`. */
+pub SsoString.byteAt := fn(s: Self, idx: Int): Int {
+    if s.isInline() {
+        cast<Int>(s.repr.sso.buf[idx])
+    } else {
+        cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(s.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx))))
+    }
+};
+
+/** Returns true when `s` is pure ASCII (using 64-bit SWAR on both inline and external representations). */
+pub SsoString.isAscii := fn(s: Self): Bool {
+    if s.isInline() {
+        maskW1: UnsignedInt64 = 72057594037927935; /* clear top tag byte in w1 */
+        swarWordIsAscii(s.repr.raw.w0) and swarWordIsAscii(s.repr.raw.w1.bitAnd(maskW1))
+    } else {
+        n := cast<Int>(s.repr.ext.byteLen);
+        knownCp := cast<Int>(s.repr.ext.meta.bitAnd(SSO_UNKNOWN_CP));
+        if knownCp == n { true } else { isAsciiBytes(s.repr.ext.ptr, n) }
+    }
+};
+
+/** Returns the Unicode scalar code point count of `s`. */
+pub SsoString.cpLen := fn(s: Self): Int {
+    if s.isInline() {
+        n := cast<Int>(s.repr.sso.tag);
+        if s.isAscii() { return n; }
+        var i := 0;
+        var cps := 0;
+        loop i < n {
+            b := cast<Int>(s.repr.sso.buf[i]);
+            if b < 128 or b >= 192 { cps += 1; }
+            i += 1;
+        }
+        return cps;
+    }
+    knownCp := cast<Int>(s.repr.ext.meta.bitAnd(SSO_UNKNOWN_CP));
+    if knownCp < 2147483647 { return knownCp; }
+    countCodePointsSwar(s.repr.ext.ptr, cast<Int>(s.repr.ext.byteLen))
+};
+
+/** Compares two `SsoString` values for exact byte equality (2-word SWAR compare for inline strings). */
+pub SsoString.equals := fn(a: Self, b: Self): Bool {
+    if a.isInline() and b.isInline() {
+        return a.repr.raw.w0 == b.repr.raw.w0 and a.repr.raw.w1 == b.repr.raw.w1;
+    }
+    na := a.byteLen();
+    nb := b.byteLen();
+    if na =!= nb { return false; }
+    if not a.isInline() and not b.isInline() {
+        return cast<Int>(mem.memCmp<Byte>(a.repr.ext.ptr, b.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na))) == 0;
+    }
+    var i := 0;
+    loop i < na {
+        if a.byteAt(i) =!= b.byteAt(i) { return false; }
+        i += 1;
+    }
+    true
+};
+
+/** Concatenates two `SsoString` values, keeping results `<= 14` bytes inline with zero heap allocation. */
+pub SsoString.concat := fn(a: Self, b: Self): SsoString {
+    na := a.byteLen();
+    nb := b.byteLen();
+    tot := na + nb;
+    if tot == 0 { return SsoString.empty(); }
+    if na == 0 { return b; }
+    if nb == 0 { return a; }
+    if tot <= SSO_MAX_INLINE {
+        var mut buf: Array<Byte, 14> = [
+            cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0),
+            cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0)
+        ];
+        var i := 0;
+        loop i < na { buf[i] = cast<Byte>(a.byteAt(i)); i += 1; }
+        var j := 0;
+        loop j < nb { buf[na + j] = cast<Byte>(b.byteAt(j)); j += 1; }
+        return SsoString { repr = SsoRepr { sso = SsoInline { buf = buf, pad = cast<Byte>(0), tag = cast<Byte>(tot) } } };
+    }
+    p := alloc.allocBytes(tot + 1);
+    if a.isInline() {
+        var i := 0;
+        loop i < na { mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(a.byteAt(i))); i += 1; }
+    } else {
+        mem.memCopy<Byte>(p, a.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na));
+    }
+    dstB := mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na));
+    if b.isInline() {
+        var j := 0;
+        loop j < nb { mem.ptrStore<Byte>(mem.ptrAdd<Byte>(dstB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(j)), cast<Byte>(b.byteAt(j))); j += 1; }
+    } else {
+        mem.memCopy<Byte>(dstB, b.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(nb));
+    }
+    mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(tot)), cast<Byte>(0));
+    cps := a.cpLen() + b.cpLen();
+    metaVal := SSO_EXT_FLAG.bitOr(cast<UnsignedInt32>(cps));
+    var mut r := SsoRepr { ext = SsoExt { ptr = p, byteLen = cast<UnsignedInt32>(tot), meta = metaVal } };
+    if mem.TARGET_PTR_BITS == 32 {
+        r.sso.tag = cast<Byte>(128);
+    }
+    SsoString { repr = r }
+};
+
+/** Releases any external heap buffer owned by `s`. */
+pub SsoString.freeExt := fn(s: mut Self): Unit {
+    if not s.isInline() {
+        alloc.freeBytes(s.repr.ext.ptr);
+        s.repr = SsoRepr { raw = SsoWords { w0 = cast<UnsignedInt64>(0), w1 = cast<UnsignedInt64>(0) } };
+    }
+};
+
+/* --- 256-slot 4-way set-associative UTF-8 cursor cache (64 sets x 4 ways) --- */
+
+/** Single UTF-8 byte/code-point cursor cache slot. */
+pub Utf8CursorEntry := record {
+    pub keyHash: Int;
+    pub byteLen: Int;
+    pub lastCp: Int;
+    pub lastByte: Int;
+    pub stamp: Int;
+};
+
+/** 256-entry (64 sets x 4 ways) size-protected UTF-8 cursor cache accelerating sequential `at`/`slice`. */
+pub Utf8CursorCache := record {
+    pub entries: List<Utf8CursorEntry>;
+    pub clock: Int;
+};
+
+/** Allocates a fresh 256-slot 4-way UTF-8 cursor cache. */
+pub Utf8CursorCache.create := fn(): Utf8CursorCache {
+    mut es: List<Utf8CursorEntry> = [];
+    var i := 0;
+    loop i < 256 {
+        mut es.pushBack(Utf8CursorEntry { keyHash = -1, byteLen = 0, lastCp = 0, lastByte = 0, stamp = 0 });
+        i += 1;
+    }
+    Utf8CursorCache { entries = es, clock = 1 }
+};
+
+/** Looks up cached `(lastCp, lastByte)` for `(keyHash, byteLen)` across the 4 ways of its set. */
+pub Utf8CursorCache.lookup := fn(cache: Self, keyHash: Int, byteLen: Int): (found: Bool, lastCp: Int, lastByte: Int) {
+    base := ((keyHash % 64) + 64) % 64 * 4;
+    var w := 0;
+    loop w < 4 {
+        e := cache.entries[base + w];
+        if e.keyHash == keyHash and e.byteLen == byteLen {
+            return (found = true, lastCp = e.lastCp, lastByte = e.lastByte);
+        }
+        w += 1;
+    }
+    (found = false, lastCp = 0, lastByte = 0)
+};
+
+/** Updates or inserts `(lastCp, lastByte)` into the 256-slot 4-way cache using LRU-with-size-protection eviction. */
+pub Utf8CursorCache.update := fn(cache: mut Self, keyHash: Int, byteLen: Int, lastCp: Int, lastByte: Int): Unit {
+    base := ((keyHash % 64) + 64) % 64 * 4;
+    cache.clock += 1;
+    now := cache.clock;
+    var hitWay := -1;
+    var victimWay := 0;
+    var victimScore := 9223372036854775807;
+    var w := 0;
+    loop w < 4 {
+        e := cache.entries[base + w];
+        if e.keyHash == keyHash and e.byteLen == byteLen {
+            hitWay = w;
+            break;
+        }
+        if e.keyHash < 0 {
+            victimWay = w;
+            victimScore = -1;
+            break;
+        }
+        /* Protect larger strings (e.g. compiler source buffers) from eviction by tiny transient strings. */
+        score := e.stamp + (if e.byteLen >= 256 { 64 } else { 0 });
+        if score < victimScore {
+            victimScore = score;
+            victimWay = w;
+        }
+        w += 1;
+    }
+    slot := base + (if hitWay >= 0 { hitWay } else { victimWay });
+    cache.entries[slot] = Utf8CursorEntry {
+        keyHash = keyHash,
+        byteLen = byteLen,
+        lastCp = lastCp,
+        lastByte = lastByte,
+        stamp = now
+    };
+};
+
+/** Maps scalar index `cpIdx` to byte offset in `s`, accelerating repeated scans via `cache`. */
+pub SsoString.cpToByteCached := fn(s: Self, cpIdx: Int, cache: mut Utf8CursorCache, keyHash: Int): Int {
+    n := s.byteLen();
+    if cpIdx <= 0 { return 0; }
+    if s.isAscii() { return if cpIdx <= n { cpIdx } else { n }; }
+    var bi := 0;
+    var ci := 0;
+    if n >= 32 {
+        hit := cache.lookup(keyHash, n);
+        if hit.found and hit.lastCp <= cpIdx {
+            bi = hit.lastByte;
+            ci = hit.lastCp;
+        }
+    }
+    loop bi < n and ci < cpIdx {
+        b := s.byteAt(bi);
+        step := if b < 128 { 1 } else if b < 224 { 2 } else if b < 240 { 3 } else { 4 };
+        bi += step;
+        if bi > n { bi = n; }
+        ci += 1;
+    }
+    if n >= 32 {
+        mut cache.update(keyHash, n, ci, bi);
+    }
+    bi
+};

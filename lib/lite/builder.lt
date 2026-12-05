@@ -33,6 +33,7 @@ pub BuildOptions := record {
     pub explicitDebugVal: Bool;
     pub keepC: Bool;
     pub keepTs: Bool;
+    pub freestanding: Bool = false;
 };
 
 /** Structured result of `buildScript` (zero side-effect process exit). */
@@ -94,7 +95,8 @@ pub defaultBuildOptions := fn(scriptPath: String): BuildOptions {
         explicitDebugSet = false,
         explicitDebugVal = false,
         keepC = false,
-        keepTs = false
+        keepTs = false,
+        freestanding = false
     }
 };
 
@@ -549,6 +551,9 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
 
     cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDir.path, baseNoExt + ".c") };
     mut cArgs: List<String> = ["--emit=c"];
+    if opts.freestanding {
+        mut cArgs.pushBack("--freestanding");
+    }
     if root =!= "" {
         mut cArgs.pushBack("--root");
         mut cArgs.pushBack(root);
@@ -571,6 +576,10 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut];
+    if opts.freestanding {
+        mut ccArgs.pushBack("-ffreestanding");
+        mut ccArgs.pushBack("-DLITE_FREESTANDING");
+    }
     if opts.sizeOpt and proc.platform() == "darwin" {
         mut ccArgs.pushBack("-Wl,-dead_strip");
     }
@@ -653,7 +662,12 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     emptyEnv: List<String> = [];
-    ccRes := proc.run(ccCmd, ["-std=c11", optFlag, cFile, "-o", finalOut], tmpDir.path, emptyEnv, true, "");
+    mut ccArgs: List<String> = ["-std=c11", optFlag, cFile, "-o", finalOut];
+    if ctx.project.target.runtime == "freestanding" {
+        mut ccArgs.pushBack("-ffreestanding");
+        mut ccArgs.pushBack("-DLITE_FREESTANDING");
+    }
+    ccRes := proc.run(ccCmd, ccArgs, tmpDir.path, emptyEnv, true, "");
     _rm := fs.remove(tmpDir.path);
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         return failBuild(if ccRes.status =!= 0 { ccRes.status } else { 1 }, ccRes.error, ccRes.stderr);

@@ -1,0 +1,67 @@
+/* Compiler-trusted dual-mode allocator (`lib/internal/alloc.lt`).
+   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
+     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
+   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
+     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
+   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
+
+{ RawPtr } := import "./primitives";
+target := import "./target";
+mem := import "./mem";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Byte } := import "type/uint";
+
+rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
+rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
+rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern("lite_host", "rt_realloc_bytes");
+rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes");
+rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
+rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
+
+/** True when running on the freestanding runtime (`--freestanding` or `wasm32`/`wasi`). */
+pub isFreestanding := fn(): Bool #inline(always) {
+    target.TARGET_FREESTANDING
+};
+
+/** Allocates `byteCount` bytes from the active runtime heap/arena (8-byte aligned). */
+pub allocBytes := fn(byteCount: Int): RawPtr<Byte> #inline(always) {
+    rtAllocBytes(byteCount)
+};
+
+/** Allocates `count * elemSize` zero-initialized bytes from the active runtime heap/arena. */
+pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #inline(always) {
+    rtCallocBytes(count, elemSize)
+};
+
+/** Resizes `ptr` from `oldBytes` to `newBytes`, preserving `min(oldBytes, newBytes)` bytes. */
+pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #inline(always) {
+    rtReallocBytes(ptr, oldBytes, newBytes)
+};
+
+/** Releases an allocation previously returned by `allocBytes`/`callocBytes`/`reallocBytes`. */
+pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(always) {
+    rtFreeBytes(ptr);
+};
+
+/** Resets the freestanding bump/arena pool to 0 live bytes (O(1) frame reset for embedded hosts). */
+pub arenaReset := fn(): Unit #inline(always) {
+    rtArenaReset();
+};
+
+/** Returns currently used bytes in the active arena/heap tracker. */
+pub arenaUsedBytes := fn(): Int #inline(always) {
+    rtArenaUsedBytes()
+};
+
+/** Allocates `count` zeroed elements of type `T`. */
+pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(always) {
+    n := if count > 0 { count } else { 1 };
+    mem.ptrCast<Byte, T>(rtCallocBytes(n, T.byteSize))
+};
+
+/** Releases a typed raw pointer previously allocated with `allocTyped<T>`. */
+pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(always) {
+    rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
+};
