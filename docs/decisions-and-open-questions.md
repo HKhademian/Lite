@@ -5,6 +5,55 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## Privacy, explicit receivers, `.fn(...)` recursion, assignment `mut`, and true de-magicification, 2026-12-05
+
+Owner-confirmed language decisions and tracked follow-up scope (queued in [`Plan 11`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md) and [`Plan 10 Stage O8`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md); compiler implementation pending unless noted):
+
+1. **Assignments never take a leading `mut`; uniform `[idx]` mutation traversal:**
+   - Direct assignments (`person.age = 2;`, `person.apples += 1;`, `p.m.decls[dId] = dn;`) never take a leading `mut` prefix; `mut` at expression sites is strictly a caller mutation grant for `mut T` / `mut Self` calls (`mut p.m.decls.setAt(dId, dn);`, `edit(mut person)`).
+   - Leading `mut`/`var` on an assignment LHS must be rejected at compile time (superseding the permissive `Unary("mut")` unwrap in `checkAssignTarget` that caused `mut xs[i] = v` to be silently dropped in lowering).
+   - Index traversal `[idx]` must propagate mutability uniformly like `.field` (`a[i].field = v`, `mut a[i].bump()`, `edit(mut a[i])`) on storage containers (`Array`, `List`, `Slice`, `Map`).
+   - **Shared `get` / `set` / `modify` model across `property` and `IndexGet` / `IndexSet` / `IndexModify`:**
+     - **Indexing splits into 3 granular interfaces** in `lib/type/ops.lt` mirroring `property` 1-to-1:
+       - `IndexGet<K, V>` (`get: fn(self: Self, key: K): V`)
+       - `IndexSet<K, V>` (`set: fn(self: mut Self, key: K, value: V): Unit`)
+       - `IndexModify<K, V>` (`modify: fn(self: mut Self, key: K): mut V`)
+     - **`modify` supports two forms** (on both `property` and `IndexModify`, with optional `fn` keyword):
+       1. Direct zero-copy slot projection: `modify := (r) { mut r._origin }` (non-escaping `mut` lease, zero copy, zero coroutine overhead).
+       2. Scoped coroutine writeback: `modify := (r) { mut c := ...; yield mut c; ... }` (runs setup before `yield mut`, lets caller mutate in place, runs writeback/invariant cleanup immediately after).
+     - **7-case `property` `(Get, Set, Modify)` capability matrix** (exact counterpart to Lite's `var` vs `mut` variable permissions: `set` ↔ `var` whole-value replacement, `modify` ↔ `mut` in-place held-data mutation):
+       - `g+s+m`: all three explicit (`var mut` with dedicated read path).
+       - `g+s`: read + whole-write (`+=` via `get`+op+`set`); `modify` forbidden (`var` without `mut`).
+       - `g+m`: read + in-place `modify`; whole-value `set` (`x.prop = v`) forbidden (`mut` without `var`).
+       - `g`: read-only (`set` and `modify` forbidden; immutable).
+       - `s+m`: explicit `set` + `modify`, with implicit `get` derived from `modify` (`var mut`).
+       - `s`: write-only (`get` and `modify` forbidden).
+       - `m`: explicit `modify` + implicit `get` derived from `modify`; whole-value `set` (`x.prop = v`) forbidden (pure `mut` without `var`).
+       - *Soundness & zero-cost note on implicit `get` from `modify` (`s+m`, `m`):* when `modify` is a pure projection (`(r) { mut r._origin }`), implicit `get` works on both read-only and `mut` receivers at zero cost; if `modify` actually mutates `self` (e.g., CoW `ensureUnique()`), read-only receivers require an explicit `get` so reads never mutate read-only bindings or pay CoW copies.
+     - Zero-copy borrowed reads for `get` (so `bigList[i].name` / `r.origin.x` avoid copying large structs and support move-only `Drop` elements) remain part of the same unified accessor model.
+2. **`self` is not a keyword; explicit receivers everywhere; `.fn(...)` leading-dot function recursion:**
+   - Lowercase `self` is an ordinary identifier with no keyword status and no implicit injection (superseding the 2026-11-23 `self(...)` recursion rule and the implicit-`self` / implicit-`value` property shorthands in [Computed properties](lite://doc/properties)).
+   - Receivers remain explicit everywhere, including `property` `get` and `set` accessors, keeping strictly uniform `:=` binding syntax (no `get(t) { ... }` / `set(t, v) { ... }` header starters for now): full `get := fn(t: Self): T { ... }` / `set := fn(t: mut Self, v: T): Unit { ... }` or compact contextual `get := (t) { ... }` / `set := (t, v) { ... }`. Both `get` and `set` require an explicit receiver parameter of the owner type `TypeX` (with `Self` as shorthand for the LHS owner type).
+   - **Typed `set` overloads on `property: T`:** A property has at most one `get` (unambiguous read type `T`), and may declare multiple `set` overloads distinguished by the value parameter type `V` (e.g., `set := (t, c) { ... };` inferring `c: T` alongside `set := (t, c: Int) { ... };` or `set := fn(t: mut Self, c: Int): Unit { ... };`). Duplicate `set` value types are rejected; `x.prop = rhs` and `Type.prop.set(mut x, rhs)` dispatch statically to the matching `V` overload.
+   - Named functions recurse directly by their own name (`fact(n - 1)`). For anonymous recursive lambdas, shadowed names, or `var`-reassigned functions, current-function recursion uses leading-dot function metadata **`.fn(...)`** (mirroring loop metadata `.item`/`.index`/`.value`, costing zero new keywords, and guaranteed collision-free with `.Variant` and contextual static calls).
+3. **Private-by-default `impl`, external record literals with private fields, and nested module privacy:**
+   - **`impl` is private by default:** `impl T as I` is visible only within its declaring module; external code expecting `I` (`dyn I` or `Type<I>` bounds) cannot pass `T` unless the conformance is exported with `pub impl T as I`. Global coherence still applies (no conflicting `impl` for the same `(T, I)` pair across modules), and lifecycle protocols (`Drop`/`Copy`) execute automatically regardless of visibility.
+   - **External `R { ... }` literal construction with private fields:** Because `x: R;` already permits external zero-initialization of `R`, external `R { pubField = 1 }` / `R {}` is **permitted** as long as it does not name or override any private field; omitted private fields receive their declared default values (enforcing non-zero invariants when declared) or zero. External code is rejected only when reading, writing, overriding, or pattern-matching a private field.
+   - **Lexical nested module privacy:** Inline child `module { ... }` sees its enclosing parent module's private items (matching lexical scoping), while sibling inline modules remain isolated from each other's private items.
+4. **Pure transparent `alias` substitution:**
+   - `alias` is strictly transparent target substitution resolved once during symbol/type resolution, with zero alias-specific compiler semantics so bounds, borrows, privacy, and drop rules automatically apply identically to the aliased target.
+5. **Tier A + Tier B computed-property unification:**
+   - Confirmed both Tier A (geometric, numeric, wrapper, and state readouts — shipped in `Stage O3`) and **Tier B** (`String`, `Array`, `Slice`, `List`, `Map`, `Set`, `SoA` `.length`, `.size`, `.isEmpty`) are in scope as zero-overhead computed properties (superseding the Tier-A-only restriction recorded in 2026-11-23; migration queued in `Plan 11`).
+6. **True zero-magic pure-Lite stdlib containers & strings:**
+   - Retire all remaining hardcoded container/stdlib bypasses in `check.lt`, `lower*.lt`, `lib/internal/containers.lt`, and backend-baked `list_*`/`map_*`/`set_*`/`str_*` runtimes (`emit-c.lt`, `emit-wasm-rt*.lt`, `lvm-rt.lt`) by flipping `lib/type/{string,slice,list,map,set,rc,soa}.lt` onto the pure-Lite `record` implementations (`lib/internal/{alloc,sso-string,pure-containers}.lt`), so stdlib and user-defined containers compile through the exact same generic Lite pipeline.
+7. **Tracked tooling, runtime, and language follow-ups (explicitly logged for future stages):**
+   - **Docs & website private API view:** Keep `docgen` public-only by default, add `--include-private` for a separate internal section below public exports, and add a **Show/Hide Private API** toggle button on the public docs website.
+   - **VS Code Run & Debug (`lite debug --dap`):** Add a Debug Adapter Protocol server over `lib/lite/vm/debugger.lt` wired into `editors/vscode` for stepping, breakpoints, call stack, locals, and memory views.
+   - **Generic abstract cache module:** Extract the content-addressed early-cutoff cache engine from `lib/lite/compiler/cache.lt` into a reusable Lite module shared across compiler, LSP, docgen, formatter, and site builder.
+   - **Sandboxed `eval(...)` capability allowlist:** Restrict `lib/lite/eval.lt` default imports to pure stdlib + captured I/O (blocking `core/file` and `core/process` by default) with an optional explicit bindings / read-only memory API.
+   - **`UNKNOWN` zero-state across value-enums, type-enums, and unions:** Track end-to-end support per [union zero](lite://doc/union-zero).
+   - **Future `lib/lite/` compiler DTO encapsulation:** Audit and tighten internal compiler record fields to private where beneficial with zero performance overhead.
+
 ## Zero-magic stdlib, unified `0..N` generics, declarative `#extern`, and `lib/internal/`-only `#intrinsic` boundary, 2026-12-04
 
 Selected and completed across `LiteCheck`, `LiteMIR`, `opt.lt`, `docgen`, `site`, `lite-lsp`, C11, Direct `.wasm`, and `LiteVM` ([`zero-magic-and-internal-intrinsics-roadmap.md`](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md), `Waves 1–7`):
