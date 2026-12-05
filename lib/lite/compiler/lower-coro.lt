@@ -564,7 +564,7 @@ stmtNeedsCoroLower := fn(m: ast.ModuleAst, stmtId: Int): Bool {
 };
 
 /** Collects free outer local names referenced inside `exprId` (for `gen { ... }` / `task { ... }` capture). */
-collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>, outNames: mut List<String>, seen: mut Set<String>): Unit {
+pub collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>, outNames: mut List<String>, seen: mut Set<String>): Unit {
     if exprId < 0 or exprId >= m.exprs.length() { return; }
     e := m.exprs[exprId];
     match e.kind {

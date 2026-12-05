@@ -83,10 +83,10 @@ setRehashCompact := fn<T: Type>(hdr: RawPtr<SetHeader<T>>, newBCap: Int): Unit {
     var i := 0;
     loop i < h.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            v := mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i));
-            mem.ptrStore<T>(mem.ptrOffset<T>(newItems, nLen), v);
+            hv := mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i)).hash64();
+            mem.ptrStore<T>(mem.ptrOffset<T>(newItems, nLen), mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i)));
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(newAlive, nLen), 1);
-            var slot := v.hash64().bitAnd(mask);
+            var slot := hv.bitAnd(mask);
             loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(newBkts, slot)) =!= 0 {
                 slot = (slot + 1).bitAnd(mask);
             }
@@ -126,10 +126,10 @@ setDetachHeader := fn<T: Type>(oldHdr: RawPtr<SetHeader<T>>): RawPtr<SetHeader<T
     var i := 0;
     loop i < oldH.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(oldH.alive, i)) =!= 0 {
-            v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(oldH.items, i)));
-            mem.ptrStore<T>(mem.ptrOffset<T>(nh.items, nLen), v);
+            hv := mem.ptrLoad<T>(mem.ptrOffset<T>(oldH.items, i)).hash64();
+            mem.ptrStore<T>(mem.ptrOffset<T>(nh.items, nLen), mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(oldH.items, i))));
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(nh.alive, nLen), 1);
-            var slot := v.hash64().bitAnd(mask);
+            var slot := hv.bitAnd(mask);
             loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(nh.buckets, slot)) =!= 0 {
                 slot = (slot + 1).bitAnd(mask);
             }
@@ -176,7 +176,7 @@ pub SetIter<T>.retain := fn(it: Self): Self {
         h.rc = h.rc + 1;
         mem.ptrStore<SetHeader<T>>(it.hdr, h);
     }
-    it
+    Self { hdr = it.hdr, idx = it.idx }
 };
 
 pub SetIter<T>.release := fn(it: mut Self): Unit {
@@ -209,7 +209,7 @@ pub Set<T>.retain := fn(s: Self): Self #inline(always) {
         h.rc = h.rc + 1;
         mem.ptrStore<SetHeader<T>>(s.hdr, h);
     }
-    s
+    Self { hdr = s.hdr }
 };
 
 /** Releases the underlying CoW header when dropping a `Set<T>`. */

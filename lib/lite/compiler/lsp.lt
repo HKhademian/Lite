@@ -1150,7 +1150,7 @@ enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: Strin
 isHiddenInternalCompletionSym := fn(modPath: String, symName: String): Bool {
     if modPath.contains("/internal/") or modPath.startsWith("lib/internal/") { return true; }
     symName == "RawString" or symName == "RawArray" or symName == "RawSlice" or symName == "RawList"
-    or symName == "RawMap" or symName == "RawSoA"
+    or symName == "RawSoA"
     or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
 };
 

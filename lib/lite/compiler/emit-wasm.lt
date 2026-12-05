@@ -894,18 +894,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                 }
             } else if modNm == "lite_host" and rawFldNm.startsWith("list_pf32_") {
                 fldNm = "list_f32_" + rawFldNm.slice(10, rawFldNm.length());
-            } else if modNm == "lite_host" and rawFldNm.startsWith("map_st_") {
-                rest := rawFldNm.slice(7, rawFldNm.length());
-                us := rest.indexOf("_", 0);
-                if us > 0 {
-                    fldNm = "map_si32_" + rest.slice(us + 1, rest.length());
-                }
-            } else if modNm == "lite_host" and rawFldNm.startsWith("map_it_") {
-                rest := rawFldNm.slice(7, rawFldNm.length());
-                us := rest.indexOf("_", 0);
-                if us > 0 {
-                    fldNm = "map_ii32_" + rest.slice(us + 1, rest.length());
-                }
             }
             if modNm == "lite_host" and fldNm.endsWith("_set_inplace") {
                 fldNm = fldNm.slice(0, fldNm.length() - 8);
@@ -945,20 +933,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                     }
                 }
                 if isF32 { fldNm = "list_f64f32_" + opSuf; }
-            } else if modNm == "lite_host" and (fldNm.startsWith("map_si_") or fldNm.startsWith("map_ii_")) {
-                isSi := fldNm.startsWith("map_si_");
-                opSuf := fldNm.slice(7, fldNm.length());
-                var vWt := WasmValType.I64;
-                if (opSuf == "set" or opSuf == "get_or") and f.paramCount >= 3 {
-                    vv := valTypesForLmirType(m, m.childIds[f.paramStart + 2]);
-                    if vv.length() == 1 { vWt = vv[0]; }
-                } else if opSuf == "get" {
-                    rv := valTypesForLmirType(m, f.retTypeId);
-                    if rv.length() == 1 { vWt = rv[0]; }
-                }
-                if vWt == .I32 { fldNm = (if isSi { "map_si32_" } else { "map_ii32_" }) + opSuf; }
-                else if vWt == .F64 { fldNm = (if isSi { "map_sf64_" } else { "map_if64_" }) + opSuf; }
-                else if vWt == .F32 { fldNm = (if isSi { "map_sf32_" } else { "map_if32_" }) + opSuf; }
             }
             isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
                 fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
@@ -1188,12 +1162,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     var needStrCmp := false;
     var needStrConcat := false;
     var needIntToText := false;
-    var needHashStr := false;
-    var needHashI64 := false;
-    var needMapSi := false;
-    var needMapSs := false;
-    var needMapIi := false;
-    var needMapIs := false;
     var nhi := 0;
     loop nhi < nativeHostLmirIds.length() {
         nhLmirId := nativeHostLmirIds[nhi];
@@ -1222,15 +1190,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         if nhFld == "list_str_index_of" or nhFld == "list_str_contains" { needStrEq = true; }
         if nhFld == "list_str_sort" { needStrCmp = true; }
         if nhFld == "list_i64_to_text" { needStrConcat = true; needIntToText = true; }
-        if nhFld.startsWith("map_si") or nhFld.startsWith("map_sf") {
-            needMapSi = true; needHashStr = true; needStrEq = true;
-        } else if nhFld.startsWith("map_ss_") {
-            needMapSs = true; needHashStr = true; needStrEq = true;
-        } else if nhFld.startsWith("map_ii") or nhFld.startsWith("map_if") {
-            needMapIi = true; needHashI64 = true;
-        } else if nhFld.startsWith("map_is_") {
-            needMapIs = true; needHashI64 = true;
-        }
         nextWasmId += 1;
         nhi += 1;
     }
@@ -1280,80 +1239,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         });
         ctx.rtIds.listGrowFn = nextWasmId;
         nextWasmId += 1;
-    }
-    if needHashStr {
-        hsSig := mut ctx.internSig([.I64, .I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 19, name = "__rt_hash_str", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = hsSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.hashStrFn = nextWasmId;
-        nextWasmId += 1;
-    }
-    if needHashI64 {
-        hiSig := mut ctx.internSig([.I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 20, name = "__rt_hash_i64", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = hiSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.hashI64Fn = nextWasmId;
-        nextWasmId += 1;
-    }
-    if needMapSi {
-        mrSig := mut ctx.internSig([.I32, .I32], emptyVoidRes);
-        mfSig := mut ctx.internSig([.I32, .I64, .I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 21, name = "__rt_map_si_rehash", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mrSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapSiRehashFn = nextWasmId; nextWasmId += 1;
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 22, name = "__rt_map_si_find", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mfSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapSiFindFn = nextWasmId; nextWasmId += 1;
-    }
-    if needMapSs {
-        mrSig := mut ctx.internSig([.I32, .I32], emptyVoidRes);
-        mfSig := mut ctx.internSig([.I32, .I64, .I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 23, name = "__rt_map_ss_rehash", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mrSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapSsRehashFn = nextWasmId; nextWasmId += 1;
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 24, name = "__rt_map_ss_find", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mfSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapSsFindFn = nextWasmId; nextWasmId += 1;
-    }
-    if needMapIi {
-        mrSig := mut ctx.internSig([.I32, .I32], emptyVoidRes);
-        mfSig := mut ctx.internSig([.I32, .I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 25, name = "__rt_map_ii_rehash", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mrSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapIiRehashFn = nextWasmId; nextWasmId += 1;
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 26, name = "__rt_map_ii_find", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mfSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapIiFindFn = nextWasmId; nextWasmId += 1;
-    }
-    if needMapIs {
-        mrSig := mut ctx.internSig([.I32, .I32], emptyVoidRes);
-        mfSig := mut ctx.internSig([.I32, .I64], [.I32]);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 27, name = "__rt_map_is_rehash", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mrSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapIsRehashFn = nextWasmId; nextWasmId += 1;
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 28, name = "__rt_map_is_find", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = mfSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.mapIsFindFn = nextWasmId; nextWasmId += 1;
     }
 
     /* 2c. External ABI `(i32, i32)` <-> internal SSO `(i64, i64)` import wrapper thunks (kindTag = 11) */
@@ -3728,16 +3613,6 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 16 { return wasmRt.encodeNativeRtHostBody("str_concat", ctx.rtIds); }
     if def.kindTag == 17 { return wasmRt.encodeNativeRtHostBody("int_to_text", ctx.rtIds); }
     if def.kindTag == 18 { return wasmColl.encodeRtListGrow(ctx.rtIds); }
-    if def.kindTag == 19 { return wasmColl.encodeRtHashStr(ctx.rtIds); }
-    if def.kindTag == 20 { return wasmColl.encodeRtHashI64(); }
-    if def.kindTag == 21 { return wasmColl.encodeRtMapRehash(.StrInt, ctx.rtIds); }
-    if def.kindTag == 22 { return wasmColl.encodeRtMapFind(.StrInt, ctx.rtIds); }
-    if def.kindTag == 23 { return wasmColl.encodeRtMapRehash(.StrStr, ctx.rtIds); }
-    if def.kindTag == 24 { return wasmColl.encodeRtMapFind(.StrStr, ctx.rtIds); }
-    if def.kindTag == 25 { return wasmColl.encodeRtMapRehash(.IntInt, ctx.rtIds); }
-    if def.kindTag == 26 { return wasmColl.encodeRtMapFind(.IntInt, ctx.rtIds); }
-    if def.kindTag == 27 { return wasmColl.encodeRtMapRehash(.IntStr, ctx.rtIds); }
-    if def.kindTag == 28 { return wasmColl.encodeRtMapFind(.IntStr, ctx.rtIds); }
     if def.kindTag == 29 { return wasmRt.encodeRtMemCmp(); }
     if def.kindTag == 30 { return wasmRt.encodeLtWasmAlloc(ctx.rtIds); }
     if def.kindTag == 31 { return wasmRt.encodeLtWasmFree(ctx.rtIds); }

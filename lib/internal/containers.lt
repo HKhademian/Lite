@@ -54,19 +54,6 @@ pub listClear := fn<T: Type>(values: mut RawList<T>): RawUnit #intrinsic;
 pub listUncheckedGet := fn<T: Type>(values: RawList<T>, index: RawInt): T #intrinsic;
 pub listUncheckedSet := fn<T: Type>(values: mut RawList<T>, index: RawInt, value: T): RawUnit #intrinsic;
 
-/* --- RawMap<K, V> --- */
-
-pub RawMap := distinct<K: Type, V: Type> #intrinsic;
-pub mapSet := fn<K: Type, V: Type>(entries: mut RawMap<K, V>, key: K, value: V): RawUnit #intrinsic;
-pub mapGet := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K): (found: RawBool, value: V) #intrinsic;
-pub mapGetOr := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K, fallback: V): V #intrinsic;
-pub mapHas := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K): RawBool #intrinsic;
-pub mapRemove := fn<K: Type, V: Type>(entries: mut RawMap<K, V>, key: K): RawBool #intrinsic;
-pub mapSize := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawInt #intrinsic;
-pub mapClear := fn<K: Type, V: Type>(entries: mut RawMap<K, V>): RawUnit #intrinsic;
-pub mapKeys := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<K> #intrinsic;
-pub mapValues := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<V> #intrinsic;
-
 /* --- RawSoA<R> --- */
 
 pub RawSoA := distinct<R: Type> #intrinsic;

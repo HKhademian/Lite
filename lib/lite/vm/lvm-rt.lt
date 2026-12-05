@@ -1255,122 +1255,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         used := vm.memTop - 64;
         return valInt(if used > 0 { used } else { 0 });
     }
-    if extNm.startsWith("map_") {
-        if extNm.endsWith("_new") { return lvmListNew(mut vm); }
-        id := if args.length() >= 1 { args[0].objId } else { -1 };
-        if extNm.endsWith("_clear") {
-            if id >= 0 and id < vm.heapCounts.length() { mut vm.heapCounts.setAt(id, 0); }
-            return valUnit();
-        }
-        if extNm.endsWith("_size") or extNm.endsWith("_len") {
-            cnt := if id >= 0 and id < vm.heapCounts.length() { vm.heapCounts[id] } else { 0 };
-            return valInt(cnt / 2);
-        }
-        if extNm.endsWith("_keys") {
-            out := lvmListNew(mut vm);
-            if id >= 0 and id < vm.heapCounts.length() {
-                cnt := vm.heapCounts[id];
-                st := vm.heapStarts[id];
-                var i := 0;
-                loop i + 1 < cnt {
-                    lvmListPush(mut vm, out.objId, vm.heapFields[st + i]);
-                    i += 2;
-                }
-            }
-            return out;
-        }
-        if extNm.endsWith("_values") {
-            out := lvmListNew(mut vm);
-            if id >= 0 and id < vm.heapCounts.length() {
-                cnt := vm.heapCounts[id];
-                st := vm.heapStarts[id];
-                var i := 0;
-                loop i + 1 < cnt {
-                    lvmListPush(mut vm, out.objId, vm.heapFields[st + i + 1]);
-                    i += 2;
-                }
-            }
-            return out;
-        }
-        if extNm.endsWith("_has") and args.length() >= 2 {
-            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            var i := 0;
-            loop i + 1 < cnt {
-                if lvmValEqual(vm.heapFields[st + i], args[1]) { return valBool(true); }
-                i += 2;
-            }
-            return valBool(false);
-        }
-        if extNm.endsWith("_get_or") and args.length() >= 3 {
-            if id < 0 or id >= vm.heapCounts.length() { return args[2]; }
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            var i := 0;
-            loop i + 1 < cnt {
-                if lvmValEqual(vm.heapFields[st + i], args[1]) { return vm.heapFields[st + i + 1]; }
-                i += 2;
-            }
-            return args[2];
-        }
-        if extNm.endsWith("_get") and args.length() >= 2 {
-            defV := if extNm.startsWith("map_ss") { valString("") } else { valInt(0) };
-            if id < 0 or id >= vm.heapCounts.length() { return defV; }
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            var i := 0;
-            loop i + 1 < cnt {
-                if lvmValEqual(vm.heapFields[st + i], args[1]) { return vm.heapFields[st + i + 1]; }
-                i += 2;
-            }
-            return defV;
-        }
-        if extNm.endsWith("_set") and args.length() >= 3 {
-            if id >= 0 and id < vm.heapCounts.length() {
-                cnt := vm.heapCounts[id];
-                st := vm.heapStarts[id];
-                var i := 0;
-                var found := false;
-                loop i + 1 < cnt {
-                    if lvmValEqual(vm.heapFields[st + i], args[1]) {
-                        mut vm.heapFields.setAt(st + i + 1, args[2]);
-                        found = true;
-                        break;
-                    }
-                    i += 2;
-                }
-                if not found {
-                    lvmListPush(mut vm, id, args[1]);
-                    lvmListPush(mut vm, id, args[2]);
-                }
-            }
-            return valUnit();
-        }
-        if extNm.endsWith("_remove") and args.length() >= 2 {
-            if id < 0 or id >= vm.heapCounts.length() { return valBool(false); }
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            var i := 0;
-            loop i + 1 < cnt {
-                if lvmValEqual(vm.heapFields[st + i], args[1]) {
-                    var j := i + 2;
-                    loop j + 1 < cnt {
-                        mut vm.heapFields.setAt(st + j - 2, vm.heapFields[st + j]);
-                        mut vm.heapFields.setAt(st + j - 1, vm.heapFields[st + j + 1]);
-                        j += 2;
-                    }
-                    mut vm.heapCounts.setAt(id, cnt - 2);
-                    return valBool(true);
-                }
-                i += 2;
-            }
-            return valBool(false);
-        }
-        if extNm.endsWith("_clone") and args.length() >= 1 {
-            return lvmListClone(mut vm, id);
-        }
-    }
     if extNm.startsWith("list_") {
         if extNm.endsWith("_new") { return lvmListNew(mut vm); }
         if extNm.endsWith("_push") and args.length() >= 2 {
@@ -1642,10 +1526,13 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Panic {
             vm.panicking = true;
+            if op.strArg =!= "" { vm.error = op.strArg; }
+            else if vm.error == "" { vm.error = "panic"; }
             vm.pc += 1;
         }
         .ClearPanic {
             vm.panicking = false;
+            vm.error = "";
             vm.pc += 1;
         }
         .AllocRecord {
@@ -2151,7 +2038,7 @@ pub runLvmBoundedWithState := fn(
     }
 
     resVal := if vm.stack.length() > 0 { vm.stack[vm.stack.length() - 1] } else { valUnit() };
-    okNow := vm.error == "" and not hitBp and not outGas;
+    okNow := vm.error == "" and not vm.panicking and not hitBp and not outGas;
     r1 := LvmRunResult {
         ok = okNow,
         error = vm.error,

@@ -38,7 +38,7 @@ pub Rc<T>.share := fn(r: Self): Self #inline(always) {
         cur := mem.ptrLoad<Int>(r.rcPtr);
         mem.ptrStore<Int>(r.rcPtr, cur + 1);
     }
-    r
+    Rc<T> { rcPtr = r.rcPtr, valPtr = r.valPtr, valid = r.valid }
 };
 
 /** True when `r` points to no allocation (default zero state or after `reset`). */
@@ -69,11 +69,10 @@ pub Rc<T>.makeUnique := fn(r: mut Self): Unit {
     if not r.valid { return; }
     rcVal := mem.ptrLoad<Int>(r.rcPtr);
     if rcVal <= 1 { return; }
-    val := mem.copyValue<T>(mem.ptrLoad<T>(r.valPtr));
     newRc := alloc.allocTyped<Int>(1);
     mem.ptrStore<Int>(newRc, 1);
     newVp := alloc.allocTyped<T>(1);
-    mem.ptrStore<T>(newVp, val);
+    mem.ptrStore<T>(newVp, mem.copyValue<T>(mem.ptrLoad<T>(r.valPtr)));
     mem.ptrStore<Int>(r.rcPtr, rcVal - 1);
     r.rcPtr = newRc;
     r.valPtr = newVp;

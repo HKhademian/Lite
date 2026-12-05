@@ -1,0 +1,177 @@
+/** Plan 11 Step D4.1b-2 verification: 100% pure-Lite `Map<K, V>` (`lib/type/map.lt`) over `RawPtr<T>`,
+    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
+    Direct `.wasm`, and `LiteVM` — zero `RawMap`/`map_si_`/`map_ss_`/`map_ii_` compiler or runtime magic. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+src := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Set } := import \"type/set\";",
+    "{ Map } := import \"type/map\";",
+    "_coll := import \"type/collection\";",
+    "Flag := enum { Read; Write; Exec; };",
+    "Point := record { pub x: Int; pub y: Int; };",
+    "Point.hash64 := fn(self: Self): Int { self.x.hash64().bitXor(self.y.hash64().wrappingMul(31)) };",
+    "countMap := fn(m: Map<String, Int>): Int { m.size() };",
+    "makeEmpty := fn(): Map<String, Int> { return []; };",
+    "makeOne := fn(k: String, v: Int): Map<String, Int> { [k = v] };",
+    "mut scores: Map<String, Int> = [\"alice\" = 10, \"bob\" = 20];",
+    "scores[\"carol\"] = 30;",
+    "scores[\"alice\"] += 5;",
+    "snap := scores;",
+    "r1 := mut scores.remove(\"bob\");",
+    "r2 := mut scores.remove(\"missing\");",
+    "scores[\"bob\"] = 99;",
+    "var iterOut := \"\";",
+    "loop scores as e { iterOut = iterOut + e.key + \"=\" + e.value.toText() + \",\"; }",
+    "gHit := scores.get(\"alice\");",
+    "gMiss := scores.get(\"nope\");",
+    "io.outputLine(\"scores=\" + iterOut + \"|\" + snap[\"bob\"].toText() + \":\" + scores[\"bob\"].toText() + \":\" + r1.toText() + \":\" + r2.toText() + \":\" + gHit.found.toText() + \":\" + gHit.value.toText() + \":\" + gMiss.found.toText() + \":\" + scores.getOr(\"nope\", 77).toText());",
+    "io.outputLine(\"fmt=\" + scores.toText());",
+    "unann := [\"u\" = 7, \"v\" = 8];",
+    "io.outputLine(\"lit=\" + unann[\"u\"].toText() + \":\" + unann[\"v\"].toText() + \":\" + countMap([]).toText() + \":\" + makeEmpty().isEmpty().toText() + \":\" + makeOne(\"z\", 42)[\"z\"].toText());",
+    "mut intToStr: Map<Int, String> = [];",
+    "loop 0..40 as i { mut intToStr.set(i, \"v\" + i.toText()); }",
+    "loop 0..35 as i { _d := mut intToStr.remove(i); }",
+    "io.outputLine(\"intMap=\" + intToStr.size().toText() + \":\" + intToStr[39] + \":\" + intToStr.has(10).toText());",
+    "mut nested: Map<String, Set<Int>> = [];",
+    "nested[\"evens\"] = [2, 4];",
+    "nested[\"odds\"] = [1, 3, 5];",
+    "mut listMap: Map<String, List<Int>> = [];",
+    "listMap[\"nums\"] = [10, 20, 30];",
+    "io.outputLine(\"nested=\" + nested[\"evens\"].size().toText() + \":\" + nested[\"odds\"].has(3).toText() + \":\" + listMap[\"nums\"].length().toText() + \":\" + listMap[\"nums\"][1].toText());",
+    "mut pMap: Map<Point, Int> = [];",
+    "mut pMap.set(Point { x = 1, y = 2 }, 100);",
+    "mut pMap.set(Point { x = 3, y = 4 }, 200);",
+    "io.outputLine(\"ptKey=\" + pMap[Point { x = 1, y = 2 }].toText() + \":\" + pMap.has(Point { x = 9, y = 9 }).toText());",
+    "mut wbMap: Map<String, Point> = [\"p\" = Point { x = 1, y = 2 }];",
+    "mut p2 := wbMap[\"p\"];",
+    "p2.x = 55;",
+    "wbMap[\"p\"] = p2;",
+    "io.outputLine(\"wb=\" + wbMap[\"p\"].x.toText() + \":\" + wbMap[\"p\"].y.toText());",
+    "mut flagMap: Map<Flag, Int> = [];",
+    "mut flagMap.set(.Read, 4);",
+    "mut flagMap.set(.Exec, 1);",
+    "io.outputLine(\"enum=\" + flagMap[.Read].toText() + \":\" + flagMap.has(.Write).toText());",
+    "words: List<String> = [\"a\", \"b\", \"a\", \"c\", \"a\", \"b\"];",
+    "cnts := words.counts();",
+    "io.outputLine(\"counts=\" + cnts[\"a\"].toText() + \":\" + cnts[\"b\"].toText() + \":\" + cnts[\"c\"].toText());",
+    "mut scores.clear();",
+    "io.outputLine(\"cleared=\" + scores.size().toText() + \":\" + scores.isEmpty().toText() + \":\" + snap.size().toText());",
+    ""
+].join("\n");
+
+expected := [
+    "scores=alice=15,carol=30,bob=99,|20:99:true:false:true:15:false:77",
+    "fmt={alice: 15, carol: 30, bob: 99}",
+    "lit=7:8:0:true:42",
+    "intMap=5:v39:false",
+    "nested=2:true:3:20",
+    "ptKey=100:false",
+    "wb=55:2",
+    "enum=4:false",
+    "counts=3:2:1",
+    "cleared=0:true:3",
+    ""
+].join("\n");
+
+/* 1. Native64 Lower + Validate + C11 -O3 -Werror */
+var mut sess := check.newCheckSession(root);
+virt := path.join(root, "__test_pure_map.lts");
+check.setVirtualFile(mut sess, virt, src);
+lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
+test.check("pure-map lower ok: " + lm.error, lm.ok);
+vRes := validate.validateLmir(lm);
+test.check("pure-map validate ok: " + vRes.errors.join("; "), vRes.ok);
+
+/* Assert zero legacy map_* host runtime symbols */
+dump := lmir.dumpLmir(lm);
+test.check("pure-map has zero map_si_ host symbols", not dump.contains("map_si_"));
+test.check("pure-map has zero map_ss_ host symbols", not dump.contains("map_ss_"));
+test.check("pure-map has zero map_ii_ host symbols", not dump.contains("map_ii_"));
+test.check("pure-map has zero map_is_ host symbols", not dump.contains("map_is_"));
+
+cRes := emitC.emitC(lm, false);
+test.check("pure-map emitC ok: " + cRes.error, cRes.ok);
+tmpRes := fs.makeTempDir("lite-pure-map-");
+test.check("pure-map tmpDir ok", tmpRes.ok);
+cPath := path.join(tmpRes.path, "map.c");
+binPath := path.join(tmpRes.path, "map");
+test.check("pure-map write C", fs.writeText(cPath, cRes.code).ok);
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-map C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-map C11 exit 0", 0, cRun.status);
+test.checkText("pure-map C11 output", expected, cRun.stdout);
+
+/* 2. Direct .wasm parity */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virt, src);
+lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
+test.check("pure-map wasm lower ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("pure-map wasm emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(tmpRes.path, "map.wasm");
+test.check("pure-map write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("pure-map wasm run ok: " + wRun.stderr, 0, wRun.status);
+test.checkText("pure-map wasm output", expected, wRun.stdout);
+
+/* 3. LiteVM full parity */
+progV := litevm.compileLmirToLvm(lm);
+test.check("pure-map vm compile ok: " + progV.error, progV.ok);
+vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+test.check("pure-map LiteVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("pure-map LiteVM output", expected, vmRes.stdout);
+
+/* 4. Missing-key BoundPanic parity (C11 & LiteVM) */
+panicSrc := "io := import \"core/io\"; { Int } := import \"type/int\"; { String } := import \"type/string\"; { Map } := import \"type/map\"; m: Map<String, Int> = [\"a\" = 1]; io.outputLine(m[\"missing\"]);\n";
+var mut sessP := check.newCheckSession(root);
+virtP := path.join(root, "__test_pure_map_panic.lts");
+check.setVirtualFile(mut sessP, virtP, panicSrc);
+lmP := lower.lowerProject(mut sessP, virtP, lower.native64Profile(), true);
+test.check("pure-map panic lower ok: " + lmP.error, lmP.ok);
+cResP := emitC.emitC(lmP, false);
+test.check("pure-map panic emitC ok: " + cResP.error, cResP.ok);
+cPathP := path.join(tmpRes.path, "map_panic.c");
+binPathP := path.join(tmpRes.path, "map_panic");
+test.check("pure-map panic write C", fs.writeText(cPathP, cResP.code).ok);
+ccResP := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathP, "-o", binPathP], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-map panic C11 build ok: " + ccResP.stderr, 0, ccResP.status);
+cRunP := proc.run(binPathP, [], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-map panic C11 exit 1", 1, cRunP.status);
+test.check("pure-map panic C11 stderr: " + cRunP.stderr, cRunP.stderr.contains("BoundPanic: map key not found"));
+progVP := litevm.compileLmirToLvm(lmP);
+test.check("pure-map panic vm compile ok: " + progVP.error, progVP.ok);
+vmResP := litevm.runLvm(progVP, lmir.ENTRY_MAIN, [], 500000, []);
+test.check("pure-map panic LiteVM trapped", not vmResP.ok);
+test.check("pure-map panic LiteVM msg: " + vmResP.error, vmResP.error.contains("BoundPanic: map key not found"));
+
+_rm := fs.remove(tmpRes.path);
+test.done("pure-map");

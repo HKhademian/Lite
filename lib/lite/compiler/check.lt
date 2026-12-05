@@ -2193,8 +2193,6 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
         or declName == "RawList" or declName == "listPushBack" or declName == "listPopBack" or declName == "listPushFront" or declName == "listPopFront"
         or declName == "listLength" or declName == "listSetAt" or declName == "listSlice" or declName == "listReverse" or declName == "listClear"
         or declName == "listUncheckedGet" or declName == "listUncheckedSet"
-        or declName == "RawMap" or declName == "mapSet" or declName == "mapGet" or declName == "mapGetOr" or declName == "mapHas"
-        or declName == "mapRemove" or declName == "mapSize" or declName == "mapClear" or declName == "mapKeys" or declName == "mapValues"
         or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
         or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
         or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
@@ -4987,9 +4985,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Slice" or baseName == "RawSlice" {
                     return pushTy(mut sess, TyDesc { kind = .Slice, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Map" or baseName == "RawMap" {
-                    return pushTy(mut sess, TyDesc { kind = .Map, name = baseName, modulePath = "", declId = -1, elemTy = a1, keyTy = a0, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
                 if baseName == "Array" or baseName == "RawArray" {
                     return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
@@ -6035,8 +6030,6 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             resultTy = pushTy(mut sess, TyDesc { kind = .List, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and (d.name == "Slice" or d.name == "RawSlice") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if isStdDistinct and (d.name == "Map" or d.name == "RawMap") {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and d.name == "Option" {
             resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and (d.name == "Array" or d.name == "RawArray") {
@@ -7740,7 +7733,23 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return TY_UNIT;
         }
         .Assign {
-            rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            var rhsExpTy := TY_UNKNOWN;
+            if st.lhsId >= 0 and st.lhsId < m.exprs.length() and m.exprs[st.lhsId].kind == .Index {
+                lhsIdxE := m.exprs[st.lhsId];
+                idxR := checkExpr(mut sess, m, modPath, lhsIdxE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                idxK := checkExpr(mut sess, m, modPath, lhsIdxE.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                if not sess.hasError and idxR >= 0 and idxR < sess.types.length() {
+                    uIdxR := unwrapBaseTy(sess, idxR);
+                    irTd0 := sess.types[uIdxR];
+                    if irTd0.kind == .Array or irTd0.kind == .List or irTd0.kind == .Slice or irTd0.kind == .Map {
+                        rhsExpTy = irTd0.elemTy;
+                    } else {
+                        sr0 := resolveIndexImpl(mut sess, modPath, idxR, idxK, "IndexSet");
+                        if sr0.found { rhsExpTy = sr0.valTy; }
+                    }
+                }
+            }
+            rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, rhsExpTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             if not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rhsTy, mut locals) { return TY_ERROR; }
             _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, "=", mut locals);
@@ -10221,6 +10230,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .ListLit {
             var hasContainerExp := false;
             var expElemTy := TY_UNKNOWN;
+            var expKeyTy := TY_UNKNOWN;
+            var expValTy := TY_UNKNOWN;
             var expIsMap := false;
             if expectedTy >= 0 and expectedTy < sess.types.length() {
                 uExpTy := unwrapBaseTy(sess, expectedTy);
@@ -10230,23 +10241,75 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if e.childCount == 0 { return expectedTy; }
                     hasContainerExp = true;
                     expIsMap = (eKind == .Map);
-                    if not expIsMap { expElemTy = expTd.elemTy; }
+                    if expIsMap {
+                        expKeyTy = expTd.keyTy;
+                        expValTy = expTd.elemTy;
+                    } else {
+                        expElemTy = expTd.elemTy;
+                    }
                 } else if eKind == .Record or eKind == .Distinct {
                     hasCreate := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "create").found;
                     if hasCreate {
                         hasAssignItem := e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;
                         hasSeqMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "pushBack").found or lookupTypeOwnedMember(mut sess, modPath, uExpTy, "add").found;
                         hasMapMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "set").found;
-                        if (hasAssignItem and hasMapMethod) or (not hasAssignItem and (hasSeqMethod or (e.childCount == 0 and hasMapMethod))) {
+                        if (hasAssignItem and hasMapMethod) or (not hasAssignItem and (hasSeqMethod or hasMapMethod)) {
                             if e.childCount == 0 { return expectedTy; }
                             hasContainerExp = true;
-                            expIsMap = hasAssignItem;
-                            if not expIsMap and expTd.childCount >= 1 {
+                            expIsMap = hasAssignItem or (hasMapMethod and not hasSeqMethod);
+                            if expIsMap {
+                                if expTd.childCount >= 1 { expKeyTy = sess.tyChildren[expTd.childStart]; }
+                                if expTd.childCount >= 2 { expValTy = sess.tyChildren[expTd.childStart + 1]; }
+                            } else if expTd.childCount >= 1 {
                                 expElemTy = sess.tyChildren[expTd.childStart];
                             }
                         }
                     }
                 }
+            }
+            isInferredMapLit := not hasContainerExp and e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;
+            if expIsMap or isInferredMapLit {
+                var kTyM := expKeyTy;
+                var vTyM := expValTy;
+                var i := 0;
+                loop i < e.childCount {
+                    elExprId := m.childIds[e.childStart + i];
+                    elE := m.exprs[elExprId];
+                    if elE.kind =!= .Assign {
+                        elLoc := tokLoc(m, elE.tokenId + 1);
+                        setError(mut sess, modPath, elLoc.line, elLoc.column, "expected = after map key in Map literal");
+                        return TY_ERROR;
+                    }
+                    kt := checkExpr(mut sess, m, modPath, elE.lhsId, kTyM, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[elE.lhsId].tokenId), kt, "as a map key") { return TY_ERROR; }
+                    if not consumeMoveOnlyValue(mut sess, m, modPath, elE.lhsId, kt, mut locals) { return TY_ERROR; }
+                    if kTyM == TY_UNKNOWN {
+                        kTyM = kt;
+                    } else if not typesCompatible(sess, kTyM, kt) {
+                        kLoc := tokLoc(m, m.exprs[elE.lhsId].tokenId);
+                        setError(mut sess, modPath, kLoc.line, kLoc.column, "map entry " + (i + 1).toText() + " key must be " + formatType(sess, kTyM) + ", got " + formatType(sess, kt));
+                        return TY_ERROR;
+                    }
+                    vt := checkExpr(mut sess, m, modPath, elE.rhsId, vTyM, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[elE.rhsId].tokenId), vt, "as a map value") { return TY_ERROR; }
+                    if not consumeMoveOnlyValue(mut sess, m, modPath, elE.rhsId, vt, mut locals) { return TY_ERROR; }
+                    if vTyM == TY_UNKNOWN {
+                        vTyM = vt;
+                    } else if not typesCompatible(sess, vTyM, vt) {
+                        vLoc := tokLoc(m, m.exprs[elE.rhsId].tokenId);
+                        setError(mut sess, modPath, vLoc.line, vLoc.column, "map entry " + (i + 1).toText() + " value must be " + formatType(sess, vTyM) + ", got " + formatType(sess, vt));
+                        return TY_ERROR;
+                    }
+                    i = i + 1;
+                }
+                if hasContainerExp { return expectedTy; }
+                mapSym := lookupLocalModuleSymbol(mut sess, modPath, "Map");
+                if mapSym.found and mapSym.kind == .Decl {
+                    return instantiateDeclWithTypeArgs(mut sess, mapSym.targetMod, mapSym.targetDeclId, [kTyM, vTyM], modPath, loc);
+                }
+                return pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = "", declId = -1, elemTy = vTyM, keyTy = kTyM, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
             }
             var elemTy := expElemTy;
             var i := 0;
