@@ -2853,6 +2853,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
 };
 
 pub lowerPropModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, propFull: String, recvLmirExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if depth > 16 or ctx.inlineSubstExprByName.has("$pm_guard_" + propFull) { return -1; }
     if not ctx.propAstModByBase.has(propFull) or not ctx.propAstFieldIdxByBase.has(propFull) { return -1; }
     propModPath := ctx.propAstModByBase[propFull];
     pfIdx := ctx.propAstFieldIdxByBase[propFull];
@@ -2887,6 +2888,7 @@ pub lowerPropModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
     prevSelfTy := ctx.curSelfLmirTy;
     mut nextSubst: Map<String, Int> = [];
     mut nextSubst.set(recvParamNm, effRecv);
+    mut nextSubst.set("$pm_guard_" + propFull, 1);
     ctx.inlineSubstExprByName = nextSubst;
     ctx.wantPropPlaceExpr = true;
     if effRecv >= 0 and effRecv < mod.exprs.length() {
@@ -2923,6 +2925,8 @@ pub lowerPropModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
 };
 
 pub lowerIndexModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, recvTy: Int, recvLmirExpr: Int, keyLmirExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    imGuardKey := "$im_guard_" + recvTy.toText();
+    if depth > 16 or ctx.curFnName.endsWith("$IndexModify.modify") or ctx.inlineSubstExprByName.has(imGuardKey) { return -1; }
     kTy := if keyLmirExpr >= 0 and keyLmirExpr < mod.exprs.length() { mod.exprs[keyLmirExpr].typeId } else { -1 };
     imInfo := lowerTypes.lookupIndexModifyAst(ctx, mod, recvTy, kTy);
     if not imInfo.found or not sess.moduleIdxByPath.has(imInfo.modPath) { return -1; }
@@ -2969,6 +2973,7 @@ pub lowerIndexModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
     mut nextSubst: Map<String, Int> = [];
     mut nextSubst.set(recvParamNm, effRecv);
     mut nextSubst.set(keyParamNm, effKey);
+    mut nextSubst.set(imGuardKey, 1);
     ctx.inlineSubstExprByName = nextSubst;
     ctx.wantPropPlaceExpr = true;
     if recvTy >= 0 and recvTy < mod.types.length() {

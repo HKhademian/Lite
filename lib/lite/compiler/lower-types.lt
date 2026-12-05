@@ -2128,6 +2128,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
 
     baseKey := ctx.genInstBaseByTyKey[tyKey];
     hashPos := baseKey.indexOf("#", 0);
+    baseModPath := if hashPos >= 0 { baseKey.slice(0, hashPos) } else { "" };
     baseRecName := if hashPos >= 0 { baseKey.slice(hashPos + 1, baseKey.length()) } else { baseKey };
     specName := mod.types[rId].name;
     argVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
@@ -2141,6 +2142,10 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             continue;
         }
         impModPath := ctx.genImplModPool[gi];
+        if baseModPath =!= "" and impModPath =!= baseModPath and sess.topDeclByModName.has(impModPath + "#" + baseRecName) {
+            gi += 1;
+            continue;
+        }
         impDeclId := ctx.genImplDeclPool[gi];
         if not sess.moduleIdxByPath.has(impModPath) {
             gi += 1;

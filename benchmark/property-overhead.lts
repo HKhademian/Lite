@@ -20,8 +20,8 @@ PropPoint := record {
     px: Float;
     py: Float;
     pub x: property: Float {
-        get { self.px };
-        set(v) { self.px = v; };
+        get := (p) { p.px };
+        set := (mut p, v) { p.px = v; };
     };
 };
 
@@ -38,16 +38,16 @@ VecN := record<T: Type, N: Int> {
     pub data: [T; N];
 };
 VecN<T, 3>.x := property: T {
-    get { self.data[0] };
-    set(v) {
-        var d := self.data;
-        d[0] = v;
-        self.data = d;
+    get := (v) { v.data[0] };
+    set := (mut v, val) {
+        var d := v.data;
+        d[0] = val;
+        v.data = d;
     };
 };
 VecN<Float, 3>.lengthSq := property: Float {
-    get {
-        (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2])
+    get := (v) {
+        (v.data[0] * v.data[0]) + (v.data[1] * v.data[1]) + (v.data[2] * v.data[2])
     };
 };
 
