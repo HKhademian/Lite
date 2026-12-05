@@ -1666,6 +1666,34 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             return;
         }
         .Binary {
+            if e.binaryOp == .And {
+                emitExpr(ctx, m, mut st, mut code, e.lhsId);
+                if primaryValType(m, e.lhsId) == WasmValType.I64 { emitOp(mut code, .I64Eqz); emitOp(mut code, .I32Eqz); }
+                emitOp(mut code, .If);
+                mut code.pushBack(WasmValType.I32.byte());
+                st.ctrlDepth += 1;
+                emitExpr(ctx, m, mut st, mut code, e.rhsId);
+                if primaryValType(m, e.rhsId) == WasmValType.I64 { emitOp(mut code, .I64Eqz); emitOp(mut code, .I32Eqz); }
+                emitOp(mut code, .Else);
+                emitI32Const(mut code, 0);
+                st.ctrlDepth -= 1;
+                emitOp(mut code, .End);
+                return;
+            }
+            if e.binaryOp == .Or {
+                emitExpr(ctx, m, mut st, mut code, e.lhsId);
+                if primaryValType(m, e.lhsId) == WasmValType.I64 { emitOp(mut code, .I64Eqz); emitOp(mut code, .I32Eqz); }
+                emitOp(mut code, .If);
+                mut code.pushBack(WasmValType.I32.byte());
+                st.ctrlDepth += 1;
+                emitI32Const(mut code, 1);
+                emitOp(mut code, .Else);
+                emitExpr(ctx, m, mut st, mut code, e.rhsId);
+                if primaryValType(m, e.rhsId) == WasmValType.I64 { emitOp(mut code, .I64Eqz); emitOp(mut code, .I32Eqz); }
+                st.ctrlDepth -= 1;
+                emitOp(mut code, .End);
+                return;
+            }
             lWt := primaryValType(m, e.lhsId);
             rWt := primaryValType(m, e.rhsId);
             var opWt := lWt;

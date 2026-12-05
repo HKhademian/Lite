@@ -292,9 +292,35 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
             };
         }
         .Binary {
-            compileExprToLvm(m, fCtx, mut ops, e.lhsId);
-            compileExprToLvm(m, fCtx, mut ops, e.rhsId);
-            emitBinaryOpCode(mut ops, e.binaryOp);
+            if e.binaryOp == .And {
+                compileExprToLvm(m, fCtx, mut ops, e.lhsId);
+                jFalsePc := ops.length();
+                mut ops.pushBack(makeOp(.JumpIfFalse));
+                compileExprToLvm(m, fCtx, mut ops, e.rhsId);
+                jEndPc := ops.length();
+                mut ops.pushBack(makeOp(.Jump));
+                falsePc := ops.length();
+                var mut jfOp := ops[jFalsePc]; jfOp.intArg = falsePc; mut ops.setAt(jFalsePc, jfOp);
+                mut pf := makeOp(.PushBool); pf.boolArg = false; mut ops.pushBack(pf);
+                endPc := ops.length();
+                var mut jeOp := ops[jEndPc]; jeOp.intArg = endPc; mut ops.setAt(jEndPc, jeOp);
+            } else if e.binaryOp == .Or {
+                compileExprToLvm(m, fCtx, mut ops, e.lhsId);
+                jEvalRhsPc := ops.length();
+                mut ops.pushBack(makeOp(.JumpIfFalse));
+                mut pt := makeOp(.PushBool); pt.boolArg = true; mut ops.pushBack(pt);
+                jEndPc := ops.length();
+                mut ops.pushBack(makeOp(.Jump));
+                rhsPc := ops.length();
+                var mut jrOp := ops[jEvalRhsPc]; jrOp.intArg = rhsPc; mut ops.setAt(jEvalRhsPc, jrOp);
+                compileExprToLvm(m, fCtx, mut ops, e.rhsId);
+                endPc := ops.length();
+                var mut jeOp := ops[jEndPc]; jeOp.intArg = endPc; mut ops.setAt(jEndPc, jeOp);
+            } else {
+                compileExprToLvm(m, fCtx, mut ops, e.lhsId);
+                compileExprToLvm(m, fCtx, mut ops, e.rhsId);
+                emitBinaryOpCode(mut ops, e.binaryOp);
+            }
         }
         .IntrinsicCall {
             match e.intrinsicOp {
