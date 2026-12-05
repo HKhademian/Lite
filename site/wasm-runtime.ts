@@ -437,6 +437,7 @@ function createLiteHost(opts) {
     };
   }
 
+  let lastDirItems = [];
   return {
     write_line_int(v) { writeOutStr(String(v) + '\\n'); },
     write_int(v) { writeOutStr(String(v)); },
@@ -468,6 +469,24 @@ function createLiteHost(opts) {
       return allocString(rest);
     },
     io_args() { return allocLinearListStr(getArgs ? getArgs() : []); },
+    io_arg_count() { return BigInt(getArgs ? getArgs().length : 0); },
+    io_arg_at(idx) {
+      const a = getArgs ? getArgs() : [];
+      const i = Number(idx);
+      return allocString(i >= 0 && i < a.length ? a[i] : '');
+    },
+    crypto_random_bytes(count) {
+      const n = Math.max(0, Number(count));
+      const arr = new Array(n);
+      for (let i = 0; i < n; i += 1) arr[i] = Math.floor(Math.random() * 256);
+      return allocLinearListI64(arr);
+    },
+    crypto_random_fill(dstPtr, count) {
+      const n = Math.max(0, Number(count));
+      const memU8 = u8();
+      const base = dstPtr >>> 0;
+      for (let i = 0; i < n; i += 1) memU8[base + i] = Math.floor(Math.random() * 256) & 0xff;
+    },
     io_exit(code) { if (onExit) onExit(Number(code)); },
     proc_cwd() { return allocConstString(getCwd ? getCwd() : '/'); },
     sha256_text(p, l) { return allocString(sha256Bytes(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)))); },
@@ -536,6 +555,14 @@ function createLiteHost(opts) {
       lastFsErr = res.ok ? '' : (res.err || 'write failed');
       return res.ok ? 1 : 0;
     },
+    fs_write_bytes_ptr_ok(p, l, srcPtr, count) {
+      const pathStr = readStr(p, l);
+      const n = Math.max(0, Number(count));
+      const bytes = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
+      const res = fsApi && fsApi.fsWriteBytes ? fsApi.fsWriteBytes(pathStr, bytes) : { ok: false, err: 'unsupported' };
+      lastFsErr = res.ok ? '' : (res.err || 'write failed');
+      return res.ok ? 1 : 0;
+    },
     fs_copy_ok(sp, sl, dp, dl) {
       const res = fsApi && fsApi.fsCopy ? fsApi.fsCopy(readStr(sp, sl), readStr(dp, dl)) : { ok: false, err: 'unsupported' };
       lastFsErr = res.ok ? '' : (res.err || 'copy failed');
@@ -554,6 +581,14 @@ function createLiteHost(opts) {
       const items = fsApi && fsApi.fsListDirArr ? fsApi.fsListDirArr(readStr(p, l)) : [];
       return allocLinearListStr(items);
     },
+    fs_list_dir_count(p, l) {
+      lastDirItems = fsApi && fsApi.fsListDirArr ? fsApi.fsListDirArr(readStr(p, l)) : [];
+      return BigInt(lastDirItems.length);
+    },
+    fs_list_dir_at(idx) {
+      const i = Number(idx);
+      return allocString(i >= 0 && i < lastDirItems.length ? lastDirItems[i] : '');
+    },
     io_flush_stream() { return 1; },
     io_write_stream(h, p, l) {
       const raw = new Uint8Array(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)));
@@ -561,14 +596,33 @@ function createLiteHost(opts) {
       else writeOutBytes(raw);
       return 1;
     },
+    io_writer_len() { return 0n; },
+    io_writer_copy() { return 0n; },
+    io_writer_write_ptr(h, srcPtr, count) {
+      const n = Math.max(0, Number(count));
+      const raw = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
+      if (Number(h) === 2) writeErrLine(td.decode(raw));
+      else writeOutBytes(raw);
+      return 1;
+    },
     io_reader_ok() { return 1; },
     io_reader_at_eof() { return stdinOff >= stdinStr.length ? 1 : 0; },
+    io_reader_from_ptr() { return 10n; },
     io_reader_read(h, maxBytes) {
       const n = Math.max(0, Number(maxBytes));
       const sliceStr = stdinStr.slice(stdinOff, stdinOff + n);
       stdinOff += sliceStr.length;
       const bytes = te.encode(sliceStr);
       return allocLinearListI64(bytes);
+    },
+    io_reader_read_ptr(_h, dstPtr, maxBytes) {
+      const n = Math.max(0, Number(maxBytes));
+      const sliceStr = stdinStr.slice(stdinOff, stdinOff + n);
+      stdinOff += sliceStr.length;
+      const bytes = te.encode(sliceStr);
+      const take = Math.min(n, bytes.length);
+      if (take > 0) u8().set(bytes.subarray(0, take), dstPtr >>> 0);
+      return BigInt(take);
     },
     io_reader_read_line_ok() {
       if (stdinOff >= stdinStr.length) { lastStrTxt = ''; return 0; }
@@ -594,6 +648,17 @@ function createLiteHost(opts) {
     fs_read_bytes(p, l) {
       const bytes = fsApi && fsApi.fsReadBytes ? fsApi.fsReadBytes(readStr(p, l)) : null;
       return allocLinearListI64(bytes || []);
+    },
+    fs_read_bytes_len(p, l) {
+      const bytes = fsApi && fsApi.fsReadBytes ? fsApi.fsReadBytes(readStr(p, l)) : null;
+      lastFsBytes = bytes || null;
+      return BigInt(bytes ? bytes.length : 0);
+    },
+    fs_last_bytes_copy(dstPtr, maxLen) {
+      if (!lastFsBytes || Number(maxLen) <= 0) return 0n;
+      const n = Math.min(Number(maxLen), lastFsBytes.length);
+      u8().set(lastFsBytes.subarray(0, n), dstPtr >>> 0);
+      return BigInt(n);
     },
     fs_make_temp_dir_ok(p, l) {
       const prefix = readStr(p, l).replace(/[^a-zA-Z0-9._-]/g, '_') || 'lite-';
