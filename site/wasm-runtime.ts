@@ -319,7 +319,6 @@ function createLiteHost(opts) {
   let lastFsBytes = null;
   let lastFsErr = '';
   let lastStrTxt = '';
-  let lastStrErr = '';
   let lastEnvVal = '';
   let tmpDirSeq = 1;
   let inStart = false;
@@ -578,49 +577,6 @@ function createLiteHost(opts) {
     },
     io_reader_last_line() { return allocString(lastStrTxt); },
     io_reader_last_err() { return allocString(''); },
-    str_last_text() { return allocString(lastStrTxt); },
-    str_last_err() { return allocString(lastStrErr); },
-    str_from_utf8_lossy(lh) {
-      const a = readLinearListI64(lh);
-      const b = new Uint8Array(a.length);
-      for (let i = 0; i < a.length; i += 1) b[i] = Number(a[i]) & 0xff;
-      return allocString(new TextDecoder('utf-8', { fatal: false }).decode(b));
-    },
-    str_from_utf8_ok(lh) {
-      const a = readLinearListI64(lh);
-      const b = new Uint8Array(a.length);
-      for (let i = 0; i < a.length; i += 1) b[i] = Number(a[i]) & 0xff;
-      try {
-        lastStrTxt = new TextDecoder('utf-8', { fatal: true }).decode(b);
-        lastStrErr = '';
-        return 1;
-      } catch {
-        lastStrTxt = '';
-        lastStrErr = 'invalid utf-8';
-        return 0;
-      }
-    },
-    str_from_utf16_ok(lh) {
-      const a = readLinearListI64(lh);
-      let out = '';
-      for (let i = 0; i < a.length; i += 1) {
-        const u = Number(a[i]);
-        if (u < 0 || u > 0xffff) { lastStrTxt = ''; lastStrErr = 'invalid utf-16'; return 0; }
-        if (u >= 0xd800 && u <= 0xdbff) {
-          if (i + 1 >= a.length) { lastStrTxt = ''; lastStrErr = 'invalid utf-16'; return 0; }
-          const u2 = Number(a[++i]);
-          if (u2 < 0xdc00 || u2 > 0xdfff) { lastStrTxt = ''; lastStrErr = 'invalid utf-16'; return 0; }
-          out += String.fromCodePoint(0x10000 + (((u - 0xd800) << 10) | (u2 - 0xdc00)));
-        } else if (u >= 0xdc00 && u <= 0xdfff) {
-          lastStrTxt = ''; lastStrErr = 'invalid utf-16'; return 0;
-        } else {
-          out += String.fromCharCode(u);
-        }
-      }
-      lastStrTxt = out;
-      lastStrErr = '';
-      return 1;
-    },
     sha256_bytes(lh) {
       const a = readLinearListI64(lh);
       const b = new Uint8Array(a.length);

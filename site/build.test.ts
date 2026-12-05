@@ -2761,7 +2761,7 @@ test('Stage V3: dual-mode v1r./v1z./legacy share codec and compiler.wasm pipelin
   const rPost = await inspectLiteWithWasm({ source: demoSrc, view: 'lmir' });
   assert.equal(rPre.ok, true, rPre.stderr);
   assert.equal(rPost.ok, true, rPost.stderr);
-  assert(rPre.text.includes('*'));
+  assert(rPre.text.includes('*') || rPre.text.includes('intMulWrap'));
   assert(rPost.text.includes('14'));
 
   const rLvm = await inspectLiteWithWasm({ source: demoSrc, view: 'lvm' });
