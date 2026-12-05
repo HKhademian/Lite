@@ -29,31 +29,33 @@ Matching Lite's already-selected tuple syntax (`...Params` vs. `...rest: T` in [
    - **`Drop` & methods:** Not inherited (only individual copied fields' own `Drop`s run).
    - **`Stage O2` privacy guard:** Cross-module flat `...other.Base;` requires all fields of `other.Base` to be `pub` (rejecting flat-copying a foreign record's private invariants!).
 
-2. **Named Embedded Spread (`...base: Base;` — WITH colon + field name, in `record`):**
-   - **Honest composition with syntactic forwarding:** Stores an intact sub-record `base: Base` inside `Entity` (reusing `Stage O4` inline sub-record layout!), preserving `Base`'s memory layout, private fields, invariants, and `impl Base as Drop`.
-   - **`pub`-only field promotion:** `e.id` forwards to `e.base.id` and `mut e.id = 5` forwards to `mut e.base.id = 5` (only for `Base`'s visible fields; `Base`'s private fields remain encapsulated inside `e.base`).
+2. **Named Embedded Spread (`...name: T;` — WITH colon + name, in data types: `record`, `tuple`, `enum`):**
+   - **Honest composition with shape-forwarding sugar & conflict protection:** Stores an intact sub-value `name: T` inside the target (reusing `Stage O4` inline sub-records for `record`), preserving `T`'s memory layout, private fields, invariants, and `impl T as Drop`.
+   - **`pub`-only shape promotion:**
+     - In `record` / `tuple`: `e.id` forwards to `e.base.id` and `mut e.id = 5` forwards to `mut e.base.id = 5` (only for `T`'s visible fields; `T`'s private fields remain encapsulated inside `e.base`).
+     - In `enum` (`...io: IoErr; ...parse: ParseErr;`): wraps intact `IoErr`/`ParseErr` payloads; non-colliding variants (`.NotFound`) promote directly to `.io(.NotFound)`, while colliding variants (`.Eof`) require explicit qualification (`.io(.Eof)` vs. `.parse(.Eof)`).
    - **Whole sub-value access:** `e.base` is a real `Base` usable directly with `fn(b: Base)` or `mut e.base.reset()` with **0 copy**.
    - **No field-type clobbering:** Unlike flat `...Base;`, you cannot override `base.id`'s type in `Entity` (preserving `Base`'s layout and invariants); field-name collision between `Entity` and `...base: Base;` or across two embeds (`...a: A; ...b: B;`) is a compile error.
-   - **Operations & `impl`s (V1 safe default — Option 1):**
-     - Records in Lite do not own methods (`Type.op` and `impl` are compile-time extensions). Therefore V1 defaults to **fields-only forwarding**: `e.base.baseOp()` and `mut e.base.baseOp()` stay explicit (zero conflict or third-party `Alias.op` collision surprises!).
-     - Optional **Option 2** (forwarding *inherent* `Base.op` from `Base`'s owning module with `mut e.op()` strictly desugaring to `mut e.base.op()`, `Entity.op` winning, and multi-embed collisions rejected) is explicitly tracked as an owner-gated decision in `Step S0.1`.
+   - **Operations & `impl`s (Locked — Option 1: Shape/Fields Only):**
+     - Records in Lite do not own methods (`Type.op` and `impl` are compile-time extensions). Named spread promotes **data shape only**: operations and extensions always require explicit `.name.` access (`e.base.baseOp()`, `mut e.base.baseOp()`), preventing method conflicts and third-party `Alias.op` collisions. (Inherent `Base.op` forwarding is unplanned and noted only as a backwards-compatible future possibility.)
    - **Explicit interface delegation (never silent!):** `impl Base as I` is **never** silently inherited (preventing broken `Equatable`/`Hashable`/`Serializable` that ignore `Entity`'s own fields!). Instead, users opt in with a visible 1-line declaration: `impl Entity as Auditable via base;`.
+   - **Interfaces disallow named spread:** Inside `interface { ... }`, unnamed flat `...Reader;` creates an independent interface, unnamed flat + bodyless `impl ReadWriter as Reader;` makes it nominally conformant with zero boilerplate, `reader: Reader;` is an ordinary interface field/property declaration, and named `...reader: Reader;` is **explicitly unsupported (rejected)**.
 
 ### Law 2 — Algebraic Cross-Structure Compatibility Matrix
 
 **Product spreads into Product; Sum spreads into Sum; Contract spreads into Contract.** Mixing Product ↔ Sum or synthesizing compile-time schemas from runtime-sized collections is always rejected.
 
-| Spread `...Source` → `Target` | Admitted? | Compile-Time Expansion Rule |
+| Spread `...Source` → `Target` | Flat `...Source` | Named `...name: Source` |
 |---|---|---|
-| **`record` → `record`** | **Yes** | Flat `...Base;` (schema copy, `O2` all-`pub` cross-module) or named `...base: Base;` (intact sub-record + visible field forwarding). |
-| **Named `tuple` → `record`** | **Yes** *(all slots named)* | Expands labeled tuple slots into record fields; rejects unnamed positional tuple slots. |
-| **`record` → `tuple` / `fn` params / `enum` payload** | **Yes** | Expands `record`'s declared fields in order as labeled tuple slots `(x: Int, y: Int)`—unifying tuple types, `fn(...Point, color: Color)` params, `draw(...pt, color = .Red)` calls, and `Event.Click(...Point, button: Int)` payloads! |
-| **`[T; N]` → `tuple`** | **Already selected** | Emits `N` unnamed `T` slots ([`tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)). |
-| **`enum` → `enum`** | **Yes** | Flattens variants into target enum (`AppErr := enum { ...IoErr; ...ParseErr; Custom(String); }`); duplicate variant names rejected. Pure schema copy—explicit conversion (`AppErr.from(ioErr)` / `From<IoErr>`) or named wrapper (`Io(IoErr)`) stays explicit. |
-| **`interface` → `interface`** | **Yes** | Pure requirement-schema copy (`ReadWriter := interface { ...Reader; ...Writer; }`); distinct from nominal refinement (`impl ReadWriter as Reader {}`). Combining both explicitly yields single-`impl` convenience + nominal subtyping! |
-| **`module` → `module`** | **Deferred (`M` V2+)** | `pub ...subMod;` deferred pending shadowing, private-symbol filtering, scoped-extension propagation, and cycle review. |
-| **`enum` ↔ `record`** | **No (reject)** | Product (AND) ≠ Sum (OR); no honest flat layout. |
-| **`List<T>` / runtime array → `record` / `enum`** | **No (reject)** | Runtime-sized collections cannot manufacture compile-time fields or variants. |
+| **`record` → `record`** | **Yes** — schema copy (`O2` all-`pub` cross-module; later overrides earlier) | **Yes** — intact `e.base: Base` + `pub` field promotion; ops via `e.base.op()` |
+| **Named `tuple` → `record`** | **Yes** *(all slots named; rejects unnamed slots)* | **Yes** — intact `e.xy: Pt2` + labeled field promotion |
+| **`record` / `tuple` → `tuple` / `fn` params / `enum` payload** | **Yes** — expands declared fields/slots in order (`(...Point, z: Int)`, `draw(...pt, color = .Red)`, `Click(...Point, button: Int)`) | **Yes** — `(...xy: Point, z: Int)`: intact `p.xy: Point` + `p.x`/`p.y` forwarding |
+| **`[T; N]` → `tuple`** | **Already selected** — `N` unnamed `T` slots ([`tuple-spread-and-rest.md`](lite://repo/docs/tuple-spread-and-rest.md)) | **Already selected** — `(...payload: Byte; 4)`: intact `p.payload: [Byte; 4]` |
+| **`enum` → `enum`** | **Yes** — flat variants (`AppErr := enum { ...IoErr; ...ParseErr; }`); duplicates rejected | **Yes** — `...io: IoErr; ...parse: ParseErr;`: intact sub-variants, promotes unique variants, qualifies collisions (`.io(.Eof)` vs `.parse(.Eof)`) |
+| **`interface` → `interface`** | **Yes** — schema copy (`ReadWriter := interface { ...Reader; ...Writer; }`) + optional bodyless `impl ReadWriter as Reader;` | **No (rejected)** — use ordinary field/property `reader: Reader;` or flat spread + bodyless `impl` |
+| **`module` → `module`** | **Deferred (`M` V2+)** — `pub ...subMod;` pending shadowing/privacy/cycle review | **No** — use ordinary module binding `pub sub := alias ...;` |
+| **`enum` ↔ `record`** | **No (reject)** — Product (AND) ≠ Sum (OR) | **No (reject)** |
+| **`List<T>` / runtime array → `record` / `enum`** | **No (reject)** — runtime size cannot synthesize compile-time schemas | **No (reject)** |
 
 ---
 
@@ -81,9 +83,10 @@ Atomic commit ordering:
 
 #### Step S0.1 — Contract Lock & Owner Decision Checkpoints
 - Lock all V1 rules for `...` value and type spreads:
-  - `Stage O2` privacy rules for cross-module flat spread (`all-pub` required), same-type value update (`Dashboard { ...d, btcPrice = price }` preserving private fields intact), and named embed (`pub`-only promoted fields).
-  - Interface spread (`interface { ...Reader; ...Writer; }`) vs. nominal refinement (`impl ReadWriter as Reader {}`) contract.
-  - Explicit owner decision on **Named Embed Forwarding**: **Option 1** (fields-only, explicit `e.base.op()` — default) vs. **Option 2** (fields + inherent `Base.op` forwarding with `mut e.op()` → `mut e.base.op()`).
+  - `Stage O2` privacy rules for cross-module flat spread (`all-pub` required), same-type value spread (`Dashboard { ...d, btcPrice = price }` preserving private fields intact), and named embed (`pub`-only promoted fields).
+  - Interface spread (`interface { ...Reader; ...Writer; }`) + zero-boilerplate bodyless nominal refinement (`impl ReadWriter as Reader;`), with named `...reader: Reader;` explicitly rejected in interfaces.
+  - Locked **Option 1 (shape/fields-only forwarding)** for named embeds (`...base: Base;`, `...xy: Point`, `...io: IoErr`): extensions (`Type.op` / `impl`) always use explicit `.name.` access.
+  - Explicit syntax review for `LP-0009` panic capture (`do { ... }?` vs. readable named `capture(expr)` / `capture { ... }`, avoiding `?!` collision with `(expr?)!`).
   - Explicit owner consent before parser edits in `Stages S1–S4`.
 
 #### Step S0.2 — Focused & Combined-Feature Verification Matrix
@@ -132,7 +135,8 @@ Atomic commit ordering:
   - Preserves independent nominal identity (no silent `IoErr` → `AppErr` coercion; explicit conversion helpers or `From` conformances remain explicit).
 - Support flat `...SourceInterface;` inside `interface { ... }`:
   - Copies required method signatures, associated types, and default bodies into the target interface (pure schema copy, **never** implying nominal subtyping!).
-  - Verifies clean composition with explicit nominal refinement (`impl ReadWriter as Reader {}; impl ReadWriter as Writer {};`).
+  - Verifies zero-boilerplate composition with Lite's existing bodyless nominal refinement (`impl ReadWriter as Reader; impl ReadWriter as Writer;`).
+  - Explicitly rejects named spread (`...reader: Reader;`) inside `interface { ... }` (directing authors to ordinary property/field declarations or flat spread + bodyless `impl`).
 - Explicitly reject `enum ↔ record` and runtime `List<T>` spreads with clear algebraic diagnostics.
 
 #### Step S2.3 — Stage S2 3-Backend Test Suite & Cycle/Rejection Coverage
@@ -145,12 +149,11 @@ Atomic commit ordering:
 
 ### Stage S3 — Named Embedded Spread (`...base: Base;`) & Explicit Interface Delegation (`via`)
 
-#### Step S3.1 — Named Embedded Field Declaration & Visible Field Forwarding (`...base: Base;`)
-- Extend record field syntax to accept `[pub] ...name: Type [= default];`:
-  - Stores `name: Type` as an intact inline sub-record (building directly on `Stage O4` inline sub-records and preserving `Base`'s exact layout, private fields, and `Drop`).
-  - Promotes `Base`'s visible (`pub`, or module-local) fields onto the parent record for both reads (`e.id` → `e.base.id`) and `mut` writes/field grants (`mut e.id = 5` → `mut e.base.id = 5`).
-  - Rejects field-name collisions with the parent's own fields or across multiple named embeds (`...a: A; ...b: B;`), directing users to qualify `e.a.field` / `e.b.field`.
-  - *(If owner approves Option 2 in `Step S0.1`: additionally forward inherent `Base.op` from `Base`'s owning module with strict `mut e.op()` → `mut e.base.op()` desugaring and ambiguity rejection.)*
+#### Step S3.1 — Named Embedded Spread Across Data Types (`...base: Base;`, `...xy: Point`, `...io: IoErr;`)
+- Extend data-type declarations to accept named embedded spreads:
+  - **`record { [pub] ...base: Base [= default]; }` & `record { ...xy: Pt2; }`:** Stores `base: Base` (or `xy: Pt2`) as an intact inline sub-record/tuple (`Stage O4`), preserves private fields and `Base`'s `Drop`, promotes visible (`pub`/module-local) fields for reads and `mut` writes (`e.id` → `e.base.id`), keeps extensions explicit (`e.base.baseOp()`), and rejects field-name collisions across embeds.
+  - **`tuple` (`(...xy: Point, z: Int)`):** Stores intact `p.xy: Point` alongside `p.x`/`p.y` forwarding (matching Lite's existing named array-tail `(...payload: Byte; 4)`).
+  - **`enum { ...io: IoErr; ...parse: ParseErr; }`:** Stores intact `IoErr`/`ParseErr` payloads; promotes non-colliding variants (`.NotFound` → `.io(.NotFound)`) while requiring explicit `.io(.Eof)` vs. `.parse(.Eof)` on colliding variant names.
 
 #### Step S3.2 — Explicit 1-Line Interface Delegation (`impl Entity as Iface via base;`)
 - Add `impl Target as Iface via fieldPath;` syntax (optionally with an override block `impl Target as Iface via base { ... }`):
@@ -167,17 +170,18 @@ Atomic commit ordering:
 
 ### Stage S4 — Scoped Resources (`defer`, `do guard`), Unified Closure Captures & Flat Panic Capture
 
-#### Step S4.1 — `defer { ... }` & Scoped `do binding := expr { ... }` Guard Header
-- Add lexical `defer { ... }` statement lowering directly onto LiteMIR's existing `DeferCleanup` LIFO stack (running on normal exit, early `return`, `break`/`continue`, `!` propagation, and panic unwinding; forbidding `yield`/`.await` inside `defer` per `Plan 7` `C2.3`).
-- Add `do binding := expr { ... }` (and `do _ := expr { ... }`) scoped guard sugar binding a `Drop` resource (`File`, `Permit`, `MutexGuard`, `CancelScope`) strictly to the `do` block's lifetime.
+#### Step S4.1 — `defer { ... }` & Scoped `do [binding :=] expr { ... }` Guard Header
+- Add lexical `defer { ... }` statement lowering directly onto LiteMIR's existing `DeferCleanup` LIFO stack (pure sugar around `Drop`, running on normal exit, early `return`, `break`/`continue`, `!` propagation, and panic unwinding; forbidding `yield`/`.await` inside `defer` per `Plan 7` `C2.3`).
+- Add optional `do` block headers—supporting both anonymous guards (`do sem.acquire().await { ... }`) and named bindings (`do file := openFile(path)! { ... }`, plus comma-separated multi-headers dropping in reverse LIFO order) scoped strictly to the `do` block's lifetime.
 
 #### Step S4.2 — Unified Closure Capture Contracts ([`docs/closures.md`](lite://repo/docs/closures.md))
 - Align closure captures with `Plan 7` `Stage C2.3` (`task { ... }` / `gen { ... }`) under one single rule:
   - Explicit value/handle captures (`[x, sem]`) are freely movable and safe to return/escape.
   - Live `mut`/`var` stack captures (`[mut acc]`) are strictly non-escaping (valid in immediate / `#inline(always)` callbacks; rejected if returned or stored).
 
-#### Step S4.3 — Flat Panic Capture (`({ ... })?`, `LP-0009`)
-- Implement postfix `expr?` / `({ ... })?` panic capture lowering onto LiteMIR's existing `RecoverBlock`, converting supported typed panics into recoverable `T ! Failure` values at the explicit expression boundary.
+#### Step S4.3 — Flat Panic Capture (`do { ... }?` / Named `capture` Review, `LP-0009`)
+- Finalize the updated post-`do`-block spelling for `LP-0009` (comparing `do { ... }?` / `expr?` against a readable named form like `capture(expr)` / `capture { ... }`, avoiding `?!` collision with `(expr?)!`).
+- Implement flat panic capture lowering onto LiteMIR's existing `RecoverBlock`, converting supported typed panics (e.g., arithmetic overflow, out-of-bounds indexing) into recoverable `T ! (E | Panic)` values at the explicit expression boundary.
 
 #### Gate S4
 - All Stage S4 tests pass across **C11, Direct `.wasm`, and LiteVM** with zero emitter changes; `./bin/lite test --full` green.
@@ -216,5 +220,6 @@ Atomic commit ordering:
 ## 5. Explicitly Deferred Horizons
 
 1. **`module → module` spread (`pub ...subMod;`):** Deferred to `Plan 6` (`M` V2+) pending shadowing, private-symbol filtering, scoped-extension propagation, and cycle rules.
-2. **Inherent `Base.op` forwarding on `...base: Base;` (Option 2):** Backwards-compatible opt-in if V1 fields-only forwarding (`Option 1`) proves verbose in practice.
-3. **Declarative `machine { ... }` sugar (`Plan 7 Stage C6`):** Cross-linked in [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) (`Stage C6`, evaluating State-First blocks vs. Flat Table syntax alongside Playground Mermaid/DOT export).
+2. **Metatype hierarchy expansion (`lib/internal/meta.lt`) & Comptime Module Parameters (`M` V2+):** Extending [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (currently `Type` and `Enum`) with `Module`, `Record`, `Tuple`, `Union`, and `Interface` to support shape constraints (`fn<R: Record>`) and zero-vtable parameterized modules (`module<Io: Module<HostIo>>`).
+3. **Inherent `Base.op` forwarding on `...base: Base;` (Option 2):** Unplanned, backwards-compatible future possibility only; V1 locks Option 1 (shape/fields-only forwarding).
+4. **Declarative `machine { ... }` sugar (`Plan 7 Stage C6`):** Cross-linked in [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) (`Stage C6`, evaluating State-First blocks vs. Flat Table syntax alongside Playground Mermaid/DOT export).
