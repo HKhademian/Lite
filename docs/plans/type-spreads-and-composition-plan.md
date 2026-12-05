@@ -2,7 +2,7 @@
 
 Status: **Draft architectural design & staged execution plan, 2026-12-05 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — Queued after `Plan 10` / `Plan 11`; syntax additions await explicit owner consent)**.
 
-This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), and focused language-ergonomics polish (`defer`, `do guard := expr { ... }`, unified closure captures, and `({ ... })?` flat panic capture).
+This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), **expanded `meta.lt` metatypes + zero-vtable `Module<Contract>` parameters**, and focused language-ergonomics polish (`defer`, `do <header> { ... }`, unified closure captures, and `try { ... }` panic capture).
 
 Every `...` type spread in `Stages S1–S3` is **100% compile-time sugar** expanded during `LiteDecl` / `LiteCheck`—requiring **0 bytes of runtime metadata** and **0 lines of backend emitter logic** in `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`.
 
@@ -66,12 +66,12 @@ flowchart LR
     S0["Stage S0 (S0.1–S0.2)<br/>Contracts, Option 1/2 Lock & Matrix"] --> S1["Stage S1 (S1.1–S1.3)<br/>Value Record Spread &<br/>Record-to-Tuple / Call Spread"]
     S1 --> S2["Stage S2 (S2.1–S2.3)<br/>Flat Type Spreads (...)<br/>Record, Tuple, Enum, Interface"]
     S2 --> S3["Stage S3 (S3.1–S3.3)<br/>Named Embed (...base: Base)<br/>& impl T as I via base"]
-    S3 --> S4["Stage S4 (S4.1–S4.3)<br/>defer, do guard, Closure Captures<br/>& Flat Panic Capture ({ ... })?"]
+    S3 --> S4["Stage S4 (S4.1–S4.4)<br/>defer, do header, Captures,<br/>try { ... } & meta.lt / Module Params"]
     S4 --> S5["Stage S5 (S5.1–S5.3)<br/>Formatter, LSP, Verifications,<br/>Docs & 3-Gen Seed Promotion"]
 ```
 
 Atomic commit ordering:
-`S0.1 -> S0.2 -> [Gate S0] -> S1.1 -> S1.2 -> S1.3 -> [Gate S1] -> S2.1 -> S2.2 -> S2.3 -> [Gate S2] -> S3.1 -> S3.2 -> S3.3 -> [Gate S3] -> S4.1 -> S4.2 -> S4.3 -> [Gate S4] -> S5.1 -> S5.2 -> S5.3 -> [Gate S5]`
+`S0.1 -> S0.2 -> [Gate S0] -> S1.1 -> S1.2 -> S1.3 -> [Gate S1] -> S2.1 -> S2.2 -> S2.3 -> [Gate S2] -> S3.1 -> S3.2 -> S3.3 -> [Gate S3] -> S4.1 -> S4.2 -> S4.3 -> S4.4 -> [Gate S4] -> S5.1 -> S5.2 -> S5.3 -> [Gate S5]`
 
 ---
 
@@ -86,7 +86,7 @@ Atomic commit ordering:
   - `Stage O2` privacy rules for cross-module flat spread (`all-pub` required), same-type value spread (`Dashboard { ...d, btcPrice = price }` preserving private fields intact), and named embed (`pub`-only promoted fields).
   - Interface spread (`interface { ...Reader; ...Writer; }`) + zero-boilerplate bodyless nominal refinement (`impl ReadWriter as Reader;`), with named `...reader: Reader;` explicitly rejected in interfaces.
   - Locked **Option 1 (shape/fields-only forwarding)** for named embeds (`...base: Base;`, `...xy: Point`, `...io: IoErr`): extensions (`Type.op` / `impl`) always use explicit `.name.` access.
-  - Explicit syntax review for `LP-0009` panic capture (`do { ... }?` vs. readable named `capture(expr)` / `capture { ... }`, avoiding `?!` collision with `(expr?)!`).
+  - Locked **5-rule `try { ... }` panic-capture model** (superseding `LP-0009`'s pre-`do`-block `op()?` / `({ ... })?` and dropping `?!`/`!?` sigils): fallible functions return `T ! E`; `!` propagates errors; `else` handles Results; panics propagate implicitly by default; `try { ... }` captures panics (and inner Result) into a flat `T ! (E | Panic)` value.
   - Explicit owner consent before parser edits in `Stages S1–S4`.
 
 #### Step S0.2 — Focused & Combined-Feature Verification Matrix
@@ -168,7 +168,7 @@ Atomic commit ordering:
 
 ---
 
-### Stage S4 — Scoped Resources (`defer`, `do guard`), Unified Closure Captures & Flat Panic Capture
+### Stage S4 — Scoped Resources (`defer`, `do` Headers), Captures, `try { ... }` & `meta.lt` / `Module<Contract>`
 
 #### Step S4.1 — `defer { ... }` & Scoped `do [binding :=] expr { ... }` Guard Header
 - Add lexical `defer { ... }` statement lowering directly onto LiteMIR's existing `DeferCleanup` LIFO stack (pure sugar around `Drop`, running on normal exit, early `return`, `break`/`continue`, `!` propagation, and panic unwinding; forbidding `yield`/`.await` inside `defer` per `Plan 7` `C2.3`).
@@ -179,9 +179,17 @@ Atomic commit ordering:
   - Explicit value/handle captures (`[x, sem]`) are freely movable and safe to return/escape.
   - Live `mut`/`var` stack captures (`[mut acc]`) are strictly non-escaping (valid in immediate / `#inline(always)` callbacks; rejected if returned or stored).
 
-#### Step S4.3 — Flat Panic Capture (`do { ... }?` / Named `capture` Review, `LP-0009`)
-- Finalize the updated post-`do`-block spelling for `LP-0009` (comparing `do { ... }?` / `expr?` against a readable named form like `capture(expr)` / `capture { ... }`, avoiding `?!` collision with `(expr?)!`).
-- Implement flat panic capture lowering onto LiteMIR's existing `RecoverBlock`, converting supported typed panics (e.g., arithmetic overflow, out-of-bounds indexing) into recoverable `T ! (E | Panic)` values at the explicit expression boundary.
+#### Step S4.3 — `try { ... }` Panic Capture Block (Superseding `LP-0009` `?` Spelling)
+- Implement Lite's unified 5-rule error & panic model using **`try { ... }`** (retiring `LP-0009`'s legacy `op()?` / `({ ... })?` and dropping `?!`/`!?` symbol soup):
+  1. Fallible functions return `T ! E`.
+  2. Postfix `!` propagates errors.
+  3. `else` handles Results (`op() else(err) { ... }`).
+  4. Panics propagate implicitly by default.
+  5. **`try { ... }`** captures panics (and inner Results) into a flat `T ! Panic` / `T ! (E | Panic)` value (e.g., `x := try { a * b };`, `z := try { y[1000] } else { -1 };`), lowering directly onto LiteMIR's existing `RecoverBlock` and freeing `?` completely.
+
+#### Step S4.4 — Expanded `lib/internal/meta.lt` Metatypes & Zero-Vtable `Module<Contract>` Parameters
+- Expand [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (currently `Type` and `Enum`) with the complete metatype family: `Module`, `Record`, `Tuple`, `Union`, and `Interface` for shape constraints (`fn<R: Record>`, `fn<U: Union>`) and compile-time reflection.
+- Support **`module interface`** contracts and **`Module<Contract>`** comptime parameters (`App := module<Io: Module<HostIo>> { ... }`, `fn<Io: Module<HostIo>>(...)`), specializing module-bundled types and functions completely at compile time with **0 vtables, 0 heap allocation, and full inlining** (erased cleanly before LiteMIR).
 
 #### Gate S4
 - All Stage S4 tests pass across **C11, Direct `.wasm`, and LiteVM** with zero emitter changes; `./bin/lite test --full` green.
@@ -208,11 +216,11 @@ Atomic commit ordering:
 
 | Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
 |---|---|---|---|---|
-| **Stage S0** | `S0.1–S0.2` | Spec lock & verification matrix | Locked `...` privacy/spread/delegation contracts & Option 1 vs 2 decision | **Gate S0:** `docs --check` green |
+| **Stage S0** | `S0.1–S0.2` | Spec lock & verification matrix | Locked `...` flat/named rules, Option 1 shape-only, `try { ... }` 5-rule model | **Gate S0:** `docs --check` green |
 | **Stage S1** | `S1.1–S1.3` | Value record spread & call unpacking | `Dashboard { ...d, btcPrice = price }`, `(...pt)`, `draw(...pt)` | **Gate S1:** 3-backend parity + `--full` green |
 | **Stage S2** | `S2.1–S2.3` | Flat compile-time type spreads | `record`, `tuple`, `fn` params, `enum`, `interface` pure schema copy (**0 emitter edits**) | **Gate S2:** 3-backend parity + `bootstrap verify` green |
-| **Stage S3** | `S3.1–S3.3` | Named embed & `via` delegation | `...base: Base;` intact sub-record + visible field forwarding + `impl T as I via base;` | **Gate S3:** 3-backend parity + `bootstrap verify` green |
-| **Stage S4** | `S4.1–S4.3` | Scoped cleanup, closures & `({ ... })?` | `defer`, `do guard := ...`, unified capture escape rule, `LP-0009` flat panic capture | **Gate S4:** 3-backend parity + `--full` green |
+| **Stage S3** | `S3.1–S3.3` | Named embed & `via` delegation | `...base: Base;` / `...xy: Point` / `...io: IoErr` + `impl T as I via base;` | **Gate S3:** 3-backend parity + `bootstrap verify` green |
+| **Stage S4** | `S4.1–S4.4` | Cleanup, captures, `try { ... }` & `meta.lt`/`Module` | `defer`, `do` headers, unified captures, `try { ... }`, `meta.lt` + `Module<Contract>` | **Gate S4:** 3-backend parity + `--full` green |
 | **Stage S5** | `S5.1–S5.3` | Tooling, docs & seed promotion | Formatter, LSP, docgen, highlighters, verifications, 3-gen promoted seeds | **Gate S5:** 3-gen `bootstrap verify`, `--full`, `docs --check` green |
 
 ---
@@ -220,6 +228,5 @@ Atomic commit ordering:
 ## 5. Explicitly Deferred Horizons
 
 1. **`module → module` spread (`pub ...subMod;`):** Deferred to `Plan 6` (`M` V2+) pending shadowing, private-symbol filtering, scoped-extension propagation, and cycle rules.
-2. **Metatype hierarchy expansion (`lib/internal/meta.lt`) & Comptime Module Parameters (`M` V2+):** Extending [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (currently `Type` and `Enum`) with `Module`, `Record`, `Tuple`, `Union`, and `Interface` to support shape constraints (`fn<R: Record>`) and zero-vtable parameterized modules (`module<Io: Module<HostIo>>`).
-3. **Inherent `Base.op` forwarding on `...base: Base;` (Option 2):** Unplanned, backwards-compatible future possibility only; V1 locks Option 1 (shape/fields-only forwarding).
-4. **Declarative `machine { ... }` sugar (`Plan 7 Stage C6`):** Cross-linked in [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) (`Stage C6`, evaluating State-First blocks vs. Flat Table syntax alongside Playground Mermaid/DOT export).
+2. **Inherent `Base.op` forwarding on `...base: Base;` (Option 2):** Unplanned, backwards-compatible future possibility only; V1 locks Option 1 (shape/fields-only forwarding).
+3. **Declarative `machine { ... }` sugar (`Plan 7 Stage C6`):** Cross-linked in [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) (`Stage C6`, evaluating State-First blocks vs. Flat Table syntax alongside Playground Mermaid/DOT export).
