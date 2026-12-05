@@ -941,7 +941,12 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     isImplFallback := calleeName == ctx.curFnName or (recvArg >= 0 and mod.exprs[recvArg].typeId >= 0 and mod.exprs[recvArg].typeId < mod.types.length() and ctx.implMethodByTargetMethod.getOr(mod.types[mod.exprs[recvArg].typeId].name + "." + calleeNode.text, "") == calleeName);
     if recvArg >= 0 and (isImplFallback or (not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName))) {
         rtR0 := mod.exprs[recvArg].typeId;
-        if rtR0 >= 0 and ctx.genInstBaseByTyKey.has(rtR0.toText()) {
+        isLegacyListMeth := lowerTypes.isListType(mod, rtR0) and (
+            calleeNode.text == "pushBack" or calleeNode.text == "popBack" or calleeNode.text == "pushFront" or calleeNode.text == "popFront" or
+            calleeNode.text == "length" or calleeNode.text == "setAt" or calleeNode.text == "slice" or calleeNode.text == "reverse" or
+            calleeNode.text == "clear" or calleeNode.text == "uncheckedGet" or calleeNode.text == "uncheckedSet"
+        );
+        if rtR0 >= 0 and not isLegacyListMeth and ctx.genInstBaseByTyKey.has(rtR0.toText()) {
             gBaseStr0 := ctx.genInstBaseByTyKey[rtR0.toText()];
             hp0 := gBaseStr0.indexOf("#", 0);
             if hp0 > 0 {

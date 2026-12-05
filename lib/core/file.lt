@@ -2,6 +2,9 @@
 
 diag := import "core/diag";
 io := import "core/io";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -36,7 +39,11 @@ BYTE_MAX := cast<Int>(Byte.MAX);
 
 fsReadTextOk := fn(path: String): Bool #extern("lite_host", "fs_read_text_ok");
 fsWriteTextOk := fn(path: String, text: String): Bool #extern("lite_host", "fs_write_text_ok");
-fsWriteBytesOk := fn(path: String, bytes: List<Int>): Bool #extern("lite_host", "fs_write_bytes_ok");
+fsReadBytesLen := fn(path: String): Int #extern("lite_host", "fs_read_bytes_len");
+fsLastBytesCopy := fn(dst: RawPtr<Byte>, maxLen: Int): Int #extern("lite_host", "fs_last_bytes_copy");
+fsWriteBytesPtrOk := fn(path: String, src: RawPtr<Byte>, len: Int): Bool #extern("lite_host", "fs_write_bytes_ptr_ok");
+fsListDirCount := fn(path: String): Int #extern("lite_host", "fs_list_dir_count");
+fsListDirAt := fn(index: Int): String #extern("lite_host", "fs_list_dir_at");
 fsMakeDirOk := fn(path: String): Bool #extern("lite_host", "fs_make_dir_ok");
 fsRemoveOk := fn(path: String): Bool #extern("lite_host", "fs_remove_ok");
 fsCopyOk := fn(fromPath: String, toPath: String): Bool #extern("lite_host", "fs_copy_ok");
@@ -78,7 +85,16 @@ pub openAppender := fn(path: String): io.Writer #inline(always) {
 };
 
 /** Returns direct entry names in directory `path` in sorted order, faulting when `path` cannot be read as a directory. */
-pub listDir := fn(path: String): List<String> #extern("lite_host", "fs_list_dir");
+pub listDir := fn(path: String): List<String> {
+    n := fsListDirCount(path);
+    mut out: List<String> = [];
+    var i := 0;
+    loop i < n {
+        mut out.pushBack(fsListDirAt(i));
+        i += 1;
+    }
+    out
+};
 
 /** Ensures directory `path` and any missing parent directories exist. */
 pub makeDir := fn(path: String): (ok: Bool, error: String) {
@@ -127,7 +143,20 @@ validateBytes := fn(bytes: List<Int>): (ok: Bool, error: String) {
 }
 
 /** Reads raw `0..255` byte values from `path`, faulting when `path` cannot be read. */
-pub readBytes := fn(path: String): List<Int> #extern("lite_host", "fs_read_bytes");
+pub readBytes := fn(path: String): List<Int> {
+    n := fsReadBytesLen(path);
+    mut out: List<Int> = [];
+    if n <= 0 { return out; }
+    buf := alloc.allocTyped<Byte>(n);
+    got := fsLastBytesCopy(buf, n);
+    var i := 0;
+    loop i < got {
+        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
+        i += 1;
+    }
+    alloc.freeTyped<Byte>(buf);
+    out
+};
 
 /** Reads strict UTF-8 text from `path`. */
 pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
@@ -137,7 +166,19 @@ pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
 
 /** Writes raw `0..255` byte values to `path`, creating or truncating the file. */
 pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
-    ok := fsWriteBytesOk(path, bytes);
+    n := bytes.length();
+    if n == 0 {
+        ok := fsWriteBytesPtrOk(path, mem.ptrNull<Byte>(), 0);
+        return (ok = ok, error = fsLastErr());
+    }
+    buf := alloc.allocTyped<Byte>(n);
+    var i := 0;
+    loop i < n {
+        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
+        i += 1;
+    }
+    ok := fsWriteBytesPtrOk(path, buf, n);
+    alloc.freeTyped<Byte>(buf);
     (ok = ok, error = fsLastErr())
 };
 

@@ -3,6 +3,9 @@
 diag := import "core/diag";
 file := import "core/file";
 io := import "core/io";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -14,8 +17,22 @@ io := import "core/io";
 BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);
 
+cryptoRandomFill := fn(dst: RawPtr<Byte>, count: Int): Unit #extern("lite_host", "crypto_random_fill");
+
 /** Generates `count` cryptographically strong random `0..255` byte values. */
-pub randomBytes := fn(count: Int): List<Int> #extern("lite_host", "crypto_random_bytes");
+pub randomBytes := fn(count: Int): List<Int> {
+    mut out: List<Int> = [];
+    if count <= 0 { return out; }
+    buf := alloc.allocTyped<Byte>(count);
+    cryptoRandomFill(buf, count);
+    var i := 0;
+    loop i < count {
+        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
+        i += 1;
+    }
+    alloc.freeTyped<Byte>(buf);
+    out
+};
 
 b64Alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 hexAlphabet := "0123456789abcdef";

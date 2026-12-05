@@ -3,15 +3,23 @@
 file := import "core/file";
 io := import "core/io";
 tgt := import "internal/target";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
+{ Byte } := import "type/uint";
 { String } := import "type/string";
 { List } := import "type/list";
 
 procEnvGetFound := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
 procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
-procRunExec := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool, stdinText: String): Int #extern("lite_host", "proc_run_exec");
-procRunBytesExec := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int, stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): Int #extern("lite_host", "proc_run_bytes_exec");
+procReset := fn(): Unit #extern("lite_host", "proc_reset");
+procPushArg := fn(arg: String): Unit #extern("lite_host", "proc_push_arg");
+procPushEnv := fn(entry: String): Unit #extern("lite_host", "proc_push_env");
+procRunExecFlat := fn(command: String, cwd: String, capture: Bool, stdinText: String): Int #extern("lite_host", "proc_run_exec_flat");
+procRunBytesExecFlat := fn(command: String, cwd: String, timeoutMs: Int, stdinPtr: RawPtr<Byte>, stdinLen: Int, stdoutPath: String, stderrPath: String): Int #extern("lite_host", "proc_run_bytes_exec_flat");
 procLastStdout := fn(): String #extern("lite_host", "proc_last_stdout");
 procLastStderr := fn(): String #extern("lite_host", "proc_last_stderr");
 procLastErr := fn(): String #extern("lite_host", "proc_last_err");
@@ -49,14 +57,32 @@ pub envGet := fn(name: String): (found: Bool, value: String) {
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */
 pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool,
 stdinText: String): (status: Int, stdout: String, stderr: String, error: String) {
-    st := procRunExec(command, args, cwd, envOverrides, capture, stdinText);
+    procReset();
+    loop args as a { procPushArg(a); }
+    loop envOverrides as e { procPushEnv(e); }
+    st := procRunExecFlat(command, cwd, capture, stdinText);
     (status = st, stdout = procLastStdout(), stderr = procLastStderr(), error = procLastErr())
 };
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
 pub runBytes := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int,
 stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) {
-    st := procRunBytesExec(command, args, cwd, envOverrides, timeoutMs, stdinBytes, stdoutPath, stderrPath);
+    procReset();
+    loop args as a { procPushArg(a); }
+    loop envOverrides as e { procPushEnv(e); }
+    n := stdinBytes.length();
+    if n == 0 {
+        st := procRunBytesExecFlat(command, cwd, timeoutMs, mem.ptrNull<Byte>(), 0, stdoutPath, stderrPath);
+        return (status = st, error = procLastErr());
+    }
+    buf := alloc.allocTyped<Byte>(n);
+    var i := 0;
+    loop i < n {
+        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(stdinBytes[i]));
+        i += 1;
+    }
+    st := procRunBytesExecFlat(command, cwd, timeoutMs, buf, n, stdoutPath, stderrPath);
+    alloc.freeTyped<Byte>(buf);
     (status = st, error = procLastErr())
 };
 

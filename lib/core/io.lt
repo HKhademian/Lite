@@ -1,9 +1,13 @@
 /* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */
 
+{ RawPtr, IntegerBits } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { Float } := import "type/float";
+{ Byte } := import "type/uint";
 { String } := import "type/string";
 { List } := import "type/list";
 
@@ -37,21 +41,24 @@ hostReadLine := fn(): String #extern("lite_host", "read_line");
 hostReadInt := fn(): Int #extern("lite_host", "read_int");
 hostReadFloat := fn(): Float #extern("lite_host", "read_float");
 hostReadBool := fn(): Bool #extern("lite_host", "read_bool");
-hostIoReaderFromBytes := fn(bytes: List<Int>): Int #extern("lite_host", "io_reader_from_bytes");
+hostIoArgCount := fn(): Int #extern("lite_host", "io_arg_count");
+hostIoArgAt := fn(index: Int): String #extern("lite_host", "io_arg_at");
+hostIoReaderFromPtr := fn(src: RawPtr<Byte>, len: Int): Int #extern("lite_host", "io_reader_from_ptr");
 hostIoReaderFromText := fn(text: String): Int #extern("lite_host", "io_reader_from_text");
 hostIoReaderOk := fn(handle: Int): Bool #extern("lite_host", "io_reader_ok");
 hostIoReaderAtEof := fn(handle: Int): Bool #extern("lite_host", "io_reader_at_eof");
 hostIoReaderLastErr := fn(): String #extern("lite_host", "io_reader_last_err");
-hostIoReaderRead := fn(handle: Int, maxBytes: Int): List<Int> #extern("lite_host", "io_reader_read");
+hostIoReaderReadPtr := fn(handle: Int, dst: RawPtr<Byte>, maxBytes: Int): Int #extern("lite_host", "io_reader_read_ptr");
 hostIoReaderReadAllText := fn(handle: Int): String #extern("lite_host", "io_reader_read_all_text");
 hostIoReaderReadLineOk := fn(handle: Int): Bool #extern("lite_host", "io_reader_read_line_ok");
 hostIoReaderLastLine := fn(): String #extern("lite_host", "io_reader_last_line");
 hostIoReaderClose := fn(handle: Int): Bool #extern("lite_host", "io_reader_close");
 hostIoWriterBuffer := fn(): Int #extern("lite_host", "io_writer_buffer");
-hostIoWriterBytes := fn(handle: Int): List<Int> #extern("lite_host", "io_writer_bytes");
+hostIoWriterLen := fn(handle: Int): Int #extern("lite_host", "io_writer_len");
+hostIoWriterCopy := fn(handle: Int, dst: RawPtr<Byte>, maxLen: Int): Int #extern("lite_host", "io_writer_copy");
 hostIoWriterText := fn(handle: Int): String #extern("lite_host", "io_writer_text");
 hostIoWriterClear := fn(handle: Int): Unit #extern("lite_host", "io_writer_clear");
-hostIoWriterWriteBytes := fn(handle: Int, bytes: List<Int>): Bool #extern("lite_host", "io_writer_write_bytes");
+hostIoWriterWritePtr := fn(handle: Int, src: RawPtr<Byte>, len: Int): Bool #extern("lite_host", "io_writer_write_ptr");
 hostIoWriteStream := fn(handle: Int, text: String): Bool #extern("lite_host", "io_write_stream");
 hostIoFlushStream := fn(handle: Int): Bool #extern("lite_host", "io_flush_stream");
 hostIoWriterClose := fn(handle: Int): Bool #extern("lite_host", "io_writer_close");
@@ -88,7 +95,16 @@ pub outputLine := fn(...values): Unit {
 pub errorLine := fn(text: String): Unit #extern("lite_host", "error_line_str");
 
 /** Returns the command-line arguments following the generated program entry. */
-pub inputArgs := fn(): List<String> #extern("lite_host", "io_args");
+pub inputArgs := fn(): List<String> {
+    n := hostIoArgCount();
+    mut out: List<String> = [];
+    var i := 0;
+    loop i < n {
+        mut out.pushBack(hostIoArgAt(i));
+        i += 1;
+    }
+    out
+};
 
 /** Reads all remaining standard input, optionally writing `prompt` first. */
 pub inputAll := fn(prompt: String = ""): String #inline(always) {
@@ -149,8 +165,20 @@ pub Writer.stderr := fn(): Self #inline(always) {
 };
 
 /** Creates an in-memory `Reader` backed by raw `0..255` byte values. */
-pub Reader.fromBytes := fn(bytes: List<Int>): Self #inline(always) {
-    Self { handle = hostIoReaderFromBytes(bytes) }
+pub Reader.fromBytes := fn(bytes: List<Int>): Self {
+    n := bytes.length();
+    if n == 0 {
+        return Self { handle = hostIoReaderFromPtr(mem.ptrNull<Byte>(), 0) };
+    }
+    buf := alloc.allocTyped<Byte>(n);
+    var i := 0;
+    loop i < n {
+        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
+        i += 1;
+    }
+    h := hostIoReaderFromPtr(buf, n);
+    alloc.freeTyped<Byte>(buf);
+    Self { handle = h }
 };
 
 /** Creates an in-memory `Reader` backed by UTF-8 bytes of `text`. */
@@ -164,8 +192,19 @@ pub Writer.buffer := fn(): Self #inline(always) {
 };
 
 /** Returns raw `0..255` byte values currently accumulated in buffer `writer`. */
-pub Writer.bytes := fn(writer: Self): List<Int> #inline(always) {
-    hostIoWriterBytes(writer.handle)
+pub Writer.bytes := fn(writer: Self): List<Int> {
+    n := hostIoWriterLen(writer.handle);
+    mut out: List<Int> = [];
+    if n <= 0 { return out; }
+    buf := alloc.allocTyped<Byte>(n);
+    got := hostIoWriterCopy(writer.handle, buf, n);
+    var i := 0;
+    loop i < got {
+        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
+        i += 1;
+    }
+    alloc.freeTyped<Byte>(buf);
+    out
 };
 
 /** Decodes accumulated bytes in buffer `writer` as strict UTF-8 text. */
@@ -194,8 +233,18 @@ pub Reader.error := fn(reader: Self): String #inline(always) {
 };
 
 /** Reads up to `maxBytes` bytes synchronously from `reader`, returning `[]` on EOF or error. */
-pub Reader.read := fn(reader: Self, maxBytes: Int): List<Int> #inline(always) {
-    hostIoReaderRead(reader.handle, maxBytes)
+pub Reader.read := fn(reader: Self, maxBytes: Int): List<Int> {
+    mut out: List<Int> = [];
+    if maxBytes <= 0 { return out; }
+    buf := alloc.allocTyped<Byte>(maxBytes);
+    got := hostIoReaderReadPtr(reader.handle, buf, maxBytes);
+    var i := 0;
+    loop i < got {
+        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
+        i += 1;
+    }
+    alloc.freeTyped<Byte>(buf);
+    out
 };
 
 /** Decodes accumulated line bytes as strict UTF-8 into a single `readLine` result record. */
@@ -263,9 +312,21 @@ pub Writer.error := fn(writer: Self): String #inline(always) {
 };
 
 /** Writes raw `0..255` byte values synchronously to `writer`. */
-pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int, error: String) #inline(always) {
-    ok := hostIoWriterWriteBytes(writer.handle, bytes);
-    (ok = ok, written = if ok { bytes.length() } else { 0 }, error = "")
+pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int, error: String) {
+    n := bytes.length();
+    if n == 0 {
+        ok := hostIoWriterWritePtr(writer.handle, mem.ptrNull<Byte>(), 0);
+        return (ok = ok, written = 0, error = "");
+    }
+    buf := alloc.allocTyped<Byte>(n);
+    var i := 0;
+    loop i < n {
+        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
+        i += 1;
+    }
+    ok := hostIoWriterWritePtr(writer.handle, buf, n);
+    alloc.freeTyped<Byte>(buf);
+    (ok = ok, written = if ok { n } else { 0 }, error = "")
 };
 
 /** Writes UTF-8 `text` synchronously to `writer`. */

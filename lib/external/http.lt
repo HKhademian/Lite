@@ -1,12 +1,21 @@
 /* Provisional external HTTP client and static-file server host bindings. */
 
-/** Fetches `url` synchronously with `"Key: Value"` request `headers` and writes non-empty `2xx` bodies to `outPath`. */
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-pub fetchToFile := fn(url: String, outPath: String, timeoutMs: Int, headers: List<String>): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) #extern("lite_host", "http_fetch_to_file");
+httpResetHeaders := fn(): Unit #extern("lite_host", "http_reset_headers");
+httpPushHeader := fn(header: String): Unit #extern("lite_host", "http_push_header");
+httpFetchToFileFlat := fn(url: String, outPath: String, timeoutMs: Int): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) #extern("lite_host", "http_fetch_to_file_flat");
+
+/** Fetches `url` synchronously with `"Key: Value"` request `headers` and writes non-empty `2xx` bodies to `outPath`. */
+pub fetchToFile := fn(url: String, outPath: String, timeoutMs: Int, headers: List<String>): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) {
+    httpResetHeaders();
+    loop headers as h { httpPushHeader(h); }
+    httpFetchToFileFlat(url, outPath, timeoutMs)
+};
 
 /** Serves static files from `siteDir` (and `/brand/` from `brandDir`) on `host:port`. */
 pub serveStatic := fn(siteDir: String, brandDir: String, host: String, port: Int): Int #extern("lite_host", "http_serve_static");
