@@ -1,5 +1,9 @@
 # Lite
 
+[![Test](https://github.com/HKhademian/Lite/actions/workflows/test.yml/badge.svg)](https://github.com/HKhademian/Lite/actions/workflows/test.yml)
+[![Pages](https://github.com/HKhademian/Lite/actions/workflows/pages.yml/badge.svg)](https://github.com/HKhademian/Lite/actions/workflows/pages.yml)
+[![Release](https://github.com/HKhademian/Lite/actions/workflows/release.yml/badge.svg)](https://github.com/HKhademian/Lite/actions/workflows/release.yml)
+
 **Lite is light.**
 
 **Lite** is a small, explicit programming language and self-hosted compiler built for clarity, low runtime weight, and predictable behavior. Everything consequential—output, mutation, imports, and control flow—is visible right in the source.
