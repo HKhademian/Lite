@@ -848,11 +848,16 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
                 if p.peek().isSym(":=") {
                     _ce := mut p.advance();
                     getExpr = mut p.parseExpr(0, true);
-                } else if p.peek().isSym("{") {
-                    getExpr = mut p.parseBlockExpr();
                 } else if p.peek().isSym(":") {
                     _c := mut p.advance();
                     _t := mut p.parseTypeExpr();
+                } else if p.peek().isSym("{") or p.peek().isSym("(") {
+                    mut p.failTok(p.peek(), "property getter must use ':=' with an explicit receiver, e.g. 'get := (r) { ... }'");
+                    if p.peek().isSym("(") { _skipP := mut p.parseParamList(false); }
+                    if p.peek().isSym("{") { _skipB := mut p.parseBlockExpr(); }
+                } else if not p.peek().isSym(";") and not p.peek().isSym("}") {
+                    mut p.failTok(p.peek(), "expected ':=' after 'get' in property block");
+                    _skipG := mut p.advance();
                 }
             } else if mTok.isName("set") {
                 hasSet = true;
@@ -861,23 +866,16 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
                 if p.peek().isSym(":=") {
                     _ce := mut p.advance();
                     curSetExpr = mut p.parseExpr(0, true);
-                } else if p.peek().isSym("(") {
-                    /* Shorthand `set(val) { ... }` (retired after stdlib migration) */
-                    pSpan := mut p.parseParamList(false);
-                    var bodyId := -1;
-                    if p.peek().isSym("{") {
-                        bodyId = mut p.parseBlockExpr();
-                    }
-                    mut fnE := makeExpr(.Lambda, mIdx);
-                    fnE.paramStart = pSpan.start;
-                    fnE.paramCount = pSpan.count;
-                    fnE.rhsId = bodyId;
-                    curSetExpr = ast.pushExpr(mut p.m, fnE);
-                } else if p.peek().isSym("{") {
-                    curSetExpr = mut p.parseBlockExpr();
                 } else if p.peek().isSym(":") {
                     _c := mut p.advance();
                     _t := mut p.parseTypeExpr();
+                } else if p.peek().isSym("(") or p.peek().isSym("{") {
+                    mut p.failTok(p.peek(), "property setter must use ':=' with explicit receiver and value parameters, e.g. 'set := (r, v) { ... }'");
+                    if p.peek().isSym("(") { _skipP2 := mut p.parseParamList(false); }
+                    if p.peek().isSym("{") { _skipB2 := mut p.parseBlockExpr(); }
+                } else if not p.peek().isSym(";") and not p.peek().isSym("}") {
+                    mut p.failTok(p.peek(), "expected ':=' after 'set' in property block");
+                    _skipS := mut p.advance();
                 }
                 if curSetExpr >= 0 {
                     if setExpr < 0 { setExpr = curSetExpr; }

@@ -6357,13 +6357,37 @@ resolvePropertySetValTys := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     mut outTys: List<Int> = [];
     if fld.getExprId >= 0 and fld.getExprId < m.exprs.length() {
         ge := m.exprs[fld.getExprId];
-        if (ge.kind == ast.ExprKind.FnLit or ge.kind == ast.ExprKind.Lambda) and ge.paramCount >= 1 {
+        if ge.kind == ast.ExprKind.FnLit or ge.kind == ast.ExprKind.Lambda {
+            if ge.paramCount =!= 1 {
+                gLoc0 := tokLoc(m, ge.tokenId);
+                setError(mut sess, modPath, gLoc0.line, gLoc0.column, "property getter must take 1 explicit receiver parameter (got " + ge.paramCount.toText() + ")");
+                return outTys;
+            }
             gp0 := m.params[ge.paramStart];
             if gp0.typeId >= 0 {
                 gRecvTy := resolveAstTypeIn(mut sess, m, modPath, gp0.typeId, ownerTy, tParams);
                 if not sess.hasError and ownerTy >= 0 and ownerTy =!= TY_UNKNOWN and gRecvTy =!= TY_UNKNOWN and gRecvTy =!= TY_ANY and not typesCompatible(sess, ownerTy, gRecvTy) {
                     gLoc := tokLoc(m, gp0.tokenId);
                     setError(mut sess, modPath, gLoc.line, gLoc.column, "property getter receiver type " + formatType(sess, gRecvTy) + " does not match owner type " + formatType(sess, ownerTy));
+                    return outTys;
+                }
+            }
+        }
+    }
+    if fld.modifyExprId >= 0 and fld.modifyExprId < m.exprs.length() {
+        me := m.exprs[fld.modifyExprId];
+        if me.kind == ast.ExprKind.FnLit or me.kind == ast.ExprKind.Lambda {
+            if me.paramCount =!= 1 {
+                mLoc0 := tokLoc(m, me.tokenId);
+                setError(mut sess, modPath, mLoc0.line, mLoc0.column, "property modify accessor must take 1 explicit receiver parameter (got " + me.paramCount.toText() + ")");
+                return outTys;
+            }
+            mp0 := m.params[me.paramStart];
+            if mp0.typeId >= 0 {
+                mRecvTy := resolveAstTypeIn(mut sess, m, modPath, mp0.typeId, ownerTy, tParams);
+                if not sess.hasError and ownerTy >= 0 and ownerTy =!= TY_UNKNOWN and mRecvTy =!= TY_UNKNOWN and mRecvTy =!= TY_ANY and not typesCompatible(sess, ownerTy, mRecvTy) {
+                    mLoc := tokLoc(m, mp0.tokenId);
+                    setError(mut sess, modPath, mLoc.line, mLoc.column, "property modify receiver type " + formatType(sess, mRecvTy) + " does not match owner type " + formatType(sess, ownerTy));
                     return outTys;
                 }
             }
@@ -6380,7 +6404,12 @@ resolvePropertySetValTys := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
         var vTy := propTy;
         if seId >= 0 and seId < m.exprs.length() {
             se := m.exprs[seId];
-            if (se.kind == ast.ExprKind.FnLit or se.kind == ast.ExprKind.Lambda) and se.paramCount >= 2 {
+            if se.kind == ast.ExprKind.FnLit or se.kind == ast.ExprKind.Lambda {
+                if se.paramCount =!= 2 {
+                    sLocA := tokLoc(m, se.tokenId);
+                    setError(mut sess, modPath, sLocA.line, sLocA.column, "property setter must take 2 explicit parameters: receiver and value (got " + se.paramCount.toText() + ")");
+                    return outTys;
+                }
                 sp0 := m.params[se.paramStart];
                 if sp0.typeId >= 0 {
                     sRecvTy := resolveAstTypeIn(mut sess, m, modPath, sp0.typeId, ownerTy, tParams);
@@ -9960,26 +9989,8 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         pbExpr := pbMod.exprs[pb.exprId];
         var pbExpTy := dTy;
         if pb.propTyId >= 0 {
-            dLocP := tokLoc(pbMod, d.tokenId);
             selfTyP := if pb.selfTyId >= 0 { pb.selfTyId } else { dTy };
-            if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
-                mut emptyLocals.pushBack(makeLocalBinding("self", selfTyP, pb.isPropSet, false, 0, dLocP.line, dLocP.column));
-                if pb.isPropSet {
-                    mut emptyLocals.pushBack(makeLocalBinding("value", pb.propTyId, false, false, 0, dLocP.line, dLocP.column));
-                    pbExpTy = TY_UNIT;
-                } else {
-                    pbExpTy = pb.propTyId;
-                }
-            } else if pb.isPropSet and pbExpr.kind == ast.ExprKind.Lambda and pbExpr.paramCount == 1 {
-                mut emptyLocals.pushBack(makeLocalBinding("self", selfTyP, true, false, 0, dLocP.line, dLocP.column));
-                lSpan := pushTyChildren(mut sess, [pb.propTyId]);
-                pbExpTy = pushTy(mut sess, TyDesc {
-                    kind = .Fn, name = "set", modulePath = "", declId = -1,
-                    elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
-                    childStart = lSpan.start, childCount = lSpan.count,
-                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-                });
-            } else if pb.isPropSet {
+            if pb.isPropSet {
                 sSpanP := pushTyChildren(mut sess, [selfTyP, pb.propTyId]);
                 pbExpTy = pushTy(mut sess, TyDesc {
                     kind = .Fn, name = "set", modulePath = "", declId = -1,

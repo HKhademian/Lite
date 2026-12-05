@@ -170,4 +170,35 @@ expectReject("unmatched-set-overload", "neg_unmatched_set.lts", [
 ""
 ].join("\n"), "cannot assign Bool to property R.p");
 
+/* 7. Negative: retired implicit `get { ... }`, `set(v) { ... }`, `set { ... }`, and missing receiver param */
+expectReject("reject-implicit-get-block", "neg_implicit_get.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int { get { self.a }; };",
+""
+].join("\n"), "property getter must use ':=' with an explicit receiver");
+
+expectReject("reject-implicit-set-shorthand", "neg_implicit_set_paren.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int { set(v) { self.a = v; }; };",
+""
+].join("\n"), "property setter must use ':=' with explicit receiver and value parameters");
+
+expectReject("reject-implicit-set-block", "neg_implicit_set_block.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int { set { self.a = value; }; };",
+""
+].join("\n"), "property setter must use ':=' with explicit receiver and value parameters");
+
+expectReject("reject-zero-param-getter", "neg_zero_param_get.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int { get := () { 1 }; };",
+""
+].join("\n"), "property getter must take 1 explicit receiver parameter");
+
+expectReject("reject-one-param-setter", "neg_one_param_set.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int { set := (v) { _ := v; }; };",
+""
+].join("\n"), "property setter must take 2 explicit parameters");
+
 test.done("property-accessors-and-overloads");
