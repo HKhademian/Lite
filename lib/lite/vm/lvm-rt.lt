@@ -1174,6 +1174,19 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         loop bs as b { lvmListPush(mut vm, res.objId, valInt(b)); }
         return res;
     }
+    if extNm == "crypto_random_fill" and args.length() >= 2 {
+        dst := args[0].intVal;
+        cnt := args[1].intVal;
+        if dst > 0 and cnt > 0 {
+            bs := crypto.randomBytes(cnt);
+            var i := 0;
+            loop i < cnt and i < bs.length() {
+                lvmMemStore(mut vm, dst + i, 1, 1, valInt(bs[i]));
+                i += 1;
+            }
+        }
+        return valUnit();
+    }
     if extNm == "str_pad_left" and args.length() >= 2 {
         return valString(lvmPadLeftWith(args[0].strVal, args[1].intVal, " "));
     }

@@ -969,7 +969,7 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
                 fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
                 fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
-                fldNm == "read_line" or fldNm == "io_args"
+                fldNm == "read_line" or fldNm == "io_args" or fldNm == "io_arg_count" or fldNm == "io_arg_at"
             );
             if modNm == "lite_host" and (wasmRt.isNativeRtHostFn(fldNm) or wasmColl.isNativeCollHostFn(fldNm)) {
                 mut nativeHostLmirIds.pushBack(fi);
@@ -1011,7 +1011,7 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                     ctx.wasiClockTimeGetFn = nextWasmId;
                     nextWasmId += 1;
                 }
-                if fldNm == "io_args" and ctx.wasiArgsSizesGetFn < 0 {
+                if (fldNm == "io_args" or fldNm == "io_arg_count" or fldNm == "io_arg_at") and ctx.wasiArgsSizesGetFn < 0 {
                     asSig := mut ctx.internSig([.I32, .I32], [.I32]);
                     mut ctx.imports.pushBack(WasmImportEntry {
                         modName = "wasi_snapshot_preview1", fieldName = "args_sizes_get", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = asSig, wasmFnId = nextWasmId
@@ -1113,6 +1113,8 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             else if wFldNm == "time_monotonic_ns" { 38 }
             else if wFldNm == "time_epoch_ns" { 39 }
             else if wFldNm == "read_line" { 40 }
+            else if wFldNm == "io_arg_count" { 42 }
+            else if wFldNm == "io_arg_at" { 43 }
             else { 41 };
         mut ctx.defs.pushBack(WasmDefFnEntry {
             kindTag = wTag, name = wFldNm, lmirFnId = wLmirId, typeId = wTId,
@@ -3756,6 +3758,8 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 39 { return wasmRt.encodeWasiClockNs(0, ctx.wasiClockTimeGetFn); }
     if def.kindTag == 40 { return wasmRt.encodeWasiReadLine(ctx.wasiFdReadFn, ctx.rtIds); }
     if def.kindTag == 41 { return wasmRt.encodeWasiArgs(ctx.wasiArgsSizesGetFn, ctx.wasiArgsGetFn, ctx.rtIds); }
+    if def.kindTag == 42 { return wasmRt.encodeWasiArgCount(ctx.wasiArgsSizesGetFn); }
+    if def.kindTag == 43 { return wasmRt.encodeWasiArgAt(ctx.wasiArgsSizesGetFn, ctx.wasiArgsGetFn, ctx.rtIds); }
     f := m.fns[def.lmirFnId];
     built := buildFnLocals(m, f);
     var mut st := built.state;

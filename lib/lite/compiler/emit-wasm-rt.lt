@@ -2275,3 +2275,50 @@ pub encodeWasiArgs := fn(argsSizesFn: Int, argsGetFn: Int, ids: WasmRtIds): List
     wLGet(mut b, 4);
     finishBody(11, 2, b)
 };
+
+/** Encodes `wasi_snapshot_preview1` `args_sizes_get` -> argument count excluding `argv[0]` (`i64`). */
+pub encodeWasiArgCount := fn(argsSizesFn: Int): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: none. Locals (i32): 0=argc */
+    wI32(mut b, 160); wI32(mut b, 164); wCall(mut b, argsSizesFn); wOp(mut b, WasmOpcode.Drop);
+    wI32(mut b, 0); wLoad32(mut b, 160); wLSet(mut b, 0);
+    wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32LeS);
+    wIf(mut b, WasmValType.Void);
+    wI64(mut b, 0); wOp(mut b, WasmOpcode.Return);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Sub); wOp(mut b, WasmOpcode.I64ExtendI32S);
+    finishBody(1, 0, b)
+};
+
+/** Encodes `wasi_snapshot_preview1` `args_sizes_get` + `args_get` -> `argv[idx + 1]` as SSO `String` (`(i64, i64)`). */
+pub encodeWasiArgAt := fn(argsSizesFn: Int, argsGetFn: Int, ids: WasmRtIds): List<Int> {
+    mut b: List<Int> = [];
+    /* Param 0 (i64): idx.
+       Locals (i32): 1=argc, 2=bufSize, 3=idx, 4=argv, 5=buf, 6=sPtr, 7=sLen */
+    wI32(mut b, 160); wI32(mut b, 164); wCall(mut b, argsSizesFn); wOp(mut b, WasmOpcode.Drop);
+    wI32(mut b, 0); wLoad32(mut b, 160); wLSet(mut b, 1);
+    wI32(mut b, 0); wLoad32(mut b, 164); wLSet(mut b, 2);
+    wLGet(mut b, 0); wOp(mut b, WasmOpcode.I32WrapI64); wLSet(mut b, 3);
+    /* Bounds check: idx < 0 || idx + 1 >= argc -> empty string */
+    wLGet(mut b, 3); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LtS);
+    wLGet(mut b, 3); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32GeS);
+    wOp(mut b, WasmOpcode.I32Or);
+    wIf(mut b, WasmValType.Void);
+    wI64(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.Return);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 1); wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Mul); wCall(mut b, ids.allocFn); wLSet(mut b, 4);
+    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wCall(mut b, ids.allocFn); wLSet(mut b, 5);
+    wLGet(mut b, 4); wLGet(mut b, 5); wCall(mut b, argsGetFn); wOp(mut b, WasmOpcode.Drop);
+    wLGet(mut b, 4); wLGet(mut b, 3); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Mul); wOp(mut b, WasmOpcode.I32Add);
+    wLoad32(mut b, 0); wLSet(mut b, 6);
+    wI32(mut b, 0); wLSet(mut b, 7);
+    wBlock(mut b, WasmValType.Void);
+    wLoop(mut b, WasmValType.Void);
+    wLGet(mut b, 6); wLGet(mut b, 7); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0); wOp(mut b, WasmOpcode.I32Eqz); wBrIf(mut b, 1);
+    wLGet(mut b, 7); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 7);
+    wBr(mut b, 0);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 6); wLGet(mut b, 7); wCall(mut b, ids.strFromSliceFn);
+    finishBody(7, 0, b)
+};

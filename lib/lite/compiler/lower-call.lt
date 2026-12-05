@@ -627,36 +627,38 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 recvArg = mRecv.recvArg;
                 calleeName = mRecv.calleeName;
             } else {
-                var glbName := rawBaseNm;
-                mGK := modPath + "#" + rawBaseNm;
-                if ctx.modConstGlobalName.has(mGK) { glbName = ctx.modConstGlobalName[mGK]; }
-                var glbTy := -1;
-                loop mod.globals as g {
-                    if g.name == glbName {
-                        glbTy = g.typeId;
-                        break;
-                    }
-                }
-                if glbTy < 0 and ctx.globalVarTypes.has(glbName) {
-                    glbTy = ctx.globalVarTypes[glbName];
-                }
-                if glbTy >= 0 {
-                    mut ge := lmir.makeExpr(.GlobalGet, glbTy);
-                    ge.strVal = glbName;
-                    recvArg = lmir.pushExpr(mut mod, ge);
-                    calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, glbTy, calleeNode.text);
-                } else if ctx.modImportAlias.has(modPath + "#" + rawBaseNm) {
+                if ctx.modImportAlias.has(modPath + "#" + rawBaseNm) {
                     tgtMod := ctx.modImportAlias[modPath + "#" + rawBaseNm];
                     calleeName = ctx.modFnNameMap.getOr(tgtMod + "#" + calleeNode.text, calleeNode.text);
                 } else {
-                    candFull := rawBaseNm + "." + calleeNode.text;
-                    resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, rawBaseNm, calleeNode.text);
-                    if resStatic =!= "" {
-                        calleeName = resStatic;
-                    } else if rawBaseNm =!= "Simd" and rawBaseNm =!= "SoA" and rawBaseNm =!= "Int32x4" and lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm) < 0 and not ctx.fnRetTypes.has(candFull) and not mod.fnIdxByName.has(candFull) and (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
-                        calleeName = calleeNode.text;
+                    var glbName := rawBaseNm;
+                    mGK := modPath + "#" + rawBaseNm;
+                    if ctx.modConstGlobalName.has(mGK) { glbName = ctx.modConstGlobalName[mGK]; }
+                    var glbTy := -1;
+                    loop mod.globals as g {
+                        if g.name == glbName {
+                            glbTy = g.typeId;
+                            break;
+                        }
+                    }
+                    if glbTy < 0 and ctx.globalVarTypes.has(glbName) {
+                        glbTy = ctx.globalVarTypes[glbName];
+                    }
+                    if glbTy >= 0 {
+                        mut ge := lmir.makeExpr(.GlobalGet, glbTy);
+                        ge.strVal = glbName;
+                        recvArg = lmir.pushExpr(mut mod, ge);
+                        calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, glbTy, calleeNode.text);
                     } else {
-                        calleeName = candFull;
+                        candFull := rawBaseNm + "." + calleeNode.text;
+                        resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, rawBaseNm, calleeNode.text);
+                        if resStatic =!= "" {
+                            calleeName = resStatic;
+                        } else if rawBaseNm =!= "Simd" and rawBaseNm =!= "SoA" and rawBaseNm =!= "Int32x4" and lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm) < 0 and not ctx.fnRetTypes.has(candFull) and not mod.fnIdxByName.has(candFull) and (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
+                            calleeName = calleeNode.text;
+                        } else {
+                            calleeName = candFull;
+                        }
                     }
                 }
             }
