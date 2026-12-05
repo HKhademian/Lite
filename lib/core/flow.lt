@@ -98,6 +98,16 @@ pub ColdFlow<T>.fromList := fn(items: List<T>): Self {
     }
 };
 
+/** Ergonomic constructor alias `ColdFlow<T>.of(items)`. */
+pub ColdFlow<T>.of := fn(items: List<T>): Self {
+    Self.fromList(items)
+};
+
+/** Ergonomic free constructor `Flow.of` / `flow.of(items)`. */
+pub of := fn<T: Type>(items: List<T>): ColdFlow<T> {
+    ColdFlow<T>.fromList(items)
+};
+
 /** Drains currently buffered items from a hot `Channel<T>` into a cold `ColdFlow<T>`. */
 pub ColdFlow<T>.fromChannel := fn(ch: mut chanMod.Channel<T>): Self {
     mut buf: List<T> = [];
@@ -253,6 +263,122 @@ pub ColdFlow<T>.mapSame := fn(self: mut Self, f: fn(T): T): Self {
         }
     }
     Self.fromList(out)
+};
+
+/** Chainable `.map(f)`: transforms each element of `self` via `f` into a new `ColdFlow<T>`. */
+pub ColdFlow<T>.map := fn(self: mut Self, f: fn(T): T): Self {
+    mut out: List<T> = [];
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) { mut out.pushBack(f(v)); }
+            .None { break; }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Chainable `.filter(pred)`: keeps only elements of `self` satisfying `pred`. */
+pub ColdFlow<T>.filter := fn(self: mut Self, pred: fn(T): Bool): Self {
+    mut out: List<T> = [];
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) {
+                if pred(v) { mut out.pushBack(v); }
+            }
+            .None { break; }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Chainable `.flatMap(f)`: expands each element into an inner `ColdFlow<T>` and flattens sequentially. */
+pub ColdFlow<T>.flatMap := fn(self: mut Self, f: fn(T): Self): Self {
+    mut out: List<T> = [];
+    loop true {
+        nx := mut self.next();
+        match nx {
+            .Some(v) {
+                var mut sub := f(v);
+                loop true {
+                    sn := mut sub.next();
+                    match sn {
+                        .Some(u) { mut out.pushBack(u); }
+                        .None { break; }
+                    }
+                }
+            }
+            .None { break; }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Chainable `.buffer(capacity)`: pre-pulls up to `capacity` items (or all when `capacity <= 0`) into a buffered `ColdFlow<T>`. */
+pub ColdFlow<T>.buffer := fn(self: mut Self, capacity: Int): Self {
+    mut out: List<T> = [];
+    var pulled := 0;
+    loop capacity <= 0 or pulled < capacity {
+        nx := mut self.next();
+        match nx {
+            .Some(v) {
+                mut out.pushBack(v);
+                pulled = pulled + 1;
+            }
+            .None { break; }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Chainable `.merge(other)`: fairly interleaves `self` and `other` into a combined `ColdFlow<T>`. */
+pub ColdFlow<T>.merge := fn(self: mut Self, other: mut Self): Self {
+    mut out: List<T> = [];
+    var aDone := false;
+    var bDone := false;
+    loop not aDone or not bDone {
+        if not aDone {
+            match mut self.next() {
+                .Some(va) { mut out.pushBack(va); }
+                .None { aDone = true; }
+            }
+        }
+        if not bDone {
+            match mut other.next() {
+                .Some(vb) { mut out.pushBack(vb); }
+                .None { bDone = true; }
+            }
+        }
+    }
+    Self.fromList(out)
+};
+
+/** Cross-type `.flatMap` expanding `ColdFlow<T>` into `ColdFlow<U>`. */
+pub flatMapFlow := fn<T: Type, U: Type>(src: mut ColdFlow<T>, f: fn(T): ColdFlow<U>): ColdFlow<U> {
+    mut out: List<U> = [];
+    loop true {
+        nx := mut src.next();
+        match nx {
+            .Some(v) {
+                var mut sub := f(v);
+                loop true {
+                    sn := mut sub.next();
+                    match sn {
+                        .Some(u) { mut out.pushBack(u); }
+                        .None { break; }
+                    }
+                }
+            }
+            .None { break; }
+        }
+    }
+    ColdFlow<U>.fromList(out)
+};
+
+/** Cross-type `.zip` returning a lazy `ColdFlow<(first: A, second: B)>`. */
+pub zipFlow := fn<A: Type, B: Type>(a: mut ColdFlow<A>, b: mut ColdFlow<B>): ColdFlow<(first: A, second: B)> {
+    ColdFlow<(first: A, second: B)>.fromList(zipFlows<A, B>(mut a, mut b))
 };
 
 /** Pulls items from `src`, applies `pred`, and stops pulling immediately once `takeLimit` matches are produced

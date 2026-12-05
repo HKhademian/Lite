@@ -159,6 +159,32 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
     }
 };
 
+lvmTypeIsPod := fn(m: lmir.LmirModule, tyId: Int, depth: Int): Bool {
+    if depth > 16 or tyId < 0 or tyId >= m.types.length() { return false; }
+    td := m.types[tyId];
+    match td.kind {
+        .Unit or .Bool or .SignedBits or .UnsignedBits or .FloatBits or .Enum or .RawPtr {
+            /* Exclude opaque collection handles (List/Map/Set/Slice) encoded as UnsignedBits */
+            not td.name.startsWith("List<") and not td.name.startsWith("Map<") and not td.name.startsWith("Set<") and not td.name.startsWith("Slice<")
+        }
+        .Record or .Array or .Tuple {
+            if td.name.startsWith("$ChildUnion_") or td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$") {
+                return false;
+            }
+            var fi := 0;
+            loop fi < td.fieldCount {
+                if not self(m, m.fields[td.fieldStart + fi].typeId, depth + 1) { return false; }
+                fi += 1;
+            }
+            if td.kind == .Array and td.elemTypeId >= 0 {
+                return self(m, td.elemTypeId, depth + 1);
+            }
+            true
+        }
+        _ { false }
+    }
+};
+
 lvmIsInlineBytesType := fn(fCtx: CompileFnCtx, tyId: Int): Bool {
     tyId >= 0 and tyId < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[tyId]
 };
@@ -675,7 +701,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() {
                         srcTdV := m.types[srcEL.typeId];
                         isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet or (srcEL.kind == .DirectCall and srcEL.strVal.endsWith("$Copy.copy"));
-                        needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         if needValCopyV {
                             mut mcOp := makeOp(.MemClone);
                             mcOp.intArg = if srcTdV.byteSize > 0 { srcTdV.byteSize } else { 8 };
@@ -1040,7 +1066,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     loop ti < m.types.length() {
         td := m.types[ti];
         mut recCounts.pushBack(td.fieldCount);
-        mut inlineBytesTypes.pushBack(td.isOverlap);
+        mut inlineBytesTypes.pushBack(td.isOverlap and lvmTypeIsPod(m, ti, 0));
         var fi := 0;
         loop fi < td.fieldCount {
             fld := m.fields[td.fieldStart + fi];

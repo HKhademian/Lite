@@ -680,6 +680,7 @@ FrameFieldSpec := record {
     needsDrop: Bool;
     aliveField: String;
     isChildFrame: Bool;
+    isSequentialChild: Bool;
     childAliveField: String;
     childDropFn: String;
     scopeDepth: Int;
@@ -709,6 +710,9 @@ HofSubst := record {
 CoroStateBuilder := record {
     frameName: String;
     frameTyId: Int;
+    stateTyId: Int;
+    childUnionName: String;
+    childUnionTyId: Int;
     stepTyId: Int;
     yTy: Int;
     inTy: Int;
@@ -727,16 +731,37 @@ CoroStateBuilder := record {
     hofSubst: HofSubst;
 };
 
-makeCoroBuilder := fn(frameName: String, frameTyId: Int, stepTyId: Int, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, flowItemTy: Int): CoroStateBuilder {
+stateU32TypeId := fn(mod: mut lmir.LmirModule): Int {
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .UnsignedBits, name = "UnsignedInt32", bitSize = 32, byteSize = 4, byteAlign = 4,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+    }, "UnsignedBits<32>")
+};
+
+makeCoroBuilder := fn(mod: mut lmir.LmirModule, frameName: String, frameTyId: Int, stepTyId: Int, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, flowItemTy: Int): CoroStateBuilder {
     emptyFields: List<FrameFieldSpec> = [];
     emptyFMap: Map<String, Int> = [];
     emptyFins: List<FinallySpec> = [];
     emptyLoops: List<LoopTargetSpec> = [];
     emptySt0: List<lmir.LmirStmt> = [];
     emptySt1: List<lmir.LmirStmt> = [];
+    u32Ty := stateU32TypeId(mut mod);
+    uName := "$ChildUnion_" + frameName;
+    uTyId := lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Record, name = uName,
+        bitSize = 8, byteSize = 1, byteAlign = 1,
+        isPacked = false, isOverlap = true, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+    }, uName);
     CoroStateBuilder {
         frameName = frameName,
         frameTyId = frameTyId,
+        stateTyId = u32Ty,
+        childUnionName = uName,
+        childUnionTyId = uTyId,
         stepTyId = stepTyId,
         yTy = yTy,
         inTy = inTy,
@@ -797,7 +822,7 @@ scopeDepth: Int
             aIdx := cb.fields.length();
             mut cb.fields.pushBack(FrameFieldSpec {
                 name = aliveFld, typeId = 1, isUserLocal = false, needsDrop = false, aliveField = "",
-                isChildFrame = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
+                isChildFrame = false, isSequentialChild = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
             });
             mut cb.fieldIdxByName.set(aliveFld, aIdx);
         }
@@ -805,7 +830,7 @@ scopeDepth: Int
     fIdx := cb.fields.length();
     mut cb.fields.pushBack(FrameFieldSpec {
         name = name, typeId = sTy, isUserLocal = isUserLocal, needsDrop = hasD, aliveField = aliveFld,
-        isChildFrame = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
+        isChildFrame = false, isSequentialChild = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
     });
     mut cb.fieldIdxByName.set(name, fIdx);
     name
@@ -815,7 +840,8 @@ cbAddChildField := fn(
 cb: mut CoroStateBuilder,
 childTyId: Int,
 childDropFn: String,
-scopeDepth: Int
+scopeDepth: Int,
+isSequential: Bool
 ): (childField: String, aliveField: String, startedField: String) {
     idx := cb.tmpIdx;
     cb.tmpIdx += 1;
@@ -825,22 +851,39 @@ scopeDepth: Int
     aIdx := cb.fields.length();
     mut cb.fields.pushBack(FrameFieldSpec {
         name = aNm, typeId = 1, isUserLocal = false, needsDrop = false, aliveField = "",
-        isChildFrame = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
+        isChildFrame = false, isSequentialChild = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
     });
     mut cb.fieldIdxByName.set(aNm, aIdx);
     sIdx := cb.fields.length();
     mut cb.fields.pushBack(FrameFieldSpec {
         name = sNm, typeId = 1, isUserLocal = false, needsDrop = false, aliveField = "",
-        isChildFrame = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
+        isChildFrame = false, isSequentialChild = false, childAliveField = "", childDropFn = "", scopeDepth = scopeDepth
     });
     mut cb.fieldIdxByName.set(sNm, sIdx);
     cIdx := cb.fields.length();
     mut cb.fields.pushBack(FrameFieldSpec {
         name = cNm, typeId = childTyId, isUserLocal = false, needsDrop = false, aliveField = "",
-        isChildFrame = true, childAliveField = aNm, childDropFn = childDropFn, scopeDepth = scopeDepth
+        isChildFrame = true, isSequentialChild = isSequential, childAliveField = aNm, childDropFn = childDropFn, scopeDepth = scopeDepth
     });
     mut cb.fieldIdxByName.set(cNm, cIdx);
     (childField = cNm, aliveField = aNm, startedField = sNm)
+};
+
+emitSeqChildFieldGet := fn(mod: mut lmir.LmirModule, cb: CoroStateBuilder, fieldName: String, fieldTyId: Int): Int {
+    uGet := emitSelfFieldGet(mut mod, cb.frameTyId, "$child_union", cb.childUnionTyId);
+    mut fg := lmir.makeExpr(.FieldGet, fieldTyId);
+    fg.lhsId = uGet;
+    fg.strVal = fieldName;
+    lmir.pushExpr(mut mod, fg)
+};
+
+emitSeqChildFieldSet := fn(mod: mut lmir.LmirModule, cb: CoroStateBuilder, fieldName: String, valExprId: Int): lmir.LmirStmt {
+    uGet := emitSelfFieldGet(mut mod, cb.frameTyId, "$child_union", cb.childUnionTyId);
+    mut fs := lmir.makeStmt(.FieldSet);
+    fs.targetId = uGet;
+    fs.strVal = fieldName;
+    fs.exprId = valExprId;
+    fs
 };
 
 emitSelfFieldGet := fn(mod: mut lmir.LmirModule, frameTyId: Int, fieldName: String, fieldTyId: Int): Int {
@@ -861,7 +904,8 @@ emitSelfFieldSet := fn(mod: mut lmir.LmirModule, frameTyId: Int, fieldName: Stri
 };
 
 emitStateSet := fn(mod: mut lmir.LmirModule, frameTyId: Int, nextState: Int): lmir.LmirStmt {
-    mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = nextState;
+    u32Ty := stateU32TypeId(mut mod);
+    mut ic := lmir.makeExpr(.IntConst, u32Ty); ic.intVal = nextState;
     emitSelfFieldSet(mut mod, frameTyId, "$state", lmir.pushExpr(mut mod, ic))
 };
 
@@ -1153,7 +1197,7 @@ depth: Int
             childVal := polled.childVal;
             childTy := polled.childTy;
             cMeta := polled.meta;
-            cSlots := cbAddChildField(mut cb, childTy, cMeta.dropFnName, depth);
+            cSlots := cbAddChildField(mut cb, childTy, cMeta.dropFnName, depth, true);
             resStoreTy := storageTyId(cMeta.rTyId);
             resFldNm := "$await_res_" + cb.tmpIdx.toText();
             cb.tmpIdx += 1;
@@ -1162,8 +1206,8 @@ depth: Int
             pollSt := cbAllocState(mut cb, false);
             afterSt := cbAllocState(mut cb, true);
 
-            /* Store constructed child frame inline in parent frame & enter pollSt */
-            cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.childField, childVal));
+            /* Store constructed child frame inline in parent frame's `#overlap` child union & enter pollSt */
+            cbAppendStmt(mut cb, emitSeqChildFieldSet(mut mod, cb, cSlots.childField, childVal));
             mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
             cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.aliveField, lmir.pushExpr(mut mod, bT)));
             mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
@@ -1182,7 +1226,7 @@ depth: Int
             });
             mut setChTmp := lmir.makeStmt(.LocalSet);
             setChTmp.strVal = chTmpNm;
-            setChTmp.exprId = emitSelfFieldGet(mut mod, cb.frameTyId, cSlots.childField, childTy);
+            setChTmp.exprId = emitSeqChildFieldGet(mut mod, cb, cSlots.childField, childTy);
             cbAppendStmt(mut cb, setChTmp);
 
             cInStore := storageTyId(cMeta.inTyId);
@@ -1231,9 +1275,9 @@ depth: Int
             setCStep.exprId = lmir.pushExpr(mut mod, dcRes);
             cbAppendStmt(mut cb, setCStep);
 
-            /* Write updated child frame back to parent frame */
+            /* Write updated child frame back to parent frame's `#overlap` child union */
             mut lgChBack := lmir.makeExpr(.LocalGet, childTy); lgChBack.strVal = chTmpNm;
-            cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.childField, lmir.pushExpr(mut mod, lgChBack)));
+            cbAppendStmt(mut cb, emitSeqChildFieldSet(mut mod, cb, cSlots.childField, lmir.pushExpr(mut mod, lgChBack)));
 
             /* If not cStep.isDone -> forward Yielded outward (widening into parent Y if union) */
             mut lgCS1 := lmir.makeExpr(.LocalGet, cMeta.stepTyId); lgCS1.strVal = cStepNm;
@@ -1634,7 +1678,7 @@ depth: Int
                     pSeqVal := polledSeq.childVal;
                     pSeqTy := polledSeq.childTy;
                     fMeta := polledSeq.meta;
-                    cSlots := cbAddChildField(mut cb, pSeqTy, fMeta.dropFnName, depth);
+                    cSlots := cbAddChildField(mut cb, pSeqTy, fMeta.dropFnName, depth, false);
                     itemTy := if fMeta.isFlow and fMeta.flowItemTyId > 0 { fMeta.flowItemTyId } else { fMeta.yTyId };
                     itemNm := if e.text == "_" { "$cfl_el_" + cb.tmpIdx.toText() } else { e.text };
                     if e.text == "_" { cb.tmpIdx += 1; }
@@ -1806,7 +1850,7 @@ depth: Int
                     }
                     if cNextFn =!= "" and cIterVal >= 0 and cOptTy >= 0 {
                         cIterDrop := if lowerTypes.typeHasDrop(mod, ctx, cIterTy, 0) { lowerTypes.ensureDropFnForType(mut mod, mut ctx, cIterTy) } else { "" };
-                        ciSlots := cbAddChildField(mut cb, cIterTy, cIterDrop, depth);
+                        ciSlots := cbAddChildField(mut cb, cIterTy, cIterDrop, depth, false);
                         rawElC := mod.types[cOptTy].elemTypeId;
                         itemTyC := if rawElC <= 0 { 2 } else { rawElC };
                         itemNmC := if e.text == "_" { "$cit_el_" + cb.tmpIdx.toText() } else { e.text };
@@ -2225,21 +2269,50 @@ resumeFnName: String,
 dropFnName: String,
 hasSuspend: Bool
 ): lowerTypes.CoroFrameMeta {
-    /* 1. Compute frame Record field offsets (`$state: UnsignedInt32` at offset 0!) */
+    /* 1. Compute frame Record field offsets (`$state: UnsignedInt32` at offset 0, plus `#overlap` union for sequential child frames!) */
+    u32Ty := cb.stateTyId;
     mut lmirFields: List<lmir.LmirField> = [
-    lmir.LmirField { name = "$state", typeId = 2, byteOffset = 0, bitOffset = 0 }
+        lmir.LmirField { name = "$state", typeId = u32Ty, byteOffset = 0, bitOffset = 0 }
     ];
-    var byteOff := 8;
-    var maxAln := 8;
+    mut unionChildFields: List<lmir.LmirField> = [];
+    var unionMaxSize := 0;
+    var unionMaxAln := 1;
+    var byteOff := 4;
+    var maxAln := 4;
     loop cb.fields as f {
         fTd := mod.types[f.typeId];
         fAln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
-        if fAln > maxAln { maxAln = fAln; }
-        byteOff = lowerTypes.alignUp(byteOff, fAln);
-        mut lmirFields.pushBack(lmir.LmirField {
-            name = f.name, typeId = f.typeId, byteOffset = byteOff, bitOffset = byteOff * 8
+        if f.isChildFrame and f.isSequentialChild {
+            if fAln > unionMaxAln { unionMaxAln = fAln; }
+            if fTd.byteSize > unionMaxSize { unionMaxSize = fTd.byteSize; }
+            mut unionChildFields.pushBack(lmir.LmirField {
+                name = f.name, typeId = f.typeId, byteOffset = 0, bitOffset = 0
+            });
+        } else {
+            if fAln > maxAln { maxAln = fAln; }
+            byteOff = lowerTypes.alignUp(byteOff, fAln);
+            mut lmirFields.pushBack(lmir.LmirField {
+                name = f.name, typeId = f.typeId, byteOffset = byteOff, bitOffset = byteOff * 8
+            });
+            byteOff += fTd.byteSize;
+        }
+    }
+    if unionChildFields.length() > 0 {
+        unionTotalBytes := lowerTypes.alignUp(if unionMaxSize > 0 { unionMaxSize } else { 1 }, unionMaxAln);
+        uSpan := lmir.pushFields(mut mod, unionChildFields);
+        mut mod.types.setAt(cb.childUnionTyId, lmir.LmirType {
+            kind = .Record, name = cb.childUnionName,
+            bitSize = unionTotalBytes * 8, byteSize = unionTotalBytes, byteAlign = unionMaxAln,
+            isPacked = false, isOverlap = true, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = uSpan.start, fieldCount = uSpan.count, paramStart = 0, paramCount = 0
         });
-        byteOff += fTd.byteSize;
+        if unionMaxAln > maxAln { maxAln = unionMaxAln; }
+        byteOff = lowerTypes.alignUp(byteOff, unionMaxAln);
+        mut lmirFields.pushBack(lmir.LmirField {
+            name = "$child_union", typeId = cb.childUnionTyId, byteOffset = byteOff, bitOffset = byteOff * 8
+        });
+        byteOff += unionTotalBytes;
     }
     totalBytes := lowerTypes.alignUp(byteOff, maxAln);
     fSpan := lmir.pushFields(mut mod, lmirFields);
@@ -2270,8 +2343,8 @@ hasSuspend: Bool
     var resumeBodyBlk := -1;
     if not hasSuspend and cb.states.length() == 2 {
         /* 0-yield `[no-suspend]` fast path: no loop, no switch! */
-        fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", 2);
-        mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
+        fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
+        mut zC := lmir.makeExpr(.IntConst, u32Ty); zC.intVal = 0;
         isZero := lowerTypes.emitPrimitiveCompare(mut mod, fgSt, "==", lmir.pushExpr(mut mod, zC));
         doneZero := makeStepDoneExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy)));
         mut retZ := lmir.makeStmt(.Return); retZ.exprId = doneZero;
@@ -2301,8 +2374,8 @@ hasSuspend: Bool
             loop cb.states[stIdx] as st { mut armStmts.pushBack(st); }
             armBlk := lmir.pushBlock(mut mod, armStmts, -1);
 
-            fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", 2);
-            mut stC := lmir.makeExpr(.IntConst, 2); stC.intVal = stIdx;
+            fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
+            mut stC := lmir.makeExpr(.IntConst, u32Ty); stC.intVal = stIdx;
             condSt := lowerTypes.emitPrimitiveCompare(mut mod, fgSt, "==", lmir.pushExpr(mut mod, stC));
             mut ifArm := lmir.makeStmt(.If);
             ifArm.condId = condSt;
@@ -2340,8 +2413,8 @@ hasSuspend: Bool
     mut dropStmts: List<lmir.LmirStmt> = [];
 
     /* If self.$state == 0 -> return immediately (zero-init & double-drop safe!) */
-    fgDSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", 2);
-    mut zDC := lmir.makeExpr(.IntConst, 2); zDC.intVal = 0;
+    fgDSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
+    mut zDC := lmir.makeExpr(.IntConst, u32Ty); zDC.intVal = 0;
     isDZ := lowerTypes.emitPrimitiveCompare(mut mod, fgDSt, "==", lmir.pushExpr(mut mod, zDC));
     mut retVoid := lmir.makeStmt(.Return); retVoid.exprId = -1;
     mut ifZeroDrop := lmir.makeStmt(.If);
@@ -2364,7 +2437,12 @@ hasSuspend: Bool
                 name = cDropTmp, typeId = cf.typeId, isMut = true,
                 hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
             });
-            mut dclC := lmir.makeStmt(.LocalDecl); dclC.strVal = cDropTmp; dclC.exprId = emitSelfFieldGet(mut mod, cb.frameTyId, cf.name, cf.typeId);
+            mut dclC := lmir.makeStmt(.LocalDecl); dclC.strVal = cDropTmp;
+            dclC.exprId = if cf.isSequentialChild {
+                emitSeqChildFieldGet(mut mod, cb, cf.name, cf.typeId)
+            } else {
+                emitSelfFieldGet(mut mod, cb.frameTyId, cf.name, cf.typeId)
+            };
             mut lgCD := lmir.makeExpr(.LocalGet, cf.typeId); lgCD.strVal = cDropTmp;
             cArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCD)]);
             mut dcC := lmir.makeExpr(.DirectCall, 0); dcC.strVal = cf.childDropFn; dcC.argStart = cArgs.start; dcC.argCount = cArgs.count;
@@ -2523,7 +2601,7 @@ fnName: String
     ctx.localRename = emptyRen;
 
     var mut cb := makeCoroBuilder(
-    preMeta.frameName, frameTyId, preMeta.stepTyId,
+    mut mod, preMeta.frameName, frameTyId, preMeta.stepTyId,
     preMeta.yTyId, preMeta.inTyId, preMeta.rTyId, preMeta.isFlow, preMeta.flowItemTyId
     );
 
@@ -2584,7 +2662,7 @@ fnName: String
         ci += 1;
     }
     mut initArgs: List<Int> = [];
-    mut stateOne := lmir.makeExpr(.IntConst, 2); stateOne.intVal = 1;
+    mut stateOne := lmir.makeExpr(.IntConst, cb.stateTyId); stateOne.intVal = 1;
     mut initArgs.pushBack(lmir.pushExpr(mut mod, stateOne));
     fTd := mod.types[frameTyId];
     var fi := 1;
@@ -2775,7 +2853,7 @@ depth: Int
     ctx.cleanupStack = emptyClns;
     ctx.localRename = emptyRen;
 
-    var mut cb := makeCoroBuilder(frameName, frameTyId, stepTyId, yTy, inTy, rTy, false, -1);
+    var mut cb := makeCoroBuilder(mut mod, frameName, frameTyId, stepTyId, yTy, inTy, rTy, false, -1);
     var ci := 0;
     loop ci < capNames.length() {
         _cf := cbAddField(mut cb, mod, ctx, capNames[ci], capTys[ci], true, 0);
@@ -2805,7 +2883,7 @@ depth: Int
 
     /* Construct the captured frame record inline on the caller's stack ($state = 1) */
     mut initArgs: List<Int> = [];
-    mut stateOne := lmir.makeExpr(.IntConst, 2); stateOne.intVal = 1;
+    mut stateOne := lmir.makeExpr(.IntConst, cb.stateTyId); stateOne.intVal = 1;
     mut initArgs.pushBack(lmir.pushExpr(mut mod, stateOne));
     fTd := mod.types[frameTyId];
     var fi := 1;

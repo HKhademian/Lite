@@ -1178,6 +1178,9 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     }
     if extNm == "str_last_text" { return valString(vm.lastStrText); }
     if extNm == "str_last_err" { return valString(vm.lastStrErr); }
+    if extNm == "host_io_poll_wait" {
+        return valInt(0);
+    }
     if extNm == "rt_alloc_bytes" and args.length() >= 1 {
         return valInt(lvmMemAlloc(mut vm, args[0].intVal));
     }

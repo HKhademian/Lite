@@ -1585,6 +1585,21 @@ blockMaySuspend := fn(m: lmir.LmirModule, blockId: Int, depth: Int): Bool {
     false
 };
 
+blockContainsContinue := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Continue or s.kind == .Break { return true; }
+        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and s.kind =!= .Loop and self(m, s.bodyBlockId, depth + 1) { return true; }
+        si += 1;
+    }
+    false
+};
+
 propagateNoSuspendFixedPoint := fn(m: mut lmir.LmirModule): Unit {
     /* Seed: every non-resumable function (not a multi-state `Coro*.resume`) starts optimistically `noSuspend = true`. */
     var fi0 := 0;
@@ -2295,7 +2310,7 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
-        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or not f.name.contains("$");
+        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or not f.name.contains("$") or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
         if isRoot and not live.has(f.name) {
             mut live.add(f.name);
             mut fnWork.pushBack(f.name);
@@ -2551,6 +2566,26 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
             si += 1;
         }
         bi += 1;
+    }
+
+    /* 3b. Elide redundant state-machine loop scaffolding on proven `[no-suspend]` resumable functions (`Plan 7 C3.5`). */
+    var nsf := 0;
+    loop nsf < m.fns.length() {
+        fNs := m.fns[nsf];
+        if fNs.noSuspend and not fNs.isExtern and fNs.bodyBlockId >= 0 and (fNs.name.startsWith("CoroFrame$") or fNs.name.startsWith("CoroBlock$")) and fNs.name.endsWith(".resume") {
+            bNs := m.blocks[fNs.bodyBlockId];
+            if bNs.stmtCount >= 1 {
+                firstIdx := bNs.stmtStart;
+                firstS := m.stmts[firstIdx];
+                if firstS.kind == .Loop and firstS.bodyBlockId >= 0 and not blockContainsContinue(m, firstS.bodyBlockId, 0) {
+                    mut unwrapped := lmir.makeStmt(.Block);
+                    unwrapped.bodyBlockId = firstS.bodyBlockId;
+                    mut m.stmts.setAt(firstIdx, unwrapped);
+                    m.optStats.dceRemoved += 1;
+                }
+            }
+        }
+        nsf += 1;
     }
 
     /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) */

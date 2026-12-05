@@ -258,3 +258,157 @@ pub withScope := fn<R: Type>(body: fn(cancel.CancelScope): R): R {
     scope := cancel.CancelScope.create();
     body(scope)
 };
+
+/** Fixed-arity 4-way stack-allocated concurrent join returning a 4-tuple. */
+pub join4 := fn<A: Type, B: Type, C: Type, D: Type>(
+    drv: hostIo.HostDriver,
+    pollA: fn(hostIo.HostEvent): PollOut<A>,
+    pollB: fn(hostIo.HostEvent): PollOut<B>,
+    pollC: fn(hostIo.HostEvent): PollOut<C>,
+    pollD: fn(hostIo.HostEvent): PollOut<D>,
+    maxSteps: Int
+): (first: A, second: B, third: C, fourth: D) {
+    readyEv := hostIo.HostEvent.ready();
+    rA := pollA(readyEv);
+    rB := pollB(readyEv);
+    rC := pollC(readyEv);
+    rD := pollD(readyEv);
+    var doneA := rA.isDone;
+    var doneB := rB.isDone;
+    var doneC := rC.isDone;
+    var doneD := rD.isDone;
+    var valA := rA.value;
+    var valB := rB.value;
+    var valC := rC.value;
+    var valD := rD.value;
+    var reqA := rA.waitReqId;
+    var reqB := rB.waitReqId;
+    var reqC := rC.waitReqId;
+    var reqD := rD.waitReqId;
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop (not doneA or not doneB or not doneC or not doneD) and steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .None { break; }
+            .Some(ev) {
+                if not doneA and ev.reqId == reqA {
+                    nA := pollA(ev); doneA = nA.isDone; valA = nA.value; reqA = nA.waitReqId;
+                } else if not doneB and ev.reqId == reqB {
+                    nB := pollB(ev); doneB = nB.isDone; valB = nB.value; reqB = nB.waitReqId;
+                } else if not doneC and ev.reqId == reqC {
+                    nC := pollC(ev); doneC = nC.isDone; valC = nC.value; reqC = nC.waitReqId;
+                } else if not doneD and ev.reqId == reqD {
+                    nD := pollD(ev); doneD = nD.isDone; valD = nD.value; reqD = nD.waitReqId;
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    (first = valA, second = valB, third = valC, fourth = valD)
+};
+
+/** Union-returning 2-way `race`: returns `A | B` for whichever branch completes first and cancels the loser. */
+pub race := fn<A: Type, B: Type>(
+    drv: hostIo.HostDriver,
+    pollA: fn(hostIo.HostEvent): PollOut<A>,
+    cancelA: fn(): Unit,
+    pollB: fn(hostIo.HostEvent): PollOut<B>,
+    cancelB: fn(): Unit,
+    maxSteps: Int
+): A | B {
+    res := race2<A, B>(drv, pollA, cancelA, pollB, cancelB, maxSteps);
+    if res.winner == .Right {
+        r: A | B = res.rightVal;
+        return r;
+    }
+    l: A | B = res.leftVal;
+    l
+};
+
+/** Races `poll` against a `durationMs` timer on `drv`; returns `.Some(val)` if the task wins or `.None` on timeout (cancelling the task). */
+pub timeout := fn<T: Type>(
+    drv: hostIo.HostDriver,
+    poll: fn(hostIo.HostEvent): PollOut<T>,
+    cancelTask: fn(): Unit,
+    durationMs: Int,
+    maxSteps: Int
+): Option<T> {
+    var mut timerGuard := drv.submitTimer(durationMs);
+    timerReq := timerGuard.reqId;
+    var timerDone := false;
+    pollTimer := fn(ev: hostIo.HostEvent): PollOut<Bool> {
+        if ev.kind == .TimerDone and ev.reqId == timerReq {
+            timerDone = true;
+            return PollOut<Bool>.done(true);
+        }
+        PollOut<Bool>.pending(timerReq)
+    };
+    cancelTimer := fn(): Unit {
+        _c := mut timerGuard.cancelNow();
+    };
+    r := race2(drv, poll, cancelTask, pollTimer, cancelTimer, maxSteps);
+    if r.winner == .Left {
+        _d := mut timerGuard.cancelNow();
+        return .Some(r.leftVal);
+    }
+    .None
+};
+
+/** Suspends synchronously for `durationMs` milliseconds using `drv`'s OS `poll(2)` timer loop. */
+pub sleep := fn(drv: hostIo.HostDriver, durationMs: Int): Unit {
+    var mut guard := drv.submitTimer(durationMs);
+    _waited := drv.waitNextTimer();
+    _ev := drv.popEvent();
+    mut guard.disarm();
+};
+
+/** Cooperative scheduler yield point returning an immediately ready `PollOut<Unit>`. */
+pub yieldNow := fn(): PollOut<Unit> {
+    PollOut<Unit>.done(Unit)
+};
+
+/** Heap-boxed homogeneous task handle (`BoxedTask<R>`) for dynamic task collections. */
+pub BoxedTask := record<R: Type> {
+    stepFn: fn(hostIo.HostEvent): PollOut<R>;
+};
+
+/** Boxes a poll closure into a `BoxedTask<R>`. */
+pub BoxedTask<R>.create := fn(stepFn: fn(hostIo.HostEvent): PollOut<R>): Self {
+    Self { stepFn = stepFn }
+};
+
+/** Polls this boxed task once with `ev`. */
+pub BoxedTask<R>.poll := fn(self: Self, ev: hostIo.HostEvent): PollOut<R> {
+    f := self.stepFn;
+    f(ev)
+};
+
+/** Drives a single cooperative task synchronously to completion on `drv`, using POSIX `poll(2)` when waiting on timers. */
+pub runSync := fn<R: Type>(
+    drv: hostIo.HostDriver,
+    poll: fn(hostIo.HostEvent): PollOut<R>,
+    maxSteps: Int
+): R {
+    readyEv := hostIo.HostEvent.ready();
+    var r := poll(readyEv);
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop not r.isDone and steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .Some(ev) {
+                if r.waitReqId < 0 or ev.reqId == r.waitReqId {
+                    r = poll(ev);
+                }
+            }
+            .None {
+                if not drv.waitNextTimer() {
+                    break;
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    r.value
+};

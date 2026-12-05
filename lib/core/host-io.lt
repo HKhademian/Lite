@@ -347,3 +347,29 @@ pub HostDriver.submittedCount := fn(self: Self): Int {
     if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
     hostDrivers[self.driverId].submitted
 };
+
+/** Low-level non-blocking OS `poll(2)` host readiness / timer wait hook (`fd < 0` sleeps `timeoutMs` ms via `poll(NULL, 0, timeoutMs)`). */
+pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int #extern("lite_host", "host_io_poll_wait");
+
+/** Blocks on the OS `poll(2)` loop until the earliest active timer is due, then advances the driver clock and fires it. */
+pub HostDriver.waitNextTimer := fn(self: Self): Bool {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return false; }
+    st := hostDrivers[self.driverId];
+    var found := false;
+    var minDue := 0;
+    loop st.ops as op {
+        if op.alive and not op.done and not op.cancelled and op.kind == .Timer {
+            if not found or op.dueMs < minDue {
+                found = true;
+                minDue = op.dueMs;
+            }
+        }
+    }
+    if not found { return false; }
+    delta := if minDue > st.nowMs { minDue - st.nowMs } else { 0 };
+    if delta > 0 {
+        _rc := pollWait(-1, 0, delta);
+    }
+    _fired := self.advanceClock(delta);
+    true
+};

@@ -32,6 +32,35 @@ spanValid := fn(start: Int, count: Int, limit: Int): Bool {
     start >= 0 and start + count <= limit
 };
 
+/** Detects any unlowered coroutine suspension (`$state = N > 1` paired with `Return` or raw `$yield`) inside a block. */
+blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var sawResumeState := false;
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .FieldSet and s.strVal == "$state" and s.exprId >= 0 and s.exprId < m.exprs.length() {
+            ev := m.exprs[s.exprId];
+            if ev.kind == .IntConst and ev.intVal > 1 {
+                sawResumeState = true;
+            }
+        }
+        if sawResumeState and s.kind == .Return { return true; }
+        if s.exprId >= 0 and s.exprId < m.exprs.length() {
+            ee := m.exprs[s.exprId];
+            if ee.kind == .DirectCall and (ee.strVal == "$yield" or ee.strVal == "__raw_yield") {
+                return true;
+            }
+        }
+        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+        si += 1;
+    }
+    false
+};
+
 validateBlock := fn(
 m: lmir.LmirModule,
 blkId: Int,
@@ -119,6 +148,9 @@ errors: mut List<String>,
                 if s.bodyBlockId < 0 {
                     addError(mut errors, stmtLoc + ": RecoverBlock missing bodyBlockId");
                 } else {
+                    if blockCrossesSuspend(m, s.bodyBlockId, 0) {
+                        addError(mut errors, stmtLoc + ": RecoverBlock cannot cross a coroutine suspension point");
+                    }
                     self(m, s.bodyBlockId, stmtLoc + ".try", loopDepth, mut visitedBlocks, mut errors);
                 }
                 if s.elseBlockId >= 0 {
@@ -137,6 +169,12 @@ errors: mut List<String>,
             }
             _ { }
         };
+        if s.exprId >= 0 and s.exprId < m.exprs.length() {
+            seChk := m.exprs[s.exprId];
+            if seChk.kind == .DirectCall and (seChk.strVal == "$yield" or seChk.strVal == "__raw_yield") {
+                addError(mut errors, stmtLoc + ": residual unlowered raw yield operation in LMIR");
+            }
+        }
         if s.cleanupBlockId >= 0 {
             self(m, s.cleanupBlockId, stmtLoc + ".cleanupBlock", 0, mut visitedBlocks, mut errors);
         }

@@ -1,0 +1,62 @@
+/* Runnable example: Stackless coroutines, cold flows, structured concurrency combinators, and native OS poll timers. */
+
+io := import "core/io";
+flow := import "core/flow";
+hostIo := import "core/host-io";
+task := import "core/task";
+{ Int } := import "type/int";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Gen } := import "type/resumable";
+
+/* 1. Stackless generator coroutine (zero heap allocation, union-overlapped child frames) */
+countdown := fn(start: Int): Gen<Int, Int> {
+    var n := start;
+    loop n > 0 {
+        yield n;
+        n = n - 1;
+    }
+    0
+};
+
+/* 2. Composing sequential coroutines via `.await` (child frames share an `#overlap` union) */
+pipeline := fn(): Gen<Int, Int> {
+    a := countdown(2).await;
+    b := countdown(3).await;
+    a + b + 42
+};
+
+var mut pipe := pipeline();
+mut yielded: List<Int> = [];
+var finalVal := 0;
+loop true {
+    step := mut pipe.resume(Unit);
+    if step.isDone {
+        finalVal = step.done;
+        break;
+    }
+    mut yielded.pushBack(step.yielded);
+}
+io.outputLine("coro_yielded=" + yielded.length().toText() + " final=" + finalVal.toText());
+
+/* 3. Chainable cold Flow pipeline (`of`, `filter`, `map`, `flatMap`, `buffer`, `merge`) */
+seed: List<Int> = [1, 2, 3, 4, 5, 6];
+var mut f1 := flow.ColdFlow<Int>.of(seed);
+var mut f2 := mut f1.filter(fn(x: Int): Bool { x % 2 == 0 });
+var mut f3 := mut f2.map(fn(x: Int): Int { x * 10 });
+var mut f4 := mut f3.buffer(16);
+io.outputLine("flow_items=" + (mut f4.toList()).length().toText());
+
+/* 4. Native C11 `poll(2)` timer + `task.runSync` */
+drv := hostIo.HostDriver.create(16);
+var mut g := drv.submitTimer(5);
+req := g.reqId;
+val := task.runSync<Int>(drv, fn(ev: hostIo.HostEvent): task.PollOut<Int> {
+    if ev.kind == .TimerDone and ev.reqId == req {
+        return task.PollOut<Int>.done(99);
+    }
+    task.PollOut<Int>.pending(req)
+}, 64);
+mut g.disarm();
+io.outputLine("runSync_val=" + val.toText() + " nowMs=" + drv.nowMs.toText());
