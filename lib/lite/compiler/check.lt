@@ -123,6 +123,7 @@ pub PropertyInfo := record {
     pub setValTyCount: Int;
     pub setFnTyStart: Int;
     pub setFnTyCount: Int;
+    pub privModPath: String;
 };
 
 /** Comptime argument bound to a parameterized `module<...>` instantiation. */
@@ -278,6 +279,7 @@ ImplDeclEntry := record {
     declId: Int;
     targetName: String;
     ifaceName: String;
+    isPub: Bool;
 };
 
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
@@ -316,7 +318,10 @@ pub CheckSession := record {
     pub implPairs: Set<String>;
     pub implEdgeSources: List<String>;
     pub implEdgeTargets: List<String>;
+    pub implEdgeIsPub: List<Bool>;
+    pub implEdgeModPath: List<String>;
     pub implEdgeSet: Set<String>;
+    pub currentCheckModPath: String;
     pub implDeclList: List<ImplDeclEntry>;
     pub implDeclIdx: Map<String, Int>;
     pub intrinsicProtectedIfaces: Set<String>;
@@ -527,6 +532,8 @@ preloadPath: String,
     emptyAliasInstCache: Map<String, Int> = [];
     emptyImplEdgeSources: List<String> = [];
     emptyImplEdgeTargets: List<String> = [];
+    emptyImplEdgeIsPub: List<Bool> = [];
+    emptyImplEdgeMods: List<String> = [];
     emptyImplEdgeSet: Set<String> = [];
 
     emptyBoolsF: List<Bool> = [];
@@ -566,7 +573,10 @@ preloadPath: String,
         implPairs = emptyImplPairs,
         implEdgeSources = emptyImplEdgeSources,
         implEdgeTargets = emptyImplEdgeTargets,
+        implEdgeIsPub = emptyImplEdgeIsPub,
+        implEdgeModPath = emptyImplEdgeMods,
         implEdgeSet = emptyImplEdgeSet,
+        currentCheckModPath = "",
         implDeclList = emptyImplDeclList,
         implDeclIdx = emptyImplDeclIdx,
         intrinsicProtectedIfaces = emptyIntProtIfaces,
@@ -829,11 +839,16 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyImplDeclIdxR: Map<String, Int> = [];
     emptyImplEdgeSrcR: List<String> = [];
     emptyImplEdgeDstR: List<String> = [];
+    emptyImplEdgePubR: List<Bool> = [];
+    emptyImplEdgeModR: List<String> = [];
     emptyImplEdgeSetR: Set<String> = [];
     sess.implPairs = emptyImplPairs;
     sess.implEdgeSources = emptyImplEdgeSrcR;
     sess.implEdgeTargets = emptyImplEdgeDstR;
+    sess.implEdgeIsPub = emptyImplEdgePubR;
+    sess.implEdgeModPath = emptyImplEdgeModR;
     sess.implEdgeSet = emptyImplEdgeSetR;
+    sess.currentCheckModPath = "";
     sess.implDeclList = emptyImplDeclListR;
     sess.implDeclIdx = emptyImplDeclIdxR;
     mut emptyIntProtIfacesR: Set<String> = [];
@@ -1002,8 +1017,8 @@ astTypeBaseName := fn(m: ast.ModuleAst, typeId: Int): String {
     ""
 };
 
-/** Records a directed `srcName -> dstName` conformance edge in the transitive `impl` graph. */
-recordImplEdge := fn(sess: mut CheckSession, srcName: String, dstName: String): Unit {
+/** Records a directed `srcName -> dstName` conformance edge in the transitive `impl` graph with visibility metadata. */
+recordImplEdge := fn(sess: mut CheckSession, srcName: String, dstName: String, isPub: Bool, defModPath: String): Unit {
     if srcName == "" or dstName == "" { return; }
     pairKey := srcName + "::" + dstName;
     mut sess.implPairs.add(pairKey);
@@ -1011,18 +1026,28 @@ recordImplEdge := fn(sess: mut CheckSession, srcName: String, dstName: String): 
         mut sess.implEdgeSet.add(pairKey);
         mut sess.implEdgeSources.pushBack(srcName);
         mut sess.implEdgeTargets.pushBack(dstName);
+        mut sess.implEdgeIsPub.pushBack(isPub);
+        mut sess.implEdgeModPath.pushBack(defModPath);
+    } else if isPub {
+        var ei := 0;
+        loop ei < sess.implEdgeSources.length() {
+            if sess.implEdgeSources[ei] == srcName and sess.implEdgeTargets[ei] == dstName {
+                mut sess.implEdgeIsPub.setAt(ei, true);
+                break;
+            }
+            ei += 1;
+        }
     }
 };
 
-/** Bounded BFS over the recorded `impl` graph to decide whether any start node reaches `targetIface`. */
-implGraphReaches := fn(sess: CheckSession, startNodes: List<String>, targetIface: String): Bool {
+/** Bounded BFS over the recorded `impl` graph respecting `pub impl` vs private `impl` visibility from `callerMod`. */
+implGraphReachesInMod := fn(sess: CheckSession, callerMod: String, startNodes: List<String>, targetIface: String): Bool {
     if targetIface == "" { return true; }
     mut visited: Set<String> = [];
     mut queue: List<String> = [];
     loop startNodes as sn {
         if sn == "" { continue; }
         if sn == targetIface { return true; }
-        if sess.implPairs.has(sn + "::" + targetIface) { return true; }
         if not visited.has(sn) {
             mut visited.add(sn);
             mut queue.pushBack(sn);
@@ -1036,13 +1061,16 @@ implGraphReaches := fn(sess: CheckSession, startNodes: List<String>, targetIface
         var ei := 0;
         loop ei < edgeCount {
             if sess.implEdgeSources[ei] == cur {
-                nxt := sess.implEdgeTargets[ei];
-                if nxt == targetIface or sess.implPairs.has(nxt + "::" + targetIface) {
-                    return true;
-                }
-                if not visited.has(nxt) {
-                    mut visited.add(nxt);
-                    mut queue.pushBack(nxt);
+                edgeVis := callerMod == "" or sess.implEdgeIsPub[ei] or canAccessModulePrivate(sess, callerMod, sess.implEdgeModPath[ei]);
+                if edgeVis {
+                    nxt := sess.implEdgeTargets[ei];
+                    if nxt == targetIface {
+                        return true;
+                    }
+                    if not visited.has(nxt) {
+                        mut visited.add(nxt);
+                        mut queue.pushBack(nxt);
+                    }
                 }
             }
             ei += 1;
@@ -1155,11 +1183,11 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                     loop uci < tNode.childCount {
                         uNm := astTypeBaseName(m, m.childIds[tNode.childStart + uci]);
                         if uNm =!= "" {
-                            recordImplEdge(mut sess, uNm, iNm);
+                            recordImplEdge(mut sess, uNm, iNm, d.isPub, modPath);
                             uKey := uNm + "::" + iNm;
                             if not sess.implDeclIdx.has(uKey) {
                                 mut sess.implDeclIdx.set(uKey, sess.implDeclList.length());
-                                mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm });
+                                mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub });
                             }
                         }
                         uci += 1;
@@ -1167,11 +1195,11 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                 } else {
                     tNm := astTypeBaseName(m, d.typeId);
                     if tNm =!= "" {
-                        recordImplEdge(mut sess, tNm, iNm);
+                        recordImplEdge(mut sess, tNm, iNm, d.isPub, modPath);
                         pairKey := tNm + "::" + iNm;
                         if not sess.implDeclIdx.has(pairKey) {
                             mut sess.implDeclIdx.set(pairKey, sess.implDeclList.length());
-                            mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm });
+                            mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub });
                         }
                     }
                 }
@@ -1321,7 +1349,21 @@ pushTyFields := fn(sess: mut CheckSession, names: List<String>, tys: List<Int>):
     pushTyFieldsWithVis(mut sess, names, tys, pubs, props)
 };
 
-/** Strict per-module privacy boundary: returns true only when `curModPath` is the record's own defining module (including distinct inline `module { ... }` virtual paths). */
+/** Lexical module privacy: returns true when `curModPath` is `defModPath` or a lexically nested inline child `module { ... }` of `defModPath`. */
+pub canAccessModulePrivate := fn(sess: CheckSession, curModPath: String, defModPath: String): Bool {
+    if defModPath == "" or curModPath == defModPath { return true; }
+    var cur := curModPath;
+    var hops := 0;
+    loop hops < 32 and sess.virtualParentModPath.has(cur) {
+        parent := sess.virtualParentModPath[cur];
+        if parent == defModPath { return true; }
+        cur = parent;
+        hops += 1;
+    }
+    false
+};
+
+/** Backwards-compatible strict same-module helper (prefer `canAccessModulePrivate` for lexical nested module visibility). */
 pub isSameDefiningModule := fn(curModPath: String, defModPath: String): Bool {
     defModPath == "" or curModPath == defModPath
 };
@@ -1547,8 +1589,8 @@ isTypeMoveOnly := fn(sess: CheckSession, tyId: Int): Bool {
 };
 
 /** Checks type compatibility (accepting `Unknown`/`Any`/`TypeParam` for inferred generic/builtin gaps). */
-/** Returns `true` if `aTd` implements `ifaceName` directly or transitively via declared `impl` edges. */
-typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String): Bool {
+/** Returns `true` if `aTd` implements `ifaceName` directly or transitively via visible `impl` edges from `callerMod`. */
+typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, ifaceName: String): Bool {
     if ifaceName == "" { return true; }
     if ifaceName == "Init" or ifaceName == "Move" { return true; }
     if ifaceName == "Copy" { return not isTypeDescMoveOnly(sess, aTd, 0); }
@@ -1575,7 +1617,11 @@ typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String
         }
         _ { }
     };
-    implGraphReaches(sess, startNodes, ifaceName)
+    implGraphReachesInMod(sess, callerMod, startNodes, ifaceName)
+};
+
+typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String): Bool {
+    typeImplementsInterfaceInMod(sess, sess.currentCheckModPath, aTd, ifaceName)
 };
 
 typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
@@ -2103,7 +2149,7 @@ checkIfaceMethodProtectedAccess := fn(sess: mut CheckSession, callerMod: String,
         if sep > 0 {
             iNm := entry.slice(0, sep);
             mNm := entry.slice(sep + 2, entry.length());
-            if mNm == methodName and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterface(sess, rTd, iNm)) {
+            if mNm == methodName and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterfaceInMod(sess, "", rTd, iNm)) {
                 setError(mut sess, callerMod, loc.line, loc.column, "cannot call #intrinsic #protected method " + iNm + "." + methodName + " directly");
                 return false;
             }
@@ -2118,7 +2164,7 @@ checkIfaceMethodProtectedAccess := fn(sess: mut CheckSession, callerMod: String,
             if sep2 > 0 {
                 mNm := rest.slice(0, sep2);
                 ownerMod := rest.slice(sep2 + 2, rest.length());
-                if mNm == methodName and ownerMod =!= callerMod and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterface(sess, rTd, iNm)) {
+                if mNm == methodName and not canAccessModulePrivate(sess, callerMod, ownerMod) and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterfaceInMod(sess, "", rTd, iNm)) {
                     setError(mut sess, callerMod, loc.line, loc.column, "cannot call #protected method " + iNm + "." + methodName + " outside its defining module");
                     return false;
                 }
@@ -2215,7 +2261,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
                         var bi := 0;
                         loop bi < boundTps.length() {
                             if boundTps[bi] == ptn.name {
-                                if not typeImplementsInterface(sess, sess.types[aTy], boundIfaces[bi]) {
+                                if not typeImplementsInterfaceInMod(sess, callMod, sess.types[aTy], boundIfaces[bi]) {
                                     setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + boundIfaces[bi]);
                                     return false;
                                 }
@@ -3179,7 +3225,7 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
                     loop ci < ptn.childCount {
                         ct := tm.types[tm.childIds[ptn.childStart + ci]];
                         cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { tm.types[ct.targetId].name } else { "" };
-                        if cNm =!= "" and not typeImplementsInterface(sess, argTd, cNm) {
+                        if cNm =!= "" and not typeImplementsInterfaceInMod(sess, callModPath, argTd, cNm) {
                             setError(mut sess, callModPath, loc.line, loc.column, "type " + formatType(sess, argTy) + " does not satisfy constraint " + cNm + " for module parameter " + prm.name);
                             return (ok = false, instModPath = "", tyId = TY_ERROR);
                         }
@@ -5342,6 +5388,14 @@ containsBorrowedSliceType := fn(sess: CheckSession, tyId: Int, depth: Int): Bool
 /** Demand-driven resolver & checker for one top-level declaration `declId` inside `modPath`.
     If `signatureOnly` is true, publishes `Fn`/`TypeMember` signature first and defers body checking cleanly for cyclic imports! */
 pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, signatureOnly: Bool): Int {
+    prevMod := sess.currentCheckModPath;
+    sess.currentCheckModPath = modPath;
+    res := ensureDeclResolvedInner(mut sess, modPath, declId, signatureOnly);
+    sess.currentCheckModPath = prevMod;
+    res
+};
+
+ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: Int, signatureOnly: Bool): Int {
     if sess.hasError or declId < 0 { return TY_UNKNOWN; }
     key := declKey(modPath, declId);
 
@@ -6104,7 +6158,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             tNm := sess.types[targetTy].name;
             iNm := sess.types[ifaceTy].name;
             if tNm =!= "" and iNm =!= "" {
-                recordImplEdge(mut sess, tNm, iNm);
+                recordImplEdge(mut sess, tNm, iNm, d.isPub, modPath);
             }
             /* Validate required associated types and their interface bounds */
             ifTd := sess.types[ifaceTy];
@@ -6205,7 +6259,12 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                             return TY_ERROR;
                         }
                         if effHasGet or effHasSet or effHasModify {
-                            _regImplP := registerPropertyOnType(mut sess, targetTy, ifFld.name, effPropTy, effHasGet, effHasSet, effHasModify, effSetValTys);
+                            regImplP := registerPropertyOnType(mut sess, targetTy, ifFld.name, effPropTy, effHasGet, effHasSet, effHasModify, effSetValTys);
+                            if foundImplPropIdx >= 0 and not d.isPub {
+                                var pUpd := getPropInfo(sess, regImplP.key);
+                                pUpd.privModPath = modPath;
+                                storePropInfo(mut sess, regImplP.key, pUpd);
+                            }
                         }
                     }
                     iai += 1;
@@ -6562,7 +6621,8 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         setValTyStart = setValSpan.start,
         setValTyCount = setValSpan.count,
         setFnTyStart = setFnSpan.start,
-        setFnTyCount = setFnSpan.count
+        setFnTyCount = setFnSpan.count,
+        privModPath = ""
     });
 
     pDescTy := pushTy(mut sess, TyDesc {
@@ -6951,7 +7011,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
             setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only built-in enum property " + sess.types[recvTy].name + ".name");
             return (ok = false, expectedTy = TY_ERROR);
         }
-        if recvTy >= 0 and recvTy < sess.types.length() and sess.types[recvTy].kind == .Record and not isSameDefiningModule(modPath, sess.types[recvTy].modulePath) {
+        if recvTy >= 0 and recvTy < sess.types.length() and sess.types[recvTy].kind == .Record and not canAccessModulePrivate(sess, modPath, sess.types[recvTy].modulePath) {
             rTdP := sess.types[recvTy];
             var pfi := 0;
             loop pfi < rTdP.fieldCount {
@@ -6965,7 +7025,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         }
         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
         if mem.found and mem.kind == .Property {
-            if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not isSameDefiningModule(modPath, mem.declMod) {
+            if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not canAccessModulePrivate(sess, modPath, mem.declMod) {
                 pm := getModule(sess, mem.declMod);
                 if mem.declId < pm.decls.length() and not pm.decls[mem.declId].isPub {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot write private property '" + e.text + "' outside its defining module");
@@ -6973,6 +7033,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 }
             }
             pInfo := getPropInfo(sess, mem.propKey);
+            if pInfo.privModPath =!= "" and not canAccessModulePrivate(sess, modPath, pInfo.privModPath) {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot write property '" + e.text + "' from private impl outside its defining module");
+                return (ok = false, expectedTy = TY_ERROR);
+            }
             if not pInfo.hasSet {
                 setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only property " + pInfo.ownerName + "." + pInfo.propName);
                 return (ok = false, expectedTy = TY_ERROR);
@@ -7018,7 +7082,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 var afi := 0;
                 loop afi < altTd.fieldCount {
                     if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
-                        if altTd.kind == .Record and not isSameDefiningModule(modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
+                        if altTd.kind == .Record and not canAccessModulePrivate(sess, modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
                             setError(mut sess, modPath, loc.line, loc.column, "cannot write private field '" + e.text + "' of record '" + altTd.name + "' outside its defining module");
                             return (ok = false, expectedTy = TY_ERROR);
                         }
@@ -7043,7 +7107,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         var fi := 0;
         loop fi < rTd.fieldCount {
             if sess.tyFieldNames[rTd.fieldNamesStart + fi] == e.text {
-                if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
+                if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
                     kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fi] { "property" } else { "field" };
                     setError(mut sess, modPath, loc.line, loc.column, "cannot write private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
                     return (ok = false, expectedTy = TY_ERROR);
@@ -7076,6 +7140,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
 checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtId: Int, retExpectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if sess.hasError or stmtId < 0 { return TY_UNIT; }
     if stmtId >= m.stmts.length() { return TY_UNIT; }
+    sess.currentCheckModPath = modPath;
     st := m.stmts[stmtId];
     loc := tokLoc(m, st.tokenId);
     if not (st.kind == .Expr and st.rhsId >= 0 and st.rhsId < m.exprs.length() and m.exprs[st.rhsId].kind == .If and m.exprs[st.rhsId].extraId < 0) {
@@ -7271,6 +7336,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
 checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if sess.hasError or exprId < 0 { return TY_UNKNOWN; }
     if exprId >= m.exprs.length() { return TY_UNKNOWN; }
+    sess.currentCheckModPath = modPath;
     e := m.exprs[exprId];
     loc := tokLoc(m, e.tokenId);
 
@@ -7725,7 +7791,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     var afi := 0;
                     loop afi < altTd.fieldCount {
                         if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
-                            if altTd.kind == .Record and not isSameDefiningModule(modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
+                            if altTd.kind == .Record and not canAccessModulePrivate(sess, modPath, altTd.modulePath) and not sess.tyFieldIsPub[altTd.fieldNamesStart + afi] {
                                 setError(mut sess, modPath, loc.line, loc.column, "cannot read private field '" + e.text + "' of record '" + altTd.name + "' outside its defining module");
                                 return TY_ERROR;
                             }
@@ -7749,7 +7815,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 var fiRec := 0;
                 loop fiRec < rTd.fieldCount {
                     if sess.tyFieldNames[rTd.fieldNamesStart + fiRec] == e.text {
-                        if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fiRec] {
+                        if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fiRec] {
                             kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fiRec] { "property" } else { "field" };
                             setError(mut sess, modPath, loc.line, loc.column, "cannot read private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
                             return TY_ERROR;
@@ -7765,7 +7831,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
             if mem.found and mem.kind == .Property {
-                if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not isSameDefiningModule(modPath, mem.declMod) {
+                if mem.declId >= 0 and sess.moduleIdxByPath.has(mem.declMod) and not canAccessModulePrivate(sess, modPath, mem.declMod) {
                     pmR := getModule(sess, mem.declMod);
                     if mem.declId < pmR.decls.length() and not pmR.decls[mem.declId].isPub {
                         setError(mut sess, modPath, loc.line, loc.column, "cannot read private property '" + e.text + "' outside its defining module");
@@ -7773,6 +7839,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     }
                 }
                 pInfo := getPropInfo(sess, mem.propKey);
+                if pInfo.privModPath =!= "" and not canAccessModulePrivate(sess, modPath, pInfo.privModPath) {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot read property '" + e.text + "' from private impl outside its defining module");
+                    return TY_ERROR;
+                }
                 if not pInfo.hasGet {
                     setError(mut sess, modPath, loc.line, loc.column, "property " + pInfo.ownerName + "." + pInfo.propName + " has no getter");
                     return TY_ERROR;
@@ -7834,7 +7904,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         vSpan := pushTyChildren(mut sess, vParams);
                         return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                     }
-                    if rTd.kind == .Record and not isSameDefiningModule(modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
+                    if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
                         kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fi] { "property" } else { "field" };
                         setError(mut sess, modPath, loc.line, loc.column, "cannot read private " + kindLbl + " '" + e.text + "' of record '" + rTd.name + "' outside its defining module");
                         return TY_ERROR;
@@ -7863,6 +7933,58 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 specMissKey := rTd.modulePath + "\n" + rTd.name + "\n" + e.text;
                 if sess.typeMemberIdx.has(specMissKey) {
                     setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, recvTy) + " has no field or operation " + e.text);
+                    return TY_ERROR;
+                }
+            }
+            if not isGenericTypeRecv and rTd.name =!= "" {
+                var pii := 0;
+                var foundPubImplMem := false;
+                var privImplIface := "";
+                loop pii < sess.implDeclList.length() {
+                    ieP := sess.implDeclList[pii];
+                    if ieP.targetName == rTd.name and sess.moduleIdxByPath.has(ieP.modPath) {
+                        imP := getModule(sess, ieP.modPath);
+                        if ieP.declId >= 0 and ieP.declId < imP.decls.length() {
+                            idP := imP.decls[ieP.declId];
+                            var hasMemInImpl := false;
+                            var ifiP := 0;
+                            loop ifiP < idP.fieldCount {
+                                if imP.fields[idP.fieldStart + ifiP].name == e.text {
+                                    hasMemInImpl = true;
+                                    break;
+                                }
+                                ifiP += 1;
+                            }
+                            if not hasMemInImpl and ieP.ifaceName =!= "" {
+                                iSymP := lookupLocalModuleSymbol(mut sess, ieP.modPath, ieP.ifaceName);
+                                if iSymP.found and iSymP.kind == .Decl and sess.moduleIdxByPath.has(iSymP.targetMod) {
+                                    ifModP := getModule(sess, iSymP.targetMod);
+                                    if iSymP.targetDeclId >= 0 and iSymP.targetDeclId < ifModP.decls.length() {
+                                        ifDP := ifModP.decls[iSymP.targetDeclId];
+                                        var jfiP := 0;
+                                        loop jfiP < ifDP.fieldCount {
+                                            if ifModP.fields[ifDP.fieldStart + jfiP].name == e.text {
+                                                hasMemInImpl = true;
+                                                break;
+                                            }
+                                            jfiP += 1;
+                                        }
+                                    }
+                                }
+                            }
+                            if hasMemInImpl {
+                                if ieP.isPub or canAccessModulePrivate(sess, modPath, ieP.modPath) {
+                                    foundPubImplMem = true;
+                                } else if privImplIface == "" {
+                                    privImplIface = ieP.ifaceName;
+                                }
+                            }
+                        }
+                    }
+                    pii += 1;
+                }
+                if not foundPubImplMem and privImplIface =!= "" {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot access member '" + e.text + "' from private impl " + rTd.name + " as " + privImplIface + " outside its defining module (use 'pub impl' to export it)");
                     return TY_ERROR;
                 }
             }
@@ -9100,7 +9222,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                     }
                                 }
                             }
-                            if pSubjTy > 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Record and not isSameDefiningModule(modPath, sess.types[pSubjTy].modulePath) {
+                            if pSubjTy > 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Record and not canAccessModulePrivate(sess, modPath, sess.types[pSubjTy].modulePath) {
                                 sTdPriv := sess.types[pSubjTy];
                                 var chkFldNm := "";
                                 if pFld.kind == .Name and pFld.text =!= "_" {
@@ -9402,16 +9524,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if sess.hasError { return TY_ERROR; }
             if recTy >= 0 and recTy < sess.types.length() and sess.types[recTy].kind == .Record {
                 rLitTd := sess.types[recTy];
-                if not isSameDefiningModule(modPath, rLitTd.modulePath) {
-                    var pCheckIdx := 0;
-                    loop pCheckIdx < rLitTd.fieldCount {
-                        if not sess.tyFieldIsProp[rLitTd.fieldNamesStart + pCheckIdx] and not sess.tyFieldIsPub[rLitTd.fieldNamesStart + pCheckIdx] {
-                            setError(mut sess, modPath, loc.line, loc.column, "cannot construct record '" + rLitTd.name + "' with private fields outside its defining module; use a public factory method");
-                            return TY_ERROR;
-                        }
-                        pCheckIdx += 1;
-                    }
-                }
                 if sess.overlapTyIds.has(recTy) and e.childCount > 1 {
                     setError(mut sess, modPath, loc.line, loc.column, "record #overlap '" + rLitTd.name + "' literal may initialize at most one arm (found " + e.childCount.toText() + ")");
                     return TY_ERROR;
@@ -9429,6 +9541,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         var rfi := 0;
                         loop rfi < rRecTd.fieldCount {
                             if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == fe.text {
+                                if not canAccessModulePrivate(sess, modPath, rRecTd.modulePath) and not sess.tyFieldIsPub[rRecTd.fieldNamesStart + rfi] {
+                                    fLocPriv := tokLoc(m, fe.tokenId);
+                                    setError(mut sess, modPath, fLocPriv.line, fLocPriv.column, "cannot initialize private field '" + fe.text + "' of record '" + rRecTd.name + "' outside its defining module");
+                                    return TY_ERROR;
+                                }
                                 fldExpTy = sess.tyFieldTypes[rRecTd.fieldTypesStart + rfi];
                                 fldFound = true;
                                 break;
@@ -9451,6 +9568,20 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, fvTy, mut locals) { return TY_ERROR; }
                 } else if fe.kind == ast.ExprKind.Spread or (fe.kind == ast.ExprKind.Name and fe.op.startsWith("=")) {
+                    if fe.kind == ast.ExprKind.Name and recTy >= 0 and recTy < sess.types.length() and sess.types[recTy].kind == .Record {
+                        rRecTdP := sess.types[recTy];
+                        if not canAccessModulePrivate(sess, modPath, rRecTdP.modulePath) {
+                            var rpfi := 0;
+                            loop rpfi < rRecTdP.fieldCount {
+                                if sess.tyFieldNames[rRecTdP.fieldNamesStart + rpfi] == fe.text and not sess.tyFieldIsPub[rRecTdP.fieldNamesStart + rpfi] {
+                                    fLocPrivP := tokLoc(m, fe.tokenId);
+                                    setError(mut sess, modPath, fLocPrivP.line, fLocPrivP.column, "cannot initialize private field '" + fe.text + "' of record '" + rRecTdP.name + "' outside its defining module");
+                                    return TY_ERROR;
+                                }
+                                rpfi += 1;
+                            }
+                        }
+                    }
                     fvTy := checkExpr(mut sess, m, modPath, fId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
                     if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }

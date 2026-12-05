@@ -66,6 +66,39 @@ vaultModSrc := [
 "pub DefaultSecret.make := fn(label: String): DefaultSecret {",
 "    DefaultSecret { label = label }",
 "};",
+"pub DefaultSecret.peekHidden := fn(self: Self): Int {",
+"    self.hidden",
+"};",
+"pub Showable := interface {",
+"    show: fn(Self): Int;",
+"};",
+"pub PublicBox := record { pub v: Int; };",
+"pub impl PublicBox as Showable {",
+"    show := fn(self: Self): Int { self.v * 2 };",
+"};",
+"pub SecretBox := record { pub v: Int; };",
+"impl SecretBox as Showable {",
+"    show := fn(self: Self): Int { self.v * 3 };",
+"};",
+"pub SecretBox.showInside := fn(self: Self): Int {",
+"    d: dyn Showable = self;",
+"    d.show()",
+"};",
+"pub ChildInside := module {",
+"    pub readSecret := fn(s: SecretBox): Int {",
+"        d: dyn Showable = s;",
+"        d.show() + s.show()",
+"    };",
+"    pub readAccount := fn(a: Account): Int {",
+"        a.balance + a.pin",
+"    };",
+"};",
+"var dropHits := 0;",
+"pub DropBox := record { pub id: Int; };",
+"impl DropBox as Drop {",
+"    drop := fn(self: mut Self): Unit { dropHits += self.id; };",
+"};",
+"pub getDropHits := fn(): Int { dropHits };",
 ""
 ].join("\n");
 test.check("write vault.lt", fs.writeText(vaultModPath, vaultModSrc).ok);
@@ -123,12 +156,26 @@ checkAllBackendsInWs("privacy-positive-all-backends", "ok_main.lts", [
 "mut acc.deposit(25);",
 "ownerName := match acc { { owner } { owner } };",
 "ds := vault.DefaultSecret.make(\"tag\");",
+"dsExt := vault.DefaultSecret { label = \"ext\" };",
+"accExt := vault.Account { owner = \"Bob\" };",
+"accZero := vault.Account {};",
 "mut ctr := Inner.Counter.create(\"hits\", 10);",
 "mut ctr.inc(5);",
-"io.outputLine(pSum, ownerName, acc.peekBalance(), acc.matchInternal(), ds.label, ctr.tag, ctr.value());",
+"pb := vault.PublicBox { v = 7 };",
+"dPub: dyn vault.Showable = pb;",
+"useShow := fn<T: Type<vault.Showable>>(x: T): Int { x.show() };",
+"sb := vault.SecretBox { v = 5 };",
+"OuterRec := record { secret: Int = 11; pub pubV: Int; };",
+"LexChild := module {",
+"    pub peek := fn(r: OuterRec): Int { r.secret + r.pubV };",
+"    pub make := fn(): OuterRec { OuterRec { secret = 20, pubV = 3 } };",
+"};",
+"lexR := LexChild.make();",
+"{ _db := vault.DropBox { id = 7 }; };",
+"io.outputLine(pSum, ownerName, acc.peekBalance(), acc.matchInternal(), ds.label, dsExt.label, dsExt.peekHidden(), accExt.owner, accExt.peekBalance(), accZero.peekBalance(), ctr.tag, ctr.value(), dPub.show(), useShow(pb), sb.showInside(), vault.ChildInside.readSecret(sb), vault.ChildInside.readAccount(acc), LexChild.peek(lexR), vault.getDropHits());",
 ""
 ].join("\n"),
-"14 Ada 125 125 tag hits 15\n");
+"14 Ada 125 125 tag ext 42 Bob 0 0 hits 15 14 14 15 30 10124 23 7\n");
 
 /* 2. Negative: cross-module private field read */
 expectRejectInWs("reject-cross-mod-read", "bad_read.lts", [
@@ -154,19 +201,19 @@ expectRejectInWs("reject-cross-mod-compound-write", "bad_cwrite.lts", [
 ""
 ].join("\n"), "cannot write private field 'balance' of record 'Account' outside its defining module");
 
-/* 5. Negative: cross-module literal construction of record with private field */
+/* 5. Negative: cross-module literal naming a private field */
 expectRejectInWs("reject-cross-mod-literal", "bad_lit.lts", [
 "vault := import \"./vault\";",
 "acc := vault.Account { balance = 1, owner = \"Ada\" };",
 ""
-].join("\n"), "cannot construct record 'Account' with private fields outside its defining module");
+].join("\n"), "cannot initialize private field 'balance' of record 'Account' outside its defining module");
 
-/* 6. Negative: cross-module literal construction when private field has default value */
+/* 6. Negative: cross-module literal overriding a default-valued private field */
 expectRejectInWs("reject-cross-mod-default-private-lit", "bad_def_lit.lts", [
 "vault := import \"./vault\";",
-"ds := vault.DefaultSecret { label = \"ok\" };",
+"ds := vault.DefaultSecret { label = \"ok\", hidden = 99 };",
 ""
-].join("\n"), "cannot construct record 'DefaultSecret' with private fields outside its defining module");
+].join("\n"), "cannot initialize private field 'hidden' of record 'DefaultSecret' outside its defining module");
 
 /* 7. Negative: cross-module match destructuring of private field (punning & rename) */
 expectRejectInWs("reject-cross-mod-match-pun", "bad_match_pun.lts", [
@@ -206,9 +253,43 @@ expectRejectInWs("reject-inline-mod-lit", "bad_inline_lit.lts", [
 "Inner := module {",
 "    pub Box := record { secret: Int = 1; pub tag: String; };",
 "};",
-"b := Inner.Box { tag = \"ok\" };",
+"b := Inner.Box { secret = 9, tag = \"ok\" };",
 ""
-].join("\n"), "cannot construct record 'Box' with private fields outside its defining module");
+].join("\n"), "cannot initialize private field 'secret' of record 'Box' outside its defining module");
+
+expectRejectInWs("reject-sibling-inline-mod-read", "bad_sibling_read.lts", [
+"ModA := module {",
+"    pub Box := record { secret: Int = 7; pub tag: String; };",
+"};",
+"ModB := module {",
+"    pub steal := fn(b: ModA.Box): Int { b.secret };",
+"};",
+"x := ModB.steal(ModA.Box { tag = \"hi\" });",
+""
+].join("\n"), "cannot read private field 'secret' of record 'Box' outside its defining module");
+
+/* 9b. Negative: private-by-default `impl` is hidden from cross-module `dyn`, `Type<I>` bounds, and method calls */
+expectRejectInWs("reject-private-impl-dyn", "bad_priv_impl_dyn.lts", [
+"vault := import \"./vault\";",
+"sb := vault.SecretBox { v = 5 };",
+"d: dyn vault.Showable = sb;",
+""
+].join("\n"), "cannot initialize d of type Showable with SecretBox");
+
+expectRejectInWs("reject-private-impl-bound", "bad_priv_impl_bound.lts", [
+"vault := import \"./vault\";",
+"useShow := fn<T: Type<vault.Showable>>(x: T): Int { x.show() };",
+"sb := vault.SecretBox { v = 5 };",
+"x := useShow(sb);",
+""
+].join("\n"), "does not satisfy constraint Showable");
+
+expectRejectInWs("reject-private-impl-method", "bad_priv_impl_method.lts", [
+"vault := import \"./vault\";",
+"sb := vault.SecretBox { v = 5 };",
+"x := sb.show();",
+""
+].join("\n"), "cannot access member 'show' from private impl SecretBox as Showable");
 
 expectRejectInWs("reject-inline-mod-match", "bad_inline_match.lts", [
 "Inner := module {",
