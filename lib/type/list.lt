@@ -98,8 +98,8 @@ pub List<T>.zeroed := fn(count: Int): Self #inline(always) {
 };
 
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
-pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): Self<U> {
-    mut out: Self<U> = [];
+pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> #inline(always) {
+    mut out: List<U> = [];
     loop values as item {
         mut out.pushBack(transform(item));
     }

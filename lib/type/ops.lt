@@ -209,7 +209,7 @@ pub impl SignedNumber as Neg<Self> {
 };
 
 /** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
-pub SignedNumber.abs := fn(value: Self): Self {
+pub SignedNumber.abs := fn(value: Self): Self #inline(always) {
     z: Self;
     if value < z { -value } else { value }
 };

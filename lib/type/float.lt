@@ -56,6 +56,17 @@ pub Float64.MAX: Float64 := 1.7976931348623157e308;
 /** Machine epsilon for IEEE binary64 float (`DBL_EPSILON`). */
 pub Float64.EPSILON: Float64 := 2.2204460492503131e-16;
 
+/** Returns the absolute value of IEEE-754 `Float64` `value`. */
+pub Float64.abs := fn(value: Self): Self #inline(always) {
+    if value < 0.0 { -value } else { value }
+};
+
+/** Returns the absolute value of IEEE-754 `Float32` `value`. */
+pub Float32.abs := fn(value: Self): Self #inline(always) {
+    z: Self = 0.0;
+    if value < z { -value } else { value }
+};
+
 /** Formats one 64-bit IEEE-754 `Float64` (`Float`) as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
 pub Float64.toText := fn(value: Self): String #inline(always) {
     fmt.float64ToText(cast<prim.FloatBits<64>>(value))

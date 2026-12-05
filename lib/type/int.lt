@@ -111,6 +111,29 @@ pub SignedInteger.MIN: Self := comptime {
     cast<Self>(-acc - 1)
 };
 
+/** Returns the absolute value of `value`, faulting on signed minimum overflow. */
+pub SignedInt64.abs := fn(value: Self): Self #inline(always) {
+    if value < 0 { -value } else { value }
+};
+
+/** Returns the absolute value of `value`, faulting on signed minimum overflow. */
+pub SignedInt32.abs := fn(value: Self): Self #inline(always) {
+    z: Self = 0;
+    if value < z { -value } else { value }
+};
+
+/** Returns the absolute value of `value`, faulting on signed minimum overflow. */
+pub SignedInt16.abs := fn(value: Self): Self #inline(always) {
+    z: Self = 0;
+    if value < z { -value } else { value }
+};
+
+/** Returns the absolute value of `value`, faulting on signed minimum overflow. */
+pub SignedInt8.abs := fn(value: Self): Self #inline(always) {
+    z: Self = 0;
+    if value < z { -value } else { value }
+};
+
 /** Checked signed 64-bit addition; `ok` is false instead of evaluating an overflow. */
 pub SignedInt64.checkedAdd := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right > 0 and left > SignedInt64.MAX - right { return (value = 0, ok = false); }

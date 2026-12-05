@@ -826,6 +826,16 @@ pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: Stri
     if tMod =!= "" and ctx.modFnNameMap.has(tMod + "#" + candM) {
         return ctx.modFnNameMap[tMod + "#" + candM];
     }
+    if mod.types[recvTy].kind == .SignedBits and mod.types[recvTy].bitSize > 0 {
+        iMod := ctx.typeModByTypeIdKey.getOr("2", "");
+        sCand := "SignedInt" + mod.types[recvTy].bitSize.toText() + "." + methodNm;
+        if iMod =!= "" and ctx.modFnNameMap.has(iMod + "#" + sCand) { return ctx.modFnNameMap[iMod + "#" + sCand]; }
+    }
+    if mod.types[recvTy].kind == .FloatBits and mod.types[recvTy].bitSize > 0 {
+        fMod := ctx.typeModByTypeIdKey.getOr("3", "");
+        fCand := "Float" + mod.types[recvTy].bitSize.toText() + "." + methodNm;
+        if fMod =!= "" and ctx.modFnNameMap.has(fMod + "#" + fCand) { return ctx.modFnNameMap[fMod + "#" + fCand]; }
+    }
     if ctx.modFnNameMap.has(modPath + "#" + candM) {
         return ctx.modFnNameMap[modPath + "#" + candM];
     }
