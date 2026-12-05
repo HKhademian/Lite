@@ -1,6 +1,6 @@
 # Lite Canonical `lib/lite/intrinsic/` Architecture, First-Class `IntrinsicId`, Capability Grants & Zero-Magic Sugar Protocols Plan (`Plan 13`)
 
-Status: **Draft architectural specification & staged execution plan, 2026-12-05 (`Plan 13`, `Stages K0–K7`, `Steps K0.1–K7.3`, `Gates K0–K7` — Ready for Owner Review; Not Executing Yet; Queued after `Plan 11 Stages D0–D6`)**.
+Status: **Owner-approved architectural specification & staged execution plan, 2026-12-05 (`Plan 13`, `Stages K0–K7`, `Steps K0.1–K7.3`, `Gates K0–K7` — Syntax & Design Locked; Queued in Wave 3 after `Plan 11` & `Plan 14` per [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md))**.
 
 This plan captures the complete, dependency-ordered architecture to establish **true zero-magic compiler separation** in LiteScript:
 
@@ -30,7 +30,7 @@ Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compil
 ### Law 2 — Open `distinct IntrinsicId` & Clean `v0 → vx` Bootstrap Stage Separation
 - `lib/lite/intrinsic/id.lt` defines `pub IntrinsicId := distinct RawStringBytes #intrinsic;` (an open `distinct` token type backed by a namespaced string literal key like `"lite.op.plus"` / `"gpu.thread_idx_x"`, rather than a closed `enum`), exposing canonical intrinsic IDs as static constants (`pub IntrinsicId.LifecycleDrop := ...;`, `pub IntrinsicId.OpPlus := ...;`, etc.).
 - This gives **both** clean dot access (qualified `IntrinsicId.OpPlus` and contextual `.OpPlus` via Lite's normal static-constant lookup, with compile-time typo checking) **and** open extensibility for customized compilers and future compiler plugins (`pub GpuIntrinsic := alias IntrinsicId; pub GpuIntrinsic.ThreadIdxX := ...;`, zero integer-ordinal collisions!).
-- Every compiler-known type (`distinct`), constant, operation (`fn`), and interface/structure binds explicitly via `#intrinsic(IntrinsicId.<Name>)` (or `#intrinsic(PluginIntrinsic.<Name>)`). Each `IntrinsicId` may be bound **at most once** in a target compilation; unbound-but-used or unknown IDs fail fast with precise diagnostics.
+- Every compiler-known declaration — across **any** declaration kind (`distinct`, `enum`, `record`, `tuple`, `array`, value/const, `fn`, operation, `interface`, `impl`, or syntax-sugar) — binds explicitly via `#intrinsic(IntrinsicId.<Name>)` (or `#intrinsic(PluginIntrinsic.<Name>)`) with explicit mapping and referencing. Each `IntrinsicId` may be bound **at most once** in a target compilation; unbound-but-used or unknown IDs fail fast with precise diagnostics.
 - **Strict `v0 → vx` stage separation:** The running compiler binary (`v0`) maintains its own internal intrinsic handlers. When `v0` compiles `v1`'s compiler source code, any new `IntrinsicId` constants `v1` defines for `v2` are ordinary user constants to `v0`; `v0` only checks syntax/AST kinds and `#intrinsic(...)` bindings that `v0` itself is asked to lower for its target compilation.
 
 ### Law 3 — Zero Bare-Name Checks (The "Water-Droplet `Drop`" Invariant)
@@ -317,9 +317,7 @@ Move every compiler-recognized syntax-sugar interface into `lib/lite/intrinsic/`
   - Indexing: `IndexGet`, `IndexSet`, `IndexModify`
   - Iteration & coroutines: `Iterable`, `Iterator`, `Resumable`, `Awaitable`, `Yieldable`
   - Formatting & fallibles: `Formattable`, `ToError`
-- **Canonical `Ordering` / `Option` / `Step` variant inspection (Owner Design Choice Before Implementing `K2.2–K2.3`):** Eliminate bare `"Ordering"` / `"Some"` / `"None"` / `"Step"` variant-name matching via one of two clean mechanisms:
-  - **Approach A (`#intrinsic(IntrinsicId.Protocol*)` on 3 tiny bare carrier enums in `lib/lite/intrinsic/protocol.lt`):** Tag `Ordering` (`Less`/`Equal`/`Greater`), `Option<T>` (`None`/`Some`), and `Step<Y, R>` (`Yielded`/`Returned`) with `#intrinsic(IntrinsicId.Protocol*)` inside `lib/lite/intrinsic/`, re-exporting them in `lib/type/{ops,option,step}.lt`.
-  - **Approach B (Double-staged `RawComparable` / `RawIterator` / `RawResumable` bridges — same pattern as `FromStringLiteral`):** `lib/lite/intrinsic/` defines `RawComparable` (`-> RawInt` `-1/0/1`), `RawIterator<T>` (`-> (hasMore: RawBool, value: T)`), and `RawResumable<Y, In, R>` (`-> (isDone: RawBool, yielded: Y, returned: R)`), while `Ordering`, `Option<T>`, and `Step<Y, R>` remain 100% pure-Lite enums in `lib/type/` bridged privately via `impl Comparable as RawComparable`, `impl<T> Iterator<T> as RawIterator<T>`, and `impl<Y, In, R> Resumable<Y, In, R> as RawResumable<Y, In, R>`.
+- **Canonical `Ordering` / `Option` / `Result` / `Step` protocol bridges (Locked — Approach B, 2026-12-05):** Eliminate bare `"Ordering"` / `"Some"` / `"None"` / `"Step"` variant-name matching via **double-staged `#intrinsic(IntrinsicId.*)` hook bridges** (exact mirror of `FromRawStringLiteral` ↔ `FromStringLiteral`): `lib/lite/intrinsic/` defines `RawComparable` (`-> RawInt` `-1/0/1`), `RawIterator<T>` (`-> (hasMore: RawBool, value: T)`), and `RawResumable<Y, In, R>` (`-> (isDone: RawBool, yielded: Y, returned: R)`), while `Ordering`, `Option<T>`, `Result<T, E>`, and `Step<Y, R>` remain 100% pure-Lite enums in `lib/type/` bridged privately via `#inline(always)` `impl Comparable as RawComparable`, `impl<T> Iterator<T> as RawIterator<T>`, and `impl<Y, In, R> Resumable<Y, In, R> as RawResumable<Y, In, R>` — allowing custom `no_std` libraries to define and bridge their own `Option`/`Result`/`Step`/`Ordering` types cleanly.
 
 #### Step K2.4 — "Water-Droplet `Drop`", Non-`pub` Hook & `#sealed` Interface Regression Suite
 - Add `lib/tests/compiler/codegen/intrinsic-identity-isolation.test.lts` defining local user interfaces named `Drop` (water droplet), `Copy`, `Plus`, `IndexGet`, `IndexSet`, `IndexModify`, `Equatable`, `Comparable`, `Iterable`, `Iterator`, `Resumable`, `Formattable`, and `Enum`:
@@ -499,17 +497,17 @@ Move every literal syntax (`"abc"`, `42`, `3.14`, `true`, `[1, 2, 3]`, `[0; N]`,
 
 Eliminate the final piece of compiler knowledge about `lib/type/*`: unconstrained literal fallbacks and type-position sugars (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`) resolve purely through parameterized `default` declarations in `$preload.lt` (or module scope), using Lite's locked **`pub default Concrete as Interface;`** grammar (with optional `<...>` header when declaring defaults/bounds — mirroring `pub impl Concrete as Interface;`, with zero `:=` / `=` / `alias` misuse and **zero `#intrinsic` syntax in `$preload.lt`**).
 
-> [!IMPORTANT]
-> **Remaining Small Scope/Default Choices Before Implementing `Stage K6`:**
-> *(Locked: `pub default Concrete as Interface;` with optional `<...>` header, parameter inference from `Interface`, and unconstrained-parameter rejection.)*
-> 1. **Scope:** `$preload.lt` + module top-level only (recommended for readability), or also block-scoped lexical overrides?
-> 2. **Confirm `[T]` standard `$preload.lt` default:** `Slice<T>` vs `List<T>`.
+> [!NOTE]
+> **Locked `Stage K6` Choices (2026-12-05):**
+> 1. **Grammar:** `pub default Concrete as Interface;` with optional `<...>` header, parameter inference from `Interface`, and unconstrained-parameter rejection.
+> 2. **Scope:** `$preload.lt` + module top-level only.
+> 3. **`[T]` type sugar:** `SliceSugar<T>` (`IntrinsicId.SugarSliceType`) implemented by both `Slice<T>` and `List<T>`; standard `lib/$preload.lt` defaults `[T]` to `Slice<T>` (overridable to `List<T>` or any custom slice-like type), while unconstrained `[1, 2, 3]` value literals default to `List<T>` via `ListLiteral<T>`.
 
 #### Step K6.1 — Canonical Type-Sugar Interfaces in `lib/lite/intrinsic/sugar.lt` & Public Re-Exports in `lib/type/sugar.lt`
 - Declare `#intrinsic(IntrinsicId.Sugar*Type)` interfaces in `lib/lite/intrinsic/sugar.lt` (0 external imports!):
   ```lite
   pub ArraySugar  := interface<T: Type, N: RawInt> #intrinsic(IntrinsicId.SugarArrayType)  {}; // backs [T; N]
-  pub ListSugar   := interface<T: Type>            #intrinsic(IntrinsicId.SugarListType)   {}; // backs [T]
+  pub SliceSugar  := interface<T: Type>            #intrinsic(IntrinsicId.SugarSliceType)  {}; // backs [T] (impl'd by Slice<T> & List<T>)
   pub OptionSugar := interface<T: Type>            #intrinsic(IntrinsicId.SugarOptionType) {}; // backs T?
   pub ResultSugar := interface<T: Type, E: Type>   #intrinsic(IntrinsicId.SugarResultType) {}; // backs T! / T ! E
   pub GenSugar    := interface<Y: Type, R: Type>   #intrinsic(IntrinsicId.SugarGenType)    {}; // backs gen
@@ -534,7 +532,7 @@ Eliminate the final piece of compiler knowledge about `lib/type/*`: unconstraine
   pub default Range as RangeLiteral<Int>;
 
   pub default Array<T, N> as ArraySugar<T, N>;
-  pub default Slice<T> as ListSugar<T>; // or List<T> per owner call
+  pub default Slice<T> as SliceSugar<T>; // overridable to List<T> or custom slice-like types
   pub default Option<T> as OptionSugar<T>;
   pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
   pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
