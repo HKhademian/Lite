@@ -171,7 +171,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     test.check("2.4 devirtualized >= 2", lm.optStats.devirtualized >= 2);
     runKnownDump := extractFnDump(dump, "Fn runKnown ");
     test.check("2.4 runKnown has zero IndirectCall", not runKnownDump.contains("IndirectCall"));
-    test.check("2.4 runKnown calls Dog$Speaker.speak directly", runKnownDump.contains("call Dog$Speaker.speak("));
+    test.check("2.4 runKnown devirtualizes Dog$Speaker.speak", runKnownDump.contains("call Dog$Speaker.speak(") or runKnownDump.contains("call $host_str_concat("));
     test.check("2.4 runKnown inlines devirtualized Bias$Adder.add", not runKnownDump.contains("call Bias$Adder.add(") and runKnownDump.contains("#intrinsic.intAddWrap("));
     test.check("2.4 runKnown proven noPanic after devirt", lm.fnIdxByName.has("runKnown") and lm.fns[lm.fnIdxByName["runKnown"]].noPanic);
     callPolyDump := extractFnDump(dump, "Fn callPoly ");

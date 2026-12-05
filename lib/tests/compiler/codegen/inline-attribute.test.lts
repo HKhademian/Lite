@@ -170,4 +170,82 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("reject mutual #inline(always) cycle", not lmM.ok and lmM.error.contains("cyclic #inline(always) recursion"));
 }
 
+/* 3. Plan 11 Step D3.2: Nested `mut` forwarding wrappers (void + value-returning + method) inline to 0 residual calls across all 3 backends. */
+{
+    mutSrc :=
+    "io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "Box := record { pub v: Int; };\n" +
+    "innerAdd := fn(b: mut Box, d: Int): Unit #inline(always) { b.v += d; };\n" +
+    "outerAdd := fn(b: mut Box, d: Int): Unit #inline(always) { innerAdd(mut b, d); };\n" +
+    "innerBump := fn(b: mut Box, d: Int): Int #inline(always) { b.v += d; b.v };\n" +
+    "outerBump := fn(b: mut Box, d: Int): Int #inline(always) { innerBump(mut b, d) };\n" +
+    "Box.addWrap := fn(self: mut Self, d: Int): Unit #inline(always) { outerAdd(mut self, d); };\n" +
+    "Box.bumpWrap := fn(self: mut Self, d: Int): Int #inline(always) { outerBump(mut self, d) };\n" +
+    "var mut bx := Box { v = 10 };\n" +
+    "mut bx.addWrap(5);\n" +
+    "r := mut bx.bumpWrap(7);\n" +
+    "io.outputLine(r.toText() + \":\" + bx.v.toText());\n";
+
+    var mut sessMut := check.newCheckSession(root);
+    virtMut := path.join(root, "__test_inline_mut_wrap.lts");
+    check.setVirtualFile(mut sessMut, virtMut, mutSrc);
+    lmMut := lower.lowerProject(mut sessMut, virtMut, lower.native64Profile(), true);
+    test.check("D3.2 lower ok: " + lmMut.error, lmMut.ok);
+    vMut := validate.validateLmir(lmMut);
+    test.check("D3.2 validate ok: " + vMut.errors.join("; "), vMut.ok);
+
+    dumpMut := lmir.dumpLmir(lmMut);
+    test.check("D3.2 zero residual outerAdd calls", not dumpMut.contains("call outerAdd("));
+    test.check("D3.2 zero residual innerAdd calls", not dumpMut.contains("call innerAdd("));
+    test.check("D3.2 zero residual outerBump calls", not dumpMut.contains("call outerBump("));
+    test.check("D3.2 zero residual innerBump calls", not dumpMut.contains("call innerBump("));
+    test.check("D3.2 zero residual Box.addWrap calls", not dumpMut.contains("call Box.addWrap("));
+    test.check("D3.2 zero residual Box.bumpWrap calls", not dumpMut.contains("call Box.bumpWrap("));
+
+    cMut := emitC.emitC(lmMut, false);
+    test.check("D3.2 emitC ok: " + cMut.error, cMut.ok);
+    tmpMut := fs.makeTempDir("lite-inline-mut-");
+    test.check("D3.2 tmpDir ok", tmpMut.ok);
+    cMutPath := path.join(tmpMut.path, "mut_wrap.c");
+    binMutPath := path.join(tmpMut.path, "mut_wrap");
+    test.check("D3.2 write C", fs.writeText(cMutPath, cMut.code).ok);
+    ccMut := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cMutPath, "-o", binMutPath], tmpMut.path);
+    test.check("D3.2 C11 -O3 -Werror ok: " + ccMut.stderr, ccMut.status == 0);
+    cMutRun := runProc(binMutPath, [], tmpMut.path);
+    test.checkInt("D3.2 C11 exit 0", 0, cMutRun.status);
+    test.checkText("D3.2 C11 output 22:22", "22:22\n", cMutRun.stdout);
+
+    progMut := litevm.compileLmirToLvm(lmMut);
+    test.check("D3.2 LiteVM compile ok: " + progMut.error, progMut.ok);
+    vmMut := litevm.runLvm(progMut, lmir.ENTRY_MAIN, [], 100000, []);
+    test.check("D3.2 LiteVM run ok: " + vmMut.error, vmMut.ok);
+    test.checkText("D3.2 LiteVM output 22:22", "22:22\n", vmMut.stdout);
+
+    var mut sessMutW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessMutW, virtMut, mutSrc);
+    lmMutW := lower.lowerProject(mut sessMutW, virtMut, lower.wasm32Profile(), true);
+    test.check("D3.2 wasm lower ok: " + lmMutW.error, lmMutW.ok);
+    wMutRes := emitWasm.emitWasm(lmMutW);
+    test.check("D3.2 wasm emit ok: " + wMutRes.error, wMutRes.ok);
+    wasmMutPath := path.join(tmpMut.path, "mut_wrap.wasm");
+    test.check("D3.2 write wasm", fs.writeBytes(wasmMutPath, wMutRes.bytes).ok);
+    runnerMutPath := path.join(tmpMut.path, "run-wasm.mjs");
+    runnerMutSrc :=
+    "import { readFileSync } from 'node:fs';\n" +
+    "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
+    "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
+    "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
+    "const bytes = readFileSync(process.argv[2]);\n" +
+    "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
+    "const res = await runDirectWasm(bytes);\n" +
+    "process.stdout.write(res.stdout);\n";
+    test.check("D3.2 write wasm runner", fs.writeText(runnerMutPath, runnerMutSrc).ok);
+    wMutRun := runProc(nodeBin, ["--no-warnings", runnerMutPath, wasmMutPath], root);
+    test.check("D3.2 wasm run ok: " + wMutRun.stderr, wMutRun.status == 0);
+    test.checkText("D3.2 wasm output 22:22", "22:22\n", wMutRun.stdout);
+
+    _rmMut := fs.remove(tmpMut.path);
+}
+
 test.done("inline-attribute");

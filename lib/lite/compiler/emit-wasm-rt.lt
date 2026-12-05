@@ -601,6 +601,9 @@ pub encodeRtFree := fn(): List<Int> {
     /* Params: 0=ptr. Locals (i32): 1=cls */
     wLGet(mut b, 0); wI32(mut b, RT_STATIC_BASE); wOp(mut b, WasmOpcode.I32LtU);
     wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
+    /* Ignore stale pointers at or above HeapPtr (e.g. Drop running after rt_arena_reset) */
+    wLGet(mut b, 0); wGGet(mut b, WasmGlobalId.HeapPtr); wOp(mut b, WasmOpcode.I32GeU);
+    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
     wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLoad32(mut b, 0); wLTee(mut b, 1);
     wI32(mut b, 31); wOp(mut b, WasmOpcode.I32LeU);
     wIf(mut b, WasmValType.Void);
