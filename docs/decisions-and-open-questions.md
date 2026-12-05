@@ -18,9 +18,9 @@ Owner-confirmed language decisions and tracked follow-up scope (queued in [`Plan
        - `IndexGet<K, V>` (`get: fn(self: Self, key: K): V`)
        - `IndexSet<K, V>` (`set: fn(self: mut Self, key: K, value: V): Unit`)
        - `IndexModify<K, V>` (`modify: fn(self: mut Self, key: K): mut V`)
-     - **`modify` supports two forms** (on both `property` and `IndexModify`, with optional `fn` keyword):
-       1. Direct zero-copy slot projection: `modify := (r) { mut r._origin }` (non-escaping `mut` lease, zero copy, zero coroutine overhead).
-       2. Scoped coroutine writeback: `modify := (r) { mut c := ...; yield mut c; ... }` (runs setup before `yield mut`, lets caller mutate in place, runs writeback/invariant cleanup immediately after).
+     - **`modify` starts with direct zero-copy slot projection** (on both `property` and `IndexModify`, with optional `fn` keyword):
+       - `modify := (r) { mut r._origin }` (non-escaping `mut` lease, zero copy, zero coroutine overhead).
+       - **Open language-wide horizon — general scoped `yield` in non-`gen` functions:** Scoped borrow-with-cleanup (`yield mut c` / `yield v` handing control to the caller's statement/`do`-block and deterministically resuming cleanup/writeback on exit) is intentionally **not** special-cased inside `modify`; it is tracked as a general language-wide mechanism (mutex/file/arena scopes, transactions, *and* computed `modify` uniformly) to be designed holistically.
      - **7-case `property` `(Get, Set, Modify)` capability matrix** (exact counterpart to Lite's `var` vs `mut` variable permissions: `set` ↔ `var` whole-value replacement, `modify` ↔ `mut` in-place held-data mutation):
        - `g+s+m`: all three explicit (`var mut` with dedicated read path).
        - `g+s`: read + whole-write (`+=` via `get`+op+`set`); `modify` forbidden (`var` without `mut`).
