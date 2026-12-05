@@ -16,7 +16,7 @@ walkCollectFiles := fn(dir: String, out: mut List<String>): Unit {
         full := path.join(dir, name);
         k := fs.kind(full);
         if k == fs.FILE_KIND_DIR {
-            self(full, mut out);
+            walkCollectFiles(full, mut out);
         } else if k == fs.FILE_KIND_FILE and (name.endsWith(".lt") or name.endsWith(".lts")) {
             mut out.pushBack(full);
         }

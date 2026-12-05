@@ -63,7 +63,7 @@ recSrc :=
 "};\n" +
 "\n" +
 "Vec2.stepAdd := fn(v: Self, n: Int): Self {\n" +
-"    if n <= 0 { v } else { self(Self { x = v.x + 1, y = v.y + 2 }, n - 1) }\n" +
+"    if n <= 0 { v } else { .fn(Self { x = v.x + 1, y = v.y + 2 }, n - 1) }\n" +
 "};\n" +
 "\n" +
 "a := Vec2 { x = 2, y = 3 };\n" +
@@ -105,7 +105,7 @@ mutRecSrc :=
 "};\n" +
 "\n" +
 "Player.drain := fn(p: mut Self, steps: Int): Int {\n" +
-"    if steps <= 0 { p.hp } else { p.hp -= 1; self(mut p, steps - 1) }\n" +
+"    if steps <= 0 { p.hp } else { p.hp -= 1; .fn(mut p, steps - 1) }\n" +
 "};\n" +
 "\n" +
 "runBattle := fn(): Int {\n" +

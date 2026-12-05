@@ -214,7 +214,7 @@
     "5099faffe67813fe2907912478281e8cea69cf3fc241b4d098f79f9a996ea85a": "io := import \"core/io\"; /* 🙂 */ io.outputLine(\"before\");\r\nvar hi := 9223372036854775807; var lo := -9223372036854775808; var zero := 0;\r\nio.outputLine((lo % zero) + (hi / zero));",
     "50afffafa3b2dad4bba50894d09eb6d09fc7763dd19f2016f146a83bcfa3b451": "io := import \"core/io\"; f := fn(a: Int, b: Int): Int { a + b } io.outputLine(f(1,));",
     "50ee486a8533dd399945473ffc1b6a7beaa2b6ee8ddfa7fc559755bff30e0597": "io := import \"core/io\"; var x := 0; loop x < 3 { x + 1; x = x + 1;; } io.outputLine(x);",
-    "516117597b5c08a387d6fac9baf3c751bac9421d30578a9860eb0a5ada303c49": "io := import \"core/io\"; f := fn(n: Int): Int { if n > 0 { io.outputLine(n, self(n - 1)); } n } io.outputLine(f(2));",
+    "8c7d70337be35a55364445a8c9b0cbe33e420fd52fc713353fcd4028517ff0ae": "io := import \"core/io\"; f := fn(n: Int): Int { if n > 0 { io.outputLine(n, .fn(n - 1)); } n } io.outputLine(f(2));",
     "51b2252e6d325523c82395c840d163588a6a23e4ffc3e2e1da6401f52b44dba5": "io := import \"core/io\"; io.outputLine(1 < 2 <);",
     "51d6bd227e24a3092223c70dd3ee12aa53b1143cf8a61d2a44bbf72c62e539a9": "io := import \"core/io\"; /* 🙂 */ io.outputLine(\"before\");\r\nvar hi := 9223372036854775807; var lo := -9223372036854775808; var zero := 0;\r\nio.outputLine(hi :/ zero);",
     "538cb236b0826d972182ef887fd36dc5948375dc3ef6bcf3749056bc72683a7d": "io := import \"core/io\"; io.outputLine(\"before\");\r\nio.outputLine(1e+);",
@@ -6610,7 +6610,7 @@
       "stderr": ""
     },
     {
-      "source": "516117597b5c08a387d6fac9baf3c751bac9421d30578a9860eb0a5ada303c49",
+      "source": "8c7d70337be35a55364445a8c9b0cbe33e420fd52fc713353fcd4028517ff0ae",
       "stdin": "",
       "args": [],
       "name": null,

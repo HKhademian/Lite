@@ -62,7 +62,7 @@ genStandaloneSrc :=
 "repeatInto := fn<T>(dst: mut List<T>, val: T, n: Int): Unit {\n" +
 "    if n <= 0 { return; }\n" +
 "    mut dst.pushBack(val);\n" +
-"    self(mut dst, val, n - 1);\n" +
+"    .fn(mut dst, val, n - 1);\n" +
 "};\n" +
 "\n" +
 "mapList := fn<T, U>(items: List<T>, f: fn(T): U): List<U> {\n" +

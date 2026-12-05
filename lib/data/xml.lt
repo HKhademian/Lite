@@ -225,7 +225,7 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
         }
         if p.src.at(p.pos) == "<" {
             hasChildElems = true;
-            sub := self(mut p, depth + 1);
+            sub := xpParseElement(mut p, depth + 1);
             if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
             mut childTags.pushBack(sub.tag);
             mut childIds.pushBack(sub.nodeId);
@@ -353,7 +353,7 @@ formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: 
             var i := 0;
             loop i < nd.childCount {
                 cid := doc.childIds[nd.childStart + i];
-                self(doc, cid, "item", indent + 2, mut b, depth + 1);
+                formatXmlNode(doc, cid, "item", indent + 2, mut b, depth + 1);
                 i += 1;
             }
             xmlIndent(mut b, indent);
@@ -369,7 +369,7 @@ formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: 
             loop i < nd.childCount {
                 k := doc.keyPool[nd.keyStart + i];
                 cid := doc.childIds[nd.childStart + i];
-                self(doc, cid, k, indent + 2, mut b, depth + 1);
+                formatXmlNode(doc, cid, k, indent + 2, mut b, depth + 1);
                 i += 1;
             }
             xmlIndent(mut b, indent);

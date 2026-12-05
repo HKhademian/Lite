@@ -639,7 +639,7 @@ parseJsonNodeAt := fn(doc: mut DataDoc, source: String, pos: Int, depth: Int): I
             offs := json.arrayOffsets(source, pos);
             mut cids: List<Int> = [];
             loop offs as off {
-                cid := self(mut doc, source, off, depth + 1);
+                cid := parseJsonNodeAt(mut doc, source, off, depth + 1);
                 if not doc.ok { return -1; }
                 mut cids.pushBack(cid);
             }
@@ -652,7 +652,7 @@ parseJsonNodeAt := fn(doc: mut DataDoc, source: String, pos: Int, depth: Int): I
             loop ks as fk {
                 f := json.findField(source, pos, fk);
                 if f.found {
-                    cid := self(mut doc, source, f.valuePos, depth + 1);
+                    cid := parseJsonNodeAt(mut doc, source, f.valuePos, depth + 1);
                     if not doc.ok { return -1; }
                     mut keys.pushBack(fk);
                     mut vals.pushBack(cid);
@@ -697,7 +697,7 @@ formatJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, depth: I
             var i := 0;
             loop i < nd.childCount {
                 if i > 0 { mut b.append(","); }
-                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                formatJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
                 i += 1;
             }
             mut b.append("]");
@@ -709,7 +709,7 @@ formatJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, depth: I
                 if i > 0 { mut b.append(","); }
                 mut b.append(json.quoteString(doc.keyPool[nd.keyStart + i]));
                 mut b.append(":");
-                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                formatJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
                 i += 1;
             }
             mut b.append("}");
@@ -745,7 +745,7 @@ formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, in
             loop i < nd.childCount {
                 var sp := 0;
                 loop sp < indent + 2 { mut b.append(" "); sp += 1; }
-                self(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
+                formatPrettyJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
                 if i + 1 < nd.childCount { mut b.append(","); }
                 mut b.append("\n");
                 i += 1;
@@ -766,7 +766,7 @@ formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, in
                 loop sp < indent + 2 { mut b.append(" "); sp += 1; }
                 mut b.append(json.quoteString(doc.keyPool[nd.keyStart + i]));
                 mut b.append(": ");
-                self(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
+                formatPrettyJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
                 if i + 1 < nd.childCount { mut b.append(","); }
                 mut b.append("\n");
                 i += 1;

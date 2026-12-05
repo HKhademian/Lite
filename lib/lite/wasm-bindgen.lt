@@ -96,7 +96,7 @@ tsTypeFor := fn(src: String, typePos: Int): String {
     if kind == "string" { return "string"; }
     if kind == "slice" or kind == "list" {
         elF := json.findField(src, typePos, "elem");
-        elTs := if elF.found { self(src, elF.valuePos) } else { "unknown" };
+        elTs := if elF.found { tsTypeFor(src, elF.valuePos) } else { "unknown" };
         return "Array<" + elTs + ">";
     }
     if kind == "simd" {
@@ -105,15 +105,15 @@ tsTypeFor := fn(src: String, typePos: Int): String {
     }
     if kind == "option" {
         inF := json.findField(src, typePos, "inner");
-        inTs := if inF.found { self(src, inF.valuePos) } else { "unknown" };
+        inTs := if inF.found { tsTypeFor(src, inF.valuePos) } else { "unknown" };
         if inTs == "void" { return "Record<string, never> | null"; }
         return inTs + " | null";
     }
     if kind == "result" {
         okF := json.findField(src, typePos, "ok");
         errF := json.findField(src, typePos, "err");
-        okTs := if okF.found { self(src, okF.valuePos) } else { "void" };
-        errTs := if errF.found { self(src, errF.valuePos) } else { "void" };
+        okTs := if okF.found { tsTypeFor(src, okF.valuePos) } else { "void" };
+        errTs := if errF.found { tsTypeFor(src, errF.valuePos) } else { "void" };
         return "{ ok: true; value: " + okTs + " } | { ok: false; error: " + errTs + " }";
     }
     if kind == "record" {
@@ -124,7 +124,7 @@ tsTypeFor := fn(src: String, typePos: Int): String {
         loop offs as fOff {
             fnm := readStrField(src, fOff, "name", "f");
             ftF := json.findField(src, fOff, "type");
-            fts := if ftF.found { self(src, ftF.valuePos) } else { "unknown" };
+            fts := if ftF.found { tsTypeFor(src, ftF.valuePos) } else { "unknown" };
             mut parts.pushBack(fnm + ": " + fts);
         }
         return "{ " + parts.join("; ") + " }";
@@ -202,7 +202,7 @@ witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNa
     if kind == .Str { return "string"; }
     if kind == .Seq {
         elF := json.findField(src, typePos, "elem");
-        elW := if elF.found { self(src, elF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
+        elW := if elF.found { witTypeFor(src, elF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
         return "list<" + (if elW == "_" { "u8" } else { elW }) + ">";
     }
     if kind == .Simd {
@@ -211,14 +211,14 @@ witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNa
     }
     if kind == .Option {
         inF := json.findField(src, typePos, "inner");
-        inW := if inF.found { self(src, inF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
+        inW := if inF.found { witTypeFor(src, inF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
         return "option<" + (if inW == "_" { "tuple<>" } else { inW }) + ">";
     }
     if kind == .Result {
         okF := json.findField(src, typePos, "ok");
         errF := json.findField(src, typePos, "err");
-        okW := if okF.found { self(src, okF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
-        errW := if errF.found { self(src, errF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
+        okW := if okF.found { witTypeFor(src, okF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
+        errW := if errF.found { witTypeFor(src, errF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
         return if okW == "_" and errW == "_" { "result" }
         else if errW == "_" { "result<" + okW + ">" }
         else { "result<" + okW + ", " + errW + ">" };
@@ -234,7 +234,7 @@ witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNa
                 loop json.arrayOffsets(src, fF.valuePos) as fOff {
                     fnm := toKebab(readStrField(src, fOff, "name", "field"));
                     ftF := json.findField(src, fOff, "type");
-                    fw := if ftF.found { self(src, ftF.valuePos, mut namedDecls, mut seenNames) } else { "u32" };
+                    fw := if ftF.found { witTypeFor(src, ftF.valuePos, mut namedDecls, mut seenNames) } else { "u32" };
                     mut fields.pushBack("    " + fnm + ": " + (if fw == "_" { "tuple<>" } else { fw }) + ",");
                 }
             }

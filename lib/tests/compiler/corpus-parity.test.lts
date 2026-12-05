@@ -56,7 +56,7 @@ loop fixFiles as absFix {
 }
 
 /* 3. Core parity check across C11 and LiteVM */
-paritySrc := "io := import \"core/io\";\nfib := fn(n: Int): Int { if n <= 1 { n } else { self(n - 1) + self(n - 2) } };\nio.outputLine(fib(10));\n";
+paritySrc := "io := import \"core/io\";\nfib := fn(n: Int): Int { if n <= 1 { n } else { .fn(n - 1) + .fn(n - 2) } };\nio.outputLine(fib(10));\n";
 cRes := host.compileCheckRun(root, cComp, paritySrc, "corpus_fib.lts");
 test.checkInt("C11 fib status: " + cRes.stderr, 0, cRes.status);
 test.checkText("C11 fib stdout", "55\n", cRes.stdout);

@@ -35,12 +35,12 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
-            self(m, uSub, depth + 1)
+            isSimplePureExpr(m, uSub, depth + 1)
         }
-        .Cast or .BitCast or .FieldGet { self(m, e.lhsId, depth + 1) }
+        .Cast or .BitCast or .FieldGet { isSimplePureExpr(m, e.lhsId, depth + 1) }
         .Binary {
             if e.binaryOp == .Div or e.binaryOp == .Rem { return false; }
-            self(m, e.lhsId, depth + 1) and self(m, e.rhsId, depth + 1)
+            isSimplePureExpr(m, e.lhsId, depth + 1) and isSimplePureExpr(m, e.rhsId, depth + 1)
         }
         .IntrinsicCall {
             op := e.intrinsicOp;
@@ -50,7 +50,7 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             }
             var i := 0;
             loop i < e.argCount {
-                if not self(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                if not isSimplePureExpr(m, m.childIds[e.argStart + i], depth + 1) { return false; }
                 i += 1;
             }
             true
@@ -88,19 +88,19 @@ useCounts: mut List<Int>,
         }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
-            sub := self(m, fnName, paramNames, uSub, depth + 1, maxNodes, mut useCounts);
+            sub := analyzeInlineExpr(m, fnName, paramNames, uSub, depth + 1, maxNodes, mut useCounts);
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
         }
         .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
-            sub := self(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
+            sub := analyzeInlineExpr(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
         }
         .Binary or .IndexGet {
-            ls := self(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
+            ls := analyzeInlineExpr(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
             if ls > maxNodes { return maxNodes + 1; }
-            rs := self(m, fnName, paramNames, e.rhsId, depth + 1, maxNodes, mut useCounts);
+            rs := analyzeInlineExpr(m, fnName, paramNames, e.rhsId, depth + 1, maxNodes, mut useCounts);
             if ls + rs + 1 > maxNodes { return maxNodes + 1; }
             1 + ls + rs
         }
@@ -108,7 +108,7 @@ useCounts: mut List<Int>,
             var total := 1;
             var i := 0;
             loop i < e.argCount {
-                c := self(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, maxNodes, mut useCounts);
+                c := analyzeInlineExpr(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, maxNodes, mut useCounts);
                 total += c;
                 if total > maxNodes { return maxNodes + 1; }
                 i += 1;
@@ -120,7 +120,7 @@ useCounts: mut List<Int>,
             var total := 1;
             var i := 0;
             loop i < e.argCount {
-                c := self(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, maxNodes, mut useCounts);
+                c := analyzeInlineExpr(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, maxNodes, mut useCounts);
                 total += c;
                 if total > maxNodes { return maxNodes + 1; }
                 i += 1;
@@ -155,10 +155,10 @@ depth: Int,
         .Unary {
             var mut ne := e;
             if e.rhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, e.rhsId, depth + 1);
+                sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.rhsId, depth + 1);
                 ne.rhsId = lmir.pushExpr(mut m, sub);
             } else if e.lhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
+                sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, sub);
             }
             ne
@@ -166,7 +166,7 @@ depth: Int,
         .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
             var mut ne := e;
             if e.lhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
+                sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, sub);
             }
             ne
@@ -174,11 +174,11 @@ depth: Int,
         .Binary or .IndexGet {
             var mut ne := e;
             if e.lhsId >= 0 {
-                ls := self(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
+                ls := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, ls);
             }
             if e.rhsId >= 0 {
-                rs := self(mut m, paramNames, argExprIds, e.rhsId, depth + 1);
+                rs := cloneSubstExpr(mut m, paramNames, argExprIds, e.rhsId, depth + 1);
                 ne.rhsId = lmir.pushExpr(mut m, rs);
             }
             ne
@@ -190,7 +190,7 @@ depth: Int,
                 var i := 0;
                 loop i < e.argCount {
                     origArg := m.childIds[e.argStart + i];
-                    clonedArg := self(mut m, paramNames, argExprIds, origArg, depth + 1);
+                    clonedArg := cloneSubstExpr(mut m, paramNames, argExprIds, origArg, depth + 1);
                     mut newArgs.pushBack(lmir.pushExpr(mut m, clonedArg));
                     i += 1;
                 }
@@ -210,11 +210,11 @@ collectDirectCallsExpr := fn(m: lmir.LmirModule, eId: Int, out: mut Set<String>,
     if e.kind == .DirectCall and e.strVal =!= "" {
         mut out.add(e.strVal);
     }
-    if e.lhsId >= 0 { self(m, e.lhsId, mut out, depth + 1); }
-    if e.rhsId >= 0 { self(m, e.rhsId, mut out, depth + 1); }
+    if e.lhsId >= 0 { collectDirectCallsExpr(m, e.lhsId, mut out, depth + 1); }
+    if e.rhsId >= 0 { collectDirectCallsExpr(m, e.rhsId, mut out, depth + 1); }
     var ai := 0;
     loop ai < e.argCount {
-        self(m, m.childIds[e.argStart + ai], mut out, depth + 1);
+        collectDirectCallsExpr(m, m.childIds[e.argStart + ai], mut out, depth + 1);
         ai += 1;
     }
 };
@@ -228,8 +228,8 @@ collectDirectCallsBlock := fn(m: lmir.LmirModule, bId: Int, out: mut Set<String>
         if st.exprId >= 0 { collectDirectCallsExpr(m, st.exprId, mut out, 0); }
         if st.targetId >= 0 { collectDirectCallsExpr(m, st.targetId, mut out, 0); }
         if st.condId >= 0 { collectDirectCallsExpr(m, st.condId, mut out, 0); }
-        if st.bodyBlockId >= 0 { self(m, st.bodyBlockId, mut out, depth + 1); }
-        if st.elseBlockId >= 0 { self(m, st.elseBlockId, mut out, depth + 1); }
+        if st.bodyBlockId >= 0 { collectDirectCallsBlock(m, st.bodyBlockId, mut out, depth + 1); }
+        if st.elseBlockId >= 0 { collectDirectCallsBlock(m, st.elseBlockId, mut out, depth + 1); }
         si += 1;
     }
 };
@@ -247,7 +247,7 @@ dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: 
     collectDirectCallsBlock(m, f.bodyBlockId, mut callees, 0);
     loop callees as callee {
         if fnIdxByName.has(callee) and m.fns[fnIdxByName[callee]].inlinePolicy == .Always {
-            err := self(m, fnIdxByName, callee, mut visiting, mut visited);
+            err := dfsAlwaysCycle(m, fnIdxByName, callee, mut visiting, mut visited);
             if err =!= "" { return err; }
         }
     }
@@ -439,18 +439,18 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .LocalGet or .GlobalGet { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
-            self(m, fnName, uSub, depth + 1)
+            checkInlineBodyExpr(m, fnName, uSub, depth + 1)
         }
         .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
-            self(m, fnName, e.lhsId, depth + 1)
+            checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1)
         }
         .Binary or .IndexGet {
-            self(m, fnName, e.lhsId, depth + 1) and self(m, fnName, e.rhsId, depth + 1)
+            checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1) and checkInlineBodyExpr(m, fnName, e.rhsId, depth + 1)
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
             var i := 0;
             loop i < e.argCount {
-                if not self(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
+                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
                 i += 1;
             }
             true
@@ -459,7 +459,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
             if e.strVal == fnName { return false; }
             var i := 0;
             loop i < e.argCount {
-                if not self(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
+                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
                 i += 1;
             }
             true
@@ -491,18 +491,18 @@ analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, all
                 total += 1;
             }
             .Block {
-                sub := self(m, fnName, st.bodyBlockId, false, maxStmts - total, depth + 1);
+                sub := analyzeInlineStmtBlock(m, fnName, st.bodyBlockId, false, maxStmts - total, depth + 1);
                 if sub > maxStmts - total { return maxStmts + 1; }
                 total += sub;
             }
             .If {
                 if not checkInlineBodyExpr(m, fnName, st.condId, 0) { return maxStmts + 1; }
                 total += 1;
-                tSub := self(m, fnName, st.thenBlockId, false, maxStmts - total, depth + 1);
+                tSub := analyzeInlineStmtBlock(m, fnName, st.thenBlockId, false, maxStmts - total, depth + 1);
                 if tSub > maxStmts - total { return maxStmts + 1; }
                 total += tSub;
                 if st.elseBlockId >= 0 {
-                    eSub := self(m, fnName, st.elseBlockId, false, maxStmts - total, depth + 1);
+                    eSub := analyzeInlineStmtBlock(m, fnName, st.elseBlockId, false, maxStmts - total, depth + 1);
                     if eSub > maxStmts - total { return maxStmts + 1; }
                     total += eSub;
                 }
@@ -550,10 +550,10 @@ depth: Int,
         .Unary {
             var mut ne := e;
             if e.rhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, localRenameMap, e.rhsId, depth + 1);
+                sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.rhsId, depth + 1);
                 ne.rhsId = lmir.pushExpr(mut m, sub);
             } else if e.lhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
+                sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, sub);
             }
             ne
@@ -561,7 +561,7 @@ depth: Int,
         .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
             var mut ne := e;
             if e.lhsId >= 0 {
-                sub := self(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
+                sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, sub);
             }
             ne
@@ -569,11 +569,11 @@ depth: Int,
         .Binary or .IndexGet {
             var mut ne := e;
             if e.lhsId >= 0 {
-                ls := self(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
+                ls := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
                 ne.lhsId = lmir.pushExpr(mut m, ls);
             }
             if e.rhsId >= 0 {
-                rs := self(mut m, paramNames, argExprIds, localRenameMap, e.rhsId, depth + 1);
+                rs := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.rhsId, depth + 1);
                 ne.rhsId = lmir.pushExpr(mut m, rs);
             }
             ne
@@ -585,7 +585,7 @@ depth: Int,
                 var i := 0;
                 loop i < e.argCount {
                     origArg := m.childIds[e.argStart + i];
-                    clonedArg := self(mut m, paramNames, argExprIds, localRenameMap, origArg, depth + 1);
+                    clonedArg := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, origArg, depth + 1);
                     mut newArgs.pushBack(lmir.pushExpr(mut m, clonedArg));
                     i += 1;
                 }
@@ -698,7 +698,7 @@ depth: Int,
             }
             .Block {
                 mut subStmts: List<lmir.LmirStmt> = [];
-                self(mut m, paramNames, argExprIds, localRenameMap, st.bodyBlockId, false, mut subStmts, depth + 1);
+                cloneSubstStmts(mut m, paramNames, argExprIds, localRenameMap, st.bodyBlockId, false, mut subStmts, depth + 1);
                 newB := lmir.pushBlock(mut m, subStmts, -1);
                 var mut ns := st;
                 ns.bodyBlockId = newB;
@@ -711,11 +711,11 @@ depth: Int,
                     ns.condId = lmir.pushExpr(mut m, ce);
                 }
                 mut tStmts: List<lmir.LmirStmt> = [];
-                self(mut m, paramNames, argExprIds, localRenameMap, st.thenBlockId, false, mut tStmts, depth + 1);
+                cloneSubstStmts(mut m, paramNames, argExprIds, localRenameMap, st.thenBlockId, false, mut tStmts, depth + 1);
                 ns.thenBlockId = lmir.pushBlock(mut m, tStmts, -1);
                 if st.elseBlockId >= 0 {
                     mut eStmts: List<lmir.LmirStmt> = [];
-                    self(mut m, paramNames, argExprIds, localRenameMap, st.elseBlockId, false, mut eStmts, depth + 1);
+                    cloneSubstStmts(mut m, paramNames, argExprIds, localRenameMap, st.elseBlockId, false, mut eStmts, depth + 1);
                     ns.elseBlockId = lmir.pushBlock(mut m, eStmts, -1);
                 }
                 mut outStmts.pushBack(ns);
@@ -743,32 +743,32 @@ depth: Int,
     match e.kind {
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
-            if self(mut m, callerFnName, getterFnIdx, uSub, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, uSub, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
-            if self(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .Binary {
-            if self(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
             if e.binaryOp =!= .And and e.binaryOp =!= .Or {
-                if self(mut m, callerFnName, getterFnIdx, e.rhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+                if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.rhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
             }
         }
         .IndexGet {
-            if self(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
-            if self(mut m, callerFnName, getterFnIdx, e.rhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.rhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
             var i := 0;
             loop i < e.argCount {
-                if self(mut m, callerFnName, getterFnIdx, m.childIds[e.argStart + i], mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+                if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, m.childIds[e.argStart + i], mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
                 i += 1;
             }
         }
         .DirectCall {
             var i := 0;
             loop i < e.argCount {
-                if self(mut m, callerFnName, getterFnIdx, m.childIds[e.argStart + i], mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
+                if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, m.childIds[e.argStart + i], mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
                 i += 1;
             }
             if e.strVal =!= callerFnName and getterFnIdx.has(e.strVal) {
@@ -872,7 +872,7 @@ depth: Int,
     loop si < blk.stmtCount {
         st := m.stmts[blk.stmtStart + si];
         if st.kind == .Block {
-            if self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) {
+            if inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) {
                 blkChanged = true;
             }
             mut newStmts.pushBack(st);
@@ -885,21 +885,21 @@ depth: Int,
                 loop preCond as ps { mut newStmts.pushBack(ps); }
                 blkChanged = true;
             }
-            if self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.thenBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
-            if st.elseBlockId >= 0 and self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.elseBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            if inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.thenBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            if st.elseBlockId >= 0 and inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.elseBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
             mut newStmts.pushBack(st);
             si += 1;
             continue;
         }
         if st.kind == .Loop {
-            if self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            if inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
             mut newStmts.pushBack(st);
             si += 1;
             continue;
         }
         if st.kind == .RecoverBlock {
-            if self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
-            if st.elseBlockId >= 0 and self(mut m, callerFnName, voidFnIdx, getterFnIdx, st.elseBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            if inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.bodyBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            if st.elseBlockId >= 0 and inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, st.elseBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
             mut newStmts.pushBack(st);
             si += 1;
             continue;
@@ -1107,18 +1107,18 @@ collectExprReads := fn(m: lmir.LmirModule, exprId: Int, depth: Int, knownInit: S
             }
         }
         .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
-            self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
-            if e.rhsId >= 0 { self(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
+            collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
+            if e.rhsId >= 0 { collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
         }
         .Binary or .IndexGet {
-            self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
-            self(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite);
+            collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
+            collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite);
         }
         .IntrinsicCall or .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
-            if e.lhsId >= 0 { self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite); }
+            if e.lhsId >= 0 { collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite); }
             var i := 0;
             loop i < e.argCount {
-                self(m, m.childIds[e.argStart + i], depth + 1, knownInit, mut readBeforeWrite);
+                collectExprReads(m, m.childIds[e.argStart + i], depth + 1, knownInit, mut readBeforeWrite);
                 i += 1;
             }
         }
@@ -1167,7 +1167,7 @@ depth: Int,
             }
             .Block {
                 if s.bodyBlockId >= 0 {
-                    if self(m, s.bodyBlockId, uninitLocals, mut knownInit, mut everWritten, mut readBeforeWrite, depth + 1) {
+                    if analyzeDefInitBlock(m, s.bodyBlockId, uninitLocals, mut knownInit, mut everWritten, mut readBeforeWrite, depth + 1) {
                         terminated = true;
                     }
                 }
@@ -1175,11 +1175,11 @@ depth: Int,
             .If {
                 mut thenInit := cloneStrSet(knownInit);
                 thenTerm := if s.thenBlockId >= 0 {
-                    self(m, s.thenBlockId, uninitLocals, mut thenInit, mut everWritten, mut readBeforeWrite, depth + 1)
+                    analyzeDefInitBlock(m, s.thenBlockId, uninitLocals, mut thenInit, mut everWritten, mut readBeforeWrite, depth + 1)
                 } else { false };
                 if s.elseBlockId >= 0 {
                     mut elseInit := cloneStrSet(knownInit);
-                    elseTerm := self(m, s.elseBlockId, uninitLocals, mut elseInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    elseTerm := analyzeDefInitBlock(m, s.elseBlockId, uninitLocals, mut elseInit, mut everWritten, mut readBeforeWrite, depth + 1);
                     if thenTerm and elseTerm {
                         terminated = true;
                     } else if thenTerm and not elseTerm {
@@ -1196,15 +1196,15 @@ depth: Int,
             .Loop {
                 if s.bodyBlockId >= 0 {
                     mut bodyInit := cloneStrSet(knownInit);
-                    _bt := self(m, s.bodyBlockId, uninitLocals, mut bodyInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    _bt := analyzeDefInitBlock(m, s.bodyBlockId, uninitLocals, mut bodyInit, mut everWritten, mut readBeforeWrite, depth + 1);
                 }
             }
             .RecoverBlock {
                 mut tryInit := cloneStrSet(knownInit);
-                _tt := if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, uninitLocals, mut tryInit, mut everWritten, mut readBeforeWrite, depth + 1) } else { false };
+                _tt := if s.bodyBlockId >= 0 { analyzeDefInitBlock(m, s.bodyBlockId, uninitLocals, mut tryInit, mut everWritten, mut readBeforeWrite, depth + 1) } else { false };
                 if s.elseBlockId >= 0 {
                     mut recInit := cloneStrSet(knownInit);
-                    _rt := self(m, s.elseBlockId, uninitLocals, mut recInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    _rt := analyzeDefInitBlock(m, s.elseBlockId, uninitLocals, mut recInit, mut everWritten, mut readBeforeWrite, depth + 1);
                     loop tryInit as k {
                         if recInit.has(k) { mut knownInit.add(k); }
                     }
@@ -1213,7 +1213,7 @@ depth: Int,
             .UnwindCheck or .PanicTrap {
                 if s.bodyBlockId >= 0 {
                     mut clnInit := cloneStrSet(knownInit);
-                    _ct := self(m, s.bodyBlockId, uninitLocals, mut clnInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    _ct := analyzeDefInitBlock(m, s.bodyBlockId, uninitLocals, mut clnInit, mut everWritten, mut readBeforeWrite, depth + 1);
                 }
                 if s.kind == .PanicTrap { terminated = true; }
             }
@@ -1244,10 +1244,10 @@ elideSyntheticZeroInitDecls := fn(m: mut lmir.LmirModule, blkId: Int, elidedLoca
                 mut m.stmts.setAt(idx, ns);
             }
         }
-        if s.thenBlockId >= 0 { self(mut m, s.thenBlockId, elidedLocals, depth + 1); }
-        if s.elseBlockId >= 0 { self(mut m, s.elseBlockId, elidedLocals, depth + 1); }
-        if s.bodyBlockId >= 0 { self(mut m, s.bodyBlockId, elidedLocals, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(mut m, s.cleanupBlockId, elidedLocals, depth + 1); }
+        if s.thenBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.thenBlockId, elidedLocals, depth + 1); }
+        if s.elseBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.elseBlockId, elidedLocals, depth + 1); }
+        if s.bodyBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.bodyBlockId, elidedLocals, depth + 1); }
+        if s.cleanupBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.cleanupBlockId, elidedLocals, depth + 1); }
         si += 1;
     }
 };
@@ -1274,10 +1274,10 @@ depth: Int,
                 mut sawDynamic.add(s.strVal);
             }
         }
-        if s.thenBlockId >= 0 { self(m, s.thenBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
-        if s.elseBlockId >= 0 { self(m, s.elseBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
-        if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(m, s.cleanupBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.thenBlockId >= 0 { scanAliveGuardsBlock(m, s.thenBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.elseBlockId >= 0 { scanAliveGuardsBlock(m, s.elseBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.bodyBlockId >= 0 { scanAliveGuardsBlock(m, s.bodyBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.cleanupBlockId >= 0 { scanAliveGuardsBlock(m, s.cleanupBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
         si += 1;
     }
 };
@@ -1310,7 +1310,7 @@ depth: Int,
                     blkSt.bodyBlockId = s.thenBlockId;
                     mut m.stmts.setAt(idx, blkSt);
                     m.optStats.zeroInitElided += 1;
-                    self(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1);
+                    rewriteStaticAliveGuardsBlock(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1);
                     si += 1;
                     continue;
                 }
@@ -1322,10 +1322,10 @@ depth: Int,
                 }
             }
         }
-        if s.thenBlockId >= 0 { self(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1); }
-        if s.elseBlockId >= 0 { self(mut m, s.elseBlockId, alwaysTrue, alwaysFalse, depth + 1); }
-        if s.bodyBlockId >= 0 { self(mut m, s.bodyBlockId, alwaysTrue, alwaysFalse, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(mut m, s.cleanupBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.thenBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.elseBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.elseBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.bodyBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.bodyBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.cleanupBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.cleanupBlockId, alwaysTrue, alwaysFalse, depth + 1); }
         si += 1;
     }
 };
@@ -1410,18 +1410,18 @@ exprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, localName: String, dept
     e := m.exprs[exprId];
     match e.kind {
         .LocalGet { e.strVal == localName }
-        .AddrOf { e.strVal == localName or (e.lhsId >= 0 and self(m, e.lhsId, localName, depth + 1)) }
+        .AddrOf { e.strVal == localName or (e.lhsId >= 0 and exprMentionsLocal(m, e.lhsId, localName, depth + 1)) }
         .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
-            self(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and self(m, e.rhsId, localName, depth + 1))
+            exprMentionsLocal(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and exprMentionsLocal(m, e.rhsId, localName, depth + 1))
         }
         .Binary or .IndexGet {
-            self(m, e.lhsId, localName, depth + 1) or self(m, e.rhsId, localName, depth + 1)
+            exprMentionsLocal(m, e.lhsId, localName, depth + 1) or exprMentionsLocal(m, e.rhsId, localName, depth + 1)
         }
         .IntrinsicCall or .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
-            if e.lhsId >= 0 and self(m, e.lhsId, localName, depth + 1) { return true; }
+            if e.lhsId >= 0 and exprMentionsLocal(m, e.lhsId, localName, depth + 1) { return true; }
             var i := 0;
             loop i < e.argCount {
-                if self(m, m.childIds[e.argStart + i], localName, depth + 1) { return true; }
+                if exprMentionsLocal(m, m.childIds[e.argStart + i], localName, depth + 1) { return true; }
                 i += 1;
             }
             false
@@ -1472,7 +1472,7 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             }
             var i := 0;
             loop i < e.argCount {
-                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                if exprMayPanic(m, m.childIds[e.argStart + i], depth + 1) { return true; }
                 i += 1;
             }
             false
@@ -1485,25 +1485,25 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             }
             var i := 0;
             loop i < e.argCount {
-                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                if exprMayPanic(m, m.childIds[e.argStart + i], depth + 1) { return true; }
                 i += 1;
             }
             false
         }
         .Binary {
             if e.binaryOp == .Div or e.binaryOp == .Rem { return true; }
-            self(m, e.lhsId, depth + 1) or self(m, e.rhsId, depth + 1)
+            exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
         .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
-            self(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and self(m, e.rhsId, depth + 1))
+            exprMayPanic(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and exprMayPanic(m, e.rhsId, depth + 1))
         }
         .IndexGet {
-            self(m, e.lhsId, depth + 1) or self(m, e.rhsId, depth + 1)
+            exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
         .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
             var i := 0;
             loop i < e.argCount {
-                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                if exprMayPanic(m, m.childIds[e.argStart + i], depth + 1) { return true; }
                 i += 1;
             }
             false
@@ -1531,15 +1531,15 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
                 }
             }
             .If {
-                if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
-                if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+                if s.thenBlockId >= 0 and blockMayPanic(m, s.thenBlockId, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
             }
             .Loop or .Block {
-                if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+                if s.bodyBlockId >= 0 and blockMayPanic(m, s.bodyBlockId, depth + 1) { return true; }
             }
             .RecoverBlock {
                 /* Panics in `bodyBlockId` are recovered by `elseBlockId`; only `elseBlockId` can escape. */
-                if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
             }
             _ { }
         };
@@ -1556,12 +1556,12 @@ exprMaySuspend := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if e.kind == .DirectCall and e.strVal =!= "" and m.fnIdxByName.has(e.strVal) {
         if not m.fns[m.fnIdxByName[e.strVal]].noSuspend { return true; }
     }
-    if e.lhsId >= 0 and self(m, e.lhsId, depth + 1) { return true; }
-    if e.rhsId >= 0 and self(m, e.rhsId, depth + 1) { return true; }
+    if e.lhsId >= 0 and exprMaySuspend(m, e.lhsId, depth + 1) { return true; }
+    if e.rhsId >= 0 and exprMaySuspend(m, e.rhsId, depth + 1) { return true; }
     if e.argCount > 0 {
         var ai := 0;
         loop ai < e.argCount {
-            if self(m, m.childIds[e.argStart + ai], depth + 1) { return true; }
+            if exprMaySuspend(m, m.childIds[e.argStart + ai], depth + 1) { return true; }
             ai += 1;
         }
     }
@@ -1577,9 +1577,9 @@ blockMaySuspend := fn(m: lmir.LmirModule, blockId: Int, depth: Int): Bool {
         if s.exprId >= 0 and exprMaySuspend(m, s.exprId, 0) { return true; }
         if s.condId >= 0 and exprMaySuspend(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMaySuspend(m, s.targetId, 0) { return true; }
-        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
-        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
-        if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.thenBlockId >= 0 and blockMaySuspend(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and blockMaySuspend(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and blockMaySuspend(m, s.bodyBlockId, depth + 1) { return true; }
         si += 1;
     }
     false
@@ -1592,9 +1592,9 @@ blockContainsContinue := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
         if s.kind == .Continue or s.kind == .Break { return true; }
-        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
-        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
-        if s.bodyBlockId >= 0 and s.kind =!= .Loop and self(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.thenBlockId >= 0 and blockContainsContinue(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and blockContainsContinue(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and s.kind =!= .Loop and blockContainsContinue(m, s.bodyBlockId, depth + 1) { return true; }
         si += 1;
     }
     false
@@ -1665,7 +1665,7 @@ rootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
     e := m.exprs[exprId];
     if e.kind == .LocalGet { return e.strVal; }
     if (e.kind == .FieldGet or e.kind == .IndexGet) and e.lhsId >= 0 {
-        return self(m, e.lhsId, depth + 1);
+        return rootLocalName(m, e.lhsId, depth + 1);
     }
     ""
 };
@@ -1695,10 +1695,10 @@ depth: Int,
                 mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
             }
         }
-        if s.thenBlockId >= 0 { self(m, s.thenBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
-        if s.elseBlockId >= 0 { self(m, s.elseBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
-        if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(m, s.cleanupBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
+        if s.thenBlockId >= 0 { collectSingleDefsBlock(m, s.thenBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
+        if s.elseBlockId >= 0 { collectSingleDefsBlock(m, s.elseBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
+        if s.bodyBlockId >= 0 { collectSingleDefsBlock(m, s.bodyBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
+        if s.cleanupBlockId >= 0 { collectSingleDefsBlock(m, s.cleanupBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
         si += 1;
     }
 };
@@ -1713,7 +1713,7 @@ depth: Int,
     if exprId < 0 or exprId >= m.exprs.length() or depth > 10 { return exprId; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet and writeCount.getOr(e.strVal, 0) == 1 and singleDefExpr.has(e.strVal) {
-        return self(m, writeCount, singleDefExpr, singleDefExpr[e.strVal], depth + 1);
+        return resolveSingleDefExpr(m, writeCount, singleDefExpr, singleDefExpr[e.strVal], depth + 1);
     }
     exprId
 };
@@ -1739,7 +1739,7 @@ depth: Int,
                 var fi := 0;
                 loop fi < td.fieldCount and fi < obj.argCount {
                     if m.fields[td.fieldStart + fi].name == cur.strVal {
-                        return self(m, writeCount, singleDefExpr, m.childIds[obj.argStart + fi], depth + 1);
+                        return resolveKnownAddrOf(m, writeCount, singleDefExpr, m.childIds[obj.argStart + fi], depth + 1);
                     }
                     fi += 1;
                 }
@@ -1877,11 +1877,11 @@ depth: Int,
 ): Unit {
     if exprId < 0 or exprId >= m.exprs.length() or depth > 24 { return; }
     e := m.exprs[exprId];
-    if e.lhsId >= 0 { self(mut m, writeCount, singleDefExpr, e.lhsId, depth + 1); }
-    if e.rhsId >= 0 { self(mut m, writeCount, singleDefExpr, e.rhsId, depth + 1); }
+    if e.lhsId >= 0 { devirtExprInFn(mut m, writeCount, singleDefExpr, e.lhsId, depth + 1); }
+    if e.rhsId >= 0 { devirtExprInFn(mut m, writeCount, singleDefExpr, e.rhsId, depth + 1); }
     var i := 0;
     loop i < e.argCount {
-        self(mut m, writeCount, singleDefExpr, m.childIds[e.argStart + i], depth + 1);
+        devirtExprInFn(mut m, writeCount, singleDefExpr, m.childIds[e.argStart + i], depth + 1);
         i += 1;
     }
     if e.kind == .IndirectCall {
@@ -1904,10 +1904,10 @@ depth: Int,
         if s.condId >= 0 { devirtExprInFn(mut m, writeCount, singleDefExpr, s.condId, 0); }
         if s.targetId >= 0 { devirtExprInFn(mut m, writeCount, singleDefExpr, s.targetId, 0); }
         if s.exprId >= 0 { devirtExprInFn(mut m, writeCount, singleDefExpr, s.exprId, 0); }
-        if s.thenBlockId >= 0 { self(mut m, writeCount, singleDefExpr, s.thenBlockId, depth + 1); }
-        if s.elseBlockId >= 0 { self(mut m, writeCount, singleDefExpr, s.elseBlockId, depth + 1); }
-        if s.bodyBlockId >= 0 { self(mut m, writeCount, singleDefExpr, s.bodyBlockId, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(mut m, writeCount, singleDefExpr, s.cleanupBlockId, depth + 1); }
+        if s.thenBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.thenBlockId, depth + 1); }
+        if s.elseBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.elseBlockId, depth + 1); }
+        if s.bodyBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.bodyBlockId, depth + 1); }
+        if s.cleanupBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.cleanupBlockId, depth + 1); }
         si += 1;
     }
 };
@@ -2157,7 +2157,7 @@ foldConstBranchesBlock := fn(m: mut lmir.LmirModule, blkId: Int, depth: Int): Un
                     bs.bodyBlockId = s.thenBlockId;
                     mut m.stmts.setAt(idx, bs);
                     m.optStats.dceRemoved += 1;
-                    self(mut m, s.thenBlockId, depth + 1);
+                    foldConstBranchesBlock(mut m, s.thenBlockId, depth + 1);
                 } else {
                     mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
                     m.optStats.dceRemoved += 1;
@@ -2168,7 +2168,7 @@ foldConstBranchesBlock := fn(m: mut lmir.LmirModule, blkId: Int, depth: Int): Un
                     bs.bodyBlockId = s.elseBlockId;
                     mut m.stmts.setAt(idx, bs);
                     m.optStats.dceRemoved += 1;
-                    self(mut m, s.elseBlockId, depth + 1);
+                    foldConstBranchesBlock(mut m, s.elseBlockId, depth + 1);
                 } else {
                     mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
                     m.optStats.dceRemoved += 1;
@@ -2177,10 +2177,10 @@ foldConstBranchesBlock := fn(m: mut lmir.LmirModule, blkId: Int, depth: Int): Un
             si += 1;
             continue;
         }
-        if s.thenBlockId >= 0 { self(mut m, s.thenBlockId, depth + 1); }
-        if s.elseBlockId >= 0 { self(mut m, s.elseBlockId, depth + 1); }
-        if s.bodyBlockId >= 0 { self(mut m, s.bodyBlockId, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(mut m, s.cleanupBlockId, depth + 1); }
+        if s.thenBlockId >= 0 { foldConstBranchesBlock(mut m, s.thenBlockId, depth + 1); }
+        if s.elseBlockId >= 0 { foldConstBranchesBlock(mut m, s.elseBlockId, depth + 1); }
+        if s.bodyBlockId >= 0 { foldConstBranchesBlock(mut m, s.bodyBlockId, depth + 1); }
+        if s.cleanupBlockId >= 0 { foldConstBranchesBlock(mut m, s.cleanupBlockId, depth + 1); }
         if s.kind == .Block and blockIsAllNop(m, s.bodyBlockId) {
             mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
         }
@@ -2196,14 +2196,14 @@ collectAllReadsExpr := fn(m: lmir.LmirModule, exprId: Int, readSet: mut Set<Stri
         return;
     }
     if e.kind == .AddrOf and e.lhsId >= 0 {
-        self(m, e.lhsId, mut readSet, depth + 1);
+        collectAllReadsExpr(m, e.lhsId, mut readSet, depth + 1);
         return;
     }
-    if e.lhsId >= 0 { self(m, e.lhsId, mut readSet, depth + 1); }
-    if e.rhsId >= 0 { self(m, e.rhsId, mut readSet, depth + 1); }
+    if e.lhsId >= 0 { collectAllReadsExpr(m, e.lhsId, mut readSet, depth + 1); }
+    if e.rhsId >= 0 { collectAllReadsExpr(m, e.rhsId, mut readSet, depth + 1); }
     var i := 0;
     loop i < e.argCount {
-        self(m, m.childIds[e.argStart + i], mut readSet, depth + 1);
+        collectAllReadsExpr(m, m.childIds[e.argStart + i], mut readSet, depth + 1);
         i += 1;
     }
 };
@@ -2221,10 +2221,10 @@ collectAllReadsBlock := fn(m: lmir.LmirModule, blkId: Int, readSet: mut Set<Stri
         if s.condId >= 0 { collectAllReadsExpr(m, s.condId, mut readSet, 0); }
         if s.targetId >= 0 { collectAllReadsExpr(m, s.targetId, mut readSet, 0); }
         if s.exprId >= 0 { collectAllReadsExpr(m, s.exprId, mut readSet, 0); }
-        if s.thenBlockId >= 0 { self(m, s.thenBlockId, mut readSet, depth + 1); }
-        if s.elseBlockId >= 0 { self(m, s.elseBlockId, mut readSet, depth + 1); }
-        if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, mut readSet, depth + 1); }
-        if s.cleanupBlockId >= 0 { self(m, s.cleanupBlockId, mut readSet, depth + 1); }
+        if s.thenBlockId >= 0 { collectAllReadsBlock(m, s.thenBlockId, mut readSet, depth + 1); }
+        if s.elseBlockId >= 0 { collectAllReadsBlock(m, s.elseBlockId, mut readSet, depth + 1); }
+        if s.bodyBlockId >= 0 { collectAllReadsBlock(m, s.bodyBlockId, mut readSet, depth + 1); }
+        if s.cleanupBlockId >= 0 { collectAllReadsBlock(m, s.cleanupBlockId, mut readSet, depth + 1); }
         si += 1;
     }
 };
@@ -2269,10 +2269,10 @@ removeDeadDynTempsBlock := fn(m: mut lmir.LmirModule, blkId: Int, readSet: Set<S
             si += 1;
             continue;
         }
-        if s.thenBlockId >= 0 { removed += self(mut m, s.thenBlockId, readSet, depth + 1); }
-        if s.elseBlockId >= 0 { removed += self(mut m, s.elseBlockId, readSet, depth + 1); }
-        if s.bodyBlockId >= 0 { removed += self(mut m, s.bodyBlockId, readSet, depth + 1); }
-        if s.cleanupBlockId >= 0 { removed += self(mut m, s.cleanupBlockId, readSet, depth + 1); }
+        if s.thenBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.thenBlockId, readSet, depth + 1); }
+        if s.elseBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.elseBlockId, readSet, depth + 1); }
+        if s.bodyBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.bodyBlockId, readSet, depth + 1); }
+        if s.cleanupBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.cleanupBlockId, readSet, depth + 1); }
         si += 1;
     }
     removed
@@ -2432,10 +2432,10 @@ blockMayExitEarly := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
         if s.kind == .Return or s.kind == .Break or s.kind == .Continue or s.kind == .PanicTrap or s.kind == .UnwindCheck or s.kind == .RecoverBlock or s.kind == .Loop {
             return true;
         }
-        if s.kind == .Block and self(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.kind == .Block and blockMayExitEarly(m, s.bodyBlockId, depth + 1) { return true; }
         if s.kind == .If {
-            if self(m, s.thenBlockId, depth + 1) { return true; }
-            if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+            if blockMayExitEarly(m, s.thenBlockId, depth + 1) { return true; }
+            if s.elseBlockId >= 0 and blockMayExitEarly(m, s.elseBlockId, depth + 1) { return true; }
         }
         si += 1;
     }

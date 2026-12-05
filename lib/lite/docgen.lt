@@ -90,12 +90,12 @@ formatAliasTarget := fn(m: ast.ModuleAst, typeId: Int): String {
             return tn.name;
         }
         .Qualified {
-            lhs := self(m, tn.targetId);
+            lhs := formatAliasTarget(m, tn.targetId);
             if lhs == "" { return tn.name; }
             return lhs + "." + tn.name;
         }
         .Generic {
-            return self(m, tn.targetId);
+            return formatAliasTarget(m, tn.targetId);
         }
         _ { }
     };
@@ -368,7 +368,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
                 mut childDecls.pushBack(m.childIds[d.childStart + ci]);
                 ci += 1;
             }
-            self(source, m, childDecls, declName, summaryIdx, mut namesOut, mut jsonsOut);
+            extractDeclListFromAst(source, m, childDecls, declName, summaryIdx, mut namesOut, mut jsonsOut);
         }
     }
 };
@@ -495,7 +495,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
         if fs.kind(subPath) == fs.FILE_KIND_FILE and not nextAncestors.has(subPath) {
             mut subNames: List<String> = [];
             mut subJsons: List<String> = [];
-            _subSum := self(subPath, nextAncestors, mut subNames, mut subJsons);
+            _subSum := collectModuleExportedSymbols(subPath, nextAncestors, mut subNames, mut subJsons);
             var si := 0;
             loop si < subNames.length() {
                 sn := subNames[si];

@@ -39,7 +39,7 @@ stdout = "arg 1\narg 2\narg 3\n1 2 3\n",
 status = 0
 ),
 (
-source = "io := import \"core/io\"; f := fn(n: Int): Int { if n > 0 { io.outputLine(n, self(n - 1)); } n } io.outputLine(f(2));",
+source = "io := import \"core/io\"; f := fn(n: Int): Int { if n > 0 { io.outputLine(n, .fn(n - 1)); } n } io.outputLine(f(2));",
 stdout = "1 0\n2 1\n2\n",
 status = 0
 ),

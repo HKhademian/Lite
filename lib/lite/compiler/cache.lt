@@ -248,7 +248,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append("|MOD{\n");
         var ci := 0;
         loop ci < d.childCount {
-            self(mut b, m, m.childIds[d.childStart + ci]);
+            appendPubDeclToIface(mut b, m, m.childIds[d.childStart + ci]);
             ci = ci + 1;
         }
         mut b.append("}");

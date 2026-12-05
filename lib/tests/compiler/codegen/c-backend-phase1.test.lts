@@ -47,7 +47,7 @@ namedProg :=
 "b := 2;\n" +
 "io.outputLine(digits(c = 3, 1, =b));\n" +
 "io.outputLine(digits(9, a = 1, 2, 3));\n" +
-"count := fn(n: Int, total: Int): Int { if n == 0 { return total; } self(total = total + n, n = n - 1) };\n" +
+"count := fn(n: Int, total: Int): Int { if n == 0 { return total; } .fn(total = total + n, n = n - 1) };\n" +
 "io.outputLine(count(total = 0, n = 4));\n";
 checkCParity("named-calls", namedProg, "", "123\n123\n10\n");
 

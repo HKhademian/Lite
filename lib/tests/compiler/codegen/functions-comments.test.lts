@@ -94,7 +94,7 @@ fnSrc :=
 host.assertCompileRun(root, tsComp, "scalar functions", fnSrc, "42 5 ok true false 7\n");
 
 recSrc :=
-"factorial := fn (n: Int): Int { if n <= 1 { return 1; } return n * self(n - 1); }\n" +
+"factorial := fn (n: Int): Int { if n <= 1 { return 1; } return n * .fn(n - 1); }\n" +
 "countdown := fn (n: Int): Int { if n == 0 { return 0; } return 1 + countdown(n - 1); }\n" +
 "io := import \"core/io\"; io.outputLine(factorial(5), countdown(3));";
 recCompiled := host.compileStdin(root, tsComp, recSrc, "");

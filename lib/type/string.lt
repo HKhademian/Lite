@@ -123,7 +123,7 @@ pub String.utf16Encode := fn(text: Self): List<Int> {
 formatIntText := fn(value: Int): String {
     if value == 0 { return "0"; }
     if value == -9223372036854775808 { return "-9223372036854775808"; }
-    if value < 0 { return "-" + self(-value); }
+    if value < 0 { return "-" + formatIntText(-value); }
     var remaining := value;
     var digits := "";
     loop remaining > 0 {

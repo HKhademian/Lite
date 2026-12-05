@@ -24,7 +24,7 @@ src :=
 "\n" +
 "/* 2. Self-recursive function value */\n" +
 "fact := fn(n: Int): Int {\n" +
-"    if n <= 1 { 1 } else { n * self(n - 1) }\n" +
+"    if n <= 1 { 1 } else { n * .fn(n - 1) }\n" +
 "};\n" +
 "\n" +
 "/* 3. Immutable capture + nested closure */\n" +

@@ -356,7 +356,7 @@ depth: Int,
     }
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
-    var res := self(mut mod, mut ctx, sess, gm, gModPath, gd.typeId, depth + 1);
+    var res := extractResumableSigDepth(mut mod, mut ctx, sess, gm, gModPath, gd.typeId, depth + 1);
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
     if res.isResumable and gd.name =!= "" {
@@ -387,10 +387,10 @@ exprContainsSuspend := fn(m: ast.ModuleAst, exprId: Int): Bool {
         .FnLit or .Lambda or .ResumableBlock { return false; }
         .Block {
             if e.op == "if_then" or e.op == "with_finally" {
-                return self(m, e.lhsId) or self(m, e.rhsId);
+                return exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId);
             }
             if e.op == "context" {
-                return self(m, e.rhsId);
+                return exprContainsSuspend(m, e.rhsId);
             }
             var i := 0;
             loop i < e.childCount {
@@ -400,23 +400,23 @@ exprContainsSuspend := fn(m: ast.ModuleAst, exprId: Int): Bool {
             return false;
         }
         .If {
-            return self(m, e.lhsId) or self(m, e.rhsId) or self(m, e.extraId);
+            return exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId) or exprContainsSuspend(m, e.extraId);
         }
         .Loop {
-            return self(m, e.lhsId) or self(m, e.rhsId);
+            return exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId);
         }
         .Match {
-            if self(m, e.lhsId) { return true; }
+            if exprContainsSuspend(m, e.lhsId) { return true; }
             var ai := 0;
             loop ai < e.armCount {
                 arm := m.arms[e.armStart + ai];
-                if self(m, arm.guardExprId) or self(m, arm.bodyExprId) { return true; }
+                if exprContainsSuspend(m, arm.guardExprId) or exprContainsSuspend(m, arm.bodyExprId) { return true; }
                 ai += 1;
             }
-            return self(m, e.extraId);
+            return exprContainsSuspend(m, e.extraId);
         }
         .Call {
-            if self(m, e.lhsId) { return true; }
+            if exprContainsSuspend(m, e.lhsId) { return true; }
             var ci := 0;
             loop ci < e.childCount {
                 argId := m.childIds[e.childStart + ci];
@@ -424,8 +424,8 @@ exprContainsSuspend := fn(m: ast.ModuleAst, exprId: Int): Bool {
                     ae := m.exprs[argId];
                     if ae.kind == .FnLit or ae.kind == .Lambda {
                         /* Transparent #inline(always) HOF callback may suspend inside its body! */
-                        if self(m, ae.rhsId) { return true; }
-                    } else if self(m, argId) {
+                        if exprContainsSuspend(m, ae.rhsId) { return true; }
+                    } else if exprContainsSuspend(m, argId) {
                         return true;
                     }
                 }
@@ -434,16 +434,16 @@ exprContainsSuspend := fn(m: ast.ModuleAst, exprId: Int): Bool {
             return false;
         }
         .Binary or .Assign or .CompoundAssign or .Index or .Range or .ElseFallback {
-            return self(m, e.lhsId) or self(m, e.rhsId);
+            return exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId);
         }
         .Unary or .Try or .Field or .Spread or .IsCheck or .MacroTag or .Comptime {
-            return self(m, e.lhsId) or self(m, e.rhsId);
+            return exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId);
         }
         .TupleLit or .ListLit or .RecordLit or .ArrayRepeatLit {
-            if self(m, e.lhsId) or self(m, e.rhsId) { return true; }
+            if exprContainsSuspend(m, e.lhsId) or exprContainsSuspend(m, e.rhsId) { return true; }
             var ci := 0;
             loop ci < e.childCount {
-                if self(m, m.childIds[e.childStart + ci]) { return true; }
+                if exprContainsSuspend(m, m.childIds[e.childStart + ci]) { return true; }
                 ci += 1;
             }
             return false;
@@ -481,8 +481,8 @@ exprNeedsCoroLower := fn(m: ast.ModuleAst, exprId: Int): Bool {
         .FnLit or .Lambda or .ResumableBlock { return false; }
         .Block {
             if e.op == "with_finally" or e.extraId >= 0 { return true; }
-            if e.op == "if_then" { return self(m, e.lhsId) or self(m, e.rhsId); }
-            if e.op == "context" { return self(m, e.rhsId); }
+            if e.op == "if_then" { return exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId); }
+            if e.op == "context" { return exprNeedsCoroLower(m, e.rhsId); }
             var i := 0;
             loop i < e.childCount {
                 if stmtNeedsCoroLower(m, m.childIds[e.childStart + i]) { return true; }
@@ -490,20 +490,20 @@ exprNeedsCoroLower := fn(m: ast.ModuleAst, exprId: Int): Bool {
             }
             return false;
         }
-        .If { return self(m, e.lhsId) or self(m, e.rhsId) or self(m, e.extraId); }
-        .Loop { return self(m, e.lhsId) or self(m, e.rhsId); }
+        .If { return exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId) or exprNeedsCoroLower(m, e.extraId); }
+        .Loop { return exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId); }
         .Match {
-            if self(m, e.lhsId) { return true; }
+            if exprNeedsCoroLower(m, e.lhsId) { return true; }
             var ai := 0;
             loop ai < e.armCount {
                 arm := m.arms[e.armStart + ai];
-                if self(m, arm.guardExprId) or self(m, arm.bodyExprId) { return true; }
+                if exprNeedsCoroLower(m, arm.guardExprId) or exprNeedsCoroLower(m, arm.bodyExprId) { return true; }
                 ai += 1;
             }
-            return self(m, e.extraId);
+            return exprNeedsCoroLower(m, e.extraId);
         }
         .Call {
-            if self(m, e.lhsId) { return true; }
+            if exprNeedsCoroLower(m, e.lhsId) { return true; }
             var ci := 0;
             loop ci < e.childCount {
                 argId := m.childIds[e.childStart + ci];
@@ -511,7 +511,7 @@ exprNeedsCoroLower := fn(m: ast.ModuleAst, exprId: Int): Bool {
                     ae := m.exprs[argId];
                     if ae.kind == .FnLit or ae.kind == .Lambda {
                         if exprContainsSuspend(m, ae.rhsId) { return true; }
-                    } else if self(m, argId) {
+                    } else if exprNeedsCoroLower(m, argId) {
                         return true;
                     }
                 }
@@ -520,16 +520,16 @@ exprNeedsCoroLower := fn(m: ast.ModuleAst, exprId: Int): Bool {
             return false;
         }
         .Binary or .Assign or .CompoundAssign or .Index or .Range or .ElseFallback {
-            return self(m, e.lhsId) or self(m, e.rhsId);
+            return exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId);
         }
         .Unary or .Field or .Spread or .IsCheck or .MacroTag or .Comptime {
-            return self(m, e.lhsId) or self(m, e.rhsId);
+            return exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId);
         }
         .TupleLit or .ListLit or .RecordLit or .ArrayRepeatLit {
-            if self(m, e.lhsId) or self(m, e.rhsId) { return true; }
+            if exprNeedsCoroLower(m, e.lhsId) or exprNeedsCoroLower(m, e.rhsId) { return true; }
             var ci := 0;
             loop ci < e.childCount {
-                if self(m, m.childIds[e.childStart + ci]) { return true; }
+                if exprNeedsCoroLower(m, m.childIds[e.childStart + ci]) { return true; }
                 ci += 1;
             }
             return false;
@@ -571,12 +571,12 @@ collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>
         }
         .Block {
             if e.op == "if_then" or e.op == "with_finally" {
-                self(m, e.lhsId, mut bound, mut outNames, mut seen);
-                self(m, e.rhsId, mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
                 return;
             }
             if e.op == "context" {
-                self(m, e.rhsId, mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
                 return;
             }
             mut innerBound := bound;
@@ -585,29 +585,29 @@ collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>
                 collectFreeNamesStmt(m, m.childIds[e.childStart + i], mut innerBound, mut outNames, mut seen);
                 i += 1;
             }
-            if e.extraId >= 0 { self(m, e.extraId, mut innerBound, mut outNames, mut seen); }
+            if e.extraId >= 0 { collectFreeNamesExpr(m, e.extraId, mut innerBound, mut outNames, mut seen); }
         }
         .If {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
-            self(m, e.rhsId, mut bound, mut outNames, mut seen);
-            self(m, e.extraId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.extraId, mut bound, mut outNames, mut seen);
         }
         .Loop {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
             mut loopBound := bound;
             if e.text =!= "" { mut loopBound.add(e.text); }
-            self(m, e.rhsId, mut loopBound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut loopBound, mut outNames, mut seen);
         }
         .Match {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
             var ai := 0;
             loop ai < e.armCount {
                 arm := m.arms[e.armStart + ai];
-                self(m, arm.guardExprId, mut bound, mut outNames, mut seen);
-                self(m, arm.bodyExprId, mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, arm.guardExprId, mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, arm.bodyExprId, mut bound, mut outNames, mut seen);
                 ai += 1;
             }
-            self(m, e.extraId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.extraId, mut bound, mut outNames, mut seen);
         }
         .FnLit or .Lambda {
             mut fnBound := bound;
@@ -617,33 +617,33 @@ collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>
                 if prm.name =!= "" { mut fnBound.add(prm.name); }
                 pi += 1;
             }
-            self(m, e.rhsId, mut fnBound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut fnBound, mut outNames, mut seen);
         }
         .ResumableBlock {
-            self(m, e.rhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
         }
         .Call {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
             var ci := 0;
             loop ci < e.childCount {
-                self(m, m.childIds[e.childStart + ci], mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, m.childIds[e.childStart + ci], mut bound, mut outNames, mut seen);
                 ci += 1;
             }
         }
         .Binary or .Assign or .CompoundAssign or .Index or .Range or .ElseFallback {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
-            self(m, e.rhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
         }
         .Unary or .Try or .Field or .Spread or .IsCheck or .MacroTag or .Comptime or .Yield or .Await or .YieldAll {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
-            self(m, e.rhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
         }
         .TupleLit or .ListLit or .RecordLit or .ArrayRepeatLit {
-            self(m, e.lhsId, mut bound, mut outNames, mut seen);
-            self(m, e.rhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.lhsId, mut bound, mut outNames, mut seen);
+            collectFreeNamesExpr(m, e.rhsId, mut bound, mut outNames, mut seen);
             var ci := 0;
             loop ci < e.childCount {
-                self(m, m.childIds[e.childStart + ci], mut bound, mut outNames, mut seen);
+                collectFreeNamesExpr(m, m.childIds[e.childStart + ci], mut bound, mut outNames, mut seen);
                 ci += 1;
             }
         }
@@ -1127,7 +1127,7 @@ depth: Int
         cbFn := cbM.exprs[cb.hofSubst.cbExprId];
         var ci := 0;
         loop ci < e.childCount and ci < cbFn.paramCount {
-            argVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + ci], depth);
+            argVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + ci], depth);
             prm := cbM.params[cbFn.paramStart + ci];
             if prm.name =!= "" and prm.name =!= "_" {
                 argTy := mod.exprs[argVal].typeId;
@@ -1149,7 +1149,7 @@ depth: Int
         }
         savedSubst := cb.hofSubst;
         cb.hofSubst = HofSubst { active = false, cbParamName = "", cbModPath = "", cbExprId = -1 };
-        res := self(mut mod, mut ctx, sess, cbM, cbModP, mut cb, cbFn.rhsId, depth + 1);
+        res := lowerCoroExpr(mut mod, mut ctx, sess, cbM, cbModP, mut cb, cbFn.rhsId, depth + 1);
         cb.hofSubst = savedSubst;
         return res;
     }
@@ -1164,7 +1164,7 @@ depth: Int
                 if lowerTypes.isUnionType(mod, cb.yTy) { ctx.curExpectedUnionTy = cb.yTy; }
             }
             yVal := if e.lhsId >= 0 {
-                self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth)
+                lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth)
             } else {
                 lowerTypes.zeroExprForLmirType(mut mod, storageTyId(if cb.yTy >= 0 { cb.yTy } else { 0 }))
             };
@@ -1198,7 +1198,7 @@ depth: Int
             return lmir.pushExpr(mut mod, lgIn);
         }
         .Await or .YieldAll {
-            rawChildVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            rawChildVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
             opKind := if e.kind == .Await { "await" } else { "yieldAll" };
             polled := resolveResumableValueForPoll(mut mod, mut ctx, modPath, rawChildVal, opKind);
             if not polled.found {
@@ -1331,7 +1331,7 @@ depth: Int
             return emitSelfFieldGet(mut mod, cb.frameTyId, resFldNm, resStoreTy);
         }
         .Try {
-            lhsVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            lhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
             lhsTy := mod.exprs[lhsVal].typeId;
             if e.op == "!" and lowerTypes.isFallibleType(mod, lhsTy) {
                 fTd := mod.types[lhsTy];
@@ -1384,7 +1384,7 @@ depth: Int
             return lhsVal;
         }
         .ElseFallback {
-            lhsVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            lhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
             lhsTy := mod.exprs[lhsVal].typeId;
             if lowerTypes.isFallibleType(mod, lhsTy) {
                 fTd := mod.types[lhsTy];
@@ -1436,7 +1436,7 @@ depth: Int
                     mut setErrL := lmir.makeStmt(.LocalSet); setErrL.strVal = e.text; setErrL.exprId = lmir.pushExpr(mut mod, fgErrV);
                     cbAppendStmt(mut cb, setErrL);
                 }
-                fbVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+                fbVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
                 if not cb.curStateTerminated {
                     cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, resFld, fbVal));
                     emitStateJump(mut mod, ctx, mut cb, joinSt);
@@ -1456,7 +1456,7 @@ depth: Int
                 mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
                 cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, finAliveNm, lmir.pushExpr(mut mod, bT)));
                 mut cb.finSpecs.pushBack(FinallySpec { aliveField = finAliveNm, astBlockId = e.rhsId, modPath = modPath, scopeDepth = depth + 1 });
-                val := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth + 1);
+                val := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth + 1);
                 mut unw: List<lmir.LmirStmt> = [];
                 emitScopeUnwindStmts(mut mod, mut ctx, sess, mut cb, depth + 1, mut unw);
                 cbAppendStmts(mut cb, unw);
@@ -1464,8 +1464,8 @@ depth: Int
                 return val;
             }
             if e.op == "if_then" and e.lhsId >= 0 and e.rhsId >= 0 {
-                val := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
-                _t := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
+                val := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+                _t := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
                 return val;
             }
             var hasFin := e.extraId >= 0;
@@ -1493,7 +1493,7 @@ depth: Int
             return lastVal;
         }
         .If {
-            condVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            condVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
             thenSt := cbAllocState(mut cb, true);
             hasElse := e.extraId >= 0;
             elseSt := if hasElse { cbAllocState(mut cb, true) } else { -1 };
@@ -1515,7 +1515,7 @@ depth: Int
 
             cb.curState = thenSt;
             cb.curStateTerminated = false;
-            tVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+            tVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
             if not cb.curStateTerminated {
                 tTy := if tVal >= 0 and tVal < mod.exprs.length() { mod.exprs[tVal].typeId } else { 0 };
                 if tTy > 0 {
@@ -1529,7 +1529,7 @@ depth: Int
             if hasElse {
                 cb.curState = elseSt;
                 cb.curStateTerminated = false;
-                eVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.extraId, depth + 1);
+                eVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.extraId, depth + 1);
                 if not cb.curStateTerminated {
                     eTy := if eVal >= 0 and eVal < mod.exprs.length() { mod.exprs[eVal].typeId } else { 0 };
                     if eTy > 0 {
@@ -1561,8 +1561,8 @@ depth: Int
                 seqNode := m.exprs[e.lhsId];
                 if seqNode.kind == .Range {
                     /* Range loop `loop a..b as i { ... }` */
-                    loVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, seqNode.lhsId, depth);
-                    hiVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, seqNode.rhsId, depth);
+                    loVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, seqNode.lhsId, depth);
+                    hiVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, seqNode.rhsId, depth);
                     hiNm := "$cloop_hi_" + cb.tmpIdx.toText();
                     cb.tmpIdx += 1;
                     _hf := cbAddField(mut cb, mod, ctx, hiNm, 2, false, depth);
@@ -1598,7 +1598,7 @@ depth: Int
                     mut cb.loopStack.pushBack(LoopTargetSpec { breakState = exitSt, continueState = stepSt, scopeDepth = depth + 1 });
                     cb.curState = bodySt;
                     cb.curStateTerminated = false;
-                    _bv := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+                    _bv := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
                     if not cb.curStateTerminated { emitStateJump(mut mod, ctx, mut cb, stepSt); }
                     _popL := mut cb.loopStack.popBack();
 
@@ -1617,7 +1617,7 @@ depth: Int
                 }
 
                 /* List or Coro iteration `loop xs as x { ... }` */
-                seqVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+                seqVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
                 seqTy := mod.exprs[seqVal].typeId;
                 if lowerTypes.isListType(mod, seqTy) {
                     seqFld := "$cloop_xs_" + cb.tmpIdx.toText();
@@ -1665,7 +1665,7 @@ depth: Int
                     getCallId := lowerTypes.mkHostCall(mut mod, "$host_" + lPfx + "_get", lPfx + "_get", [seqTy, 2], elHostTy, [fgSeq2, fgIdx2]);
                     mut setEl := lmir.makeStmt(.LocalSet); setEl.strVal = itemNm; setEl.exprId = getCallId;
                     cbAppendStmt(mut cb, setEl);
-                    _bv := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+                    _bv := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
                     if not cb.curStateTerminated { emitStateJump(mut mod, ctx, mut cb, stepSt); }
                     _popL := mut cb.loopStack.popBack();
 
@@ -1812,7 +1812,7 @@ depth: Int
                     mut cb.loopStack.pushBack(LoopTargetSpec { breakState = exitSt, continueState = hdrSt, scopeDepth = depth + 1 });
                     cb.curState = bodySt;
                     cb.curStateTerminated = false;
-                    _bv := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+                    _bv := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
                     if not cb.curStateTerminated { emitStateJump(mut mod, ctx, mut cb, hdrSt); }
                     _popL := mut cb.loopStack.popBack();
 
@@ -1928,7 +1928,7 @@ depth: Int
                         mut cb.loopStack.pushBack(LoopTargetSpec { breakState = exitSt, continueState = hdrSt, scopeDepth = depth + 1 });
                         cb.curState = bodySt;
                         cb.curStateTerminated = false;
-                        _bvC := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+                        _bvC := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
                         if not cb.curStateTerminated { emitStateJump(mut mod, ctx, mut cb, hdrSt); }
                         _popLC := mut cb.loopStack.popBack();
 
@@ -1963,7 +1963,7 @@ depth: Int
             cb.curState = hdrSt;
             cb.curStateTerminated = false;
             if e.lhsId >= 0 {
-                condVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+                condVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
                 emitSpillAllLocals(mut mod, ctx, mut cb);
                 mut c1 := lmir.makeStmt(.Continue); mut c2 := lmir.makeStmt(.Continue);
                 mut ifL := lmir.makeStmt(.If);
@@ -1979,7 +1979,7 @@ depth: Int
             mut cb.loopStack.pushBack(LoopTargetSpec { breakState = exitSt, continueState = hdrSt, scopeDepth = depth + 1 });
             cb.curState = bodySt;
             cb.curStateTerminated = false;
-            _bv := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
+            _bv := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);
             if not cb.curStateTerminated { emitStateJump(mut mod, ctx, mut cb, hdrSt); }
             _popL := mut cb.loopStack.popBack();
 
@@ -2014,7 +2014,7 @@ depth: Int
                             var bi := 0;
                             loop bi < e.childCount and bi < hFn.paramCount {
                                 if bi =!= cbArgIdx {
-                                    aVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + bi], depth);
+                                    aVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + bi], depth);
                                     hPrm := hm.params[hFn.paramStart + bi];
                                     if hPrm.name =!= "" and hPrm.name =!= "_" {
                                         aTy := mod.exprs[aVal].typeId;
@@ -2035,7 +2035,7 @@ depth: Int
                             }
                             savedSubst := cb.hofSubst;
                             cb.hofSubst = HofSubst { active = true, cbParamName = cbParamNm, cbModPath = modPath, cbExprId = m.childIds[e.childStart + cbArgIdx] };
-                            hRes := self(mut mod, mut ctx, sess, hm, dMod, mut cb, hFn.rhsId, depth + 1);
+                            hRes := lowerCoroExpr(mut mod, mut ctx, sess, hm, dMod, mut cb, hFn.rhsId, depth + 1);
                             cb.hofSubst = savedSubst;
                             return hRes;
                         }
@@ -2051,7 +2051,7 @@ depth: Int
             mut hoistedAliveFlds: List<String> = [];
             var ai := 0;
             loop ai < e.childCount {
-                argVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + ai], depth);
+                argVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, m.childIds[e.childStart + ai], depth);
                 aTy := storageTyId(mod.exprs[argVal].typeId);
                 anfNm := "$anf_" + cb.tmpIdx.toText();
                 cb.tmpIdx += 1;
@@ -2095,13 +2095,13 @@ depth: Int
         }
         .Binary {
             /* Selective ANF left-to-right for binary ops containing suspension (`a() + fetch().await`) */
-            lhsVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            lhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
             lTy := storageTyId(mod.exprs[lhsVal].typeId);
             anfL := "$anf_" + cb.tmpIdx.toText();
             cb.tmpIdx += 1;
             _lf := cbAddField(mut cb, mod, ctx, anfL, lTy, false, depth);
             cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, anfL, lhsVal));
-            rhsVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
+            rhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
             lReload := emitSelfFieldGet(mut mod, cb.frameTyId, anfL, lTy);
             if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<=" or e.op == ">" or e.op == ">=" {
                 return lowerTypes.emitPrimitiveCompare(mut mod, lReload, e.op, rhsVal);
@@ -2123,7 +2123,7 @@ depth: Int
             return lmir.makeBinaryExpr(mut mod, binOp, lTy, lReload, rhsVal);
         }
         .Unary {
-            rVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
+            rVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
             rTy := mod.exprs[rVal].typeId;
             return lmir.makeUnaryExpr(mut mod, lmir.unaryOpFromSyntax(e.op), rTy, rVal);
         }

@@ -181,7 +181,7 @@ callRoutingSrc := [
 "logUnit := fn(x: Int, y: String): Unit { io.outputLine(x, y); };",
 "logUnit(y = \"done\", 7,);",
 "sumDown := fn(n: Int, total: Int): Int {",
-"  if n == 0 { total } else { self(total = total + n, n = n - 1) }",
+"  if n == 0 { total } else { .fn(total = total + n, n = n - 1) }",
 "};",
 "length := fn(text: String): Int { 4 };",
 "io.outputLine(r1, r2, r3, r4, sumDown(4, 0), length(text = \"abcd\"));"

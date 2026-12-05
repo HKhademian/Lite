@@ -304,7 +304,7 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
             tpSkipWsAndComments(mut p);
             if tpAtEnd(p) { tpFail(mut p, "unterminated array"); return -1; }
             if tpPeek(p) == "]" { _close := tpAdvance(mut p); return arrId; }
-            itemId := self(mut p, depth + 1);
+            itemId := tpParseValue(mut p, depth + 1);
             if not p.ok { return -1; }
             tbArrayPush(mut p.tb, arrId, itemId);
             tpSkipWsAndComments(mut p);
@@ -332,7 +332,7 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
             tpSkipWs(mut p);
             if tpPeek(p) =!= "=" { tpFail(mut p, "expected '=' in inline table"); return -1; }
             _eq := tpAdvance(mut p);
-            vId := self(mut p, depth + 1);
+            vId := tpParseValue(mut p, depth + 1);
             if not p.ok { return -1; }
             targetTbl := tpEnsureTablePath(mut p, tblId, kParts, kParts.length() - 1);
             if not p.ok { return -1; }
@@ -421,14 +421,14 @@ freezeTomlNode := fn(tb: TomlBuilder, nid: Int, doc: mut ser.DataDoc, depth: Int
         .Array {
             mut cids: List<Int> = [];
             loop nd.children as ch {
-                mut cids.pushBack(self(tb, ch, mut doc, depth + 1));
+                mut cids.pushBack(freezeTomlNode(tb, ch, mut doc, depth + 1));
             }
             ser.docPushArray(mut doc, cids)
         }
         .Table {
             mut vals: List<Int> = [];
             loop nd.children as ch {
-                mut vals.pushBack(self(tb, ch, mut doc, depth + 1));
+                mut vals.pushBack(freezeTomlNode(tb, ch, mut doc, depth + 1));
             }
             ser.docPushObject(mut doc, nd.keys, vals)
         }
@@ -577,7 +577,7 @@ formatTomlInline := fn(doc: ser.DataDoc, nodeId: Int, b: mut TextBuilder, depth:
             var i := 0;
             loop i < nd.childCount {
                 if i > 0 { mut b.append(", "); }
-                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                formatTomlInline(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
                 i += 1;
             }
             mut b.append("]");
@@ -589,7 +589,7 @@ formatTomlInline := fn(doc: ser.DataDoc, nodeId: Int, b: mut TextBuilder, depth:
                 if i > 0 { mut b.append(", "); }
                 mut b.append(formatTomlKey(doc.keyPool[nd.keyStart + i]));
                 mut b.append(" = ");
-                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                formatTomlInline(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
                 i += 1;
             }
             mut b.append(" }");
@@ -628,7 +628,7 @@ formatTomlTable := fn(doc: ser.DataDoc, nodeId: Int, prefix: String, b: mut Text
             mut b.append("\n[");
             mut b.append(fullKey);
             mut b.append("]\n");
-            self(doc, cid, fullKey, mut b, depth + 1);
+            formatTomlTable(doc, cid, fullKey, mut b, depth + 1);
         }
         i += 1;
     }
@@ -647,7 +647,7 @@ formatTomlTable := fn(doc: ser.DataDoc, nodeId: Int, prefix: String, b: mut Text
                 mut b.append("\n[[");
                 mut b.append(fullKey);
                 mut b.append("]]\n");
-                self(doc, elemId, fullKey, mut b, depth + 1);
+                formatTomlTable(doc, elemId, fullKey, mut b, depth + 1);
                 ai += 1;
             }
         }

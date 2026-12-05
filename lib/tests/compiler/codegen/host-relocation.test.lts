@@ -88,7 +88,7 @@ dfsVisit := fn(node: String, stack: List<String>): Unit {
     mut nextStack.pushBack(node);
     edges := depGraph.getOr(node, []);
     loop edges as dep {
-        self(dep, nextStack);
+        dfsVisit(dep, nextStack);
         if cycleDesc =!= "" { return; }
     }
     mut visitState.set(node, 2);

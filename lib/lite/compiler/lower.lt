@@ -2344,37 +2344,37 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
     if ie.kind == .FloatLit { return 3; }
     if ie.kind == .BoolLit { return 1; }
     if ie.kind == .StringLit { return 4; }
-    if ie.kind == .Comptime { return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
+    if ie.kind == .Comptime { return inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
     if ie.kind == .Unary {
         if ie.op == "not" { return 1; }
-        if ie.op == "-" { return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
+        if ie.op == "-" { return inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1); }
     }
     if ie.kind == .Binary {
         if ie.op == "==" or ie.op == "!=" or ie.op == "=!=" or ie.op == "<" or ie.op == "<=" or ie.op == ">" or ie.op == ">=" or ie.op == "and" or ie.op == "or" {
             return 1;
         }
-        lt := self(mut mod, ctx, m, mp, ie.lhsId, depth + 1);
-        rt := self(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
+        lt := inferTopExprType(mut mod, ctx, m, mp, ie.lhsId, depth + 1);
+        rt := inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
         if lt == 4 or rt == 4 { return 4; }
         if lt == 3 or rt == 3 { return 3; }
         if lt == 2 or rt == 2 { return 2; }
         return lt;
     }
     if ie.kind == .If {
-        rt := self(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
+        rt := inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
         if rt >= 0 { return rt; }
-        return self(mut mod, ctx, m, mp, ie.extraId, depth + 1);
+        return inferTopExprType(mut mod, ctx, m, mp, ie.extraId, depth + 1);
     }
     if ie.kind == .Block {
         if ie.op == "context" and ie.rhsId >= 0 {
-            return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
+            return inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
         }
         if ie.childCount > 0 {
             stId := m.childIds[ie.childStart + ie.childCount - 1];
             if stId >= 0 and stId < m.stmts.length() {
                 lastSt := m.stmts[stId];
                 if lastSt.kind == .Expr {
-                    return self(mut mod, ctx, m, mp, lastSt.rhsId, depth + 1);
+                    return inferTopExprType(mut mod, ctx, m, mp, lastSt.rhsId, depth + 1);
                 }
             }
         }
@@ -2415,7 +2415,7 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                 if enTy >= 0 { return enTy; }
             }
         } else {
-            recvT := self(mut mod, ctx, m, mp, ie.lhsId, depth + 1);
+            recvT := inferTopExprType(mut mod, ctx, m, mp, ie.lhsId, depth + 1);
             if recvT >= 0 {
                 f3 := lowerTypes.findFieldTypeAndIdx(mod, recvT, ie.text);
                 if f3.found { return f3.typeId; }
@@ -2429,7 +2429,7 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
             if rtC >= 0 { return rtC; }
         }
         if ie.rhsId >= 0 {
-            return self(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
+            return inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
         }
     }
     if ie.kind == .Call and ie.lhsId >= 0 {
@@ -2503,7 +2503,7 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                         return ctx.fnRetTypes[candM];
                     } else {
                         if bn.text == "Rc" and cn.text == "create" and ie.childCount >= 1 {
-                            rA0 := self(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
+                            rA0 := inferTopExprType(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
                             return lowerTypes.ensureRcTypeId(mut mod, if rA0 >= 0 { rA0 } else { 2 });
                         }
                         if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {
@@ -2522,7 +2522,7 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                         if bn.text == "Texture" and cn.text == "create" { return ctx.modTypeIdMap.getOr(tgtM + "#Texture", -1); }
                     }
                     if bn.text == "Rc" and cn.text == "create" and ie.childCount >= 1 {
-                        rA0 := self(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
+                        rA0 := inferTopExprType(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
                         return lowerTypes.ensureRcTypeId(mut mod, if rA0 >= 0 { rA0 } else { 2 });
                     }
                     if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {

@@ -1005,21 +1005,21 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .UnitConst { "()" }
         .LocalGet { "%" + e.strVal }
         .GlobalGet { "@" + e.strVal }
-        .Unary { (if e.unaryOp =!= LmirUnaryOp.None { e.unaryOp.symbol() } else { e.op }) + " " + self(m, e.rhsId) }
-        .Binary { "(" + self(m, e.lhsId) + " " + (if e.binaryOp =!= LmirBinaryOp.None { e.binaryOp.symbol() } else { e.op }) + " " + self(m, e.rhsId) + ")" }
+        .Unary { (if e.unaryOp =!= LmirUnaryOp.None { e.unaryOp.symbol() } else { e.op }) + " " + formatExpr(m, e.rhsId) }
+        .Binary { "(" + formatExpr(m, e.lhsId) + " " + (if e.binaryOp =!= LmirBinaryOp.None { e.binaryOp.symbol() } else { e.op }) + " " + formatExpr(m, e.rhsId) + ")" }
         .IntrinsicCall or .DirectCall or .DynCall {
             mut args: List<String> = [];
             var i := 0;
             loop i < e.argCount {
-                mut args.pushBack(self(m, m.childIds[e.argStart + i]));
+                mut args.pushBack(formatExpr(m, m.childIds[e.argStart + i]));
                 i = i + 1;
             }
             tag := if e.kind == .IntrinsicCall { "#intrinsic." } else if e.kind == .DynCall { "dyn." } else { "call " };
             fnNm := if e.kind == .IntrinsicCall and e.intrinsicOp =!= LmirIntrinsicOp.None { e.intrinsicOp.canonicalName() } else { e.strVal };
             tag + fnNm + "(" + args.join(", ") + ")"
         }
-        .FieldGet { self(m, e.lhsId) + "." + e.strVal }
-        .IndexGet { self(m, e.lhsId) + "[" + self(m, e.rhsId) + "]" }
+        .FieldGet { formatExpr(m, e.lhsId) + "." + e.strVal }
+        .IndexGet { formatExpr(m, e.lhsId) + "[" + formatExpr(m, e.rhsId) + "]" }
         .RecordInit { e.strVal + " { ... }" }
         .TupleInit { "(tuple)" }
         .ArrayInit { "[array]" }
@@ -1077,12 +1077,12 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
                 mut b.append("if ");
                 mut b.append(formatExpr(m, s.condId));
                 mut b.append(" {\n");
-                self(mut b, m, s.thenBlockId, indent + "  ");
+                appendBlockDump(mut b, m, s.thenBlockId, indent + "  ");
                 mut b.append(indent);
                 mut b.append("}");
                 if s.elseBlockId >= 0 {
                     mut b.append(" else {\n");
-                    self(mut b, m, s.elseBlockId, indent + "  ");
+                    appendBlockDump(mut b, m, s.elseBlockId, indent + "  ");
                     mut b.append(indent);
                     mut b.append("}");
                 }
@@ -1093,14 +1093,14 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
                 mut b.append("loop ");
                 if s.condId >= 0 { mut b.append(formatExpr(m, s.condId)); mut b.append(" "); }
                 mut b.append("{\n");
-                self(mut b, m, s.bodyBlockId, indent + "  ");
+                appendBlockDump(mut b, m, s.bodyBlockId, indent + "  ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
             .Block {
                 mut b.append(indent);
                 mut b.append("block {\n");
-                self(mut b, m, s.bodyBlockId, indent + "  ");
+                appendBlockDump(mut b, m, s.bodyBlockId, indent + "  ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -1158,7 +1158,7 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
             .RecoverBlock {
                 mut b.append(indent);
                 mut b.append("recover {\n");
-                self(mut b, m, s.bodyBlockId, indent + "  ");
+                appendBlockDump(mut b, m, s.bodyBlockId, indent + "  ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }

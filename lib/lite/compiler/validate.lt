@@ -53,9 +53,9 @@ blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
                 return true;
             }
         }
-        if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
-        if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
-        if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.thenBlockId >= 0 and blockCrossesSuspend(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and blockCrossesSuspend(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and blockCrossesSuspend(m, s.bodyBlockId, depth + 1) { return true; }
         si += 1;
     }
     false
@@ -124,24 +124,24 @@ errors: mut List<String>,
                 if s.thenBlockId < 0 {
                     addError(mut errors, stmtLoc + ": If missing thenBlockId");
                 } else {
-                    self(m, s.thenBlockId, stmtLoc + ".then", loopDepth, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.thenBlockId, stmtLoc + ".then", loopDepth, mut visitedBlocks, mut errors);
                 }
                 if s.elseBlockId >= 0 {
-                    self(m, s.elseBlockId, stmtLoc + ".else", loopDepth, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.elseBlockId, stmtLoc + ".else", loopDepth, mut visitedBlocks, mut errors);
                 }
             }
             .Loop {
                 if s.bodyBlockId < 0 {
                     addError(mut errors, stmtLoc + ": Loop missing bodyBlockId");
                 } else {
-                    self(m, s.bodyBlockId, stmtLoc + ".body", loopDepth + 1, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.bodyBlockId, stmtLoc + ".body", loopDepth + 1, mut visitedBlocks, mut errors);
                 }
             }
             .Block {
                 if s.bodyBlockId < 0 {
                     addError(mut errors, stmtLoc + ": Block missing bodyBlockId");
                 } else {
-                    self(m, s.bodyBlockId, stmtLoc + ".body", loopDepth, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.bodyBlockId, stmtLoc + ".body", loopDepth, mut visitedBlocks, mut errors);
                 }
             }
             .RecoverBlock {
@@ -151,15 +151,15 @@ errors: mut List<String>,
                     if blockCrossesSuspend(m, s.bodyBlockId, 0) {
                         addError(mut errors, stmtLoc + ": RecoverBlock cannot cross a coroutine suspension point");
                     }
-                    self(m, s.bodyBlockId, stmtLoc + ".try", loopDepth, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.bodyBlockId, stmtLoc + ".try", loopDepth, mut visitedBlocks, mut errors);
                 }
                 if s.elseBlockId >= 0 {
-                    self(m, s.elseBlockId, stmtLoc + ".recover", loopDepth, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.elseBlockId, stmtLoc + ".recover", loopDepth, mut visitedBlocks, mut errors);
                 }
             }
             .UnwindCheck or .PanicTrap {
                 if s.bodyBlockId >= 0 {
-                    self(m, s.bodyBlockId, stmtLoc + ".cleanup", 0, mut visitedBlocks, mut errors);
+                    validateBlock(m, s.bodyBlockId, stmtLoc + ".cleanup", 0, mut visitedBlocks, mut errors);
                 }
             }
             .Break or .Continue {
@@ -176,7 +176,7 @@ errors: mut List<String>,
             }
         }
         if s.cleanupBlockId >= 0 {
-            self(m, s.cleanupBlockId, stmtLoc + ".cleanupBlock", 0, mut visitedBlocks, mut errors);
+            validateBlock(m, s.cleanupBlockId, stmtLoc + ".cleanupBlock", 0, mut visitedBlocks, mut errors);
         }
         si += 1;
     }

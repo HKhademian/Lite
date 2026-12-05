@@ -1312,7 +1312,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
         if exp.kind == ast.DeclKind.PubImport and exp.sourceModule =!= "" {
             impRes := checker.resolveImportTarget(sess, modPath, exp.sourceModule);
             if impRes.ok {
-                self(mut sess, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
+                collectModuleExportCompletions(mut sess, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
         } else if exp.name =!= "" and exp.ownerType == "" {
             if isHiddenInternalCompletionSym(modPath, exp.name) { continue; }

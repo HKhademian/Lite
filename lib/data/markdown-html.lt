@@ -272,7 +272,7 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                         titleAttr := if dest.title == "" { "" } else { " title=\"" + escapeHtml(dest.title) + "\"" };
                         mut out.append("<img src=\"" + srcAttr + "\"" + dataAttr + " alt=\"" + escapeHtml(altText) + "\"" + titleAttr + " loading=\"lazy\">");
                     } else {
-                        mut out.append(self(altText, mode));
+                        mut out.append(renderInlineWithMode(altText, mode));
                     }
                     pos = dest.closeParen + 1;
                     runStart = pos;
@@ -307,9 +307,9 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                             ""
                         };
                         titleAttr := if dest.title == "" { "" } else { " title=\"" + escapeHtml(dest.title) + "\"" };
-                        mut out.append("<a href=\"" + hrefAttr + "\"" + dataAttr + relAttr + titleAttr + ">" + self(labelRaw, 0) + "</a>");
+                        mut out.append("<a href=\"" + hrefAttr + "\"" + dataAttr + relAttr + titleAttr + ">" + renderInlineWithMode(labelRaw, 0) + "</a>");
                     } else {
-                        mut out.append(self(labelRaw, mode));
+                        mut out.append(renderInlineWithMode(labelRaw, mode));
                     }
                     pos = dest.closeParen + 1;
                     runStart = pos;
@@ -327,9 +327,9 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                         if pos > runStart { mut out.append(line.slice(runStart, pos)); }
                         innerStrong := line.slice(pos + 2, closeStrong);
                         if mode == 2 {
-                            mut out.append(self(innerStrong, 2));
+                            mut out.append(renderInlineWithMode(innerStrong, 2));
                         } else {
-                            mut out.append("<strong>" + self(innerStrong, mode) + "</strong>");
+                            mut out.append("<strong>" + renderInlineWithMode(innerStrong, mode) + "</strong>");
                         }
                         pos = closeStrong + 2;
                         runStart = pos;
@@ -345,9 +345,9 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                     if pos > runStart { mut out.append(line.slice(runStart, pos)); }
                     innerEm := line.slice(pos + 1, closeEm);
                     if mode == 2 {
-                        mut out.append(self(innerEm, 2));
+                        mut out.append(renderInlineWithMode(innerEm, 2));
                     } else {
-                        mut out.append("<em>" + self(innerEm, mode) + "</em>");
+                        mut out.append("<em>" + renderInlineWithMode(innerEm, mode) + "</em>");
                     }
                     pos = closeEm + 1;
                     runStart = pos;
@@ -717,10 +717,10 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                         loop 1..qTotal as qi {
                             mut innerAlertLines.pushBack(quoteLines[qi]);
                         }
-                        innerAlert := self(innerAlertLines, false);
+                        innerAlert := renderBodyLines(innerAlertLines, false);
                         mut blocks.pushBack("<div class=\"md-alert md-alert-" + alertKind + "\"><div class=\"md-alert-title\">" + alertLabel + "</div>" + innerAlert.html + "</div>");
                     } else {
-                        innerQuote := self(quoteLines, false);
+                        innerQuote := renderBodyLines(quoteLines, false);
                         mut blocks.pushBack("<blockquote>" + innerQuote.html + "</blockquote>");
                     }
                 } else {

@@ -202,7 +202,7 @@ cTypeHasContainer := fn(m: lmir.LmirModule, typeId: Int, depth: Int): Bool {
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
         var fi := 0;
         loop fi < td.fieldCount {
-            if self(m, m.fields[td.fieldStart + fi].typeId, depth + 1) { return true; }
+            if cTypeHasContainer(m, m.fields[td.fieldStart + fi].typeId, depth + 1) { return true; }
             fi += 1;
         }
     }
@@ -303,7 +303,7 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
     if td.kind == .Record and td.name.startsWith("$Env_") {
         var fi0 := 0;
         loop fi0 < td.fieldCount {
-            self(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
+            emitCompositeTypeDefRec(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
             fi0 += 1;
         }
         mut b.append("struct lt_t_");
@@ -335,7 +335,7 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
     } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
         var fi0 := 0;
         loop fi0 < td.fieldCount {
-            self(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
+            emitCompositeTypeDefRec(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
             fi0 += 1;
         }
         if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.fieldCount > 0 {
@@ -642,7 +642,7 @@ cExprIsAddressableLvalue := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length() { return false; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet or e.kind == .GlobalGet { return true; }
-    if e.kind == .FieldGet { return self(m, e.lhsId); }
+    if e.kind == .FieldGet { return cExprIsAddressableLvalue(m, e.lhsId); }
     false
 };
 
@@ -870,7 +870,7 @@ cExprProducesOwned := fn(m: lmir.LmirModule, exprId: Int): Bool {
     e := m.exprs[exprId];
     match e.kind {
         .RecordInit or .ArrayInit or .IndirectCall or .IntConst { return true; }
-        .Cast or .BitCast { return self(m, e.lhsId); }
+        .Cast or .BitCast { return cExprProducesOwned(m, e.lhsId); }
         .DirectCall {
             calleeIdx := if m.fnIdxByName.has(e.strVal) { m.fnIdxByName[e.strVal] } else { -1 };
             if calleeIdx >= 0 and calleeIdx < m.fns.length() and m.fns[calleeIdx].isExtern and m.fns[calleeIdx].externMod == "lite_host" {
@@ -1658,14 +1658,14 @@ cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
         match s.kind {
             .UnwindCheck or .PanicTrap { return true; }
             .Block or .Loop {
-                if s.bodyBlockId >= 0 and self(m, s.bodyBlockId) { return true; }
+                if s.bodyBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.bodyBlockId) { return true; }
             }
             .If {
-                if s.thenBlockId >= 0 and self(m, s.thenBlockId) { return true; }
-                if s.elseBlockId >= 0 and self(m, s.elseBlockId) { return true; }
+                if s.thenBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.thenBlockId) { return true; }
+                if s.elseBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.elseBlockId) { return true; }
             }
             .RecoverBlock {
-                if s.elseBlockId >= 0 and self(m, s.elseBlockId) { return true; }
+                if s.elseBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.elseBlockId) { return true; }
             }
             _ { }
         };
@@ -3524,7 +3524,7 @@ collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String
         return true;
     }
     if s.kind == .If and s.thenBlockId >= 0 and s.elseBlockId >= 0 {
-        return self(m, s.thenBlockId, mut out, depth + 1) and self(m, s.elseBlockId, mut out, depth + 1);
+        return collectEnumNameLeaves(m, s.thenBlockId, mut out, depth + 1) and collectEnumNameLeaves(m, s.elseBlockId, mut out, depth + 1);
     }
     false
 };
