@@ -573,6 +573,7 @@ export async function runCompilerWasm(wasmSource, host) {
   const lbool = listApi((v) => Boolean(v), (v) => (v ? 1 : 0), 0);
   const lf64 = listApi((v) => Number(v), (v) => v, 0);
 
+  let lastDirItems: string[] = [];
   const liteHost = {
     write_line_int(v) { outChunks.push(te.encode(String(v) + "\n")); },
     write_int(v) { outChunks.push(te.encode(String(v))); },
@@ -591,6 +592,27 @@ export async function runCompilerWasm(wasmSource, host) {
     io_args() {
       const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
       return usesNativeLists ? allocLinearListStr(a) : allocHandle(a.map(mkStrRef));
+    },
+    io_arg_count() {
+      const a = Array.isArray(host.args) ? host.args.slice(1) : [];
+      return BigInt(a.length);
+    },
+    io_arg_at(idx) {
+      const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
+      const i = Number(idx);
+      return allocString(i >= 0 && i < a.length ? a[i] : "");
+    },
+    crypto_random_bytes(count) {
+      const n = Math.max(0, Number(count));
+      const arr = new Array(n);
+      for (let i = 0; i < n; i++) arr[i] = Math.floor(Math.random() * 256);
+      return usesNativeLists ? allocLinearListI64(arr) : allocHandle(arr);
+    },
+    crypto_random_fill(dstPtr, count) {
+      const n = Math.max(0, Number(count));
+      const memU8 = u8();
+      const base = dstPtr >>> 0;
+      for (let i = 0; i < n; i++) memU8[base + i] = Math.floor(Math.random() * 256) & 0xff;
     },
     io_exit(code) { throw new WasmExit(Number(code)); },
     proc_cwd() { return allocConstString(host.cwd || "/"); },
@@ -661,6 +683,17 @@ export async function runCompilerWasm(wasmSource, host) {
       const arr = bytes ? Array.from(bytes) : [];
       return usesNativeLists ? allocLinearListI64(arr) : allocHandle(arr);
     },
+    fs_read_bytes_len(p, l) {
+      const bytes = host.fsReadBytes ? host.fsReadBytes(readStr(p, l)) : null;
+      lastFsBytes = bytes || null;
+      return BigInt(bytes ? bytes.length : 0);
+    },
+    fs_last_bytes_copy(dstPtr, maxLen) {
+      if (!lastFsBytes || Number(maxLen) <= 0) return 0n;
+      const n = Math.min(Number(maxLen), lastFsBytes.length);
+      u8().set(lastFsBytes.subarray(0, n), dstPtr >>> 0);
+      return BigInt(n);
+    },
     fs_last_text() {
       if (!lastFsBytes || lastFsBytes.length === 0) return [0, 0];
       if (!mem || typeof allocFn !== "function") return [0, 0];
@@ -690,6 +723,14 @@ export async function runCompilerWasm(wasmSource, host) {
       lastFsErr = res.ok ? "" : (res.err || "write failed");
       return res.ok ? 1 : 0;
     },
+    fs_write_bytes_ptr_ok(p, l, srcPtr, count) {
+      const pathStr = readStr(p, l);
+      const n = Math.max(0, Number(count));
+      const bytes = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
+      const res = host.fsWriteBytes ? host.fsWriteBytes(pathStr, bytes) : { ok: false, err: "unsupported" };
+      lastFsErr = res.ok ? "" : (res.err || "write failed");
+      return res.ok ? 1 : 0;
+    },
     fs_copy_ok(sp, sl, dp, dl) {
       const res = host.fsCopy ? host.fsCopy(readStr(sp, sl), readStr(dp, dl)) : { ok: false, err: "unsupported" };
       lastFsErr = res.ok ? "" : (res.err || "copy failed");
@@ -704,6 +745,15 @@ export async function runCompilerWasm(wasmSource, host) {
       const txt = host.fsListDir ? host.fsListDir(readStr(p, l)) : null;
       const arr = txt ? txt.split("\n") : [];
       return usesNativeLists ? allocLinearListStr(arr) : allocHandle(arr.map(mkStrRef));
+    },
+    fs_list_dir_count(p, l) {
+      const txt = host.fsListDir ? host.fsListDir(readStr(p, l)) : null;
+      lastDirItems = txt ? txt.split("\n") : [];
+      return BigInt(lastDirItems.length);
+    },
+    fs_list_dir_at(idx) {
+      const i = Number(idx);
+      return allocString(i >= 0 && i < lastDirItems.length ? lastDirItems[i] : "");
     },
     str_eq(p1, l1, p2, l2) {
       const n1 = l1 >>> 0, n2 = l2 >>> 0;
@@ -1034,7 +1084,12 @@ export async function runCompilerWasm(wasmSource, host) {
     },
     io_reader_ok() { return 1; },
     io_reader_at_eof() { return 1; },
+    io_reader_from_ptr() { return 10n; },
     io_reader_read() { return usesNativeLists ? allocLinearListI64([]) : allocHandle([]); },
+    io_reader_read_ptr() { return 0n; },
+    io_writer_len() { return 0n; },
+    io_writer_copy() { return 0n; },
+    io_writer_write_ptr() { return 1; },
     io_reader_read_line_ok() { return 0; },
     io_reader_last_line() { return [0, 0]; },
     io_reader_last_err() { return [0, 0]; },
