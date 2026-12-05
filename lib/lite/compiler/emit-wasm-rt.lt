@@ -528,8 +528,8 @@ pub encodeRtAlloc := fn(): List<Int> {
     wLGet(mut b, 0); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LeS);
     wIf(mut b, WasmValType.Void); wI32(mut b, 1); wLSet(mut b, 0); wOp(mut b, WasmOpcode.End);
 
-    /* Fast path: size <= 16MB -> classes 0..15 (16..256B step 16B) or 16..31 (512B..16MB pow2) */
-    wLGet(mut b, 0); wI32(mut b, 16777216); wOp(mut b, WasmOpcode.I32LeU);
+    /* Fast path: size <= 256MB -> classes 0..15 (16..256B step 16B) or 16..35 (512B..256MB pow2) */
+    wLGet(mut b, 0); wI32(mut b, 268435456); wOp(mut b, WasmOpcode.I32LeU);
     wIf(mut b, WasmValType.Void);
     wLGet(mut b, 0); wI32(mut b, 256); wOp(mut b, WasmOpcode.I32LeU);
     wIf(mut b, WasmValType.Void);
@@ -605,7 +605,7 @@ pub encodeRtFree := fn(): List<Int> {
     wLGet(mut b, 0); wGGet(mut b, WasmGlobalId.HeapPtr); wOp(mut b, WasmOpcode.I32GeU);
     wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
     wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLoad32(mut b, 0); wLTee(mut b, 1);
-    wI32(mut b, 31); wOp(mut b, WasmOpcode.I32LeU);
+    wI32(mut b, 35); wOp(mut b, WasmOpcode.I32LeU);
     wIf(mut b, WasmValType.Void);
     wLGet(mut b, 0);
     wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl); wLoad32(mut b, RT_FREE_HEADS);
@@ -2083,7 +2083,7 @@ pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "rt_arena_reset" {
         mut b: List<Int> = [];
         wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wGSet(mut b, WasmGlobalId.HeapPtr);
-        wI32(mut b, RT_FREE_HEADS); wI32(mut b, 0); wI32(mut b, 128); wMemFill(mut b);
+        wI32(mut b, RT_FREE_HEADS); wI32(mut b, 0); wI32(mut b, 144); wMemFill(mut b);
         return finishBody(0, 0, b);
     }
     if fldNm == "rt_arena_used_bytes" {

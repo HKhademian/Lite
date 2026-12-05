@@ -3712,8 +3712,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         hasResolvedOp = true;
                     }
                 }
-                if not hasResolvedOp and opsMethod == "Equatable.eq" and lKind == .Record and lTy >= 0 and lTy < mod.types.length() {
+                if not hasResolvedOp and opsMethod == "Equatable.eq" and (lKind == .Record or lKind == .Tuple) and lTy >= 0 and lTy < mod.types.length() {
                     rTdEq := mod.types[lTy];
+                    if rTdEq.fieldCount == 0 {
+                        mut bcEq := lmir.makeExpr(.BoolConst, 1); bcEq.boolVal = e.op == "==";
+                        return lmir.pushExpr(mut mod, bcEq);
+                    }
                     if rTdEq.fieldCount > 0 {
                         lRecNm := "$req_l_" + ctx.tmpCounter.toText();
                         rRecNm := "$req_r_" + ctx.tmpCounter.toText();

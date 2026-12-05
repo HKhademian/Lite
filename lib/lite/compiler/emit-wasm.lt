@@ -326,6 +326,8 @@ pub WasmEmitter := record {
     pub stackTop: Int;
     pub rtIds: wasmRt.WasmRtIds;
     pub inlineBytesTypes: List<Bool> = [];
+    pub fnReturnsFreshPtr: Map<String, Bool> = [];
+    pub fnParamNoEscape: Map<String, Bool> = [];
     pub wasiFdWriteFn: WasmFnId = -1;
     pub wasiFdReadFn: WasmFnId = -1;
     pub wasiProcExitFn: WasmFnId = -1;
@@ -390,6 +392,10 @@ WasmEmitFnState := record {
     isMainFn: Bool;
     hasPanic: Bool;
     errorMsg: String;
+    autoFreeLocals: Map<String, Bool> = [];
+    autoFreeLocalIds: List<Int> = [];
+    hasAutoFreeEpilogue: Bool = false;
+    safeDropFreeLocals: Map<String, Bool> = [];
 };
 
 /* Reserved helper internal names */
@@ -1241,6 +1247,600 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         }
         fi += 1;
     }
+
+    /* Tag functions that always return freshly __lite_alloc'd composite pointers (4 passes) */
+    var fpPass := 0;
+    loop fpPass < 4 {
+        var fpi := 0;
+        loop fpi < m.fns.length() {
+            fpFn := m.fns[fpi];
+            if not fpFn.isExtern and not fpFn.isIntrinsic and fpFn.bodyBlockId >= 0 and not ctx.fnReturnsFreshPtr.has(fpFn.name) {
+                rTy := fpFn.retTypeId;
+                if isHeapCompositeType(ctx, m, rTy) {
+                    mut fpLocs: Map<String, Bool> = [];
+                    if blockOnlyReturnsFreshPtr(ctx, m, fpFn.bodyBlockId, mut fpLocs, 0) == 1 {
+                        mut ctx.fnReturnsFreshPtr.set(fpFn.name, true);
+                    }
+                }
+            }
+            fpi += 1;
+        }
+        fpPass += 1;
+    }
+
+    /* Tag non-mut parameters that are only field-read (never stored/returned/AddrOf'd) so caller locals can still auto-free (2 passes) */
+    var nePass := 0;
+    loop nePass < 2 {
+        var nei := 0;
+        loop nei < m.fns.length() {
+            neFn := m.fns[nei];
+            if not neFn.isExtern and not neFn.isIntrinsic and neFn.bodyBlockId >= 0 and neFn.paramCount > 0 {
+                mut neDisq: Map<String, Bool> = [];
+                scanBlockParamEscape(ctx, m, neFn.bodyBlockId, mut neDisq, 0);
+                var npi := 0;
+                loop npi < neFn.paramCount {
+                    pl := m.locals[neFn.localStart + npi];
+                    if not pl.isMut and not neDisq.has(pl.name) and isHeapCompositeType(ctx, m, pl.typeId) {
+                        mut ctx.fnParamNoEscape.set(neFn.name + "#" + npi.toText(), true);
+                    }
+                    npi += 1;
+                }
+            }
+            nei += 1;
+        }
+        nePass += 1;
+    }
+};
+
+scanBlockParamEscape := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disqualified: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    if blk.resultExprId >= 0 {
+        scanExprAutoFree(ctx, m, blk.resultExprId, false, false, mut disqualified, 0);
+    }
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .FieldSet {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .IndexSet or .PtrStore {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .DropCall or .CopyCall {
+                if s.strVal =!= "" { mut disqualified.set(s.strVal, true); }
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .ExprEval or .Return {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .If {
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.thenBlockId >= 0 { scanBlockParamEscape(ctx, m, s.thenBlockId, mut disqualified, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockParamEscape(ctx, m, s.elseBlockId, mut disqualified, depth + 1); }
+            }
+            .Loop or .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.bodyBlockId >= 0 { scanBlockParamEscape(ctx, m, s.bodyBlockId, mut disqualified, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockParamEscape(ctx, m, s.elseBlockId, mut disqualified, depth + 1); }
+                if s.cleanupBlockId >= 0 { scanBlockParamEscape(ctx, m, s.cleanupBlockId, mut disqualified, depth + 1); }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+};
+
+isHeapCompositeType := fn(ctx: WasmEmitter, m: lmir.LmirModule, typeId: Int): Bool {
+    if typeId < 0 or typeId >= m.types.length() { return false; }
+    if typeId < ctx.inlineBytesTypes.length() and ctx.inlineBytesTypes[typeId] { return false; }
+    td := m.types[typeId];
+    if td.byteSize <= 0 { return false; }
+    td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Fallible or td.kind == .Union
+};
+
+isFreshAllocExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return false; }
+    e := m.exprs[exprId];
+    if not isHeapCompositeType(ctx, m, e.typeId) { return false; }
+    if e.kind == .RecordInit or e.kind == .TupleInit { return true; }
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .PtrLoad { return true; }
+    if e.kind == .DirectCall and ctx.fnReturnsFreshPtr.has(e.strVal) { return true; }
+    false
+};
+
+isFreshAllocExprWithLocs := fn(ctx: WasmEmitter, m: lmir.LmirModule, exprId: Int, freshLocs: Map<String, Bool>): Bool {
+    if isFreshAllocExpr(ctx, m, exprId) { return true; }
+    if exprId >= 0 and exprId < m.exprs.length() and m.exprs[exprId].kind == .LocalGet {
+        return freshLocs.getOr(m.exprs[exprId].strVal, false);
+    }
+    false
+};
+
+/* Returns -1 if any return is non-fresh, 0 if no return seen, 1 if all returns are fresh. */
+blockOnlyReturnsFreshPtr := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, freshLocs: mut Map<String, Bool>, depth: Int): Int {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 32 { return -1; }
+    blk := m.blocks[blockId];
+    var res := 0;
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                if s.exprId >= 0 and isFreshAllocExprWithLocs(ctx, m, s.exprId, freshLocs) {
+                    if not freshLocs.has(s.strVal) {
+                        mut freshLocs.set(s.strVal, true);
+                    }
+                } else {
+                    mut freshLocs.set(s.strVal, false);
+                }
+            }
+            .Return {
+                if s.exprId < 0 or not isFreshAllocExprWithLocs(ctx, m, s.exprId, freshLocs) { return -1; }
+                res = 1;
+            }
+            .If {
+                if s.thenBlockId >= 0 {
+                    r1 := blockOnlyReturnsFreshPtr(ctx, m, s.thenBlockId, mut freshLocs, depth + 1);
+                    if r1 < 0 { return -1; }
+                    if r1 > 0 { res = 1; }
+                }
+                if s.elseBlockId >= 0 {
+                    r2 := blockOnlyReturnsFreshPtr(ctx, m, s.elseBlockId, mut freshLocs, depth + 1);
+                    if r2 < 0 { return -1; }
+                    if r2 > 0 { res = 1; }
+                }
+            }
+            .Loop or .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.bodyBlockId >= 0 {
+                    r1 := blockOnlyReturnsFreshPtr(ctx, m, s.bodyBlockId, mut freshLocs, depth + 1);
+                    if r1 < 0 { return -1; }
+                    if r1 > 0 { res = 1; }
+                }
+                if s.elseBlockId >= 0 {
+                    r2 := blockOnlyReturnsFreshPtr(ctx, m, s.elseBlockId, mut freshLocs, depth + 1);
+                    if r2 < 0 { return -1; }
+                    if r2 > 0 { res = 1; }
+                }
+                if s.cleanupBlockId >= 0 {
+                    r3 := blockOnlyReturnsFreshPtr(ctx, m, s.cleanupBlockId, mut freshLocs, depth + 1);
+                    if r3 < 0 { return -1; }
+                    if r3 > 0 { res = 1; }
+                }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+    res
+};
+
+scanExprAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, exprId: Int, allowDirectLocal: Bool, inAddrOf: Bool, disqualified: mut Map<String, Bool>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 64 { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .LocalGet {
+            if not allowDirectLocal or inAddrOf { mut disqualified.set(e.strVal, true); }
+        }
+        .FieldGet {
+            scanExprAutoFree(ctx, m, e.lhsId, not inAddrOf, inAddrOf, mut disqualified, depth + 1);
+        }
+        .Unary or .Cast or .BitCast or .UnionWrap or .FallibleOk or .FallibleErr or .PtrLoad {
+            scanExprAutoFree(ctx, m, e.lhsId, false, false, mut disqualified, depth + 1);
+            if e.rhsId >= 0 { scanExprAutoFree(ctx, m, e.rhsId, false, false, mut disqualified, depth + 1); }
+        }
+        .Binary {
+            scanExprAutoFree(ctx, m, e.lhsId, false, false, mut disqualified, depth + 1);
+            scanExprAutoFree(ctx, m, e.rhsId, false, false, mut disqualified, depth + 1);
+        }
+        .IndexGet {
+            scanExprAutoFree(ctx, m, e.lhsId, false, false, mut disqualified, depth + 1);
+            scanExprAutoFree(ctx, m, e.rhsId, false, false, mut disqualified, depth + 1);
+        }
+        .AddrOf {
+            scanExprAutoFree(ctx, m, e.lhsId, false, true, mut disqualified, depth + 1);
+        }
+        .IntrinsicCall {
+            isAo := e.intrinsicOp == .AddrOf;
+            isPs := e.intrinsicOp == .PtrStore;
+            if e.lhsId >= 0 { scanExprAutoFree(ctx, m, e.lhsId, false, isAo, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                allowArg := isPs and ai == 1;
+                scanExprAutoFree(ctx, m, m.childIds[e.argStart + ai], allowArg, isAo, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        .DirectCall {
+            if e.lhsId >= 0 { scanExprAutoFree(ctx, m, e.lhsId, false, false, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                noEsc := ctx.fnParamNoEscape.has(e.strVal + "#" + ai.toText());
+                scanExprAutoFree(ctx, m, m.childIds[e.argStart + ai], noEsc, false, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.lhsId >= 0 { scanExprAutoFree(ctx, m, e.lhsId, false, false, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                scanExprAutoFree(ctx, m, m.childIds[e.argStart + ai], false, false, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        _ { }
+    };
+};
+
+scanBlockAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disqualified: mut Map<String, Bool>, cwFresh: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    if blk.resultExprId >= 0 {
+        scanExprAutoFree(ctx, m, blk.resultExprId, false, false, mut disqualified, 0);
+    }
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                isDirectFresh := s.exprId >= 0 and isFreshAllocExpr(ctx, m, s.exprId);
+                isCwTransfer := s.exprId >= 0 and m.exprs[s.exprId].kind == .LocalGet and m.exprs[s.exprId].strVal.startsWith("$cw_") and cwFresh.getOr(m.exprs[s.exprId].strVal, false);
+                if isDirectFresh and s.strVal.startsWith("$cw_") {
+                    mut cwFresh.set(s.strVal, true);
+                } else if isCwTransfer {
+                    /* Ownership transferred from single-use $cw_* to s.strVal: mark $cw_* consumed so only s.strVal frees it */
+                    mut cwFresh.set(m.exprs[s.exprId].strVal, false);
+                    mut disqualified.set(m.exprs[s.exprId].strVal, true);
+                } else if not isDirectFresh {
+                    mut disqualified.set(s.strVal, true);
+                }
+                if s.exprId >= 0 {
+                    scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0);
+                }
+            }
+            .FieldSet {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, true, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .IndexSet or .PtrStore {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .DropCall or .CopyCall {
+                if s.strVal =!= "" { mut disqualified.set(s.strVal, true); }
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .ExprEval or .Return {
+                if s.targetId >= 0 { scanExprAutoFree(ctx, m, s.targetId, false, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprAutoFree(ctx, m, s.exprId, false, false, mut disqualified, 0); }
+            }
+            .If {
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.thenBlockId >= 0 { scanBlockAutoFree(ctx, m, s.thenBlockId, mut disqualified, mut cwFresh, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, depth + 1); }
+            }
+            .Loop or .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
+                if s.bodyBlockId >= 0 { scanBlockAutoFree(ctx, m, s.bodyBlockId, mut disqualified, mut cwFresh, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, depth + 1); }
+                if s.cleanupBlockId >= 0 { scanBlockAutoFree(ctx, m, s.cleanupBlockId, mut disqualified, mut cwFresh, depth + 1); }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+};
+
+LivenessAcc := record {
+    curPos: Int;
+    firstPos: Map<String, Int>;
+    lastPos: Map<String, Int>;
+    written: Map<String, Bool>;
+    noPool: Map<String, Bool>;
+};
+
+touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: mut List<String>): Unit {
+    if nm == "" { return; }
+    pos := acc.curPos;
+    if not acc.firstPos.has(nm) {
+        mut acc.firstPos.set(nm, pos);
+    }
+    mut acc.lastPos.set(nm, pos);
+    mut touched.pushBack(nm);
+    if isWrite {
+        mut acc.written.set(nm, true);
+    } else if not acc.written.has(nm) {
+        mut acc.noPool.set(nm, true);
+    }
+};
+
+scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 64 { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .LocalGet {
+            touchLiveLocal(mut acc, e.strVal, false, mut touched);
+        }
+        .FieldGet or .Unary or .Cast or .BitCast or .UnionWrap or .FallibleOk or .FallibleErr or .PtrLoad {
+            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+            if e.rhsId >= 0 { scanExprLive(m, e.rhsId, mut acc, mut touched, depth + 1); }
+        }
+        .Binary or .IndexGet {
+            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+            scanExprLive(m, e.rhsId, mut acc, mut touched, depth + 1);
+        }
+        .AddrOf {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .LocalGet {
+                mut acc.noPool.set(m.exprs[e.lhsId].strVal, true);
+            }
+            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+        }
+        .IntrinsicCall {
+            isAo := e.intrinsicOp == .AddrOf;
+            if e.lhsId >= 0 {
+                if isAo and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .LocalGet {
+                    mut acc.noPool.set(m.exprs[e.lhsId].strVal, true);
+                }
+                scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+            }
+            var ai := 0;
+            loop ai < e.argCount {
+                aId := m.childIds[e.argStart + ai];
+                if isAo and aId >= 0 and aId < m.exprs.length() and m.exprs[aId].kind == .LocalGet {
+                    mut acc.noPool.set(m.exprs[aId].strVal, true);
+                }
+                scanExprLive(m, aId, mut acc, mut touched, depth + 1);
+                ai += 1;
+            }
+        }
+        .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.lhsId >= 0 { scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                scanExprLive(m, m.childIds[e.argStart + ai], mut acc, mut touched, depth + 1);
+                ai += 1;
+            }
+        }
+        _ { }
+    };
+};
+
+scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        acc.curPos += 1;
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                if s.exprId >= 0 {
+                    scanExprLive(m, s.exprId, mut acc, mut touched, 0);
+                } else {
+                    mut acc.noPool.set(s.strVal, true);
+                }
+                touchLiveLocal(mut acc, s.strVal, true, mut touched);
+            }
+            .FieldSet {
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+            }
+            .IndexSet or .PtrStore {
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+            }
+            .DropCall or .CopyCall {
+                if s.strVal =!= "" { touchLiveLocal(mut acc, s.strVal, false, mut touched); }
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+            }
+            .ExprEval or .Return {
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+            }
+            .If {
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
+                if s.thenBlockId >= 0 { scanBlockLive(m, s.thenBlockId, mut acc, mut touched, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockLive(m, s.elseBlockId, mut acc, mut touched, depth + 1); }
+            }
+            .Loop {
+                loopStart := acc.curPos;
+                mut loopTouched: List<String> = [];
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut loopTouched, 0); }
+                if s.bodyBlockId >= 0 { scanBlockLive(m, s.bodyBlockId, mut acc, mut loopTouched, depth + 1); }
+                loopEnd := acc.curPos;
+                loop loopTouched as lnm {
+                    if acc.firstPos.has(lnm) and acc.firstPos[lnm] > loopStart {
+                        mut acc.firstPos.set(lnm, loopStart);
+                    }
+                    if acc.lastPos.has(lnm) and acc.lastPos[lnm] < loopEnd {
+                        mut acc.lastPos.set(lnm, loopEnd);
+                    }
+                    mut touched.pushBack(lnm);
+                }
+            }
+            .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
+                if s.bodyBlockId >= 0 { scanBlockLive(m, s.bodyBlockId, mut acc, mut touched, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockLive(m, s.elseBlockId, mut acc, mut touched, depth + 1); }
+                if s.cleanupBlockId >= 0 { scanBlockLive(m, s.cleanupBlockId, mut acc, mut touched, depth + 1); }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+};
+
+collectAutoFreeNames := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Map<String, Bool> {
+    mut af: Map<String, Bool> = [];
+    if f.bodyBlockId < 0 or not ctx.fnWasmIdByName.has(FN_FREE) { return af; }
+    mut disqualified: Map<String, Bool> = [];
+    mut cwFresh: Map<String, Bool> = [];
+    scanBlockAutoFree(ctx, m, f.bodyBlockId, mut disqualified, mut cwFresh, 0);
+    var li := f.paramCount;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        if not disqualified.has(loc.name) and isHeapCompositeType(ctx, m, loc.typeId) {
+            td := m.types[loc.typeId];
+            vts := valTypesForLmirType(m, loc.typeId);
+            if not td.hasDrop and not td.hasCopy and not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and vts.length() == 1 and vts[0] == .I32 {
+                mut af.set(loc.name, true);
+            }
+        }
+        li += 1;
+    }
+    af
+};
+
+scanExprSafeDrop := fn(m: lmir.LmirModule, exprId: Int, disqualDirect: Bool, disqualified: mut Map<String, Bool>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 64 { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .LocalGet {
+            if disqualDirect { mut disqualified.set(e.strVal, true); }
+        }
+        .AddrOf {
+            scanExprSafeDrop(m, e.lhsId, true, mut disqualified, depth + 1);
+        }
+        .FieldGet {
+            scanExprSafeDrop(m, e.lhsId, false, mut disqualified, depth + 1);
+        }
+        .Unary or .Cast or .BitCast or .PtrLoad {
+            scanExprSafeDrop(m, e.lhsId, false, mut disqualified, depth + 1);
+            if e.rhsId >= 0 { scanExprSafeDrop(m, e.rhsId, false, mut disqualified, depth + 1); }
+        }
+        .UnionWrap or .FallibleOk or .FallibleErr {
+            scanExprSafeDrop(m, e.lhsId, true, mut disqualified, depth + 1);
+            if e.rhsId >= 0 { scanExprSafeDrop(m, e.rhsId, true, mut disqualified, depth + 1); }
+        }
+        .Binary or .IndexGet {
+            scanExprSafeDrop(m, e.lhsId, false, mut disqualified, depth + 1);
+            scanExprSafeDrop(m, e.rhsId, false, mut disqualified, depth + 1);
+        }
+        .IntrinsicCall {
+            isAo := e.intrinsicOp == .AddrOf;
+            if e.lhsId >= 0 { scanExprSafeDrop(m, e.lhsId, isAo, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                scanExprSafeDrop(m, m.childIds[e.argStart + ai], isAo, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        .DirectCall or .IndirectCall or .DynCall {
+            if e.lhsId >= 0 { scanExprSafeDrop(m, e.lhsId, false, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                scanExprSafeDrop(m, m.childIds[e.argStart + ai], false, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.lhsId >= 0 { scanExprSafeDrop(m, e.lhsId, true, mut disqualified, depth + 1); }
+            var ai := 0;
+            loop ai < e.argCount {
+                scanExprSafeDrop(m, m.childIds[e.argStart + ai], true, mut disqualified, depth + 1);
+                ai += 1;
+            }
+        }
+        _ { }
+    };
+};
+
+scanBlockSafeDrop := fn(m: lmir.LmirModule, blockId: Int, disqualified: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    if blk.resultExprId >= 0 {
+        scanExprSafeDrop(m, blk.resultExprId, true, mut disqualified, 0);
+    }
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                if s.exprId >= 0 {
+                    se := m.exprs[s.exprId];
+                    if (se.kind == .LocalGet and not se.strVal.startsWith("$cw_")) or se.kind == .GlobalGet or se.kind == .FieldGet {
+                        var copied := false;
+                        if se.typeId >= 0 and se.typeId < m.types.length() {
+                            td := m.types[se.typeId];
+                            copied = td.kind == .Record and td.byteSize > 0 and not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and (td.isOverlap or td.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
+                        }
+                        if not copied {
+                            mut disqualified.set(s.strVal, true);
+                        }
+                    }
+                    scanExprSafeDrop(m, s.exprId, true, mut disqualified, 0);
+                }
+            }
+            .FieldSet {
+                if s.targetId >= 0 { scanExprSafeDrop(m, s.targetId, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprSafeDrop(m, s.exprId, true, mut disqualified, 0); }
+            }
+            .IndexSet or .PtrStore {
+                if s.targetId >= 0 { scanExprSafeDrop(m, s.targetId, false, mut disqualified, 0); }
+                if s.condId >= 0 { scanExprSafeDrop(m, s.condId, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprSafeDrop(m, s.exprId, true, mut disqualified, 0); }
+            }
+            .ExprEval or .DeferCleanup or .DropCall or .CopyCall or .Return {
+                if s.targetId >= 0 { scanExprSafeDrop(m, s.targetId, false, mut disqualified, 0); }
+                if s.exprId >= 0 { scanExprSafeDrop(m, s.exprId, false, mut disqualified, 0); }
+            }
+            .If {
+                if s.condId >= 0 { scanExprSafeDrop(m, s.condId, false, mut disqualified, 0); }
+                if s.thenBlockId >= 0 { scanBlockSafeDrop(m, s.thenBlockId, mut disqualified, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockSafeDrop(m, s.elseBlockId, mut disqualified, depth + 1); }
+            }
+            .Loop or .Block or .RecoverBlock or .UnwindCheck or .PanicTrap {
+                if s.condId >= 0 { scanExprSafeDrop(m, s.condId, false, mut disqualified, 0); }
+                if s.bodyBlockId >= 0 { scanBlockSafeDrop(m, s.bodyBlockId, mut disqualified, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockSafeDrop(m, s.elseBlockId, mut disqualified, depth + 1); }
+                if s.cleanupBlockId >= 0 { scanBlockSafeDrop(m, s.cleanupBlockId, mut disqualified, depth + 1); }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+};
+
+collectSafeDropFreeNames := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Map<String, Bool> {
+    mut res: Map<String, Bool> = [];
+    if f.bodyBlockId < 0 or not ctx.fnWasmIdByName.has(FN_FREE) { return res; }
+    mut disqualified: Map<String, Bool> = [];
+    scanBlockSafeDrop(m, f.bodyBlockId, mut disqualified, 0);
+    var li := f.paramCount;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        if not disqualified.has(loc.name) and isHeapCompositeType(ctx, m, loc.typeId) {
+            td := m.types[loc.typeId];
+            vts := valTypesForLmirType(m, loc.typeId);
+            if not td.name.startsWith("$CoroFrame_") and not td.name.startsWith("$Dyn_") and not td.name.startsWith("$Closure_") and not td.name.startsWith("Slice$") and vts.length() == 1 and vts[0] == .I32 {
+                mut res.set(loc.name, true);
+            }
+        }
+        li += 1;
+    }
+    res
+};
+
+emitFreeAutoLocals := fn(ctx: WasmEmitter, st: WasmEmitFnState, code: mut List<Int>): Unit {
+    if st.autoFreeLocalIds.length() == 0 or not ctx.fnWasmIdByName.has(FN_FREE) { return; }
+    freeFnId := ctx.fnWasmIdByName[FN_FREE];
+    loop st.autoFreeLocalIds as lid {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, lid);
+        emitOp(mut code, .Call); pushU32Leb(mut code, freeFnId);
+    }
 };
 
 /* =========================================================================
@@ -1252,11 +1852,19 @@ BuiltFnLocals := record {
     declLocalTypes: List<WasmValType>;
 };
 
-buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
+PoolSlotEntry := record {
+    wasmId: WasmLocalId;
+    poolKey: Int;
+    endPos: Int;
+};
+
+buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
     emptySlots: List<WasmLocalSlot> = [];
     emptyIdx: Map<String, Int> = [];
     emptyLoops: List<WasmLoopFrame> = [];
     emptyRecDepths: List<Int> = [];
+    afNames := collectAutoFreeNames(ctx, m, f);
+    sdNames := collectSafeDropFreeNames(ctx, m, f);
     mut state := WasmEmitFnState {
         slots = emptySlots,
         slotIdxByName = emptyIdx,
@@ -1267,13 +1875,17 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
         recoverCtrlDepths = emptyRecDepths,
         isMainFn = f.name == "$main" or f.name == "main",
         hasPanic = false,
-        errorMsg = ""
+        errorMsg = "",
+        autoFreeLocals = afNames,
+        safeDropFreeLocals = sdNames
     };
     mut declTypes: List<WasmValType> = [];
     var wasmLocalId: WasmLocalId = 0;
-    var i := 0;
-    loop i < f.localCount {
-        loc := m.locals[f.localStart + i];
+
+    /* Parameters always get fixed sequential Wasm local indices 0..paramWasmCount-1 */
+    var pi := 0;
+    loop pi < f.paramCount {
+        loc := m.locals[f.localStart + pi];
         vts := valTypesForLmirType(m, loc.typeId);
         sc := vts.length();
         wt1 := if sc >= 1 { vts[0] } else { WasmValType.I32 };
@@ -1284,12 +1896,115 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
             slotCount = sc, valType1 = wt1, valType2 = wt2
         });
         mut state.slotIdxByName.set(loc.name, sIdx);
-        if i >= f.paramCount {
+        wasmLocalId += sc;
+        pi += 1;
+    }
+
+    doPool := f.bodyBlockId >= 0 and (f.localCount - f.paramCount) > 32;
+    mut liveAcc := LivenessAcc {
+        curPos = 0,
+        firstPos = [],
+        lastPos = [],
+        written = [],
+        noPool = []
+    };
+    if doPool {
+        mut topTouched: List<String> = [];
+        scanBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, 0);
+    }
+
+    /* Order non-parameter locals by firstPos for linear-scan slot reuse (flat head/next bucket sort) */
+    mut order: List<Int> = [];
+    nNonParam := f.localCount - f.paramCount;
+    if doPool and liveAcc.curPos > 0 and nNonParam > 0 {
+        maxP := liveAcc.curPos + 1;
+        mut head: List<Int> = [];
+        var bi := 0;
+        loop bi <= maxP {
+            mut head.pushBack(-1);
+            bi += 1;
+        }
+        mut next: List<Int> = [];
+        var ni := 0;
+        loop ni < nNonParam {
+            mut next.pushBack(-1);
+            ni += 1;
+        }
+        var li0 := f.localCount - 1;
+        loop li0 >= f.paramCount {
+            lnm0 := m.locals[f.localStart + li0].name;
+            fp0 := liveAcc.firstPos.getOr(lnm0, maxP);
+            bIdx := if fp0 >= 0 and fp0 <= maxP { fp0 } else { maxP };
+            slot0 := li0 - f.paramCount;
+            mut next.setAt(slot0, head[bIdx]);
+            mut head.setAt(bIdx, slot0);
+            li0 -= 1;
+        }
+        var bi2 := 0;
+        loop bi2 <= maxP {
+            var cur := head[bi2];
+            loop cur >= 0 {
+                mut order.pushBack(f.paramCount + cur);
+                cur = next[cur];
+            }
+            bi2 += 1;
+        }
+    } else {
+        var li0 := f.paramCount;
+        loop li0 < f.localCount {
+            mut order.pushBack(li0);
+            li0 += 1;
+        }
+    }
+
+    mut poolSlots: List<PoolSlotEntry> = [];
+    mut seenAfIds: Map<Int, Bool> = [];
+    loop order as i {
+        loc := m.locals[f.localStart + i];
+        vts := valTypesForLmirType(m, loc.typeId);
+        sc := vts.length();
+        wt1 := if sc >= 1 { vts[0] } else { WasmValType.I32 };
+        wt2 := if sc >= 2 { vts[1] } else { WasmValType.Void };
+        isAf := afNames.has(loc.name);
+        canPool := doPool and (sc == 1 or (sc == 2 and wt1 == wt2)) and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
+        var assignedId: WasmLocalId = -1;
+        if canPool {
+            fP := liveAcc.firstPos[loc.name];
+            lP := liveAcc.lastPos[loc.name];
+            pKey := if sc == 2 { 1000 + wt1.byte() } else { wt1.byte() * 2 + (if isAf { 1 } else { 0 }) };
+            var psi := 0;
+            loop psi < poolSlots.length() {
+                ps := poolSlots[psi];
+                if ps.poolKey == pKey and ps.endPos < fP {
+                    assignedId = ps.wasmId;
+                    mut poolSlots.setAt(psi, PoolSlotEntry { wasmId = ps.wasmId, poolKey = pKey, endPos = lP });
+                    break;
+                }
+                psi += 1;
+            }
+            if assignedId < 0 {
+                assignedId = wasmLocalId;
+                if sc >= 1 { mut declTypes.pushBack(wt1); }
+                if sc >= 2 { mut declTypes.pushBack(wt2); }
+                wasmLocalId += sc;
+                mut poolSlots.pushBack(PoolSlotEntry { wasmId = assignedId, poolKey = pKey, endPos = lP });
+            }
+        } else {
+            assignedId = wasmLocalId;
             if sc >= 1 { mut declTypes.pushBack(wt1); }
             if sc >= 2 { mut declTypes.pushBack(wt2); }
+            wasmLocalId += sc;
         }
-        wasmLocalId += sc;
-        i += 1;
+        sIdx := state.slots.length();
+        mut state.slots.pushBack(WasmLocalSlot {
+            name = loc.name, lmirTypeId = loc.typeId, baseLocalId = assignedId,
+            slotCount = sc, valType1 = wt1, valType2 = wt2
+        });
+        mut state.slotIdxByName.set(loc.name, sIdx);
+        if isAf and not seenAfIds.has(assignedId) {
+            mut seenAfIds.set(assignedId, true);
+            mut state.autoFreeLocalIds.pushBack(assignedId);
+        }
     }
     BuiltFnLocals { state = state, declLocalTypes = declTypes }
 };
@@ -1880,6 +2595,10 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                             emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc.baseLocalId);
                             emitI32Const(mut code, m.types[valTy].byteSize);
                             emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0);
+                            if isFreshAllocExpr(ctx, m, a1) and ctx.fnWasmIdByName.has(FN_FREE) {
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc.baseLocalId);
+                                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_FREE]);
+                            }
                             return;
                         }
                         emitStoreAtOffsetSized(m, mut code, vts[0], valTy, 0);
@@ -3099,6 +3818,8 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     fi += 1;
                 }
             }
+            isFreshLhs := isFreshAllocExpr(ctx, m, e.lhsId);
+            canFreeLhs := isFreshLhs and st.slotIdxByName.has("$__ptr_tmp") and ctx.fnWasmIdByName.has(FN_FREE);
             if isStr {
                 /* Load 2-word field (2x i64 for SSO String, 2x i32 for Slice/Dyn) */
                 pairWt := if pairIsI64 { WasmValType.I64 } else { WasmValType.I32 };
@@ -3111,6 +3832,10 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     emitOp(mut code, .LocalGet);
                     pushU32Leb(mut code, tmpSlot.baseLocalId);
                     emitLoadAtOffset(mut code, pairWt, offset + pairStep);
+                    if canFreeLhs {
+                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
+                        emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_FREE]);
+                    }
                 } else {
                     emitLoadAtOffset(mut code, pairWt, offset);
                     emitWasmZeroVal(mut code, pairWt);
@@ -3122,9 +3847,20 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     emitOp(mut code, .I32Add);
                 }
             } else {
-                emitLoadAtOffsetSized(m, mut code, fldWt, fldTyId, offset);
-                if eVts.length() == 1 and fldWt =!= eVts[0] {
-                    emitWasmCoerceValType(mut code, fldWt, eVts[0]);
+                if canFreeLhs {
+                    tmpSlotS := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                    emitOp(mut code, .LocalTee); pushU32Leb(mut code, tmpSlotS.baseLocalId);
+                    emitLoadAtOffsetSized(m, mut code, fldWt, fldTyId, offset);
+                    if eVts.length() == 1 and fldWt =!= eVts[0] {
+                        emitWasmCoerceValType(mut code, fldWt, eVts[0]);
+                    }
+                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlotS.baseLocalId);
+                    emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_FREE]);
+                } else {
+                    emitLoadAtOffsetSized(m, mut code, fldWt, fldTyId, offset);
+                    if eVts.length() == 1 and fldWt =!= eVts[0] {
+                        emitWasmCoerceValType(mut code, fldWt, eVts[0]);
+                    }
                 }
             }
             return;
@@ -3175,7 +3911,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     srcExprL := m.exprs[s.exprId];
                     if srcExprL.typeId >= 0 and srcExprL.typeId < m.types.length() and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
                         srcTdL := m.types[srcExprL.typeId];
-                        isCopySrc := srcExprL.kind == .LocalGet or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy"));
+                        isCopySrc := (srcExprL.kind == .LocalGet and not srcExprL.strVal.startsWith("$cw_")) or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy") and not ctx.fnReturnsFreshPtr.has(srcExprL.strVal));
                         needRecValCopy := isCopySrc and srcTdL.kind == .Record and srcTdL.byteSize > 0 and not srcTdL.name.startsWith("$CoroFrame_") and not srcTdL.name.startsWith("$Dyn_") and not srcTdL.name.startsWith("$Closure_") and not srcTdL.name.startsWith("Slice$") and (srcTdL.isOverlap or srcTdL.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         if needRecValCopy {
                             /* Value-copy record struct bytes so mutations on the copy never alias the source */
@@ -3214,6 +3950,10 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                             } else if srcVts.length() == 0 and locSlot.slotCount > 0 {
                                 emitWasmZeroVal(mut code, locSlot.valType1);
                                 if locSlot.slotCount == 2 { emitWasmZeroVal(mut code, locSlot.valType2); }
+                            }
+                            if st.autoFreeLocals.has(s.strVal) and ctx.fnWasmIdByName.has(FN_FREE) {
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, locSlot.baseLocalId);
+                                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_FREE]);
                             }
                             emitLocalSet(mut code, locSlot);
                         }
@@ -3321,6 +4061,21 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     vts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
                     var di := 0;
                     loop di < vts.length() { emitOp(mut code, .Drop); di += 1; } /* 0x1A drop */
+                    if s.kind == .DropCall and ctx.fnWasmIdByName.has(FN_FREE) {
+                        de := m.exprs[s.exprId];
+                        if de.kind == .DirectCall and (de.strVal.endsWith("$Drop.drop") or de.strVal.startsWith("$drop_")) and de.argCount >= 1 {
+                            a0 := m.exprs[m.childIds[de.argStart]];
+                            if a0.kind == .LocalGet and st.slotIdxByName.has(a0.strVal) and (a0.strVal.startsWith("$tdrop_") or a0.strVal.startsWith("$al_") or a0.strVal.startsWith("$asgn_") or a0.strVal.startsWith("$lcol_") or st.safeDropFreeLocals.has(a0.strVal)) {
+                                dSl := st.slots[st.slotIdxByName[a0.strVal]];
+                                if dSl.slotCount == 1 and dSl.valType1 == .I32 {
+                                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, dSl.baseLocalId);
+                                    emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_FREE]);
+                                    emitI32Const(mut code, 0);
+                                    emitOp(mut code, .LocalSet); pushU32Leb(mut code, dSl.baseLocalId);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .Block {
@@ -3435,9 +4190,9 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 }
             }
             .Return {
+                rVts := valTypesForLmirType(m, st.curFnRetTypeId);
                 if s.exprId >= 0 {
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
-                    rVts := valTypesForLmirType(m, st.curFnRetTypeId);
                     sVts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
                     if rVts.length() == 1 and sVts.length() == 1 and sVts[0] =!= rVts[0] {
                         emitWasmCoerceValType(mut code, sVts[0], rVts[0]);
@@ -3445,8 +4200,25 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                         var di := 0;
                         loop di < sVts.length() { emitOp(mut code, .Drop); di += 1; }
                     }
+                } else {
+                    loop rVts as rtZ { emitWasmZeroVal(mut code, rtZ); }
                 }
-                emitOp(mut code, .Return); /* 0x0F return */
+                if st.hasAutoFreeEpilogue {
+                    if rVts.length() == 2 {
+                        if rVts[0] == .I64 {
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseLocalId);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId);
+                        } else {
+                            p2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2 + 1);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2);
+                        }
+                    }
+                    emitOp(mut code, .Br);
+                    pushU32Leb(mut code, if st.ctrlDepth > 0 { st.ctrlDepth - 1 } else { 0 });
+                } else {
+                    emitOp(mut code, .Return); /* 0x0F return */
+                }
             }
             .UnwindCheck {
                 emitOp(mut code, .GlobalGet); /* global.get $lt_panicking */
@@ -3472,10 +4244,27 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     emitOp(mut code, .Unreachable);
                 } else {
                     rTys := valTypesForLmirType(m, st.curFnRetTypeId);
-                    loop rTys as rt {
-                        emitWasmZeroVal(mut code, rt);
+                    if st.hasAutoFreeEpilogue {
+                        if rTys.length() == 1 {
+                            emitWasmZeroVal(mut code, rTys[0]);
+                        } else if rTys.length() == 2 {
+                            if rTys[0] == .I64 {
+                                emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId);
+                                emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseLocalId);
+                            } else {
+                                p2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+                                emitI32Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2);
+                                emitI32Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2 + 1);
+                            }
+                        }
+                        emitOp(mut code, .Br);
+                        pushU32Leb(mut code, if st.ctrlDepth > 0 { st.ctrlDepth - 1 } else { 0 });
+                    } else {
+                        loop rTys as rt {
+                            emitWasmZeroVal(mut code, rt);
+                        }
+                        emitOp(mut code, .Return); /* return immediately */
                     }
-                    emitOp(mut code, .Return); /* return immediately */
                 }
                 st.ctrlDepth -= 1;
                 emitOp(mut code, .End);
@@ -3496,10 +4285,27 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     emitOp(mut code, .Unreachable);
                 } else {
                     rTys := valTypesForLmirType(m, st.curFnRetTypeId);
-                    loop rTys as rt {
-                        emitWasmZeroVal(mut code, rt);
+                    if st.hasAutoFreeEpilogue {
+                        if rTys.length() == 1 {
+                            emitWasmZeroVal(mut code, rTys[0]);
+                        } else if rTys.length() == 2 {
+                            if rTys[0] == .I64 {
+                                emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId);
+                                emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseLocalId);
+                            } else {
+                                p2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+                                emitI32Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2);
+                                emitI32Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2 + 1);
+                            }
+                        }
+                        emitOp(mut code, .Br);
+                        pushU32Leb(mut code, if st.ctrlDepth > 0 { st.ctrlDepth - 1 } else { 0 });
+                    } else {
+                        loop rTys as rt {
+                            emitWasmZeroVal(mut code, rt);
+                        }
+                        emitOp(mut code, .Return);
                     }
-                    emitOp(mut code, .Return);
                 }
             }
             .RecoverBlock {
@@ -3609,7 +4415,7 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 42 { return wasmRt.encodeWasiArgCount(ctx.wasiArgsSizesGetFn); }
     if def.kindTag == 43 { return wasmRt.encodeWasiArgAt(ctx.wasiArgsSizesGetFn, ctx.wasiArgsGetFn, ctx.rtIds); }
     f := m.fns[def.lmirFnId];
-    built := buildFnLocals(m, f);
+    built := buildFnLocals(ctx, m, f);
     var mut st := built.state;
     mut declLocs := built.declLocalTypes;
 
@@ -3682,26 +4488,59 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     });
     mut declLocs.pushBack(WasmValType.V128);
 
+    rTys := valTypesForLmirType(m, f.retTypeId);
+    useEpilogue := st.autoFreeLocalIds.length() > 0 and f.name =!= "$main" and rTys.length() <= 2;
+    st.hasAutoFreeEpilogue = useEpilogue;
     mut insns: List<Int> = [];
+    if useEpilogue {
+        emitOp(mut insns, .Block);
+        if rTys.length() == 1 {
+            mut insns.pushBack(rTys[0].byte());
+        } else {
+            mut insns.pushBack(WasmValType.Void.byte());
+        }
+        st.ctrlDepth += 1;
+    }
     if f.bodyBlockId >= 0 {
         emitBlockStmts(ctx, m, mut st, mut insns, f.bodyBlockId);
     }
     if st.errorMsg =!= "" {
         mut errs.pushBack(st.errorMsg);
     }
-    /* If top-level entrypoint ($main / _start) exited with an uncaught panic, trap so WASM exits non-zero. */
-    if f.name == "$main" {
-        emitOp(mut insns, .GlobalGet); pushU32Leb(mut insns, WasmGlobalId.Panicking.index());
-        emitOp(mut insns, .If); mut insns.pushBack(WasmValType.Void.byte());
-        emitOp(mut insns, .Unreachable);
+    if useEpilogue {
+        if rTys.length() == 1 {
+            emitWasmZeroVal(mut insns, rTys[0]);
+        }
+        st.ctrlDepth -= 1;
         emitOp(mut insns, .End);
-    }
-    /* Ensure stack balance if non-void function reaches implicit end after unreachable branches */
-    rTys := valTypesForLmirType(m, f.retTypeId);
-    hasExplicitEndRet := if insns.length() > 0 { insns[insns.length() - 1] == 15 } else { false };
-    if rTys.length() > 0 and not hasExplicitEndRet {
-        loop rTys as rt {
-            emitWasmZeroVal(mut insns, rt);
+        emitFreeAutoLocals(ctx, st, mut insns);
+        if rTys.length() == 2 {
+            if rTys[0] == .I64 {
+                emitOp(mut insns, .LocalGet); pushU32Leb(mut insns, st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId);
+                emitOp(mut insns, .LocalGet); pushU32Leb(mut insns, st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseLocalId);
+            } else {
+                p2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+                emitOp(mut insns, .LocalGet); pushU32Leb(mut insns, p2);
+                emitOp(mut insns, .LocalGet); pushU32Leb(mut insns, p2 + 1);
+            }
+        }
+    } else {
+        /* If top-level entrypoint ($main / _start) exited with an uncaught panic, trap so WASM exits non-zero. */
+        if f.name == "$main" {
+            emitOp(mut insns, .GlobalGet); pushU32Leb(mut insns, WasmGlobalId.Panicking.index());
+            emitOp(mut insns, .If); mut insns.pushBack(WasmValType.Void.byte());
+            emitOp(mut insns, .Unreachable);
+            emitOp(mut insns, .End);
+        }
+        /* Ensure stack balance if non-void function reaches implicit end after unreachable branches */
+        hasExplicitEndRet := if insns.length() > 0 { insns[insns.length() - 1] == 15 } else { false };
+        if not hasExplicitEndRet {
+            emitFreeAutoLocals(ctx, st, mut insns);
+        }
+        if rTys.length() > 0 and not hasExplicitEndRet {
+            loop rTys as rt {
+                emitWasmZeroVal(mut insns, rt);
+            }
         }
     }
     emitOp(mut insns, .End); /* 0x0B end */

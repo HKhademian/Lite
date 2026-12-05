@@ -3511,9 +3511,8 @@ pub findFieldTypeAndIdx := fn(mod: lmir.LmirModule, recTyId: Int, fldName: Strin
     td := mod.types[recTyId];
     var i := 0;
     loop i < td.fieldCount {
-        f := mod.fields[td.fieldStart + i];
-        if f.name == fldName {
-            return (found = true, idx = i, typeId = f.typeId);
+        if mod.fields[td.fieldStart + i].name == fldName {
+            return (found = true, idx = i, typeId = mod.fields[td.fieldStart + i].typeId);
         }
         i = i + 1;
     }
@@ -3994,8 +3993,8 @@ pub findEnumCaseByDotName := fn(mod: lmir.LmirModule, expectedEnumName: String, 
     }
     var ti := 0;
     loop ti < mod.types.length() {
-        td := mod.types[ti];
-        if td.kind == .Enum {
+        if mod.types[ti].kind == .Enum {
+            td := mod.types[ti];
             var ci := 0;
             loop ci < td.fieldCount {
                 if mod.fields[td.fieldStart + ci].name == caseName {
@@ -4892,8 +4891,9 @@ pub mkHostCall := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: Stri
 pub findLowerLocal := fn(ctx: LowerCtx, name: String): (found: Bool, idx: Int, local: LowerLocal) {
     var i := ctx.curFnLocals.length() - 1;
     loop i >= 0 {
-        l := ctx.curFnLocals[i];
-        if l.name == name { return (found = true, idx = i, local = l); }
+        if ctx.curFnLocals[i].name == name {
+            return (found = true, idx = i, local = ctx.curFnLocals[i]);
+        }
         i = i - 1;
     }
     empty := LowerLocal { name = "", typeId = 6, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 };
