@@ -3253,6 +3253,13 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             }
         }
     }
+    if calleeName.endsWith(".set") and argIds.length() == 2 {
+        propBaseCall := calleeName.slice(0, calleeName.length() - 4);
+        if ctx.propSetStartByBase.has(propBaseCall) {
+            ovCall := lowerTypes.resolvePropSetOverload(mod, ctx, propBaseCall, mod.exprs[argIds[1]].typeId);
+            if ovCall.found { calleeName = ovCall.fnName; }
+        }
+    }
     if ctx.fnParamTypeStartByName.has(calleeName) {
         ptStart := ctx.fnParamTypeStartByName[calleeName];
         ptCnt := ctx.fnParamTypeCountByName[calleeName];

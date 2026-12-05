@@ -116,8 +116,13 @@ pub PropertyInfo := record {
     pub propTypeId: CheckTypeId;
     pub hasGet: Bool;
     pub hasSet: Bool;
+    pub hasModify: Bool;
     pub getFnTyId: CheckTypeId;
     pub setFnTyId: CheckTypeId;
+    pub setValTyStart: Int;
+    pub setValTyCount: Int;
+    pub setFnTyStart: Int;
+    pub setFnTyCount: Int;
 };
 
 /** Comptime argument bound to a parameterized `module<...>` instantiation. */
@@ -3741,12 +3746,13 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
                             opiP += 1;
                         }
                         instPropTy := if pfP.typeId >= 0 { resolveAstTypeIn(mut sess, tmmP, tm.declMod, pfP.typeId, typeId, []) } else { TY_UNKNOWN };
+                        instSetValTys := resolvePropertySetValTys(mut sess, tmmP, tm.declMod, pfP, typeId, memName, instPropTy, []);
                         var rpiP := svPN.length() - 1;
                         loop rpiP >= 0 {
                             mut sess.localAliasTypes.set(svPN[rpiP], if svPH[rpiP] { svPV[rpiP] } else { -1 });
                             rpiP -= 1;
                         }
-                        _regInst := registerPropertyOnType(mut sess, typeId, memName, instPropTy, pfP.hasGet, pfP.hasSet, pfP.getExprId, pfP.setExprId);
+                        _regInst := registerPropertyOnType(mut sess, typeId, memName, instPropTy, pfP.hasGet, pfP.hasSet, pfP.hasModify, instSetValTys);
                     }
                 }
                 if hasPropInfo(sess, pKey) {
@@ -5051,7 +5057,9 @@ loc: (line: Int, column: Int)
             mut fPubs.pushBack(fld.isPub);
             mut fProps.pushBack(fld.isProperty);
             if fld.isProperty {
-                _regGP := registerPropertyOnType(mut sess, recTyId, fld.name, ftRes, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
+                gSetValTys := resolvePropertySetValTys(mut sess, dm, declMod, fld, recTyId, fld.name, ftRes, []);
+                if sess.hasError { break; }
+                _regGP := registerPropertyOnType(mut sess, recTyId, fld.name, ftRes, fld.hasGet, fld.hasSet, fld.hasModify, gSetValTys);
             }
             fi += 1;
         }
@@ -5547,19 +5555,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             if fld.isProperty {
                 propTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 mut fTys.pushBack(propTy);
-                _regRP := registerPropertyOnType(mut sess, recTyId, fld.name, propTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
-                if fld.getExprId >= 0 {
-                    mut sess.pendingBodies.pushBack(PendingBody {
-                        modPath = modPath, declId = declId, ownerType = fullDeclName,
-                        exprId = fld.getExprId, selfTyId = recTyId, isPropSet = false, propTyId = propTy
-                    });
-                }
-                if fld.setExprId >= 0 {
-                    mut sess.pendingBodies.pushBack(PendingBody {
-                        modPath = modPath, declId = declId, ownerType = fullDeclName,
-                        exprId = fld.setExprId, selfTyId = recTyId, isPropSet = true, propTyId = propTy
-                    });
-                }
+                rSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, recTyId, fld.name, propTy, tParams);
+                if sess.hasError { return TY_ERROR; }
+                _regRP := registerPropertyOnType(mut sess, recTyId, fld.name, propTy, fld.hasGet, fld.hasSet, fld.hasModify, rSetValTys);
+                queuePropertyPendingBodies(mut sess, modPath, declId, fullDeclName, m, fld, recTyId, propTy, rSetValTys);
             } else if not recIsOv and typeBreaksValueCycle(m, fld.typeId) {
                 /* Container indirection breaks inline value-record layout cycles */
                 mut fTys.pushBack(TY_ANY);
@@ -5669,19 +5668,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             mTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ifaceTyId, tParams);
             mut mTys.pushBack(mTy);
             if fld.isProperty {
-                _regIP := registerPropertyOnType(mut sess, ifaceTyId, fld.name, mTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
-                if fld.getExprId >= 0 {
-                    mut sess.pendingBodies.pushBack(PendingBody {
-                        modPath = modPath, declId = declId, ownerType = fullDeclName,
-                        exprId = fld.getExprId, selfTyId = ifaceTyId, isPropSet = false, propTyId = mTy
-                    });
-                }
-                if fld.setExprId >= 0 {
-                    mut sess.pendingBodies.pushBack(PendingBody {
-                        modPath = modPath, declId = declId, ownerType = fullDeclName,
-                        exprId = fld.setExprId, selfTyId = ifaceTyId, isPropSet = true, propTyId = mTy
-                    });
-                }
+                iSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, ifaceTyId, fld.name, mTy, tParams);
+                if sess.hasError { return TY_ERROR; }
+                _regIP := registerPropertyOnType(mut sess, ifaceTyId, fld.name, mTy, fld.hasGet, fld.hasSet, fld.hasModify, iSetValTys);
+                queuePropertyPendingBodies(mut sess, modPath, declId, fullDeclName, m, fld, ifaceTyId, mTy, iSetValTys);
             }
             fi = fi + 1;
         }
@@ -5853,20 +5843,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         appendOwnerTypeParams(m, d, mut ptParams);
         fld := m.fields[d.fieldStart];
         propTy := if fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ownerTy, ptParams) } else { TY_UNKNOWN };
-        reg := registerPropertyOnType(mut sess, ownerTy, d.name, propTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
+        pSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, ownerTy, d.name, propTy, ptParams);
+        if sess.hasError { return TY_ERROR; }
+        reg := registerPropertyOnType(mut sess, ownerTy, d.name, propTy, fld.hasGet, fld.hasSet, fld.hasModify, pSetValTys);
         resultTy = reg.propDescTy;
-        if fld.getExprId >= 0 {
-            mut sess.pendingBodies.pushBack(PendingBody {
-                modPath = modPath, declId = declId, ownerType = d.ownerType,
-                exprId = fld.getExprId, selfTyId = ownerTy, isPropSet = false, propTyId = propTy
-            });
-        }
-        if fld.setExprId >= 0 {
-            mut sess.pendingBodies.pushBack(PendingBody {
-                modPath = modPath, declId = declId, ownerType = d.ownerType,
-                exprId = fld.setExprId, selfTyId = ownerTy, isPropSet = true, propTyId = propTy
-            });
-        }
+        queuePropertyPendingBodies(mut sess, modPath, declId, d.ownerType, m, fld, ownerTy, propTy, pSetValTys);
     } else if d.kind == ast.DeclKind.TypeMember and d.paramCount == 0 and (d.initExprId < 0 or (m.exprs[d.initExprId].kind =!= ast.ExprKind.FnLit and m.exprs[d.initExprId].kind =!= ast.ExprKind.Lambda)) {
         var selfTy := -1;
         if d.ownerType =!= "" {
@@ -6185,16 +6166,21 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                         }
                         var effHasGet := ifFld.getExprId >= 0;
                         var effHasSet := ifFld.setExprId >= 0;
+                        var effHasModify := ifFld.modifyExprId >= 0;
                         var effPropTy := ifPropTy;
                         var foundAnyProp := false;
+                        var mut effSetValTys: List<Int> = [];
                         if foundImplPropIdx >= 0 {
                             cfP := m.fields[d.fieldStart + foundImplPropIdx];
                             foundAnyProp = true;
                             if cfP.hasGet { effHasGet = true; }
                             if cfP.hasSet { effHasSet = true; }
+                            if cfP.hasModify { effHasModify = true; }
                             if cfP.typeId >= 0 {
                                 effPropTy = resolveAstTypeIn(mut sess, m, modPath, cfP.typeId, targetTy, tParams);
                             }
+                            effSetValTys = resolvePropertySetValTys(mut sess, m, modPath, cfP, targetTy, cfP.name, effPropTy, tParams);
+                            if sess.hasError { return TY_ERROR; }
                         } else {
                             exPMem := lookupTypeOwnedMember(mut sess, modPath, targetTy, ifFld.name);
                             if exPMem.found and exPMem.kind == .Property {
@@ -6202,7 +6188,13 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                                 foundAnyProp = true;
                                 if exPI.hasGet { effHasGet = true; }
                                 if exPI.hasSet { effHasSet = true; }
+                                if exPI.hasModify { effHasModify = true; }
                                 if exPI.propTypeId =!= TY_UNKNOWN { effPropTy = exPI.propTypeId; }
+                                var svi := 0;
+                                loop svi < exPI.setValTyCount {
+                                    mut effSetValTys.pushBack(sess.tyChildren[exPI.setValTyStart + svi]);
+                                    svi += 1;
+                                }
                             }
                         }
                         if ifFld.hasGet and not effHasGet {
@@ -6217,8 +6209,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                             setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " property " + ifFld.name + " type mismatch: expected " + formatType(sess, ifPropTy) + ", got " + formatType(sess, effPropTy));
                             return TY_ERROR;
                         }
-                        if effHasGet or effHasSet {
-                            _regImplP := registerPropertyOnType(mut sess, targetTy, ifFld.name, effPropTy, effHasGet, effHasSet, -1, -1);
+                        if effHasGet or effHasSet or effHasModify {
+                            _regImplP := registerPropertyOnType(mut sess, targetTy, ifFld.name, effPropTy, effHasGet, effHasSet, effHasModify, effSetValTys);
                         }
                     }
                     iai += 1;
@@ -6235,17 +6227,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                 });
             }
             fldPropTyI := if fld.isProperty and fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, targetTy, tParams) } else { TY_UNKNOWN };
-            if fld.getExprId >= 0 {
-                mut sess.pendingBodies.pushBack(PendingBody {
-                    modPath = modPath, declId = declId, ownerType = "",
-                    exprId = fld.getExprId, selfTyId = targetTy, isPropSet = false, propTyId = fldPropTyI
-                });
-            }
-            if fld.setExprId >= 0 {
-                mut sess.pendingBodies.pushBack(PendingBody {
-                    modPath = modPath, declId = declId, ownerType = "",
-                    exprId = fld.setExprId, selfTyId = targetTy, isPropSet = true, propTyId = fldPropTyI
-                });
+            if fld.isProperty {
+                implSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, targetTy, fld.name, fldPropTyI, tParams);
+                if sess.hasError { return TY_ERROR; }
+                queuePropertyPendingBodies(mut sess, modPath, declId, "", m, fld, targetTy, fldPropTyI, implSetValTys);
             }
             fi = fi + 1;
         }
@@ -6367,7 +6352,138 @@ resolveOwnerTypeByName := fn(sess: mut CheckSession, modPath: String, ownerName:
 };
 
 /** Registers a type-attached computed property `ownerTy.propName` and synthesizes its getter/setter function types. */
-registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: String, propTy: Int, hasGet: Bool, hasSet: Bool, _getExpr: Int, _setExpr: Int): (propDescTy: Int, key: String) {
+/** Resolves the value parameter type `V` for every `set` overload on `fld`, validating explicit receivers and rejecting duplicate `V` overloads. */
+resolvePropertySetValTys := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, fld: ast.FieldNode, ownerTy: Int, propName: String, propTy: Int, tParams: List<String>): List<Int> {
+    mut outTys: List<Int> = [];
+    if fld.getExprId >= 0 and fld.getExprId < m.exprs.length() {
+        ge := m.exprs[fld.getExprId];
+        if (ge.kind == ast.ExprKind.FnLit or ge.kind == ast.ExprKind.Lambda) and ge.paramCount >= 1 {
+            gp0 := m.params[ge.paramStart];
+            if gp0.typeId >= 0 {
+                gRecvTy := resolveAstTypeIn(mut sess, m, modPath, gp0.typeId, ownerTy, tParams);
+                if not sess.hasError and ownerTy >= 0 and ownerTy =!= TY_UNKNOWN and gRecvTy =!= TY_UNKNOWN and gRecvTy =!= TY_ANY and not typesCompatible(sess, ownerTy, gRecvTy) {
+                    gLoc := tokLoc(m, gp0.tokenId);
+                    setError(mut sess, modPath, gLoc.line, gLoc.column, "property getter receiver type " + formatType(sess, gRecvTy) + " does not match owner type " + formatType(sess, ownerTy));
+                    return outTys;
+                }
+            }
+        }
+    }
+    if not fld.hasSet { return outTys; }
+    if fld.setExprCount == 0 {
+        mut outTys.pushBack(propTy);
+        return outTys;
+    }
+    var si := 0;
+    loop si < fld.setExprCount {
+        seId := m.childIds[fld.setExprStart + si];
+        var vTy := propTy;
+        if seId >= 0 and seId < m.exprs.length() {
+            se := m.exprs[seId];
+            if (se.kind == ast.ExprKind.FnLit or se.kind == ast.ExprKind.Lambda) and se.paramCount >= 2 {
+                sp0 := m.params[se.paramStart];
+                if sp0.typeId >= 0 {
+                    sRecvTy := resolveAstTypeIn(mut sess, m, modPath, sp0.typeId, ownerTy, tParams);
+                    if not sess.hasError and ownerTy >= 0 and ownerTy =!= TY_UNKNOWN and sRecvTy =!= TY_UNKNOWN and sRecvTy =!= TY_ANY and not typesCompatible(sess, ownerTy, sRecvTy) {
+                        sLoc0 := tokLoc(m, sp0.tokenId);
+                        setError(mut sess, modPath, sLoc0.line, sLoc0.column, "property setter receiver type " + formatType(sess, sRecvTy) + " does not match owner type " + formatType(sess, ownerTy));
+                        return outTys;
+                    }
+                }
+                sp1 := m.params[se.paramStart + 1];
+                if sp1.typeId >= 0 {
+                    vTy = resolveAstTypeIn(mut sess, m, modPath, sp1.typeId, ownerTy, tParams);
+                    if sess.hasError { return outTys; }
+                }
+            }
+            if vTy =!= TY_UNKNOWN and vTy =!= TY_ERROR {
+                vFmt := formatType(sess, vTy);
+                var prevI := 0;
+                loop prevI < outTys.length() {
+                    if outTys[prevI] =!= TY_UNKNOWN and formatType(sess, outTys[prevI]) == vFmt {
+                        sLoc := tokLoc(m, se.tokenId);
+                        setError(mut sess, modPath, sLoc.line, sLoc.column, "duplicate property setter for value type " + vFmt + " on property " + propName);
+                        return outTys;
+                    }
+                    prevI += 1;
+                }
+            }
+        }
+        mut outTys.pushBack(vTy);
+        si += 1;
+    }
+    outTys
+};
+
+/** Queues all property accessor bodies (`get` and every `set` overload) for deferred body checking. */
+queuePropertyPendingBodies := fn(sess: mut CheckSession, modPath: String, declId: Int, ownerType: String, m: ast.ModuleAst, fld: ast.FieldNode, selfTyId: Int, propTy: Int, setValTys: List<Int>): Unit {
+    if fld.getExprId >= 0 {
+        mut sess.pendingBodies.pushBack(PendingBody {
+            modPath = modPath, declId = declId, ownerType = ownerType,
+            exprId = fld.getExprId, selfTyId = selfTyId, isPropSet = false, propTyId = propTy
+        });
+    }
+    if fld.setExprCount > 0 {
+        var si := 0;
+        loop si < fld.setExprCount {
+            seId := m.childIds[fld.setExprStart + si];
+            vTy := if si < setValTys.length() { setValTys[si] } else { propTy };
+            mut sess.pendingBodies.pushBack(PendingBody {
+                modPath = modPath, declId = declId, ownerType = ownerType,
+                exprId = seId, selfTyId = selfTyId, isPropSet = true, propTyId = vTy
+            });
+            si += 1;
+        }
+    } else if fld.setExprId >= 0 {
+        mut sess.pendingBodies.pushBack(PendingBody {
+            modPath = modPath, declId = declId, ownerType = ownerType,
+            exprId = fld.setExprId, selfTyId = selfTyId, isPropSet = true, propTyId = propTy
+        });
+    }
+};
+
+/** Matches `rhsTy` against a property's `set` overloads (exact match first, then unique compatible match). */
+matchPropertySetOverload := fn(sess: CheckSession, pInfo: PropertyInfo, rhsTy: Int): (matched: Bool, ambiguous: Bool, valTy: Int, fnTy: Int) {
+    if pInfo.setValTyCount == 0 {
+        if typesCompatible(sess, pInfo.propTypeId, rhsTy) {
+            return (matched = true, ambiguous = false, valTy = pInfo.propTypeId, fnTy = pInfo.setFnTyId);
+        }
+        return (matched = false, ambiguous = false, valTy = TY_UNKNOWN, fnTy = TY_UNKNOWN);
+    }
+    rhsFmt := formatType(sess, rhsTy);
+    var ei := 0;
+    loop ei < pInfo.setValTyCount {
+        candV := sess.tyChildren[pInfo.setValTyStart + ei];
+        candF := if ei < pInfo.setFnTyCount { sess.tyChildren[pInfo.setFnTyStart + ei] } else { pInfo.setFnTyId };
+        if candV == rhsTy or (candV =!= TY_UNKNOWN and rhsTy =!= TY_UNKNOWN and formatType(sess, candV) == rhsFmt) {
+            return (matched = true, ambiguous = false, valTy = candV, fnTy = candF);
+        }
+        ei += 1;
+    }
+    var matchCount := 0;
+    var bestV := TY_UNKNOWN;
+    var bestF := TY_UNKNOWN;
+    var ci := 0;
+    loop ci < pInfo.setValTyCount {
+        candV := sess.tyChildren[pInfo.setValTyStart + ci];
+        candF := if ci < pInfo.setFnTyCount { sess.tyChildren[pInfo.setFnTyStart + ci] } else { pInfo.setFnTyId };
+        if typesCompatible(sess, candV, rhsTy) {
+            matchCount += 1;
+            bestV = candV;
+            bestF = candF;
+        }
+        ci += 1;
+    }
+    if matchCount == 1 {
+        return (matched = true, ambiguous = false, valTy = bestV, fnTy = bestF);
+    }
+    if matchCount > 1 {
+        return (matched = false, ambiguous = true, valTy = TY_UNKNOWN, fnTy = TY_UNKNOWN);
+    }
+    (matched = false, ambiguous = false, valTy = TY_UNKNOWN, fnTy = TY_UNKNOWN)
+};
+
+registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: String, propTy: Int, hasGet: Bool, hasSet: Bool, hasModify: Bool, setValTys: List<Int>): (propDescTy: Int, key: String) {
     oKey := typeOwnerKey(sess, ownerTy);
     pKey := propMapKey(oKey, propName);
     oName := if ownerTy >= 0 and ownerTy < sess.types.length() { sess.types[ownerTy].name } else { oKey };
@@ -6382,15 +6498,32 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         })
     } else { TY_UNKNOWN };
 
-    setSpan := pushTyChildren(mut sess, [ownerTy, propTy]);
-    setFnTy := if hasSet {
-        pushTy(mut sess, TyDesc {
-            kind = .Fn, name = propName + ".set", modulePath = "", declId = -1,
-            elemTy = ownerTy, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
-            childStart = setSpan.start, childCount = setSpan.count,
-            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-        })
-    } else { TY_UNKNOWN };
+    mut effSetValTys: List<Int> = setValTys;
+    if hasSet and effSetValTys.length() == 0 {
+        mut effSetValTys.pushBack(propTy);
+    }
+    mut setFnTys: List<Int> = [];
+    var primarySetFnTy := TY_UNKNOWN;
+    if hasSet {
+        var si := 0;
+        loop si < effSetValTys.length() {
+            vTy := effSetValTys[si];
+            setSpanI := pushTyChildren(mut sess, [ownerTy, vTy]);
+            sFnTyI := pushTy(mut sess, TyDesc {
+                kind = .Fn, name = propName + ".set", modulePath = "", declId = -1,
+                elemTy = ownerTy, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
+                childStart = setSpanI.start, childCount = setSpanI.count,
+                fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            });
+            mut setFnTys.pushBack(sFnTyI);
+            if primarySetFnTy == TY_UNKNOWN or vTy == propTy {
+                primarySetFnTy = sFnTyI;
+            }
+            si += 1;
+        }
+    }
+    setValSpan := if effSetValTys.length() > 0 { pushTyChildren(mut sess, effSetValTys) } else { (start = 0, count = 0) };
+    setFnSpan := if setFnTys.length() > 0 { pushTyChildren(mut sess, setFnTys) } else { (start = 0, count = 0) };
 
     storePropInfo(mut sess, pKey, PropertyInfo {
         ownerKey = oKey,
@@ -6399,14 +6532,19 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         propTypeId = propTy,
         hasGet = hasGet,
         hasSet = hasSet,
+        hasModify = hasModify,
         getFnTyId = getFnTy,
-        setFnTyId = setFnTy
+        setFnTyId = primarySetFnTy,
+        setValTyStart = setValSpan.start,
+        setValTyCount = setValSpan.count,
+        setFnTyStart = setFnSpan.start,
+        setFnTyCount = setFnSpan.count
     });
 
     pDescTy := pushTy(mut sess, TyDesc {
         kind = .Property, name = oName + "." + propName, modulePath = "", declId = -1,
-        elemTy = propTy, keyTy = getFnTy, retTy = setFnTy,
-        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+        elemTy = propTy, keyTy = getFnTy, retTy = primarySetFnTy,
+        childStart = setFnSpan.start, childCount = setFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
     });
     (propDescTy = pDescTy, key = pKey)
 };
@@ -6819,7 +6957,12 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 setError(mut sess, modPath, loc.line, loc.column, "compound assignment on property " + pInfo.ownerName + "." + pInfo.propName + " requires both get and set");
                 return (ok = false, expectedTy = TY_ERROR);
             }
-            if not typesCompatible(sess, pInfo.propTypeId, rhsTy) {
+            setMatch := matchPropertySetOverload(sess, pInfo, rhsTy);
+            if setMatch.ambiguous {
+                setError(mut sess, modPath, loc.line, loc.column, "ambiguous property setter for " + formatType(sess, rhsTy) + " on " + pInfo.ownerName + "." + pInfo.propName);
+                return (ok = false, expectedTy = TY_ERROR);
+            }
+            if not setMatch.matched {
                 setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to property " + pInfo.ownerName + "." + pInfo.propName + " of type " + formatType(sess, pInfo.propTypeId));
                 return (ok = false, expectedTy = TY_ERROR);
             }
@@ -6833,7 +6976,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 line = loc.line,
                 column = loc.column
             });
-            return (ok = true, expectedTy = pInfo.propTypeId);
+            return (ok = true, expectedTy = setMatch.valTy);
         }
         /* Real record/tuple/union field assignment */
         rTd := sess.types[recvTy];
@@ -7520,7 +7663,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         return pushTy(mut sess, TyDesc {
                             kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = typeBaseMod, declId = -1,
                             elemTy = pInfo.propTypeId, keyTy = pInfo.getFnTyId, retTy = pInfo.setFnTyId,
-                            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                            childStart = pInfo.setFnTyStart, childCount = pInfo.setFnTyCount, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
                         });
                     }
                     if not checkDeclProtectedAccess(mut sess, modPath, mem.declMod, mem.declId, rTd.name + "." + e.text, loc) {
@@ -7735,6 +7878,54 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     return sess.types[calleeTy].retTy;
                 }
                 return calleeTy;
+            }
+            if lhsE.kind == ast.ExprKind.Field and lhsE.text == "set" and lhsE.lhsId >= 0 and e.childCount == 2 {
+                propRecvTy := self(mut sess, m, modPath, lhsE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+                if propRecvTy >= 0 and propRecvTy < sess.types.length() and sess.types[propRecvTy].kind == .Property {
+                    pTdC := sess.types[propRecvTy];
+                    if pTdC.childCount == 0 {
+                        setError(mut sess, modPath, loc.line, loc.column, "property " + pTdC.name + " has no set accessor");
+                        return TY_ERROR;
+                    }
+                    a0Id := m.childIds[e.childStart];
+                    a1Id := m.childIds[e.childStart + 1];
+                    a0Ty := self(mut sess, m, modPath, a0Id, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    a1Ty := self(mut sess, m, modPath, a1Id, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    var exactSetOk := false;
+                    var compatSetCnt := 0;
+                    a1Fmt := formatType(sess, a1Ty);
+                    var soi := 0;
+                    loop soi < pTdC.childCount {
+                        sFnId := sess.tyChildren[pTdC.childStart + soi];
+                        sFnTd := sess.types[sFnId];
+                        if sFnTd.childCount >= 2 {
+                            sRecvExp := sess.tyChildren[sFnTd.childStart];
+                            sValExp := sess.tyChildren[sFnTd.childStart + 1];
+                            if typesCompatible(sess, sRecvExp, a0Ty) {
+                                if sValExp == a1Ty or (sValExp =!= TY_UNKNOWN and a1Ty =!= TY_UNKNOWN and formatType(sess, sValExp) == a1Fmt) {
+                                    exactSetOk = true;
+                                    break;
+                                }
+                                if typesCompatible(sess, sValExp, a1Ty) {
+                                    compatSetCnt += 1;
+                                }
+                            }
+                        }
+                        soi += 1;
+                    }
+                    if not exactSetOk and compatSetCnt == 0 {
+                        setError(mut sess, modPath, loc.line, loc.column, "no matching property setter overload on " + pTdC.name + " for value type " + formatType(sess, a1Ty));
+                        return TY_ERROR;
+                    }
+                    if not exactSetOk and compatSetCnt > 1 {
+                        setError(mut sess, modPath, loc.line, loc.column, "ambiguous property setter call on " + pTdC.name + " for value type " + formatType(sess, a1Ty));
+                        return TY_ERROR;
+                    }
+                    return TY_UNIT;
+                }
             }
             if lhsE.kind == ast.ExprKind.Cast and lhsE.op == "generic" and lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == ast.ExprKind.Name and m.exprs[lhsE.lhsId].text == "cast" and lhsE.childCount == 1 {
                 var cai := 0;
@@ -9083,13 +9274,17 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 } else {
                     if prm.name == "self" { hasSelfParam = true; }
                     var pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, fnTParams) } else { TY_ANY };
+                    var pIsMut := prm.isMut;
                     if prm.typeId < 0 and hasExpFn and valParamIdx < sess.types[expFnU].childCount {
                         pTy = sess.tyChildren[sess.types[expFnU].childStart + valParamIdx];
+                        if valParamIdx == 0 and (sess.types[expFnU].name == "set" or sess.types[expFnU].name == "modify") {
+                            pIsMut = true;
+                        }
                     }
                     mut pTys.pushBack(pTy);
                     if prm.name =!= "" {
                         pLoc := tokLoc(m, prm.tokenId);
-                        mut locals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
+                        mut locals.pushBack(makeLocalBinding(prm.name, pTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
                     }
                     valParamIdx = valParamIdx + 1;
                 }

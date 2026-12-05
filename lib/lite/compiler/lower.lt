@@ -639,67 +639,107 @@ pol: lmir.InlinePolicy
         }
     }
 
-    if pf.hasSet and pf.setExprId >= 0 {
-        setFnName := fullBase + ".set";
-        if not mod.fnIdxByName.has(setFnName) {
-            mut ctx.fnRetTypes.set(setFnName, 0);
-            sPtStart := ctx.fnParamTypesPool.length();
-            mut ctx.fnParamTypesPool.pushBack(oTy);
-            mut ctx.fnParamTypesPool.pushBack(pTy);
-            mut ctx.fnParamTypeStartByName.set(setFnName, sPtStart);
-            mut ctx.fnParamTypeCountByName.set(setFnName, 2);
-
-            mut setStmts: List<lmir.LmirStmt> = [];
-            emptyLocs: List<lowerTypes.LowerLocal> = [];
-            emptyClns: List<lowerTypes.CleanupEntry> = [];
-            emptyLR: Map<String, String> = [];
-            emptySK: List<String> = [];
-            emptySP: List<String> = [];
-            emptySH: List<Bool> = [];
-            ctx.curFnLocals = emptyLocs;
-            ctx.cleanupStack = emptyClns;
-            ctx.localRename = emptyLR;
-            ctx.scopeRenameKeys = emptySK;
-            ctx.scopeRenamePrev = emptySP;
-            ctx.scopeRenameHad = emptySH;
-            ctx.fnMayPanic = false;
-            ctx.curSelfTypeName = ownerName;
-            ctx.curSelfLmirTy = oTy;
-            ctx.curFnName = setFnName;
-            ctx.curFnRetTy = 0;
-
-            mut pIds: List<Int> = [oTy, pTy];
+    if pf.hasSet and (pf.setExprCount > 0 or pf.setExprId >= 0) {
+        mut setExprList: List<Int> = [];
+        if pf.setExprCount > 0 {
+            var sei := 0;
+            loop sei < pf.setExprCount {
+                mut setExprList.pushBack(m.childIds[pf.setExprStart + sei]);
+                sei += 1;
+            }
+        } else {
+            mut setExprList.pushBack(pf.setExprId);
+        }
+        psStart := ctx.propSetValTyPool.length();
+        var psCount := 0;
+        var si := 0;
+        loop si < setExprList.length() {
+            curSetExprId := setExprList[si];
+            var curValTy := pTy;
             var selfNm := "self";
             var valNm := "value";
-            var bodyExprId := pf.setExprId;
+            var bodyExprId := curSetExprId;
             if bodyExprId >= 0 and (m.exprs[bodyExprId].kind == .FnLit or m.exprs[bodyExprId].kind == .Lambda) {
                 fnE := m.exprs[bodyExprId];
                 if fnE.paramCount == 1 {
                     valNm = m.params[fnE.paramStart].name;
                 } else if fnE.paramCount >= 2 {
                     selfNm = m.params[fnE.paramStart].name;
-                    valNm = m.params[fnE.paramStart + 1].name;
+                    valP := m.params[fnE.paramStart + 1];
+                    valNm = valP.name;
+                    if valP.typeId >= 0 {
+                        prevSelfNmS := ctx.curSelfTypeName;
+                        prevSelfTyS := ctx.curSelfLmirTy;
+                        ctx.curSelfTypeName = ownerName;
+                        ctx.curSelfLmirTy = oTy;
+                        curValTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, valP.typeId);
+                        ctx.curSelfTypeName = prevSelfNmS;
+                        ctx.curSelfLmirTy = prevSelfTyS;
+                    }
                 }
                 bodyExprId = fnE.rhsId;
             }
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = valNm, typeId = pTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
-            _re := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, bodyExprId, mut setStmts, 1);
-            lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut setStmts, 0, 1, false);
-            bId := lmir.pushBlock(mut mod, setStmts, -1);
-            mut locs: List<lmir.LmirLocal> = [];
-            loop ctx.curFnLocals as loc {
-                mut locs.pushBack(lmir.LmirLocal { name = loc.name, typeId = loc.typeId, isMut = loc.isMut, hasInitGuard = loc.hasInitGuard, needsZeroInit = false, needsDrop = loc.needsDrop, defInitProven = true });
+            primarySetNm := fullBase + ".set";
+            setFnName := if curValTy == pTy and not mod.fnIdxByName.has(primarySetNm) {
+                primarySetNm
+            } else {
+                fullBase + ".set$" + curValTy.toText()
+            };
+            mut ctx.propSetValTyPool.pushBack(curValTy);
+            mut ctx.propSetFnNamePool.pushBack(setFnName);
+            psCount += 1;
+            if not mod.fnIdxByName.has(setFnName) {
+                mut ctx.fnRetTypes.set(setFnName, 0);
+                sPtStart := ctx.fnParamTypesPool.length();
+                mut ctx.fnParamTypesPool.pushBack(oTy);
+                mut ctx.fnParamTypesPool.pushBack(curValTy);
+                mut ctx.fnParamTypeStartByName.set(setFnName, sPtStart);
+                mut ctx.fnParamTypeCountByName.set(setFnName, 2);
+
+                mut setStmts: List<lmir.LmirStmt> = [];
+                emptyLocs: List<lowerTypes.LowerLocal> = [];
+                emptyClns: List<lowerTypes.CleanupEntry> = [];
+                emptyLR: Map<String, String> = [];
+                emptySK: List<String> = [];
+                emptySP: List<String> = [];
+                emptySH: List<Bool> = [];
+                ctx.curFnLocals = emptyLocs;
+                ctx.cleanupStack = emptyClns;
+                ctx.localRename = emptyLR;
+                ctx.scopeRenameKeys = emptySK;
+                ctx.scopeRenamePrev = emptySP;
+                ctx.scopeRenameHad = emptySH;
+                ctx.fnMayPanic = false;
+                ctx.curSelfTypeName = ownerName;
+                ctx.curSelfLmirTy = oTy;
+                ctx.curFnName = setFnName;
+                ctx.curFnRetTy = 0;
+
+                mut pIds: List<Int> = [oTy, curValTy];
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = valNm, typeId = curValTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+                _re := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, bodyExprId, mut setStmts, 1);
+                lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut setStmts, 0, 1, false);
+                bId := lmir.pushBlock(mut mod, setStmts, -1);
+                mut locs: List<lmir.LmirLocal> = [];
+                loop ctx.curFnLocals as loc {
+                    mut locs.pushBack(lmir.LmirLocal { name = loc.name, typeId = loc.typeId, isMut = loc.isMut, hasInitGuard = loc.hasInitGuard, needsZeroInit = false, needsDrop = loc.needsDrop, defInitProven = true });
+                }
+                lSpan := lmir.pushLocals(mut mod, locs);
+                pSpan := lmir.pushChildren(mut mod, pIds);
+                _f := lmir.pushFn(mut mod, lmir.LmirFn {
+                    name = setFnName, fnTypeId = -1, retTypeId = 0,
+                    paramStart = pSpan.start, paramCount = pSpan.count,
+                    localStart = lSpan.start, localCount = lSpan.count,
+                    bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
+                    inlinePolicy = pol, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                });
             }
-            lSpan := lmir.pushLocals(mut mod, locs);
-            pSpan := lmir.pushChildren(mut mod, pIds);
-            _f := lmir.pushFn(mut mod, lmir.LmirFn {
-                name = setFnName, fnTypeId = -1, retTypeId = 0,
-                paramStart = pSpan.start, paramCount = pSpan.count,
-                localStart = lSpan.start, localCount = lSpan.count,
-                bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                inlinePolicy = pol, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-            });
+            si += 1;
+        }
+        if not ctx.propSetStartByBase.has(fullBase) and psCount > 0 {
+            mut ctx.propSetStartByBase.set(fullBase, psStart);
+            mut ctx.propSetCountByBase.set(fullBase, psCount);
         }
     }
 
@@ -2606,6 +2646,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyCoroLoweringStack: Set<String> = [];
     emptyFnLocals: List<lowerTypes.LowerLocal> = [];
     emptyCleanups: List<lowerTypes.CleanupEntry> = [];
+    emptyPropSetValTys: List<Int> = [];
+    emptyPropSetFnNames: List<String> = [];
+    emptyPropSetStarts: Map<String, Int> = [];
+    emptyPropSetCounts: Map<String, Int> = [];
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
@@ -2624,6 +2668,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         dropTypes = emptyDrops,
         copyTypes = emptyCopies,
         localProps = emptyProps,
+        propSetValTyPool = emptyPropSetValTys,
+        propSetFnNamePool = emptyPropSetFnNames,
+        propSetStartByBase = emptyPropSetStarts,
+        propSetCountByBase = emptyPropSetCounts,
         paramNameToAstTy = emptyParamMap,
         fnRetTypes = emptyFnRets,
         fnParamNamesPool = emptyFnParamNames,

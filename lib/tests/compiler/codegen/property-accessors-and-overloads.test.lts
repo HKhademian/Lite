@@ -1,0 +1,173 @@
+/* Plan 11 Step D0.5a regression suite: explicit-receiver `:=` property accessors
+   and typed `set` overloads across C11, Direct .wasm, and LiteVM:
+   1. Explicit-receiver compact `(t) { ... }` / `(t, v) { ... }` and full `fn(...)` accessors
+   2. Multiple typed `set` overloads on the same property (`Float`, `Int`, `String`) + static `Type.prop.set(...)`
+   3. Union `set := (t, v: Float | Int)` setter
+   4. Write-only overloaded property (`set` for `Int` and `String`)
+   5. Generic owner `Box<T>` explicit-receiver property
+   6. Compile-time rejections: duplicate `get`, duplicate `set` value type `V`, receiver type mismatch, unmatched RHS */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-prop-ov-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Explicit-receiver accessors + typed `set` overloads + static `Type.prop.set(...)` + union setter + generic owner */
+checkAllBackends("prop-explicit-and-overloads", "pos_prop_ov.lts", [
+"io := import \"core/io\";",
+"Meter := record {",
+"    pub scaled: Int;",
+"    pub doubled := property: Int {",
+"        get := (m) { m.scaled * 2 };",
+"        set := (m, v) { m.scaled = v / 2; };",
+"        set := (m, s: String) { m.scaled = s.length() * 10; };",
+"    };",
+"};",
+"Meter.level := property: Int {",
+"    get := fn(m: Self): Int { m.scaled };",
+"    set := fn(m: mut Self, v: Int): Unit { m.scaled = v; };",
+"    set := (m, b: Bool) { m.scaled = if b { 100 } else { 0 }; };",
+"};",
+"Acc := record { pub total: Int; };",
+"Acc.feed := property: Int {",
+"    get := (a) { a.total };",
+"    set := (a, v: Int | Bool) {",
+"        match v {",
+"            n: Int { a.total = a.total + n; }",
+"            b: Bool { if b { a.total = a.total + 100; } }",
+"        };",
+"    };",
+"};",
+"Sink := record { pub last: Int; };",
+"Sink.put := property: Int {",
+"    set := (s, n: Int) { s.last = n; };",
+"    set := (s, txt: String) { s.last = txt.length(); };",
+"};",
+"Box := record<T: Type> { pub val: T; };",
+"Box<T>.inner := property: T {",
+"    get := (b) { b.val };",
+"    set := (b, v) { b.val = v; };",
+"};",
+"mut m := Meter { scaled = 5 };",
+"r1 := m.doubled;",
+"m.doubled = 24;",
+"r2 := m.scaled;",
+"m.doubled = \"abc\";",
+"r3 := m.scaled;",
+"m.level = true;",
+"r4 := m.level;",
+"Meter.level.set(mut m, 42);",
+"r5 := m.level;",
+"Meter.level.set(mut m, false);",
+"r6 := m.level;",
+"mut a := Acc { total = 1 };",
+"a.feed = 9;",
+"a.feed = true;",
+"r7 := a.feed;",
+"mut sk := Sink { last = 0 };",
+"sk.put = 7;",
+"r8 := sk.last;",
+"sk.put = \"hello\";",
+"r9 := sk.last;",
+"mut bx := Box<Int> { val = 11 };",
+"bx.inner += 4;",
+"r10 := bx.inner;",
+"io.outputLine(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10);",
+""
+].join("\n"), "10 12 30 100 42 0 110 7 5 15\n");
+
+/* 2. Negative: duplicate `get` */
+expectReject("dup-prop-get", "neg_dup_get.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int {",
+"    get := (r) { r.a };",
+"    get := (r) { r.a + 1 };",
+"};",
+""
+].join("\n"), "duplicate 'get' accessor");
+
+/* 3. Negative: duplicate `set` value type `V` (inferred default + explicit same type) */
+expectReject("dup-prop-set-type", "neg_dup_set.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int {",
+"    get := (r) { r.a };",
+"    set := (r, v) { r.a = v; };",
+"    set := (r, v: Int) { r.a = v + 1; };",
+"};",
+""
+].join("\n"), "duplicate property setter for value type Int");
+
+/* 4. Negative: getter receiver type mismatch */
+expectReject("bad-get-receiver", "neg_bad_get_recv.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int {",
+"    get := fn(x: String): Int { x.length() };",
+"};",
+""
+].join("\n"), "property getter receiver type String does not match owner type R");
+
+/* 5. Negative: setter receiver type mismatch */
+expectReject("bad-set-receiver", "neg_bad_set_recv.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int {",
+"    set := fn(x: String, v: Int): Unit { _ := x; _ := v; };",
+"};",
+""
+].join("\n"), "property setter receiver type String does not match owner type R");
+
+/* 6. Negative: assigning an unmatched type */
+expectReject("unmatched-set-overload", "neg_unmatched_set.lts", [
+"R := record { a: Int; };",
+"R.p := property: Int {",
+"    get := (r) { r.a };",
+"    set := (r, v: Int) { r.a = v; };",
+"    set := (r, v: String) { r.a = v.length(); };",
+"};",
+"mut r := R { a = 1 };",
+"r.p = true;",
+""
+].join("\n"), "cannot assign Bool to property R.p");
+
+test.done("property-accessors-and-overloads");

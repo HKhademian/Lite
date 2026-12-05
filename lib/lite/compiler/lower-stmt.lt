@@ -1165,9 +1165,13 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                             valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), propValTy, gId, rhsE);
                         }
                     }
+                    setOv := lowerTypes.resolvePropSetOverload(mod, ctx, propFull, mod.exprs[valExpr].typeId);
+                    if setOv.found {
+                        valExpr = lowerTypes.coercePropSetArg(mut mod, mut ctx, setOv.valTy, valExpr, mut outStmts, depth);
+                    }
                     sArgs := lmir.pushChildren(mut mod, [useRecv, valExpr]);
                     mut sCall := lmir.makeExpr(.DirectCall, 0);
-                    sCall.strVal = propFull + ".set";
+                    sCall.strVal = if setOv.found { setOv.fnName } else { propFull + ".set" };
                     sCall.argStart = sArgs.start;
                     sCall.argCount = sArgs.count;
                     scId := lmir.pushExpr(mut mod, sCall);

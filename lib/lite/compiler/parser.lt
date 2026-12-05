@@ -700,10 +700,14 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
                 isProperty = false,
                 hasGet = false,
                 hasSet = false,
+                hasModify = false,
                 typeId = compTy,
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
+                modifyExprId = -1,
+                setExprStart = 0,
+                setExprCount = 0,
                 attrStart = 0,
                 attrCount = 0,
                 tokenId = fTok
@@ -821,8 +825,11 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
     var aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
     var hasGet := false;
     var hasSet := false;
+    var hasModify := false;
     var getExpr := -1;
     var setExpr := -1;
+    var modifyExpr := -1;
+    mut setExprs: List<Int> = [];
     if p.peek().isSym("{") {
         _lb := mut p.advance();
         loop not p.atEnd() and not p.peek().isSym("}") {
@@ -833,6 +840,9 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
             mTok := p.peek();
             mIdx := p.tokenId;
             if mTok.isName("get") {
+                if hasGet {
+                    mut p.failTok(mTok, "duplicate 'get' accessor in property block");
+                }
                 hasGet = true;
                 _g := mut p.advance();
                 if p.peek().isSym(":=") {
@@ -847,11 +857,12 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
             } else if mTok.isName("set") {
                 hasSet = true;
                 _s := mut p.advance();
+                var curSetExpr := -1;
                 if p.peek().isSym(":=") {
                     _ce := mut p.advance();
-                    setExpr = mut p.parseExpr(0, true);
+                    curSetExpr = mut p.parseExpr(0, true);
                 } else if p.peek().isSym("(") {
-                    /* Shorthand `set(val) { ... }` */
+                    /* Shorthand `set(val) { ... }` (retired after stdlib migration) */
                     pSpan := mut p.parseParamList(false);
                     var bodyId := -1;
                     if p.peek().isSym("{") {
@@ -861,15 +872,35 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
                     fnE.paramStart = pSpan.start;
                     fnE.paramCount = pSpan.count;
                     fnE.rhsId = bodyId;
-                    setExpr = ast.pushExpr(mut p.m, fnE);
+                    curSetExpr = ast.pushExpr(mut p.m, fnE);
                 } else if p.peek().isSym("{") {
-                    setExpr = mut p.parseBlockExpr();
+                    curSetExpr = mut p.parseBlockExpr();
                 } else if p.peek().isSym(":") {
                     _c := mut p.advance();
                     _t := mut p.parseTypeExpr();
                 }
+                if curSetExpr >= 0 {
+                    if setExpr < 0 { setExpr = curSetExpr; }
+                    mut setExprs.pushBack(curSetExpr);
+                }
+            } else if mTok.isName("modify") {
+                if hasModify {
+                    mut p.failTok(mTok, "duplicate 'modify' accessor in property block");
+                }
+                hasModify = true;
+                _mo := mut p.advance();
+                if p.peek().isSym(":=") {
+                    _ce := mut p.advance();
+                    modifyExpr = mut p.parseExpr(0, true);
+                } else if p.peek().isSym(":") {
+                    _c := mut p.advance();
+                    _t := mut p.parseTypeExpr();
+                } else if not p.peek().isSym(";") and not p.peek().isSym("}") {
+                    mut p.failTok(p.peek(), "expected ':=' after 'modify' in property block");
+                    _skipM := mut p.advance();
+                }
             } else {
-                mut p.failTok(mTok, "expected 'get' or 'set' inside property block");
+                mut p.failTok(mTok, "expected 'get', 'set', or 'modify' inside property block");
                 _skip := mut p.advance();
             }
             if p.peek().isSym(";") { _sc := mut p.advance(); }
@@ -880,6 +911,7 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         tSpan := mut p.parseAttrs();
         if aSpan.count == 0 { aSpan = tSpan; }
     }
+    setSpan := if setExprs.length() > 0 { ast.pushChildren(mut p.m, setExprs) } else { emptySpan() };
     ast.FieldNode {
         name = "",
         isPub = false,
@@ -888,10 +920,14 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         isProperty = true,
         hasGet = hasGet,
         hasSet = hasSet,
+        hasModify = hasModify,
         typeId = tyId,
         defaultExprId = -1,
         getExprId = getExpr,
         setExprId = setExpr,
+        modifyExprId = modifyExpr,
+        setExprStart = setSpan.start,
+        setExprCount = setSpan.count,
         attrStart = aSpan.start,
         attrCount = aSpan.count,
         tokenId = tokenId
@@ -941,10 +977,14 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                     isProperty = false,
                     hasGet = false,
                     hasSet = false,
+                    hasModify = false,
                     typeId = tyId,
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    modifyExprId = -1,
+                    setExprStart = 0,
+                    setExprCount = 0,
                     attrStart = 0,
                     attrCount = 0,
                     tokenId = fTokIdx
@@ -967,10 +1007,14 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                     isProperty = false,
                     hasGet = false,
                     hasSet = false,
+                    hasModify = false,
                     typeId = -1,
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    modifyExprId = -1,
+                    setExprStart = 0,
+                    setExprCount = 0,
                     attrStart = 0,
                     attrCount = 0,
                     tokenId = fTokIdx
@@ -1027,10 +1071,14 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
             isProperty = false,
             hasGet = false,
             hasSet = false,
+            hasModify = false,
             typeId = payloadTyId,
             defaultExprId = valExprId,
             getExprId = -1,
             setExprId = -1,
+            modifyExprId = -1,
+            setExprStart = 0,
+            setExprCount = 0,
             attrStart = 0,
             attrCount = 0,
             tokenId = vIdx
@@ -1069,10 +1117,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 isProperty = false,
                 hasGet = false,
                 hasSet = false,
+                hasModify = false,
                 typeId = aTy,
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
+                modifyExprId = -1,
+                setExprStart = 0,
+                setExprCount = 0,
                 attrStart = 0,
                 attrCount = 0,
                 tokenId = mIdx
@@ -1121,10 +1173,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                     isProperty = false,
                     hasGet = false,
                     hasSet = false,
+                    hasModify = false,
                     typeId = tyId,
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    modifyExprId = -1,
+                    setExprStart = 0,
+                    setExprCount = 0,
                     attrStart = aSpan.start,
                     attrCount = aSpan.count,
                     tokenId = mIdx
@@ -1147,10 +1203,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                     isProperty = false,
                     hasGet = false,
                     hasSet = false,
+                    hasModify = false,
                     typeId = -1,
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    modifyExprId = -1,
+                    setExprStart = 0,
+                    setExprCount = 0,
                     attrStart = 0,
                     attrCount = 0,
                     tokenId = mIdx

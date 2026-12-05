@@ -249,10 +249,14 @@ pub FieldNode := record {
     pub isProperty: Bool;
     pub hasGet: Bool;
     pub hasSet: Bool;
+    pub hasModify: Bool;
     pub typeId: AstTypeId;
     pub defaultExprId: AstExprId;
     pub getExprId: AstExprId;
     pub setExprId: AstExprId;
+    pub modifyExprId: AstExprId;
+    pub setExprStart: Int;
+    pub setExprCount: Int;
     pub attrStart: Int;
     pub attrCount: Int;
     pub tokenId: lexer.TokenId;
