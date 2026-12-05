@@ -1785,8 +1785,9 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
     effFrom := sess.virtualModOriginPath.getOr(fromModPath, fromModPath);
     if spec.startsWith("./") or spec.startsWith("../") {
         dir := path.parentDir(effFrom);
-        base := joinCleanRel(dir, spec);
-        cands: List<String> = [base, base + ".lt", base + ".lts", base + "/$preload.lt"];
+        rawBase := joinCleanRel(dir, spec);
+        base := if rawBase.endsWith(".lmir") { rawBase.slice(0, rawBase.length() - 5) } else { rawBase };
+        cands: List<String> = [base, base + ".lt", base + ".lts", base + ".lti", base + "/$preload.lt"];
         fromIsVirtualStdlib := effFrom.startsWith("lib/");
         loop cands as cand {
             norm := normalizeVirtualPath(cand);
@@ -1827,13 +1828,17 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
         if not sess.hasVirtualOnly and pkgDir =!= "" {
             mut pCands: List<String> = [];
             if pkgRest =!= "" {
-                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + ".lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + ".lts"));
-                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + "/$preload.lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, pkgRest));
+                cleanRest := if pkgRest.endsWith(".lmir") { pkgRest.slice(0, pkgRest.length() - 5) } else { pkgRest };
+                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lts"));
+                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lti"));
+                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + "/$preload.lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, cleanRest));
             } else {
                 mut pCands.pushBack(path.resolve(pkgDir, "$preload.lt"));
                 mut pCands.pushBack(path.resolve(pkgDir, "index.lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, pkgName + ".lti"));
+                mut pCands.pushBack(path.resolve(pkgDir, "index.lti"));
             }
             loop pCands as absP {
                 if path.isFile(absP) {
@@ -1867,7 +1872,8 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
             }
         }
         if sess.projectRoot =!= "" {
-            projCands: List<String> = [spec + ".lt", spec];
+            cleanSpec := if spec.endsWith(".lmir") { spec.slice(0, spec.length() - 5) } else { spec };
+            projCands: List<String> = [cleanSpec + ".lt", cleanSpec + ".lti", cleanSpec];
             loop projCands as pc {
                 absP := path.resolve(sess.projectRoot, pc);
                 if path.isFile(absP) {

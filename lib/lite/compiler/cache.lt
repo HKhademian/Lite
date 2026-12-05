@@ -4,6 +4,9 @@
    - Layer 3: per-module artifact cache key (`sourceHash + sorted(dep_iface_hashes) -> artifactKey`). */
 
 crypto := import "core/crypto";
+fs := import "core/file";
+path := import "core/path";
+json := import "data/json";
 tb := import "core/text-builder";
 lexer := import "./lexer";
 ast := import "./ast";
@@ -333,4 +336,133 @@ pub canReuseCheckedModule := fn(session: CacheSession, modulePath: ModulePath, s
         i = i + 1;
     }
     true
+};
+
+/** Layer 3 disk persistence: saves `CacheSession` interface & checked-entry index under `cacheDir` (`.lite-cache/index.json`). */
+pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, error: String) {
+    mk := fs.makeDir(cacheDir);
+    if not mk.ok { return (ok = false, error = mk.error); }
+    mut b: tb.TextBuilder;
+    mut b.append("{\"version\":1,\"entries\":[");
+    var i := 0;
+    loop i < session.checkedList.length() {
+        e := session.checkedList[i];
+        if i > 0 { mut b.append(","); }
+        mut b.append("{\"path\":"); mut b.append(json.quoteString(e.path));
+        mut b.append(",\"sourceHash\":"); mut b.append(json.quoteString(e.sourceHash));
+        mut b.append(",\"ifaceHash\":"); mut b.append(json.quoteString(e.ifaceHash));
+        mut b.append(",\"artifactKey\":"); mut b.append(json.quoteString(e.artifactKey));
+        mut b.append(",\"ok\":"); mut b.append(if e.ok { "true" } else { "false" });
+        mut b.append(",\"error\":"); mut b.append(json.quoteString(e.error));
+        mut b.append(",\"line\":"); mut b.append(e.errorPos.line.toText());
+        mut b.append(",\"col\":"); mut b.append(e.errorPos.column.toText());
+        mut b.append(",\"off\":"); mut b.append(e.errorPos.offset.toText());
+        mut b.append(",\"checkedDeclCount\":"); mut b.append(e.checkedDeclCount.toText());
+        mut b.append(",\"depPaths\":[");
+        var di := 0;
+        loop di < e.depPaths.length() {
+            if di > 0 { mut b.append(","); }
+            mut b.append(json.quoteString(e.depPaths[di]));
+            di += 1;
+        }
+        mut b.append("],\"depIfaceHashes\":[");
+        var hi := 0;
+        loop hi < e.depIfaceHashes.length() {
+            if hi > 0 { mut b.append(","); }
+            mut b.append(json.quoteString(e.depIfaceHashes[hi]));
+            hi += 1;
+        }
+        mut b.append("]}");
+        i += 1;
+    }
+    mut b.append("]}\n");
+    wr := fs.writeText(path.join(cacheDir, "index.json"), b.build());
+    if not wr.ok { return (ok = false, error = wr.error); }
+    (ok = true, error = "")
+};
+
+/** Layer 3 disk persistence: loads `.lite-cache/index.json` into `session` for cross-invocation early-cutoff reuse. */
+pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (ok: Bool, loadedEntries: Int, error: String) {
+    idxPath := path.join(cacheDir, "index.json");
+    if fs.kind(idxPath) =!= fs.FILE_KIND_FILE {
+        return (ok = true, loadedEntries = 0, error = "");
+    }
+    rd := fs.readText(idxPath);
+    if not rd.ok { return (ok = false, loadedEntries = 0, error = rd.error); }
+    src := rd.text;
+    entF := json.findField(src, 0, "entries");
+    if not entF.found { return (ok = true, loadedEntries = 0, error = ""); }
+    offs := json.arrayOffsets(src, entF.valuePos);
+    var loaded := 0;
+    loop offs as eOff {
+        pR := json.readFieldString(src, eOff, "path");
+        sR := json.readFieldString(src, eOff, "sourceHash");
+        iR := json.readFieldString(src, eOff, "ifaceHash");
+        aR := json.readFieldString(src, eOff, "artifactKey");
+        okR := json.readFieldBool(src, eOff, "ok");
+        errR := json.readFieldString(src, eOff, "error");
+        lnR := json.readFieldInt(src, eOff, "line");
+        colR := json.readFieldInt(src, eOff, "col");
+        offR := json.readFieldInt(src, eOff, "off");
+        cntR := json.readFieldInt(src, eOff, "checkedDeclCount");
+        if not pR.found or not pR.ok or not sR.found or not sR.ok { continue; }
+        mut depPs: List<ModulePath> = [];
+        dpF := json.findField(src, eOff, "depPaths");
+        if dpF.found {
+            loop json.arrayOffsets(src, dpF.valuePos) as dOff {
+                ds := json.readStringAt(src, dOff);
+                if ds.ok { mut depPs.pushBack(ds.value); }
+            }
+        }
+        mut depHs: List<ContentHash> = [];
+        dhF := json.findField(src, eOff, "depIfaceHashes");
+        if dhF.found {
+            loop json.arrayOffsets(src, dhF.valuePos) as hOff {
+                hs := json.readStringAt(src, hOff);
+                if hs.ok { mut depHs.pushBack(hs.value); }
+            }
+        }
+        storeCheckedEntry(mut session, CachedCheckEntry {
+            path = pR.value,
+            sourceHash = sR.value,
+            ifaceHash = if iR.found and iR.ok { iR.value } else { "" },
+            artifactKey = if aR.found and aR.ok { aR.value } else { "" },
+            depPaths = depPs,
+            depIfaceHashes = depHs,
+            ok = if okR.found and okR.ok { okR.value } else { true },
+            error = if errR.found and errR.ok { errR.value } else { "" },
+            errorPos = lexer.makeSourcePos(
+                if offR.found and offR.ok { offR.value } else { 0 },
+                if lnR.found and lnR.ok { lnR.value } else { 1 },
+                if colR.found and colR.ok { colR.value } else { 1 }
+            ),
+            checkedDeclCount = if cntR.found and cntR.ok { cntR.value } else { 0 }
+        });
+        if iR.found and iR.ok and iR.value =!= "" {
+            mut session.ifaceByHash.set(sR.value, iR.value);
+        }
+        loaded += 1;
+    }
+    (ok = true, loadedEntries = loaded, error = "")
+};
+
+/** Layer 3 per-module artifact blob write (`.lmir` / `.wasm` / `.o`) keyed by `artifactKey`. */
+pub saveArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: String, bytes: List<Int>): (ok: Bool, outPath: String, error: String) {
+    artDir := path.join(cacheDir, "artifacts");
+    mk := fs.makeDir(artDir);
+    if not mk.ok { return (ok = false, outPath = "", error = mk.error); }
+    p := path.join(artDir, artifactKey + "." + ext);
+    wr := fs.writeBytes(p, bytes);
+    if not wr.ok { return (ok = false, outPath = "", error = wr.error); }
+    (ok = true, outPath = p, error = "")
+};
+
+/** Layer 3 per-module artifact blob lookup keyed by `artifactKey`. */
+pub loadArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: String): (hit: Bool, bytes: List<Int>) {
+    p := path.join(path.join(cacheDir, "artifacts"), artifactKey + "." + ext);
+    if fs.kind(p) =!= fs.FILE_KIND_FILE {
+        emptyB: List<Int> = [];
+        return (hit = false, bytes = emptyB);
+    }
+    (hit = true, bytes = fs.readBytes(p))
 };

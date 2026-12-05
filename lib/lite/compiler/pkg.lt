@@ -4,7 +4,10 @@
 
 fs := import "core/file";
 path := import "core/path";
+proc := import "core/process";
 tb := import "core/text-builder";
+ast := import "./ast";
+parser := import "./parser";
 lmir := import "./lmir";
 emitC := import "./emit-c";
 emitWasm := import "./emit-wasm";
@@ -76,6 +79,29 @@ witIdent := fn(raw: String): String {
 witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length() { return "s64"; }
     td := m.types[typeId];
+    if (td.name.startsWith("List<") or td.name.startsWith("Slice<")) and td.elemTypeId >= 0 {
+        el := self(m, td.elemTypeId);
+        return "list<" + (if el == "_" { "u8" } else { el }) + ">";
+    }
+    if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {
+        okW := self(m, m.fields[td.fieldStart + 1].typeId);
+        errW := self(m, m.fields[td.fieldStart + 2].typeId);
+        if okW == "_" and errW == "_" { return "result"; }
+        if okW == "_" { return "result<_, " + errW + ">"; }
+        if errW == "_" { return "result<" + okW + ">"; }
+        return "result<" + okW + ", " + errW + ">";
+    }
+    if td.kind == .Record and td.name.startsWith("$Tup#") {
+        if td.fieldCount == 0 { return "tuple<>"; }
+        mut tParts: List<String> = [];
+        var tfi := 0;
+        loop tfi < td.fieldCount {
+            ft := self(m, m.fields[td.fieldStart + tfi].typeId);
+            mut tParts.pushBack(if ft == "_" { "u8" } else { ft });
+            tfi += 1;
+        }
+        return "tuple<" + tParts.join(", ") + ">";
+    }
     var res := "s64";
     match td.kind {
         .Unit or .Never { res = "_"; }
@@ -96,7 +122,41 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
             else if td.bitSize <= 32 { res = "u32"; }
             else { res = "u64"; }
         }
-        .Record or .Enum { res = witIdent(td.name); }
+        .List or .Slice or .Array {
+            el := self(m, td.elemTypeId);
+            res = "list<" + (if el == "_" { "u8" } else { el }) + ">";
+        }
+        .Option {
+            el := self(m, td.elemTypeId);
+            res = "option<" + (if el == "_" { "u8" } else { el }) + ">";
+        }
+        .Fallible {
+            okW := self(m, td.elemTypeId);
+            errW := self(m, td.keyTypeId);
+            if okW == "_" and errW == "_" { res = "result"; }
+            else if okW == "_" { res = "result<_, " + errW + ">"; }
+            else if errW == "_" { res = "result<" + okW + ">"; }
+            else { res = "result<" + okW + ", " + errW + ">"; }
+        }
+        .Tuple {
+            if td.fieldCount == 0 {
+                res = "tuple<>";
+            } else {
+                mut parts: List<String> = [];
+                var fi := 0;
+                loop fi < td.fieldCount {
+                    ft := self(m, m.fields[td.fieldStart + fi].typeId);
+                    mut parts.pushBack(if ft == "_" { "u8" } else { ft });
+                    fi += 1;
+                }
+                res = "tuple<" + parts.join(", ") + ">";
+            }
+        }
+        .Simd {
+            el := self(m, td.elemTypeId);
+            res = "list<" + (if el == "_" { "s32" } else { el }) + ">";
+        }
+        .Record or .Enum or .Union { res = witIdent(td.name); }
         _ { res = "s64"; }
     };
     res
@@ -173,9 +233,45 @@ pub emitLtiHeader := fn(m: lmir.LmirModule): String {
 pub emitWitHeader := fn(m: lmir.LmirModule): String {
     if not m.ok { return "// ERROR: " + m.error + "\n"; }
     mut b: tb.TextBuilder;
-    mut b.append("package lite:component;\n\ninterface api {\n");
+    mut b.append("package lite:component;\n\n");
+
+    var hasImports := false;
+    loop m.fns as fi0 {
+        if fi0.isExtern and not fi0.isIntrinsic and fi0.externMod =!= "lite_host" {
+            hasImports = true;
+            break;
+        }
+    }
+    if hasImports {
+        mut b.append("interface imports {\n");
+        loop m.fns as fImp {
+            if fImp.isExtern and not fImp.isIntrinsic and fImp.externMod =!= "lite_host" {
+                nm := if fImp.externName =!= "" { fImp.externName } else { fImp.name };
+                mut b.append("  ");
+                mut b.append(witIdent(nm));
+                mut b.append(": func(");
+                var pi := 0;
+                loop pi < fImp.paramCount {
+                    if pi > 0 { mut b.append(", "); }
+                    pTyId := if fImp.paramStart + pi < m.childIds.length() { m.childIds[fImp.paramStart + pi] } else { 2 };
+                    mut b.append("p" + pi.toText() + ": ");
+                    mut b.append(witTypeName(m, pTyId));
+                    pi += 1;
+                }
+                mut b.append(")");
+                if fImp.retTypeId =!= 0 {
+                    mut b.append(" -> ");
+                    mut b.append(witTypeName(m, fImp.retTypeId));
+                }
+                mut b.append(";\n");
+            }
+        }
+        mut b.append("}\n\n");
+    }
+
+    mut b.append("interface api {\n");
     loop m.types as td {
-        if td.kind == .Record and td.fieldCount > 0 {
+        if td.kind == .Record and td.fieldCount > 0 and not td.name.startsWith("$") {
             mut b.append("  record ");
             mut b.append(witIdent(td.name));
             mut b.append(" {\n");
@@ -190,7 +286,7 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
                 fi += 1;
             }
             mut b.append("  }\n");
-        } else if td.kind == .Enum and td.fieldCount > 0 {
+        } else if td.kind == .Enum and td.fieldCount > 0 and not td.name.startsWith("$") {
             mut b.append("  enum ");
             mut b.append(witIdent(td.name));
             mut b.append(" {\n");
@@ -201,6 +297,22 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
                 mut b.append(witIdent(fld.name));
                 mut b.append(",\n");
                 ci += 1;
+            }
+            mut b.append("  }\n");
+        } else if td.kind == .Union and td.paramCount > 0 and not td.name.startsWith("$") {
+            mut b.append("  variant ");
+            mut b.append(witIdent(td.name));
+            mut b.append(" {\n");
+            var ui := 0;
+            loop ui < td.paramCount {
+                altTy := m.childIds[td.paramStart + ui];
+                wt := witTypeName(m, altTy);
+                if wt == "_" {
+                    mut b.append("    case-" + ui.toText() + ",\n");
+                } else {
+                    mut b.append("    case-" + ui.toText() + "(" + wt + "),\n");
+                }
+                ui += 1;
             }
             mut b.append("  }\n");
         }
@@ -228,8 +340,93 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
             mut b.append(";\n");
         }
     }
-    mut b.append("}\n\nworld module {\n  export api;\n}\n");
+    mut b.append("}\n\nworld module {\n");
+    if hasImports {
+        mut b.append("  import imports;\n");
+    }
+    mut b.append("  export api;\n}\n");
     b.build()
+};
+
+abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
+    if typeId < 0 or typeId >= m.types.length() { return "i64"; }
+    td := m.types[typeId];
+    match td.kind {
+        .Bool { "bool" }
+        .FloatBits { if td.bitSize <= 32 { "f32" } else { "f64" } }
+        .SignedBits { if td.bitSize <= 8 { "i8" } else if td.bitSize <= 16 { "i16" } else if td.bitSize <= 32 { "i32" } else { "i64" } }
+        .UnsignedBits { if td.bitSize <= 8 { "u8" } else if td.bitSize <= 16 { "u16" } else if td.bitSize <= 32 { "u32" } else { "u64" } }
+        _ { "i64" }
+    }
+};
+
+emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
+    if depth > 8 or typeId < 0 or typeId >= m.types.length() { return "{\"k\":\"unit\"}"; }
+    td := m.types[typeId];
+    if td.name.startsWith("List<") and td.elemTypeId >= 0 {
+        return "{\"k\":\"list\",\"elem\":" + self(m, td.elemTypeId, depth + 1) + "}";
+    }
+    if td.name.startsWith("Slice<") and td.elemTypeId >= 0 {
+        return "{\"k\":\"slice\",\"elem\":" + self(m, td.elemTypeId, depth + 1) + "}";
+    }
+    if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {
+        return "{\"k\":\"result\",\"ok\":" + self(m, m.fields[td.fieldStart + 1].typeId, depth + 1)
+            + ",\"err\":" + self(m, m.fields[td.fieldStart + 2].typeId, depth + 1) + "}";
+    }
+    match td.kind {
+        .Unit or .Never { "{\"k\":\"unit\"}" }
+        .Bool or .SignedBits or .UnsignedBits or .FloatBits { "{\"k\":\"scalar\",\"t\":\"" + abiJsonScalarTag(m, typeId) + "\"}" }
+        .String { "{\"k\":\"string\"}" }
+        .Enum { "{\"k\":\"enum\",\"name\":\"" + td.name + "\",\"t\":\"i32\"}" }
+        .List { "{\"k\":\"list\",\"elem\":" + self(m, td.elemTypeId, depth + 1) + "}" }
+        .Slice { "{\"k\":\"slice\",\"elem\":" + self(m, td.elemTypeId, depth + 1) + "}" }
+        .Option { "{\"k\":\"option\",\"inner\":" + self(m, td.elemTypeId, depth + 1) + "}" }
+        .Fallible { "{\"k\":\"result\",\"ok\":" + self(m, td.elemTypeId, depth + 1) + ",\"err\":" + self(m, td.keyTypeId, depth + 1) + "}" }
+        .Simd { "{\"k\":\"simd\",\"elemT\":\"" + abiJsonScalarTag(m, td.elemTypeId) + "\",\"lanes\":" + (if td.arrayLen > 0 { td.arrayLen } else { 4 }).toText() + "}" }
+        .Record {
+            mut fParts: List<String> = [];
+            var fi := 0;
+            loop fi < td.fieldCount {
+                fld := m.fields[td.fieldStart + fi];
+                mut fParts.pushBack("{\"name\":\"" + fld.name + "\",\"type\":" + self(m, fld.typeId, depth + 1) + "}");
+                fi += 1;
+            }
+            "{\"k\":\"record\",\"name\":\"" + td.name + "\",\"fields\":[" + fParts.join(",") + "]}"
+        }
+        _ { "{\"k\":\"scalar\",\"t\":\"i64\"}" }
+    }
+};
+
+/** Emits `LITE_WASM_ABI` JSON consumed by `lib/lite/wasm-bindgen.lt` (`generateJsGlue`, `generateDts`, `generateWit`). */
+pub emitWasmAbiJson := fn(m: lmir.LmirModule): String {
+    mut imps: List<String> = [];
+    mut exps: List<String> = [];
+    loop m.fns as f {
+        if f.isIntrinsic { continue; }
+        if f.isExtern and f.externMod =!= "lite_host" {
+            nm := if f.externName =!= "" { f.externName } else { f.name };
+            modNm := if f.externMod =!= "" { f.externMod } else { "env" };
+            mut ps: List<String> = [];
+            var pi := 0;
+            loop pi < f.paramCount {
+                pTy := if f.paramStart + pi < m.childIds.length() { m.childIds[f.paramStart + pi] } else { 2 };
+                mut ps.pushBack("{\"name\":\"p" + pi.toText() + "\",\"type\":" + emitAbiJsonType(m, pTy, 0) + "}");
+                pi += 1;
+            }
+            mut imps.pushBack("{\"module\":\"" + modNm + "\",\"name\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" + emitAbiJsonType(m, f.retTypeId, 0) + "}");
+        } else if f.isExport {
+            nm := if f.exportName =!= "" { f.exportName } else { f.name };
+            mut ps: List<String> = [];
+            var pi := 0;
+            loop pi < f.paramCount {
+                loc := m.locals[f.localStart + pi];
+                mut ps.pushBack("{\"name\":\"" + loc.name + "\",\"type\":" + emitAbiJsonType(m, loc.typeId, 0) + "}");
+                pi += 1;
+            }
+            mut exps.pushBack("{\"name\":\"" + nm + "\",\"wasmName\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" + emitAbiJsonType(m, f.retTypeId, 0) + "}");
+        }
+    }
+    "{\"version\":1,\"imports\":[" + imps.join(",") + "],\"exports\":[" + exps.join(",") + "]}"
 };
 
 makeErrPkg := fn(msg: String): PkgBuildResult {
@@ -269,6 +466,141 @@ pub buildWasmLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String):
     witP := path.join(outDir, pkgName + ".wit");
     r0 := fs.writeBytes(binP, wRes.bytes);
     if not r0.ok { return makeErrPkg(r0.error); }
+    r1 := fs.writeText(ltiP, emitLtiHeader(m));
+    if not r1.ok { return makeErrPkg(r1.error); }
+    r2 := fs.writeText(hP, emitC.emitCHeader(m));
+    if not r2.ok { return makeErrPkg(r2.error); }
+    r3 := fs.writeText(witP, emitWitHeader(m));
+    if not r3.ok { return makeErrPkg(r3.error); }
+    PkgBuildResult { ok = true, error = "", lmirPath = "", ltiPath = ltiP, hPath = hP, witPath = witP, binPath = binP }
+};
+
+/** Extracts uninstantiated `pub` generic templates (`fn<...>` / `record<...>`) from `sourceText` so Mode 1 `.lmir` packages preserve caller monomorphization. */
+pub extractGenericTemplates := fn(filePath: String, sourceText: String): String {
+    parsed := parser.parseSource(filePath, sourceText);
+    if not parsed.ok { return ""; }
+    mut b: tb.TextBuilder;
+    var count := 0;
+    loop parsed.topDecls as dId {
+        d := parsed.decls[dId];
+        if not d.isPub { continue; }
+        var hasTypeParam := false;
+        var pi := 0;
+        loop pi < d.paramCount {
+            if parsed.params[d.paramStart + pi].isTypeParam {
+                hasTypeParam = true;
+                break;
+            }
+            pi += 1;
+        }
+        var endTokIdx := d.endTokenId;
+        if d.initExprId >= 0 and d.initExprId < parsed.exprs.length() {
+            initE := parsed.exprs[d.initExprId];
+            if initE.endTokenId > endTokIdx { endTokIdx = initE.endTokenId; }
+            if initE.kind == .FnLit and initE.childCount > 0 {
+                hasTypeParam = true;
+            }
+            var epi := 0;
+            loop not hasTypeParam and epi < initE.paramCount {
+                if parsed.params[initE.paramStart + epi].isTypeParam {
+                    hasTypeParam = true;
+                    break;
+                }
+                epi += 1;
+            }
+        }
+        if not hasTypeParam { continue; }
+        if d.tokenId >= 0 and endTokIdx >= d.tokenId and endTokIdx < parsed.tokens.length() {
+            stOff := parsed.tokens[d.tokenId].offset;
+            endTok := parsed.tokens[endTokIdx];
+            endOff := endTok.offset + endTok.rawText.length();
+            if stOff >= 0 and endOff > stOff and endOff <= sourceText.length() {
+                if count == 0 {
+                    mut b.append("\n/* Generic templates retained for Mode 1 caller monomorphization */\n");
+                }
+                var snip := sourceText.slice(stOff, endOff).trim();
+                if not snip.startsWith("pub ") { snip = "pub " + snip; }
+                if not snip.endsWith(";") { snip = snip + ";"; }
+                mut b.append(snip);
+                mut b.append("\n");
+                count += 1;
+            }
+        }
+    }
+    b.build()
+};
+
+/** Mode 1 distribution with generic template retention: writes `.lmir` + generic-enabled `.lti` + `.h` + `.wit` into `outDir`. */
+pub buildLmirPackageWithSource := fn(m: lmir.LmirModule, sourcePath: String, sourceText: String, outDir: String, pkgName: String): PkgBuildResult {
+    base := buildLmirPackage(m, outDir, pkgName);
+    if not base.ok { return base; }
+    generics := extractGenericTemplates(sourcePath, sourceText);
+    if generics =!= "" {
+        fullLti := emitLtiHeader(m) + generics;
+        wr := fs.writeText(base.ltiPath, fullLti);
+        if not wr.ok { return makeErrPkg(wr.error); }
+    }
+    base
+};
+
+/** Mode 2 native binary library distribution: builds `.a` (static) or `.dylib`/`.so` (shared) + `.h` + `.lti` + `.wit`. */
+pub buildNativeLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String, shared: Bool): PkgBuildResult {
+    if not m.ok { return makeErrPkg(m.error); }
+    mk := fs.makeDir(outDir);
+    if not mk.ok { return makeErrPkg(mk.error); }
+    cRes := emitC.emitC(m, true);
+    if not cRes.ok { return makeErrPkg(cRes.error); }
+
+    cPath := path.join(outDir, pkgName + ".c");
+    objPath := path.join(outDir, pkgName + ".o");
+    ltiP := path.join(outDir, pkgName + ".lti");
+    hP := path.join(outDir, pkgName + ".h");
+    witP := path.join(outDir, pkgName + ".wit");
+    isDarwin := proc.platform() == "darwin";
+    binP := if shared {
+        path.join(outDir, "lib" + pkgName + (if isDarwin { ".dylib" } else { ".so" }))
+    } else {
+        path.join(outDir, "lib" + pkgName + ".a")
+    };
+
+    wc := fs.writeText(cPath, cRes.code);
+    if not wc.ok { return makeErrPkg(wc.error); }
+    ccEnv := proc.envGet("CC");
+    ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    emptyEnv: List<String> = [];
+
+    mut ccArgs: List<String> = ["-std=c11", "-O2", "-c"];
+    if shared { mut ccArgs.pushBack("-fPIC"); }
+    mut ccArgs.pushBack(cPath);
+    mut ccArgs.pushBack("-o");
+    mut ccArgs.pushBack(objPath);
+    cr := proc.run(ccCmd, ccArgs, outDir, emptyEnv, true, "");
+    if cr.error =!= "" or cr.status =!= 0 {
+        _rmC := fs.remove(cPath);
+        return makeErrPkg("native library cc -c failed: " + cr.error + cr.stderr);
+    }
+
+    if shared {
+        linkArgs: List<String> = if isDarwin {
+            ["-dynamiclib", objPath, "-o", binP]
+        } else {
+            ["-shared", objPath, "-o", binP]
+        };
+        lr := proc.run(ccCmd, linkArgs, outDir, emptyEnv, true, "");
+        _rmC := fs.remove(cPath);
+        _rmO := fs.remove(objPath);
+        if lr.error =!= "" or lr.status =!= 0 {
+            return makeErrPkg("native library shared link failed: " + lr.error + lr.stderr);
+        }
+    } else {
+        arR := proc.run("ar", ["rcs", binP, objPath], outDir, emptyEnv, true, "");
+        _rmC := fs.remove(cPath);
+        _rmO := fs.remove(objPath);
+        if arR.error =!= "" or arR.status =!= 0 {
+            return makeErrPkg("native library ar rcs failed: " + arR.error + arR.stderr);
+        }
+    }
+
     r1 := fs.writeText(ltiP, emitLtiHeader(m));
     if not r1.ok { return makeErrPkg(r1.error); }
     r2 := fs.writeText(hP, emitC.emitCHeader(m));

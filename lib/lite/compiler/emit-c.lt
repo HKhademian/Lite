@@ -3203,9 +3203,11 @@ emitCTimeHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static int64_t LT_UNUSED time_epoch_ns(void) { return lt_host_clock_ns(true); }\n");
     mut b.append("#if !defined(__wasm__) && !defined(LT_FREESTANDING)\n");
     mut b.append("static void LT_UNUSED time_sleep_ms(int64_t ms) { if (ms <= 0) return; struct timespec ts; ts.tv_sec = ms / 1000; ts.tv_nsec = (ms % 1000) * 1000000L; while (nanosleep(&ts, &ts) < 0 && errno == EINTR) {} }\n");
+    mut b.append("static int64_t LT_UNUSED host_io_poll_wait(int64_t fd, int64_t events, int64_t timeout_ms) { int tmo = timeout_ms < 0 ? -1 : (timeout_ms > 60000 ? 60000 : (int)timeout_ms); if (fd < 0) { int rc = poll(NULL, 0, tmo); return rc < 0 ? -1 : (int64_t)rc; } struct pollfd pfd; pfd.fd = (int)fd; pfd.events = (short)(events != 0 ? events : POLLIN); pfd.revents = 0; int rc = poll(&pfd, 1, tmo); return rc > 0 ? (int64_t)pfd.revents : (int64_t)rc; }\n");
     mut b.append("static lt_str LT_UNUSED time_local_date(void) { time_t t = time(NULL); struct tm tm_val; if (!localtime_r(&t, &tm_val)) return LT_STR_SSO(\"1970-01-01\", 10); char buf[16]; int n = snprintf(buf, sizeof(buf), \"%04d-%02d-%02d\", tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday); return n > 0 ? lt_str_make(buf, (size_t)n, (int64_t)n) : LT_STR_SSO(\"1970-01-01\", 10); }\n");
     mut b.append("#else\n");
     mut b.append("static void LT_UNUSED time_sleep_ms(int64_t ms) { (void)ms; }\n");
+    mut b.append("static int64_t LT_UNUSED host_io_poll_wait(int64_t fd, int64_t events, int64_t timeout_ms) { (void)fd; (void)events; (void)timeout_ms; return 0; }\n");
     mut b.append("static lt_str LT_UNUSED time_local_date(void) { return LT_STR_SSO(\"1970-01-01\", 10); }\n");
     mut b.append("#endif\n");
 };
@@ -3588,6 +3590,10 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             if en.startsWith("pool_") {
                 needPool = true;
             }
+            if en == "host_io_poll_wait" {
+                needTime = true;
+                needPool = true;
+            }
             if en.startsWith("surf_") or en.startsWith("tex_") {
                 needSurface = true;
             }
@@ -3755,7 +3761,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         } else if needTime {
             mut b.append("#include <time.h>\n#include <errno.h>\n");
         }
-        if needPool {
+        if needPool or needTime {
             mut b.append("#include <poll.h>\n");
         }
     }
@@ -3779,7 +3785,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     emitCStrAndUtf8Primitives(mut b, needAlloc, needStrRich);
     emitCFreestandingMath(mut b, needFloatBits, needMath);
     emitCSimdHelpers(mut b, needSimd, needSimdSqrt);
-    if hasLiteHost {
+    if hasLiteHost or hasAnyContainer {
         emitCFreestandingFmtAndSort(mut b, needIntFmt, needSort, needFloatFmt);
     }
     var ovfTi := 0;

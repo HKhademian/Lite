@@ -14,6 +14,7 @@ tb := import "core/text-builder";
 lexer := import "./lexer";
 ast := import "./ast";
 parser := import "./parser";
+cache := import "./cache";
 checker := import "./check";
 format := import "./format";
 { Unit } := import "type/unit";
@@ -477,8 +478,13 @@ prepareSessionForFile := fn(sess: mut checker.CheckSession, filePath: String, so
     (normPath = norm, res = res1, okAst = false)
 };
 
-/** Returns live compiler/syntax diagnostics for `filePath` (`sourceText`). */
-pub diagnosticsForFile := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String): List<LspDiagnostic> {
+/** Returns live compiler/syntax diagnostics along with Layer 1/2/3 incremental cache statistics. */
+pub diagnosticsWithCacheStats := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String): (
+    diagnostics: List<LspDiagnostic>,
+    astHits: Int,
+    checkHits: Int,
+    earlyCutoffHits: Int
+) {
     norm := checker.normalizeVirtualPath(filePath);
     checker.setVirtualFile(mut sess, norm, sourceText);
     res := checker.checkProject(mut sess, norm, checker.CheckMode.ActiveAll);
@@ -496,7 +502,12 @@ pub diagnosticsForFile := fn(sess: mut checker.CheckSession, filePath: String, s
             message = res.error
         });
     }
-    diags
+    (diagnostics = diags, astHits = res.astHits, checkHits = res.checkHits, earlyCutoffHits = res.earlyCutoffHits)
+};
+
+/** Returns live compiler/syntax diagnostics for `filePath` (`sourceText`) using the session's 3-layer incremental cache. */
+pub diagnosticsForFile := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String): List<LspDiagnostic> {
+    diagnosticsWithCacheStats(mut sess, filePath, sourceText).diagnostics
 };
 
 /** Resolves identifier type for an AST decl id cleanly inside `modPath`. */
@@ -528,6 +539,28 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
             break;
         }
         iaL += 1;
+    }
+    if tyStr.contains("Resumable<") or tyStr.contains("Generator<") or tyStr.contains("Task<") or tyStr.contains("Coro<") or tyStr.contains("Gen<") {
+        var hasSusp := false;
+        var estSlots := 0;
+        if d.tokenId >= 0 and d.endTokenId >= d.tokenId and d.endTokenId < m.tokens.length() {
+            var ti := d.tokenId;
+            loop ti <= d.endTokenId {
+                tt := m.tokens[ti].text;
+                if tt == "yield" or tt == "await" or tt == "yieldAll" {
+                    hasSusp = true;
+                } else if tt == ":=" and ti > d.tokenId + 2 {
+                    estSlots += 1;
+                }
+                ti += 1;
+            }
+        }
+        if not hasSusp {
+            extraMeta = extraMeta + " [no-suspend] (frame: 4 bytes)";
+        } else {
+            estBytes := 8 + (d.paramCount + estSlots) * 8;
+            extraMeta = extraMeta + " (frame: " + estBytes.toText() + " bytes)";
+        }
     }
     LspLocation {
         found = true,
@@ -2083,6 +2116,11 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
     idJson := readRawIdJson(rawJson);
 
     if method == "initialize" {
+        if effRoot =!= "" and not sess.hasVirtualOnly {
+            var mut csLoad := sess.cacheSess;
+            _ldC := cache.loadCacheFromDisk(mut csLoad, path.join(effRoot, ".lite-cache"));
+            sess.cacheSess = csLoad;
+        }
         caps := "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":true}},\"definitionProvider\":true,\"hoverProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"renameProvider\":true},\"serverInfo\":{\"name\":\"lite-lsp\",\"version\":\"2.0.0\"}}";
         return (hasReply = true, replyJson = makeRpcResponse(idJson, caps), shouldExit = false);
     }
@@ -2105,6 +2143,9 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
                 tx := json.readFieldString(rawJson, tdf.valuePos, "text").value;
                 fp := uriToFilePath(u);
                 diags := diagnosticsForFile(mut sess, fp, tx);
+                if effRoot =!= "" and not sess.hasVirtualOnly {
+                    _svC := cache.saveCacheToDisk(sess.cacheSess, path.join(effRoot, ".lite-cache"));
+                }
                 return (hasReply = true, replyJson = makePublishDiagnosticsNotification(u, diags), shouldExit = false);
             }
         }
@@ -2145,6 +2186,9 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
                     if rr.ok { rr.text } else { loadDocTextForSession(sess, fp) }
                 };
                 diags := diagnosticsForFile(mut sess, fp, tx);
+                if effRoot =!= "" and not sess.hasVirtualOnly {
+                    _svC := cache.saveCacheToDisk(sess.cacheSess, path.join(effRoot, ".lite-cache"));
+                }
                 return (hasReply = true, replyJson = makePublishDiagnosticsNotification(u, diags), shouldExit = false);
             }
         }

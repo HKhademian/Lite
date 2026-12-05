@@ -2,6 +2,7 @@
 node_modules/
 *.tsbuildinfo
 .cache/
+.lite-cache/
 /dist/
 
 # Local-only reports and scratch files
