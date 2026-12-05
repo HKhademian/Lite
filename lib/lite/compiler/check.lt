@@ -2165,7 +2165,8 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
     if modPath.endsWith("/internal/mem.lt") or modPath == "lib/internal/mem.lt" {
         return declName == "ptrNull" or declName == "ptrAdd" or declName == "ptrDiff" or declName == "ptrCast"
         or declName == "addrOf" or declName == "ptrLoad" or declName == "ptrStore"
-        or declName == "memCopy" or declName == "memMove" or declName == "memZero" or declName == "memCmp";
+        or declName == "memCopy" or declName == "memMove" or declName == "memZero" or declName == "memCmp"
+        or declName == "ptrEq" or declName == "dropInPlace" or declName == "copyValue";
     }
     if modPath.endsWith("/internal/lifecycle.lt") or modPath == "lib/internal/lifecycle.lt" {
         return declName == "Init" or declName == "Move"
@@ -2196,8 +2197,6 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
         or declName == "mapRemove" or declName == "mapSize" or declName == "mapClear" or declName == "mapKeys" or declName == "mapValues"
         or declName == "RawSet" or declName == "setAdd" or declName == "setHas" or declName == "setRemove"
         or declName == "setSize" or declName == "setClear" or declName == "setValues"
-        or declName == "RawRc" or declName == "rcCreate" or declName == "rcGet" or declName == "rcShare" or declName == "rcIsEmpty"
-        or declName == "rcStrongCount" or declName == "rcPtrEqual" or declName == "rcMakeUnique" or declName == "rcReplace" or declName == "rcReset"
         or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
         or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
         or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
@@ -2746,7 +2745,7 @@ isPodTypeForOverlap := fn(sess: CheckSession, tyId: Int, allowTypeParam: Bool, d
     if tyId < 0 or tyId >= sess.types.length() { return false; }
     td := sess.types[tyId];
     if td.name == "RawPtr" or td.name.startsWith("RawPtr<") or td.name == "Simd" or td.name.startsWith("Simd<") or td.name == "SimdBus" or td.name.startsWith("SimdBus<") { return true; }
-    if td.name == "Rc" or td.name == "SoA" { return false; }
+    if td.name == "SoA" { return false; }
     match td.kind {
         .Unit or .Bool or .Int or .UInt or .Float { return true; }
         .TypeParam { return allowTypeParam; }
@@ -5492,7 +5491,7 @@ typeBreaksValueCycle := fn(m: ast.ModuleAst, typeId: Int): Bool {
     if tn.kind == .Fn or tn.kind == .Slice { return true; }
     if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < m.types.length() {
         nm := m.types[tn.targetId].name;
-        if nm == "List" or nm == "Map" or nm == "Set" or nm == "Option" or nm == "Slice" or nm == "Rc" {
+        if nm == "List" or nm == "Map" or nm == "Set" or nm == "Option" or nm == "Slice" or nm == "Rc" or nm == "RawPtr" {
             return true;
         }
     }

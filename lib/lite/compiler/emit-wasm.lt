@@ -1932,7 +1932,36 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     if e.argCount >= 1 {
                         emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                         vts := valTypesForLmirType(m, e.typeId);
-                        emitLoadAtOffsetSized(m, mut code, if vts.length() > 0 { vts[0] } else { WasmValType.I64 }, e.typeId, 0);
+                        if vts.length() == 0 {
+                            emitOp(mut code, .Drop);
+                            return;
+                        }
+                        if vts.length() >= 2 and st.slotIdxByName.has("$__ptr_tmp") {
+                            tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                            stride := if vts[0] == WasmValType.I64 { 8 } else { 4 };
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                            emitLoadAtOffset(mut code, vts[0], 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                            emitLoadAtOffset(mut code, vts[1], stride);
+                            return;
+                        }
+                        isComp := e.typeId >= 0 and e.typeId < m.types.length() and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Option or m.types[e.typeId].kind == .Fallible or m.types[e.typeId].kind == .Union);
+                        if isComp and m.types[e.typeId].byteSize > 0 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") and ctx.fnWasmIdByName.has(FN_ALLOC) {
+                            tmpSrc := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            tmpDst := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                            bSz := m.types[e.typeId].byteSize;
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpSrc.baseLocalId);
+                            emitI32Const(mut code, bSz);
+                            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
+                            emitOp(mut code, .LocalTee); pushU32Leb(mut code, tmpDst.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc.baseLocalId);
+                            emitI32Const(mut code, bSz);
+                            emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpDst.baseLocalId);
+                            return;
+                        }
+                        emitLoadAtOffsetSized(m, mut code, vts[0], e.typeId, 0);
                         return;
                     }
                 }
@@ -1940,9 +1969,58 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     if e.argCount >= 2 {
                         a0 := m.childIds[e.argStart];
                         a1 := m.childIds[e.argStart + 1];
+                        valTy := m.exprs[a1].typeId;
+                        vts := valTypesForLmirType(m, valTy);
                         emitExpr(ctx, m, mut st, mut code, a0);
                         emitExpr(ctx, m, mut st, mut code, a1);
-                        emitStoreAtOffsetSized(m, mut code, primaryValType(m, a1), m.exprs[a1].typeId, 0);
+                        if vts.length() == 0 {
+                            emitOp(mut code, .Drop);
+                            return;
+                        }
+                        if vts.length() >= 2 {
+                            if vts[0] == WasmValType.I64 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__tmp_i64") and st.slotIdxByName.has("$__tmp_i64_b") {
+                                tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                                tmp64 := st.slots[st.slotIdxByName["$__tmp_i64"]];
+                                tmp64b := st.slots[st.slotIdxByName["$__tmp_i64_b"]];
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64b.baseLocalId);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64.baseLocalId);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64.baseLocalId);
+                                emitStoreAtOffset(mut code, WasmValType.I64, 0);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64b.baseLocalId);
+                                emitStoreAtOffset(mut code, WasmValType.I64, 8);
+                                return;
+                            }
+                            if st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
+                                tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                                tmpPair := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPair.baseLocalId);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPair.baseLocalId + 1);
+                                emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPair.baseLocalId + 1);
+                                emitStoreAtOffset(mut code, WasmValType.I32, 0);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                                emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPair.baseLocalId);
+                                emitStoreAtOffset(mut code, WasmValType.I32, 4);
+                                return;
+                            }
+                        }
+                        isComp := valTy >= 0 and valTy < m.types.length() and (m.types[valTy].kind == .Record or m.types[valTy].kind == .Tuple or m.types[valTy].kind == .Array or m.types[valTy].kind == .Option or m.types[valTy].kind == .Fallible or m.types[valTy].kind == .Union);
+                        if isComp and m.types[valTy].byteSize > 0 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
+                            tmpSrc := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                            tmpDst := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpSrc.baseLocalId);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpDst.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpDst.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc.baseLocalId);
+                            emitI32Const(mut code, m.types[valTy].byteSize);
+                            emitMisc(mut code, .MemoryCopy); mut code.pushBack(0); mut code.pushBack(0);
+                            return;
+                        }
+                        emitStoreAtOffsetSized(m, mut code, vts[0], valTy, 0);
                         return;
                     }
                 }

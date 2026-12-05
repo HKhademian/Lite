@@ -77,19 +77,6 @@ pub setSize := fn<T: Type>(s: RawSet<T>): RawInt #intrinsic;
 pub setClear := fn<T: Type>(s: mut RawSet<T>): RawUnit #intrinsic;
 pub setValues := fn<T: Type>(s: RawSet<T>): RawList<T> #intrinsic;
 
-/* --- RawRc<T> --- */
-
-pub RawRc := distinct<T: Type> #intrinsic;
-pub rcCreate := fn<T: Type>(value: T): RawRc<T> #intrinsic;
-pub rcGet := fn<T: Type>(r: RawRc<T>): T #intrinsic;
-pub rcShare := fn<T: Type>(r: RawRc<T>): RawRc<T> #intrinsic;
-pub rcIsEmpty := fn<T: Type>(r: RawRc<T>): RawBool #intrinsic;
-pub rcStrongCount := fn<T: Type>(r: RawRc<T>): RawInt #intrinsic;
-pub rcPtrEqual := fn<T: Type>(a: RawRc<T>, b: RawRc<T>): RawBool #intrinsic;
-pub rcMakeUnique := fn<T: Type>(r: mut RawRc<T>): RawUnit #intrinsic;
-pub rcReplace := fn<T: Type>(r: mut RawRc<T>, value: T): RawUnit #intrinsic;
-pub rcReset := fn<T: Type>(r: mut RawRc<T>): RawUnit #intrinsic;
-
 /* --- RawSoA<R> --- */
 
 pub RawSoA := distinct<R: Type> #intrinsic;

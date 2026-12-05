@@ -1394,15 +1394,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 }
             }
         }
-        isRcBase := (stBaseR.kind == .Name and stBaseR.text == "Rc") or (stBaseR.kind == .Field and stBaseR.text == "Rc");
-        if isRcBase and recvArg < 0 and calleeNode.text == "create" and argIds.length() >= 1 {
-            rcElTy := mod.exprs[argIds[0]].typeId;
-            rcTy := lowerTypes.ensureRcTypeId(mut mod, rcElTy);
-            rSp := lmir.pushChildren(mut mod, [argIds[0]]);
-            mut rcRi := lmir.makeExpr(.RecordInit, rcTy);
-            rcRi.strVal = mod.types[rcTy].name; rcRi.argStart = rSp.start; rcRi.argCount = rSp.count;
-            return lmir.pushExpr(mut mod, rcRi);
-        }
         isF32x4Base := (stBaseR.kind == .Name and stBaseR.text == "Float32x4") or (stBaseR.kind == .Field and stBaseR.text == "Float32x4");
         if isF32x4Base and recvArg < 0 {
             if calleeNode.text == "splat" and argIds.length() >= 1 {
@@ -2258,22 +2249,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 return lmir.pushExpr(mut mod, fg);
             }
         }
-        if rtId >= 0 and rtId < mod.types.length() and mod.types[rtId].name.startsWith("$Rc<") {
-            if mNm == "get" {
-                elTyRc := if mod.types[rtId].elemTypeId >= 0 { mod.types[rtId].elemTypeId } else { 2 };
-                mut fgV := lmir.makeExpr(.FieldGet, elTyRc); fgV.lhsId = recvE; fgV.strVal = "val"; fgV.intVal = 0;
-                return lmir.pushExpr(mut mod, fgV);
-            }
-            if mNm == "share" { return recvE; }
-            if mNm == "strongCount" {
-                mut oneR := lmir.makeExpr(.IntConst, 2); oneR.intVal = 1;
-                return lmir.pushExpr(mut mod, oneR);
-            }
-            if mNm == "isEmpty" {
-                mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
-                return lmir.pushExpr(mut mod, bF);
-            }
-        }
         if rtKind == .FloatBits and mNm == "fma" and argIds.length() >= 3 {
             mulId := lmir.makeBinaryExpr(mut mod, .Mul, rtId, recvE, argIds[1]);
             return lmir.makeBinaryExpr(mut mod, .Add, rtId, mulId, argIds[2]);
@@ -2700,6 +2675,46 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
     }
     tailIntr := lowerTypes.lastDotTail(calleeName);
+    if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        if tailIntr == "ptrEq" and argIds.length() >= 2 {
+            return lmir.makeBinaryExpr(mut mod, .Eq, 1, argIds[0], argIds[1]);
+        }
+        if tailIntr == "copyValue" and argIds.length() >= 1 {
+            var cpElTy := mod.exprs[argIds[0]].typeId;
+            if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                cpElTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+            }
+            if lowerTypes.typeHasCustomCopy(mod, ctx, cpElTy, 0) or lowerTypes.typeNeedsFieldCopy(mod, ctx, cpElTy, 0) {
+                return lowerTypes.emitRecordCopy(mut mod, mut ctx, cpElTy, argIds[0], mut outStmts, depth);
+            }
+            return argIds[0];
+        }
+        if tailIntr == "dropInPlace" and argIds.length() >= 1 {
+            var drElTy := -1;
+            if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                drElTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+            } else {
+                p0Ty := mod.exprs[argIds[0]].typeId;
+                if p0Ty >= 0 and p0Ty < mod.types.length() and mod.types[p0Ty].kind == .RawPtr {
+                    drElTy = mod.types[p0Ty].elemTypeId;
+                }
+            }
+            if drElTy >= 0 and (lowerTypes.typeHasDrop(mod, ctx, drElTy, 0) or lowerTypes.isListType(mod, drElTy) or lowerTypes.isMapType(mod, drElTy) or lowerTypes.isSetType(mod, drElTy)) {
+                dipNm := "$dip_" + ctx.tmpCounter.toText();
+                ctx.tmpCounter += 1;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                    name = dipNm, typeId = drElTy, isMut = true,
+                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+                });
+                ldExpr := lmir.makeIntrinsicCall(mut mod, .PtrLoad, drElTy, [argIds[0]]);
+                mut dsDip := lmir.makeStmt(.LocalDecl); dsDip.strVal = dipNm; dsDip.exprId = ldExpr;
+                mut outStmts.pushBack(dsDip);
+                lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, dipNm, mut outStmts);
+            }
+            mut uDip := lmir.makeExpr(.UnitConst, 0);
+            return lmir.pushExpr(mut mod, uDip);
+        }
+    }
     intrOp := lmir.intrinsicOpFromName(tailIntr);
     isIntr := not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and intrOp =!= lmir.LmirIntrinsicOp.None;
     if isIntr and intrOp == .PtrStore and argIds.length() >= 2 {

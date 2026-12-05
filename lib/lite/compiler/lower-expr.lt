@@ -4244,20 +4244,6 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     return lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgS));
                 }
             }
-            if rTy >= 0 and rTy < mod.types.length() and mod.types[rTy].name.startsWith("$Rc<") {
-                if e.text == "strongCount" {
-                    mut oneR := lmir.makeExpr(.IntConst, 2); oneR.intVal = 1;
-                    return lmir.pushExpr(mut mod, oneR);
-                }
-                if e.text == "isEmpty" {
-                    mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
-                    return lmir.pushExpr(mut mod, bF);
-                }
-                if e.text == "isUnique" {
-                    mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-                    return lmir.pushExpr(mut mod, bT);
-                }
-            }
             if rTy >= 0 and rTy < mod.types.length() and mod.types[rTy].kind == .Simd and e.text == "lanes" {
                 mut lC := lmir.makeExpr(.IntConst, 2);
                 lC.intVal = if mod.types[rTy].arrayLen > 0 { mod.types[rTy].arrayLen } else { 4 };

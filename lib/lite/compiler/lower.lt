@@ -1686,7 +1686,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                         if c1.kind == .Name and tpNames.contains(c1.name) and not nextTP.has(c1.name) and mod.types[argT].elemTypeId >= 0 {
                             mut nextTP.set(c1.name, mod.types[argT].elemTypeId);
                         }
-                    } else if lowerTypes.isListType(mod, argT) or lowerTypes.isSetType(mod, argT) or lowerTypes.isSliceType(mod, argT) or mod.types[argT].kind == .Option or mod.types[argT].name.startsWith("$Rc<") {
+                    } else if lowerTypes.isListType(mod, argT) or lowerTypes.isSetType(mod, argT) or lowerTypes.isSliceType(mod, argT) or mod.types[argT].kind == .Option {
                         c0 := gm.types[gm.childIds[ptn.childStart]];
                         if c0.kind == .Name and tpNames.contains(c0.name) and not nextTP.has(c0.name) and mod.types[argT].elemTypeId >= 0 {
                             mut nextTP.set(c0.name, mod.types[argT].elemTypeId);
@@ -2495,10 +2495,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                     } else if ctx.fnRetTypes.has(candM) {
                         return ctx.fnRetTypes[candM];
                     } else {
-                        if bn.text == "Rc" and cn.text == "create" and ie.childCount >= 1 {
-                            rA0 := inferTopExprType(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
-                            return lowerTypes.ensureRcTypeId(mut mod, if rA0 >= 0 { rA0 } else { 2 });
-                        }
                         if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {
                             return lowerTypes.ensureSimdF32x4TypeId(mut mod);
                         }
@@ -2510,10 +2506,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                 al := m.exprs[bn.lhsId].text;
                 tgtM := ctx.modImportAlias.getOr(mp + "#" + al, "");
                 if tgtM =!= "" {
-                    if bn.text == "Rc" and cn.text == "create" and ie.childCount >= 1 {
-                        rA0 := inferTopExprType(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
-                        return lowerTypes.ensureRcTypeId(mut mod, if rA0 >= 0 { rA0 } else { 2 });
-                    }
                     if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {
                         return lowerTypes.ensureSimdF32x4TypeId(mut mod);
                     }

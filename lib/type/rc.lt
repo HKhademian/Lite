@@ -1,62 +1,130 @@
-/* Core explicit reference-counted shared wrapper (`Rc<T>`). */
+/* Core explicit reference-counted shared wrapper (`Rc<T>`), implemented in 100% pure Lite
+   over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` lifecycle hooks. */
 
-c := import "internal/containers";
+prim := import "internal/primitives";
+{ RawPtr } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
+{ Copy, Drop } := import "./ops";
 
-/** Reference-counted shared allocation handle `Rc<T>` backed by `RawRc<T>`. */
-pub Rc := distinct<T: Type> c.RawRc<T>;
-
-/** Allocates a reference-counted heap box holding `value` with `strongCount() == 1`. */
-pub Rc<T>.create := fn(value: T): Self #inline(always) {
-    cast<Self>(c.rcCreate<T>(value))
+/** Reference-counted shared heap box `Rc<T>` with automatic `Copy` retention and `Drop` cleanup. */
+pub Rc := record<T: Type> {
+    rcPtr: RawPtr<Int>;
+    valPtr: RawPtr<T>;
+    valid: Bool;
 };
 
-/** Returns a clone/value copy of the payload inside `r`, faulting if `r` is empty. */
+/** Allocates a reference-counted heap box holding `value` with `strongCount() == 1`. */
+pub Rc<T>.create := fn(value: T): Self {
+    rc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(rc, 1);
+    vp := alloc.allocTyped<T>(1);
+    mem.ptrStore<T>(vp, mem.copyValue<T>(value));
+    Rc<T> { rcPtr = rc, valPtr = vp, valid = true }
+};
+
+/** Returns a value copy of the payload inside `r`, faulting if `r` is empty. */
 pub Rc<T>.get := fn(r: Self): T #inline(always) {
-    c.rcGet<T>(cast<c.RawRc<T>>(r))
+    if not r.valid { prim.trap(); }
+    mem.copyValue<T>(mem.ptrLoad<T>(r.valPtr))
 };
 
 /** Returns a new handle sharing the same heap allocation and incrementing `strongCount`. */
 pub Rc<T>.share := fn(r: Self): Self #inline(always) {
-    cast<Self>(c.rcShare<T>(cast<c.RawRc<T>>(r)))
+    if r.valid {
+        cur := mem.ptrLoad<Int>(r.rcPtr);
+        mem.ptrStore<Int>(r.rcPtr, cur + 1);
+    }
+    r
 };
 
 /** True when `r` points to no allocation (default zero state or after `reset`). */
 pub Rc<T>.isEmpty := fn(r: Self): Bool #inline(always) {
-    cast<Bool>(c.rcIsEmpty<T>(cast<c.RawRc<T>>(r)))
+    not r.valid
 };
 
 /** Returns the current strong reference count (`0` when empty). */
 pub Rc<T>.strongCount := fn(r: Self): Int #inline(always) {
-    cast<Int>(c.rcStrongCount<T>(cast<c.RawRc<T>>(r)))
+    if not r.valid { return 0; }
+    mem.ptrLoad<Int>(r.rcPtr)
 };
 
 /** True when `r` has exactly one strong owner (`strongCount() == 1`). */
-pub Rc<T>.isUnique := fn(r: Self): Bool {
+pub Rc<T>.isUnique := fn(r: Self): Bool #inline(always) {
     r.strongCount() == 1
 };
 
 /** True when `a` and `b` share the exact same underlying heap cell (or are both empty). */
 pub Rc<T>.ptrEqual := fn(a: Self, b: Self): Bool #inline(always) {
-    cast<Bool>(c.rcPtrEqual<T>(cast<c.RawRc<T>>(a), cast<c.RawRc<T>>(b)))
+    if not a.valid and not b.valid { return true; }
+    if a.valid =!= b.valid { return false; }
+    mem.ptrEq<T>(a.valPtr, b.valPtr)
 };
 
 /** Detaches `r` into a fresh unique copy (`strongCount() == 1`) when shared (`strongCount() > 1`). */
-pub Rc<T>.makeUnique := fn(r: mut Self): Unit #inline(always) {
-    var mut raw := cast<c.RawRc<T>>(r);
-    c.rcMakeUnique<T>(mut raw);
+pub Rc<T>.makeUnique := fn(r: mut Self): Unit {
+    if not r.valid { return; }
+    rcVal := mem.ptrLoad<Int>(r.rcPtr);
+    if rcVal <= 1 { return; }
+    val := mem.copyValue<T>(mem.ptrLoad<T>(r.valPtr));
+    newRc := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(newRc, 1);
+    newVp := alloc.allocTyped<T>(1);
+    mem.ptrStore<T>(newVp, val);
+    mem.ptrStore<Int>(r.rcPtr, rcVal - 1);
+    r.rcPtr = newRc;
+    r.valPtr = newVp;
 };
 
 /** Replaces the payload held by `r` with `value` (allocating a new unique box when empty). */
-pub Rc<T>.replace := fn(r: mut Self, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawRc<T>>(r);
-    c.rcReplace<T>(mut raw, value);
+pub Rc<T>.replace := fn(r: mut Self, value: T): Unit {
+    if not r.valid {
+        rc := alloc.allocTyped<Int>(1);
+        mem.ptrStore<Int>(rc, 1);
+        vp := alloc.allocTyped<T>(1);
+        mem.ptrStore<T>(vp, mem.copyValue<T>(value));
+        r.rcPtr = rc;
+        r.valPtr = vp;
+        r.valid = true;
+        return;
+    }
+    mut r.makeUnique();
+    mem.dropInPlace<T>(r.valPtr);
+    mem.ptrStore<T>(r.valPtr, mem.copyValue<T>(value));
 };
 
 /** Drops this handle's reference and resets `r` to empty. */
-pub Rc<T>.reset := fn(r: mut Self): Unit #inline(always) {
-    var mut raw := cast<c.RawRc<T>>(r);
-    c.rcReset<T>(mut raw);
+pub Rc<T>.reset := fn(r: mut Self): Unit {
+    if r.valid {
+        next := mem.ptrLoad<Int>(r.rcPtr) - 1;
+        if next <= 0 {
+            mem.dropInPlace<T>(r.valPtr);
+            alloc.freeTyped<T>(r.valPtr);
+            alloc.freeTyped<Int>(r.rcPtr);
+        } else {
+            mem.ptrStore<Int>(r.rcPtr, next);
+        }
+        r.rcPtr = mem.ptrNull<Int>();
+        r.valPtr = mem.ptrNull<T>();
+        r.valid = false;
+    }
+};
+
+pub impl<T: Type> Rc<T> as Copy {
+    copy := fn(self: Self): Self {
+        if self.valid {
+            cur := mem.ptrLoad<Int>(self.rcPtr);
+            mem.ptrStore<Int>(self.rcPtr, cur + 1);
+        }
+        self
+    };
+};
+
+pub impl<T: Type> Rc<T> as Drop {
+    drop := fn(self: mut Self): Unit {
+        mut self.reset();
+    };
 };

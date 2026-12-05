@@ -1,0 +1,129 @@
+/** Plan 11 Step D4.1a verification: 100% pure-Lite `Rc<T>` (`lib/type/rc.lt`) over `RawPtr<T>`,
+    `internal/mem` (`ptrEq`, `dropInPlace`, `copyValue`), `internal/alloc`, and `Copy`/`Drop`
+    across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawRc`/`$Rc<` compiler magic. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+src := [
+    "io := import \"core/io\";",
+    "rc := import \"type/rc\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "a := rc.Rc<Int>.create(42);",
+    "b := rc.Rc<Int>.create(100);",
+    "mut a2 := a.share();",
+    "io.outputLine(\"init=\" + a.get().toText() + \":\" + b.get().toText() + \":\" + a.strongCount().toText() + \":\" + a.isUnique().toText() + \":\" + a.ptrEqual(a2).toText() + \":\" + a.ptrEqual(b).toText());",
+    "mut a2.makeUnique();",
+    "mut a2.replace(99);",
+    "io.outputLine(\"detach=\" + a.get().toText() + \":\" + a.strongCount().toText() + \":\" + a2.get().toText() + \":\" + a2.strongCount().toText() + \":\" + a.ptrEqual(a2).toText());",
+    "mut a2.reset();",
+    "io.outputLine(\"reset=\" + a2.isEmpty().toText() + \":\" + a2.strongCount().toText() + \":\" + a.get().toText() + \":\" + a.strongCount().toText());",
+    "rList := rc.Rc<List<Int>>.create([1, 2, 3, 4]);",
+    "mut rList2 := rList.share();",
+    "mut rList2.makeUnique();",
+    "io.outputLine(\"list=\" + rList.get().length().toText() + \":\" + rList2.get().length().toText() + \":\" + rList.strongCount().toText());",
+    "rNested := rc.Rc<rc.Rc<String>>.create(rc.Rc<String>.create(\"hello-rc\"));",
+    "io.outputLine(\"nested=\" + rNested.get().get());",
+    ""
+].join("\n");
+
+expected := [
+    "init=42:100:2:false:true:false",
+    "detach=42:1:99:1:false",
+    "reset=true:0:42:1",
+    "list=4:4:1",
+    "nested=hello-rc",
+    ""
+].join("\n");
+
+/* 1. Native64 Lower + Validate + C11 -O3 -Werror */
+var mut sess := check.newCheckSession(root);
+virt := path.join(root, "__test_pure_rc.lts");
+check.setVirtualFile(mut sess, virt, src);
+lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
+test.check("pure-rc lower ok: " + lm.error, lm.ok);
+vRes := validate.validateLmir(lm);
+test.check("pure-rc validate ok: " + vRes.errors.join("; "), vRes.ok);
+
+/* Assert zero legacy $Rc< compiler phantom type */
+dump := lmir.dumpLmir(lm);
+test.check("pure-rc has zero $Rc< phantom type", not dump.contains("$Rc<"));
+
+cRes := emitC.emitC(lm, false);
+test.check("pure-rc emitC ok: " + cRes.error, cRes.ok);
+tmpRes := fs.makeTempDir("lite-pure-rc-");
+test.check("pure-rc tmpDir ok", tmpRes.ok);
+cPath := path.join(tmpRes.path, "rc.c");
+binPath := path.join(tmpRes.path, "rc");
+test.check("pure-rc write C", fs.writeText(cPath, cRes.code).ok);
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-rc C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-rc C11 exit 0", 0, cRun.status);
+test.checkText("pure-rc C11 output", expected, cRun.stdout);
+
+/* 2. Direct .wasm parity */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virt, src);
+lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
+test.check("pure-rc wasm lower ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("pure-rc wasm emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(tmpRes.path, "rc.wasm");
+test.check("pure-rc write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("pure-rc wasm run ok: " + wRun.stderr, 0, wRun.status);
+test.checkText("pure-rc wasm output", expected, wRun.stdout);
+
+/* 3. LiteVM parity (scalar Rc<Int>) */
+scalarSrc := [
+    "io := import \"core/io\";",
+    "rc := import \"type/rc\";",
+    "{ Int } := import \"type/int\";",
+    "a := rc.Rc<Int>.create(42);",
+    "mut a2 := a.share();",
+    "sc1 := a.strongCount();",
+    "eq1 := a.ptrEqual(a2);",
+    "mut a2.makeUnique();",
+    "mut a2.replace(99);",
+    "sc2 := a.strongCount();",
+    "eq2 := a.ptrEqual(a2);",
+    "io.outputLine(a.get().toText() + \":\" + a2.get().toText() + \":\" + sc1.toText() + \":\" + sc2.toText() + \":\" + eq1.toText() + \":\" + eq2.toText());",
+    ""
+].join("\n");
+var mut sessV := check.newCheckSession(root);
+virtV := path.join(root, "__test_pure_rc_vm.lts");
+check.setVirtualFile(mut sessV, virtV, scalarSrc);
+lmV := lower.lowerProject(mut sessV, virtV, lower.native64Profile(), true);
+test.check("pure-rc vm lower ok: " + lmV.error, lmV.ok);
+progV := litevm.compileLmirToLvm(lmV);
+test.check("pure-rc vm compile ok: " + progV.error, progV.ok);
+vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 500000, []);
+test.check("pure-rc vm run ok: " + vmRes.error, vmRes.ok);
+test.checkText("pure-rc vm output", "42:99:2:1:true:false\n", vmRes.stdout);
+
+_rm := fs.remove(tmpRes.path);
+test.done("pure-rc");
