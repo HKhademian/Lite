@@ -1250,7 +1250,7 @@ registerOnly: Bool,
             }
             implIdx += 1;
         }
-        implFnName := targetName + "$" + ifaceName + "." + iFld.name;
+        implFnName := lowerTypes.registerOrPickIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name);
         if srcExprId < 0 {
             /* Method satisfied by existing `Type.method` attachment (e.g. `Word.label` + `impl Word as Show;`) */
             var existingTmFn := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, targetName, iFld.name);
@@ -2635,6 +2635,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyCurConstParamMap: Map<String, Int> = [];
     emptyAliasNameByModTypeKey: Map<String, String> = [];
     emptyImplMethodByTarget: Map<String, String> = [];
+    emptyIndexImplFnByTargetKey: Map<String, String> = [];
     emptyImplAssocTypes: Map<String, Int> = [];
     emptyGenFnModByKey: Map<String, String> = [];
     emptyGenFnDeclByKey: Map<String, Int> = [];
@@ -2788,6 +2789,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         curConstParamMap = emptyCurConstParamMap,
         aliasNameByModTypeKey = emptyAliasNameByModTypeKey,
         implMethodByTargetMethod = emptyImplMethodByTarget,
+        indexImplFnByTargetKey = emptyIndexImplFnByTargetKey,
         implAssocTypes = emptyImplAssocTypes,
         curExpectedUnionTy = -1,
         genFnModByKey = emptyGenFnModByKey,

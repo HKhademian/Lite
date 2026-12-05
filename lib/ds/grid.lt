@@ -3,7 +3,7 @@
 diag := import "core/diag";
 { Cloneable, Defaultable } := import "type/cloneable";
 { Equatable } := import "type/comparable";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -131,8 +131,8 @@ pub Grid<T: Type<Cloneable>>.fillCloned := fn(g: mut Self, fill: T): Unit {
 };
 
 /** Read-only 2D coordinate indexing `grid[(x = col, y = row)]`. */
-pub impl<T: Type> Grid<T> as Index<(x: Int, y: Int), T> {
-    getIndex := fn(self: Self, key: (x: Int, y: Int)): T {
+pub impl<T: Type> Grid<T> as IndexGet<(x: Int, y: Int), T> {
+    get := fn(self: Self, key: (x: Int, y: Int)): T {
         if not self.inBounds(key.x, key.y) {
             diag.fail("BoundPanic", "Grid index out of bounds");
         }
@@ -141,8 +141,8 @@ pub impl<T: Type> Grid<T> as Index<(x: Int, y: Int), T> {
 };
 
 /** Mutable 2D coordinate indexing `grid[(x = col, y = row)] = value`. */
-pub impl<T: Type> Grid<T> as IndexMut<(x: Int, y: Int), T> {
-    setIndex := fn(self: mut Self, key: (x: Int, y: Int), value: T): Unit {
+pub impl<T: Type> Grid<T> as IndexSet<(x: Int, y: Int), T> {
+    set := fn(self: mut Self, key: (x: Int, y: Int), value: T): Unit {
         if not mut self.set(key.x, key.y, value) {
             diag.fail("BoundPanic", "Grid index out of bounds");
         }

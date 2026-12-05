@@ -6,7 +6,7 @@ c := import "internal/containers";
 { Int } := import "./int";
 { Byte } := import "./uint";
 { String } := import "./string";
-{ Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ Plus, IndexGet, IndexSet, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 
 /** Growable owning array container `List<T>` backed by `RawList<T>`. */
 pub List := distinct<T: Type> c.RawList<T>;
@@ -362,14 +362,14 @@ pub impl<T: Type> List<T> as Plus<List<T>, List<T>> {
     };
 };
 
-/** Indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type> List<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+/** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGet<Int, T>>>`). */
+pub impl<T: Type> List<T> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T #inline(always) { self[key] };
 };
 
-/** Indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type> List<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+/** Indexed write conformance for `List<T>` (`fn<C: Type<IndexSet<Int, T>>>`). */
+pub impl<T: Type> List<T> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
 };
 
 /** Value-duplication conformance for `List<T>`. */

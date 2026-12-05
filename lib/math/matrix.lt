@@ -1,7 +1,7 @@
 /** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */
 
 { Number } := import "type/number";
-{ Index } := import "type/indexable";
+{ IndexGet } := import "type/indexable";
 math := import "math/scalar";
 { Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
 { Unit } := import "type/unit";
@@ -101,13 +101,10 @@ pub Mat<T, R, C>.row := fn(m: Self, r: Int): Vec<T, C> {
     m.rows[r]
 };
 
-/** Returns row `r` for indexed access `m[r]`. */
-pub Mat<T, R, C>.getIndex := fn(m: Self, r: Int): Vec<T, C> {
-    m.rows[r]
-};
-
 /** Read-only row indexing conformance (`m[r][c]`). */
-pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as Index<Int, Vec<T, C>>;
+pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as IndexGet<Int, Vec<T, C>> {
+    get := fn(m: Self, r: Int): Vec<T, C> { m.rows[r] };
+};
 
 /** Returns column `c` as `Vec<T, R>`. */
 pub Mat<T, R, C>.col := fn(m: Self, c: Int): Vec<T, R> {

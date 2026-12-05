@@ -44,22 +44,19 @@ assertRejectDual := fn(label: String, src: String, errNeedle: String): Unit {
     test.check(label + " C rejects (" + rC.stderr + ")", rC.status =!= 0 and rC.stderr.contains(errNeedle));
 };
 
-/* 1. Builtins (List, Array, Map, Slice, Simd, SoA) + user Index/IndexMut + user $getIndex/$setIndex + single-evaluation compound assign. */
+/* 1. Builtins (List, Array, Map, Slice, Simd, SoA) + user IndexGet/IndexSet + single-evaluation compound assign. */
 okSrc := [
 "io := import \"core/io\";",
-"{ Index, IndexMut } := import \"type/ops\";",
+"{ IndexGet, IndexSet } := import \"type/ops\";",
 "{ Simd } := import \"type/simd\";",
 "{ SoA } := import \"type/soa\";",
 "IdxBox := record { data: List<Int>; };",
-"impl IdxBox as Index<Int, Int> {",
-"    getIndex := fn(self: Self, key: Int): Int { self.data[key] };",
+"impl IdxBox as IndexGet<Int, Int> {",
+"    get := fn(self: Self, key: Int): Int { self.data[key] };",
 "};",
-"impl IdxBox as IndexMut<Int, Int> {",
-"    setIndex := fn(self: mut Self, key: Int, value: Int): Unit { mut self.data.setAt(key, value); };",
+"impl IdxBox as IndexSet<Int, Int> {",
+"    set := fn(self: mut Self, key: Int, value: Int): Unit { mut self.data.setAt(key, value); };",
 "};",
-"HookBox := record { data: List<Int>; };",
-"HookBox.$getIndex := fn(self: Self, idx: Int): Int { self.data[idx] };",
-"HookBox.$setIndex := fn(self: mut Self, idx: Int, v: Int): Unit { mut self.data.setAt(idx, v); };",
 "Row := record { a: Int; b: Int; };",
 "var hits := 0;",
 "nextIdx := fn(): Int { hits += 1; 1 };",
@@ -73,17 +70,15 @@ okSrc := [
 "    var mut sl := mut xs[0..3];",
 "    sl[nextIdx()] += 2;",
 "};",
-"v := Simd<Int32, 4>.fromArray([5, 6, 7, 8]);",
-"var mut tbl := SoA<Row>.create();",
+"v := Simd<Int, 4>.fromArray([5, 6, 7, 8]);",
+"var mut tbl: SoA<Row> = SoA<Row>.create();",
 "mut tbl.pushBack(Row { a = 11, b = 22 });",
 "tbl[0] = Row { a = 33, b = 44 };",
 "var mut ib := IdxBox { data = [100, 200] };",
 "ib[nextIdx()] -= 50;",
-"var mut hb := HookBox { data = [7, 8] };",
-"hb[nextIdx()] += 12;",
-"io.outputLine(hits, xs[1], arr[1], m[\"k\"], v[2], tbl[0].a, ib[1], hb[1]);",
+"io.outputLine(hits, xs[1], arr[1], m[\"k\"], v[2], tbl[0].a, ib[1]);",
 ].join("\n");
-runDual("index_consolidation_ok", okSrc, "5 27 20 10 7 33 150 20\n");
+runDual("index_consolidation_ok", okSrc, "4 27 20 10 7 33 150\n");
 
 /* 2. Runtime out-of-bounds behavior on List read/write on TS and C11. */
 oobSrc := [
@@ -100,29 +95,29 @@ test.checkInt("oob C compile: " + oobC.stderr, 0, oobC.status);
 oobRunC := host.compileAndRunC(oobC.stdout, cc, "");
 test.check("oob C runtime fails", oobRunC.status =!= 0);
 
-/* 3. Compile-time rejections: read-only receiver, missing IndexMut, missing Index for compound assign, incompatible Index/IndexMut types. */
-assertRejectDual("readonly_list_write", "xs: List<Int> = [1, 2];\nxs[0] = 9;\n", "cannot mutate read-only value");
-assertRejectDual("missing_index_mut", [
-"{ Index } := import \"type/ops\";",
+/* 3. Compile-time rejections: read-only receiver, missing IndexSet, missing IndexGet for compound assign, incompatible IndexGet/IndexSet types. */
+assertRejectDual("readonly_list_write", "xs: List<Int> = [1, 2];\nxs[0] = 9;\n", "cannot mutate immutable collection");
+assertRejectDual("missing_index_set", [
+"{ IndexGet } := import \"type/ops\";",
 "Ro := record { v: Int; };",
-"impl Ro as Index<Int, Int> { getIndex := fn(self: Self, key: Int): Int { self.v }; };",
+"impl Ro as IndexGet<Int, Int> { get := fn(self: Self, key: Int): Int { self.v }; };",
 "var mut r := Ro { v = 1 };",
 "r[0] = 2;",
-].join("\n"), "does not define $setIndex or IndexMut");
-assertRejectDual("compound_missing_index", [
-"{ IndexMut } := import \"type/ops\";",
+].join("\n"), "does not implement IndexSet");
+assertRejectDual("compound_missing_index_get", [
+"{ IndexSet } := import \"type/ops\";",
 "Wo := record { v: Int; };",
-"impl Wo as IndexMut<Int, Int> { setIndex := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
+"impl Wo as IndexSet<Int, Int> { set := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
 "var mut w := Wo { v = 1 };",
 "w[0] += 2;",
-].join("\n"), "compound index assignment requires both Index and IndexMut");
+].join("\n"), "requires both IndexGet");
 assertRejectDual("compound_incompatible_types", [
-"{ Index, IndexMut } := import \"type/ops\";",
+"{ IndexGet, IndexSet } := import \"type/ops\";",
 "Bad := record { v: Int; };",
-"impl Bad as Index<Int, String> { getIndex := fn(self: Self, key: Int): String { \"x\" }; };",
-"impl Bad as IndexMut<Int, Int> { setIndex := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
+"impl Bad as IndexGet<Int, String> { get := fn(self: Self, key: Int): String { \"x\" }; };",
+"impl Bad as IndexSet<Int, Int> { set := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
 "var mut b := Bad { v = 1 };",
 "b[0] += 2;",
-].join("\n"), "incompatible Index and IndexMut types");
+].join("\n"), "incompatible IndexGet and IndexSet");
 
 test.done("index-consolidation");

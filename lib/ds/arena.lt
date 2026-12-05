@@ -4,7 +4,7 @@ diag := import "core/diag";
 { Option } := import "type/option";
 { Int32 } := import "type/int";
 { Byte, UnsignedInt32 } := import "type/uint";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -483,13 +483,13 @@ pub TypedArena<T>.destroy := fn(a: mut Self): Unit {
 };
 
 /** Read-only indexed access `arena[offset]` across active typed arena slots. */
-pub impl<T: Type> TypedArena<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T { self.get(key) };
+pub impl<T: Type> TypedArena<T> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T { self.get(key) };
 };
 
 /** Mutable indexed assignment `arena[offset] = value` across active typed arena slots. */
-pub impl<T: Type> TypedArena<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit {
+pub impl<T: Type> TypedArena<T> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit {
         if not mut self.set(key, value) {
             diag.fail("BoundPanic", "TypedArena index outside active span");
         }

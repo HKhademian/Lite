@@ -5,7 +5,7 @@ c := import "internal/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";
-{ Index, IndexMut } := import "./ops";
+{ IndexGet, IndexSet } := import "./ops";
 
 /** Zero-copy borrowed contiguous slice view `Slice<T>` backed by `RawSlice<T>`. */
 pub Slice := distinct<T: Type> c.RawSlice<T>;
@@ -42,10 +42,10 @@ pub Slice<T>.toList := fn(values: Self): List<T> #inline(always) {
     cast<List<T>>(c.sliceToList<T>(cast<c.RawSlice<T>>(values)))
 };
 
-pub impl<T: Type> Slice<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+pub impl<T: Type> Slice<T> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T #inline(always) { self[key] };
 };
 
-pub impl<T: Type> Slice<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+pub impl<T: Type> Slice<T> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
 };

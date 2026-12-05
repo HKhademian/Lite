@@ -124,13 +124,18 @@ pub Comparator := interface<T: Type> {
 };
 
 /** Read-only key-to-value indexed lookup contract (`container[key]`). */
-pub Index := interface<K: Type, V: Type> {
-    getIndex: fn(self: Self, key: K): V;
+pub IndexGet := interface<K: Type, V: Type> {
+    get: fn(self: Self, key: K): V;
 };
 
-/** Mutable key-to-value indexed update contract (`container[key] = value`). */
-pub IndexMut := interface<K: Type, V: Type> {
-    setIndex: fn(self: mut Self, key: K, value: V): Unit;
+/** Whole-value key-to-value indexed replacement contract (`container[key] = value`). */
+pub IndexSet := interface<K: Type, V: Type> {
+    set: fn(self: mut Self, key: K, value: V): Unit;
+};
+
+/** In-place mutable slot projection contract (`container[key].field = v`, `mut container[key].m()`, `edit(mut container[key])`). */
+pub IndexModify := interface<K: Type, V: Type> {
+    modify: fn(self: mut Self, key: K): mut V;
 };
 
 /** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/internal/lifecycle.lt`. */

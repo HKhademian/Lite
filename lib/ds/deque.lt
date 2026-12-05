@@ -1,7 +1,7 @@
 /** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */
 
 diag := import "core/diag";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 { Iterable, ListIter } := import "type/iterable";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
@@ -127,8 +127,8 @@ pub Deque<T>.clear := fn(d: mut Self): Unit {
 };
 
 /** Read-only logical indexing `deque[index]` (`0` = front). */
-pub impl<T: Type> Deque<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T {
+pub impl<T: Type> Deque<T> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Deque index out of bounds");
         }
@@ -137,8 +137,8 @@ pub impl<T: Type> Deque<T> as Index<Int, T> {
 };
 
 /** Mutable logical indexing `deque[index] = value` (`0` = front). */
-pub impl<T: Type> Deque<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit {
+pub impl<T: Type> Deque<T> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Deque index out of bounds");
         }

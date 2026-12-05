@@ -4514,15 +4514,16 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 return gCall;
             }
             if rKind =!= .Array and rKind =!= .Slice {
-                /* Desugar non-primitive indexing `x[i]` to resolved `T$Index.getIndex(x, i)` / `T.get(x, i)` */
-                idxFn0 := lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "getIndex");
-                hasIdxFn0 := mod.fnIdxByName.has(idxFn0) or ctx.fnRetTypes.has(idxFn0);
+                /* Desugar non-primitive indexing `x[i]` to resolved `T$IndexGet.get(x, i)` */
+                idxKeyTy := if idx >= 0 and idx < mod.exprs.length() { mod.exprs[idx].typeId } else { -1 };
+                idxFn0 := lowerTypes.resolveIndexImplFn(ctx, mod, rTy, "IndexGet", idxKeyTy);
+                hasIdxFn0 := idxFn0 =!= "" and (mod.fnIdxByName.has(idxFn0) or ctx.fnRetTypes.has(idxFn0));
                 idxFn := if hasIdxFn0 { idxFn0 } else { lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "get") };
                 hasIdxFn := hasIdxFn0 or mod.fnIdxByName.has(idxFn) or ctx.fnRetTypes.has(idxFn);
                 idxRetTy := if hasIdxFn { ctx.fnRetTypes.getOr(idxFn, 6) } else { 6 };
                 args := lmir.pushChildren(mut mod, [recv, idx]);
                 mut ce := lmir.makeExpr(.DirectCall, idxRetTy);
-                ce.strVal = if hasIdxFn { idxFn } else { "Index.getIndex" };
+                ce.strVal = if hasIdxFn { idxFn } else { "IndexGet.get" };
                 ce.argStart = args.start;
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);

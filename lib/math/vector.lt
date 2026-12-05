@@ -1,7 +1,7 @@
 /** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */
 
 { Number, Floating } := import "type/number";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 math := import "math/scalar";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
@@ -49,13 +49,13 @@ pub IVec4 := alias IVec<4>;
 pub FVec4 := alias FVec<4>;
 
 /** Read-only indexed component access (`v[i]`). */
-pub impl<T: Type<Number>, N: Int> Vec<T, N> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T { self.data[key] };
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T { self.data[key] };
 };
 
 /** Mutable indexed component assignment (`v[i] = val`). */
-pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit {
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit {
         var nextData := self.data;
         nextData[key] = value;
         self.data = nextData;

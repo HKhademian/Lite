@@ -5,7 +5,7 @@ c := import "internal/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { String } := import "./string";
-{ Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ IndexGet, IndexSet, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 
 /** Inline fixed-length value array `[T; N]` / `Array<T, N>` backed by `RawArray<T, N>`. */
@@ -153,14 +153,14 @@ pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
     values.toList().sort()
 };
 
-/** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+/** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexGet<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T #inline(always) { self[key] };
 };
 
-/** Indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+/** Indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexSet<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
 };
 
 /** Value-duplication conformance for fixed-length arrays `[T; N]`. */

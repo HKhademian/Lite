@@ -1,7 +1,7 @@
 /** Compact bit-arrays (`ds/bitset`) packed 30 bits per word for masks, visited flags, and collision layers. */
 
 diag := import "core/diag";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int, Int32 } := import "type/int";
@@ -206,8 +206,8 @@ pub Bitset.length := fn(bs: Self): Int {
 };
 
 /** Read-only indexed bit access `bits[index]`. */
-pub impl Bitset as Index<Int, Bool> {
-    getIndex := fn(self: Self, key: Int): Bool {
+pub impl Bitset as IndexGet<Int, Bool> {
+    get := fn(self: Self, key: Int): Bool {
         if key < 0 or key >= self.bitLen {
             diag.fail("BoundPanic", "Bitset index out of bounds");
         }
@@ -216,8 +216,8 @@ pub impl Bitset as Index<Int, Bool> {
 };
 
 /** Mutable indexed bit assignment `bits[index] = flag`. */
-pub impl Bitset as IndexMut<Int, Bool> {
-    setIndex := fn(self: mut Self, key: Int, value: Bool): Unit {
+pub impl Bitset as IndexSet<Int, Bool> {
+    set := fn(self: mut Self, key: Int, value: Bool): Unit {
         if key < 0 or key >= self.bitLen {
             diag.fail("BoundPanic", "Bitset index out of bounds");
         }

@@ -4,7 +4,7 @@ c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
-{ Index, IndexMut } := import "./ops";
+{ IndexGet, IndexSet } := import "./ops";
 
 /** Parallel-column structure-of-arrays container `SoA<R>` backed by `RawSoA<R>`. */
 pub SoA := distinct<R: Type> c.RawSoA<R>;
@@ -81,10 +81,10 @@ pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #inlin
     c.soaUncheckedSet<R>(mut raw, cast<c.RawInt>(index), row);
 };
 
-pub impl<R: Type> SoA<R> as Index<Int, R> {
-    getIndex := fn(self: Self, key: Int): R #inline(always) { self.get(key) };
+pub impl<R: Type> SoA<R> as IndexGet<Int, R> {
+    get := fn(self: Self, key: Int): R #inline(always) { self.get(key) };
 };
 
-pub impl<R: Type> SoA<R> as IndexMut<Int, R> {
-    setIndex := fn(self: mut Self, key: Int, value: R): Unit #inline(always) { mut self.set(key, value); };
+pub impl<R: Type> SoA<R> as IndexSet<Int, R> {
+    set := fn(self: mut Self, key: Int, value: R): Unit #inline(always) { mut self.set(key, value); };
 };

@@ -198,6 +198,7 @@ pub LowerCtx := record {
     pub curConstParamMap: Map<String, Int>;
     pub aliasNameByModTypeKey: Map<String, String>;
     pub implMethodByTargetMethod: Map<String, String>;
+    pub indexImplFnByTargetKey: Map<String, String>;
     pub implAssocTypes: Map<String, Int>;
     pub curExpectedUnionTy: Int;
     pub genFnModByKey: Map<String, String>;
@@ -799,6 +800,78 @@ pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: Stri
     methodNm
 };
 
+pub registerOrPickIndexImplFnName := fn(
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+sess: check.CheckSession,
+m: ast.ModuleAst,
+modPath: String,
+targetName: String,
+canonTarget: String,
+ifaceName: String,
+ifaceTnId: Int,
+fieldName: String,
+): String {
+    baseFn := targetName + "$" + ifaceName + "." + fieldName;
+    if ifaceName =!= "IndexGet" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify" {
+        return baseFn;
+    }
+    var kLmirTy := -1;
+    if ifaceTnId >= 0 and ifaceTnId < m.types.length() {
+        ifTn := m.types[ifaceTnId];
+        if ifTn.kind == .Generic and ifTn.childCount >= 1 {
+            kLmirTy = lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[ifTn.childStart]);
+        }
+    }
+    if kLmirTy < 0 { return baseFn; }
+    kKey := targetName + "#" + ifaceName + "#" + kLmirTy.toText();
+    if ctx.indexImplFnByTargetKey.has(kKey) {
+        return ctx.indexImplFnByTargetKey[kKey];
+    }
+    defKey := targetName + "#" + ifaceName + "#*";
+    chosen := if not ctx.indexImplFnByTargetKey.has(defKey) {
+        baseFn
+    } else {
+        targetName + "$" + ifaceName + "$k" + kLmirTy.toText() + "." + fieldName
+    };
+    mut ctx.indexImplFnByTargetKey.set(kKey, chosen);
+    if not ctx.indexImplFnByTargetKey.has(defKey) {
+        mut ctx.indexImplFnByTargetKey.set(defKey, chosen);
+    }
+    if canonTarget =!= "" and canonTarget =!= targetName {
+        cKey := canonTarget + "#" + ifaceName + "#" + kLmirTy.toText();
+        if not ctx.indexImplFnByTargetKey.has(cKey) {
+            mut ctx.indexImplFnByTargetKey.set(cKey, chosen);
+        }
+        cDefKey := canonTarget + "#" + ifaceName + "#*";
+        if not ctx.indexImplFnByTargetKey.has(cDefKey) {
+            mut ctx.indexImplFnByTargetKey.set(cDefKey, chosen);
+        }
+    }
+    chosen
+};
+
+pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, ifaceName: String, keyTy: Int): String {
+    if recvTy < 0 or recvTy >= mod.types.length() { return ""; }
+    tNm := mod.types[recvTy].name;
+    if keyTy >= 0 {
+        kKey := tNm + "#" + ifaceName + "#" + keyTy.toText();
+        if ctx.indexImplFnByTargetKey.has(kKey) {
+            return ctx.indexImplFnByTargetKey[kKey];
+        }
+    }
+    defKey := tNm + "#" + ifaceName + "#*";
+    if ctx.indexImplFnByTargetKey.has(defKey) {
+        return ctx.indexImplFnByTargetKey[defKey];
+    }
+    mNm := if ifaceName == "IndexGet" { "get" } else if ifaceName == "IndexSet" { "set" } else { "modify" };
+    direct := tNm + "$" + ifaceName + "." + mNm;
+    if mod.fnIdxByName.has(direct) or ctx.fnRetTypes.has(direct) {
+        return direct;
+    }
+    ""
+};
+
 /** Infers the element LMIR TypeId collected by `loop ... { body }.collected`. */
 pub inferLoopCollectElemTy := fn(m: ast.ModuleAst, exprId: Int, depth: Int): Int {
     if exprId < 0 or exprId >= m.exprs.length() or depth > 6 { return 2; }
@@ -1198,6 +1271,7 @@ memArgVals: List<Int>
         mut ctx.genInstBaseByTyKey.set(dId.toText(), gModPath + "#" + fullName);
         mut ctx.genInstSigByTyKey.set(dId.toText(), sigParts);
         mut ctx.genInstIsConstByTyKey.set(dId.toText(), constFlags);
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, dId);
         return dId;
     }
     if gd.kind == .Record {
@@ -1794,6 +1868,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut ctx.genInstBaseByTyKey.set(dId2.toText(), gModPath + "#" + gd.name);
         mut ctx.genInstSigByTyKey.set(dId2.toText(), sigParts);
         mut ctx.genInstIsConstByTyKey.set(dId2.toText(), constFlags);
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, dId2);
         return dId2;
     }
     if gd.kind == .Record {
@@ -2054,7 +2129,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 }
                 implIdx += 1;
             }
-            implFnName := specName + "$" + ifaceName + "." + iFld.name;
+            implFnName := registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name);
             mut ctx.implMethodByTargetMethod.set(specName + "." + iFld.name, implFnName);
             var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
             if srcExprId >= 0 {

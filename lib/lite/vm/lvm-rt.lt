@@ -1439,9 +1439,16 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
 };
 
 /** Executes a single bytecode instruction at `vm.pc`. Returns `true` if execution may continue. */
-/** Deep-copies a plain value-record `LvmVal` (skipping internal `$` boxes/closures/slices/dyn handles) to preserve value semantics across struct fields. */
+/** True when an LVM `.Record` value represents a plain value-record (not a list/slice/internal handle). */
+isLvmPlainRecordName := fn(nm: String): Bool {
+    if nm == "" or nm == "list" or nm == "map" or nm == "set" or nm == "simd" { return false; }
+    if nm.startsWith("$") or nm.startsWith("Slice$") or nm.startsWith("Slice<") { return false; }
+    true
+};
+
+/** Deep-copies a plain value-record `LvmVal` (skipping internal `$` boxes/closures/lists/slices/dyn handles) to preserve value semantics across struct fields. */
 clonePlainRecordVal := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
-    if depth > 16 or v.kind =!= .Record or v.strVal.startsWith("$") { return v; }
+    if depth > 16 or v.kind =!= .Record or not isLvmPlainRecordName(v.strVal) { return v; }
     if v.objId < 0 or v.objId >= vm.heapStarts.length() { return v; }
     srcStart := vm.heapStarts[v.objId];
     srcCnt := vm.heapCounts[v.objId];
@@ -1662,10 +1669,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 mut vals.setAt(ri, popStack(mut vm));
                 ri = ri - 1;
             }
-            isInternalRec := op.strArg.startsWith("$");
+            isPlainParent := isLvmPlainRecordName(op.strArg);
             mut storedVals: List<LvmVal> = [];
             loop vals as fv {
-                if not isInternalRec and fv.kind == .Record and not fv.strVal.startsWith("$") {
+                if isPlainParent and fv.kind == .Record and isLvmPlainRecordName(fv.strVal) {
                     mut storedVals.pushBack(clonePlainRecordVal(mut vm, fv, 0));
                 } else {
                     mut storedVals.pushBack(fv);
@@ -1700,7 +1707,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             if rec.objId >= 0 and rec.objId < vm.heapStarts.length() {
                 stIdx := vm.heapStarts[rec.objId] + fIdx;
                 if stIdx >= 0 and stIdx < vm.heapFields.length() {
-                    storedVal := if not rec.strVal.startsWith("$") and val.kind == .Record and not val.strVal.startsWith("$") {
+                    storedVal := if isLvmPlainRecordName(rec.strVal) and val.kind == .Record and isLvmPlainRecordName(val.strVal) {
                         clonePlainRecordVal(mut vm, val, 0)
                     } else {
                         val

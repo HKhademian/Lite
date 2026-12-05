@@ -1,7 +1,7 @@
 /** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */
 
 diag := import "core/diag";
-{ Index, IndexMut } := import "type/indexable";
+{ IndexGet, IndexSet } := import "type/indexable";
 { Iterable, ListIter } := import "type/iterable";
 { Number } := import "type/number";
 { Unit } := import "type/unit";
@@ -147,8 +147,8 @@ pub Ring<Float>.minMax := fn(r: Self): (found: Bool, min: Float, max: Float) {
 };
 
 /** Read-only logical indexing `ring[index]` (`0` = oldest). */
-pub impl<T: Type> Ring<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T {
+pub impl<T: Type> Ring<T> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Ring index out of bounds");
         }
@@ -157,8 +157,8 @@ pub impl<T: Type> Ring<T> as Index<Int, T> {
 };
 
 /** Mutable logical indexing `ring[index] = value` (`0` = oldest). */
-pub impl<T: Type> Ring<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit {
+pub impl<T: Type> Ring<T> as IndexSet<Int, T> {
+    set := fn(self: mut Self, key: Int, value: T): Unit {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Ring index out of bounds");
         }

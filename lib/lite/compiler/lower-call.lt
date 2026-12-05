@@ -1928,8 +1928,13 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         ri.argCount = aSp.count;
         return lmir.pushExpr(mut mod, ri);
     }
-    if (calleeName == "SoA.withCapacity" or calleeName == "SoA.create") and ctx.curExpectedSoaTy >= 0 and ctx.curExpectedSoaTy < mod.types.length() {
-        soaTd := mod.types[ctx.curExpectedSoaTy];
+    soaTargetTy := if ctx.curExpectedSoaTy >= 0 and ctx.curExpectedSoaTy < mod.types.length() {
+        ctx.curExpectedSoaTy
+    } else if ctx.curSelfLmirTy >= 0 and ctx.curSelfLmirTy < mod.types.length() and mod.types[ctx.curSelfLmirTy].name.startsWith("$SoA<") {
+        ctx.curSelfLmirTy
+    } else { -1 };
+    if (calleeName == "SoA.withCapacity" or calleeName == "SoA.create" or calleeName == "soaCreate" or calleeName == "soaWithCapacity" or calleeName.endsWith("$soaCreate") or calleeName.endsWith("$soaWithCapacity")) and soaTargetTy >= 0 {
+        soaTd := mod.types[soaTargetTy];
         mut colInits: List<Int> = [];
         var sfi := 0;
         loop sfi < soaTd.fieldCount {
@@ -1938,7 +1943,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             sfi += 1;
         }
         sSp := lmir.pushChildren(mut mod, colInits);
-        mut sRi := lmir.makeExpr(.RecordInit, ctx.curExpectedSoaTy);
+        mut sRi := lmir.makeExpr(.RecordInit, soaTargetTy);
         sRi.strVal = soaTd.name; sRi.argStart = sSp.start; sRi.argCount = sSp.count;
         return lmir.pushExpr(mut mod, sRi);
     }

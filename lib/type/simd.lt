@@ -7,7 +7,7 @@ sliceLib := import "./slice";
 uintLib := import "./uint";
 { Int, Int8, Int16, Int32 } := import "./int";
 { Float, Float32 } := import "./float";
-{ Index } := import "./ops";
+{ IndexGet } := import "./ops";
 
 /** Fixed-width portable SIMD vector type `Simd<T, N>` backed by `SimdBus<N * T.bitSize>`. */
 pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * T.bitSize>;
@@ -262,8 +262,8 @@ pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): S
     cast<Self>(out)
 };
 
-pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T #inline(always) {
+pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T> {
+    get := fn(self: Self, key: Int): T #inline(always) {
         self.get(key)
     };
 };
