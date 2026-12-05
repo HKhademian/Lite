@@ -396,6 +396,7 @@ WasmEmitFnState := record {
     autoFreeLocalIds: List<Int> = [];
     hasAutoFreeEpilogue: Bool = false;
     safeDropFreeLocals: Map<String, Bool> = [];
+    freshInlrNames: Map<String, Bool> = [];
 };
 
 /* Reserved helper internal names */
@@ -1481,7 +1482,7 @@ scanExprAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, exprId: Int, allowD
     };
 };
 
-scanBlockAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disqualified: mut Map<String, Bool>, cwFresh: mut Map<String, Bool>, depth: Int): Unit {
+scanBlockAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disqualified: mut Map<String, Bool>, cwFresh: mut Map<String, Bool>, cwUseCount: mut Map<String, Int>, depth: Int): Unit {
     if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
     blk := m.blocks[blockId];
     if blk.resultExprId >= 0 {
@@ -1493,13 +1494,19 @@ scanBlockAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disq
         match s.kind {
             .LocalDecl or .LocalSet {
                 isDirectFresh := s.exprId >= 0 and isFreshAllocExpr(ctx, m, s.exprId);
-                isCwTransfer := s.exprId >= 0 and m.exprs[s.exprId].kind == .LocalGet and m.exprs[s.exprId].strVal.startsWith("$cw_") and cwFresh.getOr(m.exprs[s.exprId].strVal, false);
-                if isDirectFresh and s.strVal.startsWith("$cw_") {
+                isTmpDst := s.strVal.startsWith("$cw_") or s.strVal.startsWith("$inlr_");
+                srcTmpNm := if s.exprId >= 0 and m.exprs[s.exprId].kind == .LocalGet { m.exprs[s.exprId].strVal } else { "" };
+                isTmpSrc := srcTmpNm.startsWith("$cw_") or srcTmpNm.startsWith("$inlr_");
+                isCwTransfer := isTmpSrc and cwFresh.getOr(srcTmpNm, false) and not disqualified.has(srcTmpNm);
+                if isDirectFresh and isTmpDst {
                     mut cwFresh.set(s.strVal, true);
                 } else if isCwTransfer {
-                    /* Ownership transferred from single-use $cw_* to s.strVal: mark $cw_* consumed so only s.strVal frees it */
-                    mut cwFresh.set(m.exprs[s.exprId].strVal, false);
-                    mut disqualified.set(m.exprs[s.exprId].strVal, true);
+                    /* Ownership transferred from single-use $cw_ or $inlr_ temp to s.strVal: mark temp consumed so only s.strVal frees it */
+                    prevUses := cwUseCount.getOr(srcTmpNm, 0);
+                    mut cwUseCount.set(srcTmpNm, prevUses + 1);
+                    mut cwFresh.set(srcTmpNm, false);
+                    mut disqualified.set(srcTmpNm, true);
+                    if isTmpDst { mut cwFresh.set(s.strVal, true); }
                 } else if not isDirectFresh {
                     mut disqualified.set(s.strVal, true);
                 }
@@ -1527,14 +1534,14 @@ scanBlockAutoFree := fn(ctx: WasmEmitter, m: lmir.LmirModule, blockId: Int, disq
             }
             .If {
                 if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
-                if s.thenBlockId >= 0 { scanBlockAutoFree(ctx, m, s.thenBlockId, mut disqualified, mut cwFresh, depth + 1); }
-                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, depth + 1); }
+                if s.thenBlockId >= 0 { scanBlockAutoFree(ctx, m, s.thenBlockId, mut disqualified, mut cwFresh, mut cwUseCount, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, mut cwUseCount, depth + 1); }
             }
             .Loop or .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
                 if s.condId >= 0 { scanExprAutoFree(ctx, m, s.condId, false, false, mut disqualified, 0); }
-                if s.bodyBlockId >= 0 { scanBlockAutoFree(ctx, m, s.bodyBlockId, mut disqualified, mut cwFresh, depth + 1); }
-                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, depth + 1); }
-                if s.cleanupBlockId >= 0 { scanBlockAutoFree(ctx, m, s.cleanupBlockId, mut disqualified, mut cwFresh, depth + 1); }
+                if s.bodyBlockId >= 0 { scanBlockAutoFree(ctx, m, s.bodyBlockId, mut disqualified, mut cwFresh, mut cwUseCount, depth + 1); }
+                if s.elseBlockId >= 0 { scanBlockAutoFree(ctx, m, s.elseBlockId, mut disqualified, mut cwFresh, mut cwUseCount, depth + 1); }
+                if s.cleanupBlockId >= 0 { scanBlockAutoFree(ctx, m, s.cleanupBlockId, mut disqualified, mut cwFresh, mut cwUseCount, depth + 1); }
             }
             _ { }
         };
@@ -1550,7 +1557,7 @@ LivenessAcc := record {
     noPool: Map<String, Bool>;
 };
 
-touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: mut List<String>): Unit {
+touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>): Unit {
     if nm == "" { return; }
     pos := acc.curPos;
     if not acc.firstPos.has(nm) {
@@ -1559,32 +1566,35 @@ touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: m
     mut acc.lastPos.set(nm, pos);
     mut touched.pushBack(nm);
     if isWrite {
-        mut acc.written.set(nm, true);
+        if not acc.written.has(nm) {
+            mut acc.written.set(nm, true);
+            mut addedWr.pushBack(nm);
+        }
     } else if not acc.written.has(nm) {
         mut acc.noPool.set(nm, true);
     }
 };
 
-scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, depth: Int): Unit {
+scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length() or depth > 64 { return; }
     e := m.exprs[exprId];
     match e.kind {
         .LocalGet {
-            touchLiveLocal(mut acc, e.strVal, false, mut touched);
+            touchLiveLocal(mut acc, e.strVal, false, mut touched, mut addedWr);
         }
         .FieldGet or .Unary or .Cast or .BitCast or .UnionWrap or .FallibleOk or .FallibleErr or .PtrLoad {
-            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
-            if e.rhsId >= 0 { scanExprLive(m, e.rhsId, mut acc, mut touched, depth + 1); }
+            scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
+            if e.rhsId >= 0 { scanExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1); }
         }
         .Binary or .IndexGet {
-            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
-            scanExprLive(m, e.rhsId, mut acc, mut touched, depth + 1);
+            scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
+            scanExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1);
         }
         .AddrOf {
             if e.lhsId >= 0 and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .LocalGet {
                 mut acc.noPool.set(m.exprs[e.lhsId].strVal, true);
             }
-            scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+            scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
         }
         .IntrinsicCall {
             isAo := e.intrinsicOp == .AddrOf;
@@ -1592,7 +1602,7 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
                 if isAo and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .LocalGet {
                     mut acc.noPool.set(m.exprs[e.lhsId].strVal, true);
                 }
-                scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1);
+                scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
             }
             var ai := 0;
             loop ai < e.argCount {
@@ -1600,15 +1610,15 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
                 if isAo and aId >= 0 and aId < m.exprs.length() and m.exprs[aId].kind == .LocalGet {
                     mut acc.noPool.set(m.exprs[aId].strVal, true);
                 }
-                scanExprLive(m, aId, mut acc, mut touched, depth + 1);
+                scanExprLive(m, aId, mut acc, mut touched, mut addedWr, depth + 1);
                 ai += 1;
             }
         }
         .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
-            if e.lhsId >= 0 { scanExprLive(m, e.lhsId, mut acc, mut touched, depth + 1); }
+            if e.lhsId >= 0 { scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1); }
             var ai := 0;
             loop ai < e.argCount {
-                scanExprLive(m, m.childIds[e.argStart + ai], mut acc, mut touched, depth + 1);
+                scanExprLive(m, m.childIds[e.argStart + ai], mut acc, mut touched, mut addedWr, depth + 1);
                 ai += 1;
             }
         }
@@ -1616,7 +1626,13 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
     };
 };
 
-scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, depth: Int): Unit {
+undoWrittenKeys := fn(acc: mut LivenessAcc, keys: List<String>): Unit {
+    loop keys as k {
+        _ := mut acc.written.remove(k);
+    }
+};
+
+scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
     if blockId < 0 or blockId >= m.blocks.length() or depth > 64 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -1626,40 +1642,52 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
         match s.kind {
             .LocalDecl or .LocalSet {
                 if s.exprId >= 0 {
-                    scanExprLive(m, s.exprId, mut acc, mut touched, 0);
+                    scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0);
                 } else {
                     mut acc.noPool.set(s.strVal, true);
                 }
-                touchLiveLocal(mut acc, s.strVal, true, mut touched);
+                touchLiveLocal(mut acc, s.strVal, true, mut touched, mut addedWr);
             }
             .FieldSet {
-                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
-                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
             .IndexSet or .PtrStore {
-                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
-                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
-                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
             .DropCall or .CopyCall {
-                if s.strVal =!= "" { touchLiveLocal(mut acc, s.strVal, false, mut touched); }
-                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
-                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+                if s.strVal =!= "" { touchLiveLocal(mut acc, s.strVal, false, mut touched, mut addedWr); }
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
             .ExprEval or .Return {
-                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, 0); }
-                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, 0); }
+                if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
             .If {
-                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
-                if s.thenBlockId >= 0 { scanBlockLive(m, s.thenBlockId, mut acc, mut touched, depth + 1); }
-                if s.elseBlockId >= 0 { scanBlockLive(m, s.elseBlockId, mut acc, mut touched, depth + 1); }
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.thenBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.thenBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
             }
             .Loop {
                 loopStart := acc.curPos;
                 mut loopTouched: List<String> = [];
-                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut loopTouched, 0); }
-                if s.bodyBlockId >= 0 { scanBlockLive(m, s.bodyBlockId, mut acc, mut loopTouched, depth + 1); }
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut loopTouched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.bodyBlockId, mut acc, mut loopTouched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
                 loopEnd := acc.curPos;
                 loop loopTouched as lnm {
                     if acc.firstPos.has(lnm) and acc.firstPos[lnm] > loopStart {
@@ -1671,11 +1699,27 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
                     mut touched.pushBack(lnm);
                 }
             }
-            .Block or .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
-                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, 0); }
-                if s.bodyBlockId >= 0 { scanBlockLive(m, s.bodyBlockId, mut acc, mut touched, depth + 1); }
-                if s.elseBlockId >= 0 { scanBlockLive(m, s.elseBlockId, mut acc, mut touched, depth + 1); }
-                if s.cleanupBlockId >= 0 { scanBlockLive(m, s.cleanupBlockId, mut acc, mut touched, depth + 1); }
+            .Block {
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 { scanBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut addedWr, depth + 1); }
+            }
+            .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
+                if s.cleanupBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.cleanupBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
             }
             _ { }
         };
@@ -1683,15 +1727,25 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
     }
 };
 
-collectAutoFreeNames := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Map<String, Bool> {
+AutoFreeInfo := record {
+    afNames: Map<String, Bool>;
+    freshInlrNames: Map<String, Bool>;
+};
+
+collectAutoFreeInfo := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): AutoFreeInfo {
     mut af: Map<String, Bool> = [];
-    if f.bodyBlockId < 0 or not ctx.fnWasmIdByName.has(FN_FREE) { return af; }
+    mut finlr: Map<String, Bool> = [];
+    if f.bodyBlockId < 0 or not ctx.fnWasmIdByName.has(FN_FREE) { return AutoFreeInfo { afNames = af, freshInlrNames = finlr }; }
     mut disqualified: Map<String, Bool> = [];
     mut cwFresh: Map<String, Bool> = [];
-    scanBlockAutoFree(ctx, m, f.bodyBlockId, mut disqualified, mut cwFresh, 0);
+    mut cwUseCount: Map<String, Int> = [];
+    scanBlockAutoFree(ctx, m, f.bodyBlockId, mut disqualified, mut cwFresh, mut cwUseCount, 0);
     var li := f.paramCount;
     loop li < f.localCount {
         loc := m.locals[f.localStart + li];
+        if loc.name.startsWith("$inlr_") and cwUseCount.getOr(loc.name, 0) == 1 {
+            mut finlr.set(loc.name, true);
+        }
         if not disqualified.has(loc.name) and isHeapCompositeType(ctx, m, loc.typeId) {
             td := m.types[loc.typeId];
             vts := valTypesForLmirType(m, loc.typeId);
@@ -1701,7 +1755,7 @@ collectAutoFreeNames := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn)
         }
         li += 1;
     }
-    af
+    AutoFreeInfo { afNames = af, freshInlrNames = finlr }
 };
 
 scanExprSafeDrop := fn(m: lmir.LmirModule, exprId: Int, disqualDirect: Bool, disqualified: mut Map<String, Bool>, depth: Int): Unit {
@@ -1771,7 +1825,7 @@ scanBlockSafeDrop := fn(m: lmir.LmirModule, blockId: Int, disqualified: mut Map<
             .LocalDecl or .LocalSet {
                 if s.exprId >= 0 {
                     se := m.exprs[s.exprId];
-                    if (se.kind == .LocalGet and not se.strVal.startsWith("$cw_")) or se.kind == .GlobalGet or se.kind == .FieldGet {
+                    if (se.kind == .LocalGet and not se.strVal.startsWith("$cw_") and not se.strVal.startsWith("$inlr_")) or se.kind == .GlobalGet or se.kind == .FieldGet {
                         var copied := false;
                         if se.typeId >= 0 and se.typeId < m.types.length() {
                             td := m.types[se.typeId];
@@ -1863,7 +1917,8 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
     emptyIdx: Map<String, Int> = [];
     emptyLoops: List<WasmLoopFrame> = [];
     emptyRecDepths: List<Int> = [];
-    afNames := collectAutoFreeNames(ctx, m, f);
+    afInfo := collectAutoFreeInfo(ctx, m, f);
+    afNames := afInfo.afNames;
     sdNames := collectSafeDropFreeNames(ctx, m, f);
     mut state := WasmEmitFnState {
         slots = emptySlots,
@@ -1877,7 +1932,8 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         hasPanic = false,
         errorMsg = "",
         autoFreeLocals = afNames,
-        safeDropFreeLocals = sdNames
+        safeDropFreeLocals = sdNames,
+        freshInlrNames = afInfo.freshInlrNames
     };
     mut declTypes: List<WasmValType> = [];
     var wasmLocalId: WasmLocalId = 0;
@@ -1910,7 +1966,8 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
     };
     if doPool {
         mut topTouched: List<String> = [];
-        scanBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, 0);
+        mut topAddedWr: List<String> = [];
+        scanBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
     }
 
     /* Order non-parameter locals by firstPos for linear-scan slot reuse (flat head/next bucket sort) */
@@ -3911,7 +3968,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     srcExprL := m.exprs[s.exprId];
                     if srcExprL.typeId >= 0 and srcExprL.typeId < m.types.length() and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
                         srcTdL := m.types[srcExprL.typeId];
-                        isCopySrc := (srcExprL.kind == .LocalGet and not srcExprL.strVal.startsWith("$cw_")) or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy") and not ctx.fnReturnsFreshPtr.has(srcExprL.strVal));
+                        isCopySrc := (srcExprL.kind == .LocalGet and not srcExprL.strVal.startsWith("$cw_") and not st.freshInlrNames.has(srcExprL.strVal)) or srcExprL.kind == .GlobalGet or srcExprL.kind == .FieldGet or (srcExprL.kind == .DirectCall and srcExprL.strVal.endsWith("$Copy.copy") and not ctx.fnReturnsFreshPtr.has(srcExprL.strVal));
                         needRecValCopy := isCopySrc and srcTdL.kind == .Record and srcTdL.byteSize > 0 and not srcTdL.name.startsWith("$CoroFrame_") and not srcTdL.name.startsWith("$Dyn_") and not srcTdL.name.startsWith("$Closure_") and not srcTdL.name.startsWith("Slice$") and (srcTdL.isOverlap or srcTdL.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
                         if needRecValCopy {
                             /* Value-copy record struct bytes so mutations on the copy never alias the source */

@@ -553,10 +553,11 @@ pub encodeRtAlloc := fn(): List<Int> {
     /* head = i32.load(RT_FREE_HEADS + cls * 4) */
     wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl); wLoad32(mut b, RT_FREE_HEADS); wLTee(mut b, 3);
     wIf(mut b, WasmValType.Void);
-    /* pop head -> store next = i32.load(head), zero-fill size bytes, return head */
+    /* pop head -> store next = i32.load(head), clear freed bit in header, zero-fill size bytes, return head */
     wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl);
     wLGet(mut b, 3); wLoad32(mut b, 0);
     wStore32(mut b, RT_FREE_HEADS);
+    wLGet(mut b, 3); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLGet(mut b, 1); wStore32(mut b, 0);
     wLGet(mut b, 3); wI32(mut b, 0); wLGet(mut b, 0); wMemFill(mut b);
     wLGet(mut b, 3); wOp(mut b, WasmOpcode.Return);
     wOp(mut b, WasmOpcode.End);
@@ -607,6 +608,9 @@ pub encodeRtFree := fn(): List<Int> {
     wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLoad32(mut b, 0); wLTee(mut b, 1);
     wI32(mut b, 35); wOp(mut b, WasmOpcode.I32LeU);
     wIf(mut b, WasmValType.Void);
+    /* Mark header as freed (cls | 64) so any duplicate free is an O(1) no-op */
+    wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub);
+    wLGet(mut b, 1); wI32(mut b, 64); wOp(mut b, WasmOpcode.I32Or); wStore32(mut b, 0);
     wLGet(mut b, 0);
     wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl); wLoad32(mut b, RT_FREE_HEADS);
     wStore32(mut b, 0);
