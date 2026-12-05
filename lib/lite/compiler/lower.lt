@@ -105,12 +105,12 @@ isStringPureCodecDecl := fn(d: ast.DeclNode): Bool {
         d.name.startsWith("UTF8_") or d.name.startsWith("UTF16_") or d.name == "BYTE_MAX";
     }
     if d.kind == .Fn and d.ownerType == "" {
-        return d.name == "isValidScalar" or d.name == "formatIntText" or d.name == "utf8DecodeInternal" or d.name == "earliestIndex";
+        return d.name == "isValidScalar" or d.name == "formatIntText" or d.name == "utf8DecodeInternal" or d.name == "earliestIndex" or d.name == "strHashRaw";
     }
     if d.kind == .TypeMember and d.ownerType == "String" {
         return d.name == "fromUtf8Strict" or d.name == "fromUtf8Lossy" or
         d.name == "fromUtf16Strict" or d.name == "isValidUtf8" or
-        d.name == "isWhitespace" or d.name == "skipSpaces";
+        d.name == "isWhitespace" or d.name == "skipSpaces" or d.name == "hash64";
     }
     false
 };
@@ -885,9 +885,11 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             savedEnFn := ctx.curExpectedEnumTy;
             savedOptFn := ctx.curExpectedOptionTy;
             savedResAstFn := ctx.curExpectedResumableAstTy;
+            savedRecFn := ctx.curExpectedRecordTy;
             savedResModFn := ctx.curExpectedResumableModPath;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
             if retTy >= 0 and retTy < mod.types.length() and mod.types[retTy].kind == .Option { ctx.curExpectedOptionTy = retTy; }
+            if retTy >= 0 and retTy < mod.types.length() and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
             if returnsResBlock and coroRetAst >= 0 {
                 ctx.curExpectedResumableAstTy = coroRetAst;
                 ctx.curExpectedResumableModPath = modPath;
@@ -895,6 +897,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEnFn;
             ctx.curExpectedOptionTy = savedOptFn;
+            ctx.curExpectedRecordTy = savedRecFn;
             ctx.curExpectedResumableAstTy = savedResAstFn;
             ctx.curExpectedResumableModPath = savedResModFn;
             if returnsResBlock and resE >= 0 and resE < mod.exprs.length() and mod.exprs[resE].typeId > 0 and mod.exprs[resE].typeId =!= 6 {
@@ -914,7 +917,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
                 if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
                     finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
                 }
-                if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy) or lowerTypes.isSetType(mod, retTy)) {
+                if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy)) {
                     finRes = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
                 }
                 if finRes >= 0 and lowerTypes.isFallibleType(mod, retTy) and mod.exprs[finRes].typeId =!= retTy {
@@ -1409,11 +1412,14 @@ registerOnly: Bool,
         if fnE.rhsId >= 0 {
             savedOptImpl := ctx.curExpectedOptionTy;
             savedEnImpl := ctx.curExpectedEnumTy;
+            savedRecImpl := ctx.curExpectedRecordTy;
             ctx.curExpectedOptionTy = if mRetTy >= 0 and mRetTy < mod.types.length() and mod.types[mRetTy].kind == .Option { mRetTy } else { -1 };
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, mRetTy);
+            ctx.curExpectedRecordTy = if mRetTy >= 0 and mRetTy < mod.types.length() and mod.types[mRetTy].kind == .Record { mRetTy } else { -1 };
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedOptionTy = savedOptImpl;
             ctx.curExpectedEnumTy = savedEnImpl;
+            ctx.curExpectedRecordTy = savedRecImpl;
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, srcMod, srcModPath, mut bodyStmts, 0, 1, false);
             var hasTerm := false;
             if bodyStmts.length() > 0 {
@@ -1425,7 +1431,7 @@ registerOnly: Bool,
                 if finImpl < 0 or mod.exprs[finImpl].typeId == 0 or mod.exprs[finImpl].kind == .UnitConst {
                     finImpl = lowerTypes.zeroExprForLmirType(mut mod, mRetTy);
                 }
-                if finImpl >= 0 and (lowerTypes.isListType(mod, mRetTy) or lowerTypes.isMapType(mod, mRetTy) or lowerTypes.isSetType(mod, mRetTy)) {
+                if finImpl >= 0 and (lowerTypes.isListType(mod, mRetTy) or lowerTypes.isMapType(mod, mRetTy)) {
                     finImpl = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, mRetTy, finImpl, mut bodyStmts, 1);
                 }
                 if finImpl >= 0 and lowerTypes.isFallibleType(mod, mRetTy) and mod.exprs[finImpl].typeId =!= mRetTy {
@@ -1686,7 +1692,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                         if c1.kind == .Name and tpNames.contains(c1.name) and not nextTP.has(c1.name) and mod.types[argT].elemTypeId >= 0 {
                             mut nextTP.set(c1.name, mod.types[argT].elemTypeId);
                         }
-                    } else if lowerTypes.isListType(mod, argT) or lowerTypes.isSetType(mod, argT) or lowerTypes.isSliceType(mod, argT) or mod.types[argT].kind == .Option {
+                    } else if lowerTypes.isListType(mod, argT) or lowerTypes.isSliceType(mod, argT) or mod.types[argT].kind == .Option {
                         c0 := gm.types[gm.childIds[ptn.childStart]];
                         if c0.kind == .Name and tpNames.contains(c0.name) and not nextTP.has(c0.name) and mod.types[argT].elemTypeId >= 0 {
                             mut nextTP.set(c0.name, mod.types[argT].elemTypeId);
@@ -1860,7 +1866,7 @@ inferTypeParamFromAst := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx, m: a
         }
     }
     if tn.kind == .Generic and tn.childCount >= 1 {
-        if (lowerTypes.isListType(mod, lmirTyId) or lowerTypes.isSetType(mod, lmirTyId) or lowerTypes.isSliceType(mod, lmirTyId) or lt.kind == .Option) and lt.elemTypeId >= 0 {
+        if (lowerTypes.isListType(mod, lmirTyId) or lowerTypes.isSliceType(mod, lmirTyId) or lt.kind == .Option) and lt.elemTypeId >= 0 {
             return inferTypeParamFromAst(mod, ctx, m, m.childIds[tn.childStart], lt.elemTypeId, targetName, depth + 1);
         }
         if lowerTypes.isMapType(mod, lmirTyId) and tn.childCount >= 2 {
@@ -2103,11 +2109,14 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     if fnE.rhsId >= 0 {
         savedEnFn := ctx.curExpectedEnumTy;
         savedOptFn := ctx.curExpectedOptionTy;
+        savedRecFn2 := ctx.curExpectedRecordTy;
         ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
         if retTy >= 0 and retTy < mod.types.length() and mod.types[retTy].kind == .Option { ctx.curExpectedOptionTy = retTy; }
+        if retTy >= 0 and retTy < mod.types.length() and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, om, ownerModPath, fnE.rhsId, mut bodyStmts, 1);
         ctx.curExpectedEnumTy = savedEnFn;
         ctx.curExpectedOptionTy = savedOptFn;
+        ctx.curExpectedRecordTy = savedRecFn2;
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, om, ownerModPath, mut bodyStmts, 0, 1, false);
         var hasTerm := false;
         if bodyStmts.length() > 0 {
@@ -2119,7 +2128,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
                 finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
             }
-            if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy) or lowerTypes.isSetType(mod, retTy)) {
+            if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy)) {
                 finRes = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
             }
             mut retS := lmir.makeStmt(.Return);
@@ -3362,7 +3371,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                         infT := inferTopExprType(mut mod, ctx, m, mp, d.initExprId, 0);
                         if infT >= 1 and infT =!= 6 { cTy = infT; }
                     }
-                    isColl1d := lowerTypes.isListType(mod, cTy) or lowerTypes.isMapType(mod, cTy) or lowerTypes.isSetType(mod, cTy);
+                    isColl1d := lowerTypes.isListType(mod, cTy) or lowerTypes.isMapType(mod, cTy);
                     isDrop1d := cTy >= 0 and cTy < mod.types.length() and ctx.dropTypes.has(mod.types[cTy].name);
                     isOther1d := cTy >= 1 and cTy =!= 6 and not isDrop1d and not (d.isUninit and d.initExprId < 0);
                     if isColl1d or isOther1d {
@@ -3427,21 +3436,29 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 mut ctx.aliasNameByModTypeKey.set(mp + "#3", "Float64");
                 mut ctx.aliasNameByModTypeKey.set("3", "Float64");
             }
+            if mp.endsWith("type/bool.lt") and not ctx.typeModByTypeIdKey.has("1") {
+                mut ctx.typeModByTypeIdKey.set("1", mp);
+                mut ctx.aliasNameByModTypeKey.set(mp + "#1", "Bool");
+                mut ctx.aliasNameByModTypeKey.set("1", "Bool");
+            }
+            if mp.endsWith("type/uint.lt") and not ctx.typeModByTypeIdKey.has("u") {
+                mut ctx.typeModByTypeIdKey.set("u", mp);
+            }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
-            isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
+            isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
             isStringPureFn := isStringMod and isStringPureCodecDecl(d);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (d.kind == .TypeMember and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
             isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
+            if not isExternOrIntrDecl and d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
+                mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
+                mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
+            }
             if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
-                if d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
-                    mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
-                    mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
-                }
                 isGenericContainerTm := d.kind == .TypeMember and (d.ownerParamCount > 0 or ownerDeclHasTypeParams(m, d.ownerType));
                 if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 ctx.curSelfTypeName = d.ownerType;
@@ -3614,7 +3631,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 }
                 vtDrop := vt >= 0 and vt < mod.types.length() and ctx.dropTypes.has(mod.types[vt].name);
                 isScalarG15 := (d.isVar and (vt == 1 or vt == 2 or vt == 3)) or (d.kind == .Context and (vt == 1 or vt == 2 or vt == 3 or vt == 4));
-                if isScalarG15 or lowerTypes.isListType(mod, vt) or lowerTypes.isMapType(mod, vt) or lowerTypes.isSetType(mod, vt) or (vt >= 1 and vt =!= 6 and not vtDrop and not (d.isUninit and d.initExprId < 0)) {
+                if isScalarG15 or lowerTypes.isListType(mod, vt) or lowerTypes.isMapType(mod, vt) or (vt >= 1 and vt =!= 6 and not vtDrop and not (d.isUninit and d.initExprId < 0)) {
                     mut ctx.globalVarTypes.set(d.name, vt);
                     _pg := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = d.name,
@@ -3652,8 +3669,16 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 mut ctx.aliasNameByModTypeKey.set(mp + "#3", "Float64");
                 mut ctx.aliasNameByModTypeKey.set("3", "Float64");
             }
+            if mp.endsWith("type/bool.lt") and not ctx.typeModByTypeIdKey.has("1") {
+                mut ctx.typeModByTypeIdKey.set("1", mp);
+                mut ctx.aliasNameByModTypeKey.set(mp + "#1", "Bool");
+                mut ctx.aliasNameByModTypeKey.set("1", "Bool");
+            }
+            if mp.endsWith("type/uint.lt") and not ctx.typeModByTypeIdKey.has("u") {
+                mut ctx.typeModByTypeIdKey.set("u", mp);
+            }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
-            isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
+            isIntCoreFn := (mp.endsWith("type/int.lt") and d.kind == .TypeMember and (d.ownerType == "SignedInt64" or d.ownerType == "SignedInt32" or d.ownerType == "SignedInt16" or d.ownerType == "SignedInt8")) or (mp.endsWith("type/uint.lt") and d.kind == .TypeMember and d.name == "hash64") or (mp.endsWith("type/bool.lt") and d.kind == .TypeMember and d.ownerType == "Bool" and d.name == "hash64") or (mp.endsWith("type/float.lt") and d.kind == .TypeMember and (d.ownerType == "Float64" or d.ownerType == "Float32") and d.name =!= "toText");
             isFilePureFn := mp.endsWith("core/file.lt") and d.kind == .Fn and d.name =!= "appendBytes";
             isStringPureFn2 := isStringMod2 and isStringPureCodecDecl(d);
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or ((d.kind == .TypeMember or d.kind == .Property) and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
@@ -3741,7 +3766,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             ctx.curSelfTypeName = "";
             ctx.curSelfLmirTy = -1;
         }
-        if (lowerTypes.isListType(mod, dgTy) or lowerTypes.isMapType(mod, dgTy) or lowerTypes.isSetType(mod, dgTy)) and (dgD.initExprId < 0 or dgD.isUninit or dgM.exprs[dgD.initExprId].kind == .ListLit) {
+        if (lowerTypes.isListType(mod, dgTy) or lowerTypes.isMapType(mod, dgTy)) and (dgD.initExprId < 0 or dgD.isUninit or dgM.exprs[dgD.initExprId].kind == .ListLit) {
             dgInit = lowerTypes.newCollectionHandleExpr(mut mod, dgTy);
             if dgD.initExprId >= 0 and not dgD.isUninit and dgM.exprs[dgD.initExprId].kind == .ListLit {
                 dgNeedPush = true;
@@ -3772,8 +3797,11 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             ctx.currentModulePath = savedCurMpA;
         } else if dgD.initExprId >= 0 and not dgD.isUninit {
             savedCurMp := ctx.currentModulePath;
+            savedDgRec := ctx.curExpectedRecordTy;
             ctx.currentModulePath = dgMp;
+            if dgTy >= 0 and dgTy < mod.types.length() and mod.types[dgTy].kind == .Record { ctx.curExpectedRecordTy = dgTy; }
             dgInit = lowerExpr.lowerExpr(mut mod, mut ctx, sess, dgM, dgMp, dgD.initExprId, mut topStmts, 0);
+            ctx.curExpectedRecordTy = savedDgRec;
             ctx.currentModulePath = savedCurMp;
         }
         if dgInit >= 0 {
@@ -3798,7 +3826,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 var gTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, em, normEntry, d.typeId) } else { 6 };
                 var gInit := -1;
                 var needTopListPush := false;
-                isCollGlobal := lowerTypes.isListType(mod, gTy) or lowerTypes.isMapType(mod, gTy) or lowerTypes.isSetType(mod, gTy);
+                isCollGlobal := lowerTypes.isListType(mod, gTy) or lowerTypes.isMapType(mod, gTy);
                 if isCollGlobal and (d.initExprId < 0 or d.isUninit or em.exprs[d.initExprId].kind == .ListLit) {
                     gInit = lowerTypes.newCollectionHandleExpr(mut mod, gTy);
                     if d.initExprId >= 0 and not d.isUninit and em.exprs[d.initExprId].kind == .ListLit {

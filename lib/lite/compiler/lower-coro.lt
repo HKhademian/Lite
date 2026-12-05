@@ -1832,11 +1832,19 @@ depth: Int
                     var cIterTy := -1;
                     var cNextFn := "";
                     var cOptTy := -1;
-                    iterFnC := lowerTypes.resolveMethodFnName(ctx, mod, modPath, seqTy, "iter");
+                    var iterFnC := lowerTypes.resolveMethodFnName(ctx, mod, modPath, seqTy, "iter");
+                    if (iterFnC == "iter" or (not mod.fnIdxByName.has(iterFnC) and not ctx.fnRetTypes.has(iterFnC))) and mod.types[seqTy].kind == .Record {
+                        instItC := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, seqTy, "iter");
+                        if instItC =!= "" { iterFnC = instItC; }
+                    }
                     if iterFnC =!= "iter" and (mod.fnIdxByName.has(iterFnC) or ctx.fnRetTypes.has(iterFnC)) {
                         itRetC := ctx.fnRetTypes.getOr(iterFnC, -1);
                         if itRetC >= 0 and itRetC < mod.types.length() {
-                            nxtCandC := lowerTypes.resolveMethodFnName(ctx, mod, modPath, itRetC, "next");
+                            var nxtCandC := lowerTypes.resolveMethodFnName(ctx, mod, modPath, itRetC, "next");
+                            if (nxtCandC == "next" or (not mod.fnIdxByName.has(nxtCandC) and not ctx.fnRetTypes.has(nxtCandC))) and mod.types[itRetC].kind == .Record {
+                                instNxtC := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, itRetC, "next");
+                                if instNxtC =!= "" { nxtCandC = instNxtC; }
+                            }
                             if nxtCandC =!= "next" and (mod.fnIdxByName.has(nxtCandC) or ctx.fnRetTypes.has(nxtCandC)) {
                                 oRetC := ctx.fnRetTypes.getOr(nxtCandC, -1);
                                 if oRetC >= 0 and oRetC < mod.types.length() and mod.types[oRetC].kind == .Option {

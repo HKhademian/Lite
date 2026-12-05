@@ -10,6 +10,11 @@ pub Bool := distinct prim.IntegerBits<1>;
 
 pub impl Bool as Scalar {};
 
+/** Returns a 64-bit hash code for `value`. */
+pub Bool.hash64 := fn(value: Self): Int #inline(always) {
+    if value { 1231 } else { 1237 }
+};
+
 /** Formats one `Bool` as `"true"` or `"false"`. */
 pub Bool.toText := fn(value: Self): String {
     if value { "true" } else { "false" }

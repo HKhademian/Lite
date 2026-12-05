@@ -76,6 +76,13 @@ pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(always) {
     cast<sliceLib.Slice<Byte>>(c.strBytes(cast<c.RawString>(text)))
 };
 
+strHashRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_hash");
+
+/** Returns a 64-bit FNV-1a hash code for `text`. */
+pub String.hash64 := fn(text: Self): Int #inline(always) {
+    strHashRaw(cast<c.RawString>(text))
+};
+
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
 
 /** Returns true when `point` is a valid Unicode scalar value (`0..0x10FFFF` excluding surrogates `0xD800..0xDFFF`). */

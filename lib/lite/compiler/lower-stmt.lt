@@ -205,21 +205,6 @@ pub emitCollectionLiteralPushes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTy
         }
         return;
     }
-    if lowerTypes.isSetType(mod, lTy) {
-        spfx := if lowerTypes.setElemIsString(mod, lTy) { "set_str" } else { "set_i64" };
-        elTy := if lowerTypes.setElemIsString(mod, lTy) { 4 } else { 2 };
-        var ci := 0;
-        loop ci < initNode.childCount {
-            ev := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[initNode.childStart + ci], mut outStmts, depth);
-            mut lgS := lmir.makeExpr(if isGlobal { .GlobalGet } else { .LocalGet }, lTy); lgS.strVal = varName;
-            sRef := lmir.pushExpr(mut mod, lgS);
-            aId := lowerTypes.mkHostCall(mut mod, "$host_" + spfx + "_add", spfx + "_add", [lTy, elTy], 0, [sRef, ev]);
-            mut evS := lmir.makeStmt(.ExprEval); evS.exprId = aId;
-            mut outStmts.pushBack(evS);
-            ci += 1;
-        }
-        return;
-    }
     _recOk := emitRecordCollectionLiteralPushes(mut mod, mut ctx, sess, m, modPath, lTy, varName, initExprId, isGlobal, mut outStmts, depth);
 };
 
@@ -331,14 +316,14 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         var fv := -1;
         if fValByName.has(fld.name) {
             fv = fValByName[fld.name];
-            if lowerTypes.isListType(mod, fld.typeId) or lowerTypes.isMapType(mod, fld.typeId) or lowerTypes.isSetType(mod, fld.typeId) {
+            if lowerTypes.isListType(mod, fld.typeId) or lowerTypes.isMapType(mod, fld.typeId) {
                 fv = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
             }
             if lowerTypes.isLmirTypeMoveOnly(mod, ctx, fld.typeId, 0) {
                 lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, fv, mut outStmts);
             } else if lowerTypes.typeHasCustomCopy(mod, ctx, fld.typeId, 0) {
                 fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
-            } else if fld.typeId >= 0 and fld.typeId < mod.types.length() and mod.types[fld.typeId].kind == .Record and not mod.types[fld.typeId].name.startsWith("$") and not lowerTypes.isListType(mod, fld.typeId) and not lowerTypes.isMapType(mod, fld.typeId) and not lowerTypes.isSetType(mod, fld.typeId) and not lowerTypes.isSliceType(mod, fld.typeId) and not ctx.ifaceDeclIdByName.has(mod.types[fld.typeId].name) {
+            } else if fld.typeId >= 0 and fld.typeId < mod.types.length() and mod.types[fld.typeId].kind == .Record and not mod.types[fld.typeId].name.startsWith("$") and not lowerTypes.isListType(mod, fld.typeId) and not lowerTypes.isMapType(mod, fld.typeId) and not lowerTypes.isSliceType(mod, fld.typeId) and not ctx.ifaceDeclIdByName.has(mod.types[fld.typeId].name) {
                 fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
             }
         } else if hasAnyAstDefault and sess.moduleIdxByPath.has(recModPath) {
@@ -365,7 +350,7 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 ctx.curExpectedEnumTy = savedEnD;
                 ctx.curExpectedRecordTy = savedRecD;
                 ctx.curExpectedUnionTy = savedUnD;
-                if lowerTypes.isListType(mod, fld.typeId) or lowerTypes.isMapType(mod, fld.typeId) or lowerTypes.isSetType(mod, fld.typeId) {
+                if lowerTypes.isListType(mod, fld.typeId) or lowerTypes.isMapType(mod, fld.typeId) {
                     fv = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
                 }
             }
@@ -526,7 +511,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             } else { 6 };
             var initE := -1;
             var needListLitPush := false;
-            if (lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy) or lowerTypes.isSetType(mod, lTy)) and (d.initExprId < 0 or d.isUninit or m.exprs[d.initExprId].kind == .ListLit) {
+            if (lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy)) and (d.initExprId < 0 or d.isUninit or m.exprs[d.initExprId].kind == .ListLit) {
                 initE = lowerTypes.newCollectionHandleExpr(mut mod, lTy);
                 if d.initExprId >= 0 and not d.isUninit and m.exprs[d.initExprId].kind == .ListLit {
                     needListLitPush = true;
@@ -859,7 +844,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(binOp), lTy, lgId, rhsE);
                     }
                 } else {
-                    if lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy) or lowerTypes.isSetType(mod, lTy) {
+                    if lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy) {
                         valExpr = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
                     }
                     if lTy >= 0 and lTy < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length() and mod.exprs[valExpr].typeId =!= lTy {
@@ -1395,12 +1380,15 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             savedEnRet := ctx.curExpectedEnumTy;
             savedOptRet := ctx.curExpectedOptionTy;
+            savedRecRet := ctx.curExpectedRecordTy;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, ctx.curFnRetTy);
             ctx.curExpectedOptionTy = if ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length() and mod.types[ctx.curFnRetTy].kind == .Option { ctx.curFnRetTy } else { -1 };
+            ctx.curExpectedRecordTy = if ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length() and mod.types[ctx.curFnRetTy].kind == .Record { ctx.curFnRetTy } else { -1 };
             var valE := if s.rhsId >= 0 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth) } else { -1 };
             ctx.curExpectedEnumTy = savedEnRet;
             ctx.curExpectedOptionTy = savedOptRet;
-            if valE >= 0 and (lowerTypes.isListType(mod, ctx.curFnRetTy) or lowerTypes.isMapType(mod, ctx.curFnRetTy) or lowerTypes.isSetType(mod, ctx.curFnRetTy)) {
+            ctx.curExpectedRecordTy = savedRecRet;
+            if valE >= 0 and (lowerTypes.isListType(mod, ctx.curFnRetTy) or lowerTypes.isMapType(mod, ctx.curFnRetTy)) {
                 curRetTyC := ctx.curFnRetTy;
                 valE = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, curRetTyC, valE, mut outStmts, depth);
             }

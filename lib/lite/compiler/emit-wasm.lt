@@ -959,12 +959,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                 if vWt == .I32 { fldNm = (if isSi { "map_si32_" } else { "map_ii32_" }) + opSuf; }
                 else if vWt == .F64 { fldNm = (if isSi { "map_sf64_" } else { "map_if64_" }) + opSuf; }
                 else if vWt == .F32 { fldNm = (if isSi { "map_sf32_" } else { "map_if32_" }) + opSuf; }
-            } else if modNm == "lite_host" and fldNm.startsWith("set_i64_") {
-                opSuf := fldNm.slice(8, fldNm.length());
-                if f.paramCount >= 2 {
-                    kv := valTypesForLmirType(m, m.childIds[f.paramStart + 1]);
-                    if kv.length() == 1 and kv[0] == .I32 { fldNm = "set_i32_" + opSuf; }
-                }
             }
             isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
                 fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
@@ -1228,11 +1222,11 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         if nhFld == "list_str_index_of" or nhFld == "list_str_contains" { needStrEq = true; }
         if nhFld == "list_str_sort" { needStrCmp = true; }
         if nhFld == "list_i64_to_text" { needStrConcat = true; needIntToText = true; }
-        if nhFld.startsWith("map_si") or nhFld.startsWith("map_sf") or nhFld.startsWith("set_str_") {
+        if nhFld.startsWith("map_si") or nhFld.startsWith("map_sf") {
             needMapSi = true; needHashStr = true; needStrEq = true;
         } else if nhFld.startsWith("map_ss_") {
             needMapSs = true; needHashStr = true; needStrEq = true;
-        } else if nhFld.startsWith("map_ii") or nhFld.startsWith("map_if") or nhFld.startsWith("set_i64_") or nhFld.startsWith("set_i32_") {
+        } else if nhFld.startsWith("map_ii") or nhFld.startsWith("map_if") {
             needMapIi = true; needHashI64 = true;
         } else if nhFld.startsWith("map_is_") {
             needMapIs = true; needHashI64 = true;

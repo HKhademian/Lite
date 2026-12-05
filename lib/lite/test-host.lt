@@ -103,6 +103,10 @@ extraCompilerArgs: List<String>
 
     effName := if logicalName =!= "" { logicalName } else { "__lite_stdin__.lts" };
     mut args: List<String> = ["--emit=c", "--stdin", "--name", effName, "--stdlib", path.join(rootDir, "lib")];
+    var hasPreloadArg := false;
+    loop extraCompilerArgs as ea {
+        if ea == "--preload" or ea.startsWith("--preload=") { hasPreloadArg = true; }
+    }
     if rootTargetOverride =!= "" {
         projDir := if fs.kind(rootTargetOverride) == fs.FILE_KIND_DIR { rootTargetOverride } else { path.parentDir(rootTargetOverride) };
         mut args.pushBack("--project");
@@ -110,6 +114,11 @@ extraCompilerArgs: List<String>
     } else {
         mut args.pushBack("--project");
         mut args.pushBack(rootDir);
+        stdPre := path.join(rootDir, "lib/$preload.lt");
+        if not hasPreloadArg and fs.kind(stdPre) == fs.FILE_KIND_FILE {
+            mut args.pushBack("--preload");
+            mut args.pushBack(stdPre);
+        }
     }
     loop extraCompilerArgs as extra {
         mut args.pushBack(extra);

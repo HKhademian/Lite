@@ -2195,8 +2195,6 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
         or declName == "listUncheckedGet" or declName == "listUncheckedSet"
         or declName == "RawMap" or declName == "mapSet" or declName == "mapGet" or declName == "mapGetOr" or declName == "mapHas"
         or declName == "mapRemove" or declName == "mapSize" or declName == "mapClear" or declName == "mapKeys" or declName == "mapValues"
-        or declName == "RawSet" or declName == "setAdd" or declName == "setHas" or declName == "setRemove"
-        or declName == "setSize" or declName == "setClear" or declName == "setValues"
         or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
         or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
         or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
@@ -4992,9 +4990,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Map" or baseName == "RawMap" {
                     return pushTy(mut sess, TyDesc { kind = .Map, name = baseName, modulePath = "", declId = -1, elemTy = a1, keyTy = a0, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Set" or baseName == "RawSet" {
-                    return pushTy(mut sess, TyDesc { kind = .Set, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
                 if baseName == "Array" or baseName == "RawArray" {
                     return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
@@ -6042,8 +6037,6 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and (d.name == "Map" or d.name == "RawMap") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if isStdDistinct and (d.name == "Set" or d.name == "RawSet") {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Set, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and d.name == "Option" {
             resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and (d.name == "Array" or d.name == "RawArray") {
@@ -9408,7 +9401,12 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             var i := 0;
             loop i < e.childCount {
                 stmtId := m.childIds[e.childStart + i];
-                lastTy = checkStmt(mut sess, m, modPath, stmtId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+                isLastExpr := i == e.childCount - 1 and m.stmts[stmtId].kind == .Expr and m.stmts[stmtId].rhsId >= 0;
+                lastTy = if isLastExpr {
+                    checkExpr(mut sess, m, modPath, m.stmts[stmtId].rhsId, expectedTy, selfTyId, tParams, mut locals, depth + 1)
+                } else {
+                    checkStmt(mut sess, m, modPath, stmtId, expectedTy, selfTyId, tParams, mut locals, depth + 1)
+                };
                 if lastTy == TY_NEVER { hitNever = true; }
                 if sess.hasError {
                     restoreLocals(mut locals, savedLen);

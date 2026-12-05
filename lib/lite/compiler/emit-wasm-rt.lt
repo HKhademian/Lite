@@ -935,7 +935,7 @@ pub encodeRtByteToCp := fn(): List<Int> {
 
 /** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.1. */
 pub isNativeRtHostFn := fn(fldNm: String): Bool {
-    fldNm == "str_eq" or fldNm == "str_cmp" or fldNm == "str_concat" or
+    fldNm == "str_eq" or fldNm == "str_cmp" or fldNm == "str_concat" or fldNm == "str_hash" or
     fldNm == "str_utf8_len" or fldNm == "str_scalar_len" or fldNm == "str_at" or
     fldNm == "str_code_point_at" or fldNm == "str_slice" or
     fldNm == "str_starts_with" or fldNm == "str_ends_with" or fldNm == "str_starts_with_at" or
@@ -954,6 +954,41 @@ pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
     fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes" or
     fldNm == "host_io_poll_wait"
+};
+
+/** `str_hash(w0, w1) -> i64`: 64-bit FNV-1a hash (fast SSO mix for len <= 14). */
+encodeStrHash := fn(ids: WasmRtIds): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: 0=w0(i64), 1=w1(i64). Locals (i32): 2=p, 3=len, 4=i. Locals (i64): 5=h */
+    wLGet(mut b, 1); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64GeS);
+    wIf(mut b, WasmValType.Void);
+    wLGet(mut b, 0); wLGet(mut b, 1); wI64(mut b, 1099511628211); wOp(mut b, WasmOpcode.I64Mul);
+    wOp(mut b, WasmOpcode.I64Xor);
+    wI64(mut b, -4658895280553007687); wOp(mut b, WasmOpcode.I64Mul);
+    wLSet(mut b, 5);
+    wLGet(mut b, 5); wLGet(mut b, 5); wI64(mut b, 33); wOp(mut b, WasmOpcode.I64ShrU);
+    wOp(mut b, WasmOpcode.I64Xor);
+    wOp(mut b, WasmOpcode.Return);
+    wOp(mut b, WasmOpcode.End);
+    emitUnpackStr(mut b, ids, 0, 1, RT_SCRATCH_0, 2, 3);
+    wI64(mut b, -3750763034362895579); wLSet(mut b, 5);
+    wI32(mut b, 0); wLSet(mut b, 4);
+    wBlock(mut b, WasmValType.Void);
+    wLoop(mut b, WasmValType.Void);
+    wLGet(mut b, 4); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32GeS); wBrIf(mut b, 1);
+    wLGet(mut b, 5);
+    wLGet(mut b, 2); wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0);
+    wOp(mut b, WasmOpcode.I64ExtendI32U);
+    wOp(mut b, WasmOpcode.I64Xor);
+    wI64(mut b, 1099511628211); wOp(mut b, WasmOpcode.I64Mul);
+    wLSet(mut b, 5);
+    wLGet(mut b, 4); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 4);
+    wBr(mut b, 0);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 5); wLGet(mut b, 5); wI64(mut b, 33); wOp(mut b, WasmOpcode.I64ShrU);
+    wOp(mut b, WasmOpcode.I64Xor);
+    finishBody(3, 1, b)
 };
 
 /** `str_eq(a0, a1, b0, b1) -> i32`: 2-instruction SSO fast-path, else length + memEq. */
@@ -1946,6 +1981,7 @@ encodeIntPow := fn(): List<Int> {
 /** Dispatches encoding for any native in-WASM `lite_host.<fldNm>` runtime function. */
 pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_eq" { return encodeStrEq(ids); }
+    if fldNm == "str_hash" { return encodeStrHash(ids); }
     if fldNm == "str_cmp" { return encodeStrCmp(ids); }
     if fldNm == "str_concat" { return encodeStrConcat(ids); }
     if fldNm == "str_utf8_len" { return encodeStrUtf8Len(); }

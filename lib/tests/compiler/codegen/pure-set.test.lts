@@ -1,0 +1,128 @@
+/** Plan 11 Step D4.1b-1 verification: 100% pure-Lite `Set<T>` (`lib/type/set.lt`) over `RawPtr<T>`,
+    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
+    Direct `.wasm`, and `LiteVM` — zero `RawSet`/`set_str_`/`set_i64_` compiler or runtime magic. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+src := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Set } := import \"type/set\";",
+    "Flag := enum { Read; Write; Exec; };",
+    "Point := record { x: Int; y: Int; };",
+    "Point.hash64 := fn(self: Self): Int { self.x.hash64().bitXor(self.y.hash64().wrappingMul(31)) };",
+    "countSet := fn(s: Set<Int>): Int { s.size() };",
+    "makeEmpty := fn(): Set<Int> { return []; };",
+    "makePair := fn(a: Int, b: Int): Set<Int> { [a, b] };",
+    "mut tags: Set<String> = [\"lite\", \"fast\", \"lite\"];",
+    "mut tags.add(\"pure\");",
+    "snap := tags;",
+    "r1 := mut tags.remove(\"lite\");",
+    "r2 := mut tags.remove(\"missing\");",
+    "mut tags.add(\"lite\");",
+    "var tagOrder := \"\";",
+    "loop tags as t { tagOrder = tagOrder + t + \",\"; }",
+    "io.outputLine(\"tags=\" + tagOrder + \"|\" + snap.size().toText() + \":\" + tags.size().toText() + \":\" + r1.toText() + \":\" + r2.toText() + \":\" + snap.has(\"lite\").toText() + \":\" + tags.has(\"fast\").toText());",
+    "io.outputLine(\"fmt=\" + tags.toText());",
+    "mut nums: Set<Int> = makePair(10, 20);",
+    "loop 0..40 as i { mut nums.add(i); }",
+    "loop 0..35 as i { _d := mut nums.remove(i); }",
+    "io.outputLine(\"nums=\" + nums.size().toText() + \":\" + nums.has(39).toText() + \":\" + nums.has(10).toText() + \":\" + countSet([]).toText() + \":\" + makeEmpty().isEmpty().toText());",
+    "mut perms: Set<Flag>;",
+    "mut perms.add(.Read);",
+    "mut perms.add(.Exec);",
+    "io.outputLine(\"enum=\" + perms.size().toText() + \":\" + perms.has(.Read).toText() + \":\" + perms.has(.Write).toText());",
+    "mut pts: Set<Point> = [];",
+    "mut pts.add(Point { x = 1, y = 2 });",
+    "mut pts.add(Point { x = 3, y = 4 });",
+    "mut pts.add(Point { x = 1, y = 2 });",
+    "io.outputLine(\"pts=\" + pts.size().toText() + \":\" + pts.has(Point { x = 3, y = 4 }).toText() + \":\" + pts.has(Point { x = 9, y = 9 }).toText());",
+    "mut tags.clear();",
+    "io.outputLine(\"cleared=\" + tags.size().toText() + \":\" + tags.isEmpty().toText() + \":\" + snap.size().toText());",
+    ""
+].join("\n");
+
+expected := [
+    "tags=fast,pure,lite,|3:3:true:false:true:true",
+    "fmt={fast, pure, lite}",
+    "nums=5:true:false:0:true",
+    "enum=2:true:false",
+    "pts=2:true:false",
+    "cleared=0:true:3",
+    ""
+].join("\n");
+
+/* 1. Native64 Lower + Validate + C11 -O3 -Werror */
+var mut sess := check.newCheckSession(root);
+virt := path.join(root, "__test_pure_set.lts");
+check.setVirtualFile(mut sess, virt, src);
+lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
+test.check("pure-set lower ok: " + lm.error, lm.ok);
+vRes := validate.validateLmir(lm);
+test.check("pure-set validate ok: " + vRes.errors.join("; "), vRes.ok);
+
+/* Assert zero legacy set_* host runtime symbols */
+dump := lmir.dumpLmir(lm);
+test.check("pure-set has zero set_str_ host symbols", not dump.contains("set_str_"));
+test.check("pure-set has zero set_i64_ host symbols", not dump.contains("set_i64_"));
+
+cRes := emitC.emitC(lm, false);
+test.check("pure-set emitC ok: " + cRes.error, cRes.ok);
+tmpRes := fs.makeTempDir("lite-pure-set-");
+test.check("pure-set tmpDir ok", tmpRes.ok);
+cPath := path.join(tmpRes.path, "set.c");
+binPath := path.join(tmpRes.path, "set");
+test.check("pure-set write C", fs.writeText(cPath, cRes.code).ok);
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-set C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-set C11 exit 0", 0, cRun.status);
+test.checkText("pure-set C11 output", expected, cRun.stdout);
+
+/* 2. Direct .wasm parity */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virt, src);
+lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
+test.check("pure-set wasm lower ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("pure-set wasm emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(tmpRes.path, "set.wasm");
+test.check("pure-set write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("pure-set wasm run ok: " + wRun.stderr, 0, wRun.status);
+test.checkText("pure-set wasm output", expected, wRun.stdout);
+
+/* 3. LiteVM full parity */
+progV := litevm.compileLmirToLvm(lm);
+test.check("pure-set vm compile ok: " + progV.error, progV.ok);
+vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 2000000, []);
+test.check("pure-set vm run ok: " + vmRes.error, vmRes.ok);
+test.checkText("pure-set vm output", expected, vmRes.stdout);
+
+_rm := fs.remove(tmpRes.path);
+test.done("pure-set");

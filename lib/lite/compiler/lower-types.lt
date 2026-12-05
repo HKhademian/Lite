@@ -831,6 +831,16 @@ pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: Stri
         sCand := "SignedInt" + mod.types[recvTy].bitSize.toText() + "." + methodNm;
         if iMod =!= "" and ctx.modFnNameMap.has(iMod + "#" + sCand) { return ctx.modFnNameMap[iMod + "#" + sCand]; }
     }
+    if mod.types[recvTy].kind == .UnsignedBits and mod.types[recvTy].bitSize > 0 {
+        uMod := ctx.typeModByTypeIdKey.getOr("u", "");
+        uCand := "UnsignedInt" + mod.types[recvTy].bitSize.toText() + "." + methodNm;
+        if uMod =!= "" and ctx.modFnNameMap.has(uMod + "#" + uCand) { return ctx.modFnNameMap[uMod + "#" + uCand]; }
+    }
+    if mod.types[recvTy].kind == .Bool {
+        bMod := ctx.typeModByTypeIdKey.getOr("1", "");
+        bCand := "Bool." + methodNm;
+        if bMod =!= "" and ctx.modFnNameMap.has(bMod + "#" + bCand) { return ctx.modFnNameMap[bMod + "#" + bCand]; }
+    }
     if mod.types[recvTy].kind == .FloatBits and mod.types[recvTy].bitSize > 0 {
         fMod := ctx.typeModByTypeIdKey.getOr("3", "");
         fCand := "Float" + mod.types[recvTy].bitSize.toText() + "." + methodNm;
@@ -1806,7 +1816,7 @@ memArgVals: List<Int>
         ctx.curConstParamMap = prevCP;
         ctx.curSelfTypeName = prevSelfNm;
         ctx.curSelfLmirTy = prevSelfTy;
-        isStdContWrap := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/set.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "Set" or gd.name == "SoA");
+        isStdContWrap := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "SoA");
         if isStdContWrap {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
                 mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
@@ -2407,7 +2417,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         }
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
-        isStdContWrap2 := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/set.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "Set" or gd.name == "SoA");
+        isStdContWrap2 := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "SoA");
         if isStdContWrap2 {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
                 mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
@@ -3135,16 +3145,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Map#" + keyTy.toText() + "#" + valTy.toText());
             }
-            if baseNm == "Set" or baseNm == "RawSet" {
-                elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
-                return lmir.pushType(mut mod, lmir.LmirType {
-                    kind = .UnsignedBits, name = "Set<" + mod.types[elem].name + ">",
-                    bitSize = 32, byteSize = 4, byteAlign = 4,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = lmir.SET_KEY_SENTINEL, retTypeId = -1,
-                    arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-                }, "Set#" + elem.toText());
-            }
             var gKey := "";
             if baseId >= 0 and baseId < m.types.length() and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
                 qMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
@@ -3802,7 +3802,7 @@ pub emitDropStmtForLocal := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targ
 
 pub typeNeedsFieldCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
     if depth > 8 or tyId < 0 or tyId >= mod.types.length() { return false; }
-    if isListType(mod, tyId) or isMapType(mod, tyId) or isSetType(mod, tyId) { return true; }
+    if isListType(mod, tyId) or isMapType(mod, tyId) { return true; }
     td := mod.types[tyId];
     if td.name =!= "" and ctx.copyTypes.has(td.name) { return true; }
     if td.kind == .Array { return typeNeedsFieldCopy(mod, ctx, td.elemTypeId, depth + 1); }
@@ -4260,12 +4260,6 @@ pub isMapType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
     td.name.startsWith("Map<") or (td.kind == .UnsignedBits and td.elemTypeId >= 0 and td.keyTypeId >= 0)
 };
 
-pub isSetType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
-    if typeId < 0 or typeId >= mod.types.length() { return false; }
-    td := mod.types[typeId];
-    td.name.startsWith("Set<") or (td.kind == .UnsignedBits and td.elemTypeId >= 0 and td.keyTypeId == -2)
-};
-
 pub ensurePackedListTypeId := fn(mod: mut lmir.LmirModule, listTyId: Int): Int {
     if not isListType(mod, listTyId) { return listTyId; }
     td := mod.types[listTyId];
@@ -4297,7 +4291,7 @@ pub listElemIsI32 := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
     if listTyId < 0 or listTyId >= mod.types.length() { return false; }
     el := mod.types[listTyId].elemTypeId;
     if el < 0 or el >= mod.types.length() { return false; }
-    if isListType(mod, el) or isMapType(mod, el) or isSetType(mod, el) { return false; }
+    if isListType(mod, el) or isMapType(mod, el) { return false; }
     mod.types[el].kind == .Fn or ((mod.types[el].kind == .SignedBits or mod.types[el].kind == .UnsignedBits) and mod.types[el].bitSize <= 32)
 };
 
@@ -4305,7 +4299,7 @@ pub listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
     if listTyId >= 0 and listTyId < mod.types.length() and mod.types[listTyId].isPacked {
         el := mod.types[listTyId].elemTypeId;
         if el == 1 or (el >= 0 and el < mod.types.length() and mod.types[el].kind == .Bool) { return "list_pb1"; }
-        if el >= 0 and el < mod.types.length() and not isListType(mod, el) and not isMapType(mod, el) and not isSetType(mod, el) {
+        if el >= 0 and el < mod.types.length() and not isListType(mod, el) and not isMapType(mod, el) {
             eTd := mod.types[el];
             if eTd.kind == .UnsignedBits {
                 if eTd.bitSize == 1 { return "list_pbu1"; }
@@ -4334,7 +4328,7 @@ pub listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
     if listTyId >= 0 and listTyId < mod.types.length() {
         el := mod.types[listTyId].elemTypeId;
         if el >= 0 and el < mod.types.length() {
-            if isListType(mod, el) or isMapType(mod, el) or isSetType(mod, el) {
+            if isListType(mod, el) or isMapType(mod, el) {
                 return "list_t_" + el.toText();
             }
             ek := mod.types[el].kind;
@@ -4373,7 +4367,7 @@ pub mapValNeedsTyped := fn(mod: lmir.LmirModule, mapTyId: Int): Bool {
     if mapTyId < 0 or mapTyId >= mod.types.length() { return false; }
     v := mod.types[mapTyId].elemTypeId;
     if v < 0 or v >= mod.types.length() { return false; }
-    if isListType(mod, v) or isMapType(mod, v) or isSetType(mod, v) { return true; }
+    if isListType(mod, v) or isMapType(mod, v) { return true; }
     vk := mod.types[v].kind;
     vk == .Record or vk == .Tuple or vk == .Option or vk == .Union or vk == .Fallible or vk == .Dyn or vk == .Array or vk == .RawPtr
 };
@@ -4386,12 +4380,6 @@ pub mapHostPfx := fn(mod: lmir.LmirModule, mapTyId: Int): String {
     }
     if mapValNeedsTyped(mod, mapTyId) { return "map_it_" + mod.types[mapTyId].elemTypeId.toText(); }
     "map_ii"
-};
-
-pub setElemIsString := fn(mod: lmir.LmirModule, setTyId: Int): Bool {
-    if setTyId < 0 or setTyId >= mod.types.length() { return false; }
-    el := mod.types[setTyId].elemTypeId;
-    el == 4 or (el >= 0 and el < mod.types.length() and mod.types[el].kind == .String)
 };
 
 pub ensureListTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int): Int {
@@ -5039,16 +5027,12 @@ pub newCollectionHandleExpr := fn(mod: mut lmir.LmirModule, lTy: Int): Int {
         mpfx := mapHostPfx(mod, lTy);
         return mkHostCall(mut mod, "$host_" + mpfx + "_new", mpfx + "_new", [], lTy, []);
     }
-    if isSetType(mod, lTy) {
-        if setElemIsString(mod, lTy) { return mkHostCall(mut mod, "$host_set_str_new", "set_str_new", [], lTy, []); }
-        return mkHostCall(mut mod, "$host_set_i64_new", "set_i64_new", [], lTy, []);
-    }
     -1
 };
 
 pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDepth: Int): Int {
     if typeId < 0 or typeId >= mod.types.length() { return lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)); }
-    if isListType(mod, typeId) or isMapType(mod, typeId) or isSetType(mod, typeId) {
+    if isListType(mod, typeId) or isMapType(mod, typeId) {
         return newCollectionHandleExpr(mut mod, typeId);
     }
     td := mod.types[typeId];
@@ -5200,7 +5184,7 @@ pub lowerValueToStringDepth := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, v
     if typeId == 1 or td.kind == .Bool {
         return mkHostCall(mut mod, "$host_bool_to_text", "bool_to_text", [1], 4, [valExpr]);
     }
-    isCollVal := isListType(mod, typeId) or isMapType(mod, typeId) or isSetType(mod, typeId) or isSliceType(mod, typeId);
+    isCollVal := isListType(mod, typeId) or isMapType(mod, typeId) or isSliceType(mod, typeId);
     if not isCollVal and (td.kind == .SignedBits or td.kind == .UnsignedBits) {
         var iv := valExpr;
         if typeId =!= 2 {
@@ -5320,6 +5304,15 @@ pub lowerValueToStringDepth := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, v
         mut endE := lmir.makeExpr(.StringConst, 4); endE.strVal = if isArr { "]" } else { ")" };
         return mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [accId, lmir.pushExpr(mut mod, endE)]);
     }
+    if td.kind == .Record and not isUnionType(mod, typeId) and not isFallibleType(mod, typeId) and not isSliceType(mod, typeId) and not td.name.startsWith("$") {
+        ttFn := resolveMethodFnName(ctx, mod, ctx.currentModulePath, typeId, "toText");
+        if ttFn =!= "toText" and (mod.fnIdxByName.has(ttFn) or ctx.fnRetTypes.has(ttFn)) {
+            aSpTt := lmir.pushChildren(mut mod, [valExpr]);
+            mut ceTt := lmir.makeExpr(.DirectCall, 4);
+            ceTt.strVal = ttFn; ceTt.argStart = aSpTt.start; ceTt.argCount = aSpTt.count;
+            return lmir.pushExpr(mut mod, ceTt);
+        }
+    }
     if td.kind == .Record and not isUnionType(mod, typeId) and not isFallibleType(mod, typeId) and not isSliceType(mod, typeId) and not td.name.startsWith("$") and td.fieldCount > 0 and td.fieldCount <= 8 {
         rNm := "$vsrec_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
@@ -5393,12 +5386,6 @@ pub lowerValueToStringDepth := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, v
         subListE := mkHostCall(mut mod, "$host_" + pfx + "_slice", pfx + "_slice", [bufTy, 2, 2], bufTy, [lmir.pushExpr(mut mod, fgBuf), lmir.pushExpr(mut mod, fgSt1), endE]);
         return lowerValueToStringDepth(mut mod, mut ctx, subListE, bufTy, mut outStmts, depth, recDepth + 1);
     }
-    if isSetType(mod, typeId) {
-        spfx := if setElemIsString(mod, typeId) { "set_str" } else { "set_i64" };
-        kListTy := ensureListTypeId(mut mod, if setElemIsString(mod, typeId) { 4 } else { 2 });
-        keysE := mkHostCall(mut mod, "$host_" + spfx + "_keys", spfx + "_keys", [typeId], kListTy, [valExpr]);
-        return lowerValueToStringDepth(mut mod, mut ctx, keysE, kListTy, mut outStmts, depth, recDepth + 1);
-    }
     mut sUnk := lmir.makeExpr(.StringConst, 4); sUnk.strVal = "<value>";
     lmir.pushExpr(mut mod, sUnk)
 };
@@ -5460,13 +5447,13 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exp
     gotTy := mod.exprs[exprId].typeId;
     if gotTy == expTy or gotTy < 0 or gotTy >= mod.types.length() { return exprId; }
     if mod.exprs[exprId].kind == .ArrayInit {
-        if isListType(mod, expTy) or isMapType(mod, expTy) or isSetType(mod, expTy) {
+        if isListType(mod, expTy) or isMapType(mod, expTy) {
             return newCollectionHandleExpr(mut mod, expTy);
         }
         return exprId;
     }
     if mod.types[gotTy].kind =!= .Array { return exprId; }
-    if (isMapType(mod, expTy) or isSetType(mod, expTy)) and mod.types[gotTy].arrayLen == 0 {
+    if isMapType(mod, expTy) and mod.types[gotTy].arrayLen == 0 {
         return newCollectionHandleExpr(mut mod, expTy);
     }
     if not isListType(mod, expTy) { return exprId; }
@@ -6057,7 +6044,7 @@ pub mayHaveSideEffectOrPanic := fn(mod: lmir.LmirModule, exprId: Int): Bool {
 /** True when `typeId` is a pure scalar value type (never passed by mutable pointer as a receiver). */
 pub isScalarValueType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length() { return false; }
-    if isListType(mod, typeId) or isMapType(mod, typeId) or isSetType(mod, typeId) or isSliceType(mod, typeId) { return false; }
+    if isListType(mod, typeId) or isMapType(mod, typeId) or isSliceType(mod, typeId) { return false; }
     k := mod.types[typeId].kind;
     k == .Bool or k == .SignedBits or k == .UnsignedBits or k == .FloatBits or k == .String or k == .Enum
 };

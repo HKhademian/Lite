@@ -1380,10 +1380,6 @@ isMapOpSuffix := fn(s: String): Bool {
     s == "remove" or s == "size" or s == "keys" or s == "clear"
 };
 
-isSetOpSuffix := fn(s: String): Bool {
-    s == "new" or s == "add" or s == "has" or s == "remove" or s == "size" or s == "keys" or s == "clear"
-};
-
 /** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.2 collections. */
 pub isNativeCollHostFn := fn(fldNm: String): Bool {
     if fldNm == "list_str_join" or fldNm == "list_i64_to_text" or fldNm == "list_i64_sort" or fldNm == "list_str_sort" or
@@ -1405,9 +1401,6 @@ pub isNativeCollHostFn := fn(fldNm: String): Bool {
     if fldNm.startsWith("map_si32_") or fldNm.startsWith("map_sf64_") or fldNm.startsWith("map_sf32_") or
     fldNm.startsWith("map_ii32_") or fldNm.startsWith("map_if64_") or fldNm.startsWith("map_if32_") {
         return isMapOpSuffix(fldNm.slice(9, fldNm.length()));
-    }
-    if fldNm.startsWith("set_str_") or fldNm.startsWith("set_i64_") or fldNm.startsWith("set_i32_") {
-        return isSetOpSuffix(fldNm.slice(8, fldNm.length()));
     }
     false
 };
@@ -1441,17 +1434,5 @@ pub encodeNativeCollHostBody := fn(fldNm: String, ids: rt.WasmRtIds): List<Int> 
     if fldNm.startsWith("map_if64_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(9, fldNm.length()), 2, false, false, ids); }
     if fldNm.startsWith("map_if32_") { return encodeMapOp(MapFamily.IntInt, fldNm.slice(9, fldNm.length()), 3, false, false, ids); }
     if fldNm.startsWith("map_is_") { return encodeMapOp(MapFamily.IntStr, fldNm.slice(7, fldNm.length()), 0, false, false, ids); }
-    if fldNm.startsWith("set_str_") {
-        op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MapFamily.StrInt, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
-    }
-    if fldNm.startsWith("set_i64_") {
-        op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MapFamily.IntInt, if op == "add" { "set" } else { op }, 0, false, op == "add", ids);
-    }
-    if fldNm.startsWith("set_i32_") {
-        op := fldNm.slice(8, fldNm.length());
-        return encodeMapOp(MapFamily.IntInt, if op == "add" { "set" } else { op }, 0, true, op == "add", ids);
-    }
     rt.finishBody(0, 0, [])
 };

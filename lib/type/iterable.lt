@@ -13,7 +13,7 @@
 { Array } := import "./array";
 { List } := import "./list";
 { Map } := import "./map";
-{ Set } := import "./set";
+{ Set, SetIter } := import "./set";
 
 /** Stateful single-pass cursor yielding elements of type `T` until `.None`. */
 pub Iterator := interface<T: Type> {
@@ -86,9 +86,13 @@ pub impl<T: Type, N: Int> [T; N] as Iterable<T, ListIter<T>> {
 
 /* --- Set<T> iterator --- */
 
-pub impl<T: Type> Set<T> as Iterable<T, ListIter<T>> {
-    iter := fn(self: Self): ListIter<T> {
-        ListIter<T> { items = self.values(), index = 0 }
+pub impl<T: Type> SetIter<T> as Iterator<T> {
+    next := fn(self: mut Self): Option<T> { mut self.next() };
+};
+
+pub impl<T: Type> Set<T> as Iterable<T, SetIter<T>> {
+    iter := fn(self: Self): SetIter<T> {
+        self.iter()
     };
 };
 

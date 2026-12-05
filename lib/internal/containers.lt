@@ -67,16 +67,6 @@ pub mapClear := fn<K: Type, V: Type>(entries: mut RawMap<K, V>): RawUnit #intrin
 pub mapKeys := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<K> #intrinsic;
 pub mapValues := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<V> #intrinsic;
 
-/* --- RawSet<T> --- */
-
-pub RawSet := distinct<T: Type> #intrinsic;
-pub setAdd := fn<T: Type>(s: mut RawSet<T>, value: T): RawUnit #intrinsic;
-pub setHas := fn<T: Type>(s: RawSet<T>, value: T): RawBool #intrinsic;
-pub setRemove := fn<T: Type>(s: mut RawSet<T>, value: T): RawBool #intrinsic;
-pub setSize := fn<T: Type>(s: RawSet<T>): RawInt #intrinsic;
-pub setClear := fn<T: Type>(s: mut RawSet<T>): RawUnit #intrinsic;
-pub setValues := fn<T: Type>(s: RawSet<T>): RawList<T> #intrinsic;
-
 /* --- RawSoA<R> --- */
 
 pub RawSoA := distinct<R: Type> #intrinsic;

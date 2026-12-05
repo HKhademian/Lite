@@ -5,6 +5,7 @@ prim := import "./primitives";
 { IntegerBits, RawPtr } := import "./primitives";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
+{ Int } := import "type/int";
 
 /** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS := prim.TARGET_PTR_BITS;
@@ -20,6 +21,11 @@ pub ptrNull := fn<T: Type>(): RawPtr<T> #intrinsic;
 
 /** Offsets raw pointer `p` by `elemOffset` elements of `T`. */
 pub ptrAdd := fn<T: Type>(p: RawPtr<T>, elemOffset: IntegerBits<prim.TARGET_PTR_BITS>): RawPtr<T> #intrinsic;
+
+/** Portable pointer offset helper accepting signed 64-bit `Int` index across 32-bit Wasm and 64-bit native. */
+pub ptrOffset := fn<T: Type>(p: RawPtr<T>, idx: Int): RawPtr<T> #inline(always) {
+    ptrAdd<T>(p, cast<IntegerBits<prim.TARGET_PTR_BITS>>(idx))
+};
 
 /** Element distance `a - b` between two pointers into the same allocation. */
 pub ptrDiff := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>): IntegerBits<prim.TARGET_PTR_BITS> #intrinsic;

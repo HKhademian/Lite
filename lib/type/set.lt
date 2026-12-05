@@ -1,63 +1,465 @@
-/* Core hash set type (`Set<T>`) and operations. */
+/* Core hash set type (`Set<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
 
-c := import "internal/containers";
+{ RawPtr } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
+{ Byte } := import "./uint";
+{ String } := import "./string";
 { List } := import "./list";
-{ Cloneable, Defaultable } := import "./ops";
+{ Option } := import "./option";
+{ Copy, Drop, Cloneable, Defaultable } := import "./ops";
+{ Formattable } := import "./formattable";
 
-/** Hash set container `Set<T>` preserving insertion order, backed by `RawSet<T>`. */
-pub Set := distinct<T: Type> c.RawSet<T>;
+/** Internal heap header shared by CoW `Set<T>` and `SetIter<T>` handles. */
+SetHeader := record<T: Type> {
+    rc: Int;
+    buckets: RawPtr<Int>;
+    items: RawPtr<T>;
+    alive: RawPtr<Byte>;
+    bCap: Int;
+    bUsed: Int;
+    iLen: Int;
+    iCap: Int;
+    count: Int;
+};
 
-/** Inserts `value` into `s` in O(1). */
-pub Set<T>.add := fn(s: mut Self, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawSet<T>>(s);
-    c.setAdd<T>(mut raw, value);
+setReleaseHeader := fn<T: Type>(hdr: RawPtr<SetHeader<T>>): Unit {
+    if mem.ptrEq<SetHeader<T>>(hdr, mem.ptrNull<SetHeader<T>>()) { return; }
+    var h := mem.ptrLoad<SetHeader<T>>(hdr);
+    nextRc := h.rc - 1;
+    if nextRc <= 0 {
+        var i := 0;
+        loop i < h.iLen {
+            if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+                mem.dropInPlace<T>(mem.ptrOffset<T>(h.items, i));
+            }
+            i += 1;
+        }
+        alloc.freeTyped<Int>(h.buckets);
+        alloc.freeTyped<T>(h.items);
+        alloc.freeTyped<Byte>(h.alive);
+        alloc.freeTyped<SetHeader<T>>(hdr);
+    } else {
+        h.rc = nextRc;
+        mem.ptrStore<SetHeader<T>>(hdr, h);
+    }
+};
+
+setAllocHeader := fn<T: Type>(bCap: Int, iCap: Int): RawPtr<SetHeader<T>> {
+    hdr := alloc.allocTyped<SetHeader<T>>(1);
+    bkts := alloc.allocTyped<Int>(bCap);
+    its := alloc.allocTyped<T>(iCap);
+    alv := alloc.allocTyped<Byte>(iCap);
+    mem.ptrStore<SetHeader<T>>(hdr, SetHeader<T> {
+        rc = 1,
+        buckets = bkts,
+        items = its,
+        alive = alv,
+        bCap = bCap,
+        bUsed = 0,
+        iLen = 0,
+        iCap = iCap,
+        count = 0
+    });
+    hdr
+};
+
+setRehashCompact := fn<T: Type>(hdr: RawPtr<SetHeader<T>>, newBCap: Int): Unit {
+    var h := mem.ptrLoad<SetHeader<T>>(hdr);
+    var newICap := 8;
+    loop newICap < h.count * 2 {
+        newICap = newICap * 2;
+    }
+    if newICap < h.count + 1 { newICap = h.count + 1; }
+    newBkts := alloc.allocTyped<Int>(newBCap);
+    newItems := alloc.allocTyped<T>(newICap);
+    newAlive := alloc.allocTyped<Byte>(newICap);
+    mask := newBCap - 1;
+    var nLen := 0;
+    var i := 0;
+    loop i < h.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            v := mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i));
+            mem.ptrStore<T>(mem.ptrOffset<T>(newItems, nLen), v);
+            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(newAlive, nLen), 1);
+            var slot := v.hash64().bitAnd(mask);
+            loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(newBkts, slot)) =!= 0 {
+                slot = (slot + 1).bitAnd(mask);
+            }
+            mem.ptrStore<Int>(mem.ptrOffset<Int>(newBkts, slot), nLen + 1);
+            nLen += 1;
+        }
+        i += 1;
+    }
+    alloc.freeTyped<Int>(h.buckets);
+    alloc.freeTyped<T>(h.items);
+    alloc.freeTyped<Byte>(h.alive);
+    h.buckets = newBkts;
+    h.items = newItems;
+    h.alive = newAlive;
+    h.bCap = newBCap;
+    h.bUsed = nLen;
+    h.iLen = nLen;
+    h.iCap = newICap;
+    h.count = nLen;
+    mem.ptrStore<SetHeader<T>>(hdr, h);
+};
+
+setDetachHeader := fn<T: Type>(oldHdr: RawPtr<SetHeader<T>>): RawPtr<SetHeader<T>> {
+    var oldH := mem.ptrLoad<SetHeader<T>>(oldHdr);
+    var newBCap := 8;
+    loop (oldH.count + 1) * 10 >= newBCap * 7 {
+        newBCap = newBCap * 2;
+    }
+    var newICap := 8;
+    loop newICap < oldH.count * 2 {
+        newICap = newICap * 2;
+    }
+    newHdr := setAllocHeader<T>(newBCap, newICap);
+    var nh := mem.ptrLoad<SetHeader<T>>(newHdr);
+    mask := newBCap - 1;
+    var nLen := 0;
+    var i := 0;
+    loop i < oldH.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(oldH.alive, i)) =!= 0 {
+            v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(oldH.items, i)));
+            mem.ptrStore<T>(mem.ptrOffset<T>(nh.items, nLen), v);
+            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(nh.alive, nLen), 1);
+            var slot := v.hash64().bitAnd(mask);
+            loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(nh.buckets, slot)) =!= 0 {
+                slot = (slot + 1).bitAnd(mask);
+            }
+            mem.ptrStore<Int>(mem.ptrOffset<Int>(nh.buckets, slot), nLen + 1);
+            nLen += 1;
+        }
+        i += 1;
+    }
+    nh.bUsed = nLen;
+    nh.iLen = nLen;
+    nh.count = nLen;
+    mem.ptrStore<SetHeader<T>>(newHdr, nh);
+    oldH.rc = oldH.rc - 1;
+    mem.ptrStore<SetHeader<T>>(oldHdr, oldH);
+    newHdr
+};
+
+/** Insertion-order forward iterator over a `Set<T>`. */
+pub SetIter := record<T: Type> {
+    hdr: RawPtr<SetHeader<T>>;
+    idx: Int;
+};
+
+/** Advances `it`, returning `.Some(value)` for the next element or `.None` when exhausted. */
+pub SetIter<T>.next := fn(it: mut Self): Option<T> {
+    if mem.ptrEq<SetHeader<T>>(it.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return .None;
+    }
+    h := mem.ptrLoad<SetHeader<T>>(it.hdr);
+    loop it.idx < h.iLen {
+        i := it.idx;
+        it.idx = i + 1;
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i)));
+            return .Some(v);
+        }
+    }
+    .None
+};
+
+pub SetIter<T>.retain := fn(it: Self): Self {
+    if not mem.ptrEq<SetHeader<T>>(it.hdr, mem.ptrNull<SetHeader<T>>()) {
+        var h := mem.ptrLoad<SetHeader<T>>(it.hdr);
+        h.rc = h.rc + 1;
+        mem.ptrStore<SetHeader<T>>(it.hdr, h);
+    }
+    it
+};
+
+pub SetIter<T>.release := fn(it: mut Self): Unit {
+    setReleaseHeader<T>(it.hdr);
+    it.hdr = mem.ptrNull<SetHeader<T>>();
+};
+
+pub impl<T: Type> SetIter<T> as Copy {
+    copy := fn(self: Self): Self { self.retain() };
+};
+
+pub impl<T: Type> SetIter<T> as Drop {
+    drop := fn(self: mut Self): Unit { mut self.release(); };
+};
+
+/** Hash set container `Set<T>` preserving insertion order with CoW value semantics. */
+pub Set := record<T: Type> {
+    hdr: RawPtr<SetHeader<T>>;
+};
+
+/** Constructs an empty `Set<T>` with zero heap allocation. */
+pub Set<T>.create := fn(): Self #inline(always) {
+    Self { hdr = mem.ptrNull<SetHeader<T>>() }
+};
+
+/** Retains the underlying CoW header when copying a `Set<T>`. */
+pub Set<T>.retain := fn(s: Self): Self #inline(always) {
+    if not mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+        h.rc = h.rc + 1;
+        mem.ptrStore<SetHeader<T>>(s.hdr, h);
+    }
+    s
+};
+
+/** Releases the underlying CoW header when dropping a `Set<T>`. */
+pub Set<T>.release := fn(s: mut Self): Unit {
+    setReleaseHeader<T>(s.hdr);
+    s.hdr = mem.ptrNull<SetHeader<T>>();
+};
+
+/** Inserts `value` into `s` in O(1) amortized. */
+pub Set<T>.add := fn(s: mut Self, value: T): Unit {
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        s.hdr = setAllocHeader<T>(8, 8);
+    } else {
+        hChk := mem.ptrLoad<SetHeader<T>>(s.hdr);
+        if hChk.rc > 1 {
+            s.hdr = setDetachHeader<T>(s.hdr);
+        }
+    }
+    var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    hv := value.hash64();
+    mask := h.bCap - 1;
+    var slot := hv.bitAnd(mask);
+    var firstTomb := -1;
+    loop true {
+        bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
+        if bVal == 0 { break; }
+        if bVal < 0 {
+            if firstTomb < 0 { firstTomb = slot; }
+        } else {
+            idx := bVal - 1;
+            if mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, idx)) == value {
+                return;
+            }
+        }
+        slot = (slot + 1).bitAnd(mask);
+    }
+    if (h.bUsed + 1) * 10 >= h.bCap * 7 {
+        newBCap := if h.count * 2 >= h.bCap { h.bCap * 2 } else { h.bCap };
+        setRehashCompact<T>(s.hdr, newBCap);
+        h = mem.ptrLoad<SetHeader<T>>(s.hdr);
+        newMask := h.bCap - 1;
+        slot = hv.bitAnd(newMask);
+        loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot)) =!= 0 {
+            slot = (slot + 1).bitAnd(newMask);
+        }
+        firstTomb = -1;
+    }
+    if h.iLen >= h.iCap {
+        newICap := h.iCap * 2;
+        newItems := alloc.allocTyped<T>(newICap);
+        newAlive := alloc.allocTyped<Byte>(newICap);
+        var gi := 0;
+        loop gi < h.iLen {
+            av := mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, gi));
+            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(newAlive, gi), av);
+            if av =!= 0 {
+                mem.ptrStore<T>(mem.ptrOffset<T>(newItems, gi), mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, gi)));
+            }
+            gi += 1;
+        }
+        alloc.freeTyped<T>(h.items);
+        alloc.freeTyped<Byte>(h.alive);
+        h.items = newItems;
+        h.alive = newAlive;
+        h.iCap = newICap;
+    }
+    insIdx := h.iLen;
+    mem.ptrStore<T>(mem.ptrOffset<T>(h.items, insIdx), mem.copyValue<T>(value));
+    mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, insIdx), 1);
+    targetSlot := if firstTomb >= 0 { firstTomb } else { slot };
+    mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, targetSlot), insIdx + 1);
+    if firstTomb < 0 { h.bUsed = h.bUsed + 1; }
+    h.iLen = insIdx + 1;
+    h.count = h.count + 1;
+    mem.ptrStore<SetHeader<T>>(s.hdr, h);
 };
 
 /** True when `s` contains `value` in O(1). */
-pub Set<T>.has := fn(s: Self, value: T): Bool #inline(always) {
-    cast<Bool>(c.setHas<T>(cast<c.RawSet<T>>(s), value))
+pub Set<T>.has := fn(s: Self, value: T): Bool {
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return false;
+    }
+    h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    if h.count == 0 { return false; }
+    mask := h.bCap - 1;
+    var slot := value.hash64().bitAnd(mask);
+    loop true {
+        bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
+        if bVal == 0 { return false; }
+        if bVal > 0 {
+            idx := bVal - 1;
+            if mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, idx)) == value {
+                return true;
+            }
+        }
+        slot = (slot + 1).bitAnd(mask);
+    }
+    false
 };
 
 /** Removes `value` and returns true when it was present in O(1). */
-pub Set<T>.remove := fn(s: mut Self, value: T): Bool #inline(always) {
-    var mut raw := cast<c.RawSet<T>>(s);
-    cast<Bool>(c.setRemove<T>(mut raw, value))
+pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return false;
+    }
+    hPre := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    if hPre.count == 0 { return false; }
+    hv := value.hash64();
+    if hPre.rc > 1 {
+        /* Read-only probe before paying for a CoW detach on missing keys. */
+        preMask := hPre.bCap - 1;
+        var pSlot := hv.bitAnd(preMask);
+        var foundPre := false;
+        loop true {
+            pb := mem.ptrLoad<Int>(mem.ptrOffset<Int>(hPre.buckets, pSlot));
+            if pb == 0 { break; }
+            if pb > 0 {
+                if mem.ptrLoad<T>(mem.ptrOffset<T>(hPre.items, pb - 1)) == value {
+                    foundPre = true;
+                    break;
+                }
+            }
+            pSlot = (pSlot + 1).bitAnd(preMask);
+        }
+        if not foundPre { return false; }
+        s.hdr = setDetachHeader<T>(s.hdr);
+    }
+    var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    mask := h.bCap - 1;
+    var slot := hv.bitAnd(mask);
+    loop true {
+        bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
+        if bVal == 0 { return false; }
+        if bVal > 0 {
+            idx := bVal - 1;
+            if mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, idx)) == value {
+                mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, slot), -1);
+                mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, idx), 0);
+                mem.dropInPlace<T>(mem.ptrOffset<T>(h.items, idx));
+                h.count = h.count - 1;
+                mem.ptrStore<SetHeader<T>>(s.hdr, h);
+                return true;
+            }
+        }
+        slot = (slot + 1).bitAnd(mask);
+    }
+    false
 };
 
 /** Returns the number of elements in `s` in O(1). */
 pub Set<T>.size := fn(s: Self): Int #inline(always) {
-    cast<Int>(c.setSize<T>(cast<c.RawSet<T>>(s)))
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return 0;
+    }
+    mem.ptrLoad<SetHeader<T>>(s.hdr).count
 };
 
-/** Removes all elements from `s` in O(1). */
-pub Set<T>.clear := fn(s: mut Self): Unit #inline(always) {
-    var mut raw := cast<c.RawSet<T>>(s);
-    c.setClear<T>(mut raw);
+/** Removes all elements from `s` in O(1) when shared or O(n) when uniquely owned. */
+pub Set<T>.clear := fn(s: mut Self): Unit {
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return;
+    }
+    var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    if h.rc > 1 {
+        h.rc = h.rc - 1;
+        mem.ptrStore<SetHeader<T>>(s.hdr, h);
+        s.hdr = mem.ptrNull<SetHeader<T>>();
+        return;
+    }
+    var i := 0;
+    loop i < h.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            mem.dropInPlace<T>(mem.ptrOffset<T>(h.items, i));
+            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, i), 0);
+        }
+        i += 1;
+    }
+    var bi := 0;
+    loop bi < h.bCap {
+        mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, bi), 0);
+        bi += 1;
+    }
+    h.bUsed = 0;
+    h.iLen = 0;
+    h.count = 0;
+    mem.ptrStore<SetHeader<T>>(s.hdr, h);
 };
 
 /** Returns all elements in insertion order in O(n). */
-pub Set<T>.values := fn(s: Self): List<T> #inline(always) {
-    cast<List<T>>(c.setValues<T>(cast<c.RawSet<T>>(s)))
+pub Set<T>.values := fn(s: Self): List<T> {
+    mut out: List<T> = [];
+    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        return out;
+    }
+    h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+    var i := 0;
+    loop i < h.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            mut out.pushBack(mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i))));
+        }
+        i += 1;
+    }
+    out
+};
+
+/** Returns an insertion-order forward iterator over `s` (CoW-safe snapshot). */
+pub Set<T>.iter := fn(s: Self): SetIter<T> {
+    if not mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+        var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
+        h.rc = h.rc + 1;
+        mem.ptrStore<SetHeader<T>>(s.hdr, h);
+    }
+    SetIter<T> { hdr = s.hdr, idx = 0 }
 };
 
 /** True when `s` contains zero elements. */
-pub Set<T>.isEmpty := fn(s: Self): Bool {
+pub Set<T>.isEmpty := fn(s: Self): Bool #inline(always) {
     s.size() == 0
+};
+
+/** Formats `s` as `{a, b, ...}` in insertion order. */
+pub Set<T>.formatSet := fn(s: Self): String {
+    var out := "{";
+    var first := true;
+    loop s.values() as v {
+        if not first { out = out + ", "; }
+        out = out + v.toText();
+        first = false;
+    }
+    out + "}"
+};
+
+pub impl<T: Type> Set<T> as Copy {
+    copy := fn(self: Self): Self #inline(always) { self.retain() };
+};
+
+pub impl<T: Type> Set<T> as Drop {
+    drop := fn(self: mut Self): Unit { mut self.release(); };
 };
 
 pub impl<T: Type> Set<T> as Cloneable {
     clone := fn(self: Self): Self #inline(always) {
-        mut out: Self = [];
-        loop self.values() as v {
-            mut out.add(v);
-        }
-        out
+        self.retain()
     };
 };
 
 pub impl<T: Type> Set<T> as Defaultable {
-    default := fn(): Self #inline(always) { out: Self = []; out };
+    default := fn(): Self #inline(always) { Self.create() };
+};
+
+pub impl<T: Type> Set<T> as Formattable {
+    toText := fn(self: Self): String { self.formatSet() };
 };

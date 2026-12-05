@@ -236,6 +236,26 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
     (diff = d2, borrow = b1 or b2)
 };
 
+/** Returns a 64-bit hash code for `value`. */
+pub UnsignedInt64.hash64 := fn(value: Self): Int #inline(always) {
+    cast<Int>(value).hash64()
+};
+
+/** Returns a 64-bit hash code for `value`. */
+pub UnsignedInt32.hash64 := fn(value: Self): Int #inline(always) {
+    cast<Int>(value).hash64()
+};
+
+/** Returns a 64-bit hash code for `value`. */
+pub UnsignedInt16.hash64 := fn(value: Self): Int #inline(always) {
+    cast<Int>(value).hash64()
+};
+
+/** Returns a 64-bit hash code for `value`. */
+pub UnsignedInt8.hash64 := fn(value: Self): Int #inline(always) {
+    cast<Int>(value).hash64()
+};
+
 /** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
 pub UnsignedInt64.toText := fn(value: Self): String {
     if value == 0 { return "0"; }
