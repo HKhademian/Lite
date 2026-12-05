@@ -694,6 +694,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
         }
         .Assign or .CompoundAssign {
+            wbMarkAssign := ctx.placeWritebacks.length();
             lhsNode := m.exprs[s.lhsId];
             var preFieldRecv := -1;
             var preIdxRecv := -1;
@@ -702,9 +703,12 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             var expAssignRec := -1;
             if lhsNode.kind == .Index {
                 prevWPIdx := ctx.wantPropPlaceExpr;
+                prevWBEIdx := ctx.enablePlaceWritebacks;
                 ctx.wantPropPlaceExpr = true;
+                ctx.enablePlaceWritebacks = true;
                 preIdxRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
                 ctx.wantPropPlaceExpr = prevWPIdx;
+                ctx.enablePlaceWritebacks = prevWBEIdx;
                 mut idxSubStmts: List<lmir.LmirStmt> = [];
                 preIdxKey = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.rhsId, mut idxSubStmts, depth);
                 lowerTypes.appendStmts(mut outStmts, idxSubStmts);
@@ -729,9 +733,12 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     }
                 } else if lhsNode.kind == .Field {
                     prevWPF1 := ctx.wantPropPlaceExpr;
+                    prevWBEF1 := ctx.enablePlaceWritebacks;
                     ctx.wantPropPlaceExpr = true;
+                    ctx.enablePlaceWritebacks = true;
                     preFieldRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
                     ctx.wantPropPlaceExpr = prevWPF1;
+                    ctx.enablePlaceWritebacks = prevWBEF1;
                     fldA := lowerTypes.findFieldTypeAndIdx(mod, mod.exprs[preFieldRecv].typeId, lhsNode.text);
                     if fldA.found {
                         expAssignEnum = lowerTypes.asEnumTypeId(mod, fldA.typeId);
@@ -1103,14 +1110,32 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                             useKeyIdx = lowerTypes.hoistAnfTemp(mut mod, mut ctx, idx, mut outStmts, depth);
                             getFn0 := lowerTypes.resolveIndexImplFn(ctx, mod, rTy, "IndexGet", idxKeyTyS);
                             hasGetFn0 := getFn0 =!= "" and (mod.fnIdxByName.has(getFn0) or ctx.fnRetTypes.has(getFn0));
-                            getFn := if hasGetFn0 { getFn0 } else { lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "get") };
-                            valTyC := ctx.fnRetTypes.getOr(getFn, mod.exprs[rhsE].typeId);
-                            gArgs := lmir.pushChildren(mut mod, [recv, useKeyIdx]);
-                            mut gCall := lmir.makeExpr(.DirectCall, valTyC);
-                            gCall.strVal = getFn;
-                            gCall.argStart = gArgs.start;
-                            gCall.argCount = gArgs.count;
-                            oldV := lmir.pushExpr(mut mod, gCall);
+                            var oldV := -1;
+                            var valTyC := mod.exprs[rhsE].typeId;
+                            if hasGetFn0 {
+                                valTyC = ctx.fnRetTypes.getOr(getFn0, valTyC);
+                                gArgs := lmir.pushChildren(mut mod, [recv, useKeyIdx]);
+                                mut gCall := lmir.makeExpr(.DirectCall, valTyC);
+                                gCall.strVal = getFn0;
+                                gCall.argStart = gArgs.start;
+                                gCall.argCount = gArgs.count;
+                                oldV = lmir.pushExpr(mut mod, gCall);
+                            } else if lowerTypes.lookupIndexModifyAst(ctx, mod, rTy, idxKeyTyS).found {
+                                prevWBEIm := ctx.enablePlaceWritebacks;
+                                ctx.enablePlaceWritebacks = false;
+                                oldV = lowerExpr.lowerIndexModifyProjection(mut mod, mut ctx, sess, rTy, recv, useKeyIdx, mut outStmts, depth);
+                                ctx.enablePlaceWritebacks = prevWBEIm;
+                                if oldV >= 0 and oldV < mod.exprs.length() { valTyC = mod.exprs[oldV].typeId; }
+                            } else {
+                                getFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "get");
+                                valTyC = ctx.fnRetTypes.getOr(getFn, valTyC);
+                                gArgs := lmir.pushChildren(mut mod, [recv, useKeyIdx]);
+                                mut gCall := lmir.makeExpr(.DirectCall, valTyC);
+                                gCall.strVal = getFn;
+                                gCall.argStart = gArgs.start;
+                                gCall.argCount = gArgs.count;
+                                oldV = lmir.pushExpr(mut mod, gCall);
+                            }
                             opNameC := s.op.slice(0, s.op.length() - 1);
                             if opNameC == "+" and (valTyC == 4 or (valTyC >= 0 and valTyC < mod.types.length() and mod.types[valTyC].kind == .String)) {
                                 vSetExpr = lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [oldV, rhsE]);
@@ -1146,9 +1171,12 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 var recv := preFieldRecv;
                 if recv < 0 {
                     prevWPF2 := ctx.wantPropPlaceExpr;
+                    prevWBEF2 := ctx.enablePlaceWritebacks;
                     ctx.wantPropPlaceExpr = true;
+                    ctx.enablePlaceWritebacks = true;
                     recv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
                     ctx.wantPropPlaceExpr = prevWPF2;
+                    ctx.enablePlaceWritebacks = prevWBEF2;
                 }
                 rTy := mod.exprs[recv].typeId;
                 rName := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].name } else { "" };
@@ -1369,6 +1397,9 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     fs.exprId = valExpr;
                     mut outStmts.pushBack(fs);
                 }
+            }
+            if ctx.placeWritebacks.length() > wbMarkAssign {
+                lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkAssign, mut outStmts, depth);
             }
         }
         .Return {

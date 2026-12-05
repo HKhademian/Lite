@@ -5,7 +5,7 @@ c := import "internal/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { String } := import "./string";
-{ IndexGet, IndexSet, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 
 /** Inline fixed-length value array `[T; N]` / `Array<T, N>` backed by `RawArray<T, N>`. */
@@ -161,6 +161,11 @@ pub impl<T: Type, N: Int> [T; N] as IndexGet<Int, T> {
 /** Indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexSet<Int, T>>>`). */
 pub impl<T: Type, N: Int> [T; N] as IndexSet<Int, T> {
     set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+};
+
+/** Indexed in-place mutable slot conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexModify<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as IndexModify<Int, T> {
+    modify := fn(self: mut Self, key: Int): mut T #inline(always) { mut self[key] };
 };
 
 /** Value-duplication conformance for fixed-length arrays `[T; N]`. */

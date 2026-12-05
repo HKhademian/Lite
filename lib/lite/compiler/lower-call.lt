@@ -370,6 +370,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             return lmir.pushExpr(mut mod, ce);
         }
     }
+    wbMarkCall := ctx.placeWritebacks.length();
     var calleeName := calleeNameFromSymAlias;
     var recvArg := -1;
     if calleeName =!= "" {
@@ -692,9 +693,12 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                         }
                     } else {
                         prevWPRecvF := ctx.wantPropPlaceExpr;
+                        prevWBERecvF := ctx.enablePlaceWritebacks;
                         ctx.wantPropPlaceExpr = recvHadMut;
+                        ctx.enablePlaceWritebacks = recvHadMut;
                         recvArg = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
                         ctx.wantPropPlaceExpr = prevWPRecvF;
+                        ctx.enablePlaceWritebacks = prevWBERecvF;
                         rTy := mod.exprs[recvArg].typeId;
                         calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, calleeNode.text);
                     }
@@ -775,9 +779,12 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             }
         } else if recvAstId >= 0 {
             prevWPRecv := ctx.wantPropPlaceExpr;
+            prevWBERecv := ctx.enablePlaceWritebacks;
             ctx.wantPropPlaceExpr = recvHadMut;
+            ctx.enablePlaceWritebacks = recvHadMut;
             recvArg = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
             ctx.wantPropPlaceExpr = prevWPRecv;
+            ctx.enablePlaceWritebacks = prevWBERecv;
             rtR := mod.exprs[recvArg].typeId;
             calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rtR, calleeNode.text);
         }
@@ -793,7 +800,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 valAstId := if m.exprs[rawArgId].kind == .Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
                 argIsMut := (m.exprs[rawArgId].kind == .Unary and m.exprs[rawArgId].op == "mut") or (valAstId >= 0 and m.exprs[valAstId].kind == .Unary and m.exprs[valAstId].op == "mut");
                 mut subStmts: List<lmir.LmirStmt> = [];
+                prevWBEI := ctx.enablePlaceWritebacks;
+                if argIsMut { ctx.enablePlaceWritebacks = true; }
                 aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut subStmts, depth);
+                ctx.enablePlaceWritebacks = prevWBEI;
                 if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
                     calleeFnExpr = lowerTypes.hoistAnfTemp(mut mod, mut ctx, calleeFnExpr, mut outStmts, depth);
                     lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut cfArgs, cfMuts, mut outStmts, depth);
@@ -803,7 +813,22 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 mut cfMuts.pushBack(argIsMut);
                 cai += 1;
             }
-            return emitIndirectCallExpr(mut mod, mut ctx, calleeFnExpr, cfTy, cfArgs, mut outStmts, depth);
+            icRes := emitIndirectCallExpr(mut mod, mut ctx, calleeFnExpr, cfTy, cfArgs, mut outStmts, depth);
+            if ctx.placeWritebacks.length() > wbMarkCall {
+                icRetTy := mod.exprs[icRes].typeId;
+                if icRetTy == 0 or icRetTy == 5 {
+                    mut evIc := lmir.makeStmt(.ExprEval); evIc.exprId = icRes; mut outStmts.pushBack(evIc);
+                    lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+                    return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+                }
+                icTmp := "$wb_ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = icTmp, typeId = icRetTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut dsIc := lmir.makeStmt(.LocalDecl); dsIc.strVal = icTmp; dsIc.exprId = icRes; mut outStmts.pushBack(dsIc);
+                lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+                mut lgIc := lmir.makeExpr(.LocalGet, icRetTy); lgIc.strVal = icTmp;
+                return lmir.pushExpr(mut mod, lgIc);
+            }
+            return icRes;
         }
     }
     /* Inline CoroFrame.resume(...) direct dispatch */
@@ -1089,7 +1114,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     savedEnC2 := ctx.curExpectedEnumTy;
                     ctx.curExpectedEnumTy = if hasPTysC2 and oi < ptCntC2 { lowerTypes.asEnumTypeId(mod, ctx.fnParamTypesPool[ptStC2 + oi]) } else { -1 };
                     mut subStmts: List<lmir.LmirStmt> = [];
+                    prevWBE2 := ctx.enablePlaceWritebacks;
+                    if sIsMut { ctx.enablePlaceWritebacks = true; }
                     aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, sAstId, mut subStmts, depth);
+                    ctx.enablePlaceWritebacks = prevWBE2;
                     ctx.curExpectedEnumTy = savedEnC2;
                     if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
                         lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut argIds, argMutFlags, mut outStmts, depth);
@@ -1115,7 +1143,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             pIdx3 := cOff3 + ai;
             ctx.curExpectedEnumTy = if hasPTysC3 and pIdx3 < ptCntC3 { lowerTypes.asEnumTypeId(mod, ctx.fnParamTypesPool[ptStC3 + pIdx3]) } else { -1 };
             mut subStmts: List<lmir.LmirStmt> = [];
+            prevWBE3 := ctx.enablePlaceWritebacks;
+            if aIsMut { ctx.enablePlaceWritebacks = true; }
             aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valE, mut subStmts, depth);
+            ctx.enablePlaceWritebacks = prevWBE3;
             ctx.curExpectedEnumTy = savedEnC3;
             if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
                 lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut argIds, argMutFlags, mut outStmts, depth);
@@ -3495,6 +3526,9 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             uw.targetId = ctx.cleanupStack.length();
             uw.bodyBlockId = uwClnBlk;
             mut outStmts.pushBack(uw);
+            if ctx.placeWritebacks.length() > wbMarkCall {
+                lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+            }
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
         cwNm := "$cw_" + ctx.tmpCounter.toText();
@@ -3512,9 +3546,35 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         uw.targetId = ctx.cleanupStack.length();
         uw.bodyBlockId = uwClnBlk;
         mut outStmts.pushBack(uw);
+        if ctx.placeWritebacks.length() > wbMarkCall {
+            lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+        }
         mut lgCw := lmir.makeExpr(.LocalGet, retTy);
         lgCw.strVal = cwNm;
         return lmir.pushExpr(mut mod, lgCw);
+    }
+    if ctx.placeWritebacks.length() > wbMarkCall {
+        if retTy == 0 or retTy == 5 {
+            mut evWb := lmir.makeStmt(.ExprEval);
+            evWb.exprId = callId;
+            mut outStmts.pushBack(evWb);
+            lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+        }
+        wbRetNm := "$wb_ret_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = wbRetNm, typeId = retTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut dsWbR := lmir.makeStmt(.LocalDecl);
+        dsWbR.strVal = wbRetNm;
+        dsWbR.exprId = callId;
+        mut outStmts.pushBack(dsWbR);
+        lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkCall, mut outStmts, depth);
+        mut lgWbR := lmir.makeExpr(.LocalGet, retTy);
+        lgWbR.strVal = wbRetNm;
+        return lmir.pushExpr(mut mod, lgWbR);
     }
     return callId;
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))

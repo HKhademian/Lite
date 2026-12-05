@@ -6193,6 +6193,22 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             }
             /* Validate required associated types and their interface bounds */
             ifTd := sess.types[ifaceTy];
+            if ifTd.kind == .Interface and ifTd.name == "IndexModify" {
+                var imIdx := 0;
+                loop imIdx < d.fieldCount {
+                    imFld := m.fields[d.fieldStart + imIdx];
+                    if imFld.name == "modify" and imFld.defaultExprId >= 0 {
+                        imAn := analyzeIndexModifyExpr(m, imFld.defaultExprId);
+                        if not imAn.isDirectSlot {
+                            imLoc := tokLoc(m, imFld.tokenId);
+                            setError(mut sess, modPath, imLoc.line, imLoc.column, "IndexModify.modify must return a direct mutable slot projected from its receiver (e.g. 'mut self.items[key]')");
+                            return TY_ERROR;
+                        }
+                        break;
+                    }
+                    imIdx += 1;
+                }
+            }
             if ifTd.kind == .Interface and ifTd.declId >= 0 and sess.moduleIdxByPath.has(ifTd.modulePath) {
                 ifMod := getModule(sess, ifTd.modulePath);
                 ifDecl := ifMod.decls[ifTd.declId];
@@ -6446,6 +6462,60 @@ analyzePropModifyExpr := fn(m: ast.ModuleAst, exprId: Int): (isDirectSlot: Bool,
     if exprId < 0 or exprId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = false); }
     me := m.exprs[exprId];
     if (me.kind =!= ast.ExprKind.FnLit and me.kind =!= ast.ExprKind.Lambda) or me.paramCount =!= 1 {
+        return (isDirectSlot = false, mutatesSelf = false);
+    }
+    recvNm := m.params[me.paramStart].name;
+    if me.rhsId < 0 or me.rhsId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = false); }
+    bodyE := m.exprs[me.rhsId];
+    var mutatesSelf := false;
+    var tailId := me.rhsId;
+    if bodyE.kind == ast.ExprKind.Block {
+        if bodyE.childCount == 0 { return (isDirectSlot = false, mutatesSelf = false); }
+        var si := 0;
+        loop si < bodyE.childCount - 1 {
+            stId := m.childIds[bodyE.childStart + si];
+            if stId >= 0 and stId < m.stmts.length() {
+                st := m.stmts[stId];
+                if st.kind == .Assign or st.kind == .CompoundAssign {
+                    mutatesSelf = true;
+                } else if st.kind == .Expr and st.rhsId >= 0 and st.rhsId < m.exprs.length() and m.exprs[st.rhsId].kind == .Unary and m.exprs[st.rhsId].op == "mut" {
+                    mutatesSelf = true;
+                }
+            }
+            si += 1;
+        }
+        lastStId := m.childIds[bodyE.childStart + bodyE.childCount - 1];
+        if lastStId < 0 or lastStId >= m.stmts.length() { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+        lastSt := m.stmts[lastStId];
+        if lastSt.kind =!= .Expr { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+        tailId = lastSt.rhsId;
+    }
+    if tailId < 0 or tailId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+    if m.exprs[tailId].kind == ast.ExprKind.Unary and m.exprs[tailId].op == "mut" {
+        tailId = m.exprs[tailId].rhsId;
+    }
+    var curId := tailId;
+    var hops := 0;
+    loop hops < 32 and curId >= 0 and curId < m.exprs.length() {
+        cur := m.exprs[curId];
+        if cur.kind == ast.ExprKind.Name {
+            return (isDirectSlot = (cur.text == recvNm), mutatesSelf = mutatesSelf);
+        }
+        if cur.kind == ast.ExprKind.Field or cur.kind == ast.ExprKind.Index {
+            curId = cur.lhsId;
+            hops += 1;
+            continue;
+        }
+        return (isDirectSlot = false, mutatesSelf = mutatesSelf);
+    }
+    (isDirectSlot = false, mutatesSelf = mutatesSelf)
+};
+
+/** Analyzes an `IndexModify.modify := fn(self: mut Self, key: K): mut V { ... }` method: verifies direct-slot projection from receiver `self` and detects whether any prelude statement mutates `self`. */
+analyzeIndexModifyExpr := fn(m: ast.ModuleAst, exprId: Int): (isDirectSlot: Bool, mutatesSelf: Bool) {
+    if exprId < 0 or exprId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = false); }
+    me := m.exprs[exprId];
+    if (me.kind =!= ast.ExprKind.FnLit and me.kind =!= ast.ExprKind.Lambda) or me.paramCount =!= 2 {
         return (isDirectSlot = false, mutatesSelf = false);
     }
     recvNm := m.params[me.paramStart].name;
@@ -7072,6 +7142,28 @@ checkMutPlaceChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
             continue;
         }
         if cur.kind == ast.ExprKind.Index {
+            recvTyI := checkExpr(mut sess, m, modPath, cur.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
+            if sess.hasError { return false; }
+            keyTyI := checkExpr(mut sess, m, modPath, cur.rhsId, TY_UNKNOWN, -1, [], mut locals, 0);
+            if sess.hasError { return false; }
+            if recvTyI >= 0 and recvTyI < sess.types.length() {
+                rTdI := sess.types[recvTyI];
+                if rTdI.kind == .Record or rTdI.kind == .Distinct or rTdI.kind == .Enum {
+                    if isVarGrant {
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot grant var location access to indexed element of " + formatType(sess, recvTyI));
+                        return false;
+                    }
+                    modResI := resolveIndexImpl(mut sess, modPath, recvTyI, keyTyI, "IndexModify");
+                    if not modResI.found {
+                        if fromMutGrant {
+                            setError(mut sess, modPath, loc.line, loc.column, "cannot grant mut location access to indexed element of " + formatType(sess, recvTyI) + " without IndexModify");
+                        } else {
+                            setError(mut sess, modPath, loc.line, loc.column, "cannot mutate through indexed element of " + formatType(sess, recvTyI) + " in place without IndexModify");
+                        }
+                        return false;
+                    }
+                }
+            }
             curId = cur.lhsId;
             hops += 1;
             continue;
@@ -10313,6 +10405,28 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     }
                     mRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexModify");
                     if mRes.found {
+                        if mRes.declMod =!= "" and sess.moduleIdxByPath.has(mRes.declMod) and mRes.declId >= 0 {
+                            imM := getModule(sess, mRes.declMod);
+                            if mRes.declId < imM.decls.length() {
+                                idM := imM.decls[mRes.declId];
+                                var mfi := 0;
+                                loop mfi < idM.fieldCount {
+                                    mf := imM.fields[idM.fieldStart + mfi];
+                                    if mf.name == "modify" and mf.defaultExprId >= 0 {
+                                        mAnI := analyzeIndexModifyExpr(imM, mf.defaultExprId);
+                                        if mAnI.mutatesSelf {
+                                            rootNmI := rootBindingNameOf(m, e.lhsId);
+                                            if rootNmI =!= "" and not isRootWritable(mut sess, modPath, locals, rootNmI) {
+                                                setError(mut sess, modPath, loc.line, loc.column, "cannot read indexed element of immutable " + rootNmI + " via IndexModify that mutates receiver; add an explicit IndexGet impl");
+                                                return TY_ERROR;
+                                            }
+                                        }
+                                        break;
+                                    }
+                                    mfi += 1;
+                                }
+                            }
+                        }
                         return if mRes.valTy =!= TY_UNKNOWN { mRes.valTy } else { expectedTy };
                     }
                     if gRes.hasAny or mRes.hasAny {

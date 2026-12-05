@@ -1251,6 +1251,16 @@ registerOnly: Bool,
             implIdx += 1;
         }
         implFnName := lowerTypes.registerOrPickIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name);
+        if ifaceName == "IndexModify" and iFld.name == "modify" and srcExprId >= 0 {
+            var kModTyC := -1;
+            if d.initExprId >= 0 and d.initExprId < m.types.length() {
+                ifTnC := m.types[d.initExprId];
+                if ifTnC.kind == .Generic and ifTnC.childCount >= 1 {
+                    kModTyC = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[ifTnC.childStart]);
+                }
+            }
+            lowerTypes.registerIndexModifyAst(mut ctx, targetName, canonTarget, kModTyC, srcModPath, srcExprId);
+        }
         if srcExprId < 0 {
             /* Method satisfied by existing `Type.method` attachment (e.g. `Word.label` + `impl Word as Show;`) */
             var existingTmFn := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, targetName, iFld.name);
@@ -2670,7 +2680,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyPropSetCounts: Map<String, Int> = [];
     emptyPropAstMods: Map<String, String> = [];
     emptyPropAstFlds: Map<String, Int> = [];
+    emptyIdxModAstMods: Map<String, String> = [];
+    emptyIdxModAstExprs: Map<String, Int> = [];
     emptyInlineSubst: Map<String, Int> = [];
+    emptyPlaceWbs: List<lowerTypes.PlaceWriteback> = [];
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
@@ -2695,9 +2708,13 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         propSetCountByBase = emptyPropSetCounts,
         propAstModByBase = emptyPropAstMods,
         propAstFieldIdxByBase = emptyPropAstFlds,
+        indexModifyAstModByKey = emptyIdxModAstMods,
+        indexModifyAstExprByKey = emptyIdxModAstExprs,
         inlineSubstExprByName = emptyInlineSubst,
         wantPropPlaceExpr = false,
         wantNextCallRecvPlace = false,
+        enablePlaceWritebacks = false,
+        placeWritebacks = emptyPlaceWbs,
         paramNameToAstTy = emptyParamMap,
         fnRetTypes = emptyFnRets,
         fnParamNamesPool = emptyFnParamNames,

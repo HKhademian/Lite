@@ -1,7 +1,7 @@
 /** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */
 
 { Number, Floating } := import "type/number";
-{ IndexGet, IndexSet } := import "type/indexable";
+{ IndexGet, IndexSet, IndexModify } := import "type/indexable";
 math := import "math/scalar";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
@@ -60,6 +60,11 @@ pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexSet<Int, T> {
         nextData[key] = value;
         self.data = nextData;
     };
+};
+
+/** In-place mutable indexed component projection (`v[i]`). */
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexModify<Int, T> {
+    modify := fn(self: mut Self, key: Int): mut T { mut self.data[key] };
 };
 
 /** Constructs a generic `Vec<T, N>` from a fixed array `[T; N]`. */

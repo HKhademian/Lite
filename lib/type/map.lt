@@ -5,7 +5,7 @@ c := import "internal/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";
-{ IndexGet, IndexSet, Cloneable, Defaultable } := import "./ops";
+{ IndexGet, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
 
 /** Hash map container `Map<K, V>` preserving insertion order, backed by `RawMap<K, V>`. */
 pub Map := distinct<K: Type, V: Type> c.RawMap<K, V>;
@@ -72,6 +72,11 @@ pub impl<K: Type, V: Type> Map<K, V> as IndexGet<K, V> {
 /** Keyed write conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as IndexSet<K, V> {
     set := fn(self: mut Self, key: K, value: V): Unit #inline(always) { self[key] = value; };
+};
+
+/** Keyed in-place mutable slot conformance for `Map<K, V>`. */
+pub impl<K: Type, V: Type> Map<K, V> as IndexModify<K, V> {
+    modify := fn(self: mut Self, key: K): mut V #inline(always) { mut self[key] };
 };
 
 /** Value-duplication conformance for `Map<K, V>`. */
