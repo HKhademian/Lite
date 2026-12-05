@@ -18,7 +18,7 @@ export type VfsExtraModule = Readonly<{
 
 export type CompileWasmEmit = 'wasm' | 'wat' | 'c' | 'h' | 'ltbc' | 'lmir-bin';
 
-export type InspectWasmView = 'tokens' | 'ast' | 'lmir-pre' | 'lmir' | 'lvm' | 'h' | 'wat' | 'c' | 'format' | 'run-lvm';
+export type InspectWasmView = 'tokens' | 'ast' | 'lmir-pre' | 'lmir' | 'lvm' | 'h' | 'wat' | 'c' | 'format' | 'run-lvm' | 'timings' | 'debug-lvm';
 
 export type CompileWasmResult = Readonly<{
   ok: boolean;
@@ -213,6 +213,8 @@ export async function inspectLiteWithWasm(options: Readonly<{
   file?: string;
   view: InspectWasmView;
   gas?: number;
+  steps?: number;
+  breakpoints?: readonly number[];
   extraModules?: Readonly<Record<string, VfsExtraModule>>;
 }>): Promise<CompileWasmResult> {
   if (options.view === 'wat' || options.view === 'c' || options.view === 'h') {
@@ -255,6 +257,13 @@ export async function inspectLiteWithWasm(options: Readonly<{
   else if (options.view === 'run-lvm') {
     argv.push('--run-lvm');
     if (typeof options.gas === 'number' && options.gas > 0) argv.push(`--gas=${Math.floor(options.gas)}`);
+    argv.push('--root', '/project', entryVirt);
+  } else if (options.view === 'timings') {
+    argv.push('--timings-only', '--root', '/project', entryVirt);
+  } else if (options.view === 'debug-lvm') {
+    argv.push('--debug-lvm');
+    if (typeof options.steps === 'number' && options.steps > 0) argv.push(`--debug-steps=${Math.floor(options.steps)}`);
+    if (options.breakpoints && options.breakpoints.length > 0) argv.push(`--breakpoints=${options.breakpoints.join(',')}`);
     argv.push('--root', '/project', entryVirt);
   }
   const res = await rt.runCompilerWasm(mod, vfs, argv, { cwd: '/project' });

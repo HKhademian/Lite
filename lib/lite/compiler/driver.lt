@@ -6,6 +6,7 @@ format := import "./format";
 check := import "./check";
 lmir := import "./lmir";
 lower := import "./lower";
+opt := import "./opt";
 validate := import "./validate";
 emitWasm := import "./emit-wasm";
 emitC := import "./emit-c";
@@ -15,12 +16,14 @@ fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
+time := import "core/time";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Set } := import "type/set";
 
 writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
@@ -159,6 +162,10 @@ pub run := fn(rawArgs: List<String>): Unit {
     var dumpTokensFlag := false;
     var dumpAstFlag := false;
     var formatFlag := false;
+    var timingsOnlyFlag := false;
+    var debugLvmFlag := false;
+    var debugSteps := 0;
+    var debugBreakpointsCsv := "";
 
     loop args.length() > 0 {
         arg := mut args.popFront();
@@ -172,6 +179,18 @@ pub run := fn(rawArgs: List<String>): Unit {
             freestandingFlag = true;
         } else if arg == "--format" {
             formatFlag = true;
+        } else if arg == "--timings-only" or arg == "--timings" {
+            timingsOnlyFlag = true;
+        } else if arg == "--debug-lvm" {
+            debugLvmFlag = true;
+        } else if arg == "--debug-steps" and args.length() > 0 {
+            debugSteps = parseDecInt(mut args.popFront());
+        } else if arg.startsWith("--debug-steps=") {
+            debugSteps = parseDecInt(arg.slice(14, arg.length()));
+        } else if arg == "--breakpoints" and args.length() > 0 {
+            debugBreakpointsCsv = mut args.popFront();
+        } else if arg.startsWith("--breakpoints=") {
+            debugBreakpointsCsv = arg.slice(14, arg.length());
         } else if arg == "--dump-tokens" {
             dumpTokensFlag = true;
         } else if arg == "--dump-ast" {
@@ -501,6 +520,72 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else {
         lower.native64Profile()
     };
+    if timingsOnlyFlag {
+        srcReadT := fs.readText(target);
+        srcForLex := if srcReadT.ok { srcReadT.text } else { "" };
+        t0 := time.monotonicNs();
+        _lrT := lexer.tokenize(srcForLex);
+        t1 := time.monotonicNs();
+        _astT := parser.parseSource(target, srcForLex);
+        t2 := time.monotonicNs();
+        chkT := check.checkProject(mut sess, target, .ActiveAll);
+        t3 := time.monotonicNs();
+        if not chkT.ok {
+            io.errorLine(chkT.error);
+            io.exit(2);
+        }
+        var mut lmT := lower.lowerProject(mut sess, target, prof, false);
+        t4 := time.monotonicNs();
+        if not lmT.ok {
+            io.errorLine(lmT.error);
+            io.exit(2);
+        }
+        opt.optimizeLmir(mut lmT);
+        t5 := time.monotonicNs();
+        wT := emitWasm.emitWasm(lmT);
+        t6 := time.monotonicNs();
+        if not wT.ok {
+            io.errorLine(wT.error);
+            io.exit(2);
+        }
+        lexUs := (t1 - t0) / 1000;
+        parseUs := (t2 - t1) / 1000;
+        checkUs := (t3 - t2) / 1000;
+        lowerUs := (t4 - t3) / 1000;
+        optUs := (t5 - t4) / 1000;
+        emitUs := (t6 - t5) / 1000;
+        totalUs := (t6 - t0) / 1000;
+        writeTextOutput(outFile, "{\"lexUs\":" + lexUs.toText() + ",\"parseUs\":" + parseUs.toText() + ",\"checkUs\":" + checkUs.toText() + ",\"lowerUs\":" + lowerUs.toText() + ",\"optUs\":" + optUs.toText() + ",\"emitUs\":" + emitUs.toText() + ",\"totalUs\":" + totalUs.toText() + "}\n");
+        return;
+    }
+
+    if debugLvmFlag {
+        lmDbg := lower.lowerProject(mut sess, target, prof, false);
+        if not lmDbg.ok {
+            io.errorLine(lmDbg.error);
+            io.exit(2);
+        }
+        progDbg := litevm.compileLmirToLvm(lmDbg);
+        if not progDbg.ok {
+            io.errorLine(progDbg.error);
+            io.exit(2);
+        }
+        mut bpSet: Set<Int> = [];
+        if debugBreakpointsCsv =!= "" {
+            parts := debugBreakpointsCsv.split(",");
+            loop parts as bpTxt {
+                tr := bpTxt.trim();
+                if tr =!= "" { mut bpSet.add(parseDecInt(tr)); }
+            }
+        }
+        var effDbgFn := if lvmFn == "_start" { lmir.ENTRY_MAIN } else { lvmFn };
+        if effDbgFn == lmir.ENTRY_MAIN and not progDbg.fnIdxByName.has(lmir.ENTRY_MAIN) and progDbg.fnIdxByName.has("main") {
+            effDbgFn = "main";
+        }
+        writeTextOutput(outFile, litevm.lvmDebugStepJson(progDbg, effDbgFn, debugSteps, bpSet) + "\n");
+        return;
+    }
+
     runOpt := not dumpLmirPreFlag;
     lm := lower.lowerProject(mut sess, target, prof, runOpt);
     if not lm.ok {

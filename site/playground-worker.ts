@@ -248,6 +248,9 @@ self.onmessage = async (event) => {
           const ltbc = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'ltbc');
           if (ltbc.ok && ltbc.bytes) bytes = ltbc.bytes;
         }
+      } else if (view === 'timings') {
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--timings-only', '--root', '/project']);
+        ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'h' || view === 'c' || view === 'wat') {
         const r = await compileWithWasm(wasmMod, stdlib, extraModules, source, view);
         ok = r.ok; text = r.text; bytes = r.bytes; stderrText = r.stderr;
@@ -269,6 +272,32 @@ self.onmessage = async (event) => {
         stderr: stderrText,
         diagnostics: parseDiagnostics(stderrText),
         timings: { inspectMs },
+      });
+      return;
+    }
+
+    if (action === 'debug-lvm') {
+      const t0 = performance.now();
+      const flags = ['--debug-lvm'];
+      if (typeof payload.steps === 'number' && payload.steps > 0) flags.push('--debug-steps=' + Math.floor(payload.steps));
+      if (Array.isArray(payload.breakpoints) && payload.breakpoints.length > 0) {
+        flags.push('--breakpoints=' + payload.breakpoints.map((n) => Math.floor(Number(n))).join(','));
+      }
+      flags.push('--root', '/project');
+      const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, flags);
+      const debugMs = Math.round((performance.now() - t0) * 10) / 10;
+      let debugState = null;
+      if (r.ok && r.stdout.trim()) {
+        try { debugState = JSON.parse(r.stdout.trim()); } catch {}
+      }
+      self.postMessage({
+        id,
+        ok: r.ok && Boolean(debugState),
+        action: 'debug-lvm',
+        state: debugState,
+        stderr: r.stderr,
+        diagnostics: parseDiagnostics(r.stderr),
+        timings: { debugMs },
       });
       return;
     }

@@ -149,7 +149,59 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   let activeEngine = "wasm";
   const inspectCache = new Map();
   let lastLtbcBytes = null;
+  let lastStageTimings = null;
+  let debugStepCursor = 0;
+  const debugBreakpoints = new Set();
   const GEN_LANG_STORAGE_KEY = "lite.pg.genLang";
+  async function refreshStageTimings(src) {
+    try {
+      const res = await workerClient.call("inspect", {
+        source: src,
+        view: "timings",
+        ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
+      });
+      if (res.ok && res.text && res.text.trim()) {
+        lastStageTimings = JSON.parse(res.text.trim());
+      }
+    } catch {}
+  }
+  async function runLvmDebugAction(mode) {
+    const src = editorEl ? editorEl.value : "";
+    if (mode === "reset") {
+      debugStepCursor = 0;
+    } else if (mode === "step") {
+      debugStepCursor += 1;
+    } else if (mode === "continue") {
+      debugStepCursor = 0;
+    }
+    try {
+      const res = await workerClient.call("debug-lvm", {
+        source: src,
+        steps: mode === "continue" ? 0 : debugStepCursor,
+        breakpoints: Array.from(debugBreakpoints),
+        ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
+      });
+      if (res.ok && res.state && statusEl) {
+        const st = res.state;
+        const locSummary = Array.isArray(st.locals) && st.locals.length > 0 ? (" | " + st.locals.join(", ")) : "";
+        statusEl.hidden = false;
+        statusEl.textContent = "LiteVM " + (st.halted ? "halted" : "pc=" + String(st.pc)) + " (" + String(st.fn || "$main") + ")" + locSummary;
+      }
+      return res;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.__litePlaygroundDebug = {
+      step: () => runLvmDebugAction("step"),
+      continue: () => runLvmDebugAction("continue"),
+      reset: () => runLvmDebugAction("reset"),
+      toggleBreakpoint: (pc) => { if (debugBreakpoints.has(pc)) debugBreakpoints.delete(pc); else debugBreakpoints.add(pc); },
+      getStageTimings: () => lastStageTimings,
+      refreshStageTimings: () => refreshStageTimings(editorEl ? editorEl.value : ""),
+    };
+  }
   function inspectEntry(viewId) {
     const key = viewId === "lmir" && lmirPreOpt ? "lmir-pre" : viewId;
     return inspectCache.get(key) || null;

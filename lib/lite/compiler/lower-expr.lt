@@ -17,6 +17,65 @@ lowerDecl := import "./lower";
 { Map } := import "type/map";
 { Set } := import "type/set";
 
+/** Materializes a `comptime` LiteVM runtime value (scalars, strings, enums, and nested POD/value `Record`/`Tuple`s) into a static LMIR constant expression (`-1` if not representable). */
+materializeComptimeLvmVal := fn(mod: mut lmir.LmirModule, ctVm: litevm.LvmState, val: litevm.LvmVal, expectedTy: Int, depth: Int): Int {
+    if depth > 12 { return -1; }
+    if val.kind == .Int {
+        mut ic := lmir.makeExpr(.IntConst, if expectedTy > 0 { expectedTy } else { 2 });
+        ic.intVal = val.intVal;
+        return lmir.pushExpr(mut mod, ic);
+    }
+    if val.kind == .Bool {
+        mut bc := lmir.makeExpr(.BoolConst, if expectedTy > 0 { expectedTy } else { 1 });
+        bc.boolVal = val.boolVal;
+        return lmir.pushExpr(mut mod, bc);
+    }
+    if val.kind == .Float {
+        mut fc := lmir.makeExpr(.FloatConst, if expectedTy > 0 { expectedTy } else { 3 });
+        fc.strVal = val.floatVal.toText();
+        return lmir.pushExpr(mut mod, fc);
+    }
+    if val.kind == .String {
+        mut sc := lmir.makeExpr(.StringConst, if expectedTy > 0 { expectedTy } else { 4 });
+        sc.strVal = val.strVal;
+        return lmir.pushExpr(mut mod, sc);
+    }
+    if val.kind == .Enum {
+        mut ec := lmir.makeExpr(.EnumInit, if expectedTy > 0 { expectedTy } else { 2 });
+        ec.intVal = val.intVal;
+        return lmir.pushExpr(mut mod, ec);
+    }
+    if val.kind == .Unit {
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
+    if val.kind == .Record and expectedTy >= 0 and expectedTy < mod.types.length() {
+        td := mod.types[expectedTy];
+        if (td.kind == .Record or td.kind == .Tuple) and not td.isOverlap and not td.hasDrop and val.objId >= 0 and val.objId < ctVm.heapStarts.length() {
+            cnt := ctVm.heapCounts[val.objId];
+            if cnt == td.fieldCount {
+                st := ctVm.heapStarts[val.objId];
+                mut fArgs: List<Int> = [];
+                var fi := 0;
+                loop fi < cnt {
+                    fTy := mod.fields[td.fieldStart + fi].typeId;
+                    fv := ctVm.heapFields[st + fi];
+                    fExpr := self(mut mod, ctVm, fv, fTy, depth + 1);
+                    if fExpr < 0 { return -1; }
+                    mut fArgs.pushBack(fExpr);
+                    fi += 1;
+                }
+                aSp := lmir.pushChildren(mut mod, fArgs);
+                mut ri := lmir.makeExpr(.RecordInit, expectedTy);
+                ri.strVal = td.name;
+                ri.argStart = aSp.start;
+                ri.argCount = aSp.count;
+                return lmir.pushExpr(mut mod, ri);
+            }
+        }
+    }
+    -1
+};
+
 emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, fnNm: String): Int {
     retTy := if mod.fnIdxByName.has(fnNm) { mod.fns[mod.fnIdxByName[fnNm]].retTypeId } else { ctx.fnRetTypes.getOr(fnNm, 0) };
     ptSt := ctx.fnParamTypeStartByName.getOr(fnNm, 0);
@@ -4782,40 +4841,18 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     });
                     prog := litevm.compileLmirToLvm(mod);
                     emptyBps: Set<Int> = [];
-                    ctRes := litevm.runLvm(prog, ctFnNm, [], 100000, emptyBps);
+                    ctPair := litevm.runLvmBoundedWithState(prog, ctFnNm, [], 100000, 16777216, emptyBps);
+                    ctRes := ctPair.result;
+                    ctVm := ctPair.state;
                     _popFn := mut mod.fns.popBack();
 
-                    if ctRes.ok and ctRes.value.kind =!= .Record {
-                        loop ctx.curFnLocals.length() > origFnLocalsLen {
-                            _popLoc := mut ctx.curFnLocals.popBack();
-                        }
-                        if ctRes.value.kind == .Int {
-                            mut ic := lmir.makeExpr(.IntConst, if ctTy > 0 { ctTy } else { 2 });
-                            ic.intVal = ctRes.value.intVal;
-                            return lmir.pushExpr(mut mod, ic);
-                        }
-                        if ctRes.value.kind == .Bool {
-                            mut bc := lmir.makeExpr(.BoolConst, if ctTy > 0 { ctTy } else { 1 });
-                            bc.boolVal = ctRes.value.boolVal;
-                            return lmir.pushExpr(mut mod, bc);
-                        }
-                        if ctRes.value.kind == .Float {
-                            mut fc := lmir.makeExpr(.FloatConst, if ctTy > 0 { ctTy } else { 3 });
-                            fc.strVal = ctRes.value.floatVal.toText();
-                            return lmir.pushExpr(mut mod, fc);
-                        }
-                        if ctRes.value.kind == .String {
-                            mut sc := lmir.makeExpr(.StringConst, if ctTy > 0 { ctTy } else { 4 });
-                            sc.strVal = ctRes.value.strVal;
-                            return lmir.pushExpr(mut mod, sc);
-                        }
-                        if ctRes.value.kind == .Enum {
-                            mut ec := lmir.makeExpr(.EnumInit, if ctTy > 0 { ctTy } else { 2 });
-                            ec.intVal = ctRes.value.intVal;
-                            return lmir.pushExpr(mut mod, ec);
-                        }
-                        if ctRes.value.kind == .Unit {
-                            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+                    if ctRes.ok {
+                        matVal := materializeComptimeLvmVal(mut mod, ctVm, ctRes.value, ctTy, 0);
+                        if matVal >= 0 {
+                            loop ctx.curFnLocals.length() > origFnLocalsLen {
+                                _popLoc := mut ctx.curFnLocals.popBack();
+                            }
+                            return matVal;
                         }
                     } else if ctRes.outOfGas {
                         mod.ok = false;

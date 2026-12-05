@@ -2083,14 +2083,23 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
     true
 };
 
-/** Executes `prog` from `entryFn(args)` respecting optional `gasLimit` (`0` = unlimited) and debugger `breakpoints`. */
-pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, breakpoints: Set<Int>): LvmRunResult {
+/** Executes `prog` from `entryFn(args)` with explicit gas and linear-memory caps, returning both result and final `LvmState`. */
+pub runLvmBoundedWithState := fn(
+    prog: LvmProgram,
+    entryFn: String,
+    args: List<LvmVal>,
+    gasLimit: GasBudget,
+    memMaxBytes: Int,
+    breakpoints: Set<Int>,
+): (result: LvmRunResult, state: LvmState) {
     var mut vm := initLvmState(prog, entryFn, args);
+    if memMaxBytes > 0 { vm.memMaxBytes = memMaxBytes; }
     if vm.halted {
-        return LvmRunResult {
+        r0 := LvmRunResult {
             ok = vm.error == "", error = vm.error, value = valUnit(), stdout = "",
             stepsExecuted = vm.steps, outOfGas = false, hitBreakpoint = false, pausedPc = vm.pc
         };
+        return (result = r0, state = vm);
     }
 
     var hitBp := false;
@@ -2109,7 +2118,7 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
 
     resVal := if vm.stack.length() > 0 { vm.stack[vm.stack.length() - 1] } else { valUnit() };
     okNow := vm.error == "" and not hitBp and not outGas;
-    LvmRunResult {
+    r1 := LvmRunResult {
         ok = okNow,
         error = vm.error,
         value = resVal,
@@ -2118,7 +2127,149 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
         outOfGas = outGas,
         hitBreakpoint = hitBp,
         pausedPc = vm.pc
+    };
+    (result = r1, state = vm)
+};
+
+/** Executes `prog` from `entryFn(args)` respecting optional `gasLimit` (`0` = unlimited) and debugger `breakpoints`. */
+pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, breakpoints: Set<Int>): LvmRunResult {
+    runLvmBoundedWithState(prog, entryFn, args, gasLimit, 0, breakpoints).result
+};
+
+/** Returns the active function name for `vm` (or `"<halted>"` when no frame is active). */
+pub lvmCurrentFnName := fn(prog: LvmProgram, vm: LvmState): String {
+    if vm.frames.length() == 0 { return "<halted>"; }
+    fid := vm.frames[vm.frames.length() - 1].fnId;
+    if fid >= 0 and fid < prog.fns.length() { prog.fns[fid].name } else { "<unknown>" }
+};
+
+/** Returns source line number mapped to `pc` (`0` when unmapped). */
+pub lvmLineForPc := fn(prog: LvmProgram, pc: LvmPc): Int {
+    if pc >= 0 and pc < prog.opLines.length() { prog.opLines[pc] } else { 0 }
+};
+
+/** Formats active frame locals as `name = value` strings for interactive debugging. */
+pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> {
+    mut out: List<String> = [];
+    if vm.frames.length() == 0 { return out; }
+    fr := vm.frames[vm.frames.length() - 1];
+    fnMeta := if fr.fnId >= 0 and fr.fnId < prog.fns.length() { prog.fns[fr.fnId] } else {
+        LvmFnMeta { name = "", entryPc = 0, paramCount = 0, localCount = 0, retIsVoid = true }
+    };
+    var i := 0;
+    loop i < fr.localCount {
+        slotIdx := fr.baseSlot + i;
+        nm := if i < fnMeta.localNames.length() and fnMeta.localNames[i] =!= "" {
+            fnMeta.localNames[i]
+        } else {
+            "$" + i.toText()
+        };
+        if nm.startsWith("$__") or nm.startsWith("$alive_") {
+            i += 1;
+            continue;
+        }
+        valStr := if slotIdx >= 0 and slotIdx < vm.locals.length() {
+            formatLvmVal(vm.locals[slotIdx])
+        } else { "()" };
+        mut out.pushBack(nm + " = " + valStr);
+        i += 1;
     }
+    out
+};
+
+/** Formats active call-stack backtrace frames top-to-bottom (`#0 fn @ pc`). */
+pub lvmFormatBacktrace := fn(prog: LvmProgram, vm: LvmState): List<String> {
+    mut out: List<String> = [];
+    var fi := vm.frames.length() - 1;
+    var depth := 0;
+    loop fi >= 0 {
+        fr := vm.frames[fi];
+        fnNm := if fr.fnId >= 0 and fr.fnId < prog.fns.length() { prog.fns[fr.fnId].name } else { "<unknown>" };
+        pcHere := if depth == 0 { vm.pc } else { vm.frames[fi + 1].returnPc };
+        ln := lvmLineForPc(prog, pcHere);
+        lnPart := if ln > 0 { " (line " + ln.toText() + ")" } else { "" };
+        mut out.pushBack("#" + depth.toText() + " " + fnNm + " @ pc=" + pcHere.toText() + lnPart);
+        depth += 1;
+        fi -= 1;
+    }
+    out
+};
+
+/** Steps over one instruction (stepping through nested calls until returning to `<= startDepth`, hitting `breakpoints`, or exhausting `maxSteps`). */
+pub lvmStepOver := fn(vm: mut LvmState, prog: LvmProgram, breakpoints: Set<Int>, maxSteps: Int): Bool {
+    if vm.halted { return false; }
+    startDepth := vm.frames.length();
+    _first := stepLvm(mut vm, prog);
+    var count := 1;
+    loop not vm.halted and vm.frames.length() > startDepth {
+        if breakpoints.has(vm.pc) { break; }
+        if maxSteps > 0 and count >= maxSteps { break; }
+        _st := stepLvm(mut vm, prog);
+        count += 1;
+    }
+    not vm.halted
+};
+
+jsonEscLvm := fn(s: String): String {
+    var out := "";
+    var i := 0;
+    n := s.length();
+    loop i < n {
+        ch := s.at(i);
+        if ch == "\\" { out += "\\\\"; }
+        else if ch == "\"" { out += "\\\""; }
+        else if ch == "\n" { out += "\\n"; }
+        else if ch == "\r" { out += "\\r"; }
+        else if ch == "\t" { out += "\\t"; }
+        else { out += ch; }
+        i += 1;
+    }
+    out
+};
+
+/** Executes `prog` for `stepBudget` steps (stopping at `breakpoints` when `stepBudget == 0`) and returns structured JSON state for IDE/Playground debuggers. */
+pub lvmDebugStepJson := fn(prog: LvmProgram, entryFn: String, stepBudget: Int, breakpoints: Set<Int>): String {
+    var mut vm := initLvmState(prog, entryFn, []);
+    var hitBp := false;
+    var ran := 0;
+    loop not vm.halted {
+        if ran > 0 and breakpoints.has(vm.pc) {
+            hitBp = true;
+            break;
+        }
+        if stepBudget > 0 and ran >= stepBudget {
+            break;
+        }
+        if ran >= 100000 {
+            break;
+        }
+        _st := stepLvm(mut vm, prog);
+        ran += 1;
+    }
+    curFn := lvmCurrentFnName(prog, vm);
+    curLn := lvmLineForPc(prog, vm.pc);
+    curOp := if vm.pc >= 0 and vm.pc < prog.ops.length() { prog.ops[vm.pc].strArg } else { "" };
+    locs := lvmFormatLocals(prog, vm);
+    bt := lvmFormatBacktrace(prog, vm);
+    mut locJs: List<String> = [];
+    loop locs as l { mut locJs.pushBack("\"" + jsonEscLvm(l) + "\""); }
+    mut btJs: List<String> = [];
+    loop bt as b { mut btJs.pushBack("\"" + jsonEscLvm(b) + "\""); }
+    resVal := if vm.stack.length() > 0 { formatLvmVal(vm.stack[vm.stack.length() - 1]) } else { "()" };
+    "{\"ok\":" + (if vm.error == "" { "true" } else { "false" }) +
+    ",\"halted\":" + (if vm.halted { "true" } else { "false" }) +
+    ",\"hitBreakpoint\":" + (if hitBp { "true" } else { "false" }) +
+    ",\"pc\":" + vm.pc.toText() +
+    ",\"line\":" + curLn.toText() +
+    ",\"fn\":\"" + jsonEscLvm(curFn) + "\"" +
+    ",\"opArg\":\"" + jsonEscLvm(curOp) + "\"" +
+    ",\"steps\":" + vm.steps.toText() +
+    ",\"totalOps\":" + prog.ops.length().toText() +
+    ",\"value\":\"" + jsonEscLvm(resVal) + "\"" +
+    ",\"stdout\":\"" + jsonEscLvm(vm.stdoutChunks.join("")) + "\"" +
+    ",\"error\":\"" + jsonEscLvm(vm.error) + "\"" +
+    ",\"locals\":[" + locJs.join(",") + "]" +
+    ",\"backtrace\":[" + btJs.join(",") + "]}"
 };
 
 

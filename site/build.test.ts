@@ -2780,6 +2780,29 @@ test('Stage V3: dual-mode v1r./v1z./legacy share codec and compiler.wasm pipelin
   const rRun = await inspectLiteWithWasm({ source: demoSrc, view: 'run-lvm' });
   assert.equal(rRun.ok, true, rRun.stderr);
   assert.equal(rRun.text.trim(), 'insp=14');
+
+  /* 4. Stage O6: Exact per-stage timings (Lex/Parse/Check/Lower/Opt/Emit) + LiteVM step/breakpoint/locals debugger */
+  const rTim = await inspectLiteWithWasm({ source: demoSrc, view: 'timings' });
+  assert.equal(rTim.ok, true, rTim.stderr);
+  const tim = JSON.parse(rTim.text.trim()) as Record<string, number>;
+  for (const k of ['lexUs', 'parseUs', 'checkUs', 'lowerUs', 'optUs', 'emitUs', 'totalUs']) {
+    assert.equal(typeof tim[k], 'number', `missing timing key ${k}`);
+    assert(tim[k]! >= 0, `negative timing ${k}`);
+  }
+
+  const rDbgStep = await inspectLiteWithWasm({ source: demoSrc, view: 'debug-lvm', steps: 2 });
+  assert.equal(rDbgStep.ok, true, rDbgStep.stderr);
+  const dbgStep = JSON.parse(rDbgStep.text.trim()) as { ok: boolean; steps: number; pc: number; fn: string; backtrace: string[] };
+  assert.equal(dbgStep.ok, true);
+  assert.equal(dbgStep.steps, 2);
+  assert(Array.isArray(dbgStep.backtrace) && dbgStep.backtrace.length >= 1);
+
+  const rDbgFull = await inspectLiteWithWasm({ source: demoSrc, view: 'debug-lvm', steps: 0 });
+  assert.equal(rDbgFull.ok, true, rDbgFull.stderr);
+  const dbgFull = JSON.parse(rDbgFull.text.trim()) as { ok: boolean; halted: boolean; stdout: string };
+  assert.equal(dbgFull.ok, true);
+  assert.equal(dbgFull.halted, true);
+  assert.equal(dbgFull.stdout.trim(), 'insp=14');
 });
 
 test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async () => {

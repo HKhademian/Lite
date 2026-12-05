@@ -1,20 +1,42 @@
-/* Public LiteVM evaluator SDK supporting single-file and multi-root `lite/project` execution. */
+/* Public LiteVM evaluator SDK supporting single-file, multi-root `lite/project`, and gas-/memory-bounded sandboxed `eval(...)` execution. */
 
 check := import "./compiler/check";
+lmir := import "./compiler/lmir";
 lower := import "./compiler/lower";
 impl := import "./compiler/lvm";
+lvmRt := import "./vm/lvm-rt";
 project := import "./project";
+toolchain := import "./toolchain";
 fs := import "core/file";
 path := import "core/path";
+proc := import "core/process";
 pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
 pub LiteVMVal := alias LvmVal;
 pub LiteVMValKind := alias LvmValKind;
 pub LiteVMProgram := alias LvmProgram;
 pub LiteVMRunResult := alias LvmRunResult;
+{ Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { Set } := import "type/set";
+
+/** Structured result returned by sandboxed `eval` and `evalWithLimits`. */
+pub EvalResult := record {
+    pub ok: Bool;
+    pub valueText: String;
+    pub stdout: String;
+    pub error: String;
+    pub stepsExecuted: Int;
+    pub outOfGas: Bool;
+};
+
+/** Default gas limit for `eval(source)` (`100000` VM instructions). */
+pub DEFAULT_EVAL_GAS := 100000;
+
+/** Default linear-memory limit for `eval(source)` (`1 MiB`). */
+pub DEFAULT_EVAL_MEM_BYTES := 1048576;
 
 /** Formats an `LvmVal` into human-readable text. */
 pub formatLvmVal := fn(v: LvmVal): String {
@@ -97,4 +119,92 @@ pub evalFileInContext := fn(ctx: project.ResolvedContext, filePath: String, gasL
     }
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     evalWithSession(mut sess, absEntry, gasLimit)
+};
+
+wrapEvalSnippet := fn(source: String): String {
+    trimmed := source.trim();
+    if trimmed == "" { return ""; }
+    hasImport := trimmed.contains("import ");
+    hasSemi := trimmed.endsWith(";") or trimmed.contains("\n");
+    if hasSemi {
+        if hasImport { trimmed + "\n" } else { "io := import \"core/io\";\n" + trimmed + "\n" }
+    } else {
+        "io := import \"core/io\";\n$__eval_res := (" + trimmed + ");\n$__eval_res\n"
+    }
+};
+
+resolveStdlibRoot := fn(rootDir: String): (root: String, stdlib: String) {
+    cwd := proc.cwd();
+    effRoot := if rootDir =!= "" { rootDir } else if cwd =!= "" { cwd } else { "." };
+    if fs.kind(path.join(effRoot, "lib/type/int.lt")) == fs.FILE_KIND_FILE {
+        return (root = effRoot, stdlib = path.join(effRoot, "lib"));
+    }
+    tc := toolchain.discoverToolchain(effRoot, "");
+    if tc.ok and tc.stdlibDir =!= "" {
+        return (root = if tc.homeDir =!= "" { tc.homeDir } else { effRoot }, stdlib = tc.stdlibDir);
+    }
+    (root = effRoot, stdlib = path.join(effRoot, "lib"))
+};
+
+/** Evaluates Lite `source` inside a gas- and memory-bounded LiteVM sandbox. */
+pub evalWithLimits := fn(source: String, gas: Int, memMaxBytes: Int, rootDir: String): EvalResult {
+    wrapped := wrapEvalSnippet(source);
+    if wrapped == "" {
+        return EvalResult { ok = true, valueText = "()", stdout = "", error = "", stepsExecuted = 0, outOfGas = false };
+    }
+    roots := resolveStdlibRoot(rootDir);
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+    virtPath := path.join(roots.root, "__lite_runtime_eval.lts");
+    check.setVirtualFile(mut sess, virtPath, wrapped);
+
+    lm := lower.lowerProject(mut sess, virtPath, lower.native64Profile(), true);
+    if not lm.ok {
+        return EvalResult { ok = false, valueText = "", stdout = "", error = lm.error, stepsExecuted = 0, outOfGas = false };
+    }
+    prog := impl.compileLmirToLvm(lm);
+    if not prog.ok {
+        return EvalResult { ok = false, valueText = "", stdout = "", error = prog.error, stepsExecuted = 0, outOfGas = false };
+    }
+    var entryFn := lmir.ENTRY_MAIN;
+    if not prog.fnIdxByName.has(entryFn) and prog.fnIdxByName.has("main") {
+        entryFn = "main";
+    }
+    effGas := if gas > 0 { gas } else { DEFAULT_EVAL_GAS };
+    effMem := if memMaxBytes > 0 { memMaxBytes } else { DEFAULT_EVAL_MEM_BYTES };
+    emptyArgs: List<LvmVal> = [];
+    emptyBps: Set<Int> = [];
+    runPair := lvmRt.runLvmBoundedWithState(prog, entryFn, emptyArgs, effGas, effMem, emptyBps);
+    res := runPair.result;
+    if not res.ok {
+        errMsg := if res.outOfGas { "eval exceeded gas limit (" + effGas.toText() + ")" } else { res.error };
+        return EvalResult {
+            ok = false,
+            valueText = "",
+            stdout = res.stdout,
+            error = errMsg,
+            stepsExecuted = res.stepsExecuted,
+            outOfGas = res.outOfGas
+        };
+    }
+    var valTxt := lvmRt.formatLvmVal(res.value);
+    if valTxt == "()" and prog.globalIdxByName.has("$__eval_res") {
+        gi := prog.globalIdxByName["$__eval_res"];
+        if gi >= 0 and gi < runPair.state.globals.length() {
+            valTxt = lvmRt.formatLvmVal(runPair.state.globals[gi]);
+        }
+    }
+    EvalResult {
+        ok = true,
+        valueText = valTxt,
+        stdout = res.stdout,
+        error = "",
+        stepsExecuted = res.stepsExecuted,
+        outOfGas = false
+    }
+};
+
+/** Evaluates Lite `source` with default memory cap (`1 MiB`) and configurable instruction `gas` budget (`100000` default). */
+pub eval := fn(source: String, gas: Int = 100000): EvalResult {
+    evalWithLimits(source, gas, DEFAULT_EVAL_MEM_BYTES, "")
 };

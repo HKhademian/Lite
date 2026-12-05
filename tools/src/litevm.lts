@@ -7,6 +7,7 @@ proc := import "core/process";
 lvmTypes := import "lite/vm/lvm-types";
 lvmCodec := import "lite/vm/lvm-codec";
 lvmRt := import "lite/vm/lvm-rt";
+dbg := import "lite/vm/debugger";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -31,6 +32,7 @@ mainRun := fn(): Int {
     var gasLimit: lvmTypes.GasBudget = 0;
     var dumpOnly := false;
     var externsOnly := false;
+    var debugMode := false;
 
     loop args.length() > 0 {
         a := mut args.popFront();
@@ -38,6 +40,8 @@ mainRun := fn(): Int {
             dumpOnly = true;
         } else if a == "--externs" {
             externsOnly = true;
+        } else if a == "--debug" {
+            debugMode = true;
         } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
@@ -80,6 +84,9 @@ mainRun := fn(): Int {
         exts := lvmCodec.lvmRequiredExterns(prog);
         loop exts as e { io.outputLine(e); }
         return 0;
+    }
+    if debugMode {
+        return dbg.runInteractiveDebugger(prog, entryFn, gasLimit);
     }
 
     var effFn := entryFn;

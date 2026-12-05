@@ -1,0 +1,250 @@
+/** Interactive Lite REPL (`lite repl` / `bin/lite-repl`): persistent incremental declarations, multi-line `{ ... }` continuation, and `:type` / `:ast` / `:lmir` / `:lvm` / `:reset` / `:help` meta-commands. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+lexer := import "lite/compiler/lexer";
+parser := import "lite/compiler/parser";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvmComp := import "lite/compiler/lvm";
+lvmTypes := import "lite/vm/lvm-types";
+lvmRt := import "lite/vm/lvm-rt";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+/** Counts net unclosed `{}` / `()` / `[]` depth outside string literals and comments. */
+braceBalance := fn(src: String): Int {
+    var depth := 0;
+    var i := 0;
+    n := src.length();
+    var inStr := false;
+    var esc := false;
+    var inLineComment := false;
+    var inBlockComment := false;
+    loop i < n {
+        ch := src.at(i);
+        nxt := if i + 1 < n { src.at(i + 1) } else { "" };
+        if inLineComment {
+            if ch == "\n" { inLineComment = false; }
+            i += 1;
+            continue;
+        }
+        if inBlockComment {
+            if ch == "*" and nxt == "/" { inBlockComment = false; i += 2; continue; }
+            i += 1;
+            continue;
+        }
+        if inStr {
+            if esc { esc = false; }
+            else if ch == "\\" { esc = true; }
+            else if ch == "\"" { inStr = false; }
+            i += 1;
+            continue;
+        }
+        if ch == "\"" { inStr = true; i += 1; continue; }
+        if ch == "/" and nxt == "/" { inLineComment = true; i += 2; continue; }
+        if ch == "/" and nxt == "*" { inBlockComment = true; i += 2; continue; }
+        if ch == "{" or ch == "(" or ch == "[" { depth += 1; }
+        else if ch == "}" or ch == ")" or ch == "]" { depth -= 1; }
+        i += 1;
+    }
+    depth
+};
+
+isDeclOrStmt := fn(trimmed: String): Bool {
+    if trimmed.startsWith("pub ") or trimmed.startsWith("var ") or trimmed.startsWith("mut ") or
+       trimmed.startsWith("impl ") or trimmed.startsWith("loop ") or trimmed.startsWith("import ") {
+        return true;
+    }
+    if trimmed.contains(":=") or trimmed.endsWith(";") {
+        return true;
+    }
+    false
+};
+
+resolveRoots := fn(): (root: String, stdlib: String) {
+    cwd := proc.cwd();
+    effRoot := if cwd =!= "" { cwd } else { "." };
+    if fs.kind(path.join(effRoot, "lib/type/int.lt")) == fs.FILE_KIND_FILE {
+        return (root = effRoot, stdlib = path.join(effRoot, "lib"));
+    }
+    tc := toolchain.discoverToolchain(effRoot, "");
+    if tc.ok and tc.stdlibDir =!= "" {
+        return (root = if tc.homeDir =!= "" { tc.homeDir } else { effRoot }, stdlib = tc.stdlibDir);
+    }
+    (root = effRoot, stdlib = path.join(effRoot, "lib"))
+};
+
+buildSource := fn(history: List<String>, extra: String): String {
+    mut lines: List<String> = ["io := import \"core/io\";"];
+    loop history as h { mut lines.pushBack(h); }
+    if extra =!= "" { mut lines.pushBack(extra); }
+    lines.join("\n") + "\n"
+};
+
+runRepl := fn(): Int {
+    mut args := io.inputArgs();
+    var quiet := false;
+    var gasLimit := 500000;
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--quiet" or a == "-q" { quiet = true; }
+        else if a == "-h" or a == "--help" {
+            io.outputLine("Usage: lite repl [--quiet]");
+            io.outputLine("Meta-commands: :type EXPR, :ast SRC, :lmir SRC, :lvm SRC, :reset, :help, :quit");
+            return 0;
+        }
+    }
+
+    roots := resolveRoots();
+    virtPath := path.join(roots.root, "__lite_repl.lts");
+    mut history: List<String> = [];
+    var prevStdoutLen := 0;
+    var turnNum := 0;
+    stdin := io.Reader.stdin();
+
+    if not quiet {
+        io.outputLine("Lite REPL (type :help for commands, :quit to exit)");
+    }
+
+    var buf := "";
+    loop true {
+        if not quiet {
+            io.output(if buf == "" { "lite> " } else { "...   " });
+        }
+        r := stdin.readLine();
+        if r.eof and r.line == "" { break; }
+        rawLine := r.line;
+        if buf == "" {
+            t0 := rawLine.trim();
+            if t0 == "" { continue; }
+            if t0 == ":quit" or t0 == ":exit" or t0 == ":q" { break; }
+            if t0 == ":help" or t0 == ":h" {
+                io.outputLine("REPL commands: :type <expr>, :ast <src>, :lmir <src>, :lvm <src>, :reset, :help, :quit");
+                continue;
+            }
+            if t0 == ":reset" {
+                mut history.clear();
+                prevStdoutLen = 0;
+                turnNum = 0;
+                io.outputLine("REPL state reset.");
+                continue;
+            }
+            if t0.startsWith(":ast ") {
+                snip := t0.slice(5, t0.length()).trim();
+                astMod := parser.parseSource("<repl>", snip);
+                if not astMod.ok { io.outputLine("error: " + astMod.error); }
+                else { io.output(parser.dumpAst(astMod)); }
+                continue;
+            }
+            if t0.startsWith(":type ") {
+                expr := t0.slice(6, t0.length()).trim();
+                probeSrc := buildSource(history, "$__repl_type_probe := (" + expr + ");");
+                emptyPkgs: Map<String, String> = [];
+                var mut sessT := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+                check.setVirtualFile(mut sessT, virtPath, probeSrc);
+                lmT := lower.lowerProject(mut sessT, virtPath, lower.native64Profile(), false);
+                if not lmT.ok {
+                    io.outputLine("error: " + lmT.error);
+                } else {
+                    var foundTy := "Unit";
+                    loop lmT.globals as g {
+                        if g.name == "$__repl_type_probe" and g.typeId >= 0 and g.typeId < lmT.types.length() {
+                            foundTy = lmT.types[g.typeId].name;
+                        }
+                    }
+                    io.outputLine(foundTy);
+                }
+                continue;
+            }
+            if t0.startsWith(":lmir ") or t0.startsWith(":lvm ") {
+                isLvm := t0.startsWith(":lvm ");
+                snip := t0.slice(if isLvm { 5 } else { 6 }, t0.length()).trim();
+                stmt := if isDeclOrStmt(snip) { snip } else { "$__repl_inspect := (" + snip + ");" };
+                src := buildSource(history, stmt);
+                emptyPkgs: Map<String, String> = [];
+                var mut sessI := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+                check.setVirtualFile(mut sessI, virtPath, src);
+                lmI := lower.lowerProject(mut sessI, virtPath, lower.native64Profile(), true);
+                if not lmI.ok {
+                    io.outputLine("error: " + lmI.error);
+                } else if isLvm {
+                    progI := lvmComp.compileLmirToLvm(lmI);
+                    if not progI.ok { io.outputLine("error: " + progI.error); }
+                    else { io.output(lvmComp.dumpLvm(progI)); }
+                } else {
+                    io.output(lmir.dumpLmir(lmI));
+                }
+                continue;
+            }
+        }
+
+        buf = if buf == "" { rawLine } else { buf + "\n" + rawLine };
+        if braceBalance(buf) > 0 {
+            continue;
+        }
+        snippet := buf.trim();
+        buf = "";
+        if snippet == "" { continue; }
+
+        declMode := isDeclOrStmt(snippet);
+        resVar := "$__repl_val_" + turnNum.toText();
+        turnNum += 1;
+        candLine := if declMode {
+            if snippet.endsWith(";") { snippet } else { snippet + ";" }
+        } else {
+            resVar + " := (" + snippet + ");"
+        };
+        fullSrc := buildSource(history, candLine);
+        emptyPkgs: Map<String, String> = [];
+        var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+        check.setVirtualFile(mut sess, virtPath, fullSrc);
+        lm := lower.lowerProject(mut sess, virtPath, lower.native64Profile(), true);
+        if not lm.ok {
+            io.outputLine("error: " + lm.error);
+            continue;
+        }
+        prog := lvmComp.compileLmirToLvm(lm);
+        if not prog.ok {
+            io.outputLine("error: " + prog.error);
+            continue;
+        }
+        emptyArgs: List<lvmTypes.LvmVal> = [];
+        emptyBps: Set<Int> = [];
+        runPair := lvmRt.runLvmBoundedWithState(prog, lmir.ENTRY_MAIN, emptyArgs, gasLimit, 16777216, emptyBps);
+        res := runPair.result;
+        if not res.ok {
+            io.outputLine("runtime error: " + (if res.outOfGas { "out of gas" } else { res.error }));
+            continue;
+        }
+        /* Emit only stdout produced by the newly entered snippet */
+        if res.stdout.length() > prevStdoutLen {
+            delta := res.stdout.slice(prevStdoutLen, res.stdout.length());
+            io.output(delta);
+        }
+        if declMode {
+            mut history.pushBack(candLine);
+            prevStdoutLen = res.stdout.length();
+        } else if prog.globalIdxByName.has(resVar) {
+            gi := prog.globalIdxByName[resVar];
+            if gi >= 0 and gi < runPair.state.globals.length() {
+                v := runPair.state.globals[gi];
+                if v.kind =!= .Unit {
+                    io.outputLine("=> " + lvmRt.formatLvmVal(v));
+                }
+            }
+        }
+    }
+    0
+};
+
+code := runRepl();
+if code =!= 0 { io.exit(code); }

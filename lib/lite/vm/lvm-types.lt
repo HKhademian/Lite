@@ -151,6 +151,7 @@ pub LvmFnMeta := record {
     pub paramCount: Int;
     pub localCount: Int;
     pub retIsVoid: Bool;
+    pub localNames: List<String> = [];
 };
 
 /** Flattened LVM bytecode program compiled from LMIR. */
@@ -166,6 +167,8 @@ pub LvmProgram := record {
     pub globalNames: List<String>;
     pub globalIdxByName: Map<String, Int>;
     pub globalInits: List<LvmVal>;
+    pub sourceFile: String = "";
+    pub opLines: List<Int> = [];
 };
 
 /** Call stack activation frame inside `LvmState`. */

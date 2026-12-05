@@ -44,6 +44,15 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool { lvmRt.stepLvm(mut 
 pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, breakpoints: Set<Int>): LvmRunResult {
     lvmRt.runLvm(prog, entryFn, args, gasLimit, breakpoints)
 };
+pub runLvmBoundedWithState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, memMaxBytes: Int, breakpoints: Set<Int>): (result: LvmRunResult, state: LvmState) {
+    lvmRt.runLvmBoundedWithState(prog, entryFn, args, gasLimit, memMaxBytes, breakpoints)
+};
+pub lvmCurrentFnName := fn(prog: LvmProgram, vm: LvmState): String { lvmRt.lvmCurrentFnName(prog, vm) };
+pub lvmLineForPc := fn(prog: LvmProgram, pc: LvmPc): Int { lvmRt.lvmLineForPc(prog, pc) };
+pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> { lvmRt.lvmFormatLocals(prog, vm) };
+pub lvmFormatBacktrace := fn(prog: LvmProgram, vm: LvmState): List<String> { lvmRt.lvmFormatBacktrace(prog, vm) };
+pub lvmStepOver := fn(vm: mut LvmState, prog: LvmProgram, breakpoints: Set<Int>, maxSteps: Int): Bool { lvmRt.lvmStepOver(mut vm, prog, breakpoints, maxSteps) };
+pub lvmDebugStepJson := fn(prog: LvmProgram, entryFn: String, stepBudget: Int, breakpoints: Set<Int>): String { lvmRt.lvmDebugStepJson(prog, entryFn, stepBudget, breakpoints) };
 
 digitFloat := fn(d: Int): Float {
     if d == 1 { return 1.0; }
@@ -1095,10 +1104,17 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             extNm := if f.externName =!= "" { f.externName } else { f.name };
             mut extMap.set(f.name, extNm);
         } else if not f.isIntrinsic and not f.isExtern {
+            mut locNms: List<String> = [];
+            var lni := 0;
+            loop lni < f.localCount {
+                mut locNms.pushBack(m.locals[f.localStart + lni].name);
+                lni += 1;
+            }
             mut fnIdxByName.set(f.name, compiledIdx);
             mut fnMetaList.pushBack(LvmFnMeta {
                 name = f.name, entryPc = 0, paramCount = f.paramCount,
-                localCount = f.localCount + 2, retIsVoid = f.retTypeId == 0
+                localCount = f.localCount + 2, retIsVoid = f.retTypeId == 0,
+                localNames = locNms
             });
             compiledIdx += 1;
         }
@@ -1175,6 +1191,12 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         ci += 1;
     }
 
+    mut opLinesOut: List<Int> = [];
+    var oLi := 0;
+    loop oLi < ops.length() {
+        mut opLinesOut.pushBack(0);
+        oLi += 1;
+    }
     LvmProgram {
         ok = true,
         error = "",
@@ -1186,7 +1208,9 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         fieldIdxByKey = fieldMap,
         globalNames = gNames,
         globalIdxByName = gMap,
-        globalInits = gInits
+        globalInits = gInits,
+        sourceFile = m.entryPath,
+        opLines = opLinesOut
     }
 };
 

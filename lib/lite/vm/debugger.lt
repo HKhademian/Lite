@@ -1,0 +1,163 @@
+/* Shared interactive CLI debugger loop over LiteVM (`lib/lite/vm/debugger.lt`).
+   Zero compiler dependencies so Tier 3 `litevm --debug` and `lite debug` share one implementation. */
+
+io := import "core/io";
+lvmTypes := import "./lvm-types";
+lvmCodec := import "./lvm-codec";
+lvmRt := import "./lvm-rt";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+parseDecDbg := fn(raw: String): (ok: Bool, val: Int) {
+    s := raw.trim();
+    if s == "" { return (ok = false, val = 0); }
+    var acc := 0;
+    var i := 0;
+    loop i < s.length() {
+        ch := s.at(i);
+        if ch < "0" or ch > "9" { return (ok = false, val = 0); }
+        acc = acc * 10 + ch.digitValue();
+        i += 1;
+    }
+    (ok = true, val = acc)
+};
+
+printStopStatus := fn(prog: lvmTypes.LvmProgram, vm: lvmTypes.LvmState, prevOutCount: Int): Int {
+    var i := prevOutCount;
+    loop i < vm.stdoutChunks.length() {
+        io.output(vm.stdoutChunks[i]);
+        i += 1;
+    }
+    fnNm := lvmRt.lvmCurrentFnName(prog, vm);
+    ln := lvmRt.lvmLineForPc(prog, vm.pc);
+    lnPart := if ln > 0 { " line=" + ln.toText() } else { "" };
+    if vm.halted {
+        if vm.error =!= "" {
+            io.outputLine("halted error=" + vm.error);
+        } else {
+            valTxt := if vm.stack.length() > 0 { lvmRt.formatLvmVal(vm.stack[vm.stack.length() - 1]) } else { "()" };
+            io.outputLine("halted steps=" + vm.steps.toText() + " value=" + valTxt);
+        }
+    } else {
+        argTxt := if vm.pc >= 0 and vm.pc < prog.ops.length() and prog.ops[vm.pc].strArg =!= "" {
+            " (" + prog.ops[vm.pc].strArg + ")"
+        } else { "" };
+        io.outputLine("paused fn=" + fnNm + " pc=" + vm.pc.toText() + lnPart + argTxt);
+    }
+    vm.stdoutChunks.length()
+};
+
+/** Runs an interactive stdin/stdout debugger session over `prog` starting at `entryFn`. */
+pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gasLimit: lvmTypes.GasBudget): Int {
+    if not prog.ok {
+        io.errorLine("debug: " + prog.error);
+        return 2;
+    }
+    var effFn := entryFn;
+    if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
+        effFn = "main";
+    }
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    var mut vm := lvmRt.initLvmState(prog, effFn, emptyArgs);
+    if vm.halted and vm.error =!= "" {
+        io.errorLine("debug: " + vm.error);
+        return 1;
+    }
+    mut bps: Set<Int> = [];
+    var outCount := 0;
+    stdin := io.Reader.stdin();
+    io.outputLine("LiteVM Debugger (entry=" + effFn + ", ops=" + prog.ops.length().toText() + ")");
+    outCount = printStopStatus(prog, vm, outCount);
+
+    loop true {
+        lineRes := stdin.readLine();
+        if lineRes.eof and lineRes.line == "" { break; }
+        cmdLine := lineRes.line.trim();
+        if cmdLine == "" { continue; }
+        sp := cmdLine.indexOf(" ", 0);
+        cmd := if sp >= 0 { cmdLine.slice(0, sp).trim() } else { cmdLine };
+        arg := if sp >= 0 { cmdLine.slice(sp + 1, cmdLine.length()).trim() } else { "" };
+
+        if cmd == "quit" or cmd == "q" or cmd == "exit" {
+            break;
+        } else if cmd == "help" or cmd == "h" {
+            io.outputLine("Commands: break <pc|fn>, unbreak <pc>, step (s), next (n), continue (c), locals (l), bt, disasm, quit (q)");
+        } else if cmd == "break" or cmd == "b" {
+            parsed := parseDecDbg(arg);
+            if parsed.ok {
+                mut bps.add(parsed.val);
+                io.outputLine("breakpoint set at pc=" + parsed.val.toText());
+            } else if arg =!= "" and prog.fnIdxByName.has(arg) {
+                fid := prog.fnIdxByName[arg];
+                epc := prog.fns[fid].entryPc;
+                mut bps.add(epc);
+                io.outputLine("breakpoint set at fn=" + arg + " pc=" + epc.toText());
+            } else {
+                io.outputLine("debug: unknown breakpoint target: " + arg);
+            }
+        } else if cmd == "unbreak" or cmd == "ub" {
+            parsed := parseDecDbg(arg);
+            if parsed.ok {
+                _rm := mut bps.remove(parsed.val);
+                io.outputLine("breakpoint cleared at pc=" + parsed.val.toText());
+            } else {
+                io.outputLine("debug: expected pc integer");
+            }
+        } else if cmd == "step" or cmd == "s" {
+            if vm.halted {
+                io.outputLine("already halted");
+            } else {
+                _st := lvmRt.stepLvm(mut vm, prog);
+                outCount = printStopStatus(prog, vm, outCount);
+            }
+        } else if cmd == "next" or cmd == "n" {
+            if vm.halted {
+                io.outputLine("already halted");
+            } else {
+                _st := lvmRt.lvmStepOver(mut vm, prog, bps, if gasLimit > 0 { gasLimit } else { 100000 });
+                outCount = printStopStatus(prog, vm, outCount);
+            }
+        } else if cmd == "continue" or cmd == "c" {
+            if vm.halted {
+                io.outputLine("already halted");
+            } else {
+                var stepped := 0;
+                loop not vm.halted {
+                    if stepped > 0 and bps.has(vm.pc) {
+                        io.outputLine("hit breakpoint pc=" + vm.pc.toText());
+                        break;
+                    }
+                    if gasLimit > 0 and vm.steps >= gasLimit {
+                        io.outputLine("paused out-of-gas steps=" + vm.steps.toText());
+                        break;
+                    }
+                    _st := lvmRt.stepLvm(mut vm, prog);
+                    stepped += 1;
+                }
+                outCount = printStopStatus(prog, vm, outCount);
+            }
+        } else if cmd == "locals" or cmd == "l" {
+            locs := lvmRt.lvmFormatLocals(prog, vm);
+            if locs.length() == 0 {
+                io.outputLine("(no locals)");
+            } else {
+                loop locs as l { io.outputLine("  " + l); }
+            }
+        } else if cmd == "bt" or cmd == "stack" {
+            frames := lvmRt.lvmFormatBacktrace(prog, vm);
+            if frames.length() == 0 {
+                io.outputLine("(empty stack)");
+            } else {
+                loop frames as f { io.outputLine("  " + f); }
+            }
+        } else if cmd == "disasm" or cmd == "list" {
+            io.output(lvmCodec.dumpLvm(prog));
+        } else {
+            io.outputLine("debug: unknown command '" + cmd + "' (type 'help')");
+        }
+    }
+    0
+};

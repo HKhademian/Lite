@@ -1,0 +1,94 @@
+/** Interactive Lite CLI Debugger (`lite debug` / `bin/lite-debug`): compiles `.lts` or loads `.ltbc` into LiteVM and launches interactive step/breakpoint/locals/backtrace debugging. */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvmComp := import "lite/compiler/lvm";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmTypes := import "lite/vm/lvm-types";
+dbg := import "lite/vm/debugger";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+
+parseDec := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
+        i += 1;
+    }
+    acc
+};
+
+mainDebug := fn(): Int {
+    mut args := io.inputArgs();
+    var filePath := "";
+    var entryFn := lmir.ENTRY_MAIN;
+    var gasLimit: lvmTypes.GasBudget = 0;
+
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+            entryFn = mut args.popFront();
+        } else if a.startsWith("--entry=") {
+            entryFn = a.slice(8, a.length());
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            gasLimit = parseDec(mut args.popFront());
+        } else if a.startsWith("--gas=") {
+            gasLimit = parseDec(a.slice(6, a.length()));
+        } else if a == "-h" or a == "--help" {
+            io.outputLine("Usage: lite debug [--entry FN] [--gas N] FILE.lts|FILE.ltbc");
+            return 0;
+        } else if not a.startsWith("-") and filePath == "" {
+            filePath = a;
+        }
+    }
+
+    if filePath == "" {
+        io.errorLine("Usage: lite debug [--entry FN] [--gas N] FILE.lts|FILE.ltbc");
+        return 2;
+    }
+
+    cwd := proc.cwd();
+    absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
+    if absPath.endsWith(".ltbc") {
+        rawBytes := fs.readBytes(absPath);
+        if rawBytes.length() == 0 {
+            io.errorLine("lite debug: cannot read .ltbc file: " + absPath);
+            return 1;
+        }
+        prog := lvmCodec.decodeLvmBinary(rawBytes);
+        return dbg.runInteractiveDebugger(prog, entryFn, gasLimit);
+    }
+
+    effRoot := if cwd =!= "" { cwd } else { "." };
+    tc := toolchain.discoverToolchain(effRoot, "");
+    effStd := if fs.kind(path.join(effRoot, "lib/type/int.lt")) == fs.FILE_KIND_FILE {
+        path.join(effRoot, "lib")
+    } else if tc.ok and tc.stdlibDir =!= "" {
+        tc.stdlibDir
+    } else {
+        path.join(effRoot, "lib")
+    };
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, "");
+    lm := lower.lowerProject(mut sess, absPath, lower.native64Profile(), false);
+    if not lm.ok {
+        io.errorLine("lite debug: " + lm.error);
+        return 2;
+    }
+    prog := lvmComp.compileLmirToLvm(lm);
+    dbg.runInteractiveDebugger(prog, entryFn, gasLimit)
+};
+
+code := mainDebug();
+if code =!= 0 { io.exit(code); }
