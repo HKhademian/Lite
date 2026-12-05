@@ -2473,9 +2473,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                         if cn.text == "monotonicNs" or cn.text == "epochNs" or cn.text == "epochMs" { return 2; }
                         if cn.text == "localDate" { return 4; }
                     }
-                    if tgtM.endsWith("gfx/surface.lt") {
-                        if cn.text == "scratchMark" { return 2; }
-                    }
                     fnNm := ctx.modFnNameMap.getOr(tgtM + "#" + cn.text, cn.text);
                     if ctx.fnRetTypes.has(fnNm) { return ctx.fnRetTypes[fnNm]; }
                 } else if ctx.globalVarTypes.has(bn.text) {
@@ -2492,10 +2489,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                     } else if ctx.modImportSymMod.has(mp + "#" + bn.text) {
                         symM := ctx.modImportSymMod[mp + "#" + bn.text];
                         origT := ctx.modImportSymOrig.getOr(mp + "#" + bn.text, bn.text);
-                        if symM.endsWith("gfx/surface.lt") {
-                            if origT == "Surface" and cn.text == "open" { return ctx.modTypeIdMap.getOr(symM + "#Surface", -1); }
-                            if origT == "Texture" and cn.text == "create" { return ctx.modTypeIdMap.getOr(symM + "#Texture", -1); }
-                        }
                         fnNm := ctx.modFnNameMap.getOr(symM + "#" + origT + "." + cn.text, candM);
                         if ctx.fnRetTypes.has(fnNm) { return ctx.fnRetTypes[fnNm]; }
                         stTy1 := lowerTypes.resolveTypeInMod(ctx, mod, mp, bn.text);
@@ -2518,10 +2511,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                 al := m.exprs[bn.lhsId].text;
                 tgtM := ctx.modImportAlias.getOr(mp + "#" + al, "");
                 if tgtM =!= "" {
-                    if tgtM.endsWith("gfx/surface.lt") {
-                        if bn.text == "Surface" and cn.text == "open" { return ctx.modTypeIdMap.getOr(tgtM + "#Surface", -1); }
-                        if bn.text == "Texture" and cn.text == "create" { return ctx.modTypeIdMap.getOr(tgtM + "#Texture", -1); }
-                    }
                     if bn.text == "Rc" and cn.text == "create" and ie.childCount >= 1 {
                         rA0 := inferTopExprType(mut mod, ctx, m, mp, m.childIds[ie.childStart], depth + 1);
                         return lowerTypes.ensureRcTypeId(mut mod, if rA0 >= 0 { rA0 } else { 2 });
@@ -2738,7 +2727,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         curExpectedResumableAstTy = -1,
         curExpectedResumableModPath = "",
         loopCollectDidMatchNm = "",
-        surfModPath = "",
         fnAliasTarget = emptyFnAliases,
         fnDeclModByName = emptyFnDeclMods,
         fnDeclIdByName = emptyFnDeclIds,
@@ -2829,7 +2817,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
     }
     loop sess.modulePaths as mp {
-        if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
@@ -3064,7 +3051,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 1a: Pre-allocate shell LMIR TypeIds for all nominal types so forward & cross-module field refs resolve */
     loop sess.modulePaths as mp {
-        if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
@@ -3135,7 +3121,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 1b (part 1): Populate enums & interfaces */
     loop sess.modulePaths as mp {
-        if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
@@ -3190,7 +3175,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 1b (part 2): Populate distincts first, then records, then refresh distincts */
     loop sess.modulePaths as mp {
-        if mp.endsWith("gfx/surface.lt") { ctx.surfModPath = mp; }
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];

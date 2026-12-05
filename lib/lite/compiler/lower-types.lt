@@ -170,7 +170,6 @@ pub LowerCtx := record {
     pub curExpectedResumableAstTy: Int;
     pub curExpectedResumableModPath: String;
     pub loopCollectDidMatchNm: String;
-    pub surfModPath: String;
     pub fnAliasTarget: Map<String, String>;
     pub fnDeclModByName: Map<String, String>;
     pub fnDeclIdByName: Map<String, Int>;
