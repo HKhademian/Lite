@@ -33,12 +33,13 @@ jobs:
         with:
           path: |
             dist/bootstrap
+            !dist/bootstrap/compiler.wasm
             dist/compiler-cache
             dist/tools
             dist/cache
-          key: lite-pages-${{ runner.os }}-${{ hashFiles('bootstrap/seed.ts', 'lib/**', 'tools/src/**', 'site/src/**') }}
+          key: lite-pages-v2-${{ runner.os }}-${{ hashFiles('bootstrap/seed.ts', 'bootstrap/compiler.wasm', 'bootstrap/compiler.c', 'site/wasm-runtime.ts', 'lib/**', 'tools/src/**', 'site/src/**') }}
           restore-keys: |
-            lite-pages-${{ runner.os }}-
+            lite-pages-v2-${{ runner.os }}-
       - name: Build and verify the public showcase site
         run: ./site/build.ts --verbose
       - name: Run site checks
