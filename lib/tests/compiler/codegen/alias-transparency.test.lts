@@ -1,0 +1,147 @@
+/* Plan 11 Step D0.5b regression suite: pure transparent `alias` normalization
+   across C11, Direct .wasm, and LiteVM:
+   1. Cross-module alias inherits target record's privacy (allows public-field literal, rejects private field read/init)
+   2. Alias inherits target's Drop / move-only semantics (automatic drop + double-move rejection)
+   3. Alias inherits target's `pub impl` vs private `impl` visibility (`dyn I`, `Type<I>` bounds)
+   4. Multi-hop alias chains and generic aliases (`IntBox := alias Box<Int>`, `PairOf := alias<T> Pair<T, T>`)
+   5. Self-referential / cyclic alias rejection */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-alias-trans-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+baseModPath := path.join(wsDir, "base.lt");
+baseModSrc := [
+"pub Showable := interface { show: fn(Self): Int; };",
+"pub Vault := record {",
+"    secret: Int = 77;",
+"    pub tag: String;",
+"};",
+"pub Vault.peek := fn(v: Self): Int { v.secret };",
+"pub impl Vault as Showable { show := fn(v: Self): Int { v.secret + v.tag.length() }; };",
+"pub Hidden := record { pub n: Int; };",
+"impl Hidden as Showable { show := fn(h: Self): Int { h.n * 10 }; };",
+"var drops := 0;",
+"pub Token := record { pub id: Int; };",
+"impl Token as Drop { drop := fn(t: mut Self): Unit { drops += t.id; }; };",
+"pub getDrops := fn(): Int { drops };",
+"pub Pair := record<A: Type, B: Type> { pub a: A; pub b: B; };",
+"pub Pair<A, B>.first := property: A { get := (p) { p.a }; };",
+""
+].join("\n");
+test.check("write base.lt", fs.writeText(baseModPath, baseModSrc).ok);
+
+reModPath := path.join(wsDir, "re.lt");
+reModSrc := [
+"base := import \"./base\";",
+"pub VaultAlias := alias base.Vault;",
+"pub VaultAlias2 := alias VaultAlias;",
+"pub HiddenAlias := alias base.Hidden;",
+"pub TokenAlias := alias base.Token;",
+"pub SamePair := alias<T: Type> base.Pair<T, T>;",
+"pub IntPair := alias SamePair<Int>;",
+""
+].join("\n");
+test.check("write re.lt", fs.writeText(reModPath, reModSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Positive: transparent alias across literals, methods, properties, dyn/bounds, Drop, and generics */
+checkAllBackends("alias-transparency-all", "ok_alias.lts", [
+"io := import \"core/io\";",
+"base := import \"./base\";",
+"re := import \"./re\";",
+"useShow := fn<T: Type<base.Showable>>(x: T): Int { x.show() };",
+"v: re.VaultAlias2 = re.VaultAlias2 { tag = \"hi\" };",
+"d: dyn base.Showable = v;",
+"{ _tok: re.TokenAlias = re.TokenAlias { id = 9 }; };",
+"ip: re.IntPair = re.IntPair { a = 4, b = 6 };",
+"sp: re.SamePair<Int> = re.SamePair<Int> { a = 10, b = 20 };",
+"io.outputLine(v.peek(), d.show(), useShow(v), base.getDrops(), ip.first + ip.b, sp.first + sp.b);",
+""
+].join("\n"), "77 79 79 9 10 30\n");
+
+/* 2. Negative: alias does NOT bypass target record's private field read or literal init */
+expectReject("alias-priv-read", "bad_alias_read.lts", [
+"re := import \"./re\";",
+"v := re.VaultAlias2 { tag = \"hi\" };",
+"x := v.secret;",
+""
+].join("\n"), "cannot read private field 'secret'");
+
+expectReject("alias-priv-init", "bad_alias_init.lts", [
+"re := import \"./re\";",
+"v := re.VaultAlias2 { secret = 1, tag = \"hi\" };",
+""
+].join("\n"), "cannot initialize private field 'secret'");
+
+/* 3. Negative: alias preserves target's move-only Drop semantics */
+expectReject("alias-double-move", "bad_alias_move.lts", [
+"re := import \"./re\";",
+"consume := fn(t: re.TokenAlias): Int { t.id };",
+"t := re.TokenAlias { id = 1 };",
+"a := consume(t);",
+"b := consume(t);",
+""
+].join("\n"), "cannot copy move-only value");
+
+/* 4. Negative: alias does NOT expose private impl on target */
+expectReject("alias-priv-impl-bound", "bad_alias_priv_impl.lts", [
+"base := import \"./base\";",
+"re := import \"./re\";",
+"useShow := fn<T: Type<base.Showable>>(x: T): Int { x.show() };",
+"h := re.HiddenAlias { n = 3 };",
+"x := useShow(h);",
+""
+].join("\n"), "does not satisfy constraint Showable");
+
+/* 5. Negative: cyclic alias rejection */
+expectReject("alias-cycle", "bad_alias_cycle.lts", [
+"A := alias B;",
+"B := alias A;",
+"x: A = 1;",
+""
+].join("\n"), "cyclic");
+
+test.done("alias-transparency");
