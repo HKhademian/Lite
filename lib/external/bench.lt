@@ -4,4 +4,4 @@
 { Int } := import "type/int";
 { String } := import "type/string";
 
-pub measureCompilerArtifact := fn(engine: String, artifactPath: String, sourceName: String, rootPath: String, metricsFile: String): Int #extern;
+pub measureCompilerArtifact := fn(engine: String, artifactPath: String, sourceName: String, rootPath: String, metricsFile: String): Int #extern("lite_host", "bench_measure_compiler_artifact");

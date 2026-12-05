@@ -15,7 +15,7 @@ BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);
 
 /** Generates `count` cryptographically strong random `0..255` byte values. */
-pub randomBytes := fn(count: Int): List<Int> #extern;
+pub randomBytes := fn(count: Int): List<Int> #extern("lite_host", "crypto_random_bytes");
 
 b64Alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 hexAlphabet := "0123456789abcdef";

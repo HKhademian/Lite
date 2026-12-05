@@ -3575,7 +3575,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         if f.isExtern and f.externMod == "lite_host" {
             hasLiteHost = true;
             en := f.externName;
-            if en.startsWith("fs_") or en.startsWith("proc_") or en == "sha256_file_ok" or en.startsWith("pool_") {
+            if en.startsWith("fs_") or en.startsWith("proc_") or en == "sha256_file_ok" or en == "io_reader_open_file" or en.startsWith("pool_") {
                 needPosix = true;
             }
             if en.startsWith("time_") {
@@ -4175,6 +4175,9 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             mut b.append("static int64_t LT_UNUSED io_reader_from_text(lt_str s) { for (int64_t i = 0; i < 32; i++) { if (!lt_io_rbufs[i].used) { size_t n = lt_str_byte_len(s); char *p = (char *)lt_alloc(n + 1u); if (!p) return 10 + i; if (n > 0u) lt_memcpy(p, lt_str_data(&s), n); p[n] = '\\0'; lt_io_rbufs[i].buf = p; lt_io_rbufs[i].len = n; lt_io_rbufs[i].pos = 0u; lt_io_rbufs[i].used = true; return 10 + i; } } return 10; }\n");
             mut b.append("static lt_str lt_io_last_line LT_UNUSED = { .raw = { 0u, 0u } };\n");
             mut b.append("static lt_str lt_io_last_err LT_UNUSED = { .raw = { 0u, 0u } };\n");
+            if needPosix {
+                mut b.append("static int64_t LT_UNUSED io_reader_open_file(lt_str path) { char *cp = lt_cstr_dup(path); if (!cp) { lt_io_last_err = LT_STR_SSO(\"oom\", 3); return -1; } FILE *fp = fopen(cp, \"rb\"); free(cp); if (!fp) { lt_io_last_err = lt_cstr_to_lt(strerror(errno)); return -1; } size_t cap = 4096u, len = 0u; char *buf = (char *)lt_alloc(cap); if (!buf) { fclose(fp); lt_io_last_err = LT_STR_SSO(\"oom\", 3); return -1; } for (;;) { if (len + 4096u > cap) { cap *= 2u; char *nb = (char *)lt_realloc(buf, cap); if (!nb) { lt_free(buf); fclose(fp); lt_io_last_err = LT_STR_SSO(\"oom\", 3); return -1; } buf = nb; } size_t nr = fread(buf + len, 1u, 4096u, fp); len += nr; if (nr < 4096u) break; } fclose(fp); buf[len] = '\\0'; for (int64_t i = 0; i < 32; i++) { if (!lt_io_rbufs[i].used) { lt_io_rbufs[i].buf = buf; lt_io_rbufs[i].len = len; lt_io_rbufs[i].pos = 0u; lt_io_rbufs[i].used = true; lt_io_last_err = LT_EMPTY_STR; return 10 + i; } } lt_free(buf); lt_io_last_err = LT_STR_SSO(\"too many open\", 13); return -1; }\n");
+            }
             mut b.append("static bool LT_UNUSED io_reader_ok(int64_t h) { if (h >= 10 && h < 42) return lt_io_rbufs[h - 10].used; return h == 0 ? !lt_stdin_err : false; }\n");
             mut b.append("static bool LT_UNUSED io_reader_at_eof(int64_t h) { if (h >= 10 && h < 42) return lt_io_rbufs[h - 10].pos >= lt_io_rbufs[h - 10].len; return h == 0 ? lt_stdin_eof : true; }\n");
             mut b.append("static lt_str LT_UNUSED io_reader_last_line(void) { return lt_io_last_line; }\n");

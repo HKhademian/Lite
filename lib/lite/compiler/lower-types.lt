@@ -11,6 +11,7 @@ lmir := import "./lmir";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
+{ UnsignedInt64 } := import "type/uint";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
@@ -353,6 +354,34 @@ pub parsePositiveInt := fn(s: String, fallback: Int): Int {
     if r.ok and r.value >= 0 { r.value } else { fallback }
 };
 
+/** Parses an unsigned decimal/hex integer literal (including values in `2^63..2^64-1`) into its 64-bit bit-pattern `Int`. */
+pub parseIntLitBits := fn(s: String): Int {
+    r := s.toInt();
+    if r.ok { return r.value; }
+    var acc: UnsignedInt64 = 0;
+    var i := 0;
+    var isHex := s.startsWith("0x") or s.startsWith("0X");
+    if isHex { i = 2; }
+    loop i < s.length() {
+        ch := s.at(i);
+        if ch == "_" { i += 1; continue; }
+        var d := -1;
+        if ch >= "0" and ch <= "9" {
+            d = ch.codePointAt(0) - 48;
+        } else if isHex and ch >= "a" and ch <= "f" {
+            d = 10 + (ch.codePointAt(0) - 97);
+        } else if isHex and ch >= "A" and ch <= "F" {
+            d = 10 + (ch.codePointAt(0) - 65);
+        } else {
+            break;
+        }
+        baseU: UnsignedInt64 = if isHex { 16 } else { 10 };
+        acc = acc.wrappingMul(baseU).wrappingAdd(cast<UnsignedInt64>(d));
+        i += 1;
+    }
+    cast<Int>(acc)
+};
+
 /** Looks up a bound module type parameter `nm` walking `virtualParentModPath`. Returns `-1` if not found. */
 pub lookupModParamTypeWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): Int {
     var cur := modPath;
@@ -454,7 +483,7 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, sess: ch
             mut flds: List<lmir.LmirField> = [];
             var byteOff := 0;
             maxAlign := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-            if n > 0 and n <= 64 {
+            if n > 0 and n <= 256 {
                 var fi := 0;
                 loop fi < n {
                     byteOff = alignUp(byteOff, maxAlign);
@@ -3049,7 +3078,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 mut fldsA: List<lmir.LmirField> = [];
                 var byteOffA := 0;
                 var maxAlignA := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-                if n > 0 and n <= 64 {
+                if n > 0 and n <= 256 {
                     var fiA := 0;
                     loop fiA < n {
                         byteOffA = alignUp(byteOffA, maxAlignA);
@@ -3142,7 +3171,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             mut flds: List<lmir.LmirField> = [];
             var byteOff := 0;
             var maxAlign := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-            if n > 0 and n <= 64 {
+            if n > 0 and n <= 256 {
                 var fi := 0;
                 loop fi < n {
                     byteOff = alignUp(byteOff, maxAlign);
