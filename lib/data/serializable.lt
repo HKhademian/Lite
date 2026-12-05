@@ -430,6 +430,13 @@ pub toJson := fn(value: Serializable): String {
     enc.finish()
 };
 
+/** Monomorphized zero-overhead JSON encoding for any concrete `T: Type<Serializable>`. */
+pub toJsonOf := fn<T: Type<Serializable>>(value: T): String {
+    mut enc := JsonEncoder.create();
+    value.encode<JsonEncoder>(mut enc);
+    enc.finish()
+};
+
 /** Decodes any `Deserializable` type `T` from compact JSON `source`. */
 pub fromJson := fn<T: Type<Deserializable>>(source: String): T ! Error {
     mut dec := JsonDecoder.create(source);

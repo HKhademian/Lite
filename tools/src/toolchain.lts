@@ -18,7 +18,7 @@ usageText := fn(): String {
     "Usage: lite toolchain <subcommand> [options]\n\n" +
     "Subcommands:\n" +
     "  list [--json]                             List installed toolchains and active default\n" +
-    "  install <name> [src-dir] [--copy|--link]  Install a toolchain into $LITE_HOME/toolchains/<name>\n" +
+    "  install <name> [src-dir] [--url URL] [--copy|--link]  Install a toolchain into $LITE_HOME/toolchains/<name>\n" +
     "  use <name>                                Set the default active toolchain\n" +
     "  remove <name>                             Remove an installed toolchain\n" +
     "  env [--shell]                             Print active LITE_* environment bindings\n" +
@@ -91,6 +91,7 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     var name := "";
     var srcDir := "";
+    var fromUrl := "";
     var copyMode := false;
     loop args.length() > 0 {
         a := mut args.popFront();
@@ -98,6 +99,13 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
             copyMode = true;
         } else if a == "--link" {
             copyMode = false;
+        } else if a == "--url" {
+            if args.length() == 0 { io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]"); io.exit(2); }
+            fromUrl = mut args.popFront();
+            copyMode = true;
+        } else if a.startsWith("--url=") {
+            fromUrl = a.slice(6, a.length());
+            copyMode = true;
         } else if a.startsWith("-") {
             io.errorLine("lite toolchain install: unknown option " + a);
             io.exit(2);
@@ -106,7 +114,7 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
         } else if srcDir == "" {
             srcDir = a;
         } else {
-            io.errorLine("Usage: lite toolchain install <name> [src-dir] [--copy|--link]");
+            io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]");
             io.exit(2);
         }
     }
@@ -115,8 +123,30 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
+    var fetchedTmp := "";
     var resolvedSrc := "";
-    if srcDir == "" {
+    if fromUrl =!= "" {
+        tmpR := fs.makeTempDir("lite-tc-fetch-");
+        if not tmpR.ok { io.errorLine("lite toolchain install: " + tmpR.error); io.exit(1); }
+        fetchedTmp = tmpR.path;
+        arcPath := path.join(fetchedTmp, "release.tar.gz");
+        emptyEnvF: List<String> = [];
+        dl := proc.run("curl", ["-fsSL", fromUrl, "-o", arcPath], fetchedTmp, emptyEnvF, true, "");
+        if dl.error =!= "" or dl.status =!= 0 {
+            _rmT := safeRemoveEntry(fetchedTmp);
+            io.errorLine("lite toolchain install: failed fetching " + fromUrl + ": " + dl.error + dl.stderr);
+            io.exit(1);
+        }
+        extDir := path.join(fetchedTmp, "extracted");
+        _mkE := fs.makeDir(extDir);
+        ex := proc.run("tar", ["-xzf", arcPath, "-C", extDir], fetchedTmp, emptyEnvF, true, "");
+        if ex.error =!= "" or ex.status =!= 0 {
+            _rmT := safeRemoveEntry(fetchedTmp);
+            io.errorLine("lite toolchain install: failed extracting archive: " + ex.error + ex.stderr);
+            io.exit(1);
+        }
+        resolvedSrc = extDir;
+    } else if srcDir == "" {
         cur := toolchain.discoverToolchain(proc.cwd(), "");
         if not cur.ok {
             io.errorLine("lite toolchain install: no source directory provided and no active toolchain found");
@@ -160,6 +190,9 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
         }
     }
 
+    if fetchedTmp =!= "" {
+        _rmTmp := safeRemoveEntry(fetchedTmp);
+    }
     if toolchain.readDefaultToolchainName() == "" {
         _w := toolchain.writeDefaultToolchainName(name);
     }

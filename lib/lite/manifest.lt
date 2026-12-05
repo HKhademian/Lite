@@ -1,7 +1,11 @@
 /* Zero-compiler-dependency Lite Workspace & Project manifest schema, ergonomic builders, and DataDoc encoders.
    Import `"lite/manifest"` in `lite.lt` manifests for fast, sandboxed LiteVM evaluation. */
 
+json := import "data/json";
 ser := import "data/serializable";
+{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder } := import "data/serializable";
+{ Error } := import "type/error";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -346,4 +350,175 @@ pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String {
     var mut doc := ser.newDataDoc();
     doc.rootId = encodeWorkspaceToDoc(mut doc, cfg);
     ser.formatJsonDoc(doc)
+};
+
+/** Encodes a `ProjectConfig` into JSON via `ser.JsonEncoder`. */
+pub ProjectConfig.encodeJson := fn(self: Self): String {
+    mut out := JsonEncoder.create();
+    mut out.beginObject();
+    mut out.writeFieldName("name"); mut out.writeString(self.name);
+    mut out.writeFieldName("version"); mut out.writeString(self.version);
+    mut out.writeFieldName("kind"); mut out.writeString(self.kind.name.toLowerAscii());
+    mut out.writeFieldName("entry"); mut out.writeString(self.entry);
+    mut out.writeFieldName("srcDir"); mut out.writeString(self.srcDir);
+    mut out.writeFieldName("toolchain"); mut out.writeString(self.toolchain);
+    mut out.writeFieldName("target");
+    mut out.beginObject();
+    mut out.writeFieldName("platform"); mut out.writeString(self.target.platform);
+    mut out.writeFieldName("optLevel"); mut out.writeString(self.target.optLevel);
+    mut out.writeFieldName("outDir"); mut out.writeString(self.target.outDir);
+    mut out.writeFieldName("runtime"); mut out.writeString(if self.target.runtime =!= "" { self.target.runtime } else { "hosted" });
+    mut out.endObject();
+    mut out.endObject();
+    out.finish()
+};
+
+/** Decodes a `ProjectConfig` from JSON text. */
+pub ProjectConfig.decodeJson := fn(source: String): Self ! Error {
+    nmR := json.readFieldString(source, 0, "name");
+    if not nmR.found or not nmR.ok {
+        return .err(Error.new("DecodeError", "missing project name"));
+    }
+    var mut cfg := defaultProjectConfig();
+    cfg.name = nmR.value;
+    verR := json.readFieldString(source, 0, "version");
+    if verR.found and verR.ok { cfg.version = verR.value; }
+    kindR := json.readFieldString(source, 0, "kind");
+    if kindR.found and kindR.ok {
+        k := kindR.value.toLowerAscii();
+        if k == "library" { cfg.kind = ProjectKind.Library; }
+        else if k == "tool" { cfg.kind = ProjectKind.Tool; }
+        else { cfg.kind = ProjectKind.App; }
+    }
+    entR := json.readFieldString(source, 0, "entry");
+    if entR.found and entR.ok { cfg.entry = entR.value; }
+    srcR := json.readFieldString(source, 0, "srcDir");
+    if srcR.found and srcR.ok { cfg.srcDir = srcR.value; }
+    tcR := json.readFieldString(source, 0, "toolchain");
+    if tcR.found and tcR.ok { cfg.toolchain = tcR.value; }
+    tF := json.findField(source, 0, "target");
+    if tF.found {
+        var t := cfg.target;
+        plR := json.readFieldString(source, tF.valuePos, "platform");
+        if plR.found and plR.ok { t.platform = plR.value; }
+        opR := json.readFieldString(source, tF.valuePos, "optLevel");
+        if opR.found and opR.ok { t.optLevel = opR.value; }
+        odR := json.readFieldString(source, tF.valuePos, "outDir");
+        if odR.found and odR.ok { t.outDir = odR.value; }
+        rtR := json.readFieldString(source, tF.valuePos, "runtime");
+        if rtR.found and rtR.ok { t.runtime = rtR.value; }
+        cfg.target = t;
+    }
+    cfg
+};
+
+/** Encodes a `WorkspaceConfig` into JSON via `ser.JsonEncoder`. */
+pub WorkspaceConfig.encodeJson := fn(self: Self): String {
+    mut out := JsonEncoder.create();
+    mut out.beginObject();
+    mut out.writeFieldName("name"); mut out.writeString(self.name);
+    mut out.writeFieldName("toolchain"); mut out.writeString(self.toolchain);
+    mut out.writeFieldName("members");
+    mut out.beginArray();
+    loop self.members as m { mut out.writeString(m); }
+    mut out.endArray();
+    mut out.endObject();
+    out.finish()
+};
+
+/** Decodes a `WorkspaceConfig` from JSON text. */
+pub WorkspaceConfig.decodeJson := fn(source: String): Self ! Error {
+    nmR := json.readFieldString(source, 0, "name");
+    if not nmR.found or not nmR.ok {
+        return .err(Error.new("DecodeError", "missing workspace name"));
+    }
+    var mut cfg := defaultWorkspaceConfig();
+    cfg.name = nmR.value;
+    tcR := json.readFieldString(source, 0, "toolchain");
+    if tcR.found and tcR.ok { cfg.toolchain = tcR.value; }
+    mF := json.findField(source, 0, "members");
+    if mF.found {
+        mut mems: List<String> = [];
+        loop json.arrayOffsets(source, mF.valuePos) as off {
+            sr := json.readStringAt(source, off);
+            if sr.ok { mut mems.pushBack(sr.value); }
+        }
+        cfg.members = mems;
+    }
+    cfg
+};
+
+pub impl ProjectConfig as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.beginObject();
+        mut out.writeFieldName("name"); mut out.writeString(self.name);
+        mut out.writeFieldName("version"); mut out.writeString(self.version);
+        mut out.writeFieldName("kind"); mut out.writeString(self.kind.name.toLowerAscii());
+        mut out.writeFieldName("entry"); mut out.writeString(self.entry);
+        mut out.writeFieldName("srcDir"); mut out.writeString(self.srcDir);
+        mut out.writeFieldName("toolchain"); mut out.writeString(self.toolchain);
+        mut out.writeFieldName("target");
+        mut out.beginObject();
+        mut out.writeFieldName("platform"); mut out.writeString(self.target.platform);
+        mut out.writeFieldName("optLevel"); mut out.writeString(self.target.optLevel);
+        mut out.writeFieldName("outDir"); mut out.writeString(self.target.outDir);
+        mut out.writeFieldName("runtime"); mut out.writeString(if self.target.runtime =!= "" { self.target.runtime } else { "hosted" });
+        mut out.endObject();
+        mut out.endObject();
+    };
+};
+
+pub impl ProjectConfig as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        nm := mut inp.readFieldString("name")!;
+        var mut cfg := defaultProjectConfig();
+        cfg.name = nm;
+        if inp.hasField("version") { cfg.version = mut inp.readFieldString("version")!; }
+        if inp.hasField("kind") {
+            k := (mut inp.readFieldString("kind")!).toLowerAscii();
+            if k == "library" { cfg.kind = ProjectKind.Library; }
+            else if k == "tool" { cfg.kind = ProjectKind.Tool; }
+            else { cfg.kind = ProjectKind.App; }
+        }
+        if inp.hasField("entry") { cfg.entry = mut inp.readFieldString("entry")!; }
+        if inp.hasField("srcDir") { cfg.srcDir = mut inp.readFieldString("srcDir")!; }
+        if inp.hasField("toolchain") { cfg.toolchain = mut inp.readFieldString("toolchain")!; }
+        if inp.hasField("target") {
+            entered := mut inp.enterObjectField("target")!;
+            if entered {
+                var t := cfg.target;
+                if inp.hasField("platform") { t.platform = mut inp.readFieldString("platform")!; }
+                if inp.hasField("optLevel") { t.optLevel = mut inp.readFieldString("optLevel")!; }
+                if inp.hasField("outDir") { t.outDir = mut inp.readFieldString("outDir")!; }
+                if inp.hasField("runtime") { t.runtime = mut inp.readFieldString("runtime")!; }
+                cfg.target = t;
+                mut inp.leaveScope();
+            }
+        }
+        cfg
+    };
+};
+
+pub impl WorkspaceConfig as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.beginObject();
+        mut out.writeFieldName("name"); mut out.writeString(self.name);
+        mut out.writeFieldName("toolchain"); mut out.writeString(self.toolchain);
+        mut out.writeFieldName("members");
+        mut out.beginArray();
+        loop self.members as m { mut out.writeString(m); }
+        mut out.endArray();
+        mut out.endObject();
+    };
+};
+
+pub impl WorkspaceConfig as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        nm := mut inp.readFieldString("name")!;
+        var mut cfg := defaultWorkspaceConfig();
+        cfg.name = nm;
+        if inp.hasField("toolchain") { cfg.toolchain = mut inp.readFieldString("toolchain")!; }
+        if inp.hasField("members") { cfg.members = mut inp.readFieldStringList("members")!; }
+        cfg
+    };
 };

@@ -16,7 +16,7 @@ usageText := fn(): String {
     "Usage: lite self <status|update> [options]\n\n" +
     "Subcommands:\n" +
     "  status [--json]                           Show active Lite toolchain and store status\n" +
-    "  update [--channel NAME] [--from DIR]      Update or refresh an installed toolchain in $LITE_HOME"
+    "  update [--channel NAME] [--from DIR | --url URL]  Update or refresh an installed toolchain in $LITE_HOME"
 };
 
 cmdStatus := fn(args: List<String>): Unit {
@@ -65,6 +65,7 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     var channel := "";
     var fromDir := "";
+    var fromUrl := "";
     loop args.length() > 0 {
         a := mut args.popFront();
         if a == "--channel" {
@@ -77,10 +78,36 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
             fromDir = mut args.popFront();
         } else if a.startsWith("--from=") {
             fromDir = a.slice(7, a.length());
+        } else if a == "--url" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            fromUrl = mut args.popFront();
+        } else if a.startsWith("--url=") {
+            fromUrl = a.slice(6, a.length());
         } else {
             io.errorLine("lite self update: unknown option " + a);
             io.exit(2);
         }
+    }
+
+    if fromUrl =!= "" {
+        targetChannelU := if channel =!= "" {
+            channel
+        } else if toolchain.readDefaultToolchainName() =!= "" {
+            toolchain.readDefaultToolchainName()
+        } else {
+            "stable"
+        };
+        tcU := toolchain.discoverToolchain(proc.cwd(), "");
+        liteBin := if tcU.ok and tcU.binDir =!= "" { path.join(tcU.binDir, "lite") } else { "lite" };
+        emptyEnvU: List<String> = [];
+        instR := proc.run(liteBin, ["toolchain", "install", targetChannelU, "--url", fromUrl], proc.cwd(), emptyEnvU, true, "");
+        if instR.error =!= "" or instR.status =!= 0 {
+            io.errorLine("lite self update: " + instR.error + instR.stderr);
+            io.exit(1);
+        }
+        _wrU := toolchain.writeDefaultToolchainName(targetChannelU);
+        io.outputLine("Updated toolchain '" + targetChannelU + "' from " + fromUrl);
+        return;
     }
 
     tc := toolchain.discoverToolchain(proc.cwd(), "");

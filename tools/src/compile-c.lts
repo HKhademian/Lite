@@ -2,6 +2,8 @@
 
 io := import "core/io";
 fs := import "core/file";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
 project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
 { Unit } := import "type/unit";
@@ -87,7 +89,9 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    root := project.findRepoRoot();
+    /* Resolve toolchain without repo-walking fallback (matches pure `lite-compile-wasm` / `lite-compile-lvm`). */
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    root := if tc.ok { tc.homeDir } else { "" };
     sel := compilerBuild.selectCompilerPath(root, "c");
     if not sel.ok {
         io.errorLine("lite-compile-c: " + sel.error);
@@ -95,9 +99,14 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     mut finalArgs: List<String> = ["--emit=c"];
-    if not hasRoot and root =!= "" {
-        mut finalArgs.pushBack("--root");
-        mut finalArgs.pushBack(root);
+    if not hasRoot {
+        if tc.ok and tc.stdlibDir =!= "" {
+            mut finalArgs.pushBack("--stdlib");
+            mut finalArgs.pushBack(tc.stdlibDir);
+        } else if root =!= "" {
+            mut finalArgs.pushBack("--root");
+            mut finalArgs.pushBack(root);
+        }
     }
     loop forwardArgs as f {
         mut finalArgs.pushBack(f);
