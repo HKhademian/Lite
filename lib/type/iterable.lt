@@ -12,6 +12,8 @@
 { Range } := import "./indexable";
 { Array } := import "./array";
 { List } := import "./list";
+{ Slice } := import "./slice";
+pub { SliceIter } := import "./slice";
 { Map } := import "./map";
 pub { MapEntry, MapIter } := import "./map";
 { Set, SetIter } := import "./set";
@@ -77,11 +79,23 @@ pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
     };
 };
 
+/* --- Slice<T> iterator --- */
+
+pub impl<T: Type> SliceIter<T> as Iterator<T> {
+    next := fn(self: mut Self): Option<T> { mut self.next() };
+};
+
+pub impl<T: Type> Slice<T> as Iterable<T, SliceIter<T>> {
+    iter := fn(self: Self): SliceIter<T> {
+        self.iter()
+    };
+};
+
 /* --- Array<T, N> iterator --- */
 
 pub impl<T: Type, N: Int> [T; N] as Iterable<T, ListIter<T>> {
     iter := fn(self: Self): ListIter<T> {
-        ListIter<T> { items = self.toList(), index = 0 }
+        ListIter<T>.create(self.toList())
     };
 };
 

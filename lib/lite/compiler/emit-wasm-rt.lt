@@ -936,7 +936,7 @@ pub encodeRtByteToCp := fn(): List<Int> {
 /** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.1. */
 pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "str_eq" or fldNm == "str_cmp" or fldNm == "str_concat" or fldNm == "str_hash" or
-    fldNm == "str_utf8_len" or fldNm == "str_scalar_len" or fldNm == "str_at" or
+    fldNm == "str_utf8_len" or fldNm == "str_bytes_ptr" or fldNm == "str_scalar_len" or fldNm == "str_at" or
     fldNm == "str_code_point_at" or fldNm == "str_slice" or
     fldNm == "str_starts_with" or fldNm == "str_ends_with" or fldNm == "str_starts_with_at" or
     fldNm == "str_contains" or fldNm == "str_index_of" or fldNm == "str_earliest_index" or
@@ -946,7 +946,7 @@ pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "str_is_ws" or fldNm == "str_is_digit" or fldNm == "str_digit_val" or
     fldNm == "str_is_ascii_letter" or fldNm == "str_is_name_start" or fldNm == "str_is_name_cont" or
     fldNm == "str_pad_left" or fldNm == "str_pad_left_with" or fldNm == "str_pad_right" or
-    fldNm == "str_repeat" or fldNm == "str_replace" or
+    fldNm == "str_repeat" or
     fldNm == "str_from_cp_ok" or fldNm == "str_from_cp_text" or
     fldNm == "str_to_int_ok" or fldNm == "str_to_int_val" or
     fldNm == "int_to_text" or fldNm == "bool_to_text" or fldNm == "int_pow" or
@@ -1082,6 +1082,19 @@ encodeStrUtf8Len := fn(): List<Int> {
     wLGet(mut b, 0); wI64(mut b, 32); wOp(mut b, WasmOpcode.I64ShrU);
     wOp(mut b, WasmOpcode.Else);
     wLGet(mut b, 1); wI64(mut b, 56); wOp(mut b, WasmOpcode.I64ShrU); wI64(mut b, 15); wOp(mut b, WasmOpcode.I64And);
+    wOp(mut b, WasmOpcode.End);
+    finishBody(0, 0, b)
+};
+
+/** `str_bytes_ptr(p: i32) -> i32`: returns pointer to UTF-8 bytes of a 16-byte SSO/external String at `p`. */
+encodeStrBytesPtr := fn(): List<Int> {
+    mut b: List<Int> = [];
+    /* Param 0: p (i32) -> i32. If i64.load(p+8) < 0 (external), return i32.load(p+0); else return p. */
+    wLGet(mut b, 0); wLoad64(mut b, 8); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
+    wIf(mut b, WasmValType.I32);
+    wLGet(mut b, 0); wLoad32(mut b, 0);
+    wOp(mut b, WasmOpcode.Else);
+    wLGet(mut b, 0);
     wOp(mut b, WasmOpcode.End);
     finishBody(0, 0, b)
 };
@@ -1985,6 +1998,7 @@ pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_cmp" { return encodeStrCmp(ids); }
     if fldNm == "str_concat" { return encodeStrConcat(ids); }
     if fldNm == "str_utf8_len" { return encodeStrUtf8Len(); }
+    if fldNm == "str_bytes_ptr" { return encodeStrBytesPtr(); }
     if fldNm == "str_scalar_len" { return encodeStrScalarLen(ids); }
     if fldNm == "str_at" { return encodeStrAt(ids); }
     if fldNm == "str_code_point_at" { return encodeStrCodePointAt(ids); }
@@ -2012,7 +2026,6 @@ pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_pad_right" { return encodeStrPadSpace(ids, true); }
     if fldNm == "str_pad_left_with" { return encodeStrPadLeftWith(ids); }
     if fldNm == "str_repeat" { return encodeStrRepeat(ids); }
-    if fldNm == "str_replace" { return encodeStrReplace(ids); }
     if fldNm == "str_from_cp_ok" { return encodeStrFromCpOk(); }
     if fldNm == "str_from_cp_text" { return encodeStrFromCpText(); }
     if fldNm == "str_to_int_ok" { return encodeStrToIntOk(ids); }

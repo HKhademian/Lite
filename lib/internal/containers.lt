@@ -1,8 +1,10 @@
-/* Compiler-trusted core container `#intrinsic` types (`RawString`, `RawArray`, `RawSlice`, `RawList`,
-   `RawMap`, `RawSet`, `RawRc`, `RawSoA`) and their irreducible runtime operations.
+/* Compiler-trusted core container `#intrinsic` types (`RawString`, `RawArray`, `RawSoA`)
+   and their irreducible runtime operations.
    Strictly acyclic: imports ONLY `./primitives` (zero imports from `lib/type/`).
-   Restricted to `lib/internal/`; public `lib/type/{string,array,slice,list,map,set,rc,soa}.lt` wrap
-   these via `distinct` and `#inline(always)` pure-Lite methods & interface `impl`s. */
+   Restricted to `lib/internal/`; public `lib/type/{string,array,soa}.lt` wrap
+   these via `distinct` and `#inline(always)` pure-Lite methods & interface `impl`s.
+   (`List<T>`, `Slice<T>`, `Map<K, V>`, `Set<T>`, and `Rc<T>` are 100% pure-Lite `record`s
+   with zero entries here.) */
 
 prim := import "./primitives";
 
@@ -17,9 +19,6 @@ pub RawString := distinct #intrinsic;
 pub strLength := fn(text: RawString): RawInt #intrinsic;
 pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic;
 pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic;
-pub strToCodePoints := fn(text: RawString): RawList<RawInt> #intrinsic;
-pub strFromCodePoints := fn(points: RawList<RawInt>): (ok: RawBool, text: RawString, error: RawString) #intrinsic;
-pub strBytes := fn(text: RawString): RawSlice<RawByte> #intrinsic;
 pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic;
 pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic;
 
@@ -29,30 +28,6 @@ pub RawArray := distinct<T: Type, N: RawInt> #intrinsic;
 pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic;
 pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic;
 pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic;
-
-/* --- RawSlice<T> --- */
-
-pub RawSlice := distinct<T: Type> #intrinsic;
-pub sliceLength := fn<T: Type>(values: RawSlice<T>): RawInt #intrinsic;
-pub sliceUncheckedGet := fn<T: Type>(values: RawSlice<T>, index: RawInt): T #intrinsic;
-pub sliceUncheckedSet := fn<T: Type>(values: mut RawSlice<T>, index: RawInt, value: T): RawUnit #intrinsic;
-pub sliceSplitAt := fn<T: Type>(values: RawSlice<T>, mid: RawInt): (left: RawSlice<T>, right: RawSlice<T>) #intrinsic;
-pub sliceToList := fn<T: Type>(values: RawSlice<T>): RawList<T> #intrinsic;
-
-/* --- RawList<T> --- */
-
-pub RawList := distinct<T: Type> #intrinsic;
-pub listPushBack := fn<T: Type>(values: mut RawList<T>, value: T): RawUnit #intrinsic;
-pub listPopBack := fn<T: Type>(values: mut RawList<T>): T #intrinsic;
-pub listPushFront := fn<T: Type>(values: mut RawList<T>, value: T): RawUnit #intrinsic;
-pub listPopFront := fn<T: Type>(values: mut RawList<T>): T #intrinsic;
-pub listLength := fn<T: Type>(values: RawList<T>): RawInt #intrinsic;
-pub listSetAt := fn<T: Type>(values: mut RawList<T>, index: RawInt, value: T): RawUnit #intrinsic;
-pub listSlice := fn<T: Type>(values: RawList<T>, start: RawInt, end: RawInt): RawList<T> #intrinsic;
-pub listReverse := fn<T: Type>(values: RawList<T>): RawList<T> #intrinsic;
-pub listClear := fn<T: Type>(values: mut RawList<T>): RawUnit #intrinsic;
-pub listUncheckedGet := fn<T: Type>(values: RawList<T>, index: RawInt): T #intrinsic;
-pub listUncheckedSet := fn<T: Type>(values: mut RawList<T>, index: RawInt, value: T): RawUnit #intrinsic;
 
 /* --- RawSoA<R> --- */
 

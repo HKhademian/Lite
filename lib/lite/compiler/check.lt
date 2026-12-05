@@ -1026,6 +1026,10 @@ declKindTagOf := fn(k: ast.DeclKind): Int {
 resolveDestrEntryType := fn(sess: CheckSession, initTy: Int, spec: String, origNm: String, idx: Int): Int {
     if initTy < 0 or initTy >= sess.types.length() { return TY_UNKNOWN; }
     td := sess.types[initTy];
+    lsD := isStdListRecordTy(sess, initTy);
+    slD := isStdSliceRecordTy(sess, initTy);
+    if lsD.ok { return lsD.elemTy; }
+    if slD.ok { return slD.elemTy; }
     if spec == "[" or td.kind == .Array or td.kind == .List or td.kind == .Slice {
         return td.elemTy;
     }
@@ -1768,6 +1772,28 @@ typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String
     typeImplementsInterfaceInMod(sess, sess.currentCheckModPath, aTd, ifaceName)
 };
 
+isStdListRecordTy := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int) {
+    if tyId < 0 or tyId >= sess.types.length() { return (ok = false, elemTy = TY_UNKNOWN); }
+    td := sess.types[tyId];
+    if td.kind == .List { return (ok = true, elemTy = td.elemTy); }
+    if td.kind == .Record and td.name == "List" and td.modulePath.endsWith("type/list.lt") {
+        el := if td.childCount >= 1 { sess.tyChildren[td.childStart] } else { TY_UNKNOWN };
+        return (ok = true, elemTy = el);
+    }
+    (ok = false, elemTy = TY_UNKNOWN)
+};
+
+isStdSliceRecordTy := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int) {
+    if tyId < 0 or tyId >= sess.types.length() { return (ok = false, elemTy = TY_UNKNOWN); }
+    td := sess.types[tyId];
+    if td.kind == .Slice { return (ok = true, elemTy = td.elemTy); }
+    if td.kind == .Record and td.name == "Slice" and td.modulePath.endsWith("type/slice.lt") {
+        el := if td.childCount >= 1 { sess.tyChildren[td.childStart] } else { TY_UNKNOWN };
+        return (ok = true, elemTy = el);
+    }
+    (ok = false, elemTy = TY_UNKNOWN)
+};
+
 typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if expected == actual { return true; }
     if expected == TY_UNKNOWN or actual == TY_UNKNOWN { return true; }
@@ -1814,8 +1840,11 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .List and aTd.kind == .List {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
     }
-    if eTd.kind == .Slice and (aTd.kind == .Slice or aTd.kind == .List) {
-        return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
+    eSlRec := isStdSliceRecordTy(sess, expected);
+    aSlRec := isStdSliceRecordTy(sess, actual);
+    aLsRec := isStdListRecordTy(sess, actual);
+    if eSlRec.ok and (aSlRec.ok or aLsRec.ok) {
+        return typesCompatible(sess, eSlRec.elemTy, if aSlRec.ok { aSlRec.elemTy } else { aLsRec.elemTy });
     }
     if eTd.kind == .Map and aTd.kind == .Map {
         return typesCompatible(sess, eTd.keyTy, aTd.keyTy) and typesCompatible(sess, eTd.elemTy, aTd.elemTy);
@@ -1823,11 +1852,11 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Set and aTd.kind == .Set {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
     }
-    if eTd.kind == .Array and (aTd.kind == .Array or aTd.kind == .List) {
+    if eTd.kind == .Array and (aTd.kind == .Array or aLsRec.ok) {
         if aTd.kind == .Array and eTd.declId >= 0 and aTd.declId >= 0 and eTd.declId =!= aTd.declId {
             return false;
         }
-        return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
+        return typesCompatible(sess, eTd.elemTy, if aTd.kind == .Array { aTd.elemTy } else { aLsRec.elemTy });
     }
     if eTd.kind == .Fn and aTd.kind == .Fn and eTd.childCount == aTd.childCount {
         if not typesCompatible(sess, eTd.retTy, aTd.retTy) { return false; }
@@ -2186,13 +2215,8 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
     }
     if modPath.endsWith("/internal/containers.lt") or modPath == "lib/internal/containers.lt" {
         return declName == "RawString" or declName == "strLength" or declName == "strAt" or declName == "strSlice"
-        or declName == "strToCodePoints" or declName == "strFromCodePoints" or declName == "strBytes" or declName == "strConcat" or declName == "strEq"
+        or declName == "strConcat" or declName == "strEq"
         or declName == "RawArray" or declName == "arrayLength" or declName == "arrayUncheckedGet" or declName == "arrayUncheckedSet"
-        or declName == "RawSlice" or declName == "sliceLength" or declName == "sliceUncheckedGet" or declName == "sliceUncheckedSet"
-        or declName == "sliceSplitAt" or declName == "sliceToList"
-        or declName == "RawList" or declName == "listPushBack" or declName == "listPopBack" or declName == "listPushFront" or declName == "listPopFront"
-        or declName == "listLength" or declName == "listSetAt" or declName == "listSlice" or declName == "listReverse" or declName == "listClear"
-        or declName == "listUncheckedGet" or declName == "listUncheckedSet"
         or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
         or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
         or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
@@ -4696,11 +4720,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         }
         .Slice {
             elem := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
-            return pushTy(mut sess, TyDesc {
-                kind = .Slice, name = "Slice", modulePath = "", declId = -1,
-                elemTy = elem, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-            });
+            return instantiateStdSliceTy(mut sess, modPath, elem, tokLoc(m, tn.tokenId));
         }
         .Array {
             elem := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
@@ -4979,12 +4999,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 }
                 a0 := if tn.childCount >= 1 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
                 a1 := if tn.childCount >= 2 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
-                if baseName == "List" or baseName == "RawList" {
-                    return pushTy(mut sess, TyDesc { kind = .List, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
-                if baseName == "Slice" or baseName == "RawSlice" {
-                    return pushTy(mut sess, TyDesc { kind = .Slice, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-                }
                 if baseName == "Array" or baseName == "RawArray" {
                     return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
@@ -5502,10 +5516,42 @@ appendOwnerTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode, tParams: mut List
 };
 
 /** Returns true when `tyId` is or contains a borrowed `Slice<T>` (including `Distinct` wrappers, tuples, options, or fallibles). */
+instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
+    listSym := lookupLocalModuleSymbol(mut sess, modPath, "List");
+    if listSym.found and listSym.kind == .Decl {
+        return instantiateDeclWithTypeArgs(mut sess, listSym.targetMod, listSym.targetDeclId, [elemTy], modPath, loc);
+    }
+    loop sess.modulePaths as mp {
+        if mp.endsWith("type/list.lt") {
+            lm := getModule(sess, mp);
+            if lm.pubIndex.has("List") {
+                return instantiateDeclWithTypeArgs(mut sess, mp, lm.pubIndex["List"], [elemTy], modPath, loc);
+            }
+        }
+    }
+    pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+};
+
+instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
+    sliceSym := lookupLocalModuleSymbol(mut sess, modPath, "Slice");
+    if sliceSym.found and sliceSym.kind == .Decl {
+        return instantiateDeclWithTypeArgs(mut sess, sliceSym.targetMod, sliceSym.targetDeclId, [elemTy], modPath, loc);
+    }
+    loop sess.modulePaths as mp {
+        if mp.endsWith("type/slice.lt") {
+            sm := getModule(sess, mp);
+            if sm.pubIndex.has("Slice") {
+                return instantiateDeclWithTypeArgs(mut sess, mp, sm.pubIndex["Slice"], [elemTy], modPath, loc);
+            }
+        }
+    }
+    pushTy(mut sess, TyDesc { kind = .Slice, name = "Slice", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+};
+
 containsBorrowedSliceType := fn(sess: CheckSession, tyId: Int, depth: Int): Bool {
     if tyId < 0 or tyId >= sess.types.length() or depth > 16 { return false; }
     td := sess.types[tyId];
-    if td.kind == .Slice { return true; }
+    if isStdSliceRecordTy(sess, tyId).ok { return true; }
     if td.kind == .Distinct or td.kind == .Option or td.kind == .Fallible {
         return containsBorrowedSliceType(sess, td.elemTy, depth + 1);
     }
@@ -6026,10 +6072,6 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             resultTy = TY_FLOAT;
         } else if isStdDistinct and (d.name == "String" or d.name == "RawString") {
             resultTy = TY_STRING;
-        } else if isStdDistinct and (d.name == "List" or d.name == "RawList") {
-            resultTy = pushTy(mut sess, TyDesc { kind = .List, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if isStdDistinct and (d.name == "Slice" or d.name == "RawSlice") {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and d.name == "Option" {
             resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if isStdDistinct and (d.name == "Array" or d.name == "RawArray") {
@@ -7003,7 +7045,7 @@ isRootWritable := fn(sess: mut CheckSession, modPath: String, locals: List<Local
     locRes := lookupLocal(locals, nm);
     if locRes.found {
         bTy := locRes.binding.typeId;
-        if bTy >= 0 and bTy < sess.types.length() and sess.types[bTy].kind == .Slice { return true; }
+        if isStdSliceRecordTy(sess, bTy).ok { return true; }
         return locRes.binding.isMut or locRes.binding.isVar;
     }
     sym := lookupLocalModuleSymbol(mut sess, modPath, nm);
@@ -7011,7 +7053,7 @@ isRootWritable := fn(sess: mut CheckSession, modPath: String, locals: List<Local
         dk := sym.targetMod + "#" + sym.targetDeclId.toText();
         if sess.declIsMutKeys.has(dk) or sess.declIsVarKeys.has(dk) { return true; }
         dTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
-        if dTy >= 0 and dTy < sess.types.length() and sess.types[dTy].kind == .Slice { return true; }
+        if isStdSliceRecordTy(sess, dTy).ok { return true; }
         return false;
     }
     true
@@ -7422,6 +7464,9 @@ wantKind: String,
             }
         }
         ii += 1;
+    }
+    if not hasAny and rTd.kind == .Distinct and rTd.elemTy >= 0 and rTd.elemTy =!= recvTy {
+        return resolveIndexImpl(mut sess, curModPath, rTd.elemTy, keyTy, wantKind);
     }
     (found = false, hasAny = hasAny, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1)
 };
@@ -7881,7 +7926,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if d.name =!= "" {
                 fnBodyId := if d.initExprId >= 0 and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) { d.initExprId } else { -1 };
                 initIsMutBorrow := d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.Unary and (m.exprs[d.initExprId].op == "mut" or m.exprs[d.initExprId].op == "var");
-                isSliceVal := valTy >= 0 and valTy < sess.types.length() and sess.types[valTy].kind == .Slice;
+                isSliceVal := isStdSliceRecordTy(sess, valTy).ok;
                 bound := LocalBinding {
                     name = d.name, typeId = valTy, isMut = d.isMut, isVar = d.isVar or d.isUninit,
                     isUninit = d.isUninit, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = fnBodyId,
@@ -7961,7 +8006,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     return TY_ERROR;
                 }
                 bTyId := locRes.binding.typeId;
-                bIsSlice := bTyId >= 0 and bTyId < sess.types.length() and sess.types[bTyId].kind == .Slice;
+                bIsSlice := isStdSliceRecordTy(sess, bTyId).ok;
                 if sess.coroActive and locRes.binding.declFnDepth == sess.curFnDepth and sess.coroSuspendEpoch > locRes.binding.createdEpoch and (locRes.binding.isBorrowView or bIsSlice) {
                     setError(mut sess, modPath, loc.line, loc.column, "non-escaping borrow/slice " + e.text + " cannot remain live across a suspension point");
                     return TY_ERROR;
@@ -9629,7 +9674,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     var loopCoroRet := TY_UNKNOWN;
                     if seqTy >= 0 and seqTy < sess.types.length() {
                         sTd := sess.types[seqTy];
-                        if sTd.kind == .List or sTd.kind == .Slice or sTd.kind == .Array or sTd.kind == .Set { itemTy = sTd.elemTy; }
+                        lsSeq := isStdListRecordTy(sess, seqTy);
+                        slSeq := isStdSliceRecordTy(sess, seqTy);
+                        if lsSeq.ok { itemTy = lsSeq.elemTy; }
+                        else if slSeq.ok { itemTy = slSeq.elemTy; }
+                        else if sTd.kind == .List or sTd.kind == .Slice or sTd.kind == .Array or sTd.kind == .Set { itemTy = sTd.elemTy; }
                         else if sTd.kind == .Map { itemTy = sTd.keyTy; }
                         else {
                             rc := resolveResumableContract(mut sess, seqTy, "loop");
@@ -9680,7 +9729,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 } else {
                     cTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
-                    cOk := cTy == TY_BOOL or cTy == TY_UNKNOWN or cTy == TY_ANY or (cTy >= 0 and cTy < sess.types.length() and (sess.types[cTy].kind == .List or sess.types[cTy].kind == .Slice or sess.types[cTy].kind == .Array or sess.types[cTy].kind == .Set or sess.types[cTy].kind == .Map or sess.types[cTy].kind == .Option));
+                    cOk := cTy == TY_BOOL or cTy == TY_UNKNOWN or cTy == TY_ANY or isStdListRecordTy(sess, cTy).ok or isStdSliceRecordTy(sess, cTy).ok or (cTy >= 0 and cTy < sess.types.length() and (sess.types[cTy].kind == .List or sess.types[cTy].kind == .Slice or sess.types[cTy].kind == .Array or sess.types[cTy].kind == .Set or sess.types[cTy].kind == .Map or sess.types[cTy].kind == .Option or resolveIterableOrIteratorElemTy(mut sess, cTy) =!= TY_UNKNOWN));
                     if not cOk {
                         setError(mut sess, modPath, loc.line, loc.column, "loop condition must be Bool, got " + formatType(sess, cTy));
                         return TY_ERROR;
@@ -9780,8 +9829,14 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         var elTy := TY_UNKNOWN;
                         if pSubjTy > 0 and pSubjTy < sess.types.length() {
                             sTd := sess.types[pSubjTy];
-                            if sTd.kind == .Array or sTd.kind == .List or sTd.kind == .Slice {
+                            lsPat := isStdListRecordTy(sess, pSubjTy);
+                            slPat := isStdSliceRecordTy(sess, pSubjTy);
+                            if sTd.kind == .Array {
                                 elTy = sTd.elemTy;
+                            } else if lsPat.ok {
+                                elTy = lsPat.elemTy;
+                            } else if slPat.ok {
+                                elTy = slPat.elemTy;
                             }
                         }
                         loop li >= 0 {
@@ -10024,7 +10079,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         pLoc := tokLoc(m, prm.tokenId);
                         bodyLocalTy := if prm.isRest {
                             restElTy := if prm.typeId >= 0 { pTy } else { TY_STRING };
-                            pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = restElTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                            instantiateStdListTy(mut sess, modPath, restElTy, pLoc)
                         } else {
                             pTy
                         };
@@ -10323,7 +10378,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 i = i + 1;
             }
             if hasContainerExp { return expectedTy; }
-            return pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return instantiateStdListTy(mut sess, modPath, elemTy, loc);
         }
         .Cast {
             if e.op == "generic" and e.lhsId >= 0 {
@@ -10600,14 +10655,19 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if rngE.rhsId >= 0 { _rr := checkExpr(mut sess, m, modPath, rngE.rhsId, TY_INT, selfTyId, tParams, mut locals, depth); }
                 if sess.hasError { return TY_ERROR; }
                 if recvTy >= 0 and recvTy < sess.types.length() {
-                    rTdR := sess.types[recvTy];
+                    uRecvR := unwrapBaseTy(sess, recvTy);
+                    rTdR := sess.types[uRecvR];
                     if rTdR.kind == .String { return TY_STRING; }
-                    if rTdR.kind == .List or rTdR.kind == .Array or rTdR.kind == .Slice {
-                        return pushTy(mut sess, TyDesc {
-                            kind = .Slice, name = "Slice", modulePath = "", declId = -1,
-                            elemTy = rTdR.elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-                            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-                        });
+                    lsR := isStdListRecordTy(sess, uRecvR);
+                    slR := isStdSliceRecordTy(sess, uRecvR);
+                    if rTdR.kind == .Array {
+                        return instantiateStdSliceTy(mut sess, modPath, rTdR.elemTy, loc);
+                    }
+                    if lsR.ok {
+                        return instantiateStdSliceTy(mut sess, modPath, lsR.elemTy, loc);
+                    }
+                    if slR.ok {
+                        return instantiateStdSliceTy(mut sess, modPath, slR.elemTy, loc);
                     }
                 }
                 return expectedTy;
@@ -10899,13 +10959,13 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
                 prm := pbMod.params[d.paramStart + bpi];
                 if not prm.isTypeParam and prm.name =!= "" {
                     pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, pbMod, pb.modPath, prm.typeId, pb.selfTyId, tParams) } else { TY_ANY };
+                    pLoc := tokLoc(pbMod, prm.tokenId);
                     bodyLocalTy := if prm.isRest {
                         restElTy := if prm.typeId >= 0 { pTy } else { TY_STRING };
-                        pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = restElTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                        instantiateStdListTy(mut sess, pb.modPath, restElTy, pLoc)
                     } else {
                         pTy
                     };
-                    pLoc := tokLoc(pbMod, prm.tokenId);
                     mut emptyLocals.pushBack(makeLocalBinding(prm.name, bodyLocalTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
                 }
                 bpi = bpi + 1;

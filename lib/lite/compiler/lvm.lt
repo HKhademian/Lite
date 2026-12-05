@@ -148,9 +148,6 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
             return (width = w, kindTag = 1, isComposite = false, byteSize = w);
         }
         .UnsignedBits or .Enum or .RawPtr {
-            if td.name.startsWith("List<") or td.name.startsWith("Map<") or td.name.startsWith("Set<") or td.name.startsWith("Slice<") {
-                return (width = 4, kindTag = 5, isComposite = false, byteSize = 4);
-            }
             w := if td.byteSize == 1 or td.byteSize == 2 or td.byteSize == 4 or td.byteSize == 8 { td.byteSize } else { 8 };
             return (width = w, kindTag = 0, isComposite = false, byteSize = w);
         }
@@ -170,8 +167,7 @@ lvmTypeIsPod := fn(m: lmir.LmirModule, tyId: Int, depth: Int): Bool {
     td := m.types[tyId];
     match td.kind {
         .Unit or .Bool or .SignedBits or .UnsignedBits or .FloatBits or .Enum or .RawPtr {
-            /* Exclude opaque collection handles (List/Map/Set/Slice) encoded as UnsignedBits */
-            not td.name.startsWith("List<") and not td.name.startsWith("Map<") and not td.name.startsWith("Set<") and not td.name.startsWith("Slice<")
+            true
         }
         .Record or .Array or .Tuple {
             if td.name.startsWith("$ChildUnion_") or td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$") {
@@ -989,7 +985,9 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     var mut jpOp := ops[jpIdx];
                     jpOp.intArg = clnPc;
                     mut ops.setAt(jpIdx, jpOp);
-                    mut ops.pushBack(makeOp(.ClearPanic));
+                    mut clrU := makeOp(.ClearPanic);
+                    clrU.intArg = 1;
+                    mut ops.pushBack(clrU);
                     compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId);
                     mut reP := makeOp(.Panic);
                     reP.strArg = "unwind";
@@ -1041,7 +1039,9 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     var mut jpOp := ops[skipRecPc];
                     jpOp.intArg = recStartPc;
                     mut ops.setAt(skipRecPc, jpOp);
-                    mut ops.pushBack(makeOp(.ClearPanic));
+                    mut clrU := makeOp(.ClearPanic);
+                    clrU.intArg = 1;
+                    mut ops.pushBack(clrU);
                     compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId);
                     recEndPc := ops.length();
                     var mut jDoneOp := ops[skipOverRec];
@@ -1092,6 +1092,20 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             fi += 1;
         }
         ti += 1;
+    }
+    var eiAddr := 0;
+    loop eiAddr < m.exprs.length() {
+        ae := m.exprs[eiAddr];
+        if ae.kind == .IntrinsicCall and ae.intrinsicOp == .AddrOf and ae.argCount >= 1 {
+            subId := m.childIds[ae.argStart];
+            if subId >= 0 and subId < m.exprs.length() {
+                subTy := m.exprs[subId].typeId;
+                if subTy >= 0 and subTy < m.types.length() and m.types[subTy].kind == .Array and lvmTypeIsPod(m, subTy, 0) {
+                    mut inlineBytesTypes.setAt(subTy, true);
+                }
+            }
+        }
+        eiAddr += 1;
     }
     var changedInl := true;
     loop changedInl {

@@ -1,55 +1,172 @@
-/* Core zero-copy borrowed contiguous slice type (`Slice<T>`) and operations. */
+/* Core zero-copy borrowed contiguous slice type (`Slice<T>`), implemented in 100% pure Lite
+   over `RawPtr<T>` and `internal/mem`. */
 
-c := import "internal/containers";
+prim := import "internal/primitives";
+{ RawPtr } := import "internal/primitives";
+mem := import "internal/mem";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
+{ String } := import "./string";
 { List } := import "./list";
+{ Option } := import "./option";
 { IndexGet, IndexSet, IndexModify } := import "./ops";
+{ Formattable } := import "./formattable";
 
-/** Zero-copy borrowed contiguous slice view `Slice<T>` backed by `RawSlice<T>`. */
-pub Slice := distinct<T: Type> c.RawSlice<T>;
+sliceTrap := fn<T: Type>(msg: String): Never {
+    _ := msg;
+    prim.trap();
+};
+
+/** Zero-copy borrowed contiguous slice view `Slice<T>` over raw typed memory `(ptr, len)`. */
+pub Slice := record<T: Type> {
+    ptr: RawPtr<T>;
+    len: Int;
+};
+
+/** Constructs a `Slice<T>` from raw pointer `ptr` and element count `len`. */
+pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(always) {
+    n := if len > 0 { len } else { 0 };
+    Self { ptr = ptr, len = n }
+};
+
+/** Constructs a bounds-checked read-only `Slice<T>` over `xs[lo..hi)`. */
+pub Slice<T>.fromListRange := fn(xs: List<T>, lo: Int, hi: Int): Self {
+    n := xs.length();
+    if lo < 0 or hi < lo or hi > n {
+        sliceTrap<Self>("BoundPanic: slice range outside list extent");
+    }
+    p := if lo == 0 { xs.rawDataPtr() } else { mem.ptrOffset<T>(xs.rawDataPtr(), lo) };
+    Self { ptr = p, len = hi - lo }
+};
+
+/** Constructs a bounds-checked mutable `Slice<T>` over `xs[lo..hi)` (detaching CoW storage if shared). */
+pub Slice<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self {
+    n := xs.length();
+    if lo < 0 or hi < lo or hi > n {
+        sliceTrap<Self>("BoundPanic: slice range outside list extent");
+    }
+    base := mut xs.rawMutDataPtr();
+    p := if lo == 0 { base } else { mem.ptrOffset<T>(base, lo) };
+    Self { ptr = p, len = hi - lo }
+};
 
 /** Returns the number of elements in borrowed slice `values`. */
 pub Slice<T>.length := fn(values: Self): Int #inline(always) {
-    cast<Int>(c.sliceLength<T>(cast<c.RawSlice<T>>(values)))
+    values.len
 };
 
 /** True when borrowed slice `values` has zero elements. */
-pub Slice<T>.isEmpty := fn(values: Self): Bool {
-    values.length() == 0
+pub Slice<T>.isEmpty := fn(values: Self): Bool #inline(always) {
+    values.len == 0
+};
+
+/** Returns the element at zero-based `index` in `values`, faulting when out of bounds. */
+pub Slice<T>.at := fn(values: Self, index: Int): T {
+    if index < 0 or index >= values.len {
+        sliceTrap<T>("BoundPanic: slice index outside its extent");
+    }
+    mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.ptr, index)))
+};
+
+/** Replaces the element at zero-based `index` in mutable `values`, faulting when out of bounds. */
+pub Slice<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit {
+    if index < 0 or index >= values.len {
+        sliceTrap<Unit>("BoundPanic: slice index outside its extent");
+    }
+    slot := mem.ptrOffset<T>(values.ptr, index);
+    mem.dropInPlace<T>(slot);
+    mem.ptrStore<T>(slot, mem.copyValue<T>(value));
 };
 
 /** Returns the element at zero-based `index` in `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
-    c.sliceUncheckedGet<T>(cast<c.RawSlice<T>>(values), cast<c.RawInt>(index))
+    mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.ptr, index)))
 };
 
 /** Replaces the element at zero-based `index` in mutable `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Slice<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawSlice<T>>(values);
-    c.sliceUncheckedSet<T>(mut raw, cast<c.RawInt>(index), value);
+pub Slice<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit {
+    slot := mem.ptrOffset<T>(values.ptr, index);
+    mem.dropInPlace<T>(slot);
+    mem.ptrStore<T>(slot, mem.copyValue<T>(value));
 };
 
-/** Splits borrowed slice `values` into two contiguous halves `(values[0..mid), values[mid..len))`. */
-pub Slice<T>.splitAt := fn(values: Self, mid: Int): (left: Self, right: Self) #inline(always) {
-    r := c.sliceSplitAt<T>(cast<c.RawSlice<T>>(values), cast<c.RawInt>(mid));
-    (left = cast<Self>(r.left), right = cast<Self>(r.right))
+/** Returns a bounds-checked sub-slice `values[lo..hi)` sharing the same underlying memory. */
+pub Slice<T>.subslice := fn(values: Self, lo: Int, hi: Int): Self {
+    if lo < 0 or hi < lo or hi > values.len {
+        sliceTrap<Self>("BoundPanic: slice range outside extent");
+    }
+    p := if lo == 0 { values.ptr } else { mem.ptrOffset<T>(values.ptr, lo) };
+    Self { ptr = p, len = hi - lo }
+};
+
+/** Splits borrowed slice `values` into two contiguous halves `(values[0..mid), values[mid..len))`, faulting when `mid` is out of bounds. */
+pub Slice<T>.splitAt := fn(values: Self, mid: Int): (left: Self, right: Self) {
+    if mid < 0 or mid > values.len {
+        sliceTrap<Unit>("BoundPanic: slice splitAt outside extent");
+    }
+    rightPtr := if mid == 0 { values.ptr } else { mem.ptrOffset<T>(values.ptr, mid) };
+    (
+        left = Self { ptr = values.ptr, len = mid },
+        right = Self { ptr = rightPtr, len = values.len - mid }
+    )
 };
 
 /** Materializes an independent owning `List<T>` copy of the elements viewed by `values`. */
-pub Slice<T>.toList := fn(values: Self): List<T> #inline(always) {
-    cast<List<T>>(c.sliceToList<T>(cast<c.RawSlice<T>>(values)))
+pub Slice<T>.toList := fn(values: Self): List<T> {
+    mut out: List<T> = [];
+    var i := 0;
+    loop i < values.len {
+        mut out.pushBack(values.uncheckedGet(i));
+        i += 1;
+    }
+    out
+};
+
+/** Formats `values` as `[a, b, ...]`. */
+pub Slice<T>.formatSlice := fn(values: Self): String {
+    var out := "[";
+    var i := 0;
+    loop i < values.len {
+        if i > 0 { out = out + ", "; }
+        out = out + values.uncheckedGet(i).toText();
+        i += 1;
+    }
+    out + "]"
+};
+
+/** Forward iterator over a borrowed `Slice<T>`. */
+pub SliceIter := record<T: Type> {
+    ptr: RawPtr<T>;
+    len: Int;
+    index: Int;
+};
+
+/** Advances `it`, returning `.Some(value)` for the next element or `.None` when exhausted. */
+pub SliceIter<T>.next := fn(it: mut Self): Option<T> {
+    if it.index >= it.len { return .None; }
+    v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(it.ptr, it.index)));
+    it.index = it.index + 1;
+    .Some(v)
+};
+
+/** Returns a forward iterator over `values`. */
+pub Slice<T>.iter := fn(values: Self): SliceIter<T> {
+    SliceIter<T> { ptr = values.ptr, len = values.len, index = 0 }
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(always) { self[key] };
+    get := fn(self: Self, key: Int): T #inline(always) { self.at(key) };
 };
 
 pub impl<T: Type> Slice<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { mut self.setAt(key, value); };
 };
 
 pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
     modify := fn(self: mut Self, key: Int): mut T #inline(always) { mut self[key] };
+};
+
+pub impl<T: Type> Slice<T> as Formattable {
+    toText := fn(self: Self): String { self.formatSlice() };
 };

@@ -1621,16 +1621,23 @@ depth: Int
                     return lowerTypes.zeroExprForLmirType(mut mod, 0);
                 }
 
-                /* List or Coro iteration `loop xs as x { ... }` */
+                /* Sequence (List/Slice/Record with length+at) or Coro iteration `loop xs as x { ... }` */
                 seqVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
                 seqTy := mod.exprs[seqVal].typeId;
-                if lowerTypes.isListType(mod, seqTy) {
+                seqLenFn := if seqTy >= 0 and seqTy < mod.types.length() and mod.types[seqTy].kind == .Record and not ctx.coroFrameMetaByTypeId.has(seqTy.toText()) {
+                    lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, seqTy, "length")
+                } else { "" };
+                seqGetFn := if seqLenFn =!= "" {
+                    gf0 := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, seqTy, "uncheckedGet");
+                    if gf0 =!= "" { gf0 } else { lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, seqTy, "at") }
+                } else { "" };
+                if seqLenFn =!= "" and seqGetFn =!= "" {
                     seqFld := "$cloop_xs_" + cb.tmpIdx.toText();
                     idxFld := "$cloop_idx_" + cb.tmpIdx.toText();
                     cb.tmpIdx += 1;
                     _sf := cbAddField(mut cb, mod, ctx, seqFld, seqTy, false, depth);
                     _ixf := cbAddField(mut cb, mod, ctx, idxFld, 2, false, depth);
-                    elemTy := mod.types[seqTy].elemTypeId;
+                    elemTy := ctx.fnRetTypes.getOr(seqGetFn, if mod.types[seqTy].elemTypeId >= 0 { mod.types[seqTy].elemTypeId } else { 2 });
                     itemNm := if e.text == "_" { "$cloop_el_" + cb.tmpIdx.toText() } else { e.text };
                     if e.text == "_" { cb.tmpIdx += 1; }
                     _elf := cbAddField(mut cb, mod, ctx, itemNm, elemTy, true, depth + 1);
@@ -1649,8 +1656,9 @@ depth: Int
                     cb.curStateTerminated = false;
                     fgIdx := emitSelfFieldGet(mut mod, cb.frameTyId, idxFld, 2);
                     fgSeq := emitSelfFieldGet(mut mod, cb.frameTyId, seqFld, seqTy);
-                    lPfx := lowerTypes.listHostPfx(mod, seqTy);
-                    lenCallId := lowerTypes.mkHostCall(mut mod, "$host_" + lPfx + "_len", lPfx + "_len", [seqTy], 2, [fgSeq]);
+                    lSp := lmir.pushChildren(mut mod, [fgSeq]);
+                    mut lenDc := lmir.makeExpr(.DirectCall, 2); lenDc.strVal = seqLenFn; lenDc.argStart = lSp.start; lenDc.argCount = lSp.count;
+                    lenCallId := lmir.pushExpr(mut mod, lenDc);
                     condE := lowerTypes.emitPrimitiveCompare(mut mod, fgIdx, "<", lenCallId);
                     emitSpillAllLocals(mut mod, ctx, mut cb);
                     mut c1 := lmir.makeStmt(.Continue); mut c2 := lmir.makeStmt(.Continue);
@@ -1666,8 +1674,9 @@ depth: Int
                     cb.curStateTerminated = false;
                     fgSeq2 := emitSelfFieldGet(mut mod, cb.frameTyId, seqFld, seqTy);
                     fgIdx2 := emitSelfFieldGet(mut mod, cb.frameTyId, idxFld, 2);
-                    elHostTy := lowerTypes.listHostElTy(mod, seqTy);
-                    getCallId := lowerTypes.mkHostCall(mut mod, "$host_" + lPfx + "_get", lPfx + "_get", [seqTy, 2], elHostTy, [fgSeq2, fgIdx2]);
+                    gSp := lmir.pushChildren(mut mod, [fgSeq2, fgIdx2]);
+                    mut getDc := lmir.makeExpr(.DirectCall, elemTy); getDc.strVal = seqGetFn; getDc.argStart = gSp.start; getDc.argCount = gSp.count;
+                    getCallId := lmir.pushExpr(mut mod, getDc);
                     mut setEl := lmir.makeStmt(.LocalSet); setEl.strVal = itemNm; setEl.exprId = getCallId;
                     cbAppendStmt(mut cb, setEl);
                     _bv := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);

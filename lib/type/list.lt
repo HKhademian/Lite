@@ -1,128 +1,346 @@
-/* Core dynamic list type (`List<T>`) and operations. */
+/* Core dynamic list type (`List<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
 
-c := import "internal/containers";
+prim := import "internal/primitives";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+mem := import "internal/mem";
+alloc := import "internal/alloc";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { Byte } := import "./uint";
 { String } := import "./string";
-{ Plus, IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ Copy, Drop, Plus, IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ Formattable } := import "./formattable";
 
-/** Growable owning array container `List<T>` backed by `RawList<T>`. */
-pub List := distinct<T: Type> c.RawList<T>;
+listTrap := fn<T: Type>(msg: String): Never {
+    _ := msg;
+    prim.trap();
+};
+
+/** Growable owning array container `List<T>` with CoW value semantics. */
+pub List := record<T: Type> {
+    rc: RawPtr<Int>;
+    data: RawPtr<T>;
+    len: Int;
+    cap: Int;
+};
+
+/** Constructs an empty `List<T>` with zero heap allocation. */
+pub List<T>.create := fn(): Self #inline(always) {
+    Self { rc = mem.ptrNull<Int>(), data = mem.ptrNull<T>(), len = 0, cap = 0 }
+};
+
+/** Constructs an empty `List<T>` with capacity preallocated for at least `minCap` elements. */
+pub List<T>.withCapacity := fn(minCap: Int): Self {
+    if minCap <= 0 {
+        return Self.create();
+    }
+    hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
+    elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+    raw := alloc.callocBytes(1, hdrBytes + minCap * elemBytes);
+    rcP := mem.ptrCast<Byte, Int>(raw);
+    mem.ptrStore<Int>(rcP, 1);
+    dataP := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(raw, hdrBytes));
+    Self { rc = rcP, data = dataP, len = 0, cap = minCap }
+};
+
+/** Retains the CoW backing buffer when copying a `List<T>`. */
+pub List<T>.retain := fn(values: Self): Self {
+    if values.cap > 0 {
+        cur := mem.ptrLoad<Int>(values.rc);
+        mem.ptrStore<Int>(values.rc, cur + 1);
+    }
+    Self { rc = values.rc, data = values.data, len = values.len, cap = values.cap }
+};
+
+/** Releases the CoW backing buffer when dropping a `List<T>`. */
+pub List<T>.release := fn(values: mut Self): Unit {
+    if values.cap > 0 {
+        nextRc := mem.ptrLoad<Int>(values.rc) - 1;
+        if nextRc <= 0 {
+            var i := 0;
+            loop i < values.len {
+                mem.dropInPlace<T>(mem.ptrOffset<T>(values.data, i));
+                i += 1;
+            }
+            alloc.freeBytes(mem.ptrCast<Int, Byte>(values.rc));
+        } else {
+            mem.ptrStore<Int>(values.rc, nextRc);
+        }
+        values.rc = mem.ptrNull<Int>();
+        values.data = mem.ptrNull<T>();
+        values.len = 0;
+        values.cap = 0;
+    }
+};
+
+/** Ensures `values` owns a unique backing buffer with capacity at least `minCap` (CoW detach if shared). */
+pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
+    need := if minCap > values.len { minCap } else { values.len };
+    hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
+    elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+    if values.cap == 0 {
+        if need <= 0 { return; }
+        newCap := if need < 8 { 8 } else { need };
+        raw := alloc.callocBytes(1, hdrBytes + newCap * elemBytes);
+        rcP := mem.ptrCast<Byte, Int>(raw);
+        mem.ptrStore<Int>(rcP, 1);
+        values.rc = rcP;
+        values.data = mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(raw, hdrBytes));
+        values.cap = newCap;
+        return;
+    }
+    rcVal := mem.ptrLoad<Int>(values.rc);
+    if rcVal == 1 and values.cap >= need { return; }
+    var newCap := if values.cap > 0 { values.cap } else { 8 };
+    loop newCap < need {
+        newCap = newCap * 2;
+    }
+    if rcVal == 1 {
+        oldTotal := hdrBytes + values.cap * elemBytes;
+        newTotal := hdrBytes + newCap * elemBytes;
+        reRaw := alloc.reallocBytes(mem.ptrCast<Int, Byte>(values.rc), oldTotal, newTotal);
+        values.rc = mem.ptrCast<Byte, Int>(reRaw);
+        values.data = mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(reRaw, hdrBytes));
+        values.cap = newCap;
+        return;
+    }
+    /* Shared buffer: allocate fresh unique copy, retain copied elements, and decrement old rc. */
+    newRaw := alloc.callocBytes(1, hdrBytes + newCap * elemBytes);
+    newRc := mem.ptrCast<Byte, Int>(newRaw);
+    mem.ptrStore<Int>(newRc, 1);
+    newData := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(newRaw, hdrBytes));
+    var i := 0;
+    loop i < values.len {
+        mem.ptrStore<T>(mem.ptrOffset<T>(newData, i), mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, i))));
+        i += 1;
+    }
+    mem.ptrStore<Int>(values.rc, rcVal - 1);
+    values.rc = newRc;
+    values.data = newData;
+    values.cap = newCap;
+};
+
+/** Returns raw read-only element pointer for slice creation (`null` when empty/unallocated). */
+pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(always) {
+    values.data
+};
+
+/** Ensures unique backing storage and returns raw mutable element pointer for mutable slice creation. */
+pub List<T>.rawMutDataPtr := fn(values: mut Self): RawPtr<T> {
+    if values.cap > 0 and mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len);
+    }
+    values.data
+};
 
 /** Appends `value` to the end of `values`. */
-pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listPushBack<T>(mut raw, value);
+pub List<T>.pushBack := fn(values: mut Self, value: T): Unit {
+    if values.len >= values.cap or mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len + 1);
+    }
+    mem.ptrStore<T>(mem.ptrOffset<T>(values.data, values.len), mem.copyValue<T>(value));
+    values.len += 1;
 };
 
 /** Removes and returns the last element of `values`, faulting when empty. */
-pub List<T>.popBack := fn(values: mut Self): T #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listPopBack<T>(mut raw)
+pub List<T>.popBack := fn(values: mut Self): T {
+    if values.len <= 0 {
+        listTrap<T>("BoundPanic: pop_back on an empty list");
+    }
+    if mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len);
+    }
+    values.len -= 1;
+    mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, values.len))
 };
 
 /** Prepends `value` to the front of `values`. */
-pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listPushFront<T>(mut raw, value);
+pub List<T>.pushFront := fn(values: mut Self, value: T): Unit {
+    mut values.ensureUnique(values.len + 1);
+    if values.len > 0 {
+        elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+        mem.memMove<T>(mem.ptrOffset<T>(values.data, 1), values.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(values.len * elemBytes));
+    }
+    mem.ptrStore<T>(values.data, mem.copyValue<T>(value));
+    values.len += 1;
 };
 
 /** Removes and returns the first element of `values`, faulting when empty. */
-pub List<T>.popFront := fn(values: mut Self): T #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listPopFront<T>(mut raw)
+pub List<T>.popFront := fn(values: mut Self): T {
+    if values.len <= 0 {
+        listTrap<T>("BoundPanic: pop_front on an empty list");
+    }
+    if mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len);
+    }
+    out := mem.copyValue<T>(mem.ptrLoad<T>(values.data));
+    mem.dropInPlace<T>(values.data);
+    rem := values.len - 1;
+    if rem > 0 {
+        elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+        mem.memMove<T>(values.data, mem.ptrOffset<T>(values.data, 1), cast<IntegerBits<mem.TARGET_PTR_BITS>>(rem * elemBytes));
+    }
+    values.len = rem;
+    out
 };
 
 /** Returns the number of elements in `values`. */
 pub List<T>.length := fn(values: Self): Int #inline(always) {
-    cast<Int>(c.listLength<T>(cast<c.RawList<T>>(values)))
+    values.len
+};
+
+/** Returns the element at zero-based `index` in `values`, faulting when out of bounds. */
+pub List<T>.at := fn(values: Self, index: Int): T {
+    if index < 0 or index >= values.len {
+        listTrap<T>("BoundPanic: list index outside its extent");
+    }
+    mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, index)))
 };
 
 /** Replaces the element at zero-based `index` in `values`, faulting when out of bounds. */
-pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listSetAt<T>(mut raw, cast<c.RawInt>(index), value);
+pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit {
+    if index < 0 or index >= values.len {
+        listTrap<Unit>("BoundPanic: list index outside its extent");
+    }
+    if mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len);
+    }
+    slot := mem.ptrOffset<T>(values.data, index);
+    mem.dropInPlace<T>(slot);
+    mem.ptrStore<T>(slot, mem.copyValue<T>(value));
 };
 
-/** Returns a new list containing the half-open slice `values[start..end)`. */
-pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #inline(always) {
-    cast<Self>(c.listSlice<T>(cast<c.RawList<T>>(values), cast<c.RawInt>(start), cast<c.RawInt>(end)))
+/** Returns a new list containing the clamped half-open slice `values[start..end)`. */
+pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self {
+    lo := if start < 0 { 0 } else if start > values.len { values.len } else { start };
+    hi := if end < lo { lo } else if end > values.len { values.len } else { end };
+    cnt := hi - lo;
+    if cnt <= 0 { return Self.create(); }
+    mut out := Self.withCapacity(cnt);
+    var i := lo;
+    loop i < hi {
+        mut out.pushBack(values.uncheckedGet(i));
+        i += 1;
+    }
+    out
 };
 
 /** Returns a new list with the elements of `values` in reverse order. */
-pub List<T>.reverse := fn(values: Self): Self #inline(always) {
-    cast<Self>(c.listReverse<T>(cast<c.RawList<T>>(values)))
+pub List<T>.reverse := fn(values: Self): Self {
+    n := values.len;
+    if n <= 0 { return Self.create(); }
+    mut out := Self.withCapacity(n);
+    var i := n - 1;
+    loop i >= 0 {
+        mut out.pushBack(values.uncheckedGet(i));
+        i -= 1;
+    }
+    out
 };
 
 /** Removes all elements from `values`. */
-pub List<T>.clear := fn(values: mut Self): Unit #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listClear<T>(mut raw);
+pub List<T>.clear := fn(values: mut Self): Unit {
+    if values.cap == 0 {
+        values.len = 0;
+        return;
+    }
+    rcVal := mem.ptrLoad<Int>(values.rc);
+    if rcVal > 1 {
+        mem.ptrStore<Int>(values.rc, rcVal - 1);
+        values.rc = mem.ptrNull<Int>();
+        values.data = mem.ptrNull<T>();
+        values.len = 0;
+        values.cap = 0;
+        return;
+    }
+    var i := 0;
+    loop i < values.len {
+        mem.dropInPlace<T>(mem.ptrOffset<T>(values.data, i));
+        i += 1;
+    }
+    values.len = 0;
 };
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
-    c.listUncheckedGet<T>(cast<c.RawList<T>>(values), cast<c.RawInt>(index))
+    mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, index)))
 };
 
 /** Replaces the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
-    var mut raw := cast<c.RawList<T>>(values);
-    c.listUncheckedSet<T>(mut raw, cast<c.RawInt>(index), value);
+pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit {
+    if mem.ptrLoad<Int>(values.rc) > 1 {
+        mut values.ensureUnique(values.len);
+    }
+    slot := mem.ptrOffset<T>(values.data, index);
+    mem.dropInPlace<T>(slot);
+    mem.ptrStore<T>(slot, mem.copyValue<T>(value));
 };
 
 /** True when `values` has zero elements. */
-pub List<T>.isEmpty := fn(values: Self): Bool {
-    values.length() == 0
+pub List<T>.isEmpty := fn(values: Self): Bool #inline(always) {
+    values.len == 0
 };
 
 /** Creates a `List<T>` of length `count` filled with `value` (empty when `count <= 0`). */
-pub List<T>.filled := fn(count: Int, value: T): Self #inline(always) {
-    mut out: Self = [];
-    loop 0..count as _i {
+pub List<T>.filled := fn(count: Int, value: T): Self {
+    if count <= 0 { return Self.create(); }
+    mut out := Self.withCapacity(count);
+    var i := 0;
+    loop i < count {
         mut out.pushBack(value);
+        i += 1;
     }
     out
 };
 
 /** Creates a zero-initialized `List<T>` of length `count` (empty when `count <= 0`). */
-pub List<T>.zeroed := fn(count: Int): Self #inline(always) {
+pub List<T>.zeroed := fn(count: Int): Self {
+    if count <= 0 { return Self.create(); }
     z: T;
-    mut out: Self = [];
-    loop 0..count as _i {
+    mut out := Self.withCapacity(count);
+    var i := 0;
+    loop i < count {
         mut out.pushBack(z);
+        i += 1;
     }
     out
 };
 
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
-pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> #inline(always) {
+pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> {
+    n := values.length();
     mut out: List<U> = [];
-    loop values as item {
-        mut out.pushBack(transform(item));
+    var i := 0;
+    loop i < n {
+        mut out.pushBack(transform(values.uncheckedGet(i)));
+        i += 1;
     }
     out
 };
 
 /** Returns a new list containing the elements of `values` satisfying `pred`. */
 pub List<T>.filter := fn(values: Self, pred: fn(T): Bool): Self {
-    mut out: Self = [];
-    loop values as item {
+    n := values.len;
+    mut out := Self.create();
+    var i := 0;
+    loop i < n {
+        item := values.uncheckedGet(i);
         if pred(item) { mut out.pushBack(item); }
+        i += 1;
     }
     out
 };
 
 /** Returns a stable O(n log n) copy of `values` ordered by `lessOrEqual(a, b)`. */
 pub List<T>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): Self {
-    n := values.length();
+    n := values.len;
     if n <= 1 { return values; }
-    var mut src: List<T> = values;
+    var mut src: Self = values;
     var width := 1;
     loop width < n {
-        mut dst: List<T> = [];
+        mut dst := Self.withCapacity(n);
         var left := 0;
         loop left < n {
             mid := if left + width < n { left + width } else { n };
@@ -130,20 +348,20 @@ pub List<T>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): Self {
             var i := left;
             var j := mid;
             loop i < mid and j < right {
-                if lessOrEqual(src[i], src[j]) {
-                    mut dst.pushBack(src[i]);
+                if lessOrEqual(src.uncheckedGet(i), src.uncheckedGet(j)) {
+                    mut dst.pushBack(src.uncheckedGet(i));
                     i += 1;
                 } else {
-                    mut dst.pushBack(src[j]);
+                    mut dst.pushBack(src.uncheckedGet(j));
                     j += 1;
                 }
             }
             loop i < mid {
-                mut dst.pushBack(src[i]);
+                mut dst.pushBack(src.uncheckedGet(i));
                 i += 1;
             }
             loop j < right {
-                mut dst.pushBack(src[j]);
+                mut dst.pushBack(src.uncheckedGet(j));
                 j += 1;
             }
             left += width * 2;
@@ -156,12 +374,12 @@ pub List<T>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): Self {
 
 /** Returns a new sorted ascending copy of `Comparable` `values` using stable O(n log n) merge sort. */
 pub List<T: Type<Comparable>>.sort := fn(values: Self): Self {
-    n := values.length();
+    n := values.len;
     if n <= 1 { return values; }
-    var mut src: List<T> = values;
+    var mut src: Self = values;
     var width := 1;
     loop width < n {
-        mut dst: List<T> = [];
+        mut dst := Self.withCapacity(n);
         var left := 0;
         loop left < n {
             mid := if left + width < n { left + width } else { n };
@@ -169,20 +387,20 @@ pub List<T: Type<Comparable>>.sort := fn(values: Self): Self {
             var i := left;
             var j := mid;
             loop i < mid and j < right {
-                if src[i] <= src[j] {
-                    mut dst.pushBack(src[i]);
+                if src.uncheckedGet(i) <= src.uncheckedGet(j) {
+                    mut dst.pushBack(src.uncheckedGet(i));
                     i += 1;
                 } else {
-                    mut dst.pushBack(src[j]);
+                    mut dst.pushBack(src.uncheckedGet(j));
                     j += 1;
                 }
             }
             loop i < mid {
-                mut dst.pushBack(src[i]);
+                mut dst.pushBack(src.uncheckedGet(i));
                 i += 1;
             }
             loop j < right {
-                mut dst.pushBack(src[j]);
+                mut dst.pushBack(src.uncheckedGet(j));
                 j += 1;
             }
             left += width * 2;
@@ -195,10 +413,11 @@ pub List<T: Type<Comparable>>.sort := fn(values: Self): Self {
 
 /** Returns the index of `target` in `values`, or -1 when absent. */
 pub List<T: Type<Equatable>>.indexOf := fn(values: Self, target: T): Int {
-    var index := 0;
-    loop values as value {
-        if value == target { return index; }
-        index += 1;
+    n := values.len;
+    var i := 0;
+    loop i < n {
+        if values.uncheckedGet(i) == target { return i; }
+        i += 1;
     }
     -1
 };
@@ -210,46 +429,60 @@ pub List<T: Type<Equatable>>.contains := fn(values: Self, target: T): Bool {
 
 /** Returns unique elements of `values` preserving first-seen order. */
 pub List<T: Type<Equatable>>.dedup := fn(values: Self): Self {
-    mut out: List<T> = [];
-    loop values as value {
+    n := values.len;
+    mut out := Self.create();
+    var i := 0;
+    loop i < n {
+        value := values.uncheckedGet(i);
         if not out.contains(value) {
             mut out.pushBack(value);
         }
+        i += 1;
     }
     out
 };
 
 /** Folds `values` left-to-right starting from `initial` using `step(acc, item)`. */
 pub List<T>.fold := fn<U: Type>(values: Self, initial: U, step: fn(U, T): U): U {
+    n := values.len;
     var acc := initial;
-    loop values as item {
-        acc = step(acc, item);
+    var i := 0;
+    loop i < n {
+        acc = step(acc, values.uncheckedGet(i));
+        i += 1;
     }
     acc
 };
 
 /** True when any element of `values` satisfies `pred`. */
 pub List<T>.any := fn(values: Self, pred: fn(T): Bool): Bool {
-    loop values as item {
-        if pred(item) { return true; }
+    n := values.len;
+    var i := 0;
+    loop i < n {
+        if pred(values.uncheckedGet(i)) { return true; }
+        i += 1;
     }
     false
 };
 
 /** True when every element of `values` satisfies `pred`. */
 pub List<T>.all := fn(values: Self, pred: fn(T): Bool): Bool {
-    loop values as item {
-        if not pred(item) { return false; }
+    n := values.len;
+    var i := 0;
+    loop i < n {
+        if not pred(values.uncheckedGet(i)) { return false; }
+        i += 1;
     }
     true
 };
 
 /** Returns the zero-based index of the first element satisfying `pred`, or -1 when absent. */
 pub List<T>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
-    var index := 0;
-    loop values as item {
-        if pred(item) { return index; }
-        index += 1;
+    n := values.len;
+    var i := 0;
+    loop i < n {
+        if pred(values.uncheckedGet(i)) { return i; }
+        i += 1;
     }
     -1
 };
@@ -257,8 +490,12 @@ pub List<T>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
 /** Returns `(found = true, value = item)` for the first element satisfying `pred`, or `(found = false, value = zero)`. */
 pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T) {
     z: T;
-    loop values as item {
+    n := values.len;
+    var i := 0;
+    loop i < n {
+        item := values.uncheckedGet(i);
         if pred(item) { return (found = true, value = item); }
+        i += 1;
     }
     (found = false, value = z)
 };
@@ -266,30 +503,32 @@ pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T)
 /** Fills `length` bytes of `dst` starting at `offset` with `value`, faulting when out of bounds. */
 pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit {
     if offset < 0 or length < 0 or length > dst.length() or offset > dst.length() - length {
-        _ := dst[-1];
-        return;
+        listTrap<Unit>("BoundPanic: list index outside its extent");
     }
-    loop 0..length as i {
-        dst[offset + i] = value;
+    var i := 0;
+    loop i < length {
+        mut dst.setAt(offset + i, value);
+        i += 1;
     }
 };
 
 /** Copies `length` bytes from `src[srcOffset..]` into `dst[dstOffset..]`, overlap-safe and bounds-checked. */
 pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit {
     if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length() or dstOffset > dst.length() - length or length > src.length() or srcOffset > src.length() - length {
-        _ := dst[-1];
-        return;
+        listTrap<Unit>("BoundPanic: list index outside its extent");
     }
     if length == 0 { return; }
     if dstOffset > srcOffset {
         var i := length - 1;
         loop i >= 0 {
-            dst[dstOffset + i] = src[srcOffset + i];
+            mut dst.setAt(dstOffset + i, src.at(srcOffset + i));
             i -= 1;
         }
     } else {
-        loop 0..length as i {
-            dst[dstOffset + i] = src[srcOffset + i];
+        var i := 0;
+        loop i < length {
+            mut dst.setAt(dstOffset + i, src.at(srcOffset + i));
+            i += 1;
         }
     }
 };
@@ -298,8 +537,10 @@ pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffs
 pub List<Byte>.indexOfByte := fn(values: Self, needle: Byte, start: Int): Int {
     startPos := if start < 0 { 0 } else { start };
     n := values.length();
-    loop startPos..n as i {
-        if values[i] == needle { return i; }
+    var i := startPos;
+    loop i < n {
+        if values.at(i) == needle { return i; }
+        i += 1;
     }
     -1
 };
@@ -310,8 +551,10 @@ pub IntComparator := alias fn(Int, Int): Bool;
 /** Returns a stable O(n log n) sorted index permutation `[0..count-1]` ordered by `lessOrEq(i, j)`. */
 pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
     var mut src: List<Int> = [];
-    loop 0..count as k {
+    var k := 0;
+    loop k < count {
         mut src.pushBack(k);
+        k += 1;
     }
     if count <= 1 { return src; }
     var width := 1;
@@ -348,15 +591,52 @@ pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
     src
 };
 
+/** Formats `values` as `[a, b, ...]`. */
+pub List<T>.formatList := fn(values: Self): String {
+    var out := "[";
+    var i := 0;
+    loop i < values.len {
+        if i > 0 { out = out + ", "; }
+        out = out + values.uncheckedGet(i).toText();
+        i += 1;
+    }
+    out + "]"
+};
+
+/** Elementwise equality check between two `List<T>` values. */
+pub List<T: Type<Equatable>>.equals := fn(self: Self, other: Self): Bool {
+    if self.len =!= other.len { return false; }
+    var i := 0;
+    loop i < self.len {
+        if self.uncheckedGet(i) =!= other.uncheckedGet(i) { return false; }
+        i += 1;
+    }
+    true
+};
+
+/** CoW retain hook for `List<T>`. */
+pub impl<T: Type> List<T> as Copy {
+    copy := fn(self: Self): Self #inline(always) { self.retain() };
+};
+
+/** CoW release hook for `List<T>`. */
+pub impl<T: Type> List<T> as Drop {
+    drop := fn(self: mut Self): Unit { mut self.release(); };
+};
+
 /** List concatenation conformance (`xs + ys`). */
-pub impl<T: Type> List<T> as Plus<List<T>, List<T>> {
+pub impl<T: Type> List<T> as Plus<Self, Self> {
     add := fn(self: Self, rhs: Self): Self {
-        mut out: List<T> = [];
-        loop self as item {
-            mut out.pushBack(item);
+        mut out := Self.withCapacity(self.len + rhs.len);
+        var i := 0;
+        loop i < self.len {
+            mut out.pushBack(self.uncheckedGet(i));
+            i += 1;
         }
-        loop rhs as item {
-            mut out.pushBack(item);
+        var j := 0;
+        loop j < rhs.len {
+            mut out.pushBack(rhs.uncheckedGet(j));
+            j += 1;
         }
         out
     };
@@ -364,12 +644,12 @@ pub impl<T: Type> List<T> as Plus<List<T>, List<T>> {
 
 /** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(always) { self[key] };
+    get := fn(self: Self, key: Int): T #inline(always) { self.at(key) };
 };
 
 /** Indexed write conformance for `List<T>` (`fn<C: Type<IndexSet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { mut self.setAt(key, value); };
 };
 
 /** Indexed in-place mutable slot conformance for `List<T>` (`fn<C: Type<IndexModify<Int, T>>>`). */
@@ -377,40 +657,44 @@ pub impl<T: Type> List<T> as IndexModify<Int, T> {
     modify := fn(self: mut Self, key: Int): mut T #inline(always) { mut self[key] };
 };
 
+/** Elementwise equality conformance for `List<T>`. */
+pub impl<T: Type<Equatable>> List<T> as Equatable {
+    eq := fn(self: Self, other: Self): Bool { self.equals(other) };
+};
+
 /** Value-duplication conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Cloneable {
-    clone := fn(self: Self): Self #inline(always) {
-        mut out: Self = [];
-        loop self as item {
-            mut out.pushBack(item);
-        }
-        out
-    };
+    clone := fn(self: Self): Self #inline(always) { self.retain() };
 };
 
 /** Default empty-list conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Defaultable {
-    default := fn(): Self #inline(always) { [] };
+    default := fn(): Self #inline(always) { Self.create() };
 };
 
-/** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
+/** Formatting conformance for `List<T>`. */
+pub impl<T: Type> List<T> as Formattable {
+    toText := fn(self: Self): String { self.formatList() };
+};
+
+/** Joins string list elements in order with `separator` between adjacent items. */
 pub List<String>.join := fn(values: Self, separator: String): String {
     n := values.length();
     if n == 0 { return ""; }
-    if n == 1 { return values[0]; }
-    var mut cur: List<String> = values;
+    if n == 1 { return values.at(0); }
+    var mut cur: Self = values;
     loop cur.length() > 1 {
-        mut next: List<String> = [];
-        var i := 0;
         m := cur.length();
+        mut next := Self.withCapacity((m + 1) / 2);
+        var i := 0;
         loop i + 1 < m {
-            mut next.pushBack(cur[i] + separator + cur[i + 1]);
+            mut next.pushBack(cur.uncheckedGet(i) + separator + cur.uncheckedGet(i + 1));
             i += 2;
         }
         if i < m {
-            mut next.pushBack(cur[i]);
+            mut next.pushBack(cur.uncheckedGet(i));
         }
         cur = next;
     }
-    cur[0]
+    cur.at(0)
 };

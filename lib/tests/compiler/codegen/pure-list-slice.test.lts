@@ -1,0 +1,189 @@
+/** Plan 11 Step D4.1b-3 verification: 100% pure-Lite `List<T>` (`lib/type/list.lt`) and `Slice<T>`
+    (`lib/type/slice.lt`) over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW
+    lifecycle hooks across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawList`/`RawSlice`/
+    `list_*`/`slice_*` compiler or host runtime magic. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+src := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Byte } := import \"type/uint\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Slice } := import \"type/slice\";",
+    "",
+    "Pair := record { pub a: Int; pub b: Int; };",
+    "sumSlice := fn(s: Slice<Int>): Int {",
+    "    var acc := 0;",
+    "    loop s as v { acc += v; }",
+    "    acc",
+    "};",
+    "bumpSlice := fn(s: mut Slice<Int>, delta: Int): Unit {",
+    "    loop mut s { .item = .item + delta; }",
+    "};",
+    "",
+    "/* 1. List<Int> CoW isolation, push/pop front & back, IndexModify, concat, map/filter */",
+    "mut xs: List<Int> = [10, 20, 30];",
+    "snap := xs;",
+    "mut xs.pushBack(40);",
+    "mut xs.pushFront(5);",
+    "xs[1] += 7;",
+    "pBack := mut xs.popBack();",
+    "pFront := mut xs.popFront();",
+    "io.outputLine(\"cow=\" + snap.length().toText() + \":\" + snap[0].toText() + \":\" + xs.length().toText() + \":\" + xs[0].toText() + \":\" + pFront.toText() + \":\" + pBack.toText());",
+    "merged := snap + [40, 50];",
+    "doubled := snap.map(fn(v: Int): Int { v * 2 });",
+    "evens := [1, 2, 3, 4, 5, 6].filter(fn(v: Int): Bool { v % 2 == 0 });",
+    "io.outputLine(\"ops=\" + merged.toText() + \"|\" + doubled.toText() + \"|\" + evens.toText() + \"|\" + (snap == [10, 20, 30]).toText());",
+    "",
+    "/* 2. List<T> reverse, slice, filled, zeroed, nested List<List<Int>>, List<Pair> */",
+    "rev := snap.reverse();",
+    "sub := merged.slice(1, 4);",
+    "fl := List<Int>.filled(3, 9);",
+    "zr := List<Int>.zeroed(3);",
+    "mut mat: List<List<Int>> = [[1, 2], [3, 4, 5]];",
+    "matSnap := mat;",
+    "mut mat.pushBack([6]);",
+    "mut pairs: List<Pair> = [Pair { a = 1, b = 2 }, Pair { a = 3, b = 4 }];",
+    "io.outputLine(\"extra=\" + rev.toText() + \"|\" + sub.toText() + \"|\" + fl.toText() + \"|\" + zr.toText() + \"|\" + matSnap.length().toText() + \":\" + mat.length().toText() + \":\" + mat[1][2].toText() + \":\" + pairs[1].b.toText());",
+    "",
+    "/* 3. Borrowed Slice<T> from List, mut Slice CoW detach, subslice, splitAt, fixed Array slice */",
+    "mut base: List<Int> = [1, 2, 3, 4, 5, 6];",
+    "baseSnap := base;",
+    "do {",
+    "    mut ms := mut base[1..5];",
+    "    (l, r) := mut ms.splitAt(2);",
+    "    bumpSlice(mut l, 10);",
+    "    bumpSlice(mut r, 100);",
+    "}",
+    "io.outputLine(\"slice_mut=\" + baseSnap.toText() + \"|\" + base.toText() + \"|\" + sumSlice(base).toText() + \"|\" + base[2..5].toList().toText());",
+    "mut arr: [Int; 5] = [10, 20, 30, 40, 50];",
+    "io.outputLine(\"arr_slice=\" + sumSlice(arr[1..4]).toText() + \"|\" + arr[1..4].subslice(1, 3).toText());",
+    "",
+    "/* 4. Zero-copy String.bytes() -> Slice<Byte> & pure-Lite String codecs */",
+    "bs := \"Hi!\".bytes();",
+    "cps := \"AB\".toCodePoints();",
+    "rebuilt := String.fromCodePoints(cps);",
+    "parts := \"a,b,c\".split(\",\");",
+    "rep := \"foo-bar-foo\".replace(\"foo\", \"baz\");",
+    "io.outputLine(\"str=\" + bs.length().toText() + \":\" + cast<Int>(bs[0]).toText() + \":\" + cast<Int>(bs[2]).toText() + \"|\" + rebuilt.text + \"|\" + parts.join(\"|\") + \"|\" + rep);",
+    ""
+].join("\n");
+
+expected := [
+    "cow=3:10:3:17:5:40",
+    "ops=[10, 20, 30, 40, 50]|[20, 40, 60]|[2, 4, 6]|true",
+    "extra=[30, 20, 10]|[20, 30, 40]|[9, 9, 9]|[0, 0, 0]|2:3:5:4",
+    "slice_mut=[1, 2, 3, 4, 5, 6]|[1, 12, 13, 104, 105, 6]|241|[13, 104, 105]",
+    "arr_slice=90|[30, 40]",
+    "str=3:72:33|AB|a|b|c|baz-bar-baz",
+    ""
+].join("\n");
+
+/* 1. Native64 Lower + Validate + C11 -O3 -Werror */
+var mut sess := check.newCheckSession(root);
+virt := path.join(root, "__test_pure_list_slice.lts");
+check.setVirtualFile(mut sess, virt, src);
+lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
+test.check("pure-list-slice lower ok: " + lm.error, lm.ok);
+vRes := validate.validateLmir(lm);
+test.check("pure-list-slice validate ok: " + vRes.errors.join("; "), vRes.ok);
+
+/* Assert zero legacy list_* / slice_* host runtime symbols */
+dump := lmir.dumpLmir(lm);
+test.check("pure-list-slice has zero list_i64_ host symbols", not dump.contains("list_i64_"));
+test.check("pure-list-slice has zero list_str_ host symbols", not dump.contains("list_str_"));
+test.check("pure-list-slice has zero slice_ host symbols", not dump.contains("slice_from_"));
+
+cRes := emitC.emitC(lm, false);
+test.check("pure-list-slice emitC ok: " + cRes.error, cRes.ok);
+test.check("pure-list-slice C11 has zero lt_list_i64", not cRes.code.contains("lt_list_i64"));
+test.check("pure-list-slice C11 has zero lt_buf_hdr", not cRes.code.contains("lt_buf_hdr"));
+tmpRes := fs.makeTempDir("lite-pure-list-");
+test.check("pure-list-slice tmpDir ok", tmpRes.ok);
+cPath := path.join(tmpRes.path, "list.c");
+binPath := path.join(tmpRes.path, "list");
+test.check("pure-list-slice write C", fs.writeText(cPath, cRes.code).ok);
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-list-slice C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+test.checkInt("pure-list-slice C11 exit 0", 0, cRun.status);
+test.checkText("pure-list-slice C11 output", expected, cRun.stdout);
+
+/* 2. Direct .wasm parity */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virt, src);
+lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
+test.check("pure-list-slice wasm lower ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("pure-list-slice wasm emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(tmpRes.path, "list.wasm");
+test.check("pure-list-slice write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("pure-list-slice wasm run ok: " + wRun.stderr, 0, wRun.status);
+test.checkText("pure-list-slice wasm output", expected, wRun.stdout);
+
+/* 3. LiteVM full parity */
+progV := litevm.compileLmirToLvm(lm);
+test.check("pure-list-slice vm compile ok: " + progV.error, progV.ok);
+vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+test.check("pure-list-slice LiteVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("pure-list-slice LiteVM output", expected, vmRes.stdout);
+
+/* 4. Out-of-bounds BoundPanic parity (List index & Slice splitAt on C11 & LiteVM) */
+panicCases := [
+    (label = "list_oob", src = "io := import \"core/io\"; { Int } := import \"type/int\"; { List } := import \"type/list\"; xs: List<Int> = [1, 2]; io.outputLine(xs[5]);\n", needle = "BoundPanic: list index"),
+    (label = "slice_split_oob", src = "io := import \"core/io\"; { Int } := import \"type/int\"; { List } := import \"type/list\"; xs: List<Int> = [1, 2]; (l, r) := xs[0..2].splitAt(3); io.outputLine(l.length(), r.length());\n", needle = "BoundPanic: slice splitAt")
+];
+var pi := 0;
+loop pi < panicCases.length() {
+    pc := panicCases[pi];
+    var mut sessP := check.newCheckSession(root);
+    virtP := path.join(root, "__test_pure_list_panic_" + pc.label + ".lts");
+    check.setVirtualFile(mut sessP, virtP, pc.src);
+    lmP := lower.lowerProject(mut sessP, virtP, lower.native64Profile(), true);
+    test.check("pure-list-slice panic lower " + pc.label + ": " + lmP.error, lmP.ok);
+    cResP := emitC.emitC(lmP, false);
+    test.check("pure-list-slice panic emitC " + pc.label + ": " + cResP.error, cResP.ok);
+    cPathP := path.join(tmpRes.path, "panic_" + pc.label + ".c");
+    binPathP := path.join(tmpRes.path, "panic_" + pc.label);
+    test.check("pure-list-slice panic write C " + pc.label, fs.writeText(cPathP, cResP.code).ok);
+    ccResP := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathP, "-o", binPathP], tmpRes.path, emptyEnv, true, "");
+    test.checkInt("pure-list-slice panic C11 build " + pc.label + ": " + ccResP.stderr, 0, ccResP.status);
+    cRunP := proc.run(binPathP, [], tmpRes.path, emptyEnv, true, "");
+    test.checkInt("pure-list-slice panic C11 exit 1 " + pc.label, 1, cRunP.status);
+    test.check("pure-list-slice panic C11 stderr " + pc.label + ": " + cRunP.stderr, cRunP.stderr.contains(pc.needle));
+    progVP := litevm.compileLmirToLvm(lmP);
+    test.check("pure-list-slice panic vm compile " + pc.label + ": " + progVP.error, progVP.ok);
+    vmResP := litevm.runLvm(progVP, lmir.ENTRY_MAIN, [], 500000, []);
+    test.check("pure-list-slice panic LiteVM trapped " + pc.label, not vmResP.ok);
+    test.check("pure-list-slice panic LiteVM msg " + pc.label + ": " + vmResP.error, vmResP.error.contains(pc.needle));
+    pi += 1;
+}
+
+_rm := fs.remove(tmpRes.path);
+test.done("pure-list-slice");

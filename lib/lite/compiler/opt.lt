@@ -297,7 +297,7 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
-        if not f.isExtern and f.inlinePolicy =!= .Never and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+        if not f.isExtern and f.inlinePolicy =!= .Never and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
             maxParams := match f.inlinePolicy {
                 .Always { 16 }
                 .Hint { 8 }
@@ -460,6 +460,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
             checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1) and checkInlineBodyExpr(m, fnName, e.rhsId, depth + 1)
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.kind == .IntrinsicCall and e.intrinsicOp == .Trap { return false; }
             var i := 0;
             loop i < e.argCount {
                 if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
@@ -771,6 +772,7 @@ depth: Int,
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.rhsId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.kind == .IntrinsicCall and e.intrinsicOp == .Trap { return false; }
             var i := 0;
             loop i < e.argCount {
                 if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, m.childIds[e.argStart + i], mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
@@ -1128,7 +1130,7 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
         var fi := 0;
         loop fi < m.fns.length() {
             f := m.fns[fi];
-            if not f.isExtern and f.inlinePolicy =!= .Never and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+            if not f.isExtern and f.inlinePolicy =!= .Never and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
                 maxParams := match f.inlinePolicy {
                     .Always { 16 }
                     .Hint { 8 }

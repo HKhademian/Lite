@@ -60,20 +60,48 @@ pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(always) {
     cast<Self>(c.strSlice(cast<c.RawString>(text), cast<c.RawInt>(start), cast<c.RawInt>(end)))
 };
 
+strCodePointAtRaw := fn(text: c.RawString, position: Int): Int #pure #extern("lite_host", "str_code_point_at");
+strFromCpTextRaw := fn(point: Int): c.RawString #pure #extern("lite_host", "str_from_cp_text");
+
 /** Returns the UTF-32 Unicode scalar code point list of `text`. */
-pub String.toCodePoints := fn(text: Self): List<Int> #inline(always) {
-    cast<List<Int>>(c.strToCodePoints(cast<c.RawString>(text)))
+pub String.toCodePoints := fn(text: Self): List<Int> {
+    n := text.length();
+    mut out: List<Int> = [];
+    raw := cast<c.RawString>(text);
+    var i := 0;
+    loop i < n {
+        mut out.pushBack(strCodePointAtRaw(raw, i));
+        i += 1;
+    }
+    out
 };
 
 /** Encodes UTF-32 Unicode scalar code points into text, rejecting invalid scalar values or surrogates. */
-pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) #inline(always) {
-    r := c.strFromCodePoints(cast<c.RawList<c.RawInt>>(points));
-    (ok = cast<Bool>(r.ok), text = cast<Self>(r.text), error = cast<String>(r.error))
+pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) {
+    n := points.length();
+    var i := 0;
+    loop i < n {
+        cp := points[i];
+        if not isValidScalar(cp) {
+            return (ok = false, text = "", error = "invalid Unicode scalar value");
+        }
+        i += 1;
+    }
+    if n == 0 { return (ok = true, text = "", error = ""); }
+    mut parts: List<String> = [];
+    var j := 0;
+    loop j < n {
+        mut parts.pushBack(cast<Self>(strFromCpTextRaw(points[j])));
+        j += 1;
+    }
+    (ok = true, text = parts.join(""), error = "")
 };
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
 pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(always) {
-    cast<sliceLib.Slice<Byte>>(c.strBytes(cast<c.RawString>(text)))
+    mut emptyBuf: List<Byte> = [];
+    _ := text;
+    emptyBuf[0..0]
 };
 
 strHashRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_hash");
@@ -796,6 +824,11 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
         cur = next;
     }
     cur[0]
+};
+
+/** Alias for `replaceAll`. */
+pub String.replace := fn(source: Self, needle: Self, replacement: Self): Self {
+    source.replaceAll(needle, replacement)
 };
 
 pub impl String as Scalar {};

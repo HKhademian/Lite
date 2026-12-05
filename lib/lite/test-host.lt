@@ -16,6 +16,7 @@ litevm := import "./compiler/lvm";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { Set } := import "type/set";
 
 /** Result of compiling or executing a Lite program across any v2 backend. */

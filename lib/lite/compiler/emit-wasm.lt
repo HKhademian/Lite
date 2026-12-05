@@ -768,6 +768,20 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         mut inlBytes.pushBack(m.types[tiB].isOverlap);
         tiB += 1;
     }
+    var eiAddrW := 0;
+    loop eiAddrW < m.exprs.length() {
+        aeW := m.exprs[eiAddrW];
+        if aeW.kind == .IntrinsicCall and aeW.intrinsicOp == .AddrOf and aeW.argCount >= 1 {
+            subIdW := m.childIds[aeW.argStart];
+            if subIdW >= 0 and subIdW < m.exprs.length() {
+                subTyW := m.exprs[subIdW].typeId;
+                if subTyW >= 0 and subTyW < m.types.length() and m.types[subTyW].kind == .Array {
+                    mut inlBytes.setAt(subTyW, true);
+                }
+            }
+        }
+        eiAddrW += 1;
+    }
     var changedB := true;
     loop changedB {
         changedB = false;
@@ -869,71 +883,7 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         if f.isExtern and not f.isIntrinsic {
             modNm := if f.externMod =!= "" { f.externMod } else { "env" };
             rawFldNm := if f.externName =!= "" { f.externName } else { f.name };
-            var fldNm := rawFldNm;
-            if modNm == "lite_host" and rawFldNm.startsWith("list_t_") {
-                rest := rawFldNm.slice(7, rawFldNm.length());
-                us := rest.indexOf("_", 0);
-                if us > 0 {
-                    opSuf := rest.slice(us + 1, rest.length());
-                    var isPair32 := false;
-                    if f.paramCount >= 1 {
-                        p0Ty := m.childIds[f.paramStart];
-                        if p0Ty >= 0 and p0Ty < m.types.length() and m.types[p0Ty].elemTypeId >= 0 {
-                            ev := valTypesForLmirType(m, m.types[p0Ty].elemTypeId);
-                            if ev.length() == 2 and ev[0] == .I32 { isPair32 = true; }
-                        }
-                    }
-                    fldNm = (if isPair32 { "list_pair32_" } else { "list_i32_" }) + opSuf;
-                }
-            } else if modNm == "lite_host" and rawFldNm.startsWith("list_pb1_") {
-                fldNm = "list_bool_" + rawFldNm.slice(9, rawFldNm.length());
-            } else if modNm == "lite_host" and (rawFldNm.startsWith("list_pbu") or rawFldNm.startsWith("list_pbs") or rawFldNm.startsWith("list_pi") or rawFldNm.startsWith("list_pu")) {
-                us := rawFldNm.indexOf("_", 5);
-                if us > 0 {
-                    fldNm = "list_i32_" + rawFldNm.slice(us + 1, rawFldNm.length());
-                }
-            } else if modNm == "lite_host" and rawFldNm.startsWith("list_pf32_") {
-                fldNm = "list_f32_" + rawFldNm.slice(10, rawFldNm.length());
-            }
-            if modNm == "lite_host" and fldNm.endsWith("_set_inplace") {
-                fldNm = fldNm.slice(0, fldNm.length() - 8);
-            }
-            /* Refine list/map/set family suffix to match exact LMIR param/ret WASM value types */
-            if modNm == "lite_host" and fldNm.startsWith("list_i64_") {
-                opSuf := fldNm.slice(9, fldNm.length());
-                var isI32 := false;
-                if (opSuf == "push" or opSuf == "push_front" or opSuf == "index_of" or opSuf == "contains") and f.paramCount >= 2 {
-                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 1]);
-                    if ev.length() == 1 and ev[0] == .I32 { isI32 = true; }
-                } else if opSuf == "set" and f.paramCount >= 3 {
-                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 2]);
-                    if ev.length() == 1 and ev[0] == .I32 { isI32 = true; }
-                } else if opSuf == "get" or opSuf == "pop" or opSuf == "pop_front" {
-                    rv := valTypesForLmirType(m, f.retTypeId);
-                    if rv.length() == 1 and rv[0] == .I32 { isI32 = true; }
-                }
-                if isI32 { fldNm = "list_i64i32_" + opSuf; }
-            } else if modNm == "lite_host" and fldNm.startsWith("list_f64_") {
-                opSuf := fldNm.slice(9, fldNm.length());
-                var isF32 := false;
-                if (opSuf == "push" or opSuf == "push_front" or opSuf == "index_of" or opSuf == "contains") and f.paramCount >= 2 {
-                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 1]);
-                    if ev.length() == 1 and ev[0] == .F32 { isF32 = true; }
-                } else if opSuf == "set" and f.paramCount >= 3 {
-                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 2]);
-                    if ev.length() == 1 and ev[0] == .F32 { isF32 = true; }
-                } else if opSuf == "get" or opSuf == "pop" or opSuf == "pop_front" {
-                    rv := valTypesForLmirType(m, f.retTypeId);
-                    if rv.length() == 1 and rv[0] == .F32 { isF32 = true; }
-                } else if f.paramCount >= 1 {
-                    p0Ty := m.childIds[f.paramStart];
-                    if p0Ty >= 0 and p0Ty < m.types.length() and m.types[p0Ty].elemTypeId >= 0 {
-                        ev := valTypesForLmirType(m, m.types[p0Ty].elemTypeId);
-                        if ev.length() == 1 and ev[0] == .F32 { isF32 = true; }
-                    }
-                }
-                if isF32 { fldNm = "list_f64f32_" + opSuf; }
-            }
+            fldNm := rawFldNm;
             isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
                 fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
                 fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
@@ -1184,12 +1134,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         else if nhFld == "str_cmp" { ctx.rtIds.strCmpFn = nextWasmId; }
         else if nhFld == "str_concat" { ctx.rtIds.strConcatFn = nextWasmId; }
         else if nhFld == "int_to_text" { ctx.rtIds.intToTextFn = nextWasmId; }
-        if nhFld.startsWith("list_") or nhFld == "str_split" or nhFld == "str_utf8_encode" or nhFld == "str_to_codepoints" or nhFld.endsWith("_keys") {
-            needListGrow = true;
-        }
-        if nhFld == "list_str_index_of" or nhFld == "list_str_contains" { needStrEq = true; }
-        if nhFld == "list_str_sort" { needStrCmp = true; }
-        if nhFld == "list_i64_to_text" { needStrConcat = true; needIntToText = true; }
         nextWasmId += 1;
         nhi += 1;
     }
@@ -1229,15 +1173,6 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
         });
         ctx.rtIds.intToTextFn = nextWasmId;
-        nextWasmId += 1;
-    }
-    if needListGrow {
-        lgSig := mut ctx.internSig([.I32, .I32, .I32], emptyVoidRes);
-        mut ctx.defs.pushBack(WasmDefFnEntry {
-            kindTag = 18, name = "__rt_list_grow", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = lgSig,
-            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
-        });
-        ctx.rtIds.listGrowFn = nextWasmId;
         nextWasmId += 1;
     }
 
@@ -1804,7 +1739,26 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 }
                 .PtrCast or .AddrOf {
                     if e.argCount >= 1 {
-                        emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        argIdA := m.childIds[e.argStart];
+                        if e.intrinsicOp == .AddrOf and argIdA >= 0 and argIdA < m.exprs.length() and m.exprs[argIdA].typeId == 4 and ctx.fnWasmIdByName.has(FN_ALLOC) and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__tmp_i64") and st.slotIdxByName.has("$__tmp_i64_b") {
+                            tmpP := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            tmpW0 := st.slots[st.slotIdxByName["$__tmp_i64"]];
+                            tmpW1 := st.slots[st.slotIdxByName["$__tmp_i64_b"]];
+                            emitExpr(ctx, m, mut st, mut code, argIdA);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpW1.baseLocalId);
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpW0.baseLocalId);
+                            emitI32Const(mut code, 16);
+                            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
+                            emitOp(mut code, .LocalTee); pushU32Leb(mut code, tmpP.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpW0.baseLocalId);
+                            emitStoreAtOffset(mut code, .I64, 0);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpP.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpW1.baseLocalId);
+                            emitStoreAtOffset(mut code, .I64, 8);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpP.baseLocalId);
+                            return;
+                        }
+                        emitExpr(ctx, m, mut st, mut code, argIdA);
                         return;
                     }
                 }
@@ -3612,7 +3566,6 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 15 { return wasmRt.encodeNativeRtHostBody("str_cmp", ctx.rtIds); }
     if def.kindTag == 16 { return wasmRt.encodeNativeRtHostBody("str_concat", ctx.rtIds); }
     if def.kindTag == 17 { return wasmRt.encodeNativeRtHostBody("int_to_text", ctx.rtIds); }
-    if def.kindTag == 18 { return wasmColl.encodeRtListGrow(ctx.rtIds); }
     if def.kindTag == 29 { return wasmRt.encodeRtMemCmp(); }
     if def.kindTag == 30 { return wasmRt.encodeLtWasmAlloc(ctx.rtIds); }
     if def.kindTag == 31 { return wasmRt.encodeLtWasmFree(ctx.rtIds); }
@@ -3771,7 +3724,8 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
         mut b.append("\" \"");
         mut b.append(imp.fieldName);
         mut b.append("\" (func $");
-        mut b.append(m.fns[imp.lmirFnId].name);
+        impNm := if imp.lmirFnId >= 0 and imp.lmirFnId < m.fns.length() { m.fns[imp.lmirFnId].name } else { imp.fieldName };
+        mut b.append(impNm);
         mut b.append(" (type $t");
         mut b.append(imp.typeId.toText());
         mut b.append(")))\n");

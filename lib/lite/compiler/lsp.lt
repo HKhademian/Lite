@@ -1149,8 +1149,7 @@ enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: Strin
 /** True when `symName` is an internal raw container/primitive backing symbol hidden from user completions. */
 isHiddenInternalCompletionSym := fn(modPath: String, symName: String): Bool {
     if modPath.contains("/internal/") or modPath.startsWith("lib/internal/") { return true; }
-    symName == "RawString" or symName == "RawArray" or symName == "RawSlice" or symName == "RawList"
-    or symName == "RawSoA"
+    symName == "RawString" or symName == "RawArray" or symName == "RawSoA"
     or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
 };
 

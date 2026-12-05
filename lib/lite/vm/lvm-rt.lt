@@ -1121,11 +1121,16 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "str_to_upper" and args.length() >= 1 { return valString(args[0].strVal.toUpperAscii()); }
     if extNm == "str_scalar_len" and args.length() >= 1 { return valInt(args[0].strVal.length()); }
     if extNm == "str_utf8_len" and args.length() >= 1 { return valInt(args[0].strVal.utf8Encode().length()); }
-    if extNm == "str_utf8_encode" and args.length() >= 1 {
+    if extNm == "str_bytes_ptr" and args.length() >= 1 {
         bs := args[0].strVal.utf8Encode();
-        res := lvmListNew(mut vm);
-        loop bs as bv { lvmListPush(mut vm, res.objId, valInt(bv)); }
-        return res;
+        n := bs.length();
+        addr := lvmMemAlloc(mut vm, if n > 0 { n } else { 1 });
+        var bi := 0;
+        loop bi < n {
+            lvmMemStore(mut vm, addr + bi, 1, 0, valInt(bs[bi]));
+            bi += 1;
+        }
+        return valInt(addr);
     }
     if extNm == "str_at" and args.length() >= 2 { return valString(args[0].strVal.at(args[1].intVal)); }
     if extNm == "str_slice" and args.length() >= 3 { return valString(args[0].strVal.slice(args[1].intVal, args[2].intVal)); }
@@ -1148,16 +1153,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
             if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p += 1; } else { break; }
         }
         return valInt(p);
-    }
-    if extNm == "str_replace" and args.length() >= 3 {
-        if args[1].strVal == "" { return valString(args[0].strVal); }
-        return valString(args[0].strVal.split(args[1].strVal).join(args[2].strVal));
-    }
-    if extNm == "str_split" and args.length() >= 2 {
-        parts := args[0].strVal.split(args[1].strVal);
-        res := lvmListNew(mut vm);
-        loop parts as p { lvmListPush(mut vm, res.objId, valString(p)); }
-        return res;
     }
     if extNm == "str_to_int_ok" and args.length() >= 1 { return valBool(args[0].strVal.toInt().ok); }
     if extNm == "str_to_int_val" and args.length() >= 1 { return valInt(args[0].strVal.toInt().value); }
@@ -1200,29 +1195,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "str_pad_right" and args.length() >= 2 {
         return valString(lvmPadRight(args[0].strVal, args[1].intVal));
     }
-    if extNm == "str_to_codepoints" and args.length() >= 1 {
-        cps := lvmUtf8ToCodepoints(args[0].strVal);
-        res := lvmListNew(mut vm);
-        loop cps as cp { lvmListPush(mut vm, res.objId, valInt(cp)); }
-        return res;
-    }
-    if extNm == "str_from_codepoints" and args.length() >= 1 {
-        return valString(lvmStrFromCodepoints(vm, args[0].objId));
-    }
-    if extNm == "str_from_utf8_ok" and args.length() >= 1 {
-        return valBool(lvmUtf8ValidateAndDecode(mut vm, args[0].objId));
-    }
-    if extNm == "str_from_utf8_lossy" and args.length() >= 1 {
-        id := args[0].objId;
-        mut bs: List<Int> = [];
-        if id >= 0 and id < vm.heapCounts.length() {
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            var i := 0;
-            loop i < cnt { mut bs.pushBack(vm.heapFields[st + i].intVal); i += 1; }
-        }
-        return valString(String.fromUtf8Lossy(bs));
-    }
     if extNm == "str_last_text" { return valString(vm.lastStrText); }
     if extNm == "str_last_err" { return valString(vm.lastStrErr); }
     if extNm == "host_io_poll_wait" {
@@ -1254,57 +1226,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "rt_arena_used_bytes" {
         used := vm.memTop - 64;
         return valInt(if used > 0 { used } else { 0 });
-    }
-    if extNm.startsWith("list_") {
-        if extNm.endsWith("_new") { return lvmListNew(mut vm); }
-        if extNm.endsWith("_push") and args.length() >= 2 {
-            lvmListPush(mut vm, args[0].objId, args[1]);
-            return valUnit();
-        }
-        if extNm.endsWith("_pop_front") and args.length() >= 1 {
-            return lvmListPopFront(mut vm, args[0].objId);
-        }
-        if extNm.endsWith("_pop") and args.length() >= 1 {
-            return lvmListPop(mut vm, args[0].objId);
-        }
-        if extNm.endsWith("_len") and args.length() >= 1 {
-            id := args[0].objId;
-            return valInt(if id >= 0 and id < vm.heapCounts.length() { vm.heapCounts[id] } else { 0 });
-        }
-        if extNm.endsWith("_get") and args.length() >= 2 {
-            return lvmListGet(vm, args[0].objId, args[1].intVal);
-        }
-        if (extNm.endsWith("_set") or extNm.endsWith("_set_inplace")) and args.length() >= 3 {
-            lvmListSet(mut vm, args[0].objId, args[1].intVal, args[2]);
-            return valUnit();
-        }
-        if extNm.endsWith("_clone") and args.length() >= 1 {
-            return lvmListClone(mut vm, args[0].objId);
-        }
-        if extNm.endsWith("_clear") and args.length() >= 1 {
-            id := args[0].objId;
-            if id >= 0 and id < vm.heapCounts.length() { mut vm.heapCounts.setAt(id, 0); }
-            return valUnit();
-        }
-        if extNm.endsWith("_contains") and args.length() >= 2 {
-            return valBool(lvmListContains(vm, args[0].objId, args[1]));
-        }
-        if extNm.endsWith("_index_of") and args.length() >= 2 {
-            return valInt(lvmListIndexOf(vm, args[0].objId, args[1]));
-        }
-        if extNm.endsWith("_join") and args.length() >= 2 {
-            id := args[0].objId;
-            if id < 0 or id >= vm.heapCounts.length() { return valString(""); }
-            cnt := vm.heapCounts[id];
-            st := vm.heapStarts[id];
-            mut parts: List<String> = [];
-            var i := 0;
-            loop i < cnt {
-                mut parts.pushBack(vm.heapFields[st + i].strVal);
-                i += 1;
-            }
-            return valString(parts.join(args[1].strVal));
-        }
     }
     vm.halted = true;
     vm.error = "unsupported LVM host builtin \"" + extNm + "\"";
@@ -1526,13 +1447,13 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Panic {
             vm.panicking = true;
-            if op.strArg =!= "" { vm.error = op.strArg; }
+            if op.strArg =!= "" and (op.strArg =!= "unwind" or vm.error == "") { vm.error = op.strArg; }
             else if vm.error == "" { vm.error = "panic"; }
             vm.pc += 1;
         }
         .ClearPanic {
             vm.panicking = false;
-            vm.error = "";
+            if op.intArg == 0 { vm.error = ""; }
             vm.pc += 1;
         }
         .AllocRecord {
