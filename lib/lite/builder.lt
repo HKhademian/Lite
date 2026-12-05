@@ -9,6 +9,7 @@ mdHtml := import "data/markdown-html";
 toolHost := import "./internal/tool-host";
 project := import "./project";
 compiler := import "./compiler";
+wasmBindgen := import "./wasm-bindgen";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -524,6 +525,9 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
 
     if isWasmTarget {
         mut wArgs: List<String> = ["--emit=wasm"];
+        if opts.platform == TargetPlatform.Wasi {
+            mut wArgs.pushBack("--target=wasi");
+        }
         if root =!= "" {
             mut wArgs.pushBack("--root");
             mut wArgs.pushBack(root);
@@ -544,6 +548,24 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
             wasmOpt := findOnPath("wasm-opt");
             if wasmOpt =!= "" {
                 _wo := proc.run(wasmOpt, [effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext", "--enable-mutable-globals", finalOut, "-o", finalOut], "", emptyEnv, true, "");
+            }
+        }
+        if opts.platform == TargetPlatform.Wasm {
+            /* Emit `.js`, `.d.ts`, and `.wit` glue via `wasm-bindgen.lt` whenever `#export` functions exist */
+            mut abiArgs: List<String> = ["--emit=wasm-abi"];
+            if root =!= "" {
+                mut abiArgs.pushBack("--root");
+                mut abiArgs.pushBack(root);
+            }
+            (mut abiArgs).pushBack(opts.scriptPath);
+            abiRes := proc.run(litec.path, abiArgs, "", emptyEnv, true, "");
+            if abiRes.status == 0 and abiRes.stdout.contains("\"exports\":[{") {
+                abiJson := abiRes.stdout.trim();
+                stemPath := if finalOut.endsWith(".wasm") { finalOut.slice(0, finalOut.length() - 5) } else { finalOut };
+                wasmBaseName := path.baseName(finalOut);
+                _wJs := fs.writeText(stemPath + ".js", wasmBindgen.generateJsGlue(abiJson, wasmBaseName));
+                _wDts := fs.writeText(stemPath + ".d.ts", wasmBindgen.generateDts(abiJson));
+                _wWit := fs.writeText(stemPath + ".wit", wasmBindgen.generateWit(abiJson, baseNoExt));
             }
         }
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };

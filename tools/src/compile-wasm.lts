@@ -30,6 +30,7 @@ run := fn(rawArgs: List<String>): Unit {
     var preloadPath := "";
     var noPreload := false;
     var emitWat := false;
+    var isWasi := false;
     var outPath := "";
     var optRun := true;
     mut pkgRoots: Map<String, String> = [];
@@ -79,6 +80,12 @@ run := fn(rawArgs: List<String>): Unit {
             noPreload = true;
         } else if arg == "--wat" {
             emitWat = true;
+        } else if arg == "--target=wasi" or arg == "--wasi" {
+            isWasi = true;
+        } else if arg == "--target" {
+            if args.length() == 0 { usageExit(); }
+            tgt := mut args.popFront();
+            if tgt == "wasi" { isWasi = true; }
         } else if arg == "-O0" or arg == "--opt=0" {
             optRun = false;
         } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
@@ -143,7 +150,8 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     var mut sess := check.newMultiRootCheckSession(projectRoot, absStdlib, pkgRoots, effPreload);
-    lm := lower.lowerProject(mut sess, absSource, lower.wasm32Profile(), optRun);
+    prof := if isWasi { lower.wasiProfile() } else { lower.wasm32Profile() };
+    lm := lower.lowerProject(mut sess, absSource, prof, optRun);
     if not lm.ok {
         io.errorLine("lite-compile-wasm: " + lm.error);
         io.exit(2);

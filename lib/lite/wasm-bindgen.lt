@@ -494,6 +494,15 @@ pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
     mut b.appendLine("      lt_wasm_clock_ns: (rt) => rt ? BigInt(Date.now()) * 1000000n : (typeof performance !== \"undefined\" ? BigInt(Math.round(performance.now() * 1000000)) : 0n),");
     mut b.appendLine("      lt_wasm_args_sizes_get: (acP, bsP) => { const d = ctx.dv(); d.setUint32(acP >>> 0, 0, true); d.setUint32(bsP >>> 0, 0, true); return 0; },");
     mut b.appendLine("      lt_wasm_args_get: () => 0,");
+    mut b.appendLine("    },");
+    mut b.appendLine("    lite_host: {");
+    mut b.appendLine("      write_str: (p, l) => { const s = td.decode(ctx.u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0))); if (typeof imports.onWrite === \"function\") imports.onWrite(1, s); else { stdoutChunks.push(s); if (typeof process !== \"undefined\" && process.stdout) process.stdout.write(s); } },");
+    mut b.appendLine("      write_line_str: (p, l) => { const s = td.decode(ctx.u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0))) + \"\\n\"; if (typeof imports.onWrite === \"function\") imports.onWrite(1, s); else { stdoutChunks.push(s); if (typeof process !== \"undefined\" && process.stdout) process.stdout.write(s); } },");
+    mut b.appendLine("      error_line_str: (p, l) => { const s = td.decode(ctx.u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0))) + \"\\n\"; lastErr += s; if (typeof imports.onWrite === \"function\") imports.onWrite(2, s); },");
+    mut b.appendLine("      io_exit: (code) => { const msg = lastErr.trimEnd(); lastErr = \"\"; throw new LitePanicError(msg || (\"process exited with code \" + code)); },");
+    mut b.appendLine("      io_panic: (p, l) => { const msg = td.decode(ctx.u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0))).trimEnd(); throw new LitePanicError(msg || \"WASM panic\"); },");
+    mut b.appendLine("      time_monotonic_ns: () => (typeof process !== \"undefined\" && process.hrtime && process.hrtime.bigint) ? process.hrtime.bigint() : BigInt(Math.round((typeof performance !== \"undefined\" ? performance.now() : Date.now()) * 1000000)),");
+    mut b.appendLine("      time_epoch_ns: () => BigInt(Date.now()) * 1000000n,");
     mut b.appendLine("    }");
     mut b.appendLine("  };");
     mut b.appendLine("  for (const imp of ABI.imports) {");
@@ -523,6 +532,7 @@ pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
     mut b.appendLine("      const rt = imp.result;");
     mut b.appendLine("      if (rt.k === \"unit\") return;");
     mut b.appendLine("      if (rt.k === \"scalar\" || rt.k === \"enum\") return toWasmScalar(rt, res);");
+    mut b.appendLine("      if (rt.k === \"string\" && rawArgs.length <= ai) return encodePair(ctx, rt, res, null);");
     mut b.appendLine("      const outPtr = rawArgs[ai] >>> 0;");
     mut b.appendLine("      if (rt.k === \"simd\") {");
     mut b.appendLine("        const lb = laneBytes(rt.elemT); const dv = ctx.dv();");
@@ -566,6 +576,9 @@ pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
     mut b.appendLine("        const rt = exp.result;");
     mut b.appendLine("        if (rt.k === \"unit\") return undefined;");
     mut b.appendLine("        if (rt.k === \"scalar\" || rt.k === \"enum\") return fromWasmScalar(rt, rawRet);");
+    mut b.appendLine("        if (rt.k === \"string\" && Array.isArray(rawRet)) {");
+    mut b.appendLine("          return decodePair(ctx, rawRet[0] >>> 0, rawRet[1] >>> 0, rt, false, null);");
+    mut b.appendLine("        }");
     mut b.appendLine("        const retPtr = rawRet >>> 0;");
     mut b.appendLine("        if (rt.k === \"string\" || rt.k === \"slice\" || rt.k === \"list\") {");
     mut b.appendLine("          const dv = ctx.dv();");

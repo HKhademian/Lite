@@ -1282,7 +1282,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     var extSuffix := "str";
                     var paramTyId := 4;
                     isCollOut0 := lowerTypes.isListType(mod, a0Ty) or lowerTypes.isMapType(mod, a0Ty) or lowerTypes.isSetType(mod, a0Ty) or lowerTypes.isSliceType(mod, a0Ty);
-                    if not isCollOut0 and (a0Kind == .SignedBits or a0Kind == .UnsignedBits) {
+                    if mod.targetOs == "wasi" {
+                        if a0Kind =!= .String and a0Ty =!= 4 {
+                            outExpr0 = lowerTypes.lowerValueToString(mut mod, mut ctx, outExpr0, a0Ty, mut outStmts, depth);
+                        }
+                    } else if not isCollOut0 and (a0Kind == .SignedBits or a0Kind == .UnsignedBits) {
                         extSuffix = "int";
                         paramTyId = 2;
                         if a0Ty =!= 2 {
@@ -1335,7 +1339,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     var extSuffix := "str";
                     var paramTyId := 4;
                     isCollOutW := lowerTypes.isListType(mod, akTy) or lowerTypes.isMapType(mod, akTy) or lowerTypes.isSetType(mod, akTy) or lowerTypes.isSliceType(mod, akTy);
-                    if not isCollOutW and (ak == .SignedBits or ak == .UnsignedBits) {
+                    if mod.targetOs == "wasi" {
+                        if ak =!= .String and akTy =!= 4 {
+                            argExpr = lowerTypes.lowerValueToString(mut mod, mut ctx, argExpr, akTy, mut outStmts, depth);
+                        }
+                    } else if not isCollOutW and (ak == .SignedBits or ak == .UnsignedBits) {
                         extSuffix = "int";
                         paramTyId = 2;
                         if akTy =!= 2 {

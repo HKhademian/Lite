@@ -111,6 +111,7 @@ pub EmitFormat := enum {
     Lvm;
     Ltbc;
     LmirBin;
+    WasmAbi;
     Unknown;
 };
 
@@ -126,6 +127,7 @@ parseEmitFormat := fn(raw: String): EmitFormat {
         "lvm" or "litevm" { .Lvm }
         "ltbc" { .Ltbc }
         "lmir-bin" or "lmir" { .LmirBin }
+        "wasm-abi" { .WasmAbi }
         _ { .Unknown }
     }
 };
@@ -513,7 +515,9 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else {
         emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg
     };
-    prof := if useWasmProf {
+    prof := if targetProfile == "wasi" {
+        lower.wasiProfile()
+    } else if useWasmProf {
         lower.wasm32Profile()
     } else if freestandingFlag {
         lower.native64FreestandingProfile()
@@ -700,6 +704,10 @@ pub run := fn(rawArgs: List<String>): Unit {
         }
         .LmirBin {
             writeBytesOutput(outFile, lmir.encodeLmirBinary(lm), "--emit=lmir-bin");
+            return;
+        }
+        .WasmAbi {
+            writeTextOutput(outFile, pkg.emitWasmAbiJson(lm));
             return;
         }
         .Unknown {

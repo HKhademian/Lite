@@ -326,6 +326,12 @@ pub WasmEmitter := record {
     pub stackTop: Int;
     pub rtIds: wasmRt.WasmRtIds;
     pub inlineBytesTypes: List<Bool> = [];
+    pub wasiFdWriteFn: WasmFnId = -1;
+    pub wasiFdReadFn: WasmFnId = -1;
+    pub wasiProcExitFn: WasmFnId = -1;
+    pub wasiClockTimeGetFn: WasmFnId = -1;
+    pub wasiArgsSizesGetFn: WasmFnId = -1;
+    pub wasiArgsGetFn: WasmFnId = -1;
 };
 
 /** Creates a clean `WasmEmitter` instance with initialized section/data arenas. */
@@ -851,8 +857,11 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
           Imports with `String` params/return use external `(i32, i32)` ABI and get a Pass-2 SSO thunk. */
     mut nativeHostLmirIds: List<Int> = [];
     mut nativeHostFldNames: List<String> = [];
+    mut wasiHostLmirIds: List<Int> = [];
+    mut wasiHostFldNames: List<String> = [];
     mut importThunkLmirIds: List<Int> = [];
     mut importThunkRawIds: List<Int> = [];
+    isWasiTarget := m.targetOs == "wasi";
     var nextWasmId: WasmFnId = 0;
     var fi := 0;
     loop fi < m.fns.length() {
@@ -957,10 +966,64 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                     if kv.length() == 1 and kv[0] == .I32 { fldNm = "set_i32_" + opSuf; }
                 }
             }
+            isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
+                fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
+                fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
+                fldNm == "read_line" or fldNm == "io_args"
+            );
             if modNm == "lite_host" and (wasmRt.isNativeRtHostFn(fldNm) or wasmColl.isNativeCollHostFn(fldNm)) {
                 mut nativeHostLmirIds.pushBack(fi);
                 mut nativeHostFldNames.pushBack(fldNm);
                 mut ctx.fnLmirIdByName.set(f.name, fi);
+            } else if isWasiShimmed {
+                mut wasiHostLmirIds.pushBack(fi);
+                mut wasiHostFldNames.pushBack(fldNm);
+                mut ctx.fnLmirIdByName.set(f.name, fi);
+                if (fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or fldNm == "io_panic") and ctx.wasiFdWriteFn < 0 {
+                    wSig := mut ctx.internSig([.I32, .I32, .I32, .I32], [.I32]);
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "fd_write", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = wSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiFdWriteFn = nextWasmId;
+                    nextWasmId += 1;
+                }
+                if fldNm == "read_line" and ctx.wasiFdReadFn < 0 {
+                    rSig := mut ctx.internSig([.I32, .I32, .I32, .I32], [.I32]);
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "fd_read", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = rSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiFdReadFn = nextWasmId;
+                    nextWasmId += 1;
+                }
+                if (fldNm == "io_exit" or fldNm == "io_panic") and ctx.wasiProcExitFn < 0 {
+                    eSig := mut ctx.internSig([.I32], []);
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "proc_exit", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = eSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiProcExitFn = nextWasmId;
+                    nextWasmId += 1;
+                }
+                if (fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns") and ctx.wasiClockTimeGetFn < 0 {
+                    cSig := mut ctx.internSig([.I32, .I64, .I32], [.I32]);
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "clock_time_get", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiClockTimeGetFn = nextWasmId;
+                    nextWasmId += 1;
+                }
+                if fldNm == "io_args" and ctx.wasiArgsSizesGetFn < 0 {
+                    asSig := mut ctx.internSig([.I32, .I32], [.I32]);
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "args_sizes_get", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = asSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiArgsSizesGetFn = nextWasmId;
+                    nextWasmId += 1;
+                    mut ctx.imports.pushBack(WasmImportEntry {
+                        modName = "wasi_snapshot_preview1", fieldName = "args_get", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = asSig, wasmFnId = nextWasmId
+                    });
+                    ctx.wasiArgsGetFn = nextWasmId;
+                    nextWasmId += 1;
+                }
             } else {
                 mut extPTys: List<WasmValType> = [];
                 var pi := 0;
@@ -1005,6 +1068,60 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     mut ctx.fnWasmIdByName.set(FN_FREE, nextWasmId);
     ctx.rtIds.freeFn = nextWasmId;
     nextWasmId += 1;
+
+    /* Standardized public WASM ABI allocator + Component Model Canonical ABI `cabi_realloc` exports */
+    ltAllocSig := mut ctx.internSig([.I32, .I32], [.I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 30, name = "lt_wasm_alloc", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ltAllocSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "lt_wasm_alloc"
+    });
+    nextWasmId += 1;
+
+    ltFreeSig := mut ctx.internSig([.I32, .I32, .I32], emptyVoidRes);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 31, name = "lt_wasm_free", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ltFreeSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "lt_wasm_free"
+    });
+    nextWasmId += 1;
+
+    cabiReallocSig := mut ctx.internSig([.I32, .I32, .I32, .I32], [.I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 32, name = "cabi_realloc", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cabiReallocSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "cabi_realloc"
+    });
+    nextWasmId += 1;
+
+    /* Emit native in-WASM `wasi_snapshot_preview1` adapters for `--target=wasi` */
+    var wi := 0;
+    loop wi < wasiHostLmirIds.length() {
+        wLmirId := wasiHostLmirIds[wi];
+        wFldNm := wasiHostFldNames[wi];
+        wf := m.fns[wLmirId];
+        mut wPTys: List<WasmValType> = [];
+        var wpi := 0;
+        loop wpi < wf.paramCount {
+            appendValTypes(mut wPTys, valTypesForLmirType(m, m.childIds[wf.paramStart + wpi]));
+            wpi += 1;
+        }
+        wRTys := valTypesForLmirType(m, wf.retTypeId);
+        wTId := mut ctx.internSig(wPTys, wRTys);
+        wTag := if wFldNm == "write_line_str" { 33 }
+            else if wFldNm == "write_str" { 34 }
+            else if wFldNm == "error_line_str" { 35 }
+            else if wFldNm == "io_exit" { 36 }
+            else if wFldNm == "io_panic" { 37 }
+            else if wFldNm == "time_monotonic_ns" { 38 }
+            else if wFldNm == "time_epoch_ns" { 39 }
+            else if wFldNm == "read_line" { 40 }
+            else { 41 };
+        mut ctx.defs.pushBack(WasmDefFnEntry {
+            kindTag = wTag, name = wFldNm, lmirFnId = wLmirId, typeId = wTId,
+            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+        });
+        mut ctx.fnWasmIdByName.set(wf.name, nextWasmId);
+        nextWasmId += 1;
+        wi += 1;
+    }
 
     toSliceSig := mut ctx.internSig([.I64, .I64], [.I32, .I32]);
     mut ctx.defs.pushBack(WasmDefFnEntry {
@@ -3549,6 +3666,18 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 27 { return wasmColl.encodeRtMapRehash(.IntStr, ctx.rtIds); }
     if def.kindTag == 28 { return wasmColl.encodeRtMapFind(.IntStr, ctx.rtIds); }
     if def.kindTag == 29 { return wasmRt.encodeRtMemCmp(); }
+    if def.kindTag == 30 { return wasmRt.encodeLtWasmAlloc(ctx.rtIds); }
+    if def.kindTag == 31 { return wasmRt.encodeLtWasmFree(ctx.rtIds); }
+    if def.kindTag == 32 { return wasmRt.encodeCabiRealloc(ctx.rtIds); }
+    if def.kindTag == 33 { return wasmRt.encodeWasiWriteStr(1, true, ctx.wasiFdWriteFn, ctx.rtIds); }
+    if def.kindTag == 34 { return wasmRt.encodeWasiWriteStr(1, false, ctx.wasiFdWriteFn, ctx.rtIds); }
+    if def.kindTag == 35 { return wasmRt.encodeWasiWriteStr(2, true, ctx.wasiFdWriteFn, ctx.rtIds); }
+    if def.kindTag == 36 { return wasmRt.encodeWasiExit(ctx.wasiProcExitFn); }
+    if def.kindTag == 37 { return wasmRt.encodeWasiPanic(ctx.wasiFdWriteFn, ctx.wasiProcExitFn, ctx.rtIds); }
+    if def.kindTag == 38 { return wasmRt.encodeWasiClockNs(1, ctx.wasiClockTimeGetFn); }
+    if def.kindTag == 39 { return wasmRt.encodeWasiClockNs(0, ctx.wasiClockTimeGetFn); }
+    if def.kindTag == 40 { return wasmRt.encodeWasiReadLine(ctx.wasiFdReadFn, ctx.rtIds); }
+    if def.kindTag == 41 { return wasmRt.encodeWasiArgs(ctx.wasiArgsSizesGetFn, ctx.wasiArgsGetFn, ctx.rtIds); }
     f := m.fns[def.lmirFnId];
     built := buildFnLocals(m, f);
     var mut st := built.state;
