@@ -1,0 +1,231 @@
+/* Plan 11 Step D0.4b regression suite: unified property `(Get, Set, Modify)` 7-case matrix
+   (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) and zero-copy direct-slot `modify` projection
+   across C11, Direct .wasm, and LiteVM:
+   1. All 7 combinations (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) positive behaviors
+   2. Zero-copy in-place mutation: `r.prop.x = v`, `r.prop.x += v`, `mut r.prop.bump()`, `edit(mut r.prop)`
+   3. Chained `modify` properties (`wrapper.inner.origin.x = 99`)
+   4. `modify` with prelude (`r.dirty = true; mut r._origin`) & cross-module private backing field encapsulation
+   5. Negative compile-time rejections for every forbidden cell of the 7-case matrix + non-slot `modify` + immutable-receiver mutating `modify` read */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-prop-gsm-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+geomModPath := path.join(wsDir, "geom_mod.lt");
+geomModSrc := [
+"pub Point := record { pub x: Int; pub y: Int; };",
+"pub Point.shift := fn(p: mut Self, dx: Int, dy: Int): Unit {",
+"    p.x += dx;",
+"    p.y += dy;",
+"};",
+"pub Box7 := record {",
+"    _gsm: Point;",
+"    _gs: Point;",
+"    _gm: Point;",
+"    _g: Point;",
+"    _sm: Point;",
+"    _s: Point;",
+"    _m: Point;",
+"    pub dirty: Bool;",
+"    pub setHits: Int;",
+"};",
+"pub Box7.make := fn(v: Int): Box7 {",
+"    p := Point { x = v, y = v * 10 };",
+"    Box7 { _gsm = p, _gs = p, _gm = p, _g = p, _sm = p, _s = p, _m = p, dirty = false, setHits = 0 }",
+"};",
+"/* 1. gsm: explicit get + set + modify (with prelude setting dirty) */",
+"pub Box7.pGsm := property: Point {",
+"    get := (b) { b._gsm };",
+"    set := (b, v) { b._gsm = v; b.setHits += 1; };",
+"    modify := (b) { b.dirty = true; mut b._gsm };",
+"};",
+"/* 2. gs: get + set (no modify) */",
+"pub Box7.pGs := property: Point {",
+"    get := (b) { b._gs };",
+"    set := (b, v) { b._gs = v; b.setHits += 1; };",
+"};",
+"/* 3. gm: get + modify (no whole-value set) */",
+"pub Box7.pGm := property: Point {",
+"    get := (b) { b._gm };",
+"    modify := (b) { mut b._gm };",
+"};",
+"/* 4. g: read-only */",
+"pub Box7.pG := property: Point {",
+"    get := (b) { b._g };",
+"};",
+"/* 5. sm: set + modify (implicit get from pure modify) */",
+"pub Box7.pSm := property: Point {",
+"    set := (b, v) { b._sm = v; b.setHits += 1; };",
+"    modify := (b) { mut b._sm };",
+"};",
+"/* 6. s: write-only */",
+"pub Box7.pS := property: Point {",
+"    set := (b, v) { b._s = v; b.setHits += 1; };",
+"};",
+"pub Box7.peekS := fn(b: Self): Int { b._s.x };",
+"/* 7. m: modify-only (implicit get from pure modify, whole-value set forbidden) */",
+"pub Box7.pM := property: Point {",
+"    modify := (b) { mut b._m };",
+"};",
+"/* Chained modify wrapper */",
+"pub Wrapper := record { _box: Box7; };",
+"pub Wrapper.make := fn(v: Int): Wrapper { Wrapper { _box = Box7.make(v) } };",
+"pub Wrapper.inner := property: Box7 {",
+"    modify := (w) { mut w._box };",
+"};",
+""
+].join("\n");
+test.check("write geom_mod.lt", fs.writeText(geomModPath, geomModSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Positive: all 7 cases + chained modify + mut method + mut arg + immutable read on pure sm/m */
+checkAllBackends("prop-gsm-all-7-cases", "ok_gsm.lts", [
+"io := import \"core/io\";",
+"gm := import \"./geom_mod\";",
+"doubleX := fn(p: mut gm.Point): Unit { p.x = p.x * 2; };",
+"mut b := gm.Box7.make(2);",
+"/* gsm: get, set, modify (and prelude marks dirty=true) */",
+"b.pGsm = gm.Point { x = 5, y = 6 };",
+"b.pGsm.x += 3;",
+"mut b.pGsm.shift(1, 4);",
+"/* gs: get + set */",
+"b.pGs = gm.Point { x = 11, y = 22 };",
+"/* gm: get + modify */",
+"b.pGm.y = 77;",
+"doubleX(mut b.pGm);",
+"/* sm: set + modify + implicit get */",
+"b.pSm = gm.Point { x = 3, y = 4 };",
+"b.pSm.x = 8;",
+"/* s: write-only */",
+"b.pS = gm.Point { x = 99, y = 1 };",
+"/* m: modify-only + implicit get (also readable on immutable receiver!) */",
+"mut b.pM.shift(5, 5);",
+"roBox := gm.Box7.make(4);",
+"roRead := roBox.pSm.x + roBox.pM.y + roBox.pG.x;",
+"/* Chained modify: wrapper.inner.pM.x = 50 */",
+"mut w := gm.Wrapper.make(1);",
+"w.inner.pM.x = 50;",
+"mut w.inner.pGm.shift(10, 20);",
+"io.outputLine(b.pGsm.x, b.pGsm.y, b.dirty, b.pGs.x, b.pGm.x, b.pGm.y, b.pSm.x, b.peekS(), b.pM.x, b.pM.y, b.setHits, roRead, w.inner.pM.x, w.inner.pGm.x, w.inner.pGm.y);",
+""
+].join("\n"), "9 10 true 11 4 77 8 99 7 25 4 48 50 11 30\n");
+
+/* 2. Negative: gs forbids in-place field mutation and mut grant */
+expectReject("gs-reject-field-mut", "neg_gs_field.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"b.pGs.x = 9;",
+""
+].join("\n"), "without a 'modify' accessor");
+
+expectReject("gs-reject-mut-method", "neg_gs_method.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"mut b.pGs.shift(1, 1);",
+""
+].join("\n"), "without a 'modify' accessor");
+
+/* 3. Negative: gm & m forbid whole-value replacement (=) */
+expectReject("gm-reject-whole-set", "neg_gm_set.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"b.pGm = gm.Point { x = 1, y = 2 };",
+""
+].join("\n"), "without a 'set' accessor");
+
+expectReject("m-reject-whole-set", "neg_m_set.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"b.pM = gm.Point { x = 1, y = 2 };",
+""
+].join("\n"), "without a 'set' accessor");
+
+/* 4. Negative: s forbids read and in-place mutation */
+expectReject("s-reject-read", "neg_s_read.lts", [
+"gm := import \"./geom_mod\";",
+"b := gm.Box7.make(1);",
+"x := b.pS;",
+""
+].join("\n"), "has no getter");
+
+expectReject("s-reject-modify", "neg_s_mod.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"b.pS.x = 2;",
+""
+].join("\n"), "without a 'modify' accessor");
+
+/* 5. Negative: non-slot `modify` body rejected */
+expectReject("modify-reject-non-slot", "neg_mod_nonslot.lts", [
+"P := record { pub x: Int; };",
+"R := record { a: Int; };",
+"R.bad := property: P {",
+"    modify := (r) { P { x = r.a } };",
+"};",
+""
+].join("\n"), "property 'modify' must return a direct mutable slot projected from its receiver");
+
+/* 6. Negative: mutating `modify` without explicit `get` cannot be read on an immutable receiver */
+expectReject("mutating-modify-ro-read", "neg_mut_mod_ro.lts", [
+"P := record { pub x: Int; };",
+"R := record { pub dirty: Bool; _p: P; };",
+"R.slot := property: P {",
+"    modify := (r) { r.dirty = true; mut r._p };",
+"};",
+"r := R { dirty = false, _p = P { x = 1 } };",
+"v := r.slot;",
+""
+].join("\n"), "because 'modify' mutates self; add an explicit 'get' accessor");
+
+/* 7. Negative: `var` grant still forbidden even on `modify` property */
+expectReject("var-grant-reject-modify", "neg_var_grant.lts", [
+"gm := import \"./geom_mod\";",
+"mut b := gm.Box7.make(1);",
+"f := fn(p: var gm.Point): Unit { _ := p; };",
+"f(var b.pM);",
+""
+].join("\n"), "cannot grant var location access to computed property pM");
+
+test.done("property-get-set-modify");

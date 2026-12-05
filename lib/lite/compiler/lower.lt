@@ -135,6 +135,10 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         if modPath == ctx.normEntryPath or not ctx.localProps.has(rawFull) {
             mut ctx.localProps.set(rawFull, mProp);
         }
+        if d.fieldCount > 0 {
+            mut ctx.propAstModByBase.set(mProp, modPath);
+            mut ctx.propAstFieldIdxByBase.set(mProp, d.fieldStart);
+        }
         return;
     }
     if d.kind == .Impl and d.typeId >= 0 and d.initExprId >= 0 {
@@ -193,6 +197,8 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if modPath == ctx.normEntryPath or not ctx.localProps.has(rawPF) {
                     mut ctx.localProps.set(rawPF, mProp);
                 }
+                mut ctx.propAstModByBase.set(mProp, modPath);
+                mut ctx.propAstFieldIdxByBase.set(mProp, d.fieldStart + fi);
             } else {
                 fTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
                 fTd := mod.types[fTy];
@@ -1127,6 +1133,13 @@ registerOnly: Bool,
             mut ctx.localProps.set(tModP + "#" + rawTargetProp, propBase);
             if modPath =!= tModP { mut ctx.localProps.set(modPath + "#" + rawTargetProp, propBase); }
             if not ctx.localProps.has(rawTargetProp) { mut ctx.localProps.set(rawTargetProp, propBase); }
+            if implPFIdx >= 0 {
+                mut ctx.propAstModByBase.set(propBase, modPath);
+                mut ctx.propAstFieldIdxByBase.set(propBase, d.fieldStart + implPFIdx);
+            } else if iFld.hasModify and iFld.modifyExprId >= 0 and not ctx.propAstModByBase.has(propBase) {
+                mut ctx.propAstModByBase.set(propBase, iModPath);
+                mut ctx.propAstFieldIdxByBase.set(propBase, iDecl.fieldStart + ifi);
+            }
             if iFld.hasGet { mut ctx.fnRetTypes.set(propBase + ".get", propTyI); }
             if iFld.hasSet { mut ctx.fnRetTypes.set(propBase + ".set", 0); }
 
@@ -2153,6 +2166,8 @@ pub instantiateGenericProperty := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
                     propBase := lowerTypes.mangleSymbolForMod(ctx, ownerModPath, rawPropBase, false);
                     mut ctx.localProps.set(modPropKey, propBase);
                     if not ctx.localProps.has(rawPropBase) { mut ctx.localProps.set(rawPropBase, propBase); }
+                    mut ctx.propAstModByBase.set(propBase, ownerModPath);
+                    mut ctx.propAstFieldIdxByBase.set(propBase, gdRec.fieldStart + gfi);
                     pTy := if fld.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, om, ownerModPath, fld.typeId) } else { 2 };
                     pol := lowerTypes.inlinePolicyOfAttrSpan(om, fld.attrStart, fld.attrCount, .Hint);
                     lowerPropertyAccessors(mut mod, mut ctx, sess, om, ownerModPath, fld, propBase, specRecName, selfTyId, pTy, pol);
@@ -2242,6 +2257,8 @@ pub instantiateGenericProperty := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
     propBase := lowerTypes.mangleSymbolForMod(ctx, ownerModPath, rawPropBase, false);
     mut ctx.localProps.set(modPropKey, propBase);
     if not ctx.localProps.has(rawPropBase) { mut ctx.localProps.set(rawPropBase, propBase); }
+    mut ctx.propAstModByBase.set(propBase, ownerModPath);
+    mut ctx.propAstFieldIdxByBase.set(propBase, gd.fieldStart);
     pTy := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, om, ownerModPath, gd.typeId) } else { 2 };
     pol := lowerTypes.inlinePolicyOfAttrSpan(om, pf.attrStart, pf.attrCount, lowerTypes.inlinePolicyOfAttrSpan(om, gd.attrStart, gd.attrCount, .Hint));
     lowerPropertyAccessors(mut mod, mut ctx, sess, om, ownerModPath, pf, propBase, specRecName, selfTyId, pTy, pol);
@@ -2650,6 +2667,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyPropSetFnNames: List<String> = [];
     emptyPropSetStarts: Map<String, Int> = [];
     emptyPropSetCounts: Map<String, Int> = [];
+    emptyPropAstMods: Map<String, String> = [];
+    emptyPropAstFlds: Map<String, Int> = [];
+    emptyInlineSubst: Map<String, Int> = [];
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
@@ -2672,6 +2692,11 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         propSetFnNamePool = emptyPropSetFnNames,
         propSetStartByBase = emptyPropSetStarts,
         propSetCountByBase = emptyPropSetCounts,
+        propAstModByBase = emptyPropAstMods,
+        propAstFieldIdxByBase = emptyPropAstFlds,
+        inlineSubstExprByName = emptyInlineSubst,
+        wantPropPlaceExpr = false,
+        wantNextCallRecvPlace = false,
         paramNameToAstTy = emptyParamMap,
         fnRetTypes = emptyFnRets,
         fnParamNamesPool = emptyFnParamNames,
@@ -2871,6 +2896,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 mut ctx.localProps.set(mp + "#" + rawProp, mProp);
                 if mp == normEntryPass1 or not ctx.localProps.has(rawProp) {
                     mut ctx.localProps.set(rawProp, mProp);
+                }
+                if d.fieldCount > 0 {
+                    mut ctx.propAstModByBase.set(mProp, mp);
+                    mut ctx.propAstFieldIdxByBase.set(mProp, d.fieldStart);
                 }
             }
         }
@@ -3481,17 +3510,23 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     rawFull := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
                     full := lowerTypes.mangleSymbolForMod(ctx, mp, rawFull, false);
                     pt := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId) } else { 2 };
-                    mut ctx.fnRetTypes.set(full + ".get", pt);
-                    mut ctx.fnRetTypes.set(full + ".set", 0);
-                    gS15 := ctx.fnParamTypesPool.length();
-                    mut ctx.fnParamTypesPool.pushBack(oTyP15);
-                    mut ctx.fnParamTypeStartByName.set(full + ".get", gS15);
-                    mut ctx.fnParamTypeCountByName.set(full + ".get", 1);
-                    sS15 := ctx.fnParamTypesPool.length();
-                    mut ctx.fnParamTypesPool.pushBack(oTyP15);
-                    mut ctx.fnParamTypesPool.pushBack(pt);
-                    mut ctx.fnParamTypeStartByName.set(full + ".set", sS15);
-                    mut ctx.fnParamTypeCountByName.set(full + ".set", 2);
+                    pf15HasGet := d.fieldCount > 0 and m.fields[d.fieldStart].hasGet;
+                    pf15HasSet := d.fieldCount > 0 and m.fields[d.fieldStart].hasSet;
+                    if pf15HasGet {
+                        mut ctx.fnRetTypes.set(full + ".get", pt);
+                        gS15 := ctx.fnParamTypesPool.length();
+                        mut ctx.fnParamTypesPool.pushBack(oTyP15);
+                        mut ctx.fnParamTypeStartByName.set(full + ".get", gS15);
+                        mut ctx.fnParamTypeCountByName.set(full + ".get", 1);
+                    }
+                    if pf15HasSet {
+                        mut ctx.fnRetTypes.set(full + ".set", 0);
+                        sS15 := ctx.fnParamTypesPool.length();
+                        mut ctx.fnParamTypesPool.pushBack(oTyP15);
+                        mut ctx.fnParamTypesPool.pushBack(pt);
+                        mut ctx.fnParamTypeStartByName.set(full + ".set", sS15);
+                        mut ctx.fnParamTypeCountByName.set(full + ".set", 2);
+                    }
                     ctx.curSelfTypeName = "";
                     ctx.curSelfLmirTy = -1;
                 }
@@ -3507,17 +3542,21 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                         if rf15.isProperty {
                             fullR15 := lowerTypes.mangleSymbolForMod(ctx, mp, recFull15 + "." + rf15.name, false);
                             ptR15 := if rf15.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, rf15.typeId) } else { 2 };
-                            mut ctx.fnRetTypes.set(fullR15 + ".get", ptR15);
-                            mut ctx.fnRetTypes.set(fullR15 + ".set", 0);
-                            gSR15 := ctx.fnParamTypesPool.length();
-                            mut ctx.fnParamTypesPool.pushBack(oTyR15);
-                            mut ctx.fnParamTypeStartByName.set(fullR15 + ".get", gSR15);
-                            mut ctx.fnParamTypeCountByName.set(fullR15 + ".get", 1);
-                            sSR15 := ctx.fnParamTypesPool.length();
-                            mut ctx.fnParamTypesPool.pushBack(oTyR15);
-                            mut ctx.fnParamTypesPool.pushBack(ptR15);
-                            mut ctx.fnParamTypeStartByName.set(fullR15 + ".set", sSR15);
-                            mut ctx.fnParamTypeCountByName.set(fullR15 + ".set", 2);
+                            if rf15.hasGet {
+                                mut ctx.fnRetTypes.set(fullR15 + ".get", ptR15);
+                                gSR15 := ctx.fnParamTypesPool.length();
+                                mut ctx.fnParamTypesPool.pushBack(oTyR15);
+                                mut ctx.fnParamTypeStartByName.set(fullR15 + ".get", gSR15);
+                                mut ctx.fnParamTypeCountByName.set(fullR15 + ".get", 1);
+                            }
+                            if rf15.hasSet {
+                                mut ctx.fnRetTypes.set(fullR15 + ".set", 0);
+                                sSR15 := ctx.fnParamTypesPool.length();
+                                mut ctx.fnParamTypesPool.pushBack(oTyR15);
+                                mut ctx.fnParamTypesPool.pushBack(ptR15);
+                                mut ctx.fnParamTypeStartByName.set(fullR15 + ".set", sSR15);
+                                mut ctx.fnParamTypeCountByName.set(fullR15 + ".set", 2);
+                            }
                         }
                         rfi15 += 1;
                     }

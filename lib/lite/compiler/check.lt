@@ -117,6 +117,7 @@ pub PropertyInfo := record {
     pub hasGet: Bool;
     pub hasSet: Bool;
     pub hasModify: Bool;
+    pub modifyMutatesSelf: Bool;
     pub getFnTyId: CheckTypeId;
     pub setFnTyId: CheckTypeId;
     pub setValTyStart: Int;
@@ -224,6 +225,7 @@ PendingBody := record {
     exprId: Int;
     selfTyId: Int;
     isPropSet: Bool = false;
+    isPropModify: Bool = false;
     propTyId: Int = -1;
 };
 
@@ -3799,6 +3801,11 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
                             rpiP -= 1;
                         }
                         _regInst := registerPropertyOnType(mut sess, typeId, memName, instPropTy, pfP.hasGet, pfP.hasSet, pfP.hasModify, instSetValTys);
+                        if pfP.modifyExprId >= 0 and analyzePropModifyExpr(tmmP, pfP.modifyExprId).mutatesSelf {
+                            var pUpdI := getPropInfo(sess, _regInst.key);
+                            pUpdI.modifyMutatesSelf = true;
+                            storePropInfo(mut sess, _regInst.key, pUpdI);
+                        }
                     }
                 }
                 if hasPropInfo(sess, pKey) {
@@ -5900,6 +5907,11 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
         pSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, ownerTy, d.name, propTy, ptParams);
         if sess.hasError { return TY_ERROR; }
         reg := registerPropertyOnType(mut sess, ownerTy, d.name, propTy, fld.hasGet, fld.hasSet, fld.hasModify, pSetValTys);
+        if fld.modifyExprId >= 0 and analyzePropModifyExpr(m, fld.modifyExprId).mutatesSelf {
+            var pUpdS := getPropInfo(sess, reg.key);
+            pUpdS.modifyMutatesSelf = true;
+            storePropInfo(mut sess, reg.key, pUpdS);
+        }
         resultTy = reg.propDescTy;
         queuePropertyPendingBodies(mut sess, modPath, declId, d.ownerType, m, fld, ownerTy, propTy, pSetValTys);
     } else if d.kind == ast.DeclKind.TypeMember and d.paramCount == 0 and (d.initExprId < 0 or (m.exprs[d.initExprId].kind =!= ast.ExprKind.FnLit and m.exprs[d.initExprId].kind =!= ast.ExprKind.Lambda)) {
@@ -6254,6 +6266,10 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
                             setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property setter " + ifFld.name);
                             return TY_ERROR;
                         }
+                        if ifFld.hasModify and not effHasModify {
+                            setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property modify accessor " + ifFld.name);
+                            return TY_ERROR;
+                        }
                         if foundAnyProp and ifPropTy =!= TY_UNKNOWN and effPropTy =!= TY_UNKNOWN and not typesCompatible(sess, ifPropTy, effPropTy) {
                             setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " property " + ifFld.name + " type mismatch: expected " + formatType(sess, ifPropTy) + ", got " + formatType(sess, effPropTy));
                             return TY_ERROR;
@@ -6406,6 +6422,60 @@ resolveOwnerTypeByName := fn(sess: mut CheckSession, modPath: String, ownerName:
 };
 
 /** Registers a type-attached computed property `ownerTy.propName` and synthesizes its getter/setter function types. */
+/** Analyzes a property `modify := (r) { ... }` accessor: verifies direct-slot projection from receiver `r` and detects whether any prelude statement mutates `r`. */
+analyzePropModifyExpr := fn(m: ast.ModuleAst, exprId: Int): (isDirectSlot: Bool, mutatesSelf: Bool) {
+    if exprId < 0 or exprId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = false); }
+    me := m.exprs[exprId];
+    if (me.kind =!= ast.ExprKind.FnLit and me.kind =!= ast.ExprKind.Lambda) or me.paramCount =!= 1 {
+        return (isDirectSlot = false, mutatesSelf = false);
+    }
+    recvNm := m.params[me.paramStart].name;
+    if me.rhsId < 0 or me.rhsId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = false); }
+    bodyE := m.exprs[me.rhsId];
+    var mutatesSelf := false;
+    var tailId := me.rhsId;
+    if bodyE.kind == ast.ExprKind.Block {
+        if bodyE.childCount == 0 { return (isDirectSlot = false, mutatesSelf = false); }
+        var si := 0;
+        loop si < bodyE.childCount - 1 {
+            stId := m.childIds[bodyE.childStart + si];
+            if stId >= 0 and stId < m.stmts.length() {
+                st := m.stmts[stId];
+                if st.kind == .Assign or st.kind == .CompoundAssign {
+                    mutatesSelf = true;
+                } else if st.kind == .Expr and st.rhsId >= 0 and st.rhsId < m.exprs.length() and m.exprs[st.rhsId].kind == .Unary and m.exprs[st.rhsId].op == "mut" {
+                    mutatesSelf = true;
+                }
+            }
+            si += 1;
+        }
+        lastStId := m.childIds[bodyE.childStart + bodyE.childCount - 1];
+        if lastStId < 0 or lastStId >= m.stmts.length() { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+        lastSt := m.stmts[lastStId];
+        if lastSt.kind =!= .Expr { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+        tailId = lastSt.rhsId;
+    }
+    if tailId < 0 or tailId >= m.exprs.length() { return (isDirectSlot = false, mutatesSelf = mutatesSelf); }
+    if m.exprs[tailId].kind == ast.ExprKind.Unary and m.exprs[tailId].op == "mut" {
+        tailId = m.exprs[tailId].rhsId;
+    }
+    var curId := tailId;
+    var hops := 0;
+    loop hops < 32 and curId >= 0 and curId < m.exprs.length() {
+        cur := m.exprs[curId];
+        if cur.kind == ast.ExprKind.Name {
+            return (isDirectSlot = (cur.text == recvNm), mutatesSelf = mutatesSelf);
+        }
+        if cur.kind == ast.ExprKind.Field or cur.kind == ast.ExprKind.Index {
+            curId = cur.lhsId;
+            hops += 1;
+            continue;
+        }
+        return (isDirectSlot = false, mutatesSelf = mutatesSelf);
+    }
+    (isDirectSlot = false, mutatesSelf = mutatesSelf)
+};
+
 /** Resolves the value parameter type `V` for every `set` overload on `fld`, validating explicit receivers and rejecting duplicate `V` overloads. */
 resolvePropertySetValTys := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, fld: ast.FieldNode, ownerTy: Int, propName: String, propTy: Int, tParams: List<String>): List<Int> {
     mut outTys: List<Int> = [];
@@ -6444,6 +6514,12 @@ resolvePropertySetValTys := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
                     setError(mut sess, modPath, mLoc.line, mLoc.column, "property modify receiver type " + formatType(sess, mRecvTy) + " does not match owner type " + formatType(sess, ownerTy));
                     return outTys;
                 }
+            }
+            mAn := analyzePropModifyExpr(m, fld.modifyExprId);
+            if not mAn.isDirectSlot {
+                mLocS := tokLoc(m, me.tokenId);
+                setError(mut sess, modPath, mLocS.line, mLocS.column, "property 'modify' must return a direct mutable slot projected from its receiver (e.g. 'mut r._field')");
+                return outTys;
             }
         }
     }
@@ -6504,6 +6580,22 @@ queuePropertyPendingBodies := fn(sess: mut CheckSession, modPath: String, declId
         mut sess.pendingBodies.pushBack(PendingBody {
             modPath = modPath, declId = declId, ownerType = ownerType,
             exprId = fld.getExprId, selfTyId = selfTyId, isPropSet = false, propTyId = propTy
+        });
+    }
+    if fld.modifyExprId >= 0 {
+        mAnQ := analyzePropModifyExpr(m, fld.modifyExprId);
+        if mAnQ.mutatesSelf {
+            oKeyQ := typeOwnerKey(sess, selfTyId);
+            pKeyQ := propMapKey(oKeyQ, fld.name);
+            if hasPropInfo(sess, pKeyQ) {
+                var pUpdQ := getPropInfo(sess, pKeyQ);
+                pUpdQ.modifyMutatesSelf = true;
+                storePropInfo(mut sess, pKeyQ, pUpdQ);
+            }
+        }
+        mut sess.pendingBodies.pushBack(PendingBody {
+            modPath = modPath, declId = declId, ownerType = ownerType,
+            exprId = fld.modifyExprId, selfTyId = selfTyId, isPropSet = false, isPropModify = true, propTyId = propTy
         });
     }
     if fld.setExprCount > 0 {
@@ -6616,6 +6708,7 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         hasGet = hasGet,
         hasSet = hasSet,
         hasModify = hasModify,
+        modifyMutatesSelf = false,
         getFnTyId = getFnTy,
         setFnTyId = primarySetFnTy,
         setValTyStart = setValSpan.start,
@@ -6925,6 +7018,50 @@ areComplementaryConds := fn(m: ast.ModuleAst, aId: Int, bId: Int): Bool {
     false
 };
 
+/** Verifies every computed property along mutable place chain `placeExprId` declares a `modify` accessor (and rejects `var` grants on properties). */
+checkMutPlaceChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, placeExprId: Int, locals: mut List<LocalBinding>, loc: (line: Int, column: Int), isVarGrant: Bool, fromMutGrant: Bool): Bool {
+    var curId := placeExprId;
+    var hops := 0;
+    loop hops < 32 and curId >= 0 and curId < m.exprs.length() {
+        cur := m.exprs[curId];
+        if cur.kind == ast.ExprKind.Unary and (cur.op == "mut" or cur.op == "var") {
+            curId = cur.rhsId;
+            hops += 1;
+            continue;
+        }
+        if cur.kind == ast.ExprKind.Field {
+            recvTyP := checkExpr(mut sess, m, modPath, cur.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
+            if sess.hasError { return false; }
+            memP := lookupTypeOwnedMember(mut sess, modPath, recvTyP, cur.text);
+            if memP.found and memP.kind == .Property {
+                pInfoP := getPropInfo(sess, memP.propKey);
+                if isVarGrant {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot grant var location access to computed property " + cur.text);
+                    return false;
+                }
+                if not pInfoP.hasModify {
+                    if fromMutGrant {
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot grant mut location access to computed property " + cur.text + " without a 'modify' accessor");
+                    } else {
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot mutate through property " + pInfoP.ownerName + "." + pInfoP.propName + " in place without a 'modify' accessor");
+                    }
+                    return false;
+                }
+            }
+            curId = cur.lhsId;
+            hops += 1;
+            continue;
+        }
+        if cur.kind == ast.ExprKind.Index {
+            curId = cur.lhsId;
+            hops += 1;
+            continue;
+        }
+        break;
+    }
+    true
+};
+
 /** Resolves root assignment target mutability & computed-property intercepts (`x`, `x.f`, `x.prop`). */
 checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, lhsExprId: Int, rhsTy: Int, op: String, locals: mut List<LocalBinding>): (ok: Bool, expectedTy: Int) {
     if lhsExprId < 0 or lhsExprId >= m.exprs.length() { return (ok = true, expectedTy = TY_UNKNOWN); }
@@ -7005,6 +7142,9 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
     }
 
     if e.kind == ast.ExprKind.Field {
+        if not checkMutPlaceChain(mut sess, m, modPath, e.lhsId, mut locals, loc, false, false) {
+            return (ok = false, expectedTy = TY_ERROR);
+        }
         recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
         if sess.hasError { return (ok = false, expectedTy = TY_ERROR); }
         if recvTy >= 0 and recvTy < sess.types.length() and sess.types[recvTy].kind == .Enum and e.text == "name" {
@@ -7038,10 +7178,14 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 return (ok = false, expectedTy = TY_ERROR);
             }
             if not pInfo.hasSet {
-                setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only property " + pInfo.ownerName + "." + pInfo.propName);
+                if pInfo.hasModify {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot assign to property " + pInfo.ownerName + "." + pInfo.propName + " without a 'set' accessor (only 'modify' is defined)");
+                } else {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only property " + pInfo.ownerName + "." + pInfo.propName);
+                }
                 return (ok = false, expectedTy = TY_ERROR);
             }
-            if op =!= "=" and not pInfo.hasGet {
+            if op =!= "=" and not pInfo.hasGet and not pInfo.hasModify {
                 setError(mut sess, modPath, loc.line, loc.column, "compound assignment on property " + pInfo.ownerName + "." + pInfo.propName + " requires both get and set");
                 return (ok = false, expectedTy = TY_ERROR);
             }
@@ -7127,6 +7271,9 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         rootNm := rootBindingNameOf(m, e.lhsId);
         if rootNm =!= "" and not isRootWritable(mut sess, modPath, locals, rootNm) {
             setError(mut sess, modPath, loc.line, loc.column, "cannot mutate immutable collection " + rootNm);
+            return (ok = false, expectedTy = TY_ERROR);
+        }
+        if not checkMutPlaceChain(mut sess, m, modPath, e.lhsId, mut locals, loc, false, false) {
             return (ok = false, expectedTy = TY_ERROR);
         }
         _idxRecv := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
@@ -7572,16 +7719,15 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return TY_BOOL;
             }
             if e.op == "mut" or e.op == "var" {
-                /* Forbid `mut x.prop` / `var x.prop` computed property location grant! */
+                /* Verify computed properties along `mut` place chain declare `modify`; always forbid `var` grant on properties. */
                 rhsE := m.exprs[e.rhsId];
-                if rhsE.kind == .Field {
-                    recvTy := checkExpr(mut sess, m, modPath, rhsE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
-                    if sess.hasError { return TY_ERROR; }
-                    mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, rhsE.text);
-                    if mem.found and mem.kind == .Property {
-                        setError(mut sess, modPath, loc.line, loc.column, "cannot grant " + e.op + " location access to computed property " + rhsE.text);
-                        return TY_ERROR;
-                    }
+                placeToCheck := if rhsE.kind == ast.ExprKind.Call and rhsE.lhsId >= 0 and m.exprs[rhsE.lhsId].kind == ast.ExprKind.Field {
+                    m.exprs[rhsE.lhsId].lhsId
+                } else {
+                    e.rhsId
+                };
+                if not checkMutPlaceChain(mut sess, m, modPath, placeToCheck, mut locals, loc, e.op == "var", true) {
+                    return TY_ERROR;
                 }
                 if e.op == "mut" {
                     rootNm := rootBindingNameOf(m, e.rhsId);
@@ -7843,9 +7989,16 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     setError(mut sess, modPath, loc.line, loc.column, "cannot read property '" + e.text + "' from private impl outside its defining module");
                     return TY_ERROR;
                 }
-                if not pInfo.hasGet {
+                if not pInfo.hasGet and not pInfo.hasModify {
                     setError(mut sess, modPath, loc.line, loc.column, "property " + pInfo.ownerName + "." + pInfo.propName + " has no getter");
                     return TY_ERROR;
+                }
+                if not pInfo.hasGet and pInfo.hasModify and pInfo.modifyMutatesSelf {
+                    rootNmR := rootBindingNameOf(m, e.lhsId);
+                    if rootNmR =!= "" and not isRootWritable(mut sess, modPath, locals, rootNmR) {
+                        setError(mut sess, modPath, loc.line, loc.column, "cannot read property " + pInfo.ownerName + "." + pInfo.propName + " on immutable receiver '" + rootNmR + "' because 'modify' mutates self; add an explicit 'get' accessor");
+                        return TY_ERROR;
+                    }
                 }
                 mut sess.desugaredProperties.pushBack(DesugaredPropertyAccess {
                     exprId = exprId,
@@ -10117,6 +10270,14 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
                     kind = .Fn, name = "set", modulePath = "", declId = -1,
                     elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
                     childStart = sSpanP.start, childCount = sSpanP.count,
+                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                });
+            } else if pb.isPropModify {
+                mSpanP := pushTyChildren(mut sess, [selfTyP]);
+                pbExpTy = pushTy(mut sess, TyDesc {
+                    kind = .Fn, name = "modify", modulePath = "", declId = -1,
+                    elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = pb.propTyId,
+                    childStart = mSpanP.start, childCount = mSpanP.count,
                     fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
                 });
             } else {

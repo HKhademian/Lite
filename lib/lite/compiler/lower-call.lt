@@ -560,8 +560,12 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             calleeName = fldC.text;
         }
     } else if calleeNode.kind == .Field {
+        wantCallRecvPlace := ctx.wantNextCallRecvPlace;
+        ctx.wantNextCallRecvPlace = false;
         var recvAstId := calleeNode.lhsId;
+        var recvHadMut := wantCallRecvPlace;
         loop recvAstId >= 0 and m.exprs[recvAstId].kind == .Unary and m.exprs[recvAstId].op == "mut" {
+            recvHadMut = true;
             recvAstId = m.exprs[recvAstId].rhsId;
         }
         var staticPropCallBase := "";
@@ -570,6 +574,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         if staticPropCallBase =!= "" {
             calleeName = staticPropCallBase + "." + calleeNode.text;
+        } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name and ctx.inlineSubstExprByName.has(m.exprs[recvAstId].text) {
+            recvArg = ctx.inlineSubstExprByName[m.exprs[recvAstId].text];
+            rtSub := mod.exprs[recvArg].typeId;
+            calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rtSub, calleeNode.text);
         } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name {
             rawBaseNm := m.exprs[recvAstId].text;
             baseNm := lowerTypes.resolveLocalName(ctx, rawBaseNm);
@@ -683,7 +691,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                             calleeName = if resStaticC =!= "" { resStaticC } else { cTyNm + "." + calleeNode.text };
                         }
                     } else {
+                        prevWPRecvF := ctx.wantPropPlaceExpr;
+                        ctx.wantPropPlaceExpr = recvHadMut;
                         recvArg = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
+                        ctx.wantPropPlaceExpr = prevWPRecvF;
                         rTy := mod.exprs[recvArg].typeId;
                         calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, calleeNode.text);
                     }
@@ -763,7 +774,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 }
             }
         } else if recvAstId >= 0 {
+            prevWPRecv := ctx.wantPropPlaceExpr;
+            ctx.wantPropPlaceExpr = recvHadMut;
             recvArg = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
+            ctx.wantPropPlaceExpr = prevWPRecv;
             rtR := mod.exprs[recvArg].typeId;
             calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rtR, calleeNode.text);
         }

@@ -2852,6 +2852,76 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
 };
 
+pub lowerPropModifyProjection := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, propFull: String, recvLmirExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if not ctx.propAstModByBase.has(propFull) or not ctx.propAstFieldIdxByBase.has(propFull) { return -1; }
+    propModPath := ctx.propAstModByBase[propFull];
+    pfIdx := ctx.propAstFieldIdxByBase[propFull];
+    if not sess.moduleIdxByPath.has(propModPath) { return -1; }
+    pm := check.getModule(sess, propModPath);
+    if pfIdx < 0 or pfIdx >= pm.fields.length() { return -1; }
+    pf := pm.fields[pfIdx];
+    if not pf.hasModify or pf.modifyExprId < 0 or pf.modifyExprId >= pm.exprs.length() { return -1; }
+    me := pm.exprs[pf.modifyExprId];
+    if (me.kind =!= .FnLit and me.kind =!= .Lambda) or me.paramCount < 1 or me.rhsId < 0 { return -1; }
+    recvParamNm := pm.params[me.paramStart].name;
+
+    /* Ensure non-lvalue receiver (for implicit read-only `get` via `modify`) is evaluated once */
+    var effRecv := recvLmirExpr;
+    if effRecv >= 0 and effRecv < mod.exprs.length() {
+        rk := mod.exprs[effRecv].kind;
+        if rk =!= .LocalGet and rk =!= .GlobalGet and rk =!= .FieldGet and rk =!= .IndexGet {
+            tmpNmM := "$pm_r_" + ctx.tmpCounter.toText();
+            ctx.tmpCounter += 1;
+            rTyM := mod.exprs[effRecv].typeId;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tmpNmM, typeId = rTyM, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+            mut dsM := lmir.makeStmt(.LocalDecl); dsM.strVal = tmpNmM; dsM.exprId = effRecv;
+            mut outStmts.pushBack(dsM);
+            mut lgM := lmir.makeExpr(.LocalGet, rTyM); lgM.strVal = tmpNmM;
+            effRecv = lmir.pushExpr(mut mod, lgM);
+        }
+    }
+
+    prevSubst := ctx.inlineSubstExprByName;
+    prevWP := ctx.wantPropPlaceExpr;
+    prevSelfNm := ctx.curSelfTypeName;
+    prevSelfTy := ctx.curSelfLmirTy;
+    mut nextSubst: Map<String, Int> = [];
+    mut nextSubst.set(recvParamNm, effRecv);
+    ctx.inlineSubstExprByName = nextSubst;
+    ctx.wantPropPlaceExpr = true;
+    if effRecv >= 0 and effRecv < mod.exprs.length() {
+        rtM := mod.exprs[effRecv].typeId;
+        if rtM >= 0 and rtM < mod.types.length() {
+            ctx.curSelfTypeName = mod.types[rtM].name;
+            ctx.curSelfLmirTy = rtM;
+        }
+    }
+
+    var resExpr := -1;
+    bodyE := pm.exprs[me.rhsId];
+    if bodyE.kind == .Block {
+        var si := 0;
+        loop si < bodyE.childCount {
+            stId := pm.childIds[bodyE.childStart + si];
+            if si == bodyE.childCount - 1 and stId >= 0 and stId < pm.stmts.length() and pm.stmts[stId].kind == .Expr {
+                tailAstId := pm.stmts[stId].rhsId;
+                resExpr = lowerExpr(mut mod, mut ctx, sess, pm, propModPath, tailAstId, mut outStmts, depth);
+            } else {
+                _stRes := lowerStmt.lowerStmt(mut mod, mut ctx, sess, pm, propModPath, stId, mut outStmts, depth);
+            }
+            si += 1;
+        }
+    } else {
+        resExpr = lowerExpr(mut mod, mut ctx, sess, pm, propModPath, me.rhsId, mut outStmts, depth);
+    }
+
+    ctx.inlineSubstExprByName = prevSubst;
+    ctx.wantPropPlaceExpr = prevWP;
+    ctx.curSelfTypeName = prevSelfNm;
+    ctx.curSelfLmirTy = prevSelfTy;
+    resExpr
+};
+
 pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if exprId < 0 {
         return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
@@ -3024,6 +3094,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 le.strVal = "TARGET_FREESTANDING";
                 le.boolVal = ctx.target.freestanding;
                 return lmir.pushExpr(mut mod, le);
+            }
+            if ctx.inlineSubstExprByName.has(e.text) {
+                return ctx.inlineSubstExprByName[e.text];
             }
             lookupNm := lowerTypes.resolveLocalName(ctx, e.text);
             locRes := lowerTypes.findLowerLocal(ctx, lookupNm);
@@ -3238,7 +3311,18 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         .Unary {
             if e.op == "mut" {
-                return lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+                if e.rhsId >= 0 and e.rhsId < m.exprs.length() and m.exprs[e.rhsId].kind == .Call {
+                    prevCR := ctx.wantNextCallRecvPlace;
+                    ctx.wantNextCallRecvPlace = true;
+                    resC := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+                    ctx.wantNextCallRecvPlace = prevCR;
+                    return resC;
+                }
+                prevWP := ctx.wantPropPlaceExpr;
+                ctx.wantPropPlaceExpr = true;
+                resP := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+                ctx.wantPropPlaceExpr = prevWP;
+                return resP;
             }
             if e.op == "-" and e.rhsId >= 0 and m.exprs[e.rhsId].kind == .IntLit {
                 mut le := lmir.makeExpr(.IntConst, 2);
@@ -4079,8 +4163,13 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 }
             }
             if resolvedPropFn =!= "" {
-                /* Desugar computed property read `x.prop` -> `Type.prop.get(x)` */
                 getFn := resolvedPropFn + ".get";
+                hasGetFn := mod.fnIdxByName.has(getFn) or ctx.fnRetTypes.has(getFn);
+                if ctx.wantPropPlaceExpr or not hasGetFn {
+                    projE := lowerPropModifyProjection(mut mod, mut ctx, sess, resolvedPropFn, recv, mut outStmts, depth);
+                    if projE >= 0 { return projE; }
+                }
+                /* Desugar computed property read `x.prop` -> `Type.prop.get(x)` */
                 gRet := if mod.fnIdxByName.has(getFn) { mod.fns[mod.fnIdxByName[getFn]].retTypeId } else if ctx.fnRetTypes.has(getFn) { ctx.fnRetTypes[getFn] } else { 6 };
                 args := lmir.pushChildren(mut mod, [recv]);
                 mut ce := lmir.makeExpr(.DirectCall, gRet);

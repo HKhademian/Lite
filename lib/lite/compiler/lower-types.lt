@@ -102,6 +102,11 @@ pub LowerCtx := record {
     pub propSetFnNamePool: List<String>;
     pub propSetStartByBase: Map<String, Int>;
     pub propSetCountByBase: Map<String, Int>;
+    pub propAstModByBase: Map<String, String>;
+    pub propAstFieldIdxByBase: Map<String, Int>;
+    pub inlineSubstExprByName: Map<String, Int>;
+    pub wantPropPlaceExpr: Bool;
+    pub wantNextCallRecvPlace: Bool;
     pub paramNameToAstTy: Map<String, Int>;
     pub fnRetTypes: Map<String, Int>;
     pub fnParamNamesPool: List<String>;

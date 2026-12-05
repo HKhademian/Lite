@@ -374,6 +374,8 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, fv, mut outStmts);
             } else if lowerTypes.typeHasCustomCopy(mod, ctx, fld.typeId, 0) {
                 fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
+            } else if fld.typeId >= 0 and fld.typeId < mod.types.length() and mod.types[fld.typeId].kind == .Record and not mod.types[fld.typeId].name.startsWith("$") and not lowerTypes.isListType(mod, fld.typeId) and not lowerTypes.isMapType(mod, fld.typeId) and not lowerTypes.isSetType(mod, fld.typeId) and not lowerTypes.isSliceType(mod, fld.typeId) and not ctx.ifaceDeclIdByName.has(mod.types[fld.typeId].name) {
+                fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
             }
         } else if hasAnyAstDefault and sess.moduleIdxByPath.has(recModPath) {
             recM := check.getModule(sess, recModPath);
@@ -699,7 +701,10 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             var expAssignEnum := -1;
             var expAssignRec := -1;
             if lhsNode.kind == .Index {
+                prevWPIdx := ctx.wantPropPlaceExpr;
+                ctx.wantPropPlaceExpr = true;
                 preIdxRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
+                ctx.wantPropPlaceExpr = prevWPIdx;
                 mut idxSubStmts: List<lmir.LmirStmt> = [];
                 preIdxKey = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.rhsId, mut idxSubStmts, depth);
                 lowerTypes.appendStmts(mut outStmts, idxSubStmts);
@@ -723,7 +728,10 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         if gTyA >= 0 and gTyA < mod.types.length() and mod.types[gTyA].kind == .Record { expAssignRec = gTyA; }
                     }
                 } else if lhsNode.kind == .Field {
+                    prevWPF1 := ctx.wantPropPlaceExpr;
+                    ctx.wantPropPlaceExpr = true;
                     preFieldRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
+                    ctx.wantPropPlaceExpr = prevWPF1;
                     fldA := lowerTypes.findFieldTypeAndIdx(mod, mod.exprs[preFieldRecv].typeId, lhsNode.text);
                     if fldA.found {
                         expAssignEnum = lowerTypes.asEnumTypeId(mod, fldA.typeId);
@@ -1089,7 +1097,13 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     }
                 }
             } else if lhsNode.kind == .Field {
-                recv := if preFieldRecv >= 0 { preFieldRecv } else { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth) };
+                var recv := preFieldRecv;
+                if recv < 0 {
+                    prevWPF2 := ctx.wantPropPlaceExpr;
+                    ctx.wantPropPlaceExpr = true;
+                    recv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
+                    ctx.wantPropPlaceExpr = prevWPF2;
+                }
                 rTy := mod.exprs[recv].typeId;
                 rName := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].name } else { "" };
                 tOwnMod := ctx.typeModByTypeIdKey.getOr(rTy.toText(), "");
@@ -1146,19 +1160,27 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     if s.kind == .CompoundAssign {
                         opName := s.op.slice(0, s.op.length() - 1);
                         getFnNm := propFull + ".get";
-                        propValTy := if mod.fnIdxByName.has(getFnNm) {
-                            mod.fns[mod.fnIdxByName[getFnNm]].retTypeId
-                        } else if ctx.fnRetTypes.has(getFnNm) {
-                            ctx.fnRetTypes[getFnNm]
+                        hasGetFnC := mod.fnIdxByName.has(getFnNm) or ctx.fnRetTypes.has(getFnNm);
+                        var gId := -1;
+                        var propValTy := mod.exprs[rhsE].typeId;
+                        if hasGetFnC {
+                            propValTy = if mod.fnIdxByName.has(getFnNm) {
+                                mod.fns[mod.fnIdxByName[getFnNm]].retTypeId
+                            } else {
+                                ctx.fnRetTypes[getFnNm]
+                            };
+                            gArgs := lmir.pushChildren(mut mod, [useRecv]);
+                            mut gCall := lmir.makeExpr(.DirectCall, propValTy);
+                            gCall.strVal = getFnNm;
+                            gCall.argStart = gArgs.start;
+                            gCall.argCount = gArgs.count;
+                            gId = lmir.pushExpr(mut mod, gCall);
                         } else {
-                            mod.exprs[rhsE].typeId
-                        };
-                        gArgs := lmir.pushChildren(mut mod, [useRecv]);
-                        mut gCall := lmir.makeExpr(.DirectCall, propValTy);
-                        gCall.strVal = getFnNm;
-                        gCall.argStart = gArgs.start;
-                        gCall.argCount = gArgs.count;
-                        gId := lmir.pushExpr(mut mod, gCall);
+                            gId = lowerExpr.lowerPropModifyProjection(mut mod, mut ctx, sess, propFull, useRecv, mut outStmts, depth);
+                            if gId >= 0 and gId < mod.exprs.length() {
+                                propValTy = mod.exprs[gId].typeId;
+                            }
+                        }
                         if opName == "+" and propValTy == 4 {
                             valExpr = lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [gId, rhsE]);
                         } else {
