@@ -44,7 +44,7 @@ pub Waker.empty := fn(): Self {
 
 /** True when `w` refers to a live wake hub and task id. */
 pub Waker.isValid := property: Bool {
-    get { self.hubId > 0 and self.taskId >= 0 };
+    get := (self) { self.hubId > 0 and self.taskId >= 0 };
 };
 
 WakeHubState := record {
@@ -164,7 +164,7 @@ pub WakeQueue.popReady := fn(q: Self): Option<TaskId> {
 
 /** Number of currently queued ready tasks in `q`. */
 pub WakeQueue.readyCount := property: Int {
-    get {
+    get := (self) {
         if self.hubId <= 0 or self.hubId >= wakeHubs.length() { return 0; }
         wakeHubs[self.hubId].ready.length()
     };

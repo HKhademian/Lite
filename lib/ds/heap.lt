@@ -130,10 +130,10 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.peek := fn(h: Self): Option<T> {
 };
 
 /** Returns the number of elements currently in `h`. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.count := property: Int { get { self.data.length() }; };
+pub Heap<T: Type, C: Type<Comparator<T>>>.count := property: Int { get := (self) { self.data.length() }; };
 
 /** Maximum capacity of `self`. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.capacity := property: Int { get { self.cap }; };
+pub Heap<T: Type, C: Type<Comparator<T>>>.capacity := property: Int { get := (self) { self.cap }; };
 
 /** True when `h` contains zero elements. */
 pub Heap<T: Type, C: Type<Comparator<T>>>.isEmpty := fn(h: Self): Bool { h.data.length() == 0 };
@@ -231,10 +231,10 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<Sel
 };
 
 /** Returns the number of entries in `pq`. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.count := property: Int { get { self.prios.length() }; };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.count := property: Int { get := (self) { self.prios.length() }; };
 
 /** Maximum capacity of `self`. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.capacity := property: Int { get { self.cap }; };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.capacity := property: Int { get := (self) { self.cap }; };
 
 /** True when `pq` contains zero entries. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.isEmpty := fn(pq: Self): Bool { pq.prios.length() == 0 };

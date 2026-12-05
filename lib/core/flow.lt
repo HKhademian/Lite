@@ -154,7 +154,7 @@ pub ColdFlow<T>.take := fn(self: Self, n: Int): Self {
 
 /** True when upstream cancellation has been triggered for `self`. */
 pub ColdFlow<T>.isCancelled := property: Bool {
-    get {
+    get := (self) {
         if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return false; }
         flowCancelSlots[self.cancelId].cancelled
     };

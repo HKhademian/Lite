@@ -71,12 +71,12 @@ pub Mat<Float, N, N>.identity := fn(): Self {
 
 /** Compile-time row count `R` of `self`. */
 pub Mat<T, R, C>.rowsCount := property: Int {
-    get { self.rows.length() };
+    get := (self) { self.rows.length() };
 };
 
 /** Compile-time column count `C` of `self`. */
 pub Mat<T, R, C>.colsCount := property: Int {
-    get {
+    get := (self) {
         _unused := self.rows.length();
         C
     };
@@ -192,7 +192,7 @@ minor3 := fn(r1: [Float; 4], r2: [Float; 4], r3: [Float; 4], c0: Int, c1: Int, c
 
 /** Determinant of an N×N `Float` matrix (exact closed form for N in `1..=4`). */
 pub Mat<Float, N, N>.det := property: Float {
-    get {
+    get := (self) {
         if N == 1 {
             self.rows[0].data[0]
         } else if N == 2 {

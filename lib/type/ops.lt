@@ -59,7 +59,7 @@ pub Ordering := enum {
 
 /** True when `self` is `Ordering.Less`. */
 pub Ordering.isLess := property: Bool {
-    get {
+    get := (self) {
         match self {
             Ordering.Less { true }
             _ { false }
@@ -69,7 +69,7 @@ pub Ordering.isLess := property: Bool {
 
 /** True when `self` is `Ordering.Equal`. */
 pub Ordering.isEqual := property: Bool {
-    get {
+    get := (self) {
         match self {
             Ordering.Equal { true }
             _ { false }
@@ -79,7 +79,7 @@ pub Ordering.isEqual := property: Bool {
 
 /** True when `self` is `Ordering.Greater`. */
 pub Ordering.isGreater := property: Bool {
-    get {
+    get := (self) {
         match self {
             Ordering.Greater { true }
             _ { false }

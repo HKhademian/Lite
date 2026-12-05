@@ -71,7 +71,7 @@ pub CancelToken.none := fn(): Self {
 
 /** Returns `true` if this token's owning scope or any ancestor scope has been cancelled. */
 pub CancelToken.isCancelled := property: Bool {
-    get {
+    get := (self) {
         if self.scopeId <= 0 or self.scopeId >= cancelNodes.length() { return false; }
         cancelNodes[self.scopeId].cancelled
     };
@@ -137,7 +137,7 @@ pub CancelScope.token := fn(self: Self): CancelToken {
 
 /** True if `self` or any ancestor scope has been cancelled. */
 pub CancelScope.isCancelled := property: Bool {
-    get {
+    get := (self) {
         if self.scopeId <= 0 or self.scopeId >= cancelNodes.length() { return false; }
         cancelNodes[self.scopeId].cancelled
     };

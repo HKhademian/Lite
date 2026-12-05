@@ -310,7 +310,7 @@ pub HostDriver.empty := fn(): Self {
 };
 
 pub HostDriver.nowMs := property: Int {
-    get {
+    get := (self) {
         if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
         hostDrivers[self.driverId].nowMs
     };
@@ -318,7 +318,7 @@ pub HostDriver.nowMs := property: Int {
 
 /** Currently active in-flight host operations. */
 pub HostDriver.inFlightCount := property: Int {
-    get {
+    get := (self) {
         if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
         hostDrivers[self.driverId].inFlight
     };

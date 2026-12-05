@@ -80,7 +80,7 @@ pub State<T>.get := fn(s: Self): T {
 
 /** Monotonically increasing change version (`0` for zero-initialized inert state, `>= 1` once created). */
 pub State<T>.version := property: Int {
-    get {
+    get := (self) {
         if self.metaId <= 0 or self.metaId >= stateMetas.length() { return 0; }
         stateMetas[self.metaId].version
     };
@@ -151,7 +151,7 @@ pub State<T>.subscribe := fn(s: mut Self, waker: coro.Waker, replayNow: Bool): I
 
 /** Number of currently registered subscriber wakers on `s`. */
 pub State<T>.subscriberCount := property: Int {
-    get {
+    get := (self) {
         if self.metaId <= 0 or self.metaId >= stateMetas.length() { return 0; }
         stateMetas[self.metaId].subscribers.length()
     };

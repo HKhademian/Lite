@@ -99,7 +99,7 @@ pub UiState.endFrame := fn(ui: mut Self): Unit {
 
 /** True when the pointer is currently over or captured by a UI widget or panel. */
 pub UiState.wantsPointer := property: Bool {
-    get { self.consumedPointer or self.activeId =!= 0 };
+    get := (self) { self.consumedPointer or self.activeId =!= 0 };
 };
 
 /** Draws a translucent panel background, border, and optional header `title`. */

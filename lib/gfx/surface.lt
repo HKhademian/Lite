@@ -145,17 +145,17 @@ pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit #extern;
 
 /** Current logical width of `self` in pixels. */
 pub Surface.width := property: Int {
-    get { self.bounds().width };
+    get := (self) { self.bounds().width };
 };
 
 /** Current logical height of `self` in pixels. */
 pub Surface.height := property: Int {
-    get { self.bounds().height };
+    get := (self) { self.bounds().height };
 };
 
 /** Current logical `(width, height)` size of `self`. */
 pub Surface.size := property: (width: Int, height: Int) {
-    get {
+    get := (self) {
         b := self.bounds();
         (width = b.width, height = b.height)
     };
@@ -163,7 +163,7 @@ pub Surface.size := property: (width: Int, height: Int) {
 
 /** Current window `(x, y)` position of `self`. */
 pub Surface.position := property: (x: Int, y: Int) {
-    get {
+    get := (self) {
         b := self.bounds();
         (x = b.x, y = b.y)
     };
@@ -171,7 +171,7 @@ pub Surface.position := property: (x: Int, y: Int) {
 
 /** True when `self` is currently in fullscreen mode. */
 pub Surface.isFullscreen := property: Bool {
-    get { self.bounds().fullscreen };
+    get := (self) { self.bounds().fullscreen };
 };
 
 /** Toggles fullscreen mode on `surface`. */

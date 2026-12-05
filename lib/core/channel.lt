@@ -140,12 +140,12 @@ pub Channel<T>.length := fn(ch: Self): Int {
 
 /** Fixed buffer capacity of `ch`. */
 pub Channel<T>.capacity := property: Int {
-    get { self.buf.capacity };
+    get := (self) { self.buf.capacity };
 };
 
 /** True when `ch` has been closed for further sends. */
 pub Channel<T>.isClosed := property: Bool {
-    get { self.closed };
+    get := (self) { self.closed };
 };
 
 /** Registers a consumer `waker` to be woken when an item arrives or the channel closes. */

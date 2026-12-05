@@ -63,12 +63,12 @@ eye: FVec3, target: FVec3, up: FVec3, halfHeight: Float, aspect: Float, near: Fl
 
 /** Computes the right-handed 4x4 view matrix looking from `self.eye` toward `self.target`. */
 pub Camera3D.viewMatrix := property: FMat4 {
-    get { Mat4.lookAt(self.eye, self.target, self.up) };
+    get := (self) { Mat4.lookAt(self.eye, self.target, self.up) };
 };
 
 /** Computes the 4x4 projection matrix (`perspective` or `ortho`). */
 pub Camera3D.projectionMatrix := property: FMat4 {
-    get {
+    get := (self) {
         if self.projection == .Perspective {
             return Mat4.perspective(self.fovYRad, self.aspect, self.near, self.far);
         }
@@ -80,17 +80,17 @@ pub Camera3D.projectionMatrix := property: FMat4 {
 
 /** Computes combined `projection * view` matrix for transforming world coordinates to clip space. */
 pub Camera3D.viewProjectionMatrix := property: FMat4 {
-    get { self.projectionMatrix.mul(self.viewMatrix) };
+    get := (self) { self.projectionMatrix.mul(self.viewMatrix) };
 };
 
 /** Normalized unit direction pointing from `self.eye` toward `self.target`. */
 pub Camera3D.forward := property: FVec3 {
-    get { self.target.sub(self.eye).normalizeOr(Vec3.of(0.0, 0.0, -1.0)) };
+    get := (self) { self.target.sub(self.eye).normalizeOr(Vec3.of(0.0, 0.0, -1.0)) };
 };
 
 /** Normalized unit right vector perpendicular to `forward` and `self.up`. */
 pub Camera3D.right := property: FVec3 {
-    get {
+    get := (self) {
         fwd := self.forward;
         var r := fwd.cross(self.up);
         if r.isNearZero() {
@@ -193,7 +193,7 @@ pub OrbitCamera.pan := fn(o: mut Self, dx: Float, dy: Float): Unit {
 
 /** Current world-space eye position of `self`. */
 pub OrbitCamera.eye := property: FVec3 {
-    get {
+    get := (self) {
         cp := math.cos(self.pitch);
         sp := math.sin(self.pitch);
         cy := math.cos(self.yaw);

@@ -219,12 +219,12 @@ pub Lru<K, V>.oldestKey := fn(c: Self): Option<K> {
 
 /** Number of entries currently stored in `c`. */
 pub Lru<K, V>.count := property: Int {
-    get { self.index.size() };
+    get := (self) { self.index.size() };
 };
 
 /** Maximum entry capacity of `c`. */
 pub Lru<K, V>.capacity := property: Int {
-    get { self.cap };
+    get := (self) { self.cap };
 };
 
 /** Returns an `LruStats` snapshot for `c`. */

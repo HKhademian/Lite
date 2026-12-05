@@ -51,7 +51,7 @@ pub SpatialGrid2D.clear := fn(g: mut Self): Unit {
 
 /** Number of insert calls currently indexed in `g`. */
 pub SpatialGrid2D.count := property: Int {
-    get { self.itemCount };
+    get := (self) { self.itemCount };
 };
 
 /** Number of occupied hash cells in `g`. */

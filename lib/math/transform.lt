@@ -18,25 +18,25 @@ pub Quat.fromXYZW := fn(x: Float, y: Float, z: Float, w: Float): Self {
 pub Quat.IDENTITY := cast<Quat>(Vec<Float, 4> { data = [0.0, 0.0, 0.0, 1.0] });
 
 /** Quaternion `x` component. */
-pub Quat.x := property: Float { get { cast<FVec4>(self).x }; };
+pub Quat.x := property: Float { get := (self) { cast<FVec4>(self).x }; };
 
 /** Quaternion `y` component. */
-pub Quat.y := property: Float { get { cast<FVec4>(self).y }; };
+pub Quat.y := property: Float { get := (self) { cast<FVec4>(self).y }; };
 
 /** Quaternion `z` component. */
-pub Quat.z := property: Float { get { cast<FVec4>(self).z }; };
+pub Quat.z := property: Float { get := (self) { cast<FVec4>(self).z }; };
 
 /** Quaternion `w` scalar component. */
-pub Quat.w := property: Float { get { cast<FVec4>(self).w }; };
+pub Quat.w := property: Float { get := (self) { cast<FVec4>(self).w }; };
 
 /** Euclidean squared norm `x^2 + y^2 + z^2 + w^2`. */
 pub Quat.lengthSq := property: Float {
-    get { cast<FVec4>(self).lengthSq };
+    get := (self) { cast<FVec4>(self).lengthSq };
 };
 
 /** Euclidean norm of quaternion `self`. */
 pub Quat.length := property: Float {
-    get { cast<FVec4>(self).length };
+    get := (self) { cast<FVec4>(self).length };
 };
 
 /** Returns normalized unit quaternion, or `Quat.IDENTITY` when near zero. */
@@ -208,17 +208,17 @@ pub Transform3D.toMat4 := fn(t: Self): FMat4 {
 
 /** Local forward unit vector (`-Z` rotated by `self.rotation`). */
 pub Transform3D.forward := property: FVec3 {
-    get { self.rotation.rotateVec(Vec3.of(0.0, 0.0, -1.0)) };
+    get := (self) { self.rotation.rotateVec(Vec3.of(0.0, 0.0, -1.0)) };
 };
 
 /** Local right unit vector (`+X` rotated by `self.rotation`). */
 pub Transform3D.right := property: FVec3 {
-    get { self.rotation.rotateVec(FVec3.UNIT_X) };
+    get := (self) { self.rotation.rotateVec(FVec3.UNIT_X) };
 };
 
 /** Local up unit vector (`+Y` rotated by `self.rotation`). */
 pub Transform3D.up := property: FVec3 {
-    get { self.rotation.rotateVec(FVec3.UNIT_Y) };
+    get := (self) { self.rotation.rotateVec(FVec3.UNIT_Y) };
 };
 
 /** Transforms local 3D point `p` into parent/world space via scale -> rotate -> translate. */

@@ -198,7 +198,7 @@ pub SingleThreadExecutor.runUntilIdle := fn(ex: Self, maxTicks: Int): Int {
 
 /** Number of currently live (unfinished) tasks in `ex`. */
 pub SingleThreadExecutor.liveCount := property: Int {
-    get {
+    get := (self) {
         if self.execId <= 0 or self.execId >= execSlots.length() { return 0; }
         execSlots[self.execId].taskPool.count
     };
@@ -206,7 +206,7 @@ pub SingleThreadExecutor.liveCount := property: Int {
 
 /** Number of ready tasks currently queued in `ex`. */
 pub SingleThreadExecutor.readyCount := property: Int {
-    get { self.queue().readyCount };
+    get := (self) { self.queue().readyCount };
 };
 
 /** Total tasks spawned onto `ex`. */

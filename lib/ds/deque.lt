@@ -37,7 +37,7 @@ pub Deque<T>.length := fn(d: Self): Int {
 
 /** Fixed capacity of `d`. */
 pub Deque<T>.capacity := property: Int {
-    get { self.cap };
+    get := (self) { self.cap };
 };
 
 /** True when `d` contains zero elements. */
@@ -47,7 +47,7 @@ pub Deque<T>.isEmpty := fn(d: Self): Bool {
 
 /** True when `d` has reached capacity. */
 pub Deque<T>.isFull := property: Bool {
-    get { self.count >= self.cap };
+    get := (self) { self.count >= self.cap };
 };
 
 /** Pushes `value` onto the back of `d` in O(1); returns `false` if full. */
