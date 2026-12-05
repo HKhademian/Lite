@@ -218,7 +218,7 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     "  }\n" +
     "};\n" +
     "for (const d of ['lib/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
-    "for (const s of ['lib/$preload.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
+    "for (const s of ['$preload.lt', 'lib/$preload.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
     "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
     "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
     "const outVirt = '/project/.out.' + emitMode;\n" +
