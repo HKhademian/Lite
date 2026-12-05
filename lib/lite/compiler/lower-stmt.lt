@@ -89,6 +89,77 @@ pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     }
 };
 
+/** Resolves or specializes a static/instance method `methodName` on any concrete/generic `Record` LMIR type `recTy`. */
+pub resolveOrInstantiateRecordMethod := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, recTy: Int, methodName: String): String {
+    if recTy < 0 or recTy >= mod.types.length() { return ""; }
+    if mod.types[recTy].kind =!= .Record { return ""; }
+    tyKey := recTy.toText();
+    if ctx.genInstBaseByTyKey.has(tyKey) {
+        gBaseStr := ctx.genInstBaseByTyKey[tyKey];
+        hp := gBaseStr.indexOf("#", 0);
+        if hp > 0 {
+            gMod := gBaseStr.slice(0, hp);
+            gRecNm := gBaseStr.slice(hp + 1, gBaseStr.length());
+            specM := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gMod, gRecNm, [gRecNm], methodName, recTy);
+            if specM =!= "" and mod.fnIdxByName.has(specM) { return specM; }
+        }
+    }
+    cMod := ctx.typeModByTypeIdKey.getOr(tyKey, modPath);
+    resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, cMod, mod.types[recTy].name, methodName);
+    if resStatic =!= "" and mod.fnIdxByName.has(resStatic) { return resStatic; }
+    resMeth := lowerTypes.resolveMethodFnName(ctx, mod, modPath, recTy, methodName);
+    if resMeth =!= "" and mod.fnIdxByName.has(resMeth) { return resMeth; }
+    ""
+};
+
+/** Emits general `pushBack` / `add` / `set` calls to populate a `Record` container from a `[a, b]` or `["k" = v]` literal. */
+pub emitRecordCollectionLiteralPushes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, recTy: Int, varName: String, initExprId: Int, isGlobal: Bool, outStmts: mut List<lmir.LmirStmt>, depth: Int): Bool {
+    if initExprId < 0 or recTy < 0 or recTy >= mod.types.length() or mod.types[recTy].kind =!= .Record { return false; }
+    initNode := m.exprs[initExprId];
+    if initNode.kind =!= .ListLit { return false; }
+    if initNode.childCount == 0 { return true; }
+    isKvLit := m.exprs[m.childIds[initNode.childStart]].kind == .Assign;
+    if isKvLit {
+        setFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, recTy, "set");
+        if setFn == "" { return false; }
+        setRet := ctx.fnRetTypes.getOr(setFn, 0);
+        var ci := 0;
+        loop ci < initNode.childCount {
+            ent := m.exprs[m.childIds[initNode.childStart + ci]];
+            if ent.kind == .Assign {
+                kE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, ent.lhsId, mut outStmts, depth);
+                vE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, ent.rhsId, mut outStmts, depth);
+                mut lgR := lmir.makeExpr(if isGlobal { .GlobalGet } else { .LocalGet }, recTy); lgR.strVal = varName;
+                aSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgR), kE, vE]);
+                mut dc := lmir.makeExpr(.DirectCall, setRet);
+                dc.strVal = setFn; dc.argStart = aSp.start; dc.argCount = aSp.count;
+                mut evS := lmir.makeStmt(.ExprEval); evS.exprId = lmir.pushExpr(mut mod, dc);
+                mut outStmts.pushBack(evS);
+            }
+            ci += 1;
+        }
+        return true;
+    }
+    var pushFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, recTy, "pushBack");
+    if pushFn == "" {
+        pushFn = resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, recTy, "add");
+    }
+    if pushFn == "" { return false; }
+    pushRet := ctx.fnRetTypes.getOr(pushFn, 0);
+    var ci := 0;
+    loop ci < initNode.childCount {
+        ev := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[initNode.childStart + ci], mut outStmts, depth);
+        mut lgR := lmir.makeExpr(if isGlobal { .GlobalGet } else { .LocalGet }, recTy); lgR.strVal = varName;
+        aSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgR), ev]);
+        mut dc := lmir.makeExpr(.DirectCall, pushRet);
+        dc.strVal = pushFn; dc.argStart = aSp.start; dc.argCount = aSp.count;
+        mut evS := lmir.makeStmt(.ExprEval); evS.exprId = lmir.pushExpr(mut mod, dc);
+        mut outStmts.pushBack(evS);
+        ci += 1;
+    }
+    true
+};
+
 pub emitCollectionLiteralPushes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, lTy: Int, varName: String, initExprId: Int, isGlobal: Bool, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
     if initExprId < 0 { return; }
     initNode := m.exprs[initExprId];
@@ -147,7 +218,9 @@ pub emitCollectionLiteralPushes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTy
             mut outStmts.pushBack(evS);
             ci += 1;
         }
+        return;
     }
+    _recOk := emitRecordCollectionLiteralPushes(mut mod, mut ctx, sess, m, modPath, lTy, varName, initExprId, isGlobal, mut outStmts, depth);
 };
 
 /** Interns a 1-field heap-allocated `$Env_box_<ty>` record type for mutable/forward closure captures. */
@@ -457,6 +530,18 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 initE = lowerTypes.newCollectionHandleExpr(mut mod, lTy);
                 if d.initExprId >= 0 and not d.isUninit and m.exprs[d.initExprId].kind == .ListLit {
                     needListLitPush = true;
+                }
+            } else if lTy >= 0 and lTy < mod.types.length() and mod.types[lTy].kind == .Record and d.initExprId >= 0 and not d.isUninit and m.exprs[d.initExprId].kind == .ListLit {
+                createFnR := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, lTy, "create");
+                if createFnR =!= "" {
+                    mut dcC := lmir.makeExpr(.DirectCall, lTy);
+                    dcC.strVal = createFnR;
+                    dcC.argStart = 0;
+                    dcC.argCount = 0;
+                    initE = lmir.pushExpr(mut mod, dcC);
+                    needListLitPush = true;
+                } else {
+                    initE = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, d.initExprId, mut outStmts, depth);
                 }
             } else if d.initExprId >= 0 and not d.isUninit {
                 /* Emit CopyCall when initializing a `Copy`-requiring local from an existing binding */

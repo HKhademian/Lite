@@ -1800,6 +1800,14 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Option and aTd.kind == .Option {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
     }
+    if eTd.kind == .Option and aTd.kind == .Enum and aTd.name == "Option" and aTd.modulePath.endsWith("type/option.lt") {
+        if aTd.childCount >= 1 { return typesCompatible(sess, eTd.elemTy, sess.tyChildren[aTd.childStart]); }
+        return true;
+    }
+    if aTd.kind == .Option and eTd.kind == .Enum and eTd.name == "Option" and eTd.modulePath.endsWith("type/option.lt") {
+        if eTd.childCount >= 1 { return typesCompatible(sess, sess.tyChildren[eTd.childStart], aTd.elemTy); }
+        return true;
+    }
     if eTd.kind == .Coro and aTd.kind == .Coro {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy) and typesCompatible(sess, eTd.keyTy, aTd.keyTy) and typesCompatible(sess, eTd.retTy, aTd.retTy);
     }
@@ -10226,6 +10234,21 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     hasContainerExp = true;
                     expIsMap = (eKind == .Map);
                     if not expIsMap { expElemTy = expTd.elemTy; }
+                } else if eKind == .Record or eKind == .Distinct {
+                    hasCreate := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "create").found;
+                    if hasCreate {
+                        hasAssignItem := e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;
+                        hasSeqMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "pushBack").found or lookupTypeOwnedMember(mut sess, modPath, uExpTy, "add").found;
+                        hasMapMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "set").found;
+                        if (hasAssignItem and hasMapMethod) or (not hasAssignItem and (hasSeqMethod or (e.childCount == 0 and hasMapMethod))) {
+                            if e.childCount == 0 { return expectedTy; }
+                            hasContainerExp = true;
+                            expIsMap = hasAssignItem;
+                            if not expIsMap and expTd.childCount >= 1 {
+                                expElemTy = sess.tyChildren[expTd.childStart];
+                            }
+                        }
+                    }
                 }
             }
             var elemTy := expElemTy;

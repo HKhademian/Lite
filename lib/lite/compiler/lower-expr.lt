@@ -4133,6 +4133,15 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                             peRi.strVal = tExprNm; peRi.argStart = peArgs.start; peRi.argCount = peArgs.count;
                             return lmir.pushExpr(mut mod, peRi);
                         }
+                        if mod.types[tExprTy].kind == .Option and e.text == "None" {
+                            optTd := mod.types[tExprTy];
+                            mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
+                            zV := lowerTypes.zeroExprForLmirType(mut mod, optTd.elemTypeId);
+                            nArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bF), zV]);
+                            mut nRi := lmir.makeExpr(.RecordInit, tExprTy);
+                            nRi.strVal = tExprNm; nRi.argStart = nArgs.start; nRi.argCount = nArgs.count;
+                            return lmir.pushExpr(mut mod, nRi);
+                        }
                         if mod.types[tExprTy].kind == .Enum {
                             efi := lowerTypes.findFieldTypeAndIdx(mod, tExprTy, e.text);
                             if efi.found {
@@ -4933,6 +4942,31 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             return lmir.pushExpr(mut mod, ri);
         }
         .ListLit or .ArrayRepeatLit {
+            if e.kind == .ListLit and ctx.curExpectedRecordTy >= 0 and ctx.curExpectedRecordTy < mod.types.length() and mod.types[ctx.curExpectedRecordTy].kind == .Record {
+                expRecTyL := ctx.curExpectedRecordTy;
+                createFnL := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, expRecTyL, "create");
+                if createFnL =!= "" {
+                    tmpLitNm := "$clit_" + ctx.tmpCounter.toText();
+                    ctx.tmpCounter += 1;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                        name = tmpLitNm, typeId = expRecTyL, isMut = true,
+                        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+                    });
+                    mut dcCr := lmir.makeExpr(.DirectCall, expRecTyL);
+                    dcCr.strVal = createFnL; dcCr.argStart = 0; dcCr.argCount = 0;
+                    mut dsCr := lmir.makeStmt(.LocalDecl);
+                    dsCr.strVal = tmpLitNm;
+                    dsCr.exprId = lmir.pushExpr(mut mod, dcCr);
+                    mut outStmts.pushBack(dsCr);
+                    savedRecTyLit := ctx.curExpectedRecordTy;
+                    ctx.curExpectedRecordTy = -1;
+                    _okP := lowerStmt.emitRecordCollectionLiteralPushes(mut mod, mut ctx, sess, m, modPath, expRecTyL, tmpLitNm, exprId, false, mut outStmts, depth);
+                    ctx.curExpectedRecordTy = savedRecTyLit;
+                    mut lgLit := lmir.makeExpr(.LocalGet, expRecTyL);
+                    lgLit.strVal = tmpLitNm;
+                    return lmir.pushExpr(mut mod, lgLit);
+                }
+            }
             mut elemExprs: List<Int> = [];
             if e.kind == .ListLit {
                 savedRecTyL := ctx.curExpectedRecordTy;
