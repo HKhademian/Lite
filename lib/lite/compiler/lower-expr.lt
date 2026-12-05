@@ -281,8 +281,6 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     mut savedSymModHad: List<Bool> = [];
     mut savedSymModVal: List<String> = [];
     mut savedSymOrigVal: List<String> = [];
-    mut savedIoKeys: List<String> = [];
-    mut savedIoHad: List<Bool> = [];
     mut savedGenKeys: List<String> = [];
     mut savedGenHad: List<Bool> = [];
     mut savedGenMod: List<String> = [];
@@ -409,13 +407,6 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
                         mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
                     }
                     mut ctx.modImportAlias.set(mKey, impRes.modPath);
-                    if impRes.modPath.endsWith("core/io.lt") or imd.specifier == "core/io" or imd.specifier == "./io" {
-                        if not savedIoKeys.contains(mKey) {
-                            mut savedIoKeys.pushBack(mKey);
-                            mut savedIoHad.pushBack(ctx.ioAliases.has(mKey));
-                        }
-                        mut ctx.ioAliases.add(mKey);
-                    }
                 }
             } else if imd.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
@@ -436,13 +427,6 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
                                     mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(lKey, ""));
                                 }
                                 mut ctx.modImportAlias.set(lKey, reexpMod);
-                                if reexpMod.endsWith("core/io.lt") {
-                                    if not savedIoKeys.contains(lKey) {
-                                        mut savedIoKeys.pushBack(lKey);
-                                        mut savedIoHad.pushBack(ctx.ioAliases.has(lKey));
-                                    }
-                                    mut ctx.ioAliases.add(lKey);
-                                }
                             } else {
                                 if not savedSymModKeys.contains(lKey) {
                                     mut savedSymModKeys.pushBack(lKey);
@@ -480,13 +464,6 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
                             mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
                         }
                         mut ctx.modImportAlias.set(mKey, modTgt);
-                        if modTgt.endsWith("core/io.lt") {
-                            if not savedIoKeys.contains(mKey) {
-                                mut savedIoKeys.pushBack(mKey);
-                                mut savedIoHad.pushBack(ctx.ioAliases.has(mKey));
-                            }
-                            mut ctx.ioAliases.add(mKey);
-                        }
                     } else {
                         isSimple := m.types[ad.typeId].kind == .Name;
                         if (aiPass == 0 and isSimple) or (aiPass == 1 and not isSimple) {
@@ -699,13 +676,6 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             _rmS2 := mut ctx.modImportSymOrig.remove(savedSymModKeys[rsmi]);
         }
         rsmi = rsmi - 1;
-    }
-    var rioi := savedIoKeys.length() - 1;
-    loop rioi >= 0 {
-        if not savedIoHad[rioi] {
-            _rmIo := mut ctx.ioAliases.remove(savedIoKeys[rioi]);
-        }
-        rioi = rioi - 1;
     }
     var rgki := savedGenKeys.length() - 1;
     loop rgki >= 0 {

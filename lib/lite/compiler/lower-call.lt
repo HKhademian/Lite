@@ -1024,7 +1024,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     }
     expectedParamCnt := ctx.fnParamCountByName.getOr(calleeName, -1);
     recvOff := if recvArg >= 0 and expectedParamCnt > 0 { 1 } else { 0 };
-    needsSlotResolution := not hasPreLoweredArgs and expectedParamCnt >= 0 and (hasNamedArgs or (recvOff + e.childCount < expectedParamCnt));
+    needsSlotResolution := not hasPreLoweredArgs and expectedParamCnt >= 0 and not ctx.variadicRestIdxByFn.has(calleeName) and (hasNamedArgs or (recvOff + e.childCount < expectedParamCnt));
     if hasPreLoweredArgs {
         var pli := 0;
         loop pli < preArgIds.length() {
@@ -1185,221 +1185,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             ai = ai + 1;
         }
     }
-    var baseModNm := "";
-    var tgtCoreMod := "";
-    var ioMember := "";
-    var isCoreHostModCall := false;
-    if calleeNode.kind == .Field and calleeNode.lhsId >= 0 {
-        if m.exprs[calleeNode.lhsId].kind == .Name {
-            baseModNm = m.exprs[calleeNode.lhsId].text;
-            tgtCoreMod = ctx.modImportAlias.getOr(modPath + "#" + baseModNm, "");
-        } else {
-            tgtCoreMod = lowerTypes.resolveLowerModExpr(ctx, m, modPath, calleeNode.lhsId);
-        }
-        ioMember = calleeNode.text;
-        isCoreHostModCall = baseModNm == "io" or ctx.ioAliases.has(modPath + "#" + baseModNm) or tgtCoreMod =!= "";
-    } else if calleeNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, calleeNode.text)).found {
-        symK := modPath + "#" + calleeNode.text;
-        if ctx.modImportSymMod.has(symK) {
-            tgtCoreMod = ctx.modImportSymMod[symK];
-            ioMember = ctx.modImportSymOrig.getOr(symK, calleeNode.text);
-            isCoreHostModCall = tgtCoreMod.endsWith("core/io.lt");
-        }
-    }
-    if isCoreHostModCall {
-        if baseModNm == "io" or ctx.ioAliases.has(modPath + "#" + baseModNm) or tgtCoreMod.endsWith("core/io.lt") {
-            if ioMember == "inputInt" {
-                if argIds.length() >= 1 {
-                    wE := lowerTypes.mkHostCall(mut mod, "$host_write_str", "write_str", [4], 0, [argIds[0]]);
-                    mut evP := lmir.makeStmt(.ExprEval); evP.exprId = wE; mut outStmts.pushBack(evP);
-                }
-                lowerTypes.ensureLiteHostImport(mut mod, "$host_read_int", "read_int", [], 2);
-                aSp := lmir.pushChildren(mut mod, []);
-                mut hce := lmir.makeExpr(.DirectCall, 2);
-                hce.strVal = "$host_read_int";
-                hce.argStart = aSp.start;
-                hce.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, hce);
-            }
-            if ioMember == "inputFloat" {
-                if argIds.length() >= 1 {
-                    wE := lowerTypes.mkHostCall(mut mod, "$host_write_str", "write_str", [4], 0, [argIds[0]]);
-                    mut evP := lmir.makeStmt(.ExprEval); evP.exprId = wE; mut outStmts.pushBack(evP);
-                }
-                lowerTypes.ensureLiteHostImport(mut mod, "$host_read_float", "read_float", [], 3);
-                aSp := lmir.pushChildren(mut mod, []);
-                mut hce := lmir.makeExpr(.DirectCall, 3);
-                hce.strVal = "$host_read_float";
-                hce.argStart = aSp.start;
-                hce.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, hce);
-            }
-            if ioMember == "inputBool" {
-                if argIds.length() >= 1 {
-                    wE := lowerTypes.mkHostCall(mut mod, "$host_write_str", "write_str", [4], 0, [argIds[0]]);
-                    mut evP := lmir.makeStmt(.ExprEval); evP.exprId = wE; mut outStmts.pushBack(evP);
-                }
-                lowerTypes.ensureLiteHostImport(mut mod, "$host_read_bool", "read_bool", [], 1);
-                aSp := lmir.pushChildren(mut mod, []);
-                mut hce := lmir.makeExpr(.DirectCall, 1);
-                hce.strVal = "$host_read_bool";
-                hce.argStart = aSp.start;
-                hce.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, hce);
-            }
-            if ioMember == "inputLine" {
-                if argIds.length() >= 1 {
-                    wE := lowerTypes.mkHostCall(mut mod, "$host_write_str", "write_str", [4], 0, [argIds[0]]);
-                    mut evP := lmir.makeStmt(.ExprEval); evP.exprId = wE; mut outStmts.pushBack(evP);
-                }
-                lowerTypes.ensureLiteHostImport(mut mod, "$host_read_line", "read_line", [], 4);
-                aSp := lmir.pushChildren(mut mod, []);
-                mut hce := lmir.makeExpr(.DirectCall, 4);
-                hce.strVal = "$host_read_line";
-                hce.argStart = aSp.start;
-                hce.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, hce);
-            }
-            if ioMember == "inputAll" {
-                lowerTypes.ensureLiteHostImport(mut mod, "$host_read_all", "read_all", [], 4);
-                aSp := lmir.pushChildren(mut mod, []);
-                mut hce := lmir.makeExpr(.DirectCall, 4);
-                hce.strVal = "$host_read_all";
-                hce.argStart = aSp.start;
-                hce.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, hce);
-            }
-            if ioMember == "outputLine" or ioMember == "output" {
-                isLn := ioMember == "outputLine";
-                if argIds.length() == 0 {
-                    if isLn {
-                        lowerTypes.ensureLiteHostImport(mut mod, "$host_write_line_str", "write_line_str", [4], 0);
-                        mut emptyS := lmir.makeExpr(.StringConst, 4);
-                        emptyS.strVal = "";
-                        sId := lmir.pushExpr(mut mod, emptyS);
-                        aSp := lmir.pushChildren(mut mod, [sId]);
-                        mut hce := lmir.makeExpr(.DirectCall, 0);
-                        hce.strVal = "$host_write_line_str";
-                        hce.argStart = aSp.start;
-                        hce.argCount = aSp.count;
-                        return lmir.pushExpr(mut mod, hce);
-                    }
-                    return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
-                }
-                if argIds.length() == 1 {
-                    var outExpr0 := argIds[0];
-                    a0Ty := mod.exprs[outExpr0].typeId;
-                    a0Kind := if a0Ty >= 0 and a0Ty < mod.types.length() { mod.types[a0Ty].kind } else { lmir.LmirTypeKind.String };
-                    pfx := if isLn { "write_line_" } else { "write_" };
-                    fnPfx := if isLn { "$host_write_line_" } else { "$host_write_" };
-                    var extSuffix := "str";
-                    var paramTyId := 4;
-                    isCollOut0 := lowerTypes.isListType(mod, a0Ty) or lowerTypes.isMapType(mod, a0Ty) or lowerTypes.isSetType(mod, a0Ty) or lowerTypes.isSliceType(mod, a0Ty);
-                    if mod.targetOs == "wasi" {
-                        if a0Kind =!= .String and a0Ty =!= 4 {
-                            outExpr0 = lowerTypes.lowerValueToString(mut mod, mut ctx, outExpr0, a0Ty, mut outStmts, depth);
-                        }
-                    } else if not isCollOut0 and (a0Kind == .SignedBits or a0Kind == .UnsignedBits) {
-                        extSuffix = "int";
-                        paramTyId = 2;
-                        if a0Ty =!= 2 {
-                            mut cvInt := lmir.makeExpr(.Cast, 2); cvInt.lhsId = outExpr0;
-                            outExpr0 = lmir.pushExpr(mut mod, cvInt);
-                        }
-                    } else if a0Kind == .FloatBits {
-                        extSuffix = "float";
-                        paramTyId = 3;
-                        if a0Ty =!= 3 {
-                            mut cvFlt := lmir.makeExpr(.Cast, 3); cvFlt.lhsId = outExpr0;
-                            outExpr0 = lmir.pushExpr(mut mod, cvFlt);
-                        }
-                    } else if a0Kind == .Bool {
-                        extSuffix = "bool";
-                        paramTyId = 1;
-                    } else if a0Kind =!= .String and a0Ty =!= 4 {
-                        outExpr0 = lowerTypes.lowerValueToString(mut mod, mut ctx, outExpr0, a0Ty, mut outStmts, depth);
-                    }
-                    hFnName := fnPfx + extSuffix;
-                    hExtName := pfx + extSuffix;
-                    lowerTypes.ensureLiteHostImport(mut mod, hFnName, hExtName, [paramTyId], 0);
-                    aSp := lmir.pushChildren(mut mod, [outExpr0]);
-                    mut hce := lmir.makeExpr(.DirectCall, 0);
-                    hce.strVal = hFnName;
-                    hce.argStart = aSp.start;
-                    hce.argCount = aSp.count;
-                    return lmir.pushExpr(mut mod, hce);
-                }
-                var wi := 0;
-                loop wi < argIds.length() {
-                    if wi > 0 {
-                        lowerTypes.ensureLiteHostImport(mut mod, "$host_write_str", "write_str", [4], 0);
-                        mut spE := lmir.makeExpr(.StringConst, 4);
-                        spE.strVal = " ";
-                        spId := lmir.pushExpr(mut mod, spE);
-                        spArgs := lmir.pushChildren(mut mod, [spId]);
-                        mut spCall := lmir.makeExpr(.DirectCall, 0);
-                        spCall.strVal = "$host_write_str";
-                        spCall.argStart = spArgs.start;
-                        spCall.argCount = spArgs.count;
-                        spCallId := lmir.pushExpr(mut mod, spCall);
-                        mut spEval := lmir.makeStmt(.ExprEval);
-                        spEval.exprId = spCallId;
-                        mut outStmts.pushBack(spEval);
-                    }
-                    var argExpr := argIds[wi];
-                    akTy := mod.exprs[argExpr].typeId;
-                    ak := if akTy >= 0 and akTy < mod.types.length() { mod.types[akTy].kind } else { lmir.LmirTypeKind.String };
-                    var extSuffix := "str";
-                    var paramTyId := 4;
-                    isCollOutW := lowerTypes.isListType(mod, akTy) or lowerTypes.isMapType(mod, akTy) or lowerTypes.isSetType(mod, akTy) or lowerTypes.isSliceType(mod, akTy);
-                    if mod.targetOs == "wasi" {
-                        if ak =!= .String and akTy =!= 4 {
-                            argExpr = lowerTypes.lowerValueToString(mut mod, mut ctx, argExpr, akTy, mut outStmts, depth);
-                        }
-                    } else if not isCollOutW and (ak == .SignedBits or ak == .UnsignedBits) {
-                        extSuffix = "int";
-                        paramTyId = 2;
-                        if akTy =!= 2 {
-                            mut cvInt := lmir.makeExpr(.Cast, 2); cvInt.lhsId = argExpr;
-                            argExpr = lmir.pushExpr(mut mod, cvInt);
-                        }
-                    } else if ak == .FloatBits {
-                        extSuffix = "float";
-                        paramTyId = 3;
-                        if akTy =!= 3 {
-                            mut cvFlt := lmir.makeExpr(.Cast, 3); cvFlt.lhsId = argExpr;
-                            argExpr = lmir.pushExpr(mut mod, cvFlt);
-                        }
-                    } else if ak == .Bool {
-                        extSuffix = "bool";
-                        paramTyId = 1;
-                    } else if ak =!= .String and akTy =!= 4 {
-                        argExpr = lowerTypes.lowerValueToString(mut mod, mut ctx, argExpr, akTy, mut outStmts, depth);
-                    }
-                    isVeryLast := wi + 1 == argIds.length();
-                    pfx := if isLn and isVeryLast { "write_line_" } else { "write_" };
-                    fnPfx := if isLn and isVeryLast { "$host_write_line_" } else { "$host_write_" };
-                    hFnName := fnPfx + extSuffix;
-                    lowerTypes.ensureLiteHostImport(mut mod, hFnName, pfx + extSuffix, [paramTyId], 0);
-                    aSp := lmir.pushChildren(mut mod, [argExpr]);
-                    mut hce := lmir.makeExpr(.DirectCall, 0);
-                    hce.strVal = hFnName;
-                    hce.argStart = aSp.start;
-                    hce.argCount = aSp.count;
-                    cId := lmir.pushExpr(mut mod, hce);
-                    if not isVeryLast {
-                        mut ev := lmir.makeStmt(.ExprEval);
-                        ev.exprId = cId;
-                        mut outStmts.pushBack(ev);
-                    } else {
-                        return cId;
-                    }
-                    wi += 1;
-                }
-                return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
-            }
-        }
-    }
     if calleeNode.kind == .Field and (calleeNode.text == "toText" or calleeNode.text == "toDebug") and argIds.length() >= 1 {
         recvE := argIds[0];
         rtId := mod.exprs[recvE].typeId;
@@ -1491,34 +1276,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             ce.argCount = aSp.count;
             return lmir.pushExpr(mut mod, ce);
         }
-    }
-    if calleeName == "Reader.stdin" {
-        rdTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoReader");
-        mut rC := lmir.makeExpr(.IntConst, rdTy); rC.intVal = 0;
-        return lmir.pushExpr(mut mod, rC);
-    }
-    if calleeName == "Reader.fromBytes" and argIds.length() >= 1 {
-        rdTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoReader");
-        liTy := lowerTypes.ensureListTypeId(mut mod, 2);
-        bArg := lowerTypes.coerceArrayExprToList(mut mod, mut ctx, liTy, argIds[0], mut outStmts, depth);
-        return lowerTypes.mkHostCall(mut mod, "$host_io_reader_from_bytes", "io_reader_from_bytes", [liTy], rdTy, [bArg]);
-    }
-    if calleeName == "Reader.fromText" and argIds.length() >= 1 {
-        rdTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoReader");
-        return lowerTypes.mkHostCall(mut mod, "$host_io_reader_from_text", "io_reader_from_text", [4], rdTy, [argIds[0]]);
-    }
-    if (calleeName == "file.openReader" or calleeName.endsWith(".openReader") or calleeName == "openReader") and argIds.length() >= 1 {
-        rdTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoReader");
-        return lowerTypes.mkHostCall(mut mod, "$host_io_reader_open_file", "io_reader_open_file", [4], rdTy, [argIds[0]]);
-    }
-    if calleeName == "Writer.stdout" or calleeName == "Writer.stderr" {
-        wrTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoWriter");
-        mut wC := lmir.makeExpr(.IntConst, wrTy); wC.intVal = if calleeName == "Writer.stdout" { 1 } else { 2 };
-        return lmir.pushExpr(mut mod, wC);
-    }
-    if calleeName == "Writer.buffer" {
-        wrTy := lowerTypes.ensureIoStreamTypeId(mut mod, "$IoWriter");
-        return lowerTypes.mkHostCall(mut mod, "$host_io_writer_buffer", "io_writer_buffer", [], wrTy, []);
     }
     if calleeNode.kind == .Field and calleeNode.text == "from" and recvArg < 0 and argIds.length() >= 1 and calleeNode.lhsId >= 0 {
         enBase := m.exprs[calleeNode.lhsId];
@@ -1945,131 +1702,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     li += 1;
                 }
                 return accExpr;
-            }
-        }
-        if rtId >= 0 and rtId < mod.types.length() and mod.types[rtId].name == "$IoWriter" {
-            if mNm == "flush" {
-                okE := lowerTypes.mkHostCall(mut mod, "$host_io_flush_stream", "io_flush_stream", [rtId], 1, [recvE]);
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, okE, lmir.pushExpr(mut mod, errEmpty));
-            }
-            if mNm == "writeText" and argIds.length() >= 2 {
-                okE := lowerTypes.mkHostCall(mut mod, "$host_io_write_stream", "io_write_stream", [rtId, 4], 1, [recvE, argIds[1]]);
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, okE, lmir.pushExpr(mut mod, errEmpty));
-            }
-            if mNm == "writeLine" and argIds.length() >= 2 {
-                mut nlE := lmir.makeExpr(.StringConst, 4); nlE.strVal = "\n";
-                joined := lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [argIds[1], lmir.pushExpr(mut mod, nlE)]);
-                okE := lowerTypes.mkHostCall(mut mod, "$host_io_write_stream", "io_write_stream", [rtId, 4], 1, [recvE, joined]);
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, okE, lmir.pushExpr(mut mod, errEmpty));
-            }
-            if mNm == "write" and argIds.length() >= 2 {
-                liTy := lowerTypes.ensureListTypeId(mut mod, 2);
-                bArg := lowerTypes.coerceArrayExprToList(mut mod, mut ctx, liTy, argIds[1], mut outStmts, depth);
-                okE := lowerTypes.mkHostCall(mut mod, "$host_io_writer_write_bytes", "io_writer_write_bytes", [rtId, liTy], 1, [recvE, bArg]);
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, okE, lmir.pushExpr(mut mod, errEmpty));
-            }
-            if mNm == "text" {
-                txtE := lowerTypes.mkHostCall(mut mod, "$host_io_writer_text", "io_writer_text", [rtId], 4, [recvE]);
-                mut okB := lmir.makeExpr(.BoolConst, 1); okB.boolVal = true;
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                rtKey := "$Tup#ok:1;text:4;error:4;";
-                var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
-                if rtTy < 0 {
-                    mut flds: List<lmir.LmirField> = [
-                    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-                    lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-                    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-                    ];
-                    fSpan := lmir.pushFields(mut mod, flds);
-                    rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
-                }
-                aSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, okB), txtE, lmir.pushExpr(mut mod, errEmpty)]);
-                mut ri := lmir.makeExpr(.RecordInit, rtTy); ri.strVal = mod.types[rtTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, ri);
-            }
-            if mNm == "clear" {
-                return lowerTypes.mkHostCall(mut mod, "$host_io_writer_clear", "io_writer_clear", [rtId], 0, [recvE]);
-            }
-            if mNm == "ok" {
-                _u := recvE;
-                mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-                return lmir.pushExpr(mut mod, bT);
-            }
-            if mNm == "close" {
-                _u := recvE;
-                mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, lmir.pushExpr(mut mod, bT), lmir.pushExpr(mut mod, errEmpty));
-            }
-        }
-        if rtId >= 0 and rtId < mod.types.length() and mod.types[rtId].name == "$IoReader" {
-            if mNm == "ok" {
-                return lowerTypes.mkHostCall(mut mod, "$host_io_reader_ok", "io_reader_ok", [rtId], 1, [recvE]);
-            }
-            if mNm == "atEof" {
-                return lowerTypes.mkHostCall(mut mod, "$host_io_reader_at_eof", "io_reader_at_eof", [rtId], 1, [recvE]);
-            }
-            if mNm == "error" {
-                _u := recvE;
-                return lowerTypes.mkHostCall(mut mod, "$host_io_reader_last_err", "io_reader_last_err", [], 4, []);
-            }
-            if mNm == "read" and argIds.length() >= 2 {
-                liTy := lowerTypes.ensureListTypeId(mut mod, 2);
-                return lowerTypes.mkHostCall(mut mod, "$host_io_reader_read", "io_reader_read", [rtId, 2], liTy, [recvE, argIds[1]]);
-            }
-            if mNm == "readLine" {
-                okE := lowerTypes.mkHostCall(mut mod, "$host_io_reader_read_line_ok", "io_reader_read_line_ok", [rtId], 1, [recvE]);
-                okNm := "$rl_ok_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = okNm, typeId = 1, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-                mut dsOk := lmir.makeStmt(.LocalDecl); dsOk.strVal = okNm; dsOk.exprId = okE; mut outStmts.pushBack(dsOk);
-                mut lgOk := lmir.makeExpr(.LocalGet, 1); lgOk.strVal = okNm;
-                lineE := lowerTypes.mkHostCall(mut mod, "$host_io_reader_last_line", "io_reader_last_line", [], 4, []);
-                eofE := lowerTypes.mkHostCall(mut mod, "$host_io_reader_at_eof", "io_reader_at_eof", [rtId], 1, [recvE]);
-                errE := lowerTypes.mkHostCall(mut mod, "$host_io_reader_last_err", "io_reader_last_err", [], 4, []);
-                rlKey := "$Tup#ok:1;line:4;eof:1;error:4;";
-                var rlTy := if mod.typeIdxByKey.has(rlKey) { mod.typeIdxByKey[rlKey] } else { -1 };
-                if rlTy < 0 {
-                    mut flds: List<lmir.LmirField> = [
-                    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-                    lmir.LmirField { name = "line", typeId = 4, byteOffset = 8, bitOffset = 64 },
-                    lmir.LmirField { name = "eof", typeId = 1, byteOffset = 24, bitOffset = 192 },
-                    lmir.LmirField { name = "error", typeId = 4, byteOffset = 32, bitOffset = 256 }
-                    ];
-                    fSpan := lmir.pushFields(mut mod, flds);
-                    rlTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$IoReadLineRes", bitSize = 384, byteSize = 48, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rlKey);
-                }
-                aSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgOk), lineE, eofE, errE]);
-                mut ri := lmir.makeExpr(.RecordInit, rlTy); ri.strVal = mod.types[rlTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, ri);
-            }
-            if mNm == "close" {
-                _u := recvE;
-                mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                return lowerTypes.mkHostOkErrTuple(mut mod, lmir.pushExpr(mut mod, bT), lmir.pushExpr(mut mod, errEmpty));
-            }
-            if mNm == "readAllText" {
-                txtE := lowerTypes.mkHostCall(mut mod, "$host_io_reader_read_all_text", "io_reader_read_all_text", [rtId], 4, [recvE]);
-                mut okB := lmir.makeExpr(.BoolConst, 1); okB.boolVal = true;
-                mut errEmpty := lmir.makeExpr(.StringConst, 4); errEmpty.strVal = "";
-                rtKey := "$Tup#ok:1;text:4;error:4;";
-                var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
-                if rtTy < 0 {
-                    mut flds: List<lmir.LmirField> = [
-                    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-                    lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-                    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-                    ];
-                    fSpan := lmir.pushFields(mut mod, flds);
-                    rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
-                }
-                aSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, okB), txtE, lmir.pushExpr(mut mod, errEmpty)]);
-                mut ri := lmir.makeExpr(.RecordInit, rtTy); ri.strVal = mod.types[rtTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-                return lmir.pushExpr(mut mod, ri);
             }
         }
         if rtKind == .SignedBits or rtKind == .UnsignedBits or rtKind == .FloatBits or rtId == 2 or rtId == 3 {
@@ -3001,6 +2633,41 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             ovCall := lowerTypes.resolvePropSetOverload(mod, ctx, propBaseCall, mod.exprs[argIds[1]].typeId);
             if ovCall.found { calleeName = ovCall.fnName; }
         }
+    }
+    if ctx.variadicRestIdxByFn.has(calleeName) {
+        restIdxV := ctx.variadicRestIdxByFn[calleeName];
+        restElTyV := ctx.variadicElemTyByFn[calleeName];
+        listTyV := lowerTypes.ensureListTypeId(mut mod, restElTyV);
+        varNm := "$varargs_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = varNm, typeId = listTyV, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut dsVar := lmir.makeStmt(.LocalDecl); dsVar.strVal = varNm; dsVar.exprId = lowerTypes.newCollectionHandleExpr(mut mod, listTyV);
+        mut outStmts.pushBack(dsVar);
+        pfxV := lowerTypes.listHostPfx(mod, listTyV);
+        elHostTyV := lowerTypes.listHostElTy(mod, listTyV);
+        var vai := restIdxV;
+        loop vai < argIds.length() {
+            var vArg := argIds[vai];
+            vaTy := mod.exprs[vArg].typeId;
+            if restElTyV == 4 {
+                vaKind := if vaTy >= 0 and vaTy < mod.types.length() { mod.types[vaTy].kind } else { lmir.LmirTypeKind.String };
+                if vaKind =!= .String and vaTy =!= 4 {
+                    vArg = lowerTypes.lowerValueToString(mut mod, mut ctx, vArg, vaTy, mut outStmts, depth);
+                }
+            } else if vaTy =!= elHostTyV {
+                mut cVa := lmir.makeExpr(.Cast, elHostTyV); cVa.lhsId = vArg;
+                vArg = lmir.pushExpr(mut mod, cVa);
+            }
+            mut lgV := lmir.makeExpr(.LocalGet, listTyV); lgV.strVal = varNm;
+            pCallV := lowerTypes.mkHostCall(mut mod, "$host_" + pfxV + "_push", pfxV + "_push", [listTyV, elHostTyV], 0, [lmir.pushExpr(mut mod, lgV), vArg]);
+            mut evV := lmir.makeStmt(.ExprEval); evV.exprId = pCallV; mut outStmts.pushBack(evV);
+            vai += 1;
+        }
+        loop argIds.length() > restIdxV {
+            _popV := mut argIds.popBack();
+        }
+        mut lgResV := lmir.makeExpr(.LocalGet, listTyV); lgResV.strVal = varNm;
+        mut argIds.pushBack(lmir.pushExpr(mut mod, lgResV));
     }
     if ctx.fnParamTypeStartByName.has(calleeName) {
         ptStart := ctx.fnParamTypeStartByName[calleeName];

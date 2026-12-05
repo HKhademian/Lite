@@ -9970,7 +9970,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     mut pTys.pushBack(pTy);
                     if prm.name =!= "" {
                         pLoc := tokLoc(m, prm.tokenId);
-                        mut locals.pushBack(makeLocalBinding(prm.name, pTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
+                        bodyLocalTy := if prm.isRest {
+                            restElTy := if prm.typeId >= 0 { pTy } else { TY_STRING };
+                            pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = restElTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                        } else {
+                            pTy
+                        };
+                        mut locals.pushBack(makeLocalBinding(prm.name, bodyLocalTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
                     }
                     valParamIdx = valParamIdx + 1;
                 }
@@ -10772,8 +10778,14 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
                 prm := pbMod.params[d.paramStart + bpi];
                 if not prm.isTypeParam and prm.name =!= "" {
                     pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, pbMod, pb.modPath, prm.typeId, pb.selfTyId, tParams) } else { TY_ANY };
+                    bodyLocalTy := if prm.isRest {
+                        restElTy := if prm.typeId >= 0 { pTy } else { TY_STRING };
+                        pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = restElTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                    } else {
+                        pTy
+                    };
                     pLoc := tokLoc(pbMod, prm.tokenId);
-                    mut emptyLocals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
+                    mut emptyLocals.pushBack(makeLocalBinding(prm.name, bodyLocalTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
                 }
                 bpi = bpi + 1;
             }

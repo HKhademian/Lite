@@ -194,7 +194,8 @@ pub LowerCtx := record {
     pub modTypeIdMap: Map<String, Int>;
     pub typeModByTypeIdKey: Map<String, String>;
     pub anonRecCounter: Int;
-    pub ioAliases: Set<String>;
+    pub variadicRestIdxByFn: Map<String, Int>;
+    pub variadicElemTyByFn: Map<String, Int>;
     pub deferGlobalModPaths: List<String>;
     pub deferGlobalDeclIds: List<Int>;
     pub deferGlobalNames: List<String>;
@@ -2881,12 +2882,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             if nm == "Float32" {
                 return lmir.pushType(mut mod, lmir.LmirType { kind = .FloatBits, name = nm, bitSize = 32, byteSize = 4, byteAlign = 4, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "FloatBits<32>");
             }
-            if nm == "Writer" and ctx.modImportSymMod.getOr(modPath + "#" + nm, "").endsWith("core/io.lt") {
-                return ensureIoStreamTypeId(mut mod, "$IoWriter");
-            }
-            if nm == "Reader" and ctx.modImportSymMod.getOr(modPath + "#" + nm, "").endsWith("core/io.lt") {
-                return ensureIoStreamTypeId(mut mod, "$IoReader");
-            }
             resolved := resolveTypeInMod(ctx, mod, modPath, nm);
             if resolved >= 0 { return resolved; }
             modKey := modPath + "#" + nm;
@@ -2922,8 +2917,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             if tn.targetId >= 0 and tn.targetId < m.types.length() {
                 tgtMod := resolveLowerModType(ctx, m, modPath, tn.targetId);
                 if tgtMod =!= "" {
-                    if tgtMod.endsWith("core/io.lt") and tn.name == "Writer" { return ensureIoStreamTypeId(mut mod, "$IoWriter"); }
-                    if tgtMod.endsWith("core/io.lt") and tn.name == "Reader" { return ensureIoStreamTypeId(mut mod, "$IoReader"); }
                     tKey := tgtMod + "#" + tn.name;
                     if ctx.modTypeIdMap.has(tKey) { return ctx.modTypeIdMap[tKey]; }
                     if ctx.typeAliases.has(tKey) {
@@ -5549,16 +5542,6 @@ pub mkHostOkPathErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtExpr: I
     aSp := lmir.pushChildren(mut mod, [okExpr, txtExpr, errExpr]);
     mut ri := lmir.makeExpr(.RecordInit, rtTy); ri.strVal = mod.types[rtTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
     lmir.pushExpr(mut mod, ri)
-};
-
-pub ensureIoStreamTypeId := fn(mod: mut lmir.LmirModule, keyName: String): Int {
-    if mod.typeIdxByKey.has(keyName) { return mod.typeIdxByKey[keyName]; }
-    lmir.pushType(mut mod, lmir.LmirType {
-        kind = .SignedBits, name = keyName, bitSize = 64, byteSize = 8, byteAlign = 8,
-        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-    }, keyName)
 };
 
 /** Emits LIFO cleanup statements for scopes >= `minDepth`. */

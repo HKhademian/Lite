@@ -58,14 +58,24 @@ pub kindOf := fn(path: String): FileKind {
     else { FileKind.Missing }
 };
 
+hostIoOpenReader := fn(path: String): Int #extern("lite_host", "io_reader_open_file");
+hostIoOpenWriter := fn(path: String): Int #extern("lite_host", "io_writer_open_file");
+hostIoOpenAppender := fn(path: String): Int #extern("lite_host", "io_writer_open_appender");
+
 /** Opens `path` as a synchronous `io.Reader` (recording open errors on the returned handle). */
-pub openReader := fn(path: String): io.Reader #extern;
+pub openReader := fn(path: String): io.Reader #inline(always) {
+    io.Reader.fromHandle(hostIoOpenReader(path))
+};
 
 /** Opens `path` for writing as a synchronous `io.Writer`, creating or truncating the file. */
-pub openWriter := fn(path: String): io.Writer #extern;
+pub openWriter := fn(path: String): io.Writer #inline(always) {
+    io.Writer.fromHandle(hostIoOpenWriter(path))
+};
 
 /** Opens `path` for appending as a synchronous `io.Writer`, creating the file when absent. */
-pub openAppender := fn(path: String): io.Writer #extern;
+pub openAppender := fn(path: String): io.Writer #inline(always) {
+    io.Writer.fromHandle(hostIoOpenAppender(path))
+};
 
 /** Returns direct entry names in directory `path` in sorted order, faulting when `path` cannot be read as a directory. */
 pub listDir := fn(path: String): List<String> #extern("lite_host", "fs_list_dir");

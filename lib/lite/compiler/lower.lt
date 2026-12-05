@@ -834,7 +834,10 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     loop pi < d.paramCount {
         prm := m.params[d.paramStart + pi];
         if not prm.isTypeParam {
-            pTy := if prm.typeId >= 0 {
+            pTy := if prm.isRest {
+                restElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 4 };
+                lowerTypes.ensureListTypeId(mut mod, restElTy)
+            } else if prm.typeId >= 0 {
                 lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId)
             } else if prm.defaultExprId >= 0 and m.exprs[prm.defaultExprId].kind == .StringLit {
                 4
@@ -2451,13 +2454,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
             if bn.kind == .Name {
                 tgtM := ctx.modImportAlias.getOr(mp + "#" + bn.text, "");
                 if tgtM =!= "" {
-                    if tgtM.endsWith("core/io.lt") {
-                        if cn.text == "inputArgs" { return lowerTypes.ensureListTypeId(mut mod, 4); }
-                        if cn.text == "inputInt" { return 2; }
-                        if cn.text == "inputFloat" { return 3; }
-                        if cn.text == "inputBool" { return 1; }
-                        if cn.text == "inputLine" or cn.text == "inputAll" { return 4; }
-                    }
                     if tgtM.endsWith("core/process.lt") {
                         if cn.text == "envGet" { return ensureProcEnvResTypeId(mut mod); }
                         if cn.text == "cwd" or cn.text == "entryPath" or cn.text == "execPath" or cn.text == "runtimeVersion" { return 4; }
@@ -2591,7 +2587,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyModFnNameMap: Map<String, String> = [];
     emptyModTypeIdMap: Map<String, Int> = [];
     emptyTypeModByIdKey: Map<String, String> = [];
-    emptyIoAliases: Set<String> = [];
+    emptyVarRestIdx: Map<String, Int> = [];
+    emptyVarElemTy: Map<String, Int> = [];
     emptyDeferModPaths: List<String> = [];
     emptyDeferDeclIds: List<Int> = [];
     emptyDeferNames: List<String> = [];
@@ -2751,7 +2748,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         modTypeIdMap = emptyModTypeIdMap,
         typeModByTypeIdKey = emptyTypeModByIdKey,
         anonRecCounter = 0,
-        ioAliases = emptyIoAliases,
+        variadicRestIdxByFn = emptyVarRestIdx,
+        variadicElemTyByFn = emptyVarElemTy,
         deferGlobalModPaths = emptyDeferModPaths,
         deferGlobalDeclIds = emptyDeferDeclIds,
         deferGlobalNames = emptyDeferNames,
@@ -2829,10 +2827,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
                 if impRes.ok {
                     mut ctx.modImportAlias.set(mp + "#" + d.name, impRes.modPath);
-                    if impRes.modPath.endsWith("core/io.lt") { mut ctx.ioAliases.add(mp + "#" + d.name); }
-                }
-                if d.specifier == "core/io" or d.specifier == "./io" {
-                    mut ctx.ioAliases.add(mp + "#" + d.name);
                 }
             } else if d.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
@@ -2907,7 +2901,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                         if not childOwnNames.has(nm) and not ctx.modImportAlias.has(cKey) {
                             tgtV := ctx.modImportAlias[k];
                             mut ctx.modImportAlias.set(cKey, tgtV);
-                            if ctx.ioAliases.has(k) or tgtV.endsWith("core/io.lt") { mut ctx.ioAliases.add(cKey); }
                             modAliasChanged = true;
                         }
                     }
@@ -2942,7 +2935,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                         }
                         if tgtM =!= "" {
                             mut ctx.modImportAlias.set(alKey, tgtM);
-                            if tgtM.endsWith("core/io.lt") { mut ctx.ioAliases.add(alKey); }
                             modAliasChanged = true;
                         }
                     }
@@ -2986,7 +2978,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                                     }
                                     if tgtM =!= "" {
                                         mut ctx.modImportAlias.set(lKey, tgtM);
-                                        if tgtM.endsWith("core/io.lt") { mut ctx.ioAliases.add(lKey); }
                                         modAliasChanged = true;
                                     }
                                 }
@@ -3009,7 +3000,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                                 if subMod =!= "" {
                                     if not ctx.modImportAlias.has(lKey) {
                                         mut ctx.modImportAlias.set(lKey, subMod);
-                                        if subMod.endsWith("core/io.lt") { mut ctx.ioAliases.add(lKey); }
                                         modAliasChanged = true;
                                     }
                                 } else if not ctx.modImportSymMod.has(lKey) {
@@ -3238,7 +3228,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 1d: Static TypeMember constants (all modules including entry), plus non-entry module constant globals & deferred non-literal globals */
     loop sess.modulePaths as mp {
-        isHostSkipMod := mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt");
+        isHostSkipMod := mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt");
         if isHostSkipMod { continue; }
         isEntryTmC := mp == normEntryPass1;
         m := check.getModule(sess, mp);
@@ -3281,7 +3271,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     }
     loop sess.modulePaths as mp {
         if mp == normEntryPass1 { continue; }
-        isHostSkipMod := mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt");
+        isHostSkipMod := mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt");
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
@@ -3352,10 +3342,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     /* Pass 1.5: Pre-register return types of all functions & properties (supports recursion, overloads, and forward calls!) */
     loop sess.modulePaths as mp {
         isStringMod := mp.endsWith("type/string.lt");
-        isIoLiteHostOnly := mp.endsWith("core/io.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/io.lt") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
         or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
         or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
@@ -3390,7 +3379,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (d.kind == .TypeMember and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
-            if isIoLiteHostOnly and not isLiteHostDecl { continue; }
             isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
             if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
@@ -3454,7 +3442,15 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     prm := m.params[d.paramStart + pi];
                     if not prm.isTypeParam {
                         mut ctx.fnParamNamesPool.pushBack(prm.name);
-                        pTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId) } else { 2 };
+                        var pTy := 2;
+                        if prm.isRest {
+                            restElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId) } else { 4 };
+                            pTy = lowerTypes.ensureListTypeId(mut mod, restElTy);
+                            mut ctx.variadicRestIdxByFn.set(fnName, pCnt);
+                            mut ctx.variadicElemTyByFn.set(fnName, restElTy);
+                        } else if prm.typeId >= 0 {
+                            pTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId);
+                        }
                         mut ctx.fnParamTypesPool.pushBack(pTy);
                         pCnt += 1;
                     }
@@ -3577,10 +3573,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     /* Pass 2a: Lower checked/demanded functions, properties, and type members */
     loop sess.modulePaths as mp {
         isStringMod2 := mp.endsWith("type/string.lt");
-        isIoLiteHostOnly := mp.endsWith("core/io.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/io.lt") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
         or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
         or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
@@ -3594,7 +3589,6 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or ((d.kind == .TypeMember or d.kind == .Property) and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extD2Attr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl2 := extD2Attr.found and extD2Attr.argStr1 == "lite_host" and extD2Attr.argStr2 =!= "";
-            if isIoLiteHostOnly and not isLiteHostDecl2 { continue; }
             isExternOrIntrDecl := (extD2Attr.found and not isLiteHostDecl2) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
             if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isFilePureFn and not isStringPureFn2 and not isImportedImpl and not isLiteHostDecl2)) {
                 continue;
