@@ -632,7 +632,7 @@ pol: lmir.InlinePolicy
                 paramStart = pSpan.start, paramCount = pSpan.count,
                 localStart = lSpan.start, localCount = lSpan.count,
                 bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                inlinePolicy = pol, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                inlinePolicy = pol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
             });
         }
     }
@@ -730,7 +730,7 @@ pol: lmir.InlinePolicy
                     paramStart = pSpan.start, paramCount = pSpan.count,
                     localStart = lSpan.start, localCount = lSpan.count,
                     bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                    inlinePolicy = pol, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                    inlinePolicy = pol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
                 });
             }
             si += 1;
@@ -968,6 +968,8 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             playExportNm = "__lite_play_" + d.name;
         }
     }
+    declIsPure := lowerTypes.isPureDecl(m, d);
+    declEffect := if declIsPure { lmir.LmirEffect.Pure } else if extAttr.found { lmir.LmirEffect.HostIo } else { lmir.LmirEffect.Mutating };
     _fId := lmir.pushFn(mut mod, lmir.LmirFn {
         name = fnName,
         fnTypeId = -1,
@@ -978,9 +980,10 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         localCount = lSpan.count,
         bodyBlockId = bodyBlkId,
         cleanupBlockId = -1,
-        noPanic = not ctx.fnMayPanic and not isIntr,
+        noPanic = (not ctx.fnMayPanic and not isIntr) or (extAttr.found and declIsPure),
         noSuspend = false,
         inlinePolicy = lowerTypes.inlinePolicyOfDecl(m, d),
+        effect = declEffect,
         isExport = isPlayExport,
         exportName = playExportNm,
         isExtern = extAttr.found,
@@ -1185,7 +1188,7 @@ registerOnly: Bool,
                             paramStart = wGPSp.start, paramCount = wGPSp.count,
                             localStart = wGLSp.start, localCount = wGLSp.count,
                             bodyBlockId = wGBlk, cleanupBlockId = -1, noPanic = false, noSuspend = false,
-                            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
                         });
                         mut ctx.fnRetTypes.set(wGetNm, propTyI);
                     }
@@ -1224,7 +1227,7 @@ registerOnly: Bool,
                             paramStart = wSPSp.start, paramCount = wSPSp.count,
                             localStart = wSLSp.start, localCount = wSLSp.count,
                             bodyBlockId = wSBlk, cleanupBlockId = -1, noPanic = false, noSuspend = false,
-                            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
                         });
                         mut ctx.fnRetTypes.set(wSetNm, 0);
                     }
@@ -1317,7 +1320,7 @@ registerOnly: Bool,
                             paramStart = wpSpanE.start, paramCount = wpSpanE.count,
                             localStart = wlSpanE.start, localCount = wlSpanE.count,
                             bodyBlockId = wBlkE, cleanupBlockId = -1, noPanic = false, noSuspend = false,
-                            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
                         });
                         mut ctx.fnRetTypes.set(wNameE, exRetTy);
                     }
@@ -1455,7 +1458,7 @@ registerOnly: Bool,
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
 
         /* Emit trampoline `$_ifw_<Target>_<Iface>_<method>(__env: $Env_Box, ...rest) -> DirectCall(implFnName, [__env->self, ...])` */
@@ -1502,7 +1505,7 @@ registerOnly: Bool,
             paramStart = wpSpan.start, paramCount = wpSpan.count,
             localStart = wlSpan.start, localCount = wlSpan.count,
             bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         _unN := paramNms.length();
         ifi += 1;
@@ -1782,7 +1785,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = gBodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(gm, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(gm, gd), effect = if lowerTypes.isPureDecl(gm, gd) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(specFnName, gRetTy);
 
@@ -2091,7 +2094,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(om, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(om, gd), effect = if lowerTypes.isPureDecl(om, gd) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 
     ctx.curSelfTypeName = prevSelfNm;
@@ -3344,7 +3347,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         isStringMod := mp.endsWith("type/string.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
         or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
         or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
@@ -3575,7 +3578,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         isStringMod2 := mp.endsWith("type/string.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt") and not mp.endsWith("core/process.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
         or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
         or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
@@ -3885,6 +3888,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             noPanic = not ctx.fnMayPanic,
             noSuspend = false,
             inlinePolicy = .Default,
+            effect = .Mutating,
             isExport = false,
             exportName = "",
             isExtern = false,

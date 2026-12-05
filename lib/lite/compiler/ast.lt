@@ -30,6 +30,7 @@ pub ATTR_ALIGN := "align";
 pub ATTR_PROTECTED := "protected";
 pub ATTR_NO_NICHE := "no_niche";
 pub ATTR_INLINE := "inline";
+pub ATTR_PURE := "pure";
 pub ATTR_HOST := "host";
 
 /** Type syntax node discriminator. */

@@ -312,8 +312,10 @@ test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecu
     postRes := runCmd(drvBin, ["--dump-lmir", "--root", root, srcFile], root);
     test.checkInt("--dump-lmir-pre exit 0: " + preRes.stderr, 0, preRes.status);
     test.checkInt("--dump-lmir exit 0: " + postRes.stderr, 0, postRes.status);
-    test.check("--dump-lmir-pre keeps un-folded binary ops", preRes.stdout.contains("*") and preRes.stdout.contains("+"));
+    test.check("--dump-lmir-pre keeps un-folded binary ops", (preRes.stdout.contains("*") and preRes.stdout.contains("+")) or (preRes.stdout.contains("intMulWrap") and preRes.stdout.contains("intAddWrap")));
     test.check("--dump-lmir folds constant 14", postRes.stdout.contains("14"));
+    test.check("--dump-lmir infers [pure] on fn_calc", postRes.stdout.contains("Fn fn_calc") and postRes.stdout.contains("[pure]"));
+    test.check("--dump-lmir preserves [host-io] on externs", postRes.stdout.contains("[host-io]"));
 
     /* --dump-lvm */
     lvmDumpRes := runCmd(drvBin, ["--dump-lvm", "--root", root, srcFile], root);

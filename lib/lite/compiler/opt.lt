@@ -1659,6 +1659,202 @@ propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
+/** Step D3.1: Bottom-up fixed-point `LmirEffect` (`Pure < ReadOnly < Mutating < HostIo`) propagation. */
+placeRootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 16 { return ""; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet { return e.strVal; }
+    if e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .AddrOf {
+        return placeRootLocalName(m, e.lhsId, depth + 1);
+    }
+    ""
+};
+
+exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
+    if exprId < 0 or exprId >= m.exprs.length() { return 0; }
+    if depth > 24 { return 3; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .SizeOf or .AlignOf or .TargetConst { 0 }
+        .GlobalGet { 1 }
+        .PtrLoad {
+            sr := exprEffectRank(m, e.lhsId, depth + 1);
+            if sr > 1 { sr } else { 1 }
+        }
+        .AddrOf {
+            if e.lhsId >= 0 { exprEffectRank(m, e.lhsId, depth + 1) } else { 0 }
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+            lr := exprEffectRank(m, e.lhsId, depth + 1);
+            rr := if e.rhsId >= 0 { exprEffectRank(m, e.rhsId, depth + 1) } else { 0 };
+            if lr > rr { lr } else { rr }
+        }
+        .Binary or .IndexGet {
+            lr := exprEffectRank(m, e.lhsId, depth + 1);
+            rr := exprEffectRank(m, e.rhsId, depth + 1);
+            if lr > rr { lr } else { rr }
+        }
+        .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            var best := 0;
+            var i := 0;
+            loop i < e.argCount {
+                r := exprEffectRank(m, m.childIds[e.argStart + i], depth + 1);
+                if r > best { best = r; }
+                i += 1;
+            }
+            best
+        }
+        .IntrinsicCall {
+            op := e.intrinsicOp;
+            var best := if op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                2
+            } else if op == .PtrLoad {
+                1
+            } else {
+                0
+            };
+            var i := 0;
+            loop i < e.argCount {
+                r := exprEffectRank(m, m.childIds[e.argStart + i], depth + 1);
+                if r > best { best = r; }
+                i += 1;
+            }
+            best
+        }
+        .DirectCall {
+            var best := if m.fnIdxByName.has(e.strVal) {
+                lmir.lmirEffectToTag(m.fns[m.fnIdxByName[e.strVal]].effect)
+            } else {
+                3
+            };
+            var i := 0;
+            loop i < e.argCount {
+                r := exprEffectRank(m, m.childIds[e.argStart + i], depth + 1);
+                if r > best { best = r; }
+                i += 1;
+            }
+            best
+        }
+        .IndirectCall or .DynCall { 3 }
+        _ { 3 }
+    }
+};
+
+blockEffectRank := fn(m: lmir.LmirModule, blkId: Int, mutParamNames: Set<String>, depth: Int): Int {
+    if blkId < 0 or blkId >= m.blocks.length() { return 0; }
+    if depth > 32 { return 3; }
+    var best := 0;
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop { si += 1; continue; }
+        if s.condId >= 0 {
+            r := exprEffectRank(m, s.condId, 0);
+            if r > best { best = r; }
+        }
+        if s.targetId >= 0 {
+            r := exprEffectRank(m, s.targetId, 0);
+            if r > best { best = r; }
+        }
+        if s.exprId >= 0 {
+            r := exprEffectRank(m, s.exprId, 0);
+            if r > best { best = r; }
+        }
+        match s.kind {
+            .GlobalSet or .PtrStore {
+                if 2 > best { best = 2; }
+            }
+            .LocalSet {
+                if mutParamNames.has(s.strVal) and 2 > best { best = 2; }
+            }
+            .FieldSet or .IndexSet {
+                rootNm := placeRootLocalName(m, s.targetId, 0);
+                if (rootNm == "" or mutParamNames.has(rootNm)) and 2 > best { best = 2; }
+            }
+            .If {
+                if s.thenBlockId >= 0 {
+                    r := blockEffectRank(m, s.thenBlockId, mutParamNames, depth + 1);
+                    if r > best { best = r; }
+                }
+                if s.elseBlockId >= 0 {
+                    r := blockEffectRank(m, s.elseBlockId, mutParamNames, depth + 1);
+                    if r > best { best = r; }
+                }
+            }
+            .Loop or .Block {
+                if s.bodyBlockId >= 0 {
+                    r := blockEffectRank(m, s.bodyBlockId, mutParamNames, depth + 1);
+                    if r > best { best = r; }
+                }
+            }
+            .RecoverBlock {
+                if s.bodyBlockId >= 0 {
+                    r := blockEffectRank(m, s.bodyBlockId, mutParamNames, depth + 1);
+                    if r > best { best = r; }
+                }
+                if s.elseBlockId >= 0 {
+                    r := blockEffectRank(m, s.elseBlockId, mutParamNames, depth + 1);
+                    if r > best { best = r; }
+                }
+            }
+            _ { }
+        };
+        if best >= 3 { return 3; }
+        si += 1;
+    }
+    best
+};
+
+propagateEffectFixedPoint := fn(m: mut lmir.LmirModule): Unit {
+    /* Seed: non-extern functions with bodies start optimistically at Pure; externs keep their explicit effect. */
+    var fi0 := 0;
+    loop fi0 < m.fns.length() {
+        f0 := m.fns[fi0];
+        if not f0.isExtern and f0.bodyBlockId >= 0 and f0.effect =!= .Pure {
+            var mut u0 := m.fns[fi0];
+            u0.effect = .Pure;
+            mut m.fns.setAt(fi0, u0);
+        }
+        fi0 += 1;
+    }
+    var iter := 0;
+    maxIter := m.fns.length() + 4;
+    loop iter < maxIter {
+        var changed := false;
+        var fi := 0;
+        loop fi < m.fns.length() {
+            f := m.fns[fi];
+            if not f.isExtern and f.bodyBlockId >= 0 {
+                curRank := lmir.lmirEffectToTag(f.effect);
+                if curRank < 3 {
+                    mut mutParamNames: Set<String> = [];
+                    var pi := 0;
+                    loop pi < f.paramCount and (f.localStart + pi) < m.locals.length() {
+                        loc := m.locals[f.localStart + pi];
+                        if loc.isMut { mut mutParamNames.add(loc.name); }
+                        pi += 1;
+                    }
+                    var newRank := blockEffectRank(m, f.bodyBlockId, mutParamNames, 0);
+                    if f.cleanupBlockId >= 0 {
+                        cr := blockEffectRank(m, f.cleanupBlockId, mutParamNames, 0);
+                        if cr > newRank { newRank = cr; }
+                    }
+                    if newRank > curRank {
+                        var mut upd := m.fns[fi];
+                        upd.effect = lmir.tagToLmirEffect(newRank).effect;
+                        mut m.fns.setAt(fi, upd);
+                        changed = true;
+                    }
+                }
+            }
+            fi += 1;
+        }
+        if not changed { break; }
+        iter += 1;
+    }
+};
+
 /** Step 2.4.1 helpers: per-function single-def tracking and `dyn Interface`/closure devirtualization. */
 rootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
     if exprId < 0 or exprId >= m.exprs.length() or depth > 16 { return ""; }
@@ -2473,9 +2669,10 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 2b. Constant-condition branch folding, empty-block cleanup, and dead devirt temp DCE (Step 2.4.2) */
     foldConstBranchesAndDeadTemps(mut m);
 
-    /* 2c. True recursive fixed-point `noPanic` and `[no-suspend]` call-graph propagation */
+    /* 2c. True recursive fixed-point `noPanic`, `[no-suspend]`, and `LmirEffect` call-graph propagation */
     propagateNoPanicFixedPoint(mut m);
     propagateNoSuspendFixedPoint(mut m);
+    propagateEffectFixedPoint(mut m);
 
     /* 3. Block-level passes: Generalized last-use Copy+Drop -> Move elision, No-panic UnwindCheck removal, and DCE (Step 2.3) */
     var bi := 0;

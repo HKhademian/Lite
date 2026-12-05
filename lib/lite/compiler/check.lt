@@ -5640,6 +5640,44 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
         }
     }
 
+    /* Validate #pure attribute rules (0 arguments, no duplicates) */
+    {
+        var pureCount := 0;
+        var pa := 0;
+        loop pa < d.attrCount {
+            attr := m.attrs[d.attrStart + pa];
+            if attr.name == ast.ATTR_PURE {
+                pureCount = pureCount + 1;
+                if attr.argCount > 0 {
+                    setError(mut sess, modPath, loc.line, loc.column, "#pure takes no arguments");
+                    return TY_ERROR;
+                }
+            }
+            pa = pa + 1;
+        }
+        if d.initExprId >= 0 and d.initExprId < m.exprs.length() and m.exprs[d.initExprId].kind == .FnLit {
+            fnPe := m.exprs[d.initExprId];
+            if fnPe.armStart =!= d.attrStart or fnPe.armCount =!= d.attrCount {
+                var fpa := 0;
+                loop fpa < fnPe.armCount {
+                    attr := m.attrs[fnPe.armStart + fpa];
+                    if attr.name == ast.ATTR_PURE {
+                        pureCount = pureCount + 1;
+                        if attr.argCount > 0 {
+                            setError(mut sess, modPath, loc.line, loc.column, "#pure takes no arguments");
+                            return TY_ERROR;
+                        }
+                    }
+                    fpa = fpa + 1;
+                }
+            }
+        }
+        if pureCount > 1 {
+            setError(mut sess, modPath, loc.line, loc.column, "duplicate #pure attribute on " + d.name);
+            return TY_ERROR;
+        }
+    }
+
     if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
         isProtIntr := declHasAttr(m, d, ast.ATTR_PROTECTED);
         if not isInternalModulePath(sess, modPath) {

@@ -683,12 +683,20 @@ pub LmirLocal := record {
     pub defInitProven: Bool;
 };
 
-/** Compile-time function inlining policy (`#inline`, `#inline(always)`, `#inline(never)`). */
+/** Compile-time function inlining policy (`#inline`, `#inline(hint)`, `#inline(always)`, `#inline(never)`). */
 pub InlinePolicy := enum {
     Default;
     Hint;
     Always;
     Never;
+};
+
+/** Static side-effect classification for lowered functions (explicit `#pure` or fixed-point inferred). */
+pub LmirEffect := enum {
+    Pure;
+    ReadOnly;
+    Mutating;
+    HostIo;
 };
 
 /** Lowered LMIR function descriptor. */
@@ -705,6 +713,7 @@ pub LmirFn := record {
     pub noPanic: Bool;
     pub noSuspend: Bool;
     pub inlinePolicy: InlinePolicy;
+    pub effect: LmirEffect;
     pub isExport: Bool;
     pub exportName: String;
     pub isExtern: Bool;
@@ -1264,6 +1273,12 @@ pub dumpLmir := fn(m: LmirModule): String {
         mut b.append(f.retTypeId.toText());
         if f.noPanic { mut b.append(" [no-panic]"); }
         if f.noSuspend { mut b.append(" [no-suspend]"); }
+        match f.effect {
+            .Pure { mut b.append(" [pure]"); }
+            .ReadOnly { mut b.append(" [read-only]"); }
+            .Mutating {}
+            .HostIo { mut b.append(" [host-io]"); }
+        }
         match f.inlinePolicy {
             .Hint { mut b.append(" #inline"); }
             .Always { mut b.append(" #inline(always)"); }
@@ -1295,18 +1310,18 @@ pub dumpLmir := fn(m: LmirModule): String {
 
 /** Serializes `LmirModule` into a deterministic canonical string (`.lmir` text dump format). */
 pub serializeLmir := fn(m: LmirModule): String {
-    "LMIR_FORMAT_V2\n" + dumpLmir(m)
+    "LMIR_FORMAT_V3\n" + dumpLmir(m)
 };
 
 /* =========================================================================
-   Portable Binary LMIR v2 Wire Codec (`encodeLmirBinary` / `decodeLmirBinary`)
+   Portable Binary LMIR v3 Wire Codec (`encodeLmirBinary` / `decodeLmirBinary`)
    ========================================================================= */
 
 pub LMIR_MAGIC_0 := 76;  /* 'L' */
 pub LMIR_MAGIC_1 := 77;  /* 'M' */
 pub LMIR_MAGIC_2 := 73;  /* 'I' */
 pub LMIR_MAGIC_3 := 82;  /* 'R' */
-pub LMIR_VERSION := 2;
+pub LMIR_VERSION := 3;
 
 TagLmirTypeKind := record { ok: Bool; kind: LmirTypeKind; };
 TagLmirExprKind := record { ok: Bool; kind: LmirExprKind; };
@@ -1314,6 +1329,7 @@ TagLmirBinaryOp := record { ok: Bool; op: LmirBinaryOp; };
 TagLmirUnaryOp := record { ok: Bool; op: LmirUnaryOp; };
 TagLmirStmtKind := record { ok: Bool; kind: LmirStmtKind; };
 TagInlinePolicy := record { ok: Bool; policy: InlinePolicy; };
+pub TagLmirEffect := record { pub ok: Bool; pub effect: LmirEffect; };
 
 lmirTypeKindToTag := fn(k: LmirTypeKind): Int {
     match k {
@@ -1565,6 +1581,23 @@ tagToInlinePolicy := fn(tag: Int): TagInlinePolicy {
     TagInlinePolicy { ok = false, policy = .Default }
 };
 
+pub lmirEffectToTag := fn(ef: LmirEffect): Int {
+    match ef {
+        .Pure { 0 }
+        .ReadOnly { 1 }
+        .Mutating { 2 }
+        .HostIo { 3 }
+    }
+};
+
+pub tagToLmirEffect := fn(tag: Int): TagLmirEffect {
+    if tag == 0 { return TagLmirEffect { ok = true, effect = .Pure }; }
+    if tag == 1 { return TagLmirEffect { ok = true, effect = .ReadOnly }; }
+    if tag == 2 { return TagLmirEffect { ok = true, effect = .Mutating }; }
+    if tag == 3 { return TagLmirEffect { ok = true, effect = .HostIo }; }
+    TagLmirEffect { ok = false, effect = .HostIo }
+};
+
 emptyBadLmirModule := fn(err: String): LmirModule {
     emptyTypes: List<LmirType> = [];
     emptyTypeMap: Map<String, LmirTypeId> = [];
@@ -1774,6 +1807,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if f.noSuspend { ff = ff.bitOr(16); }
         bin.writeByte(mut w, ff);
         bin.writeByte(mut w, inlinePolicyToTag(f.inlinePolicy));
+        bin.writeByte(mut w, lmirEffectToTag(f.effect));
         bin.writeUvarint(mut w, bin.internString(mut sp, f.exportName));
         bin.writeUvarint(mut w, bin.internString(mut sp, f.externMod));
         bin.writeUvarint(mut w, bin.internString(mut sp, f.externName));
@@ -2040,6 +2074,11 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         if not bin.readerOk(r) or not ipRes.ok {
             return emptyBadLmirModule("lmir: invalid inline policy tag " + ipTag.toText());
         }
+        efTag := bin.readByte(mut r);
+        efRes := tagToLmirEffect(efTag);
+        if not bin.readerOk(r) or not efRes.ok {
+            return emptyBadLmirModule("lmir: invalid effect tag " + efTag.toText());
+        }
         expName := bin.readPoolString(mut r, strPool);
         extMod := bin.readPoolString(mut r, strPool);
         extName := bin.readPoolString(mut r, strPool);
@@ -2051,6 +2090,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
             paramStart = pStart, paramCount = pCount, localStart = lStart, localCount = lCount,
             bodyBlockId = bodyBlk, cleanupBlockId = cleanBlk,
             noPanic = ff.bitAnd(1) =!= 0, noSuspend = ff.bitAnd(16) =!= 0, inlinePolicy = ipRes.policy,
+            effect = efRes.effect,
             isExport = ff.bitAnd(2) =!= 0, exportName = expName,
             isExtern = ff.bitAnd(4) =!= 0, externMod = extMod, externName = extName,
             isIntrinsic = ff.bitAnd(8) =!= 0, intrinsicName = intrName

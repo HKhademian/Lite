@@ -2416,7 +2416,7 @@ hasSuspend: Bool
         localStart = rlSpan.start, localCount = rlSpan.count,
         bodyBlockId = resumeBodyBlk, cleanupBlockId = -1,
         noPanic = false, noSuspend = not hasSuspend,
-        inlinePolicy = .Default, isExport = false, exportName = "",
+        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(resumeFnName, cb.stepTyId);
@@ -2497,7 +2497,7 @@ hasSuspend: Bool
         localStart = dlSpan.start, localCount = dlSpan.count,
         bodyBlockId = dropBlk, cleanupBlockId = -1,
         noPanic = false, noSuspend = true,
-        inlinePolicy = .Default, isExport = false, exportName = "",
+        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(dropFnName, 0);
@@ -2715,7 +2715,7 @@ fnName: String
         localStart = clSpan.start, localCount = clSpan.count,
         bodyBlockId = ctorBlk, cleanupBlockId = -1,
         noPanic = true, noSuspend = true,
-        inlinePolicy = .Default, isExport = false, exportName = "",
+        inlinePolicy = .Default, effect = .Pure, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(fnName, frameTyId);

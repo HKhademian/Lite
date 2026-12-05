@@ -812,6 +812,11 @@ pub inlinePolicyOfDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): lmir.InlinePoli
     inlinePolicyOfAttrSpan(m, d.attrStart, d.attrCount, .Default)
 };
 
+/** Returns true when declaration `d` (or its `FnLit` initializer) carries `#pure`. */
+pub isPureDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
+    hasAttrName(m, d, ast.ATTR_PURE).found
+};
+
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
 pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: String, recvTy: Int, methodNm: String): String {
     if recvTy < 0 or recvTy >= mod.types.length() { return methodNm; }
@@ -3429,7 +3434,7 @@ pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String
     rKind := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
     if lKind == .String or rKind == .String or lTy == 4 or rTy == 4 {
         if op == "==" or op == "=!=" {
-            ensureLiteHostImport(mut mod, "$host_str_eq", "str_eq", [4, 4], 1);
+            ensurePureLiteHostImport(mut mod, "$host_str_eq", "str_eq", [4, 4], 1);
             args := lmir.pushChildren(mut mod, [lhs, rhs]);
             mut ce := lmir.makeExpr(.DirectCall, 1);
             ce.strVal = "$host_str_eq";
@@ -3441,7 +3446,7 @@ pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String
             }
             return eqId;
         }
-        ensureLiteHostImport(mut mod, "$host_str_cmp", "str_cmp", [4, 4], 2);
+        ensurePureLiteHostImport(mut mod, "$host_str_cmp", "str_cmp", [4, 4], 2);
         cArgs := lmir.pushChildren(mut mod, [lhs, rhs]);
         mut cCe := lmir.makeExpr(.DirectCall, 2);
         cCe.strVal = "$host_str_cmp";
@@ -3733,7 +3738,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         paramStart = pSpan.start, paramCount = 1,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, noSuspend = false, inlinePolicy = .Default, isExport = false, exportName = "",
+        noPanic = false, noSuspend = false, inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "",
         isIntrinsic = false, intrinsicName = ""
     });
@@ -4103,7 +4108,7 @@ pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr:
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
-            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, effect = .Pure, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         mut ctx.fnRetTypes.set(fnName, 4);
     }
@@ -4932,7 +4937,7 @@ pub walkAstStmtNames := fn(m: ast.ModuleAst, stmtId: Int, used: mut List<String>
     };
 };
 
-pub ensureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externName: String, paramTys: List<Int>, retTy: Int): Unit {
+pub ensureLiteHostImportWithEffect := fn(mod: mut lmir.LmirModule, fnName: String, externName: String, paramTys: List<Int>, retTy: Int, effect: lmir.LmirEffect): Unit {
     if mod.fnIdxByName.has(fnName) { return; }
     mut lmirLocals: List<lmir.LmirLocal> = [];
     var pi := 0;
@@ -4963,6 +4968,7 @@ pub ensureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externN
         noPanic = true,
         noSuspend = true,
         inlinePolicy = .Default,
+        effect = effect,
         isExport = false,
         exportName = "",
         isExtern = true,
@@ -4973,14 +4979,34 @@ pub ensureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externN
     });
 };
 
-pub mkHostCall := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: String, paramTys: List<Int>, retTy: Int, args: List<Int>): Int {
-    ensureLiteHostImport(mut mod, hostFnName, extName, paramTys, retTy);
+pub ensureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externName: String, paramTys: List<Int>, retTy: Int): Unit {
+    ensureLiteHostImportWithEffect(mut mod, fnName, externName, paramTys, retTy, .HostIo);
+};
+
+pub ensurePureLiteHostImport := fn(mod: mut lmir.LmirModule, fnName: String, externName: String, paramTys: List<Int>, retTy: Int): Unit {
+    ensureLiteHostImportWithEffect(mut mod, fnName, externName, paramTys, retTy, .Pure);
+};
+
+pub mkHostCallWithEffect := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: String, paramTys: List<Int>, retTy: Int, args: List<Int>, effect: lmir.LmirEffect): Int {
+    ensureLiteHostImportWithEffect(mut mod, hostFnName, extName, paramTys, retTy, effect);
     aSp := lmir.pushChildren(mut mod, args);
     mut ce := lmir.makeExpr(.DirectCall, retTy);
     ce.strVal = hostFnName;
     ce.argStart = aSp.start;
     ce.argCount = aSp.count;
     lmir.pushExpr(mut mod, ce)
+};
+
+pub mkPureHostCall := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: String, paramTys: List<Int>, retTy: Int, args: List<Int>): Int {
+    mkHostCallWithEffect(mut mod, hostFnName, extName, paramTys, retTy, args, .Pure)
+};
+
+pub mkReadOnlyHostCall := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: String, paramTys: List<Int>, retTy: Int, args: List<Int>): Int {
+    mkHostCallWithEffect(mut mod, hostFnName, extName, paramTys, retTy, args, .ReadOnly)
+};
+
+pub mkHostCall := fn(mod: mut lmir.LmirModule, hostFnName: String, extName: String, paramTys: List<Int>, retTy: Int, args: List<Int>): Int {
+    mkHostCallWithEffect(mut mod, hostFnName, extName, paramTys, retTy, args, .HostIo)
 };
 
 pub findLowerLocal := fn(ctx: LowerCtx, name: String): (found: Bool, idx: Int, local: LowerLocal) {
@@ -5685,7 +5711,7 @@ pub ensureStrDebugFn := fn(mod: mut lmir.LmirModule): String {
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
-        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = .Default, effect = .Pure, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     fnName
 };
@@ -5732,7 +5758,7 @@ ensureBuiltinFmtWrapperFn := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, wNa
         paramStart = wpSpan.start, paramCount = wpSpan.count,
         localStart = wlSpan.start, localCount = wlSpan.count,
         bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
-        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = .Default, effect = .Pure, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 };
 
@@ -5978,22 +6004,6 @@ pub isConstantLmirExpr := fn(mod: lmir.LmirModule, exprId: Int): Bool {
     k == .UnitConst or k == .SizeOf or k == .AlignOf or k == .TargetConst
 };
 
-/** True when `fnName` is a pure read-only host runtime function (no observable mutation or panic). */
-isPureReadOnlyHostFn := fn(fnName: String): Bool {
-    if not fnName.startsWith("$host_") { return false; }
-    fnName == "$host_str_concat" or fnName == "$host_str_eq" or fnName == "$host_str_cmp" or
-    fnName == "$host_str_scalar_len" or fnName == "$host_str_slice" or fnName == "$host_str_at" or
-    fnName == "$host_str_trim" or fnName == "$host_str_trim_start" or fnName == "$host_str_trim_end" or
-    fnName == "$host_str_lower" or fnName == "$host_str_upper" or fnName == "$host_str_index_of" or
-    fnName == "$host_str_contains" or fnName == "$host_str_starts_with" or fnName == "$host_str_ends_with" or
-    fnName == "$host_str_starts_with_at" or fnName == "$host_str_replace_all" or
-    fnName == "$host_str_pad_left" or fnName == "$host_str_pad_right" or
-    fnName == "$host_str_is_digit" or fnName == "$host_str_is_ascii_letter" or fnName == "$host_str_is_space" or
-    fnName == "$host_int_to_str" or fnName == "$host_uint_to_str" or
-    fnName == "$host_float_to_str" or fnName == "$host_bool_to_str" or
-    fnName.endsWith("_len") or fnName.endsWith("_size") or fnName.endsWith("_has") or fnName.endsWith("_get_or") or fnName.endsWith("_get")
-};
-
 mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if exprId < 0 or exprId >= mod.exprs.length() { return false; }
     if depth > 24 { return true; }
@@ -6001,13 +6011,16 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { false }
         .DirectCall {
-            if isPureReadOnlyHostFn(e.strVal) {
-                var i := 0;
-                loop i < e.argCount {
-                    if mayHaveSideEffectOrPanicRec(mod, mod.childIds[e.argStart + i], depth + 1) { return true; }
-                    i += 1;
+            if mod.fnIdxByName.has(e.strVal) {
+                callee := mod.fns[mod.fnIdxByName[e.strVal]];
+                if callee.noPanic and (callee.effect == .Pure or callee.effect == .ReadOnly) {
+                    var i := 0;
+                    loop i < e.argCount {
+                        if mayHaveSideEffectOrPanicRec(mod, mod.childIds[e.argStart + i], depth + 1) { return true; }
+                        i += 1;
+                    }
+                    return false;
                 }
-                return false;
             }
             true
         }
