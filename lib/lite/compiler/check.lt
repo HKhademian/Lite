@@ -5986,19 +5986,14 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                 initE := m.exprs[d.initExprId];
                 if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda {
                     var bpi := 0;
-                    var hasSelfP := false;
                     loop bpi < d.paramCount {
                         prm := m.params[d.paramStart + bpi];
                         if not prm.isTypeParam and prm.name =!= "" {
-                            if prm.name == "self" { hasSelfP = true; }
                             pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTy, tParams) } else { TY_ANY };
                             pLoc := tokLoc(m, prm.tokenId);
                             mut emptyLocals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
                         }
                         bpi = bpi + 1;
-                    }
-                    if not hasSelfP {
-                        mut emptyLocals.pushBack(makeLocalBinding("self", fnTy, false, false, 0, loc.line, loc.column));
                     }
                 }
                 prevFnTyD := sess.currentFnTy;
@@ -9293,7 +9288,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             expFnU := if expectedTy >= 0 and expectedTy < sess.types.length() { unwrapBaseTy(sess, expectedTy) } else { -1 };
             hasExpFn := expFnU >= 0 and expFnU < sess.types.length() and sess.types[expFnU].kind == .Fn;
             mut pTys: List<Int> = [];
-            var hasSelfParam := false;
             var valParamIdx := 0;
             var pi := 0;
             loop pi < e.paramCount {
@@ -9301,7 +9295,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if prm.isTypeParam {
                     if prm.name =!= "" { mut fnTParams.pushBack(prm.name); }
                 } else {
-                    if prm.name == "self" { hasSelfParam = true; }
                     var pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, fnTParams) } else { TY_ANY };
                     var pIsMut := prm.isMut;
                     if prm.typeId < 0 and hasExpFn and valParamIdx < sess.types[expFnU].childCount {
@@ -9325,9 +9318,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             selfFnSpan := pushTyChildren(mut sess, pTys);
             curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-            if not hasSelfParam {
-                mut locals.pushBack(makeLocalBinding("self", curFnTy, false, false, depth + 1, loc.line, loc.column));
-            }
             if e.rhsId >= 0 {
                 prevRetTy := sess.currentFnRetTy;
                 prevFnTy := sess.currentFnTy;
@@ -10009,20 +9999,14 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             }
         } else if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
             var bpi := 0;
-            var hasSelfP := false;
             loop bpi < d.paramCount {
                 prm := pbMod.params[d.paramStart + bpi];
                 if not prm.isTypeParam and prm.name =!= "" {
-                    if prm.name == "self" { hasSelfP = true; }
                     pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, pbMod, pb.modPath, prm.typeId, pb.selfTyId, tParams) } else { TY_ANY };
                     pLoc := tokLoc(pbMod, prm.tokenId);
                     mut emptyLocals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
                 }
                 bpi = bpi + 1;
-            }
-            if not hasSelfP {
-                dLoc := tokLoc(pbMod, d.tokenId);
-                mut emptyLocals.pushBack(makeLocalBinding("self", dTy, false, false, 0, dLoc.line, dLoc.column));
             }
         }
         prevDropFin := sess.coroInDropOrFinally;

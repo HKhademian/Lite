@@ -113,4 +113,11 @@ expectReject("dot-fn-wrong-arg-type", "neg_arg_ty.lts", [
 ""
 ].join("\n"), ".fn argument 1 expected Int, got String");
 
+/* 5. Negative: bare `self(...)` is no longer injected as an implicit function binding */
+expectReject("bare-self-call-rejected", "neg_bare_self.lts", [
+"f := fn(n: Int): Int { if n <= 0 { 0 } else { self(n - 1) } };",
+"x := f(2);",
+""
+].join("\n"), "unknown value self");
+
 test.done("dot-fn-recursion");

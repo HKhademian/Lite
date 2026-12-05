@@ -441,12 +441,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 return emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, ggC), gFnTy, gArgs, mut outStmts, depth);
             }
         }
-        if calleeNode.text == "self" and ctx.curFnName =!= "" {
-            calleeName = ctx.curFnName;
-        } else {
-            resFn := lowerTypes.lookupModFnWithParents(ctx, modPath, calleeNode.text);
-            calleeName = if resFn =!= "" { resFn } else { calleeNode.text };
-        }
+        resFn := lowerTypes.lookupModFnWithParents(ctx, modPath, calleeNode.text);
+        calleeName = if resFn =!= "" { resFn } else { calleeNode.text };
     } else if calleeNode.kind == .DotName and calleeNode.text == "fn" and ctx.curFnName =!= "" {
         calleeName = ctx.curFnName;
         if ctx.curClosureEnvParam =!= "" {
