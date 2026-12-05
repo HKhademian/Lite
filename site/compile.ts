@@ -1,8 +1,10 @@
-/** Shared Node helper for compiling and running Lite modules through `dist/bootstrap/compiler.wasm` and Direct `.wasm`. */
+/** Shared Node helper for compiling and running Lite modules through `bootstrap/compiler.wasm` and Direct `.wasm`. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { wasmRuntimeJs } from './wasm-runtime.ts';
 
 const rootDir = dirname(import.meta.dirname);
@@ -83,19 +85,44 @@ let cachedCompilerSha: string | undefined;
 let cachedCompilerModPromise: Promise<WebAssembly.Module> | undefined;
 let cachedStdlibVfs: Map<string, Uint8Array> | undefined;
 
+function materializeWasmRuntimeFile(): string {
+  const hash = createHash('sha256').update(wasmRuntimeJs).digest('hex').slice(0, 16);
+  const fileName = `wasm-runtime-${hash}.mjs`;
+  const candidates = [
+    join(rootDir, 'dist', 'cache', 'site-runtime'),
+    join(tmpdir(), 'lite-site-runtime'),
+  ];
+  let lastErr: unknown;
+  for (const dir of candidates) {
+    try {
+      mkdirSync(dir, { recursive: true });
+      const target = join(dir, fileName);
+      if (!existsSync(target)) {
+        const tmp = `${target}.${String(process.pid)}.tmp`;
+        writeFileSync(tmp, wasmRuntimeJs, 'utf8');
+        renameSync(tmp, target);
+      }
+      return target;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
 async function getRuntime(): Promise<RuntimeExports> {
   if (!cachedRuntimePromise) {
-    const url = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs, 'utf8').toString('base64');
-    cachedRuntimePromise = import(url) as Promise<RuntimeExports>;
+    const modulePath = materializeWasmRuntimeFile();
+    cachedRuntimePromise = import(pathToFileURL(modulePath).href) as Promise<RuntimeExports>;
   }
   return cachedRuntimePromise;
 }
 
 export function resolveCompilerWasmPath(): string {
-  const bootstrapWasm = join(rootDir, 'dist', 'bootstrap', 'compiler.wasm');
-  if (existsSync(bootstrapWasm)) return bootstrapWasm;
   const trackedWasm = join(rootDir, 'bootstrap', 'compiler.wasm');
   if (existsSync(trackedWasm)) return trackedWasm;
+  const bootstrapWasm = join(rootDir, 'dist', 'bootstrap', 'compiler.wasm');
+  if (existsSync(bootstrapWasm)) return bootstrapWasm;
   const checkerPath = join(rootDir, 'dist', 'tools', 'checker');
   if (existsSync(checkerPath)) {
     mkdirSync(dirname(bootstrapWasm), { recursive: true });
@@ -106,7 +133,7 @@ export function resolveCompilerWasmPath(): string {
     );
     if (res.status === 0 && existsSync(bootstrapWasm)) return bootstrapWasm;
   }
-  throw new Error('dist/bootstrap/compiler.wasm is missing; run checker --frontend=v2 --emit=wasm to build it.');
+  throw new Error('bootstrap/compiler.wasm is missing; run checker --frontend=v2 --emit=wasm to build it.');
 }
 
 function getCompilerWasmBytes(): Uint8Array {

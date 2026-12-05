@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -30,7 +32,8 @@ import { createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToIma
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
-import { compileLiteWithWasm, inspectLiteWithWasm, runLiteWasm } from './compile.ts';
+import { seed as bootstrapSeed } from '../bootstrap/seed.ts';
+import { compileLiteWithWasm, inspectLiteWithWasm, resolveCompilerWasmPath, runLiteWasm } from './compile.ts';
 
 const root = dirname(import.meta.dirname);
 
@@ -2852,4 +2855,51 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
     checkedLibraryCount += 1;
   }
   assert(checkedLibraryCount >= 280, `expected >= 280 compiled library items, got ${checkedLibraryCount}`);
+});
+
+test('resolveCompilerWasmPath prefers checked-in bootstrap/compiler.wasm and runtime errors avoid data-URL truncation', async () => {
+  const trackedWasm = join(root, 'bootstrap', 'compiler.wasm');
+  const resolvedWasm = resolveCompilerWasmPath();
+  assert.equal(resolvedWasm, trackedWasm, 'resolveCompilerWasmPath must prefer checked-in bootstrap/compiler.wasm over cached dist/bootstrap/compiler.wasm');
+  const sha = createHash('sha256').update(readFileSync(resolvedWasm)).digest('hex');
+  assert.equal(sha, bootstrapSeed.wasmArtifactSha256, 'resolved compiler.wasm must match bootstrap/seed.ts wasmArtifactSha256');
+
+  /* Minimal valid .wasm module importing ("lite_host", "missing_fn_probe"): () -> () */
+  const modName = Buffer.from('lite_host', 'utf8');
+  const fldName = Buffer.from('missing_fn_probe', 'utf8');
+  const importBody = [0x01, modName.length, ...modName, fldName.length, ...fldName, 0x00, 0x00];
+  const badWasm = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+    0x02, importBody.length, ...importBody,
+  ]);
+  assert.equal(WebAssembly.validate(badWasm), true, 'probe wasm must be structurally valid');
+
+  let caught: unknown;
+  try {
+    await runLiteWasm(badWasm);
+  } catch (err) {
+    caught = err;
+  }
+  assert(caught instanceof WebAssembly.LinkError, `expected WebAssembly.LinkError, got ${String(caught)}`);
+  assert(caught.message.includes('missing_fn_probe'), `expected LinkError message to mention missing_fn_probe, got: ${caught.message}`);
+
+  /* Verify uncaught LinkError in a subprocess prints the full LinkError rather than a 64 KiB truncated data: URL. */
+  const probe = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `import('./site/compile.ts').then(async (m) => { await m.runLiteWasm(new Uint8Array(${JSON.stringify(Array.from(badWasm))})); });`,
+    ],
+    { cwd: root, encoding: 'utf8' },
+  );
+  assert.notEqual(probe.status, 0, 'uncaught LinkError probe must exit non-zero');
+  assert(probe.stderr.includes('LinkError') && probe.stderr.includes('missing_fn_probe'), `expected readable LinkError in stderr, got:\n${probe.stderr.slice(0, 500)}`);
+  assert(!probe.stderr.includes('data:text/javascript;base64,'), `stderr must not contain a >64 KiB data: URL:\n${probe.stderr.slice(0, 500)}`);
+  assert(probe.stderr.length < 4096, `expected concise uncaught LinkError stderr, got ${probe.stderr.length} bytes`);
+  const runtimeCacheDir = join(root, 'dist', 'cache', 'site-runtime');
+  assert(
+    existsSync(runtimeCacheDir) && readdirSync(runtimeCacheDir).some((f) => f.startsWith('wasm-runtime-') && f.endsWith('.mjs')),
+    `expected materialized wasm-runtime-*.mjs under ${runtimeCacheDir}`,
+  );
 });
