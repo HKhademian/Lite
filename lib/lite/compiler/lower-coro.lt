@@ -32,16 +32,21 @@ pub ResumableSig := record {
     pub flowItemTy: Int;
 };
 
-/** Resolves the real lowered `TaskWait` enum type from `lib/type/resumable.lt` (no compiler-synthesized enum). */
+/** Resolves the real lowered `TaskWait` enum type from canonical `lib/type/resumable.lt` (no name-suffix guessing). */
 pub resolveTaskWaitType := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx): Int {
-    if ctx.modTypeIdMap.has("TaskWait") { return ctx.modTypeIdMap["TaskWait"]; }
     var ti := 0;
     loop ti < mod.types.length() {
         td := mod.types[ti];
-        if td.kind == .Enum and (td.name == "TaskWait" or td.name.endsWith(".TaskWait") or td.name.endsWith("$TaskWait")) {
+        if td.kind == .Enum and ctx.typeModByTypeIdKey.getOr(ti.toText(), "").endsWith("type/resumable.lt") and lowerTypes.lastDotTail(td.name).endsWith("TaskWait") {
             return ti;
         }
         ti += 1;
+    }
+    if ctx.modTypeIdMap.has("TaskWait") {
+        cand := ctx.modTypeIdMap["TaskWait"];
+        if ctx.typeModByTypeIdKey.getOr(cand.toText(), "").endsWith("type/resumable.lt") {
+            return cand;
+        }
     }
     2
 };

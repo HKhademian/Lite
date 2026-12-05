@@ -4,6 +4,8 @@
 
 { Unit } := import "./unit";
 { Int } := import "./int";
+{ Option } := import "./option";
+{ Iterator } := import "./iterable";
 pub { Step } := import "./step";
 pub { Coro } := import "internal/coro";
 
@@ -52,6 +54,14 @@ pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<
 /** Pure-Lite `Yieldable` conformance enabling `coro.yieldAll` delegation. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Yieldable<Y, In, R, Coro<Y, In, R>> {
     yieldAll := fn(self: Self): Self #inline(always) { self };
+};
+
+/** Conditional `Iterator<Y>` conformance for unit-input/unit-return generators (`Coro<Y, Unit, Unit>`). */
+pub impl<Y: Type> Coro<Y, Unit, Unit> as Iterator<Y> {
+    next := fn(self: mut Self): Option<Y> #inline(always) {
+        st := mut self.resume(Unit);
+        if st.isDone { .None } else { .Some(st.yielded) }
+    };
 };
 
 /** Pure-Lite generator alias (`Coro<Y, Unit, R>`; 1-arg `Gen<Y>` defaults `R` to `Unit`). */

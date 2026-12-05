@@ -428,11 +428,44 @@ TY_FLOAT32 := 16;
 TY_FLOAT64 := 17;
 TY_NEVER := 18;
 
+/** Looks up whether a canonical enum declaration in stdlib module `modSuffix` defines variant `caseNm` (loading `modSuffix` on demand if needed). */
+canonicalEnumHasCase := fn(sess: mut CheckSession, modSuffix: String, declName: String, caseNm: String): Bool {
+    var modPath := "";
+    loop sess.modulePaths as mp {
+        if mp.endsWith(modSuffix) {
+            modPath = mp;
+            break;
+        }
+    }
+    if modPath == "" and sess.stdlibRoot =!= "" {
+        candPath := normalizeVirtualPath(sess.stdlibRoot + "/" + modSuffix);
+        ldE := ensureModuleLoaded(mut sess, candPath);
+        if ldE.ok {
+            modPath = ldE.modPath;
+        }
+    }
+    if modPath =!= "" and sess.moduleIdxByPath.has(modPath) {
+        em := getModule(sess, modPath);
+        if em.pubIndex.has(declName) {
+            dId := em.pubIndex[declName];
+            if dId >= 0 and dId < em.decls.length() {
+                d := em.decls[dId];
+                var fi := 0;
+                loop fi < d.fieldCount {
+                    if em.fields[d.fieldStart + fi].name == caseNm { return true; }
+                    fi += 1;
+                }
+            }
+        }
+    }
+    false
+};
+
 /** Returns `true` when `tyId` is the pure-Lite `TaskWait` enum from `lib/type/resumable.lt`. */
 isTaskWaitTy := fn(sess: CheckSession, tyId: Int): Bool {
     if tyId < 0 or tyId >= sess.types.length() { return false; }
     td := sess.types[tyId];
-    td.kind == .Enum and td.name == "TaskWait"
+    td.kind == .Enum and td.name == "TaskWait" and td.modulePath.endsWith("type/resumable.lt")
 };
 
 baseTy := fn(k: TyKind, nm: String): TyDesc {
@@ -1055,6 +1088,98 @@ recordImplEdge := fn(sess: mut CheckSession, srcName: String, dstName: String, i
     }
 };
 
+/** Checks concrete non-parameter type arguments on a generic `impl` target (e.g. `Coro<Y, Unit, Unit>`) against `aTd`. */
+implEdgeMatchesConcreteArgs := fn(sess: CheckSession, srcName: String, dstName: String, aTd: TyDesc): Bool {
+    pairKey := srcName + "::" + dstName;
+    if not sess.implDeclIdx.has(pairKey) { return true; }
+    entry := sess.implDeclList[sess.implDeclIdx[pairKey]];
+    if not sess.moduleIdxByPath.has(entry.modPath) { return true; }
+    im := getModule(sess, entry.modPath);
+    if entry.declId < 0 or entry.declId >= im.decls.length() { return true; }
+    id := im.decls[entry.declId];
+    if id.typeId < 0 or id.typeId >= im.types.length() { return true; }
+    tNode := im.types[id.typeId];
+    if tNode.kind =!= .Generic or tNode.childCount <= 0 { return true; }
+    var ci := 0;
+    loop ci < tNode.childCount {
+        argAst := im.types[im.childIds[tNode.childStart + ci]];
+        if argAst.kind == .Name and argAst.name =!= "" {
+            var isParam := false;
+            var pi := 0;
+            loop pi < id.paramCount {
+                if im.params[id.paramStart + pi].name == argAst.name { isParam = true; break; }
+                pi += 1;
+            }
+            if not isParam {
+                actualTy := if aTd.kind == .Coro {
+                    if ci == 0 { aTd.elemTy } else if ci == 1 { aTd.keyTy } else if ci == 2 { aTd.retTy } else { TY_UNKNOWN }
+                } else if ci < aTd.childCount {
+                    sess.tyChildren[aTd.childStart + ci]
+                } else { TY_UNKNOWN };
+                if actualTy >= 0 and actualTy < sess.types.length() and actualTy =!= TY_UNKNOWN and actualTy =!= TY_ANY {
+                    actTd := sess.types[actualTy];
+                    if actTd.kind =!= .TypeParam {
+                        if argAst.name == "Unit" and actTd.kind =!= .Unit { return false; }
+                        if argAst.name == "Int" and actTd.kind =!= .Int { return false; }
+                        if argAst.name == "Bool" and actTd.kind =!= .Bool { return false; }
+                        if argAst.name == "Float" and actTd.kind =!= .Float { return false; }
+                        if argAst.name == "String" and actTd.kind =!= .String { return false; }
+                        if argAst.name =!= "Unit" and argAst.name =!= "Int" and argAst.name =!= "Bool" and argAst.name =!= "Float" and argAst.name =!= "String" and actTd.name =!= argAst.name {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        ci += 1;
+    }
+    true
+};
+
+/** Bounded BFS over the recorded `impl` graph respecting `pub impl` vs private `impl` visibility and generic target constraints. */
+implGraphReachesInModForType := fn(sess: CheckSession, callerMod: String, startNodes: List<String>, targetIface: String, aTd: TyDesc): Bool {
+    if targetIface == "" { return true; }
+    mut visited: Set<String> = [];
+    mut queue: List<String> = [];
+    loop startNodes as sn {
+        if sn == "" { continue; }
+        if sn == targetIface { return true; }
+        if not visited.has(sn) {
+            mut visited.add(sn);
+            mut queue.pushBack(sn);
+        }
+    }
+    var head := 0;
+    edgeCount := sess.implEdgeSources.length();
+    loop head < queue.length() and head < 128 {
+        cur := queue[head];
+        isRootStep := head < startNodes.length();
+        head += 1;
+        var ei := 0;
+        loop ei < edgeCount {
+            if sess.implEdgeSources[ei] == cur {
+                edgeVis := callerMod == "" or sess.implEdgeIsPub[ei] or canAccessModulePrivate(sess, callerMod, sess.implEdgeModPath[ei]);
+                if edgeVis {
+                    nxt := sess.implEdgeTargets[ei];
+                    if isRootStep and not implEdgeMatchesConcreteArgs(sess, cur, nxt, aTd) {
+                        ei += 1;
+                        continue;
+                    }
+                    if nxt == targetIface {
+                        return true;
+                    }
+                    if not visited.has(nxt) {
+                        mut visited.add(nxt);
+                        mut queue.pushBack(nxt);
+                    }
+                }
+            }
+            ei += 1;
+        }
+    }
+    false
+};
+
 /** Bounded BFS over the recorded `impl` graph respecting `pub impl` vs private `impl` visibility from `callerMod`. */
 implGraphReachesInMod := fn(sess: CheckSession, callerMod: String, startNodes: List<String>, targetIface: String): Bool {
     if targetIface == "" { return true; }
@@ -1632,13 +1757,11 @@ typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: T
         .Array { mut startNodes.pushBack("Array"); }
         .Option { mut startNodes.pushBack("Option"); }
         .Coro {
-            if ifaceName == "Resumable" or ifaceName == "Awaitable" or ifaceName == "Yieldable" or ifaceName == "Drop" { return true; }
-            if ifaceName == "Iterator" { return aTd.keyTy == TY_UNIT and aTd.retTy == TY_UNIT; }
             mut startNodes.pushBack("Coro");
         }
         _ { }
     };
-    implGraphReachesInMod(sess, callerMod, startNodes, ifaceName)
+    implGraphReachesInModForType(sess, callerMod, startNodes, ifaceName, aTd)
 };
 
 typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String): Bool {
@@ -1727,15 +1850,6 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Interface and (aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Option or aTd.kind == .Coro) {
         return typeImplementsInterface(sess, aTd, eTd.name);
     }
-    if eTd.kind == .Record and eTd.name == "List" and aTd.kind == .List { return typesCompatible(sess, eTd.elemTy, aTd.elemTy); }
-    if aTd.kind == .Record and aTd.name == "List" and eTd.kind == .List { return typesCompatible(sess, eTd.elemTy, aTd.elemTy); }
-    if eTd.kind == .Record and eTd.name == "Set" and aTd.kind == .Set { return typesCompatible(sess, eTd.elemTy, aTd.elemTy); }
-    if eTd.kind == .Record and eTd.name == "Map" and aTd.kind == .Map { return true; }
-    if eTd.kind == .Record and eTd.name == "Option" and aTd.kind == .Option { return true; }
-    if eTd.kind == .Record and eTd.name == "Slice" and aTd.kind == .Slice { return true; }
-    if eTd.kind == .Record and aTd.kind == .Record and eTd.name == "Step" and aTd.name == "Step" {
-        return true;
-    }
     if eTd.kind == .Record and aTd.kind == .Record and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
         if eTd.childCount > 0 and aTd.childCount > 0 and eTd.childCount == aTd.childCount {
             var ri := 0;
@@ -1746,9 +1860,6 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
                 ri += 1;
             }
         }
-        return true;
-    }
-    if eTd.kind == .Enum and aTd.kind == .Enum and eTd.name == "TaskWait" and aTd.name == "TaskWait" {
         return true;
     }
     if eTd.kind == .Enum and aTd.kind == .Enum and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
@@ -7931,7 +8042,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return TY_ERROR;
             }
             if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Option {
-                if e.text == "Some" or e.text == "None" {
+                if canonicalEnumHasCase(mut sess, "type/option.lt", "Option", e.text) {
                     return expectedTy;
                 }
                 memOpt := lookupTypeOwnedMember(mut sess, modPath, expectedTy, e.text);
@@ -7942,20 +8053,20 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return TY_ERROR;
             }
             if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Fallible {
-                if e.text == "ok" or e.text == "err" {
+                if canonicalEnumHasCase(mut sess, "type/error.lt", "Result", e.text) {
                     return expectedTy;
                 }
                 setError(mut sess, modPath, loc.line, loc.column, "fallible type has no case ." + e.text);
                 return TY_ERROR;
             }
-            if e.text == "Some" or e.text == "None" {
+            if canonicalEnumHasCase(mut sess, "type/option.lt", "Option", e.text) {
                 optSym := lookupLocalModuleSymbol(mut sess, modPath, "Option");
-                if optSym.found {
+                if optSym.found and optSym.targetMod.endsWith("type/option.lt") {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = optSym.targetMod, declId = optSym.targetDeclId, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
                 return expectedTy;
             }
-            if e.text == "ok" or e.text == "err" {
+            if canonicalEnumHasCase(mut sess, "type/error.lt", "Result", e.text) {
                 return if expectedTy > 0 { expectedTy } else { pushTy(mut sess, TyDesc { kind = .Enum, name = "$DotResult", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }) };
             }
             if expectedTy > 0 and expectedTy < sess.types.length() {
@@ -8073,18 +8184,19 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             if rTd.kind == .Coro and e.text == "resume" {
                 var stepTy := TY_UNKNOWN;
-                stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
-                if stepSymR.found and stepSymR.kind == .Decl {
-                    stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
-                } else {
-                    loop sess.modulePaths as smp {
-                        if smp.endsWith("type/step.lt") {
-                            smStep := getModule(sess, smp);
-                            if smStep.pubIndex.has("Step") {
-                                stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
-                                break;
-                            }
+                loop sess.modulePaths as smp {
+                    if smp.endsWith("type/step.lt") {
+                        smStep := getModule(sess, smp);
+                        if smStep.pubIndex.has("Step") {
+                            stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
+                            break;
                         }
+                    }
+                }
+                if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {
+                    stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
+                    if stepSymR.found and stepSymR.kind == .Decl and stepSymR.targetMod.endsWith("type/step.lt") {
+                        stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
                     }
                 }
                 if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {

@@ -32,6 +32,19 @@ spanValid := fn(start: Int, count: Int, limit: Int): Bool {
     start >= 0 and start + count <= limit
 };
 
+/** Validates that a lowered `#intrinsic` function declaration belongs to the canonical `lib/internal/` registry. */
+isKnownIntrinsicDeclName := fn(rawName: String): Bool {
+    if rawName == "" { return false; }
+    dollarPos := rawName.indexOf("$", 0);
+    nm := if dollarPos >= 0 and rawName.startsWith("m") { rawName.slice(dollarPos + 1, rawName.length()) } else { rawName };
+    if nm == "trap" or nm == "bitCast" or nm == "float64ToText" or nm == "float32ToText" or nm == "Coro.resume" { return true; }
+    if nm == "ptrNull" or nm == "ptrAdd" or nm == "ptrDiff" or nm == "ptrCast" or nm == "addrOf" or nm == "ptrLoad" or nm == "ptrStore" or nm == "memCopy" or nm == "memMove" or nm == "memZero" or nm == "memCmp" { return true; }
+    if nm.startsWith("int") or nm.startsWith("signedInt") or nm.startsWith("unsignedInt") or nm.startsWith("float") or nm.startsWith("simd") { return true; }
+    if nm.startsWith("str") or nm.startsWith("array") or nm.startsWith("slice") or nm.startsWith("list") or nm.startsWith("map") or nm.startsWith("set") or nm.startsWith("rc") or nm.startsWith("soa") { return true; }
+    if nm.endsWith(".byteSize.get") or nm.endsWith(".byteAlign.get") or nm.endsWith(".typeName.get") or nm.endsWith(".fieldCount.get") or nm.endsWith(".caseCount.get") { return true; }
+    false
+};
+
 /** Detects any unlowered coroutine suspension (`$state = N > 1` paired with `Return` or raw `$yield`) inside a block. */
 blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
@@ -328,6 +341,13 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         }
         if f.isExtern and f.externName == "" {
             addError(mut errors, "fn " + f.name + ": extern function missing externName");
+        }
+        if f.isIntrinsic {
+            if f.intrinsicName == "" {
+                addError(mut errors, "fn " + f.name + ": intrinsic function missing intrinsicName");
+            } else if not isKnownIntrinsicDeclName(f.intrinsicName) {
+                addError(mut errors, "fn " + f.name + ": unknown #intrinsic declaration \"" + f.intrinsicName + "\"");
+            }
         }
         if not inOptRange(f.bodyBlockId, blockCount) {
             addError(mut errors, "fn " + f.name + ": invalid bodyBlockId " + f.bodyBlockId.toText());

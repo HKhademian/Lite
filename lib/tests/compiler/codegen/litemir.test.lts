@@ -151,7 +151,14 @@ test.check("repo root found", root =!= "");
     "{ Unit } := import \"type/unit\";\n" +
     "{ Int } := import \"type/int\";\n" +
     "{ Float } := import \"type/float\";\n" +
+    "{ IndexGet, IndexSet } := import \"type/ops\";\n" +
     "Vec2 := record { x: Int; y: Int; };\n" +
+    "impl Vec2 as IndexGet<Int, Int> {\n" +
+    "    get := fn(self: Self, i: Int): Int { if i == 0 { self.x } else { self.y } };\n" +
+    "};\n" +
+    "impl Vec2 as IndexSet<Int, Int> {\n" +
+    "    set := fn(self: mut Self, i: Int, v: Int): Unit { if i == 0 { self.x = v; } else { self.y = v; } };\n" +
+    "};\n" +
     "Temp := record { k: Float; };\n" +
     "Temp.c := property: Float {\n" +
     "    get := fn(t: Self): Float { t.k - 273.15 };\n" +
@@ -173,8 +180,8 @@ test.check("repo root found", root =!= "");
     test.check("ops+property lower ok: " + m.error, m.ok);
     dump := litemir.dumpLmir(m);
     test.check("Plus.add lowered", dump.contains("call Plus.add"));
-    test.check("Index.get lowered", dump.contains("call Index.get"));
-    test.check("IndexMut.set lowered", dump.contains("call IndexMut.set"));
+    test.check("IndexGet.get lowered", dump.contains("call Vec2$IndexGet.get"));
+    test.check("IndexSet.set lowered", dump.contains("call Vec2$IndexSet.set"));
     test.check("Temp.c.get lowered", dump.contains("call Temp.c.get"));
     test.check("Temp.c.set lowered", dump.contains("call Temp.c.set"));
     var mut sOpt := check.newCheckSession(root);

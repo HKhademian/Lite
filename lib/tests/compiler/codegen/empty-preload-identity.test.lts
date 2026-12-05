@@ -67,8 +67,8 @@ runAll3 := fn(name: String, src: String, preloadPath: String, wantOut: String): 
     test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
 };
 
-/* 1. Under empty `$preload`, user-declared generic types named `Coro`, `RawPtr`, `RawList`, `List`, `Option`
-      resolve to the USER's records without colliding with compiler intrinsics! */
+/* 1. Under empty `$preload`, user-declared types named `Coro`, `RawPtr`, `RawList`, `List`, `Map`, `Option`, `Step`, `TaskWait`
+      resolve to the USER's declarations without colliding with compiler intrinsics or stdlib types! */
 shadowSrc :=
 "io := import \"core/io\";\n" +
 "{ Unit } := import \"type/unit\";\n" +
@@ -77,15 +77,22 @@ shadowSrc :=
 "RawPtr := record<T: Type> { addr: T; };\n" +
 "RawList := record<T: Type> { head: T; };\n" +
 "List := record<T: Type> { first: T; count: Int; };\n" +
+"Map := record<K: Type, V: Type> { key: K; val: V; };\n" +
 "Option := record<T: Type> { present: Int; val: T; };\n" +
+"Step := record { tag: Int; };\n" +
+"TaskWait := enum { Fast; Slow; };\n" +
 "c: Coro<Int> = Coro<Int> { state = 10 };\n" +
 "p: RawPtr<Int> = RawPtr<Int> { addr = 20 };\n" +
 "rl: RawList<Int> = RawList<Int> { head = 30 };\n" +
 "ls: List<Int> = List<Int> { first = 40, count = 2 };\n" +
+"mp: Map<Int, Int> = Map<Int, Int> { key = 5, val = 6 };\n" +
 "op: Option<Int> = Option<Int> { present = 1, val = 50 };\n" +
-"total := c.state + p.addr + rl.head + ls.first + ls.count + op.val + op.present;\n" +
+"st := Step { tag = 7 };\n" +
+"tw: TaskWait = .Fast;\n" +
+"twVal := match tw { .Fast { 3 } .Slow { 9 } };\n" +
+"total := c.state + p.addr + rl.head + ls.first + ls.count + mp.key + mp.val + op.val + op.present + st.tag + twVal;\n" +
 "io.outputLine(\"shadow\", total.toText());\n";
-runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 153\n");
+runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 174\n");
 
 /* 2. Under empty `$preload`, user-declared `distinct RawString := Int` stays a distinct Int (NOT TY_STRING!) */
 {
@@ -98,6 +105,29 @@ runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 153\n");
     "bad: String = x;\n");
     r := check.checkProject(mut s, "user/shadow_distinct.lts", .ActiveAll);
     test.check("user distinct RawString does not collapse to TY_STRING", not r.ok);
+}
+
+/* 2b. User-defined `record Step` and `enum TaskWait` do NOT satisfy canonical stdlib `type/step.Step` / `type/resumable.TaskWait` */
+{
+    var mut s2 := check.newCheckSession(root);
+    check.setVirtualFile(mut s2, "user/shadow_step_mismatch.lts",
+    "rs := import \"type/resumable\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "Step := record { tag: Int; };\n" +
+    "take := fn(x: rs.Step<Int, Int>): Int { x.yielded };\n" +
+    "_ := take(Step { tag = 1 });\n");
+    r2 := check.checkProject(mut s2, "user/shadow_step_mismatch.lts", .ActiveAll);
+    test.check("user record Step does not match stdlib Step", not r2.ok);
+}
+{
+    var mut s3 := check.newCheckSession(root);
+    check.setVirtualFile(mut s3, "user/shadow_tw_mismatch.lts",
+    "rs := import \"type/resumable\";\n" +
+    "TaskWait := enum { Fast; Slow; };\n" +
+    "take := fn(x: rs.TaskWait): rs.TaskWait { x };\n" +
+    "_ := take(TaskWait.Fast);\n");
+    r3 := check.checkProject(mut s3, "user/shadow_tw_mismatch.lts", .ActiveAll);
+    test.check("user enum TaskWait does not match stdlib TaskWait", not r3.ok);
 }
 
 /* 3. Under empty `$preload`, explicitly importing canonical `type/` modules works cleanly across all 3 backends */

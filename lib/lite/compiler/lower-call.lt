@@ -47,6 +47,31 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
     ""
 };
 
+/** Resolves a variant case (`idx`, `hasPayload`) on a canonical stdlib enum declaration (`type/option.lt#Option` or `type/error.lt#Result`). */
+lookupStdlibEnumCase := fn(sess: check.CheckSession, modSuffix: String, declName: String, caseNm: String): (found: Bool, idx: Int, hasPayload: Bool) {
+    loop sess.modulePaths as mp {
+        if mp.endsWith(modSuffix) {
+            em := check.getModule(sess, mp);
+            if em.pubIndex.has(declName) {
+                dId := em.pubIndex[declName];
+                if dId >= 0 and dId < em.decls.length() {
+                    d := em.decls[dId];
+                    var fi := 0;
+                    loop fi < d.fieldCount {
+                        fld := em.fields[d.fieldStart + fi];
+                        if fld.name == caseNm {
+                            return (found = true, idx = fi, hasPayload = fld.typeId >= 0);
+                        }
+                        fi += 1;
+                    }
+                }
+            }
+            break;
+        }
+    }
+    (found = false, idx = -1, hasPayload = false)
+};
+
 pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, fnValExpr: Int, fnTy: Int, rawArgIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     fnTd := mod.types[fnTy];
     mut callArgs: List<Int> = [];
@@ -452,7 +477,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             recvArg = lmir.pushExpr(mut mod, lgClsEnv);
         }
     } else if calleeNode.kind == .DotName {
-        if calleeNode.text == "Some" {
+        optCase := lookupStdlibEnumCase(sess, "type/option.lt", "Option", calleeNode.text);
+        if optCase.found and optCase.hasPayload {
             vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)) };
             vTy := mod.exprs[vExpr].typeId;
             optTy := if ctx.curExpectedOptionTy >= 0 and ctx.curExpectedOptionTy < mod.types.length() and mod.types[ctx.curExpectedOptionTy].kind == .Option { ctx.curExpectedOptionTy } else { lowerTypes.ensureOptionTypeId(mut mod, vTy) };
@@ -463,20 +489,22 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             sRi.strVal = optTd.name; sRi.argStart = sArgs.start; sRi.argCount = sArgs.count;
             return lmir.pushExpr(mut mod, sRi);
         }
-        /* Fallible `.ok(v)` / `.err(e)` and payload enum `.Case(v)` constructors */
+        /* Fallible `Result` (`.ok(v)` / `.err(e)`) and payload enum `.Case(v)` constructors */
         fallTy := if lowerTypes.isFallibleType(mod, ctx.curExpectedRecordTy) { ctx.curExpectedRecordTy } else if lowerTypes.isFallibleType(mod, ctx.curFnRetTy) { ctx.curFnRetTy } else { -1 };
-        if (calleeNode.text == "ok" or calleeNode.text == "err") and fallTy >= 0 {
+        resCase := if fallTy >= 0 { lookupStdlibEnumCase(sess, "type/error.lt", "Result", calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
+        if resCase.found and fallTy >= 0 {
+            isOkCase := resCase.idx == 0;
             fTd := mod.types[fallTy];
             okTy := fTd.elemTypeId;
             errTy := fTd.keyTypeId;
             savedExpPe := ctx.curExpectedPayloadEnumTy;
-            if calleeNode.text == "err" { ctx.curExpectedPayloadEnumTy = errTy; }
+            if not isOkCase { ctx.curExpectedPayloadEnumTy = errTy; }
             vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, okTy) };
             ctx.curExpectedPayloadEnumTy = savedExpPe;
-            mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = (calleeNode.text == "ok");
-            okArg := if calleeNode.text == "ok" { lowerTypes.coerceTupleExpr(mut mod, mut ctx, okTy, vExpr, mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, okTy) };
+            mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = isOkCase;
+            okArg := if isOkCase { lowerTypes.coerceTupleExpr(mut mod, mut ctx, okTy, vExpr, mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, okTy) };
             var errArg := lowerTypes.zeroExprForLmirType(mut mod, errTy);
-            if calleeNode.text == "err" {
+            if not isOkCase {
                 errArg = vExpr;
                 if vExpr >= 0 and vExpr < mod.exprs.length() {
                     vSrcTy := mod.exprs[vExpr].typeId;
