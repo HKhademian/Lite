@@ -1141,7 +1141,7 @@ memArgVals: List<Int>
     ctx.curSelfTypeName = ownerPath;
     ctx.curSelfLmirTy = ownerLmirTy;
 
-    if gd.kind == .Alias or gd.kind == .Distinct {
+    if gd.kind == .Alias {
         var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
         if hasAttrName(gm, gd, "packed").found {
             aRes = ensurePackedListTypeId(mut mod, aRes);
@@ -1152,6 +1152,44 @@ memArgVals: List<Int>
         ctx.curSelfLmirTy = prevSelfTy;
         mut mod.typeIdxByKey.set(specKey, aRes);
         return aRes;
+    }
+    if gd.kind == .Distinct {
+        var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
+        if hasAttrName(gm, gd, "packed").found {
+            aRes = ensurePackedListTypeId(mut mod, aRes);
+        }
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        isStdContWrap := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/set.lt") or gModPath.endsWith("type/rc.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "Set" or gd.name == "Rc" or gd.name == "SoA");
+        if isStdContWrap {
+            if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
+                mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
+                mut ctx.genInstBaseByTyKey.set(aRes.toText(), gModPath + "#" + fullName);
+                mut ctx.genInstSigByTyKey.set(aRes.toText(), sigParts);
+                mut ctx.genInstIsConstByTyKey.set(aRes.toText(), constFlags);
+            }
+            mut mod.typeIdxByKey.set(specKey, aRes);
+            return aRes;
+        }
+        bTdD := mod.types[aRes];
+        specNameD := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
+        dId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = bTdD.kind, name = specNameD,
+            bitSize = bTdD.bitSize, byteSize = bTdD.byteSize, byteAlign = bTdD.byteAlign,
+            isPacked = bTdD.isPacked, explicitAlign = bTdD.explicitAlign, noNiche = bTdD.noNiche,
+            hasNiche = bTdD.hasNiche, nicheTagBits = bTdD.nicheTagBits,
+            hasDrop = bTdD.hasDrop, hasCopy = bTdD.hasCopy,
+            elemTypeId = bTdD.elemTypeId, keyTypeId = bTdD.keyTypeId, retTypeId = bTdD.retTypeId,
+            arrayLen = bTdD.arrayLen, fieldStart = bTdD.fieldStart, fieldCount = bTdD.fieldCount,
+            paramStart = 0, paramCount = 0
+        }, specKey);
+        mut ctx.typeModByTypeIdKey.set(dId.toText(), gModPath);
+        mut ctx.genInstBaseByTyKey.set(dId.toText(), gModPath + "#" + fullName);
+        mut ctx.genInstSigByTyKey.set(dId.toText(), sigParts);
+        mut ctx.genInstIsConstByTyKey.set(dId.toText(), constFlags);
+        return dId;
     }
     if gd.kind == .Record {
         specName := if sigParts =!= "" { fullName + "$" + sigParts } else { fullName };
@@ -1703,7 +1741,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     }
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
-    if gd.kind == .Alias or gd.kind == .Distinct {
+    if gd.kind == .Alias {
         var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
         if hasAttrName(gm, gd, "packed").found {
             aRes = ensurePackedListTypeId(mut mod, aRes);
@@ -1712,6 +1750,42 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         ctx.curConstParamMap = prevCP;
         mut mod.typeIdxByKey.set(specKey, aRes);
         return aRes;
+    }
+    if gd.kind == .Distinct {
+        var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
+        if hasAttrName(gm, gd, "packed").found {
+            aRes = ensurePackedListTypeId(mut mod, aRes);
+        }
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        isStdContWrap2 := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/slice.lt") or gModPath.endsWith("type/list.lt") or gModPath.endsWith("type/map.lt") or gModPath.endsWith("type/set.lt") or gModPath.endsWith("type/rc.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "Slice" or gd.name == "List" or gd.name == "Map" or gd.name == "Set" or gd.name == "Rc" or gd.name == "SoA");
+        if isStdContWrap2 {
+            if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
+                mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
+                mut ctx.genInstBaseByTyKey.set(aRes.toText(), gModPath + "#" + gd.name);
+                mut ctx.genInstSigByTyKey.set(aRes.toText(), sigParts);
+                mut ctx.genInstIsConstByTyKey.set(aRes.toText(), constFlags);
+            }
+            mut mod.typeIdxByKey.set(specKey, aRes);
+            return aRes;
+        }
+        bTdD2 := mod.types[aRes];
+        specNameD2 := gd.name + "$" + sigParts;
+        dId2 := lmir.pushType(mut mod, lmir.LmirType {
+            kind = bTdD2.kind, name = specNameD2,
+            bitSize = bTdD2.bitSize, byteSize = bTdD2.byteSize, byteAlign = bTdD2.byteAlign,
+            isPacked = bTdD2.isPacked, explicitAlign = bTdD2.explicitAlign, noNiche = bTdD2.noNiche,
+            hasNiche = bTdD2.hasNiche, nicheTagBits = bTdD2.nicheTagBits,
+            hasDrop = bTdD2.hasDrop, hasCopy = bTdD2.hasCopy,
+            elemTypeId = bTdD2.elemTypeId, keyTypeId = bTdD2.keyTypeId, retTypeId = bTdD2.retTypeId,
+            arrayLen = bTdD2.arrayLen, fieldStart = bTdD2.fieldStart, fieldCount = bTdD2.fieldCount,
+            paramStart = 0, paramCount = 0
+        }, specKey);
+        mut ctx.typeModByTypeIdKey.set(dId2.toText(), gModPath);
+        mut ctx.genInstBaseByTyKey.set(dId2.toText(), gModPath + "#" + gd.name);
+        mut ctx.genInstSigByTyKey.set(dId2.toText(), sigParts);
+        mut ctx.genInstIsConstByTyKey.set(dId2.toText(), constFlags);
+        return dId2;
     }
     if gd.kind == .Record {
         specName := gd.name + "$" + sigParts;

@@ -1,0 +1,88 @@
+/* Plan 11 Step D0.3 + fixed-array compound index assignment regression suite
+   (3-backend parity: C11, Direct .wasm, LiteVM):
+   - Unified generic `distinct` static & instance members (`Array<Int, 8>.filled(7)`,
+     `Array<Int, 4>.zeroed()`, `List<Int>.filled(4, 9)`, and user `distinct<T> Box<T>.filled(...)`)
+   - Fixed-array compound index assignment (constant and runtime indices)
+   - Compile-time rejection of invalid `Array.filled<Int, 8>(7)` */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-d0-distinct-arr-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+/* 1. Array<T, N>.filled / zeroed & List<T>.filled through unified generic distinct lowering */
+checkAllBackends("array-list-generic-statics", "arr_list_statics.lts", [
+"io := import \"core/io\";",
+"arr := Array<Int, 8>.filled(7);",
+"zarr := Array<Int, 4>.zeroed();",
+"xs := List<Int>.filled(4, 9);",
+"io.outputLine(arr[0], arr[7], arr.length(), zarr[0], zarr[3], xs[0], xs[3], xs.length());",
+""
+].join("\n"), "7 7 8 0 0 9 9 4\n");
+
+/* 2. User generic `distinct<T: Type> Box<T>` static & instance members */
+checkAllBackends("user-generic-distinct", "user_gen_distinct.lts", [
+"io := import \"core/io\";",
+"Box := distinct<T: Type> T;",
+"Box<T>.filled := fn(v: T): Self { cast<Self>(v) };",
+"Box<T>.unwrap := fn(b: Self): T { cast<T>(b) };",
+"bi := Box<Int>.filled(42);",
+"bs := Box<String>.filled(\"hello\");",
+"io.outputLine(bi.unwrap(), bs.unwrap());",
+""
+].join("\n"), "42 hello\n");
+
+/* 3. Fixed-array compound index assignment (constant and runtime indices) */
+checkAllBackends("fixed-array-compound-assign", "arr_compound.lts", [
+"io := import \"core/io\";",
+"var mut arr: [Int; 3] = [4, 5, 6];",
+"arr[0] *= 3;",
+"var i := 1;",
+"arr[i] += 10;",
+"i = 2;",
+"arr[i] -= 2;",
+"io.outputLine(arr[0], arr[1], arr[2]);",
+""
+].join("\n"), "12 15 4\n");
+
+/* 4. Reject invalid `Array.filled<Int, 8>(7)` */
+negFp := path.join(wsDir, "neg_arr_filled.lts");
+test.check("write neg_arr_filled.lts", fs.writeText(negFp, "arr := Array.filled<Int, 8>(7);\n").ok);
+negRes := host.compileFile(cComp, wsDir, ["--root", root, negFp]);
+test.check("Array.filled<Int, 8>(7) rejected", negRes.status =!= 0);
+
+test.done("demagic-d0-distinct-and-array");

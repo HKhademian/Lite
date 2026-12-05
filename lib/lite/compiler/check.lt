@@ -9369,6 +9369,27 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                 if sess.hasError { return TY_ERROR; }
                                 if owTy >= 0 and owTy =!= TY_UNKNOWN { return owTy; }
                             }
+                            memG := lookupTypeOwnedMember(mut sess, modPath, oTy, lhsE.text);
+                            if memG.found and memG.declId >= 0 and sess.moduleIdxByPath.has(memG.declMod) {
+                                mgMod := getModule(sess, memG.declMod);
+                                if memG.declId < mgMod.decls.length() {
+                                    mgD := mgMod.decls[memG.declId];
+                                    var fnTpCnt := 0;
+                                    var mpi := 0;
+                                    loop mpi < mgD.paramCount {
+                                        if mgMod.params[mgD.paramStart + mpi].isTypeParam { fnTpCnt += 1; }
+                                        mpi += 1;
+                                    }
+                                    if e.childCount > fnTpCnt {
+                                        if mgD.ownerParamCount > 0 and oTd.childCount == 0 {
+                                            setError(mut sess, modPath, loc.line, loc.column, "owner type " + oTd.name + " expects type arguments before '." + lhsE.text + "' (write " + oTd.name + "<...>." + lhsE.text + ")");
+                                        } else {
+                                            setError(mut sess, modPath, loc.line, loc.column, "member " + oTd.name + "." + lhsE.text + " expects " + fnTpCnt.toText() + " type argument(s), got " + e.childCount.toText());
+                                        }
+                                        return TY_ERROR;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
