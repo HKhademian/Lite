@@ -1124,7 +1124,8 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
         ei += 1;
     }
 
-    /* 2. Reserve static `.bss` region for `.ValueMem` globals (and `addrTaken` scalar globals) */
+    /* 2. Reserve static `.bss` region for `.ValueMem` globals and `addrTaken` scalar/pair globals */
+    addrTakenGlobals := wasmFrame.collectModuleAddrTakenGlobals(m);
     dataEnd := ctx.staticBase + ctx.dataBytes.length;
     ctx.staticGlobalsBase = wasmTypes.alignUp(dataEnd, 16);
     var curGlb := ctx.staticGlobalsBase;
@@ -1133,7 +1134,8 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
         g := m.globals[gi];
         if not g.isIntrinsic {
             repr := wasmTypes.classifyLmirType(m, g.typeId);
-            if repr.kind == .ValueMem and repr.byteSize > 0 {
+            needBss := (repr.kind == .ValueMem or addrTakenGlobals.has(g.name)) and repr.kind =!= .ZeroSized and repr.byteSize > 0;
+            if needBss {
                 aln := if repr.byteAlign > 0 { repr.byteAlign } else { 8 };
                 curGlb = wasmTypes.alignUp(curGlb, aln);
                 mut ctx.globalMemAddrByName.set(g.name, curGlb);
@@ -4914,6 +4916,7 @@ tb := import "core/text-builder";
 { Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+wasmFrame := import "./emit-wasm-frame";
 wasmRt := import "./emit-wasm-rt";
 wasmColl := import "./emit-wasm-rt-coll";
 wasmTypes := import "./emit-wasm-types";

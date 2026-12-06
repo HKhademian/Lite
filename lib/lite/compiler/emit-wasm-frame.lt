@@ -1,0 +1,673 @@
+/** Per-function Wasm32 shadow-stack frame layout, liveness-pooled local slots,
+    and statement-scoped expression temporary offsets. */
+pub WasmFramePlan := record {
+    pub frameSize: Int;
+    pub localsSize: Int;
+    pub zeroInitBytes: Int;
+    pub hasStackFrame: Bool;
+    pub addrTakenLocals: Map<String, Bool>;
+    pub writtenNonMutParams: Map<String, Bool>;
+    pub localFrameOffset: Map<String, Int>;
+    pub paramSpillKind: Map<String, Int>;
+    pub exprTempOffset: Map<Int, Int>;
+    pub pooledReuseCount: Int;
+    pub maxTempBytes: Int;
+};
+
+FrameLiveAcc := record {
+    curPos: Int;
+    firstPos: Map<String, Int>;
+    lastPos: Map<String, Int>;
+    written: Map<String, Bool>;
+    noPool: Map<String, Bool>;
+};
+
+FramePoolSlot := record {
+    offset: Int;
+    size: Int;
+    align: Int;
+    endPos: Int;
+};
+
+TempPlanAcc := record {
+    localsSize: Int;
+    maxFrameBytes: Int;
+    exprTempOffset: Map<Int, Int>;
+};
+
+/** Returns `(byteSize, byteAlign)` for storing a value of `typeId` in linear memory. */
+pub typeMemSizeAlign := fn(m: lmir.LmirModule, typeId: Int): (size: Int, align: Int) {
+    repr := wasmTypes.classifyLmirType(m, typeId);
+    if repr.kind == .ZeroSized or repr.byteSize <= 0 {
+        return (size = 0, align = 1);
+    }
+    al := if repr.byteAlign > 0 { repr.byteAlign } else { 1 };
+    (size = repr.byteSize, align = al)
+};
+
+/** Unwraps `.FieldGet` / `.IndexGet` projections to find the root lvalue expression ID. */
+pub unwrapLvalueRoot := fn(m: lmir.LmirModule, exprId: Int): Int {
+    var cur := exprId;
+    var depth := 0;
+    loop cur >= 0 and cur < m.exprs.length and depth < 64 {
+        e := m.exprs[cur];
+        if (e.kind == .FieldGet or e.kind == .IndexGet) and e.lhsId >= 0 {
+            cur = e.lhsId;
+            depth += 1;
+        } else {
+            break;
+        }
+    }
+    cur
+};
+
+/* =========================================================================
+   Step W2.1 — addrTaken & paramIsWritten Pre-Passes
+   ========================================================================= */
+
+markAddrOfArg := fn(m: lmir.LmirModule, argId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>): Unit {
+    rootId := unwrapLvalueRoot(m, argId);
+    if rootId < 0 or rootId >= m.exprs.length { return; }
+    re := m.exprs[rootId];
+    if re.kind == .LocalGet and re.strVal =!= "" {
+        mut localSet.set(re.strVal, true);
+    } else if re.kind == .GlobalGet and re.strVal =!= "" {
+        mut globalSet.set(re.strVal, true);
+    }
+};
+
+scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+        if e.lhsId >= 0 { markAddrOfArg(m, e.lhsId, mut localSet, mut globalSet); }
+        var ai := 0;
+        loop ai < e.argCount {
+            markAddrOfArg(m, m.childIds[e.argStart + ai], mut localSet, mut globalSet);
+            ai += 1;
+        }
+    }
+    if e.lhsId >= 0 { scanExprAddrTaken(m, e.lhsId, mut localSet, mut globalSet, depth + 1); }
+    if e.rhsId >= 0 { scanExprAddrTaken(m, e.rhsId, mut localSet, mut globalSet, depth + 1); }
+    if e.extraId >= 0 { scanExprAddrTaken(m, e.extraId, mut localSet, mut globalSet, depth + 1); }
+    var i := 0;
+    loop i < e.argCount {
+        scanExprAddrTaken(m, m.childIds[e.argStart + i], mut localSet, mut globalSet, depth + 1);
+        i += 1;
+    }
+};
+
+scanBlockAddrTaken := fn(m: lmir.LmirModule, blockId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.targetId >= 0 { scanExprAddrTaken(m, s.targetId, mut localSet, mut globalSet, 0); }
+        if s.exprId >= 0 { scanExprAddrTaken(m, s.exprId, mut localSet, mut globalSet, 0); }
+        if s.condId >= 0 { scanExprAddrTaken(m, s.condId, mut localSet, mut globalSet, 0); }
+        if s.thenBlockId >= 0 { scanBlockAddrTaken(m, s.thenBlockId, mut localSet, mut globalSet, depth + 1); }
+        if s.elseBlockId >= 0 { scanBlockAddrTaken(m, s.elseBlockId, mut localSet, mut globalSet, depth + 1); }
+        if s.bodyBlockId >= 0 { scanBlockAddrTaken(m, s.bodyBlockId, mut localSet, mut globalSet, depth + 1); }
+        if s.cleanupBlockId >= 0 { scanBlockAddrTaken(m, s.cleanupBlockId, mut localSet, mut globalSet, depth + 1); }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 {
+        scanExprAddrTaken(m, blk.resultExprId, mut localSet, mut globalSet, 0);
+    }
+};
+
+/** Collects all module globals whose address is taken via `IntrinsicCall(.AddrOf, ...)`. */
+pub collectModuleAddrTakenGlobals := fn(m: lmir.LmirModule): Map<String, Bool> {
+    mut dummyLocals: Map<String, Bool> = [];
+    mut globalSet: Map<String, Bool> = [];
+    var ei := 0;
+    loop ei < m.exprs.length {
+        e := m.exprs[ei];
+        if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+            if e.lhsId >= 0 { markAddrOfArg(m, e.lhsId, mut dummyLocals, mut globalSet); }
+            var ai := 0;
+            loop ai < e.argCount {
+                markAddrOfArg(m, m.childIds[e.argStart + ai], mut dummyLocals, mut globalSet);
+                ai += 1;
+            }
+        }
+        ei += 1;
+    }
+    globalSet
+};
+
+/** Collects all local names in `f` whose address is taken via `IntrinsicCall(.AddrOf, ...)`. */
+pub collectAddrTakenLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): Map<String, Bool> {
+    mut localSet: Map<String, Bool> = [];
+    mut dummyGlobals: Map<String, Bool> = [];
+    if f.bodyBlockId >= 0 { scanBlockAddrTaken(m, f.bodyBlockId, mut localSet, mut dummyGlobals, 0); }
+    if f.cleanupBlockId >= 0 { scanBlockAddrTaken(m, f.cleanupBlockId, mut localSet, mut dummyGlobals, 0); }
+    localSet
+};
+
+scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map<String, Bool>, written: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .LocalSet and s.strVal =!= "" and nonMutParams.has(s.strVal) {
+            mut written.set(s.strVal, true);
+        } else if (s.kind == .FieldSet or s.kind == .IndexSet) and s.targetId >= 0 {
+            rootId := unwrapLvalueRoot(m, s.targetId);
+            if rootId >= 0 and rootId < m.exprs.length {
+                re := m.exprs[rootId];
+                if re.kind == .LocalGet and nonMutParams.has(re.strVal) {
+                    mut written.set(re.strVal, true);
+                }
+            }
+        }
+        if s.thenBlockId >= 0 { scanBlockWrittenParams(m, s.thenBlockId, nonMutParams, mut written, depth + 1); }
+        if s.elseBlockId >= 0 { scanBlockWrittenParams(m, s.elseBlockId, nonMutParams, mut written, depth + 1); }
+        if s.bodyBlockId >= 0 { scanBlockWrittenParams(m, s.bodyBlockId, nonMutParams, mut written, depth + 1); }
+        if s.cleanupBlockId >= 0 { scanBlockWrittenParams(m, s.cleanupBlockId, nonMutParams, mut written, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Collects non-`mut` `.ValueMem` parameters mutated inside `f` (require callee frame copy in prologue). */
+pub collectWrittenNonMutParams := fn(m: lmir.LmirModule, f: lmir.LmirFn): Map<String, Bool> {
+    mut nonMutParams: Map<String, Bool> = [];
+    var pi := 0;
+    loop pi < f.paramCount {
+        loc := m.locals[f.localStart + pi];
+        if not loc.isMut and wasmTypes.isValueMemType(m, loc.typeId) {
+            mut nonMutParams.set(loc.name, true);
+        }
+        pi += 1;
+    }
+    mut written: Map<String, Bool> = [];
+    if nonMutParams.size == 0 { return written; }
+    if f.bodyBlockId >= 0 { scanBlockWrittenParams(m, f.bodyBlockId, nonMutParams, mut written, 0); }
+    if f.cleanupBlockId >= 0 { scanBlockWrittenParams(m, f.cleanupBlockId, nonMutParams, mut written, 0); }
+    written
+};
+
+/* =========================================================================
+   Step W2.2 — Liveness Interval Scan & Pooled Frame Slot Allocator
+   ========================================================================= */
+
+touchFrameLive := fn(acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>): Unit {
+    if nm == "" { return; }
+    pos := acc.curPos;
+    if not acc.firstPos.has(nm) { mut acc.firstPos.set(nm, pos); }
+    mut acc.lastPos.set(nm, pos);
+    mut touched.pushBack(nm);
+    if isWrite {
+        if not acc.written.has(nm) {
+            mut acc.written.set(nm, true);
+            mut addedWr.pushBack(nm);
+        }
+    } else if not acc.written.has(nm) {
+        mut acc.noPool.set(nm, true);
+    }
+};
+
+scanFrameExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet {
+        touchFrameLive(mut acc, e.strVal, false, mut touched, mut addedWr);
+        return;
+    }
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+        if e.lhsId >= 0 {
+            rId := unwrapLvalueRoot(m, e.lhsId);
+            if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet {
+                mut acc.noPool.set(m.exprs[rId].strVal, true);
+            }
+        }
+        var ai := 0;
+        loop ai < e.argCount {
+            rId := unwrapLvalueRoot(m, m.childIds[e.argStart + ai]);
+            if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet {
+                mut acc.noPool.set(m.exprs[rId].strVal, true);
+            }
+            ai += 1;
+        }
+    }
+    if e.lhsId >= 0 { scanFrameExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1); }
+    if e.rhsId >= 0 { scanFrameExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1); }
+    if e.extraId >= 0 { scanFrameExprLive(m, e.extraId, mut acc, mut touched, mut addedWr, depth + 1); }
+    var i := 0;
+    loop i < e.argCount {
+        scanFrameExprLive(m, m.childIds[e.argStart + i], mut acc, mut touched, mut addedWr, depth + 1);
+        i += 1;
+    }
+};
+
+undoFrameWritten := fn(acc: mut FrameLiveAcc, keys: List<String>): Unit {
+    loop keys as k { _ := mut acc.written.remove(k); }
+};
+
+scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        acc.curPos += 1;
+        s := m.stmts[blk.stmtStart + si];
+        match s.kind {
+            .LocalDecl or .LocalSet {
+                if s.exprId >= 0 {
+                    scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0);
+                } else {
+                    mut acc.noPool.set(s.strVal, true);
+                }
+                touchFrameLive(mut acc, s.strVal, true, mut touched, mut addedWr);
+            }
+            .FieldSet {
+                if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
+            }
+            .IndexSet or .PtrStore {
+                if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
+            }
+            .DropCall or .CopyCall {
+                if s.strVal =!= "" { touchFrameLive(mut acc, s.strVal, false, mut touched, mut addedWr); }
+                if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
+            }
+            .ExprEval or .Return {
+                if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
+                if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
+            }
+            .If {
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.thenBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.thenBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+            }
+            .Loop {
+                loopStart := acc.curPos;
+                mut loopTouched: List<String> = [];
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut loopTouched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.bodyBlockId, mut acc, mut loopTouched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+                loopEnd := acc.curPos;
+                loop loopTouched as lnm {
+                    if acc.firstPos.has(lnm) and acc.firstPos[lnm] > loopStart {
+                        mut acc.firstPos.set(lnm, loopStart);
+                    }
+                    if acc.lastPos.has(lnm) and acc.lastPos[lnm] < loopEnd {
+                        mut acc.lastPos.set(lnm, loopEnd);
+                    }
+                    mut touched.pushBack(lnm);
+                }
+            }
+            .Block {
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 { scanFrameBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut addedWr, depth + 1); }
+            }
+            .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                if s.bodyBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+                if s.cleanupBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.cleanupBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+    if blk.resultExprId >= 0 {
+        acc.curPos += 1;
+        scanFrameExprLive(m, blk.resultExprId, mut acc, mut touched, mut addedWr, 0);
+    }
+};
+
+orderNonParamLocalsByFirstPos := fn(m: lmir.LmirModule, f: lmir.LmirFn, liveAcc: FrameLiveAcc): List<Int> {
+    mut order: List<Int> = [];
+    nNonParam := f.localCount - f.paramCount;
+    if nNonParam <= 0 { return order; }
+    if liveAcc.curPos <= 0 {
+        var li := f.paramCount;
+        loop li < f.localCount {
+            mut order.pushBack(li);
+            li += 1;
+        }
+        return order;
+    }
+    maxP := liveAcc.curPos + 1;
+    mut head: List<Int> = [];
+    var bi := 0;
+    loop bi <= maxP { mut head.pushBack(-1); bi += 1; }
+    mut next: List<Int> = [];
+    var ni := 0;
+    loop ni < nNonParam { mut next.pushBack(-1); ni += 1; }
+    var li0 := f.localCount - 1;
+    loop li0 >= f.paramCount {
+        lnm0 := m.locals[f.localStart + li0].name;
+        fp0 := liveAcc.firstPos.getOr(lnm0, maxP);
+        bIdx := if fp0 >= 0 and fp0 <= maxP { fp0 } else { maxP };
+        slot0 := li0 - f.paramCount;
+        mut next.setAt(slot0, head[bIdx]);
+        mut head.setAt(bIdx, slot0);
+        li0 -= 1;
+    }
+    var bi2 := 0;
+    loop bi2 <= maxP {
+        var cur := head[bi2];
+        loop cur >= 0 {
+            mut order.pushBack(f.paramCount + cur);
+            cur = next[cur];
+        }
+        bi2 += 1;
+    }
+    order
+};
+
+/* =========================================================================
+   Step W2.3 — Statement-Scoped Expression Temporary Watermark
+   ========================================================================= */
+
+isDirectMemLvalue := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    rootId := unwrapLvalueRoot(m, exprId);
+    if rootId < 0 or rootId >= m.exprs.length { return false; }
+    k := m.exprs[rootId].kind;
+    k == .LocalGet or k == .GlobalGet or k == .PtrLoad
+};
+
+exprNeedsOwnTemp := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (need: Bool, size: Int, align: Int) {
+    if wasmTypes.isValueMemType(m, e.typeId) {
+        if e.kind == .LocalGet or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .IndexGet {
+            return (need = false, size = 0, align = 1);
+        }
+        sa := typeMemSizeAlign(m, e.typeId);
+        return (need = sa.size > 0, size = sa.size, align = sa.align);
+    }
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+        argId := if e.lhsId >= 0 { e.lhsId } else if e.argCount >= 1 { m.childIds[e.argStart] } else { -1 };
+        if argId >= 0 and argId < m.exprs.length and not isDirectMemLvalue(m, argId) {
+            sa := typeMemSizeAlign(m, m.exprs[argId].typeId);
+            return (need = sa.size > 0, size = sa.size, align = sa.align);
+        }
+    }
+    (need = false, size = 0, align = 1)
+};
+
+planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempPlanAcc, depth: Int): Int {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return curTemp; }
+    e := m.exprs[exprId];
+    own := exprNeedsOwnTemp(m, e);
+    var afterSelf := curTemp;
+    if own.need {
+        selfOff := wasmTypes.alignUp(curTemp, own.align);
+        mut acc.exprTempOffset.set(exprId, selfOff);
+        afterSelf = selfOff + own.size;
+        if afterSelf > acc.maxFrameBytes { acc.maxFrameBytes = afterSelf; }
+    }
+    var childCur := afterSelf;
+    if e.lhsId >= 0 { childCur = planExprTemp(m, e.lhsId, childCur, mut acc, depth + 1); }
+    if e.rhsId >= 0 { childCur = planExprTemp(m, e.rhsId, childCur, mut acc, depth + 1); }
+    if e.extraId >= 0 { childCur = planExprTemp(m, e.extraId, childCur, mut acc, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        childCur = planExprTemp(m, m.childIds[e.argStart + ai], childCur, mut acc, depth + 1);
+        ai += 1;
+    }
+    afterSelf
+};
+
+planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, acc: mut TempPlanAcc, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        base := acc.localsSize;
+        match s.kind {
+            .FieldSet or .PtrStore {
+                var c := base;
+                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+            }
+            .IndexSet {
+                var c := base;
+                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
+                if s.condId >= 0 { c = planExprTemp(m, s.condId, c, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+            }
+            _ {
+                var c := base;
+                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
+                if s.condId >= 0 { c = planExprTemp(m, s.condId, c, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+            }
+        };
+        if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, mut acc, depth + 1); }
+        if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, mut acc, depth + 1); }
+        if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, mut acc, depth + 1); }
+        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, mut acc, depth + 1); }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 {
+        _ := planExprTemp(m, blk.resultExprId, acc.localsSize, mut acc, 0);
+    }
+};
+
+/** Computes the complete shadow-stack `WasmFramePlan` for `f`. */
+pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan {
+    addrTaken := collectAddrTakenLocals(m, f);
+    writtenParams := collectWrittenNonMutParams(m, f);
+    mut liveAcc := FrameLiveAcc {
+        curPos = 0,
+        firstPos = [],
+        lastPos = [],
+        written = [],
+        noPool = []
+    };
+    mut topTouched: List<String> = [];
+    mut topAddedWr: List<String> = [];
+    if f.bodyBlockId >= 0 {
+        scanFrameBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+    }
+    if f.cleanupBlockId >= 0 {
+        scanFrameBlockLive(m, f.cleanupBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+    }
+
+    mut localOff: Map<String, Int> = [];
+    mut paramSpill: Map<String, Int> = [];
+    var cursor := 0;
+    var zeroInitBytes := 0;
+
+    /* 1. Zero-initialized non-param locals first so prologue `memory.fill(fp, 0, zeroInitBytes)` is one op. */
+    order := orderNonParamLocalsByFirstPos(m, f, liveAcc);
+    loop order as li {
+        loc := m.locals[f.localStart + li];
+        isVm := wasmTypes.isValueMemType(m, loc.typeId);
+        needSlot := isVm or addrTaken.has(loc.name);
+        if needSlot and (loc.needsZeroInit or loc.hasInitGuard) {
+            sa := typeMemSizeAlign(m, loc.typeId);
+            if sa.size > 0 {
+                off := wasmTypes.alignUp(cursor, sa.align);
+                mut localOff.set(loc.name, off);
+                cursor = off + sa.size;
+                zeroInitBytes = cursor;
+            }
+        }
+    }
+
+    /* 2. Parameter spill slots (written non-mut ValueMem params or addrTaken scalar/pair params). */
+    var pi := 0;
+    loop pi < f.paramCount {
+        loc := m.locals[f.localStart + pi];
+        isVm := wasmTypes.isValueMemType(m, loc.typeId);
+        isZst := wasmTypes.isZeroSizedType(m, loc.typeId);
+        if isVm and not loc.isMut and writtenParams.has(loc.name) {
+            sa := typeMemSizeAlign(m, loc.typeId);
+            if sa.size > 0 {
+                off := wasmTypes.alignUp(cursor, sa.align);
+                mut localOff.set(loc.name, off);
+                mut paramSpill.set(loc.name, 2);
+                cursor = off + sa.size;
+            }
+        } else if not isVm and not isZst and addrTaken.has(loc.name) {
+            sa := typeMemSizeAlign(m, loc.typeId);
+            if sa.size > 0 {
+                off := wasmTypes.alignUp(cursor, sa.align);
+                mut localOff.set(loc.name, off);
+                mut paramSpill.set(loc.name, 1);
+                cursor = off + sa.size;
+            }
+        }
+        pi += 1;
+    }
+
+    /* 3. Remaining non-param locals with linear-scan lifetime pooling for non-addrTaken ValueMem locals. */
+    mut poolSlots: List<FramePoolSlot> = [];
+    var reuseCount := 0;
+    loop order as li {
+        loc := m.locals[f.localStart + li];
+        if localOff.has(loc.name) { continue; }
+        isVm := wasmTypes.isValueMemType(m, loc.typeId);
+        needSlot := isVm or addrTaken.has(loc.name);
+        if not needSlot { continue; }
+        sa := typeMemSizeAlign(m, loc.typeId);
+        if sa.size <= 0 { continue; }
+        canPool := isVm and not addrTaken.has(loc.name) and not liveAcc.noPool.has(loc.name) and liveAcc.firstPos.has(loc.name);
+        if canPool {
+            fP := liveAcc.firstPos[loc.name];
+            lP := liveAcc.lastPos[loc.name];
+            var bestIdx := -1;
+            var bestSz := 0;
+            var psi := 0;
+            loop psi < poolSlots.length {
+                ps := poolSlots[psi];
+                if ps.endPos < fP and ps.size >= sa.size and ps.align >= sa.align {
+                    if bestIdx < 0 or ps.size < bestSz {
+                        bestIdx = psi;
+                        bestSz = ps.size;
+                    }
+                }
+                psi += 1;
+            }
+            if bestIdx >= 0 {
+                bs := poolSlots[bestIdx];
+                mut localOff.set(loc.name, bs.offset);
+                mut poolSlots.setAt(bestIdx, FramePoolSlot { offset = bs.offset, size = bs.size, align = bs.align, endPos = lP });
+                reuseCount += 1;
+                continue;
+            }
+            off := wasmTypes.alignUp(cursor, sa.align);
+            mut localOff.set(loc.name, off);
+            cursor = off + sa.size;
+            mut poolSlots.pushBack(FramePoolSlot { offset = off, size = sa.size, align = sa.align, endPos = lP });
+        } else {
+            off := wasmTypes.alignUp(cursor, sa.align);
+            mut localOff.set(loc.name, off);
+            cursor = off + sa.size;
+        }
+    }
+
+    localsSize := if cursor > 0 { wasmTypes.alignUp(cursor, 8) } else { 0 };
+    mut tempAcc := TempPlanAcc {
+        localsSize = localsSize,
+        maxFrameBytes = localsSize,
+        exprTempOffset = []
+    };
+    if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, mut tempAcc, 0); }
+    if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, mut tempAcc, 0); }
+
+    maxTemp := if tempAcc.maxFrameBytes > localsSize { tempAcc.maxFrameBytes - localsSize } else { 0 };
+    frameSize := if tempAcc.maxFrameBytes > 0 { wasmTypes.alignUp(tempAcc.maxFrameBytes, 16) } else { 0 };
+    WasmFramePlan {
+        frameSize = frameSize,
+        localsSize = localsSize,
+        zeroInitBytes = zeroInitBytes,
+        hasStackFrame = frameSize > 0,
+        addrTakenLocals = addrTaken,
+        writtenNonMutParams = writtenParams,
+        localFrameOffset = localOff,
+        paramSpillKind = paramSpill,
+        exprTempOffset = tempAcc.exprTempOffset,
+        pooledReuseCount = reuseCount,
+        maxTempBytes = maxTemp
+    }
+};
+
+/* =========================================================================
+   Step W2.4 — Prologue, Overflow-Proof Stack Guard & Epilogue Restore
+   ========================================================================= */
+
+/** Emits shadow-stack prologue with unsigned overflow guard and optional `memory.fill`.
+    Emits 0 instructions when `plan.hasStackFrame == false`. */
+pub emitFramePrologue := fn(code: mut List<Int>, plan: WasmFramePlan, stackBottom: Int, savedSpLocal: Int, fpLocal: Int): Unit {
+    if not plan.hasStackFrame { return; }
+    /* Overflow-proof unsigned guard: trap if (savedSp - stackBottom) <_u frameSize */
+    wasmRt.wGGet(mut code, .StackPtr);
+    wasmRt.wLTee(mut code, savedSpLocal);
+    wasmRt.wI32(mut code, stackBottom);
+    wasmRt.wOp(mut code, .I32Sub);
+    wasmRt.wI32(mut code, plan.frameSize);
+    wasmRt.wOp(mut code, .I32LtU);
+    wasmRt.wIf(mut code, .Void);
+    wasmRt.wOp(mut code, .Unreachable);
+    wasmRt.wOp(mut code, .End);
+
+    /* $__fp = $__saved_sp - frameSize; $__stack_pointer = $__fp */
+    wasmRt.wLGet(mut code, savedSpLocal);
+    wasmRt.wI32(mut code, plan.frameSize);
+    wasmRt.wOp(mut code, .I32Sub);
+    wasmRt.wLTee(mut code, fpLocal);
+    wasmRt.wGSet(mut code, .StackPtr);
+
+    /* Bulk-zero leading zero-initialized local slots if any */
+    if plan.zeroInitBytes > 0 {
+        wasmRt.wLGet(mut code, fpLocal);
+        wasmRt.wI32(mut code, 0);
+        wasmRt.wI32(mut code, plan.zeroInitBytes);
+        wasmRt.wMemFill(mut code);
+    }
+};
+
+/** Emits shadow-stack epilogue restoring `$__stack_pointer = $__saved_sp`.
+    Emits 0 instructions when `plan.hasStackFrame == false`. */
+pub emitFrameEpilogueRestore := fn(code: mut List<Int>, plan: WasmFramePlan, savedSpLocal: Int): Unit {
+    if not plan.hasStackFrame { return; }
+    wasmRt.wLGet(mut code, savedSpLocal);
+    wasmRt.wGSet(mut code, .StackPtr);
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+wasmRt := import "./emit-wasm-rt";
+wasmTypes := import "./emit-wasm-types";
+lmir := import "./lmir";
+
+/* Wasm32 linear-memory shadow-stack frame planner: addrTaken / written-param analysis,
+   liveness-pooled local frame slots, fixed-watermark expression temporaries, and guarded
+   prologue/epilogue emitters (Plan 15 Stage W2). */

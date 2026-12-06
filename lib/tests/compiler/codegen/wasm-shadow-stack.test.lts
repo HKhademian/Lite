@@ -257,12 +257,162 @@ test.checkInt("node run exit: " + runR.stderr, 0, runR.status);
 test.check("node run pass", runR.stdout.contains("SS_W1_PASS"));
 _rm := fs.remove(wsDir);
 
+/* =========================================================================
+   4. Stage W2: WasmFramePlan (liveness pooling, temp watermark, addrTaken, prologue/epilogue)
+   ========================================================================= */
+
+w2VirtPath := "lib/internal/test_wasm_w2_frame.lt";
+w2Src := [
+    "{ Int } := import \"type/int\";",
+    "{ addrOf, ptrLoad } := import \"./mem\";",
+    "pub Pair := record { pub a: Int; pub b: Int; };",
+    "var mut gScalar := 7;",
+    "pub leafScalar := fn(x: Int, y: Int): Int { x + y };",
+    "pub readOnlyParam := fn(p: Pair): Int { p.a + p.b };",
+    "makePair := fn(x: Int): Pair { Pair { a = x, b = x + 1 } };",
+    "combinePairs := fn(p1: Pair, p2: Pair): Pair { Pair { a = p1.a + p2.a, b = p1.b + p2.b } };",
+    "pub nestedTemps := fn(x: Int): Int {",
+    "    res := combinePairs(makePair(x), makePair(x + 10));",
+    "    res.a + res.b",
+    "};",
+    "pub pooledSeq := fn(x: Int): Int {",
+    "    var acc := 0;",
+    "    if x > 0 {",
+    "        p1 := makePair(x);",
+    "        acc += p1.a + p1.b;",
+    "    } else {",
+    "        p2 := makePair(x + 1);",
+    "        acc += p2.a + p2.b;",
+    "    }",
+    "    p3 := makePair(acc);",
+    "    p4 := makePair(p3.a);",
+    "    p4.a + p4.b",
+    "};",
+    "pub loopWatermark := fn(n: Int): Int {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        p := makePair(i);",
+    "        acc += p.a;",
+    "        i += 1;",
+    "    }",
+    "    acc",
+    "};",
+    "pub addrTakenTest := fn(x: Int): Int {",
+    "    var mut loc := x;",
+    "    pLoc := addrOf<Int>(mut loc);",
+    "    pGlb := addrOf<Int>(mut gScalar);",
+    "    ptrLoad<Int>(pLoc) + ptrLoad<Int>(pGlb)",
+    "};",
+    ""
+].join("\n");
+var mut sess2 := check.newCheckSession(root);
+mut sess2.setVirtualFile(path.join(root, w2VirtPath), w2Src);
+lm2 := lower.lowerProject(mut sess2, path.join(root, w2VirtPath), lower.wasm32Profile(), true);
+test.check("lower w2_frame ok: " + lm2.error, lm2.ok);
+
+findFnBySuffix := fn(m: lmir.LmirModule, suf: String): Int {
+    var i := 0;
+    loop i < m.fns.length {
+        if m.fns[i].name == suf or m.fns[i].name.endsWith("$" + suf) or m.fns[i].name.endsWith("." + suf) {
+            return i;
+        }
+        i += 1;
+    }
+    -1
+};
+
+leafIdx := findFnBySuffix(lm2, "leafScalar");
+roIdx := findFnBySuffix(lm2, "readOnlyParam");
+ntIdx := findFnBySuffix(lm2, "nestedTemps");
+poolIdx := findFnBySuffix(lm2, "pooledSeq");
+lwIdx := findFnBySuffix(lm2, "loopWatermark");
+atIdx := findFnBySuffix(lm2, "addrTakenTest");
+test.check("W2 found all target fns", leafIdx >= 0 and roIdx >= 0 and ntIdx >= 0 and poolIdx >= 0 and lwIdx >= 0 and atIdx >= 0);
+
+leafPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[leafIdx]);
+test.check("W2 leaf scalar hasStackFrame == false", not leafPlan.hasStackFrame);
+test.checkInt("W2 leaf scalar frameSize == 0", 0, leafPlan.frameSize);
+mut leafPrologue: List<Int> = [];
+wasmFrame.emitFramePrologue(mut leafPrologue, leafPlan, 16384, 0, 1);
+wasmFrame.emitFrameEpilogueRestore(mut leafPrologue, leafPlan, 0);
+test.checkInt("W2 leaf emits 0 prologue/epilogue bytes", 0, leafPrologue.length);
+
+roPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[roIdx]);
+test.check("W2 read-only ValueMem param hasStackFrame == false", not roPlan.hasStackFrame);
+test.checkInt("W2 read-only ValueMem param frameSize == 0", 0, roPlan.frameSize);
+
+ntPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[ntIdx]);
+test.check("W2 nestedTemps hasStackFrame", ntPlan.hasStackFrame);
+test.check("W2 nestedTemps frameSize 16B aligned", ntPlan.frameSize % 16 == 0 and ntPlan.frameSize >= 48);
+test.check("W2 nestedTemps plans temps for all ValueMem calls", ntPlan.exprTempOffset.size >= 3);
+
+/* Direct unflattened nested rvalue test: outer(child1(), child2()) must assign 3 strictly disjoint temp slots */
+mut synM := lmir.newLmirModule("syn_w2.lt", "wasm", "wasm32", 32, 128);
+fSpan := lmir.pushFields(mut synM, [
+    lmir.LmirField { name = "a", typeId = 2, byteOffset = 0 },
+    lmir.LmirField { name = "b", typeId = 2, byteOffset = 8 }
+]);
+synPairTy := lmir.pushType(mut synM, lmir.LmirType {
+    kind = .Record, name = "SynPair", bitSize = 128, byteSize = 16, byteAlign = 8,
+    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+    hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+    arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+    }, "SynPair");
+c1Expr := lmir.pushExpr(mut synM, lmir.makeExpr(.DirectCall, synPairTy));
+c2Expr := lmir.pushExpr(mut synM, lmir.makeExpr(.DirectCall, synPairTy));
+outerArgs := lmir.pushChildren(mut synM, [c1Expr, c2Expr]);
+mut outerE := lmir.makeExpr(.DirectCall, synPairTy);
+outerE.argStart = outerArgs.start;
+outerE.argCount = outerArgs.count;
+outerExpr := lmir.pushExpr(mut synM, outerE);
+mut evalStmt := lmir.makeStmt(.ExprEval);
+evalStmt.exprId = outerExpr;
+synBlk := lmir.pushBlock(mut synM, [evalStmt], -1);
+synFn := lmir.LmirFn {
+    name = "synNested", fnTypeId = 0, retTypeId = 0, paramStart = 0, paramCount = 0,
+    localStart = 0, localCount = 0, bodyBlockId = synBlk, cleanupBlockId = -1,
+    noPanic = true, noSuspend = true, inlinePolicy = .Default, effect = .Pure,
+    isExport = false, exportName = "", isExtern = false, externMod = "", externName = "",
+    isIntrinsic = false, intrinsicName = ""
+};
+synPlan := wasmFrame.buildWasmFramePlan(synM, synFn);
+test.checkInt("W2 synthetic nested maxTempBytes == 48", 48, synPlan.maxTempBytes);
+test.checkInt("W2 synthetic nested frameSize == 48", 48, synPlan.frameSize);
+offOut := synPlan.exprTempOffset[outerExpr];
+offC1 := synPlan.exprTempOffset[c1Expr];
+offC2 := synPlan.exprTempOffset[c2Expr];
+test.check("W2 synthetic nested temps strictly disjoint", offOut =!= offC1 and offOut =!= offC2 and offC1 =!= offC2);
+
+poolPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[poolIdx]);
+test.check("W2 pooledSeq reuses disjoint ValueMem slots", poolPlan.pooledReuseCount >= 1);
+test.check("W2 pooledSeq frameSize stays compact", poolPlan.frameSize <= 96);
+
+lwPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[lwIdx]);
+test.check("W2 loopWatermark frameSize fixed & compact", lwPlan.hasStackFrame and lwPlan.frameSize <= 64);
+
+atPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[atIdx]);
+test.check("W2 addrTakenTest marks local loc", atPlan.addrTakenLocals.has("loc") and atPlan.localFrameOffset.has("loc"));
+atGlobals := wasmFrame.collectModuleAddrTakenGlobals(lm2);
+test.check("W2 collectModuleAddrTakenGlobals finds gScalar", atGlobals.has("gScalar"));
+var mut em2 := emitWasm.newWasmEmitter();
+mut em2.prepare(lm2);
+test.check("W2 Layout A reserves .bss slot for addrTaken scalar global", em2.globalMemAddrByName.has("gScalar"));
+
+mut guardPrologue: List<Int> = [];
+wasmFrame.emitFramePrologue(mut guardPrologue, ntPlan, 16384, 2, 3);
+mut guardEpilogue: List<Int> = [];
+wasmFrame.emitFrameEpilogueRestore(mut guardEpilogue, ntPlan, 2);
+test.check("W2 guarded prologue non-empty", guardPrologue.length > 10);
+test.check("W2 epilogue restore non-empty", guardEpilogue.length >= 4);
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 check := import "lite/compiler/check";
 emitWasm := import "lite/compiler/emit-wasm";
+wasmFrame := import "lite/compiler/emit-wasm-frame";
 wasmTypes := import "lite/compiler/emit-wasm-types";
 lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
