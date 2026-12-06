@@ -100923,12 +100923,12 @@ static LT_UNUSED void lt_fn_m21_d_emitCopyBytes(const lt_t_74 *lt_v_st, lt_t_268
             }
         }
         ((void)0);
-        if ((((((uint64_t)(lt_v_byteSize) == (uint64_t)(INT64_C(24))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp", 10))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp2", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_i64", 10))) {
+        if ((((((uint64_t)(lt_v_byteSize) == (uint64_t)(INT64_C(24))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_dst", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_src", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_i64", 10))) {
             {
                 lt_v__d_anfp_5837 = (lt_v_st->slots);
-                lt_v_srcLoc = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5837), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp2", 11))).baseLocalId);
+                lt_v_srcLoc = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5837), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_src", 11))).baseLocalId);
                 lt_v__d_anfp_5838 = (lt_v_st->slots);
-                lt_v_dstLoc = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5838), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp", 10))).baseLocalId);
+                lt_v_dstLoc = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5838), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_dst", 11))).baseLocalId);
                 lt_v__d_anfp_5839 = (lt_v_st->slots);
                 lt_v_v0 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5839), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))).baseLocalId);
                 lt_v__d_anfp_5840 = (lt_v_st->slots);
@@ -101019,12 +101019,12 @@ static LT_UNUSED void lt_fn_m21_d_emitCopyBytes(const lt_t_74 *lt_v_st, lt_t_268
             }
         }
         ((void)0);
-        if ((((((uint64_t)(lt_v_byteSize) == (uint64_t)(INT64_C(32))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp", 10))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp2", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128_b", 13))) {
+        if ((((((uint64_t)(lt_v_byteSize) == (uint64_t)(INT64_C(32))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_dst", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_src", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))) && lt_fn_m17_d_Map_d_4_u44_2__has((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128_b", 13))) {
             {
                 lt_v__d_anfp_5841 = (lt_v_st->slots);
-                lt_v_srcLoc_d_s5842 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5841), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp2", 11))).baseLocalId);
+                lt_v_srcLoc_d_s5842 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5841), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_src", 11))).baseLocalId);
                 lt_v__d_anfp_5843 = (lt_v_st->slots);
-                lt_v_dstLoc_d_s5844 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5843), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__ptr_tmp", 10))).baseLocalId);
+                lt_v_dstLoc_d_s5844 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5843), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__copy_dst", 11))).baseLocalId);
                 lt_v__d_anfp_5845 = (lt_v_st->slots);
                 lt_v_v0_d_s5846 = (lt_fn_m9_d_List_d_67__at((&lt_v__d_anfp_5845), lt_fn_m17_d_Map_d_4_u44_2__at((lt_v_st->slotIdxByName), LT_STR_SSO("$__tmp_v128", 11))).baseLocalId);
                 lt_v__d_anfp_5847 = (lt_v_st->slots);
@@ -113472,6 +113472,18 @@ static LT_UNUSED lt_t_268 lt_fn_m21_d_WasmEmitter__encodeFnBody(const lt_t_72 *l
         lt_fn_m9_d_List_d_67__pushBack((&(lt_v_st.slots)), (&((lt_t_67[1]){ ((lt_t_67){.name = LT_STR_SSO("$__tmp_v128_c", 13), .lmirTypeId = INT64_C(0), .baseLocalId = ((int64_t)((uint64_t)((uint64_t)(lt_v_tmpWasmIdx) + (uint64_t)(INT64_C(10))))), .slotCount = INT64_C(1), .valType1 = ((lt_t_162)4), .valType2 = ((lt_t_162)5)}) }[0])));
         ((void)0);
         lt_fn_m9_d_List_d_162__pushBack((&lt_v_declLocs), ((lt_t_162)4));
+        ((void)0);
+        lt_fn_m17_d_Map_d_4_u44_2__set((&(lt_v_st.slotIdxByName)), LT_STR_SSO("$__copy_dst", 11), ((lt_v_st.slots).len));
+        ((void)0);
+        lt_fn_m9_d_List_d_67__pushBack((&(lt_v_st.slots)), (&((lt_t_67[1]){ ((lt_t_67){.name = LT_STR_SSO("$__copy_dst", 11), .lmirTypeId = INT64_C(0), .baseLocalId = ((int64_t)((uint64_t)((uint64_t)(lt_v_tmpWasmIdx) + (uint64_t)(INT64_C(11))))), .slotCount = INT64_C(1), .valType1 = ((lt_t_162)0), .valType2 = ((lt_t_162)5)}) }[0])));
+        ((void)0);
+        lt_fn_m9_d_List_d_162__pushBack((&lt_v_declLocs), ((lt_t_162)0));
+        ((void)0);
+        lt_fn_m17_d_Map_d_4_u44_2__set((&(lt_v_st.slotIdxByName)), LT_STR_SSO("$__copy_src", 11), ((lt_v_st.slots).len));
+        ((void)0);
+        lt_fn_m9_d_List_d_67__pushBack((&(lt_v_st.slots)), (&((lt_t_67[1]){ ((lt_t_67){.name = LT_STR_SSO("$__copy_src", 11), .lmirTypeId = INT64_C(0), .baseLocalId = ((int64_t)((uint64_t)((uint64_t)(lt_v_tmpWasmIdx) + (uint64_t)(INT64_C(12))))), .slotCount = INT64_C(1), .valType1 = ((lt_t_162)0), .valType2 = ((lt_t_162)5)}) }[0])));
+        ((void)0);
+        lt_fn_m9_d_List_d_162__pushBack((&lt_v_declLocs), ((lt_t_162)0));
         ((void)0);
         lt_v_emptyRes = ((lt_t_300){.rc = NULL, .data = NULL, .len = INT64_C(0), .cap = INT64_C(0)});
         if ((!(((int64_t)((lt_v_st.sretLocalId)) < (int64_t)(INT64_C(0)))))) {
