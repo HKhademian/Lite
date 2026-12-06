@@ -13,6 +13,8 @@ CliFormatOverrides := record {
     fileDoc: fmtCore.FileDocPlacement;
     hasModuleHeader: Bool;
     moduleHeader: fmtCore.ModuleHeaderPlacement;
+    hasAttributes: Bool;
+    attributes: fmtCore.AttributePlacement;
     exclude: List<String>;
 };
 
@@ -45,6 +47,11 @@ ParsedModuleHeaderFlag := record {
     value: fmtCore.ModuleHeaderPlacement;
 };
 
+ParsedAttributeFlag := record {
+    ok: Bool;
+    value: fmtCore.AttributePlacement;
+};
+
 parseImportFlag := fn(raw: String): ParsedImportFlag {
     low := raw.trim().toLowerAscii();
     if low == "preserve" { return ParsedImportFlag { ok = true, value = fmtCore.ImportPlacement.Preserve }; }
@@ -69,6 +76,14 @@ parseModuleHeaderFlag := fn(raw: String): ParsedModuleHeaderFlag {
     ParsedModuleHeaderFlag { ok = false, value = fmtCore.ModuleHeaderPlacement.Preserve }
 };
 
+parseAttributeFlag := fn(raw: String): ParsedAttributeFlag {
+    low := raw.trim().toLowerAscii();
+    if low == "preserve" { return ParsedAttributeFlag { ok = true, value = fmtCore.AttributePlacement.Preserve }; }
+    if low == "leading" { return ParsedAttributeFlag { ok = true, value = fmtCore.AttributePlacement.Leading }; }
+    if low == "inline" { return ParsedAttributeFlag { ok = true, value = fmtCore.AttributePlacement.Inline }; }
+    ParsedAttributeFlag { ok = false, value = fmtCore.AttributePlacement.Preserve }
+};
+
 sliceAfterPrefix := fn(arg: String, prefix: String): String {
     arg.slice(prefix.length, arg.length)
 };
@@ -81,6 +96,7 @@ applyOverrides := fn(base: fmtCore.FormatOptions, ov: CliFormatOverrides): fmtCo
     if ov.hasImports { out.imports = ov.imports; }
     if ov.hasFileDoc { out.fileDoc = ov.fileDoc; }
     if ov.hasModuleHeader { out.moduleHeader = ov.moduleHeader; }
+    if ov.hasAttributes { out.attributes = ov.attributes; }
     out
 };
 
@@ -93,6 +109,7 @@ printUsage := fn(): Unit {
             "  --imports preserve|top|bottom        Place top-level imports\n" +
             "  --file-doc preserve|header|footer    Place file-level module doc comment\n" +
             "  --module-header preserve|top|bottom  Place file-level brace-free module<...>;\n" +
+            "  --attributes preserve|leading|inline Place declaration #... attributes\n" +
             "  --sort-imports                       Sort top-level imports canonically (default)\n" +
             "  --no-sort-imports                    Keep top-level import order unchanged\n" +
             "  --line-width N                       Max line width for call/binary wrapping (0 disables)\n" +
@@ -121,12 +138,15 @@ run := fn(rawArgs: List<String>): Unit {
         fileDoc = .Preserve,
         hasModuleHeader = false,
         moduleHeader = .Preserve,
+        hasAttributes = false,
+        attributes = .Preserve,
         exclude = cliExcludes
     };
 
     importsEq := "--imports=";
     fileDocEq := "--file-doc=";
     modHdrEq := "--module-header=";
+    attrsEq := "--attributes=";
     lineWidthEq := "--line-width=";
     indentWidthEq := "--indent-width=";
     excludeEq := "--exclude=";
@@ -193,6 +213,20 @@ run := fn(rawArgs: List<String>): Unit {
             }
             ov.hasModuleHeader = true;
             ov.moduleHeader = parsed.value;
+        } else if arg == "--attributes" or arg.startsWith(attrsEq) {
+            rawVal := if arg == "--attributes" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --attributes"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, attrsEq)
+            };
+            parsed := parseAttributeFlag(rawVal);
+            if not parsed.ok {
+                io.errorLine("lite fmt: invalid --attributes value '" + rawVal + "' (expected preserve, leading, or inline)");
+                io.exit(2);
+            }
+            ov.hasAttributes = true;
+            ov.attributes = parsed.value;
         } else if arg == "--line-width" or arg.startsWith(lineWidthEq) {
             rawVal := if arg == "--line-width" {
                 if args.length == 0 { io.errorLine("lite fmt: missing value for --line-width"); io.exit(2); "" }

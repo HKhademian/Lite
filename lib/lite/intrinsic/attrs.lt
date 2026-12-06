@@ -48,6 +48,7 @@ pub Inline := record #intrinsic(.AttrInline) {
 };
 
 pub impl Inline as Attribute<Function>;
+pub impl Inline as Attribute<Field>;
 
 /** Pre-configured `Inline` comptime constants (`#Inline.Always`, `#Inline.Hint`, `#Inline.Never`). */
 pub Inline.Always := Inline { mode = .Always };

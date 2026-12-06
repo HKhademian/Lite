@@ -935,91 +935,52 @@ pub hasAttrSpanName := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, attr
     (found = false, argInt = 0)
 };
 
-pub hasAttrName := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): (found: Bool, argInt: Int, argStr1: String, argStr2: String) {
-    var ai := 0;
-    loop ai < d.attrCount {
-        attr := m.attrs[d.attrStart + ai];
-        if attr.name == attrName {
-            var aInt := 0;
-            var s1 := "";
-            var s2 := "";
-            if attr.argCount >= 1 {
-                e0 := m.exprs[m.childIds[attr.argStart]];
-                if e0.kind == .IntLit { aInt = parsePositiveInt(e0.text, 0); }
-                if e0.kind == .StringLit or e0.kind == .Name { s1 = e0.text; }
-            }
-            if attr.argCount >= 2 {
-                e1 := m.exprs[m.childIds[attr.argStart + 1]];
-                if e1.kind == .StringLit or e1.kind == .Name { s2 = e1.text; }
-            }
-            return (found = true, argInt = aInt, argStr1 = s1, argStr2 = s2);
-        }
-        ai = ai + 1;
+/** Looks up a resolved built-in compiler attribute by `CompilerIntrinsicKind` on declaration `(modPath, m, d)`. */
+pub getDeclAttr := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode, wantKind: intrinsics.CompilerIntrinsicKind): (found: Bool, argInt: Int, argStr1: String, argStr2: String) {
+    r1 := check.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, wantKind);
+    if r1.found {
+        return (found = true, argInt = r1.attr.intVal, argStr1 = r1.attr.strVal1, argStr2 = r1.attr.strVal2);
     }
-    if d.initExprId >= 0 and d.initExprId < m.exprs.length {
+    if (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Value or d.kind == .Var) and
+        d.initExprId >= 0 and d.initExprId < m.exprs.length {
         ie := m.exprs[d.initExprId];
         if ie.kind == .FnLit {
-            var fai := 0;
-            loop fai < ie.armCount {
-                attr := m.attrs[ie.armStart + fai];
-                if attr.name == attrName {
-                    var aInt := 0;
-                    var s1 := "";
-                    var s2 := "";
-                    if attr.argCount >= 1 {
-                        e0 := m.exprs[m.childIds[attr.argStart]];
-                        if e0.kind == .IntLit { aInt = parsePositiveInt(e0.text, 0); }
-                        if e0.kind == .StringLit or e0.kind == .Name { s1 = e0.text; }
-                    }
-                    if attr.argCount >= 2 {
-                        e1 := m.exprs[m.childIds[attr.argStart + 1]];
-                        if e1.kind == .StringLit or e1.kind == .Name { s2 = e1.text; }
-                    }
-                    return (found = true, argInt = aInt, argStr1 = s1, argStr2 = s2);
-                }
-                fai = fai + 1;
+            r2 := check.attrSpanGetIntrinsicAttr(sess, modPath, ie.armStart, ie.armCount, wantKind);
+            if r2.found {
+                return (found = true, argInt = r2.attr.intVal, argStr1 = r2.attr.strVal1, argStr2 = r2.attr.strVal2);
             }
         }
     }
     (found = false, argInt = 0, argStr1 = "", argStr2 = "")
 };
 
-/** Resolves `#inline` / `#inline(mode: InlineMode = .Hint)` on an attribute span, falling back to `defaultPol`. */
-pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
-    var i := 0;
-    loop i < attrCount {
-        attr := m.attrs[attrStart + i];
-        if attr.name == ast.ATTR_INLINE {
-            if attr.argCount >= 1 {
-                e0 := m.exprs[m.childIds[attr.argStart]];
-                var modeNm := e0.text;
-                if e0.kind == .Name and modeNm =!= "Always" and modeNm =!= "Never" and modeNm =!= "Hint" {
-                    loop m.topDecls as tdId {
-                        td := m.decls[tdId];
-                        if td.name == modeNm and td.initExprId >= 0 and td.initExprId < m.exprs.length {
-                            modeNm = m.exprs[td.initExprId].text;
-                            break;
-                        }
-                    }
-                }
-                if modeNm == "Always" { return .Always; }
-                if modeNm == "Never" { return .Never; }
-            }
-            return .Hint;
-        }
-        i += 1;
+/** Resolves `#inline(...)` / `#Inline.*` on an attribute span from checker-resolved attributes, falling back to `defaultPol`. */
+pub inlinePolicyOfAttrSpan := fn(sess: check.CheckSession, modPath: String, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
+    r := check.attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .AttrInline);
+    if r.found {
+        if r.attr.strVal1 == "Always" { return .Always; }
+        if r.attr.strVal1 == "Never" { return .Never; }
+        return .Hint;
     }
     defaultPol
 };
 
-/** Resolves `#inline` / `#inline(hint|always|never)` on declaration `d` to a typed `InlinePolicy`. */
-pub inlinePolicyOfDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): lmir.InlinePolicy {
-    inlinePolicyOfAttrSpan(m, d.attrStart, d.attrCount, .Default)
+/** Resolves `#inline(...)` / `#Inline.*` on declaration `(modPath, m, d)` to a typed `InlinePolicy`. */
+pub inlinePolicyOfDecl := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode): lmir.InlinePolicy {
+    p1 := inlinePolicyOfAttrSpan(sess, modPath, d.attrStart, d.attrCount, .Default);
+    if p1 =!= .Default { return p1; }
+    if (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Value or d.kind == .Var) and
+        d.initExprId >= 0 and d.initExprId < m.exprs.length and
+        m.exprs[d.initExprId].kind == .FnLit {
+        fe := m.exprs[d.initExprId];
+        return inlinePolicyOfAttrSpan(sess, modPath, fe.armStart, fe.armCount, .Default);
+    }
+    .Default
 };
 
-/** Returns true when declaration `d` (or its `FnLit` initializer) carries `#pure`. */
-pub isPureDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
-    hasAttrName(m, d, ast.ATTR_PURE).found
+/** Returns true when declaration `(modPath, m, d)` carries `#pure`. */
+pub isPureDecl := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode): Bool {
+    getDeclAttr(sess, modPath, m, d, .AttrPure).found
 };
 
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
@@ -2092,8 +2053,8 @@ instantiateOwnedRecordMember := fn(
     mut ctx.genInstBaseByTyKey.set(rId.toText(), gModPath + "#" + fullName);
     mut ctx.genInstSigByTyKey.set(rId.toText(), sigParts);
     mut ctx.genInstIsConstByTyKey.set(rId.toText(), constFlags);
-    packedG := hasAttrName(gm, gd, "packed").found;
-    alnAttrG := hasAttrName(gm, gd, "align");
+    packedG := getDeclAttr(sess, gModPath, gm, gd, .AttrPacked).found;
+    alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .AttrAlign);
     expAlnG := if alnAttrG.found and alnAttrG.argInt > 0 { alnAttrG.argInt } else { 0 };
     mut fldsG: List<lmir.LmirField> = [];
     var byteOffG := 0;
@@ -2157,7 +2118,7 @@ instantiateOwnedEnumMember := fn(
 ): Int {
     qualNameE := mangleSymbolForMod(ctx, gModPath, fullName, false);
     specName := if sigParts =!= "" { qualNameE + "$" + sigParts } else { qualNameE };
-    noNiche := hasAttrName(gm, gd, "no_niche").found;
+    noNiche := getDeclAttr(sess, gModPath, gm, gd, .AttrNoNiche).found;
     var hasEnumPay := false;
     var firstPayTy := 2;
     var pfi := 0;
@@ -2885,9 +2846,9 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut ctx.genInstBaseByTyKey.set(rId.toText(), gModPath + "#" + gd.name);
         mut ctx.genInstSigByTyKey.set(rId.toText(), sigParts);
         mut ctx.genInstIsConstByTyKey.set(rId.toText(), constFlags);
-        packedG := hasAttrName(gm, gd, "packed").found;
-        overlapG := hasAttrName(gm, gd, "overlap").found;
-        alnAttrG := hasAttrName(gm, gd, "align");
+        packedG := getDeclAttr(sess, gModPath, gm, gd, .AttrPacked).found;
+        overlapG := getDeclAttr(sess, gModPath, gm, gd, .AttrOverlap).found;
+        alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .AttrAlign);
         expAlnG := if alnAttrG.found and alnAttrG.argInt > 0 { alnAttrG.argInt } else { 0 };
         mut fldsG: List<lmir.LmirField> = [];
         var byteOffG := 0;
@@ -3535,13 +3496,22 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
         }
         bits := lanes * mod.types[elem].bitSize;
         bytes := (bits + 7) / 8;
-        return lmir.pushType(mut mod, lmir.LmirType {
+        sId := lmir.pushType(mut mod, lmir.LmirType {
             kind = .Simd, name = "Simd<" + mod.types[elem].name + "," + lanes.toText() + ">",
             bitSize = bits, byteSize = bytes, byteAlign = if bytes >= 16 { 16 } else { nextPow2(bytes) },
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
             arrayLen = lanes, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
             }, "Simd#" + elem.toText() + "#" + lanes.toText());
+        if not ctx.genInstBaseByTyKey.has(sId.toText()) {
+            simdModP := ctx.genRecModByKey.getOr("Simd", if modPath.endsWith("type/simd.lt") { modPath } else { "" });
+            if simdModP =!= "" {
+                mut ctx.genInstBaseByTyKey.set(sId.toText(), simdModP + "#Simd");
+                mut ctx.genInstSigByTyKey.set(sId.toText(), elem.toText() + "," + lanes.toText());
+                mut ctx.genInstIsConstByTyKey.set(sId.toText(), "0,1");
+            }
+        }
+        return sId;
     }
     if baseNm == "Array" or baseNm == "RawArray" {
         elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
@@ -6373,4 +6343,5 @@ pub hoistAnfExprList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprs: m
 { Unit } := import "type/unit";
 ast := import "./ast";
 check := import "./check";
+intrinsics := import "./intrinsics";
 lmir := import "./lmir";

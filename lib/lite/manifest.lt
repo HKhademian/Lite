@@ -85,6 +85,13 @@ pub ModuleHeaderPlacement := enum {
     Bottom;
 };
 
+/** Placement policy for declaration attributes (`#attr`). */
+pub AttributePlacement := enum {
+    Preserve;
+    Leading;
+    Inline;
+};
+
 /** Selective per-rule severity for workspace and project linter configuration. */
 pub LintLevel := enum {
     Off;
@@ -100,6 +107,7 @@ pub FormatConfig := record {
     pub imports: ImportPlacement = .Preserve;
     pub fileDoc: FileDocPlacement = .Preserve;
     pub moduleHeader: ModuleHeaderPlacement = .Preserve;
+    pub attributes: AttributePlacement = .Preserve;
     pub exclude: List<String> = [];
 };
 
@@ -111,6 +119,7 @@ pub LintConfig := record {
     pub warnAllModules: Bool = false;
     pub sortedImports: Bool = true;
     pub moduleHeader: ModuleHeaderPlacement = .Preserve;
+    pub attributes: AttributePlacement = .Preserve;
     pub maxFnLines: Int = 60;
     pub maxFnSymbols: Int = 350;
     pub maxFnDepth: Int = 4;
@@ -226,6 +235,7 @@ pub defaultFormatConfig := fn(): FormatConfig {
         imports = .Preserve,
         fileDoc = .Preserve,
         moduleHeader = .Preserve,
+        attributes = .Preserve,
         exclude = emptyExclude
     }
 };
@@ -239,6 +249,7 @@ pub defaultLintConfig := fn(): LintConfig {
         warnAllModules = false,
         sortedImports = true,
         moduleHeader = .Preserve,
+        attributes = .Preserve,
         maxFnLines = 60,
         maxFnSymbols = 350,
         maxFnDepth = 4,
@@ -392,13 +403,14 @@ encodeStdlibToDoc := fn(doc: mut ser.DataDoc, s: StdlibConfig): Int {
 encodeFormatToDoc := fn(doc: mut ser.DataDoc, fmt: FormatConfig): Int {
     mut exclItems: List<Int> = [];
     loop fmt.exclude as ex { mut exclItems.pushBack(ser.docPushString(mut doc, ex)); }
-    ser.docPushObject(mut doc, ["indentWidth", "lineWidth", "sortImports", "imports", "fileDoc", "moduleHeader", "exclude"], [
+    ser.docPushObject(mut doc, ["indentWidth", "lineWidth", "sortImports", "imports", "fileDoc", "moduleHeader", "attributes", "exclude"], [
         ser.docPushInt(mut doc, fmt.indentWidth),
         ser.docPushInt(mut doc, fmt.lineWidth),
         ser.docPushBool(mut doc, fmt.sortImports),
         ser.docPushString(mut doc, fmt.imports.name.toLowerAscii()),
         ser.docPushString(mut doc, fmt.fileDoc.name.toLowerAscii()),
         ser.docPushString(mut doc, fmt.moduleHeader.name.toLowerAscii()),
+        ser.docPushString(mut doc, fmt.attributes.name.toLowerAscii()),
         ser.docPushArray(mut doc, exclItems)
     ])
 };
@@ -412,7 +424,7 @@ encodeLintToDoc := fn(doc: mut ser.DataDoc, l: LintConfig): Int {
     }
     rulesObj := ser.docPushObject(mut doc, rKeys, rVals);
     ser.docPushObject(mut doc, [
-        "enabled", "denyWarnings", "warnUndocumented", "warnAllModules", "sortedImports", "moduleHeader",
+        "enabled", "denyWarnings", "warnUndocumented", "warnAllModules", "sortedImports", "moduleHeader", "attributes",
         "maxFnLines", "maxFnSymbols", "maxFnDepth", "maxFnComplexity", "maxFnParams",
         "maxLineChars", "maxLineSymbols", "maxFileLines", "maxFileDecls", "rules"
         ], [
@@ -422,6 +434,7 @@ encodeLintToDoc := fn(doc: mut ser.DataDoc, l: LintConfig): Int {
             ser.docPushBool(mut doc, l.warnAllModules),
             ser.docPushBool(mut doc, l.sortedImports),
             ser.docPushString(mut doc, l.moduleHeader.name.toLowerAscii()),
+            ser.docPushString(mut doc, l.attributes.name.toLowerAscii()),
             ser.docPushInt(mut doc, l.maxFnLines),
             ser.docPushInt(mut doc, l.maxFnSymbols),
             ser.docPushInt(mut doc, l.maxFnDepth),
@@ -634,6 +647,13 @@ parseModuleHeaderPlacementVal := fn(raw: String): ModuleHeaderPlacement {
     .Preserve
 };
 
+parseAttributePlacementVal := fn(raw: String): AttributePlacement {
+    low := raw.trim().toLowerAscii();
+    if low == "leading" { return .Leading; }
+    if low == "inline" { return .Inline; }
+    .Preserve
+};
+
 parseLintLevelVal := fn(raw: String): LintLevel {
     low := raw.trim().toLowerAscii();
     if low == "off" { return .Off; }
@@ -649,6 +669,7 @@ encodeFormatToEncoder := fn<E: Type<Encoder>>(out: mut E, f: FormatConfig): Unit
     mut out.writeFieldName("imports"); mut out.writeString(f.imports.name.toLowerAscii());
     mut out.writeFieldName("fileDoc"); mut out.writeString(f.fileDoc.name.toLowerAscii());
     mut out.writeFieldName("moduleHeader"); mut out.writeString(f.moduleHeader.name.toLowerAscii());
+    mut out.writeFieldName("attributes"); mut out.writeString(f.attributes.name.toLowerAscii());
     mut out.writeFieldName("exclude");
     mut out.beginArray();
     loop f.exclude as ex { mut out.writeString(ex); }
@@ -676,6 +697,8 @@ pub FormatConfig.decodeJsonAt := fn(source: String, objPos: Int): FormatConfig {
     }
     mhR := json.readFieldString(source, objPos, "moduleHeader");
     if mhR.found and mhR.ok { f.moduleHeader = parseModuleHeaderPlacementVal(mhR.value); }
+    apR := json.readFieldString(source, objPos, "attributes");
+    if apR.found and apR.ok { f.attributes = parseAttributePlacementVal(apR.value); }
     exF := json.findField(source, objPos, "exclude");
     if exF.found {
         mut exs: List<String> = [];
@@ -696,6 +719,7 @@ decodeFormatFromDecoder := fn<D: Type<Decoder>>(inp: mut D): FormatConfig ! Erro
     if inp.hasField("imports") { f.imports = parseImportPlacementVal(mut inp.readFieldString("imports")!); }
     if inp.hasField("fileDoc") { f.fileDoc = parseFileDocPlacementVal(mut inp.readFieldString("fileDoc")!); }
     if inp.hasField("moduleHeader") { f.moduleHeader = parseModuleHeaderPlacementVal(mut inp.readFieldString("moduleHeader")!); }
+    if inp.hasField("attributes") { f.attributes = parseAttributePlacementVal(mut inp.readFieldString("attributes")!); }
     if inp.hasField("exclude") { f.exclude = mut inp.readFieldStringList("exclude")!; }
     f
 };
@@ -708,6 +732,7 @@ encodeLintToEncoder := fn<E: Type<Encoder>>(out: mut E, l: LintConfig): Unit {
     mut out.writeFieldName("warnAllModules"); mut out.writeBool(l.warnAllModules);
     mut out.writeFieldName("sortedImports"); mut out.writeBool(l.sortedImports);
     mut out.writeFieldName("moduleHeader"); mut out.writeString(l.moduleHeader.name.toLowerAscii());
+    mut out.writeFieldName("attributes"); mut out.writeString(l.attributes.name.toLowerAscii());
     mut out.writeFieldName("maxFnLines"); mut out.writeInt(l.maxFnLines);
     mut out.writeFieldName("maxFnSymbols"); mut out.writeInt(l.maxFnSymbols);
     mut out.writeFieldName("maxFnDepth"); mut out.writeInt(l.maxFnDepth);
@@ -729,21 +754,38 @@ encodeLintToEncoder := fn<E: Type<Encoder>>(out: mut E, l: LintConfig): Unit {
 
 pub LintConfig.decodeJsonAt := fn(source: String, objPos: Int): LintConfig {
     var mut l := defaultLintConfig();
-    enR := json.readFieldBool(source, objPos, "enabled"); if enR.found and enR.ok { l.enabled = enR.value; }
-    dwR := json.readFieldBool(source, objPos, "denyWarnings"); if dwR.found and dwR.ok { l.denyWarnings = dwR.value; }
-    wuR := json.readFieldBool(source, objPos, "warnUndocumented"); if wuR.found and wuR.ok { l.warnUndocumented = wuR.value; }
-    waR := json.readFieldBool(source, objPos, "warnAllModules"); if waR.found and waR.ok { l.warnAllModules = waR.value; }
-    siR := json.readFieldBool(source, objPos, "sortedImports"); if siR.found and siR.ok { l.sortedImports = siR.value; }
-    mhR := json.readFieldString(source, objPos, "moduleHeader"); if mhR.found and mhR.ok { l.moduleHeader = parseModuleHeaderPlacementVal(mhR.value); }
-    flR := json.readFieldInt(source, objPos, "maxFnLines"); if flR.found and flR.ok { l.maxFnLines = flR.value; }
-    fsR := json.readFieldInt(source, objPos, "maxFnSymbols"); if fsR.found and fsR.ok { l.maxFnSymbols = fsR.value; }
-    fdR := json.readFieldInt(source, objPos, "maxFnDepth"); if fdR.found and fdR.ok { l.maxFnDepth = fdR.value; }
-    fcR := json.readFieldInt(source, objPos, "maxFnComplexity"); if fcR.found and fcR.ok { l.maxFnComplexity = fcR.value; }
-    fpR := json.readFieldInt(source, objPos, "maxFnParams"); if fpR.found and fpR.ok { l.maxFnParams = fpR.value; }
-    lcR := json.readFieldInt(source, objPos, "maxLineChars"); if lcR.found and lcR.ok { l.maxLineChars = lcR.value; }
-    lsR := json.readFieldInt(source, objPos, "maxLineSymbols"); if lsR.found and lsR.ok { l.maxLineSymbols = lsR.value; }
-    mlR := json.readFieldInt(source, objPos, "maxFileLines"); if mlR.found and mlR.ok { l.maxFileLines = mlR.value; }
-    mdR := json.readFieldInt(source, objPos, "maxFileDecls"); if mdR.found and mdR.ok { l.maxFileDecls = mdR.value; }
+    enR := json.readFieldBool(source, objPos, "enabled"); if enR.found and
+        enR.ok { l.enabled = enR.value; }
+    dwR := json.readFieldBool(source, objPos, "denyWarnings"); if dwR.found and
+        dwR.ok { l.denyWarnings = dwR.value; }
+    wuR := json.readFieldBool(source, objPos, "warnUndocumented"); if wuR.found and
+        wuR.ok { l.warnUndocumented = wuR.value; }
+    waR := json.readFieldBool(source, objPos, "warnAllModules"); if waR.found and
+        waR.ok { l.warnAllModules = waR.value; }
+    siR := json.readFieldBool(source, objPos, "sortedImports"); if siR.found and
+        siR.ok { l.sortedImports = siR.value; }
+    mhR := json.readFieldString(source, objPos, "moduleHeader"); if mhR.found and
+        mhR.ok { l.moduleHeader = parseModuleHeaderPlacementVal(mhR.value); }
+    apR := json.readFieldString(source, objPos, "attributes"); if apR.found and
+        apR.ok { l.attributes = parseAttributePlacementVal(apR.value); }
+    flR := json.readFieldInt(source, objPos, "maxFnLines"); if flR.found and
+        flR.ok { l.maxFnLines = flR.value; }
+    fsR := json.readFieldInt(source, objPos, "maxFnSymbols"); if fsR.found and
+        fsR.ok { l.maxFnSymbols = fsR.value; }
+    fdR := json.readFieldInt(source, objPos, "maxFnDepth"); if fdR.found and
+        fdR.ok { l.maxFnDepth = fdR.value; }
+    fcR := json.readFieldInt(source, objPos, "maxFnComplexity"); if fcR.found and
+        fcR.ok { l.maxFnComplexity = fcR.value; }
+    fpR := json.readFieldInt(source, objPos, "maxFnParams"); if fpR.found and
+        fpR.ok { l.maxFnParams = fpR.value; }
+    lcR := json.readFieldInt(source, objPos, "maxLineChars"); if lcR.found and
+        lcR.ok { l.maxLineChars = lcR.value; }
+    lsR := json.readFieldInt(source, objPos, "maxLineSymbols"); if lsR.found and
+        lsR.ok { l.maxLineSymbols = lsR.value; }
+    mlR := json.readFieldInt(source, objPos, "maxFileLines"); if mlR.found and
+        mlR.ok { l.maxFileLines = mlR.value; }
+    mdR := json.readFieldInt(source, objPos, "maxFileDecls"); if mdR.found and
+        mdR.ok { l.maxFileDecls = mdR.value; }
     rF := json.findField(source, objPos, "rules");
     if rF.found {
         mut rMap: Map<String, LintLevel> = [];
@@ -764,6 +806,7 @@ decodeLintFromDecoder := fn<D: Type<Decoder>>(inp: mut D): LintConfig ! Error {
     if inp.hasField("warnAllModules") { l.warnAllModules = mut inp.readFieldBool("warnAllModules")!; }
     if inp.hasField("sortedImports") { l.sortedImports = mut inp.readFieldBool("sortedImports")!; }
     if inp.hasField("moduleHeader") { l.moduleHeader = parseModuleHeaderPlacementVal(mut inp.readFieldString("moduleHeader")!); }
+    if inp.hasField("attributes") { l.attributes = parseAttributePlacementVal(mut inp.readFieldString("attributes")!); }
     if inp.hasField("maxFnLines") { l.maxFnLines = mut inp.readFieldInt("maxFnLines")!; }
     if inp.hasField("maxFnSymbols") { l.maxFnSymbols = mut inp.readFieldInt("maxFnSymbols")!; }
     if inp.hasField("maxFnDepth") { l.maxFnDepth = mut inp.readFieldInt("maxFnDepth")!; }

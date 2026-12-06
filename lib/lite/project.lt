@@ -94,6 +94,13 @@ parseModuleHeaderPlacement := fn(raw: String): ModuleHeaderPlacement {
     .Preserve
 };
 
+parseAttributePlacement := fn(raw: String): AttributePlacement {
+    low := raw.trim().toLowerAscii();
+    if low == "leading" { return .Leading; }
+    if low == "inline" { return .Inline; }
+    .Preserve
+};
+
 parseLintLevel := fn(raw: String): LintLevel {
     low := raw.trim().toLowerAscii();
     if low == "off" { return .Off; }
@@ -114,6 +121,8 @@ decodeFormatFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): Form
     if fdRaw =!= "" { fmt.fileDoc = parseFileDocPlacement(fdRaw); }
     mhRaw := ser.docFieldStringOr(doc, feId, "moduleHeader", "");
     if mhRaw =!= "" { fmt.moduleHeader = parseModuleHeaderPlacement(mhRaw); }
+    apRaw := ser.docFieldStringOr(doc, feId, "attributes", "");
+    if apRaw =!= "" { fmt.attributes = parseAttributePlacement(apRaw); }
     if ser.docField(doc, feId, "exclude") >= 0 {
         fmt.exclude = ser.docFieldStringList(doc, feId, "exclude");
     }
@@ -141,6 +150,9 @@ inheritFormatConfig := fn(wsFmt: FormatConfig, projFmt: FormatConfig): FormatCon
     if out.moduleHeader == def.moduleHeader and wsFmt.moduleHeader =!= def.moduleHeader {
         out.moduleHeader = wsFmt.moduleHeader;
     }
+    if out.attributes == def.attributes and wsFmt.attributes =!= def.attributes {
+        out.attributes = wsFmt.attributes;
+    }
     if out.exclude.length == 0 and wsFmt.exclude.length > 0 {
         out.exclude = wsFmt.exclude;
     }
@@ -158,6 +170,8 @@ decodeLintFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): LintCo
     l.sortedImports = ser.docFieldBoolOr(doc, leId, "sortedImports", l.sortedImports);
     mhRaw := ser.docFieldStringOr(doc, leId, "moduleHeader", "");
     if mhRaw =!= "" { l.moduleHeader = parseModuleHeaderPlacement(mhRaw); }
+    apRaw := ser.docFieldStringOr(doc, leId, "attributes", "");
+    if apRaw =!= "" { l.attributes = parseAttributePlacement(apRaw); }
     l.maxFnLines = ser.docFieldIntOr(doc, leId, "maxFnLines", l.maxFnLines);
     l.maxFnSymbols = ser.docFieldIntOr(doc, leId, "maxFnSymbols", l.maxFnSymbols);
     l.maxFnDepth = ser.docFieldIntOr(doc, leId, "maxFnDepth", l.maxFnDepth);
@@ -188,21 +202,38 @@ decodeLintFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): LintCo
 inheritLintConfig := fn(wsLint: LintConfig, projLint: LintConfig): LintConfig {
     def := defaultLintConfig();
     var mut out := projLint;
-    if out.enabled == def.enabled and wsLint.enabled =!= def.enabled { out.enabled = wsLint.enabled; }
-    if out.denyWarnings == def.denyWarnings and wsLint.denyWarnings =!= def.denyWarnings { out.denyWarnings = wsLint.denyWarnings; }
-    if out.warnUndocumented == def.warnUndocumented and wsLint.warnUndocumented =!= def.warnUndocumented { out.warnUndocumented = wsLint.warnUndocumented; }
-    if out.warnAllModules == def.warnAllModules and wsLint.warnAllModules =!= def.warnAllModules { out.warnAllModules = wsLint.warnAllModules; }
-    if out.sortedImports == def.sortedImports and wsLint.sortedImports =!= def.sortedImports { out.sortedImports = wsLint.sortedImports; }
-    if out.moduleHeader == def.moduleHeader and wsLint.moduleHeader =!= def.moduleHeader { out.moduleHeader = wsLint.moduleHeader; }
-    if out.maxFnLines == def.maxFnLines and wsLint.maxFnLines =!= def.maxFnLines { out.maxFnLines = wsLint.maxFnLines; }
-    if out.maxFnSymbols == def.maxFnSymbols and wsLint.maxFnSymbols =!= def.maxFnSymbols { out.maxFnSymbols = wsLint.maxFnSymbols; }
-    if out.maxFnDepth == def.maxFnDepth and wsLint.maxFnDepth =!= def.maxFnDepth { out.maxFnDepth = wsLint.maxFnDepth; }
-    if out.maxFnComplexity == def.maxFnComplexity and wsLint.maxFnComplexity =!= def.maxFnComplexity { out.maxFnComplexity = wsLint.maxFnComplexity; }
-    if out.maxFnParams == def.maxFnParams and wsLint.maxFnParams =!= def.maxFnParams { out.maxFnParams = wsLint.maxFnParams; }
-    if out.maxLineChars == def.maxLineChars and wsLint.maxLineChars =!= def.maxLineChars { out.maxLineChars = wsLint.maxLineChars; }
-    if out.maxLineSymbols == def.maxLineSymbols and wsLint.maxLineSymbols =!= def.maxLineSymbols { out.maxLineSymbols = wsLint.maxLineSymbols; }
-    if out.maxFileLines == def.maxFileLines and wsLint.maxFileLines =!= def.maxFileLines { out.maxFileLines = wsLint.maxFileLines; }
-    if out.maxFileDecls == def.maxFileDecls and wsLint.maxFileDecls =!= def.maxFileDecls { out.maxFileDecls = wsLint.maxFileDecls; }
+    if out.enabled == def.enabled and
+        wsLint.enabled =!= def.enabled { out.enabled = wsLint.enabled; }
+    if out.denyWarnings == def.denyWarnings and
+        wsLint.denyWarnings =!= def.denyWarnings { out.denyWarnings = wsLint.denyWarnings; }
+    if out.warnUndocumented == def.warnUndocumented and
+        wsLint.warnUndocumented =!= def.warnUndocumented { out.warnUndocumented = wsLint.warnUndocumented; }
+    if out.warnAllModules == def.warnAllModules and
+        wsLint.warnAllModules =!= def.warnAllModules { out.warnAllModules = wsLint.warnAllModules; }
+    if out.sortedImports == def.sortedImports and
+        wsLint.sortedImports =!= def.sortedImports { out.sortedImports = wsLint.sortedImports; }
+    if out.moduleHeader == def.moduleHeader and
+        wsLint.moduleHeader =!= def.moduleHeader { out.moduleHeader = wsLint.moduleHeader; }
+    if out.attributes == def.attributes and
+        wsLint.attributes =!= def.attributes { out.attributes = wsLint.attributes; }
+    if out.maxFnLines == def.maxFnLines and
+        wsLint.maxFnLines =!= def.maxFnLines { out.maxFnLines = wsLint.maxFnLines; }
+    if out.maxFnSymbols == def.maxFnSymbols and
+        wsLint.maxFnSymbols =!= def.maxFnSymbols { out.maxFnSymbols = wsLint.maxFnSymbols; }
+    if out.maxFnDepth == def.maxFnDepth and
+        wsLint.maxFnDepth =!= def.maxFnDepth { out.maxFnDepth = wsLint.maxFnDepth; }
+    if out.maxFnComplexity == def.maxFnComplexity and
+        wsLint.maxFnComplexity =!= def.maxFnComplexity { out.maxFnComplexity = wsLint.maxFnComplexity; }
+    if out.maxFnParams == def.maxFnParams and
+        wsLint.maxFnParams =!= def.maxFnParams { out.maxFnParams = wsLint.maxFnParams; }
+    if out.maxLineChars == def.maxLineChars and
+        wsLint.maxLineChars =!= def.maxLineChars { out.maxLineChars = wsLint.maxLineChars; }
+    if out.maxLineSymbols == def.maxLineSymbols and
+        wsLint.maxLineSymbols =!= def.maxLineSymbols { out.maxLineSymbols = wsLint.maxLineSymbols; }
+    if out.maxFileLines == def.maxFileLines and
+        wsLint.maxFileLines =!= def.maxFileLines { out.maxFileLines = wsLint.maxFileLines; }
+    if out.maxFileDecls == def.maxFileDecls and
+        wsLint.maxFileDecls =!= def.maxFileDecls { out.maxFileDecls = wsLint.maxFileDecls; }
     if wsLint.rules.size > 0 or projLint.rules.size > 0 {
         mut mergedRules: Map<String, LintLevel> = [];
         loop wsLint.rules.keys() as rk { mut mergedRules.set(rk, wsLint.rules[rk]); }
@@ -929,12 +960,20 @@ formatModuleHeaderPlacementLt := fn(p: ModuleHeaderPlacement): String {
     }
 };
 
+formatAttributePlacementLt := fn(p: AttributePlacement): String {
+    match p {
+        .Preserve { ".Preserve" }
+        .Leading { ".Leading" }
+        .Inline { ".Inline" }
+    }
+};
+
 isDefaultFormatConfig := fn(f: FormatConfig): Bool {
     def := defaultFormatConfig();
     f.indentWidth == def.indentWidth and f.lineWidth == def.lineWidth and
         f.sortImports == def.sortImports and f.imports == def.imports and
         f.fileDoc == def.fileDoc and f.moduleHeader == def.moduleHeader and
-        f.exclude.length == 0
+        f.attributes == def.attributes and f.exclude.length == 0
 };
 
 formatFormatLt := fn(f: FormatConfig): String {
@@ -946,6 +985,7 @@ formatFormatLt := fn(f: FormatConfig): String {
         ", imports = " + formatImportPlacementLt(f.imports) +
         ", fileDoc = " + formatFileDocPlacementLt(f.fileDoc) +
         ", moduleHeader = " + formatModuleHeaderPlacementLt(f.moduleHeader) +
+        ", attributes = " + formatAttributePlacementLt(f.attributes) +
         ", exclude = [" + exLits.join(", ") + "] }"
 };
 
@@ -954,6 +994,7 @@ isDefaultLintConfig := fn(l: LintConfig): Bool {
     l.enabled == def.enabled and l.denyWarnings == def.denyWarnings and
         l.warnUndocumented == def.warnUndocumented and l.warnAllModules == def.warnAllModules and
         l.sortedImports == def.sortedImports and l.moduleHeader == def.moduleHeader and
+        l.attributes == def.attributes and
         l.maxFnLines == def.maxFnLines and l.maxFnSymbols == def.maxFnSymbols and
         l.maxFnDepth == def.maxFnDepth and l.maxFnComplexity == def.maxFnComplexity and
         l.maxFnParams == def.maxFnParams and l.maxLineChars == def.maxLineChars and
@@ -974,6 +1015,7 @@ formatLintLt := fn(l: LintConfig): String {
         ", warnAllModules = " + boolStr(l.warnAllModules) +
         ", sortedImports = " + boolStr(l.sortedImports) +
         ", moduleHeader = " + formatModuleHeaderPlacementLt(l.moduleHeader) +
+        ", attributes = " + formatAttributePlacementLt(l.attributes) +
         ", maxFnLines = " + l.maxFnLines.toText() +
         ", maxFnSymbols = " + l.maxFnSymbols.toText() +
         ", maxFnDepth = " + l.maxFnDepth.toText() +
@@ -1190,6 +1232,7 @@ pub {
     ImportPlacement,
     FileDocPlacement,
     ModuleHeaderPlacement,
+    AttributePlacement,
     LintLevel,
     FormatConfig,
     LintConfig,

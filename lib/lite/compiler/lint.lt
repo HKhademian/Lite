@@ -35,6 +35,7 @@ pub LintLimits := record {
     pub warnAllModules: Bool = false;
     pub sortedImports: Bool = true;
     pub moduleHeader: format.ModuleHeaderPlacement = .Preserve;
+    pub attributes: format.AttributePlacement = .Preserve;
     pub maxFnLines: Int = 60;
     pub maxFnSymbols: Int = 350;
     pub maxFnDepth: Int = 4;
@@ -57,6 +58,7 @@ pub defaultLintLimits := fn(): LintLimits {
         warnAllModules = false,
         sortedImports = true,
         moduleHeader = .Preserve,
+        attributes = .Preserve,
         maxFnLines = 60,
         maxFnSymbols = 350,
         maxFnDepth = 4,
@@ -521,6 +523,32 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     }
 };
 
+/** Checks declaration attribute placement against `limits.attributes` (`.Leading` or `.Inline`). */
+lintAttributePlacement := fn(m: ast.ModuleAst, placement: format.AttributePlacement, out: mut List<Diagnostic>): Unit {
+    if placement == .Preserve { return; }
+    loop m.topDecls as dId {
+        d := m.decls[dId];
+        var ai := 0;
+        loop ai < d.attrCount {
+            a := m.attrs[d.attrStart + ai];
+            if a.tokenId >= 0 and a.tokenId < m.tokens.length {
+                tok := m.tokens[a.tokenId];
+                lbl := if d.name =!= "" { d.name } else { "declaration" };
+                if placement == .Leading and not a.isLeading {
+                    pushWarn(mut out, m.path, tok.line, tok.column, tok.line, tok.column + 1, "attribute-placement",
+                        "attribute on '" + lbl +
+                            "' should be placed on a leading line (lint.attributes = .Leading)");
+                } else if placement == .Inline and a.isLeading {
+                    pushWarn(mut out, m.path, tok.line, tok.column, tok.line, tok.column + 1, "attribute-placement",
+                        "attribute on '" + lbl +
+                            "' should be placed inline on the declaration (lint.attributes = .Inline)");
+                }
+            }
+            ai += 1;
+        }
+    }
+};
+
 /** Checks F2 `module<...>;` placement against `limits.moduleHeader` (`.Top` or `.Bottom`). */
 lintModuleHeaderPlacement := fn(m: ast.ModuleAst, placement: format.ModuleHeaderPlacement, out: mut List<Diagnostic>): Unit {
     if placement == .Preserve or m.fileModuleDeclId < 0 or not m.fileModuleIsHeader { return; }
@@ -580,6 +608,9 @@ pub lintModule := fn(mod: ast.ModuleAst, limits: LintLimits): List<Diagnostic> {
     }
     if limits.moduleHeader =!= .Preserve {
         lintModuleHeaderPlacement(mod, limits.moduleHeader, mut out);
+    }
+    if limits.attributes =!= .Preserve {
+        lintAttributePlacement(mod, limits.attributes, mut out);
     }
     applyRuleSeverities(out, limits.rules)
 };

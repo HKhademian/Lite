@@ -279,16 +279,18 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
             sig = normalizeSignature(source.slice(headStartOff, stopOff)) + (if stoppedAt == ";" { ";" } else { "" });
         }
 
-        hasIntr := declHasAttr(m, d, ast.ATTR_INTRINSIC);
-        hasSealed := declHasAttr(m, d, ast.ATTR_SEALED);
-        hasExt := declHasAttr(m, d, ast.ATTR_EXTERN);
+        hasIntr := declHasAttr(m, d, "intrinsic");
+        hasSealed := declHasAttr(m, d, "sealed");
+        hasExt := declHasAttr(m, d, "extern");
         var inlinePol := "";
         var ia := 0;
         loop ia < d.attrCount {
             a := m.attrs[d.attrStart + ia];
-            if a.name == ast.ATTR_INLINE {
-                inlinePol = if a.argCount >= 1 and m.exprs[m.childIds[a.argStart]].text == "always" { "always" }
-                else if a.argCount >= 1 and m.exprs[m.childIds[a.argStart]].text == "never" { "never" }
+            if a.name == "inline" {
+                inlinePol = if a.argCount >= 1 and
+                    m.exprs[m.childIds[a.argStart]].text == "Always" { "always" }
+                else if a.argCount >= 1 and
+                    m.exprs[m.childIds[a.argStart]].text == "Never" { "never" }
                 else { "hint" };
                 break;
             }

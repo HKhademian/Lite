@@ -531,18 +531,12 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
         accL := if pfL.hasGet and pfL.hasSet { " { get; set }" } else if pfL.hasGet { " { get }" } else if pfL.hasSet { " { set }" } else { "" };
         extraMeta = accL;
     }
-    var iaL := 0;
-    loop iaL < d.attrCount {
-        aL := m.attrs[d.attrStart + iaL];
-        if aL.name == ast.ATTR_INLINE {
-            polTxt := if aL.argCount >= 1 { m.exprs[m.childIds[aL.argStart]].text } else { "" };
-            polL := if polTxt == "Always" { ".Always" }
-            else if polTxt == "Never" { ".Never" }
-            else { ".Hint" };
-            extraMeta = extraMeta + " #inline(" + polL + ")";
-            break;
-        }
-        iaL += 1;
+    inlL := checker.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, .AttrInline);
+    if inlL.found {
+        polL := if inlL.attr.strVal1 == "Always" { ".Always" }
+        else if inlL.attr.strVal1 == "Never" { ".Never" }
+        else { ".Hint" };
+        extraMeta = extraMeta + " #inline(" + polL + ")";
     }
     if tyStr.contains("Resumable<") or tyStr.contains("Generator<") or tyStr.contains("Task<") or tyStr.contains("Coro<") or tyStr.contains("Gen<") {
         var hasSusp := false;
@@ -1189,34 +1183,18 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     emptyLoc()
 };
 
-/** True when `m`/`d` carries attribute `#attrName` (either on `d` or on one of its interface fields). */
-declOrFieldHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): Bool {
-    var ai := 0;
-    loop ai < d.attrCount {
-        if m.attrs[d.attrStart + ai].name == attrName { return true; }
-        ai += 1;
-    }
-    var fi := 0;
-    loop fi < d.fieldCount {
-        fld := m.fields[d.fieldStart + fi];
-        var fai := 0;
-        loop fai < fld.attrCount {
-            if m.attrs[fld.attrStart + fai].name == attrName { return true; }
-            fai += 1;
-        }
-        fi += 1;
-    }
-    false
-};
-
 /** Appends a clear compiler-enforcement note to hover docs on `#sealed #intrinsic` declarations. */
-enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
-    hasIntr := declOrFieldHasAttr(tm, d, ast.ATTR_INTRINSIC);
-    hasSeal := declOrFieldHasAttr(tm, d, ast.ATTR_SEALED);
+enrichProtectedHoverDoc := fn(sess: mut checker.CheckSession, targetMod: String, targetDeclId: Int, tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
+    hasIntr := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .AttrIntrinsic) or
+        intrinsics.findIntrinsicAttrInDecl(tm, d).found;
+    hasSeal := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .AttrSealed);
     if not (hasIntr and hasSeal) {
         return baseDoc;
     }
-    note := if d.name == "Init" or d.name == "Move" or d.name == "Copy" or d.name == "Drop" {
+    ik := checker.resolveDeclIntrinsicKind(mut sess, targetMod, targetDeclId);
+    isLifecycle := ik == .LifecycleInit or ik == .LifecycleMove or ik == .LifecycleCopy or
+        ik == .LifecycleDrop;
+    note := if isLifecycle {
         "Compiler-managed lifecycle contract (`#sealed` / `#intrinsic`)."
     } else {
         "Compiler-managed sealed contract (`#sealed` / `#intrinsic`)."
@@ -1224,14 +1202,33 @@ enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: Strin
     if baseDoc == "" { note } else { baseDoc + "\n\n" + note }
 };
 
-/** True when `symName` is an internal raw container/primitive backing symbol hidden from user completions. */
-/** True when `symName` is an internal compiler-intrinsic symbol that should not leak into ordinary user completions. */
-isHiddenInternalCompletionSym := fn(sess: checker.CheckSession, callerModPath: String, symName: String): Bool {
-    if callerModPath =!= "" and access.checkDeclCapability(sess.accessPolicies, callerModPath, access.CAP_INTRINSIC_IMPORT).ok {
+/** True when `(targetMod, targetDeclId)` is an internal compiler-intrinsic backing type hidden from ordinary user completions. */
+isHiddenInternalCompletionSym := fn(sess: mut checker.CheckSession, callerModPath: String, targetMod: String, targetDeclId: Int): Bool {
+    if callerModPath =!= "" and
+        access.checkDeclCapability(
+        sess.accessPolicies,
+        callerModPath,
+        access.CAP_INTRINSIC_IMPORT
+    ).ok {
         return false;
     }
-    symName == "RawString" or symName == "RawArray" or symName == "RawSoA"
-    or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
+    if targetDeclId < 0 or not sess.moduleIdxByPath.has(targetMod) { return false; }
+    ik := checker.resolveDeclIntrinsicKind(mut sess, targetMod, targetDeclId);
+    if ik == .TypeRawString or ik == .TypeRawArray or ik == .TypeRawSoA or ik == .TypeRawPtr or
+        ik == .TypeIntegerBits or ik == .TypeFloatBits or ik == .TypeRawBoolLiteral or
+        ik == .TypeRawIntLiteral or ik == .TypeRawFloatLiteral or ik == .TypeRawStringBytes {
+        return true;
+    }
+    if access.checkDeclCapability(sess.accessPolicies, targetMod, access.CAP_INTRINSIC_DECL).ok {
+        tm := checker.getModule(sess, targetMod);
+        if targetDeclId < tm.decls.length {
+            td := tm.decls[targetDeclId];
+            if td.kind == ast.DeclKind.Alias or td.kind == ast.DeclKind.Distinct {
+                return true;
+            }
+        }
+    }
+    false
 };
 
 /** Returns hover type signature and doc comment for symbol at `(line, column)`. */
@@ -1301,7 +1298,14 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
                 tm := checker.getModule(sess, sym.targetMod);
                 if sym.targetDeclId < tm.decls.length {
                     tdDecl := tm.decls[sym.targetDeclId];
-                    docText = enrichProtectedHoverDoc(tm, tdDecl, extractDocForToken(tm, tdDecl.tokenId));
+                    docText = enrichProtectedHoverDoc(
+                        mut sess,
+                        sym.targetMod,
+                        sym.targetDeclId,
+                        tm,
+                        tdDecl,
+                        extractDocForToken(tm, tdDecl.tokenId)
+                    );
                 }
             }
         } else if loc.kind == "module" and loc.file =!= "" {
@@ -1447,7 +1451,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPa
                 collectModuleExportCompletions(mut sess, callerModPath, spTgtL.targetMod, prefix, mut out, mut seen, mut visitedMods);
             }
         } else if exp.name =!= "" and exp.ownerType == "" {
-            if isHiddenInternalCompletionSym(sess, callerModPath, exp.name) { continue; }
+            if isHiddenInternalCompletionSym(mut sess, callerModPath, modPath, exp.declId) { continue; }
             if (prefix == "" or exp.name.startsWith(prefix)) and not seen.has(exp.name) {
                 mut seen.add(exp.name);
                 typeId := checker.ensureDeclResolved(mut sess, modPath, exp.declId, true);
@@ -2626,5 +2630,6 @@ ast := import "./ast";
 cache := import "./cache";
 checker := import "./check";
 format := import "./format";
+intrinsics := import "./intrinsics";
 lexer := import "./lexer";
 parser := import "./parser";

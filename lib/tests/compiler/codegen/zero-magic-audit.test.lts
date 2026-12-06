@@ -111,8 +111,25 @@ test.check("lower-call.lt has zero hardcoded type/option.lt lookup", not callRd.
 test.check("lower-call.lt has zero hardcoded type/error.lt lookup", not callRd.text.contains("\"type/error.lt\""));
 test.check("lower-coro.lt has zero hardcoded type/step.lt lookup", not coroRd.text.contains("\"type/step.lt\""));
 astRd := fs.readText(path.join(libRoot, "lite/compiler/ast.lt"));
-test.check("ast.lt retired ATTR_PROTECTED", astRd.ok and not astRd.text.contains("ATTR_PROTECTED"));
-test.check("ast.lt defines ATTR_SEALED", astRd.text.contains("ATTR_SEALED"));
+test.check(
+    "ast.lt retired all hardcoded ATTR_* string constants (Topic 006 / Tier 4)",
+    astRd.ok and not astRd.text.contains("ATTR_")
+);
+attrsIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/attrs.lt"));
+test.check(
+    "lite/intrinsic/attrs.lt declares Attribute & RepeatableAttribute",
+    attrsIntRd.ok and attrsIntRd.text.contains("pub Attribute :=") and
+        attrsIntRd.text.contains("pub RepeatableAttribute :=")
+);
+lspRd := fs.readText(path.join(libRoot, "lite/compiler/lsp.lt"));
+test.check(
+    "lsp.lt retired hardcoded lifecycle name string list",
+    lspRd.ok and not lspRd.text.contains("d.name == \"Init\"")
+);
+test.check(
+    "lsp.lt retired hardcoded Raw* completion string list",
+    not lspRd.text.contains("symName == \"RawString\"")
+);
 
 fs := import "core/file";
 path := import "core/path";

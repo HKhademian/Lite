@@ -30,7 +30,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
         "{ Int } := import \"type/int\";\n" +
         "\n" +
         "addAlways := fn(a: Int, b: Int): Int #inline(.Always) { a + b };\n" +
-        "mulHint := fn(a: Int, b: Int): Int #inline { a * b };\n" +
+        "mulHint := fn(a: Int, b: Int): Int #inline() { a * b };\n" +
         "subExplicitHint := fn(a: Int, b: Int): Int #inline(.Hint) { a - b };\n" +
         "coldAdd := fn(a: Int, b: Int): Int #inline(.Never) { a + b };\n" +
         "compute := fn(x: Int): Int {\n" +
@@ -118,12 +118,18 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     badArg := check.checkSingleSource(root, "user/bad_inline_arg.lts",
         "{ Int } := import \"type/int\";\n" +
             "f := fn(x: Int): Int #inline(bogus) { x + 1 };\n");
-    test.check("reject invalid #inline(bogus)", not badArg.ok and badArg.error.contains("#inline expects"));
+    test.check(
+        "reject invalid #inline(bogus)",
+        not badArg.ok and badArg.error.contains("unknown value bogus")
+    );
 
     dupInline := check.checkSingleSource(root, "user/dup_inline.lts",
         "{ Int } := import \"type/int\";\n" +
-            "f := fn(x: Int): Int #inline #inline(.Never) { x + 1 };\n");
-    test.check("reject duplicate #inline", not dupInline.ok and dupInline.error.contains("duplicate #inline"));
+            "f := fn(x: Int): Int #inline() #inline(.Never) { x + 1 };\n");
+    test.check(
+        "reject duplicate #inline",
+        not dupInline.ok and dupInline.error.contains("duplicate attribute 'Inline'")
+    );
 
     badExtern := check.checkSingleSource(root, "user/bad_inline_extern.lts",
         "{ Int } := import \"type/int\";\n" +

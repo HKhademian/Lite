@@ -524,7 +524,30 @@ pub extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
 };
 
 emptyAttrNode := fn(): ast.AttrNode {
-    ast.AttrNode { name = "", argStart = 0, argCount = 0, tokenId = 0 }
+    ast.AttrNode { name = "", exprId = -1, argStart = 0, argCount = 0, isLeading = false, tokenId = 0, endTokenId = -1 }
+};
+
+/** Returns true when `a` syntactically invokes the Layer 0 `#intrinsic` bootstrap attribute. */
+pub isBootstrapIntrinsicAttr := fn(a: ast.AttrNode): Bool {
+    a.name == "intrinsic"
+};
+
+/** Extracts the argument slice `(start, count)` of a call-form attribute expression. */
+pub attrCallArgs := fn(m: ast.ModuleAst, a: ast.AttrNode): (start: Int, count: Int) {
+    if a.exprId >= 0 and a.exprId < m.exprs.length {
+        ae := m.exprs[a.exprId];
+        if ae.kind == .Call {
+            return (start = ae.childStart, count = ae.childCount);
+        }
+    }
+    (start = a.argStart, count = a.argCount)
+};
+
+/** Returns true when `k` is one of the 10 built-in compiler attribute intrinsic identities. */
+pub isBuiltinAttrIntrinsicKind := fn(k: CompilerIntrinsicKind): Bool {
+    k == .AttrIntrinsic or k == .AttrInline or k == .AttrPacked or k == .AttrOverlap or
+        k == .AttrAlign or k == .AttrExtern or k == .AttrExport or k == .AttrSealed or
+        k == .AttrNoNiche or k == .AttrPure
 };
 
 /** Finds the `#intrinsic` attribute on declaration `d` (or on its `FnLit` / `Property` getter). */
@@ -532,7 +555,7 @@ pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bo
     var ai := 0;
     loop ai < d.attrCount {
         a := m.attrs[d.attrStart + ai];
-        if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+        if isBootstrapIntrinsicAttr(a) { return (found = true, attr = a); }
         ai += 1;
     }
     if d.initExprId >= 0 and d.initExprId < m.exprs.length {
@@ -541,7 +564,7 @@ pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bo
             var fai := 0;
             loop fai < ie.armCount {
                 a := m.attrs[ie.armStart + fai];
-                if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                if isBootstrapIntrinsicAttr(a) { return (found = true, attr = a); }
                 fai += 1;
             }
         }
@@ -554,7 +577,7 @@ pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bo
                 var gai := 0;
                 loop gai < ge.armCount {
                     a := m.attrs[ge.armStart + gai];
-                    if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                    if isBootstrapIntrinsicAttr(a) { return (found = true, attr = a); }
                     gai += 1;
                 }
             }
@@ -568,7 +591,7 @@ pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (found
     var ai := 0;
     loop ai < fld.attrCount {
         a := m.attrs[fld.attrStart + ai];
-        if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+        if isBootstrapIntrinsicAttr(a) { return (found = true, attr = a); }
         ai += 1;
     }
     if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length {
@@ -577,7 +600,7 @@ pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (found
             var fai := 0;
             loop fai < de.armCount {
                 a := m.attrs[de.armStart + fai];
-                if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                if isBootstrapIntrinsicAttr(a) { return (found = true, attr = a); }
                 fai += 1;
             }
         }

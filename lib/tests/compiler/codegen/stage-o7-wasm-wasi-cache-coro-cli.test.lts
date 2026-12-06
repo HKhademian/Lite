@@ -31,25 +31,25 @@ abiSrc := [
     "hostAdd := fn(a: Int32, b: Int32): Int32 #extern(\"hostAdd\");",
     "hostGreet := fn(name: String): String #extern(\"host\", \"hostGreet\");",
     "hostTransformPair := fn(p: InnerPair): InnerPair #extern(\"host\", \"hostTransformPair\");",
-    "pub addInts := fn(a: Int32, b: Int32): Int32 #export { a + b };",
-    "pub greet := fn(name: String): String #export {",
+    "pub addInts := fn(a: Int32, b: Int32): Int32 #export() { a + b };",
+    "pub greet := fn(name: String): String #export() {",
     "    p := hostGreet(name);",
     "    s := hostAdd(cast<Int32>(19), cast<Int32>(23));",
     "    p + \":\" + s.toText()",
     "};",
-    "pub roundTripOuter := fn(o: OuterBox): OuterBox #export {",
+    "pub roundTripOuter := fn(o: OuterBox): OuterBox #export() {",
     "    OuterBox { inner = hostTransformPair(o.inner), flag = not o.flag }",
     "};",
-    "pub makeOptPair := fn(ok: Bool, x: Int): Option<InnerPair> #export {",
+    "pub makeOptPair := fn(ok: Bool, x: Int): Option<InnerPair> #export() {",
     "    if ok { .Some(InnerPair { a = x, b = x * 2 }) } else { .None }",
     "};",
-    "pub makePairRes := fn(x: Int): InnerPair!String #export {",
+    "pub makePairRes := fn(x: Int): InnerPair!String #export() {",
     "    if x < 0 { return .err(\"neg\"); }",
     "    .ok(InnerPair { a = x, b = x + 10 })",
     "};",
-    "pub echoList := fn(xs: List<Int32>): List<Int32> #export { xs };",
-    "pub echoOpt := fn(x: Option<Int>): Option<Int> #export { x };",
-    "pub safeDiv := fn(a: Int, b: Int): Int!String #export { if b == 0 { return .err(\"div0\"); } .ok(a / b) };"
+    "pub echoList := fn(xs: List<Int32>): List<Int32> #export() { xs };",
+    "pub echoOpt := fn(x: Option<Int>): Option<Int> #export() { x };",
+    "pub safeDiv := fn(a: Int, b: Int): Int!String #export() { if b == 0 { return .err(\"div0\"); } .ok(a / b) };"
 ].join("\n");
 
 abiLts := path.join(workDir, "abi_o7.lts");
@@ -214,7 +214,7 @@ test.check("O7.3 fresh session hits persisted disk cache", stFresh.checkHits >= 
 
 /* Mode 1 .lmir generic template retention + .lmir/.lti import check */
 genPkgDir := path.join(workDir, "pkg_mode1");
-genLibSrc := "{ Int } := import \"type/int\";\npub id := fn<T: Type>(x: T): T { x };\npub addOne := fn(n: Int): Int #export { n + 1 };\n";
+genLibSrc := "{ Int } := import \"type/int\";\npub id := fn<T: Type>(x: T): T { x };\npub addOne := fn(n: Int): Int #export() { n + 1 };\n";
 genLibFile := path.join(workDir, "genlib.lt");
 test.check("write genlib.lt", fs.writeText(genLibFile, genLibSrc).ok);
 var mut genSess := check.newCheckSession(root);
@@ -236,7 +236,7 @@ test.check("Mode 1 .lmir import type-checks generics: " + consChk.error, consChk
 
 /* Mode 2 native static (.a) + shared (.dylib/.so) binary library build + real C link test */
 natPkgDir := path.join(workDir, "pkg_mode2");
-natSrc := "{ Int } := import \"type/int\";\npub mulAdd := fn(a: Int, b: Int): Int #export { a * b + 7 };\n";
+natSrc := "{ Int } := import \"type/int\";\npub mulAdd := fn(a: Int, b: Int): Int #export() { a * b + 7 };\n";
 natFile := path.join(workDir, "natlib.lt");
 test.check("write natlib.lt", fs.writeText(natFile, natSrc).ok);
 var mut natSess := check.newCheckSession(root);

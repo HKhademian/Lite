@@ -31,13 +31,19 @@ pub formatOptionsFromConfig := fn(cfg: project.FormatConfig): fmtCore.FormatOpti
         .Top { fmtCore.ModuleHeaderPlacement.Top }
         .Bottom { fmtCore.ModuleHeaderPlacement.Bottom }
     };
+    ap := match cfg.attributes {
+        .Preserve { fmtCore.AttributePlacement.Preserve }
+        .Leading { fmtCore.AttributePlacement.Leading }
+        .Inline { fmtCore.AttributePlacement.Inline }
+    };
     fmtCore.FormatOptions {
         indentWidth = cfg.indentWidth,
         lineWidth = cfg.lineWidth,
         sortImports = cfg.sortImports,
         imports = imp,
         fileDoc = fd,
-        moduleHeader = mh
+        moduleHeader = mh,
+        attributes = ap
     }
 };
 

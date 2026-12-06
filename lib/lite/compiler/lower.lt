@@ -150,9 +150,9 @@ resolveConcreteOwnerLmirTy := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
 };
 
 lowerRecordTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, fullName: String, modKey: String): Unit {
-    packed := lowerTypes.hasAttrName(m, d, "packed").found;
-    overlap := lowerTypes.hasAttrName(m, d, "overlap").found;
-    alnAttr := lowerTypes.hasAttrName(m, d, "align");
+    packed := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrPacked).found;
+    overlap := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrOverlap).found;
+    alnAttr := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrAlign);
     expAln := if alnAttr.found and alnAttr.argInt > 0 { alnAttr.argInt } else { 0 };
 
     mut flds: List<lmir.LmirField> = [];
@@ -436,7 +436,7 @@ registerEnumNamedEmbedsLmir := fn(mod: lmir.LmirModule, ctx: mut lowerTypes.Lowe
 };
 
 lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, fullName: String, modKey: String): Unit {
-    noNiche := lowerTypes.hasAttrName(m, d, "no_niche").found;
+    noNiche := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrNoNiche).found;
     enExpKey := modPath + "#" + declId.toText();
     hasEnExp := sess.expandedFieldStartByDecl.has(enExpKey);
     enExpStart := if hasEnExp { sess.expandedFieldStartByDecl[enExpKey] } else { 0 };
@@ -639,7 +639,7 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         else if d.name == "Float32" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
     }
     bTd := mod.types[baseTy];
-    packedD := lowerTypes.hasAttrName(m, d, "packed").found;
+    packedD := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrPacked).found;
     dtTd := lmir.LmirType {
         kind = bTd.kind, name = fullName, bitSize = bTd.bitSize, byteSize = bTd.byteSize, byteAlign = bTd.byteAlign,
         isPacked = bTd.isPacked or packedD, explicitAlign = bTd.explicitAlign, noNiche = bTd.noNiche, hasNiche = bTd.hasNiche,
@@ -797,7 +797,13 @@ lowerPropertyAccessors := fn(
             if bodyExprId >= 0 and (m.exprs[bodyExprId].kind == .FnLit or m.exprs[bodyExprId].kind == .Lambda) {
                 fnE := m.exprs[bodyExprId];
                 if fnE.kind == .FnLit {
-                    getPol = lowerTypes.inlinePolicyOfAttrSpan(m, fnE.armStart, fnE.armCount, pol);
+                    getPol = lowerTypes.inlinePolicyOfAttrSpan(
+                        sess,
+                        modPath,
+                        fnE.armStart,
+                        fnE.armCount,
+                        pol
+                    );
                 }
                 if fnE.paramCount > 0 {
                     selfNm = m.params[fnE.paramStart].name;
@@ -985,8 +991,26 @@ lowerPropertyDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     pTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 2 };
     ctx.curSelfTypeName = prevSelfNmP;
     ctx.curSelfLmirTy = prevSelfTyP;
-    pol := lowerTypes.inlinePolicyOfAttrSpan(m, pf.attrStart, pf.attrCount, lowerTypes.inlinePolicyOfAttrSpan(m, d.attrStart, d.attrCount, .Hint));
-    lowerPropertyAccessors(mut mod, mut ctx, sess, m, modPath, pf, fullBase, d.ownerType, oTy, pTy, pol);
+    pol := lowerTypes.inlinePolicyOfAttrSpan(
+        sess,
+        modPath,
+        pf.attrStart,
+        pf.attrCount,
+        lowerTypes.inlinePolicyOfAttrSpan(sess, modPath, d.attrStart, d.attrCount, .Hint)
+    );
+    lowerPropertyAccessors(
+        mut mod,
+        mut ctx,
+        sess,
+        m,
+        modPath,
+        pf,
+        fullBase,
+        d.ownerType,
+        oTy,
+        pTy,
+        pol
+    );
 };
 
 /** Expands function parameters (including flat `...Record` / `...Tuple` parameter spreads) into LMIR names, types, and mutability flags. */
@@ -998,7 +1022,7 @@ collectLowerFnParams := fn(
     mut idxByName: Map<String, Int> = [];
     epKey := modPath + "#" + declId.toText();
     hasExpP := sess.expandedParamStartByDecl.has(epKey);
-    isHostF := lowerTypes.hasAttrName(m, d, ast.ATTR_HOST).found or modPath.endsWith("core/io.lt");
+    isHostF := modPath.endsWith("core/io.lt");
     var pi := 0;
     loop pi < d.paramCount {
         prm := m.params[d.paramStart + pi];
@@ -1170,9 +1194,9 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         }
         if sigPartsFn =!= rawBaseFn { rawOverFn = sigPartsFn; }
     }
-    isIntr := lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
-    expAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXPORT);
-    extAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
+    isIntr := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrIntrinsic).found;
+    expAttr := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrExport);
+    extAttr := lowerTypes.getDeclAttr(sess, modPath, m, d, .AttrExtern);
     isLiteHostExtFn := extAttr.found and extAttr.argStr1 == "lite_host" and extAttr.argStr2 =!= "";
     keepRaw := expAttr.found or (extAttr.found and not isLiteHostExtFn) or (modPath.endsWith("type/error.lt") and d.ownerType == "Error");
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
@@ -1327,7 +1351,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             playExportNm = "__lite_play_" + d.name;
         }
     }
-    declIsPure := lowerTypes.isPureDecl(m, d);
+    declIsPure := lowerTypes.isPureDecl(sess, modPath, m, d);
     declEffect := if declIsPure { lmir.LmirEffect.Pure } else if extAttr.found { lmir.LmirEffect.HostIo } else { lmir.LmirEffect.Mutating };
     _fId := lmir.pushFn(mut mod, lmir.LmirFn {
         name = fnName,
@@ -1341,7 +1365,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         cleanupBlockId = -1,
         noPanic = (not ctx.fnMayPanic and not isIntr and retTy =!= 5) or (extAttr.found and declIsPure),
         noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(m, d),
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, modPath, m, d),
         effect = declEffect,
         isExport = isPlayExport,
         exportName = playExportNm,
@@ -1612,17 +1636,47 @@ lowerImplPropertyField := fn(
     if not registerOnly {
         if implPFIdx >= 0 {
             cfP := m.fields[d.fieldStart + implPFIdx];
-            polI := lowerTypes.inlinePolicyOfAttrSpan(m, cfP.attrStart, cfP.attrCount, .Hint);
-            lowerPropertyAccessors(mut mod, mut ctx, sess, m, modPath, cfP, propBase, targetName, targetTy, propTyI, polI);
+            polI := lowerTypes.inlinePolicyOfAttrSpan(
+                sess,
+                modPath,
+                cfP.attrStart,
+                cfP.attrCount,
+                .Hint
+            );
+            lowerPropertyAccessors(
+                mut mod,
+                mut ctx,
+                sess,
+                m,
+                modPath,
+                cfP,
+                propBase,
+                targetName,
+                targetTy,
+                propTyI,
+                polI
+            );
         }
         if iFld.hasGet and not mod.fnIdxByName.has(propBase + ".get") and iFld.getExprId >= 0 {
-            polDG := lowerTypes.inlinePolicyOfAttrSpan(iMod, iFld.attrStart, iFld.attrCount, .Hint);
+            polDG := lowerTypes.inlinePolicyOfAttrSpan(
+                sess,
+                iModPath,
+                iFld.attrStart,
+                iFld.attrCount,
+                .Hint
+            );
             var defGetF := iFld;
             defGetF.hasSet = false;
             lowerPropertyAccessors(mut mod, mut ctx, sess, iMod, iModPath, defGetF, propBase, targetName, targetTy, propTyI, polDG);
         }
         if iFld.hasSet and not mod.fnIdxByName.has(propBase + ".set") and iFld.setExprId >= 0 {
-            polDS := lowerTypes.inlinePolicyOfAttrSpan(iMod, iFld.attrStart, iFld.attrCount, .Hint);
+            polDS := lowerTypes.inlinePolicyOfAttrSpan(
+                sess,
+                iModPath,
+                iFld.attrStart,
+                iFld.attrCount,
+                .Hint
+            );
             var defSetF := iFld;
             defSetF.hasGet = false;
             lowerPropertyAccessors(mut mod, mut ctx, sess, iMod, iModPath, defSetF, propBase, targetName, targetTy, propTyI, polDS);
@@ -2404,7 +2458,12 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = gBodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(gm, gd), effect = if lowerTypes.isPureDecl(gm, gd) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, rawGfMod, gm, gd), effect = if lowerTypes.isPureDecl(
+            sess,
+            rawGfMod,
+            gm,
+            gd
+        ) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(specFnName, gRetTy);
 
@@ -2820,7 +2879,12 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(curOm, gd), effect = if lowerTypes.isPureDecl(curOm, gd) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, curOwnerModPath, curOm, gd), effect = if lowerTypes.isPureDecl(
+            sess,
+            curOwnerModPath,
+            curOm,
+            gd
+        ) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 
     ctx.curSelfTypeName = prevSelfNm;
@@ -2901,8 +2965,26 @@ pub instantiateGenericProperty := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
                     mut ctx.propAstModByBase.set(propBase, ownerModPath);
                     mut ctx.propAstFieldIdxByBase.set(propBase, gdRec.fieldStart + gfi);
                     pTy := if fld.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, om, ownerModPath, fld.typeId) } else { 2 };
-                    pol := lowerTypes.inlinePolicyOfAttrSpan(om, fld.attrStart, fld.attrCount, .Hint);
-                    lowerPropertyAccessors(mut mod, mut ctx, sess, om, ownerModPath, fld, propBase, specRecName, selfTyId, pTy, pol);
+                    pol := lowerTypes.inlinePolicyOfAttrSpan(
+                        sess,
+                        ownerModPath,
+                        fld.attrStart,
+                        fld.attrCount,
+                        .Hint
+                    );
+                    lowerPropertyAccessors(
+                        mut mod,
+                        mut ctx,
+                        sess,
+                        om,
+                        ownerModPath,
+                        fld,
+                        propBase,
+                        specRecName,
+                        selfTyId,
+                        pTy,
+                        pol
+                    );
                     ctx.curTypeParamMap = prevTP;
                     ctx.curConstParamMap = prevCP;
                     ctx.curSelfTypeName = prevSelfNm;
@@ -2983,8 +3065,26 @@ pub instantiateGenericProperty := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
     mut ctx.propAstModByBase.set(propBase, ownerModPath);
     mut ctx.propAstFieldIdxByBase.set(propBase, gd.fieldStart);
     pTy := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, om, ownerModPath, gd.typeId) } else { 2 };
-    pol := lowerTypes.inlinePolicyOfAttrSpan(om, pf.attrStart, pf.attrCount, lowerTypes.inlinePolicyOfAttrSpan(om, gd.attrStart, gd.attrCount, .Hint));
-    lowerPropertyAccessors(mut mod, mut ctx, sess, om, ownerModPath, pf, propBase, specRecName, selfTyId, pTy, pol);
+    pol := lowerTypes.inlinePolicyOfAttrSpan(
+        sess,
+        ownerModPath,
+        pf.attrStart,
+        pf.attrCount,
+        lowerTypes.inlinePolicyOfAttrSpan(sess, ownerModPath, gd.attrStart, gd.attrCount, .Hint)
+    );
+    lowerPropertyAccessors(
+        mut mod,
+        mut ctx,
+        sess,
+        om,
+        ownerModPath,
+        pf,
+        propBase,
+        specRecName,
+        selfTyId,
+        pTy,
+        pol
+    );
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
     ctx.curSelfTypeName = prevSelfNm;
@@ -3890,7 +3990,11 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
             isConcGenStatic := ownerParamsAreAllConcrete(ctx, mod, m, mp, d);
             if d.kind == .TypeMember and d.ownerType =!= "" and (d.ownerParamCount == 0 or isConcGenStatic) and d.name =!= "" and d.initExprId >= 0 and (isEntryTmC or sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) or isStaticGfx) {
                 ik := m.exprs[d.initExprId].kind;
-                if ik =!= .FnLit and ik =!= .Lambda and not lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN).found and not lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found and (isConcGenStatic or not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) and not ctx.ifaceDeclIdByName.has(d.ownerType) {
+                if ik =!= .FnLit and ik =!= .Lambda and
+                    not lowerTypes.getDeclAttr(sess, mp, m, d, .AttrExtern).found and
+                    not lowerTypes.getDeclAttr(sess, mp, m, d, .AttrIntrinsic).found and
+                    (isConcGenStatic or not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) and
+                    not ctx.ifaceDeclIdByName.has(d.ownerType) {
                     prevSelfNmS := ctx.curSelfTypeName;
                     prevSelfTyS := ctx.curSelfLmirTy;
                     ctx.curSelfTypeName = d.ownerType;
@@ -3961,7 +4065,7 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = gName, typeId = cTy, initExprId = cExprId,
                         isMut = d.isMut or d.isVar, isPub = d.isPub,
-                        isIntrinsic = lowerTypes.hasAttrName(m, d, "intrinsic").found
+                        isIntrinsic = lowerTypes.getDeclAttr(sess, mp, m, d, .AttrIntrinsic).found
                     });
                     mut ctx.modConstGlobalName.set(mp + "#" + d.name, gName);
                     mut ctx.globalVarTypes.set(gName, cTy);
@@ -4043,9 +4147,11 @@ shouldLowerNonEntryDecl := fn(sess: check.CheckSession, m: ast.ModuleAst, mp: St
     or (isMemberKind and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText()))
     or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText()))
     or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
-    extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
-    isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
-    isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
+    extDAttr := lowerTypes.getDeclAttr(sess, mp, m, d, .AttrExtern);
+    isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and
+        extDAttr.argStr2 =!= "";
+    isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or
+        lowerTypes.getDeclAttr(sess, mp, m, d, .AttrIntrinsic).found;
     if isExternOrIntrDecl { return false; }
     sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) or includeModAll or isErrorCoreFn or isIntCoreDecl(mp, d) or isFilePureFn or isStringCoreFn or isImportedImpl or isLiteHostDecl
 };
@@ -4060,12 +4166,17 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         mut modFnCounts: Map<String, Int> = [];
         loop m.topDecls as dIdC {
             dc := m.decls[dIdC];
-            if isStringMod and dc.kind == .TypeMember and dc.ownerType == "String" and dc.name == "bytes" { continue; }
-            extDcAttr := lowerTypes.hasAttrName(m, dc, ast.ATTR_EXTERN);
-            isLiteHostDc := extDcAttr.found and extDcAttr.argStr1 == "lite_host" and extDcAttr.argStr2 =!= "";
-            isExternOrIntrDc := (extDcAttr.found and not isLiteHostDc) or lowerTypes.hasAttrName(m, dc, ast.ATTR_INTRINSIC).found;
-            isFnOrTmDc := (dc.kind == .Fn and dc.ownerType == "") or (dc.kind == .TypeMember and dc.ownerType =!= "" and dc.ownerParamCount == 0 and dc.initExprId >= 0 and (m.exprs[dc.initExprId].kind == .FnLit or m.exprs[dc.initExprId].kind == .Lambda));
-            if isFnOrTmDc and dc.name =!= "" and (isEntry or ((sess.declEntryIdxByKey.has(mp + "#" + dIdC.toText()) or includeModAll or isStringMod or isLiteHostDc) and not isExternOrIntrDc)) {
+            if isStringMod and dc.kind == .TypeMember and dc.ownerType == "String" and
+                dc.name == "bytes" { continue; }
+            extDcAttr := lowerTypes.getDeclAttr(sess, mp, m, dc, .AttrExtern);
+            isLiteHostDc := extDcAttr.found and extDcAttr.argStr1 == "lite_host" and
+                extDcAttr.argStr2 =!= "";
+            isExternOrIntrDc := (extDcAttr.found and not isLiteHostDc) or
+                lowerTypes.getDeclAttr(sess, mp, m, dc, .AttrIntrinsic).found;
+            isFnOrTmDc := (dc.kind == .Fn and dc.ownerType == "") or
+                (dc.kind == .TypeMember and dc.ownerType =!= "" and dc.ownerParamCount == 0 and dc.initExprId >= 0 and (m.exprs[dc.initExprId].kind == .FnLit or m.exprs[dc.initExprId].kind == .Lambda));
+            if isFnOrTmDc and dc.name =!= "" and
+                (isEntry or ((sess.declEntryIdxByKey.has(mp + "#" + dIdC.toText()) or includeModAll or isStringMod or isLiteHostDc) and not isExternOrIntrDc)) {
                 rawOverKeyC := if dc.ownerType =!= "" { dc.ownerType + "." + dc.name } else { dc.name };
                 cntC := modFnCounts.getOr(rawOverKeyC, 0) + 1;
                 mut modFnCounts.set(rawOverKeyC, cntC);
@@ -4079,11 +4190,15 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         registerBuiltinTypeMods(mut ctx, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if isStringMod and d.kind == .TypeMember and d.ownerType == "String" and d.name == "bytes" { continue; }
-            extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
-            isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
-            isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
-            if not isExternOrIntrDecl and d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
+            if isStringMod and d.kind == .TypeMember and d.ownerType == "String" and
+                d.name == "bytes" { continue; }
+            extDAttr := lowerTypes.getDeclAttr(sess, mp, m, d, .AttrExtern);
+            isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and
+                extDAttr.argStr2 =!= "";
+            isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or
+                lowerTypes.getDeclAttr(sess, mp, m, d, .AttrIntrinsic).found;
+            if not isExternOrIntrDecl and d.kind == .Fn and d.ownerType == "" and
+                lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
                 mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
                 mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
                 if d.isPub and not ctx.genFnDeclByKey.has(d.name) {
@@ -4124,8 +4239,10 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                     }
                     if sigPartsP1 =!= rawBase { rawOver = sigPartsP1; }
                 }
-                isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
-                keepRaw := lowerTypes.hasAttrName(m, d, ast.ATTR_EXPORT).found or (extDAttr.found and not isLiteHostDecl) or isErrorCoreFn;
+                isErrorCoreFn := mp.endsWith("type/error.lt") and
+                    ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
+                keepRaw := lowerTypes.getDeclAttr(sess, mp, m, d, .AttrExport).found or
+                    (extDAttr.found and not isLiteHostDecl) or isErrorCoreFn;
                 fnName := lowerTypes.mangleSymbolForMod(ctx, mp, rawOver, keepRaw);
                 if not ctx.overloadedFnNames.has(mp + "#" + rawBase) {
                     mut ctx.declFnNameByKey.set(mp + "#" + dId.toText(), fnName);
@@ -4323,7 +4440,13 @@ preRegisterEntryGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                     _pg := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = d.name, typeId = vt, initExprId = -1,
                         isMut = true, isPub = d.isPub,
-                        isIntrinsic = lowerTypes.hasAttrName(emP15, d, "intrinsic").found
+                        isIntrinsic = lowerTypes.getDeclAttr(
+                            sess,
+                            normEntryPass1,
+                            emP15,
+                            d,
+                            .AttrIntrinsic
+                        ).found
                     });
                     mut preRegEntryGlobals.add(d.name);
                 }
@@ -4383,8 +4506,26 @@ lowerModuleDeclsPass2a := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                             pTyR := if rfld.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, rfld.typeId) } else { 2 };
                             ctx.curSelfTypeName = prevSelfNmR;
                             ctx.curSelfLmirTy = prevSelfTyR;
-                            polR := lowerTypes.inlinePolicyOfAttrSpan(m, rfld.attrStart, rfld.attrCount, .Hint);
-                            lowerPropertyAccessors(mut mod, mut ctx, sess, m, mp, rfld, mRF, recFullNm, recOTy, pTyR, polR);
+                            polR := lowerTypes.inlinePolicyOfAttrSpan(
+                                sess,
+                                mp,
+                                rfld.attrStart,
+                                rfld.attrCount,
+                                .Hint
+                            );
+                            lowerPropertyAccessors(
+                                mut mod,
+                                mut ctx,
+                                sess,
+                                m,
+                                mp,
+                                rfld,
+                                mRF,
+                                recFullNm,
+                                recOTy,
+                                pTyR,
+                                polR
+                            );
                         }
                         rfi += 1;
                     }
@@ -4581,7 +4722,7 @@ lowerEntryTopLevelValueDecl := fn(
                 name = d.name, typeId = gTy,
                 initExprId = if isCInit { gInit } else { -1 },
                 isMut = d.isMut or d.isVar, isPub = d.isPub,
-                isIntrinsic = lowerTypes.hasAttrName(em, d, "intrinsic").found
+                isIntrinsic = lowerTypes.getDeclAttr(sess, normEntry, em, d, .AttrIntrinsic).found
             });
         }
         if gInit >= 0 and not isCInit {
@@ -4928,6 +5069,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             return bad;
         }
     }
+    check.ensureAllLoadedModuleAttrsResolved(mut sess);
 
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;

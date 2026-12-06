@@ -1953,7 +1953,8 @@ lowerCoroCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if dMod =!= "" and dId >= 0 and sess.moduleIdxByPath.has(dMod) {
             hm := check.getModule(sess, dMod);
             hd := hm.decls[dId];
-            if lowerTypes.inlinePolicyOfDecl(hm, hd) == .Always and hd.initExprId >= 0 and hm.exprs[hd.initExprId].kind == .FnLit {
+            if lowerTypes.inlinePolicyOfDecl(sess, dMod, hm, hd) == .Always and
+                hd.initExprId >= 0 and hm.exprs[hd.initExprId].kind == .FnLit {
                 hFn := hm.exprs[hd.initExprId];
                 var cbArgIdx := -1;
                 var ci := 0;
