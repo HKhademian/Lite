@@ -16,20 +16,25 @@ mkGuard := fn(id: Int): Guard {
 };
 
 boom := fn(x: Int): Int {
-    if x == 0 { panic("zero"); }
-    x + 1
+    10 / x
 };
 
 fallible := fn(mode: Int): Int ! String {
-    if mode == 1 { raise "bad"; }
-    if mode == 2 { panic("kaboom"); }
-    10
+    if mode == 1 { return .err("bad"); }
+    if mode == 2 { return .ok(10 / 0); }
+    .ok(10)
+};
+
+logEv := fn(s: String): Unit {
+    trace = trace + s;
 };
 
 runDefer := fn(): Unit {
-    defer { trace = trace + "F1;"; }
-    defer { trace = trace + "F2;"; }
-    trace = trace + "B;";
+    {
+        defer { logEv("F1;"); };
+        defer logEv("F2;");
+        logEv("B;");
+    };
 };
 
 runDo := fn(): Int {
@@ -39,15 +44,20 @@ runDo := fn(): Int {
     }
 };
 
-var acc := 0;
-snap := [acc](n: Int): Int { acc + n };
-add := [mut acc](n: Int): Unit { acc += n; };
-add(5);
-add(7);
+runCaps := fn(): (snapVal: Int, accVal: Int) {
+    var acc := 0;
+    snap := [acc](n: Int): Int { acc + n };
+    add := [mut acc](n: Int): Unit { acc += n; };
+    add(5);
+    add(7);
+    (snapVal = snap(3), accVal = acc)
+};
+
+caps := runCaps();
 
 runDefer();
 dRes := runDo();
-rOk := try { boom(4) } else { -1 };
+rOk := try { boom(2) } else { -1 };
 rPan := (try boom(0)) else(p) {
     _ := p.message;
     -2
@@ -56,7 +66,7 @@ rErr := try { fallible(1) } else { -3 };
 rFallPan := try { fallible(2) } else { -4 };
 cVal := comptime 6 * 7;
 
-io.outputLine(trace, dRes, snap(3), acc, rOk, rPan, rErr, rFallPan, cVal);
+io.outputLine(trace, dRes, caps.snapVal, caps.accVal, rOk, rPan, rErr, rFallPan, cVal);
 
 io := import "core/io";
 { Drop } := import "type/lifecycle";

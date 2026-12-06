@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "try-panic-and-scoped-do.lts",
-    "hash": "sha256:03d3bc160316980ff6360042c343750c3940924085b86aedfd01558867f527d3"
+    "hash": "sha256:505c00001c385467fe0e8c224607ce6e7dca7e458d4b76f27d892f7c0e72eab5"
   },
   "features": [
     "feature.control.unwinding.try-panic-and-scoped-do"
@@ -15,6 +15,10 @@
       "stdout": {
         "text": "B;F2;F1;A1;A2;I1;D2;D1; 1 3 12 5 -2 -3 -4 42\n",
         "hash": "sha256:dd67c7ef120d73735a3eaff467e82e04cb6249e569947f8e34664f427edfa5df"
+      },
+      "stderr": {
+        "text": "divide by zero\ndivide by zero\n",
+        "hash": "sha256:7b94f09e443f6dd9bb52ece1f2321b10b04c1d9051fc19d47c3bc2334f8b387d"
       },
       "exitCode": 0
     }
