@@ -32,7 +32,20 @@ runIgniteCheck := fn(rootDir: String): Unit {
     if res.status =!= 0 {
         failDoctor("node " + igniteScript + " --check failed:\n" + res.stdout + res.stderr);
     }
-}
+};
+
+runFmtCheck := fn(rootDir: String): Unit {
+    liteBin := path.join(rootDir, "bin/lite");
+    fmtArgs: List<String> = ["fmt", "--check", "lite.lt", "$preload.lt", "lib", "tools", "samples", "site"];
+    emptyEnv: List<String> = [];
+    res := proc.run(liteBin, fmtArgs, rootDir, emptyEnv, true, "");
+    if res.error =!= "" {
+        failDoctor("lite fmt --check failed to run: " + res.error);
+    }
+    if res.status =!= 0 {
+        failDoctor("lite fmt --check failed (run `./bin/lite fmt lite.lt '$preload.lt' lib tools samples site`):\n" + res.stdout + res.stderr);
+    }
+};
 
 checkTestImportHygiene := fn(rootDir: String): Unit {
     ignored: List<String> = ["node_modules", "dist", "tmp", "build"];
@@ -132,6 +145,7 @@ run := fn(rawArgs: List<String>): Unit {
     checkTestImportHygiene(rootDir);
 
     if not docsOnly {
+        runFmtCheck(rootDir);
         runCheckedTsc(rootDir, "igniter/tsconfig.json");
         runCheckedTsc(rootDir, "bootstrap/tsconfig.json");
         runIgniteCheck(rootDir);

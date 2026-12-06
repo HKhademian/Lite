@@ -13,6 +13,7 @@ buildProject := fn(): m.ProjectConfig {
         m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**"]),
         m.grant(.ExternFfi, ["core/**", "gfx/**", "ds/arena.lt", "external/**", "type/string.lt"])
     ];
+    cfg.lint.warnUndocumented = true;
     cfg
 };
 

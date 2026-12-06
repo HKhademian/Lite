@@ -12,6 +12,13 @@ buildWorkspace := fn(): m.WorkspaceConfig {
         fileDoc = .Header,
         exclude = ["dist", "node_modules", "bootstrap", "language"],
     };
+    ws.lint = m.LintConfig {
+        enabled = true,
+        denyWarnings = false,
+        warnUndocumented = false,
+        maxLineChars = 120,
+        rules = ["sorted-imports" = .Deny],
+    };
     ws.tasks = [
         m.taskCommand("bootstrap", "\"$LITE_BIN_DIR/lite-bootstrap\"", "Verify or promote 3-gen C11 and Direct WASM bootstrap seeds"),
         m.taskCommand("verify", "\"$LITE_BIN_DIR/lite-verify\"", "Verify generated compiler artifacts and coverage"),

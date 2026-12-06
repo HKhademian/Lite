@@ -21,12 +21,27 @@ pub newMultiRootCheckSession := fn(
 
 /** Converts manifest `project.LintConfig` into `lite/compiler/lint.LintLimits`. */
 pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
+    mh := match cfg.moduleHeader {
+        .Preserve { fmtCore.ModuleHeaderPlacement.Preserve }
+        .Top { fmtCore.ModuleHeaderPlacement.Top }
+        .Bottom { fmtCore.ModuleHeaderPlacement.Bottom }
+    };
+    mut rulesOut: Map<String, lintCore.LintLevel> = [];
+    loop cfg.rules.keys() as rk {
+        lvl := match cfg.rules[rk] {
+            .Off { lintCore.LintLevel.Off }
+            .Warn { lintCore.LintLevel.Warn }
+            .Deny { lintCore.LintLevel.Deny }
+        };
+        mut rulesOut.set(rk, lvl);
+    }
     lintCore.LintLimits {
         enabled = cfg.enabled,
         denyWarnings = cfg.denyWarnings,
         warnUndocumented = cfg.warnUndocumented,
         warnAllModules = cfg.warnAllModules,
         sortedImports = cfg.sortedImports,
+        moduleHeader = mh,
         maxFnLines = cfg.maxFnLines,
         maxFnSymbols = cfg.maxFnSymbols,
         maxFnDepth = cfg.maxFnDepth,
@@ -35,7 +50,8 @@ pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
         maxLineChars = cfg.maxLineChars,
         maxLineSymbols = cfg.maxLineSymbols,
         maxFileLines = cfg.maxFileLines,
-        maxFileDecls = cfg.maxFileDecls
+        maxFileDecls = cfg.maxFileDecls,
+        rules = rulesOut
     }
 };
 
@@ -84,5 +100,6 @@ path := import "core/path";
 { Unit } := import "type/unit";
 impl := import "./compiler/check";
 pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
+fmtCore := import "./compiler/format";
 lintCore := import "./compiler/lint";
 project := import "./project";

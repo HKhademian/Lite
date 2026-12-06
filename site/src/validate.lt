@@ -1,17 +1,5 @@
 /** Verifies every built HTML link, `#fragment` target, `search-index.json`, and `link-graph.json` in `dist/site/`. */
 
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-text := import "type/string";
-intern := import "ds/intern";
-challenges := import "../../tools/src/internal/challenges";
-json := import "data/json";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 unescapeAttrEntities := fn(raw: String): String {
     if not raw.contains("&") { return raw; }
     var s := raw.replaceAll("&quot;", "\"");
@@ -367,13 +355,13 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     };
 
     checkLocalTarget := fn(
-    violations: mut List<String>,
-    source: String,
-    rawTarget: String,
-    fromRelFile: String,
-    fromRelDir: String,
-    missingFileReason: String,
-    missingFragReason: String
+        violations: mut List<String>,
+        source: String,
+        rawTarget: String,
+        fromRelFile: String,
+        fromRelDir: String,
+        missingFileReason: String,
+        missingFragReason: String
     ): Int {
         decoded := unescapeAttrEntities(rawTarget.trim());
         if decoded == "" or isExternalHref(decoded) { return 0; }
@@ -582,3 +570,15 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     + "\"violations\":[" + violations.join(",") + "]"
     + "}"
 };
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+intern := import "ds/intern";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+challenges := import "../../tools/src/internal/challenges";

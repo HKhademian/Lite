@@ -20,6 +20,13 @@ pub Diagnostic := record {
     pub message: String;
 };
 
+/** Selective per-rule severity for workspace and project linter configuration. */
+pub LintLevel := enum {
+    Off;
+    Warn;
+    Deny;
+};
+
 /** Configurable code quality & style thresholds (`0` disables any numeric limit). */
 pub LintLimits := record {
     pub enabled: Bool = true;
@@ -27,6 +34,7 @@ pub LintLimits := record {
     pub warnUndocumented: Bool = false;
     pub warnAllModules: Bool = false;
     pub sortedImports: Bool = true;
+    pub moduleHeader: format.ModuleHeaderPlacement = .Preserve;
     pub maxFnLines: Int = 60;
     pub maxFnSymbols: Int = 350;
     pub maxFnDepth: Int = 4;
@@ -36,16 +44,19 @@ pub LintLimits := record {
     pub maxLineSymbols: Int = 20;
     pub maxFileLines: Int = 600;
     pub maxFileDecls: Int = 40;
+    pub rules: Map<String, LintLevel> = [];
 };
 
 /** Returns canonical default lint limits matching `manifest.defaultLintConfig()`. */
 pub defaultLintLimits := fn(): LintLimits {
+    emptyRules: Map<String, LintLevel> = [];
     LintLimits {
         enabled = true,
         denyWarnings = false,
         warnUndocumented = false,
         warnAllModules = false,
         sortedImports = true,
+        moduleHeader = .Preserve,
         maxFnLines = 60,
         maxFnSymbols = 350,
         maxFnDepth = 4,
@@ -54,7 +65,8 @@ pub defaultLintLimits := fn(): LintLimits {
         maxLineChars = 100,
         maxLineSymbols = 20,
         maxFileLines = 600,
-        maxFileDecls = 40
+        maxFileDecls = 40,
+        rules = emptyRules
     }
 };
 
@@ -509,24 +521,73 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     }
 };
 
-/** Runs all enabled code-quality and style checks on parsed `mod`, returning `.Warning` diagnostics. */
+/** Checks F2 `module<...>;` placement against `limits.moduleHeader` (`.Top` or `.Bottom`). */
+lintModuleHeaderPlacement := fn(m: ast.ModuleAst, placement: format.ModuleHeaderPlacement, out: mut List<Diagnostic>): Unit {
+    if placement == .Preserve or m.fileModuleDeclId < 0 or not m.fileModuleIsHeader { return; }
+    fm := m.decls[m.fileModuleDeclId];
+    if fm.tokenId < 0 or fm.tokenId >= m.tokens.length { return; }
+    fmTok := m.tokens[fm.tokenId];
+    /* Determine whether `module<...>;` is at top (before other code tokens) or bottom (after other code tokens) */
+    var hasEarlierCode := false;
+    var hasLaterCode := false;
+    var ti := 0;
+    loop ti < m.tokens.length {
+        tk := m.tokens[ti];
+        if tk.kind == lexer.TokenKind.EOF { break; }
+        if ti < fm.tokenId { hasEarlierCode = true; }
+        else if ti > fm.endTokenId and not tk.isSym(";") { hasLaterCode = true; }
+        ti += 1;
+    }
+    if placement == .Top and hasEarlierCode {
+        pushWarn(mut out, m.path, fmTok.line, fmTok.column, fmTok.line, fmTok.column + fmTok.text.length, "module-header-placement",
+            "file-level 'module<...>;' should appear at the top of the file (run `lite fmt`)");
+    } else if placement == .Bottom and hasLaterCode {
+        pushWarn(mut out, m.path, fmTok.line, fmTok.column, fmTok.line, fmTok.column + fmTok.text.length, "module-header-placement",
+            "file-level 'module<...>;' should appear at the bottom of the file (run `lite fmt`)");
+    }
+};
+
+/** Applies selective per-rule `limits.rules` severities (`.Off` drops, `.Warn` keeps Warning, `.Deny` upgrades to Error). */
+applyRuleSeverities := fn(raw: List<Diagnostic>, rules: Map<String, LintLevel>): List<Diagnostic> {
+    if rules.size == 0 { return raw; }
+    mut filtered: List<Diagnostic> = [];
+    loop raw as d {
+        lvl := rules.getOr(d.code, LintLevel.Warn);
+        match lvl {
+            .Off { }
+            .Warn { mut filtered.pushBack(d); }
+            .Deny {
+                var mut errD := d;
+                errD.severity = Severity.Error;
+                mut filtered.pushBack(errD);
+            }
+        }
+    }
+    filtered
+};
+
+/** Runs all enabled code-quality and style checks on parsed `mod`, applying selective `.Off`/`.Warn`/`.Deny` severities. */
 pub lintModule := fn(mod: ast.ModuleAst, limits: LintLimits): List<Diagnostic> {
     mut out: List<Diagnostic> = [];
     if not limits.enabled or not mod.ok { return out; }
     lintDeclList(mod, mod.topDecls, limits, mut out);
     lintLinesAndFileMetrics(mod, limits, mut out);
-    if limits.sortedImports {
+    if limits.sortedImports or limits.rules.has("sorted-imports") {
         lintSortedImports(mod, mut out);
     }
-    if limits.warnUndocumented {
+    if limits.warnUndocumented or limits.rules.has("undocumented-pub") {
         lintUndocumentedPubs(mod, mut out);
     }
-    out
+    if limits.moduleHeader =!= .Preserve {
+        lintModuleHeaderPlacement(mod, limits.moduleHeader, mut out);
+    }
+    applyRuleSeverities(out, limits.rules)
 };
 
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 ast := import "./ast";

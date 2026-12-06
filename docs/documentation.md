@@ -50,7 +50,16 @@ takes the declaration and comment from source. Module summary comments
 (top of file, separated from declarations — the canonical workspace layout configured in root
 `lite.lt` with `imports = .Bottom, fileDoc = .Header`) and **footer** position (after
 bottom-of-file imports); `docgen`, `lsp`, and
-`lite fmt` handle both positions without detaching declaration comments.
+`lite fmt` handle both positions without detaching declaration comments. `./bin/lite doctor`
+gates formatting across `lite.lt`, `$preload.lt`, `lib`, `tools`, `samples`, and `site` via
+`./bin/lite fmt --check` (skipped under `--docs`). Intentional layout opt-outs use
+`ws.format.exclude` (supporting individual file and relative path entries) or inline
+`lite-fmt: off` / `lite-fmt: on`, `lite-fmt: ignore`, and `lite-fmt: ignore-file` directives
+(`//` or `/* ... */`). File-level brace-free `module<...>;` headers/footers support
+`moduleHeader` placement (`.Preserve` / `.Top` / `.Bottom`) in both `lite fmt` and `lite check`,
+and `ws.lint.rules` supports selective per-rule `.Off` / `.Warn` / `.Deny` severities (with
+`sorted-imports = .Deny` and advisory defaults in root `lite.lt`, plus advisory
+`warnUndocumented = true` in `lib/lite.lt`).
 
 The [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip)
 uses one canonical showcase source. Its Handbook fence is registered in

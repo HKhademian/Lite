@@ -1,19 +1,5 @@
 /** Generates `/modules/` index & detail page bodies and search entries (`site/modules-pages.ts`). */
 
-fs := import "core/file";
-path := import "core/path";
-text := import "type/string";
-collections := import "type/list";
-json := import "data/json";
-mdHtml := import "data/markdown-html";
-siteTools := import "./tools";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 escapeHtml := siteTools.escapeSiteHtml;
 
 envMetaLabel := fn(env: String): String {
@@ -48,8 +34,8 @@ formatInlineDoc := fn(docText: String): String {
 };
 
 renderSymbolCard := fn(
-modFile: String, kind: String, name: String, sigHtml: String,
-originKind: String, docText: String, line: Int, repoUrl: String, aliasTarget: String
+    modFile: String, kind: String, name: String, sigHtml: String,
+    originKind: String, docText: String, line: Int, repoUrl: String, aliasTarget: String
 ): String {
     hostBadge := if originKind == "extern" {
         "<span class=\"status-pill status-pill-cli\">Extern · Host-backed</span>"
@@ -87,20 +73,20 @@ originKind: String, docText: String, line: Int, repoUrl: String, aliasTarget: St
 };
 
 renderModuleSidebar := fn(
-modIds: List<String>, modNss: List<String>, modNames: List<String>, modSymCounts: List<Int>, activeId: String
+    modIds: List<String>, modNss: List<String>, modNames: List<String>, modSymCounts: List<Int>, activeId: String
 ): String {
     prefix := "../../modules/";
     grpNss: List<String> = ["type", "core", "math", "ds", "data", "gfx", "media", "ui", "lite"];
     grpLabels: List<String> = [
-    "Built-in Types (type/*)",
-    "Core Modules (core/*)",
-    "Math Modules (math/*)",
-    "Data Structures (ds/*)",
-    "Data & Codecs (data/*)",
-    "Graphics (gfx/*)",
-    "Media & Audio (media/*)",
-    "Immediate UI (ui/*)",
-    "Compiler & Tooling (lite/*)"
+        "Built-in Types (type/*)",
+        "Core Modules (core/*)",
+        "Math Modules (math/*)",
+        "Data Structures (ds/*)",
+        "Data & Codecs (data/*)",
+        "Graphics (gfx/*)",
+        "Media & Audio (media/*)",
+        "Immediate UI (ui/*)",
+        "Compiler & Tooling (lite/*)"
     ];
     mut grpBlocks: List<String> = [];
     var gi := 0;
@@ -117,11 +103,11 @@ modIds: List<String>, modNss: List<String>, modNames: List<String>, modSymCounts
             mi = mi + 1;
         }
         (mut grpBlocks).pushBack("<details class=\"portal-nav-group\" open>\n"
-        + "        <summary>" + escapeHtml(grpLabels[gi]) + "</summary>\n"
-        + "        <ul class=\"portal-nav-list\">\n"
-        + "          " + items.join("\n          ") + "\n"
-        + "        </ul>\n"
-        + "      </details>");
+            + "        <summary>" + escapeHtml(grpLabels[gi]) + "</summary>\n"
+            + "        <ul class=\"portal-nav-list\">\n"
+            + "          " + items.join("\n          ") + "\n"
+            + "        </ul>\n"
+            + "      </details>");
         gi = gi + 1;
     }
     "<aside class=\"portal-sidebar\" aria-label=\"Modules navigation\">\n"
@@ -447,7 +433,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
     + "</script>";
 
     mut pagesJson: List<String> = [
-    "{\"relPath\":\"modules/index.html\",\"title\":\"Modules — Lite\",\"description\":\"Reference documentation for Lite core/*, math/*, ds/*, data/*, gfx/*, media/*, ui/*, and lite/* modules and their public APIs.\",\"basePath\":\"../\",\"body\":" + json.quoteString(indexBody) + "}"
+        "{\"relPath\":\"modules/index.html\",\"title\":\"Modules — Lite\",\"description\":\"Reference documentation for Lite core/*, math/*, ds/*, data/*, gfx/*, media/*, ui/*, and lite/* modules and their public APIs.\",\"basePath\":\"../\",\"body\":" + json.quoteString(indexBody) + "}"
     ];
     mut searchEntriesJson: List<String> = [];
 
@@ -519,10 +505,10 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             }
 
             (mut searchEntriesJson).pushBack("{\"kind\":\"symbol\",\"title\":" + json.quoteString(mId + "." + sName)
-            + ",\"subtitle\":" + json.quoteString(if sDoc =!= "" { sDoc } else { sSig })
-            + ",\"href\":" + json.quoteString(relPath + "#" + sName)
-            + ",\"keywords\":" + json.quoteString(mId + " " + sName + " " + sSig + " " + sDoc)
-            + ",\"badge\":" + json.quoteString(label) + "}");
+                + ",\"subtitle\":" + json.quoteString(if sDoc =!= "" { sDoc } else { sSig })
+                + ",\"href\":" + json.quoteString(relPath + "#" + sName)
+                + ",\"keywords\":" + json.quoteString(mId + " " + sName + " " + sSig + " " + sDoc)
+                + ",\"badge\":" + json.quoteString(label) + "}");
         }
 
         mut usageCards: List<String> = [];
@@ -531,16 +517,16 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             uIdx := edgeSampIdx[edgeOrder[eo]];
             uId := escapeHtml(sampIds[uIdx]);
             mut usageCards.pushBack("<article class=\"portal-card\">\n"
-            + "          <div class=\"portal-card-head\">\n"
-            + "            <strong>" + escapeHtml(sampTitles[uIdx]) + "</strong>\n"
-            + "            <span class=\"status-pill\">" + escapeHtml(sampBadges[uIdx]) + "</span>\n"
-            + "          </div>\n"
-            + "          <p><code>" + escapeHtml(sampFiles[uIdx]) + "</code></p>\n"
-            + "          <div class=\"portal-card-foot\">\n"
-            + "            <a href=\"../../gallery/#sample-" + uId + "\">Gallery</a>\n"
-            + "            <a href=\"../../playground/?sample=" + uId + "\">Open in Play &rarr;</a>\n"
-            + "          </div>\n"
-            + "        </article>");
+                + "          <div class=\"portal-card-head\">\n"
+                + "            <strong>" + escapeHtml(sampTitles[uIdx]) + "</strong>\n"
+                + "            <span class=\"status-pill\">" + escapeHtml(sampBadges[uIdx]) + "</span>\n"
+                + "          </div>\n"
+                + "          <p><code>" + escapeHtml(sampFiles[uIdx]) + "</code></p>\n"
+                + "          <div class=\"portal-card-foot\">\n"
+                + "            <a href=\"../../gallery/#sample-" + uId + "\">Gallery</a>\n"
+                + "            <a href=\"../../playground/?sample=" + uId + "\">Open in Play &rarr;</a>\n"
+                + "          </div>\n"
+                + "        </article>");
             eo = eo + 1;
         }
 
@@ -630,19 +616,33 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         pTitle := mId + " — Modules — Lite";
         pDesc := if mSum =!= "" { mSum } else { "API reference for Lite module " + mId + "." };
         mut pagesJson.pushBack("{\"relPath\":" + json.quoteString(relPath)
-        + ",\"title\":" + json.quoteString(pTitle)
-        + ",\"description\":" + json.quoteString(pDesc)
-        + ",\"basePath\":\"../../\""
-        + ",\"body\":" + json.quoteString(detailBody) + "}");
+            + ",\"title\":" + json.quoteString(pTitle)
+            + ",\"description\":" + json.quoteString(pDesc)
+            + ",\"basePath\":\"../../\""
+            + ",\"body\":" + json.quoteString(detailBody) + "}");
 
         mut searchEntriesJson.pushBack("{\"kind\":\"module\",\"title\":" + json.quoteString(mId)
-        + ",\"subtitle\":" + json.quoteString((if mSum =!= "" { mSum } else { mId }) + " (" + modSymCounts[mi].toText() + " symbols)")
-        + ",\"href\":" + json.quoteString(relPath)
-        + ",\"keywords\":" + json.quoteString(mId + " " + mNs + " " + mName + " " + mEnv + " " + mFile)
-        + ",\"badge\":" + json.quoteString(envMetaLabel(mEnv)) + "}");
+            + ",\"subtitle\":" + json.quoteString((if mSum =!= "" { mSum } else { mId }) + " (" + modSymCounts[mi].toText() + " symbols)")
+            + ",\"href\":" + json.quoteString(relPath)
+            + ",\"keywords\":" + json.quoteString(mId + " " + mNs + " " + mName + " " + mEnv + " " + mFile)
+            + ",\"badge\":" + json.quoteString(envMetaLabel(mEnv)) + "}");
 
         mi = mi + 1;
     }
 
     (ok = true, jsonText = "{\"moduleCount\":" + modCount.toText() + ",\"symbolCount\":" + totalSymbols.toText() + ",\"pages\":[" + pagesJson.join(",") + "],\"searchEntries\":[" + searchEntriesJson.join(",") + "]}", error = "")
 };
+
+fs := import "core/file";
+path := import "core/path";
+json := import "data/json";
+mdHtml := import "data/markdown-html";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+collections := import "type/list";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+siteTools := import "./tools";

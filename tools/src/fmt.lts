@@ -11,6 +11,8 @@ CliFormatOverrides := record {
     imports: fmtCore.ImportPlacement;
     hasFileDoc: Bool;
     fileDoc: fmtCore.FileDocPlacement;
+    hasModuleHeader: Bool;
+    moduleHeader: fmtCore.ModuleHeaderPlacement;
     exclude: List<String>;
 };
 
@@ -38,6 +40,11 @@ ParsedFileDocFlag := record {
     value: fmtCore.FileDocPlacement;
 };
 
+ParsedModuleHeaderFlag := record {
+    ok: Bool;
+    value: fmtCore.ModuleHeaderPlacement;
+};
+
 parseImportFlag := fn(raw: String): ParsedImportFlag {
     low := raw.trim().toLowerAscii();
     if low == "preserve" { return ParsedImportFlag { ok = true, value = fmtCore.ImportPlacement.Preserve }; }
@@ -54,6 +61,14 @@ parseFileDocFlag := fn(raw: String): ParsedFileDocFlag {
     ParsedFileDocFlag { ok = false, value = fmtCore.FileDocPlacement.Preserve }
 };
 
+parseModuleHeaderFlag := fn(raw: String): ParsedModuleHeaderFlag {
+    low := raw.trim().toLowerAscii();
+    if low == "preserve" { return ParsedModuleHeaderFlag { ok = true, value = fmtCore.ModuleHeaderPlacement.Preserve }; }
+    if low == "top" { return ParsedModuleHeaderFlag { ok = true, value = fmtCore.ModuleHeaderPlacement.Top }; }
+    if low == "bottom" { return ParsedModuleHeaderFlag { ok = true, value = fmtCore.ModuleHeaderPlacement.Bottom }; }
+    ParsedModuleHeaderFlag { ok = false, value = fmtCore.ModuleHeaderPlacement.Preserve }
+};
+
 sliceAfterPrefix := fn(arg: String, prefix: String): String {
     arg.slice(prefix.length, arg.length)
 };
@@ -65,6 +80,7 @@ applyOverrides := fn(base: fmtCore.FormatOptions, ov: CliFormatOverrides): fmtCo
     if ov.hasSortImports { out.sortImports = ov.sortImports; }
     if ov.hasImports { out.imports = ov.imports; }
     if ov.hasFileDoc { out.fileDoc = ov.fileDoc; }
+    if ov.hasModuleHeader { out.moduleHeader = ov.moduleHeader; }
     out
 };
 
@@ -72,15 +88,16 @@ printUsage := fn(): Unit {
     io.output(
         "Usage: ./bin/lite fmt [--check] [FILE_OR_DIR... | -]\n\n" +
             "Options:\n" +
-            "  --check                          Exit with status 1 if any file is not formatted\n" +
-            "  --write                          Write formatted files in place (default)\n" +
-            "  --imports preserve|top|bottom    Place top-level imports\n" +
-            "  --file-doc preserve|header|footer Place file-level module doc comment\n" +
-            "  --sort-imports                   Sort top-level imports canonically (default)\n" +
-            "  --no-sort-imports                Keep top-level import order unchanged\n" +
-            "  --line-width N                   Max line width for call/binary wrapping (0 disables)\n" +
-            "  --indent-width N                 Spaces per indentation level (default: 4)\n" +
-            "  --exclude DIR                    Exclude directory name (repeatable)\n"
+            "  --check                              Exit with status 1 if any file is not formatted\n" +
+            "  --write                              Write formatted files in place (default)\n" +
+            "  --imports preserve|top|bottom        Place top-level imports\n" +
+            "  --file-doc preserve|header|footer    Place file-level module doc comment\n" +
+            "  --module-header preserve|top|bottom  Place file-level brace-free module<...>;\n" +
+            "  --sort-imports                       Sort top-level imports canonically (default)\n" +
+            "  --no-sort-imports                    Keep top-level import order unchanged\n" +
+            "  --line-width N                       Max line width for call/binary wrapping (0 disables)\n" +
+            "  --indent-width N                     Spaces per indentation level (default: 4)\n" +
+            "  --exclude PATH                       Exclude directory or file path (repeatable)\n"
     );
 };
 
@@ -102,11 +119,14 @@ run := fn(rawArgs: List<String>): Unit {
         imports = .Preserve,
         hasFileDoc = false,
         fileDoc = .Preserve,
+        hasModuleHeader = false,
+        moduleHeader = .Preserve,
         exclude = cliExcludes
     };
 
     importsEq := "--imports=";
     fileDocEq := "--file-doc=";
+    modHdrEq := "--module-header=";
     lineWidthEq := "--line-width=";
     indentWidthEq := "--indent-width=";
     excludeEq := "--exclude=";
@@ -159,6 +179,20 @@ run := fn(rawArgs: List<String>): Unit {
             }
             ov.hasFileDoc = true;
             ov.fileDoc = parsed.value;
+        } else if arg == "--module-header" or arg.startsWith(modHdrEq) {
+            rawVal := if arg == "--module-header" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --module-header"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, modHdrEq)
+            };
+            parsed := parseModuleHeaderFlag(rawVal);
+            if not parsed.ok {
+                io.errorLine("lite fmt: invalid --module-header value '" + rawVal + "' (expected preserve, top, or bottom)");
+                io.exit(2);
+            }
+            ov.hasModuleHeader = true;
+            ov.moduleHeader = parsed.value;
         } else if arg == "--line-width" or arg.startsWith(lineWidthEq) {
             rawVal := if arg == "--line-width" {
                 if args.length == 0 { io.errorLine("lite fmt: missing value for --line-width"); io.exit(2); "" }
@@ -263,10 +297,17 @@ run := fn(rawArgs: List<String>): Unit {
         cfgExcl := if ctx.ok and not ctx.isEphemeral { ctx.project.format.exclude } else { emptyCfgExcl };
         opts := applyOverrides(baseOpts, ov);
         ignored := formatter.mergedExcludeDirs(cfgExcl, ov.exclude);
+        mut allExcl: List<String> = [];
+        loop cfgExcl as e { if e =!= "" { mut allExcl.pushBack(e); } }
+        loop ov.exclude as e { if e =!= "" { mut allExcl.pushBack(e); } }
+        exclBase := if ctx.ok and not ctx.isEphemeral and ctx.project.rootDir =!= "" { ctx.project.rootDir } else { cwd };
 
         allFiles := path.collectFiles(cwd, [absTarget], "", ignored, true);
         loop allFiles as file {
             if not (file.endsWith(".lt") or file.endsWith(".lts")) { continue; }
+            if formatter.isExcludedPath(exclBase, file, allExcl) or formatter.isExcludedPath(cwd, file, allExcl) {
+                continue;
+            }
             res := formatter.formatFileOpts(file, opts, not checkOnly);
             if not res.ok {
                 io.errorLine(file + ": " + res.error);

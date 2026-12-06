@@ -1,0 +1,263 @@
+/* Stage M3 verification (Topic 004 + Topic 010 F2 Placement — Formatter & Linter Policy):
+   - Inline `lite-fmt` directives (`off`/`on`, `ignore`, `ignore-file`) in `//` and `/* ... */` forms.
+   - F2 `module<...>;` placement (`.Preserve` / `.Top` / `.Bottom`) in `format.lt` and `lint.lt`.
+   - Individual file/path excludes in `ws.format.exclude` (`formatter.isExcludedPath` + CLI `fmt`).
+   - Selective per-rule `.Off` / `.Warn` / `.Deny` severities + workspace inheritance (`lite.lt`, `lib/lite.lt`).
+   - `./bin/lite check` exits 2 on `.Deny` (`sorted-imports`) and exits 0 on advisory warnings. */
+
+testInlineDirectives := fn(): Unit {
+    /* 1. Inline `lite-fmt: off` / `lite-fmt: on` (block comments & line comments) */
+    offOnSrc := [
+        "  if true{",
+        "  x := 1;",
+        "/* lite-fmt: off */",
+        "  mat := [",
+        "      1,   0,   0,",
+        "      0,   1,   0,",
+        "      0,   0,   1,",
+        "  ];",
+        "/* lite-fmt: on */",
+        "  y := 2;",
+        "}",
+        ""
+    ].join("\n");
+    offOnFmt := fmtCore.formatLite(offOnSrc);
+    offOnExp := [
+        "if true {",
+        "    x := 1;",
+        "/* lite-fmt: off */",
+        "  mat := [",
+        "      1,   0,   0,",
+        "      0,   1,   0,",
+        "      0,   0,   1,",
+        "  ];",
+        "/* lite-fmt: on */",
+        "    y := 2;",
+        "}",
+        ""
+    ].join("\n");
+    test.checkText("lite-fmt: off/on preserves region verbatim", offOnExp, offOnFmt);
+    test.checkText("lite-fmt: off/on is idempotent", offOnFmt, fmtCore.formatLite(offOnFmt));
+
+    /* 2. Inline `lite-fmt: ignore` (single line and multiline bracket block) */
+    ignoreSrc := [
+        "// lite-fmt: ignore",
+        "    a := 1;",
+        "    b := 2;",
+        "/* lite-fmt: ignore */",
+        "  grid := [",
+        "    1,  2,",
+        "    3,  4,",
+        "  ];",
+        "    c := 3;",
+        ""
+    ].join("\n");
+    ignoreFmt := fmtCore.formatLite(ignoreSrc);
+    ignoreExp := [
+        "// lite-fmt: ignore",
+        "    a := 1;",
+        "b := 2;",
+        "/* lite-fmt: ignore */",
+        "  grid := [",
+        "    1,  2,",
+        "    3,  4,",
+        "  ];",
+        "c := 3;",
+        ""
+    ].join("\n");
+    test.checkText("lite-fmt: ignore preserves next line/block", ignoreExp, ignoreFmt);
+    test.checkText("lite-fmt: ignore is idempotent", ignoreFmt, fmtCore.formatLite(ignoreFmt));
+
+    /* 3. File-level `lite-fmt: ignore-file` (both `//` and `/* ... */`) */
+    ignoreFileSrc := "// lite-fmt: ignore-file\n    x := 1;\n\n\n  y := 3;\n";
+    test.checkText("lite-fmt: ignore-file (//) untouched", ignoreFileSrc, fmtCore.formatLite(ignoreFileSrc));
+    ignoreFileBlk := "/* lite-fmt: ignore-file */\n  a := 9;\n";
+    test.checkText("lite-fmt: ignore-file (/* */) untouched", ignoreFileBlk, fmtCore.formatLite(ignoreFileBlk));
+};
+
+testModuleHeaderAndExcludes := fn(): Unit {
+    /* 4. F2 `module<...>;` placement in formatter & linter */
+    f2BottomSrc := [
+        "/* Module doc */",
+        "",
+        "pub val := fn(): Int { W };",
+        "",
+        "{ Int } := import \"type/int\";",
+        "",
+        "module<T: Type, W: Int>;",
+        ""
+    ].join("\n");
+    var mut topOpts := fmtCore.defaultFormatOptions();
+    topOpts.imports = .Bottom;
+    topOpts.fileDoc = .Header;
+    topOpts.moduleHeader = .Top;
+    f2ToTop := fmtCore.formatLiteOpts(f2BottomSrc, topOpts);
+    f2ToTopExp := [
+        "/* Module doc */",
+        "",
+        "module<T: Type, W: Int>;",
+        "",
+        "pub val := fn(): Int { W };",
+        "",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n");
+    test.checkText("F2 moduleHeader=.Top moves header to top", f2ToTopExp, f2ToTop);
+    test.checkText("F2 moduleHeader=.Top idempotent", f2ToTop, fmtCore.formatLiteOpts(f2ToTop, topOpts));
+
+    var mut botOpts := topOpts;
+    botOpts.moduleHeader = .Bottom;
+    f2ToBot := fmtCore.formatLiteOpts(f2ToTop, botOpts);
+    test.checkText("F2 moduleHeader=.Bottom moves header to bottom", f2BottomSrc, f2ToBot);
+
+    astBot := parser.parseSource("f2_bot.lt", f2BottomSrc);
+    var mut limTop := lint.defaultLintLimits();
+    limTop.moduleHeader = .Top;
+    diagsTop := lint.lintModule(astBot, limTop);
+    var sawMhWarn := false;
+    loop diagsTop as d {
+        if d.code == "module-header-placement" { sawMhWarn = true; }
+    }
+    test.check("lint detects bottom F2 when moduleHeader=.Top", sawMhWarn);
+
+    astTop := parser.parseSource("f2_top.lt", f2ToTop);
+    diagsTopOk := lint.lintModule(astTop, limTop);
+    var sawMhOk := false;
+    loop diagsTopOk as d {
+        if d.code == "module-header-placement" { sawMhOk = true; }
+    }
+    test.check("lint accepts top F2 when moduleHeader=.Top", not sawMhOk);
+
+    /* 5. Individual file/path excludes in `ws.format.exclude` */
+    exclList: List<String> = ["dist", "samples/custom/raw.lts", "special/dir"];
+    test.check("exclude exact relative file", formatter.isExcludedPath("/repo", "/repo/samples/custom/raw.lts", exclList));
+    test.check("exclude relative dir prefix", formatter.isExcludedPath("/repo", "/repo/special/dir/a.lt", exclList));
+    test.check("exclude bare dir name", formatter.isExcludedPath("/repo", "/repo/dist/out.lt", exclList));
+    test.check("do not exclude unrelated file", not formatter.isExcludedPath("/repo", "/repo/samples/custom/ok.lts", exclList));
+};
+
+testLintRulesAndWorkspace := fn(root: String): Unit {
+    /* 6. Selective per-rule severities (`.Off` / `.Warn` / `.Deny`) in `lint.lintModule` */
+    unsortedSrc := [
+        "x := 1;",
+        "b := import \"./b\";",
+        "a := import \"./a\";",
+        ""
+    ].join("\n");
+    astUnsorted := parser.parseSource("unsorted.lt", unsortedSrc);
+    var mut limDeny := lint.defaultLintLimits();
+    limDeny.rules = ["sorted-imports" = .Deny];
+    diagsDeny := lint.lintModule(astUnsorted, limDeny);
+    test.checkInt("selective .Deny emits 1 diagnostic", 1, diagsDeny.length);
+    test.check("selective .Deny upgrades severity to Error", diagsDeny[0].severity == lint.Severity.Error);
+
+    var mut limOff := lint.defaultLintLimits();
+    limOff.rules = ["sorted-imports" = .Off];
+    diagsOff := lint.lintModule(astUnsorted, limOff);
+    test.checkInt("selective .Off suppresses rule", 0, diagsOff.length);
+
+    /* 7. Root `lite.lt` & `lib/lite.lt` workspace lint configuration & inheritance */
+    tc := toolchain.discoverToolchain(root, "");
+    rootCtx := liteProject.discoverContext(root, tc);
+    test.check("root manifest discovered: " + rootCtx.error, rootCtx.ok);
+    test.check("root lint enabled", rootCtx.project.lint.enabled);
+    test.check("root lint denyWarnings=false", not rootCtx.project.lint.denyWarnings);
+    test.check("root lint warnUndocumented=false", not rootCtx.project.lint.warnUndocumented);
+    test.checkInt("root lint maxLineChars=120", 120, rootCtx.project.lint.maxLineChars);
+    test.check("root lint sorted-imports=.Deny", rootCtx.project.lint.rules.has("sorted-imports") and rootCtx.project.lint.rules["sorted-imports"] == .Deny);
+
+    libCtx := liteProject.discoverContext(path.join(root, "lib"), tc);
+    test.check("lib manifest discovered: " + libCtx.error, libCtx.ok);
+    test.check("lib lint warnUndocumented=true", libCtx.project.lint.warnUndocumented);
+    test.checkInt("lib inherits maxLineChars=120", 120, libCtx.project.lint.maxLineChars);
+    test.check("lib inherits sorted-imports=.Deny", libCtx.project.lint.rules.has("sorted-imports") and libCtx.project.lint.rules["sorted-imports"] == .Deny);
+};
+
+testCliEnforcement := fn(liteBin: String): Unit {
+    /* 8. End-to-end CLI: `lite check` hard-gates `.Deny` (exit 2) while advisory warnings exit 0,
+          and `lite fmt --check` respects individual file path excludes */
+    tmpRes := fs.makeTempDir("lite-m3-policy-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    wsDir := tmpRes.path;
+
+    wsManifest := [
+        "buildWorkspace := fn(): m.WorkspaceConfig {",
+        "    var mut ws := m.defineWorkspace(\"m3test\", []);",
+        "    ws.format = m.FormatConfig {",
+        "        indentWidth = 4,",
+        "        lineWidth = 0,",
+        "        sortImports = true,",
+        "        imports = .Bottom,",
+        "        fileDoc = .Header,",
+        "        exclude = [\"keep_raw.lts\"],",
+        "    };",
+        "    ws.lint = m.LintConfig {",
+        "        enabled = true,",
+        "        denyWarnings = false,",
+        "        maxLineChars = 40,",
+        "        rules = [\"sorted-imports\" = .Deny],",
+        "    };",
+        "    ws",
+        "};",
+        "pub workspace := buildWorkspace();",
+        "",
+        "m := import \"lite/manifest\";",
+        ""
+    ].join("\n");
+    test.check("write ws lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), wsManifest).ok);
+    test.check("write keep_raw.lts", fs.writeText(path.join(wsDir, "keep_raw.lts"), "    x := 1;\n").ok);
+    test.check("write clean.lts", fs.writeText(path.join(wsDir, "clean.lts"), "x := 1 + 2;\n").ok);
+
+    emptyEnv: List<String> = [];
+    fmtExclRes := proc.run(liteBin, ["fmt", "--check", wsDir], wsDir, emptyEnv, true, "");
+    test.checkInt("fmt --check skips file-excluded keep_raw.lts: " + fmtExclRes.stdout + fmtExclRes.stderr, 0, fmtExclRes.status);
+
+    badSortFile := path.join(wsDir, "bad_sort.lts");
+    badSortSrc := [
+        "pub mainVal := fn(): Int { 1 };",
+        "b := import \"core/path\";",
+        "a := import \"core/io\";",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n");
+    test.check("write bad_sort.lts", fs.writeText(badSortFile, badSortSrc).ok);
+    chkDeny := proc.run(liteBin, ["check", badSortFile], wsDir, emptyEnv, true, "");
+    test.checkInt("lite check exits 2 on .Deny sorted-imports", 2, chkDeny.status);
+    test.check("lite check prints error [sorted-imports]", chkDeny.stderr.contains("error [sorted-imports]"));
+
+    advWarnFile := path.join(wsDir, "adv_warn.lts");
+    advWarnSrc := [
+        "veryLongVariableNameForTestingAdvisoryLineWarning := 1 + 2 + 3 + 4;",
+        ""
+    ].join("\n");
+    test.check("write adv_warn.lts", fs.writeText(advWarnFile, advWarnSrc).ok);
+    chkAdv := proc.run(liteBin, ["check", advWarnFile], wsDir, emptyEnv, true, "");
+    test.checkInt("lite check exits 0 on advisory warning: " + chkAdv.stderr, 0, chkAdv.status);
+    test.check("lite check prints warning [max-line-chars]", chkAdv.stderr.contains("warning [max-line-chars]"));
+
+    _rmWs := fs.remove(wsDir);
+};
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+testInlineDirectives();
+testModuleHeaderAndExcludes();
+testLintRulesAndWorkspace(root);
+testCliEnforcement(path.join(root, "bin/lite"));
+io.outputLine("formatter-and-linter-policy: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+fmtCore := import "lite/compiler/format";
+lint := import "lite/compiler/lint";
+parser := import "lite/compiler/parser";
+formatter := import "lite/formatter";
+liteProject := import "lite/project";
+host := import "lite/test-host";
+toolchain := import "lite/toolchain";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

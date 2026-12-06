@@ -1,7 +1,5 @@
 /* LiteScript static documentation site workspace member manifest (`site/lite.lt`). */
 
-m := import "lite/manifest";
-
 buildProject := fn(): m.ProjectConfig {
     var mut cfg := m.defineProject("lite-site", "0.1.0", .App, "src/docs.lt");
     cfg.srcDir = "src";
@@ -14,3 +12,5 @@ buildProject := fn(): m.ProjectConfig {
 };
 
 pub project := buildProject();
+
+m := import "lite/manifest";

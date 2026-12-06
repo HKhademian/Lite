@@ -1,12 +1,5 @@
 /** Generates `/tools/` toolchain hub body HTML and search entries (`site/tools-page.ts`). */
 
-text := import "type/string";
-json := import "data/json";
-tb := import "core/text-builder";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`). */
 pub escapeSiteHtml := fn(raw: String): String {
     var nextAmp := raw.indexOf("&", 0);
@@ -69,63 +62,63 @@ slugifyCommandName := fn(name: String): String {
 /** Builds JSON `{"body": "...", "searchEntries": [...]}` for the `/tools/` site section. */
 pub buildToolsPayloadJson := fn(repoUrl: String): String {
     cmdNames: List<String> = [
-    "run", "play", "build", "compile", "check", "fmt", "ignite", "test", "verify", "docs", "doctor", "bench & release"
+        "run", "play", "build", "compile", "check", "fmt", "ignite", "test", "verify", "docs", "doctor", "bench & release"
     ];
     cmdSynopses: List<String> = [
-    "./bin/lite run [--target ts|c] [-O0..-O3|-Os] [--builtin-mode SPEC] file.lts [-- arg ...]",
-    "./bin/lite play [--fullscreen] [--hide-bar] [--debug] file.lts",
-    "./bin/lite build [-O0..-O3|-Os] [--output FILE] file.lts",
-    "./bin/lite compile [--target ts|c] [-O0..-O3|-Os] [--builtin-mode SPEC] file.lts",
-    "./bin/lite check [--builtin-mode SPEC] file.lts",
-    "./bin/lite fmt [--check] [FILE_OR_DIR... | -]",
-    "./bin/lite ignite [--target c|ts|auto] [--check|--force|--clean|--wipe] [TOOL...]",
-    "./bin/lite test [--smoke|--fast|--full|--unit FILTER] | --cases [FILTER]",
-    "./bin/lite verify [--all|--update|--coverage|FILE.case.json]",
-    "./bin/lite docs [QUERY|--json|--render-json|--modules-json|--check]",
-    "./bin/lite doctor [--docs]",
-    "./bin/lite bench OUTPUT [FILTER] | ./bin/lite release OUTPUT [TAG]"
+        "./bin/lite run [--target ts|c] [-O0..-O3|-Os] [--builtin-mode SPEC] file.lts [-- arg ...]",
+        "./bin/lite play [--fullscreen] [--hide-bar] [--debug] file.lts",
+        "./bin/lite build [-O0..-O3|-Os] [--output FILE] file.lts",
+        "./bin/lite compile [--target ts|c] [-O0..-O3|-Os] [--builtin-mode SPEC] file.lts",
+        "./bin/lite check [--builtin-mode SPEC] file.lts",
+        "./bin/lite fmt [--check] [FILE_OR_DIR... | -]",
+        "./bin/lite ignite [--target c|ts|auto] [--check|--force|--clean|--wipe] [TOOL...]",
+        "./bin/lite test [--smoke|--fast|--full|--unit FILTER] | --cases [FILTER]",
+        "./bin/lite verify [--all|--update|--coverage|FILE.case.json]",
+        "./bin/lite docs [QUERY|--json|--render-json|--modules-json|--check]",
+        "./bin/lite doctor [--docs]",
+        "./bin/lite bench OUTPUT [FILTER] | ./bin/lite release OUTPUT [TAG]"
     ];
     cmdSummaries: List<String> = [
-    "Compiles a Lite source file to a native C11 binary or LiteVM bytecode and executes it immediately, forwarding arguments and stdin.",
-    "Launches interactive `gfx/canvas` and `media/audio` Play games in a native resizable/fullscreenable desktop window (`gfx/surface` + Play Stage bar, `F` fullscreen, `T` FPS, `F12` bar).",
-    "Compiles a Lite source file through the C11 or Direct WASM backend and links a standalone native executable or HTML5 web app.",
-    "Emits standalone C11 (`--target c`), Direct WebAssembly (`--target wasm`), or LiteVM bytecode (`--target lvm`) with `-O0..-O3/-Os` optimization levels. Direct wrappers `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and `./bin/lite-compile-lvm` target each backend directly.",
-    "Parses, typechecks, and validates execution-trace safety on a Lite file without executing it.",
-    "Formats Lite files idempotently with canonical indentation and brace spacing. Passes malformed files unchanged; `--check` verifies formatting without writing.",
-    "Materializes and verifies native C11 Lite-written CLI tools into `dist/tools/` against `bootstrap/seed.ts`.",
-    "Runs repository verification suites (quiet smoke suite by default, `--fast`, `--full` release-grade sweep, `--unit NAME`, or `--cases` declarative fixture runner).",
-    "Verifies compilation, strict typechecking, and runtime outputs across declarative `.case.json` and artifact manifests; `--coverage` checks documented feature/example parity.",
-    "Searches repository Markdown documentation, extracts clean HTML/TOC/module API JSON via `data/markdown-html` and `lite/docgen`, or validates all local links with `--check`.",
-    "Checks repository health, compiler seed integrity, layout consistency, and documentation structure.",
-    "Benchmarks verified compiler workloads (`bench`) or packages a reproducible source snapshot (`release`)."
+        "Compiles a Lite source file to a native C11 binary or LiteVM bytecode and executes it immediately, forwarding arguments and stdin.",
+        "Launches interactive `gfx/canvas` and `media/audio` Play games in a native resizable/fullscreenable desktop window (`gfx/surface` + Play Stage bar, `F` fullscreen, `T` FPS, `F12` bar).",
+        "Compiles a Lite source file through the C11 or Direct WASM backend and links a standalone native executable or HTML5 web app.",
+        "Emits standalone C11 (`--target c`), Direct WebAssembly (`--target wasm`), or LiteVM bytecode (`--target lvm`) with `-O0..-O3/-Os` optimization levels. Direct wrappers `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and `./bin/lite-compile-lvm` target each backend directly.",
+        "Parses, typechecks, and validates execution-trace safety on a Lite file without executing it.",
+        "Formats Lite files idempotently with canonical indentation and brace spacing. Passes malformed files unchanged; `--check` verifies formatting without writing.",
+        "Materializes and verifies native C11 Lite-written CLI tools into `dist/tools/` against `bootstrap/seed.ts`.",
+        "Runs repository verification suites (quiet smoke suite by default, `--fast`, `--full` release-grade sweep, `--unit NAME`, or `--cases` declarative fixture runner).",
+        "Verifies compilation, strict typechecking, and runtime outputs across declarative `.case.json` and artifact manifests; `--coverage` checks documented feature/example parity.",
+        "Searches repository Markdown documentation, extracts clean HTML/TOC/module API JSON via `data/markdown-html` and `lite/docgen`, or validates all local links with `--check`.",
+        "Checks repository health, compiler seed integrity, layout consistency, and documentation structure.",
+        "Benchmarks verified compiler workloads (`bench`) or packages a reproducible source snapshot (`release`)."
     ];
     cmdExamples: List<String> = [
-    "./bin/lite run language/examples/foundations/io/double-sum.lts",
-    "./bin/lite play samples/games/arcade/paddle-pong.lts",
-    "./bin/lite build -O2 language/examples/foundations/io/double-sum.lts -o /tmp/double-sum",
-    "./bin/lite compile --target c -O2 language/examples/foundations/io/double-sum.lts > out.c",
-    "./bin/lite check language/showcases/blocks/trace/execution-trace-safety.lts",
-    "./bin/lite fmt --check language/examples lib/core tools/src",
-    "./bin/lite ignite --check",
-    "./bin/lite test --cases tooling.quality.docs-search",
-    "./bin/lite verify --coverage",
-    "./bin/lite docs --check",
-    "./bin/lite doctor",
-    "./bin/lite bench /tmp/lite-bench.json"
+        "./bin/lite run language/examples/foundations/io/double-sum.lts",
+        "./bin/lite play samples/games/arcade/paddle-pong.lts",
+        "./bin/lite build -O2 language/examples/foundations/io/double-sum.lts -o /tmp/double-sum",
+        "./bin/lite compile --target c -O2 language/examples/foundations/io/double-sum.lts > out.c",
+        "./bin/lite check language/showcases/blocks/trace/execution-trace-safety.lts",
+        "./bin/lite fmt --check language/examples lib/core tools/src",
+        "./bin/lite ignite --check",
+        "./bin/lite test --cases tooling.quality.docs-search",
+        "./bin/lite verify --coverage",
+        "./bin/lite docs --check",
+        "./bin/lite doctor",
+        "./bin/lite bench /tmp/lite-bench.json"
     ];
     cmdExits: List<String> = [
-    "Exit 0 on success; non-zero on compile/runtime fault or explicit io.exit(code).",
-    "Exit 0 when the Play window closes cleanly; non-zero on compile or runtime failure.",
-    "Exit 0 after emitting the native executable; non-zero on compile or linker errors.",
-    "Exit 0 with generated source on stdout; exit 1 or 2 on diagnostics.",
-    "Exit 0 when checks pass; non-zero with line/column diagnostics.",
-    "Exit 0 if formatted/clean; exit 1 under `--check` when changes are needed; exit 2 on invalid args.",
-    "Exit 0 when all selected tools are ignited and verified; non-zero on seed or build errors.",
-    "Exit 0 when all selected tests and cases pass.",
-    "Exit 0 when verified manifests and coverage gates match.",
-    "Exit 0 when query/generation succeeds or all Markdown links and anchors resolve.",
-    "Exit 0 when all repository health checks pass.",
-    "Exit 0 on successful report or archive creation."
+        "Exit 0 on success; non-zero on compile/runtime fault or explicit io.exit(code).",
+        "Exit 0 when the Play window closes cleanly; non-zero on compile or runtime failure.",
+        "Exit 0 after emitting the native executable; non-zero on compile or linker errors.",
+        "Exit 0 with generated source on stdout; exit 1 or 2 on diagnostics.",
+        "Exit 0 when checks pass; non-zero with line/column diagnostics.",
+        "Exit 0 if formatted/clean; exit 1 under `--check` when changes are needed; exit 2 on invalid args.",
+        "Exit 0 when all selected tools are ignited and verified; non-zero on seed or build errors.",
+        "Exit 0 when all selected tests and cases pass.",
+        "Exit 0 when verified manifests and coverage gates match.",
+        "Exit 0 when query/generation succeeds or all Markdown links and anchors resolve.",
+        "Exit 0 when all repository health checks pass.",
+        "Exit 0 on successful report or archive creation."
     ];
 
     mut cards: List<String> = [];
@@ -141,23 +134,23 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
         cExit := cmdExits[i];
         cSlug := slugifyCommandName(cName);
         mut cards.pushBack("<article class=\"portal-card tools-cmd-card\" id=\"cmd-" + escapeSiteHtml(cSlug) + "\">\n"
-        + "  <div class=\"portal-card-head\">\n"
-        + "    <h3><code>./bin/lite " + escapeSiteHtml(cName) + "</code></h3>\n"
-        + "    <span class=\"status-pill status-pill-universal\">CLI</span>\n"
-        + "  </div>\n"
-        + "  <pre class=\"code-block\"><code>" + escapeSiteHtml(cSyn) + "</code></pre>\n"
-        + "  <p>" + escapeSiteHtml(cSum) + "</p>\n"
-        + "  <pre class=\"code-block\"><code>$ " + escapeSiteHtml(cEx) + "</code></pre>\n"
-        + "  <div class=\"portal-card-foot\">\n"
-        + "    <span class=\"code-card-meta\">" + escapeSiteHtml(cExit) + "</span>\n"
-        + "  </div>\n"
-        + "</article>");
+            + "  <div class=\"portal-card-head\">\n"
+            + "    <h3><code>./bin/lite " + escapeSiteHtml(cName) + "</code></h3>\n"
+            + "    <span class=\"status-pill status-pill-universal\">CLI</span>\n"
+            + "  </div>\n"
+            + "  <pre class=\"code-block\"><code>" + escapeSiteHtml(cSyn) + "</code></pre>\n"
+            + "  <p>" + escapeSiteHtml(cSum) + "</p>\n"
+            + "  <pre class=\"code-block\"><code>$ " + escapeSiteHtml(cEx) + "</code></pre>\n"
+            + "  <div class=\"portal-card-foot\">\n"
+            + "    <span class=\"code-card-meta\">" + escapeSiteHtml(cExit) + "</span>\n"
+            + "  </div>\n"
+            + "</article>");
         mut navItems.pushBack("<li><a href=\"#cmd-" + escapeSiteHtml(cSlug) + "\">" + escapeSiteHtml(cName) + "</a></li>");
         mut searchEntries.pushBack("{\"kind\":\"tool\",\"title\":" + json.quoteString("lite " + cName)
-        + ",\"subtitle\":" + json.quoteString(cSum)
-        + ",\"href\":" + json.quoteString("tools/#cmd-" + cSlug)
-        + ",\"keywords\":" + json.quoteString("cli bin lite " + cName + " " + cSyn + " " + cEx)
-        + ",\"badge\":\"CLI\"}");
+            + ",\"subtitle\":" + json.quoteString(cSum)
+            + ",\"href\":" + json.quoteString("tools/#cmd-" + cSlug)
+            + ",\"keywords\":" + json.quoteString("cli bin lite " + cName + " " + cSyn + " " + cEx)
+            + ",\"badge\":\"CLI\"}");
         i = i + 1;
     }
 
@@ -296,3 +289,10 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
 
     "{\"body\":" + json.quoteString(body) + ",\"searchEntries\":[" + searchEntries.join(",") + "]}"
 };
+
+tb := import "core/text-builder";
+json := import "data/json";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";

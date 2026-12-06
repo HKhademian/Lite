@@ -133,10 +133,17 @@ applyLintOverrides := fn(base: lint.LintLimits, ov: CliLintOverrides): lint.Lint
 };
 
 reportWarningsAndExit := fn(warnings: List<lint.Diagnostic>, denyWarnings: Bool): Unit {
+    var hasDenied := false;
     loop warnings as w {
-        io.errorLine(w.file + ":" + w.line.toText() + ":" + w.column.toText() + ": warning [" + w.code + "]: " + w.message);
+        sevLabel := if w.severity == lint.Severity.Error {
+            hasDenied = true;
+            "error"
+        } else {
+            "warning"
+        };
+        io.errorLine(w.file + ":" + w.line.toText() + ":" + w.column.toText() + ": " + sevLabel + " [" + w.code + "]: " + w.message);
     }
-    if denyWarnings and warnings.length > 0 {
+    if hasDenied or (denyWarnings and warnings.length > 0) {
         io.exit(2);
     }
     io.exit(0);

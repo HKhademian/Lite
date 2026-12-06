@@ -1,16 +1,5 @@
 /** Collects Samples, Examples, Cases, and Pieces into Playground `library.json` (`site/playground-library.ts`). */
 
-fs := import "core/file";
-path := import "core/path";
-text := import "type/string";
-challenges := import "../../tools/src/internal/challenges";
-json := import "data/json";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidate: String): String {
     n := identities.length;
     loop 0..n as i {
@@ -112,7 +101,7 @@ pub posixJoinAndNormalize := fn(dir: String, spec: String): String {
 };
 
 collectRelativeModulesJson := fn(
-rootDir: String, hostIds: List<String>, hostTexts: List<String>, entryRelFile: String, entrySource: String
+    rootDir: String, hostIds: List<String>, hostTexts: List<String>, entryRelFile: String, entrySource: String
 ): String {
     var mut queueFiles: List<String> = [entryRelFile];
     var mut queueTexts: List<String> = [entrySource];
@@ -279,9 +268,9 @@ extractHeadingForLine := fn(lines: List<String>, lineIdx: Int, fallback: String)
 };
 
 buildItemJson := fn(
-id: String, slug: String, category: String, badge: String, title: String,
-file: String, source: String, stdinVal: String, argsList: List<String>,
-environment: String, extraModulesJson: String, sampleId: String
+    id: String, slug: String, category: String, badge: String, title: String,
+    file: String, source: String, stdinVal: String, argsList: List<String>,
+    environment: String, extraModulesJson: String, sampleId: String
 ): String {
     envField := if environment =!= "" and environment =!= "universal" { ",\"environment\":" + json.quoteString(environment) } else { "" };
     extraField := if extraModulesJson =!= "" { ",\"extraModules\":" + extraModulesJson } else { "" };
@@ -301,12 +290,12 @@ environment: String, extraModulesJson: String, sampleId: String
 /** Builds Playground library items JSON array for Samples, Examples, Cases, and Pieces. */
 pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (ok: Bool, jsonText: String, error: String) {
     hostSpecIds: List<String> = [
-    "lite.core.io.v1", "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.list.v1", "lite.type.string.v1",
-    "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1"
+        "lite.core.io.v1", "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.list.v1", "lite.type.string.v1",
+        "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1"
     ];
     hostSpecPaths: List<String> = [
-    "lib/core/io.lt", "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/list.lt", "lib/type/string.lt",
-    "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt"
+        "lib/core/io.lt", "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/list.lt", "lib/type/string.lt",
+        "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt"
     ];
     mut hostIds: List<String> = [];
     mut hostTexts: List<String> = [];
@@ -342,8 +331,8 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             isPlay := relFile.startsWith("samples/graphics/") or relFile.startsWith("samples/games/") or relFile.startsWith("samples/3d/");
             slug := nextAvailableSlug(mut usedSamples, sid);
             mut items.pushBack(buildItemJson(
-            "sample/" + slug, slug, "sample", if isPlay { "Play" } else { "Sample" }, ttl,
-            relFile, srcRead.text, stdinVal, argsList, "", "", sid
+                "sample/" + slug, slug, "sample", if isPlay { "Play" } else { "Sample" }, ttl,
+                relFile, srcRead.text, stdinVal, argsList, "", "", sid
             ));
         }
     }
@@ -366,8 +355,8 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         extraJson := collectRelativeModulesJson(rootDir, hostIds, hostTexts, relFile, src);
         envVal := detectSourceEnvironment(src);
         mut items.pushBack(buildItemJson(
-        "example/" + slug, slug, "example", if isShowcase { "Showcase" } else { "Example" },
-        slugToTitle(relFile), relFile, src, "", emptyArgs, envVal, extraJson, ""
+            "example/" + slug, slug, "example", if isShowcase { "Showcase" } else { "Example" },
+            slugToTitle(relFile), relFile, src, "", emptyArgs, envVal, extraJson, ""
         ));
     }
 
@@ -377,7 +366,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         src := fs.readText(path.join(rootDir, relFile)).text;
         badge := if base.startsWith("reject-") { "Reject Case" } else { "Case" };
         mut items.pushBack(buildItemJson(
-        "case/" + slug, slug, "case", badge, slugToTitle(relFile), relFile, src, "", emptyArgs, "", "", ""
+            "case/" + slug, slug, "case", badge, slugToTitle(relFile), relFile, src, "", emptyArgs, "", "", ""
         ));
     }
 
@@ -411,8 +400,8 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
                 src := fs.readText(path.join(rootDir, srcFile)).text;
                 extraJson := collectRelativeModulesJson(rootDir, hostIds, hostTexts, srcFile, src);
                 mut items.pushBack(buildItemJson(
-                "piece/" + slug, slug, "piece", if kindV == "tutorial" { "Tutorial" } else { "Lesson" },
-                ttl, srcFile, src, stdinVal, argsList, envVal, extraJson, ""
+                    "piece/" + slug, slug, "piece", if kindV == "tutorial" { "Tutorial" } else { "Lesson" },
+                    ttl, srcFile, src, stdinVal, argsList, envVal, extraJson, ""
                 ));
             }
         }
@@ -443,8 +432,8 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             slug := nextAvailableSlug(mut usedPieces, "gym-" + gSlug);
             src := fs.readText(path.join(rootDir, starterFile)).text;
             mut items.pushBack(buildItemJson(
-            "piece/" + slug, slug, "piece", if gMode == "drill" { "Drill" } else { "Workout" },
-            gTitle + " (Starter)", starterFile, src, firstStdin, firstArgs, "", "", ""
+                "piece/" + slug, slug, "piece", if gMode == "drill" { "Drill" } else { "Workout" },
+                gTitle + " (Starter)", starterFile, src, firstStdin, firstArgs, "", "", ""
             ));
         }
     }
@@ -474,8 +463,8 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
                         heading := extractHeadingForLine(lines, li, fallbackHeading);
                         slug := nextAvailableSlug(mut usedPieces, chapterSlug + "-" + fenceIdx.toText());
                         mut items.pushBack(buildItemJson(
-                        "piece/" + slug, slug, "piece", "Handbook",
-                        heading, relPath, code, "", emptyArgs, "", "", ""
+                            "piece/" + slug, slug, "piece", "Handbook",
+                            heading, relPath, code, "", emptyArgs, "", "", ""
                         ));
                     }
                     fenceIdx = fenceIdx + 1;
@@ -489,3 +478,14 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
 
     (ok = true, jsonText = "[" + items.join(",") + "]", error = "")
 };
+
+fs := import "core/file";
+path := import "core/path";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+challenges := import "../../tools/src/internal/challenges";

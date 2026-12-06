@@ -26,26 +26,56 @@ pub formatOptionsFromConfig := fn(cfg: project.FormatConfig): fmtCore.FormatOpti
         .Header { fmtCore.FileDocPlacement.Header }
         .Footer { fmtCore.FileDocPlacement.Footer }
     };
+    mh := match cfg.moduleHeader {
+        .Preserve { fmtCore.ModuleHeaderPlacement.Preserve }
+        .Top { fmtCore.ModuleHeaderPlacement.Top }
+        .Bottom { fmtCore.ModuleHeaderPlacement.Bottom }
+    };
     fmtCore.FormatOptions {
         indentWidth = cfg.indentWidth,
         lineWidth = cfg.lineWidth,
         sortImports = cfg.sortImports,
         imports = imp,
-        fileDoc = fd
+        fileDoc = fd,
+        moduleHeader = mh
     }
 };
 
-/** Merges `path.defaultIgnoredDirs()`, manifest `cfgExclude`, and CLI `extraExclude`. */
+/** Merges `path.defaultIgnoredDirs()`, manifest `cfgExclude`, and CLI `extraExclude` (bare dir names only for fast tree pruning). */
 pub mergedExcludeDirs := fn(cfgExclude: List<String>, extraExclude: List<String>): List<String> {
     mut out: List<String> = [];
     loop path.defaultIgnoredDirs() as d { mut out.pushBack(d); }
     loop cfgExclude as d {
-        if d =!= "" { mut out.pushBack(d); }
+        if d =!= "" and not d.contains("/") and not d.endsWith(".lt") and not d.endsWith(".lts") {
+            mut out.pushBack(d);
+        }
     }
     loop extraExclude as d {
-        if d =!= "" { mut out.pushBack(d); }
+        if d =!= "" and not d.contains("/") and not d.endsWith(".lt") and not d.endsWith(".lts") {
+            mut out.pushBack(d);
+        }
     }
     out
+};
+
+/** Returns true when `filePath` matches any directory, relative path, prefix, or file entry in `excludes`. */
+pub isExcludedPath := fn(baseDir: String, filePath: String, excludes: List<String>): Bool {
+    if excludes.length == 0 { return false; }
+    normFile := path.normalize(filePath);
+    rawRel := if baseDir =!= "" { path.relative(baseDir, normFile) } else { normFile };
+    rel := if rawRel.startsWith("./") { rawRel.slice(2, rawRel.length) } else { rawRel };
+    baseNm := path.baseName(normFile);
+    loop excludes as rawEx {
+        var pat := rawEx.trim();
+        if pat == "" { continue; }
+        if pat.startsWith("./") { pat = pat.slice(2, pat.length); }
+        if pat.endsWith("/") and pat.length > 1 { pat = pat.slice(0, pat.length - 1); }
+        if pat == rel or pat == normFile or pat == baseNm { return true; }
+        if rel.startsWith(pat + "/") or normFile.endsWith("/" + pat) or normFile.contains("/" + pat + "/") {
+            return true;
+        }
+    }
+    false
 };
 
 /** Formats Lite source text cleanly and idempotently according to `opts`. */
@@ -108,11 +138,14 @@ pub formatProjectOpts := fn(
         rootDir
     };
     ignored := mergedExcludeDirs(ctx.project.format.exclude, extraExclude);
+    mut allExcl: List<String> = [];
+    loop ctx.project.format.exclude as e { if e =!= "" { mut allExcl.pushBack(e); } }
+    loop extraExclude as e { if e =!= "" { mut allExcl.pushBack(e); } }
     ltFiles := path.collectFiles(rootDir, [srcTarget], ".lt", ignored, true);
     ltsFiles := path.collectFiles(rootDir, [srcTarget], ".lts", ignored, true);
     mut allFiles: List<String> = [];
-    loop ltFiles as f { mut allFiles.pushBack(f); }
-    loop ltsFiles as f { mut allFiles.pushBack(f); }
+    loop ltFiles as f { if not isExcludedPath(rootDir, f, allExcl) { mut allFiles.pushBack(f); } }
+    loop ltsFiles as f { if not isExcludedPath(rootDir, f, allExcl) { mut allFiles.pushBack(f); } }
 
     var changedCnt := 0;
     var allOk := true;

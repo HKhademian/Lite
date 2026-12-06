@@ -16,6 +16,13 @@ pub FileDocPlacement := enum {
     Footer;
 };
 
+/** Placement policy for file-level brace-free `module<...>;` headers/footers. */
+pub ModuleHeaderPlacement := enum {
+    Preserve;
+    Top;
+    Bottom;
+};
+
 /** Configurable formatting options for `formatLiteOpts`. */
 pub FormatOptions := record {
     pub indentWidth: Int = 4;
@@ -23,6 +30,7 @@ pub FormatOptions := record {
     pub sortImports: Bool = true;
     pub imports: ImportPlacement = .Preserve;
     pub fileDoc: FileDocPlacement = .Preserve;
+    pub moduleHeader: ModuleHeaderPlacement = .Preserve;
 };
 
 /** Returns canonical default formatter options (4-space indent, 100-col width, sorted imports, preserved layout). */
@@ -32,7 +40,8 @@ pub defaultFormatOptions := fn(): FormatOptions {
         lineWidth = 100,
         sortImports = true,
         imports = .Preserve,
-        fileDoc = .Preserve
+        fileDoc = .Preserve,
+        moduleHeader = .Preserve
     }
 };
 
@@ -394,7 +403,127 @@ wrapLongLine := fn(
     mut out.pushBack(line);
 };
 
-/** Pass 1+2: normalizes indentation, brace spacing, blank lines, and line width. */
+/** Parses an inline formatter suppression directive (`lite-fmt: off|on|ignore|ignore-file`) from comment text. */
+parseFmtDirective := fn(rawText: String): String {
+    var inner := rawText.trim();
+    if inner.startsWith("//") {
+        inner = inner.slice(2, inner.length).trim();
+    } else if inner.startsWith("/*") and inner.endsWith("*/") and inner.length >= 4 {
+        inner = inner.slice(2, inner.length - 2).trim();
+    } else {
+        return "";
+    }
+    low := inner.toLowerAscii();
+    if not low.startsWith("lite-fmt:") { return ""; }
+    arg := low.slice(9, low.length).trim();
+    if arg == "ignore-file" or arg == "off" or arg == "on" or arg == "ignore" {
+        return arg;
+    }
+    ""
+};
+
+/** Returns true when a top-of-file `lite-fmt: ignore-file` comment appears before the first code token. */
+hasIgnoreFileDirective := fn(lexRes: lexer.LexResult): Bool {
+    if not lexRes.ok or lexRes.comments.length == 0 { return false; }
+    hasCode := lexRes.tokens.length > 0 and lexRes.tokens[0].kind =!= lexer.TokenKind.EOF;
+    firstCodeOff := if hasCode { lexRes.tokens[0].offset } else { 2147483647 };
+    loop lexRes.comments as c {
+        if c.offset >= firstCodeOff { break; }
+        if parseFmtDirective(c.text) == "ignore-file" { return true; }
+    }
+    false
+};
+
+/** Computes 0-based line mask of lines preserved verbatim by `lite-fmt: off/on` and `lite-fmt: ignore`. */
+buildVerbatimLineMask := fn(rawLines: List<String>, lexRes: lexer.LexResult, commentSpans: List<CommentSpan>): List<Bool> {
+    nLines := rawLines.length;
+    mut mask: List<Bool> = [];
+    var mi := 0;
+    loop mi < nLines {
+        mut mask.pushBack(false);
+        mi += 1;
+    }
+    if not lexRes.ok or lexRes.comments.length == 0 { return mask; }
+
+    var offStart := -1;
+    var ci := 0;
+    loop ci < lexRes.comments.length {
+        dir := parseFmtDirective(lexRes.comments[ci].text);
+        if dir =!= "" {
+            sp := commentSpans[ci];
+            sIdx := sp.startLine - 1;
+            eIdx := sp.endLine - 1;
+            if dir == "off" {
+                if offStart < 0 { offStart = sIdx; }
+            } else if dir == "on" {
+                if offStart >= 0 {
+                    var li := offStart;
+                    loop li <= eIdx and li < nLines {
+                        if li >= 0 { mask[li] = true; }
+                        li += 1;
+                    }
+                    offStart = -1;
+                }
+            } else if dir == "ignore" and offStart < 0 {
+                var li := sIdx;
+                loop li <= eIdx and li < nLines {
+                    if li >= 0 { mask[li] = true; }
+                    li += 1;
+                }
+                var nextLine := eIdx + 1;
+                loop nextLine < nLines and rawLines[nextLine].trim() == "" {
+                    nextLine += 1;
+                }
+                if nextLine < nLines {
+                    mask[nextLine] = true;
+                    /* If ignored item opens a multiline `{...}` / `[...]` / `(...)` block, preserve through its closing line */
+                    var bal := 0;
+                    var opened := false;
+                    var ti := 0;
+                    loop ti < lexRes.tokens.length {
+                        tk := lexRes.tokens[ti];
+                        if tk.kind == lexer.TokenKind.EOF { break; }
+                        tLine := tk.line - 1;
+                        if tLine >= nextLine {
+                            if tLine > nextLine and (not opened or bal <= 0) { break; }
+                            if tLine < nLines { mask[tLine] = true; }
+                            if tk.kind == lexer.TokenKind.Symbol {
+                                if tk.text == "{" or tk.text == "[" or tk.text == "(" {
+                                    bal += 1;
+                                    opened = true;
+                                } else if tk.text == "}" or tk.text == "]" or tk.text == ")" {
+                                    bal -= 1;
+                                }
+                            }
+                            if opened and bal <= 0 and tLine >= nextLine {
+                                /* Finish remaining tokens on the closing line */
+                                closeL := tLine;
+                                var fi := nextLine;
+                                loop fi <= closeL and fi < nLines {
+                                    mask[fi] = true;
+                                    fi += 1;
+                                }
+                                break;
+                            }
+                        }
+                        ti += 1;
+                    }
+                }
+            }
+        }
+        ci += 1;
+    }
+    if offStart >= 0 {
+        var li := offStart;
+        loop li < nLines {
+            if li >= 0 { mask[li] = true; }
+            li += 1;
+        }
+    }
+    mask
+};
+
+/** Pass 1+2: normalizes indentation, brace spacing, blank lines, and line width (respecting `lite-fmt` directives). */
 formatIndentationAndWrap := fn(source: String, indentWidth: Int, lineWidth: Int): List<String> {
     effIndent := if indentWidth > 0 { indentWidth } else { 4 };
     indentUnit := " ".repeat(effIndent);
@@ -404,36 +533,64 @@ formatIndentationAndWrap := fn(source: String, indentWidth: Int, lineWidth: Int)
     tLen := tokens.length;
     cLen := commentSpans.length;
 
+    /* Pre-split raw lines (CRLF stripped) to build verbatim mask for `lite-fmt: off/on` and `lite-fmt: ignore` */
+    mut rawLines: List<String> = [];
+    mut rawOffsets: List<Int> = [];
+    size := source.length;
+    var scanPos := 0;
+    var scanDone := false;
+    loop not scanDone {
+        mut rawOffsets.pushBack(scanPos);
+        var lEnd := scanPos;
+        loop lEnd < size {
+            ch := source.at(lEnd);
+            if ch == "\n" or ch == "\r" { break; }
+            lEnd = lEnd + 1;
+        }
+        mut rawLines.pushBack(source.slice(scanPos, lEnd));
+        if lEnd >= size {
+            scanDone = true;
+        } else if source.at(lEnd) == "\r" and lEnd + 1 < size and source.at(lEnd + 1) == "\n" {
+            scanPos = lEnd + 2;
+        } else {
+            scanPos = lEnd + 1;
+        }
+    }
+    verbatimMask := buildVerbatimLineMask(rawLines, lexRes, commentSpans);
+
     mut formatted: List<String> = [];
     mut indentStack: List<Int> = [];
     var blankRun := 0;
     var tCursor := 0;
     var cCursor := 0;
-    var lineNum := 1;
+    var li := 0;
     var prevEndedWithBinOp := false;
-    size := source.length;
-    var pos := 0;
-    var done := false;
 
-    loop not done {
-        lineStart := pos;
-        var lineEnd := pos;
-        loop lineEnd < size {
-            ch := source.at(lineEnd);
-            if ch == "\n" or ch == "\r" { break; }
-            lineEnd = lineEnd + 1;
-        }
-        rawLine := source.slice(pos, lineEnd);
-        if lineEnd >= size {
-            done = true;
-        } else if source.at(lineEnd) == "\r" and lineEnd + 1 < size and source.at(lineEnd + 1) == "\n" {
-            pos = lineEnd + 2;
-        } else {
-            pos = lineEnd + 1;
-        }
+    loop li < rawLines.length {
+        lineNum := li + 1;
+        lineStart := rawOffsets[li];
+        rawLine := rawLines[li];
+        isVerbatim := li < verbatimMask.length and verbatimMask[li];
 
         trimmed := rawLine.trimEnd();
         body := trimmed.trimStart();
+        if isVerbatim {
+            if body =!= "" {
+                leadWs := trimmed.length - body.length;
+                bodyStartOff := lineStart + leadWs;
+                loop cCursor < cLen and commentSpans[cCursor].endOff <= bodyStartOff {
+                    cCursor = cCursor + 1;
+                }
+                infoV := formatLineWithTokens(body, bodyStartOff, lineNum, tokens, tCursor, commentSpans, cCursor, mut indentStack);
+                tCursor = infoV.nextT;
+                cCursor = infoV.nextC;
+            }
+            mut formatted.pushBack(rawLine);
+            prevEndedWithBinOp = false;
+            blankRun = 0;
+            li += 1;
+            continue;
+        }
         if body == "" {
             if formatted.length > 0 and blankRun == 0 {
                 mut formatted.pushBack("");
@@ -475,7 +632,7 @@ formatIndentationAndWrap := fn(source: String, indentWidth: Int, lineWidth: Int)
                 blankRun = 0;
             }
         }
-        lineNum += 1;
+        li += 1;
     }
 
     loop formatted.length > 0 and formatted[formatted.length - 1] == "" {
@@ -514,6 +671,9 @@ detectHeaderFileDoc := fn(
     }
     c0 := comments[0];
     sp0 := commentSpans[0];
+    if parseFmtDirective(c0.text) =!= "" {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
     if sp0.startLine =!= 1 {
         return FileDocSpan { found = false, startLine = -1, endLine = -1 };
     }
@@ -613,6 +773,9 @@ detectFooterFileDoc := fn(
     lastCIdx := comments.length - 1;
     cLast := comments[lastCIdx];
     spLast := commentSpans[lastCIdx];
+    if parseFmtDirective(cLast.text) =!= "" {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
     if (cLast.kind == lexer.CommentKind.Block or cLast.kind == lexer.CommentKind.Doc) and
         cLast.offset > tLast.endOffset and spLast.startLine > tLast.line {
         return FileDocSpan { found = true, startLine = spLast.startLine - 1, endLine = spLast.endLine - 1 };
@@ -863,10 +1026,104 @@ sortContiguousRunsInPlace := fn(lines: List<String>, imports: List<ImportBlock>)
     out
 };
 
-/** Pass 3: applies canonical import sorting, import placement, and file-doc placement. */
+/** Detects a file-level brace-free F2 `module[<...>];` header/footer span (0-based line range). */
+detectFileModuleHeader := fn(tokens: List<lexer.Token>, verbatimMask: List<Bool>): FileDocSpan {
+    tCount := tokens.length;
+    var depth := 0;
+    var i := 0;
+    loop i < tCount {
+        tk := tokens[i];
+        if tk.kind == lexer.TokenKind.EOF { break; }
+        if depth == 0 {
+            prevSameLine := i > 0 and tokens[i - 1].line == tk.line;
+            if not prevSameLine and tk.isName("module") {
+                var cur := i + 1;
+                if cur < tCount and tokens[cur].isSym("<") {
+                    var aDepth := 1;
+                    cur += 1;
+                    loop cur < tCount and aDepth > 0 {
+                        if tokens[cur].isSym("<") { aDepth += 1; }
+                        else if tokens[cur].isSym(">") { aDepth -= 1; }
+                        else if tokens[cur].isSym(">>") { aDepth -= 2; }
+                        cur += 1;
+                    }
+                }
+                if cur < tCount and tokens[cur].isSym(";") {
+                    nextSameLine := cur + 1 < tCount and
+                        tokens[cur + 1].kind =!= lexer.TokenKind.EOF and
+                        tokens[cur + 1].line == tokens[cur].line;
+                    sLine := tk.line - 1;
+                    eLine := tokens[cur].line - 1;
+                    if not nextSameLine and not (sLine < verbatimMask.length and verbatimMask[sLine]) {
+                        return FileDocSpan { found = true, startLine = sLine, endLine = eLine };
+                    }
+                }
+            }
+        }
+        if tk.kind == lexer.TokenKind.Symbol {
+            if tk.text == "{" or tk.text == "(" or tk.text == "[" { depth += 1; }
+            else if (tk.text == "}" or tk.text == ")" or tk.text == "]") and depth > 0 { depth -= 1; }
+        }
+        i += 1;
+    }
+    FileDocSpan { found = false, startLine = -1, endLine = -1 }
+};
+
+/** Applies F2 `module<...>;` placement (`Top` / `Bottom`) while respecting header/footer file docs. */
+applyModuleHeaderPlacement := fn(lines: List<String>, placement: ModuleHeaderPlacement): List<String> {
+    if placement == .Preserve or lines.length == 0 { return lines; }
+    lexRes := lexer.tokenize(lines.join("\n") + "\n");
+    if not lexRes.ok { return lines; }
+    spans := buildCommentSpans(lexRes.comments);
+    vMask := buildVerbatimLineMask(lines, lexRes, spans);
+    mh := detectFileModuleHeader(lexRes.tokens, vMask);
+    if not mh.found { return lines; }
+    imps := extractTopLevelImports(lines, lexRes.tokens);
+    hdrDoc := detectHeaderFileDoc(lexRes.comments, spans, lexRes.tokens, imps);
+    ftrDoc := detectFooterFileDoc(lexRes.comments, spans, lexRes.tokens);
+
+    mhSec := sliceLineRange(lines, mh.startLine, mh.endLine);
+    mut skip: List<Bool> = [];
+    var i := 0;
+    loop i < lines.length {
+        isMh := i >= mh.startLine and i <= mh.endLine;
+        isHdr := hdrDoc.found and i >= hdrDoc.startLine and i <= hdrDoc.endLine;
+        isFtr := ftrDoc.found and i >= ftrDoc.startLine and i <= ftrDoc.endLine;
+        mut skip.pushBack(isMh or isHdr or isFtr);
+        i += 1;
+    }
+    emptyS: List<String> = [];
+    hdrSec := if hdrDoc.found { sliceLineRange(lines, hdrDoc.startLine, hdrDoc.endLine) } else { emptyS };
+    ftrSec := if ftrDoc.found { sliceLineRange(lines, ftrDoc.startLine, ftrDoc.endLine) } else { emptyS };
+    rest := removeLineRanges(lines, skip);
+    mut out: List<String> = [];
+    if hdrDoc.found { appendSection(mut out, hdrSec); }
+    if placement == .Top { appendSection(mut out, mhSec); }
+    appendSection(mut out, rest);
+    if placement == .Bottom { appendSection(mut out, mhSec); }
+    if ftrDoc.found { appendSection(mut out, ftrSec); }
+    out
+};
+
+/** Filters out any `ImportBlock` whose lines fall inside a `lite-fmt: off/ignore` verbatim mask. */
+filterVerbatimImports := fn(imports: List<ImportBlock>, verbatimMask: List<Bool>): List<ImportBlock> {
+    mut out: List<ImportBlock> = [];
+    loop imports as imp {
+        var blocked := false;
+        var li := imp.startLine;
+        loop li <= imp.endLine and li < verbatimMask.length {
+            if li >= 0 and verbatimMask[li] { blocked = true; break; }
+            li += 1;
+        }
+        if not blocked { mut out.pushBack(imp); }
+    }
+    out
+};
+
+/** Pass 3: applies canonical import sorting, import placement, file-doc placement, and F2 module header placement. */
 applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String> {
     if lines.length == 0 { return lines; }
-    if not opts.sortImports and opts.imports == .Preserve and opts.fileDoc == .Preserve {
+    if not opts.sortImports and opts.imports == .Preserve and opts.fileDoc == .Preserve and opts.moduleHeader == .Preserve {
         return lines;
     }
 
@@ -874,51 +1131,54 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
     lexRes := lexer.tokenize(joined);
     if not lexRes.ok { return lines; }
     commentSpans := buildCommentSpans(lexRes.comments);
-    rawImports := extractTopLevelImports(lines, lexRes.tokens);
+    verbatimMask := buildVerbatimLineMask(lines, lexRes, commentSpans);
+    rawImports := filterVerbatimImports(extractTopLevelImports(lines, lexRes.tokens), verbatimMask);
     headerDoc := detectHeaderFileDoc(lexRes.comments, commentSpans, lexRes.tokens, rawImports);
     footerDoc := detectFooterFileDoc(lexRes.comments, commentSpans, lexRes.tokens);
     imports := attachPubImportDocs(lines, lexRes.comments, commentSpans, headerDoc, rawImports);
 
     if opts.imports == .Preserve {
         var curLines := if opts.sortImports { sortContiguousRunsInPlace(lines, imports) } else { lines };
-        if opts.fileDoc == .Preserve { return curLines; }
-        /* Re-detect header/footer on curLines to move file doc cleanly without stale offsets */
-        curLex := lexer.tokenize(curLines.join("\n") + "\n");
-        if not curLex.ok { return curLines; }
-        curSpans := buildCommentSpans(curLex.comments);
-        curImps := extractTopLevelImports(curLines, curLex.tokens);
-        curHdr := detectHeaderFileDoc(curLex.comments, curSpans, curLex.tokens, curImps);
-        curFtr := detectFooterFileDoc(curLex.comments, curSpans, curLex.tokens);
+        if opts.fileDoc =!= .Preserve {
+            /* Re-detect header/footer on curLines to move file doc cleanly without stale offsets */
+            curLex := lexer.tokenize(curLines.join("\n") + "\n");
+            if curLex.ok {
+                curSpans := buildCommentSpans(curLex.comments);
+                curVMask := buildVerbatimLineMask(curLines, curLex, curSpans);
+                curImps := filterVerbatimImports(extractTopLevelImports(curLines, curLex.tokens), curVMask);
+                curHdr := detectHeaderFileDoc(curLex.comments, curSpans, curLex.tokens, curImps);
+                curFtr := detectFooterFileDoc(curLex.comments, curSpans, curLex.tokens);
 
-        if opts.fileDoc == .Header and not curHdr.found and curFtr.found {
-            docSec := sliceLineRange(curLines, curFtr.startLine, curFtr.endLine);
-            mut skip: List<Bool> = [];
-            var i := 0;
-            loop i < curLines.length {
-                mut skip.pushBack(i >= curFtr.startLine and i <= curFtr.endLine);
-                i += 1;
+                if opts.fileDoc == .Header and not curHdr.found and curFtr.found {
+                    docSec := sliceLineRange(curLines, curFtr.startLine, curFtr.endLine);
+                    mut skip: List<Bool> = [];
+                    var i := 0;
+                    loop i < curLines.length {
+                        mut skip.pushBack(i >= curFtr.startLine and i <= curFtr.endLine);
+                        i += 1;
+                    }
+                    rest := removeLineRanges(curLines, skip);
+                    mut res: List<String> = [];
+                    appendSection(mut res, docSec);
+                    appendSection(mut res, rest);
+                    curLines = res;
+                } else if opts.fileDoc == .Footer and curHdr.found and not curFtr.found {
+                    docSec := sliceLineRange(curLines, curHdr.startLine, curHdr.endLine);
+                    mut skip: List<Bool> = [];
+                    var i := 0;
+                    loop i < curLines.length {
+                        mut skip.pushBack(i >= curHdr.startLine and i <= curHdr.endLine);
+                        i += 1;
+                    }
+                    rest := removeLineRanges(curLines, skip);
+                    mut res: List<String> = [];
+                    appendSection(mut res, rest);
+                    appendSection(mut res, docSec);
+                    curLines = res;
+                }
             }
-            rest := removeLineRanges(curLines, skip);
-            mut res: List<String> = [];
-            appendSection(mut res, docSec);
-            appendSection(mut res, rest);
-            return res;
         }
-        if opts.fileDoc == .Footer and curHdr.found and not curFtr.found {
-            docSec := sliceLineRange(curLines, curHdr.startLine, curHdr.endLine);
-            mut skip: List<Bool> = [];
-            var i := 0;
-            loop i < curLines.length {
-                mut skip.pushBack(i >= curHdr.startLine and i <= curHdr.endLine);
-                i += 1;
-            }
-            rest := removeLineRanges(curLines, skip);
-            mut res: List<String> = [];
-            appendSection(mut res, rest);
-            appendSection(mut res, docSec);
-            return res;
-        }
-        return curLines;
+        return applyModuleHeaderPlacement(curLines, opts.moduleHeader);
     }
 
     /* `opts.imports == .Top` or `.Bottom` */
@@ -943,6 +1203,10 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
         docEnd = footerDoc.endLine;
     }
 
+    mhSpan := detectFileModuleHeader(lexRes.tokens, verbatimMask);
+    mhFound := mhSpan.found;
+    mhWasTop := mhFound and (mhSpan.startLine <= 1 or (docFound and docWasHeader and mhSpan.startLine <= docEnd + 2));
+
     mut skip: List<Bool> = [];
     var i := 0;
     loop i < lines.length {
@@ -963,9 +1227,17 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
             k += 1;
         }
     }
+    if mhFound {
+        var k := mhSpan.startLine;
+        loop k <= mhSpan.endLine and k < skip.length {
+            skip[k] = true;
+            k += 1;
+        }
+    }
 
     emptyDocSec: List<String> = [];
     docSec := if docFound { sliceLineRange(lines, docStart, docEnd) } else { emptyDocSec };
+    mhSec := if mhFound { sliceLineRange(lines, mhSpan.startLine, mhSpan.endLine) } else { emptyDocSec };
     bodySec := removeLineRanges(lines, skip);
     orderedImports := if opts.sortImports { sortImportBlocks(imports) } else { imports };
     mut impSec: List<String> = [];
@@ -975,12 +1247,16 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
 
     placeDocHeader := docFound and (opts.fileDoc == .Header or (opts.fileDoc == .Preserve and docWasHeader));
     placeDocFooter := docFound and (opts.fileDoc == .Footer or (opts.fileDoc == .Preserve and not docWasHeader));
+    placeMhTop := mhFound and (opts.moduleHeader == .Top or (opts.moduleHeader == .Preserve and mhWasTop));
+    placeMhBottom := mhFound and (opts.moduleHeader == .Bottom or (opts.moduleHeader == .Preserve and not mhWasTop));
 
     mut out: List<String> = [];
     if placeDocHeader { appendSection(mut out, docSec); }
+    if placeMhTop { appendSection(mut out, mhSec); }
     if opts.imports == .Top { appendSection(mut out, impSec); }
     appendSection(mut out, bodySec);
     if opts.imports == .Bottom { appendSection(mut out, impSec); }
+    if placeMhBottom { appendSection(mut out, mhSec); }
     if placeDocFooter { appendSection(mut out, docSec); }
     out
 };
@@ -998,6 +1274,10 @@ pub formatLiteOpts := fn(source: String, opts: FormatOptions): String {
             shebang = source.slice(0, nl).trimEnd();
             bodySrc = source.slice(nl + 1, source.length);
         }
+    }
+
+    if hasIgnoreFileDirective(lexer.tokenize(bodySrc)) {
+        return source;
     }
 
     lines := formatIndentationAndWrap(bodySrc, opts.indentWidth, opts.lineWidth);
