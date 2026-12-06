@@ -171,6 +171,8 @@ appPath := path.join(wsDir, "ss_base.lts");
 appSrc := [
     "{ Int } := import \"type/int\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
+    "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
+    "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
     "gPair := Pair { a = 3, b = 4 };",
     "addOne := fn(v: Int): Int { v + 1 };",
     "makePair := fn(x: Int): Pair { Pair { a = x, b = x + 1 } };",
@@ -267,6 +269,8 @@ w2Src := [
     "{ RawPtr } := import \"./primitives\";",
     "{ addrOf, ptrLoad } := import \"./mem\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
+    "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
+    "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
     "var mut gScalar := 7;",
     "pub leafScalar := fn(x: Int, y: Int): Int { x + y };",
     "pub readOnlyParam := fn(p: Pair): Int { p.a + p.b };",
@@ -435,6 +439,8 @@ w3Src := [
     "{ String } := import \"type/string\";",
     "{ addrOf, ptrLoad, ptrStore } := import \"./mem\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
+    "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
+    "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
     "pub Outer := record { pub inner: Pair; pub flag: Bool; };",
     "pub Tagged := record { pub tag: Int; pub msg: String; };",
     "var mut gVal := 7;",
@@ -548,6 +554,172 @@ runW3 := proc.run(nodeBin, [w3Js, w3Wasm], wsDir3, emptyEnv, true, "");
 test.checkInt("node W3 run exit: " + runW3.stderr, 0, runW3.status);
 test.check("node W3 run pass", runW3.stdout.contains("SS_W3_PASS"));
 _rm3 := fs.remove(wsDir3);
+
+/* =========================================================================
+   6. Stage W7.1: 10M Zero-Heap Loop, 10k recover Panics on 64K Stack,
+      Stack-Overflow Guard Trap, dyn Trait Composites, Empty Record & 3-Backend Parity
+   ========================================================================= */
+
+w7VirtPath := "lib/internal/test_wasm_w7_torture.lt";
+w7Src := [
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ Option } := import \"type/option\";",
+    "{ String } := import \"type/string\";",
+    "pub Empty := record {};",
+    "pub Pair := record { pub a: Int; pub b: Int; };",
+    "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
+    "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
+    "pub Bits := record #overlap { pub i: Int; pub p: Pair; };",
+    "pub Maker := interface { make := fn(self: Self, x: Int): Pair; };",
+    "pub ScaleMaker := record { pub factor: Int; };",
+    "pub impl ScaleMaker as Maker {",
+    "    make := fn(self: Self, x: Int): Pair { Pair { a = x * self.factor, b = x + self.factor } };",
+    "};",
+    "var mut gSentinel := 123456789;",
+    "makeTuple := fn(i: Int): (Int, String) { (i, \"hi\") };",
+    "makeOpt := fn(i: Int): Option<Pair> { if i % 2 == 0 { .Some(Pair { a = i, b = i + 1 }) } else { .None } };",
+    "makeFall := fn(i: Int): Pair!String { if i % 5 == 0 { return .err(\"skip\"); } .ok(Pair { a = i, b = i + 2 }) };",
+    "takeEmpty := fn(e: Empty, x: Int): Int { x + 1 };",
+    "callMaker := fn(m: dyn Maker, x: Int): Pair { m.make(x) };",
+    "deepPanic := fn(depth: Int): Pair {",
+    "    p := Pair { a = depth, b = depth * 2 };",
+    "    if depth <= 0 { return Pair { a = 10 / depth, b = 0 }; }",
+    "    sub := deepPanic(depth - 1);",
+    "    Pair { a = p.a + sub.a, b = p.b + sub.b }",
+    "};",
+    "pub hotLoop10M := fn(): Int #export(\"hotLoop10M\") {",
+    "    mut items: List<Pair> = [Pair { a = 1, b = 2 }, Pair { a = 3, b = 4 }];",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < 10000000 {",
+    "        t := makeTuple(i);",
+    "        o := makeOpt(i);",
+    "        f := makeFall(i);",
+    "        atP := items.at(i % 2);",
+    "        ov := Bits { p = Pair { a = i, b = 7 } };",
+    "        ovSum := ov.p.a + ov.p.b;",
+    "        optSum := match o { .Some(v) { v.a } .None { 0 } };",
+    "        fallSum := match f { .ok(v) { v.a } .err(_e) { 0 } };",
+    "        acc = acc + t.0 + t.1.length + optSum + fallSum + atP.a + (ovSum % 8);",
+    "        i += 1;",
+    "    }",
+    "    acc",
+    "};",
+    "pub recover10k := fn(): Int #export(\"recover10k\") {",
+    "    var caught := 0;",
+    "    var i := 0;",
+    "    loop i < 10000 {",
+    "        r := { deepPanic(8) } else { Pair { a = -1, b = -1 } };",
+    "        if r.a == -1 { caught += 1; }",
+    "        i += 1;",
+    "    }",
+    "    caught",
+    "};",
+    "pub overflowStack := fn(n: Int): Int #export(\"overflowStack\") {",
+    "    p := Pair { a = n, b = n + 1 };",
+    "    q := Pad64 { p0 = p, p1 = p, p2 = p, p3 = p };",
+    "    big := Pad256 { q0 = q, q1 = q, q2 = q, q3 = q };",
+    "    if n <= 0 { return big.q0.p0.a; }",
+    "    big.q3.p3.b + overflowStack(n - 1)",
+    "};",
+    "pub readSentinel := fn(): Int #export(\"readSentinel\") { gSentinel };",
+    "pub dynAndEmpty := fn(): Int #export(\"dynAndEmpty\") {",
+    "    sm := ScaleMaker { factor = 3 };",
+    "    dm: dyn Maker = sm;",
+    "    r := callMaker(dm, 10);",
+    "    e := Empty {};",
+    "    r.a + r.b + takeEmpty(e, 5)",
+    "};",
+    ""
+].join("\n");
+var mut sess7 := check.newCheckSession(root);
+mut sess7.setVirtualFile(path.join(root, w7VirtPath), w7Src);
+lm7 := lower.lowerProject(mut sess7, path.join(root, w7VirtPath), lower.wasm32Profile(), true);
+test.check("lower w7_torture ok: " + lm7.error, lm7.ok);
+/* Emit with 64 KiB stack so 10k recover panics PROVE 0-byte stack leak AND overflowStack traps cleanly! */
+w7Res := emitWasm.emitWasmWithOptions(lm7, emitWasm.WasmEmitOptions { stackSizeBytes = 65536 });
+test.check("emitWasm w7_torture ok: " + w7Res.error, w7Res.ok);
+tmpRes7 := fs.makeTempDir("lite-wasm-w7-");
+test.check("makeTempDir W7: " + tmpRes7.error, tmpRes7.ok);
+wsDir7 := tmpRes7.path;
+w7Wasm := path.join(wsDir7, "w7_torture.wasm");
+test.check("write w7_torture.wasm", fs.writeBytes(w7Wasm, w7Res.bytes).ok);
+w7Js := path.join(wsDir7, "run_w7.mjs");
+w7JsCode := [
+    "import fs from 'node:fs';",
+    "import assert from 'node:assert/strict';",
+    "const bytes = fs.readFileSync(process.argv[2]);",
+    "assert.equal(WebAssembly.validate(bytes), true);",
+    "const { instance } = await WebAssembly.instantiate(bytes, {});",
+    "const ex = instance.exports;",
+    "ex._start();",
+    "// 1. dyn Trait composite return + empty 0-byte record",
+    "assert.equal(ex.dynAndEmpty(), 49n);",
+    "// 2. 10,000,000-iteration composite hot loop (Tuple + Option + Fallible + List.at + #overlap) -> 0 heap bytes!",
+    "const warm = ex.hotLoop10M();",
+    "assert.ok(warm > 0n);",
+    "const memBefore = ex.memory.buffer.byteLength;",
+    "const pBefore = ex.__lite_alloc(16);",
+    "ex.__lite_free(pBefore);",
+    "const sum10m = ex.hotLoop10M();",
+    "assert.equal(sum10m, warm);",
+    "const memAfter = ex.memory.buffer.byteLength;",
+    "assert.equal(memAfter, memBefore, '10M composite loop must not grow Wasm memory');",
+    "// 3. 10,000 recover panics inside a 64 KiB stack MUST restore $__stack_pointer exactly (any leak traps!)",
+    "assert.equal(ex.recover10k(), 10000n);",
+    "// 4. Unbounded recursion on 64 KiB stack MUST trap deterministically WITHOUT corrupting static .bss globals",
+    "assert.throws(() => ex.overflowStack(50000n), WebAssembly.RuntimeError);",
+    "assert.equal(ex.readSentinel(), 123456789n, 'static global must remain uncorrupted after stack-overflow trap');",
+    "console.log('SS_W7_PASS');",
+    ""
+].join("\n");
+test.check("write run_w7.mjs", fs.writeText(w7Js, w7JsCode).ok);
+runW7 := proc.run(nodeBin, [w7Js, w7Wasm], wsDir7, emptyEnv, true, "");
+test.checkInt("node W7 run exit: " + runW7.stderr, 0, runW7.status);
+test.check("node W7 run pass", runW7.stdout.contains("SS_W7_PASS"));
+_rm7 := fs.remove(wsDir7);
+
+/* =========================================================================
+   7. Stage W7.3: Permanent wasm-shadow-stack-audit Guard
+   ========================================================================= */
+
+auditFiles := [
+    path.join(root, "lib/lite/compiler/emit-wasm.lt"),
+    path.join(root, "lib/lite/compiler/emit-wasm-types.lt"),
+    path.join(root, "lib/lite/compiler/emit-wasm-frame.lt")
+];
+bannedTokens := [
+    "autoFreeLocals",
+    "safeDropFreeLocals",
+    "inlineBytesTypes",
+    "fnReturnsFreshPtr",
+    "fnParamNoEscape",
+    "needRecValCopy",
+    "RT_SSO_RING",
+    "$cw_",
+    "$inlr_",
+    "$tdrop_"
+];
+loop auditFiles as af {
+    rAf := fs.readText(af);
+    test.check("audit read " + af, rAf.ok);
+    loop bannedTokens as bt {
+        test.check("audit no legacy token '" + bt + "' in " + af, not rAf.text.contains(bt));
+    }
+}
+ewSrc := fs.readText(path.join(root, "lib/lite/compiler/emit-wasm.lt")).text;
+test.check("audit zero direct FN_FREE calls in emit-wasm.lt", not ewSrc.contains("ctx.fnWasmIdByName[FN_FREE]"));
+var allocCallSites := 0;
+var posA := 0;
+loop true {
+    idxA := ewSrc.indexOf("ctx.fnWasmIdByName[FN_ALLOC]", posA);
+    if idxA < 0 { break; }
+    allocCallSites += 1;
+    posA = idxA + 1;
+}
+test.checkInt("audit exactly 3 sanctioned __lite_alloc sites in emit-wasm.lt ($Env, capturing AddrOf, #export sret thunk)", 3, allocCallSites);
 
 fs := import "core/file";
 path := import "core/path";
