@@ -3936,6 +3936,78 @@ lowerEntryMainPass2b := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     }
 };
 
+/** Recomputes aggregate (`Record`/`Tuple`/`Array`) byte layouts to a fixed point after forward-referenced types populate. */
+recomputeAggregateTypeLayouts := fn(mod: mut lmir.LmirModule): Unit {
+    var pass := 0;
+    loop pass < 16 {
+        var changed := false;
+        var ti := 0;
+        loop ti < mod.types.length {
+            var td := mod.types[ti];
+            if (td.kind == .Record or td.kind == .Tuple) and td.fieldCount > 0 {
+                packed := td.isPacked;
+                overlap := td.isOverlap;
+                var byteOff := 0;
+                var maxSize := 0;
+                var maxAln := if td.explicitAlign > 0 { td.explicitAlign } else { 1 };
+                var fi := 0;
+                loop fi < td.fieldCount {
+                    var fld := mod.fields[td.fieldStart + fi];
+                    if fld.typeId >= 0 and fld.typeId < mod.types.length {
+                        fTd := mod.types[fld.typeId];
+                        fAln := if packed { 1 } else if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+                        if not packed and fAln > maxAln { maxAln = fAln; }
+                        if overlap {
+                            if fld.byteOffset =!= 0 or fld.bitOffset =!= 0 {
+                                fld.byteOffset = 0;
+                                fld.bitOffset = 0;
+                                mut mod.fields.setAt(td.fieldStart + fi, fld);
+                                changed = true;
+                            }
+                            if fTd.byteSize > maxSize { maxSize = fTd.byteSize; }
+                        } else {
+                            byteOff = lowerTypes.alignUp(byteOff, fAln);
+                            if fld.byteOffset =!= byteOff or fld.bitOffset =!= byteOff * 8 {
+                                fld.byteOffset = byteOff;
+                                fld.bitOffset = byteOff * 8;
+                                mut mod.fields.setAt(td.fieldStart + fi, fld);
+                                changed = true;
+                            }
+                            byteOff += fTd.byteSize;
+                        }
+                    }
+                    fi += 1;
+                }
+                rawBytes := if overlap { maxSize } else { byteOff };
+                totalBytes := if packed { rawBytes } else { lowerTypes.alignUp(rawBytes, maxAln) };
+                if td.byteSize =!= totalBytes or td.byteAlign =!= maxAln or td.bitSize =!= totalBytes * 8 {
+                    td.byteSize = totalBytes;
+                    td.bitSize = totalBytes * 8;
+                    td.byteAlign = maxAln;
+                    mut mod.types.setAt(ti, td);
+                    changed = true;
+                }
+            } else if td.kind == .Array and td.elemTypeId >= 0 and td.elemTypeId < mod.types.length and td.arrayLen > 0 {
+                eTd := mod.types[td.elemTypeId];
+                if eTd.bitSize >= 8 and td.bitSize == td.byteSize * 8 {
+                    arrBytes := eTd.byteSize * td.arrayLen;
+                    arrAln := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
+                    if td.byteSize =!= arrBytes or td.byteAlign =!= arrAln {
+                        td.byteSize = arrBytes;
+                        td.bitSize = arrBytes * 8;
+                        td.byteAlign = arrAln;
+                        mut mod.types.setAt(ti, td);
+                        changed = true;
+                    }
+                }
+            }
+            ti += 1;
+        }
+        if not changed { break; }
+        pass += 1;
+    }
+};
+
 /** Checks, lowers, and optionally optimizes `entryPath` into a complete `lmir.LmirModule`. */
 pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool): lmir.LmirModule {
     res := check.checkProject(mut sess, entryPath, check.CheckMode.ActiveAll);
@@ -3955,6 +4027,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     propagateModuleAliases(mut ctx, sess);
     preAllocNominalShellTypes(mut mod, mut ctx, sess, normEntryPass1);
     populateConcreteTypesAndAliases(mut mod, mut ctx, sess, normEntryPass1);
+    recomputeAggregateTypeLayouts(mut mod);
     registerModuleStaticAndConstGlobals(mut mod, mut ctx, sess, normEntryPass1);
     preRegisterModuleDeclsPass15(mut mod, mut ctx, sess, normEntryPass1);
     registerFnValueAliases(mut ctx, sess);

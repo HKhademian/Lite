@@ -933,10 +933,14 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
             fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
             fnDecl := fnM.decls[ctx.fnDeclIdByName[calleeName]];
             mut defAstByVp: List<Int> = [];
+            mut isMutByVp: List<Bool> = [];
             var dvi := 0;
             loop dvi < fnDecl.paramCount {
                 dp := fnM.params[fnDecl.paramStart + dvi];
-                if not dp.isTypeParam { mut defAstByVp.pushBack(dp.defaultExprId); }
+                if not dp.isTypeParam {
+                    mut defAstByVp.pushBack(dp.defaultExprId);
+                    mut isMutByVp.pushBack(dp.isMut);
+                }
                 dvi += 1;
             }
             mut savedRNames: List<String> = [];
@@ -967,7 +971,8 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
                 ctx.curExpectedRecordTy = savedRecC;
                 if argVal >= 0 {
                     pNm := ctx.fnParamNamesPool[pStart + oi];
-                    if pNm =!= "" {
+                    isMutSlot := oi < isMutByVp.length and isMutByVp[oi];
+                    if pNm =!= "" and not isMutSlot {
                         dTmp := "$darg_" + ctx.tmpCounter.toText();
                         ctx.tmpCounter += 1;
                         dTy := mod.exprs[argVal].typeId;
@@ -981,6 +986,12 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
                         mut ctx.localRename.set(pNm, dTmp);
                     } else {
                         mut argIds.pushBack(argVal);
+                        if pNm =!= "" and mod.exprs[argVal].kind == .LocalGet {
+                            mut savedRNames.pushBack(pNm);
+                            mut savedRHad.pushBack(ctx.localRename.has(pNm));
+                            mut savedRVal.pushBack(if ctx.localRename.has(pNm) { ctx.localRename[pNm] } else { "" });
+                            mut ctx.localRename.set(pNm, mod.exprs[argVal].strVal);
+                        }
                     }
                 }
                 oi += 1;

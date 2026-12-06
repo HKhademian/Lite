@@ -195,6 +195,64 @@ errors: mut List<String>,
     }
 };
 
+markLiveExpr := fn(m: lmir.LmirModule, exprId: Int, liveExprs: mut List<Bool>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    if liveExprs[exprId] { return; }
+    mut liveExprs.setAt(exprId, true);
+    e := m.exprs[exprId];
+    if e.lhsId >= 0 { markLiveExpr(m, e.lhsId, mut liveExprs, depth + 1); }
+    if e.rhsId >= 0 { markLiveExpr(m, e.rhsId, mut liveExprs, depth + 1); }
+    if e.extraId >= 0 { markLiveExpr(m, e.extraId, mut liveExprs, depth + 1); }
+    if spanValid(e.argStart, e.argCount, m.childIds.length) {
+        var ai := 0;
+        loop ai < e.argCount {
+            markLiveExpr(m, m.childIds[e.argStart + ai], mut liveExprs, depth + 1);
+            ai += 1;
+        }
+    }
+};
+
+markLiveBlock := fn(m: lmir.LmirModule, blockId: Int, liveBlocks: mut List<Bool>, liveExprs: mut List<Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if liveBlocks[blockId] { return; }
+    mut liveBlocks.setAt(blockId, true);
+    blk := m.blocks[blockId];
+    if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length) { return; }
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.exprId >= 0 { markLiveExpr(m, s.exprId, mut liveExprs, 0); }
+        if s.targetId >= 0 { markLiveExpr(m, s.targetId, mut liveExprs, 0); }
+        if s.condId >= 0 { markLiveExpr(m, s.condId, mut liveExprs, 0); }
+        if s.bodyBlockId >= 0 { markLiveBlock(m, s.bodyBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
+        if s.elseBlockId >= 0 { markLiveBlock(m, s.elseBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
+        if s.cleanupBlockId >= 0 { markLiveBlock(m, s.cleanupBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
+        si += 1;
+    }
+};
+
+collectLiveExprs := fn(m: lmir.LmirModule): List<Bool> {
+    mut liveExprs: List<Bool> = [];
+    var ei := 0;
+    loop ei < m.exprs.length { mut liveExprs.pushBack(false); ei += 1; }
+    mut liveBlocks: List<Bool> = [];
+    var bi := 0;
+    loop bi < m.blocks.length { mut liveBlocks.pushBack(false); bi += 1; }
+    var gi := 0;
+    loop gi < m.globals.length {
+        if m.globals[gi].initExprId >= 0 { markLiveExpr(m, m.globals[gi].initExprId, mut liveExprs, 0); }
+        gi += 1;
+    }
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if f.bodyBlockId >= 0 { markLiveBlock(m, f.bodyBlockId, mut liveBlocks, mut liveExprs, 0); }
+        if f.cleanupBlockId >= 0 { markLiveBlock(m, f.cleanupBlockId, mut liveBlocks, mut liveExprs, 0); }
+        fi += 1;
+    }
+    liveExprs
+};
+
 /** Validates arena bounds, structured control flow nesting, non-cyclic blocks, and call/type references in `m`. */
 pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     mut errors: List<String> = [];
@@ -252,6 +310,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         ti += 1;
     }
 
+    liveExprs := collectLiveExprs(m);
     var ei := 0;
     loop ei < exprCount and errors.length < MAX_VALIDATION_ERRORS {
         e := m.exprs[ei];
@@ -279,7 +338,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 ai += 1;
             }
         }
-        if e.kind == .DirectCall {
+        if e.kind == .DirectCall and liveExprs[ei] {
             if e.strVal == "" {
                 addError(mut errors, "expr[" + ei.toText() + "]: DirectCall with empty target name");
             } else if not m.fnIdxByName.has(e.strVal) {
