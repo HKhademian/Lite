@@ -4,7 +4,8 @@ unitTestUsage := fn(): String {
     "Usage: ./bin/lite test --unit [--jobs N] [--verbose|--mute|--silence] [FILTER]"
 };
 
-isPositiveIntText := fn(raw: String): (ok: Bool, value: Int) {
+/** Parses a positive integer CLI flag value (`>= 1`). */
+pub parsePositiveJobs := fn(raw: String): (ok: Bool, value: Int) {
     size := raw.length;
     if size == 0 { return (ok = false, value = 0); }
     var i := 0;
@@ -114,13 +115,17 @@ isHeavyUnitTest := fn(relFile: String): Bool {
     or relFile == "lib/tests/compiler/codegen/litevm-parity.test.lts"
 };
 
+/** Computes a safe default concurrency cap when `--jobs` is omitted (`min(max(cpus / 2, 2), 4)`). */
+pub defaultJobCap := fn(): Int {
+    cpus := pool.cpuCount();
+    half := if cpus / 2 > 2 { cpus / 2 } else { 2 };
+    if half > 4 { 4 } else { half }
+};
+
 /** Computes capped concurrency for heavy multi-compiler unit tests to avoid C-compiler CPU/RSS stampedes. */
 heavyJobCap := fn(maxJobs: Int): Int {
-    cpus := pool.cpuCount();
-    eff := if maxJobs > 0 { maxJobs } else { cpus };
-    half := if cpus / 2 > 2 { cpus / 2 } else { 2 };
-    cap := if half > 4 { 4 } else { half };
-    if eff < cap { eff } else { cap }
+    cap := defaultJobCap();
+    if maxJobs > 0 and maxJobs < cap { maxJobs } else { cap }
 };
 
 /** Executes one batch of `.test.lts` files through `external/pool` with concurrency `batchJobs`. */
@@ -155,7 +160,7 @@ runUnitBatch := fn(
         }
     }
 
-    jobs := if batchJobs > 0 { batchJobs } else { pool.cpuCount() };
+    jobs := if batchJobs > 0 { batchJobs } else { defaultJobCap() };
     rawResults := pool.runPoolJson(commands, argListsJson, rootDir, jobs);
     offsets := json.arrayOffsets(rawResults, 0);
     if offsets.length =!= count {
@@ -331,14 +336,14 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
                 io.errorLine(unitTestUsage());
                 return 2;
             }
-            parsed := isPositiveIntText(mut args.popFront());
+            parsed := parsePositiveJobs(mut args.popFront());
             if not parsed.ok {
                 io.errorLine(unitTestUsage());
                 return 2;
             }
             jobs = parsed.value;
         } else if arg.startsWith("--jobs=") {
-            parsed := isPositiveIntText(arg.slice("--jobs=".length, arg.length));
+            parsed := parsePositiveJobs(arg.slice("--jobs=".length, arg.length));
             if not parsed.ok {
                 io.errorLine(unitTestUsage());
                 return 2;

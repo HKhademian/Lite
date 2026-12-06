@@ -133,22 +133,41 @@ run := fn(rawArgs: List<String>): Unit {
 
     var mode := "";
     var outputMode := "";
+    var jobs := 0;
     loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--smoke" or arg == "--fast" or arg == "--full" {
             if mode =!= "" {
-                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--verbose|--mute|--silence]");
+                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
                 io.exit(2);
             }
             mode = arg;
+        } else if arg == "--jobs" or arg == "-j" {
+            if args.length == 0 {
+                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
+                io.exit(2);
+            }
+            parsed := unitTests.parsePositiveJobs(mut args.popFront());
+            if not parsed.ok {
+                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
+                io.exit(2);
+            }
+            jobs = parsed.value;
+        } else if arg.startsWith("--jobs=") {
+            parsed := unitTests.parsePositiveJobs(arg.slice("--jobs=".length, arg.length));
+            if not parsed.ok {
+                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
+                io.exit(2);
+            }
+            jobs = parsed.value;
         } else if arg == "--verbose" or arg == "--mute" or arg == "--silence" {
             if outputMode =!= "" {
-                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--verbose|--mute|--silence]");
+                io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
                 io.exit(2);
             }
             outputMode = arg;
         } else {
-            io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--verbose|--mute|--silence]");
+            io.errorLine("Usage: ./bin/lite test [--smoke|--fast|--full] [--jobs N] [--verbose|--mute|--silence]");
             io.exit(2);
         }
     }
@@ -193,12 +212,12 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(res.status);
     }
     if mode == "--smoke" {
-        smokeUnitExit := unitTests.runUnitTestFiles(root, smokeUnitTestFiles(), 0, outputMode);
+        smokeUnitExit := unitTests.runUnitTestFiles(root, smokeUnitTestFiles(), jobs, outputMode);
         if smokeUnitExit =!= 0 {
             io.exit(smokeUnitExit);
         }
     } else {
-        unitExit := unitTests.runUnitTests(root, "", 0, outputMode);
+        unitExit := unitTests.runUnitTests(root, "", jobs, outputMode);
         if unitExit =!= 0 {
             io.exit(unitExit);
         }

@@ -179,7 +179,10 @@ loop toolNames as name {
     + "]";
     mut o3ArgsJson.pushBack(argJson);
 }
-o3Raw := pool.runPoolJson(o3Cmds, o3ArgsJson, root, pool.cpuCount());
+o3Cpus := pool.cpuCount();
+o3Half := if o3Cpus / 2 > 2 { o3Cpus / 2 } else { 2 };
+o3Jobs := if o3Half > 4 { 4 } else { o3Half };
+o3Raw := pool.runPoolJson(o3Cmds, o3ArgsJson, root, o3Jobs);
 o3Offsets := json.arrayOffsets(o3Raw, 0);
 o3Count := toolNames.length;
 test.checkInt("o3 pool count", o3Count, o3Offsets.length);

@@ -32,7 +32,9 @@ loop libNames as name {
     mut compArgs.pushBack(argJson);
 }
 
-jobs := pool.cpuCount();
+cpus := pool.cpuCount();
+halfCpus := if cpus / 2 > 2 { cpus / 2 } else { 2 };
+jobs := if halfCpus > 4 { 4 } else { halfCpus };
 compRaw := pool.runPoolJson(compCmds, compArgs, root, jobs);
 compOffsets := json.arrayOffsets(compRaw, 0);
 count := libNames.length;
