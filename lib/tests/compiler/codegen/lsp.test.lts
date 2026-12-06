@@ -339,4 +339,25 @@ var compAliasHasEntry := false;
 loop compAlias as ci { if ci.label == "Entry" { compAliasHasEntry = true; } }
 test.check("complete IntPriorityQueue. includes Entry", compAliasHasEntry);
 
+/* 9. Module-alias hover supports both header and footer module doc comments identically */
+hdrModPath := path.join(wsDir, "hdr_summary.lt");
+ftrModPath := path.join(wsDir, "ftr_summary.lt");
+useModPath := path.join(wsDir, "use_summaries.lts");
+hdrModSrc := "/* Shared geometry helpers. */\n\n{ Int } := import \"type/int\";\n\n/** Doubles an int. */\npub dbl := fn(x: Int): Int { x * 2 };\n";
+ftrModSrc := "/** Doubles an int. */\npub dbl := fn(x: Int): Int { x * 2 };\n\n{ Int } := import \"type/int\";\n\n/* Shared geometry helpers. */\n";
+useModSrc := "hMod := import \"./hdr_summary\";\nfMod := import \"./ftr_summary\";\nv1 := hMod.dbl(2);\nv2 := fMod.dbl(3);\n";
+test.check("write hdr_summary.lt", fs.writeText(hdrModPath, hdrModSrc).ok);
+test.check("write ftr_summary.lt", fs.writeText(ftrModPath, ftrModSrc).ok);
+test.check("write use_summaries.lts", fs.writeText(useModPath, useModSrc).ok);
+hovHdrDecl := lsp.hoverAt(mut sess, useModPath, useModSrc, 1, 2);
+hovFtrDecl := lsp.hoverAt(mut sess, useModPath, useModSrc, 2, 2);
+hovHdrUse := lsp.hoverAt(mut sess, useModPath, useModSrc, 3, 8);
+hovFtrUse := lsp.hoverAt(mut sess, useModPath, useModSrc, 4, 8);
+test.check("hover header module alias decl found", hovHdrDecl.found);
+test.checkText("hover header module alias decl doc", "Shared geometry helpers.", hovHdrDecl.doc);
+test.check("hover footer module alias decl found", hovFtrDecl.found);
+test.checkText("hover footer module alias decl doc matches header", hovHdrDecl.doc, hovFtrDecl.doc);
+test.checkText("hover header module alias usage doc", "Shared geometry helpers.", hovHdrUse.doc);
+test.checkText("hover footer module alias usage doc matches header", hovHdrUse.doc, hovFtrUse.doc);
+
 _rmWs := fs.remove(wsDir);

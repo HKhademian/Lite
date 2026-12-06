@@ -7,6 +7,7 @@ json := import "data/json";
 lexer := import "./compiler/lexer";
 ast := import "./compiler/ast";
 parser := import "./compiler/parser";
+fmtCore := import "./compiler/format";
 project := import "./project";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
@@ -373,22 +374,14 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
     }
 };
 
-/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary. */
+/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary (header or footer). */
 extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
-    var moduleSummary := "";
-    var summaryIdx := -1;
-    if m.comments.length > 0 and m.tokens.length > 0 {
-        c0 := m.comments[0];
-        if c0.offset < m.tokens[0].offset {
-            if c0.kind == lexer.CommentKind.Block {
-                moduleSummary = cleanDocComment(c0.text);
-                summaryIdx = 0;
-            } else if c0.kind == lexer.CommentKind.Doc and m.tokens[0].text =!= "pub" {
-                moduleSummary = cleanDocComment(c0.text);
-                summaryIdx = 0;
-            }
-        }
-    }
+    summaryIdx := fmtCore.findModuleSummaryCommentIdx(m.tokens, m.comments);
+    moduleSummary := if summaryIdx >= 0 and summaryIdx < m.comments.length {
+        cleanDocComment(m.comments[summaryIdx].text)
+    } else {
+        ""
+    };
 
     extractDeclListFromAst(source, m, m.topDecls, "", summaryIdx, mut namesOut, mut jsonsOut);
     moduleSummary

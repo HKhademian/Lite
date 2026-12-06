@@ -550,6 +550,49 @@ detectHeaderFileDoc := fn(
     FileDocSpan { found = true, startLine = sp0.startLine - 1, endLine = sp0.endLine - 1 }
 };
 
+/** Returns index of the module summary comment (header before first code token, or footer after last non-EOF token), or `-1` if none. */
+pub findModuleSummaryCommentIdx := fn(tokens: List<lexer.Token>, comments: List<lexer.Comment>): Int {
+    if comments.length == 0 { return -1; }
+    hasCode := tokens.length > 0 and tokens[0].kind =!= lexer.TokenKind.EOF;
+
+    /* 1. Leading header module comment before first code token (excluding declaration-attached `/** ... */` on `pub`) */
+    c0 := comments[0];
+    if not hasCode or c0.offset < tokens[0].offset {
+        if c0.kind == lexer.CommentKind.Block {
+            return 0;
+        }
+        if c0.kind == lexer.CommentKind.Doc {
+            c0EndLine := c0.line + countNewlines(c0.text);
+            if not hasCode or tokens[0].text =!= "pub" or tokens[0].line > c0EndLine + 1 {
+                return 0;
+            }
+        }
+    }
+
+    /* 2. Trailing footer module comment strictly after last non-EOF code token */
+    var lastCodeIdx := -1;
+    var ti := tokens.length - 1;
+    loop ti >= 0 {
+        if tokens[ti].kind =!= lexer.TokenKind.EOF {
+            lastCodeIdx = ti;
+            break;
+        }
+        ti -= 1;
+    }
+    if lastCodeIdx < 0 { return -1; }
+    tLast := tokens[lastCodeIdx];
+    var ci := comments.length - 1;
+    loop ci >= 0 {
+        c := comments[ci];
+        if c.offset <= tLast.endOffset { break; }
+        if (c.kind == lexer.CommentKind.Block or c.kind == lexer.CommentKind.Doc) and c.line > tLast.line {
+            return ci;
+        }
+        ci -= 1;
+    }
+    -1
+};
+
 /** Detects trailing footer module doc comment located strictly after the last non-EOF code token. */
 detectFooterFileDoc := fn(
     comments: List<lexer.Comment>,

@@ -321,6 +321,14 @@ cleanCommentBody := fn(raw: String, kind: lexer.CommentKind): String {
     out.join("\n").trim()
 };
 
+/** Extracts cleaned header-or-footer module summary doc comment from `m`. */
+extractModuleSummaryDoc := fn(m: ast.ModuleAst): String {
+    idx := format.findModuleSummaryCommentIdx(m.tokens, m.comments);
+    if idx < 0 or idx >= m.comments.length { return ""; }
+    c := m.comments[idx];
+    cleanCommentBody(c.text, c.kind)
+};
+
 /** Extracts cleaned doc comment attached to `tokenId` inside `m`. */
 extractDocForToken := fn(m: ast.ModuleAst, tokenId: Int): String {
     if tokenId < 0 or tokenId >= m.tokens.length { return ""; }
@@ -1199,14 +1207,35 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
         }
     } else {
         sym := checker.lookupLocalModuleSymbol(mut sess, declMod, symName);
-        if sym.found and sym.targetDeclId >= 0 {
-            docMod := if sym.kind == .Module { declMod } else { sym.targetMod };
-            if sess.moduleIdxByPath.has(docMod) {
-                tm := checker.getModule(sess, docMod);
+        if sym.found {
+            if sym.kind == .Module {
+                if sym.targetDeclId >= 0 and sess.moduleIdxByPath.has(declMod) {
+                    pm := checker.getModule(sess, declMod);
+                    if sym.targetDeclId < pm.decls.length {
+                        tdDecl := pm.decls[sym.targetDeclId];
+                        if tdDecl.kind == ast.DeclKind.Module {
+                            docText = extractDocForToken(pm, tdDecl.tokenId);
+                        }
+                    }
+                }
+                if docText == "" and sym.targetMod =!= "" {
+                    _ldMod := checker.ensureModuleLoaded(mut sess, sym.targetMod);
+                    if sess.moduleIdxByPath.has(sym.targetMod) {
+                        docText = extractModuleSummaryDoc(checker.getModule(sess, sym.targetMod));
+                    }
+                }
+            } else if sym.targetDeclId >= 0 and sess.moduleIdxByPath.has(sym.targetMod) {
+                tm := checker.getModule(sess, sym.targetMod);
                 if sym.targetDeclId < tm.decls.length {
                     tdDecl := tm.decls[sym.targetDeclId];
                     docText = enrichProtectedHoverDoc(tm, tdDecl, extractDocForToken(tm, tdDecl.tokenId));
                 }
+            }
+        } else if loc.kind == "module" and loc.file =!= "" {
+            normTarget := checker.normalizeVirtualPath(loc.file);
+            _ldMod := checker.ensureModuleLoaded(mut sess, normTarget);
+            if sess.moduleIdxByPath.has(normTarget) {
+                docText = extractModuleSummaryDoc(checker.getModule(sess, normTarget));
             }
         }
     }

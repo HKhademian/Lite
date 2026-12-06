@@ -188,14 +188,19 @@ loop modOffsets as mPos {
         foundIo = true;
         test.checkText("core/io env", "universal", env);
         var hasOutLine := false;
+        var hasHostErrLine := false;
         loop symOffsets as sPos {
             sName := json.readFieldString(modRes.stdout, sPos, "name").value;
             sHost := json.readFieldBool(modRes.stdout, sPos, "isHostDeclaration");
-            if sName == "outputLine" and sHost.found and sHost.ok and sHost.value {
+            if sName == "outputLine" {
                 hasOutLine = true;
             }
+            if sName == "errorLine" and sHost.found and sHost.ok and sHost.value {
+                hasHostErrLine = true;
+            }
         }
-        test.check("core/io has host outputLine", hasOutLine);
+        test.check("core/io has outputLine", hasOutLine);
+        test.check("core/io has host errorLine", hasHostErrLine);
     } else if id == "gfx/canvas" {
         foundCanvas = true;
         test.checkText("gfx/canvas env", "play", env);
@@ -311,3 +316,50 @@ test.check("missing lite://gym", anyContains(failures5, "missing lite://gym"));
 test.check("missing module symbol", anyContains(failures5, "missing module symbol"));
 test.check("missing lite://tool", anyContains(failures5, "missing lite://tool"));
 _rm5 := fs.remove(dir5);
+
+/* 6. Footer module docs extract identically to header module docs via lite docs --modules-json */
+dir6Res := fs.makeTempDir("lite-docs-footer-");
+test.check("dir6 makeTempDir", dir6Res.ok);
+dir6 := dir6Res.path;
+test.check("mkdir dir6/lib/math", fs.makeDir(path.join(dir6, "lib/math")).ok);
+hdrModSrc := "/* Demo module summary text. */\n\n{ Int } := import \"type/int\";\n\n/** Adds one. */\npub inc := fn(x: Int): Int { x + 1 };\n";
+ftrModSrc := "/** Adds one. */\npub inc := fn(x: Int): Int { x + 1 };\n\n{ Int } := import \"type/int\";\n\n/* Demo module summary text. */\n";
+ftrDocModSrc := "/** Adds one. */\npub inc := fn(x: Int): Int { x + 1 };\n\n{ Int } := import \"type/int\";\n\n/** Footer doc summary text. */\n";
+attachedOnlySrc := "/** Attached fn doc only. */\npub inc := fn(x: Int): Int { x + 1 };\n";
+test.check("write header_mod.lt", fs.writeText(path.join(dir6, "lib/math/header_mod.lt"), hdrModSrc).ok);
+test.check("write footer_mod.lt", fs.writeText(path.join(dir6, "lib/math/footer_mod.lt"), ftrModSrc).ok);
+test.check("write footer_doc_mod.lt", fs.writeText(path.join(dir6, "lib/math/footer_doc_mod.lt"), ftrDocModSrc).ok);
+test.check("write attached_only.lt", fs.writeText(path.join(dir6, "lib/math/attached_only.lt"), attachedOnlySrc).ok);
+
+mod6Res := runDocs(["--modules-json"], dir6, "");
+test.checkInt("footer docs --modules-json status: " + mod6Res.stderr, 0, mod6Res.status);
+mod6Offsets := json.arrayOffsets(mod6Res.stdout, 0);
+test.checkInt("footer docs modules count", 4, mod6Offsets.length);
+var hdrSum := "";
+var ftrSum := "";
+var ftrDocSum := "";
+var attSum := "SENTINEL";
+var ftrIncDoc := "";
+loop mod6Offsets as mp {
+    mid := json.readFieldString(mod6Res.stdout, mp, "id").value;
+    msum := json.readFieldString(mod6Res.stdout, mp, "summary").value;
+    if mid == "math/header_mod" { hdrSum = msum; }
+    else if mid == "math/footer_mod" {
+        ftrSum = msum;
+        sf := json.findField(mod6Res.stdout, mp, "symbols");
+        if sf.found {
+            loop json.arrayOffsets(mod6Res.stdout, sf.valuePos) as sp {
+                if json.readFieldString(mod6Res.stdout, sp, "name").value == "inc" {
+                    ftrIncDoc = json.readFieldString(mod6Res.stdout, sp, "doc").value;
+                }
+            }
+        }
+    } else if mid == "math/footer_doc_mod" { ftrDocSum = msum; }
+    else if mid == "math/attached_only" { attSum = msum; }
+}
+test.checkText("header summary", "Demo module summary text.", hdrSum);
+test.checkText("footer block summary matches header", hdrSum, ftrSum);
+test.checkText("footer doc summary extracted", "Footer doc summary text.", ftrDocSum);
+test.checkText("footer module preserves attached pub fn doc", "Adds one.", ftrIncDoc);
+test.checkText("attached pub fn doc is not hijacked as module summary", "", attSum);
+_rm6 := fs.remove(dir6);

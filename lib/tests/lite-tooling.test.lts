@@ -83,6 +83,11 @@ test.check("formatFile check confirms clean", fmtAgain.ok and not fmtAgain.chang
 modJson := docgen.extractModuleJson("/** Adds two ints. */\npub add := fn(a: Int, b: Int): Int { a + b }\n", "math", "ops", "lib/math/ops.lt");
 test.check("docgen valid json", json.validate(modJson).ok);
 test.check("docgen includes module id", modJson.contains("\"id\":\"math/ops\""));
+hdrDocJson := docgen.extractModuleJson("/* Arithmetic helpers. */\n\n/** Adds two ints. */\npub add := fn(a: Int, b: Int): Int { a + b }\n", "math", "ops", "lib/math/ops.lt");
+ftrDocJson := docgen.extractModuleJson("/** Adds two ints. */\npub add := fn(a: Int, b: Int): Int { a + b }\n\n{ Int } := import \"type/int\";\n\n/* Arithmetic helpers. */\n", "math", "ops", "lib/math/ops.lt");
+test.check("docgen header summary present", hdrDocJson.contains("\"summary\":\"Arithmetic helpers.\""));
+test.check("docgen footer summary matches header", ftrDocJson.contains("\"summary\":\"Arithmetic helpers.\""));
+test.check("docgen footer preserves pub fn doc", ftrDocJson.contains("\"doc\":\"Adds two ints.\""));
 
 /* 6. Builder and runner libraries */
 test.check("builder parses web platform", builder.parsePlatform("web").ok);
