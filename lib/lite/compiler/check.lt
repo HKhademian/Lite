@@ -8111,9 +8111,10 @@ checkMutPlaceChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
         if cur.kind == ast.ExprKind.Index {
             recvTyI := checkExpr(mut sess, m, modPath, cur.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
             if sess.hasError { return false; }
+            isRangeSliceI := cur.rhsId >= 0 and cur.rhsId < m.exprs.length and m.exprs[cur.rhsId].kind == .Range;
             keyTyI := checkExpr(mut sess, m, modPath, cur.rhsId, TY_UNKNOWN, -1, [], mut locals, 0);
             if sess.hasError { return false; }
-            if recvTyI >= 0 and recvTyI < sess.types.length {
+            if not isRangeSliceI and recvTyI >= 0 and recvTyI < sess.types.length {
                 rTdI := sess.types[recvTyI];
                 if rTdI.kind == .Record or rTdI.kind == .Distinct or rTdI.kind == .Enum {
                     if isVarGrant {
