@@ -3319,7 +3319,7 @@ registerBuiltinTypeMods := fn(ctx: mut lowerTypes.LowerCtx, mp: String): Unit {
 };
 
 isIncludedModuleAll := fn(sess: check.CheckSession, mp: String): Bool {
-    sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/")
+    sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("internal/format.lt") or mp.endsWith("lite/intrinsic/format.lt") or mp.endsWith("internal/alloc.lt") or mp.endsWith("core/internal/alloc.lt") or mp.endsWith("internal/sso-string.lt") or mp.endsWith("type/internal/sso-string.lt") or mp.endsWith("internal/pure-containers.lt") or mp.endsWith("type/internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/")
 };
 
 isDemandedCodecModule := fn(sess: check.CheckSession, m: ast.ModuleAst, mp: String): Bool {

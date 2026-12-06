@@ -1,0 +1,614 @@
+/** Canonical compiler-known intrinsic identities (v0-internal mapping decoupled from target `IntrinsicId` source). */
+pub CompilerIntrinsicKind := enum {
+    None;
+    IntrinsicIdRoot;
+
+    /* Core hardware / runtime types */
+    TypeNever;
+    TypeCompilerInt;
+    TypeIntegerBits;
+    TypeFloatBits;
+    TypeSimdBus;
+    TypeRawPtr;
+    TypeRawString;
+    TypeRawArray;
+    TypeRawSoA;
+    TypeCoro;
+    TypeMetaType;
+
+    /* Opaque literal payload types (Stage K5) */
+    TypeRawBoolLiteral;
+    TypeRawIntLiteral;
+    TypeRawFloatLiteral;
+    TypeRawStringBytes;
+
+    /* Target constants */
+    ConstTargetWordBits;
+    ConstTargetSimdBits;
+    ConstTargetOs;
+    ConstTargetArch;
+    ConstTargetFreestanding;
+
+    /* Sign-agnostic & overflow-checked integer ALU */
+    OpIntAddWrap;
+    OpIntSubWrap;
+    OpIntMulWrap;
+    OpIntBitAnd;
+    OpIntBitOr;
+    OpIntBitXor;
+    OpIntBitNot;
+    OpIntShiftLeft;
+    OpIntTruncate;
+    OpIntEq;
+    OpSignedIntAddOverflow;
+    OpUnsignedIntAddOverflow;
+    OpSignedIntSubOverflow;
+    OpUnsignedIntSubOverflow;
+    OpSignedIntMulOverflow;
+    OpUnsignedIntMulOverflow;
+    OpSignedIntDiv;
+    OpUnsignedIntDiv;
+    OpSignedIntRem;
+    OpUnsignedIntRem;
+    OpSignedIntShiftRight;
+    OpUnsignedIntShiftRight;
+    OpSignedIntExtend;
+    OpUnsignedIntExtend;
+    OpSignedIntLt;
+    OpUnsignedIntLt;
+
+    /* Floating-point & conversions */
+    OpFloatAdd;
+    OpFloatSub;
+    OpFloatMul;
+    OpFloatDiv;
+    OpFloatEq;
+    OpFloatLt;
+    OpFloatLe;
+    OpSignedIntToFloat;
+    OpUnsignedIntToFloat;
+    OpFloatToSignedInt;
+    OpFloatToUnsignedInt;
+    OpBitCast;
+
+    /* SIMD bus operations */
+    OpSimdBitAnd;
+    OpSimdBitOr;
+    OpSimdBitXor;
+    OpSimdBitNot;
+    OpSimdBitSelect;
+    OpSimdSplat;
+    OpSimdExtractLane;
+    OpSimdReplaceLane;
+    OpSimdShuffle;
+    OpSimdLaneAdd;
+    OpSimdLaneSub;
+    OpSimdLaneMul;
+    OpSimdLaneDiv;
+    OpSimdLaneMin;
+    OpSimdLaneMax;
+    OpSimdLaneCmp;
+    OpSimdLaneSqrt;
+    OpSimdLaneFma;
+
+    /* Control intrinsics */
+    OpTrap;
+    OpCompileError;
+
+    /* Raw pointer, memory & value lifecycle ops */
+    OpPtrNull;
+    OpPtrAdd;
+    OpPtrDiff;
+    OpPtrCast;
+    OpPtrEq;
+    OpAddrOf;
+    OpPtrLoad;
+    OpPtrStore;
+    OpMemCopy;
+    OpMemMove;
+    OpMemZero;
+    OpMemCmp;
+    OpDropInPlace;
+    OpCopyValue;
+
+    /* Irreducible container & format ops */
+    OpStrLength;
+    OpStrAt;
+    OpStrSlice;
+    OpStrConcat;
+    OpStrEq;
+    OpArrayLength;
+    OpArrayUncheckedGet;
+    OpArrayUncheckedSet;
+    OpSoaCreate;
+    OpSoaWithCapacity;
+    OpSoaLength;
+    OpSoaIsEmpty;
+    OpSoaReserve;
+    OpSoaClear;
+    OpSoaPushBack;
+    OpSoaPopBack;
+    OpSoaSwapRemove;
+    OpSoaGet;
+    OpSoaSet;
+    OpSoaUncheckedGet;
+    OpSoaUncheckedSet;
+    OpFloat64ToText;
+    OpFloat32ToText;
+    OpCoroResume;
+    ImplCoroDrop;
+
+    /* Lifecycle interfaces & hooks */
+    LifecycleInit;
+    LifecycleMove;
+    LifecycleCopy;
+    LifecycleCopyFn;
+    LifecycleDrop;
+    LifecycleDropFn;
+
+    /* Meta categories & reflection properties (Stage K3) */
+    MetaEnum;
+    MetaRecord;
+    MetaTuple;
+    MetaUnion;
+    MetaDistinct;
+    MetaArray;
+    MetaFunction;
+    MetaInterface;
+    MetaTypeBitSize;
+    MetaTypeByteSize;
+    MetaTypeByteAlign;
+    MetaTypeName;
+    MetaEnumName;
+    MetaEnumValue;
+    MetaEnumVariantCount;
+    MetaRecordFieldCount;
+    MetaArrayLength;
+
+    /* Syntax-sugar interfaces (Stage K2) */
+    SugarPlus;
+    SugarMinus;
+    SugarMul;
+    SugarDiv;
+    SugarFloorDiv;
+    SugarRem;
+    SugarFloorRem;
+    SugarPow;
+    SugarNeg;
+    SugarEquatable;
+    SugarComparable;
+    SugarRawComparable;
+    SugarIndexGet;
+    SugarIndexSet;
+    SugarIndexModify;
+    SugarIterator;
+    SugarRawIterator;
+    SugarIterable;
+    SugarResumable;
+    SugarRawResumable;
+    SugarAwaitable;
+    SugarYieldable;
+    SugarFormattable;
+    SugarToError;
+
+    /* Raw literal contracts (Stage K5) */
+    LitFromRawBool;
+    LitFromRawBoolFn;
+    LitFromRawInt;
+    LitFromRawIntFn;
+    LitFromRawFloat;
+    LitFromRawFloatFn;
+    LitFromRawString;
+    LitFromRawStringFn;
+    LitFromRawArray;
+    LitFromRawList;
+    LitFromRawMap;
+    LitFromRawRange;
+    LitRecord;
+
+    /* Type-position syntax sugar contracts (Stage K6) */
+    SugarArrayType;
+    SugarSliceType;
+    SugarOptionType;
+    SugarResultType;
+    SugarGenType;
+    SugarTaskType;
+};
+
+keyToTypeOrConstKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.intrinsic.id" { .IntrinsicIdRoot }
+        key == "lite.type.never" { .TypeNever }
+        key == "lite.type.compiler_int" { .TypeCompilerInt }
+        key == "lite.type.integer_bits" { .TypeIntegerBits }
+        key == "lite.type.float_bits" { .TypeFloatBits }
+        key == "lite.type.simd_bus" { .TypeSimdBus }
+        key == "lite.type.raw_ptr" { .TypeRawPtr }
+        key == "lite.type.raw_string" { .TypeRawString }
+        key == "lite.type.raw_array" { .TypeRawArray }
+        key == "lite.type.raw_soa" { .TypeRawSoA }
+        key == "lite.type.coro" { .TypeCoro }
+        key == "lite.type.meta_type" { .TypeMetaType }
+        key == "lite.type.raw_bool_literal" { .TypeRawBoolLiteral }
+        key == "lite.type.raw_int_literal" { .TypeRawIntLiteral }
+        key == "lite.type.raw_float_literal" { .TypeRawFloatLiteral }
+        key == "lite.type.raw_string_bytes" { .TypeRawStringBytes }
+        key == "lite.const.target_word_bits" { .ConstTargetWordBits }
+        key == "lite.const.target_simd_bits" { .ConstTargetSimdBits }
+        key == "lite.const.target_os" { .ConstTargetOs }
+        key == "lite.const.target_arch" { .ConstTargetArch }
+        key == "lite.const.target_freestanding" { .ConstTargetFreestanding }
+        _ { .None }
+    }
+};
+
+keyToIntAndFloatOpKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.op.int_add_wrap" { .OpIntAddWrap }
+        key == "lite.op.int_sub_wrap" { .OpIntSubWrap }
+        key == "lite.op.int_mul_wrap" { .OpIntMulWrap }
+        key == "lite.op.int_bit_and" { .OpIntBitAnd }
+        key == "lite.op.int_bit_or" { .OpIntBitOr }
+        key == "lite.op.int_bit_xor" { .OpIntBitXor }
+        key == "lite.op.int_bit_not" { .OpIntBitNot }
+        key == "lite.op.int_shift_left" { .OpIntShiftLeft }
+        key == "lite.op.int_truncate" { .OpIntTruncate }
+        key == "lite.op.int_eq" { .OpIntEq }
+        key == "lite.op.signed_int_add_overflow" { .OpSignedIntAddOverflow }
+        key == "lite.op.unsigned_int_add_overflow" { .OpUnsignedIntAddOverflow }
+        key == "lite.op.signed_int_sub_overflow" { .OpSignedIntSubOverflow }
+        key == "lite.op.unsigned_int_sub_overflow" { .OpUnsignedIntSubOverflow }
+        key == "lite.op.signed_int_mul_overflow" { .OpSignedIntMulOverflow }
+        key == "lite.op.unsigned_int_mul_overflow" { .OpUnsignedIntMulOverflow }
+        key == "lite.op.signed_int_div" { .OpSignedIntDiv }
+        key == "lite.op.unsigned_int_div" { .OpUnsignedIntDiv }
+        key == "lite.op.signed_int_rem" { .OpSignedIntRem }
+        key == "lite.op.unsigned_int_rem" { .OpUnsignedIntRem }
+        key == "lite.op.signed_int_shift_right" { .OpSignedIntShiftRight }
+        key == "lite.op.unsigned_int_shift_right" { .OpUnsignedIntShiftRight }
+        key == "lite.op.signed_int_extend" { .OpSignedIntExtend }
+        key == "lite.op.unsigned_int_extend" { .OpUnsignedIntExtend }
+        key == "lite.op.signed_int_lt" { .OpSignedIntLt }
+        key == "lite.op.unsigned_int_lt" { .OpUnsignedIntLt }
+        key == "lite.op.float_add" { .OpFloatAdd }
+        key == "lite.op.float_sub" { .OpFloatSub }
+        key == "lite.op.float_mul" { .OpFloatMul }
+        key == "lite.op.float_div" { .OpFloatDiv }
+        key == "lite.op.float_eq" { .OpFloatEq }
+        key == "lite.op.float_lt" { .OpFloatLt }
+        key == "lite.op.float_le" { .OpFloatLe }
+        key == "lite.op.signed_int_to_float" { .OpSignedIntToFloat }
+        key == "lite.op.unsigned_int_to_float" { .OpUnsignedIntToFloat }
+        key == "lite.op.float_to_signed_int" { .OpFloatToSignedInt }
+        key == "lite.op.float_to_unsigned_int" { .OpFloatToUnsignedInt }
+        key == "lite.op.bit_cast" { .OpBitCast }
+        _ { .None }
+    }
+};
+
+keyToSimdAndMemOpKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.op.simd_bit_and" { .OpSimdBitAnd }
+        key == "lite.op.simd_bit_or" { .OpSimdBitOr }
+        key == "lite.op.simd_bit_xor" { .OpSimdBitXor }
+        key == "lite.op.simd_bit_not" { .OpSimdBitNot }
+        key == "lite.op.simd_bit_select" { .OpSimdBitSelect }
+        key == "lite.op.simd_splat" { .OpSimdSplat }
+        key == "lite.op.simd_extract_lane" { .OpSimdExtractLane }
+        key == "lite.op.simd_replace_lane" { .OpSimdReplaceLane }
+        key == "lite.op.simd_shuffle" { .OpSimdShuffle }
+        key == "lite.op.simd_lane_add" { .OpSimdLaneAdd }
+        key == "lite.op.simd_lane_sub" { .OpSimdLaneSub }
+        key == "lite.op.simd_lane_mul" { .OpSimdLaneMul }
+        key == "lite.op.simd_lane_div" { .OpSimdLaneDiv }
+        key == "lite.op.simd_lane_min" { .OpSimdLaneMin }
+        key == "lite.op.simd_lane_max" { .OpSimdLaneMax }
+        key == "lite.op.simd_lane_cmp" { .OpSimdLaneCmp }
+        key == "lite.op.simd_lane_sqrt" { .OpSimdLaneSqrt }
+        key == "lite.op.simd_lane_fma" { .OpSimdLaneFma }
+        key == "lite.op.trap" { .OpTrap }
+        key == "lite.op.compile_error" { .OpCompileError }
+        key == "lite.op.ptr_null" { .OpPtrNull }
+        key == "lite.op.ptr_add" { .OpPtrAdd }
+        key == "lite.op.ptr_diff" { .OpPtrDiff }
+        key == "lite.op.ptr_cast" { .OpPtrCast }
+        key == "lite.op.ptr_eq" { .OpPtrEq }
+        key == "lite.op.addr_of" { .OpAddrOf }
+        key == "lite.op.ptr_load" { .OpPtrLoad }
+        key == "lite.op.ptr_store" { .OpPtrStore }
+        key == "lite.op.mem_copy" { .OpMemCopy }
+        key == "lite.op.mem_move" { .OpMemMove }
+        key == "lite.op.mem_zero" { .OpMemZero }
+        key == "lite.op.mem_cmp" { .OpMemCmp }
+        key == "lite.op.drop_in_place" { .OpDropInPlace }
+        key == "lite.op.copy_value" { .OpCopyValue }
+        _ { .None }
+    }
+};
+
+keyToContainerAndFmtOpKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.op.str_length" { .OpStrLength }
+        key == "lite.op.str_at" { .OpStrAt }
+        key == "lite.op.str_slice" { .OpStrSlice }
+        key == "lite.op.str_concat" { .OpStrConcat }
+        key == "lite.op.str_eq" { .OpStrEq }
+        key == "lite.op.array_length" { .OpArrayLength }
+        key == "lite.op.array_unchecked_get" { .OpArrayUncheckedGet }
+        key == "lite.op.array_unchecked_set" { .OpArrayUncheckedSet }
+        key == "lite.op.soa_create" { .OpSoaCreate }
+        key == "lite.op.soa_with_capacity" { .OpSoaWithCapacity }
+        key == "lite.op.soa_length" { .OpSoaLength }
+        key == "lite.op.soa_is_empty" { .OpSoaIsEmpty }
+        key == "lite.op.soa_reserve" { .OpSoaReserve }
+        key == "lite.op.soa_clear" { .OpSoaClear }
+        key == "lite.op.soa_push_back" { .OpSoaPushBack }
+        key == "lite.op.soa_pop_back" { .OpSoaPopBack }
+        key == "lite.op.soa_swap_remove" { .OpSoaSwapRemove }
+        key == "lite.op.soa_get" { .OpSoaGet }
+        key == "lite.op.soa_set" { .OpSoaSet }
+        key == "lite.op.soa_unchecked_get" { .OpSoaUncheckedGet }
+        key == "lite.op.soa_unchecked_set" { .OpSoaUncheckedSet }
+        key == "lite.op.float64_to_text" { .OpFloat64ToText }
+        key == "lite.op.float32_to_text" { .OpFloat32ToText }
+        key == "lite.op.coro_resume" { .OpCoroResume }
+        key == "lite.impl.coro_drop" { .ImplCoroDrop }
+        _ { .None }
+    }
+};
+
+keyToLifecycleAndMetaKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.lifecycle.init" { .LifecycleInit }
+        key == "lite.lifecycle.move" { .LifecycleMove }
+        key == "lite.lifecycle.copy" { .LifecycleCopy }
+        key == "lite.lifecycle.copy_fn" { .LifecycleCopyFn }
+        key == "lite.lifecycle.drop" { .LifecycleDrop }
+        key == "lite.lifecycle.drop_fn" { .LifecycleDropFn }
+        key == "lite.meta.enum" { .MetaEnum }
+        key == "lite.meta.record" { .MetaRecord }
+        key == "lite.meta.tuple" { .MetaTuple }
+        key == "lite.meta.union" { .MetaUnion }
+        key == "lite.meta.distinct" { .MetaDistinct }
+        key == "lite.meta.array" { .MetaArray }
+        key == "lite.meta.function" { .MetaFunction }
+        key == "lite.meta.interface" { .MetaInterface }
+        key == "lite.meta.type_bit_size" { .MetaTypeBitSize }
+        key == "lite.meta.type_byte_size" { .MetaTypeByteSize }
+        key == "lite.meta.type_byte_align" { .MetaTypeByteAlign }
+        key == "lite.meta.type_name" { .MetaTypeName }
+        key == "lite.meta.enum_name" { .MetaEnumName }
+        key == "lite.meta.enum_value" { .MetaEnumValue }
+        key == "lite.meta.enum_variant_count" { .MetaEnumVariantCount }
+        key == "lite.meta.record_field_count" { .MetaRecordFieldCount }
+        key == "lite.meta.array_length" { .MetaArrayLength }
+        _ { .None }
+    }
+};
+
+keyToSugarAndLiteralKind := fn(key: String): CompilerIntrinsicKind {
+    match {
+        key == "lite.sugar.plus" { .SugarPlus }
+        key == "lite.sugar.minus" { .SugarMinus }
+        key == "lite.sugar.mul" { .SugarMul }
+        key == "lite.sugar.div" { .SugarDiv }
+        key == "lite.sugar.floor_div" { .SugarFloorDiv }
+        key == "lite.sugar.rem" { .SugarRem }
+        key == "lite.sugar.floor_rem" { .SugarFloorRem }
+        key == "lite.sugar.pow" { .SugarPow }
+        key == "lite.sugar.neg" { .SugarNeg }
+        key == "lite.sugar.equatable" { .SugarEquatable }
+        key == "lite.sugar.comparable" { .SugarComparable }
+        key == "lite.sugar.raw_comparable" { .SugarRawComparable }
+        key == "lite.sugar.index_get" { .SugarIndexGet }
+        key == "lite.sugar.index_set" { .SugarIndexSet }
+        key == "lite.sugar.index_modify" { .SugarIndexModify }
+        key == "lite.sugar.iterator" { .SugarIterator }
+        key == "lite.sugar.raw_iterator" { .SugarRawIterator }
+        key == "lite.sugar.iterable" { .SugarIterable }
+        key == "lite.sugar.resumable" { .SugarResumable }
+        key == "lite.sugar.raw_resumable" { .SugarRawResumable }
+        key == "lite.sugar.awaitable" { .SugarAwaitable }
+        key == "lite.sugar.yieldable" { .SugarYieldable }
+        key == "lite.sugar.formattable" { .SugarFormattable }
+        key == "lite.sugar.to_error" { .SugarToError }
+        key == "lite.lit.from_raw_bool" { .LitFromRawBool }
+        key == "lite.lit.from_raw_bool_fn" { .LitFromRawBoolFn }
+        key == "lite.lit.from_raw_int" { .LitFromRawInt }
+        key == "lite.lit.from_raw_int_fn" { .LitFromRawIntFn }
+        key == "lite.lit.from_raw_float" { .LitFromRawFloat }
+        key == "lite.lit.from_raw_float_fn" { .LitFromRawFloatFn }
+        key == "lite.lit.from_raw_string" { .LitFromRawString }
+        key == "lite.lit.from_raw_string_fn" { .LitFromRawStringFn }
+        key == "lite.lit.from_raw_array" { .LitFromRawArray }
+        key == "lite.lit.from_raw_list" { .LitFromRawList }
+        key == "lite.lit.from_raw_map" { .LitFromRawMap }
+        key == "lite.lit.from_raw_range" { .LitFromRawRange }
+        key == "lite.lit.record" { .LitRecord }
+        key == "lite.sugar.array_type" { .SugarArrayType }
+        key == "lite.sugar.slice_type" { .SugarSliceType }
+        key == "lite.sugar.option_type" { .SugarOptionType }
+        key == "lite.sugar.result_type" { .SugarResultType }
+        key == "lite.sugar.gen_type" { .SugarGenType }
+        key == "lite.sugar.task_type" { .SugarTaskType }
+        _ { .None }
+    }
+};
+
+/** Maps a canonical namespaced `IntrinsicId` string key (e.g. `"lite.op.int_add_wrap"`) to `CompilerIntrinsicKind`. */
+pub keyToIntrinsicKind := fn(key: String): CompilerIntrinsicKind {
+    k1 := keyToTypeOrConstKind(key);
+    if k1 =!= .None { return k1; }
+    k2 := keyToIntAndFloatOpKind(key);
+    if k2 =!= .None { return k2; }
+    k3 := keyToSimdAndMemOpKind(key);
+    if k3 =!= .None { return k3; }
+    k4 := keyToContainerAndFmtOpKind(key);
+    if k4 =!= .None { return k4; }
+    k5 := keyToLifecycleAndMetaKind(key);
+    if k5 =!= .None { return k5; }
+    keyToSugarAndLiteralKind(key)
+};
+
+/** True when `key` is implemented by this compiler (`v0`). */
+pub isKnownIntrinsicKey := fn(key: String): Bool {
+    keyToIntrinsicKind(key) =!= .None
+};
+
+/** Extracts a string literal inside `exprId` (either direct `"..."` or wrapped in a single-arg call/cast like `cast<IntrinsicId>("...")`). */
+extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length { return ""; }
+    e := m.exprs[exprId];
+    if e.kind == .StringLit { return e.text; }
+    if e.kind == .Call and e.childCount == 1 {
+        return extractConstStringExpr(m, m.childIds[e.childStart]);
+    }
+    if e.kind == .Paren {
+        return extractConstStringExpr(m, e.lhsId);
+    }
+    ""
+};
+
+/** Collects static `IntrinsicId` string-key constants declared in `m` into `outMap` (`"Name"` and `"Owner.Name"` -> `"lite.*"`). */
+pub collectIntrinsicIdConsts := fn(m: ast.ModuleAst, outMap: mut Map<String, String>): Unit {
+    loop m.topDecls as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        if d.name == "" or d.initExprId < 0 { continue; }
+        sVal := extractConstStringExpr(m, d.initExprId);
+        if sVal == "" { continue; }
+        if d.ownerType =!= "" {
+            mut outMap.set(d.ownerType + "." + d.name, sVal);
+            if d.ownerType == "IntrinsicId" {
+                mut outMap.set(d.name, sVal);
+            }
+        } else {
+            mut outMap.set(d.name, sVal);
+        }
+    }
+};
+
+emptyAttrNode := fn(): ast.AttrNode {
+    ast.AttrNode { name = "", argStart = 0, argCount = 0, tokenId = 0 }
+};
+
+/** Finds the `#intrinsic` attribute on declaration `d` (or on its `FnLit` / `Property` getter). */
+pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bool, attr: ast.AttrNode) {
+    var ai := 0;
+    loop ai < d.attrCount {
+        a := m.attrs[d.attrStart + ai];
+        if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+        ai += 1;
+    }
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length {
+        ie := m.exprs[d.initExprId];
+        if ie.kind == .FnLit {
+            var fai := 0;
+            loop fai < ie.armCount {
+                a := m.attrs[ie.armStart + fai];
+                if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                fai += 1;
+            }
+        }
+    }
+    if d.kind == .Property and d.fieldCount > 0 and d.fieldStart >= 0 and d.fieldStart < m.fields.length {
+        pf := m.fields[d.fieldStart];
+        if pf.getExprId >= 0 and pf.getExprId < m.exprs.length {
+            ge := m.exprs[pf.getExprId];
+            if ge.kind == .FnLit {
+                var gai := 0;
+                loop gai < ge.armCount {
+                    a := m.attrs[ge.armStart + gai];
+                    if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                    gai += 1;
+                }
+            }
+        }
+    }
+    (found = false, attr = emptyAttrNode())
+};
+
+/** Finds the `#intrinsic` attribute on interface/record field `fld` (or on its `FnLit` default). */
+pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (found: Bool, attr: ast.AttrNode) {
+    var ai := 0;
+    loop ai < fld.attrCount {
+        a := m.attrs[fld.attrStart + ai];
+        if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+        ai += 1;
+    }
+    if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length {
+        de := m.exprs[fld.defaultExprId];
+        if de.kind == .FnLit {
+            var fai := 0;
+            loop fai < de.armCount {
+                a := m.attrs[de.armStart + fai];
+                if a.name == ast.ATTR_INTRINSIC { return (found = true, attr = a); }
+                fai += 1;
+            }
+        }
+    }
+    (found = false, attr = emptyAttrNode())
+};
+
+/** Resolves the typed `IntrinsicId` argument on `#intrinsic(arg)` using `idConsts` (supports `IntrinsicId.X`, `.X`, `CustomId.X`, or string literal). */
+pub resolveIntrinsicAttrArg := fn(m: ast.ModuleAst, attr: ast.AttrNode, idConsts: Map<String, String>): (
+    hasArg: Bool, ok: Bool, key: String, refName: String
+) {
+    if attr.argCount == 0 {
+        return (hasArg = false, ok = true, key = "", refName = "");
+    }
+    if attr.argCount =!= 1 {
+        return (hasArg = true, ok = false, key = "", refName = "expected single IntrinsicId argument");
+    }
+    argId := m.childIds[attr.argStart];
+    if argId < 0 or argId >= m.exprs.length {
+        return (hasArg = true, ok = false, key = "", refName = "invalid #intrinsic argument");
+    }
+    e := m.exprs[argId];
+    if e.kind == .StringLit {
+        return (hasArg = true, ok = true, key = e.text, refName = e.text);
+    }
+    if e.kind == .DotName {
+        k := idConsts.getOr(e.text, "");
+        return (hasArg = true, ok = k =!= "", key = k, refName = "." + e.text);
+    }
+    if e.kind == .Field and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        lhs := m.exprs[e.lhsId];
+        owner := if lhs.kind == .Name { lhs.text } else { "" };
+        fullRef := if owner =!= "" { owner + "." + e.text } else { e.text };
+        var k := idConsts.getOr(fullRef, "");
+        if k == "" and owner == "IntrinsicId" {
+            k = idConsts.getOr(e.text, "");
+        }
+        return (hasArg = true, ok = k =!= "", key = k, refName = fullRef);
+    }
+    if e.kind == .Name {
+        k := idConsts.getOr(e.text, "");
+        return (hasArg = true, ok = k =!= "", key = k, refName = e.text);
+    }
+    (hasArg = true, ok = false, key = "", refName = "unsupported #intrinsic argument expression")
+};
+
+/** Validates that a lowered `#intrinsic` function name or canonical key is known to this compiler. */
+pub isKnownIntrinsicDeclName := fn(rawName: String): Bool {
+    if rawName == "" { return false; }
+    if isKnownIntrinsicKey(rawName) { return true; }
+    dollarPos := rawName.indexOf("$", 0);
+    nm := if dollarPos >= 0 and rawName.startsWith("m") { rawName.slice(dollarPos + 1, rawName.length) } else { rawName };
+    if nm == "trap" or nm == "compileError" or nm == "bitCast" or nm == "float64ToText" or nm == "float32ToText" or nm == "Coro.resume" { return true; }
+    if nm == "ptrNull" or nm == "ptrAdd" or nm == "ptrDiff" or nm == "ptrCast" or nm == "ptrEq" or nm == "addrOf" or nm == "ptrLoad" or nm == "ptrStore" or nm == "memCopy" or nm == "memMove" or nm == "memZero" or nm == "memCmp" or nm == "dropInPlace" or nm == "copyValue" { return true; }
+    if nm.startsWith("int") or nm.startsWith("signedInt") or nm.startsWith("unsignedInt") or nm.startsWith("float") or nm.startsWith("simd") { return true; }
+    if nm.startsWith("str") or nm.startsWith("array") or nm.startsWith("slice") or nm.startsWith("list") or nm.startsWith("map") or nm.startsWith("set") or nm.startsWith("rc") or nm.startsWith("soa") { return true; }
+    if nm.endsWith(".bitSize.get") or nm.endsWith(".byteSize.get") or nm.endsWith(".byteAlign.get") or nm.endsWith(".typeName.get") or nm.endsWith(".fieldCount.get") or nm.endsWith(".caseCount.get") or nm.endsWith(".variantCount.get") or nm.endsWith(".length.get") { return true; }
+    false
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+
+/* Canonical compiler-intrinsic registry (`CompilerIntrinsicKind`), typed `#intrinsic(IntrinsicId.X)`
+   argument extraction, and `v0` known-ID validation for `LiteCheck` and `LiteValidate`. */

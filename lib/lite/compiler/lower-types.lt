@@ -654,13 +654,17 @@ pub lookupModFnWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): St
     ""
 };
 
+isStdTypeOrIntrinsicMod := fn(modPath: String): Bool {
+    modPath.contains("/internal/") or modPath.startsWith("lib/internal/") or modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") or modPath.contains("/type/") or modPath.startsWith("lib/type/")
+};
+
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {
     if nm == "Unit" { return 0; }
     if nm == "Bool" { return 1; }
     if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { return 2; }
     if nm == "Float" or nm == "Float64" { return 3; }
     if nm == "String" or nm == "RawString" {
-        if not modPath.contains("/internal/") and not modPath.startsWith("lib/internal/") and not modPath.contains("/type/") and not modPath.startsWith("lib/type/") {
+        if not isStdTypeOrIntrinsicMod(modPath) {
             if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
             if ctx.typeAliases.has(modPath + "#" + nm) and ctx.typeAliases[modPath + "#" + nm] >= 0 { return ctx.typeAliases[modPath + "#" + nm]; }
         }
@@ -2865,18 +2869,18 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
             if ownedG >= 0 { return ownedG; }
         }
     }
-    if not modPath.contains("/internal/") and not modPath.startsWith("lib/internal/") and not modPath.contains("/type/") and not modPath.startsWith("lib/type/") {
+    if not isStdTypeOrIntrinsicMod(modPath) {
         var userGKey := "";
         if baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
             uqMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
-            if uqMod =!= "" and not uqMod.contains("/internal/") and not uqMod.startsWith("lib/internal/") and not uqMod.contains("/type/") and not uqMod.startsWith("lib/type/") {
+            if uqMod =!= "" and not isStdTypeOrIntrinsicMod(uqMod) {
                 if ctx.genRecDeclByKey.has(uqMod + "#" + baseNm) { userGKey = uqMod + "#" + baseNm; }
             }
         } else if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) {
             userGKey = modPath + "#" + baseNm;
         } else if ctx.modImportSymMod.has(modPath + "#" + baseNm) {
             uImpMod := ctx.modImportSymMod[modPath + "#" + baseNm];
-            if not uImpMod.contains("/internal/") and not uImpMod.startsWith("lib/internal/") and not uImpMod.contains("/type/") and not uImpMod.startsWith("lib/type/") {
+            if not isStdTypeOrIntrinsicMod(uImpMod) {
                 uOrig := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
                 if ctx.genRecDeclByKey.has(uImpMod + "#" + uOrig) { userGKey = uImpMod + "#" + uOrig; }
             }

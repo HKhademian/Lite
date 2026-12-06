@@ -171,7 +171,7 @@ export function getStdlibVfsFiles(): Map<string, Uint8Array> {
       }
     }
   };
-  for (const ns of ['internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) {
+  for (const ns of ['lite/intrinsic', 'internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) {
     addTree(`lib/${ns}`);
   }
   for (const single of ['lib/$preload.lt', 'lib/lite.lt']) {

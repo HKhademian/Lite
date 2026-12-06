@@ -22,17 +22,9 @@ spanValid := fn(start: Int, count: Int, limit: Int): Bool {
     start >= 0 and start + count <= limit
 };
 
-/** Validates that a lowered `#intrinsic` function declaration belongs to the canonical `lib/internal/` registry. */
+/** Validates that a lowered `#intrinsic` function declaration belongs to the canonical `intrinsics` registry. */
 isKnownIntrinsicDeclName := fn(rawName: String): Bool {
-    if rawName == "" { return false; }
-    dollarPos := rawName.indexOf("$", 0);
-    nm := if dollarPos >= 0 and rawName.startsWith("m") { rawName.slice(dollarPos + 1, rawName.length) } else { rawName };
-    if nm == "trap" or nm == "bitCast" or nm == "float64ToText" or nm == "float32ToText" or nm == "Coro.resume" { return true; }
-    if nm == "ptrNull" or nm == "ptrAdd" or nm == "ptrDiff" or nm == "ptrCast" or nm == "addrOf" or nm == "ptrLoad" or nm == "ptrStore" or nm == "memCopy" or nm == "memMove" or nm == "memZero" or nm == "memCmp" { return true; }
-    if nm.startsWith("int") or nm.startsWith("signedInt") or nm.startsWith("unsignedInt") or nm.startsWith("float") or nm.startsWith("simd") { return true; }
-    if nm.startsWith("str") or nm.startsWith("array") or nm.startsWith("slice") or nm.startsWith("list") or nm.startsWith("map") or nm.startsWith("set") or nm.startsWith("rc") or nm.startsWith("soa") { return true; }
-    if nm.endsWith(".byteSize.get") or nm.endsWith(".byteAlign.get") or nm.endsWith(".typeName.get") or nm.endsWith(".fieldCount.get") or nm.endsWith(".caseCount.get") { return true; }
-    false
+    intrinsics.isKnownIntrinsicDeclName(rawName)
 };
 
 /** Detects any unlowered coroutine suspension (`$state = N > 1` paired with `Return` or raw `$yield`) inside a block. */
@@ -442,6 +434,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+intrinsics := import "./intrinsics";
 lmir := import "./lmir";
 
 /* Structural and arena-invariant validator for Typed Structured LMIR modules. */

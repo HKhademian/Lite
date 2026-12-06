@@ -383,6 +383,9 @@ pub CheckSession := record {
     pub errorPos: lexer.SourcePos;
     pub lintLimits: lint.LintLimits = lint.disabledLintLimits();
     pub accessPolicies: List<access.PackageAccessPolicy> = [];
+    pub intrinsicIdConsts: Map<String, String> = [];
+    pub boundIntrinsicByKey: Map<String, String> = [];
+    pub declIntrinsicKeyByKey: Map<String, String> = [];
 };
 
 /* Preallocated builtin TypeIds */
@@ -982,9 +985,15 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.modInstMetaList = emptyModInstMetas;
     sess.modInstMetaIdx = emptyModInstIdx;
     emptyAliasInstCacheR: Map<String, Int> = [];
+    emptyIntrIdConsts: Map<String, String> = [];
+    emptyBoundIntr: Map<String, String> = [];
+    emptyDeclIntrKey: Map<String, String> = [];
     sess.modParamLookup = emptyModParamMap;
     sess.instModPathBySite = emptyInstSiteMap;
     sess.aliasInstCache = emptyAliasInstCacheR;
+    sess.intrinsicIdConsts = emptyIntrIdConsts;
+    sess.boundIntrinsicByKey = emptyBoundIntr;
+    sess.declIntrinsicKeyByKey = emptyDeclIntrKey;
     sess.modInstDepth = 0;
     sess.coroActive = false;
     sess.coroKind = "";
@@ -2271,6 +2280,83 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
     isProtected and (modPath.contains("/internal/custom_") or modPath.startsWith("lib/internal/custom_"))
 };
 
+/** Lazily loads static `IntrinsicId` string-key constants from `lib/lite/intrinsic/id.lt` and `m` into `sess.intrinsicIdConsts`. */
+ensureIntrinsicIdConstsLoaded := fn(sess: mut CheckSession, m: ast.ModuleAst): Unit {
+    intrinsics.collectIntrinsicIdConsts(m, mut sess.intrinsicIdConsts);
+    if sess.intrinsicIdConsts.has("TypeNever") { return; }
+    var idPath := "lib/lite/intrinsic/id.lt";
+    if sess.stdlibRoot =!= "" {
+        idPath = normalizeVirtualPath(path.join(sess.stdlibRoot, "lite/intrinsic/id.lt"));
+    }
+    if sess.moduleIdxByPath.has(idPath) {
+        intrinsics.collectIntrinsicIdConsts(getModule(sess, idPath), mut sess.intrinsicIdConsts);
+        return;
+    }
+    rd := readModuleSource(sess, idPath);
+    if rd.ok and rd.text =!= "" {
+        idAst := parser.parseSource(idPath, rd.text);
+        if idAst.ok {
+            intrinsics.collectIntrinsicIdConsts(idAst, mut sess.intrinsicIdConsts);
+        }
+    }
+};
+
+/** Validates manifest `IntrinsicDecl` capability, typed `#intrinsic(IntrinsicId.X)` key resolution, `v0` support, and uniqueness. */
+validateIntrinsicDeclBinding := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    declId: Int,
+    declKind: ast.DeclKind,
+    declName: String,
+    ownerType: String,
+    isProtected: Bool,
+    attr: ast.AttrNode,
+    loc: (line: Int, column: Int),
+): Bool {
+    capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
+    if not capRes.ok {
+        setError(mut sess, modPath, loc.line, loc.column, (if isProtected { "#intrinsic #protected is restricted to granted intrinsic modules (lib/lite/intrinsic/ or legacy lib/internal/): " } else { "#intrinsic is restricted to granted intrinsic modules (lib/lite/intrinsic/ or legacy lib/internal/): " }) + capRes.error);
+        return false;
+    }
+    symLabel := if ownerType =!= "" { ownerType + "." + declName } else { declName };
+    if attr.argCount > 0 {
+        ensureIntrinsicIdConstsLoaded(mut sess, m);
+        res := intrinsics.resolveIntrinsicAttrArg(m, attr, sess.intrinsicIdConsts);
+        if not res.ok {
+            setError(mut sess, modPath, loc.line, loc.column, "unknown IntrinsicId '" + res.refName + "' in #intrinsic(...) on '" + symLabel + "'");
+            return false;
+        }
+        if not intrinsics.isKnownIntrinsicKey(res.key) {
+            setError(mut sess, modPath, loc.line, loc.column, "compiler does not support intrinsic \"" + res.key + "\" (" + res.refName + ")");
+            return false;
+        }
+        siteTag := modPath + "#" + declId.toText() + ":" + symLabel;
+        if sess.boundIntrinsicByKey.has(res.key) and sess.boundIntrinsicByKey[res.key] =!= siteTag {
+            setError(mut sess, modPath, loc.line, loc.column, "duplicate #intrinsic binding for \"" + res.key + "\" (already bound at " + sess.boundIntrinsicByKey[res.key] + ")");
+            return false;
+        }
+        mut sess.boundIntrinsicByKey.set(res.key, siteTag);
+        mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), res.key);
+        return true;
+    }
+    /* Root `IntrinsicId` declaration in `lite/intrinsic/id.lt` may use bare `#intrinsic` */
+    if declName == "IntrinsicId" and (modPath.endsWith("/lite/intrinsic/id.lt") or modPath == "lib/lite/intrinsic/id.lt") {
+        mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), "lite.intrinsic.id");
+        return true;
+    }
+    /* Temporary K1a bootstrap bridge: legacy `lib/internal/` files use bare `#intrinsic` until K1b removes `lib/internal/` */
+    if isKnownIntrinsicDecl(modPath, declKind, declName, ownerType, isProtected) {
+        return true;
+    }
+    if modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") {
+        setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' requires a typed IntrinsicId argument, e.g. #intrinsic(IntrinsicId.X)");
+        return false;
+    }
+    setError(mut sess, modPath, loc.line, loc.column, "unknown #intrinsic declaration '" + symLabel + "' in " + modPath);
+    false
+};
+
 /** Enforces manifest `restrictPaths` and `Capability.IntrinsicImport` grants on an import edge. */
 checkModuleImportAllowed := fn(sess: mut CheckSession, callerModPath: String, targetModPath: String, loc: (line: Int, column: Int)): Bool {
     res := access.checkImportAccess(sess.accessPolicies, callerModPath, targetModPath, isInternalModulePath(sess, targetModPath));
@@ -2295,6 +2381,19 @@ declHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): Bool {
             loop fai < ie.armCount {
                 if m.attrs[ie.armStart + fai].name == attrName { return true; }
                 fai = fai + 1;
+            }
+        }
+    }
+    if d.kind == .Property and d.fieldCount > 0 and d.fieldStart >= 0 and d.fieldStart < m.fields.length {
+        pf := m.fields[d.fieldStart];
+        if pf.getExprId >= 0 and pf.getExprId < m.exprs.length {
+            ge := m.exprs[pf.getExprId];
+            if ge.kind == .FnLit {
+                var gai := 0;
+                loop gai < ge.armCount {
+                    if m.attrs[ge.armStart + gai].name == attrName { return true; }
+                    gai = gai + 1;
+                }
             }
         }
     }
@@ -5512,7 +5611,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     res
 };
 
-validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode, loc: (line: Int, column: Int)): Bool {
+validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, loc: (line: Int, column: Int)): Bool {
     if d.name == "$getIndex" or d.name == "$setIndex" or d.name == "$drop" or d.name == "$copy" or d.name == "$move" or d.name == "$init" {
         setError(mut sess, modPath, loc.line, loc.column, "legacy hook " + d.name + " has been retired; implement IndexGet, IndexSet, IndexModify, Drop, or Copy instead");
         return false;
@@ -5572,16 +5671,10 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
         setError(mut sess, modPath, loc.line, loc.column, "duplicate #pure attribute on " + d.name);
         return false;
     }
-    if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
+    intrAttr := intrinsics.findIntrinsicAttrInDecl(m, d);
+    if intrAttr.found {
         isProtIntr := declHasAttr(m, d, ast.ATTR_PROTECTED);
-        capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
-        if not capRes.ok {
-            setError(mut sess, modPath, loc.line, loc.column, (if isProtIntr { "#intrinsic #protected is restricted to lib/internal/ granted modules: " } else { "#intrinsic is restricted to lib/internal/ granted modules: " }) + capRes.error);
-            return false;
-        }
-        if not isKnownIntrinsicDecl(modPath, d.kind, d.name, d.ownerType, isProtIntr) {
-            symLabel := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
-            setError(mut sess, modPath, loc.line, loc.column, "unknown #intrinsic declaration '" + symLabel + "' in " + modPath);
+        if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.kind, d.name, d.ownerType, isProtIntr, intrAttr.attr, loc) {
             return false;
         }
     }
@@ -5717,16 +5810,11 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     var fi := 0;
     loop fi < d.fieldCount {
         fld := m.fields[d.fieldStart + fi];
-        if fieldHasAttr(m, fld, "intrinsic") {
+        fldIntr := intrinsics.findIntrinsicAttrInField(m, fld);
+        if fldIntr.found {
             fLoc := tokLoc(m, fld.tokenId);
             isProtFld := fieldHasAttr(m, fld, "protected");
-            capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
-            if not capRes.ok {
-                setError(mut sess, modPath, fLoc.line, fLoc.column, (if isProtFld { "#intrinsic #protected is restricted to lib/internal/ granted modules: " } else { "#intrinsic is restricted to lib/internal/ granted modules: " }) + capRes.error);
-                return TY_ERROR;
-            }
-            if not isKnownIntrinsicDecl(modPath, d.kind, fld.name, d.name, isProtFld) {
-                setError(mut sess, modPath, fLoc.line, fLoc.column, "unknown #intrinsic declaration '" + d.name + "." + fld.name + "' in " + modPath);
+            if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.kind, fld.name, d.name, isProtFld, fldIntr.attr, fLoc) {
                 return TY_ERROR;
             }
         }
@@ -6186,7 +6274,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
     m := getModule(sess, modPath);
     d := m.decls[declId];
     loc := tokLoc(m, d.tokenId);
-    if not validateDeclAttrsAndHeaders(mut sess, m, modPath, d, loc) { return TY_ERROR; }
+    if not validateDeclAttrsAndHeaders(mut sess, m, modPath, declId, d, loc) { return TY_ERROR; }
     storeDeclEntry(mut sess, key, DeclEntry { state = .Resolving, typeId = TY_UNKNOWN, constInt = 0, hasConstInt = false });
 
     var resultTy := TY_UNKNOWN;
@@ -10804,6 +10892,7 @@ tb := import "core/text-builder";
 access := import "./access";
 ast := import "./ast";
 cache := import "./cache";
+intrinsics := import "./intrinsics";
 lexer := import "./lexer";
 lint := import "./lint";
 parser := import "./parser";
