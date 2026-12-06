@@ -74,23 +74,23 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             playScale = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--scale=") {
-            playScale = parsePosInt(arg.slice(8, arg.length));
+            playScale = parsePosInt(arg.slice("--scale=".length, arg.length));
         } else if arg == "--fps" {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             playFps = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--fps=") {
-            playFps = parsePosInt(arg.slice(6, arg.length));
+            playFps = parsePosInt(arg.slice("--fps=".length, arg.length));
         } else if arg == "--capture" {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             playCapture = mut args.popFront();
         } else if arg.startsWith("--capture=") {
-            playCapture = arg.slice(10, arg.length);
+            playCapture = arg.slice("--capture=".length, arg.length);
         } else if arg == "--target" {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             targetRaw = mut args.popFront();
             targetSet = true;
         } else if arg.startsWith("--target=") {
-            targetRaw = arg.slice(9, arg.length);
+            targetRaw = arg.slice("--target=".length, arg.length);
             targetSet = true;
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length == 0 or args[0] == "--" { usageExit(); }

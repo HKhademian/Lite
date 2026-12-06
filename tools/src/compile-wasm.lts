@@ -48,12 +48,12 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             stdlibDir = mut args.popFront();
         } else if arg.startsWith("--stdlib=") {
-            stdlibDir = arg.slice(9, arg.length);
+            stdlibDir = arg.slice("--stdlib=".length, arg.length);
         } else if arg == "--project" {
             if args.length == 0 { usageExit(); }
             projectRoot = mut args.popFront();
         } else if arg.startsWith("--project=") {
-            projectRoot = arg.slice(10, arg.length);
+            projectRoot = arg.slice("--project=".length, arg.length);
         } else if arg == "--pkg" {
             if args.length == 0 { usageExit(); }
             spec := mut args.popFront();
@@ -64,7 +64,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length)));
         } else if arg.startsWith("--pkg=") {
-            spec := arg.slice(6, arg.length);
+            spec := arg.slice("--pkg=".length, arg.length);
             eq := spec.indexOf("=", 0);
             if eq <= 0 or eq + 1 >= spec.length {
                 io.errorLine("lite-compile-wasm: invalid --pkg spec (expected NAME=DIR): " + spec);
@@ -75,7 +75,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             preloadPath = mut args.popFront();
         } else if arg.startsWith("--preload=") {
-            preloadPath = arg.slice(10, arg.length);
+            preloadPath = arg.slice("--preload=".length, arg.length);
         } else if arg == "--no-preload" {
             noPreload = true;
         } else if arg == "--wat" {
@@ -94,7 +94,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length);
+            outPath = arg.slice("--out=".length, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite-compile-wasm: unknown option " + arg);
             usageExit();

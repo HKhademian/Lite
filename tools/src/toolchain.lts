@@ -104,7 +104,7 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
             fromUrl = mut args.popFront();
             copyMode = true;
         } else if a.startsWith("--url=") {
-            fromUrl = a.slice(6, a.length);
+            fromUrl = a.slice("--url=".length, a.length);
             copyMode = true;
         } else if a.startsWith("-") {
             io.errorLine("lite toolchain install: unknown option " + a);
@@ -287,7 +287,7 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]"); io.exit(2); }
             pinnedName = mut args.popFront();
         } else if a.startsWith("--toolchain=") {
-            pinnedName = a.slice(12, a.length);
+            pinnedName = a.slice("--toolchain=".length, a.length);
         } else if a.startsWith("-") {
             io.errorLine("lite toolchain wrapper: unknown option " + a);
             io.exit(2);

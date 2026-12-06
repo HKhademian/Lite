@@ -352,7 +352,7 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
             }
             jobs = parsed.value;
         } else if arg.startsWith("--jobs=") {
-            parsed := isPositiveIntText(arg.slice(7, arg.length));
+            parsed := isPositiveIntText(arg.slice("--jobs=".length, arg.length));
             if not parsed.ok {
                 io.errorLine(unitTestUsage());
                 return 2;

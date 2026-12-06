@@ -460,3 +460,31 @@ test('compileLiteWithWasm, highlightLite, formatCodeView, and deriveLibraryTags 
     assert(unicodeTags.has(expected), `expected derived Unicode tag: ${expected}`);
   }
 });
+
+test('all Playground interactive, surface, animation, 3D, and game playSamples compile and execute frames post-opt', async () => {
+  const checkedGroups = new Set(['play-art', 'play-animation', 'play-interactive', 'play-surface', 'play-audio', 'play-3d', 'play-games']);
+  let interactiveCount = 0;
+  for (const sample of playSamples) {
+    if (!checkedGroups.has(sample.group)) continue;
+    const source = readFileSync(join(root, sample.file), 'utf8');
+    const compiled = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm' });
+    assert.equal(compiled.ok, true, `${sample.id} (${sample.file}) wasm compile failed: ${compiled.stderr}`);
+    assert(compiled.bytes !== null && compiled.bytes.length > 0, `${sample.id}: empty wasm bytes`);
+    const runRes = await runLiteWasm(compiled.bytes, { interactiveSurface: true, stdin: sample.stdin, args: [...sample.args] });
+    assert.equal(runRes.exitCode, 0, `${sample.id} (${sample.file}) runtime exit=${String(runRes.exitCode)}: ${runRes.stderr}`);
+    if (runRes.play !== null) {
+      interactiveCount += 1;
+      const frame = runRes.play.frame();
+      assert(frame.width > 0 && frame.height > 0, `${sample.id}: invalid play frame dimensions`);
+      if (typeof runRes.play.update === 'function') runRes.play.update(16);
+      if (typeof runRes.play.pointerDown === 'function') runRes.play.pointerDown(10, 10, 0);
+      if (typeof runRes.play.pointerUp === 'function') runRes.play.pointerUp(10, 10, 0);
+      if (typeof runRes.play.keyDown === 'function') runRes.play.keyDown('ArrowRight');
+      if (typeof runRes.play.keyUp === 'function') runRes.play.keyUp('ArrowRight');
+      runRes.play.stop();
+    } else if (sample.group === 'play-art') {
+      assert(runRes.canvas !== null && runRes.canvas.width > 0 && runRes.canvas.height > 0, `${sample.id}: expected static canvas output`);
+    }
+  }
+  assert(interactiveCount >= 10, `expected at least 10 interactive/animated play samples, got ${String(interactiveCount)}`);
+});

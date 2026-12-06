@@ -541,7 +541,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             ccBin = mut args.popFront();
         } else if arg.startsWith("--cc=") {
-            ccBin = arg.slice(5, arg.length);
+            ccBin = arg.slice("--cc=".length, arg.length);
             if ccBin == "" {
                 io.errorLine("bootstrap: missing compiler path after --cc=");
                 io.errorLine(usageText());

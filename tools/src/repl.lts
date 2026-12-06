@@ -139,14 +139,14 @@ runRepl := fn(): Int {
                 continue;
             }
             if t0.startsWith(":ast ") {
-                snip := t0.slice(5, t0.length).trim();
+                snip := t0.slice(":ast ".length, t0.length).trim();
                 astMod := parser.parseSource("<repl>", snip);
                 if not astMod.ok { io.outputLine("error: " + astMod.error); }
                 else { io.output(parser.dumpAst(astMod)); }
                 continue;
             }
             if t0.startsWith(":type ") {
-                expr := t0.slice(6, t0.length).trim();
+                expr := t0.slice(":type ".length, t0.length).trim();
                 probeSrc := buildSource(history, "$__repl_type_probe := (" + expr + ");");
                 emptyPkgs: Map<String, String> = [];
                 var mut sessT := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");

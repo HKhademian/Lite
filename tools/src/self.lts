@@ -72,17 +72,17 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             channel = mut args.popFront();
         } else if a.startsWith("--channel=") {
-            channel = a.slice(10, a.length);
+            channel = a.slice("--channel=".length, a.length);
         } else if a == "--from" {
             if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             fromDir = mut args.popFront();
         } else if a.startsWith("--from=") {
-            fromDir = a.slice(7, a.length);
+            fromDir = a.slice("--from=".length, a.length);
         } else if a == "--url" {
             if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             fromUrl = mut args.popFront();
         } else if a.startsWith("--url=") {
-            fromUrl = a.slice(6, a.length);
+            fromUrl = a.slice("--url=".length, a.length);
         } else {
             io.errorLine("lite self update: unknown option " + a);
             io.exit(2);

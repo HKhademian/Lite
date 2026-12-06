@@ -30,7 +30,7 @@ pub entryCommand := fn(entryPath: String): String {
     name = stripSuffix(name, ".js");
     name = stripSuffix(name, ".exe");
     if name.startsWith("lite-") {
-        name = name.slice(5, name.length);
+        name = name.slice("lite-".length, name.length);
     }
     if name == "cli" or name == "lite" { return "lite"; }
     if name == "checker" { return "check"; }
@@ -50,7 +50,7 @@ pub normalizeSubcommand := fn(token: String, commands: List<String>): String {
         return token;
     }
     if token.startsWith("--") {
-        candidate := token.slice(2, token.length);
+        candidate := token.slice("--".length, token.length);
         if commands.contains(candidate) {
             return candidate;
         }

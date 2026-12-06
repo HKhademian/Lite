@@ -38,7 +38,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             nameOverride = mut args.popFront();
         } else if arg.startsWith("--name=") {
-            nameOverride = arg.slice(7, arg.length);
+            nameOverride = arg.slice("--name=".length, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite init: unknown option " + arg);
             usageExit();

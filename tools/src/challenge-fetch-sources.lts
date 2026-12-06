@@ -137,7 +137,7 @@ run := fn(rawArgs: List<String>): Int {
             }
             onlyRaw = mut args.popFront();
         } else if arg.startsWith("--only=") {
-            onlyRaw = arg.slice(7, arg.length);
+            onlyRaw = arg.slice("--only=".length, arg.length);
             if onlyRaw == "" or onlyRaw.startsWith("--") {
                 io.errorLine("missing value for --only");
                 return 2;

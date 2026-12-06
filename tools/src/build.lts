@@ -53,13 +53,13 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length);
+            outPath = arg.slice("--out=".length, arg.length);
         } else if arg == "--platform" {
             if args.length == 0 or args[0] == "--" { usageExit(); }
             platformRaw = mut args.popFront();
             platformSet = true;
         } else if arg.startsWith("--platform=") {
-            platformRaw = arg.slice(11, arg.length);
+            platformRaw = arg.slice("--platform=".length, arg.length);
             platformSet = true;
         } else if arg == "--web" {
             platformRaw = "web";
@@ -75,7 +75,7 @@ run := fn(rawArgs: List<String>): Unit {
             ccOpt = mut args.popFront();
             explicitCcOpt = true;
         } else if arg.startsWith("--cc-opt=") {
-            ccOpt = arg.slice(9, arg.length);
+            ccOpt = arg.slice("--cc-opt=".length, arg.length);
             explicitCcOpt = true;
         } else if arg == "--sanitize" {
             sanitize = true;

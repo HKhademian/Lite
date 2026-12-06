@@ -31,7 +31,7 @@ listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String>
     entries := fs.listDir(binDir);
     loop entries as entry {
         if not entry.startsWith("lite-") or entry.length <= 5 { continue; }
-        cmd := entry.slice(5, entry.length);
+        cmd := entry.slice("lite-".length, entry.length);
         if isCoreCmd(cmd) or isHiddenCmd(cmd) { continue; }
         var inTasks := false;
         loop taskNames as tn {

@@ -63,12 +63,12 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             stdlibDir = mut args.popFront();
         } else if arg.startsWith("--stdlib=") {
-            stdlibDir = arg.slice(9, arg.length);
+            stdlibDir = arg.slice("--stdlib=".length, arg.length);
         } else if arg == "--project" {
             if args.length == 0 { usageExit(); }
             projectRoot = mut args.popFront();
         } else if arg.startsWith("--project=") {
-            projectRoot = arg.slice(10, arg.length);
+            projectRoot = arg.slice("--project=".length, arg.length);
         } else if arg == "--pkg" {
             if args.length == 0 { usageExit(); }
             spec := mut args.popFront();
@@ -79,7 +79,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length)));
         } else if arg.startsWith("--pkg=") {
-            spec := arg.slice(6, arg.length);
+            spec := arg.slice("--pkg=".length, arg.length);
             eq := spec.indexOf("=", 0);
             if eq <= 0 or eq + 1 >= spec.length {
                 io.errorLine("lite-compile-lvm: invalid --pkg spec (expected NAME=DIR): " + spec);
@@ -90,7 +90,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             preloadPath = mut args.popFront();
         } else if arg.startsWith("--preload=") {
-            preloadPath = arg.slice(10, arg.length);
+            preloadPath = arg.slice("--preload=".length, arg.length);
         } else if arg == "--no-preload" {
             noPreload = true;
         } else if arg == "--dump" {
@@ -101,12 +101,12 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             entryFn = mut args.popFront();
         } else if arg.startsWith("--fn=") {
-            entryFn = arg.slice(5, arg.length);
+            entryFn = arg.slice("--fn=".length, arg.length);
         } else if arg == "--gas" {
             if args.length == 0 { usageExit(); }
             gasLimit = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--gas=") {
-            gasLimit = parsePosInt(arg.slice(6, arg.length));
+            gasLimit = parsePosInt(arg.slice("--gas=".length, arg.length));
         } else if arg == "-O0" or arg == "--opt=0" {
             optRun = false;
         } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
@@ -115,7 +115,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length);
+            outPath = arg.slice("--out=".length, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite-compile-lvm: unknown option " + arg);
             usageExit();

@@ -44,11 +44,11 @@ mainRun := fn(): Int {
         } else if (a == "--entry" or a == "--lvm-fn") and args.length > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
-            entryFn = a.slice(8, a.length);
+            entryFn = a.slice("--entry=".length, a.length);
         } else if (a == "--gas" or a == "--lvm-gas") and args.length > 0 {
             gasLimit = parseDec(mut args.popFront());
         } else if a.startsWith("--gas=") {
-            gasLimit = parseDec(a.slice(6, a.length));
+            gasLimit = parseDec(a.slice("--gas=".length, a.length));
         } else if a == "-h" or a == "--help" {
             io.outputLine("Usage: liteir-run [--opt] [--dump-lmir] [--entry FN] [--gas N] FILE.lmir");
             return 0;

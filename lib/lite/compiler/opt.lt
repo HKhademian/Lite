@@ -2845,6 +2845,149 @@ blockMentionsLocal := fn(m: lmir.LmirModule, blkId: Int, targetName: String, dep
     false
 };
 
+isPropagatableConstGlobalExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    k := m.exprs[exprId].kind;
+    k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or k == .UnitConst
+};
+
+collectConstGlobalDisqualifiersBlock := fn(
+m: lmir.LmirModule,
+blkId: Int,
+fnLocals: Set<String>,
+constInitByName: Map<String, Int>,
+initStmtIdxByName: Map<String, Int>,
+disqualified: mut Set<String>,
+depth: Int,
+): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 64 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        s := m.stmts[sIdx];
+        if (s.kind == .LocalSet or s.kind == .LocalDecl) and s.strVal =!= "" and not fnLocals.has(s.strVal) and constInitByName.has(s.strVal) {
+            if not initStmtIdxByName.has(s.strVal) or initStmtIdxByName[s.strVal] =!= sIdx {
+                mut disqualified.add(s.strVal);
+            }
+        }
+        if (s.kind == .FieldSet or s.kind == .IndexSet) and s.targetId >= 0 and s.targetId < m.exprs.length {
+            te := m.exprs[s.targetId];
+            if te.kind == .GlobalGet and constInitByName.has(te.strVal) {
+                mut disqualified.add(te.strVal);
+            }
+        }
+        if s.thenBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.thenBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
+        if s.elseBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.elseBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
+        if s.bodyBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.bodyBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
+        if s.cleanupBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.cleanupBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Propagates immutable scalar/string globals directly into `GlobalGet` sites so downstream folding & dead-global DCE eliminate them (Plan 14 Step Q5.1). */
+propagateConstGlobals := fn(m: mut lmir.LmirModule): Unit {
+    if m.globals.length == 0 { return; }
+    mut constInitByName: Map<String, Int> = [];
+    mut initStmtIdxByName: Map<String, Int> = [];
+    mut immutNoInit: Set<String> = [];
+    var gi := 0;
+    loop gi < m.globals.length {
+        g := m.globals[gi];
+        if not g.isMut and not g.isIntrinsic and g.name =!= "" {
+            if isPropagatableConstGlobalExpr(m, g.initExprId) {
+                mut constInitByName.set(g.name, g.initExprId);
+            } else if g.initExprId < 0 {
+                mut immutNoInit.add(g.name);
+            }
+        }
+        gi += 1;
+    }
+    if immutNoInit.size > 0 and m.fnIdxByName.has(lmir.ENTRY_MAIN) {
+        mainFn := m.fns[m.fnIdxByName[lmir.ENTRY_MAIN]];
+        mut mainLocals: Set<String> = [];
+        var mli := 0;
+        loop mli < mainFn.localCount {
+            mut mainLocals.add(m.locals[mainFn.localStart + mli].name);
+            mli += 1;
+        }
+        if mainFn.bodyBlockId >= 0 and mainFn.bodyBlockId < m.blocks.length {
+            mb := m.blocks[mainFn.bodyBlockId];
+            var msi := 0;
+            loop msi < mb.stmtCount {
+                sIdx := mb.stmtStart + msi;
+                ms := m.stmts[sIdx];
+                if (ms.kind == .LocalSet or ms.kind == .LocalDecl) and ms.strVal =!= "" and immutNoInit.has(ms.strVal) and not mainLocals.has(ms.strVal) and not constInitByName.has(ms.strVal) and isPropagatableConstGlobalExpr(m, ms.exprId) {
+                    mut constInitByName.set(ms.strVal, ms.exprId);
+                    mut initStmtIdxByName.set(ms.strVal, sIdx);
+                }
+                msi += 1;
+            }
+        }
+    }
+    if constInitByName.size == 0 { return; }
+
+    mut disqualified: Set<String> = [];
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if not f.isExtern and f.bodyBlockId >= 0 {
+            mut fnLocals: Set<String> = [];
+            var fli := 0;
+            loop fli < f.localCount {
+                mut fnLocals.add(m.locals[f.localStart + fli].name);
+                fli += 1;
+            }
+            collectConstGlobalDisqualifiersBlock(m, f.bodyBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, 0);
+        }
+        fi += 1;
+    }
+    var ei0 := 0;
+    loop ei0 < m.exprs.length {
+        e0 := m.exprs[ei0];
+        if e0.kind == .AddrOf {
+            if e0.strVal =!= "" and constInitByName.has(e0.strVal) { mut disqualified.add(e0.strVal); }
+            if e0.lhsId >= 0 and e0.lhsId < m.exprs.length {
+                le := m.exprs[e0.lhsId];
+                if (le.kind == .GlobalGet or le.kind == .LocalGet) and constInitByName.has(le.strVal) {
+                    mut disqualified.add(le.strVal);
+                }
+            }
+        } else if e0.kind == .IntrinsicCall and e0.intrinsicOp == .AddrOf and e0.argCount > 0 {
+            a0Id := m.childIds[e0.argStart];
+            if a0Id >= 0 and a0Id < m.exprs.length {
+                a0 := m.exprs[a0Id];
+                if (a0.kind == .GlobalGet or a0.kind == .LocalGet) and constInitByName.has(a0.strVal) {
+                    mut disqualified.add(a0.strVal);
+                }
+            }
+        }
+        ei0 += 1;
+    }
+
+    var ei := 0;
+    loop ei < m.exprs.length {
+        e := m.exprs[ei];
+        if e.kind == .GlobalGet and constInitByName.has(e.strVal) and not disqualified.has(e.strVal) {
+            initId := constInitByName[e.strVal];
+            var repl := m.exprs[initId];
+            repl.typeId = e.typeId;
+            mut m.exprs.setAt(ei, repl);
+            m.optStats.constFolded += 1;
+        }
+        ei += 1;
+    }
+    var kgi := 0;
+    loop kgi < m.globals.length {
+        gn := m.globals[kgi].name;
+        if initStmtIdxByName.has(gn) and not disqualified.has(gn) {
+            mut m.stmts.setAt(initStmtIdxByName[gn], lmir.makeStmt(.Nop));
+            m.optStats.dceRemoved += 1;
+        }
+        kgi += 1;
+    }
+};
+
 /** Runs target-agnostic optimization passes over `m`: devirtualization, wrapper/statement inlining, constant folding, definite-init, branch/temp DCE, fixed-point no-panic propagation, generalized copy+drop elision, and post-inline unreachable function DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 0a. Known-concrete `dyn Interface` and closure devirtualization (Step 2.4.1) */
@@ -2855,7 +2998,9 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     inlineStatementCalls(mut m);
     inlineSmallWrappers(mut m);
 
-    /* 1. Expanded constant folding over canonical Unary/Binary/IntrinsicCall expressions (Step 2.4.2) */
+    /* 1. Expanded constant folding + immutable constant-global propagation (Step 2.4.2 + Plan 14 Step Q5.1) */
+    foldConstants(mut m);
+    propagateConstGlobals(mut m);
     foldConstants(mut m);
 
     /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal (Step 2.2) */

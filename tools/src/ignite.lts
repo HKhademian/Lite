@@ -52,7 +52,7 @@ toolForEntry := fn(rawEntry: String): String {
         base == "validate.ts" { "challenge-validate" }
         base == "validate_benchmark.ts" { "challenge-validate-benchmark" }
         base == "release.ts" and parent == "scripts" { "compiler-release" }
-        base.startsWith("lite-") and base.length > 5 { base.slice(5, base.length) }
+        base.startsWith("lite-") and base.length > 5 { base.slice("lite-".length, base.length) }
         _ { "" }
     }
 };
@@ -607,7 +607,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
         } else if arg.startsWith("--target=") {
-            req := arg.slice(9, arg.length);
+            req := arg.slice("--target=".length, arg.length);
             if req == "ts" {
                 io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
                 io.exit(2);
@@ -651,7 +651,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             maxJobs = jobsVal.value;
         } else if arg.startsWith("--jobs=") {
-            jobsVal := parsePositiveJobs(arg.slice(7, arg.length));
+            jobsVal := parsePositiveJobs(arg.slice("--jobs=".length, arg.length));
             if not jobsVal.ok {
                 io.errorLine("ignite: invalid --jobs value (expected positive integer)");
                 io.exit(2);

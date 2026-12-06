@@ -34,12 +34,12 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             projectDir = mut args.popFront();
         } else if a.startsWith("--project=") {
-            projectDir = a.slice(10, a.length);
+            projectDir = a.slice("--project=".length, a.length);
         } else if a == "-o" or a == "--out" {
             if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             outPath = mut args.popFront();
         } else if a.startsWith("--out=") {
-            outPath = a.slice(6, a.length);
+            outPath = a.slice("--out=".length, a.length);
         } else if a == "--json" {
             /* default output format */
         } else if a.startsWith("-") {

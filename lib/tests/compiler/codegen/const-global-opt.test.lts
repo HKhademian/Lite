@@ -1,0 +1,123 @@
+/** Plan 14 Step Q5.1: Immutable constant-global propagation & dead-global compaction across LMIR, C11, Direct WASM, and LiteVM. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+liteCompiler := import "lite/compiler";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+tmpRes := fs.makeTempDir("lite-q51-const-globals-");
+test.check("makeTempDir ok: " + tmpRes.error, tmpRes.ok);
+dir := tmpRes.path;
+
+constsSrc := [
+"pub MAGIC_NUM := 40 + 2;",
+"pub MAGIC_FLAG := true;",
+"pub MAGIC_TAG := \"const-folded\";",
+"pub var MUT_COUNTER := 10;",
+"pub bump := fn(delta: Int): Int {",
+"    MUT_COUNTER = MUT_COUNTER + delta;",
+"    MUT_COUNTER",
+"};",
+"{ Int } := import \"type/int\";",
+"{ Bool } := import \"type/bool\";",
+"{ String } := import \"type/string\";",
+""
+].join("\n");
+
+entrySrc := [
+"io := import \"core/io\";",
+"c := import \"./consts\";",
+"{ Int } := import \"type/int\";",
+"",
+"calc := fn(x: Int): Int {",
+"    if c.MAGIC_FLAG { x + c.MAGIC_NUM } else { 0 }",
+"};",
+"",
+"v1 := calc(8);",
+"v2 := c.bump(5);",
+"v3 := c.bump(7);",
+"io.outputLine(c.MAGIC_TAG + \":\" + v1.toText() + \":\" + v2.toText() + \":\" + v3.toText());",
+""
+].join("\n");
+
+_w1 := fs.writeText(path.join(dir, "consts.lt"), constsSrc);
+entryPath := path.join(dir, "main.lts");
+_w2 := fs.writeText(entryPath, entrySrc);
+
+cwd := proc.cwd();
+expected := "const-folded:50:15:22";
+
+/* 1. LMIR IR inspection: immutable scalar/string globals folded & pruned, mutable global preserved */
+mut sess := check.newMultiRootCheckSession(cwd, path.join(cwd, "lib"), [], path.join(cwd, "lib/$preload.lt"));
+lm := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+test.check("Q5.1 LMIR lower ok: " + lm.error, lm.ok);
+
+var hasMagicNumGlobal := false;
+var hasMagicFlagGlobal := false;
+var hasMagicTagGlobal := false;
+var hasMutCounterGlobal := false;
+loop lm.globals as g {
+    if g.name.endsWith("MAGIC_NUM") { hasMagicNumGlobal = true; }
+    if g.name.endsWith("MAGIC_FLAG") { hasMagicFlagGlobal = true; }
+    if g.name.endsWith("MAGIC_TAG") { hasMagicTagGlobal = true; }
+    if g.name.endsWith("MUT_COUNTER") { hasMutCounterGlobal = true; }
+}
+test.check("MAGIC_NUM constant global compacted away", not hasMagicNumGlobal);
+test.check("MAGIC_FLAG constant global compacted away", not hasMagicFlagGlobal);
+test.check("MAGIC_TAG constant global compacted away", not hasMagicTagGlobal);
+test.check("MUT_COUNTER mutable global preserved", hasMutCounterGlobal);
+
+var magicGlobalGets := 0;
+loop lm.exprs as ex {
+    if ex.kind == .GlobalGet and (ex.strVal.endsWith("MAGIC_NUM") or ex.strVal.endsWith("MAGIC_FLAG") or ex.strVal.endsWith("MAGIC_TAG")) {
+        magicGlobalGets += 1;
+    }
+}
+test.checkInt("zero GlobalGet remaining for folded constant globals", 0, magicGlobalGets);
+
+/* 2. LiteVM execution */
+prog := litevm.compileLmirToLvm(lm);
+test.check("Q5.1 LiteVM compile ok: " + prog.error, prog.ok);
+emptyVmArgs: List<litevm.LvmVal> = [];
+emptyBp: Set<Int> = [];
+vmRes := litevm.runLvm(prog, lmir.ENTRY_MAIN, emptyVmArgs, 2000000, emptyBp);
+test.check("Q5.1 LiteVM run ok: " + vmRes.error, vmRes.ok);
+test.checkText("Q5.1 LiteVM output matches", expected, vmRes.stdout.trim());
+
+/* 3. C11 -Werror execution */
+cOpts := liteCompiler.CompileOptions { target = .C, logicalName = entryPath, projectRoot = cwd, cwd = cwd };
+cRes := liteCompiler.compileFile(entryPath, cOpts);
+test.check("Q5.1 C11 compile ok: " + cRes.error, cRes.ok);
+cOutPath := path.join(dir, "main.c");
+binOutPath := path.join(dir, "main");
+_wc := fs.writeText(cOutPath, cRes.output);
+emptyEnv: List<String> = [];
+ccRes := proc.run("cc", ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cOutPath, "-lm", "-o", binOutPath], dir, emptyEnv, true, "");
+test.checkInt("Q5.1 C11 cc exit: " + ccRes.stderr, 0, ccRes.status);
+runC := proc.run(binOutPath, [], dir, emptyEnv, true, "");
+test.checkInt("Q5.1 C11 run exit: " + runC.stderr, 0, runC.status);
+test.checkText("Q5.1 C11 output matches", expected, runC.stdout.trim());
+
+/* 4. Direct WASM execution */
+wOpts := liteCompiler.CompileOptions { target = .Wasm, logicalName = entryPath, projectRoot = cwd, cwd = cwd };
+wRes := liteCompiler.compileFile(entryPath, wOpts);
+test.check("Q5.1 Wasm compile ok: " + wRes.error, wRes.ok and wRes.bytes.length > 0);
+wasmPath := path.join(dir, "main.wasm");
+_ww := fs.writeBytes(wasmPath, wRes.bytes);
+runWasmScript := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(process.argv[1]))); process.stdout.write(r.stdout); process.exit(r.exitCode ?? 0);";
+runW := proc.run("node", ["--input-type=module", "-e", runWasmScript, wasmPath], cwd, emptyEnv, true, "");
+test.checkInt("Q5.1 Wasm run exit: " + runW.stderr, 0, runW.status);
+test.checkText("Q5.1 Wasm output matches", expected, runW.stdout.trim());
+
+_rm := fs.remove(dir);
+test.done("const-global-opt (Plan 14 Q5.1)");

@@ -51,23 +51,23 @@ mainRun := fn(): Int {
         if a == "--eval" and args.length > 0 {
             evalExpr = mut args.popFront();
         } else if a.startsWith("--eval=") {
-            evalExpr = a.slice(7, a.length);
+            evalExpr = a.slice("--eval=".length, a.length);
         } else if a == "--root" and args.length > 0 {
             rootDir = mut args.popFront();
         } else if a.startsWith("--root=") {
-            rootDir = a.slice(7, a.length);
+            rootDir = a.slice("--root=".length, a.length);
         } else if a == "--stdlib" and args.length > 0 {
             stdlibDir = mut args.popFront();
         } else if a.startsWith("--stdlib=") {
-            stdlibDir = a.slice(9, a.length);
+            stdlibDir = a.slice("--stdlib=".length, a.length);
         } else if (a == "--entry" or a == "--lvm-fn") and args.length > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
-            entryFn = a.slice(8, a.length);
+            entryFn = a.slice("--entry=".length, a.length);
         } else if (a == "--gas" or a == "--lvm-gas") and args.length > 0 {
             gasLimit = parseDec(mut args.popFront());
         } else if a.startsWith("--gas=") {
-            gasLimit = parseDec(a.slice(6, a.length));
+            gasLimit = parseDec(a.slice("--gas=".length, a.length));
         } else if a == "-h" or a == "--help" {
             io.outputLine("Usage: lite-eval [--root DIR] [--stdlib DIR] [--entry FN] [--gas N] [--eval EXPR | FILE.lts]");
             return 0;
