@@ -1,0 +1,364 @@
+/* Stage S1 verification (Plan 12, Steps S1.1–S1.3):
+   Value-level record spreads (`Dashboard { ...d, btcPrice = price }`, `{ ...d, extra = 1 }`),
+   strict left-to-right single evaluation, `Drop` on superseded values, `Stage O2` field privacy,
+   value `record -> tuple` (`(...pt)`) & named/positional call argument unpacking (`draw(...pt, color = .Red)`),
+   plus rejection diagnostics across C11, Direct .wasm, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-s1-value-spreads-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+vaultModPath := path.join(wsDir, "vault.lt");
+vaultModSrc := [
+    "pub Point := record {",
+    "    pub x: Int;",
+    "    pub y: Int;",
+    "};",
+    "pub Account := record {",
+    "    balance: Int;",
+    "    pin: Int = 9999;",
+    "    pub owner: String;",
+    "};",
+    "pub Account.createFrom := fn(owner: String, initial: Int): Account {",
+    "    Account { balance = initial, owner = owner }",
+    "};",
+    "pub Account.peekSecret := fn(self: Self): Int {",
+    "    self.balance + (self.pin - 9999)",
+    "};",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write vault.lt", fs.writeText(vaultModPath, vaultModSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Nominal & inferred record spreads + multi-spread + override order + O2 privacy */
+recSpreadSrc := [
+    "Dashboard := record {",
+    "    pub btcPrice: Int;",
+    "    pub ethPrice: Int;",
+    "    pub label: String;",
+    "};",
+    "Point3D := record {",
+    "    pub x: Int;",
+    "    pub y: Int;",
+    "    pub z: Int;",
+    "};",
+    "main := fn(): Unit {",
+    "    d := Dashboard { btcPrice = 60000, ethPrice = 3000, label = \"v1\" };",
+    "    d2 := Dashboard { ...d, btcPrice = 95000 };",
+    "    d3 := Dashboard { btcPrice = 1, ...d };",
+    "    ethPrice := 4200;",
+    "    d4 := Dashboard { ...d2, =ethPrice, label = \"v2\" };",
+    "    io.outputLine(d.btcPrice.toText() + \",\" + d2.btcPrice.toText() + \",\" + d3.btcPrice.toText() + \",\" + d4.ethPrice.toText() + \",\" + d4.label);",
+    "    d5: Dashboard = { ...d, label = \"inferred\" };",
+    "    io.outputLine(d5.btcPrice.toText() + \",\" + d5.label);",
+    "    anon := { ...d, extra = 77 };",
+    "    io.outputLine(anon.btcPrice.toText() + \",\" + anon.extra.toText());",
+    "    pt := vault.Point { x = 10, y = 20 };",
+    "    p3 := Point3D { ...pt, z = 30 };",
+    "    io.outputLine(p3.x.toText() + \",\" + p3.y.toText() + \",\" + p3.z.toText());",
+    "    acct := vault.Account.createFrom(\"Alice\", 500);",
+    "    acct2 := vault.Account { ...acct, owner = \"Bob\" };",
+    "    io.outputLine(acct2.owner + \":\" + acct2.peekSecret().toText());",
+    "};",
+    "main();",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    "vault := import \"./vault\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "record value spreads & O2 privacy",
+    "rec_spread_ok.lts",
+    recSpreadSrc,
+    "60000,95000,60000,4200,v2\n60000,inferred\n60000,77\n10,20,30\nBob:500\n"
+);
+
+/* 2. Strict left-to-right single evaluation & Drop on superseded values */
+dropEvalSrc := [
+    "var log := \"\";",
+    "var drops := \"\";",
+    "DropBox := record { pub id: Int; };",
+    "impl DropBox as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        drops = drops + \"D\" + self.id.toText() + \";\";",
+    "    };",
+    "};",
+    "Pair := record {",
+    "    pub a: DropBox;",
+    "    pub b: DropBox;",
+    "};",
+    "mkBox := fn(id: Int): DropBox {",
+    "    log = log + \"M\" + id.toText() + \";\";",
+    "    DropBox { id = id }",
+    "};",
+    "mkPair := fn(aId: Int, bId: Int): Pair {",
+    "    log = log + \"P(\" + aId.toText() + \",\" + bId.toText() + \");\";",
+    "    Pair { a = DropBox { id = aId }, b = DropBox { id = bId } }",
+    "};",
+    "run := fn(): Unit {",
+    "    p1 := Pair { ...mkPair(1, 2), a = mkBox(3) };",
+    "    log = log + \"got(\" + p1.a.id.toText() + \",\" + p1.b.id.toText() + \");\";",
+    "    p2 := Pair { a = mkBox(4), ...mkPair(5, 6) };",
+    "    log = log + \"got(\" + p2.a.id.toText() + \",\" + p2.b.id.toText() + \");\";",
+    "};",
+    "main := fn(): Unit {",
+    "    run();",
+    "    io.outputLine(log);",
+    "    io.outputLine(drops);",
+    "};",
+    "main();",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "eval order & drop on superseded values",
+    "drop_eval_ok.lts",
+    dropEvalSrc,
+    "P(1,2);M3;got(3,2);M4;P(5,6);got(5,6);\nD1;D4;D6;D5;D2;D3;\n"
+);
+
+/* 3. Value record -> tuple & call argument spreads (`(...pt)`, `draw(...pt, color = .Red)`) */
+tupleCallSrc := [
+    "Color := enum { Red; Green; Blue; };",
+    "Point := record { pub x: Int; pub y: Int; };",
+    "var trace := \"\";",
+    "mkPt := fn(x: Int, y: Int): Point {",
+    "    trace = trace + \"pt;\";",
+    "    Point { x = x, y = y }",
+    "};",
+    "pickColor := fn(): Color {",
+    "    trace = trace + \"col;\";",
+    "    .Red",
+    "};",
+    "draw := fn(x: Int, y: Int, color: Color = .Green): Int {",
+    "    c := match color { .Red { 1 } .Green { 2 } .Blue { 3 } };",
+    "    x * 100 + y * 10 + c",
+    "};",
+    "sum3 := fn(a: Int, b: Int, c: Int): Int { a + b + c };",
+    "main := fn(): Unit {",
+    "    pt := Point { x = 3, y = 4 };",
+    "    t1 := (...pt);",
+    "    t2 := (...pt, z = 5);",
+    "    t3 := (...pt, x = 9);",
+    "    io.outputLine(t1.x.toText() + \",\" + t1.y.toText() + \",\" + t2.z.toText() + \",\" + t3.x.toText() + \",\" + t3.0.toText());",
+    "    pair := (10, 20);",
+    "    t4 := (...pair, 30);",
+    "    io.outputLine(t4.0.toText() + \",\" + t4.1.toText() + \",\" + t4.2.toText());",
+    "    arr: [Int; 2] = [7, 8];",
+    "    t5 := (...arr, 9);",
+    "    io.outputLine(t5.0.toText() + \",\" + t5.1.toText() + \",\" + t5.2.toText());",
+    "    r1 := draw(...mkPt(3, 4), color = pickColor());",
+    "    r2 := draw(...pt, x = 8, color = .Blue);",
+    "    r3 := draw(...pt);",
+    "    r4 := sum3(...pair, 30);",
+    "    r5 := sum3(...arr, 15);",
+    "    f := fn(a: Int, b: Int): Int { a * 10 + b };",
+    "    r6 := f(...pt);",
+    "    io.outputLine(r1.toText() + \",\" + r2.toText() + \",\" + r3.toText() + \",\" + r4.toText() + \",\" + r5.toText() + \",\" + r6.toText());",
+    "    io.outputLine(trace);",
+    "};",
+    "main();",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "record->tuple & call argument spreads",
+    "tuple_call_spread_ok.lts",
+    tupleCallSrc,
+    "3,4,5,9,9\n10,20,30\n7,8,9\n341,843,342,60,30,34\npt;col;\n"
+);
+
+/* 4. Rejections: O2 foreign private spread, duplicate explicit fields/labels/args, unknown fields, scalar spreads */
+expectReject(
+    "reject foreign private record spread into different record",
+    "rej_foreign_priv.lts",
+    [
+        "AuditRec := record { pub balance: Int; pub pin: Int; pub owner: String; };",
+        "main := fn(): Unit {",
+        "    acct := vault.Account.createFrom(\"A\", 10);",
+        "    _a := AuditRec { ...acct };",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ String } := import \"type/string\";",
+        "{ Unit } := import \"type/unit\";",
+        "vault := import \"./vault\";",
+        ""
+    ].join("\n"),
+    "private field"
+);
+
+expectReject(
+    "reject foreign private record spread into anonymous record",
+    "rej_foreign_priv_anon.lts",
+    [
+        "main := fn(): Unit {",
+        "    acct := vault.Account.createFrom(\"A\", 10);",
+        "    _a := { ...acct, tag = 1 };",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        "vault := import \"./vault\";",
+        ""
+    ].join("\n"),
+    "private field"
+);
+
+expectReject(
+    "reject duplicate explicit field in record literal",
+    "rej_dup_rec_field.lts",
+    [
+        "Point := record { pub x: Int; pub y: Int; };",
+        "main := fn(): Unit {",
+        "    p := Point { x = 1, y = 2 };",
+        "    _p2 := Point { ...p, x = 3, x = 4 };",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "duplicate explicit field"
+);
+
+expectReject(
+    "reject unknown explicit field in record literal",
+    "rej_unknown_rec_field.lts",
+    [
+        "Point := record { pub x: Int; pub y: Int; };",
+        "main := fn(): Unit {",
+        "    _p := Point { x = 1, y = 2, z = 3 };",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "has no field named 'z'"
+);
+
+expectReject(
+    "reject scalar spread into record",
+    "rej_scalar_rec_spread.lts",
+    [
+        "Point := record { pub x: Int; pub y: Int; };",
+        "main := fn(): Unit {",
+        "    _p := Point { ...42 };",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "cannot spread value"
+);
+
+expectReject(
+    "reject duplicate explicit label in tuple literal",
+    "rej_dup_tup_lbl.lts",
+    [
+        "main := fn(): Unit {",
+        "    _t := (x = 1, x = 2);",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "duplicate explicit label"
+);
+
+expectReject(
+    "reject scalar spread in tuple literal",
+    "rej_scalar_tup_spread.lts",
+    [
+        "main := fn(): Unit {",
+        "    _t := (...42);",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "cannot spread value"
+);
+
+expectReject(
+    "reject duplicate explicit named call arg",
+    "rej_dup_call_arg.lts",
+    [
+        "add := fn(x: Int, y: Int): Int { x + y };",
+        "main := fn(): Unit {",
+        "    _r := add(x = 1, x = 2);",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "duplicate explicit named argument"
+);
+
+expectReject(
+    "reject unknown named arg from record call spread",
+    "rej_unknown_call_spread.lts",
+    [
+        "Point := record { pub x: Int; pub y: Int; };",
+        "onlyX := fn(x: Int): Int { x };",
+        "main := fn(): Unit {",
+        "    pt := Point { x = 1, y = 2 };",
+        "    _r := onlyX(...pt);",
+        "};",
+        "{ Int } := import \"type/int\";",
+        "{ Unit } := import \"type/unit\";",
+        ""
+    ].join("\n"),
+    "unknown named argument 'y'"
+);
+
+test.done("value-spreads");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

@@ -432,12 +432,17 @@ lowerNameCallee := fn(
     effLocFnTy := if locFnIsBoxed { ctx.boxedLocalValTy[locNm] } else if locFnRes.found { locFnRes.local.typeId } else { -1 };
     if locFnRes.found and effLocFnTy >= 0 and effLocFnTy < mod.types.length and mod.types[effLocFnTy].kind == .Fn {
         mut iArgs: List<Int> = [];
-        var iai := 0;
-        loop iai < e.childCount {
-            argAst := m.childIds[e.childStart + iai];
-            valAst := if m.exprs[argAst].kind == .Assign { m.exprs[argAst].rhsId } else { argAst };
-            mut iArgs.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAst, mut outStmts, depth));
-            iai += 1;
+        if callHasSpreadArgs(m, e) {
+            expI := expandCallArgsForSpread(mut mod, mut ctx, sess, m, modPath, e, "", 0, mut outStmts, depth);
+            loop expI.exprs as exI { mut iArgs.pushBack(exI); }
+        } else {
+            var iai := 0;
+            loop iai < e.childCount {
+                argAst := m.childIds[e.childStart + iai];
+                valAst := if m.exprs[argAst].kind == .Assign { m.exprs[argAst].rhsId } else { argAst };
+                mut iArgs.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAst, mut outStmts, depth));
+                iai += 1;
+            }
         }
         mut lgC := lmir.makeExpr(.LocalGet, locFnRes.local.typeId); lgC.strVal = locNm;
         initClsE := if locFnIsBoxed {
@@ -748,24 +753,35 @@ lowerIndirectExprCallee := fn(
     }
     mut cfArgs: List<Int> = [];
     mut cfMuts: List<Bool> = [];
-    var cai := 0;
-    loop cai < e.childCount {
-        rawArgId := m.childIds[e.childStart + cai];
-        valAstId := if m.exprs[rawArgId].kind == .Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
-        argIsMut := (m.exprs[rawArgId].kind == .Unary and m.exprs[rawArgId].op == "mut") or (valAstId >= 0 and m.exprs[valAstId].kind == .Unary and m.exprs[valAstId].op == "mut");
-        mut subStmts: List<lmir.LmirStmt> = [];
-        prevWBEI := ctx.enablePlaceWritebacks;
-        if argIsMut { ctx.enablePlaceWritebacks = true; }
-        aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut subStmts, depth);
-        ctx.enablePlaceWritebacks = prevWBEI;
-        if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
-            calleeFnExpr = lowerTypes.hoistAnfTemp(mut mod, mut ctx, calleeFnExpr, mut outStmts, depth);
-            lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut cfArgs, cfMuts, mut outStmts, depth);
+    if callHasSpreadArgs(m, e) {
+        calleeFnExpr = lowerTypes.hoistAnfTemp(mut mod, mut ctx, calleeFnExpr, mut outStmts, depth);
+        expCf := expandCallArgsForSpread(mut mod, mut ctx, sess, m, modPath, e, "", 0, mut outStmts, depth);
+        var eci := 0;
+        loop eci < expCf.exprs.length {
+            mut cfArgs.pushBack(expCf.exprs[eci]);
+            mut cfMuts.pushBack(expCf.isMuts[eci]);
+            eci += 1;
         }
-        lowerTypes.appendStmts(mut outStmts, subStmts);
-        mut cfArgs.pushBack(aExpr);
-        mut cfMuts.pushBack(argIsMut);
-        cai += 1;
+    } else {
+        var cai := 0;
+        loop cai < e.childCount {
+            rawArgId := m.childIds[e.childStart + cai];
+            valAstId := if m.exprs[rawArgId].kind == .Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
+            argIsMut := (m.exprs[rawArgId].kind == .Unary and m.exprs[rawArgId].op == "mut") or (valAstId >= 0 and m.exprs[valAstId].kind == .Unary and m.exprs[valAstId].op == "mut");
+            mut subStmts: List<lmir.LmirStmt> = [];
+            prevWBEI := ctx.enablePlaceWritebacks;
+            if argIsMut { ctx.enablePlaceWritebacks = true; }
+            aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut subStmts, depth);
+            ctx.enablePlaceWritebacks = prevWBEI;
+            if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
+                calleeFnExpr = lowerTypes.hoistAnfTemp(mut mod, mut ctx, calleeFnExpr, mut outStmts, depth);
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut cfArgs, cfMuts, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            mut cfArgs.pushBack(aExpr);
+            mut cfMuts.pushBack(argIsMut);
+            cai += 1;
+        }
     }
     icRes := emitIndirectCallExpr(mut mod, mut ctx, calleeFnExpr, cfTy, cfArgs, mut outStmts, depth);
     if ctx.placeWritebacks.length > wbMarkCall {
@@ -865,7 +881,215 @@ tryInstantiateMethodCallee := fn(
     (calleeName = calleeName, hasPreLoweredArgs = hasPreLoweredArgs)
 };
 
-/** Lowers positional, named, and defaulted call arguments into `argIds` / `argMutFlags`. */
+/** True when call expression `e` contains at least one `...spread` argument. */
+callHasSpreadArgs := fn(m: ast.ModuleAst, e: ast.ExprNode): Bool {
+    var i := 0;
+    loop i < e.childCount {
+        if m.exprs[m.childIds[e.childStart + i]].kind == .Spread { return true; }
+        i += 1;
+    }
+    false
+};
+
+/** Evaluates call arguments strictly left-to-right, expanding any `...record` / `...tuple` / `...array` spreads. */
+expandCallArgsForSpread := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvOff: Int,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
+): (labels: List<String>, exprs: List<Int>, isMuts: List<Bool>, isOwneds: List<Bool>) {
+    mut labels: List<String> = [];
+    mut exprs: List<Int> = [];
+    mut isMuts: List<Bool> = [];
+    mut isOwneds: List<Bool> = [];
+    hasPTys := calleeName =!= "" and ctx.fnParamTypeStartByName.has(calleeName);
+    ptSt := if hasPTys { ctx.fnParamTypeStartByName[calleeName] } else { 0 };
+    ptCnt := if hasPTys { ctx.fnParamTypeCountByName[calleeName] } else { 0 };
+    pStart := if calleeName =!= "" { ctx.fnParamStartByName.getOr(calleeName, 0) } else { 0 };
+    pCnt := if calleeName =!= "" { ctx.fnParamCountByName.getOr(calleeName, 0) } else { 0 };
+    var ai := 0;
+    loop ai < e.childCount {
+        rawA := m.childIds[e.childStart + ai];
+        aAst := m.exprs[rawA];
+        if aAst.kind == .Spread {
+            lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut exprs, isMuts, mut outStmts, depth);
+            sp := lowerExpr.lowerSpreadSourceToLocal(mut mod, mut ctx, sess, m, modPath, aAst.rhsId, mut outStmts, depth);
+            if sp.srcTy >= 0 and sp.srcTy < mod.types.length {
+                spTd := mod.types[sp.srcTy];
+                if spTd.kind == .Record or spTd.kind == .Tuple {
+                    var sfi := 0;
+                    loop sfi < spTd.fieldCount {
+                        sf := mod.fields[spTd.fieldStart + sfi];
+                        if spTd.kind == .Record and not lowerExpr.isLmirRecordFieldVisible(ctx, sess, modPath, sp.srcTy, sf.name) {
+                            sfi += 1;
+                            continue;
+                        }
+                        mut fg := lmir.makeExpr(.FieldGet, sf.typeId);
+                        fg.lhsId = sp.srcRef; fg.strVal = sf.name;
+                        lbl := if spTd.kind == .Tuple and sf.name.startsWith("_") { "" } else { sf.name };
+                        mut labels.pushBack(lbl);
+                        mut exprs.pushBack(lmir.pushExpr(mut mod, fg));
+                        mut isMuts.pushBack(false);
+                        mut isOwneds.pushBack(sp.fieldsOwned);
+                        sfi += 1;
+                    }
+                } else if spTd.kind == .Array and spTd.arrayLen > 0 {
+                    elTyA := if spTd.elemTypeId >= 0 { spTd.elemTypeId } else { 2 };
+                    var ari := 0;
+                    loop ari < spTd.arrayLen {
+                        elExpr := if spTd.fieldCount > ari {
+                            mut fgA := lmir.makeExpr(.FieldGet, elTyA);
+                            fgA.lhsId = sp.srcRef; fgA.strVal = "_" + ari.toText(); fgA.intVal = ari;
+                            lmir.pushExpr(mut mod, fgA)
+                        } else {
+                            mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ari;
+                            mut ig := lmir.makeExpr(.IndexGet, elTyA);
+                            ig.lhsId = sp.srcRef; ig.rhsId = lmir.pushExpr(mut mod, ic);
+                            lmir.pushExpr(mut mod, ig)
+                        };
+                        mut labels.pushBack("");
+                        mut exprs.pushBack(elExpr);
+                        mut isMuts.pushBack(false);
+                        mut isOwneds.pushBack(sp.fieldsOwned);
+                        ari += 1;
+                    }
+                }
+            }
+        } else {
+            valE := if aAst.kind == .Assign { aAst.rhsId } else { rawA };
+            lbl := if aAst.kind == .Assign { aAst.text } else { "" };
+            aIsMut := (aAst.kind == .Unary and aAst.op == "mut") or (valE >= 0 and m.exprs[valE].kind == .Unary and m.exprs[valE].op == "mut");
+            var expParamTy := -1;
+            if hasPTys {
+                if lbl =!= "" {
+                    var pi := recvOff;
+                    loop pi < pCnt and pi < ptCnt {
+                        if ctx.fnParamNamesPool[pStart + pi] == lbl { expParamTy = ctx.fnParamTypesPool[ptSt + pi]; break; }
+                        pi += 1;
+                    }
+                } else if recvOff + exprs.length < ptCnt {
+                    expParamTy = ctx.fnParamTypesPool[ptSt + recvOff + exprs.length];
+                }
+            }
+            savedEn := ctx.curExpectedEnumTy;
+            savedRec := ctx.curExpectedRecordTy;
+            savedLit := ctx.curExpectedLitTargetTy;
+            ctx.curExpectedEnumTy = if expParamTy >= 0 { lowerTypes.asEnumTypeId(mod, expParamTy) } else { -1 };
+            ctx.curExpectedRecordTy = if expParamTy >= 0 and expParamTy < mod.types.length and mod.types[expParamTy].kind == .Record { expParamTy } else { -1 };
+            ctx.curExpectedLitTargetTy = if expParamTy >= 0 and expParamTy =!= 6 { expParamTy } else { -1 };
+            mut subStmts: List<lmir.LmirStmt> = [];
+            prevWBE := ctx.enablePlaceWritebacks;
+            if aIsMut { ctx.enablePlaceWritebacks = true; }
+            aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valE, mut subStmts, depth);
+            ctx.enablePlaceWritebacks = prevWBE;
+            ctx.curExpectedEnumTy = savedEn;
+            ctx.curExpectedRecordTy = savedRec;
+            ctx.curExpectedLitTargetTy = savedLit;
+            if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut exprs, isMuts, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            mut labels.pushBack(lbl);
+            mut exprs.pushBack(aExpr);
+            mut isMuts.pushBack(aIsMut);
+            mut isOwneds.pushBack(lowerTypes.isOwnedTempExpr(mod, ctx, aExpr));
+        }
+        ai += 1;
+    }
+    (labels = labels, exprs = exprs, isMuts = isMuts, isOwneds = isOwneds)
+};
+
+/** Routes already-expanded spread call arguments into parameter slots (filling defaults & dropping superseded owned args). */
+lowerCallArgsWithSpreadSlots := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvOff: Int,
+    expectedParamCnt: Int, argIds: mut List<Int>, argMutFlags: mut List<Bool>,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
+): Unit {
+    exp := expandCallArgsForSpread(mut mod, mut ctx, sess, m, modPath, e, calleeName, recvOff, mut outStmts, depth);
+    if expectedParamCnt < 0 or ctx.variadicRestIdxByFn.has(calleeName) {
+        var ei := 0;
+        loop ei < exp.exprs.length {
+            mut argIds.pushBack(exp.exprs[ei]);
+            mut argMutFlags.pushBack(exp.isMuts[ei]);
+            ei += 1;
+        }
+        return;
+    }
+    pStart := ctx.fnParamStartByName[calleeName];
+    pCnt := expectedParamCnt;
+    mut slotExprs: List<Int> = [];
+    mut slotMuts: List<Bool> = [];
+    mut slotOwned: List<Bool> = [];
+    var si := 0;
+    loop si < pCnt {
+        mut slotExprs.pushBack(-1);
+        mut slotMuts.pushBack(false);
+        mut slotOwned.pushBack(false);
+        si += 1;
+    }
+    var posCur := recvOff;
+    var ei := 0;
+    loop ei < exp.exprs.length {
+        lbl := exp.labels[ei];
+        if lbl =!= "" {
+            var pi := recvOff;
+            loop pi < pCnt {
+                if ctx.fnParamNamesPool[pStart + pi] == lbl {
+                    if slotExprs[pi] >= 0 and slotOwned[pi] {
+                        lowerExpr.emitDropSupersededVal(mut mod, mut ctx, slotExprs[pi], mut outStmts, depth);
+                    }
+                    mut slotExprs.setAt(pi, exp.exprs[ei]);
+                    mut slotMuts.setAt(pi, exp.isMuts[ei]);
+                    mut slotOwned.setAt(pi, exp.isOwneds[ei]);
+                    break;
+                }
+                pi += 1;
+            }
+        } else {
+            var pk := posCur;
+            loop pk < pCnt {
+                if slotExprs[pk] < 0 {
+                    mut slotExprs.setAt(pk, exp.exprs[ei]);
+                    mut slotMuts.setAt(pk, exp.isMuts[ei]);
+                    mut slotOwned.setAt(pk, exp.isOwneds[ei]);
+                    posCur = pk + 1;
+                    break;
+                }
+                pk += 1;
+            }
+        }
+        ei += 1;
+    }
+    hasFnDecl := ctx.fnDeclIdByName.has(calleeName) and ctx.fnDeclModByName.has(calleeName);
+    mut defAstByVp: List<Int> = [];
+    if hasFnDecl {
+        fnModPath := ctx.fnDeclModByName[calleeName];
+        fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
+        fnDecl := fnM.decls[ctx.fnDeclIdByName[calleeName]];
+        var dvi := 0;
+        loop dvi < fnDecl.paramCount {
+            dp := fnM.params[fnDecl.paramStart + dvi];
+            if not dp.isTypeParam { mut defAstByVp.pushBack(dp.defaultExprId); }
+            dvi += 1;
+        }
+    }
+    var oi := recvOff;
+    loop oi < pCnt {
+        if slotExprs[oi] >= 0 {
+            mut argIds.pushBack(slotExprs[oi]);
+            mut argMutFlags.pushBack(slotMuts[oi]);
+        } else if hasFnDecl and oi < defAstByVp.length and defAstByVp[oi] >= 0 {
+            fnModPath := ctx.fnDeclModByName[calleeName];
+            fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
+            defE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, fnM, fnModPath, defAstByVp[oi], mut outStmts, depth);
+            mut argIds.pushBack(defE);
+            mut argMutFlags.pushBack(false);
+        }
+        oi += 1;
+    }
+};
+
+/** Lowers positional, named, spread, and defaulted call arguments into `argIds` / `argMutFlags`. */
 lowerCallArgsWithSlots := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvArg: Int,
@@ -873,6 +1097,12 @@ lowerCallArgsWithSlots := fn(
     argIds: mut List<Int>, argMutFlags: mut List<Bool>,
     outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Unit {
+    expectedParamCnt := ctx.fnParamCountByName.getOr(calleeName, -1);
+    recvOff := if recvArg >= 0 and expectedParamCnt > 0 { 1 } else { 0 };
+    if not hasPreLoweredArgs and callHasSpreadArgs(m, e) {
+        lowerCallArgsWithSpreadSlots(mut mod, mut ctx, sess, m, modPath, e, calleeName, recvOff, expectedParamCnt, mut argIds, mut argMutFlags, mut outStmts, depth);
+        return;
+    }
     var hasNamedArgs := false;
     var nai := 0;
     loop nai < e.childCount {
@@ -883,8 +1113,6 @@ lowerCallArgsWithSlots := fn(
         }
         nai += 1;
     }
-    expectedParamCnt := ctx.fnParamCountByName.getOr(calleeName, -1);
-    recvOff := if recvArg >= 0 and expectedParamCnt > 0 { 1 } else { 0 };
     needsSlotResolution := not hasPreLoweredArgs and expectedParamCnt >= 0 and not ctx.variadicRestIdxByFn.has(calleeName) and (hasNamedArgs or (recvOff + e.childCount < expectedParamCnt));
     if hasPreLoweredArgs {
         var pli := 0;

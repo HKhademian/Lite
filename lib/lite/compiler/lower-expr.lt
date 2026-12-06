@@ -2375,67 +2375,194 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     loopResult
 };
 
+/** Emits a drop for an owned expression value that was superseded by a later spread or field override. */
+pub emitDropSupersededVal := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
+    if valExpr < 0 or valExpr >= mod.exprs.length { return; }
+    vTy := mod.exprs[valExpr].typeId;
+    if vTy <= 0 or not lowerTypes.typeHasDrop(mod, ctx, vTy, 0) { return; }
+    if mod.exprs[valExpr].kind == .LocalGet {
+        lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, mod.exprs[valExpr].strVal, mut outStmts);
+        return;
+    }
+    tmpNm := "$supdrop_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+        name = tmpNm, typeId = vTy, isMut = false,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut ds := lmir.makeStmt(.LocalDecl);
+    ds.strVal = tmpNm;
+    ds.exprId = valExpr;
+    mut outStmts.pushBack(ds);
+    lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, tmpNm, mut outStmts);
+};
+
+/** Returns true when stored field `fldName` of LMIR record `recTy` is visible from `curModPath`. */
+pub isLmirRecordFieldVisible := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, curModPath: String, recTy: Int, fldName: String): Bool {
+    tyKey := recTy.toText();
+    if not ctx.recDeclModByTyKey.has(tyKey) or not ctx.recDeclIdByTyKey.has(tyKey) { return true; }
+    defMod := ctx.recDeclModByTyKey[tyKey];
+    if check.canAccessModulePrivate(sess, curModPath, defMod) { return true; }
+    if not sess.moduleIdxByPath.has(defMod) { return true; }
+    recM := check.getModule(sess, defMod);
+    recD := recM.decls[ctx.recDeclIdByTyKey[tyKey]];
+    var fi := 0;
+    loop fi < recD.fieldCount {
+        f := recM.fields[recD.fieldStart + fi];
+        if f.name == fldName { return f.isPub; }
+        fi += 1;
+    }
+    true
+};
+
+/** Evaluates a `...rhsId` spread operand once and binds it to a local with correct ownership/drop tracking. */
+pub lowerSpreadSourceToLocal := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, rhsId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): (srcRef: Int, srcTy: Int, fieldsOwned: Bool) {
+    srcExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, rhsId, mut outStmts, depth);
+    srcTy := if srcExpr >= 0 and srcExpr < mod.exprs.length { mod.exprs[srcExpr].typeId } else { 6 };
+    srcIsMoveOnly := lowerTypes.isLmirTypeMoveOnly(mod, ctx, srcTy, 0);
+    srcIsOwnedTemp := lowerTypes.isOwnedTempExpr(mod, ctx, srcExpr);
+    if srcIsMoveOnly {
+        lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, srcExpr, mut outStmts);
+        var srcRef := srcExpr;
+        if mod.exprs[srcExpr].kind =!= .LocalGet {
+            sprNm := "$spr_" + ctx.tmpCounter.toText();
+            ctx.tmpCounter += 1;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                name = sprNm, typeId = srcTy, isMut = false,
+                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+            });
+            mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = sprNm; ds.exprId = srcExpr;
+            mut outStmts.pushBack(ds);
+            mut lg := lmir.makeExpr(.LocalGet, srcTy); lg.strVal = sprNm;
+            srcRef = lmir.pushExpr(mut mod, lg);
+        }
+        return (srcRef = srcRef, srcTy = srcTy, fieldsOwned = true);
+    }
+    if srcIsOwnedTemp and lowerTypes.typeHasDrop(mod, ctx, srcTy, 0) {
+        regRef := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, srcExpr, mut outStmts, depth);
+        return (srcRef = regRef, srcTy = srcTy, fieldsOwned = false);
+    }
+    var srcRef := srcExpr;
+    if mod.exprs[srcExpr].kind =!= .LocalGet {
+        sprNm := "$spr_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = sprNm, typeId = srcTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = sprNm; ds.exprId = srcExpr;
+        mut outStmts.pushBack(ds);
+        mut lg := lmir.makeExpr(.LocalGet, srcTy); lg.strVal = sprNm;
+        srcRef = lmir.pushExpr(mut mod, lg);
+    }
+    (srcRef = srcRef, srcTy = srcTy, fieldsOwned = false)
+};
+
+setRecordFieldSlot := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
+    fnm: String, newVal: Int, newOwned: Bool,
+    fOrderNames: mut List<String>, fOrderVals: mut List<Int>, fOrderOwned: mut List<Bool>,
+    fIdxByName: mut Map<String, Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+): Unit {
+    if fIdxByName.has(fnm) {
+        idx := fIdxByName[fnm];
+        if fOrderOwned[idx] {
+            emitDropSupersededVal(mut mod, mut ctx, fOrderVals[idx], mut outStmts, depth);
+        }
+        mut fOrderVals.setAt(idx, newVal);
+        mut fOrderOwned.setAt(idx, newOwned);
+    } else {
+        mut fIdxByName.set(fnm, fOrderNames.length);
+        mut fOrderNames.pushBack(fnm);
+        mut fOrderVals.pushBack(newVal);
+        mut fOrderOwned.pushBack(newOwned);
+    }
+};
+
+/** Lowers an inferred/anonymous `{ ...base, field = val }` record literal with left-to-right spread evaluation. */
+lowerAnonRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    mut fldNames: List<String> = [];
+    mut fldVals: List<Int> = [];
+    mut fldOwned: List<Bool> = [];
+    mut fldIdx: Map<String, Int> = [];
+    emptyMuts: List<Bool> = [];
+    var ci := 0;
+    loop ci < e.childCount {
+        cAst := m.exprs[m.childIds[e.childStart + ci]];
+        if cAst.kind == .Assign or cAst.kind == .Name {
+            fnm := if cAst.kind == .Name { cAst.text } else if cAst.text =!= "" { cAst.text } else if cAst.lhsId >= 0 and m.exprs[cAst.lhsId].kind == .Name { m.exprs[cAst.lhsId].text } else { "f" + ci.toText() };
+            valAst := if cAst.kind == .Assign { cAst.rhsId } else { m.childIds[e.childStart + ci] };
+            mut subStmts: List<lmir.LmirStmt> = [];
+            vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, valAst, mut subStmts, depth);
+            if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            vOwned := lowerTypes.isOwnedTempExpr(mod, ctx, vExpr);
+            setRecordFieldSlot(mut mod, mut ctx, fnm, vExpr, vOwned, mut fldNames, mut fldVals, mut fldOwned, mut fldIdx, mut outStmts, depth);
+        } else if cAst.kind == .Spread {
+            lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
+            sp := lowerSpreadSourceToLocal(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth);
+            if sp.srcTy >= 0 and sp.srcTy < mod.types.length and (mod.types[sp.srcTy].kind == .Record or mod.types[sp.srcTy].kind == .Tuple) {
+                spTd := mod.types[sp.srcTy];
+                var sfi := 0;
+                loop sfi < spTd.fieldCount {
+                    sf := mod.fields[spTd.fieldStart + sfi];
+                    mut fg := lmir.makeExpr(.FieldGet, sf.typeId);
+                    fg.lhsId = sp.srcRef;
+                    fg.strVal = sf.name;
+                    fgId := lmir.pushExpr(mut mod, fg);
+                    setRecordFieldSlot(mut mod, mut ctx, sf.name, fgId, sp.fieldsOwned, mut fldNames, mut fldVals, mut fldOwned, mut fldIdx, mut outStmts, depth);
+                    sfi += 1;
+                }
+            }
+        }
+        ci += 1;
+    }
+    mut aFlds: List<lmir.LmirField> = [];
+    mut finalVals: List<Int> = [];
+    var off := 0;
+    var maxAln := 1;
+    var fi := 0;
+    loop fi < fldNames.length {
+        var fv := fldVals[fi];
+        fTy := mod.exprs[fv].typeId;
+        if lowerTypes.isLmirTypeMoveOnly(mod, ctx, fTy, 0) {
+            lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, fv, mut outStmts);
+        } else if not fldOwned[fi] and (lowerTypes.typeHasCustomCopy(mod, ctx, fTy, 0) or (fTy >= 0 and fTy < mod.types.length and mod.types[fTy].kind == .Record and not mod.types[fTy].name.startsWith("$") and not ctx.ifaceDeclIdByName.has(mod.types[fTy].name))) {
+            fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fTy, fv, mut outStmts, depth);
+        }
+        fTd := if fTy >= 0 and fTy < mod.types.length { mod.types[fTy] } else { mod.types[2] };
+        fAln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+        fSz := if fTd.byteSize > 0 { fTd.byteSize } else { 8 };
+        if fAln > maxAln { maxAln = fAln; }
+        off = lowerTypes.alignUp(off, fAln);
+        mut aFlds.pushBack(lmir.LmirField { name = fldNames[fi], typeId = fTy, byteOffset = off, bitOffset = off * 8 });
+        mut finalVals.pushBack(fv);
+        off += fSz;
+        fi += 1;
+    }
+    totalBytes := lowerTypes.alignUp(off, maxAln);
+    aSpanF := lmir.pushFields(mut mod, aFlds);
+    arName := "$AnonRec_" + ctx.anonRecCounter.toText();
+    ctx.anonRecCounter += 1;
+    arTy := lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Record, name = arName,
+        bitSize = totalBytes * 8, byteSize = if totalBytes > 0 { totalBytes } else { 8 }, byteAlign = maxAln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = aSpanF.start, fieldCount = aSpanF.count, paramStart = 0, paramCount = 0
+        }, arName);
+    vSp := lmir.pushChildren(mut mod, finalVals);
+    mut aRi := lmir.makeExpr(.RecordInit, arTy);
+    aRi.strVal = arName; aRi.argStart = vSp.start; aRi.argCount = vSp.count;
+    lmir.pushExpr(mut mod, aRi)
+};
+
 lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     e := m.exprs[exprId];
     if e.lhsId < 0 and (ctx.curExpectedRecordTy < 0 or ctx.curExpectedRecordTy >= mod.types.length or mod.types[ctx.curExpectedRecordTy].kind =!= .Record) {
-        mut fldNames: List<String> = [];
-        mut fldVals: List<Int> = [];
-        emptyMuts: List<Bool> = [];
-        var ci := 0;
-        loop ci < e.childCount {
-            cAst := m.exprs[m.childIds[e.childStart + ci]];
-            if cAst.kind == .Assign {
-                fnm := if cAst.text =!= "" { cAst.text } else if cAst.lhsId >= 0 and m.exprs[cAst.lhsId].kind == .Name { m.exprs[cAst.lhsId].text } else { "f" + ci.toText() };
-                mut subStmts: List<lmir.LmirStmt> = [];
-                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
-                if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
-                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
-                }
-                lowerTypes.appendStmts(mut outStmts, subStmts);
-                mut fldNames.pushBack(fnm);
-                mut fldVals.pushBack(vExpr);
-            } else if cAst.kind == .Name {
-                mut subStmts: List<lmir.LmirStmt> = [];
-                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut subStmts, depth);
-                if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
-                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
-                }
-                lowerTypes.appendStmts(mut outStmts, subStmts);
-                mut fldNames.pushBack(cAst.text);
-                mut fldVals.pushBack(vExpr);
-            }
-            ci += 1;
-        }
-        mut aFlds: List<lmir.LmirField> = [];
-        var off := 0;
-        var maxAln := 1;
-        var fi := 0;
-        loop fi < fldNames.length {
-            fTy := mod.exprs[fldVals[fi]].typeId;
-            fTd := if fTy >= 0 and fTy < mod.types.length { mod.types[fTy] } else { mod.types[2] };
-            fAln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
-            fSz := if fTd.byteSize > 0 { fTd.byteSize } else { 8 };
-            if fAln > maxAln { maxAln = fAln; }
-            off = lowerTypes.alignUp(off, fAln);
-            mut aFlds.pushBack(lmir.LmirField { name = fldNames[fi], typeId = fTy, byteOffset = off, bitOffset = off * 8 });
-            off += fSz;
-            fi += 1;
-        }
-        totalBytes := lowerTypes.alignUp(off, maxAln);
-        aSpanF := lmir.pushFields(mut mod, aFlds);
-        arName := "$AnonRec_" + ctx.anonRecCounter.toText();
-        ctx.anonRecCounter += 1;
-        arTy := lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Record, name = arName,
-            bitSize = totalBytes * 8, byteSize = if totalBytes > 0 { totalBytes } else { 8 }, byteAlign = maxAln,
-            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-            arrayLen = 0, fieldStart = aSpanF.start, fieldCount = aSpanF.count, paramStart = 0, paramCount = 0
-            }, arName);
-        vSp := lmir.pushChildren(mut mod, fldVals);
-        mut aRi := lmir.makeExpr(.RecordInit, arTy);
-        aRi.strVal = arName; aRi.argStart = vSp.start; aRi.argCount = vSp.count;
-        return lmir.pushExpr(mut mod, aRi);
+        return lowerAnonRecordLitExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth);
     }
     var recName := "Record";
     var rTy := -1;
@@ -2463,10 +2590,11 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         }
     }
     resolvedTy := if rTy >= 0 { rTy } else { 6 };
-    /* Lower field initializer expressions matching record layout order */
-    mut fValByName: Map<String, Int> = [];
+    /* Lower field initializer expressions strictly left-to-right, supporting ...spread overrides & Drop */
     mut fOrderNames: List<String> = [];
     mut fOrderVals: List<Int> = [];
+    mut fOrderOwned: List<Bool> = [];
+    mut fIdxByName: Map<String, Int> = [];
     emptyMutsR: List<Bool> = [];
     savedRecInLit := ctx.curExpectedRecordTy;
     ctx.curExpectedRecordTy = -1;
@@ -2499,36 +2627,46 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 ctx.curExpectedRecordTy = savedFldRecR;
                 if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
                     lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
-                    var ui := 0;
-                    loop ui < fOrderNames.length {
-                        mut fValByName.set(fOrderNames[ui], fOrderVals[ui]);
-                        ui += 1;
-                    }
                 }
                 lowerTypes.appendStmts(mut outStmts, subStmts);
-                mut fOrderNames.pushBack(fnm);
-                mut fOrderVals.pushBack(vExpr);
-                mut fValByName.set(fnm, vExpr);
+                vOwned := lowerTypes.isOwnedTempExpr(mod, ctx, vExpr);
+                setRecordFieldSlot(mut mod, mut ctx, fnm, vExpr, vOwned, mut fOrderNames, mut fOrderVals, mut fOrderOwned, mut fIdxByName, mut outStmts, depth);
             }
         } else if cAst.kind == .Name {
             mut subStmts: List<lmir.LmirStmt> = [];
             vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut subStmts, depth);
             if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
                 lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
-                var ui := 0;
-                loop ui < fOrderNames.length {
-                    mut fValByName.set(fOrderNames[ui], fOrderVals[ui]);
-                    ui += 1;
-                }
             }
             lowerTypes.appendStmts(mut outStmts, subStmts);
-            mut fOrderNames.pushBack(cAst.text);
-            mut fOrderVals.pushBack(vExpr);
-            mut fValByName.set(cAst.text, vExpr);
+            vOwned := lowerTypes.isOwnedTempExpr(mod, ctx, vExpr);
+            setRecordFieldSlot(mut mod, mut ctx, cAst.text, vExpr, vOwned, mut fOrderNames, mut fOrderVals, mut fOrderOwned, mut fIdxByName, mut outStmts, depth);
+        } else if cAst.kind == .Spread {
+            lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
+            sp := lowerSpreadSourceToLocal(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth);
+            if sp.srcTy >= 0 and sp.srcTy < mod.types.length and (mod.types[sp.srcTy].kind == .Record or mod.types[sp.srcTy].kind == .Tuple) {
+                spTd := mod.types[sp.srcTy];
+                var sfi := 0;
+                loop sfi < spTd.fieldCount {
+                    sf := mod.fields[spTd.fieldStart + sfi];
+                    mut fg := lmir.makeExpr(.FieldGet, sf.typeId);
+                    fg.lhsId = sp.srcRef;
+                    fg.strVal = sf.name;
+                    fgId := lmir.pushExpr(mut mod, fg);
+                    setRecordFieldSlot(mut mod, mut ctx, sf.name, fgId, sp.fieldsOwned, mut fOrderNames, mut fOrderVals, mut fOrderOwned, mut fIdxByName, mut outStmts, depth);
+                    sfi += 1;
+                }
+            }
         }
         ci += 1;
     }
     ctx.curExpectedRecordTy = savedRecInLit;
+    mut fValByName: Map<String, Int> = [];
+    var mfi := 0;
+    loop mfi < fOrderNames.length {
+        mut fValByName.set(fOrderNames[mfi], fOrderVals[mfi]);
+        mfi += 1;
+    }
     if resolvedTy >= 0 and resolvedTy < mod.types.length and mod.types[resolvedTy].isOverlap {
         mut ovRi := lmir.makeExpr(.RecordInit, resolvedTy);
         ovRi.strVal = recName;
@@ -2550,8 +2688,7 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
     ri.strVal = recName;
     ri.argStart = aSpan.start;
     ri.argCount = aSpan.count;
-    return lmir.pushExpr(mut mod, ri);
-    lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
+    lmir.pushExpr(mut mod, ri)
 };
 
 buildClosureEnvRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, capNames: List<String>, capSrcNames: List<String>, capTys: List<Int>): (envTy: Int, envInitExprId: Int) {
@@ -4632,7 +4769,144 @@ lowerElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
 };
 
+/** Lowers a tuple literal containing one or more `...spread` entries (records, tuples, fixed arrays, Unit). */
+lowerTupleLitWithSpreads := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    mut tNames: List<String> = [];
+    mut tVals: List<Int> = [];
+    mut tOwned: List<Bool> = [];
+    mut tIdxByLabel: Map<String, Int> = [];
+    emptyMutsT: List<Bool> = [];
+    savedRecT := ctx.curExpectedRecordTy;
+    ctx.curExpectedRecordTy = -1;
+    var i := 0;
+    loop i < e.childCount {
+        cId := m.childIds[e.childStart + i];
+        cAst := m.exprs[cId];
+        if cAst.kind == .Assign {
+            mut subStmts: List<lmir.LmirStmt> = [];
+            vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
+            if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut tVals, emptyMutsT, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            vOwned := lowerTypes.isOwnedTempExpr(mod, ctx, vExpr);
+            if cAst.text =!= "" {
+                setRecordFieldSlot(mut mod, mut ctx, cAst.text, vExpr, vOwned, mut tNames, mut tVals, mut tOwned, mut tIdxByLabel, mut outStmts, depth);
+            } else {
+                mut tNames.pushBack(""); mut tVals.pushBack(vExpr); mut tOwned.pushBack(vOwned);
+            }
+        } else if cAst.kind == .Spread {
+            lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut tVals, emptyMutsT, mut outStmts, depth);
+            sp := lowerSpreadSourceToLocal(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth);
+            if sp.srcTy >= 0 and sp.srcTy < mod.types.length {
+                spTd := mod.types[sp.srcTy];
+                if spTd.kind == .Record or spTd.kind == .Tuple {
+                    var sfi := 0;
+                    loop sfi < spTd.fieldCount {
+                        sf := mod.fields[spTd.fieldStart + sfi];
+                        if spTd.kind == .Record and not isLmirRecordFieldVisible(ctx, sess, modPath, sp.srcTy, sf.name) {
+                            sfi += 1;
+                            continue;
+                        }
+                        mut fg := lmir.makeExpr(.FieldGet, sf.typeId);
+                        fg.lhsId = sp.srcRef; fg.strVal = sf.name;
+                        fgId := lmir.pushExpr(mut mod, fg);
+                        lbl := if spTd.kind == .Tuple and sf.name.startsWith("_") { "" } else { sf.name };
+                        if lbl =!= "" {
+                            setRecordFieldSlot(mut mod, mut ctx, lbl, fgId, sp.fieldsOwned, mut tNames, mut tVals, mut tOwned, mut tIdxByLabel, mut outStmts, depth);
+                        } else {
+                            mut tNames.pushBack(""); mut tVals.pushBack(fgId); mut tOwned.pushBack(sp.fieldsOwned);
+                        }
+                        sfi += 1;
+                    }
+                } else if spTd.kind == .Array and spTd.arrayLen > 0 {
+                    elTyA := if spTd.elemTypeId >= 0 { spTd.elemTypeId } else { 2 };
+                    var ari := 0;
+                    loop ari < spTd.arrayLen {
+                        elExpr := if spTd.fieldCount > ari {
+                            mut fgA := lmir.makeExpr(.FieldGet, elTyA);
+                            fgA.lhsId = sp.srcRef; fgA.strVal = "_" + ari.toText(); fgA.intVal = ari;
+                            lmir.pushExpr(mut mod, fgA)
+                        } else {
+                            mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ari;
+                            mut ig := lmir.makeExpr(.IndexGet, elTyA);
+                            ig.lhsId = sp.srcRef; ig.rhsId = lmir.pushExpr(mut mod, ic);
+                            lmir.pushExpr(mut mod, ig)
+                        };
+                        mut tNames.pushBack(""); mut tVals.pushBack(elExpr); mut tOwned.pushBack(sp.fieldsOwned);
+                        ari += 1;
+                    }
+                }
+            }
+        } else {
+            mut subStmts: List<lmir.LmirStmt> = [];
+            vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cId, mut subStmts, depth);
+            if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut tVals, emptyMutsT, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            mut tNames.pushBack(""); mut tVals.pushBack(vExpr); mut tOwned.pushBack(lowerTypes.isOwnedTempExpr(mod, ctx, vExpr));
+        }
+        i += 1;
+    }
+    ctx.curExpectedRecordTy = savedRecT;
+    if tVals.length == 0 {
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
+    mut flds: List<lmir.LmirField> = [];
+    mut tArgs: List<Int> = [];
+    var tupKey := "$Tup#";
+    var byteOff := 0;
+    var maxAlign := 1;
+    var fi := 0;
+    loop fi < tVals.length {
+        var vExpr := tVals[fi];
+        vTy := mod.exprs[vExpr].typeId;
+        fldNm := if tNames[fi] =!= "" { tNames[fi] } else { "_" + fi.toText() };
+        if lowerTypes.isLmirTypeMoveOnly(mod, ctx, vTy, 0) {
+            lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, vExpr, mut outStmts);
+        } else if not tOwned[fi] and lowerTypes.typeHasCustomCopy(mod, ctx, vTy, 0) {
+            vExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, vTy, vExpr, mut outStmts, depth);
+        }
+        tupKey = tupKey + fldNm + ":" + vTy.toText() + ";";
+        fTd := if vTy >= 0 and vTy < mod.types.length { mod.types[vTy] } else { mod.types[6] };
+        aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+        if aln > maxAlign { maxAlign = aln; }
+        byteOff = lowerTypes.alignUp(byteOff, aln);
+        mut flds.pushBack(lmir.LmirField { name = fldNm, typeId = vTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
+        byteOff += if fTd.byteSize > 0 { fTd.byteSize } else { 8 };
+        mut tArgs.pushBack(vExpr);
+        fi += 1;
+    }
+    var tupTy := if mod.typeIdxByKey.has(tupKey) { mod.typeIdxByKey[tupKey] } else { -1 };
+    if tupTy < 0 {
+        totalBytes := lowerTypes.alignUp(byteOff, maxAlign);
+        fSpan := lmir.pushFields(mut mod, flds);
+        tName := "$Tuple_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        tupTy = lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Tuple, name = tName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
+            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+            }, tupKey);
+    }
+    tOutNm := mod.types[tupTy].name;
+    aSpan := lmir.pushChildren(mut mod, tArgs);
+    mut ri := lmir.makeExpr(.RecordInit, tupTy); ri.strVal = tOutNm; ri.argStart = aSpan.start; ri.argCount = aSpan.count;
+    lmir.pushExpr(mut mod, ri)
+};
+
 lowerTupleLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    var hasSpread := false;
+    var siChk := 0;
+    loop siChk < e.childCount {
+        if m.exprs[m.childIds[e.childStart + siChk]].kind == .Spread { hasSpread = true; break; }
+        siChk += 1;
+    }
+    if hasSpread {
+        return lowerTupleLitWithSpreads(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth);
+    }
     if ctx.curExpectedRecordTy >= 0 and ctx.curExpectedRecordTy < mod.types.length and mod.types[ctx.curExpectedRecordTy].kind == .Record and e.childCount > 0 {
         expRecTy := ctx.curExpectedRecordTy;
         var allFieldsMatch := true;

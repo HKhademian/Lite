@@ -1105,7 +1105,7 @@ inlineStmtsInBlock := fn(
     if blkChanged {
         stStart := m.stmts.length;
         loop newStmts as ns { mut m.stmts.pushBack(ns); }
-        mut m.blocks.setAt(blkId, lmir.LmirBlock { stmtStart = stStart, stmtCount = newStmts.length, tailExprId = blk.tailExprId });
+        mut m.blocks.setAt(blkId, lmir.LmirBlock { stmtStart = stStart, stmtCount = newStmts.length, resultExprId = blk.resultExprId });
     }
     blkChanged
 };

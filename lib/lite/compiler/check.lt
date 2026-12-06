@@ -9679,6 +9679,179 @@ resolveCallArityOverload := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     effCalleeTy
 };
 
+/** Checks call arguments when at least one `...spread` argument is present, expanding records/tuples/arrays and routing to parameter slots. */
+checkCallArgsWithSpreads := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsE: ast.ExprNode,
+    effCalleeTy: Int, calleeIsTransparentHof: Bool, selfTyId: Int, tParams: List<String>,
+    locals: mut List<LocalBinding>, depth: Int, callArgTys: mut List<Int>
+): Bool {
+    mut explicitSeen: Set<String> = [];
+    mut expLabels: List<String> = [];
+    mut expTys: List<Int> = [];
+    mut expToks: List<Int> = [];
+    var ai := 0;
+    loop ai < e.childCount {
+        argId := m.childIds[e.childStart + ai];
+        argE := m.exprs[argId];
+        aLoc := tokLoc(m, argE.tokenId);
+        if argE.kind == ast.ExprKind.Assign and argE.text =!= "" {
+            if explicitSeen.has(argE.text) {
+                setError(mut sess, modPath, aLoc.line, aLoc.column, "duplicate explicit named argument '" + argE.text + "' in call");
+                return false;
+            }
+            mut explicitSeen.add(argE.text);
+            var paramExp := TY_UNKNOWN;
+            if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
+                fnTd := sess.types[effCalleeTy];
+                var fi := 0;
+                loop fi < fnTd.fieldCount {
+                    if sess.tyFieldNames[fnTd.fieldNamesStart + fi] == argE.text {
+                        paramExp = sess.tyFieldTypes[fnTd.fieldTypesStart + fi];
+                        break;
+                    }
+                    fi += 1;
+                }
+            }
+            prevHofArg := sess.inTransparentHofArg;
+            if calleeIsTransparentHof and argE.rhsId >= 0 and argE.rhsId < m.exprs.length and (m.exprs[argE.rhsId].kind == ast.ExprKind.FnLit or m.exprs[argE.rhsId].kind == ast.ExprKind.Lambda) {
+                sess.inTransparentHofArg = true;
+            }
+            aTy := checkExpr(mut sess, m, modPath, argE.rhsId, paramExp, selfTyId, tParams, mut locals, depth);
+            sess.inTransparentHofArg = prevHofArg;
+            if sess.hasError { return false; }
+            if not rejectModuleValueUse(mut sess, modPath, aLoc, aTy, "as a runtime call argument") { return false; }
+            isMutArg := argE.rhsId >= 0 and argE.rhsId < m.exprs.length and m.exprs[argE.rhsId].kind == ast.ExprKind.Unary and (m.exprs[argE.rhsId].op == "mut" or m.exprs[argE.rhsId].op == "var");
+            if not isMutArg {
+                if not consumeMoveOnlyValue(mut sess, m, modPath, argE.rhsId, aTy, mut locals) { return false; }
+            }
+            mut expLabels.pushBack(argE.text);
+            mut expTys.pushBack(aTy);
+            mut expToks.pushBack(argE.tokenId);
+        } else if argE.kind == ast.ExprKind.Spread {
+            spTy := checkExpr(mut sess, m, modPath, argE.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError { return false; }
+            if not rejectModuleValueUse(mut sess, modPath, aLoc, spTy, "as a call spread argument") { return false; }
+            if not consumeMoveOnlyValue(mut sess, m, modPath, argE.rhsId, spTy, mut locals) { return false; }
+            if spTy >= 0 and spTy < sess.types.length and spTy =!= TY_UNKNOWN and spTy =!= TY_ANY {
+                uSpTy := unwrapBaseTy(sess, spTy);
+                spTd := sess.types[uSpTy];
+                if spTd.kind == .Unit or spTd.kind == .TypeParam {
+                } else if spTd.kind == .Record or spTd.kind == .Tuple {
+                    sameMod := spTd.kind == .Tuple or canAccessModulePrivate(sess, modPath, spTd.modulePath);
+                    var sfi := 0;
+                    loop sfi < spTd.fieldCount {
+                        if spTd.kind == .Record and sess.tyFieldIsProp[spTd.fieldNamesStart + sfi] {
+                            sfi += 1;
+                            continue;
+                        }
+                        if spTd.kind == .Record and not sameMod and not sess.tyFieldIsPub[spTd.fieldNamesStart + sfi] {
+                            sfi += 1;
+                            continue;
+                        }
+                        mut expLabels.pushBack(sess.tyFieldNames[spTd.fieldNamesStart + sfi]);
+                        mut expTys.pushBack(sess.tyFieldTypes[spTd.fieldTypesStart + sfi]);
+                        mut expToks.pushBack(argE.tokenId);
+                        sfi += 1;
+                    }
+                } else if spTd.kind == .Array and spTd.declId >= 0 {
+                    var ari := 0;
+                    loop ari < spTd.declId {
+                        mut expLabels.pushBack("");
+                        mut expTys.pushBack(spTd.elemTy);
+                        mut expToks.pushBack(argE.tokenId);
+                        ari += 1;
+                    }
+                } else {
+                    setError(mut sess, modPath, aLoc.line, aLoc.column, "cannot spread value of type " + formatType(sess, spTy) + " into call arguments");
+                    return false;
+                }
+            }
+        } else {
+            aTy := checkExpr(mut sess, m, modPath, argId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError { return false; }
+            if not rejectModuleValueUse(mut sess, modPath, aLoc, aTy, "as a runtime call argument") { return false; }
+            isMutArg := argE.kind == ast.ExprKind.Unary and (argE.op == "mut" or argE.op == "var");
+            if not isMutArg {
+                if not consumeMoveOnlyValue(mut sess, m, modPath, argId, aTy, mut locals) { return false; }
+            }
+            mut expLabels.pushBack("");
+            mut expTys.pushBack(aTy);
+            mut expToks.pushBack(argE.tokenId);
+        }
+        ai += 1;
+    }
+    if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
+        fnTd := sess.types[effCalleeTy];
+        pOff := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount > 0 and fnTd.fieldCount > 0 and sess.tyFieldNames[fnTd.fieldNamesStart] == "self" { 1 } else { 0 };
+        mut slotTys: List<Int> = [];
+        mut slotToks: List<Int> = [];
+        mut slotFilled: List<Bool> = [];
+        var si := 0;
+        loop si < fnTd.childCount {
+            mut slotTys.pushBack(TY_UNKNOWN);
+            mut slotToks.pushBack(e.tokenId);
+            mut slotFilled.pushBack(false);
+            si += 1;
+        }
+        var posCur := pOff;
+        var ei := 0;
+        loop ei < expTys.length {
+            lbl := expLabels[ei];
+            if lbl =!= "" and fnTd.fieldCount > 0 {
+                var matchedPi := -1;
+                var pi := pOff;
+                loop pi < fnTd.fieldCount {
+                    if sess.tyFieldNames[fnTd.fieldNamesStart + pi] == lbl {
+                        matchedPi = pi;
+                        break;
+                    }
+                    pi += 1;
+                }
+                if matchedPi < 0 {
+                    eLocU := tokLoc(m, expToks[ei]);
+                    setError(mut sess, modPath, eLocU.line, eLocU.column, "unknown named argument '" + lbl + "' in call");
+                    return false;
+                }
+                if matchedPi < slotTys.length {
+                    mut slotTys.setAt(matchedPi, expTys[ei]);
+                    mut slotToks.setAt(matchedPi, expToks[ei]);
+                    mut slotFilled.setAt(matchedPi, true);
+                }
+            } else {
+                var pk := posCur;
+                loop pk < slotFilled.length {
+                    if not slotFilled[pk] {
+                        mut slotTys.setAt(pk, expTys[ei]);
+                        mut slotToks.setAt(pk, expToks[ei]);
+                        mut slotFilled.setAt(pk, true);
+                        posCur = pk + 1;
+                        break;
+                    }
+                    pk += 1;
+                }
+            }
+            ei += 1;
+        }
+        var ci := pOff;
+        loop ci < fnTd.childCount {
+            if slotFilled[ci] {
+                paramExp := sess.tyChildren[fnTd.childStart + ci];
+                gotTy := slotTys[ci];
+                mut callArgTys.pushBack(gotTy);
+                if paramExp =!= TY_UNKNOWN and gotTy =!= TY_UNKNOWN and not typesCompatible(sess, paramExp, gotTy) {
+                    eLocM := tokLoc(m, slotToks[ci]);
+                    setError(mut sess, modPath, eLocM.line, eLocM.column, "argument type mismatch: expected " + formatType(sess, paramExp) + ", got " + formatType(sess, gotTy));
+                    return false;
+                }
+            }
+            ci += 1;
+        }
+        return true;
+    }
+    loop expTys as et { mut callArgTys.pushBack(et); }
+    true
+};
+
 /** Checks a `.Call` expression including `.DotName`, property `.set`, `cast<T>`, overloads, and generic constraints. */
 checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     lhsE := m.exprs[e.lhsId];
@@ -9799,51 +9972,75 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
     }
     effCalleeTy := resolveCallArityOverload(mut sess, m, modPath, e, lhsE, calleeTy, locals);
     mut callArgTys: List<Int> = [];
-    var ai := 0;
-    loop ai < e.childCount {
-        argId := m.childIds[e.childStart + ai];
-        var valId := argId;
-        var argName := "";
-        if m.exprs[argId].kind == ast.ExprKind.Assign {
-            argName = m.exprs[argId].text;
-            valId = m.exprs[argId].rhsId;
+    var hasSpreadArg := false;
+    var sai := 0;
+    loop sai < e.childCount {
+        if m.exprs[m.childIds[e.childStart + sai]].kind == ast.ExprKind.Spread {
+            hasSpreadArg = true;
+            break;
         }
-        var paramExp := TY_UNKNOWN;
-        if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
-            fnTd := sess.types[effCalleeTy];
-            if argName =!= "" {
-                var fi := 0;
-                loop fi < fnTd.fieldCount {
-                    if sess.tyFieldNames[fnTd.fieldNamesStart + fi] == argName {
-                        paramExp = sess.tyFieldTypes[fnTd.fieldTypesStart + fi];
-                        break;
-                    }
-                    fi += 1;
-                }
-            } else {
-                pOffset := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount == e.childCount + 1 { ai + 1 } else { ai };
-                if pOffset < fnTd.childCount { paramExp = sess.tyChildren[fnTd.childStart + pOffset]; }
-            }
-        }
-        prevHofArg := sess.inTransparentHofArg;
-        if calleeIsTransparentHof and valId >= 0 and valId < m.exprs.length and (m.exprs[valId].kind == ast.ExprKind.FnLit or m.exprs[valId].kind == ast.ExprKind.Lambda) {
-            sess.inTransparentHofArg = true;
-        }
-        aTy := checkExpr(mut sess, m, modPath, valId, paramExp, selfTyId, tParams, mut locals, depth);
-        sess.inTransparentHofArg = prevHofArg;
-        if sess.hasError { return TY_ERROR; }
-        if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[valId].tokenId), aTy, "as a runtime call argument") { return TY_ERROR; }
-        mut callArgTys.pushBack(aTy);
-        if paramExp =!= TY_UNKNOWN and not typesCompatible(sess, paramExp, aTy) {
-            aLoc := tokLoc(m, m.exprs[valId].tokenId);
-            setError(mut sess, modPath, aLoc.line, aLoc.column, "argument type mismatch: expected " + formatType(sess, paramExp) + ", got " + formatType(sess, aTy));
+        sai += 1;
+    }
+    if hasSpreadArg {
+        if not checkCallArgsWithSpreads(mut sess, m, modPath, e, lhsE, effCalleeTy, calleeIsTransparentHof, selfTyId, tParams, mut locals, depth, mut callArgTys) {
             return TY_ERROR;
         }
-        isMutArg := valId >= 0 and valId < m.exprs.length and m.exprs[valId].kind == ast.ExprKind.Unary and (m.exprs[valId].op == "mut" or m.exprs[valId].op == "var");
-        if not isMutArg {
-            if not consumeMoveOnlyValue(mut sess, m, modPath, valId, aTy, mut locals) { return TY_ERROR; }
+    } else {
+        mut explicitNamedArgs: Set<String> = [];
+        var ai := 0;
+        loop ai < e.childCount {
+            argId := m.childIds[e.childStart + ai];
+            var valId := argId;
+            var argName := "";
+            if m.exprs[argId].kind == ast.ExprKind.Assign {
+                argName = m.exprs[argId].text;
+                if argName =!= "" {
+                    if explicitNamedArgs.has(argName) {
+                        dupLoc := tokLoc(m, m.exprs[argId].tokenId);
+                        setError(mut sess, modPath, dupLoc.line, dupLoc.column, "duplicate explicit named argument '" + argName + "' in call");
+                        return TY_ERROR;
+                    }
+                    mut explicitNamedArgs.add(argName);
+                }
+                valId = m.exprs[argId].rhsId;
+            }
+            var paramExp := TY_UNKNOWN;
+            if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
+                fnTd := sess.types[effCalleeTy];
+                if argName =!= "" {
+                    var fi := 0;
+                    loop fi < fnTd.fieldCount {
+                        if sess.tyFieldNames[fnTd.fieldNamesStart + fi] == argName {
+                            paramExp = sess.tyFieldTypes[fnTd.fieldTypesStart + fi];
+                            break;
+                        }
+                        fi += 1;
+                    }
+                } else {
+                    pOffset := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount == e.childCount + 1 { ai + 1 } else { ai };
+                    if pOffset < fnTd.childCount { paramExp = sess.tyChildren[fnTd.childStart + pOffset]; }
+                }
+            }
+            prevHofArg := sess.inTransparentHofArg;
+            if calleeIsTransparentHof and valId >= 0 and valId < m.exprs.length and (m.exprs[valId].kind == ast.ExprKind.FnLit or m.exprs[valId].kind == ast.ExprKind.Lambda) {
+                sess.inTransparentHofArg = true;
+            }
+            aTy := checkExpr(mut sess, m, modPath, valId, paramExp, selfTyId, tParams, mut locals, depth);
+            sess.inTransparentHofArg = prevHofArg;
+            if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[valId].tokenId), aTy, "as a runtime call argument") { return TY_ERROR; }
+            mut callArgTys.pushBack(aTy);
+            if paramExp =!= TY_UNKNOWN and not typesCompatible(sess, paramExp, aTy) {
+                aLoc := tokLoc(m, m.exprs[valId].tokenId);
+                setError(mut sess, modPath, aLoc.line, aLoc.column, "argument type mismatch: expected " + formatType(sess, paramExp) + ", got " + formatType(sess, aTy));
+                return TY_ERROR;
+            }
+            isMutArg := valId >= 0 and valId < m.exprs.length and m.exprs[valId].kind == ast.ExprKind.Unary and (m.exprs[valId].op == "mut" or m.exprs[valId].op == "var");
+            if not isMutArg {
+                if not consumeMoveOnlyValue(mut sess, m, modPath, valId, aTy, mut locals) { return TY_ERROR; }
+            }
+            ai = ai + 1;
         }
-        ai = ai + 1;
     }
     if lhsE.kind == ast.ExprKind.Name and not lookupLocal(locals, lhsE.text).found {
         gSym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
@@ -11121,32 +11318,203 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count })
 };
 
-/** Checks a `.RecordLit` expression, enforcing field privacy, `#overlap`, and move-only consumption. */
+/** Checks an anonymous/inferred `{ ...base, field = val }` record literal, enforcing `O2` privacy and unique explicit fields. */
+checkAnonRecordLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+    mut explicitSeen: Set<String> = [];
+    mut fNames: List<String> = [];
+    mut fTys: List<Int> = [];
+    mut idxByName: Map<String, Int> = [];
+    var i := 0;
+    loop i < e.childCount {
+        fId := m.childIds[e.childStart + i];
+        fe := m.exprs[fId];
+        fLoc := tokLoc(m, fe.tokenId);
+        if fe.kind == ast.ExprKind.Assign or (fe.kind == ast.ExprKind.Name and fe.op.startsWith("=")) {
+            fnm := fe.text;
+            if explicitSeen.has(fnm) {
+                setError(mut sess, modPath, fLoc.line, fLoc.column, "duplicate explicit field '" + fnm + "' in record literal");
+                return TY_ERROR;
+            }
+            mut explicitSeen.add(fnm);
+            valId := if fe.kind == ast.ExprKind.Assign { fe.rhsId } else { fId };
+            fvTy := checkExpr(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, fLoc, fvTy, "as a record field value") { return TY_ERROR; }
+            if not consumeMoveOnlyValue(mut sess, m, modPath, valId, fvTy, mut locals) { return TY_ERROR; }
+            if idxByName.has(fnm) {
+                mut fTys.setAt(idxByName[fnm], fvTy);
+            } else {
+                mut idxByName.set(fnm, fNames.length);
+                mut fNames.pushBack(fnm);
+                mut fTys.pushBack(fvTy);
+            }
+        } else if fe.kind == ast.ExprKind.Spread {
+            spTy := checkExpr(mut sess, m, modPath, fe.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, fLoc, spTy, "in a record spread") { return TY_ERROR; }
+            if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, spTy, mut locals) { return TY_ERROR; }
+            if spTy >= 0 and spTy < sess.types.length and spTy =!= TY_UNKNOWN and spTy =!= TY_ANY {
+                uSpTy := unwrapBaseTy(sess, spTy);
+                spTd := sess.types[uSpTy];
+                if spTd.kind == .TypeParam { i += 1; continue; }
+                if spTd.kind =!= .Record and spTd.kind =!= .Tuple {
+                    setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread value of type " + formatType(sess, spTy) + " into record literal");
+                    return TY_ERROR;
+                }
+                sameMod := spTd.kind == .Tuple or canAccessModulePrivate(sess, modPath, spTd.modulePath);
+                var sfi := 0;
+                loop sfi < spTd.fieldCount {
+                    if spTd.kind == .Record and sess.tyFieldIsProp[spTd.fieldNamesStart + sfi] {
+                        sfi += 1;
+                        continue;
+                    }
+                    sfNm := sess.tyFieldNames[spTd.fieldNamesStart + sfi];
+                    sfTy := sess.tyFieldTypes[spTd.fieldTypesStart + sfi];
+                    if spTd.kind == .Record and not sameMod and not sess.tyFieldIsPub[spTd.fieldNamesStart + sfi] {
+                        setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread record '" + spTd.name + "' with private field '" + sfNm + "' into anonymous record outside its defining module");
+                        return TY_ERROR;
+                    }
+                    if spTd.kind == .Tuple and sfNm == "" {
+                        setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread unnamed tuple slot into record literal");
+                        return TY_ERROR;
+                    }
+                    if idxByName.has(sfNm) {
+                        mut fTys.setAt(idxByName[sfNm], sfTy);
+                    } else {
+                        mut idxByName.set(sfNm, fNames.length);
+                        mut fNames.pushBack(sfNm);
+                        mut fTys.pushBack(sfTy);
+                    }
+                    sfi += 1;
+                }
+            }
+        } else {
+            setError(mut sess, modPath, fLoc.line, fLoc.column, "record literal field requires explicit 'name = value', '= name' punning, or '...spread'");
+            return TY_ERROR;
+        }
+        i += 1;
+    }
+    fSpan := pushTyFields(mut sess, fNames, fTys);
+    pushTy(mut sess, TyDesc { kind = .Record, name = "$AnonRec", modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
+};
+
+/** Validates a `...src` spread entry inside a nominal record literal, enforcing `Stage O2` field privacy. */
+checkRecordLitSpreadEntry := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, recTy: Int, fe: ast.ExprNode,
+    selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int,
+    finalFieldTys: mut Map<String, Int>, finalFieldToks: mut Map<String, Int>, finalFieldOrder: mut List<String>
+): Bool {
+    fLoc := tokLoc(m, fe.tokenId);
+    rRecTd := sess.types[recTy];
+    if sess.overlapTyIds.has(recTy) {
+        setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot use spread in #overlap record '" + rRecTd.name + "' literal");
+        return false;
+    }
+    spTy := checkExpr(mut sess, m, modPath, fe.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+    if sess.hasError { return false; }
+    if not rejectModuleValueUse(mut sess, modPath, fLoc, spTy, "in a record spread") { return false; }
+    if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, spTy, mut locals) { return false; }
+    if spTy == TY_UNKNOWN or spTy == TY_ANY or spTy < 0 or spTy >= sess.types.length { return true; }
+    uSpTy := unwrapBaseTy(sess, spTy);
+    uRecTy := unwrapBaseTy(sess, recTy);
+    spTd := sess.types[uSpTy];
+    if spTd.kind == .TypeParam { return true; }
+    if spTd.kind =!= .Record and spTd.kind =!= .Tuple {
+        setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread value of type " + formatType(sess, spTy) + " into record '" + rRecTd.name + "'");
+        return false;
+    }
+    sameRecType := uSpTy == uRecTy;
+    sameSrcMod := spTd.kind == .Tuple or canAccessModulePrivate(sess, modPath, spTd.modulePath);
+    sameDstMod := canAccessModulePrivate(sess, modPath, rRecTd.modulePath);
+    if spTd.kind == .Record and not sameRecType and not sameSrcMod {
+        var pfi := 0;
+        loop pfi < spTd.fieldCount {
+            if not sess.tyFieldIsProp[spTd.fieldNamesStart + pfi] and not sess.tyFieldIsPub[spTd.fieldNamesStart + pfi] {
+                privNm := sess.tyFieldNames[spTd.fieldNamesStart + pfi];
+                setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread record '" + spTd.name + "' with private field '" + privNm + "' into different record '" + rRecTd.name + "' outside its defining module");
+                return false;
+            }
+            pfi += 1;
+        }
+    }
+    var sfi := 0;
+    loop sfi < spTd.fieldCount {
+        if spTd.kind == .Record and sess.tyFieldIsProp[spTd.fieldNamesStart + sfi] {
+            sfi += 1;
+            continue;
+        }
+        sfNm := sess.tyFieldNames[spTd.fieldNamesStart + sfi];
+        sfTy := sess.tyFieldTypes[spTd.fieldTypesStart + sfi];
+        if spTd.kind == .Tuple and sfNm == "" {
+            setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread unnamed tuple slot into record '" + rRecTd.name + "'");
+            return false;
+        }
+        var dstIdx := -1;
+        var rfi := 0;
+        loop rfi < rRecTd.fieldCount {
+            if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == sfNm and not sess.tyFieldIsProp[rRecTd.fieldNamesStart + rfi] {
+                dstIdx = rfi;
+                break;
+            }
+            rfi += 1;
+        }
+        if dstIdx < 0 {
+            setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot spread unknown field '" + sfNm + "' into record '" + rRecTd.name + "'");
+            return false;
+        }
+        if not sameRecType and not sameDstMod and not sess.tyFieldIsPub[rRecTd.fieldNamesStart + dstIdx] {
+            setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot initialize private field '" + sfNm + "' of record '" + rRecTd.name + "' via spread outside its defining module");
+            return false;
+        }
+        if not finalFieldTys.has(sfNm) { mut finalFieldOrder.pushBack(sfNm); }
+        mut finalFieldTys.set(sfNm, sfTy);
+        mut finalFieldToks.set(sfNm, fe.tokenId);
+        sfi += 1;
+    }
+    true
+};
+
+/** Checks a `.RecordLit` expression, enforcing field privacy, spreads, `#overlap`, and move-only consumption. */
 checkRecordLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     recTy := if e.lhsId >= 0 { checkExpr(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth) } else { expectedTy };
     if sess.hasError { return TY_ERROR; }
-    if recTy >= 0 and recTy < sess.types.length and sess.types[recTy].kind == .Record {
+    isKnownRec := recTy >= 0 and recTy < sess.types.length and sess.types[recTy].kind == .Record;
+    if e.lhsId < 0 and not isKnownRec {
+        return checkAnonRecordLitExpr(mut sess, m, modPath, e, selfTyId, tParams, mut locals, depth);
+    }
+    if isKnownRec {
         rLitTd := sess.types[recTy];
         if sess.overlapTyIds.has(recTy) and e.childCount > 1 {
             setError(mut sess, modPath, loc.line, loc.column, "record #overlap '" + rLitTd.name + "' literal may initialize at most one arm (found " + e.childCount.toText() + ")");
             return TY_ERROR;
         }
     }
+    mut explicitSeen: Set<String> = [];
+    mut finalFieldTys: Map<String, Int> = [];
+    mut finalFieldToks: Map<String, Int> = [];
+    mut finalFieldOrder: List<String> = [];
+    var hasSpread := false;
     var i := 0;
     loop i < e.childCount {
         fId := m.childIds[e.childStart + i];
         fe := m.exprs[fId];
-        if fe.kind == ast.ExprKind.Assign {
+        fLoc := tokLoc(m, fe.tokenId);
+        if fe.kind == ast.ExprKind.Assign or (fe.kind == ast.ExprKind.Name and fe.op.startsWith("=")) {
+            fnm := fe.text;
+            if explicitSeen.has(fnm) {
+                setError(mut sess, modPath, fLoc.line, fLoc.column, "duplicate explicit field '" + fnm + "' in record literal");
+                return TY_ERROR;
+            }
+            mut explicitSeen.add(fnm);
             var fldExpTy := TY_UNKNOWN;
             var fldFound := false;
-            if recTy >= 0 and recTy < sess.types.length and sess.types[recTy].kind == .Record {
+            if isKnownRec {
                 rRecTd := sess.types[recTy];
                 var rfi := 0;
                 loop rfi < rRecTd.fieldCount {
-                    if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == fe.text {
+                    if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == fnm and not sess.tyFieldIsProp[rRecTd.fieldNamesStart + rfi] {
                         if not canAccessModulePrivate(sess, modPath, rRecTd.modulePath) and not sess.tyFieldIsPub[rRecTd.fieldNamesStart + rfi] {
-                            fLocPriv := tokLoc(m, fe.tokenId);
-                            setError(mut sess, modPath, fLocPriv.line, fLocPriv.column, "cannot initialize private field '" + fe.text + "' of record '" + rRecTd.name + "' outside its defining module");
+                            setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot initialize private field '" + fnm + "' of record '" + rRecTd.name + "' outside its defining module");
                             return TY_ERROR;
                         }
                         fldExpTy = sess.tyFieldTypes[rRecTd.fieldTypesStart + rfi];
@@ -11155,73 +11523,147 @@ checkRecordLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
                     }
                     rfi += 1;
                 }
-                if sess.overlapTyIds.has(recTy) and not fldFound {
-                    fLocU := tokLoc(m, fe.tokenId);
-                    setError(mut sess, modPath, fLocU.line, fLocU.column, "record #overlap '" + rRecTd.name + "' has no arm named '" + fe.text + "'");
+                if not fldFound and rRecTd.fieldCount > 0 {
+                    if sess.overlapTyIds.has(recTy) {
+                        setError(mut sess, modPath, fLoc.line, fLoc.column, "record #overlap '" + rRecTd.name + "' has no arm named '" + fnm + "'");
+                    } else {
+                        setError(mut sess, modPath, fLoc.line, fLoc.column, "record '" + rRecTd.name + "' has no field named '" + fnm + "'");
+                    }
                     return TY_ERROR;
                 }
             }
-            if fldExpTy >= 0 and fldExpTy < sess.types.length and sess.types[fldExpTy].kind == .Union and sess.types[fldExpTy].childCount >= 2 and fe.rhsId >= 0 and m.exprs[fe.rhsId].kind == ast.ExprKind.IntLit and m.exprs[fe.rhsId].text == "0" {
-                fLocZ := tokLoc(m, fe.tokenId);
-                setError(mut sess, modPath, fLocZ.line, fLocZ.column, "ambiguous 0 initializer for union field " + fe.text + " of type " + formatType(sess, fldExpTy));
+            valId := if fe.kind == ast.ExprKind.Assign { fe.rhsId } else { fId };
+            if fe.kind == ast.ExprKind.Assign and fldExpTy >= 0 and fldExpTy < sess.types.length and sess.types[fldExpTy].kind == .Union and sess.types[fldExpTy].childCount >= 2 and valId >= 0 and m.exprs[valId].kind == ast.ExprKind.IntLit and m.exprs[valId].text == "0" {
+                setError(mut sess, modPath, fLoc.line, fLoc.column, "ambiguous 0 initializer for union field " + fnm + " of type " + formatType(sess, fldExpTy));
                 return TY_ERROR;
             }
-            fvTy := checkExpr(mut sess, m, modPath, fe.rhsId, fldExpTy, selfTyId, tParams, mut locals, depth);
+            fvTy := checkExpr(mut sess, m, modPath, valId, fldExpTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
-            if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
-            if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, fvTy, mut locals) { return TY_ERROR; }
-        } else if fe.kind == ast.ExprKind.Spread or (fe.kind == ast.ExprKind.Name and fe.op.startsWith("=")) {
-            if fe.kind == ast.ExprKind.Name and recTy >= 0 and recTy < sess.types.length and sess.types[recTy].kind == .Record {
-                rRecTdP := sess.types[recTy];
-                if not canAccessModulePrivate(sess, modPath, rRecTdP.modulePath) {
-                    var rpfi := 0;
-                    loop rpfi < rRecTdP.fieldCount {
-                        if sess.tyFieldNames[rRecTdP.fieldNamesStart + rpfi] == fe.text and not sess.tyFieldIsPub[rRecTdP.fieldNamesStart + rpfi] {
-                            fLocPrivP := tokLoc(m, fe.tokenId);
-                            setError(mut sess, modPath, fLocPrivP.line, fLocPrivP.column, "cannot initialize private field '" + fe.text + "' of record '" + rRecTdP.name + "' outside its defining module");
-                            return TY_ERROR;
-                        }
-                        rpfi += 1;
-                    }
+            if not rejectModuleValueUse(mut sess, modPath, fLoc, fvTy, "as a record field value") { return TY_ERROR; }
+            if not consumeMoveOnlyValue(mut sess, m, modPath, valId, fvTy, mut locals) { return TY_ERROR; }
+            if not finalFieldTys.has(fnm) { mut finalFieldOrder.pushBack(fnm); }
+            mut finalFieldTys.set(fnm, fvTy);
+            mut finalFieldToks.set(fnm, fe.tokenId);
+        } else if fe.kind == ast.ExprKind.Spread {
+            hasSpread = true;
+            if isKnownRec {
+                if not checkRecordLitSpreadEntry(mut sess, m, modPath, recTy, fe, selfTyId, tParams, mut locals, depth, mut finalFieldTys, mut finalFieldToks, mut finalFieldOrder) {
+                    return TY_ERROR;
                 }
-            }
-            fvTy := checkExpr(mut sess, m, modPath, fId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
-            if sess.hasError { return TY_ERROR; }
-            if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
-            if fe.kind == ast.ExprKind.Name {
-                if not consumeMoveOnlyValue(mut sess, m, modPath, fId, fvTy, mut locals) { return TY_ERROR; }
+            } else {
+                spTy := checkExpr(mut sess, m, modPath, fe.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, fLoc, spTy, "in a record spread") { return TY_ERROR; }
             }
         } else {
-            fLoc := tokLoc(m, fe.tokenId);
-            setError(mut sess, modPath, fLoc.line, fLoc.column, "record literal field requires explicit 'name = value' or '= name' punning");
+            setError(mut sess, modPath, fLoc.line, fLoc.column, "record literal field requires explicit 'name = value', '= name' punning, or '...spread'");
             return TY_ERROR;
         }
         if sess.hasError { return TY_ERROR; }
         i = i + 1;
     }
+    if hasSpread and isKnownRec {
+        rRecTdF := sess.types[recTy];
+        loop finalFieldOrder as fnmF {
+            gotTy := finalFieldTys[fnmF];
+            if gotTy == TY_UNKNOWN or gotTy == TY_ANY { continue; }
+            var rfi2 := 0;
+            loop rfi2 < rRecTdF.fieldCount {
+                if sess.tyFieldNames[rRecTdF.fieldNamesStart + rfi2] == fnmF and not sess.tyFieldIsProp[rRecTdF.fieldNamesStart + rfi2] {
+                    expFTy := sess.tyFieldTypes[rRecTdF.fieldTypesStart + rfi2];
+                    if expFTy =!= TY_UNKNOWN and expFTy =!= TY_ANY and not typesCompatible(sess, expFTy, gotTy) {
+                        errLoc := tokLoc(m, finalFieldToks[fnmF]);
+                        setError(mut sess, modPath, errLoc.line, errLoc.column, "field '" + fnmF + "' of record '" + rRecTdF.name + "' expected " + formatType(sess, expFTy) + ", got " + formatType(sess, gotTy));
+                        return TY_ERROR;
+                    }
+                    break;
+                }
+                rfi2 += 1;
+            }
+        }
+    }
     recTy
 };
 
-/** Checks a `.TupleLit` expression. */
+/** Checks a `.TupleLit` expression, supporting `...record` / `...tuple` / `...array` value spreads and label overrides. */
 checkTupleLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+    mut explicitSeen: Set<String> = [];
     mut fNames: List<String> = [];
     mut fTys: List<Int> = [];
+    mut idxByLabel: Map<String, Int> = [];
     var i := 0;
     loop i < e.childCount {
         elemId := m.childIds[e.childStart + i];
         ee := m.exprs[elemId];
+        eLoc := tokLoc(m, ee.tokenId);
         if ee.kind == ast.ExprKind.Assign {
-            mut fNames.pushBack(ee.text);
+            if explicitSeen.has(ee.text) {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "duplicate explicit label '" + ee.text + "' in tuple literal");
+                return TY_ERROR;
+            }
+            mut explicitSeen.add(ee.text);
             et := checkExpr(mut sess, m, modPath, ee.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
-            if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, ee.tokenId), et, "as a tuple element") { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, eLoc, et, "as a tuple element") { return TY_ERROR; }
             if not consumeMoveOnlyValue(mut sess, m, modPath, ee.rhsId, et, mut locals) { return TY_ERROR; }
-            mut fTys.pushBack(et);
+            if idxByLabel.has(ee.text) {
+                mut fTys.setAt(idxByLabel[ee.text], et);
+            } else {
+                mut idxByLabel.set(ee.text, fNames.length);
+                mut fNames.pushBack(ee.text);
+                mut fTys.pushBack(et);
+            }
+        } else if ee.kind == ast.ExprKind.Spread {
+            spTy := checkExpr(mut sess, m, modPath, ee.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, eLoc, spTy, "in a tuple spread") { return TY_ERROR; }
+            if not consumeMoveOnlyValue(mut sess, m, modPath, ee.rhsId, spTy, mut locals) { return TY_ERROR; }
+            if spTy >= 0 and spTy < sess.types.length and spTy =!= TY_UNKNOWN and spTy =!= TY_ANY {
+                uSpTy := unwrapBaseTy(sess, spTy);
+                spTd := sess.types[uSpTy];
+                if spTd.kind == .Unit or spTd.kind == .TypeParam {
+                    i += 1;
+                    continue;
+                } else if spTd.kind == .Record or spTd.kind == .Tuple {
+                    sameMod := spTd.kind == .Tuple or canAccessModulePrivate(sess, modPath, spTd.modulePath);
+                    var sfi := 0;
+                    loop sfi < spTd.fieldCount {
+                        if spTd.kind == .Record and sess.tyFieldIsProp[spTd.fieldNamesStart + sfi] {
+                            sfi += 1;
+                            continue;
+                        }
+                        if spTd.kind == .Record and not sameMod and not sess.tyFieldIsPub[spTd.fieldNamesStart + sfi] {
+                            sfi += 1;
+                            continue;
+                        }
+                        sfNm := sess.tyFieldNames[spTd.fieldNamesStart + sfi];
+                        sfTy := sess.tyFieldTypes[spTd.fieldTypesStart + sfi];
+                        if sfNm =!= "" and idxByLabel.has(sfNm) {
+                            mut fTys.setAt(idxByLabel[sfNm], sfTy);
+                        } else {
+                            if sfNm =!= "" { mut idxByLabel.set(sfNm, fNames.length); }
+                            mut fNames.pushBack(sfNm);
+                            mut fTys.pushBack(sfTy);
+                        }
+                        sfi += 1;
+                    }
+                } else if spTd.kind == .Array and spTd.declId >= 0 {
+                    var ai := 0;
+                    loop ai < spTd.declId {
+                        mut fNames.pushBack("");
+                        mut fTys.pushBack(spTd.elemTy);
+                        ai += 1;
+                    }
+                } else {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "cannot spread value of type " + formatType(sess, spTy) + " into tuple literal");
+                    return TY_ERROR;
+                }
+            }
         } else {
             mut fNames.pushBack("");
             et := checkExpr(mut sess, m, modPath, elemId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
-            if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, ee.tokenId), et, "as a tuple element") { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, eLoc, et, "as a tuple element") { return TY_ERROR; }
             if not consumeMoveOnlyValue(mut sess, m, modPath, elemId, et, mut locals) { return TY_ERROR; }
             mut fTys.pushBack(et);
         }

@@ -1256,6 +1256,7 @@ Parser.looksLikeObjectLit := fn(p: Self, openIdx: Int): Bool {
     if openIdx + 1 >= n { return false; }
     t1 := p.m.tokens[openIdx + 1];
     if t1.isSym("=") { return true; }
+    if t1.isSym("...") { return true; }
     if t1.kind == lexer.TokenKind.String and openIdx + 2 < n and p.m.tokens[openIdx + 2].isSym("=") {
         return true;
     }
@@ -1492,7 +1493,7 @@ Parser.parseRecordMatchPattern := fn(p: mut Self): Int {
 Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
     if exprId < 0 or exprId >= p.m.exprs.length { return false; }
     e := p.m.exprs[exprId];
-    if e.flag and (e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or e.kind == ast.ExprKind.Loop) {
+    if e.flag {
         return false;
     }
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
@@ -2166,7 +2167,7 @@ Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bo
         }
     }
     _rp := mut p.expectSym(")");
-    if not isTuple and items.length == 1 {
+    if not isTuple and items.length == 1 and p.m.exprs[items[0]].kind =!= ast.ExprKind.Spread {
         mut innerNode := p.m.exprs[items[0]];
         innerNode.flag = true;
         mut p.m.exprs.setAt(items[0], innerNode);

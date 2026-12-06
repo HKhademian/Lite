@@ -123,8 +123,7 @@ mkFn := fn(name: String, retTy: Int): lmir.LmirFn {
         externMod = "",
         externName = "",
         isIntrinsic = false,
-        isAsync = false,
-        isGenerator = false,
+        noSuspend = true,
         effect = .HostIo,
         inlinePolicy = .Default
     }
