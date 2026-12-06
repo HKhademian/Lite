@@ -16,11 +16,22 @@ pub NO_WASM_TYPE_ID: WasmTypeId = -1;
 pub NO_WASM_FN_ID: WasmFnId = -1;
 pub NO_WASM_LOCAL_ID: WasmLocalId = -1;
 
-/** Re-exported typed WebAssembly value, opcode, global, and bulk-memory enums from `emit-wasm-rt`. */
+/** Re-exported typed WebAssembly value, opcode, global, bulk-memory, and representation types. */
 pub WasmValType := alias wasmRt.WasmValType;
 pub WasmOpcode := alias wasmRt.WasmOpcode;
 pub WasmGlobalId := alias wasmRt.WasmGlobalId;
 WasmMiscOp := alias wasmRt.WasmMiscOp;
+pub WasmTypeReprKind := alias wasmTypes.WasmTypeReprKind;
+pub WasmTypeRepr := alias wasmTypes.WasmTypeRepr;
+pub WasmEmitOptions := alias wasmTypes.WasmEmitOptions;
+pub DEFAULT_WASM_STACK_SIZE := wasmTypes.DEFAULT_WASM_STACK_SIZE;
+pub defaultWasmEmitOptions := wasmTypes.defaultWasmEmitOptions;
+pub parseWasmStackSize := wasmTypes.parseWasmStackSize;
+pub classifyLmirType := wasmTypes.classifyLmirType;
+pub isValueMemType := wasmTypes.isValueMemType;
+pub isHeapEnvType := wasmTypes.isHeapEnvType;
+pub isZeroSizedType := wasmTypes.isZeroSizedType;
+pub fnHasSret := wasmTypes.fnHasSret;
 
 emitOp := fn(out: mut List<Int>, op: WasmOpcode): Unit {
     mut out.pushBack(op.byte());
@@ -4795,6 +4806,7 @@ tb := import "core/text-builder";
 { Unit } := import "type/unit";
 wasmRt := import "./emit-wasm-rt";
 wasmColl := import "./emit-wasm-rt-coll";
+wasmTypes := import "./emit-wasm-types";
 lmir := import "./lmir";
 
 /* Direct LMIR -> WebAssembly (.wasm) binary encoder & readable WebAssembly Text (--emit wat) emitter.

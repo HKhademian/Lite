@@ -1,0 +1,184 @@
+pub DEFAULT_WASM_STACK_SIZE := 1048576;
+pub MIN_WASM_STACK_SIZE := 65536;
+pub MAX_WASM_STACK_SIZE := 268435456;
+pub WASM_PAGE_BYTES := 65536;
+
+/** Canonical classification of how an `LmirType` is represented in the Direct `.wasm` backend. */
+pub WasmTypeReprKind := enum {
+    ZeroSized;
+    Scalar;
+    Pair;
+    HeapEnvRef;
+    ValueMem;
+};
+
+/** Resolved WebAssembly ABI & storage representation for an `LmirType`. */
+pub WasmTypeRepr := record {
+    pub kind: WasmTypeReprKind;
+    pub valType1: wasmRt.WasmValType;
+    pub valType2: wasmRt.WasmValType;
+    pub byteSize: Int;
+    pub byteAlign: Int;
+};
+
+/** Configurable Direct `.wasm` codegen options (`stackSizeBytes` defaults to 1 MiB = 16 Wasm pages). */
+pub WasmEmitOptions := record {
+    pub stackSizeBytes: Int = 1048576;
+};
+
+/** Returns default `WasmEmitOptions` (`1 MiB` Shadow Stack matching Rust & Zig `wasm32` defaults). */
+pub defaultWasmEmitOptions := fn(): WasmEmitOptions {
+    WasmEmitOptions { stackSizeBytes = DEFAULT_WASM_STACK_SIZE }
+};
+
+/** Rounds `v` up to the next multiple of `align` (when `align > 1`). */
+pub alignUp := fn(v: Int, align: Int): Int {
+    if align <= 1 { return v; }
+    rem := v % align;
+    if rem == 0 { v } else { v + (align - rem) }
+};
+
+/** Normalizes a requested stack size in bytes (clamped to `[MIN_WASM_STACK_SIZE, MAX_WASM_STACK_SIZE]`, 64 KiB page-aligned). */
+pub normalizeWasmStackSize := fn(bytes: Int): Int {
+    if bytes <= 0 { return DEFAULT_WASM_STACK_SIZE; }
+    clamped := if bytes < MIN_WASM_STACK_SIZE { MIN_WASM_STACK_SIZE }
+    else if bytes > MAX_WASM_STACK_SIZE { MAX_WASM_STACK_SIZE }
+    else { bytes };
+    alignUp(clamped, WASM_PAGE_BYTES)
+};
+
+/** Parses a CLI `--wasm-stack-size=<bytes|K|KiB|M|MiB>` value; rejects `< 64 KiB`, `> 256 MiB`, or malformed text. */
+pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String) {
+    s := raw.trim();
+    if s == "" {
+        return (ok = false, bytes = 0, error = "--wasm-stack-size requires a positive size (e.g. 64K, 1M, 2M)");
+    }
+    low := s.toLowerAscii();
+    var numPart := low;
+    var mult := 1;
+    if low.endsWith("mib") {
+        numPart = low.slice(0, low.length - 3);
+        mult = 1048576;
+    } else if low.endsWith("m") {
+        numPart = low.slice(0, low.length - 1);
+        mult = 1048576;
+    } else if low.endsWith("kib") {
+        numPart = low.slice(0, low.length - 3);
+        mult = 1024;
+    } else if low.endsWith("k") {
+        numPart = low.slice(0, low.length - 1);
+        mult = 1024;
+    } else if low.endsWith("b") {
+        numPart = low.slice(0, low.length - 1);
+        mult = 1;
+    }
+    if numPart == "" {
+        return (ok = false, bytes = 0, error = "invalid --wasm-stack-size \"" + raw + "\" (expected e.g. 64K, 1M, 2M)");
+    }
+    var acc := 0;
+    var i := 0;
+    loop i < numPart.length {
+        ch := numPart.slice(i, i + 1);
+        if ch < "0" or ch > "9" {
+            return (ok = false, bytes = 0, error = "invalid --wasm-stack-size \"" + raw + "\" (expected unsigned integer with optional K/M suffix)");
+        }
+        digit := if ch == "0" { 0 } else if ch == "1" { 1 } else if ch == "2" { 2 } else if ch == "3" { 3 } else if ch == "4" { 4 } else if ch == "5" { 5 } else if ch == "6" { 6 } else if ch == "7" { 7 } else if ch == "8" { 8 } else { 9 };
+        if acc > (MAX_WASM_STACK_SIZE / mult) {
+            return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" exceeds maximum 256 MiB");
+        }
+        acc = acc * 10 + digit;
+        i += 1;
+    }
+    if acc <= 0 {
+        return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" must be >= 64 KiB");
+    }
+    total := acc * mult;
+    if total < MIN_WASM_STACK_SIZE {
+        return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" must be at least 64 KiB (65536 bytes)");
+    }
+    if total > MAX_WASM_STACK_SIZE {
+        return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" exceeds maximum 256 MiB");
+    }
+    (ok = true, bytes = alignUp(total, WASM_PAGE_BYTES), error = "")
+};
+
+/** True when `typeId` is a heap-allocated closure/dyn capture environment (`$Env_*`, matching `emit-c.lt`). */
+pub isHeapEnvType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
+    if typeId < 0 or typeId >= m.types.length { return false; }
+    td := m.types[typeId];
+    td.kind == .Record and td.name.startsWith("$Env_")
+};
+
+/** Single-source Direct `.wasm` ABI & storage classifier for `LmirType` (100% parity with `emit-c.lt`). */
+pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTypeRepr {
+    if typeId < 0 or typeId >= m.types.length {
+        return WasmTypeRepr { kind = .Scalar, valType1 = .I32, valType2 = .Void, byteSize = 4, byteAlign = 4 };
+    }
+    td := m.types[typeId];
+    sz := if td.byteSize > 0 { td.byteSize } else { 0 };
+    aln := if td.byteAlign > 0 { td.byteAlign } else { 1 };
+    match td.kind {
+        .Unit or .Never {
+            WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }
+        }
+        .Bool or .Enum or .RawPtr or .Any or .Fn {
+            WasmTypeRepr { kind = .Scalar, valType1 = .I32, valType2 = .Void, byteSize = if sz > 0 { sz } else { 4 }, byteAlign = aln }
+        }
+        .SignedBits or .UnsignedBits {
+            vt := if td.bitSize > 32 { wasmRt.WasmValType.I64 } else { wasmRt.WasmValType.I32 };
+            WasmTypeRepr { kind = .Scalar, valType1 = vt, valType2 = .Void, byteSize = if sz > 0 { sz } else if td.bitSize > 32 { 8 } else { 4 }, byteAlign = aln }
+        }
+        .FloatBits {
+            vt := if td.bitSize <= 32 { wasmRt.WasmValType.F32 } else { wasmRt.WasmValType.F64 };
+            WasmTypeRepr { kind = .Scalar, valType1 = vt, valType2 = .Void, byteSize = if sz > 0 { sz } else if td.bitSize <= 32 { 4 } else { 8 }, byteAlign = aln }
+        }
+        .SimdBus or .Simd {
+            WasmTypeRepr { kind = .Scalar, valType1 = .V128, valType2 = .Void, byteSize = 16, byteAlign = 16 }
+        }
+        .String {
+            WasmTypeRepr { kind = .Pair, valType1 = .I64, valType2 = .I64, byteSize = 16, byteAlign = 8 }
+        }
+        .Slice or .Dyn {
+            WasmTypeRepr { kind = .Pair, valType1 = .I32, valType2 = .I32, byteSize = 8, byteAlign = 4 }
+        }
+        .Record {
+            if td.name.startsWith("$Env_") {
+                WasmTypeRepr { kind = .HeapEnvRef, valType1 = .I32, valType2 = .Void, byteSize = 4, byteAlign = 4 }
+            } else if sz == 0 {
+                WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }
+            } else {
+                WasmTypeRepr { kind = .ValueMem, valType1 = .Void, valType2 = .Void, byteSize = sz, byteAlign = aln }
+            }
+        }
+        .Tuple or .Array or .Union or .Option or .Fallible {
+            if sz == 0 {
+                WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }
+            } else {
+                WasmTypeRepr { kind = .ValueMem, valType1 = .Void, valType2 = .Void, byteSize = sz, byteAlign = aln }
+            }
+        }
+    }
+};
+
+/** True when `typeId` is a non-empty value-type composite stored in linear memory (Shadow Stack / `.bss` / inline fields). */
+pub isValueMemType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
+    classifyLmirType(m, typeId).kind == .ValueMem
+};
+
+/** True when `typeId` occupies zero Wasm value slots and zero linear-memory bytes. */
+pub isZeroSizedType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
+    classifyLmirType(m, typeId).kind == .ZeroSized
+};
+
+/** True when `f` returns a `.ValueMem` composite via hidden param 0 (`$__sret: i32`) in the internal Wasm ABI. */
+pub fnHasSret := fn(m: lmir.LmirModule, f: lmir.LmirFn): Bool {
+    isValueMemType(m, f.retTypeId)
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+wasmRt := import "./emit-wasm-rt";
+lmir := import "./lmir";
+
+/* Single-source Direct `.wasm` type-representation classifier (`WasmTypeRepr`), stack-size option parser (`WasmEmitOptions`), and layout predicates (Plan 15, Stage W0). */

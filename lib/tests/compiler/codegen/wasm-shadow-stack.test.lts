@@ -1,0 +1,229 @@
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+/* =========================================================================
+   1. Stage W0.1: WasmTypeRepr single-source classifier unit checks
+   ========================================================================= */
+
+mut mod := lmir.newLmirModule("wasm_repr_unit", "wasm", "wasm32", 32, 128);
+
+mkTy := fn(kind: lmir.LmirTypeKind, name: String, bitSz: Int, byteSz: Int, byteAln: Int, isOverlap: Bool): lmir.LmirType {
+    lmir.LmirType {
+        kind = kind,
+        name = name,
+        bitSize = bitSz,
+        byteSize = byteSz,
+        byteAlign = byteAln,
+        isPacked = false,
+        isOverlap = isOverlap,
+        explicitAlign = 0,
+        noNiche = false,
+        hasNiche = false,
+        nicheTagBits = 0,
+        hasDrop = false,
+        hasCopy = false,
+        elemTypeId = -1,
+        keyTypeId = -1,
+        retTypeId = -1,
+        arrayLen = 0,
+        fieldStart = 0,
+        fieldCount = 0,
+        paramStart = 0,
+        paramCount = 0
+    }
+};
+
+tUnit := lmir.pushType(mut mod, mkTy(.Unit, "Unit", 0, 0, 1, false), "u_unit");
+tNever := lmir.pushType(mut mod, mkTy(.Never, "Never", 0, 0, 1, false), "u_never");
+tBool := lmir.pushType(mut mod, mkTy(.Bool, "Bool", 8, 1, 1, false), "u_bool");
+tI8 := lmir.pushType(mut mod, mkTy(.SignedBits, "Int8", 8, 1, 1, false), "u_i8");
+tI32 := lmir.pushType(mut mod, mkTy(.SignedBits, "Int32", 32, 4, 4, false), "u_i32");
+tI64 := lmir.pushType(mut mod, mkTy(.SignedBits, "Int", 64, 8, 8, false), "u_i64");
+tU16 := lmir.pushType(mut mod, mkTy(.UnsignedBits, "UInt16", 16, 2, 2, false), "u_u16");
+tU64 := lmir.pushType(mut mod, mkTy(.UnsignedBits, "UInt64", 64, 8, 8, false), "u_u64");
+tF32 := lmir.pushType(mut mod, mkTy(.FloatBits, "Float32", 32, 4, 4, false), "u_f32");
+tF64 := lmir.pushType(mut mod, mkTy(.FloatBits, "Float", 64, 8, 8, false), "u_f64");
+tSimd := lmir.pushType(mut mod, mkTy(.Simd, "Simd", 128, 16, 16, false), "u_simd");
+tSimdBus := lmir.pushType(mut mod, mkTy(.SimdBus, "SimdBus", 128, 16, 16, false), "u_simdbus");
+tRawPtr := lmir.pushType(mut mod, mkTy(.RawPtr, "RawPtr", 32, 4, 4, false), "u_rawptr");
+tEnum := lmir.pushType(mut mod, mkTy(.Enum, "Color", 32, 4, 4, false), "u_enum");
+tStr := lmir.pushType(mut mod, mkTy(.String, "String", 128, 16, 8, false), "u_str");
+tSlice := lmir.pushType(mut mod, mkTy(.Slice, "Slice", 64, 8, 4, false), "u_slice");
+tDyn := lmir.pushType(mut mod, mkTy(.Dyn, "Dyn", 64, 8, 4, false), "u_dyn");
+tFn := lmir.pushType(mut mod, mkTy(.Fn, "Fn", 32, 4, 4, false), "u_fn");
+tAny := lmir.pushType(mut mod, mkTy(.Any, "Any", 32, 4, 4, false), "u_any");
+tEnv0 := lmir.pushType(mut mod, mkTy(.Record, "$Env_0", 128, 16, 8, false), "u_env0");
+tEnvBox := lmir.pushType(mut mod, mkTy(.Record, "$Env_box_2", 64, 8, 8, false), "u_envbox");
+tEnvDynBox := lmir.pushType(mut mod, mkTy(.Record, "$Env_Box_3", 128, 16, 8, false), "u_envdbox");
+tZeroRec := lmir.pushType(mut mod, mkTy(.Record, "EmptyRec", 0, 0, 1, false), "u_zrec");
+tZeroTup := lmir.pushType(mut mod, mkTy(.Tuple, "EmptyTup", 0, 0, 1, false), "u_ztup");
+tPoint := lmir.pushType(mut mod, mkTy(.Record, "Point", 128, 16, 8, false), "u_point");
+tOverlap := lmir.pushType(mut mod, mkTy(.Record, "Bits", 64, 8, 8, true), "u_overlap");
+tCoro := lmir.pushType(mut mod, mkTy(.Record, "CoroFrame$gen", 256, 32, 8, false), "u_coro");
+tTuple := lmir.pushType(mut mod, mkTy(.Tuple, "Tuple", 192, 24, 8, false), "u_tuple");
+tArray := lmir.pushType(mut mod, mkTy(.Array, "Arr", 256, 32, 8, false), "u_arr");
+tOpt := lmir.pushType(mut mod, mkTy(.Option, "Opt", 128, 16, 8, false), "u_opt");
+tUnion := lmir.pushType(mut mod, mkTy(.Union, "Uni", 192, 24, 8, false), "u_union");
+tFall := lmir.pushType(mut mod, mkTy(.Fallible, "Fall", 192, 24, 8, false), "u_fall");
+
+test.check("Unit is ZeroSized", wasmTypes.classifyLmirType(mod, tUnit).kind == .ZeroSized);
+test.check("Never is ZeroSized", wasmTypes.classifyLmirType(mod, tNever).kind == .ZeroSized);
+test.check("EmptyRec is ZeroSized", wasmTypes.isZeroSizedType(mod, tZeroRec) and not wasmTypes.isValueMemType(mod, tZeroRec));
+test.check("EmptyTup is ZeroSized", wasmTypes.isZeroSizedType(mod, tZeroTup) and not wasmTypes.isValueMemType(mod, tZeroTup));
+
+test.check("Bool is Scalar I32", wasmTypes.classifyLmirType(mod, tBool).kind == .Scalar and wasmTypes.classifyLmirType(mod, tBool).valType1 == .I32);
+test.check("Int8 is Scalar I32", wasmTypes.classifyLmirType(mod, tI8).valType1 == .I32);
+test.check("Int32 is Scalar I32", wasmTypes.classifyLmirType(mod, tI32).valType1 == .I32);
+test.check("Int64 is Scalar I64", wasmTypes.classifyLmirType(mod, tI64).valType1 == .I64);
+test.check("UInt16 is Scalar I32", wasmTypes.classifyLmirType(mod, tU16).valType1 == .I32);
+test.check("UInt64 is Scalar I64", wasmTypes.classifyLmirType(mod, tU64).valType1 == .I64);
+test.check("Float32 is Scalar F32", wasmTypes.classifyLmirType(mod, tF32).valType1 == .F32);
+test.check("Float64 is Scalar F64", wasmTypes.classifyLmirType(mod, tF64).valType1 == .F64);
+test.check("Simd is Scalar V128", wasmTypes.classifyLmirType(mod, tSimd).valType1 == .V128);
+test.check("SimdBus is Scalar V128", wasmTypes.classifyLmirType(mod, tSimdBus).valType1 == .V128);
+test.check("RawPtr is Scalar I32", wasmTypes.classifyLmirType(mod, tRawPtr).valType1 == .I32);
+test.check("Enum is Scalar I32", wasmTypes.classifyLmirType(mod, tEnum).valType1 == .I32);
+test.check("Fn is Scalar I32", wasmTypes.classifyLmirType(mod, tFn).valType1 == .I32);
+test.check("Any is Scalar I32", wasmTypes.classifyLmirType(mod, tAny).valType1 == .I32);
+
+rStr := wasmTypes.classifyLmirType(mod, tStr);
+test.check("String is Pair I64/I64", rStr.kind == .Pair and rStr.valType1 == .I64 and rStr.valType2 == .I64);
+rSlice := wasmTypes.classifyLmirType(mod, tSlice);
+test.check("Slice is Pair I32/I32", rSlice.kind == .Pair and rSlice.valType1 == .I32 and rSlice.valType2 == .I32);
+rDyn := wasmTypes.classifyLmirType(mod, tDyn);
+test.check("Dyn is Pair I32/I32", rDyn.kind == .Pair and rDyn.valType1 == .I32 and rDyn.valType2 == .I32);
+
+test.check("$Env_0 is HeapEnvRef", wasmTypes.isHeapEnvType(mod, tEnv0) and not wasmTypes.isValueMemType(mod, tEnv0));
+test.check("$Env_box_2 is HeapEnvRef", wasmTypes.isHeapEnvType(mod, tEnvBox) and not wasmTypes.isValueMemType(mod, tEnvBox));
+test.check("$Env_Box_3 is HeapEnvRef", wasmTypes.isHeapEnvType(mod, tEnvDynBox) and not wasmTypes.isValueMemType(mod, tEnvDynBox));
+
+test.check("Point is ValueMem(16,8)", wasmTypes.isValueMemType(mod, tPoint) and wasmTypes.classifyLmirType(mod, tPoint).byteSize == 16 and wasmTypes.classifyLmirType(mod, tPoint).byteAlign == 8);
+test.check("#overlap is ValueMem", wasmTypes.isValueMemType(mod, tOverlap));
+test.check("CoroFrame$gen is ValueMem", wasmTypes.isValueMemType(mod, tCoro));
+test.check("Tuple is ValueMem(24)", wasmTypes.isValueMemType(mod, tTuple) and wasmTypes.classifyLmirType(mod, tTuple).byteSize == 24);
+test.check("Array is ValueMem(32)", wasmTypes.isValueMemType(mod, tArray));
+test.check("Option is ValueMem", wasmTypes.isValueMemType(mod, tOpt));
+test.check("Union is ValueMem", wasmTypes.isValueMemType(mod, tUnion));
+test.check("Fallible is ValueMem", wasmTypes.isValueMemType(mod, tFall));
+
+mkFn := fn(name: String, retTy: Int): lmir.LmirFn {
+    lmir.LmirFn {
+        name = name,
+        retTypeId = retTy,
+        paramStart = 0,
+        paramCount = 0,
+        localStart = 0,
+        localCount = 0,
+        bodyBlockId = -1,
+        isExport = false,
+        exportName = "",
+        isExtern = false,
+        externMod = "",
+        externName = "",
+        isIntrinsic = false,
+        isAsync = false,
+        isGenerator = false,
+        effect = .HostIo,
+        inlinePolicy = .Default
+    }
+};
+test.check("fn returning Point uses sret", wasmTypes.fnHasSret(mod, mkFn("makePt", tPoint)));
+test.check("fn returning Int64 does not use sret", not wasmTypes.fnHasSret(mod, mkFn("makeI", tI64)));
+test.check("fn returning String does not use sret", not wasmTypes.fnHasSret(mod, mkFn("makeS", tStr)));
+test.check("fn returning $Env_0 does not use sret", not wasmTypes.fnHasSret(mod, mkFn("makeE", tEnv0)));
+test.check("fn returning EmptyRec does not use sret", not wasmTypes.fnHasSret(mod, mkFn("makeZ", tZeroRec)));
+
+/* =========================================================================
+   2. Stage W0.1: parseWasmStackSize validation & page-rounding checks
+   ========================================================================= */
+
+p64k := wasmTypes.parseWasmStackSize("64K");
+test.check("parse 64K ok", p64k.ok);
+test.checkInt("parse 64K == 65536", 65536, p64k.bytes);
+
+p1m := wasmTypes.parseWasmStackSize("1M");
+test.check("parse 1M ok", p1m.ok);
+test.checkInt("parse 1M == 1048576", 1048576, p1m.bytes);
+
+p2mib := wasmTypes.parseWasmStackSize("2MiB");
+test.check("parse 2MiB ok", p2mib.ok);
+test.checkInt("parse 2MiB == 2097152", 2097152, p2mib.bytes);
+
+pRound := wasmTypes.parseWasmStackSize("100000");
+test.check("parse 100000 ok", pRound.ok);
+test.checkInt("parse 100000 rounds up to 131072", 131072, pRound.bytes);
+
+test.check("reject empty stack size", not wasmTypes.parseWasmStackSize("").ok);
+test.check("reject 0 stack size", not wasmTypes.parseWasmStackSize("0").ok);
+test.check("reject negative stack size", not wasmTypes.parseWasmStackSize("-64K").ok);
+test.check("reject <64K stack size", not wasmTypes.parseWasmStackSize("32K").ok);
+test.check("reject malformed stack size", not wasmTypes.parseWasmStackSize("abc").ok);
+test.check("reject >256M stack size", not wasmTypes.parseWasmStackSize("512M").ok);
+
+/* =========================================================================
+   3. Stage W0.3: Baseline Direct .wasm execution harness check
+   ========================================================================= */
+
+tmpRes := fs.makeTempDir("lite-wasm-ss-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+appPath := path.join(wsDir, "ss_base.lts");
+appSrc := [
+    "{ Int } := import \"type/int\";",
+    "pub Pair := record { pub a: Int; pub b: Int; };",
+    "makePair := fn(x: Int): Pair { Pair { a = x, b = x + 1 } };",
+    "pub sumLoop := fn(n: Int): Int #export(\"sumLoop\") {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        p := makePair(i);",
+    "        acc = acc + p.a + p.b;",
+    "        i += 1;",
+    "    }",
+    "    acc",
+    "};",
+    ""
+].join("\n");
+test.check("write ss_base.lts", fs.writeText(appPath, appSrc).ok);
+var mut sess := check.newCheckSession(root);
+lm := lower.lowerProject(mut sess, appPath, lower.wasm32Profile(), true);
+test.check("lower ss_base ok: " + lm.error, lm.ok);
+wRes := emitWasm.emitWasm(lm);
+test.check("emitWasm ss_base ok: " + wRes.error, wRes.ok);
+wasmOut := path.join(wsDir, "ss_base.wasm");
+test.check("write ss_base.wasm", fs.writeBytes(wasmOut, wRes.bytes).ok);
+nodeBin := project.nodeExecPath();
+jsPath := path.join(wsDir, "run.mjs");
+jsCode := [
+    "import fs from 'node:fs';",
+    "import assert from 'node:assert/strict';",
+    "const bytes = fs.readFileSync(process.argv[2]);",
+    "assert.equal(WebAssembly.validate(bytes), true);",
+    "const { instance } = await WebAssembly.instantiate(bytes, {});",
+    "assert.equal(instance.exports.sumLoop(100n), 10000n);",
+    "console.log('SS_W0_PASS');",
+    ""
+].join("\n");
+test.check("write run.mjs", fs.writeText(jsPath, jsCode).ok);
+emptyEnv: List<String> = [];
+runR := proc.run(nodeBin, [jsPath, wasmOut], wsDir, emptyEnv, true, "");
+test.checkInt("node run exit: " + runR.stderr, 0, runR.status);
+test.check("node run pass", runR.stdout.contains("SS_W0_PASS"));
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitWasm := import "lite/compiler/emit-wasm";
+wasmTypes := import "lite/compiler/emit-wasm-types";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Plan 15 Wasm32 Shadow Stack, `sret` ABI, and zero-heap composite verification suite. */
