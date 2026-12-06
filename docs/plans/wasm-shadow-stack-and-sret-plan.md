@@ -1,6 +1,6 @@
 # Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Value Layout Plan (`Plan 15`)
 
-Status: **Completed (2026-12-06) — Serial `Wave 3` (`Plan 15`, `Stages W0–W7`, `Steps W0.1–W7.4`, `Gates W0–W7`) shipped on `main` with 3-gen bit-exact Direct `.wasm` seed promotion (`f3cb25bd`).**
+Status: **Completed (2026-12-06) — Serial `Wave 3` (`Plan 15`, `Stages W0–W7`, `Steps W0.1–W7.4`, `Gates W0–W7`) shipped on `main` with 3-gen bit-exact Direct `.wasm` seed promotion (`4af89f9a`).**
 
 Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), [atomic commits](lite://repo/.agents/rules/atomic-commits.md), [plan execution rules](lite://repo/.agents/rules/plan-execution.md), and [documentation rules](lite://repo/.agents/rules/documentation.md). Every stage ends with a **3-backend verification gate** (`C11 -std=c11 -O3 -Wall -Wextra -Werror`, **Direct `.wasm`**, **LiteVM**), and `./bin/lite bootstrap promote` always lands in its own dedicated atomic commit.
 
@@ -430,18 +430,20 @@ Expand `lib/tests/compiler/codegen/wasm-shadow-stack.test.lts` across C11, Direc
 | `W5` | `a16c26ec` | Deleted all `-525 LOC` of obsolete `autoFreeLocals` / `safeDropFreeLocals` / `fnReturnsFreshPtr` / `fnParamNoEscape` / `inlineBytesTypes` escape-analysis bandages |
 | `W6` | `749dd136` | Direct `$__sret` / unaliased `LocalDecl` RVO, overlap-safe inline scalar/`v128` copies (`<= 32B`), zero-copy `PtrLoad(p).field` folding, leaf frame elision |
 | `W7.1 + W7.3a` | `8fb1ee29` | 20M-iteration zero-heap torture suite, 10,000 `recover` unwind proof, 64 KiB stack-overflow guard trap, `dyn Trait`/0-byte tests, permanent `wasm-shadow-stack-audit` |
-| `W7.4` | `f3cb25bd` | Dedicated atomic 3-gen `./bin/lite bootstrap promote` (`c=e927f8d2`, `wasm=9e681986`, `igniter=54fba2dd`) |
+| `W7.3b` | `143403cb` | Living docs sync (`backends.md`, `README.md`, `implementation-status.md`, roadmap & Plan 15 completion record) |
+| `W7.3c` | `ac20af64` / `6aa3f1a9` | Zero-sized array target guards (`IndexGet`/`IndexSet`/`emitExprInto`/`emitRecordInitInto`) & dedicated `$__copy_dst`/`$__copy_src` locals in `emitCopyBytes` (fixing `samples/3d/orbital-orrery.lts` for 35/35 `site/build.test.ts` + `site/features.test.ts`) |
+| `W7.4` | `4af89f9a` | Dedicated atomic 3-gen `./bin/lite bootstrap promote` (`source=f1723213`, `c=e5bd9cb1`, `wasm=e752b5e9`, `igniter=54fba2dd`) |
 
 ### 8.2 Direct `.wasm` Self-Hosting Benchmark (Stage W0 Baseline vs. Stage W7.2)
 
 Measured on the exact same VFS Direct `.wasm` self-host harness (`site/wasm-runtime.ts`, compiling `/project/lib/lite/compiler/root.lts` with `--emit=wasm`):
 
-| Metric | Stage W0 Baseline (`086a61ee`) | Stage W7.2 Post-Plan-15 (`f3cb25bd`) | Delta |
+| Metric | Stage W0 Baseline (`086a61ee`) | Stage W7.2 Post-Plan-15 (`4af89f9a`) | Delta |
 |---|---:|---:|---:|
-| Peak Wasm32 Linear Memory (`PEAK_MEM_MB`) | `2,167.63 MiB` | **`880.50 MiB`** | **`-1,287.13 MiB` (`-59.4%`, `2.46×` lower)** |
-| Gen-0 → Gen-1 Self-Host Wall Time | `6,780 ms` | **`2,467 ms`** | **`-4,313 ms` (`-63.6%`, `2.75×` faster)** |
-| Gen-1 → Gen-2 Self-Host Wall Time | — | **`2,303 ms`** | **`2.94×` faster than baseline** |
-| `bootstrap/compiler.wasm` Size | `2,942,331 B` | **`3,159,667 B`** | `+7.4%` (`0 B` for 1 MiB Shadow Stack) |
-| 3-Gen Bit-Exact Fixed Point (`Gen0 == Gen1 == Gen2`) | Verified | **Verified (`9e681986…`)** | Exact SHA-256 match |
+| Peak Wasm32 Linear Memory (`PEAK_MEM_MB`) | `2,167.63 MiB` | **`880.63 MiB`** | **`-1,287.00 MiB` (`-59.4%`, `2.46×` lower)** |
+| Gen-0 → Gen-1 Self-Host Wall Time | `6,780 ms` | **`2,652 ms`** | **`-4,128 ms` (`-60.9%`, `2.56×` faster)** |
+| Gen-1 → Gen-2 Self-Host Wall Time | — | **`2,447 ms`** | **`2.77×` faster than baseline** |
+| `bootstrap/compiler.wasm` Size | `2,942,331 B` | **`3,168,673 B`** | `+7.7%` (`0 B` for 1 MiB Shadow Stack) |
+| 3-Gen Bit-Exact Fixed Point (`Gen0 == Gen1 == Gen2`) | Verified | **Verified (`e752b5e9…`)** | Exact SHA-256 match |
 | Escape-Analysis Bandages (`autoFreeLocals` etc.) | `~700+ LOC` | **`0 LOC`** | **100% deleted** |
 | Sanctioned `__lite_alloc` Sites in `emit-wasm.lt` | Unrestricted | **`3` (`$Env_*`, capturing `.AddrOf`, `#export` thunk)** | Permanently audited |

@@ -124,7 +124,7 @@ flowchart TB
 | 18 | `W6.1–W6.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Direct `sret`/RVO forwarding, inline scalar/`v128` copies for `<= 24B` structs, zero-copy `PtrLoad(p).field` projection, leaf frame elision (**Gate W6**). |
 | 19 | `W7.1–W7.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | 10M-iteration 0-heap proof, aliasing/closure/coro/recover/stack-overflow torture suite, bit-exact 3-gen `.wasm` self-host benchmark, `wasm-shadow-stack-audit`, docs sync, and **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate W7**). |
 
-**Exit Gate W3 (Passed, `f3cb25bd`):** `wasm-shadow-stack.test.lts` (20M-iteration `0`-heap proof, 10,000 `recover` unwinds, 64 KiB stack-overflow guard, `wasm-shadow-stack-audit`), 3-gen bit-exact `.wasm` self-hosting (`880.50 MiB` peak memory vs `2,167.63 MiB` baseline, `-59.4%`; `2.47s` vs `6.78s` baseline, `2.75×` faster), and `./bin/lite bootstrap verify` all pass 100%. **`Plan 15` is Completed.**
+**Exit Gate W3 (Passed, `4af89f9a`):** `wasm-shadow-stack.test.lts` (20M-iteration `0`-heap proof, 10,000 `recover` unwinds, 64 KiB stack-overflow guard, `wasm-shadow-stack-audit`), `site/features.test.ts` + `site/build.test.ts` (35/35), 3-gen bit-exact `.wasm` self-hosting (`880.63 MiB` peak memory vs `2,167.63 MiB` baseline, `-59.4%`; `2.45s–2.65s` vs `6.78s` baseline, `2.56×–2.77×` faster), and `./bin/lite bootstrap verify` all pass 100%. **`Plan 15` is Completed.**
 
 ---
 
