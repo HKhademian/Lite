@@ -1,12 +1,13 @@
-# Combined Execution Roadmap: `Plans 10 (O8)` & `11–14` (`Waves 0–4`)
+# Combined Execution Roadmap: `Plans 10 (O8)` & `11–15` (`Waves 0–5`)
 
-Status: **Active Orchestration Roadmap, 2026-12-05 (`Wave 0` completed; `Waves 1–4` staged across `Plan 11 Stages D4–D6`, `Plan 14 Stages Q1–Q6`, `Plan 13 Stages K0–K7`, and `Plan 12 Stages S0–S5` — Ready for Wave 1B–4 Owner Confirmation)**.
+Status: **Active Orchestration Roadmap, 2026-12-06 (`Wave 0` completed; `Wave 1` running; `Waves 2–5` staged across `Plan 14 Stages Q1–Q6`, `Plan 15 Stages W0–W7`, `Plan 13 Stages K0–K7`, and `Plan 12 Stages S0–S5`)**.
 
 This roadmap defines the dependency-optimal execution order, safe worktree parallelism, split/no-split boundaries, and owner decision gates uniting all active LiteScript plans:
 
 - **`Plan 10` (`Stage O8` only; `O0–O7` completed at `bd4a22bf`):** [`orphan-recovery-and-language-completion-plan.md`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) — owner-gated policy closeout (`#comptime`, future IR backends) and permanent Deferred-Horizons Registry (`O5` pure-Lite cutover and `O3.5` Tier B properties are already being finished inside `Plan 11 Stage D4`).
 - **`Plan 11` (`Stages D0–D6`; `D0–D3`, `D4.0`, `Rc`, `Set` committed; `Map` in flight):** [`compiler-demagic-correctness-and-modularization-plan.md`](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md) — finish pure-Lite containers (`Map`, `List`, `Slice`, `String`, `SoA`), delete remaining `lower-call.lt` bypasses & 61 baked C/WASM/LVM shims, decompose all 34 compiler functions > 250 lines (`D5`), codegen polish, audit guards, and 3-gen seed promotion (`D6`).
 - **`Plan 14` (`Stages Q1–Q6` — split into 3 slices `Q-A`, `Q-B`, `Q-C`):** [`code-quality-formatter-footer-docs-and-const-globals-plan.md`](lite://repo/docs/plans/code-quality-formatter-footer-docs-and-const-globals-plan.md) — configurable formatter (`Q1`), bottom-of-file imports & footer module docs (`Q2`), code-quality linter `lint.lt` (`Q3`), `core/test.lt` helpers (`Q4`), immutable constant-global propagation & Playground verification (`Q5`), and repo-wide canonical formatting rollout (`Q6`).
+- **`Plan 15` (`Stages W0–W7` — Serial `Wave 3`):** [`wasm-shadow-stack-and-sret-plan.md`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) — Direct `.wasm` linear-memory Shadow Stack (`$__stack_pointer`, `1 MiB` default, 3-layer configurable via `WasmEmitOptions`, `TargetConfig.wasmStackSize`, `--wasm-stack-size`), `sret` calling convention, C11-identical inline nested composite layout, deleting ~700+ LOC of `autoFreeLocals` escape-analysis bandages, small-struct `v128` copies, and 3-gen seed promotion.
 - **`Plan 13` (`Stages K0–K7`):** [`canonical-intrinsic-architecture-plan.md`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) — symmetric `restrictPaths` & capability `grants` in `lite.lt` (`K0`), canonical `lib/lite/intrinsic/` + open `distinct IntrinsicId` retiring `lib/internal/` (`K1`), retiring `#protected` for non-`pub` interface members + `#sealed` and purging ~172 bare-name interface checks (`K2`), expanded `meta.lt` + `Distinct<Base>` (`K3`), value-level `fn(comptime x: T)` (`K4`), opaque raw literal payloads + double-staged `From*Literal` (`K5`), parameterized `default ... as ...` in `$preload.lt` (`K6`), and audits + 3-gen seed promotion (`K7`).
 - **`Plan 12` (`Stages S0–S5`):** [`type-spreads-and-composition-plan.md`](lite://repo/docs/plans/type-spreads-and-composition-plan.md) — value record/call spreads (`S1`), flat compile-time type spreads (`S2`), named embedded spreads + explicit `impl ... via` delegation (`S3`), `defer`/`do`/captures/`try { ... }` + `Module` metatype & `Module<Contract>` on `Plan 13`'s `lib/lite/intrinsic/meta.lt` (`S4`), and ecosystem tooling + 3-gen seed promotion (`S5`).
 
@@ -14,7 +15,7 @@ Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compil
 
 ---
 
-## 1. Master Dependency & Parallelism Graph (`Waves 0–4`)
+## 1. Master Dependency & Parallelism Graph (`Waves 0–5`)
 
 ```mermaid
 flowchart TB
@@ -22,24 +23,27 @@ flowchart TB
 
     subgraph W1["Wave 1 — Parallel Foundation (Root main + 1 Isolated Worktree)"]
         W1A["Track 1A (Root main — Running Now)<br/>Plan 11: D4.1 (Map, List, Slice, String, SoA) →<br/>D4.2–D4.3 → D5 (34 mega-fn splits) → D6 + 3-Gen Seed"]
-        W1B["Track 1B (Isolated LiteScript Worktree — Parallel)<br/>Plan 14 Slice Q-A: Q1 (FormatConfig/format.lt) ·<br/>Q2.2 (Footer docs) · Q3 (LintConfig/lint.lt) · Q4 (core/test.lt)"]
+        W1B["Track 1B (Isolated LiteScript Worktree — Completed & Parked)<br/>Plan 14 Slice Q-A: Q1 (FormatConfig/format.lt) ·<br/>Q2.2 (Footer docs) · Q3 (LintConfig/lint.lt) · Q4 (core/test.lt)"]
     end
 
     W2["Wave 2 — Finish Plan 14 on Modular Compiler (Root main)<br/>Merge Track 1B → Slice Q-B (Q2.1 bottom imports, Q5 const-global opt + Playground) →<br/>Slice Q-C (Q6 repo-wide --imports=bottom --file-doc=footer + 3-Gen Verify)"]
 
-    subgraph W3["Wave 3 — Plan 13: Canonical lib/lite/intrinsic/ & Zero-Magic Sugars"]
+    W3P15["Wave 3 (Serial) — Plan 15: Direct .wasm Shadow Stack &amp; sret ABI<br/>W0 (Repr &amp; Baseline) → W1 (Layout A, 1 MiB configurable stack, .bss globals) → W2 (WasmFramePlan) →<br/>W3 (sret + inline composites) → W4 (#export/#extern thunks) → W5 (delete autoFreeLocals) → W6 (opts) → W7 + 3-Gen Seed"]
+
+    subgraph W4P13["Wave 4 — Plan 13: Canonical lib/lite/intrinsic/ & Zero-Magic Sugars"]
         W3A["Phase 13A (Serial Foundation)<br/>K0 (manifest restrictPaths/grants) → K1 (IntrinsicId, delete lib/internal/) →<br/>K2 (retire #protected for non-pub + #sealed, 0 bare-name interface checks)"]
         W3B["Phase 13B (Metatypes, Comptime & Literals)<br/>K3 (meta.lt + Distinct&lt;Base&gt;) &amp; K4 (fn(comptime x: T)) →<br/>K5 (From*Literal + polymorphic inference) → K6 (default ... as ...) → K7 + 3-Gen Seed"]
     end
 
-    W4["Wave 4 — Plan 12: Unified ... Spreads, Embedded Composition & Polish<br/>S0 (Spec lock) → S1 (Value spreads) → S2 (Flat type spreads) →<br/>S3 (Named embeds + via) → S4 (defer/do/captures/try + Module&lt;Contract&gt;) → S5 + 3-Gen Seed"]
+    W5P12["Wave 5 — Plan 12: Unified ... Spreads, Embedded Composition & Polish<br/>S0 (Spec lock) → S1 (Value spreads) → S2 (Flat type spreads) →<br/>S3 (Named embeds + via) → S4 (defer/do/captures/try + Module&lt;Contract&gt;) → S5 + 3-Gen Seed"]
 
     W0 --> W1B
     W1A --> W2
     W1B --> W2
-    W2 --> W3A
+    W2 --> W3P15
+    W3P15 --> W3A
     W3A --> W3B
-    W3B --> W4
+    W3B --> W5P12
 ```
 
 *(If you prefer to run `Plan 14 Stage Q6` at the very end instead of Wave 2, detach `Slice Q-C (Q6)` into a clean-tree **Wave 5** after `Wave 4`; see Owner Decision #2 below.)*
@@ -105,7 +109,26 @@ flowchart TB
 
 ---
 
-### Wave 3 — `Plan 13`: Canonical `lib/lite/intrinsic/`, `IntrinsicId`, Capabilities & Zero-Magic Sugars (`K0–K7`)
+### Wave 3 (Serial) — `Plan 15`: Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Layout (`W0–W7`)
+
+*Goal: Eliminate Wasm32's heap-boxed composite memory pressure (2.35 GB / 4 GB ceiling) and ~700+ LOC of `autoFreeLocals` bandages on a clean, modular, `Q6`-formatted tree — before `Plan 13` and `Plan 12` execute.*
+
+| Order | Step ID | Source Plan | Deliverable |
+|---:|---|---|---|
+| 12 | `W0.1–W0.3` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Lock `WasmTypeRepr` single-source classifier, record pre-migration self-host memory/alloc baseline, add `wasm-shadow-stack.test.lts` skeleton (**Gate W0**). |
+| 13 | `W1.1–W1.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Implement Layout A linear memory map (`1 MiB` default Shadow Stack configurable via `WasmEmitOptions`, `TargetConfig.wasmStackSize`, and `--wasm-stack-size`), `.bss` static composite globals, static non-capturing `Fn` cells, and harden `__lite_free` against `ptr < RT_HEAP_BASE` (**Gate W1**). |
+| 14 | `W2.1–W2.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Implement `emit-wasm-frame.lt` (`addrTaken`, `paramIsWritten`, liveness-pooled local frame slots, statement-scoped expression temp watermark, unsigned stack-overflow guard prologue, shared multi-value epilogue) (**Gate W2**). |
+| 15 | `W3.1–W3.5` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Switch internal & `call_indirect` signatures to `$__sret` param 0 + uniform `i32` composite params; implement destination-driven `emitExprInto`/`emitExprAddr` with true inline nested composite layout; fix `.IndirectCall` double-eval (**Gate W3**). |
+| 16 | `W4.1–W4.3` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Generalize `#export`/`#extern` (`kindTag = 11/12`) thunks for `.ValueMem` returns; verify nested record/`Option`/`Result`/WASI `wasm-bindgen` round-trips (**Gate W4**). |
+| 17 | `W5.1–W5.3` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Delete all ~700+ LOC of obsolete `autoFreeLocals`/`safeDropFreeLocals`/`fnReturnsFreshPtr`/`inlineBytesTypes`/`needRecValCopy` bandages; audit `__lite_alloc` sites; enforce `0` functions > 250 lines (**Gate W5**). |
+| 18 | `W6.1–W6.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Direct `sret`/RVO forwarding, inline scalar/`v128` copies for `<= 24B` structs, zero-copy `PtrLoad(p).field` projection, leaf frame elision (**Gate W6**). |
+| 19 | `W7.1–W7.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | 10M-iteration 0-heap proof, aliasing/closure/coro/recover/stack-overflow torture suite, bit-exact 3-gen `.wasm` self-host benchmark, `wasm-shadow-stack-audit`, docs sync, and **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate W7**). |
+
+**Exit Gate W3:** `wasm-shadow-stack.test.lts` (`0` heap bytes on value composites), `./bin/lite test --full`, `./bin/lite bootstrap verify`, `./bin/lite corpus-parity`, and 3-gen bit-exact `.wasm` self-hosting all pass 100%. **`Plan 15` is Completed.**
+
+---
+
+### Wave 4 — `Plan 13`: Canonical `lib/lite/intrinsic/`, `IntrinsicId`, Capabilities & Zero-Magic Sugars (`K0–K7`)
 
 *Goal: Establish true zero-magic compiler separation on top of `Plan 11`'s modular compiler and `Plan 14`'s linter/formatter — creating the exact `IntrinsicId` + `meta.lt` foundation that `Plan 12` builds upon.*
 
@@ -127,11 +150,11 @@ flowchart TB
 | 18 | `K6.1–K6.4` | [`Plan 13`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | Parameterized `pub default Concrete as Interface;` in `$preload.lt` for all literal defaults and type sugars (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`); delete all remaining hardcoded `lib/type/*` fallbacks (**Gate K6**). |
 | 19 | `K7.1–K7.3` | [`Plan 13`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | Upgrade permanent cleanliness audits (`intrinsic-audit`, `zero-magic-audit`, `compiler-hygiene-audit`), sync living docs, and run **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate K7**). |
 
-**Exit Gate W3:** Full **Gate K7** green across C11, Direct `.wasm`, LiteVM, and 3-gen bootstrap fixed point. **`Plan 13` is Completed.**
+**Exit Gate W4:** Full **Gate K7** green across C11, Direct `.wasm`, LiteVM, and 3-gen bootstrap fixed point. **`Plan 13` is Completed.**
 
 ---
 
-### Wave 4 — `Plan 12`: Unified `...` Spreads, Embedded Composition & Language Polish (`S0–S5`)
+### Wave 5 — `Plan 12`: Unified `...` Spreads, Embedded Composition & Language Polish (`S0–S5`)
 
 *Goal: Deliver all user-facing composition, spread, cleanup, panic-capture, and `Module<Contract>` ergonomics on top of a bug-free, zero-magic, modular, `IntrinsicId`-keyed compiler (**0 emitter changes in `S1–S4`**).*
 
@@ -144,7 +167,7 @@ flowchart TB
 | 24 | `S4.1–S4.4` | [`Plan 12`](lite://repo/docs/plans/type-spreads-and-composition-plan.md) | `defer` suspension guard, anonymous & multi-header `do` blocks, unified closure captures, `try { ... }` panic capture (`S4.1–S4.3`), plus `Module` metatype in `lib/lite/intrinsic/meta.lt` & zero-vtable `Module<Contract>` (`S4.4`) (**Gate S4**). *(Optional internal split: `S4.1–S4.3` is independent of `S1–S3` if parallelizing inside Wave 4.)* |
 | 25 | `S5.1–S5.3` | [`Plan 12`](lite://repo/docs/plans/type-spreads-and-composition-plan.md) | Formatter, docgen, LSP, `.lite-cache`/Mode 1–2 packages, VS Code/site highlighters, official verifications & docs, and **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate S5**). |
 
-**Exit Gate W4:** `./bin/lite bootstrap verify`, `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite docs --check`, and `site/build.test.ts` all pass 100%. **`Plan 12` is Completed.**
+**Exit Gate W5:** `./bin/lite bootstrap verify`, `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite docs --check`, and `site/build.test.ts` all pass 100%. **`Plan 12` is Completed.**
 
 ---
 
@@ -156,8 +179,9 @@ Splitting a plan into separate execution waves/worktrees only pays off when slic
 |---|---|---|
 | **`Plan 14` (`Q1–Q6`)** | **SPLIT into 3 slices:**<br>• `Q-A` (`Q1`, `Q2.2`, `Q3`, `Q4`) → **Wave 1B (parallel now)**<br>• `Q-B` (`Q2.1`, `Q5`) → **Wave 2 (post-`Plan 11`)**<br>• `Q-C` (`Q6`) → **Clean-tree boundary (Wave 2 or Wave 5)** | `Plan 14` combines three completely different coupling profiles in one document:<br>1. **`Q-A` is standalone tooling:** touches `manifest.lt`, `project.lt`, `format.lt`, `formatter.lt`, `docgen.lt`, new `lint.lt`, `tools/src/{fmt,checker}.lts`, and `lib/core/test.lt` — virtually zero overlap with `Plan 11`'s `D4–D5` lowering/emitter work. Landing `Q-A` early gives every subsequent wave `lint.lt` quality checks, `core/test.lt` assertion helpers, and settled `manifest.lt` edits *before* `Plan 13 K0` extends `manifest.lt`.<br>2. **`Q-B` touches compiler & optimizer internals:** `Q2.1` audits `parser.lt`/`check*.lt`/`lower*.lt` and `Q5.1` extends `opt.lt` global optimization directly on top of `Plan 11 D6.1` — running it before `D5`/`D6` would collide with mega-function splits and duplicate dead-global DCE.<br>3. **`Q-C` (`Q6`) touches nearly every file in `lib/`, `tools/`, `samples/`:** it MUST run on a clean tree with zero open branches so it produces zero merge conflicts. |
 | **`Plan 11` (`D4–D6`)** | **DO NOT SPLIT across parallel agents** | `D4` (retiring `Raw*` intrinsics and deleting 58 bypasses + 61 baked C/WASM/LVM runtime shims) → `D5` (decomposing all 34 compiler functions > 250 lines across those exact same files) → `D6` (audit guards + 3-gen seed) is a strict destructive-then-structural chain. Parallelizing `D4` and `D5` guarantees heavy merge conflicts across `lower-call.lt`, `check.lt`, `emit-c.lt`, `emit-wasm.lt`, and `lower-types.lt`, and Thread #1 already has warm context halfway through `D4`. |
-| **`Plan 13` (`K0–K7`)** | **KEEP SERIAL in Wave 3** *(with logical checkpoint `13A` / `13B`, and optional `K3 ∥ K4` fork)* | `K0 → K1 → K2` is a hard linear cascade (manifest grants → delete `lib/internal/` & introduce `IntrinsicId` → retire `#protected` & rewrite ~172 interface checks). Likewise `K5 → K6 → K7` is a hard linear cascade (`From*Literal` → `$preload` `default` → audits & seed). Only `K3` (`meta.lt`) and `K4` (`fn(comptime ...)`) are independent siblings; parallelizing them is optional because both edit `check*.lt`/`lower*.lt` and only save ~1 stage of wall time. |
-| **`Plan 12` (`S0–S5`)** | **DO NOT SPLIT `S1–S3`; run AFTER `Plan 13`; trim `S4.4` overlap** *(optional `S4.1–S4.3` parallel fork)* | Running `Plan 12` **after `Plan 13`** eliminates two major rework traps: (1) `S4.4` otherwise builds `Record`/`Tuple`/`Union`/`Interface` in `lib/internal/meta.lt` right before `Plan 13 K1+K3` deletes `lib/internal/` and builds them in `lib/lite/intrinsic/meta.lt`; (2) `S2–S3` (`interface` spreads + `impl ... via`) land cleanly on `K2`'s `IntrinsicId` interface engine instead of legacy bare-name checks. Inside `Plan 12`, `S1 → S2 → S3` share the same spread expansion engine so they belong together; only `S4.1–S4.3` (`defer`/`do`/`captures`/`try`) is loosely coupled enough to fork optionally if desired. |
+| **`Plan 15` (`W0–W7`)** | **KEEP SERIAL in Wave 3** *(after Wave 2 `Plan 14 Q-B/Q6`, before Wave 4 `Plan 13`)* | Low-level linear-memory Shadow Stack, `sret` ABI, and inline composite layout changes are safest on a clean, serial checkout ("dealing with metal"): `Plan 11 D5/D6` has already modularized `emit-wasm*.lt`, `Plan 14` has already landed `lint.lt` and `Q6` formatting, `TargetConfig.wasmStackSize` lands in `manifest.lt` cleanly before `Plan 13 K0`, and `Plan 13`/`Plan 12` avoid hovering near Wasm32's 4 GB heap cliff. |
+| **`Plan 13` (`K0–K7`)** | **KEEP SERIAL in Wave 4** *(with logical checkpoint `13A` / `13B`, and optional `K3 ∥ K4` fork)* | `K0 → K1 → K2` is a hard linear cascade (manifest grants → delete `lib/internal/` & introduce `IntrinsicId` → retire `#protected` & rewrite ~172 interface checks). Likewise `K5 → K6 → K7` is a hard linear cascade (`From*Literal` → `$preload` `default` → audits & seed). Only `K3` (`meta.lt`) and `K4` (`fn(comptime ...)`) are independent siblings; parallelizing them is optional because both edit `check*.lt`/`lower*.lt` and only save ~1 stage of wall time. |
+| **`Plan 12` (`S0–S5`)** | **DO NOT SPLIT `S1–S3`; run AFTER `Plan 13` (Wave 5); trim `S4.4` overlap** *(optional `S4.1–S4.3` parallel fork)* | Running `Plan 12` **after `Plan 13`** eliminates two major rework traps: (1) `S4.4` otherwise builds `Record`/`Tuple`/`Union`/`Interface` in `lib/internal/meta.lt` right before `Plan 13 K1+K3` deletes `lib/internal/` and builds them in `lib/lite/intrinsic/meta.lt`; (2) `S2–S3` (`interface` spreads + `impl ... via`) land cleanly on `K2`'s `IntrinsicId` interface engine instead of legacy bare-name checks. Inside `Plan 12`, `S1 → S2 → S3` share the same spread expansion engine so they belong together; only `S4.1–S4.3` (`defer`/`do`/`captures`/`try`) is loosely coupled enough to fork optionally if desired. |
 | **`Plan 10` (`O8`)** | **DO NOT run as a standalone wave — fold into Wave 0** | `O0–O7` are already shipped (`bd4a22bf`), and its remaining `O5`/`O3.5` items are already executing in `Plan 11 D4`. `O8` is purely 2 owner policy decisions + 1 doc commit. |
 
 ---
@@ -185,4 +209,5 @@ Confirm these before triggering the corresponding wave (nothing executes until y
 | 3 | **Wave 0 (`Plan 10 O8`)** | `O8.1` (`#comptime` shorthand) & `O8.2` (`wasm64`/`.ll`/`.ssa`/`.clif` backends). | **Closed (2026-12-05):** `#comptime` deferred (keep `comptime { ... }` + `fn(comptime x: T)`); `wasm64`/IR backends recorded in [Implementation status](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83). |
 | 4 | **Wave 3 (`Plan 13 K2.3`)** | Canonical `Ordering`/`Option`/`Result`/`Step` protocol handling & universal `IntrinsicId` rule. | **Locked (Approach B + Universal `IntrinsicId`):** Any declaration kind (enum, value, record, tuple, array, fn, op, interface, `impl`, syntax-sugar) may carry `#intrinsic(IntrinsicId.X)` with explicit mapping/referencing; `Ordering`/`Option`/`Result`/`Step` stay pure-Lite enums in `lib/type/` bridged via double-staged `RawComparable`/`RawIterator`/`RawResumable` hooks so custom `no_std` can define & bridge its own. |
 | 5 | **Wave 3 (`Plan 13 K6`)** | `$preload.lt` `[T]` default (`Slice<T>` vs `List<T>`) & `default` scope. | **Locked (`SliceSugar<T>`):** Both `Slice<T>` and `List<T>` implement `SliceSugar<T>`; standard `$preload.lt` binds `pub default Slice<T> as SliceSugar<T>;` (overridable to `List<T>` or custom slice-like types); `$preload.lt` + module top-level scope. |
-| 6 | **Wave 3 & 4 Syntax Consent** | Explicit owner consent for parser syntax additions in `Plan 13` and `Plan 12`. | **`Plan 13` Approved** (`#sealed`, non-`pub` interface members, `fn(comptime x: T)`, `pub default ... as ...`). **`Plan 12` (`...`, `via`, `try { ... }`, `do`, `Module<Contract>`)** still confirmed before Wave 4. |
+| 6 | **Wave 4 & 5 Syntax Consent** | Explicit owner consent for parser syntax additions in `Plan 13` and `Plan 12`. | **`Plan 13` Approved** (`#sealed`, non-`pub` interface members, `fn(comptime x: T)`, `pub default ... as ...`). **`Plan 12` (`...`, `via`, `try { ... }`, `do`, `Module<Contract>`)** still confirmed before Wave 5. |
+| 7 | **Wave 3 (`Plan 15` Shadow Stack)** | Default Wasm32 Shadow Stack size, configurability, and serial placement. | **Locked (2026-12-06):** **`1 MiB`** default (16 pages, matching Rust & Zig), 3-layer configurable (`WasmEmitOptions.stackSizeBytes`, `TargetConfig.wasmStackSize`, `--wasm-stack-size=<bytes|K|M>`), scheduled as **Serial `Wave 3`** after Wave 2 (`Plan 14 Q-B/Q6`) and before Wave 4 (`Plan 13`) / Wave 5 (`Plan 12`). |
