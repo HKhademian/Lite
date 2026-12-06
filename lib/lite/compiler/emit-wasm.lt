@@ -24,14 +24,14 @@ WasmMiscOp := alias wasmRt.WasmMiscOp;
 pub WasmTypeReprKind := alias wasmTypes.WasmTypeReprKind;
 pub WasmTypeRepr := alias wasmTypes.WasmTypeRepr;
 pub WasmEmitOptions := alias wasmTypes.WasmEmitOptions;
-pub DEFAULT_WASM_STACK_SIZE := wasmTypes.DEFAULT_WASM_STACK_SIZE;
-pub defaultWasmEmitOptions := wasmTypes.defaultWasmEmitOptions;
-pub parseWasmStackSize := wasmTypes.parseWasmStackSize;
-pub classifyLmirType := wasmTypes.classifyLmirType;
-pub isValueMemType := wasmTypes.isValueMemType;
-pub isHeapEnvType := wasmTypes.isHeapEnvType;
-pub isZeroSizedType := wasmTypes.isZeroSizedType;
-pub fnHasSret := wasmTypes.fnHasSret;
+pub DEFAULT_WASM_STACK_SIZE := 1048576;
+pub defaultWasmEmitOptions := fn(): WasmEmitOptions { wasmTypes.defaultWasmEmitOptions() };
+pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String) { wasmTypes.parseWasmStackSize(raw) };
+pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTypeRepr { wasmTypes.classifyLmirType(m, typeId) };
+pub isValueMemType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isValueMemType(m, typeId) };
+pub isHeapEnvType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isHeapEnvType(m, typeId) };
+pub isZeroSizedType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isZeroSizedType(m, typeId) };
+pub fnHasSret := fn(m: lmir.LmirModule, f: lmir.LmirFn): Bool { wasmTypes.fnHasSret(m, f) };
 
 emitOp := fn(out: mut List<Int>, op: WasmOpcode): Unit {
     mut out.pushBack(op.byte());
@@ -315,7 +315,14 @@ pub WasmEmitter := record {
     pub dataIdxByStr: Map<String, Int>;
     pub dataBytes: List<Int>;
     pub staticBase: Int;
+    pub stackSizeBytes: Int = 1048576;
+    pub staticGlobalsBase: Int = 0;
+    pub staticGlobalsSize: Int = 0;
+    pub globalMemAddrByName: Map<String, Int> = [];
+    pub staticFnCellByWasmId: Map<Int, Int> = [];
+    pub stackBottom: Int = 0;
     pub stackTop: Int;
+    pub heapBase: Int = 0;
     pub rtIds: wasmRt.WasmRtIds;
     pub inlineBytesTypes: List<Bool> = [];
     pub fnReturnsFreshPtr: Map<String, Bool> = [];
@@ -328,8 +335,8 @@ pub WasmEmitter := record {
     pub wasiArgsGetFn: WasmFnId = -1;
 };
 
-/** Creates a clean `WasmEmitter` instance with initialized section/data arenas. */
-pub newWasmEmitter := fn(): WasmEmitter {
+/** Creates a clean `WasmEmitter` instance with configurable options (`stackSizeBytes` defaults to 1 MiB). */
+pub newWasmEmitterWithOptions := fn(opts: WasmEmitOptions): WasmEmitter {
     emptySigs: List<WasmFuncSig> = [];
     emptySigMap: Map<String, WasmTypeId> = [];
     emptyImports: List<WasmImportEntry> = [];
@@ -358,7 +365,9 @@ pub newWasmEmitter := fn(): WasmEmitter {
         dataIdxByStr = emptyDataMap,
         dataBytes = emptyDataBytes,
         staticBase = wasmRt.RT_STATIC_BASE,
+        stackSizeBytes = wasmTypes.normalizeWasmStackSize(opts.stackSizeBytes),
         stackTop = 65536,
+        heapBase = 65536,
         rtIds = wasmRt.WasmRtIds {
             allocFn = -1, freeFn = -1, strToSliceFn = -1, strToSlotFn = -1,
             strFromSliceFn = -1, cpToByteFn = -1, byteToCpFn = -1,
@@ -371,6 +380,11 @@ pub newWasmEmitter := fn(): WasmEmitter {
             mapIsRehashFn = -1, mapIsFindFn = -1
         }
     }
+};
+
+/** Creates a clean `WasmEmitter` instance with default `WasmEmitOptions` (`1 MiB` Shadow Stack). */
+pub newWasmEmitter := fn(): WasmEmitter {
+    newWasmEmitterWithOptions(wasmTypes.defaultWasmEmitOptions())
 };
 
 WasmEmitFnState := record {
@@ -1073,6 +1087,70 @@ WasmEmitter.analyzeFreshPtrAndNoEscape := fn(ctx: mut Self, m: lmir.LmirModule):
     }
 };
 
+/** Interns a static 8-byte `(fnWasmIdx: i32, envPtr: 0)` closure cell in read-only data (0 heap allocations). */
+WasmEmitter.internStaticFnCell := fn(ctx: mut Self, fnWasmIdx: Int): Int {
+    if ctx.staticFnCellByWasmId.has(fnWasmIdx) {
+        return ctx.staticFnCellByWasmId[fnWasmIdx];
+    }
+    curLen := ctx.dataBytes.length;
+    rem := curLen % 8;
+    if rem =!= 0 {
+        var p := 8 - rem;
+        loop p > 0 { mut ctx.dataBytes.pushBack(0); p -= 1; }
+    }
+    ptr := ctx.staticBase + ctx.dataBytes.length;
+    mut ctx.dataBytes.pushBack(fnWasmIdx % 256);
+    mut ctx.dataBytes.pushBack((fnWasmIdx / 256) % 256);
+    mut ctx.dataBytes.pushBack((fnWasmIdx / 65536) % 256);
+    mut ctx.dataBytes.pushBack((fnWasmIdx / 16777216) % 256);
+    mut ctx.dataBytes.pushBack(0);
+    mut ctx.dataBytes.pushBack(0);
+    mut ctx.dataBytes.pushBack(0);
+    mut ctx.dataBytes.pushBack(0);
+    mut ctx.staticFnCellByWasmId.set(fnWasmIdx, ptr);
+    ptr
+};
+
+/** Finalizes Layout A linear memory regions: static data (incl. non-capturing Fn cells) -> `.bss` globals -> guarded Shadow Stack -> Heap. */
+WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
+    /* 1. Intern static 8-byte cells for all non-capturing `.AddrOf` function values (`e.lhsId < 0`) */
+    var ei := 0;
+    loop ei < m.exprs.length {
+        e := m.exprs[ei];
+        if e.kind == .AddrOf and e.lhsId < 0 {
+            fnIdx := if ctx.fnWasmIdByName.has(e.strVal) { ctx.fnWasmIdByName[e.strVal] } else { 0 };
+            _cellPtr := mut ctx.internStaticFnCell(fnIdx);
+        }
+        ei += 1;
+    }
+
+    /* 2. Reserve static `.bss` region for `.ValueMem` globals (and `addrTaken` scalar globals) */
+    dataEnd := ctx.staticBase + ctx.dataBytes.length;
+    ctx.staticGlobalsBase = wasmTypes.alignUp(dataEnd, 16);
+    var curGlb := ctx.staticGlobalsBase;
+    var gi := 0;
+    loop gi < m.globals.length {
+        g := m.globals[gi];
+        if not g.isIntrinsic {
+            repr := wasmTypes.classifyLmirType(m, g.typeId);
+            if repr.kind == .ValueMem and repr.byteSize > 0 {
+                aln := if repr.byteAlign > 0 { repr.byteAlign } else { 8 };
+                curGlb = wasmTypes.alignUp(curGlb, aln);
+                mut ctx.globalMemAddrByName.set(g.name, curGlb);
+                curGlb += repr.byteSize;
+            }
+        }
+        gi += 1;
+    }
+    ctx.staticGlobalsSize = curGlb - ctx.staticGlobalsBase;
+
+    /* 3. Place dedicated 16-byte-aligned Shadow Stack above `.bss` globals; page-align `stackTop == heapBase` */
+    ctx.stackBottom = wasmTypes.alignUp(curGlb, 16);
+    effStack := wasmTypes.normalizeWasmStackSize(ctx.stackSizeBytes);
+    ctx.stackTop = wasmTypes.alignUp(ctx.stackBottom + effStack, wasmTypes.WASM_PAGE_BYTES);
+    ctx.heapBase = ctx.stackTop;
+};
+
 WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     mut ctx.prepareInlineBytesAndGlobals(m);
     imp := mut ctx.registerWasmImports(m);
@@ -1122,6 +1200,7 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         fi += 1;
     }
 
+    mut ctx.finalizeLinearMemoryLayout(m);
     mut ctx.analyzeFreshPtrAndNoEscape(m);
 };
 
@@ -3779,6 +3858,11 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             return;
         }
         .AddrOf {
+            fnIdx := if ctx.fnWasmIdByName.has(e.strVal) { ctx.fnWasmIdByName[e.strVal] } else { 0 };
+            if e.lhsId < 0 and ctx.staticFnCellByWasmId.has(fnIdx) {
+                emitI32Const(mut code, ctx.staticFnCellByWasmId[fnIdx]);
+                return;
+            }
             if e.lhsId >= 0 {
                 emitExpr(ctx, m, mut st, mut code, e.lhsId);
             } else {
@@ -3791,7 +3875,6 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             envSlot := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, clsSlot.baseLocalId);
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, envSlot.baseLocalId);
-            fnIdx := if ctx.fnWasmIdByName.has(e.strVal) { ctx.fnWasmIdByName[e.strVal] } else { 0 };
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, clsSlot.baseLocalId);
             emitI32Const(mut code, fnIdx);
             emitOp(mut code, .I32Store); mut code.pushBack(2); pushU32Leb(mut code, 0);
@@ -4554,8 +4637,23 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
     mut b.append("  (table ");
     mut b.append(ctx.defs.length.toText());
     mut b.append(" funcref)\n");
-    minPages := ctx.stackTop / 65536;
-    initPages := if minPages < 2 { 2 } else { minPages + 1 };
+    heapBase := if ctx.heapBase > 0 { ctx.heapBase } else { ctx.stackTop };
+    initPages := (heapBase / 65536) + 1;
+    mut b.append("  ;; linear memory: static=[");
+    mut b.append(ctx.staticBase.toText());
+    mut b.append("..");
+    mut b.append((ctx.staticBase + ctx.dataBytes.length).toText());
+    mut b.append(") bss=[");
+    mut b.append(ctx.staticGlobalsBase.toText());
+    mut b.append("..");
+    mut b.append((ctx.staticGlobalsBase + ctx.staticGlobalsSize).toText());
+    mut b.append(") stack=[");
+    mut b.append(ctx.stackBottom.toText());
+    mut b.append("..");
+    mut b.append(ctx.stackTop.toText());
+    mut b.append(") heap=[");
+    mut b.append(heapBase.toText());
+    mut b.append("..)\n");
     mut b.append("  (memory (export \"memory\") ");
     mut b.append(initPages.toText());
     mut b.append(")\n");
@@ -4563,7 +4661,7 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
     mut b.append(ctx.stackTop.toText());
     mut b.append("))\n");
     mut b.append("  (global $__heap_ptr (mut i32) (i32.const ");
-    mut b.append(ctx.stackTop.toText());
+    mut b.append(heapBase.toText());
     mut b.append("))\n");
     mut b.append("  (global $lt_panicking (mut i32) (i32.const 0))\n");
     loop ctx.defs as def {
@@ -4667,9 +4765,9 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     pushU32Leb(mut secTbl, ctx.imports.length + ctx.defs.length);
     pushSection(mut out, 4, secTbl);
 
-    /* Section 5: Memory (at least 2 pages = 128 KB, strictly above static data + heapBase) */
-    minPages := ctx.stackTop / 65536;
-    initPages := if minPages < 2 { 2 } else { minPages + 1 };
+    /* Section 5: Memory (Layout A: static + .bss + guarded shadow stack + >= 1 heap page) */
+    effHeapBase := if ctx.heapBase > 0 { ctx.heapBase } else { ctx.stackTop };
+    initPages := (effHeapBase / 65536) + 1;
     mut secMem: List<Int> = [];
     pushU32Leb(mut secMem, 1);
     mut secMem.pushBack(0);
@@ -4682,7 +4780,9 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     var gi := 0;
     loop gi < ctx.globalTypes.length {
         wt := ctx.globalTypes[gi];
-        initV := if gi == WasmGlobalId.StackPtr.index() or gi == WasmGlobalId.HeapPtr.index() { ctx.stackTop } else { ctx.globalInitConsts[gi] };
+        initV := if gi == WasmGlobalId.StackPtr.index() { ctx.stackTop }
+        else if gi == WasmGlobalId.HeapPtr.index() { effHeapBase }
+        else { ctx.globalInitConsts[gi] };
         mut secGlb.pushBack(wt.byte());
         mut secGlb.pushBack(1); /* mutable */
         if wt == .I64 {
@@ -4759,15 +4859,15 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
         mut secData: List<Int> = [];
         segCount := if ctx.dataBytes.length > 0 { 2 } else { 1 };
         pushU32Leb(mut secData, segCount);
-        /* Segment 0: 4-byte little-endian initial HeapPtr at RT_HEAP_BASE for rt_arena_reset/used */
+        /* Segment 0: 4-byte little-endian initial HeapPtr at RT_HEAP_BASE for rt_arena_reset/used & __lite_free guard */
         mut secData.pushBack(0);
         emitI32Const(mut secData, wasmRt.RT_HEAP_BASE);
         emitOp(mut secData, .End);
         pushU32Leb(mut secData, 4);
-        mut secData.pushBack(ctx.stackTop % 256);
-        mut secData.pushBack((ctx.stackTop / 256) % 256);
-        mut secData.pushBack((ctx.stackTop / 65536) % 256);
-        mut secData.pushBack((ctx.stackTop / 16777216) % 256);
+        mut secData.pushBack(effHeapBase % 256);
+        mut secData.pushBack((effHeapBase / 256) % 256);
+        mut secData.pushBack((effHeapBase / 65536) % 256);
+        mut secData.pushBack((effHeapBase / 16777216) % 256);
         if ctx.dataBytes.length > 0 {
             mut secData.pushBack(0); /* active mem 0 */
             emitI32Const(mut secData, ctx.staticBase);
@@ -4782,18 +4882,28 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     WasmEmitResult { ok = true, error = "", bytes = out, wat = watText, exportNames = expNames }
 };
 
+/** Emits a complete, valid WebAssembly `.wasm` binary (and matching `.wat` text) with explicit `WasmEmitOptions`. */
+pub emitWasmWithOptions := fn(m: lmir.LmirModule, opts: WasmEmitOptions): WasmEmitResult {
+    var mut em := newWasmEmitterWithOptions(opts);
+    mut em.emit(m)
+};
+
 /** Emits a complete, valid WebAssembly `.wasm` binary (and matching `.wat` text) directly from `m`. */
 pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
-    var mut em := newWasmEmitter();
-    mut em.emit(m)
+    emitWasmWithOptions(m, wasmTypes.defaultWasmEmitOptions())
+};
+
+/** Emits human-readable WebAssembly Text (`.wat`) from `m` with explicit `WasmEmitOptions`. */
+pub emitWatWithOptions := fn(m: lmir.LmirModule, opts: WasmEmitOptions): String {
+    if not m.ok { return ";; ERROR: " + m.error + "\n"; }
+    var mut em := newWasmEmitterWithOptions(opts);
+    mut em.prepare(m);
+    em.formatWat(m)
 };
 
 /** Emits human-readable WebAssembly Text (`.wat`) from `m` (`--emit wat`). */
 pub emitWat := fn(m: lmir.LmirModule): String {
-    if not m.ok { return ";; ERROR: " + m.error + "\n"; }
-    var mut em := newWasmEmitter();
-    mut em.prepare(m);
-    em.formatWat(m)
+    emitWatWithOptions(m, wasmTypes.defaultWasmEmitOptions())
 };
 
 tb := import "core/text-builder";

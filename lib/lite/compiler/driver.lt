@@ -141,6 +141,7 @@ DriverConfig := record {
     debugLvmFlag: Bool;
     debugSteps: Int;
     debugBreakpointsCsv: String;
+    wasmStackSize: Int;
 };
 
 /** Parses CLI flags into a `DriverConfig` record. */
@@ -180,6 +181,7 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
     var debugLvmFlag := false;
     var debugSteps := 0;
     var debugBreakpointsCsv := "";
+    var wasmStackSize := emitWasm.DEFAULT_WASM_STACK_SIZE;
 
     loop args.length > 0 {
         arg := mut args.popFront();
@@ -305,6 +307,15 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
             targetProfile = mut args.popFront();
         } else if arg.startsWith("--target=") {
             targetProfile = arg.slice(9, arg.length);
+        } else if arg == "--wasm-stack-size" {
+            if args.length == 0 { io.errorLine("lite: missing size after --wasm-stack-size"); io.exit(2); }
+            pSz := emitWasm.parseWasmStackSize(mut args.popFront());
+            if not pSz.ok { io.errorLine("lite: " + pSz.error); io.exit(2); }
+            wasmStackSize = pSz.bytes;
+        } else if arg.startsWith("--wasm-stack-size=") {
+            pSz := emitWasm.parseWasmStackSize(arg.slice(18, arg.length));
+            if not pSz.ok { io.errorLine("lite: " + pSz.error); io.exit(2); }
+            wasmStackSize = pSz.bytes;
         } else if arg.startsWith("-") {
             _ignored := arg;
         } else if entryArg == "" {
@@ -325,7 +336,8 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
         dumpTokensFlag = dumpTokensFlag, dumpAstFlag = dumpAstFlag,
         formatFlag = formatFlag, timingsOnlyFlag = timingsOnlyFlag,
         debugLvmFlag = debugLvmFlag, debugSteps = debugSteps,
-        debugBreakpointsCsv = debugBreakpointsCsv
+        debugBreakpointsCsv = debugBreakpointsCsv,
+        wasmStackSize = wasmStackSize
     }
 };
 
@@ -371,12 +383,17 @@ runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
         return;
     }
     if cfg.targetProfile == "wasm" {
-        wRes := emitWasm.emitWasm(lmLoaded);
+        wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = cfg.wasmStackSize };
+        wRes := emitWasm.emitWasmWithOptions(lmLoaded, wOpts);
         if not wRes.ok { io.errorLine(wRes.error); io.exit(2); }
         writeBytesOutput(cfg.outFile, wRes.bytes, "--run-lmir --target wasm");
         return;
     }
-    if cfg.targetProfile == "wat" { writeTextOutput(cfg.outFile, emitWasm.emitWat(lmLoaded)); return; }
+    if cfg.targetProfile == "wat" {
+        wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = cfg.wasmStackSize };
+        writeTextOutput(cfg.outFile, emitWasm.emitWatWithOptions(lmLoaded, wOpts));
+        return;
+    }
     prog := litevm.compileLmirToLvm(lmLoaded);
     if cfg.dumpLvmFlag {
         if not prog.ok { io.errorLine(prog.error); io.exit(2); }
@@ -441,14 +458,15 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
 };
 
 /** Dispatches final artifact emission for a lowered `LmirModule`. */
-emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String): Unit {
+emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String, wasmStackSize: Int): Unit {
+    wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize };
     match emitFmt {
         .Wasm {
-            wRes := emitWasm.emitWasm(lm);
+            wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
             if not wRes.ok { io.errorLine(wRes.error); io.exit(2); }
             writeBytesOutput(outFile, wRes.bytes, "--emit=wasm");
         }
-        .Wat { writeTextOutput(outFile, emitWasm.emitWat(lm)); }
+        .Wat { writeTextOutput(outFile, emitWasm.emitWatWithOptions(lm, wOpts)); }
         .C {
             cRes := emitC.emitC(lm, libraryFlag);
             if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
@@ -611,7 +629,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         runLvmProgramAndPrint(litevm.compileLmirToLvm(lm), cfg.lvmFn, cfg.lvmGas);
         return;
     }
-    emitCompiledModule(lm, emitFmt, emitMode, cfg.libraryFlag, target, cfg.outFile);
+    emitCompiledModule(lm, emitFmt, emitMode, cfg.libraryFlag, target, cfg.outFile, cfg.wasmStackSize);
 };
 
 fs := import "core/file";

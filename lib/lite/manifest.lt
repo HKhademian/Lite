@@ -36,6 +36,7 @@ pub TargetConfig := record {
     pub optLevel: String;
     pub outDir: String;
     pub runtime: String = "hosted";
+    pub wasmStackSize: Int = 0;
 };
 
 /** Named build profile (e.g. `debug`, `release`, `size`). */
@@ -159,7 +160,7 @@ pub stdlibDefault := fn(): StdlibConfig { StdlibConfig { mode = .Default, path =
 pub stdlibPath := fn(p: String): StdlibConfig { StdlibConfig { mode = .Path, path = p } };
 
 pub defaultTargetConfig := fn(): TargetConfig {
-    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist", runtime = "hosted" }
+    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist", runtime = "hosted", wasmStackSize = 0 }
 };
 
 pub defaultTestConfig := fn(): TestConfig {
@@ -357,11 +358,12 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks.pushBack("stdlib");
     mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
 
-    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir", "runtime"], [
+    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir", "runtime", "wasmStackSize"], [
         ser.docPushString(mut doc, cfg.target.platform),
         ser.docPushString(mut doc, cfg.target.optLevel),
         ser.docPushString(mut doc, cfg.target.outDir),
-        ser.docPushString(mut doc, if cfg.target.runtime =!= "" { cfg.target.runtime } else { "hosted" })
+        ser.docPushString(mut doc, if cfg.target.runtime =!= "" { cfg.target.runtime } else { "hosted" }),
+        ser.docPushInt(mut doc, cfg.target.wasmStackSize)
     ]);
     mut ks.pushBack("target");
     mut vs.pushBack(tObj);
@@ -475,7 +477,7 @@ encodeFormatToEncoder := fn<E: Type<Encoder>>(out: mut E, f: FormatConfig): Unit
     mut out.endObject();
 };
 
-decodeFormatJsonAt := fn(source: String, objPos: Int): FormatConfig {
+pub FormatConfig.decodeJsonAt := fn(source: String, objPos: Int): FormatConfig {
     var mut f := defaultFormatConfig();
     iwR := json.readFieldInt(source, objPos, "indentWidth");
     if iwR.found and iwR.ok { f.indentWidth = iwR.value; }
@@ -484,9 +486,15 @@ decodeFormatJsonAt := fn(source: String, objPos: Int): FormatConfig {
     siR := json.readFieldBool(source, objPos, "sortImports");
     if siR.found and siR.ok { f.sortImports = siR.value; }
     imR := json.readFieldString(source, objPos, "imports");
-    if imR.found and imR.ok { f.imports = parseImportPlacementVal(imR.value); }
+    if imR.found and imR.ok {
+        imLow := imR.value.trim().toLowerAscii();
+        f.imports = if imLow == "top" { .Top } else if imLow == "bottom" { .Bottom } else { .Preserve };
+    }
     fdR := json.readFieldString(source, objPos, "fileDoc");
-    if fdR.found and fdR.ok { f.fileDoc = parseFileDocPlacementVal(fdR.value); }
+    if fdR.found and fdR.ok {
+        fdLow := fdR.value.trim().toLowerAscii();
+        f.fileDoc = if fdLow == "header" { .Header } else if fdLow == "footer" { .Footer } else { .Preserve };
+    }
     exF := json.findField(source, objPos, "exclude");
     if exF.found {
         mut exs: List<String> = [];
@@ -529,7 +537,7 @@ encodeLintToEncoder := fn<E: Type<Encoder>>(out: mut E, l: LintConfig): Unit {
     mut out.endObject();
 };
 
-decodeLintJsonAt := fn(source: String, objPos: Int): LintConfig {
+pub LintConfig.decodeJsonAt := fn(source: String, objPos: Int): LintConfig {
     var mut l := defaultLintConfig();
     enR := json.readFieldBool(source, objPos, "enabled"); if enR.found and enR.ok { l.enabled = enR.value; }
     dwR := json.readFieldBool(source, objPos, "denyWarnings"); if dwR.found and dwR.ok { l.denyWarnings = dwR.value; }
@@ -583,6 +591,7 @@ pub ProjectConfig.encodeJson := fn(self: Self): String {
     mut out.writeFieldName("optLevel"); mut out.writeString(self.target.optLevel);
     mut out.writeFieldName("outDir"); mut out.writeString(self.target.outDir);
     mut out.writeFieldName("runtime"); mut out.writeString(if self.target.runtime =!= "" { self.target.runtime } else { "hosted" });
+    mut out.writeFieldName("wasmStackSize"); mut out.writeInt(self.target.wasmStackSize);
     mut out.endObject();
     mut out.writeFieldName("format");
     encodeFormatToEncoder(mut out, self.format);
@@ -626,15 +635,17 @@ pub ProjectConfig.decodeJson := fn(source: String): Self ! Error {
         if odR.found and odR.ok { t.outDir = odR.value; }
         rtR := json.readFieldString(source, tF.valuePos, "runtime");
         if rtR.found and rtR.ok { t.runtime = rtR.value; }
+        wsR := json.readFieldInt(source, tF.valuePos, "wasmStackSize");
+        if wsR.found and wsR.ok { t.wasmStackSize = wsR.value; }
         cfg.target = t;
     }
     fF := json.findField(source, 0, "format");
     if fF.found {
-        cfg.format = decodeFormatJsonAt(source, fF.valuePos);
+        cfg.format = FormatConfig.decodeJsonAt(source, fF.valuePos);
     }
     lF := json.findField(source, 0, "lint");
     if lF.found {
-        cfg.lint = decodeLintJsonAt(source, lF.valuePos);
+        cfg.lint = LintConfig.decodeJsonAt(source, lF.valuePos);
     }
     cfg
 };
@@ -678,11 +689,11 @@ pub WorkspaceConfig.decodeJson := fn(source: String): Self ! Error {
     }
     fF := json.findField(source, 0, "format");
     if fF.found {
-        cfg.format = decodeFormatJsonAt(source, fF.valuePos);
+        cfg.format = FormatConfig.decodeJsonAt(source, fF.valuePos);
     }
     lF := json.findField(source, 0, "lint");
     if lF.found {
-        cfg.lint = decodeLintJsonAt(source, lF.valuePos);
+        cfg.lint = LintConfig.decodeJsonAt(source, lF.valuePos);
     }
     cfg
 };
@@ -702,6 +713,7 @@ pub impl ProjectConfig as Serializable {
         mut out.writeFieldName("optLevel"); mut out.writeString(self.target.optLevel);
         mut out.writeFieldName("outDir"); mut out.writeString(self.target.outDir);
         mut out.writeFieldName("runtime"); mut out.writeString(if self.target.runtime =!= "" { self.target.runtime } else { "hosted" });
+        mut out.writeFieldName("wasmStackSize"); mut out.writeInt(self.target.wasmStackSize);
         mut out.endObject();
         mut out.writeFieldName("format");
         encodeFormatToEncoder(mut out, self.format);
@@ -734,6 +746,7 @@ pub impl ProjectConfig as Deserializable {
                 if inp.hasField("optLevel") { t.optLevel = mut inp.readFieldString("optLevel")!; }
                 if inp.hasField("outDir") { t.outDir = mut inp.readFieldString("outDir")!; }
                 if inp.hasField("runtime") { t.runtime = mut inp.readFieldString("runtime")!; }
+                if inp.hasField("wasmStackSize") { t.wasmStackSize = mut inp.readFieldInt("wasmStackSize")!; }
                 cfg.target = t;
                 mut inp.leaveScope();
             }

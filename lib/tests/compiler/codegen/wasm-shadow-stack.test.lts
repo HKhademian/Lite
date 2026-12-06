@@ -161,7 +161,7 @@ test.check("reject malformed stack size", not wasmTypes.parseWasmStackSize("abc"
 test.check("reject >256M stack size", not wasmTypes.parseWasmStackSize("512M").ok);
 
 /* =========================================================================
-   3. Stage W0.3: Baseline Direct .wasm execution harness check
+   3. Stage W1: Layout A memory map, stack-size config, static Fn cells & __lite_free guard
    ========================================================================= */
 
 tmpRes := fs.makeTempDir("lite-wasm-ss-");
@@ -171,7 +171,13 @@ appPath := path.join(wsDir, "ss_base.lts");
 appSrc := [
     "{ Int } := import \"type/int\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
+    "gPair := Pair { a = 3, b = 4 };",
+    "addOne := fn(v: Int): Int { v + 1 };",
     "makePair := fn(x: Int): Pair { Pair { a = x, b = x + 1 } };",
+    "pub callFnPtr := fn(x: Int): Int #export(\"callFnPtr\") {",
+    "    f: fn(Int): Int = addOne;",
+    "    f(x) + gPair.a + gPair.b",
+    "};",
     "pub sumLoop := fn(n: Int): Int #export(\"sumLoop\") {",
     "    var acc := 0;",
     "    var i := 0;",
@@ -188,8 +194,34 @@ test.check("write ss_base.lts", fs.writeText(appPath, appSrc).ok);
 var mut sess := check.newCheckSession(root);
 lm := lower.lowerProject(mut sess, appPath, lower.wasm32Profile(), true);
 test.check("lower ss_base ok: " + lm.error, lm.ok);
-wRes := emitWasm.emitWasm(lm);
+
+/* Verify Layout A invariants with default 1 MiB stack and custom 64 KiB stack */
+var mut emDef := emitWasm.newWasmEmitter();
+wRes := mut emDef.emit(lm);
 test.check("emitWasm ss_base ok: " + wRes.error, wRes.ok);
+test.check("Layout A: stackBottom >= staticGlobalsBase + staticGlobalsSize", emDef.stackBottom >= emDef.staticGlobalsBase + emDef.staticGlobalsSize);
+test.check("Layout A: stackTop - stackBottom >= 1 MiB", emDef.stackTop - emDef.stackBottom >= 1048576);
+test.check("Layout A: heapBase == stackTop", emDef.heapBase == emDef.stackTop);
+test.check("Layout A: heapBase is 64 KiB aligned", emDef.heapBase % 65536 == 0);
+test.check("Layout A: .bss composite global reserved", emDef.globalMemAddrByName.has("gPair") and emDef.globalMemAddrByName["gPair"] >= emDef.staticGlobalsBase);
+test.check("Layout A: non-capturing Fn cell interned statically", emDef.staticFnCellByWasmId.size >= 1);
+
+var mut emSmall := emitWasm.newWasmEmitterWithOptions(emitWasm.WasmEmitOptions { stackSizeBytes = 65536 });
+wResSmall := mut emSmall.emit(lm);
+test.check("emitWasm 64K stack ok: " + wResSmall.error, wResSmall.ok);
+test.check("64K stackTop < 1M stackTop", emSmall.stackTop < emDef.stackTop);
+test.check("64K stackTop - stackBottom >= 65536", emSmall.stackTop - emSmall.stackBottom >= 65536);
+
+/* Verify manifest TargetConfig.wasmStackSize JSON & Serializable round-trip */
+var mut mCfg := manifest.defaultProjectConfig();
+mCfg.name = "wasm-stack-demo";
+mCfg.target.platform = "wasm";
+mCfg.target.wasmStackSize = 2097152;
+mJson := mCfg.encodeJson();
+test.check("manifest JSON includes wasmStackSize", mJson.contains("\"wasmStackSize\":2097152"));
+mDec := manifest.ProjectConfig.decodeJson(mJson) else(_e) { manifest.defaultProjectConfig() };
+test.checkInt("manifest wasmStackSize round-trip", 2097152, mDec.target.wasmStackSize);
+
 wasmOut := path.join(wsDir, "ss_base.wasm");
 test.check("write ss_base.wasm", fs.writeBytes(wasmOut, wRes.bytes).ok);
 nodeBin := project.nodeExecPath();
@@ -200,15 +232,29 @@ jsCode := [
     "const bytes = fs.readFileSync(process.argv[2]);",
     "assert.equal(WebAssembly.validate(bytes), true);",
     "const { instance } = await WebAssembly.instantiate(bytes, {});",
-    "assert.equal(instance.exports.sumLoop(100n), 10000n);",
-    "console.log('SS_W0_PASS');",
+    "const ex = instance.exports;",
+    "ex._start();",
+    "assert.equal(ex.sumLoop(100n), 10000n);",
+    "assert.equal(ex.callFnPtr(10n), 18n);",
+    "// Verify __lite_free safely ignores pointers below RT_HEAP_BASE (static, .bss, and shadow stack)",
+    "const heapBase = new DataView(ex.memory.buffer).getUint32(132, true);",
+    "assert.ok(heapBase >= 1048576, 'heapBase must be >= 1 MiB for default 1 MiB shadow stack');",
+    "ex.__lite_free(0);",
+    "ex.__lite_free(8192);",
+    "ex.__lite_free(heapBase - 64);",
+    "const p1 = ex.__lite_alloc(64);",
+    "assert.ok(p1 >= heapBase, 'first heap alloc must be >= heapBase');",
+    "ex.__lite_free(p1);",
+    "const p2 = ex.__lite_alloc(64);",
+    "assert.equal(p2, p1, 'free-list intact after ignoring stack/static frees');",
+    "console.log('SS_W1_PASS');",
     ""
 ].join("\n");
 test.check("write run.mjs", fs.writeText(jsPath, jsCode).ok);
 emptyEnv: List<String> = [];
 runR := proc.run(nodeBin, [jsPath, wasmOut], wsDir, emptyEnv, true, "");
 test.checkInt("node run exit: " + runR.stderr, 0, runR.status);
-test.check("node run pass", runR.stdout.contains("SS_W0_PASS"));
+test.check("node run pass", runR.stdout.contains("SS_W1_PASS"));
 _rm := fs.remove(wsDir);
 
 fs := import "core/file";
@@ -220,6 +266,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 wasmTypes := import "lite/compiler/emit-wasm-types";
 lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
+manifest := import "lite/manifest";
 project := import "lite/test-host";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

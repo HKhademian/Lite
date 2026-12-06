@@ -245,6 +245,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
         cfg.target.optLevel = ser.docFieldStringOr(doc, tId, "optLevel", cfg.target.optLevel);
         cfg.target.outDir = ser.docFieldStringOr(doc, tId, "outDir", cfg.target.outDir);
         cfg.target.runtime = ser.docFieldStringOr(doc, tId, "runtime", cfg.target.runtime);
+        cfg.target.wasmStackSize = ser.docFieldIntOr(doc, tId, "wasmStackSize", cfg.target.wasmStackSize);
     }
 
     pId := ser.docField(doc, objId, "profiles");
@@ -810,7 +811,8 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         if proj.toolchain =!= "" { mut b.append("    cfg.toolchain = " + json.quoteString(proj.toolchain) + ";\n"); }
         if proj.preload.mode =!= .Default { mut b.append("    cfg.preload = " + formatPreloadLt(proj.preload) + ";\n"); }
         if proj.stdlib.mode =!= .Default { mut b.append("    cfg.stdlib = " + formatStdlibLt(proj.stdlib) + ";\n"); }
-        mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + " };\n");
+        wasmStackPart := if proj.target.wasmStackSize > 0 { ", wasmStackSize = " + proj.target.wasmStackSize.toText() } else { "" };
+        mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + wasmStackPart + " };\n");
         mut b.append("    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " + json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n");
         mut b.append("    cfg.format = " + formatFormatLt(proj.format) + ";\n");
         if not isDefaultLintConfig(proj.lint) { mut b.append("    cfg.lint = " + formatLintLt(proj.lint) + ";\n"); }

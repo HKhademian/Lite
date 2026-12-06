@@ -218,6 +218,7 @@ run := fn(rawArgs: List<String>): Unit {
     pEmit := "--emit=";
     pOut := "--out=";
     pTargetProf := "--target-profile=";
+    pWasmStack := "--wasm-stack-size=";
     pFrontend := "--frontend=";
     pComplete := "--complete=";
     pHover := "--hover=";
@@ -228,6 +229,7 @@ run := fn(rawArgs: List<String>): Unit {
     var queryCol := 0;
     var renameNewName := "";
     var readStdin := false;
+    var wasmStackSize := 0;
     var lspMode := false;
     var frontendMode := "v2";
     var dumpTokens := false;
@@ -291,6 +293,18 @@ run := fn(rawArgs: List<String>): Unit {
             outFile = sliceAfterPrefix(arg, pOut);
         } else if arg.startsWith(pTargetProf) {
             targetProfile = sliceAfterPrefix(arg, pTargetProf);
+        } else if arg == "--wasm-stack-size" {
+            if args.length == 0 or args[0] == "--" {
+                io.errorLine("lite check: missing size after --wasm-stack-size");
+                io.exit(2);
+            }
+            pSz := emitWasm.parseWasmStackSize(mut args.popFront());
+            if not pSz.ok { io.errorLine("lite check: " + pSz.error); io.exit(2); }
+            wasmStackSize = pSz.bytes;
+        } else if arg.startsWith(pWasmStack) {
+            pSz := emitWasm.parseWasmStackSize(sliceAfterPrefix(arg, pWasmStack));
+            if not pSz.ok { io.errorLine("lite check: " + pSz.error); io.exit(2); }
+            wasmStackSize = pSz.bytes;
         } else if arg == "--frontend" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v1|v2] [--dump-tokens|--dump-ast] file.lts");
@@ -506,13 +520,20 @@ run := fn(rawArgs: List<String>): Unit {
             io.output(litemir.dumpLmir(lm));
             io.exit(0);
         }
+        effWasmStack := if wasmStackSize > 0 {
+            wasmStackSize
+        } else if targetCtx.ok and targetCtx.project.target.wasmStackSize > 0 {
+            targetCtx.project.target.wasmStackSize
+        } else {
+            emitWasm.DEFAULT_WASM_STACK_SIZE
+        };
         if emitMode == "wat" {
             lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            watText := emitWasm.emitWat(lm);
+            watText := emitWasm.emitWatWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack });
             if outFile =!= "" {
                 wr := fs.writeText(outFile, watText);
                 if not wr.ok {
@@ -530,7 +551,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            wRes := emitWasm.emitWasm(lm);
+            wRes := emitWasm.emitWasmWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack });
             if not wRes.ok {
                 io.errorLine(wRes.error);
                 io.exit(2);

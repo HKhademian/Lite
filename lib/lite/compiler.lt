@@ -28,7 +28,7 @@ pub defaultCompileOptions := fn(target: Target): CompileOptions {
     }
 };
 
-compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target, freestanding: Bool = false): CompileResult {
+compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target, freestanding: Bool = false, wasmStackSize: Int = 0): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     prof := match target {
@@ -54,11 +54,13 @@ compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, targe
             CompileResult { ok = cRes.ok, output = cRes.header, bytes = emptyBytes, error = cRes.error, modules = mods }
         }
         .Wasm {
-            wRes := emitWasm.emitWasm(lm);
+            wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE } };
+            wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
             CompileResult { ok = wRes.ok, output = "", bytes = wRes.bytes, error = wRes.error, modules = mods }
         }
         .Wat {
-            wat := emitWasm.emitWat(lm);
+            wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE } };
+            wat := emitWasm.emitWatWithOptions(lm, wOpts);
             CompileResult { ok = wat =!= "", output = wat, bytes = emptyBytes, error = "", modules = mods }
         }
         .Lvm {
@@ -97,7 +99,7 @@ pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: Stri
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     check.setVirtualFile(mut sess, targetPath, source);
-    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding")
+    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
 };
 
 /** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
@@ -119,7 +121,7 @@ pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, targ
         rawEntry
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
-    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding")
+    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
 };
 
 /** Programmatic dependency-graph query returning every module loaded from `entryPath` inside `ctx`. */

@@ -1,5 +1,5 @@
 usageText := fn(): String {
-    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
+    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--wasm-stack-size SIZE] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
 
 usageExit := fn(): Unit {
@@ -25,6 +25,7 @@ run := fn(rawArgs: List<String>): Unit {
     var platformRaw := "native";
     var platformSet := false;
     var freestanding := false;
+    var wasmStackSize := 0;
     var scriptPath := "";
 
     loop args.length > 0 {
@@ -69,6 +70,25 @@ run := fn(rawArgs: List<String>): Unit {
             mut compileOpts.pushBack(arg);
         } else if arg == "--freestanding" {
             freestanding = true;
+        } else if arg == "--wasm-stack-size" {
+            if args.length == 0 or args[0] == "--" { usageExit(); }
+            rawSz := mut args.popFront();
+            pSz := wasmTypes.parseWasmStackSize(rawSz);
+            if not pSz.ok {
+                io.errorLine("lite build: " + pSz.error);
+                io.exit(2);
+            }
+            wasmStackSize = pSz.bytes;
+            mut compileOpts.pushBack("--wasm-stack-size=" + pSz.bytes.toText());
+        } else if arg.startsWith("--wasm-stack-size=") {
+            rawSz := arg.slice("--wasm-stack-size=".length, arg.length);
+            pSz := wasmTypes.parseWasmStackSize(rawSz);
+            if not pSz.ok {
+                io.errorLine("lite build: " + pSz.error);
+                io.exit(2);
+            }
+            wasmStackSize = pSz.bytes;
+            mut compileOpts.pushBack("--wasm-stack-size=" + pSz.bytes.toText());
         } else if arg == "--keep-c" {
             keepC = true;
         } else if arg == "--keep-ts" {
@@ -123,10 +143,11 @@ run := fn(rawArgs: List<String>): Unit {
         if not ctx.ok or ctx.isEphemeral or ctx.project.entry == "" {
             usageExit();
         }
-        if platformSet {
+        if platformSet or wasmStackSize > 0 {
             var mut projCopy := ctx.project;
             var mut tgtCopy := projCopy.target;
-            tgtCopy.platform = platformRaw;
+            if platformSet { tgtCopy.platform = platformRaw; }
+            if wasmStackSize > 0 { tgtCopy.wasmStackSize = wasmStackSize; }
             projCopy.target = tgtCopy;
             ctx = liteProject.ResolvedContext {
                 ok = ctx.ok,
@@ -182,6 +203,7 @@ run(io.inputArgs());
 io := import "core/io";
 proc := import "core/process";
 builder := import "lite/builder";
+wasmTypes := import "lite/compiler/emit-wasm-types";
 liteProject := import "lite/project";
 toolchain := import "lite/toolchain";
 { Int } := import "type/int";
