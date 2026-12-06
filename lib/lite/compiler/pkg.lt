@@ -364,7 +364,8 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
         return "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
     if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {
-        return "{\"k\":\"result\",\"ok\":" + emitAbiJsonType(m, m.fields[td.fieldStart + 1].typeId, depth + 1)
+        rSz := emitWasm.classifyLmirType(m, typeId).byteSize;
+        return "{\"k\":\"result\",\"size\":" + rSz.toText() + ",\"ok\":" + emitAbiJsonType(m, m.fields[td.fieldStart + 1].typeId, depth + 1)
         + ",\"err\":" + emitAbiJsonType(m, m.fields[td.fieldStart + 2].typeId, depth + 1) + "}";
     }
     match td.kind {
@@ -374,18 +375,25 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
         .Enum { "{\"k\":\"enum\",\"name\":\"" + td.name + "\",\"t\":\"i32\"}" }
         .List { "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
         .Slice { "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
-        .Option { "{\"k\":\"option\",\"inner\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
-        .Fallible { "{\"k\":\"result\",\"ok\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + ",\"err\":" + emitAbiJsonType(m, td.keyTypeId, depth + 1) + "}" }
+        .Option {
+            oSz := emitWasm.classifyLmirType(m, typeId).byteSize;
+            "{\"k\":\"option\",\"size\":" + oSz.toText() + ",\"inner\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}"
+        }
+        .Fallible {
+            fSz := emitWasm.classifyLmirType(m, typeId).byteSize;
+            "{\"k\":\"result\",\"size\":" + fSz.toText() + ",\"ok\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + ",\"err\":" + emitAbiJsonType(m, td.keyTypeId, depth + 1) + "}"
+        }
         .Simd { "{\"k\":\"simd\",\"elemT\":\"" + abiJsonScalarTag(m, td.elemTypeId) + "\",\"lanes\":" + (if td.arrayLen > 0 { td.arrayLen } else { 4 }).toText() + "}" }
         .Record {
+            recSz := emitWasm.classifyLmirType(m, typeId).byteSize;
             mut fParts: List<String> = [];
             var fi := 0;
             loop fi < td.fieldCount {
                 fld := m.fields[td.fieldStart + fi];
-                mut fParts.pushBack("{\"name\":\"" + fld.name + "\",\"type\":" + emitAbiJsonType(m, fld.typeId, depth + 1) + "}");
+                mut fParts.pushBack("{\"name\":\"" + fld.name + "\",\"off\":" + fld.byteOffset.toText() + ",\"type\":" + emitAbiJsonType(m, fld.typeId, depth + 1) + "}");
                 fi += 1;
             }
-            "{\"k\":\"record\",\"name\":\"" + td.name + "\",\"fields\":[" + fParts.join(",") + "]}"
+            "{\"k\":\"record\",\"name\":\"" + td.name + "\",\"size\":" + recSz.toText() + ",\"fields\":[" + fParts.join(",") + "]}"
         }
         _ { "{\"k\":\"scalar\",\"t\":\"i64\"}" }
     }

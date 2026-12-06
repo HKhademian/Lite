@@ -4836,9 +4836,14 @@ encodeStringAbiThunk := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn,
         pushU32Leb(mut b, 1); /* 1 i32 local for heap retPtr */
         mut b.pushBack(WasmValType.I32.byte());
         retSz := wasmFrame.typeMemSizeAlign(m, f.retTypeId).size;
-        emitI32Const(mut b, if retSz > 0 { retSz } else { 8 });
+        allocSz := if retSz > 0 { retSz } else { 8 };
+        emitI32Const(mut b, allocSz);
         emitOp(mut b, .Call); pushU32Leb(mut b, ctx.fnWasmIdByName[FN_ALLOC]);
-        emitOp(mut b, .LocalTee); pushU32Leb(mut b, retPtrLoc); /* param 0 ($__sret) of internal fn */
+        emitOp(mut b, .LocalTee); pushU32Leb(mut b, retPtrLoc);
+        emitI32Const(mut b, 0);
+        emitI32Const(mut b, allocSz);
+        emitMisc(mut b, .MemoryFill); mut b.pushBack(0);
+        emitOp(mut b, .LocalGet); pushU32Leb(mut b, retPtrLoc); /* param 0 ($__sret) of internal fn */
     } else {
         pushU32Leb(mut b, 0); /* 0 extra locals */
     }
