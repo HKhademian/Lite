@@ -737,6 +737,20 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     }
 };
 
+/** True when `d` is a `DeclKind.Distinct` targeting a compile-time module or module template (not a nominal type). */
+isDistinctModuleDecl := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, mp: String, dId: Int, d: ast.DeclNode): Bool {
+    if d.kind =!= .Distinct or d.ownerType =!= "" { return false; }
+    if d.name =!= "" and lowerTypes.aliasHasMod(ctx, mp + "#" + d.name) { return true; }
+    dk := mp + "#" + dId.toText();
+    if sess.declEntryIdxByKey.has(dk) {
+        dTyId := sess.declEntryList[sess.declEntryIdxByKey[dk]].typeId;
+        if dTyId >= 0 and dTyId < sess.types.length and (sess.types[dTyId].kind == .Module or sess.types[dTyId].kind == .ModuleTemplate) {
+            return true;
+        }
+    }
+    false
+};
+
 lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int): Unit {
     d := m.decls[declId];
     fullName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
@@ -764,6 +778,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         return;
     }
     if d.ownerParamCount > 0 { return; }
+    if isDistinctModuleDecl(ctx, sess, modPath, declId, d) { return; }
     if d.paramCount > 0 {
         if (d.kind == .Record or d.kind == .Enum or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) and fullName =!= "" {
             mut ctx.genRecModByKey.set(modKey, modPath);
@@ -2370,6 +2385,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     prevTP := ctx.curTypeParamMap;
     prevCP := ctx.curConstParamMap;
     prevMP := ctx.curModParamMap;
+    prevSpecModSig := ctx.curFnSpecModSig;
 
     emptyLocs: List<lowerTypes.LowerLocal> = [];
     emptyClns: List<lowerTypes.CleanupEntry> = [];
@@ -2405,10 +2421,12 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         }
         fpi += 1;
     }
+    mut specModArgPaths: List<String> = [];
     var exIdx := 0;
     loop exIdx < explicitTys.length and exIdx < tpNames.length {
         if exIdx < explicitMods.length and explicitMods[exIdx] =!= "" {
             mut nextMP.set(tpNames[exIdx], explicitMods[exIdx]);
+            mut specModArgPaths.pushBack(explicitMods[exIdx]);
         } else {
             mut nextTP.set(tpNames[exIdx], explicitTys[exIdx]);
         }
@@ -2452,6 +2470,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
     ctx.curModParamMap = nextMP;
+    ctx.curFnSpecModSig = if specModArgPaths.length > 0 { gdDeclId.toText() + ":" + specModArgPaths.join(",") } else { "" };
     ctx.curSelfTypeName = "";
     ctx.curSelfLmirTy = -1;
     ctx.curFnLocals = emptyLocs;
@@ -2553,6 +2572,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
     ctx.curModParamMap = prevMP;
+    ctx.curFnSpecModSig = prevSpecModSig;
     specFnName
 };
 
@@ -3695,10 +3715,10 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
             m := check.getModule(sess, mp);
             loop m.topDecls as dId {
                 d := m.decls[dId];
-                if d.kind == .Alias and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 {
+                if (d.kind == .Alias or d.kind == .Distinct) and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 {
                     alKey := mp + "#" + d.name;
                     if not lowerTypes.aliasHasMod(ctx, alKey) {
-                        var tgtM := lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId);
+                        var tgtM := if d.kind == .Alias { lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId) } else { "" };
                         if tgtM == "" {
                             dk := mp + "#" + dId.toText();
                             if sess.declEntryIdxByKey.has(dk) {
@@ -3925,6 +3945,7 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
                 lowerTypes.aliasSetSym(mut ctx, mp + "#" + d.name, mp, dId);
             }
             if d.ownerParamCount > 0 { continue; }
+            if isDistinctModuleDecl(ctx, sess, mp, dId, d) { continue; }
             if d.paramCount > 0 and fullName =!= "" and (d.kind == .Record or d.kind == .Enum or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) {
                 gKey := mp + "#" + fullName;
                 mut ctx.genRecModByKey.set(gKey, mp);
@@ -4275,7 +4296,7 @@ registerBuiltinTypeMods := fn(ctx: mut lowerTypes.LowerCtx, mp: String): Unit {
 };
 
 isIncludedModuleAll := fn(sess: check.CheckSession, mp: String): Bool {
-    sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("lite/intrinsic/format.lt") or mp.endsWith("core/internal/alloc.lt") or mp.endsWith("core/internal/mem.lt") or mp.endsWith("type/internal/format.lt") or mp.endsWith("type/internal/sso-string.lt") or mp.endsWith("type/internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/")
+    sess.virtualParentModPath.has(mp) or sess.virtualModOriginPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("lite/intrinsic/format.lt") or mp.endsWith("core/internal/alloc.lt") or mp.endsWith("core/internal/mem.lt") or mp.endsWith("type/internal/format.lt") or mp.endsWith("type/internal/sso-string.lt") or mp.endsWith("type/internal/pure-containers.lt") or (mp.contains("/core/") and not mp.endsWith("core/file.lt")) or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.contains("/math/")
 };
 
 isDemandedCodecModule := fn(sess: check.CheckSession, m: ast.ModuleAst, mp: String): Bool {

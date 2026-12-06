@@ -164,6 +164,7 @@ pub LowerCtx := record {
     pub promotedFieldPoolStart: Map<String, Int> = [];
     pub promotedFieldPoolCount: Map<String, Int> = [];
     pub curModParamMap: Map<String, String> = [];
+    pub curFnSpecModSig: String = "";
     pub pendingExplicitModArgs: List<String> = [];
     pub fnFirstParamIsBorrowedRecv: Set<String> = [];
     pub curExpectedPayloadEnumTy: Int;

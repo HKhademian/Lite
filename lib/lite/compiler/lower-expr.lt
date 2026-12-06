@@ -423,6 +423,25 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                             lowerTypes.aliasSetType(mut ctx, ad.name, aTy);
                         }
                     }
+                } else if ad.kind == .Distinct and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and ad.typeId >= 0 {
+                    specK := if ctx.curFnSpecModSig =!= "" {
+                        modPath + "#spec#" + ctx.curFnSpecModSig + "#" + astSt.declId.toText()
+                    } else {
+                        modPath + "#fn#" + astSt.declId.toText()
+                    };
+                    var distMod := sess.fnDistinctModByKey.getOr(specK, "");
+                    if distMod == "" {
+                        distMod = sess.fnDistinctModByKey.getOr(modPath + "#fn#" + astSt.declId.toText(), "");
+                    }
+                    if distMod =!= "" {
+                        mKey := modPath + "#" + ad.name;
+                        if not snap.modAlKeys.contains(mKey) {
+                            mut snap.modAlKeys.pushBack(mKey);
+                            mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, mKey));
+                            mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
+                        }
+                        lowerTypes.aliasSetMod(mut ctx, mKey, distMod);
+                    }
                 }
             }
             asi += 1;
