@@ -547,6 +547,14 @@ TY_UINT64 := 15;
 TY_FLOAT32 := 16;
 TY_FLOAT64 := 17;
 TY_NEVER := 18;
+TY_INT1 := 19;
+TY_INT2 := 20;
+TY_INT4 := 21;
+TY_UINT1 := 22;
+TY_UINT2 := 23;
+TY_UINT4 := 24;
+TY_FLOAT8 := 25;
+TY_FLOAT16 := 26;
 
 /** Checks whether a loaded enum declaration identified by canonical sugar contract `sugarKind` (via active `default` binding or canonical `impl`) defines variant `caseNm`. */
 canonicalSugarEnumHasCase := fn(sess: CheckSession, modPath: String, sugarKind: String, caseNm: String): (found: Bool, enumMod: String, enumDeclId: Int) {
@@ -780,7 +788,15 @@ pub newMultiRootCheckSession := fn(
         baseTy(.UInt, "UnsignedInt64"),
         baseTy(.Float, "Float32"),
         baseTy(.Float, "Float64"),
-        baseTy(.Never, "Never")
+        baseTy(.Never, "Never"),
+        baseTy(.Int, "SignedInt1"),
+        baseTy(.Int, "SignedInt2"),
+        baseTy(.Int, "SignedInt4"),
+        baseTy(.UInt, "UnsignedInt1"),
+        baseTy(.UInt, "UnsignedInt2"),
+        baseTy(.UInt, "UnsignedInt4"),
+        baseTy(.Float, "Float8"),
+        baseTy(.Float, "Float16")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -5427,7 +5443,8 @@ canonTypeBaseKey := fn(sess: CheckSession, typeId: Int): String {
     if typeId < 0 or typeId >= sess.types.length { return ""; }
     td := sess.types[typeId];
     match td.kind {
-        .Int { if td.name == "SignedInt64" { "Int" } else { td.name } }
+        .Int { if td.name == "SignedInt64" or td.name == "Int64" { "Int" } else { td.name } }
+        .UInt { if td.name == "Byte" { "UnsignedInt8" } else if td.name == "Nibble" { "UnsignedInt4" } else if td.name == "UInt" { "UnsignedInt64" } else { td.name } }
         .Float { if td.name == "Float64" { "Float" } else { td.name } }
         .Tuple { "Tuple" }
         .Array { "Array" }
@@ -5467,10 +5484,10 @@ typesExactSame := fn(sess: CheckSession, a: Int, b: Int): Bool {
     if ta.modulePath == "$const" or tb.modulePath == "$const" {
         return ta.modulePath == tb.modulePath and ta.name == tb.name;
     }
-    if ta.kind == .Int or ta.kind == .Float {
+    if ta.kind == .Int or ta.kind == .UInt or ta.kind == .Float {
         return canonTypeBaseKey(sess, a) == canonTypeBaseKey(sess, b);
     }
-    if ta.kind == .UInt or ta.kind == .Bool or ta.kind == .String or ta.kind == .Unit or ta.kind == .Never {
+    if ta.kind == .Bool or ta.kind == .String or ta.kind == .Unit or ta.kind == .Never {
         return ta.name == tb.name;
     }
     if ta.kind == .Record or ta.kind == .Enum or ta.kind == .Distinct or ta.kind == .Interface {
@@ -6571,19 +6588,27 @@ resolveAstNamedType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
     if nm == "Unit" { return TY_UNIT; }
     if nm == "Bool" or nm == "CompilerBool" { return TY_BOOL; }
     if nm == "Int" or nm == "Int64" or nm == "SignedInt64" or nm == "CompilerInt" or nm == "SignedIntPtrSize" or nm == "Int8" or nm == "SignedInt8" or nm == "Int16" or nm == "SignedInt16" or nm == "Int32" or nm == "SignedInt32" or nm == "Int4" or nm == "SignedInt4" or nm == "SignedInt2" or nm == "SignedInt1" {
-        if nm == "SignedInt1" or nm == "SignedInt2" or nm == "Int4" or nm == "SignedInt4" or nm == "Int8" or nm == "SignedInt8" { return TY_INT8; }
+        if nm == "SignedInt1" { return TY_INT1; }
+        if nm == "SignedInt2" { return TY_INT2; }
+        if nm == "Int4" or nm == "SignedInt4" { return TY_INT4; }
+        if nm == "Int8" or nm == "SignedInt8" { return TY_INT8; }
         if nm == "Int16" or nm == "SignedInt16" { return TY_INT16; }
         if nm == "Int32" or nm == "SignedInt32" { return TY_INT32; }
         return TY_INT;
     }
     if nm == "Nibble" or nm == "UnsignedInt4" or nm == "UnsignedInt2" or nm == "UnsignedInt1" or nm == "Byte" or nm == "UnsignedInt8" or nm == "UnsignedInt16" or nm == "UnsignedInt32" or nm == "UnsignedInt64" or nm == "UnsignedIntPtrSize" {
-        if nm == "UnsignedInt1" or nm == "UnsignedInt2" or nm == "Nibble" or nm == "UnsignedInt4" or nm == "Byte" or nm == "UnsignedInt8" { return TY_UINT8; }
+        if nm == "UnsignedInt1" { return TY_UINT1; }
+        if nm == "UnsignedInt2" { return TY_UINT2; }
+        if nm == "Nibble" or nm == "UnsignedInt4" { return TY_UINT4; }
+        if nm == "Byte" or nm == "UnsignedInt8" { return TY_UINT8; }
         if nm == "UnsignedInt16" { return TY_UINT16; }
         if nm == "UnsignedInt32" { return TY_UINT32; }
         return TY_UINT64;
     }
     if nm == "Float" or nm == "Float64" { return TY_FLOAT; }
-    if nm == "Float16" or nm == "Float32" { return TY_FLOAT32; }
+    if nm == "Float8" { return TY_FLOAT8; }
+    if nm == "Float16" { return TY_FLOAT16; }
+    if nm == "Float32" { return TY_FLOAT32; }
     if nm == "String" or nm == "RawString" {
         if not isStdTypeOrInternalPath(sess, modPath) {
             var locOwnId := -1;
@@ -8886,15 +8911,23 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
         if d.name == "Unit" { return TY_UNIT; }
         if d.name == "Bool" { return TY_BOOL; }
         if d.name == "Never" { return TY_NEVER; }
-        if d.name == "SignedInt1" or d.name == "SignedInt2" or d.name == "SignedInt4" or d.name == "SignedInt8" { return TY_INT8; }
+        if d.name == "SignedInt1" { return TY_INT1; }
+        if d.name == "SignedInt2" { return TY_INT2; }
+        if d.name == "SignedInt4" { return TY_INT4; }
+        if d.name == "SignedInt8" { return TY_INT8; }
         if d.name == "SignedInt16" { return TY_INT16; }
         if d.name == "SignedInt32" { return TY_INT32; }
         if d.name == "SignedInt64" or d.name == "SignedIntPtrSize" { return TY_INT; }
-        if d.name == "UnsignedInt1" or d.name == "UnsignedInt2" or d.name == "UnsignedInt4" or d.name == "UnsignedInt8" { return TY_UINT8; }
+        if d.name == "UnsignedInt1" { return TY_UINT1; }
+        if d.name == "UnsignedInt2" { return TY_UINT2; }
+        if d.name == "UnsignedInt4" { return TY_UINT4; }
+        if d.name == "UnsignedInt8" { return TY_UINT8; }
         if d.name == "UnsignedInt16" { return TY_UINT16; }
         if d.name == "UnsignedInt32" { return TY_UINT32; }
         if d.name == "UnsignedInt64" or d.name == "UnsignedIntPtrSize" { return TY_UINT64; }
-        if d.name == "Float8" or d.name == "Float16" or d.name == "Float32" { return TY_FLOAT32; }
+        if d.name == "Float8" { return TY_FLOAT8; }
+        if d.name == "Float16" { return TY_FLOAT16; }
+        if d.name == "Float32" { return TY_FLOAT32; }
         if d.name == "Float64" { return TY_FLOAT; }
         if d.name == "String" or d.name == "RawString" { return TY_STRING; }
         if d.name == "Option" { return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }); }
@@ -11110,20 +11143,28 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         }
         return resolvedTy;
     }
-    if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "CompilerInt" or e.text == "SignedIntPtrSize" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" {
-        if e.text == "Int4" or e.text == "SignedInt4" or e.text == "Int8" or e.text == "SignedInt8" { return TY_INT8; }
+    if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "CompilerInt" or e.text == "SignedIntPtrSize" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" or e.text == "SignedInt2" or e.text == "SignedInt1" {
+        if e.text == "SignedInt1" { return TY_INT1; }
+        if e.text == "SignedInt2" { return TY_INT2; }
+        if e.text == "Int4" or e.text == "SignedInt4" { return TY_INT4; }
+        if e.text == "Int8" or e.text == "SignedInt8" { return TY_INT8; }
         if e.text == "Int16" or e.text == "SignedInt16" { return TY_INT16; }
         if e.text == "Int32" or e.text == "SignedInt32" { return TY_INT32; }
         return TY_INT;
     }
-    if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" or e.text == "UnsignedIntPtrSize" {
-        if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "Byte" or e.text == "UnsignedInt8" { return TY_UINT8; }
+    if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "UnsignedInt2" or e.text == "UnsignedInt1" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" or e.text == "UnsignedIntPtrSize" {
+        if e.text == "UnsignedInt1" { return TY_UINT1; }
+        if e.text == "UnsignedInt2" { return TY_UINT2; }
+        if e.text == "Nibble" or e.text == "UnsignedInt4" { return TY_UINT4; }
+        if e.text == "Byte" or e.text == "UnsignedInt8" { return TY_UINT8; }
         if e.text == "UnsignedInt16" { return TY_UINT16; }
         if e.text == "UnsignedInt32" { return TY_UINT32; }
         return TY_UINT64;
     }
     if e.text == "Float" or e.text == "Float64" { return TY_FLOAT; }
-    if e.text == "Float8" or e.text == "Float16" or e.text == "Float32" { return TY_FLOAT32; }
+    if e.text == "Float8" { return TY_FLOAT8; }
+    if e.text == "Float16" { return TY_FLOAT16; }
+    if e.text == "Float32" { return TY_FLOAT32; }
     if e.text == "String" { return TY_STRING; }
     if e.text == "Bool" or e.text == "CompilerBool" { return TY_BOOL; }
     if e.text == "Unit" { return TY_UNIT; }
@@ -11787,6 +11828,42 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         nt.elemTy = neR;
         nt.childStart = cSp.start;
         nt.childCount = cSp.count;
+        return pushTy(mut sess, nt);
+    }
+    if td.kind == .Tuple and td.fieldCount > 0 {
+        mut newFNmsT: List<String> = [];
+        mut newFTysT: List<Int> = [];
+        var tChanged := false;
+        var ti := 0;
+        loop ti < td.fieldCount {
+            ofTy := sess.tyFieldTypes[td.fieldTypesStart + ti];
+            nfTy := substTypeParamsInTy(mut sess, ofTy, pNames, pVals, selfTy, depth + 1);
+            if nfTy =!= ofTy { tChanged = true; }
+            mut newFNmsT.pushBack(sess.tyFieldNames[td.fieldNamesStart + ti]);
+            mut newFTysT.pushBack(nfTy);
+            ti += 1;
+        }
+        if not tChanged { return tyId; }
+        fSpT := pushTyFields(mut sess, newFNmsT, newFTysT);
+        var nt := td;
+        nt.fieldNamesStart = fSpT.namesStart; nt.fieldTypesStart = fSpT.typesStart; nt.fieldCount = fSpT.count;
+        return pushTy(mut sess, nt);
+    }
+    if td.kind == .Union and td.childCount > 0 {
+        mut newUs: List<Int> = [];
+        var uChanged := false;
+        var ui := 0;
+        loop ui < td.childCount {
+            ou := sess.tyChildren[td.childStart + ui];
+            nu := substTypeParamsInTy(mut sess, ou, pNames, pVals, selfTy, depth + 1);
+            if nu =!= ou { uChanged = true; }
+            mut newUs.pushBack(nu);
+            ui += 1;
+        }
+        if not uChanged { return tyId; }
+        uSp := pushTyChildren(mut sess, newUs);
+        var nt := td;
+        nt.childStart = uSp.start; nt.childCount = uSp.count;
         return pushTy(mut sess, nt);
     }
     if td.kind == .Fn {
@@ -12460,6 +12537,60 @@ checkCallArgsWithSpreads := fn(
     true
 };
 
+/** Unifies function-level `.TypeParam`s in `paramTy` against concrete call argument `argTy`. */
+unifyCallTypeParams := fn(sess: CheckSession, paramTy: Int, argTy: Int, pNames: mut List<String>, pVals: mut List<Int>, depth: Int): Unit {
+    if depth > 6 or paramTy <= 0 or paramTy >= sess.types.length or argTy <= 0 or argTy >= sess.types.length { return; }
+    if argTy == TY_UNKNOWN or argTy == TY_ANY or argTy == TY_ERROR { return; }
+    pt := sess.types[paramTy];
+    at := sess.types[argTy];
+    if pt.kind == .TypeParam and pt.name =!= "" {
+        var i := 0;
+        loop i < pNames.length {
+            if pNames[i] == pt.name { return; }
+            i += 1;
+        }
+        mut pNames.pushBack(pt.name);
+        mut pVals.pushBack(argTy);
+        return;
+    }
+    if pt.kind == .Fn and at.kind == .Fn {
+        unifyCallTypeParams(sess, pt.retTy, at.retTy, mut pNames, mut pVals, depth + 1);
+        var pi := 0;
+        loop pi < pt.childCount and pi < at.childCount {
+            unifyCallTypeParams(sess, sess.tyChildren[pt.childStart + pi], sess.tyChildren[at.childStart + pi], mut pNames, mut pVals, depth + 1);
+            pi += 1;
+        }
+        return;
+    }
+    if (pt.kind == .Option or pt.kind == .List or pt.kind == .Slice or pt.kind == .Set or pt.kind == .Array) and pt.kind == at.kind {
+        unifyCallTypeParams(sess, pt.elemTy, at.elemTy, mut pNames, mut pVals, depth + 1);
+        return;
+    }
+    if (pt.kind == .Record or pt.kind == .Enum or pt.kind == .Distinct) and pt.kind == at.kind and pt.childCount > 0 and pt.childCount == at.childCount {
+        var ci := 0;
+        loop ci < pt.childCount {
+            unifyCallTypeParams(sess, sess.tyChildren[pt.childStart + ci], sess.tyChildren[at.childStart + ci], mut pNames, mut pVals, depth + 1);
+            ci += 1;
+        }
+    }
+};
+
+/** Infers call return type by substituting any function-level `.TypeParam`s bound by `callArgTys`. */
+inferCallRetType := fn(sess: mut CheckSession, calleeTy: Int, lhsIsField: Bool, callArgTys: List<Int>): Int {
+    fnTd := sess.types[calleeTy];
+    if fnTd.retTy <= 0 or fnTd.retTy >= sess.types.length { return fnTd.retTy; }
+    mut pNames: List<String> = [];
+    mut pVals: List<Int> = [];
+    pOff := if lhsIsField and fnTd.childCount == callArgTys.length + 1 { 1 } else { 0 };
+    var ai := 0;
+    loop ai < callArgTys.length and pOff + ai < fnTd.childCount {
+        unifyCallTypeParams(sess, sess.tyChildren[fnTd.childStart + pOff + ai], callArgTys[ai], mut pNames, mut pVals, 0);
+        ai += 1;
+    }
+    if pNames.length == 0 { return fnTd.retTy; }
+    substTypeParamsInTy(mut sess, fnTd.retTy, pNames, pVals, -1, 0)
+};
+
 /** Checks a `.Call` expression including `.DotName`, property `.set`, `cast<T>`, overloads, and generic constraints. */
 checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     lhsE := m.exprs[e.lhsId];
@@ -12703,7 +12834,7 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         }
     }
     if calleeTy >= 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Fn {
-        return sess.types[calleeTy].retTy;
+        return inferCallRetType(mut sess, calleeTy, lhsE.kind == ast.ExprKind.Field, callArgTys);
     }
     expectedTy
 };
