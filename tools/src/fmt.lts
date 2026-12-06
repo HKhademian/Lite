@@ -1,5 +1,6 @@
-/** Format Lite (.lts / .lt) source files with canonical indentation and spacing. */
+/** Format Lite (.lts / .lt) source files with canonical indentation, wrapping, import sorting, and layout. */
 
+fmtCore := import "lite/compiler/format";
 formatter := import "lite/formatter";
 toolchain := import "lite/toolchain";
 liteProject := import "lite/project";
@@ -9,9 +10,94 @@ path := import "core/path";
 proc := import "core/process";
 project := import "./internal/project";
 { Unit } := import "type/unit";
+{ Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+
+CliFormatOverrides := record {
+    hasIndentWidth: Bool;
+    indentWidth: Int;
+    hasLineWidth: Bool;
+    lineWidth: Int;
+    hasSortImports: Bool;
+    sortImports: Bool;
+    hasImports: Bool;
+    imports: fmtCore.ImportPlacement;
+    hasFileDoc: Bool;
+    fileDoc: fmtCore.FileDocPlacement;
+    exclude: List<String>;
+};
+
+parsePositiveInt := fn(raw: String): (ok: Bool, value: Int) {
+    s := raw.trim();
+    if s == "" { return (ok = false, value = 0); }
+    var acc := 0;
+    var i := 0;
+    loop i < s.length {
+        ch := s.at(i);
+        if ch < "0" or ch > "9" { return (ok = false, value = 0); }
+        acc = (acc * 10) + ch.digitValue();
+        i += 1;
+    }
+    (ok = true, value = acc)
+};
+
+ParsedImportFlag := record {
+    ok: Bool;
+    value: fmtCore.ImportPlacement;
+};
+
+ParsedFileDocFlag := record {
+    ok: Bool;
+    value: fmtCore.FileDocPlacement;
+};
+
+parseImportFlag := fn(raw: String): ParsedImportFlag {
+    low := raw.trim().toLowerAscii();
+    if low == "preserve" { return ParsedImportFlag { ok = true, value = fmtCore.ImportPlacement.Preserve }; }
+    if low == "top" { return ParsedImportFlag { ok = true, value = fmtCore.ImportPlacement.Top }; }
+    if low == "bottom" { return ParsedImportFlag { ok = true, value = fmtCore.ImportPlacement.Bottom }; }
+    ParsedImportFlag { ok = false, value = fmtCore.ImportPlacement.Preserve }
+};
+
+parseFileDocFlag := fn(raw: String): ParsedFileDocFlag {
+    low := raw.trim().toLowerAscii();
+    if low == "preserve" { return ParsedFileDocFlag { ok = true, value = fmtCore.FileDocPlacement.Preserve }; }
+    if low == "header" { return ParsedFileDocFlag { ok = true, value = fmtCore.FileDocPlacement.Header }; }
+    if low == "footer" { return ParsedFileDocFlag { ok = true, value = fmtCore.FileDocPlacement.Footer }; }
+    ParsedFileDocFlag { ok = false, value = fmtCore.FileDocPlacement.Preserve }
+};
+
+sliceAfterPrefix := fn(arg: String, prefix: String): String {
+    arg.slice(prefix.length, arg.length)
+};
+
+applyOverrides := fn(base: fmtCore.FormatOptions, ov: CliFormatOverrides): fmtCore.FormatOptions {
+    var mut out := base;
+    if ov.hasIndentWidth { out.indentWidth = ov.indentWidth; }
+    if ov.hasLineWidth { out.lineWidth = ov.lineWidth; }
+    if ov.hasSortImports { out.sortImports = ov.sortImports; }
+    if ov.hasImports { out.imports = ov.imports; }
+    if ov.hasFileDoc { out.fileDoc = ov.fileDoc; }
+    out
+};
+
+printUsage := fn(): Unit {
+    io.output(
+        "Usage: ./bin/lite fmt [--check] [FILE_OR_DIR... | -]\n\n" +
+        "Options:\n" +
+        "  --check                          Exit with status 1 if any file is not formatted\n" +
+        "  --write                          Write formatted files in place (default)\n" +
+        "  --imports preserve|top|bottom    Place top-level imports\n" +
+        "  --file-doc preserve|header|footer Place file-level module doc comment\n" +
+        "  --sort-imports                   Sort top-level imports canonically (default)\n" +
+        "  --no-sort-imports                Keep top-level import order unchanged\n" +
+        "  --line-width N                   Max line width for call/binary wrapping (0 disables)\n" +
+        "  --indent-width N                 Spaces per indentation level (default: 4)\n" +
+        "  --exclude DIR                    Exclude directory name (repeatable)\n"
+    );
+};
 
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "formatter", "fmt");
@@ -19,6 +105,27 @@ run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     var checkOnly := false;
     mut targets: List<String> = [];
+    mut cliExcludes: List<String> = [];
+    var ov := CliFormatOverrides {
+        hasIndentWidth = false,
+        indentWidth = 4,
+        hasLineWidth = false,
+        lineWidth = 100,
+        hasSortImports = false,
+        sortImports = true,
+        hasImports = false,
+        imports = .Preserve,
+        hasFileDoc = false,
+        fileDoc = .Preserve,
+        exclude = cliExcludes
+    };
+
+    importsEq := "--imports=";
+    fileDocEq := "--file-doc=";
+    lineWidthEq := "--line-width=";
+    indentWidthEq := "--indent-width=";
+    excludeEq := "--exclude=";
+
     loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -27,26 +134,96 @@ run := fn(rawArgs: List<String>): Unit {
             }
             break;
         } else if arg == "--help" or arg == "-h" {
-            io.output(
-            "Usage: ./bin/lite fmt [--check] [FILE_OR_DIR... | -]\n\n" +
-            "Options:\n" +
-            "  --check   Exit with status 1 if any file is not formatted\n"
-            );
+            printUsage();
             io.exit(0);
         } else if arg == "--check" {
             checkOnly = true;
-        } else if arg =!= "--write" {
+        } else if arg == "--write" {
+            checkOnly = false;
+        } else if arg == "--sort-imports" {
+            ov.hasSortImports = true;
+            ov.sortImports = true;
+        } else if arg == "--no-sort-imports" {
+            ov.hasSortImports = true;
+            ov.sortImports = false;
+        } else if arg == "--imports" or arg.startsWith(importsEq) {
+            rawVal := if arg == "--imports" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --imports"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, importsEq)
+            };
+            parsed := parseImportFlag(rawVal);
+            if not parsed.ok {
+                io.errorLine("lite fmt: invalid --imports value '" + rawVal + "' (expected preserve, top, or bottom)");
+                io.exit(2);
+            }
+            ov.hasImports = true;
+            ov.imports = parsed.value;
+        } else if arg == "--file-doc" or arg.startsWith(fileDocEq) {
+            rawVal := if arg == "--file-doc" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --file-doc"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, fileDocEq)
+            };
+            parsed := parseFileDocFlag(rawVal);
+            if not parsed.ok {
+                io.errorLine("lite fmt: invalid --file-doc value '" + rawVal + "' (expected preserve, header, or footer)");
+                io.exit(2);
+            }
+            ov.hasFileDoc = true;
+            ov.fileDoc = parsed.value;
+        } else if arg == "--line-width" or arg.startsWith(lineWidthEq) {
+            rawVal := if arg == "--line-width" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --line-width"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, lineWidthEq)
+            };
+            parsed := parsePositiveInt(rawVal);
+            if not parsed.ok {
+                io.errorLine("lite fmt: invalid --line-width value '" + rawVal + "'");
+                io.exit(2);
+            }
+            ov.hasLineWidth = true;
+            ov.lineWidth = parsed.value;
+        } else if arg == "--indent-width" or arg.startsWith(indentWidthEq) {
+            rawVal := if arg == "--indent-width" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --indent-width"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, indentWidthEq)
+            };
+            parsed := parsePositiveInt(rawVal);
+            if not parsed.ok or parsed.value <= 0 {
+                io.errorLine("lite fmt: invalid --indent-width value '" + rawVal + "'");
+                io.exit(2);
+            }
+            ov.hasIndentWidth = true;
+            ov.indentWidth = parsed.value;
+        } else if arg == "--exclude" or arg.startsWith(excludeEq) {
+            rawVal := if arg == "--exclude" {
+                if args.length == 0 { io.errorLine("lite fmt: missing value for --exclude"); io.exit(2); "" }
+                else { mut args.popFront() }
+            } else {
+                sliceAfterPrefix(arg, excludeEq)
+            };
+            if rawVal =!= "" { mut cliExcludes.pushBack(rawVal); }
+        } else {
             mut targets.pushBack(arg);
         }
     }
+    ov.exclude = cliExcludes;
 
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
     targetCount := targets.length;
     if targetCount == 0 {
-        cwd := proc.cwd();
-        tc := toolchain.discoverToolchain(cwd, "");
         ctx := liteProject.discoverContext(cwd, tc);
-        if ctx.ok and not ctx.isEphemeral {
-            pRes := formatter.formatProject(ctx, not checkOnly);
+        if ctx.ok and not ctx.isEphemeral and ctx.project.manifestPath =!= "" {
+            opts := applyOverrides(formatter.formatOptionsFromConfig(ctx.project.format), ov);
+            pRes := formatter.formatProjectOpts(ctx, opts, ov.exclude, not checkOnly);
             if pRes.error =!= "" {
                 io.errorLine("lite fmt: " + pRes.error);
                 io.exit(1);
@@ -73,7 +250,14 @@ run := fn(rawArgs: List<String>): Unit {
             io.errorLine(stdinRes.error);
             io.exit(1);
         }
-        output := formatter.formatLite(stdinRes.text);
+        ctx := liteProject.discoverContext(cwd, tc);
+        baseOpts := if ctx.ok and not ctx.isEphemeral {
+            formatter.formatOptionsFromConfig(ctx.project.format)
+        } else {
+            formatter.defaultFormatOptions()
+        };
+        opts := applyOverrides(baseOpts, ov);
+        output := formatter.formatLiteOpts(stdinRes.text, opts);
         if checkOnly {
             if stdinRes.text == output { io.exit(0); } else { io.exit(1); }
         }
@@ -81,25 +265,33 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(0);
     }
 
-    allFiles := path.collectFiles(proc.cwd(), targets, "", path.defaultIgnoredDirs(), true);
-    mut files: List<String> = [];
-    loop allFiles as candidate {
-        if candidate.endsWith(".lt") or candidate.endsWith(".lts") {
-            mut files.pushBack(candidate);
-        }
-    }
-
     var dirty := 0;
-    loop files as file {
-        res := formatter.formatFile(file, not checkOnly);
-        if not res.ok {
-            io.errorLine(file + ": " + res.error);
-            io.exit(1);
-        }
-        if res.changed {
-            dirty = dirty + 1;
-            if checkOnly {
-                io.outputLine(file);
+    loop targets as rawTarget {
+        absTarget := if path.isAbsolute(rawTarget) { path.normalize(rawTarget) } else { path.resolve(cwd, rawTarget) };
+        ctx := liteProject.discoverContext(absTarget, tc);
+        baseOpts := if ctx.ok and not ctx.isEphemeral {
+            formatter.formatOptionsFromConfig(ctx.project.format)
+        } else {
+            formatter.defaultFormatOptions()
+        };
+        emptyCfgExcl: List<String> = [];
+        cfgExcl := if ctx.ok and not ctx.isEphemeral { ctx.project.format.exclude } else { emptyCfgExcl };
+        opts := applyOverrides(baseOpts, ov);
+        ignored := formatter.mergedExcludeDirs(cfgExcl, ov.exclude);
+
+        allFiles := path.collectFiles(cwd, [absTarget], "", ignored, true);
+        loop allFiles as file {
+            if not (file.endsWith(".lt") or file.endsWith(".lts")) { continue; }
+            res := formatter.formatFileOpts(file, opts, not checkOnly);
+            if not res.ok {
+                io.errorLine(file + ": " + res.error);
+                io.exit(1);
+            }
+            if res.changed {
+                dirty = dirty + 1;
+                if checkOnly {
+                    io.outputLine(file);
+                }
             }
         }
     }

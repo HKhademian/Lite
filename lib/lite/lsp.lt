@@ -2,6 +2,8 @@
 
 impl := import "./compiler/lsp";
 check := import "./compiler/check";
+fmtCore := import "./compiler/format";
+formatter := import "./formatter";
 toolchain := import "./toolchain";
 project := import "./project";
 path := import "core/path";
@@ -68,6 +70,14 @@ pub documentSymbolsInContext := fn(ctx: project.ResolvedContext, filePath: Strin
     impl.documentSymbolsForFile(mut sess, normalizeInCtx(ctx, filePath), sourceText)
 };
 
+/** Formats Lite source text cleanly using explicit formatting options. */
+pub formatSourceOpts := fn(sourceText: String, opts: fmtCore.FormatOptions): String { impl.formatSourceOpts(sourceText, opts) };
+
+/** Formats Lite source text cleanly using `ctx`'s resolved `FormatConfig`. */
+pub formatInContext := fn(ctx: project.ResolvedContext, sourceText: String): String {
+    impl.formatSourceOpts(sourceText, formatter.formatOptionsFromConfig(ctx.project.format))
+};
+
 /** Formats Lite source text cleanly using the canonical formatter. */
 pub formatSource := fn(sourceText: String): String { impl.formatSource(sourceText) };
 
@@ -86,5 +96,6 @@ pub runWorkspaceStdioServer := fn(startDir: String, tcOverride: toolchain.Toolch
     ctx := project.discoverContext(startDir, tcOverride);
     var mut sess := newWorkspaceSession(ctx);
     rootDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { startDir };
-    impl.runStdioServerWithSession(mut sess, rootDir);
+    fmtOpts := formatter.formatOptionsFromConfig(ctx.project.format);
+    impl.runStdioServerWithSessionOpts(mut sess, rootDir, fmtOpts);
 };

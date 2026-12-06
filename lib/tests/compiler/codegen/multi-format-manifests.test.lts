@@ -54,7 +54,14 @@ runGateW5 := fn(): Unit {
     ];
     refProj.dependencies = refDeps;
     refProj.test = proj.TestConfig { dir = "spec", pattern = "*.test.lts", timeoutMs = 45000 };
-    refProj.format = proj.FormatConfig { indentWidth = 2, lineWidth = 88 };
+    refProj.format = proj.FormatConfig {
+        indentWidth = 2,
+        lineWidth = 88,
+        sortImports = false,
+        imports = .Bottom,
+        fileDoc = .Footer,
+        exclude = ["gen", "vendor"]
+    };
     refProjTasks: List<proj.TaskConfig> = [
     proj.taskCommand("lint", "echo \"ok\" & check", "Run linter"),
     proj.taskEntry("gen", "scripts/gen.lts", "Generate tables")
@@ -91,6 +98,14 @@ runGateW5 := fn(): Unit {
     refWs.toolchain = "0.2.0";
     refWs.preload = proj.preloadNone();
     refWs.stdlib = proj.stdlibPath("./lib");
+    refWs.format = proj.FormatConfig {
+        indentWidth = 2,
+        lineWidth = 92,
+        sortImports = true,
+        imports = .Bottom,
+        fileDoc = .Footer,
+        exclude = ["third_party"]
+    };
     refWsTasks: List<proj.TaskConfig> = [
     proj.taskCommand("ci", "lite test && lite docs --check", "Full CI"),
     proj.taskEntry("bench", "tools/bench.lts", "Run benchmarks")

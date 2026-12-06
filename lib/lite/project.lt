@@ -21,6 +21,8 @@ pub {
     BuildProfile,
     DependencySpec,
     TestConfig,
+    ImportPlacement,
+    FileDocPlacement,
     FormatConfig,
     TaskConfig,
     ProjectConfig,
@@ -101,6 +103,61 @@ parseStdlibMode := fn(raw: String): StdlibMode {
     low := raw.trim().toLowerAscii();
     if low == "path" { return .Path; }
     .Default
+};
+
+pub parseImportPlacement := fn(raw: String): ImportPlacement {
+    low := raw.trim().toLowerAscii();
+    if low == "top" { return .Top; }
+    if low == "bottom" { return .Bottom; }
+    .Preserve
+};
+
+pub parseFileDocPlacement := fn(raw: String): FileDocPlacement {
+    low := raw.trim().toLowerAscii();
+    if low == "header" { return .Header; }
+    if low == "footer" { return .Footer; }
+    .Preserve
+};
+
+decodeFormatFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): FormatConfig {
+    var mut fmt := defaultFormatConfig();
+    feId := ser.docField(doc, objId, fieldName);
+    if feId < 0 or feId >= doc.nodes.length or doc.nodes[feId].kind =!= .Object { return fmt; }
+    fmt.indentWidth = ser.docFieldIntOr(doc, feId, "indentWidth", fmt.indentWidth);
+    fmt.lineWidth = ser.docFieldIntOr(doc, feId, "lineWidth", fmt.lineWidth);
+    fmt.sortImports = ser.docFieldBoolOr(doc, feId, "sortImports", fmt.sortImports);
+    imRaw := ser.docFieldStringOr(doc, feId, "imports", "");
+    if imRaw =!= "" { fmt.imports = parseImportPlacement(imRaw); }
+    fdRaw := ser.docFieldStringOr(doc, feId, "fileDoc", "");
+    if fdRaw =!= "" { fmt.fileDoc = parseFileDocPlacement(fdRaw); }
+    if ser.docField(doc, feId, "exclude") >= 0 {
+        fmt.exclude = ser.docFieldStringList(doc, feId, "exclude");
+    }
+    fmt
+};
+
+inheritFormatConfig := fn(wsFmt: FormatConfig, projFmt: FormatConfig): FormatConfig {
+    def := defaultFormatConfig();
+    var mut out := projFmt;
+    if out.indentWidth == def.indentWidth and wsFmt.indentWidth =!= def.indentWidth {
+        out.indentWidth = wsFmt.indentWidth;
+    }
+    if out.lineWidth == def.lineWidth and wsFmt.lineWidth =!= def.lineWidth {
+        out.lineWidth = wsFmt.lineWidth;
+    }
+    if out.sortImports == def.sortImports and wsFmt.sortImports =!= def.sortImports {
+        out.sortImports = wsFmt.sortImports;
+    }
+    if out.imports == def.imports and wsFmt.imports =!= def.imports {
+        out.imports = wsFmt.imports;
+    }
+    if out.fileDoc == def.fileDoc and wsFmt.fileDoc =!= def.fileDoc {
+        out.fileDoc = wsFmt.fileDoc;
+    }
+    if out.exclude.length == 0 and wsFmt.exclude.length > 0 {
+        out.exclude = wsFmt.exclude;
+    }
+    out
 };
 
 /* --- Format-agnostic DataDoc decoding --- */
@@ -250,11 +307,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
         cfg.test.timeoutMs = ser.docFieldIntOr(doc, teId, "timeoutMs", cfg.test.timeoutMs);
     }
 
-    feId := ser.docField(doc, objId, "format");
-    if feId >= 0 and feId < doc.nodes.length and doc.nodes[feId].kind == .Object {
-        cfg.format.indentWidth = ser.docFieldIntOr(doc, feId, "indentWidth", cfg.format.indentWidth);
-        cfg.format.lineWidth = ser.docFieldIntOr(doc, feId, "lineWidth", cfg.format.lineWidth);
-    }
+    cfg.format = decodeFormatFromDoc(doc, objId, "format");
 
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
     cfg
@@ -268,6 +321,7 @@ pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig 
     cfg.preload = decodePreloadFromDoc(doc, objId, "preload");
     cfg.stdlib = decodeStdlibFromDoc(doc, objId, "stdlib");
     cfg.members = ser.docFieldStringList(doc, objId, "members");
+    cfg.format = decodeFormatFromDoc(doc, objId, "format");
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
     cfg
 };
@@ -594,6 +648,11 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
         proj.rootDir = if hasWs { ws.rootDir } else { startDir };
         proj.name = path.baseName(proj.rootDir);
         proj.entry = if isFileStart { rawStart } else { "" };
+        if hasWs {
+            proj.format = ws.format;
+        }
+    } else if hasWs {
+        proj.format = inheritFormatConfig(ws.format, proj.format);
     }
 
     pinnedTc := if proj.toolchain =!= "" { proj.toolchain } else if hasWs { ws.toolchain } else { "" };
@@ -634,6 +693,40 @@ formatPreloadLt := fn(p: PreloadConfig): String {
     "m.preloadDefault()"
 };
 
+formatImportPlacementLt := fn(p: ImportPlacement): String {
+    match p {
+        .Preserve { ".Preserve" }
+        .Top { ".Top" }
+        .Bottom { ".Bottom" }
+    }
+};
+
+formatFileDocPlacementLt := fn(p: FileDocPlacement): String {
+    match p {
+        .Preserve { ".Preserve" }
+        .Header { ".Header" }
+        .Footer { ".Footer" }
+    }
+};
+
+isDefaultFormatConfig := fn(f: FormatConfig): Bool {
+    def := defaultFormatConfig();
+    f.indentWidth == def.indentWidth and f.lineWidth == def.lineWidth and
+    f.sortImports == def.sortImports and f.imports == def.imports and
+    f.fileDoc == def.fileDoc and f.exclude.length == 0
+};
+
+formatFormatLt := fn(f: FormatConfig): String {
+    mut exLits: List<String> = [];
+    loop f.exclude as ex { mut exLits.pushBack(json.quoteString(ex)); }
+    "m.FormatConfig { indentWidth = " + f.indentWidth.toText() +
+    ", lineWidth = " + f.lineWidth.toText() +
+    ", sortImports = " + (if f.sortImports { "true" } else { "false" }) +
+    ", imports = " + formatImportPlacementLt(f.imports) +
+    ", fileDoc = " + formatFileDocPlacementLt(f.fileDoc) +
+    ", exclude = [" + exLits.join(", ") + "] }"
+};
+
 formatStdlibLt := fn(s: StdlibConfig): String {
     if s.mode == .Path { return "m.stdlibPath(" + json.quoteString(s.path) + ")"; }
     "m.stdlibDefault()"
@@ -668,6 +761,7 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         if ws.toolchain =!= "" { mut b.append("    ws.toolchain = " + json.quoteString(ws.toolchain) + ";\n"); }
         if ws.preload.mode =!= .Default { mut b.append("    ws.preload = " + formatPreloadLt(ws.preload) + ";\n"); }
         if ws.stdlib.mode =!= .Default { mut b.append("    ws.stdlib = " + formatStdlibLt(ws.stdlib) + ";\n"); }
+        if not isDefaultFormatConfig(ws.format) { mut b.append("    ws.format = " + formatFormatLt(ws.format) + ";\n"); }
         appendTasksLt(mut b, "ws", ws.tasks);
         mut b.append("    ws\n};\n\npub workspace := buildWorkspace();\n");
         if hasProj { mut b.append("\n"); }
@@ -682,7 +776,7 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         if proj.stdlib.mode =!= .Default { mut b.append("    cfg.stdlib = " + formatStdlibLt(proj.stdlib) + ";\n"); }
         mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + " };\n");
         mut b.append("    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " + json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n");
-        mut b.append("    cfg.format = m.FormatConfig { indentWidth = " + proj.format.indentWidth.toText() + ", lineWidth = " + proj.format.lineWidth.toText() + " };\n");
+        mut b.append("    cfg.format = " + formatFormatLt(proj.format) + ";\n");
         if proj.profiles.length > 0 {
             mut b.append("    cfg_profiles: List<m.BuildProfile> = [\n");
             var pi := 0;

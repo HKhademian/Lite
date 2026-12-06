@@ -1758,6 +1758,11 @@ pub documentSymbolsForFile := fn(sess: mut checker.CheckSession, filePath: Strin
     out
 };
 
+/** Formats Lite source text using the canonical lexer-guided formatter with explicit options. */
+pub formatSourceOpts := fn(sourceText: String, opts: format.FormatOptions): String {
+    format.formatLiteOpts(sourceText, opts)
+};
+
 /** Formats Lite source text using the canonical lexer-guided formatter (`lib/lite/compiler/format.lt`). */
 pub formatSource := fn(sourceText: String): String {
     format.formatLite(sourceText)
@@ -2104,8 +2109,40 @@ makeDocumentSymbolsJson := fn(syms: List<LspSymbol>): String {
     "[" + out.join(",") + "]"
 };
 
-/** Handles a single LSP JSON-RPC 2.0 request/notification frame. */
-pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, rootDir: String): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
+handleFormattingRequest := fn(
+    sess: checker.CheckSession,
+    rawJson: String,
+    idJson: String,
+    fmtOpts: format.FormatOptions
+): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
+    pf := json.findField(rawJson, 0, "params");
+    if not pf.found {
+        return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+    }
+    tdf := json.findField(rawJson, pf.valuePos, "textDocument");
+    if not tdf.found {
+        return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+    }
+    u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
+    fp := uriToFilePath(u);
+    srcText := loadDocTextForSession(sess, fp);
+    formatted := formatSourceOpts(srcText, fmtOpts);
+    if formatted == srcText {
+        return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+    }
+    endPos := offsetToLineCol(srcText, srcText.length);
+    rng := makeLspRangeJson(1, 1, endPos.line, endPos.column);
+    editJson := "[{\"range\":" + rng + ",\"newText\":" + json.quoteString(formatted) + "}]";
+    (hasReply = true, replyJson = makeRpcResponse(idJson, editJson), shouldExit = false)
+};
+
+/** Handles a single LSP JSON-RPC 2.0 request/notification frame with explicit formatting options. */
+pub handleLspMessageWithOpts := fn(
+    sess: mut checker.CheckSession,
+    rawJson: String,
+    rootDir: String,
+    fmtOpts: format.FormatOptions
+): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
     effRoot := if rootDir =!= "" { rootDir } else { sess.rootDir };
     methRes := json.readFieldString(rawJson, 0, "method");
     if not methRes.found {
@@ -2226,25 +2263,7 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
     }
 
     if method == "textDocument/formatting" {
-        pf := json.findField(rawJson, 0, "params");
-        if not pf.found {
-            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
-        }
-        tdf := json.findField(rawJson, pf.valuePos, "textDocument");
-        if not tdf.found {
-            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
-        }
-        u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
-        fp := uriToFilePath(u);
-        srcText := loadDocTextForSession(sess, fp);
-        formatted := formatSource(srcText);
-        if formatted == srcText {
-            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
-        }
-        endPos := offsetToLineCol(srcText, srcText.length);
-        rng := makeLspRangeJson(1, 1, endPos.line, endPos.column);
-        editJson := "[{\"range\":" + rng + ",\"newText\":" + json.quoteString(formatted) + "}]";
-        return (hasReply = true, replyJson = makeRpcResponse(idJson, editJson), shouldExit = false);
+        return handleFormattingRequest(sess, rawJson, idJson, fmtOpts);
     }
 
     if method == "textDocument/definition" {
@@ -2322,6 +2341,11 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
     (hasReply = false, replyJson = "", shouldExit = false)
 };
 
+/** Handles a single LSP JSON-RPC 2.0 request/notification frame using default formatting options. */
+pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, rootDir: String): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
+    handleLspMessageWithOpts(mut sess, rawJson, rootDir, format.defaultFormatOptions())
+};
+
 parsePositiveDecimal := fn(raw: String): Int {
     trimmed := raw.trim();
     if trimmed == "" { return -1; }
@@ -2343,8 +2367,8 @@ writeLspFrame := fn(w: io.Writer, payload: String): Unit {
     _fl := w.flush();
 };
 
-/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout with an explicit pre-configured `CheckSession`. */
-pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: String): Unit {
+/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout with explicit `CheckSession` and formatting options. */
+pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir: String, fmtOpts: format.FormatOptions): Unit {
     reader := io.Reader.stdin();
     writer := io.Writer.stdout();
 
@@ -2386,12 +2410,17 @@ pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: Str
         decoded := String.fromUtf8Strict(bodyBytes);
         if not decoded.ok { continue; }
 
-        handled := handleLspMessage(mut sess, decoded.text, rootDir);
+        handled := handleLspMessageWithOpts(mut sess, decoded.text, rootDir, fmtOpts);
         if handled.hasReply and handled.replyJson =!= "" {
             writeLspFrame(writer, handled.replyJson);
         }
         if handled.shouldExit { break; }
     }
+};
+
+/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout with an explicit pre-configured `CheckSession`. */
+pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: String): Unit {
+    runStdioServerWithSessionOpts(mut sess, rootDir, format.defaultFormatOptions());
 };
 
 /** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout until `exit` or EOF. */

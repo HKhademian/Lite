@@ -9,6 +9,7 @@ test := import "core/test";
 project := import "lite/test-host";
 check := import "lite/compiler/check";
 lsp := import "lite/compiler/lsp";
+fmtCore := import "lite/compiler/format";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -220,6 +221,21 @@ messySrc := "f := fn(x: Int): Int {\nx + 1\n};\n";
 cleanFmt := lsp.formatSource(messySrc);
 test.check("formatSource indents body", cleanFmt.contains("    x + 1\n"));
 test.checkText("formatSource is idempotent", cleanFmt, lsp.formatSource(cleanFmt));
+customFmtOpts := fmtCore.FormatOptions {
+    indentWidth = 2,
+    lineWidth = 80,
+    sortImports = true,
+    imports = .Bottom,
+    fileDoc = .Footer
+};
+customSrc := "/* Header. */\n\nb := import \"./b\";\na := import \"core/io\";\n\nf := fn(): Int {\n1\n};\n";
+customFormatted := lsp.formatSourceOpts(customSrc, customFmtOpts);
+test.checkText("formatSourceOpts respects FormatOptions", "f := fn(): Int {\n  1\n};\n\na := import \"core/io\";\nb := import \"./b\";\n\n/* Header. */\n", customFormatted);
+customDocPath := path.join(wsDir, "custom_fmt.lts");
+test.check("write custom_fmt.lts", fs.writeText(customDocPath, customSrc).ok);
+fmtReq := "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString("file://" + customDocPath) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}";
+fmtReply := lsp.handleLspMessageWithOpts(mut sess, fmtReq, wsDir, customFmtOpts);
+test.check("LSP formatting with custom FormatOptions applies indentWidth=2 and bottom imports", fmtReply.hasReply and fmtReply.replyJson.contains("  1\\n") and fmtReply.replyJson.contains("/* Header. */"));
 
 rawMd := "Read [io](lite://module/core/io), [ref](lite://doc/declarations-and-assignment), [readme](lite://repo/README.md#top), skip `inline (lite://repo/README.md)` and unknown [x](lite://module/does/not/exist).";
 rewrittenMd := lsp.rewriteLiteUrisInMarkdown(rawMd, root);

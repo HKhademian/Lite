@@ -52,6 +52,20 @@ formatted := formatter.formatLite(rawUnfmt);
 test.check("formatter formats braces", formatted.contains(": Int {\n    a + 1\n}"));
 test.check("formatter is idempotent", formatter.isFormatted(formatted));
 
+optsBottomFooter := formatter.FormatOptions {
+    indentWidth = 2,
+    lineWidth = 80,
+    sortImports = true,
+    imports = .Bottom,
+    fileDoc = .Footer
+};
+layoutSrc := "/* Doc. */\n\nz := import \"./z\";\na := import \"core/io\";\n\npub f := fn(): Int {\n1\n};\n";
+layoutFmt1 := formatter.formatLiteOpts(layoutSrc, optsBottomFooter);
+layoutFmt2 := formatter.formatLiteOpts(layoutFmt1, optsBottomFooter);
+test.checkText("formatLiteOpts bottom+footer", "pub f := fn(): Int {\n  1\n};\n\na := import \"core/io\";\nz := import \"./z\";\n\n/* Doc. */\n", layoutFmt1);
+test.checkText("formatLiteOpts double-pass idempotent", layoutFmt1, layoutFmt2);
+test.check("isFormattedOpts true on formatted", formatter.isFormattedOpts(layoutFmt1, optsBottomFooter));
+
 tmpRes := fs.makeTempDir("lite-tooling-test-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
 tmpDir := tmpRes.path;

@@ -1,16 +1,86 @@
-/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, 4-space indentation, LF, idempotent).
+/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, configurable indent/line width,
+   canonical 3-group import sorting, import/file-doc placement, LF, single-pass idempotent).
    Zero project/filesystem dependencies so `driver.lt` and `compiler.wasm` can expose `--format` directly. */
 
 { TextBuilder } := import "core/text-builder";
 lexer := import "./lexer";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
+/** Placement policy for top-level import declarations. */
+pub ImportPlacement := enum {
+    Preserve;
+    Top;
+    Bottom;
+};
+
+/** Placement policy for file-level module documentation comments. */
+pub FileDocPlacement := enum {
+    Preserve;
+    Header;
+    Footer;
+};
+
+/** Configurable formatting options for `formatLiteOpts`. */
+pub FormatOptions := record {
+    pub indentWidth: Int = 4;
+    pub lineWidth: Int = 100;
+    pub sortImports: Bool = true;
+    pub imports: ImportPlacement = .Preserve;
+    pub fileDoc: FileDocPlacement = .Preserve;
+};
+
+/** Returns canonical default formatter options (4-space indent, 100-col width, sorted imports, preserved layout). */
+pub defaultFormatOptions := fn(): FormatOptions {
+    FormatOptions {
+        indentWidth = 4,
+        lineWidth = 100,
+        sortImports = true,
+        imports = .Preserve,
+        fileDoc = .Preserve
+    }
+};
+
+/** Returns canonical import sort group: `0` = stdlib/package, `1` = absolute (`/...`), `2` = relative (`./...` or `../...`). */
+pub importSortGroup := fn(specifier: String): Int {
+    if specifier.startsWith("./") or specifier.startsWith("../") { return 2; }
+    if specifier.startsWith("/") { return 1; }
+    0
+};
+
+/** Compares two imports canonically: group (0 stdlib, 1 /abs, 2 ./rel), then specifier, then tieBreak. Returns -1, 0, or 1. */
+pub compareImportOrder := fn(specA: String, tieA: String, specB: String, tieB: String): Int {
+    ga := importSortGroup(specA);
+    gb := importSortGroup(specB);
+    if ga < gb { return -1; }
+    if ga > gb { return 1; }
+    if specA < specB { return -1; }
+    if specA > specB { return 1; }
+    if tieA < tieB { return -1; }
+    if tieA > tieB { return 1; }
+    0
+};
+
 CommentSpan := record {
     startOff: Int;
     endOff: Int;
+    startLine: Int;
+    endLine: Int;
+};
+
+ImportBlock := record {
+    startLine: Int;
+    endLine: Int;
+    specifier: String;
+    tieBreak: String;
+    lines: List<String>;
+};
+
+FileDocSpan := record {
+    found: Bool;
     startLine: Int;
     endLine: Int;
 };
@@ -42,16 +112,37 @@ buildCommentSpans := fn(comments: List<lexer.Comment>): List<CommentSpan> {
     spans
 };
 
-/** Applies lexer-guided brace indentation and spacing on one trimmed source line `body`. */
+isOpenBracket := fn(tok: lexer.Token): Bool {
+    tok.kind == lexer.TokenKind.Symbol and (tok.text == "{" or tok.text == "(" or tok.text == "[")
+};
+
+isCloseBracket := fn(tok: lexer.Token): Bool {
+    tok.kind == lexer.TokenKind.Symbol and (tok.text == "}" or tok.text == ")" or tok.text == "]")
+};
+
+isContinuationBinOp := fn(tok: lexer.Token): Bool {
+    if tok.kind == lexer.TokenKind.Keyword {
+        return tok.text == "and" or tok.text == "or";
+    }
+    if tok.kind == lexer.TokenKind.Symbol {
+        return tok.text == "+" or tok.text == "-" or tok.text == "*" or tok.text == "/" or
+            tok.text == "%" or tok.text == "==" or tok.text == "=!=" or tok.text == "<=" or
+            tok.text == ">=" or tok.text == "&&" or tok.text == "||";
+    }
+    false
+};
+
+/** Applies lexer-guided bracket indentation, brace spacing, and continuation tracking on one trimmed source line. */
 formatLineWithTokens := fn(
-body: String,
-bodyStartOff: Int,
-lineNum: Int,
-tokens: List<lexer.Token>,
-tStart: Int,
-comments: List<CommentSpan>,
-cStart: Int
-): (leadingCloses: Int, netChange: Int, normalized: String, nextT: Int, nextC: Int) {
+    body: String,
+    bodyStartOff: Int,
+    lineNum: Int,
+    tokens: List<lexer.Token>,
+    tStart: Int,
+    comments: List<CommentSpan>,
+    cStart: Int,
+    indentStack: mut List<Int>
+): (leadingDedent: Int, startsWithCrossClose: Bool, endsWithBinOp: Bool, normalized: String, nextT: Int, nextC: Int) {
     bodyLen := body.length;
     tLen := tokens.length;
     cLen := comments.length;
@@ -70,10 +161,12 @@ cStart: Int
         tCursor = tCursor + 1;
     }
 
-    var leadingCloses := 0;
-    var netChange := 0;
+    var leadingDedent := 0;
+    var startsWithCrossClose := false;
     var sawCode := false;
+    var openedCrossLine := false;
     var runStart := 0;
+    var lastTokIdx := -1;
     mut out: TextBuilder;
 
     loop tCursor < tLen {
@@ -84,20 +177,24 @@ cStart: Int
         }
         relStart := tok.offset - bodyStartOff;
         relEnd := tok.endOffset - bodyStartOff;
-        if tok.kind == lexer.TokenKind.Symbol and tok.text == "}" and relStart >= 0 and relEnd <= bodyLen {
-            if not sawCode {
-                leadingCloses += 1;
-            } else {
-                netChange -= 1;
+        sameLineMatch := tok.matchTokenId >= 0 and tok.matchTokenId < tLen and tokens[tok.matchTokenId].line == lineNum;
+
+        if isCloseBracket(tok) and relStart >= 0 and relEnd <= bodyLen {
+            if not sameLineMatch {
+                popVal := if indentStack.length > 0 { mut indentStack.popBack() } else { 0 };
+                if not sawCode {
+                    leadingDedent += popVal;
+                    startsWithCrossClose = true;
+                }
             }
-            sawCode = true;
-            if relEnd < bodyLen and body.at(relEnd).isAsciiLetter() {
+            if tok.text == "}" and relEnd < bodyLen and body.at(relEnd).isAsciiLetter() {
                 mut out.append(body.slice(runStart, relEnd));
                 mut out.append(" ");
                 runStart = relEnd;
             }
-        } else if tok.kind == lexer.TokenKind.Symbol and tok.text == "{" and relStart >= 0 and relEnd <= bodyLen {
-            if relStart > 0 {
+            if sameLineMatch { sawCode = true; }
+        } else if isOpenBracket(tok) and relStart >= 0 and relEnd <= bodyLen {
+            if tok.text == "{" and relStart > 0 {
                 prevCh := body.at(relStart - 1);
                 if not prevCh.isWhitespace() and prevCh =!= "(" and prevCh =!= "[" {
                     if relStart > runStart { mut out.append(body.slice(runStart, relStart)); }
@@ -105,37 +202,221 @@ cStart: Int
                     runStart = relStart;
                 }
             }
-            netChange += 1;
+            if not sameLineMatch {
+                if not openedCrossLine {
+                    mut indentStack.pushBack(1);
+                    openedCrossLine = true;
+                } else {
+                    mut indentStack.pushBack(0);
+                }
+            }
             sawCode = true;
         } else {
             sawCode = true;
         }
+        lastTokIdx = tCursor;
         tCursor = tCursor + 1;
     }
 
+    endsWithBinOp := lastTokIdx >= 0 and isContinuationBinOp(tokens[lastTokIdx]);
     normalized := if runStart == 0 {
         body
     } else {
         if runStart < bodyLen { mut out.append(body.slice(runStart, bodyLen)); }
         out.build().trimEnd()
     };
-    (leadingCloses = leadingCloses, netChange = netChange, normalized = normalized, nextT = tCursor, nextC = cCursor)
+    (
+        leadingDedent = leadingDedent,
+        startsWithCrossClose = startsWithCrossClose,
+        endsWithBinOp = endsWithBinOp,
+        normalized = normalized,
+        nextT = tCursor,
+        nextC = cCursor
+    )
 };
 
-/** Formats Lite source text cleanly and idempotently (4-space indentation, LF, single trailing newline). */
-pub formatLite := fn(source: String): String {
+sumStack := fn(stack: List<Int>): Int {
+    var acc := 0;
+    loop stack as v { acc += v; }
+    acc
+};
+
+canPrecedeCallParen := fn(tok: lexer.Token): Bool {
+    tok.kind == lexer.TokenKind.Name or tok.isSym(")") or tok.isSym("]") or tok.isSym(">")
+};
+
+isWrappableBinaryOp := fn(tok: lexer.Token, tier: Int): Bool {
+    if tier == 0 {
+        return tok.isKw("and") or tok.isKw("or") or tok.isSym("&&") or tok.isSym("||");
+    }
+    tok.isSym("+")
+};
+
+canPrecedeBinaryOp := fn(tok: lexer.Token): Bool {
+    tok.kind == lexer.TokenKind.Name or tok.kind == lexer.TokenKind.Int or
+    tok.kind == lexer.TokenKind.Float or tok.kind == lexer.TokenKind.String or
+    tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}")
+};
+
+/** Recursively wraps a single formatted line exceeding `lineWidth` at call argument lists or top-level binary chains. */
+wrapLongLine := fn(
+    line: String,
+    baseIndent: String,
+    indentUnit: String,
+    lineWidth: Int,
+    isCont: Bool,
+    budget: Int,
+    out: mut List<String>
+): Unit {
+    if lineWidth <= 0 or line.length <= lineWidth or budget <= 0 {
+        mut out.pushBack(line);
+        return;
+    }
+    lexRes := lexer.tokenize(line);
+    if not lexRes.ok or lexRes.comments.length > 0 {
+        mut out.pushBack(line);
+        return;
+    }
+    toks := lexRes.tokens;
+    tCount := toks.length;
+
+    /* 1. Try top-level binary chain (`and`/`or` first, then `+`) before splitting calls inside operands */
+    var splitIdx := -1;
+    var tier := 0;
+    loop tier <= 1 and splitIdx < 0 {
+        var depth := 0;
+        var firstCand := -1;
+        var lastFit := -1;
+        var i := 0;
+        loop i < tCount {
+            tk := toks[i];
+            if tk.kind == lexer.TokenKind.EOF { break; }
+            if isOpenBracket(tk) { depth += 1; }
+            else if isCloseBracket(tk) { depth -= 1; }
+            else if depth == 0 and i > 0 and isWrappableBinaryOp(tk, tier) and canPrecedeBinaryOp(toks[i - 1]) {
+                rest := line.slice(tk.endOffset, line.length).trim();
+                if rest =!= "" {
+                    if firstCand < 0 { firstCand = i; }
+                    if tk.endOffset <= lineWidth { lastFit = i; }
+                }
+            }
+            i += 1;
+        }
+        if lastFit >= 0 { splitIdx = lastFit; }
+        else if firstCand >= 0 { splitIdx = firstCand; }
+        tier += 1;
+    }
+
+    if splitIdx >= 0 {
+        opTok := toks[splitIdx];
+        leftLine := line.slice(0, opTok.endOffset).trimEnd();
+        rightText := line.slice(opTok.endOffset, line.length).trim();
+        if leftLine.length < line.length and rightText =!= "" {
+            contIndent := if isCont { baseIndent } else { baseIndent + indentUnit };
+            wrapLongLine(leftLine, baseIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
+            wrapLongLine(contIndent + rightText, contIndent, indentUnit, lineWidth, true, budget - 1, mut out);
+            return;
+        }
+    }
+
+    /* 2. Try top-level call `(...)` (at bracket depth 0) with >= 2 arguments whose span exceeds lineWidth */
+    var bestOpen := -1;
+    var bestClose := -1;
+    var fallbackOpen := -1;
+    var fallbackClose := -1;
+    var scanDepth := 0;
+    var ti := 0;
+    loop ti < tCount {
+        tk := toks[ti];
+        if tk.kind == lexer.TokenKind.EOF { break; }
+        if scanDepth == 0 and ti > 0 and tk.isSym("(") and canPrecedeCallParen(toks[ti - 1]) and tk.matchTokenId > ti and tk.matchTokenId < tCount {
+            closeIdx := tk.matchTokenId;
+            var commaCount := 0;
+            var depth := 0;
+            var k := ti + 1;
+            loop k < closeIdx {
+                if isOpenBracket(toks[k]) { depth += 1; }
+                else if isCloseBracket(toks[k]) { depth -= 1; }
+                else if depth == 0 and toks[k].isSym(",") { commaCount += 1; }
+                k += 1;
+            }
+            if commaCount >= 1 {
+                if toks[closeIdx].endOffset + 2 >= lineWidth {
+                    fallbackOpen = ti;
+                    fallbackClose = closeIdx;
+                }
+                if toks[closeIdx].endOffset > lineWidth {
+                    bestOpen = ti;
+                    bestClose = closeIdx;
+                    break;
+                }
+            }
+        }
+        if isOpenBracket(tk) { scanDepth += 1; }
+        else if isCloseBracket(tk) and scanDepth > 0 { scanDepth -= 1; }
+        ti += 1;
+    }
+    if bestOpen < 0 and fallbackOpen >= 0 {
+        bestOpen = fallbackOpen;
+        bestClose = fallbackClose;
+    }
+
+    if bestOpen >= 0 and bestClose > bestOpen {
+        openTok := toks[bestOpen];
+        closeTok := toks[bestClose];
+        prefix := line.slice(0, openTok.endOffset).trimEnd();
+        suffix := line.slice(closeTok.offset, line.length).trimEnd();
+        childIndent := baseIndent + indentUnit;
+
+        mut argStarts: List<Int> = [openTok.endOffset];
+        mut argEnds: List<Int> = [];
+        var depth := 0;
+        var k := bestOpen + 1;
+        loop k < bestClose {
+            if isOpenBracket(toks[k]) { depth += 1; }
+            else if isCloseBracket(toks[k]) { depth -= 1; }
+            else if depth == 0 and toks[k].isSym(",") {
+                mut argEnds.pushBack(toks[k].offset);
+                mut argStarts.pushBack(toks[k].endOffset);
+            }
+            k += 1;
+        }
+        mut argEnds.pushBack(closeTok.offset);
+
+        mut out.pushBack(prefix);
+        var ai := 0;
+        loop ai < argStarts.length {
+            argText := line.slice(argStarts[ai], argEnds[ai]).trim();
+            comma := if ai + 1 < argStarts.length { "," } else { "" };
+            argLine := childIndent + argText + comma;
+            wrapLongLine(argLine, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+            ai += 1;
+        }
+        closeLine := baseIndent + suffix;
+        wrapLongLine(closeLine, baseIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+        return;
+    }
+
+    mut out.pushBack(line);
+};
+
+/** Pass 1+2: normalizes indentation, brace spacing, blank lines, and line width. */
+formatIndentationAndWrap := fn(source: String, indentWidth: Int, lineWidth: Int): List<String> {
+    effIndent := if indentWidth > 0 { indentWidth } else { 4 };
+    indentUnit := " ".repeat(effIndent);
     lexRes := lexer.tokenize(source);
     commentSpans := buildCommentSpans(lexRes.comments);
     tokens := lexRes.tokens;
+    tLen := tokens.length;
     cLen := commentSpans.length;
 
     mut formatted: List<String> = [];
-    var formattedCount := 0;
-    var depth := 0;
+    mut indentStack: List<Int> = [];
     var blankRun := 0;
     var tCursor := 0;
     var cCursor := 0;
     var lineNum := 1;
+    var prevEndedWithBinOp := false;
     size := source.length;
     var pos := 0;
     var done := false;
@@ -160,9 +441,8 @@ pub formatLite := fn(source: String): String {
         trimmed := rawLine.trimEnd();
         body := trimmed.trimStart();
         if body == "" {
-            if formattedCount > 0 and blankRun == 0 {
+            if formatted.length > 0 and blankRun == 0 {
                 mut formatted.pushBack("");
-                formattedCount += 1;
                 blankRun = 1;
             }
         } else {
@@ -171,32 +451,519 @@ pub formatLite := fn(source: String): String {
             loop cCursor < cLen and commentSpans[cCursor].endOff <= bodyStartOff {
                 cCursor = cCursor + 1;
             }
-            inMultiLineComment := cCursor < cLen and commentSpans[cCursor].startOff < bodyStartOff and bodyStartOff < commentSpans[cCursor].endOff and commentSpans[cCursor].startLine < lineNum;
+            inMultiLineComment := cCursor < cLen and commentSpans[cCursor].startOff < bodyStartOff and
+                bodyStartOff < commentSpans[cCursor].endOff and commentSpans[cCursor].startLine < lineNum;
 
-            if inMultiLineComment {
+            var tPeek := tCursor;
+            loop tPeek < tLen and tokens[tPeek].kind =!= lexer.TokenKind.EOF and tokens[tPeek].endOffset <= bodyStartOff {
+                tPeek += 1;
+            }
+            inMultiLineToken := tPeek < tLen and tokens[tPeek].kind =!= lexer.TokenKind.EOF and
+                tokens[tPeek].offset < bodyStartOff and bodyStartOff < tokens[tPeek].endOffset and tokens[tPeek].line < lineNum;
+
+            if inMultiLineComment or inMultiLineToken {
                 mut formatted.pushBack(trimmed);
-                formattedCount += 1;
                 blankRun = 0;
             } else {
-                info := formatLineWithTokens(body, bodyStartOff, lineNum, tokens, tCursor, commentSpans, cCursor);
+                depthBefore := sumStack(indentStack);
+                info := formatLineWithTokens(body, bodyStartOff, lineNum, tokens, tCursor, commentSpans, cCursor, mut indentStack);
                 tCursor = info.nextT;
                 cCursor = info.nextC;
-                var lineDepth := depth - info.leadingCloses;
+                var lineDepth := depthBefore - info.leadingDedent;
                 if lineDepth < 0 { lineDepth = 0; }
-                (mut formatted).pushBack("    ".repeat(lineDepth) + info.normalized);
-                formattedCount += 1;
-                depth = depth + info.netChange - info.leadingCloses;
-                if depth < 0 { depth = 0; }
+                isCont := prevEndedWithBinOp and not info.startsWithCrossClose;
+                if isCont { lineDepth += 1; }
+                baseIndent := indentUnit.repeat(lineDepth);
+                fullLine := baseIndent + info.normalized;
+                wrapLongLine(fullLine, baseIndent, indentUnit, lineWidth, isCont, 8, mut formatted);
+                prevEndedWithBinOp = info.endsWithBinOp;
                 blankRun = 0;
             }
         }
         lineNum += 1;
     }
 
-    loop formattedCount > 0 and formatted[formattedCount - 1] == "" {
-        mut formatted.popBack();
-        formattedCount -= 1;
+    loop formatted.length > 0 and formatted[formatted.length - 1] == "" {
+        _pop := mut formatted.popBack();
     }
-    if formattedCount == 0 { return ""; }
-    formatted.join("\n") + "\n"
+    formatted
+};
+
+splitLinesLf := fn(source: String): List<String> {
+    mut out: List<String> = [];
+    n := source.length;
+    if n == 0 { return out; }
+    var pos := 0;
+    loop pos <= n {
+        nl := source.indexOf("\n", pos);
+        if nl < 0 {
+            if pos < n { mut out.pushBack(source.slice(pos, n)); }
+            break;
+        }
+        mut out.pushBack(source.slice(pos, nl));
+        pos = nl + 1;
+        if pos == n { break; }
+    }
+    out
+};
+
+/** Detects leading file-level doc comment (never detaching declaration-attached `/** ... */`). */
+detectHeaderFileDoc := fn(
+    comments: List<lexer.Comment>,
+    commentSpans: List<CommentSpan>,
+    tokens: List<lexer.Token>,
+    imports: List<ImportBlock>
+): FileDocSpan {
+    if comments.length == 0 {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
+    c0 := comments[0];
+    sp0 := commentSpans[0];
+    if sp0.startLine =!= 1 {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
+    if c0.kind =!= lexer.CommentKind.Block and c0.kind =!= lexer.CommentKind.Doc {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
+    hasCode := tokens.length > 0 and tokens[0].kind =!= lexer.TokenKind.EOF;
+    if hasCode {
+        t0 := tokens[0];
+        if c0.offset >= t0.offset or t0.line <= sp0.endLine {
+            return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+        }
+        if c0.kind == lexer.CommentKind.Doc and t0.line == sp0.endLine + 1 {
+            /* Immediately adjacent `/** ... */`: file doc only if followed by a non-`pub` top-level import. */
+            var nextIsNonPubImport := false;
+            if not t0.isKw("pub") {
+                loop imports as imp {
+                    if imp.startLine == t0.line - 1 {
+                        nextIsNonPubImport = true;
+                        break;
+                    }
+                }
+            }
+            if not nextIsNonPubImport {
+                return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+            }
+        }
+    }
+    FileDocSpan { found = true, startLine = sp0.startLine - 1, endLine = sp0.endLine - 1 }
+};
+
+/** Detects trailing footer module doc comment located strictly after the last non-EOF code token. */
+detectFooterFileDoc := fn(
+    comments: List<lexer.Comment>,
+    commentSpans: List<CommentSpan>,
+    tokens: List<lexer.Token>
+): FileDocSpan {
+    if comments.length == 0 {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
+    var lastCodeIdx := -1;
+    var i := tokens.length - 1;
+    loop i >= 0 {
+        if tokens[i].kind =!= lexer.TokenKind.EOF {
+            lastCodeIdx = i;
+            break;
+        }
+        i -= 1;
+    }
+    if lastCodeIdx < 0 {
+        return FileDocSpan { found = false, startLine = -1, endLine = -1 };
+    }
+    tLast := tokens[lastCodeIdx];
+    lastCIdx := comments.length - 1;
+    cLast := comments[lastCIdx];
+    spLast := commentSpans[lastCIdx];
+    if (cLast.kind == lexer.CommentKind.Block or cLast.kind == lexer.CommentKind.Doc) and
+        cLast.offset > tLast.endOffset and spLast.startLine > tLast.line {
+        return FileDocSpan { found = true, startLine = spLast.startLine - 1, endLine = spLast.endLine - 1 };
+    }
+    FileDocSpan { found = false, startLine = -1, endLine = -1 }
+};
+
+/** Extracts all standalone top-level import statements (single-line or multiline destructuring) from `tokens`. */
+extractTopLevelImports := fn(lines: List<String>, tokens: List<lexer.Token>): List<ImportBlock> {
+    mut out: List<ImportBlock> = [];
+    tCount := tokens.length;
+    var depth := 0;
+    var i := 0;
+    loop i < tCount {
+        tk := tokens[i];
+        if tk.kind == lexer.TokenKind.EOF { break; }
+        if depth == 0 {
+            prevSameLine := i > 0 and tokens[i - 1].line == tk.line;
+            if not prevSameLine {
+                var cur := i;
+                var isPub := false;
+                if cur < tCount and tokens[cur].isKw("pub") { isPub = true; cur += 1; }
+                if cur < tCount and tokens[cur].isKw("var") { cur += 1; }
+                if cur < tCount and tokens[cur].isKw("mut") { cur += 1; }
+
+                var matched := false;
+                var spec := "";
+                var endTokIdx := -1;
+
+                /* Form 1: `pub import "spec";` */
+                if isPub and cur + 1 < tCount and tokens[cur].isKw("import") and tokens[cur + 1].kind == lexer.TokenKind.String {
+                    spec = tokens[cur + 1].text;
+                    endTokIdx = cur + 1;
+                    matched = true;
+                } else if cur + 3 < tCount and tokens[cur].kind == lexer.TokenKind.Name and
+                    tokens[cur + 1].isSym(":=") and tokens[cur + 2].isKw("import") and
+                    tokens[cur + 3].kind == lexer.TokenKind.String {
+                    /* Form 2: `[pub] alias := import "spec";` */
+                    spec = tokens[cur + 3].text;
+                    endTokIdx = cur + 3;
+                    matched = true;
+                } else if cur < tCount and tokens[cur].isSym("{") and tokens[cur].matchTokenId > cur {
+                    /* Form 3: `[pub] { A, B } := import "spec";` */
+                    cIdx := tokens[cur].matchTokenId;
+                    if cIdx + 3 < tCount and tokens[cIdx + 1].isSym(":=") and
+                        tokens[cIdx + 2].isKw("import") and tokens[cIdx + 3].kind == lexer.TokenKind.String {
+                        spec = tokens[cIdx + 3].text;
+                        endTokIdx = cIdx + 3;
+                        matched = true;
+                    }
+                }
+
+                if matched {
+                    if endTokIdx + 1 < tCount and tokens[endTokIdx + 1].isSym(";") and
+                        tokens[endTokIdx + 1].line == tokens[endTokIdx].line {
+                        endTokIdx += 1;
+                    }
+                    nextSameLine := endTokIdx + 1 < tCount and
+                        tokens[endTokIdx + 1].kind =!= lexer.TokenKind.EOF and
+                        tokens[endTokIdx + 1].line == tokens[endTokIdx].line;
+                    if not nextSameLine {
+                        sLine := tokens[i].line - 1;
+                        eLine := tokens[endTokIdx].line - 1;
+                        mut blkLines: List<String> = [];
+                        var li := sLine;
+                        loop li <= eLine and li < lines.length {
+                            mut blkLines.pushBack(lines[li]);
+                            li += 1;
+                        }
+                        mut out.pushBack(ImportBlock {
+                            startLine = sLine,
+                            endLine = eLine,
+                            specifier = spec,
+                            tieBreak = blkLines.join("\n").trim(),
+                            lines = blkLines
+                        });
+                        i = endTokIdx + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        if isOpenBracket(tk) { depth += 1; }
+        else if isCloseBracket(tk) and depth > 0 { depth -= 1; }
+        i += 1;
+    }
+    out
+};
+
+/** Attaches immediately-preceding `/** ... */` doc comments (excluding file doc) to `pub` import blocks. */
+attachPubImportDocs := fn(
+    lines: List<String>,
+    comments: List<lexer.Comment>,
+    commentSpans: List<CommentSpan>,
+    headerDoc: FileDocSpan,
+    imports: List<ImportBlock>
+): List<ImportBlock> {
+    mut out: List<ImportBlock> = [];
+    loop imports as imp {
+        var newStart := imp.startLine;
+        if imp.lines.length > 0 and imp.lines[0].trimStart().startsWith("pub ") {
+            var ci := comments.length - 1;
+            loop ci >= 0 {
+                sp := commentSpans[ci];
+                cStart0 := sp.startLine - 1;
+                cEnd0 := sp.endLine - 1;
+                isHdr := headerDoc.found and cStart0 == headerDoc.startLine and cEnd0 == headerDoc.endLine;
+                if not isHdr and comments[ci].kind == lexer.CommentKind.Doc and cEnd0 == newStart - 1 {
+                    newStart = cStart0;
+                }
+                ci -= 1;
+            }
+        }
+        if newStart < imp.startLine {
+            mut combined: List<String> = [];
+            var li := newStart;
+            loop li <= imp.endLine and li < lines.length {
+                mut combined.pushBack(lines[li]);
+                li += 1;
+            }
+            mut out.pushBack(ImportBlock {
+                startLine = newStart,
+                endLine = imp.endLine,
+                specifier = imp.specifier,
+                tieBreak = imp.tieBreak,
+                lines = combined
+            });
+        } else {
+            mut out.pushBack(imp);
+        }
+    }
+    out
+};
+
+sortImportBlocks := fn(items: List<ImportBlock>): List<ImportBlock> {
+    mut sorted: List<ImportBlock> = [];
+    loop items as it { mut sorted.pushBack(it); }
+    n := sorted.length;
+    var i := 1;
+    loop i < n {
+        key := sorted[i];
+        var j := i - 1;
+        loop j >= 0 and compareImportOrder(sorted[j].specifier, sorted[j].tieBreak, key.specifier, key.tieBreak) > 0 {
+            sorted[j + 1] = sorted[j];
+            j -= 1;
+        }
+        sorted[j + 1] = key;
+        i += 1;
+    }
+    sorted
+};
+
+allBlankBetween := fn(lines: List<String>, fromLine: Int, toLine: Int): Bool {
+    var i := fromLine;
+    loop i < toLine {
+        if i >= 0 and i < lines.length and lines[i] =!= "" { return false; }
+        i += 1;
+    }
+    true
+};
+
+appendSection := fn(dest: mut List<String>, sec: List<String>): Unit {
+    if sec.length == 0 { return; }
+    if dest.length > 0 { mut dest.pushBack(""); }
+    loop sec as ln { mut dest.pushBack(ln); }
+};
+
+sliceLineRange := fn(lines: List<String>, startLine: Int, endLine: Int): List<String> {
+    mut out: List<String> = [];
+    var i := startLine;
+    loop i <= endLine and i < lines.length {
+        mut out.pushBack(lines[i]);
+        i += 1;
+    }
+    out
+};
+
+removeLineRanges := fn(lines: List<String>, skipMask: List<Bool>): List<String> {
+    mut out: List<String> = [];
+    var blankRun := 0;
+    var i := 0;
+    loop i < lines.length {
+        if skipMask[i] {
+            i += 1;
+            continue;
+        }
+        ln := lines[i];
+        if ln == "" {
+            if out.length > 0 and blankRun == 0 {
+                mut out.pushBack("");
+                blankRun = 1;
+            }
+        } else {
+            mut out.pushBack(ln);
+            blankRun = 0;
+        }
+        i += 1;
+    }
+    loop out.length > 0 and out[out.length - 1] == "" {
+        _pop := mut out.popBack();
+    }
+    out
+};
+
+/** Sorts contiguous top-level import runs in place when `imports == .Preserve`. */
+sortContiguousRunsInPlace := fn(lines: List<String>, imports: List<ImportBlock>): List<String> {
+    if imports.length <= 1 { return lines; }
+    mut out: List<String> = [];
+    var lineCursor := 0;
+    var idx := 0;
+    impLen := imports.length;
+    loop idx < impLen {
+        runStartIdx := idx;
+        var runEndIdx := idx;
+        loop runEndIdx + 1 < impLen and allBlankBetween(lines, imports[runEndIdx].endLine + 1, imports[runEndIdx + 1].startLine) {
+            runEndIdx += 1;
+        }
+        sLine := imports[runStartIdx].startLine;
+        eLine := imports[runEndIdx].endLine;
+        loop lineCursor < sLine and lineCursor < lines.length {
+            mut out.pushBack(lines[lineCursor]);
+            lineCursor += 1;
+        }
+        if runEndIdx > runStartIdx {
+            mut runItems: List<ImportBlock> = [];
+            var r := runStartIdx;
+            loop r <= runEndIdx {
+                mut runItems.pushBack(imports[r]);
+                r += 1;
+            }
+            sortedRun := sortImportBlocks(runItems);
+            loop sortedRun as blk {
+                loop blk.lines as ln { mut out.pushBack(ln); }
+            }
+        } else {
+            loop imports[runStartIdx].lines as ln { mut out.pushBack(ln); }
+        }
+        lineCursor = eLine + 1;
+        idx = runEndIdx + 1;
+    }
+    loop lineCursor < lines.length {
+        mut out.pushBack(lines[lineCursor]);
+        lineCursor += 1;
+    }
+    out
+};
+
+/** Pass 3: applies canonical import sorting, import placement, and file-doc placement. */
+applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String> {
+    if lines.length == 0 { return lines; }
+    if not opts.sortImports and opts.imports == .Preserve and opts.fileDoc == .Preserve {
+        return lines;
+    }
+
+    joined := lines.join("\n") + "\n";
+    lexRes := lexer.tokenize(joined);
+    if not lexRes.ok { return lines; }
+    commentSpans := buildCommentSpans(lexRes.comments);
+    rawImports := extractTopLevelImports(lines, lexRes.tokens);
+    headerDoc := detectHeaderFileDoc(lexRes.comments, commentSpans, lexRes.tokens, rawImports);
+    footerDoc := detectFooterFileDoc(lexRes.comments, commentSpans, lexRes.tokens);
+    imports := attachPubImportDocs(lines, lexRes.comments, commentSpans, headerDoc, rawImports);
+
+    if opts.imports == .Preserve {
+        var curLines := if opts.sortImports { sortContiguousRunsInPlace(lines, imports) } else { lines };
+        if opts.fileDoc == .Preserve { return curLines; }
+        /* Re-detect header/footer on curLines to move file doc cleanly without stale offsets */
+        curLex := lexer.tokenize(curLines.join("\n") + "\n");
+        if not curLex.ok { return curLines; }
+        curSpans := buildCommentSpans(curLex.comments);
+        curImps := extractTopLevelImports(curLines, curLex.tokens);
+        curHdr := detectHeaderFileDoc(curLex.comments, curSpans, curLex.tokens, curImps);
+        curFtr := detectFooterFileDoc(curLex.comments, curSpans, curLex.tokens);
+
+        if opts.fileDoc == .Header and not curHdr.found and curFtr.found {
+            docSec := sliceLineRange(curLines, curFtr.startLine, curFtr.endLine);
+            mut skip: List<Bool> = [];
+            var i := 0;
+            loop i < curLines.length {
+                mut skip.pushBack(i >= curFtr.startLine and i <= curFtr.endLine);
+                i += 1;
+            }
+            rest := removeLineRanges(curLines, skip);
+            mut res: List<String> = [];
+            appendSection(mut res, docSec);
+            appendSection(mut res, rest);
+            return res;
+        }
+        if opts.fileDoc == .Footer and curHdr.found {
+            docSec := sliceLineRange(curLines, curHdr.startLine, curHdr.endLine);
+            mut skip: List<Bool> = [];
+            var i := 0;
+            loop i < curLines.length {
+                mut skip.pushBack(i >= curHdr.startLine and i <= curHdr.endLine);
+                i += 1;
+            }
+            rest := removeLineRanges(curLines, skip);
+            mut res: List<String> = [];
+            appendSection(mut res, rest);
+            appendSection(mut res, docSec);
+            return res;
+        }
+        return curLines;
+    }
+
+    /* `opts.imports == .Top` or `.Bottom` */
+    var docFound := false;
+    var docWasHeader := false;
+    var docStart := -1;
+    var docEnd := -1;
+    if headerDoc.found {
+        docFound = true;
+        docWasHeader = true;
+        docStart = headerDoc.startLine;
+        docEnd = headerDoc.endLine;
+    } else if footerDoc.found {
+        docFound = true;
+        docWasHeader = false;
+        docStart = footerDoc.startLine;
+        docEnd = footerDoc.endLine;
+    }
+
+    mut skip: List<Bool> = [];
+    var i := 0;
+    loop i < lines.length {
+        mut skip.pushBack(false);
+        i += 1;
+    }
+    loop imports as imp {
+        var k := imp.startLine;
+        loop k <= imp.endLine and k < skip.length {
+            skip[k] = true;
+            k += 1;
+        }
+    }
+    if docFound {
+        var k := docStart;
+        loop k <= docEnd and k < skip.length {
+            skip[k] = true;
+            k += 1;
+        }
+    }
+
+    emptyDocSec: List<String> = [];
+    docSec := if docFound { sliceLineRange(lines, docStart, docEnd) } else { emptyDocSec };
+    bodySec := removeLineRanges(lines, skip);
+    orderedImports := if opts.sortImports { sortImportBlocks(imports) } else { imports };
+    mut impSec: List<String> = [];
+    loop orderedImports as blk {
+        loop blk.lines as ln { mut impSec.pushBack(ln); }
+    }
+
+    placeDocHeader := docFound and (opts.fileDoc == .Header or (opts.fileDoc == .Preserve and docWasHeader));
+    placeDocFooter := docFound and (opts.fileDoc == .Footer or (opts.fileDoc == .Preserve and not docWasHeader));
+
+    mut out: List<String> = [];
+    if placeDocHeader { appendSection(mut out, docSec); }
+    if opts.imports == .Top { appendSection(mut out, impSec); }
+    appendSection(mut out, bodySec);
+    if opts.imports == .Bottom { appendSection(mut out, impSec); }
+    if placeDocFooter { appendSection(mut out, docSec); }
+    out
+};
+
+/** Formats Lite source text according to `opts` cleanly and idempotently (single-pass). */
+pub formatLiteOpts := fn(source: String, opts: FormatOptions): String {
+    var shebang := "";
+    var bodySrc := source;
+    if source.startsWith("#!") {
+        nl := source.indexOf("\n", 0);
+        if nl < 0 {
+            shebang = source.trimEnd();
+            bodySrc = "";
+        } else {
+            shebang = source.slice(0, nl).trimEnd();
+            bodySrc = source.slice(nl + 1, source.length);
+        }
+    }
+
+    lines := formatIndentationAndWrap(bodySrc, opts.indentWidth, opts.lineWidth);
+    finalLines := applyLayoutOptions(lines, opts);
+    bodyOut := if finalLines.length == 0 { "" } else { finalLines.join("\n") + "\n" };
+    if shebang =!= "" {
+        return shebang + "\n" + bodyOut;
+    }
+    bodyOut
+};
+
+/** Formats Lite source text cleanly and idempotently using default options. */
+pub formatLite := fn(source: String): String {
+    formatLiteOpts(source, defaultFormatOptions())
 };

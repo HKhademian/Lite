@@ -1,9 +1,10 @@
-/* Reusable Lite source formatter library powered by `lite/compiler/format` (4-space indentation, brace spacing, idempotency). */
+/* Reusable Lite source formatter library powered by `lite/compiler/format` and `lite/project` `FormatConfig`. */
 
 fs := import "core/file";
 path := import "core/path";
 fmtCore := import "./compiler/format";
 project := import "./project";
+pub { FormatOptions } := import "./compiler/format";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -18,9 +19,58 @@ pub FormatFileResult := record {
     pub error: String;
 };
 
+/** Returns canonical default formatter options. */
+pub defaultFormatOptions := fn(): fmtCore.FormatOptions {
+    fmtCore.defaultFormatOptions()
+};
+
+/** Converts manifest `project.FormatConfig` into `lite/compiler/format.FormatOptions`. */
+pub formatOptionsFromConfig := fn(cfg: project.FormatConfig): fmtCore.FormatOptions {
+    imp := match cfg.imports {
+        .Preserve { fmtCore.ImportPlacement.Preserve }
+        .Top { fmtCore.ImportPlacement.Top }
+        .Bottom { fmtCore.ImportPlacement.Bottom }
+    };
+    fd := match cfg.fileDoc {
+        .Preserve { fmtCore.FileDocPlacement.Preserve }
+        .Header { fmtCore.FileDocPlacement.Header }
+        .Footer { fmtCore.FileDocPlacement.Footer }
+    };
+    fmtCore.FormatOptions {
+        indentWidth = cfg.indentWidth,
+        lineWidth = cfg.lineWidth,
+        sortImports = cfg.sortImports,
+        imports = imp,
+        fileDoc = fd
+    }
+};
+
+/** Merges `path.defaultIgnoredDirs()`, manifest `cfgExclude`, and CLI `extraExclude`. */
+pub mergedExcludeDirs := fn(cfgExclude: List<String>, extraExclude: List<String>): List<String> {
+    mut out: List<String> = [];
+    loop path.defaultIgnoredDirs() as d { mut out.pushBack(d); }
+    loop cfgExclude as d {
+        if d =!= "" { mut out.pushBack(d); }
+    }
+    loop extraExclude as d {
+        if d =!= "" { mut out.pushBack(d); }
+    }
+    out
+};
+
+/** Formats Lite source text cleanly and idempotently according to `opts`. */
+pub formatLiteOpts := fn(source: String, opts: fmtCore.FormatOptions): String {
+    fmtCore.formatLiteOpts(source, opts)
+};
+
 /** Formats Lite source text cleanly and idempotently (4-space indentation, LF, single trailing newline). */
 pub formatLite := fn(source: String): String {
     fmtCore.formatLite(source)
+};
+
+/** Returns true when `source` already matches `formatLiteOpts(source, opts)`. */
+pub isFormattedOpts := fn(source: String, opts: fmtCore.FormatOptions): Bool {
+    fmtCore.formatLiteOpts(source, opts) == source
 };
 
 /** Returns true when `source` already matches `formatLite(source)`. */
@@ -28,13 +78,13 @@ pub isFormatted := fn(source: String): Bool {
     fmtCore.formatLite(source) == source
 };
 
-/** Formats `filePath` on disk, writing back when `write` is true and content changed. */
-pub formatFile := fn(filePath: String, write: Bool): FormatFileResult {
+/** Formats `filePath` on disk using `opts`, writing back when `write` is true and content changed. */
+pub formatFileOpts := fn(filePath: String, opts: fmtCore.FormatOptions, write: Bool): FormatFileResult {
     readRes := fs.readText(filePath);
     if not readRes.ok {
         return FormatFileResult { ok = false, path = filePath, changed = false, formatted = "", error = readRes.error };
     }
-    after := fmtCore.formatLite(readRes.text);
+    after := fmtCore.formatLiteOpts(readRes.text, opts);
     changed := readRes.text =!= after;
     if changed and write {
         writeRes := fs.writeText(filePath, after);
@@ -45,8 +95,18 @@ pub formatFile := fn(filePath: String, write: Bool): FormatFileResult {
     FormatFileResult { ok = true, path = filePath, =changed, formatted = after, error = "" }
 };
 
-/** Formats all `.lt` and `.lts` source files inside `ctx`'s project source tree. */
-pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String) {
+/** Formats `filePath` on disk using default options, writing back when `write` is true and content changed. */
+pub formatFile := fn(filePath: String, write: Bool): FormatFileResult {
+    formatFileOpts(filePath, fmtCore.defaultFormatOptions(), write)
+};
+
+/** Formats all `.lt` and `.lts` source files inside `ctx`'s project source tree using `opts` and merged excludes. */
+pub formatProjectOpts := fn(
+    ctx: project.ResolvedContext,
+    opts: fmtCore.FormatOptions,
+    extraExclude: List<String>,
+    write: Bool
+): (ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String) {
     mut results: List<FormatFileResult> = [];
     if not ctx.ok {
         return (ok = false, checked = 0, changed = 0, results = results, error = ctx.error);
@@ -57,7 +117,7 @@ pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, c
     } else {
         rootDir
     };
-    ignored := path.defaultIgnoredDirs();
+    ignored := mergedExcludeDirs(ctx.project.format.exclude, extraExclude);
     ltFiles := path.collectFiles(rootDir, [srcTarget], ".lt", ignored, true);
     ltsFiles := path.collectFiles(rootDir, [srcTarget], ".lts", ignored, true);
     mut allFiles: List<String> = [];
@@ -67,10 +127,16 @@ pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, c
     var changedCnt := 0;
     var allOk := true;
     loop allFiles as f {
-        r := formatFile(f, write);
+        r := formatFileOpts(f, opts, write);
         if not r.ok { allOk = false; }
         if r.changed { changedCnt += 1; }
         mut results.pushBack(r);
     }
     (ok = allOk, checked = allFiles.length, changed = changedCnt, results = results, error = "")
+};
+
+/** Formats all `.lt` and `.lts` source files inside `ctx`'s project source tree using `ctx.project.format`. */
+pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String) {
+    emptyExtra: List<String> = [];
+    formatProjectOpts(ctx, formatOptionsFromConfig(ctx.project.format), emptyExtra, write)
 };

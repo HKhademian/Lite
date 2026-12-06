@@ -277,3 +277,155 @@ fmt10b := runNode([liteBin, "fmt", sample10], "");
 test.checkInt("sample10 second fmt: " + fmt10b.stderr, 0, fmt10b.status);
 test.checkText("sample10 idempotent content", expected10, fs.readText(sample10).text);
 _rm10 := fs.remove(t10Res.path);
+
+/* 11. Canonical 3-group import sorting (stdlib, /abs, ./rel), multiline destructuring, and --no-sort-imports */
+impRaw := [
+    "relB := import \"./b\";",
+    "absA := import \"/opt/pkg/a\";",
+    "pub {",
+    "    Beta,",
+    "    Alpha",
+    "} := import \"./a\";",
+    "pub import \"core/path\";",
+    "io := import \"core/io\";",
+    "relUp := import \"../parent\";",
+    "",
+    "x := 1;",
+    ""
+].join("\n");
+impExpected := [
+    "io := import \"core/io\";",
+    "pub import \"core/path\";",
+    "absA := import \"/opt/pkg/a\";",
+    "relUp := import \"../parent\";",
+    "pub {",
+    "    Beta,",
+    "    Alpha",
+    "} := import \"./a\";",
+    "relB := import \"./b\";",
+    "",
+    "x := 1;",
+    ""
+].join("\n");
+impOnce := formatLite(impRaw);
+test.checkText("3-group canonical import sort once", impExpected, impOnce);
+test.checkText("3-group canonical import sort twice", impExpected, formatLite(impOnce));
+
+noSortRes := runNode([fmtBin, "--no-sort-imports", "-"], impRaw);
+test.checkInt("fmt --no-sort-imports status: " + noSortRes.stderr, 0, noSortRes.status);
+test.checkText("fmt --no-sort-imports preserves order", impRaw, noSortRes.stdout);
+
+/* 12. --imports bottom --file-doc footer, --imports top --file-doc header, declaration-attached doc safety, and #! shebang */
+layoutRaw := [
+    "#!/usr/bin/env lite",
+    "/* Module summary comment. */",
+    "",
+    "rel := import \"./rel\";",
+    "io := import \"core/io\";",
+    "",
+    "/** Attached doc on pub fn. */",
+    "pub greet := fn(): Int {",
+    "    42",
+    "};",
+    ""
+].join("\n");
+layoutBottomFooterExpected := [
+    "#!/usr/bin/env lite",
+    "/** Attached doc on pub fn. */",
+    "pub greet := fn(): Int {",
+    "    42",
+    "};",
+    "",
+    "io := import \"core/io\";",
+    "rel := import \"./rel\";",
+    "",
+    "/* Module summary comment. */",
+    ""
+].join("\n");
+bf1 := runNode([fmtBin, "--imports=bottom", "--file-doc=footer", "-"], layoutRaw);
+test.checkInt("fmt bottom+footer status: " + bf1.stderr, 0, bf1.status);
+test.checkText("fmt bottom+footer once", layoutBottomFooterExpected, bf1.stdout);
+bf2 := runNode([fmtBin, "--imports", "bottom", "--file-doc", "footer", "-"], bf1.stdout);
+test.checkInt("fmt bottom+footer twice status: " + bf2.stderr, 0, bf2.status);
+test.checkText("fmt bottom+footer twice idempotent", layoutBottomFooterExpected, bf2.stdout);
+
+layoutTopHeaderExpected := [
+    "#!/usr/bin/env lite",
+    "/* Module summary comment. */",
+    "",
+    "io := import \"core/io\";",
+    "rel := import \"./rel\";",
+    "",
+    "/** Attached doc on pub fn. */",
+    "pub greet := fn(): Int {",
+    "    42",
+    "};",
+    ""
+].join("\n");
+th1 := runNode([fmtBin, "--imports=top", "--file-doc=header", "-"], bf1.stdout);
+test.checkInt("fmt top+header status: " + th1.stderr, 0, th1.status);
+test.checkText("fmt top+header roundtrip", layoutTopHeaderExpected, th1.stdout);
+th2 := runNode([fmtBin, "--imports=top", "--file-doc=header", "-"], th1.stdout);
+test.checkText("fmt top+header twice idempotent", layoutTopHeaderExpected, th2.stdout);
+
+/* Declaration-attached /** ... */ on line 1 is NEVER detached under --file-doc=footer */
+attachedRaw := "/** Adds two ints. */\npub add := fn(a: Int, b: Int): Int {\n    a + b\n};\n";
+attRes := runNode([fmtBin, "--file-doc=footer", "-"], attachedRaw);
+test.checkInt("fmt attached doc status: " + attRes.stderr, 0, attRes.status);
+test.checkText("fmt attached doc stays attached", attachedRaw, attRes.stdout);
+
+/* 13. --indent-width and --line-width (nested calls & binary chains, single-pass idempotent) */
+widthRaw := "f := fn(): Int {\nval := compute(alphaValue, innerCall(firstArg, secondArg, thirdArg), gammaValue);\nval\n};\n";
+w1 := runNode([fmtBin, "--indent-width=2", "--line-width=44", "-"], widthRaw);
+test.checkInt("fmt indent+width once status: " + w1.stderr, 0, w1.status);
+test.check("fmt indent-width=2 applied", w1.stdout.indexOf("\n  val := compute(\n", 0) >= 0);
+test.check("fmt nested call wrapped in single pass", w1.stdout.indexOf("\n    innerCall(\n", 0) >= 0);
+w2 := runNode([fmtBin, "--indent-width=2", "--line-width=44", "-"], w1.stdout);
+test.checkInt("fmt indent+width twice status: " + w2.stderr, 0, w2.status);
+test.checkText("fmt indent+width single-pass idempotent", w1.stdout, w2.stdout);
+
+/* 14. lite.lt FormatConfig auto-discovery, exclude, workspace inheritance, and CLI override precedence */
+t14Res := fs.makeTempDir("lite-fmt-manifest-test-");
+test.check("t14 makeTempDir", t14Res.ok);
+t14Dir := t14Res.path;
+test.check("mkdir t14/src", fs.makeDir(path.join(t14Dir, "src")).ok);
+test.check("mkdir t14/gen", fs.makeDir(path.join(t14Dir, "gen")).ok);
+t14Manifest := [
+    "m := import \"lite/manifest\";",
+    "build := fn(): m.ProjectConfig {",
+    "    var mut cfg := m.defineProject(\"fmt-demo\", \"0.1.0\", .App, \"src/app.lts\");",
+    "    cfg.format = m.FormatConfig {",
+    "        indentWidth = 2,",
+    "        lineWidth = 80,",
+    "        sortImports = true,",
+    "        imports = .Bottom,",
+    "        fileDoc = .Footer,",
+    "        exclude = [\"gen\"]",
+    "    };",
+    "    cfg",
+    "};",
+    "pub project := build();",
+    ""
+].join("\n");
+test.check("write t14/lite.lt", fs.writeText(path.join(t14Dir, "lite.lt"), t14Manifest).ok);
+t14App := path.join(t14Dir, "src/app.lts");
+t14Gen := path.join(t14Dir, "gen/skip.lts");
+test.check("write t14/src/app.lts", fs.writeText(t14App, "/* Demo app. */\n\nb := import \"./b\";\na := import \"core/io\";\n\nf := fn(): Int {\n1\n};\n").ok);
+test.check("write t14/gen/skip.lts", fs.writeText(t14Gen, "if 1<2{\n}\n\n").ok);
+
+fmt14 := runNode([liteBin, "fmt", t14Dir], "");
+test.checkInt("fmt discovers lite.lt on explicit dir: " + fmt14.stderr, 0, fmt14.status);
+expected14App := "f := fn(): Int {\n  1\n};\n\na := import \"core/io\";\nb := import \"./b\";\n\n/* Demo app. */\n";
+test.checkText("fmt applies lite.lt FormatConfig", expected14App, fs.readText(t14App).text);
+test.checkText("fmt honors lite.lt exclude", "if 1<2{\n}\n\n", fs.readText(t14Gen).text);
+chk14 := runNode([liteBin, "fmt", "--check", t14Dir], "");
+test.checkInt("fmt --check passes with lite.lt config: " + chk14.stdout + chk14.stderr, 0, chk14.status);
+/* CLI --indent-width=4 overrides lite.lt indentWidth=2 */
+chk14Cli := runNode([liteBin, "fmt", "--check", "--indent-width=4", t14App], "");
+test.checkInt("CLI flag overrides lite.lt FormatConfig", 1, chk14Cli.status);
+/* --exclude flag skips extra dir */
+test.check("mkdir t14/extra_skip", fs.makeDir(path.join(t14Dir, "extra_skip")).ok);
+test.check("write extra_skip/bad.lts", fs.writeText(path.join(t14Dir, "extra_skip/bad.lts"), "if 1<2{\n}\n\n").ok);
+chk14Excl := runNode([liteBin, "fmt", "--check", "--exclude", "extra_skip", t14Dir], "");
+test.checkInt("fmt --exclude skips CLI-excluded dir: " + chk14Excl.stdout + chk14Excl.stderr, 0, chk14Excl.status);
+_rm14 := fs.remove(t14Dir);
