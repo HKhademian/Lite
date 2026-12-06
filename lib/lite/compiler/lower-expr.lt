@@ -3263,7 +3263,7 @@ lowerDotNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
         lgIdxD.strVal = ctx.loopItemIdxName;
         return lmir.pushExpr(mut mod, lgIdxD);
     }
-    optTyDot := if dotOwnerLmirTy >= 0 and mod.types[dotOwnerLmirTy].kind == .Option { dotOwnerLmirTy } else { ctx.curExpectedOptionTy };
+    optTyDot := if ctx.curExpectedOptionTy >= 0 and ctx.curExpectedOptionTy < mod.types.length and mod.types[ctx.curExpectedOptionTy].kind == .Option { ctx.curExpectedOptionTy } else if dotOwnerLmirTy >= 0 and mod.types[dotOwnerLmirTy].kind == .Option { dotOwnerLmirTy } else { -1 };
     if e.text == "None" and optTyDot >= 0 and optTyDot < mod.types.length and mod.types[optTyDot].kind == .Option {
         optTd := mod.types[optTyDot];
         mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
@@ -3287,7 +3287,7 @@ lowerDotNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
         mut dcDot := lmir.makeExpr(.DirectCall, elTy); dcDot.strVal = getFnDot; dcDot.argStart = gSpDot.start; dcDot.argCount = gSpDot.count;
         return lmir.pushExpr(mut mod, dcDot);
     }
-    peTyDot := if dotOwnerLmirTy >= 0 and ctx.payloadEnumNamesCount.has(dotOwnerLmirTy.toText()) { dotOwnerLmirTy } else if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if ctx.curExpectedRecordTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curExpectedRecordTy.toText()) { ctx.curExpectedRecordTy } else if ctx.payloadEnumTypeId.has("." + e.text) { ctx.payloadEnumTypeId["." + e.text] } else if ctx.payloadEnumPromotedByDot.has("." + e.text) { ctx.payloadEnumPromotedByDot["." + e.text] } else { -1 };
+    peTyDot := if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if dotOwnerLmirTy >= 0 and ctx.payloadEnumNamesCount.has(dotOwnerLmirTy.toText()) { dotOwnerLmirTy } else if ctx.curExpectedRecordTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curExpectedRecordTy.toText()) { ctx.curExpectedRecordTy } else if ctx.payloadEnumTypeId.has("." + e.text) { ctx.payloadEnumTypeId["." + e.text] } else if ctx.payloadEnumPromotedByDot.has("." + e.text) { ctx.payloadEnumPromotedByDot["." + e.text] } else { -1 };
     if peTyDot >= 0 and peTyDot < mod.types.length {
         cKeyDot := mod.types[peTyDot].name + "." + e.text;
         if ctx.payloadEnumCaseIdx.has(cKeyDot) {
@@ -3308,7 +3308,7 @@ lowerDotNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
             return lowerTypes.buildPayloadEnumRecordInit(mut mod, peTyDot, embIdxD, payFldD, subValD);
         }
     }
-    enTyDot := if dotOwnerLmirTy >= 0 and mod.types[dotOwnerLmirTy].kind == .Enum { dotOwnerLmirTy } else { ctx.curExpectedEnumTy };
+    enTyDot := if ctx.curExpectedEnumTy >= 0 and ctx.curExpectedEnumTy < mod.types.length and mod.types[ctx.curExpectedEnumTy].kind == .Enum { ctx.curExpectedEnumTy } else if dotOwnerLmirTy >= 0 and mod.types[dotOwnerLmirTy].kind == .Enum { dotOwnerLmirTy } else { -1 };
     if enTyDot >= 0 and enTyDot < mod.types.length and mod.types[enTyDot].kind == .Enum {
         efi := lowerTypes.findFieldTypeAndIdx(mod, enTyDot, e.text);
         if efi.found {

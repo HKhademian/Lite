@@ -552,6 +552,11 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             errL := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.retTy, depth + 1);
             return ensureFallibleTypeId(mut mod, okL, errL);
         }
+        .TypeParam {
+            if td.name == "Self" and ctx.curSelfLmirTy >= 0 { return ctx.curSelfLmirTy; }
+            if ctx.curTypeParamMap.has(td.name) { return ctx.curTypeParamMap[td.name]; }
+            return 6;
+        }
         _ { return 6; }
     };
     6
