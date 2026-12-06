@@ -18,7 +18,7 @@ blockWire := do {
         if k <= 0 { 0 } else { k + countdown(k - 1) }
     };
     sumSelf := fn(k: Int): Int {
-        if k <= 0 { 0 } else { k + self(k - 1) }
+        if k <= 0 { 0 } else { k + .fn(k - 1) }
     };
     callAdd := fn(): Int { add(n) };
     add := fn(k: Int): Int { k + 1 };

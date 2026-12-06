@@ -1,0 +1,22 @@
+{
+  "id": "example.coroutines-and-concurrency",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/coroutines-and-concurrency.lts",
+    "hash": "sha256:f6fc20ee1d3abf1513825626d214e99d50f427880bcffab1f27d874feb565bc4"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Stackless resumables, ColdFlow operators, and cooperative task.runSync execution.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "coro_yielded=5 final=42\nflow_items=3\nrunSync_val=99 nowMs=5\n",
+        "hash": "sha256:f2ad09ef4c2300442f04586b82da9f5914b8000facb2fe0ed5705db2d06d7f42"
+      },
+      "exitCode": 0
+    }
+  ]
+}

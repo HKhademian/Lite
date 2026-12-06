@@ -500,11 +500,11 @@
           "file": "language/showcases/functions/calls/named-calls-and-recursion.lts",
           "helperFiles": [],
           "manifest": "language/verifications/artifacts/showcases/functions/calls/named-calls-and-recursion.json",
-          "summary": "Teaches positional/named/=name call syntax, positional and named self(...) recursion, script args, and explicit io.exit error helpers.",
+          "summary": "Teaches positional/named/=name call syntax, positional and named .fn(...) recursion, script args, and explicit io.exit error helpers.",
           "teaches": [
             "named args",
             "=arg",
-            "self(...)",
+            ".fn(...)",
             "io.inputArgs",
             "io.exit"
           ],

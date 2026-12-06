@@ -87,11 +87,11 @@ parse := fn(tokens: List<(kind: String, text: String)>, count: Int, start: Int, 
     if token.kind == "number" {
         value = numberValue(token.text);
     } else if token.text == "+" or token.text == "-" {
-        parsed := self(tokens, count, position, 30);
+        parsed := .fn(tokens, count, position, 30);
         value = if token.text == "-" { -parsed.0 } else { parsed.0 }
         position = parsed.1;
     } else if token.text == "(" {
-        parsed := self(tokens, count, position, 0);
+        parsed := .fn(tokens, count, position, 0);
         value = parsed.0;
         position = parsed.1;
         if position >= count or tokens[position].text =!= ")" {
@@ -107,7 +107,7 @@ parse := fn(tokens: List<(kind: String, text: String)>, count: Int, start: Int, 
         operator := tokens[position].text;
         level := precedence(operator);
         if level == 0 or level < minimum { break; }
-        right := self(tokens, count, position + 1, level + 1);
+        right := .fn(tokens, count, position + 1, level + 1);
         value = if operator == "+" { value + right.0 }
             else if operator == "-" { value - right.0 }
             else if operator == "*" { value * right.0 }

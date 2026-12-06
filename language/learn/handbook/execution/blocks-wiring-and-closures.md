@@ -50,7 +50,7 @@ Both the TypeScript and C11 compilers trace forward and conditional initializati
 Functions are first-class values (`fn(Param: Type): ReturnType { ... }`):
 
 - Call arguments by position, by label (`scale(factor = 3, base = 5)`), or with shorthand `=arg`.
-- Use `self(...)` for anonymous or refactored recursion.
+- Use `.fn(...)` for anonymous or refactored recursion.
 - Omit parameter/return types on inline lambdas when contextual type info exists (`mapList(nums, fn(n) { n * 2 })`).
 - Closures capture mutable bindings (`var` counters, `mut List<T>`, and per-iteration loop bindings) by lexical frame:
 

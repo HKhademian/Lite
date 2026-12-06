@@ -2,6 +2,6 @@ io := import "core/io";
 
 factorial := fn(n: Int): Int {
     if n == 0 { return 1; }
-    n * self(n - 1)
+    n * .fn(n - 1)
 }
 io.outputLine(factorial(5));

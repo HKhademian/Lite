@@ -100,7 +100,7 @@ parseUnary := fn(src: String, pos: Int): EvalRes {
     p := skipSp(src, pos);
     n := src.length;
     if p < n and src.at(p) == "-" {
-        inner := self(src, p + 1);
+        inner := .fn(src, p + 1);
         if not inner.ok { return inner; }
         return (ok = true, value = 0 - inner.value, next = inner.next);
     }

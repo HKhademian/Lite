@@ -6,7 +6,7 @@ factorial := fn(n: Int): Int {
         io.exit(2);
     }
     if n <= 1 { return 1; }
-    n * self(n - 1)
+    n * .fn(n - 1)
 }
 
 io.outputLine(factorial(io.inputInt("Nonnegative integer: ")));

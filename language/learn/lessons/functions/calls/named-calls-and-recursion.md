@@ -1,11 +1,11 @@
 # Named/Shorthand Calls, `self` Recursion & Explicit Exit
 
-Route arguments cleanly by position, parameter label, or `=arg` shorthand, recurse anonymously with `self(...)`, and exit explicitly via `io.exit(code)`.
+Route arguments cleanly by position, parameter label, or `=arg` shorthand, recurse anonymously with `.fn(...)`, and exit explicitly via `io.exit(code)`.
 
 ## Walkthrough
 
 1. `weighted(a, =b, weight = 3)` mixes positional (`a`), shorthand (`=b` -> `b = b`), and explicit named (`weight = 3`) arguments.
-2. `gcd` calls `self(b, a % b)` positionally, while `sumDown` calls `self(n = n - 1, acc = acc + n)` using named parameter routing!
+2. `gcd` calls `.fn(b, a % b)` positionally, while `sumDown` calls `.fn(n = n - 1, acc = acc + n)` using named parameter routing!
 3. `args := io.inputArgs();` inspects passed CLI/runner arguments (`args` box) and invokes `failZeroDivisor` -> `io.errorLine` + `io.exit(2)` (`Never` return type) when `args[0]` is `"0"`.
 
 > [!TIP]

@@ -527,7 +527,7 @@
           ],
           "teaches": [
             "=arg",
-            "self(...)",
+            ".fn(...)",
             "io.inputArgs",
             "io.exit"
           ],

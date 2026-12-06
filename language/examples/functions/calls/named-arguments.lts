@@ -8,6 +8,6 @@ io.outputLine(digits(c = 3, 1, =b));
 io.outputLine(digits(9, a = 1, 2, 3));
 count := fn(n: Int, total: Int): Int {
     if n == 0 { return total; }
-    self(total = total + n, n = n - 1)
+    .fn(total = total + n, n = n - 1)
 }
 io.outputLine(count(total = 0, n = 4));

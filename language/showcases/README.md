@@ -39,7 +39,7 @@ Every topic is backed by a verified scenario manifest under [artifacts/showcases
 
 ## Chapter 5 — Functions & Closures (`functions/`)
 
-- [01 — Named/Shorthand Calls, Self Recursion, and Early Exit](lite://play/example/showcase-named-calls-and-recursion): positional/named/`=name` arguments, `self(...)` recursion, script args, and explicit `io.exit` termination. ([functions](lite://doc/functions), [tooling and learning](lite://doc/tooling-and-learning))
+- [01 — Named/Shorthand Calls, Self Recursion, and Early Exit](lite://play/example/showcase-named-calls-and-recursion): positional/named/`=name` arguments, `.fn(...)` recursion, script args, and explicit `io.exit` termination. ([functions](lite://doc/functions), [tooling and learning](lite://doc/tooling-and-learning))
 - [02 — Callable Types, Contextual Inference, and Function Dispatch](lite://play/example/showcase-first-class-functions): `fn(...)` type aliases, omitted-type lambda inference, `map`/`filter`/`fold`, and `List<fn>` pipelines. ([functions](lite://doc/functions), [closures](lite://doc/closures))
 - [03 — Lexical Closures Capturing State, Lists, Loop Items, and Frames](lite://play/example/showcase-lexical-closures-and-state): escaping stateful counter frames, captured `mut List` writes, and per-iteration `loop` item captures. ([closures](lite://doc/closures), [functions](lite://doc/functions))
 

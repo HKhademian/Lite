@@ -148,8 +148,8 @@ realCos := fn(x: Float): Float {
 }
 
 realAtan := fn(x: Float): Float {
-    if x < 0.0 { return 0.0 - self(0.0 - x); }
-    if x > 1.0 { return pi() * 0.5 - self(1.0 / x); }
+    if x < 0.0 { return 0.0 - .fn(0.0 - x); }
+    if x > 1.0 { return pi() * 0.5 - .fn(1.0 / x); }
     /* Half-angle reduction twice so |t| < 0.27 for fast Taylor convergence. */
     t1 := x / (1.0 + realSqrt(1.0 + x * x));
     t2 := t1 / (1.0 + realSqrt(1.0 + t1 * t1));
@@ -447,7 +447,7 @@ parseExpr := fn(tokens: List<(kind: String, text: String)>, count: Int, start: I
             node = cNodeE();
         } else if pos < count and tokens[pos].text == "(" {
             pos = pos + 1;
-            first := self(tokens, count, pos, 0);
+            first := .fn(tokens, count, pos, 0);
             firstNode := (tree = first.tree, stream = first.stream, bits = first.bits);
             pos = first.next;
             if tok.text == "exp" {
@@ -459,7 +459,7 @@ parseExpr := fn(tokens: List<(kind: String, text: String)>, count: Int, start: I
                     io.errorLine("expected ',' in eml(x, y)");
                     io.exit(2);
                 }
-                second := self(tokens, count, pos + 1, 0);
+                second := .fn(tokens, count, pos + 1, 0);
                 secondNode := (tree = second.tree, stream = second.stream, bits = second.bits);
                 pos = second.next;
                 node = cNodeEml(firstNode, secondNode);
@@ -477,12 +477,12 @@ parseExpr := fn(tokens: List<(kind: String, text: String)>, count: Int, start: I
             io.exit(2);
         }
     } else if tok.text == "-" {
-        inner := self(tokens, count, pos, 30);
+        inner := .fn(tokens, count, pos, 30);
         innerNode := (tree = inner.tree, stream = inner.stream, bits = inner.bits);
         node = cNodeNeg(innerNode);
         pos = inner.next;
     } else if tok.text == "(" {
-        inner := self(tokens, count, pos, 0);
+        inner := .fn(tokens, count, pos, 0);
         node = (tree = inner.tree, stream = inner.stream, bits = inner.bits);
         pos = inner.next;
         if pos >= count or tokens[pos].text =!= ")" {
@@ -499,7 +499,7 @@ parseExpr := fn(tokens: List<(kind: String, text: String)>, count: Int, start: I
         op := tokens[pos].text;
         p := prec(op);
         if p == 0 or p < minPrec { break; }
-        rhs := self(tokens, count, pos + 1, p + 1);
+        rhs := .fn(tokens, count, pos + 1, p + 1);
         rhsNode := (tree = rhs.tree, stream = rhs.stream, bits = rhs.bits);
         node = if op == "+" { cNodeAdd(node, rhsNode) }
             else if op == "-" { cNodeSub(node, rhsNode) }

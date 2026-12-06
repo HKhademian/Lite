@@ -1,7 +1,7 @@
 io := import "core/io";
 
 sumDown := fn(n: Int, acc: Int): Int {
-    if n <= 0 { acc } else { self(n = n - 1, acc = acc) }
+    if n <= 0 { acc } else { .fn(n = n - 1, acc = acc) }
 };
 
 limit := io.inputInt();

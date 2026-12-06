@@ -699,7 +699,7 @@
       "expectedStarterFailure": "wrong-output",
       "hints": [
         "`isEven(0)` should return `true` and `isOdd(0)` should return `false`.",
-        "Also guard negative inputs with `if k < 0 { self(0 - k) }` so recursion terminates cleanly."
+        "Also guard negative inputs with `if k < 0 { .fn(0 - k) }` so recursion terminates cleanly."
       ],
       "relatedDocs": [
         "language/learn/handbook/execution/blocks-wiring-and-closures.md"
@@ -802,7 +802,7 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "In `self(n = n - 1, acc = acc)`, the accumulator never changes.",
+        "In `.fn(n = n - 1, acc = acc)`, the accumulator never changes.",
         "Change `acc = acc` to `acc = acc + n`."
       ],
       "relatedDocs": [

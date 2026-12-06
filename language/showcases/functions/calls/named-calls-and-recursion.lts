@@ -7,13 +7,13 @@ weighted := fn(a: Int, b: Int, weight: Int): Int {
     (a + b) * weight
 };
 
-/* `self(...)` supports positional or named recursive calls on anonymous/bound functions. */
+/* `.fn(...)` supports positional or named recursive calls on anonymous/bound functions. */
 gcd := fn(a: Int, b: Int): Int {
-    if b == 0 { a } else { self(b, a % b) }
+    if b == 0 { a } else { .fn(b, a % b) }
 };
 
 sumDown := fn(n: Int, acc: Int): Int {
-    if n <= 0 { acc } else { self(n = n - 1, acc = acc + n) }
+    if n <= 0 { acc } else { .fn(n = n - 1, acc = acc + n) }
 };
 
 /* Explicit error termination helper using `io.errorLine` and non-zero `io.exit`. */
