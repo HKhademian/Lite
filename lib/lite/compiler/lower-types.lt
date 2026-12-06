@@ -165,6 +165,7 @@ pub LowerCtx := record {
     pub promotedFieldPoolCount: Map<String, Int> = [];
     pub curModParamMap: Map<String, String> = [];
     pub pendingExplicitModArgs: List<String> = [];
+    pub fnFirstParamIsBorrowedRecv: Set<String> = [];
     pub curExpectedPayloadEnumTy: Int;
     pub fnParamTypesPool: List<Int>;
     pub fnParamTypeStartByName: Map<String, Int>;
@@ -749,6 +750,28 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
                 if gc.lhsId >= 0 and m.exprs[gc.lhsId].text == "RawPtr" {
                     if e.text == "bitSize" { return ctx.target.ptrBits; }
                     return ctx.target.ptrBits / 8;
+                }
+            }
+        }
+        tgtModF := resolveLowerModExpr(ctx, m, m.path, e.lhsId);
+        if tgtModF =!= "" {
+            mpCF := lookupModParamConstWithParents(ctx, tgtModF, e.text);
+            if mpCF.found and mpCF.kind == 1 { return mpCF.intVal; }
+            mGlbF := lookupModGlobalWithParents(ctx, tgtModF, e.text);
+            if mGlbF =!= "" {
+                loop mod.globals as gf {
+                    if gf.name == mGlbF and gf.initExprId >= 0 and gf.initExprId < mod.exprs.length and mod.exprs[gf.initExprId].kind == .IntConst {
+                        return mod.exprs[gf.initExprId].intVal;
+                    }
+                }
+            }
+            if tgtModF == m.path {
+                loop m.topDecls as tdIdF {
+                    tdF := m.decls[tdIdF];
+                    if tdF.kind == .Value and not tdF.isVar and not tdF.isMut and tdF.name == e.text and tdF.initExprId >= 0 {
+                        evF := evalStaticSizeExpr(m, tdF.initExprId, mod, ctx);
+                        if evF >= 0 { return evF; }
+                    }
                 }
             }
         }
@@ -2696,16 +2719,18 @@ pub resolveTypeExprToLmir := fn(
                 gKey = qMod + "#" + gBaseNm;
             }
         }
-        if gKey == "" and gBaseNm =!= "" and ctx.genRecDeclByKey.has(modPath + "#" + gBaseNm) {
-            gKey = modPath + "#" + gBaseNm;
-        }
-        if gKey == "" and gBaseNm =!= "" and ctx.modImportSymMod.has(modPath + "#" + gBaseNm) {
-            origG := ctx.modImportSymOrig.getOr(modPath + "#" + gBaseNm, gBaseNm);
-            symG := ctx.modImportSymMod[modPath + "#" + gBaseNm] + "#" + origG;
-            if ctx.genRecDeclByKey.has(symG) { gKey = symG; }
-        }
-        if gKey == "" and gBaseNm =!= "" and ctx.genRecDeclByKey.has(gBaseNm) {
-            gKey = gBaseNm;
+        if gKey == "" and gBaseNm =!= "" {
+            var curPE := modPath;
+            loop gKey == "" and curPE =!= "" {
+                if ctx.genRecDeclByKey.has(curPE + "#" + gBaseNm) { gKey = curPE + "#" + gBaseNm; break; }
+                if ctx.modImportSymMod.has(curPE + "#" + gBaseNm) {
+                    origGE := ctx.modImportSymOrig.getOr(curPE + "#" + gBaseNm, gBaseNm);
+                    symGE := ctx.modImportSymMod[curPE + "#" + gBaseNm] + "#" + origGE;
+                    if ctx.genRecDeclByKey.has(symGE) { gKey = symGE; break; }
+                }
+                curPE = sess.virtualParentModPath.getOr(curPE, "");
+            }
+            if gKey == "" and ctx.genRecDeclByKey.has(gBaseNm) { gKey = gBaseNm; }
         }
         if gBaseNm == "Option" and en.childCount >= 1 and not (gKey =!= "" and not isStdlibOrIntrinsicPath(gKey)) {
             elTyO := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
@@ -3238,6 +3263,11 @@ pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
             return ctx.instModPathBySite[siteKey];
         }
     }
+    if tn.kind == .SelfType {
+        if ctx.curModParamMap.has("Self") { return ctx.curModParamMap["Self"]; }
+        if ctx.curSelfLmirTy < 0 { return modPath; }
+        return "";
+    }
     if tn.kind == .Name {
         if ctx.curModParamMap.has(tn.name) { return ctx.curModParamMap[tn.name]; }
         return aliasGetMod(ctx, modPath + "#" + tn.name);
@@ -3263,6 +3293,7 @@ pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
     }
     if e.kind == .Name {
         if ctx.curModParamMap.has(e.text) { return ctx.curModParamMap[e.text]; }
+        if e.text == "Self" and ctx.curSelfLmirTy < 0 { return modPath; }
         if findLowerLocal(ctx, resolveLocalName(ctx, e.text)).found { return ""; }
         return aliasGetMod(ctx, modPath + "#" + e.text);
     }
@@ -3533,11 +3564,15 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
         qMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
         if qMod =!= "" and ctx.genRecDeclByKey.has(qMod + "#" + baseNm) { gKey = qMod + "#" + baseNm; }
     } else {
-        if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) { gKey = modPath + "#" + baseNm; }
-        if gKey == "" and ctx.modImportSymMod.has(modPath + "#" + baseNm) {
-            origG := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
-            symG := ctx.modImportSymMod[modPath + "#" + baseNm] + "#" + origG;
-            if ctx.genRecDeclByKey.has(symG) { gKey = symG; }
+        var curP := modPath;
+        loop gKey == "" and curP =!= "" {
+            if ctx.genRecDeclByKey.has(curP + "#" + baseNm) { gKey = curP + "#" + baseNm; break; }
+            if ctx.modImportSymMod.has(curP + "#" + baseNm) {
+                origG := ctx.modImportSymOrig.getOr(curP + "#" + baseNm, baseNm);
+                symG := ctx.modImportSymMod[curP + "#" + baseNm] + "#" + origG;
+                if ctx.genRecDeclByKey.has(symG) { gKey = symG; break; }
+            }
+            curP = sess.virtualParentModPath.getOr(curP, "");
         }
         if gKey == "" and ctx.genRecDeclByKey.has(baseNm) { gKey = baseNm; }
     }

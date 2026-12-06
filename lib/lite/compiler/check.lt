@@ -525,6 +525,21 @@ pub CheckSession := record {
     pub defaultBindingIdxByKey: Map<String, Int> = [];
     pub validatedDefaultDeclKeys: Set<String> = [];
     pub activeDefaultSugarKeys: Set<String> = [];
+    pub modIfaceDefaults: List<ModIfaceDefaultEntry> = [];
+    pub modIfaceDefaultIdx: Map<String, Int> = [];
+    pub checkingInterfaceSelfTy: Int = -1;
+};
+
+/** Resolved interface default method bound onto a concrete module satisfying `Module<Interface>`. */
+pub ModIfaceDefaultEntry := record {
+    pub modPath: ModulePath;
+    pub memberName: String;
+    pub ifaceModPath: ModulePath;
+    pub ifaceName: String;
+    pub defaultExprId: Int;
+    pub fnTy: CheckTypeId;
+    pub tpNames: List<String>;
+    pub tpVals: List<CheckTypeId>;
 };
 
 /* Preallocated builtin TypeIds */
@@ -1299,6 +1314,11 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.validatedDefaultDeclKeys = emptyValDefKeys;
     sess.activeDefaultSugarKeys = emptyActDefKeys;
     sess.topPolyLitBoundTy = emptyTopPoly;
+    emptyModIfDefs: List<ModIfaceDefaultEntry> = [];
+    emptyModIfDefIdx: Map<String, Int> = [];
+    sess.modIfaceDefaults = emptyModIfDefs;
+    sess.modIfaceDefaultIdx = emptyModIfDefIdx;
+    sess.checkingInterfaceSelfTy = -1;
     sess.modInstDepth = 0;
     sess.coroActive = false;
     sess.coroKind = "";
@@ -3509,8 +3529,193 @@ isModuleMetaParamType := fn(m: ast.ModuleAst, typeId: Int): (isMod: Bool, cStart
     (isMod = false, cStart = 0, cCount = 0)
 };
 
-/** Validates that concrete module `argModPath` satisfies plain-interface contract `ctId` declared in `declMod`.
-    V1 blindly rejects `Self` value receivers on any interface checked against a `Module` contract. */
+/** Rejects any `.Module` or `.ModuleTemplate` appearing in a runtime value type position
+    (including inside `Fn` params/return, `Option`, `List`, `Set`, `Map`, `Array`, `Slice`, `Fallible`, `Coro`, `Tuple`, `Union`). */
+rejectModuleInValueType := fn(sess: mut CheckSession, modPath: String, loc: (line: Int, column: Int), tyId: Int, contextMsg: String, depth: Int): Bool {
+    if depth > 12 or tyId <= 0 or tyId >= sess.types.length { return true; }
+    td := sess.types[tyId];
+    if td.kind == .Module or td.kind == .ModuleTemplate {
+        mNm := if td.name =!= "" { td.name } else { td.modulePath };
+        setError(mut sess, modPath, loc.line, loc.column, "module '" + mNm + "' cannot be used as a runtime value type " + contextMsg);
+        return false;
+    }
+    if td.kind == .Fn {
+        var pi := 0;
+        loop pi < td.childCount {
+            if not rejectModuleInValueType(mut sess, modPath, loc, sess.tyChildren[td.childStart + pi], contextMsg, depth + 1) { return false; }
+            pi += 1;
+        }
+        return rejectModuleInValueType(mut sess, modPath, loc, td.retTy, contextMsg, depth + 1);
+    }
+    if td.kind == .Option or td.kind == .List or td.kind == .Set or td.kind == .Slice or td.kind == .Array {
+        return rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1);
+    }
+    if td.kind == .Map or td.kind == .Fallible or td.kind == .Coro {
+        if not rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1) { return false; }
+        if not rejectModuleInValueType(mut sess, modPath, loc, td.keyTy, contextMsg, depth + 1) { return false; }
+        return rejectModuleInValueType(mut sess, modPath, loc, td.retTy, contextMsg, depth + 1);
+    }
+    if td.kind == .Tuple {
+        var fi := 0;
+        loop fi < td.fieldCount {
+            if not rejectModuleInValueType(mut sess, modPath, loc, sess.tyFieldTypes[td.fieldTypesStart + fi], contextMsg, depth + 1) { return false; }
+            fi += 1;
+        }
+        return true;
+    }
+    if td.kind == .Union {
+        var ui := 0;
+        loop ui < td.childCount {
+            if not rejectModuleInValueType(mut sess, modPath, loc, sess.tyChildren[td.childStart + ui], contextMsg, depth + 1) { return false; }
+            ui += 1;
+        }
+        return true;
+    }
+    true
+};
+
+/** Validates one associated `Type` / `Type<Bounds>` or `Module` / `Module<Bounds>` contract member on `argModPath`. */
+checkModIfaceAssocMember := fn(
+    sess: mut CheckSession,
+    ifDecl: ast.DeclNode,
+    ifFldM: ast.ModuleAst,
+    ifFldMod: String,
+    ifFld: ast.FieldNode,
+    callMod: String,
+    argModPath: String,
+    loc: (line: Int, column: Int),
+): (handled: Bool, ok: Bool) {
+    if ifFld.typeId < 0 or ifFld.typeId >= ifFldM.types.length {
+        return (handled = false, ok = true);
+    }
+    ftn := ifFldM.types[ifFld.typeId];
+    modMetaM := isModuleMetaParamType(ifFldM, ifFld.typeId);
+    if modMetaM.isMod {
+        mut eVisM: Set<String> = [];
+        expM := lookupExportedDecl(mut sess, argModPath, ifFld.name, mut eVisM);
+        if not expM.found {
+            setError(mut sess, callMod, loc.line, loc.column, "module does not satisfy Module<" + ifDecl.name + ">: missing exported module '" + ifFld.name + "'");
+            return (handled = true, ok = false);
+        }
+        mut rmVis: Set<String> = [];
+        subMod := resolveDeclAsModule(mut sess, expM.ownerMod, expM.declId, mut rmVis);
+        if not subMod.found or subMod.targetMod == "" {
+            setError(mut sess, callMod, loc.line, loc.column, "module member '" + ifFld.name + "' must be a Module to satisfy Module<" + ifDecl.name + ">");
+            return (handled = true, ok = false);
+        }
+        var mci := 0;
+        loop mci < modMetaM.cCount {
+            subCt := ifFldM.childIds[modMetaM.cStart + mci];
+            if not checkModuleSatisfiesInterfaceContract(mut sess, ifFldMod, subCt, callMod, subMod.targetMod, loc) {
+                return (handled = true, ok = false);
+            }
+            mci += 1;
+        }
+        return (handled = true, ok = true);
+    }
+    isTypeMeta := (ftn.kind == .Name and ftn.name == "Type") or (ftn.kind == .Generic and ftn.targetId >= 0 and ifFldM.types[ftn.targetId].name == "Type");
+    if isTypeMeta {
+        mut eVisT: Set<String> = [];
+        expT := lookupExportedDecl(mut sess, argModPath, ifFld.name, mut eVisT);
+        if not expT.found {
+            setError(mut sess, callMod, loc.line, loc.column, "module does not satisfy Module<" + ifDecl.name + ">: missing exported type '" + ifFld.name + "'");
+            return (handled = true, ok = false);
+        }
+        expMObj := getModule(sess, expT.ownerMod);
+        expD := expMObj.decls[expT.declId];
+        isTypeDecl := expD.kind == .Record or expD.kind == .Enum or expD.kind == .Distinct or expD.kind == .Alias or expD.kind == .Interface;
+        if not isTypeDecl {
+            setError(mut sess, callMod, loc.line, loc.column, "module member '" + ifFld.name + "' must be a Type to satisfy Module<" + ifDecl.name + ">");
+            return (handled = true, ok = false);
+        }
+        actTy := ensureDeclResolved(mut sess, expT.ownerMod, expT.declId, true);
+        if sess.hasError { return (handled = true, ok = false); }
+        if actTy >= 0 and actTy < sess.types.length and (sess.types[actTy].kind == .Module or sess.types[actTy].kind == .ModuleTemplate) {
+            setError(mut sess, callMod, loc.line, loc.column, "module member '" + ifFld.name + "' must be a runtime Type, got Module");
+            return (handled = true, ok = false);
+        }
+        if ftn.kind == .Generic and ftn.childCount > 0 {
+            var tci := 0;
+            loop tci < ftn.childCount {
+                ctIdT := ifFldM.childIds[ftn.childStart + tci];
+                if not checkTypeSatisfiesAstConstraint(mut sess, ifFldMod, ctIdT, callMod, actTy, loc) {
+                    return (handled = true, ok = false);
+                }
+                tci += 1;
+            }
+        }
+        return (handled = true, ok = true);
+    }
+    (handled = false, ok = true)
+};
+
+/** Validates one value/function/default member of `ifDecl` against concrete module `argModPath` with `Self` bound to `argModTy`. */
+checkModIfaceValueMember := fn(
+    sess: mut CheckSession,
+    ifDecl: ast.DeclNode,
+    ifFldM: ast.ModuleAst,
+    ifFldMod: String,
+    ifFld: ast.FieldNode,
+    callMod: String,
+    argModPath: String,
+    argModTy: Int,
+    ifTpNames: List<String>,
+    ifTpVals: List<Int>,
+    loc: (line: Int, column: Int),
+): Bool {
+    ctxLabel := "in Module<" + ifDecl.name + "> contract member '" + ifFld.name + "'";
+    var expMemTy := TY_UNKNOWN;
+    if ifFld.typeId >= 0 and ifFld.typeId < ifFldM.types.length {
+        expMemTy = resolveAstTypeIn(mut sess, ifFldM, ifFldMod, ifFld.typeId, argModTy, []);
+        if sess.hasError { return false; }
+        if not rejectModuleInValueType(mut sess, callMod, loc, expMemTy, ctxLabel, 0) { return false; }
+    }
+    mut eVis: Set<String> = [];
+    exp := lookupExportedDecl(mut sess, argModPath, ifFld.name, mut eVis);
+    if exp.found {
+        actMemTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+        if sess.hasError { return false; }
+        if expMemTy > 0 and actMemTy > 0 and expMemTy =!= TY_UNKNOWN and actMemTy =!= TY_UNKNOWN and expMemTy =!= TY_ANY and actMemTy =!= TY_ANY {
+            if not typesCompatible(sess, expMemTy, actMemTy) {
+                setError(mut sess, callMod, loc.line, loc.column, "module member '" + ifFld.name + "' (" + formatType(sess, actMemTy) + ") does not satisfy Module<" + ifDecl.name + "> contract (" + formatType(sess, expMemTy) + ")");
+                return false;
+            }
+        }
+        return true;
+    }
+    if ifFld.defaultExprId >= 0 and ifFld.defaultExprId < ifFldM.exprs.length {
+        mut defLocals: List<LocalBinding> = [];
+        defTy := checkExpr(mut sess, ifFldM, ifFldMod, ifFld.defaultExprId, expMemTy, argModTy, [], mut defLocals, 0);
+        if sess.hasError { return false; }
+        if not rejectModuleInValueType(mut sess, callMod, loc, defTy, ctxLabel, 0) { return false; }
+        if expMemTy > 0 and defTy > 0 and expMemTy =!= TY_UNKNOWN and defTy =!= TY_UNKNOWN and expMemTy =!= TY_ANY and defTy =!= TY_ANY {
+            if not typesCompatible(sess, expMemTy, defTy) {
+                setError(mut sess, callMod, loc.line, loc.column, "default member '" + ifFld.name + "' (" + formatType(sess, defTy) + ") does not match Module<" + ifDecl.name + "> contract (" + formatType(sess, expMemTy) + ")");
+                return false;
+            }
+        }
+        defKey := argModPath + "\n" + ifFld.name;
+        if not sess.modIfaceDefaultIdx.has(defKey) {
+            mut sess.modIfaceDefaultIdx.set(defKey, sess.modIfaceDefaults.length);
+            mut sess.modIfaceDefaults.pushBack(ModIfaceDefaultEntry {
+                modPath = argModPath,
+                memberName = ifFld.name,
+                ifaceModPath = ifFldMod,
+                ifaceName = ifDecl.name,
+                defaultExprId = ifFld.defaultExprId,
+                fnTy = if defTy > 0 and defTy =!= TY_UNKNOWN { defTy } else { expMemTy },
+                tpNames = ifTpNames,
+                tpVals = ifTpVals
+            });
+        }
+        return true;
+    }
+    setError(mut sess, callMod, loc.line, loc.column, "module does not satisfy Module<" + ifDecl.name + ">: missing exported member '" + ifFld.name + "'");
+    false
+};
+
+/** Validates that concrete module `argModPath` satisfies plain-interface contract `ctId` declared in `declMod`
+    via universal `Self -> M` contextual alias substitution and standard typechecking (zero special cases). */
 checkModuleSatisfiesInterfaceContract := fn(
     sess: mut CheckSession,
     declMod: String,
@@ -3536,10 +3741,13 @@ checkModuleSatisfiesInterfaceContract := fn(
         setError(mut sess, callMod, loc.line, loc.column, "Module<...> constraint '" + ifDecl.name + "' must be an interface");
         return false;
     }
-    /* Bind generic arguments of the interface contract (e.g. `Contract2<T, V, X>`) into `sess.localAliases` */
+    argModTy := canonicalModuleTy(mut sess, argModPath, "");
+    /* Bind generic arguments of the interface contract (e.g. `Contract2<T, V, X>`) and contextual `Self -> argModPath` */
     mut savedIfNms: List<String> = [];
     mut savedIfHad: List<Bool> = [];
     mut savedIfVals: List<Int> = [];
+    mut ifTpNames: List<String> = [];
+    mut ifTpVals: List<Int> = [];
     if ct.kind == .Generic and ct.childCount > 0 and ifDecl.paramCount > 0 {
         var gi := 0;
         loop gi < ct.childCount and gi < ifDecl.paramCount {
@@ -3550,59 +3758,50 @@ checkModuleSatisfiesInterfaceContract := fn(
                 mut savedIfHad.pushBack(hasLocalAliasType(sess, ifPrm.name));
                 mut savedIfVals.pushBack(getLocalAliasType(sess, ifPrm.name));
                 setLocalAliasType(mut sess, ifPrm.name, gArgTy);
+                mut ifTpNames.pushBack(ifPrm.name);
+                mut ifTpVals.pushBack(gArgTy);
             }
             gi += 1;
         }
     }
+    savedSelfTyHad := hasLocalAliasType(sess, "Self");
+    savedSelfTyVal := getLocalAliasType(sess, "Self");
+    savedSelfModHad := hasLocalAliasMod(sess, "Self");
+    savedSelfModVal := getLocalAliasMod(sess, "Self");
+    setLocalAliasType(mut sess, "Self", argModTy);
+    setLocalAliasMod(mut sess, "Self", argModPath);
+
     ifExpKey := orig.declMod + "#" + orig.declId.toText();
     hasIfExp := sess.expandedFieldStartByDecl.has(ifExpKey);
     ifExpSt := if hasIfExp { sess.expandedFieldStartByDecl[ifExpKey] } else { 0 };
     ifMemCnt := if hasIfExp { sess.expandedFieldCountByDecl[ifExpKey] } else { ifDecl.fieldCount };
     var ok := true;
-    var mi := 0;
-    loop mi < ifMemCnt {
-        ifFldMod := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi].srcMod } else { orig.declMod };
-        ifFldM := if ifFldMod == orig.declMod { ifMod } else { getModule(sess, ifFldMod) };
-        ifFld := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi].field } else { ifMod.fields[ifDecl.fieldStart + mi] };
-        /* V1 guard: blindly reject `Self` value receivers on interfaces checked against a Module */
-        if ifFld.typeId >= 0 and ifFld.typeId < ifFldM.types.length and ifFldM.types[ifFld.typeId].kind == .Fn {
-            fnTn := ifFldM.types[ifFld.typeId];
-            var fpi := 0;
-            loop fpi < fnTn.paramCount {
-                fp := ifFldM.params[fnTn.paramStart + fpi];
-                if not fp.isTypeParam {
-                    isSelfRecv := fp.name == "self" or (fp.typeId >= 0 and fp.typeId < ifFldM.types.length and ifFldM.types[fp.typeId].kind == .SelfType);
-                    if isSelfRecv {
-                        setError(mut sess, callMod, loc.line, loc.column, "interface '" + ifDecl.name + "' member '" + ifFld.name + "' has a 'Self' value receiver, which is not supported on Module<" + ifDecl.name + "> contracts in V1");
-                        ok = false;
-                    }
-                    break;
-                }
-                fpi += 1;
-            }
-            if not ok { break; }
-        }
-        mut eVis: Set<String> = [];
-        exp := lookupExportedDecl(mut sess, argModPath, ifFld.name, mut eVis);
-        if not exp.found {
-            setError(mut sess, callMod, loc.line, loc.column, "module does not satisfy Module<" + ifDecl.name + ">: missing exported member '" + ifFld.name + "'");
-            ok = false;
-            break;
-        }
-        isAssocM := ifFld.typeId >= 0 and ifFld.typeId < ifFldM.types.length and (ifFldM.types[ifFld.typeId].name == "Type" or (ifFldM.types[ifFld.typeId].kind == .Generic and ifFldM.types[ifFld.typeId].targetId >= 0 and ifFldM.types[ifFldM.types[ifFld.typeId].targetId].name == "Type"));
-        if not isAssocM and ifFld.typeId >= 0 and ifFld.typeId < ifFldM.types.length {
-            expMemTy := resolveAstTypeIn(mut sess, ifFldM, ifFldMod, ifFld.typeId, -1, []);
-            actMemTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
-            if not sess.hasError and expMemTy > 0 and actMemTy > 0 and expMemTy =!= TY_UNKNOWN and actMemTy =!= TY_UNKNOWN and expMemTy =!= TY_ANY and actMemTy =!= TY_ANY {
-                if not typesCompatible(sess, expMemTy, actMemTy) {
-                    setError(mut sess, callMod, loc.line, loc.column, "module member '" + ifFld.name + "' (" + formatType(sess, actMemTy) + ") does not satisfy Module<" + ifDecl.name + "> contract (" + formatType(sess, expMemTy) + ")");
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        mi += 1;
+    /* Pass 1: validate associated Type<...> and Module<...> members first so Self.Handle / Self.SubMod resolve in Pass 2 */
+    var mi1 := 0;
+    loop ok and mi1 < ifMemCnt {
+        ifFldMod1 := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi1].srcMod } else { orig.declMod };
+        ifFldM1 := if ifFldMod1 == orig.declMod { ifMod } else { getModule(sess, ifFldMod1) };
+        ifFld1 := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi1].field } else { ifMod.fields[ifDecl.fieldStart + mi1] };
+        ar := checkModIfaceAssocMember(mut sess, ifDecl, ifFldM1, ifFldMod1, ifFld1, callMod, argModPath, loc);
+        if ar.handled and not ar.ok { ok = false; }
+        mi1 += 1;
     }
+    /* Pass 2: validate value/function signatures and interface default method bodies with Self -> argModTy */
+    var mi2 := 0;
+    loop ok and mi2 < ifMemCnt {
+        ifFldMod2 := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi2].srcMod } else { orig.declMod };
+        ifFldM2 := if ifFldMod2 == orig.declMod { ifMod } else { getModule(sess, ifFldMod2) };
+        ifFld2 := if hasIfExp { sess.expandedFieldsPool[ifExpSt + mi2].field } else { ifMod.fields[ifDecl.fieldStart + mi2] };
+        isAssocSkip := ifFld2.typeId >= 0 and ifFld2.typeId < ifFldM2.types.length and (isModuleMetaParamType(ifFldM2, ifFld2.typeId).isMod or (ifFldM2.types[ifFld2.typeId].kind == .Name and ifFldM2.types[ifFld2.typeId].name == "Type") or (ifFldM2.types[ifFld2.typeId].kind == .Generic and ifFldM2.types[ifFld2.typeId].targetId >= 0 and ifFldM2.types[ifFldM2.types[ifFld2.typeId].targetId].name == "Type"));
+        if not isAssocSkip {
+            if not checkModIfaceValueMember(mut sess, ifDecl, ifFldM2, ifFldMod2, ifFld2, callMod, argModPath, argModTy, ifTpNames, ifTpVals, loc) {
+                ok = false;
+            }
+        }
+        mi2 += 1;
+    }
+    setLocalAliasType(mut sess, "Self", if savedSelfTyHad { savedSelfTyVal } else { -1 });
+    setLocalAliasMod(mut sess, "Self", if savedSelfModHad { savedSelfModVal } else { "" });
     var rii := savedIfNms.length - 1;
     loop rii >= 0 {
         setLocalAliasType(mut sess, savedIfNms[rii], if savedIfHad[rii] { savedIfVals[rii] } else { -1 });
@@ -3673,7 +3872,9 @@ validateDeclTypeParamBounds := fn(
             aTy := argTys[tIdx];
             modMeta := isModuleMetaParamType(dm, tp.typeId);
             if modMeta.isMod {
-                if aTy < 0 or aTy >= sess.types.length or (sess.types[aTy].kind =!= .Module and sess.types[aTy].kind =!= .TypeParam and aTy =!= TY_ANY and aTy =!= TY_UNKNOWN) {
+                if aTy >= 0 and aTy == sess.checkingInterfaceSelfTy {
+                    /* Abstract `Self` inside an interface declaration: validated concretely when bound to a module/type. */
+                } else if aTy < 0 or aTy >= sess.types.length or (sess.types[aTy].kind =!= .Module and sess.types[aTy].kind =!= .TypeParam and aTy =!= TY_ANY and aTy =!= TY_UNKNOWN) {
                     setError(mut sess, callMod, loc.line, loc.column, "parameter '" + tp.name + "' expects a Module, got " + formatType(sess, aTy));
                     ok = false;
                 } else if aTy >= 0 and aTy < sess.types.length and sess.types[aTy].kind == .Module {
@@ -3689,7 +3890,11 @@ validateDeclTypeParamBounds := fn(
                 }
             } else if tp.typeId >= 0 and tp.typeId < dm.types.length {
                 ptn := dm.types[tp.typeId];
-                if ptn.kind == .Generic and ptn.targetId >= 0 and dm.types[ptn.targetId].name == "Type" and ptn.childCount > 0 {
+                isTypeParamDecl := (ptn.kind == .Name and ptn.name == "Type") or (ptn.kind == .Generic and ptn.targetId >= 0 and dm.types[ptn.targetId].name == "Type");
+                if isTypeParamDecl and aTy >= 0 and aTy < sess.types.length and (sess.types[aTy].kind == .Module or sess.types[aTy].kind == .ModuleTemplate) {
+                    setError(mut sess, callMod, loc.line, loc.column, "type parameter '" + tp.name + "' expects a runtime Type, got module '" + sess.types[aTy].name + "'");
+                    ok = false;
+                } else if ptn.kind == .Generic and ptn.targetId >= 0 and dm.types[ptn.targetId].name == "Type" and ptn.childCount > 0 {
                     var ci := 0;
                     loop ci < ptn.childCount {
                         ctId := dm.childIds[ptn.childStart + ci];
@@ -3700,6 +3905,9 @@ validateDeclTypeParamBounds := fn(
                         ci += 1;
                     }
                 }
+            } else if aTy >= 0 and aTy < sess.types.length and (sess.types[aTy].kind == .Module or sess.types[aTy].kind == .ModuleTemplate) {
+                setError(mut sess, callMod, loc.line, loc.column, "type parameter '" + tp.name + "' expects a runtime Type, got module '" + sess.types[aTy].name + "'");
+                ok = false;
             }
             tIdx += 1;
         }
@@ -4079,6 +4287,13 @@ resolveModuleTargetInType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
         return (found = false, targetMod = "", cycle = false);
     }
     tn := m.types[typeId];
+    if tn.kind == .SelfType {
+        if hasLocalAliasMod(sess, "Self") {
+            lmS := getLocalAliasMod(sess, "Self");
+            if lmS =!= "" { return (found = true, targetMod = lmS, cycle = false); }
+        }
+        return (found = false, targetMod = "", cycle = false);
+    }
     if tn.kind == .Name {
         if hasLocalAliasMod(sess, tn.name) {
             lm := getLocalAliasMod(sess, tn.name);
@@ -8753,6 +8968,8 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     }
     ifKindDecl := resolveDeclIntrinsicKind(mut sess, modPath, declId);
     ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKind = ifKindDecl });
+    prevChkIfaceSelf := sess.checkingInterfaceSelfTy;
+    sess.checkingInterfaceSelfTy = ifaceTyId;
     mut mNames: List<String> = []; mut mTys: List<Int> = [];
     var hasAnyIfaceSpread := false;
     var sChkI := 0;
@@ -8817,6 +9034,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     fSpan := pushTyFields(mut sess, mNames, mTys);
     var updated := sess.types[ifaceTyId]; updated.fieldNamesStart = fSpan.namesStart; updated.fieldTypesStart = fSpan.typesStart; updated.fieldCount = fSpan.count;
     mut sess.types.setAt(ifaceTyId, updated);
+    sess.checkingInterfaceSelfTy = prevChkIfaceSelf;
     ifaceTyId
 };
 
@@ -8965,13 +9183,26 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
 
 resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, key: String, signatureOnly: Bool, loc: (line: Int, column: Int)): Int {
     var selfTy := -1;
+    savedSelfModHadR := hasLocalAliasMod(sess, "Self");
+    savedSelfModValR := getLocalAliasMod(sess, "Self");
     if d.ownerType =!= "" {
+        setLocalAliasMod(mut sess, "Self", "");
         selfTy = resolveCanonDeclOwnerTy(mut sess, m, modPath, d).tyId;
         if d.name == "name" and selfTy >= 0 and selfTy < sess.types.length and sess.types[selfTy].kind == .Enum {
+            setLocalAliasMod(mut sess, "Self", if savedSelfModHadR { savedSelfModValR } else { "" });
             setError(mut sess, modPath, loc.line, loc.column, "cannot redefine built-in read-only enum property " + d.ownerType + ".name");
             return TY_ERROR;
         }
+    } else {
+        selfTy = canonicalModuleTy(mut sess, modPath, "");
+        setLocalAliasMod(mut sess, "Self", modPath);
     }
+    resFnDecl := resolveFnOrTypeMemberDeclInner(mut sess, m, modPath, declId, d, key, signatureOnly, loc, selfTy);
+    setLocalAliasMod(mut sess, "Self", if savedSelfModHadR { savedSelfModValR } else { "" });
+    resFnDecl
+};
+
+resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, key: String, signatureOnly: Bool, loc: (line: Int, column: Int), selfTy: Int): Int {
     if d.kind == ast.DeclKind.TypeMember and d.paramCount == 0 and (d.initExprId < 0 or (m.exprs[d.initExprId].kind =!= ast.ExprKind.FnLit and m.exprs[d.initExprId].kind =!= ast.ExprKind.Lambda)) {
         var annTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, []) } else { TY_UNKNOWN };
         if annTy == TY_UNKNOWN and selfTy > 0 and selfTy < sess.types.length and sess.types[selfTy].declId >= 0 and d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.StringLit {
@@ -9092,6 +9323,16 @@ resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
     retTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, tParams) } else { TY_UNIT };
     loop sess.activeTpNames.length > savedAtpLen { _pn := mut sess.activeTpNames.popBack(); _pb := mut sess.activeTpBoundTys.popBack(); }
     if sess.hasError { return TY_ERROR; }
+    var pCheckI := 0;
+    loop pCheckI < pTys.length {
+        if not rejectModuleInValueType(mut sess, modPath, loc, pTys[pCheckI], "in parameter of '" + d.name + "'", 0) {
+            return TY_ERROR;
+        }
+        pCheckI += 1;
+    }
+    if not rejectModuleInValueType(mut sess, modPath, loc, retTy, "as return type of '" + d.name + "'", 0) {
+        return TY_ERROR;
+    }
     allowBorrowedSliceReturn := isStdTypeOrInternalPath(sess, modPath);
     if not allowBorrowedSliceReturn and containsBorrowedSliceType(sess, retTy, 0) {
         setError(mut sess, modPath, loc.line, loc.column, "borrowed Slice<T> cannot escape via function return type");
@@ -12006,6 +12247,17 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         mut vis: Set<String> = [];
         exp := lookupExportedDecl(mut sess, rTd.modulePath, e.text, mut vis);
         if not exp.found {
+            if rTd.modulePath == modPath {
+                locSym := lookupLocalModuleSymbol(mut sess, rTd.modulePath, e.text);
+                if locSym.found {
+                    if locSym.kind == .Module { return canonicalModuleTy(mut sess, locSym.targetMod, e.text); }
+                    return ensureDeclResolved(mut sess, locSym.targetMod, locSym.targetDeclId, true);
+                }
+            }
+            defKey := rTd.modulePath + "\n" + e.text;
+            if sess.modIfaceDefaultIdx.has(defKey) {
+                return sess.modIfaceDefaults[sess.modIfaceDefaultIdx[defKey]].fnTy;
+            }
             setError(mut sess, modPath, loc.line, loc.column, "module \"" + rTd.name + "\" has no exported member " + e.text);
             return TY_ERROR;
         }
@@ -12509,7 +12761,26 @@ checkCallArgsWithSpreads := fn(
     }
     if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
         fnTd := sess.types[effCalleeTy];
-        pOff := if lhsE.kind == ast.ExprKind.Field and fnTd.childCount > 0 and fnTd.fieldCount > 0 and sess.tyFieldNames[fnTd.fieldNamesStart] == "self" { 1 } else { 0 };
+        var isInstMethodSpread := false;
+        if lhsE.kind == ast.ExprKind.Field and fnTd.childCount > 0 and fnTd.elemTy >= 0 and fnTd.elemTy < sess.types.length and sess.types[fnTd.elemTy].kind =!= .Module {
+            if lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == ast.ExprKind.Unary and (m.exprs[lhsE.lhsId].op == "mut" or m.exprs[lhsE.lhsId].op == "var") {
+                isInstMethodSpread = true;
+            } else if lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == ast.ExprKind.Name {
+                lrSp := lookupLocal(locals, m.exprs[lhsE.lhsId].text);
+                if lrSp.found {
+                    isInstMethodSpread = not lrSp.binding.isType and not lrSp.binding.isModule;
+                } else {
+                    tSymSp := lookupLocalModuleSymbol(mut sess, modPath, m.exprs[lhsE.lhsId].text);
+                    if tSymSp.found and tSymSp.kind == .Decl and sess.moduleIdxByPath.has(tSymSp.targetMod) {
+                        tdSp := getModule(sess, tSymSp.targetMod).decls[tSymSp.targetDeclId];
+                        isInstMethodSpread = tdSp.kind == ast.DeclKind.Value or tdSp.kind == ast.DeclKind.Var;
+                    }
+                }
+            } else if lhsE.lhsId >= 0 {
+                isInstMethodSpread = true;
+            }
+        }
+        pOff := if isInstMethodSpread { 1 } else { 0 };
         mut slotTys: List<Int> = [];
         mut slotToks: List<Int> = [];
         mut slotFilled: List<Bool> = [];
@@ -12984,7 +13255,7 @@ registerBlockImportOrInlineMod := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         prevForbid := sess.forbiddenCaptureLocals;
         var mut nextForbid := prevForbid;
         loop locals as lb {
-            if not lb.isModule and not lb.isType and lb.name =!= "" and lb.name =!= "self" {
+            if not lb.isModule and not lb.isType and lb.name =!= "" {
                 mut nextForbid.add(lb.name);
             }
         }
@@ -15531,7 +15802,15 @@ drainPendingBodies := fn(sess: mut CheckSession) {
         if d.kind == ast.DeclKind.Impl and sess.canonicalImplDeclKeys.getOr(pb.modPath + "#" + pb.declId.toText(), "") == "LifecycleDrop" {
             sess.coroInDropOrFinally = true;
         }
+        savedSelfModHadPB := hasLocalAliasMod(sess, "Self");
+        savedSelfModValPB := getLocalAliasMod(sess, "Self");
+        if pb.selfTyId >= 0 and pb.selfTyId < sess.types.length and sess.types[pb.selfTyId].kind == .Module {
+            setLocalAliasMod(mut sess, "Self", sess.types[pb.selfTyId].modulePath);
+        } else {
+            setLocalAliasMod(mut sess, "Self", "");
+        }
         _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, pbExpTy, pb.selfTyId, tParams, mut emptyLocals, 0);
+        setLocalAliasMod(mut sess, "Self", if savedSelfModHadPB { savedSelfModValPB } else { "" });
         sess.coroInDropOrFinally = prevDropFin;
         sess.currentFnTy = prevFnTyPB;
         sess.currentFnMod = prevFnModPB;

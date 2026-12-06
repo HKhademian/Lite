@@ -12,7 +12,7 @@ export function escapeHtml(text: string): string {
 const liteKeywords = new Set([
   'alias', 'as', 'and', 'break', 'cast', 'comptime', 'context', 'continue', 'defer', 'distinct', 'do', 'dyn', 'else', 'enum', 'false', 'finally', 'fn', 'if',
   'impl', 'import', 'interface', 'loop', 'match', 'mut', 'not', 'or', 'property', 'pub', 'raise', 'record', 'return',
-  'self', 'then', 'true', 'try', 'type', 'using', 'var', 'via', 'while', 'yield',
+  'then', 'true', 'try', 'type', 'using', 'var', 'via', 'while', 'yield',
 ]);
 
 const liteTypes = new Set([

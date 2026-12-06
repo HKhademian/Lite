@@ -277,7 +277,7 @@ expectReject("s44_self_receiver_rejected_on_module_contract", "rej_mod_self_recv
     "_r := useMod<modA>();",
     "modA := import \"./mod_a.lt\";",
     ""
-    ].join("\n"), "has a 'Self' value receiver, which is not supported on Module<BadContract> contracts in V1");
+    ].join("\n"), "cannot be used as a runtime value type");
 
 expectReject("s44_module_missing_export", "rej_mod_miss_exp.lts", [
     "Hasher := interface { hash: fn(v: Int): Int; };",

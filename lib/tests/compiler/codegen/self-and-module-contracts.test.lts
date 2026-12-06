@@ -1,0 +1,243 @@
+/* Stage M0 verification (Topic 003 — Universal Contextual `Self` & Lowercase `self` Purge):
+   - `Self` as transparent contextual `alias` to the bound target everywhere (`record`, `enum`, `module`, `M: Module<Contract>`).
+   - Automatic consequences on `M: Module<Contract>` with zero per-kind special cases:
+     - `Self` in any value position (`fn(x: Self)`, `fn(x: mut Self)`, `fn(a: Int, b: Self)`, `fn(): Self`, `ZERO: Self`, `Option<Self>`, `List<Self>`) -> comptime error.
+     - `Self.Handle`, `Self.SubMod.T`, `[Byte; Self.WIDTH]` -> strictly typechecked against `M`'s exports.
+     - `Self` in comptime `Module` slot (`Helper<Self>`) -> valid automatically.
+     - Associated `Type<Bounds>` and `Module<Bounds>` contract members validated via normal bound checking.
+     - Valid static interface default method bodies work on `M: Module<Contract>` via `Self -> M` substitution.
+   - Lowercase `self` is an ordinary identifier with zero special meaning (`fn(self: Int): Int`, non-`self` receiver `fn(p: Self)`, free `fn(self: Handle)` consuming move-only `Drop`).
+   Verified across C11 (`-Werror`), Direct `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-m0-self-mod-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Positive 3-backend test: Storage Module<Contract>, Self.Member, [Byte; Self.WIDTH], Helper<Self>,
+   associated Type<Equatable> & Module<Logger>, static default methods, Self inside module, and lowercase `self` */
+posSrc := [
+    "Logger := interface {",
+    "    pub tag: fn(): String;",
+    "};",
+    "Helper := record<M: Module<Logger>> {",
+    "    pub code: Int;",
+    "};",
+    "Storage := interface {",
+    "    pub Handle: Type;",
+    "    pub Item: Type<Equatable>;",
+    "    pub Sub: Module<Logger>;",
+    "    pub WIDTH: Int;",
+    "    pub open: fn(id: Int): Self.Handle;",
+    "    pub readId: fn(h: Self.Handle): Int;",
+    "    pub bufLen: fn(b: [Byte; Self.WIDTH]): Int;",
+    "    pub doubledWidth := fn(): Int { Self.WIDTH * 2 };",
+    "    pub subTag := fn(): String { Self.Sub.tag() };",
+    "};",
+    "WrapContract := interface {",
+    "    pub tag: fn(): String;",
+    "    pub makeHelper: fn(c: Int): Helper<Self>;",
+    "};",
+    "CounterMod := interface {",
+    "    pub step: fn(self: Int): Int;",
+    "};",
+    "SubLog := module {",
+    "    pub tag := fn(): String { \"LOG\" };",
+    "};",
+    "MemStore := module {",
+    "    pub Handle := record { pub fd: Int; };",
+    "    pub Item := alias Int;",
+    "    pub Sub := alias SubLog;",
+    "    pub WIDTH := 4;",
+    "    pub open := fn(id: Int): Self.Handle { Self.Handle { fd = id + Self.WIDTH } };",
+    "    pub readId := fn(h: Self.Handle): Int { h.fd };",
+    "    pub bufLen := fn(b: [Byte; Self.WIDTH]): Int { b.length };",
+    "    pub localSelfCheck := fn(): Int { Self.WIDTH + 10 };",
+    "};",
+    "WrapImpl := module {",
+    "    pub tag := fn(): String { \"W\" };",
+    "    pub makeHelper := fn(c: Int): Helper<Self> { Helper<Self> { code = c } };",
+    "};",
+    "StepImpl := module {",
+    "    pub step := fn(self: Int): Int { self + 1 };",
+    "};",
+    "runStorage := fn<M: Module<Storage>>(id: Int): String {",
+    "    h := M.open(id);",
+    "    var arr: [Byte; 4] = [0, 0, 0, 0];",
+    "    M.readId(h).toText() + \",\" + M.doubledWidth().toText() + \",\" + M.subTag() + \",\" + M.bufLen(arr).toText()",
+    "};",
+    "StoreRunner := module<M: Module<Storage>> {",
+    "    pub summary := fn(): Int { M.doubledWidth() + M.WIDTH };",
+    "};",
+    "runWrap := fn<M: Module<WrapContract>>(c: Int): Int {",
+    "    hw := M.makeHelper(c);",
+    "    hw.code",
+    "};",
+    "runCounter := fn<M: Module<CounterMod>>(v: Int): Int {",
+    "    M.step(v)",
+    "};",
+    "/* Non-`self` receiver name `p: Self` and free function `takeH(self: Res)` consuming move-only Drop */",
+    "var dropLog := \"\";",
+    "Res := record { pub id: Int; };",
+    "impl Res as Drop {",
+    "    drop := fn(r: mut Self): Unit { dropLog = dropLog + \"D\" + r.id.toText() + \";\"; };",
+    "};",
+    "Res.peek := fn(p: Self): Int { p.id };",
+    "takeRes := fn(self: Res): Int { self.id * 10 };",
+    "testDrops := fn(): Int {",
+    "    r := Res { id = 3 };",
+    "    p1 := r.peek();",
+    "    p2 := takeRes(r);",
+    "    p1 + p2",
+    "};",
+    "sr := alias StoreRunner<MemStore>;",
+    "dSum := testDrops();",
+    "io.outputLine(runStorage<MemStore>(5) + \"|\" + sr.summary().toText() + \"|\" + MemStore.localSelfCheck().toText() + \"|\" + runWrap<WrapImpl>(9).toText() + \"|\" + runCounter<StepImpl>(41).toText() + \"|\" + dSum.toText() + \"|\" + dropLog);",
+    "io := import \"core/io\";",
+    "{ Drop } := import \"type/lifecycle\";",
+    ""
+].join("\n");
+checkAllBackends("m0_universal_self_and_module_contracts", "m0_pos.lts", posSrc, "9,8,LOG,4|12|14|9|42|33|D3;\n");
+
+/* 2. Negative rejections: Self in ANY runtime value position on Module<Contract> */
+expectReject(
+    "reject Self as 1st param on Module<Contract>",
+    "m0_bad_param1.lts",
+    "C := interface { pub f: fn(x: Self): Int; };\nM := module { pub f := fn(x: Int): Int { x }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject mut Self param on Module<Contract>",
+    "m0_bad_mut_self.lts",
+    "C := interface { pub f: fn(x: mut Self): Unit; };\nM := module { pub f := fn(x: mut Int): Unit { }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject Self as 2nd param on Module<Contract>",
+    "m0_bad_param2.lts",
+    "C := interface { pub f: fn(a: Int, b: Self): Int; };\nM := module { pub f := fn(a: Int, b: Int): Int { a + b }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject Self as return type on Module<Contract>",
+    "m0_bad_ret.lts",
+    "C := interface { pub mk: fn(): Self; };\nM := module { pub mk := fn(): Int { 1 }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject Self as value field on Module<Contract>",
+    "m0_bad_val.lts",
+    "C := interface { pub ZERO: Self; };\nM := module { pub ZERO := 0; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject Option<Self> on Module<Contract>",
+    "m0_bad_opt_self.lts",
+    "C := interface { pub maybe: fn(): Option<Self>; };\nM := module { pub maybe := fn(): Option<Int> { .None }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "cannot be used as a runtime value type",
+);
+
+expectReject(
+    "reject List<Self> on Module<Contract>",
+    "m0_bad_list_self.lts",
+    "C := interface { pub items: fn(): List<Self>; };\nM := module { pub items := fn(): List<Int> { [] }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "expects a runtime Type, got module",
+);
+
+/* 3. Strict Self.Handle mismatch (must NOT collapse to TY_ANY) */
+expectReject(
+    "reject Self.Handle signature mismatch",
+    "m0_bad_self_member.lts",
+    "C := interface { pub Handle: Type; pub open: fn(): Self.Handle; };\nM := module { pub Handle := record { pub fd: Int; }; pub open := fn(): String { \"wrong\" }; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "does not satisfy Module<C> contract",
+);
+
+/* 4. Associated Type<Bounds> and Module<Bounds> validation */
+expectReject(
+    "reject associated Type<Bound> failure",
+    "m0_bad_assoc_type_bound.lts",
+    "Marker := interface { pub mark: fn(v: Self): Int; };\nC := interface { pub Item: Type<Marker>; };\nPlain := record { pub x: Int; };\nM := module { pub Item := alias Plain; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "does not satisfy constraint Marker",
+);
+
+expectReject(
+    "reject associated Module<Bound> failure",
+    "m0_bad_assoc_mod_bound.lts",
+    "Logger := interface { pub tag: fn(): String; };\nC := interface { pub Sub: Module<Logger>; };\nBadSub := module { pub other := 1; };\nM := module { pub Sub := alias BadSub; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "missing exported member 'tag'",
+);
+
+/* 5. Invalid default method body on Module<Contract> fails normal typechecking */
+expectReject(
+    "reject invalid default method on Module<Contract>",
+    "m0_bad_default.lts",
+    "C := interface { pub WIDTH: Int; pub broken := fn(): Int { Self.NOPE }; };\nM := module { pub WIDTH := 4; };\nrun := fn<X: Module<C>>(): Int { 0 };\n_ := run<M>();\n",
+    "has no exported member NOPE",
+);
+
+/* 6. Passing a Module into a runtime Type generic param rejected */
+expectReject(
+    "reject Module passed to Type generic param",
+    "m0_bad_mod_as_type.lts",
+    "Box := record<T: Type> { pub v: T; };\nM := module { pub x := 1; };\nb := Box<M> { v = 1 };\n",
+    "expects a runtime Type, got module",
+);
+
+/* 7. Free function taking `self: MoveOnly` still consumes (no special lowercase self exemption!) */
+expectReject(
+    "reject use-after-move on free fn(self: Handle)",
+    "m0_bad_use_after_move_self.lts",
+    "{ Drop } := import \"type/lifecycle\";\nH := record { pub id: Int; };\nimpl H as Drop { drop := fn(r: mut Self): Unit { _ := r.id; }; };\ntake := fn(self: H): Int { self.id };\nrun := fn(): Int {\n    h := H { id = 1 };\n    a := take(h);\n    b := take(h);\n    a + b\n};\n_ := run();\n",
+    "use of moved value",
+);
+
+_rmWs := fs.remove(wsDir);
+io.outputLine("self-and-module-contracts: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

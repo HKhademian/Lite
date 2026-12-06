@@ -143,7 +143,11 @@ Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S2–S3`)*
 
 - **Plain `interface` contracts:** Any ordinary `interface` declaring module-level static functions, types, or constants can constrain a module parameter via `M: Module<Contract1, Contract2<T, V, X>>` across `fn`, `module`, `record`, `enum`, `interface`, and `alias` generic headers, including forward-referenced generic parameters declared later in the same `<...>` list.
 - **Zero-overhead specialization:** `Module<...>` parameters specialize completely at compile time (0 vtables, 0 heap allocation, full inlining).
-- **V1 `Self` value-receiver boundary (open discussion):** In V1, checking a `Module` against an `interface` that requires `self: Self` value-receiver methods is rejected at compile time; future `Self`-on-module semantics remain an open design discussion item. `module → module` spreads (`...subMod;` / `...sub: SubMod;`) are likewise deferred.
+- **Universal contextual `Self` (zero special cases):** `Self` is a transparent contextual `alias` to the bound target everywhere (`record`, `enum`, `distinct`, `interface`, `union`, `module`, and `M: Module<Contract>`). On `M: Module<Contract>`, substituting `Self -> M` applies normal typechecking automatically:
+  - Any runtime value-position `Self` (`fn(x: Self)`, `fn(x: mut Self)`, `fn(a: Int, b: Self)`, `fn(): Self`, `ZERO: Self`, `Option<Self>`, `List<Self>`) is rejected at compile time because a module has no runtime representation.
+  - `Self.Member` (`Self.Handle`, `Self.SubMod.T`, `[Byte; Self.WIDTH]`) resolves strictly against `M`'s exports, and `Self` in a compile-time `Module` slot (`Helper<Self>`) is valid automatically.
+  - Associated `Type<Bounds>` and `Module<Bounds>` contract members are checked against `M`'s exported types and submodules via normal bound validation, and valid static interface default method bodies (`pub doubledWidth := fn(): Int { Self.WIDTH * 2 };`) work on `M: Module<Contract>` via `Self -> M`.
+  - Lowercase `self` is an ordinary identifier with zero special meaning (`fn(self: Int): Int` is valid anywhere, and `T.op := fn(p: Self, ...)` works with any receiver parameter name).
 
 ### Standing language principle: Zero Silent Ambiguity (Law 0)
 

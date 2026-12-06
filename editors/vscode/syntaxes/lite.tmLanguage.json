@@ -14,10 +14,6 @@
       "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:true|false|Unit)(?![\\p{L}\\p{M}\\p{N}_])"
     },
     {
-      "name": "variable.language.lite",
-      "match": "(?<![\\p{L}\\p{M}\\p{N}_])self(?![\\p{L}\\p{M}\\p{N}_])"
-    },
-    {
       "name": "keyword.control.lite",
       "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:if|else|match|loop|as|then|finally|defer|try|via|return|break|continue|raise|do|comptime|context|yield)(?![\\p{L}\\p{M}\\p{N}_])|(?<![\\p{L}\\p{M}\\p{N}_])(?:gen|task)(?=\\s*\\{)"
     },

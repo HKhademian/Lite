@@ -2612,10 +2612,10 @@ pub lowerResumableFnDecl := fn(
     loop pi < fnExpr.paramCount {
         prm := m.params[fnExpr.paramStart + pi];
         if not prm.isTypeParam {
-            pTy := if pi == 0 and prm.name == "self" and ctx.curSelfLmirTy >= 0 {
-                ctx.curSelfLmirTy
-            } else if prm.typeId >= 0 {
+            pTy := if prm.typeId >= 0 {
                 lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId)
+            } else if pi == 0 and ctx.curSelfLmirTy >= 0 {
+                ctx.curSelfLmirTy
             } else { 2 };
             pStore := storageTyId(pTy);
             pNm := if prm.name == "self" { "$self" } else if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
