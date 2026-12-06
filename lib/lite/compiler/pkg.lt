@@ -108,7 +108,7 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
             else if td.bitSize <= 32 { res = "u32"; }
             else { res = "u64"; }
         }
-        .List or .Slice or .Array {
+        .Slice or .Array {
             el := witTypeName(m, td.elemTypeId);
             res = "list<" + (if el == "_" { "u8" } else { el }) + ">";
         }
@@ -377,7 +377,6 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
         .Bool or .SignedBits or .UnsignedBits or .FloatBits { "{\"k\":\"scalar\",\"t\":\"" + abiJsonScalarTag(m, typeId) + "\"}" }
         .String { "{\"k\":\"string\"}" }
         .Enum { "{\"k\":\"enum\",\"name\":\"" + td.name + "\",\"t\":\"i32\"}" }
-        .List { "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
         .Slice { "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
         .Option {
             oSz := emitWasm.classifyLmirType(m, typeId).byteSize;
