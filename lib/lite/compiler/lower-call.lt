@@ -2503,6 +2503,8 @@ emitCallUnwindAndWritebacks := fn(
 };
 
 pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    mqCall := lowerExpr.tryLowerMetaAttrQuery(mut mod, mut ctx, sess, modPath, exprId, mut outStmts, depth);
+    if mqCall >= 0 { return mqCall; }
     e := m.exprs[exprId];
     calleeNode := m.exprs[e.lhsId];
 

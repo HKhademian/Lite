@@ -1391,7 +1391,7 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
                 if t.isSym("(") or t.isSym("[") { pDepth += 1; i += 1; continue; }
                 if t.isSym(")") or t.isSym("]") { if pDepth > 0 { pDepth -= 1; } i += 1; continue; }
                 if pDepth == 0 and t.isSym("{") { break; }
-                if pDepth == 0 and t.isSym("#") {
+                if pDepth == 0 and t.isSym("#") and not (i > 0 and lr.tokens[i - 1].isSym(".")) {
                     endIdx := scanLineAttrEnd(lr.tokens, i);
                     if endIdx > i + 1 and endIdx - 1 < n {
                         aStartOff := t.offset;

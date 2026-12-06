@@ -1135,6 +1135,26 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
 };
 
 /** Parses `{ field: Type [= val]; ... }` record body. */
+/** Parses optional leading `#...` attributes and prefix `@tag` before a member/variant in either order. */
+Parser.parseMemberLeadAttrsAndTag := fn(p: mut Self): (attrs: (start: Int, count: Int), tagName: String) {
+    var aSpan := emptySpan();
+    var tagNm := "";
+    loop true {
+        if p.peek().isSym("#") {
+            more := mut p.parseAttrsEx(true);
+            aSpan = mergeAttrSpans(mut p.m, aSpan, more);
+            continue;
+        }
+        if tagNm == "" and p.peek().isSym("@") and p.peekAt(1).isNameOrKw() {
+            _at := mut p.advance();
+            tagNm = mut p.advance().text;
+            continue;
+        }
+        break;
+    }
+    (attrs = aSpan, tagName = tagNm)
+};
+
 Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
     if not mut p.expectSym("{") { return emptySpan(); }
     mut fields: List<ast.FieldNode> = [];
@@ -1144,7 +1164,10 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         fTokIdx := p.tokenId;
-        leadFAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(true) } else { emptySpan() };
+        leadMeta := mut p.parseMemberLeadAttrsAndTag();
+        leadFAttrs := leadMeta.attrs;
+        leadFTag := leadMeta.tagName;
+        prevFldLen := fields.length;
         var fPub := false;
         if p.peek().isKw("pub") {
             fPub = true;
@@ -1266,6 +1289,11 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             mut p.failTok(p.peek(), "expected ':' or ':=' after record field name");
             break;
         }
+        if leadFTag =!= "" and fields.length > prevFldLen {
+            var lastFld := fields[fields.length - 1];
+            lastFld.tagName = leadFTag;
+            mut fields.setAt(fields.length - 1, lastFld);
+        }
         if p.peek().isSym(";") or p.peek().isSym(",") {
             _sep := mut p.advance();
         }
@@ -1284,7 +1312,9 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         vIdx := p.tokenId;
-        leadVAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(true) } else { emptySpan() };
+        leadVMeta := mut p.parseMemberLeadAttrsAndTag();
+        leadVAttrs := leadVMeta.attrs;
+        leadVTag := leadVMeta.tagName;
         if p.peek().isSym("...") {
             _dots := mut p.advance();
             var spName := "";
@@ -1360,6 +1390,7 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
             setExprCount = 0,
             attrStart = vAttrSpan.start,
             attrCount = vAttrSpan.count,
+            tagName = leadVTag,
             tokenId = vIdx
         });
         if p.peek().isSym(";") or p.peek().isSym(",") {
@@ -1380,7 +1411,10 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         mIdx := p.tokenId;
-        leadMAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(true) } else { emptySpan() };
+        leadMMeta := mut p.parseMemberLeadAttrsAndTag();
+        leadMAttrs := leadMMeta.attrs;
+        leadMTag := leadMMeta.tagName;
+        prevMemLen := members.length;
         var memberIsPub := false;
         if p.peek().isKw("pub") {
             memberIsPub = true;
@@ -1537,6 +1571,11 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
         } else {
             mut p.failTok(p.peek(), "expected ':' or ':=' in interface body");
             break;
+        }
+        if leadMTag =!= "" and members.length > prevMemLen {
+            var lastMem := members[members.length - 1];
+            lastMem.tagName = leadMTag;
+            mut members.setAt(members.length - 1, lastMem);
         }
         if p.peek().isSym(";") { _sc := mut p.advance(); }
     }
@@ -2231,6 +2270,11 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
         allowResumableDot := braceClosed and tok.isSym(".") and (p.peekAt(1).isName("await") or p.peekAt(1).isName("yieldAll"));
         if (not braceClosed and tok.isSym(".")) or allowLoopDot or allowResumableDot {
             _dot := mut p.advance();
+            if p.peek().isSym("#") {
+                leftId = mut p.parseAttrQueryExpr(tokenId, leftId);
+                grouped = false;
+                continue;
+            }
             fTok := p.peek();
             if fTok.isNameOrKw() or fTok.kind == lexer.TokenKind.Int or fTok.kind == lexer.TokenKind.String {
                 _ft := mut p.advance();
@@ -2385,7 +2429,76 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
     leftId
 };
 
-/** Parses `@tag { ... }` / `@tag loop|if|match` / `@tag` macro-tagged expressions. */
+/** Parses leading `#attr...` attached to a `@tag`, block, `loop`, `if`, or `match` expression. */
+Parser.parseLeadAttrExpr := fn(p: mut Self, tokenId: Int): Int {
+    leadEAttrs := mut p.parseAttrsEx(true);
+    if p.hasError { return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId)); }
+    if p.peek().isSym("@") {
+        mtId := mut p.parseMacroTagExpr(p.tokenId);
+        if mtId >= 0 and mtId < p.m.exprs.length {
+            var mte := p.m.exprs[mtId];
+            merged := mergeAttrSpans(mut p.m, leadEAttrs, (start = mte.armStart, count = mte.armCount));
+            mte.armStart = merged.start;
+            mte.armCount = merged.count;
+            mut p.m.exprs.setAt(mtId, mte);
+        }
+        return mtId;
+    }
+    mut e := makeExpr(.MacroTag, tokenId);
+    e.text = "";
+    e.armStart = leadEAttrs.start;
+    e.armCount = leadEAttrs.count;
+    if p.peek().isSym("{") { e.rhsId = mut p.parseBlockExpr(); }
+    else if p.peek().isKw("loop") { e.rhsId = mut p.parseLoopExpr(); }
+    else if p.peek().isKw("if") { e.rhsId = mut p.parseIfExpr(); }
+    else if p.peek().isKw("match") { e.rhsId = mut p.parseMatchExpr(); }
+    else {
+        mut p.failTok(p.peek(), "attribute in expression position must attach to a block, loop, if, match, or @tag construct");
+        return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+    }
+    e.endTokenId = p.tokenId - 1;
+    ast.pushExpr(mut p.m, e)
+};
+
+/** Parses `[scope].#AttrType` or `[scope].#(mod.AttrType)` compile-time attribute query expression. */
+Parser.parseAttrQueryExpr := fn(p: mut Self, tokenId: Int, lhsId: Int): Int {
+    _hash := mut p.advance();
+    var tyId := -1;
+    var isParen := false;
+    if p.peek().isSym("(") {
+        isParen = true;
+        _lp := mut p.advance();
+        tyId = mut p.parseTypeExpr();
+        _rp := mut p.expectSym(")");
+    } else {
+        nt := p.peek();
+        if not nt.isNameOrKw() {
+            mut p.failTok(nt, "expected attribute type name or '(TypePath)' after '.#'");
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+        ntId := p.tokenId;
+        _nt := mut p.advance();
+        mut tn := makeType(.Name, ntId);
+        tn.name = nt.text;
+        tyId = ast.pushType(mut p.m, tn);
+        if p.peek().isSym("<") and p.looksLikeGenericExprArgs(p.tokenId) {
+            gSpan := mut p.parseGenericTypeArgList();
+            mut gn := makeType(.Generic, ntId);
+            gn.targetId = tyId;
+            gn.childStart = gSpan.start;
+            gn.childCount = gSpan.count;
+            tyId = ast.pushType(mut p.m, gn);
+        }
+    }
+    mut e := makeExpr(.AttrQuery, tokenId);
+    e.lhsId = lhsId;
+    e.typeId = tyId;
+    e.flag = isParen;
+    e.endTokenId = p.tokenId - 1;
+    ast.pushExpr(mut p.m, e)
+};
+
+/** Parses `@tag [#attr...] { ... }|loop|if|match` or bare `@tag` macro-tagged expressions. */
 Parser.parseMacroTagExpr := fn(p: mut Self, tokenId: Int): Int {
     _at := mut p.advance();
     tagTok := p.peek();
@@ -2396,6 +2509,9 @@ Parser.parseMacroTagExpr := fn(p: mut Self, tokenId: Int): Int {
     _t := mut p.advance();
     mut e := makeExpr(.MacroTag, tokenId);
     e.text = tagTok.text;
+    aSpan := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
+    e.armStart = aSpan.start;
+    e.armCount = aSpan.count;
     if p.peek().isSym("{") { e.rhsId = mut p.parseBlockExpr(); }
     else if p.peek().isKw("loop") { e.rhsId = mut p.parseLoopExpr(); }
     else if p.peek().isKw("if") { e.rhsId = mut p.parseIfExpr(); }
@@ -2583,6 +2699,7 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         return ast.pushExpr(mut p.m, e);
     }
     if tok.isSym("@") { return mut p.parseMacroTagExpr(tokenId); }
+    if tok.isSym("#") { return mut p.parseLeadAttrExpr(tokenId); }
 
     if tok.kind == lexer.TokenKind.Int {
         _n := mut p.advance();
@@ -2617,6 +2734,9 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     }
     if tok.isSym(".") {
         _dot := mut p.advance();
+        if p.peek().isSym("#") {
+            return mut p.parseAttrQueryExpr(tokenId, -1);
+        }
         memTok := p.peek();
         if memTok.isNameOrKw() or memTok.kind == lexer.TokenKind.Int {
             _mt := mut p.advance();
@@ -3507,18 +3627,50 @@ Parser.parsePubImportDecl := fn(p: mut Self, startIdx: Int): Int {
 Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
     leadStartIdx := p.tokenId;
     var leadAttrs := emptySpan();
-    if p.peek().isSym("#") {
-        leadAttrs = mut p.parseAttrsEx(true);
-        if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, leadStartIdx)); }
+    var leadTag := "";
+    loop true {
+        if p.peek().isSym("#") {
+            moreA := mut p.parseAttrsEx(true);
+            if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, leadStartIdx)); }
+            leadAttrs = mergeAttrSpans(mut p.m, leadAttrs, moreA);
+            continue;
+        }
+        if leadTag == "" and p.peek().isSym("@") and p.peekAt(1).isNameOrKw() {
+            after2 := p.peekAt(2);
+            if after2.isSym("{") or after2.isKw("loop") or after2.isKw("if") or
+                after2.isKw("match") or after2.isSym(".") {
+                break;
+            }
+            _at := mut p.advance();
+            leadTag = mut p.advance().text;
+            continue;
+        }
+        break;
     }
     dId := mut p.tryParseDeclInner(isTopLevel);
-    if dId >= 0 and leadAttrs.count > 0 {
-        var d := p.m.decls[dId];
-        merged := mergeAttrSpans(mut p.m, leadAttrs, (start = d.attrStart, count = d.attrCount));
-        d.attrStart = merged.start;
-        d.attrCount = merged.count;
-        mut p.m.decls.setAt(dId, d);
-    } else if dId < 0 and leadAttrs.count > 0 and not p.hasError {
+    if dId >= 0 {
+        if leadAttrs.count > 0 or leadTag =!= "" {
+            var d := p.m.decls[dId];
+            if leadAttrs.count > 0 {
+                merged := mergeAttrSpans(mut p.m, leadAttrs, (start = d.attrStart, count = d.attrCount));
+                d.attrStart = merged.start;
+                d.attrCount = merged.count;
+            }
+            if leadTag =!= "" { d.tagName = leadTag; }
+            mut p.m.decls.setAt(dId, d);
+        }
+        return dId;
+    }
+    if not p.hasError and (leadTag =!= "" or leadAttrs.count > 0) {
+        nt := p.peek();
+        if leadTag =!= "" and leadAttrs.count == 0 {
+            p.tokenId = leadStartIdx;
+            return -1;
+        }
+        if nt.isSym("{") or nt.isKw("loop") or nt.isKw("if") or nt.isKw("match") or nt.isSym("@") {
+            p.tokenId = leadStartIdx;
+            return -1;
+        }
         mut p.failTok(
             p.m.tokens[leadStartIdx],
             "leading attribute must be attached to a declaration"

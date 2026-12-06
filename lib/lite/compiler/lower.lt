@@ -109,6 +109,76 @@ registerFnValueAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         }
         spPass += 1;
     }
+    propagatePreloadFnAndGlobals(mut ctx, sess);
+};
+
+propagatePreloadFnAndGlobals := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    preP := sess.preloadPath;
+    if preP == "" or not sess.moduleIdxByPath.has(preP) { return; }
+    pm := check.getModule(sess, preP);
+    loop sess.modulePaths as mp {
+        if mp == preP or check.isExternalStdlibPath(sess, mp) { continue; }
+        m := check.getModule(sess, mp);
+        mut ownNames: Set<String> = [];
+        loop m.topDecls as dId {
+            d := m.decls[dId];
+            if d.ownerType == "" and d.name =!= "" { mut ownNames.add(d.name); }
+        }
+        if sess.spreadExportedStartByMod.has(preP) {
+            spSt := sess.spreadExportedStartByMod[preP];
+            spCnt := sess.spreadExportedCountByMod[preP];
+            var si := 0;
+            loop si < spCnt {
+                sNm := sess.spreadExportedSymNames[spSt + si];
+                cMod := sess.spreadExportedSymOwnerMods[spSt + si];
+                cDecl := sess.spreadExportedSymDeclIds[spSt + si];
+                sIsMod := sess.spreadExportedSymIsMod[spSt + si];
+                if not sIsMod and sNm =!= "" and cMod =!= "" and not ownNames.has(sNm) {
+                    origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
+                        check.getModule(sess, cMod).decls[cDecl].name
+                    } else { sNm };
+                    dKey := mp + "#" + sNm;
+                    tKey := cMod + "#" + origNm;
+                    if not ctx.modFnNameMap.has(dKey) and ctx.modFnNameMap.has(tKey) {
+                        mut ctx.modFnNameMap.set(dKey, ctx.modFnNameMap[tKey]);
+                    }
+                    if not ctx.genFnDeclByKey.has(dKey) and ctx.genFnDeclByKey.has(tKey) {
+                        mut ctx.genFnModByKey.set(dKey, ctx.genFnModByKey[tKey]);
+                        mut ctx.genFnDeclByKey.set(dKey, ctx.genFnDeclByKey[tKey]);
+                    }
+                    if not ctx.genRecDeclByKey.has(dKey) and ctx.genRecDeclByKey.has(tKey) {
+                        mut ctx.genRecModByKey.set(dKey, ctx.genRecModByKey[tKey]);
+                        mut ctx.genRecDeclByKey.set(dKey, ctx.genRecDeclByKey[tKey]);
+                    }
+                    if not ctx.modConstGlobalName.has(dKey) and ctx.modConstGlobalName.has(tKey) {
+                        mut ctx.modConstGlobalName.set(dKey, ctx.modConstGlobalName[tKey]);
+                    }
+                }
+                si += 1;
+            }
+        }
+        loop pm.topDecls as pdId {
+            pd := pm.decls[pdId];
+            if pd.isPub and pd.ownerType == "" and pd.name =!= "" and not ownNames.has(pd.name) {
+                dKey := mp + "#" + pd.name;
+                tKey := preP + "#" + pd.name;
+                if not ctx.modFnNameMap.has(dKey) and ctx.modFnNameMap.has(tKey) {
+                    mut ctx.modFnNameMap.set(dKey, ctx.modFnNameMap[tKey]);
+                }
+                if not ctx.genFnDeclByKey.has(dKey) and ctx.genFnDeclByKey.has(tKey) {
+                    mut ctx.genFnModByKey.set(dKey, ctx.genFnModByKey[tKey]);
+                    mut ctx.genFnDeclByKey.set(dKey, ctx.genFnDeclByKey[tKey]);
+                }
+                if not ctx.genRecDeclByKey.has(dKey) and ctx.genRecDeclByKey.has(tKey) {
+                    mut ctx.genRecModByKey.set(dKey, ctx.genRecModByKey[tKey]);
+                    mut ctx.genRecDeclByKey.set(dKey, ctx.genRecDeclByKey[tKey]);
+                }
+                if not ctx.modConstGlobalName.has(dKey) and ctx.modConstGlobalName.has(tKey) {
+                    mut ctx.modConstGlobalName.set(dKey, ctx.modConstGlobalName[tKey]);
+                }
+            }
+        }
+    }
 };
 
 /** True when `ownerType` refers to a generic declaration in `m` (avoiding hardcoded container-name lists). */
@@ -3787,6 +3857,59 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         if not symHopChanged { break; }
         symHopRound += 1;
     }
+    propagatePreloadAliases(mut ctx, sess);
+};
+
+propagatePreloadAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    preP := sess.preloadPath;
+    if preP == "" or not sess.moduleIdxByPath.has(preP) { return; }
+    pm := check.getModule(sess, preP);
+    loop sess.modulePaths as mp {
+        if mp == preP or check.isExternalStdlibPath(sess, mp) { continue; }
+        m := check.getModule(sess, mp);
+        mut ownNames: Set<String> = [];
+        loop m.topDecls as dId {
+            d := m.decls[dId];
+            if d.ownerType == "" and d.name =!= "" { mut ownNames.add(d.name); }
+        }
+        if sess.spreadExportedStartByMod.has(preP) {
+            spSt := sess.spreadExportedStartByMod[preP];
+            spCnt := sess.spreadExportedCountByMod[preP];
+            var si := 0;
+            loop si < spCnt {
+                sNm := sess.spreadExportedSymNames[spSt + si];
+                cMod := sess.spreadExportedSymOwnerMods[spSt + si];
+                cDecl := sess.spreadExportedSymDeclIds[spSt + si];
+                sIsMod := sess.spreadExportedSymIsMod[spSt + si];
+                sModTgt := sess.spreadExportedSymModTarget[spSt + si];
+                if sNm =!= "" and not ownNames.has(sNm) {
+                    lKey := mp + "#" + sNm;
+                    if sIsMod and sModTgt =!= "" {
+                        if not lowerTypes.aliasHasMod(ctx, lKey) {
+                            lowerTypes.aliasSetMod(mut ctx, lKey, sModTgt);
+                        }
+                    } else if cMod =!= "" and not ctx.modImportSymMod.has(lKey) {
+                        origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
+                            check.getModule(sess, cMod).decls[cDecl].name
+                        } else { sNm };
+                        mut ctx.modImportSymMod.set(lKey, cMod);
+                        mut ctx.modImportSymOrig.set(lKey, origNm);
+                    }
+                }
+                si += 1;
+            }
+        }
+        loop pm.topDecls as pdId {
+            pd := pm.decls[pdId];
+            if pd.isPub and pd.ownerType == "" and pd.name =!= "" and not ownNames.has(pd.name) {
+                lKey := mp + "#" + pd.name;
+                if not ctx.modImportSymMod.has(lKey) {
+                    mut ctx.modImportSymMod.set(lKey, preP);
+                    mut ctx.modImportSymOrig.set(lKey, pd.name);
+                }
+            }
+        }
+    }
 };
 
 preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, normEntryPass1: String): Unit {
@@ -4094,6 +4217,16 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     if cTy == 6 and not d.isUninit and d.initExprId >= 0 {
                         infT := inferTopExprType(mut mod, ctx, m, mp, d.initExprId, 0);
                         if infT >= 1 and infT =!= 6 { cTy = infT; }
+                    }
+                    if cTy == 6 {
+                        dkG := mp + "#" + dId.toText();
+                        if sess.declEntryIdxByKey.has(dkG) {
+                            chkTyG := sess.declEntryList[sess.declEntryIdxByKey[dkG]].typeId;
+                            if chkTyG >= 0 {
+                                lmTyG := lowerExpr.lowerCheckerTypeToLmir(mut mod, mut ctx, sess, chkTyG);
+                                if lmTyG >= 1 and lmTyG =!= 6 { cTy = lmTyG; }
+                            }
+                        }
                     }
                     if cTy >= 1 and cTy =!= 6 and not (d.isUninit and d.initExprId < 0) {
                         gName := lowerTypes.mangleSymbolForMod(ctx, mp, d.name, false);

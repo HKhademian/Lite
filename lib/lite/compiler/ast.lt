@@ -89,6 +89,7 @@ pub ExprKind := enum {
     Cast;
     PropertyExpr;
     MacroTag;
+    AttrQuery;
     Yield;
     Await;
     YieldAll;
