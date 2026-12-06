@@ -3483,7 +3483,18 @@ emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         argId := m.childIds[e.argStart + fi];
         fld := m.fields[td.fieldStart + fi];
         if wasmTypes.isValueMemType(m, fld.typeId) {
-            emitExprInto(ctx, m, mut st, mut code, argId, destWithOffset(dest, fld.byteOffset));
+            if argId >= 0 and argId < m.exprs.length and wasmTypes.isZeroSizedType(m, m.exprs[argId].typeId) {
+                fldSz := wasmFrame.typeMemSizeAlign(m, fld.typeId).size;
+                if fldSz > 0 {
+                    emitPushDestAddr(mut code, dest, fld.byteOffset);
+                    emitI32Const(mut code, 0);
+                    emitI32Const(mut code, fldSz);
+                    emitMisc(mut code, .MemoryFill); mut code.pushBack(0);
+                }
+                emitExpr(ctx, m, mut st, mut code, argId);
+            } else {
+                emitExprInto(ctx, m, mut st, mut code, argId, destWithOffset(dest, fld.byteOffset));
+            }
         } else {
             emitScalarOrPairIntoDest(ctx, m, mut st, mut code, argId, fld.typeId, dest, fld.byteOffset);
         }
@@ -3520,6 +3531,10 @@ emitArrayInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFn
 emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, dest: WasmDest): Unit {
     if exprId < 0 or exprId >= m.exprs.length { return; }
     e := m.exprs[exprId];
+    if wasmTypes.isZeroSizedType(m, e.typeId) {
+        emitExpr(ctx, m, mut st, mut code, exprId);
+        return;
+    }
     sz := wasmFrame.typeMemSizeAlign(m, e.typeId).size;
     match e.kind {
         .RecordInit {
@@ -3853,6 +3868,15 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
         }
         .IndexGet {
             if wasmTypes.isZeroSizedType(m, e.typeId) { return; }
+            if e.lhsId < 0 or wasmTypes.isZeroSizedType(m, m.exprs[e.lhsId].typeId) {
+                if wasmTypes.isValueMemType(m, e.typeId) {
+                    emitI32Const(mut code, ctx.staticBase);
+                } else {
+                    zVts := valTypesForLmirType(m, e.typeId);
+                    loop zVts as vt { emitWasmZeroVal(mut code, vt); }
+                }
+                return;
+            }
             emitExpr(ctx, m, mut st, mut code, e.lhsId);
             emitExpr(ctx, m, mut st, mut code, e.rhsId);
             if primaryValType(m, e.rhsId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
@@ -4179,7 +4203,8 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             .IndexSet {
                 if s.targetId >= 0 and s.condId >= 0 and s.exprId >= 0 {
                     elTy := m.exprs[s.exprId].typeId;
-                    if not wasmTypes.isZeroSizedType(m, elTy) {
+                    tgtTy := m.exprs[s.targetId].typeId;
+                    if not wasmTypes.isZeroSizedType(m, elTy) and not wasmTypes.isZeroSizedType(m, tgtTy) {
                         elSz := wasmFrame.typeMemSizeAlign(m, elTy).size;
                         emitExpr(ctx, m, mut st, mut code, s.targetId);
                         emitExpr(ctx, m, mut st, mut code, s.condId);
