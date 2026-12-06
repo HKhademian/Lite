@@ -1,7 +1,7 @@
 /** Random number source contract producing unsigned 64-bit values. */
 
 pub RandomSource := interface {
-    nextU64: fn(self: mut Self): UnsignedInt64;
+    pub nextU64: fn(self: mut Self): UnsignedInt64;
 };
 
 /** Draws one unsigned 64-bit random value from any `RandomSource`. */

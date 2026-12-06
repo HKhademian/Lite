@@ -1,8 +1,8 @@
 /** Stateful byte-stream hasher contract. */
 pub Hasher := interface {
-    writeByte: fn(self: mut Self, byte: Byte): Unit;
-    writeBytes: fn(self: mut Self, bytes: Slice<Byte>): Unit;
-    finish: fn(self: Self): UnsignedInt64;
+    pub writeByte: fn(self: mut Self, byte: Byte): Unit;
+    pub writeBytes: fn(self: mut Self, bytes: Slice<Byte>): Unit;
+    pub finish: fn(self: Self): UnsignedInt64;
 };
 
 /** Value hashing contract.
@@ -12,7 +12,7 @@ pub Hasher := interface {
  * hash identically).
  */
 pub Hashable := interface {
-    hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit;
+    pub hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit;
 };
 
 FNV1A_64_OFFSET: UnsignedInt64 = 14695981039346656037;

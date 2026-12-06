@@ -1,0 +1,22 @@
+/** Read-only key-to-value indexed lookup syntax-sugar contract (`container[key]`). */
+pub IndexGet := interface<K: Type, V: Type> #intrinsic(IntrinsicId.SugarIndexGet) {
+    pub get: fn(self: Self, key: K): V;
+};
+
+/** Whole-value key-to-value indexed replacement syntax-sugar contract (`container[key] = value`). */
+pub IndexSet := interface<K: Type, V: Type, U: Type = RawUnit>
+#intrinsic(IntrinsicId.SugarIndexSet)
+{
+    pub set: fn(self: mut Self, key: K, value: V): U;
+};
+
+/** In-place mutable slot projection syntax-sugar contract (`container[key].field = v`, `mut container[key].m()`). */
+pub IndexModify := interface<K: Type, V: Type> #intrinsic(IntrinsicId.SugarIndexModify) {
+    pub modify: fn(self: mut Self, key: K): mut V;
+};
+
+{ IntrinsicId } := import "./id";
+{ RawUnit } := import "./primitives";
+
+/* Canonical indexed access (`IndexGet`, `IndexSet`, `IndexModify`) `#intrinsic(IntrinsicId.X)` contracts.
+   Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */

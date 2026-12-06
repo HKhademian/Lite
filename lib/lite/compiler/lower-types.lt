@@ -2579,13 +2579,14 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         ifaceTn := im.types[idcl.initExprId];
         rawIface := if ifaceTn.kind == .Generic and ifaceTn.targetId >= 0 { im.types[ifaceTn.targetId].name } else { ifaceTn.name };
         ifaceName := lastDotTail(rawIface);
+        canonK := sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "");
         mut ctx.implNamesByTarget.set(specName, ifaceName);
-        if ifaceName == "Drop" {
+        if canonK == "LifecycleDrop" {
             mut ctx.dropTypes.add(specName);
             var tdD := mod.types[rId];
             tdD.hasDrop = true;
             mut mod.types.setAt(rId, tdD);
-        } else if ifaceName == "Copy" {
+        } else if canonK == "LifecycleCopy" {
             mut ctx.copyTypes.add(specName);
             var tdC := mod.types[rId];
             tdC.hasCopy = true;
@@ -2601,10 +2602,12 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         ctx.curTypeParamMap = mRes.tpMap;
         ctx.curConstParamMap = mRes.cpMap;
 
+        dOrigKeyG := impModPath + "#" + impDeclId.toText();
+        hasOrigIfaceG := sess.implIfaceModByDeclKey.has(dOrigKeyG) and sess.implIfaceIdByDeclKey.has(dOrigKeyG);
         hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
-        iModPath := if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { impModPath };
-        iMod := if not hasIfaceDecl or iModPath == impModPath { im } else { check.getModule(sess, iModPath) };
-        iDecl := if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { idcl };
+        iModPath := if hasOrigIfaceG { sess.implIfaceModByDeclKey[dOrigKeyG] } else if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { impModPath };
+        iMod := if iModPath == impModPath { im } else { check.getModule(sess, iModPath) };
+        iDecl := if hasOrigIfaceG { iMod.decls[sess.implIfaceIdByDeclKey[dOrigKeyG]] } else if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { idcl };
 
         /* Pre-register impl associated types and interface defaults before method return types */
         mut assocHandledP: Set<String> = [];
@@ -2659,8 +2662,13 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 }
                 implIdx += 1;
             }
-            implFnName := registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name);
-            if ifaceName == "IndexModify" and iFld.name == "modify" and srcExprId >= 0 {
+            isCanonIdxG := canonK == "SugarIndexGet" or canonK == "SugarIndexSet" or canonK == "SugarIndexModify";
+            implFnName := if isCanonIdxG {
+                registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name)
+            } else {
+                specName + "$" + ifaceName + "." + iFld.name
+            };
+            if canonK == "SugarIndexModify" and iFld.name == "modify" and srcExprId >= 0 {
                 var kModTyG := -1;
                 if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
                     ifTnG := im.types[idcl.initExprId];
@@ -2994,17 +3002,19 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
         return makeFixedArrayLmirType(mut mod, elem, n);
     }
     var gKey := "";
-    if baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
+    isQualBase := baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0;
+    if isQualBase {
         qMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
         if qMod =!= "" and ctx.genRecDeclByKey.has(qMod + "#" + baseNm) { gKey = qMod + "#" + baseNm; }
+    } else {
+        if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) { gKey = modPath + "#" + baseNm; }
+        if gKey == "" and ctx.modImportSymMod.has(modPath + "#" + baseNm) {
+            origG := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
+            symG := ctx.modImportSymMod[modPath + "#" + baseNm] + "#" + origG;
+            if ctx.genRecDeclByKey.has(symG) { gKey = symG; }
+        }
+        if gKey == "" and ctx.genRecDeclByKey.has(baseNm) { gKey = baseNm; }
     }
-    if gKey == "" and ctx.genRecDeclByKey.has(modPath + "#" + baseNm) { gKey = modPath + "#" + baseNm; }
-    if gKey == "" and ctx.modImportSymMod.has(modPath + "#" + baseNm) {
-        origG := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
-        symG := ctx.modImportSymMod[modPath + "#" + baseNm] + "#" + origG;
-        if ctx.genRecDeclByKey.has(symG) { gKey = symG; }
-    }
-    if gKey == "" and ctx.genRecDeclByKey.has(baseNm) { gKey = baseNm; }
     if gKey =!= "" and ctx.genRecDeclByKey.has(gKey) {
         gRes := instantiateGenericTypeByArgs(mut mod, mut ctx, sess, m, modPath, gKey, tn.childStart, tn.childCount);
         if gRes >= 0 { return gRes; }

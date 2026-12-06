@@ -28,9 +28,7 @@ pub Result := enum<T: Type, E: Type = Error> {
 };
 
 /** Conversion contract allowing domain error types to propagate into `T!` (`T ! Error`). */
-pub ToError := interface {
-    toError: fn(self: Self): Error;
-};
+pub ToError := alias intrErr.ToError<Error>;
 
 pub impl Error as Formattable {
     toText := fn(self: Self): String { self.format() };
@@ -40,6 +38,7 @@ pub impl Error as Debug {
     toDebug := fn(self: Self): String { "Error(" + self.format().toDebug() + ")" };
 };
 
+intrErr := import "lite/intrinsic/error";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { String } := import "./string";

@@ -1,6 +1,6 @@
 /** Value parsing contract from textual input (`Option<Self>`). */
 pub Parsable := interface {
-    parse: fn(text: String): Option<Self>;
+    pub parse: fn(text: String): Option<Self>;
 };
 
 /** Parses `text` as a value of `Parsable` type `T`. */

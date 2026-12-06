@@ -1,6 +1,6 @@
 /** Structured message logger interface. */
 pub Logger := interface {
-    log: fn(self: mut Self, level: String, msg: String): Unit;
+    pub log: fn(self: mut Self, level: String, msg: String): Unit;
 };
 
 { String } := import "type/string";

@@ -10,23 +10,13 @@ pub HostIn := alias Int;
 
 /** Universal stackless resumable contract driven by an explicit caller, `loop`, or scheduler.
     Every compiler-lowered `Coro<Y, In, R>` frame implements `Resumable<Y, In, R>` and `Drop`. */
-pub Resumable := interface<Y: Type, In: Type, R: Type> {
-    resume: fn(self: mut Self, input: In): Step<Y, R>;
-};
+pub Resumable := alias<Y: Type, In: Type, R: Type> IntrResumable<Y, In, R, Step<Y, R>>;
 
-/** Interface backing postfix `expr.await` delegation inside a resumable function or block.
-    Implement `await(self: Self): C` on any custom type (e.g., `Timer`, `FetchOp`, `ChannelRecv`,
-    `StateMachine`) to convert it into a `Resumable<Y, In, R>` driven inline by `.await`. */
-pub Awaitable := interface<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> {
-    await: fn(self: Self): C;
-};
+/** Interface backing postfix `expr.await` delegation inside a resumable function or block. */
+pub Awaitable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> IntrAwaitable<Y, In, R, C, Step<Y, R>>;
 
-/** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable.
-    Implement `yieldAll(self: Self): C` on any custom producer (e.g., `ColdFlow<T>`, custom
-    generators) to convert it into a `Resumable<Y, In, R>` forwarded inline by `.yieldAll`. */
-pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> {
-    yieldAll: fn(self: Self): C;
-};
+/** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable. */
+pub Yieldable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> IntrYieldable<Y, In, R, C, Step<Y, R>>;
 
 /** Pure-Lite `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
@@ -66,6 +56,7 @@ pub FlowStep := alias<T: Type> T | TaskWait;
 pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;
 
 pub { Coro } := import "lite/intrinsic/coro";
+{ Resumable as IntrResumable, Awaitable as IntrAwaitable, Yieldable as IntrYieldable } := import "lite/intrinsic/coro";
 { Int } := import "./int";
 { Iterator } := import "./iterable";
 { Option } := import "./option";

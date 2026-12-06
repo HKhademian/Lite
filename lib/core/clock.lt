@@ -1,6 +1,6 @@
 /** Read-only nanosecond clock contract. */
 pub Clock := interface {
-    nowNs: fn(self: Self): Int;
+    pub nowNs: fn(self: Self): Int;
 };
 
 /** Deterministic manually advanced clock implementing `Clock` for testing and replayable simulations. */

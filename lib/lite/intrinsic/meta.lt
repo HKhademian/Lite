@@ -2,7 +2,7 @@
 pub Type := distinct #intrinsic(IntrinsicId.TypeMetaType);
 
 /** Compiler-known enum reflection interface carrying read-only variant metadata properties. */
-pub Enum := interface #intrinsic(IntrinsicId.MetaEnum) #protected {};
+pub Enum := interface #sealed #intrinsic(IntrinsicId.MetaEnum) {};
 
 /** Compile-time storage width of a type in bits (`T.bitSize`). */
 pub Type.bitSize := property: RawInt {

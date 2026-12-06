@@ -17,72 +17,63 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     (status = res.status, stdout = outText, stderr = errText)
 };
 
-/* 1. Compile-time rejections: general #intrinsic #protected rules */
+/* 1. Compile-time rejections: #sealed interfaces, non-pub interface hooks, and retired #protected */
 {
     badInit := check.checkSingleSource(root, "user/bad_init.lts",
         "Foo := record { x: Int; };\n" +
             "impl Foo as Init {};\n");
-    test.check("reject impl Foo as Init", not badInit.ok and badInit.error.contains("#intrinsic #protected"));
+    test.check("reject impl Foo as Init", not badInit.ok and badInit.error.contains("#sealed #intrinsic"));
 
     badMove := check.checkSingleSource(root, "user/bad_move.lts",
         "Foo := record { x: Int; };\n" +
             "impl Foo as Move {};\n");
-    test.check("reject impl Foo as Move", not badMove.ok and badMove.error.contains("#intrinsic #protected"));
+    test.check("reject impl Foo as Move", not badMove.ok and badMove.error.contains("#sealed #intrinsic"));
 
-    /* General rule: any custom #intrinsic #protected interface/method/fn in lib/lite/intrinsic/ (re-exported via lib/type/) is sealed */
+    /* General rule: user #sealed interface & non-pub interface hooks */
     var mut sCustom := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustom, "lib/lite/intrinsic/custom_sealed.lt",
-        "pub SealedIface := interface #intrinsic #protected {};\n" +
-            "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
-            "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
-    check.setVirtualFile(mut sCustom, "lib/type/custom_sealed.lt",
-        "pub { SealedIface, SealedHook, secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
+    check.setVirtualFile(mut sCustom, "user/sealed_lib.lt",
+        "pub SealedIface := interface #sealed {};\n" +
+            "pub SealedHook := interface { pub run: fn(self: Self): Int; secret: fn(self: Self): Int; };\n" +
+            "pub callSecret := fn(x: SealedHook): Int { x.secret() };\n");
     check.setVirtualFile(mut sCustom, "user/bad_custom_iface.lts",
-        "{ SealedIface } := import \"type/custom_sealed\";\n" +
+        "{ SealedIface } := import \"./sealed_lib\";\n" +
             "Bar := record { x: Int; };\n" +
             "impl Bar as SealedIface {};\n");
     rCustomIface := check.checkProject(mut sCustom, "user/bad_custom_iface.lts", .ActiveAll);
-    test.check("reject impl on custom #intrinsic #protected interface", not rCustomIface.ok and rCustomIface.error.contains("#intrinsic #protected"));
+    test.check("reject impl on #sealed interface outside defining module", not rCustomIface.ok and rCustomIface.error.contains("#sealed"));
 
     var mut sCustomM := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustomM, "lib/lite/intrinsic/custom_sealed.lt",
-        "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
-            "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
-    check.setVirtualFile(mut sCustomM, "lib/type/custom_sealed.lt",
-        "pub { SealedHook, secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
+    check.setVirtualFile(mut sCustomM, "user/sealed_lib.lt",
+        "pub SealedHook := interface { pub run: fn(self: Self): Int; secret: fn(self: Self): Int; };\n");
     check.setVirtualFile(mut sCustomM, "user/bad_custom_method.lts",
-        "{ SealedHook } := import \"type/custom_sealed\";\n" +
+        "{ SealedHook } := import \"./sealed_lib\";\n" +
             "Bar := record { x: Int; };\n" +
-            "impl Bar as SealedHook { secret := fn(self: Self): Int { self.x }; };\n" +
+            "impl Bar as SealedHook {\n" +
+            "    run := fn(self: Self): Int { self.x };\n" +
+            "    secret := fn(self: Self): Int { self.x };\n" +
+            "};\n" +
             "b := Bar { x = 7 };\n" +
             "y := b.secret();\n");
     rCustomMethod := check.checkProject(mut sCustomM, "user/bad_custom_method.lts", .ActiveAll);
-    test.check("reject direct call to custom #intrinsic #protected method", not rCustomMethod.ok and rCustomMethod.error.contains("#intrinsic #protected"));
+    test.check("reject direct call to non-pub interface method outside defining module", not rCustomMethod.ok and rCustomMethod.error.contains("non-pub"));
 
-    var mut sCustomFn := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustomFn, "lib/lite/intrinsic/custom_sealed.lt",
-        "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
-    check.setVirtualFile(mut sCustomFn, "lib/type/custom_sealed.lt",
-        "pub { secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
-    check.setVirtualFile(mut sCustomFn, "user/bad_custom_fn.lts",
-        "{ secretFn } := import \"type/custom_sealed\";\n" +
-            "y := secretFn();\n");
-    rCustomFn := check.checkProject(mut sCustomFn, "user/bad_custom_fn.lts", .ActiveAll);
-    test.check("reject direct call to custom #intrinsic #protected fn", not rCustomFn.ok and rCustomFn.error.contains("#intrinsic #protected"));
+    badRetiredProt := check.checkSingleSource(root, "user/bad_prot.lts",
+        "OldIface := interface #protected {};\n");
+    test.check("reject retired #protected attribute", not badRetiredProt.ok and badRetiredProt.error.contains("#protected has been retired"));
 
     badDropCall := check.checkSingleSource(root, "user/bad_drop_call.lts",
         "Res := record { id: Int; };\n" +
             "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
             "mut r := Res { id = 1 };\n" +
             "mut r.drop();\n");
-    test.check("reject direct .drop() call", not badDropCall.ok and badDropCall.error.contains("#intrinsic #protected"));
+    test.check("reject direct .drop() call", not badDropCall.ok and badDropCall.error.contains("non-pub #intrinsic"));
 
     badCopyCall := check.checkSingleSource(root, "user/bad_copy_call.lts",
         "Buf := record { id: Int; };\n" +
             "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
             "b := Buf { id = 1 };\n" +
             "c := b.copy();\n");
-    test.check("reject direct .copy() call", not badCopyCall.ok and badCopyCall.error.contains("#intrinsic #protected"));
+    test.check("reject direct .copy() call", not badCopyCall.ok and badCopyCall.error.contains("non-pub #intrinsic"));
 }
 
 /* 2. Compile-time rejections: move-only (Drop without Copy) directly and inside aggregates + Type<Copy> bound */

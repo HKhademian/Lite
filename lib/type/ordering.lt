@@ -1,0 +1,49 @@
+/** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
+pub Ordering := enum {
+    Less;
+    Equal;
+    Greater;
+};
+
+/** True when `self` is `Ordering.Less`. */
+pub Ordering.isLess := property: Bool {
+    get := (self) {
+        match self {
+            Ordering.Less { true }
+            _ { false }
+        }
+    };
+};
+
+/** True when `self` is `Ordering.Equal`. */
+pub Ordering.isEqual := property: Bool {
+    get := (self) {
+        match self {
+            Ordering.Equal { true }
+            _ { false }
+        }
+    };
+};
+
+/** True when `self` is `Ordering.Greater`. */
+pub Ordering.isGreater := property: Bool {
+    get := (self) {
+        match self {
+            Ordering.Greater { true }
+            _ { false }
+        }
+    };
+};
+
+/** Returns the reversed ordering (`Less <-> Greater`, `Equal -> Equal`). */
+pub Ordering.reverse := fn(self: Self): Self {
+    match self {
+        Ordering.Less { Ordering.Greater }
+        Ordering.Equal { Ordering.Equal }
+        Ordering.Greater { Ordering.Less }
+    }
+};
+
+{ Bool } := import "./bool";
+
+/* Pure-Lite three-way total-ordering enum (`Ordering`) and helper properties/methods. */

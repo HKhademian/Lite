@@ -1,12 +1,8 @@
 /** Stateful single-pass cursor yielding elements of type `T` until `.None`. */
-pub Iterator := interface<T: Type> {
-    next: fn(self: mut Self): Option<T>;
-};
+pub Iterator := alias<T: Type> IntrIterator<T, Option<T>>;
 
 /** Value container or generator capable of producing an `Iterator<T>` cursor `I`. */
-pub Iterable := interface<T: Type, I: Type<Iterator<T>>> {
-    iter: fn(self: Self): I;
-};
+pub Iterable := alias<T: Type, I: Type<Iterator<T>>> IntrIterable<T, I, Option<T>>;
 
 /* --- Range iterator --- */
 
@@ -44,7 +40,7 @@ pub ListIter<T>.create := fn(items: List<T>): ListIter<T> {
     ListIter<T> { items = items, index = 0 }
 };
 
-pub impl<T: Type> ListIter<T> as Iterator<T> {
+pub impl<T: Type> ListIter<T> as IntrIterator<T, Option<T>> {
     next := fn(self: mut Self): Option<T> {
         if self.index >= self.items.length { return .None; }
         v := self.items[self.index];
@@ -53,7 +49,7 @@ pub impl<T: Type> ListIter<T> as Iterator<T> {
     };
 };
 
-pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
+pub impl<T: Type> List<T> as IntrIterable<T, ListIter<T>, Option<T>> {
     iter := fn(self: Self): ListIter<T> {
         ListIter<T> { items = self, index = 0 }
     };
@@ -61,11 +57,11 @@ pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
 
 /* --- Slice<T> iterator --- */
 
-pub impl<T: Type> SliceIter<T> as Iterator<T> {
+pub impl<T: Type> SliceIter<T> as IntrIterator<T, Option<T>> {
     next := fn(self: mut Self): Option<T> { mut self.next() };
 };
 
-pub impl<T: Type> Slice<T> as Iterable<T, SliceIter<T>> {
+pub impl<T: Type> Slice<T> as IntrIterable<T, SliceIter<T>, Option<T>> {
     iter := fn(self: Self): SliceIter<T> {
         self.iter()
     };
@@ -73,7 +69,7 @@ pub impl<T: Type> Slice<T> as Iterable<T, SliceIter<T>> {
 
 /* --- Array<T, N> iterator --- */
 
-pub impl<T: Type, N: Int> [T; N] as Iterable<T, ListIter<T>> {
+pub impl<T: Type, N: Int> [T; N] as IntrIterable<T, ListIter<T>, Option<T>> {
     iter := fn(self: Self): ListIter<T> {
         ListIter<T>.create(self.toList())
     };
@@ -81,11 +77,11 @@ pub impl<T: Type, N: Int> [T; N] as Iterable<T, ListIter<T>> {
 
 /* --- Set<T> iterator --- */
 
-pub impl<T: Type> SetIter<T> as Iterator<T> {
+pub impl<T: Type> SetIter<T> as IntrIterator<T, Option<T>> {
     next := fn(self: mut Self): Option<T> { mut self.next() };
 };
 
-pub impl<T: Type> Set<T> as Iterable<T, SetIter<T>> {
+pub impl<T: Type> Set<T> as IntrIterable<T, SetIter<T>, Option<T>> {
     iter := fn(self: Self): SetIter<T> {
         self.iter()
     };
@@ -93,16 +89,17 @@ pub impl<T: Type> Set<T> as Iterable<T, SetIter<T>> {
 
 /* --- Map<K, V> iterator --- */
 
-pub impl<K: Type, V: Type> MapIter<K, V> as Iterator<MapEntry<K, V>> {
+pub impl<K: Type, V: Type> MapIter<K, V> as IntrIterator<MapEntry<K, V>, Option<MapEntry<K, V>>> {
     next := fn(self: mut Self): Option<MapEntry<K, V>> { mut self.next() };
 };
 
-pub impl<K: Type, V: Type> Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
+pub impl<K: Type, V: Type> Map<K, V> as IntrIterable<MapEntry<K, V>, MapIter<K, V>, Option<MapEntry<K, V>>> {
     iter := fn(self: Self): MapIter<K, V> {
         self.iter()
     };
 };
 
+{ Iterator as IntrIterator, Iterable as IntrIterable } := import "lite/intrinsic/iter";
 { Array } := import "./array";
 { Range } := import "./indexable";
 { Int } := import "./int";

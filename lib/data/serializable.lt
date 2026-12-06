@@ -1,42 +1,42 @@
 /** Format-agnostic structured value encoder contract. */
 pub Encoder := interface {
-    beginObject: fn(self: mut Self): Unit;
-    endObject: fn(self: mut Self): Unit;
-    beginArray: fn(self: mut Self): Unit;
-    endArray: fn(self: mut Self): Unit;
-    writeFieldName: fn(self: mut Self, name: String): Unit;
-    writeNull: fn(self: mut Self): Unit;
-    writeBool: fn(self: mut Self, value: Bool): Unit;
-    writeInt: fn(self: mut Self, value: Int): Unit;
-    writeString: fn(self: mut Self, value: String): Unit;
-    finish: fn(self: Self): String;
+    pub beginObject: fn(self: mut Self): Unit;
+    pub endObject: fn(self: mut Self): Unit;
+    pub beginArray: fn(self: mut Self): Unit;
+    pub endArray: fn(self: mut Self): Unit;
+    pub writeFieldName: fn(self: mut Self, name: String): Unit;
+    pub writeNull: fn(self: mut Self): Unit;
+    pub writeBool: fn(self: mut Self, value: Bool): Unit;
+    pub writeInt: fn(self: mut Self, value: Int): Unit;
+    pub writeString: fn(self: mut Self, value: String): Unit;
+    pub finish: fn(self: Self): String;
 };
 
 /** Format-agnostic structured value decoder contract. */
 pub Decoder := interface {
-    readBool: fn(self: mut Self): Bool ! Error;
-    readInt: fn(self: mut Self): Int ! Error;
-    readString: fn(self: mut Self): String ! Error;
-    readFieldBool: fn(self: mut Self, name: String): Bool ! Error;
-    readFieldInt: fn(self: mut Self, name: String): Int ! Error;
-    readFieldString: fn(self: mut Self, name: String): String ! Error;
-    hasField: fn(self: Self, name: String): Bool;
-    enterObjectField: fn(self: mut Self, name: String): Bool ! Error;
-    leaveScope: fn(self: mut Self): Unit;
-    readFieldArrayLen: fn(self: Self, name: String): Int ! Error;
-    enterFieldArrayItem: fn(self: mut Self, name: String, index: Int): Bool ! Error;
-    readFieldStringList: fn(self: mut Self, name: String): List<String> ! Error;
-    readFieldKeys: fn(self: Self, name: String): List<String> ! Error;
+    pub readBool: fn(self: mut Self): Bool ! Error;
+    pub readInt: fn(self: mut Self): Int ! Error;
+    pub readString: fn(self: mut Self): String ! Error;
+    pub readFieldBool: fn(self: mut Self, name: String): Bool ! Error;
+    pub readFieldInt: fn(self: mut Self, name: String): Int ! Error;
+    pub readFieldString: fn(self: mut Self, name: String): String ! Error;
+    pub hasField: fn(self: Self, name: String): Bool;
+    pub enterObjectField: fn(self: mut Self, name: String): Bool ! Error;
+    pub leaveScope: fn(self: mut Self): Unit;
+    pub readFieldArrayLen: fn(self: Self, name: String): Int ! Error;
+    pub enterFieldArrayItem: fn(self: mut Self, name: String, index: Int): Bool ! Error;
+    pub readFieldStringList: fn(self: mut Self, name: String): List<String> ! Error;
+    pub readFieldKeys: fn(self: Self, name: String): List<String> ! Error;
 };
 
 /** Value serialization contract using generic encoder method `encode<E: Type<Encoder>>`. */
 pub Serializable := interface {
-    encode: fn<E: Type<Encoder>>(self: Self, out: mut E): Unit;
+    pub encode: fn<E: Type<Encoder>>(self: Self, out: mut E): Unit;
 };
 
 /** Value deserialization contract using generic decoder method `decode<D: Type<Decoder>>`. */
 pub Deserializable := interface {
-    decode: fn<D: Type<Decoder>>(inp: mut D): Self ! Error;
+    pub decode: fn<D: Type<Decoder>>(inp: mut D): Self ! Error;
 };
 
 /* --- Built-in primitive conformances --- */

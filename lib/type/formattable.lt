@@ -1,11 +1,9 @@
-/** Human-readable display formatting contract. */
-pub Formattable := interface {
-    toText: fn(self: Self): String;
-};
+/** Human-readable display formatting contract bound to stdlib `String`. */
+pub Formattable := alias intrFmt.Formattable<String>;
 
 /** Diagnostic/developer representation formatting contract. */
 pub Debug := interface {
-    toDebug: fn(self: Self): String;
+    pub toDebug: fn(self: Self): String;
 };
 
 /** Formats any `Formattable` value into human-readable text. */
@@ -18,6 +16,32 @@ pub debug := fn(value: Debug): String {
     value.toDebug()
 };
 
+quoteDebugString := fn(s: String): String {
+    var out := "\"";
+    n := s.length;
+    loop 0..n as i {
+        ch := s.at(i);
+        match {
+            ch == "\\" { out = out + "\\\\"; }
+            ch == "\"" { out = out + "\\\""; }
+            ch == "\n" { out = out + "\\n"; }
+            ch == "\r" { out = out + "\\r"; }
+            ch == "\t" { out = out + "\\t"; }
+            _ { out = out + ch; }
+        }
+    }
+    out + "\""
+};
+
+pub impl String as Formattable {
+    toText := fn(self: Self): String { self };
+};
+
+pub impl String as Debug {
+    toDebug := fn(self: Self): String { quoteDebugString(self) };
+};
+
+intrFmt := import "lite/intrinsic/format";
 { String } := import "./string";
 
 /* Standard display (`Formattable`) and diagnostic (`Debug`) interfaces and generic formatting helpers. */

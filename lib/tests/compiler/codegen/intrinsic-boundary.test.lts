@@ -9,22 +9,22 @@ root := ".";
     test.check("reject #intrinsic in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
-/* 2. Reject `#intrinsic #protected` in `lib/type/` */
+/* 2. Reject `#sealed #intrinsic` in `lib/type/` */
 {
     var mut s := check.newCheckSession(root);
-    check.setVirtualFile(mut s, "lib/type/bad_type_prot.lt",
-        "pub BadProt := interface #intrinsic #protected {};\n");
-    r := check.checkProject(mut s, "lib/type/bad_type_prot.lt", .ActiveAll);
-    test.check("reject #intrinsic #protected in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
+    check.setVirtualFile(mut s, "lib/type/bad_type_sealed.lt",
+        "pub BadSealed := interface #sealed #intrinsic {};\n");
+    r := check.checkProject(mut s, "lib/type/bad_type_sealed.lt", .ActiveAll);
+    test.check("reject #sealed #intrinsic in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 3. Reject `#intrinsic` interface field in `lib/type/` */
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/type/bad_type_field.lt",
-        "pub BadIface := interface { hook: fn(self: Self): Int #intrinsic #protected; };\n");
+        "pub BadIface := interface { hook: fn(self: Self): Int #intrinsic; };\n");
     r := check.checkProject(mut s, "lib/type/bad_type_field.lt", .ActiveAll);
-    test.check("reject #intrinsic #protected interface field in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
+    test.check("reject #intrinsic interface field in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 4. Reject `#intrinsic` in `lib/core/` */
@@ -93,7 +93,11 @@ root := ".";
         "lib/lite/intrinsic/lifecycle.lt",
         "lib/lite/intrinsic/format.lt",
         "lib/lite/intrinsic/coro.lt",
-        "lib/lite/intrinsic/meta.lt"
+        "lib/lite/intrinsic/meta.lt",
+        "lib/lite/intrinsic/ops.lt",
+        "lib/lite/intrinsic/index.lt",
+        "lib/lite/intrinsic/iter.lt",
+        "lib/lite/intrinsic/error.lt"
     ];
     loop mods as mp {
         var mut s := check.newCheckSession(root);

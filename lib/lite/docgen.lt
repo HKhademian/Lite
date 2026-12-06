@@ -278,7 +278,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         }
 
         hasIntr := declHasAttr(m, d, ast.ATTR_INTRINSIC);
-        hasProt := declHasAttr(m, d, ast.ATTR_PROTECTED);
+        hasSealed := declHasAttr(m, d, ast.ATTR_SEALED);
         hasExt := declHasAttr(m, d, ast.ATTR_EXTERN);
         var inlinePol := "";
         var ia := 0;
@@ -299,7 +299,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
             propAccessors = if pfD.hasGet and pfD.hasSet { "get; set" } else if pfD.hasGet { "get" } else if pfD.hasSet { "set" } else { "" };
         }
         originKind: DeclOriginKind = if hasIntr {
-            if hasProt { DeclOriginKind.IntrinsicProtected } else { DeclOriginKind.Intrinsic }
+            if hasSealed { DeclOriginKind.IntrinsicProtected } else { DeclOriginKind.Intrinsic }
         } else if hasExt or (kind == "fn" and stoppedAt == ";") {
             DeclOriginKind.Extern
         } else {

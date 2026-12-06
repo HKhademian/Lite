@@ -1,0 +1,252 @@
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccProbe := project.probeCc();
+test.check("C11 compiler available", ccProbe.available);
+ccBin := ccProbe.cc;
+
+ProcOut := record {
+    pub status: Int;
+    pub stdout: String;
+    pub stderr: String;
+};
+
+runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
+    emptyEnv: List<String> = [];
+    r := proc.run(cmd, args, cwd, emptyEnv, true, "");
+    ProcOut { status = r.status, stdout = r.stdout, stderr = r.stderr }
+};
+
+/* 1. User-defined `Drop` (water-droplet animation) MUST NOT trigger compiler Drop or move-only semantics */
+{
+    var mut s := check.newCheckSession(root);
+    src := [
+        "io := import \"core/io\";",
+        "Drop := interface { pub fall: fn(self: Self): Int; pub drop: fn(self: mut Self): Unit; };",
+        "Raindrop := record { pub height: Int; };",
+        "impl Raindrop as Drop {",
+        "    fall := fn(self: Self): Int { self.height - 1 };",
+        "    drop := fn(self: mut Self): Unit { self.height = 0; };",
+        "};",
+        "mut d1 := Raindrop { height = 10 };",
+        "d2 := d1;",
+        "mut d1.drop();",
+        "io.outputLine(d1.height, d2.fall());",
+        ""
+    ].join("\n");
+    check.setVirtualFile(mut s, "user/water_drop.lts", src);
+    r := check.checkProject(mut s, "user/water_drop.lts", .ActiveAll);
+    test.check("user Drop is copyable and directly callable (zero compiler hijacking): " + r.error, r.ok);
+}
+
+/* 2. User-defined `Plus` MUST NOT hijack `+` operator; canonical `ops.Plus` DOES dispatch `+` */
+{
+    badPlus := check.checkSingleSource(root, "user/bad_user_plus.lts",
+        "Plus := interface<Rhs: Type, Out: Type> { pub add: fn(self: Self, rhs: Rhs): Out; };\n" +
+            "Vec2 := record { pub x: Int; };\n" +
+            "impl Vec2 as Plus<Vec2, Vec2> { add := fn(self: Self, rhs: Vec2): Vec2 { Vec2 { x = self.x + rhs.x } }; };\n" +
+            "a := Vec2 { x = 2 };\n" +
+            "b := Vec2 { x = 3 };\n" +
+            "c := a + b;\n");
+    test.check("user Plus does NOT hijack '+' operator", not badPlus.ok and badPlus.error.contains("SugarPlus"));
+
+    okUserPlusMethod := check.checkSingleSource(root, "user/ok_user_plus_call.lts",
+        "Plus := interface<Rhs: Type, Out: Type> { pub add: fn(self: Self, rhs: Rhs): Out; };\n" +
+            "Vec2 := record { pub x: Int; };\n" +
+            "impl Vec2 as Plus<Vec2, Vec2> { add := fn(self: Self, rhs: Vec2): Vec2 { Vec2 { x = self.x + rhs.x } }; };\n" +
+            "a := Vec2 { x = 2 };\n" +
+            "b := Vec2 { x = 3 };\n" +
+            "c := a.add(b);\n");
+    test.check("user Plus .add() works cleanly: " + okUserPlusMethod.error, okUserPlusMethod.ok);
+}
+
+/* 3. User-defined `IndexGet` MUST NOT hijack `a[i]` indexing */
+{
+    badIdx := check.checkSingleSource(root, "user/bad_user_idx.lts",
+        "IndexGet := interface<K: Type, V: Type> { pub get: fn(self: Self, key: K): V; };\n" +
+            "Bag := record { pub v: Int; };\n" +
+            "impl Bag as IndexGet<Int, Int> { get := fn(self: Self, key: Int): Int { self.v + key }; };\n" +
+            "b := Bag { v = 5 };\n" +
+            "x := b[1];\n");
+    test.check("user IndexGet does NOT hijack 'b[1]' indexing", not badIdx.ok);
+}
+
+/* 4. User-defined `Iterable` MUST NOT hijack `loop xs as x` */
+{
+    badIter := check.checkSingleSource(root, "user/bad_user_iter.lts",
+        "Iterable := interface<T: Type, I: Type> { pub iter: fn(self: Self): I; };\n" +
+            "FakeSeq := record { pub n: Int; };\n" +
+            "impl FakeSeq as Iterable<Int, Int> { iter := fn(self: Self): Int { self.n }; };\n" +
+            "s := FakeSeq { n = 3 };\n" +
+            "loop s as x { _ := x; }\n");
+    test.check("user Iterable does NOT hijack 'loop s as x'", not badIter.ok);
+}
+
+/* 5. User `#sealed` interface (`JsonScalar`) usable outside defining module, implementable ONLY inside defining module */
+{
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "user/json_lib.lt",
+        "pub JsonScalar := interface #sealed {};\n" +
+            "pub impl Int as JsonScalar {};\n" +
+            "pub impl String as JsonScalar {};\n" +
+            "pub accept := fn(v: JsonScalar): Int { _ := v; 1 };\n");
+    check.setVirtualFile(mut s, "user/use_json_ok.lts",
+        "j := import \"./json_lib\";\n" +
+            "pub wrap := fn(v: j.JsonScalar): Int { j.accept(v) };\n" +
+            "x := wrap(42);\n");
+    rOk := check.checkProject(mut s, "user/use_json_ok.lts", .ActiveAll);
+    test.check("user #sealed interface usable as type/bound outside defining module: " + rOk.error, rOk.ok);
+
+    check.setVirtualFile(mut s, "user/use_json_bad.lts",
+        "j := import \"./json_lib\";\n" +
+            "Custom := record { pub v: Int; };\n" +
+            "impl Custom as j.JsonScalar {};\n");
+    rBad := check.checkProject(mut s, "user/use_json_bad.lts", .ActiveAll);
+    test.check("user #sealed interface rejects external impl", not rBad.ok and rBad.error.contains("#sealed"));
+}
+
+/* 6. Non-`pub` interface member: implementable externally, callable ONLY inside defining module */
+{
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "user/hook_lib.lt",
+        "pub Hook := interface {\n" +
+            "    pub label: fn(self: Self): String;\n" +
+            "    onFire: fn(self: Self): Int;\n" +
+            "};\n" +
+            "pub fire := fn(h: Hook): Int { h.onFire() };\n");
+    check.setVirtualFile(mut s, "user/hook_ok.lts",
+        "hk := import \"./hook_lib\";\n" +
+            "Btn := record { pub id: Int; };\n" +
+            "impl Btn as hk.Hook {\n" +
+            "    label := fn(self: Self): String { \"btn\" };\n" +
+            "    onFire := fn(self: Self): Int { self.id * 10 };\n" +
+            "};\n" +
+            "b := Btn { id = 4 };\n" +
+            "s := b.label();\n" +
+            "n := hk.fire(b);\n");
+    rOk := check.checkProject(mut s, "user/hook_ok.lts", .ActiveAll);
+    test.check("non-pub interface member implementable externally and callable via defining module: " + rOk.error, rOk.ok);
+
+    check.setVirtualFile(mut s, "user/hook_bad.lts",
+        "hk := import \"./hook_lib\";\n" +
+            "Btn := record { pub id: Int; };\n" +
+            "impl Btn as hk.Hook {\n" +
+            "    label := fn(self: Self): String { \"btn\" };\n" +
+            "    onFire := fn(self: Self): Int { self.id * 10 };\n" +
+            "};\n" +
+            "b := Btn { id = 4 };\n" +
+            "n := b.onFire();\n");
+    rBad := check.checkProject(mut s, "user/hook_bad.lts", .ActiveAll);
+    test.check("non-pub interface member rejects direct external call", not rBad.ok and rBad.error.contains("non-pub"));
+}
+
+/* 7. Uniform optional `<...>` parameter inference on `impl` */
+{
+    okInf := check.checkSingleSource(root, "user/impl_infer.lts",
+        "Box := record<T: Type> { pub v: T; };\n" +
+            "Getter := interface<T: Type> { pub getVal: fn(self: Self): T; };\n" +
+            "impl Box<T> as Getter<T> { getVal := fn(self: Self): T { self.v }; };\n" +
+            "b := Box<Int> { v = 77 };\n" +
+            "x := b.getVal();\n");
+    test.check("impl omits redundant <T> when inferred from target/interface: " + okInf.error, okInf.ok);
+}
+
+/* 8. 3-backend runtime parity: water-droplet `Drop` + canonical stdlib `Plus` + `IndexGet` across C11 -O3 -Werror, Direct WASM, and LiteVM */
+tmpRes := fs.makeTempDir("lite-k2-iso-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
+rtJs := path.join(wsDir, "wasm_rt.mjs");
+test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
+
+appPath := path.join(wsDir, "k2_parity.lts");
+appSrc := [
+    "io := import \"core/io\";",
+    "ops := import \"type/ops\";",
+    "Drop := interface { pub fall: fn(self: Self): Int; pub drop: fn(self: mut Self): Unit; };",
+    "Raindrop := record { pub height: Int; };",
+    "impl Raindrop as Drop {",
+    "    fall := fn(self: Self): Int { self.height - 1 };",
+    "    drop := fn(self: mut Self): Unit { self.height = 0; };",
+    "};",
+    "Vec2 := record { pub x: Int; pub y: Int; };",
+    "impl Vec2 as ops.Plus<Vec2, Vec2> {",
+    "    add := fn(self: Self, rhs: Vec2): Vec2 { Vec2 { x = self.x + rhs.x, y = self.y + rhs.y } };",
+    "};",
+    "mut d1 := Raindrop { height = 10 };",
+    "d2 := d1;",
+    "mut d1.drop();",
+    "v := Vec2 { x = 3, y = 4 } + Vec2 { x = 5, y = 6 };",
+    "io.outputLine(d1.height, d2.fall(), v.x, v.y);",
+    ""
+].join("\n");
+test.check("write k2_parity.lts", fs.writeText(appPath, appSrc).ok);
+
+var mut sC := check.newCheckSession(root);
+mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
+test.check("k2_parity C11 lower ok: " + mC.error, mC.ok);
+cRes := emitC.emitC(mC, false);
+test.check("k2_parity C11 emit ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "k2_parity.c");
+cBin := path.join(wsDir, "k2_parity_bin");
+test.check("write k2_parity.c", fs.writeText(cPath, cRes.code).ok);
+ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
+test.check("compile k2_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
+cOut := runProc(cBin, [], wsDir);
+test.check("run k2_parity native ok: " + cOut.stderr, cOut.status == 0);
+
+var mut sW := check.newCheckSession(root);
+mW := lower.lowerProject(mut sW, appPath, lower.wasm32Profile(), true);
+test.check("k2_parity WASM lower ok: " + mW.error, mW.ok);
+wRes := emitWasm.emitWasm(mW);
+test.check("k2_parity WASM emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "k2_parity.wasm");
+test.check("write k2_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
+test.check("run k2_parity WASM ok: " + wOut.stderr, wOut.status == 0);
+
+vmProg := litevm.compileLmirToLvm(mC);
+test.check("compileLmirToLvm k2_parity ok: " + vmProg.error, vmProg.ok);
+emptyBreaks: Set<Int> = [];
+vmRes := litevm.runLvm(vmProg, "$main", [], 0, emptyBreaks);
+test.check("run k2_parity LiteVM ok: " + vmRes.error, vmRes.ok);
+
+expected := "0 9 8 10\n";
+test.checkText("k2_parity C11 output", expected, cOut.stdout);
+test.checkText("k2_parity Direct WASM == C11", cOut.stdout, wOut.stdout);
+test.checkText("k2_parity LiteVM == C11", cOut.stdout, vmRes.stdout);
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/* Plan 13 Stage K2: canonical IntrinsicId interface identity isolation (water-droplet Drop, user Plus/IndexGet/Iterable),
+   #sealed user interfaces, non-pub interface hooks, optional <...> impl inference, and 3-backend runtime parity. */

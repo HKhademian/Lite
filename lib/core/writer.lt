@@ -1,11 +1,11 @@
 /** Synchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
 pub Writer := interface {
-    write: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
+    pub write: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
 };
 
 /** Buffered output flushing contract. */
 pub Flusher := interface {
-    flush: fn(self: mut Self): Unit ! Error;
+    pub flush: fn(self: mut Self): Unit ! Error;
 };
 
 /** Universal in-memory byte sink implementing `Writer`, `Flusher`, and `Closer`. */

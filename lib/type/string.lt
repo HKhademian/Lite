@@ -1023,39 +1023,8 @@ pub impl String as Defaultable {
     default := fn(): Self #inline(always) { "" };
 };
 
-quoteDebugString := fn(s: String): String {
-    var out := "\"";
-    n := s.length;
-    loop 0..n as i {
-        ch := s.at(i);
-        if ch == "\\" {
-            out = out + "\\\\";
-        } else if ch == "\"" {
-            out = out + "\\\"";
-        } else if ch == "\n" {
-            out = out + "\\n";
-        } else if ch == "\r" {
-            out = out + "\\r";
-        } else if ch == "\t" {
-            out = out + "\\t";
-        } else {
-            out = out + ch;
-        }
-    }
-    out + "\""
-};
-
-pub impl String as Formattable {
-    toText := fn(self: Self): String { self };
-};
-
-pub impl String as Debug {
-    toDebug := fn(self: Self): String { quoteDebugString(self) };
-};
-
 c := import "lite/intrinsic/containers";
 { Bool } := import "./bool";
-{ Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
 { Plus, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";

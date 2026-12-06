@@ -1,144 +1,36 @@
-/** Binary addition contract (`+`, `+=`). */
-pub Plus := interface<Rhs: Type, Out: Type> {
-    add: fn(self: Self, rhs: Rhs): Out;
-};
+/** Structural value equality contract (`==`, `=!=`) bound to stdlib `Bool`. */
+pub Equatable := alias IntrEquatable<Bool>;
 
-/** Binary subtraction contract (`-`, `-=`). */
-pub Minus := interface<Rhs: Type, Out: Type> {
-    sub: fn(self: Self, rhs: Rhs): Out;
-};
+/** Total-ordering comparison contract (`<`, `<=`, `>`, `>=`) bound to pure-Lite `Ordering`. */
+pub Comparable := alias IntrComparable<Ordering>;
 
-/** Binary multiplication contract (`*`, `*=`). */
-pub Mul := interface<Rhs: Type, Out: Type> {
-    mul: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Binary division contract (`/`, `/=`). */
-pub Div := interface<Rhs: Type, Out: Type> {
-    div: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Binary floor-division contract (`:/`, `:/=`). */
-pub FloorDiv := interface<Rhs: Type, Out: Type> {
-    floorDiv: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Binary remainder contract (`%`, `%=`). */
-pub Rem := interface<Rhs: Type, Out: Type> {
-    rem: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Binary floor-remainder contract (`:%`, `:%=`). */
-pub FloorRem := interface<Rhs: Type, Out: Type> {
-    floorRem: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Binary exponentiation contract (`**`). */
-pub Pow := interface<Rhs: Type, Out: Type> {
-    pow: fn(self: Self, rhs: Rhs): Out;
-};
-
-/** Prefix unary negation contract (`-x`). */
-pub Neg := interface<Out: Type> {
-    neg: fn(self: Self): Out;
-};
-
-/** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
-pub Ordering := enum {
-    Less;
-    Equal;
-    Greater;
-};
-
-/** True when `self` is `Ordering.Less`. */
-pub Ordering.isLess := property: Bool {
-    get := (self) {
-        match self {
-            Ordering.Less { true }
-            _ { false }
+/** Private Approach B bridge connecting pure-Lite `Ordering` to compiler-dispatched `RawComparable`. */
+impl Comparable as IntrRawComparable {
+    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(always) {
+        match self.cmp(other) {
+            Ordering.Less { cast<prim.RawInt>(-1) }
+            Ordering.Equal { cast<prim.RawInt>(0) }
+            Ordering.Greater { cast<prim.RawInt>(1) }
         }
     };
-};
-
-/** True when `self` is `Ordering.Equal`. */
-pub Ordering.isEqual := property: Bool {
-    get := (self) {
-        match self {
-            Ordering.Equal { true }
-            _ { false }
-        }
-    };
-};
-
-/** True when `self` is `Ordering.Greater`. */
-pub Ordering.isGreater := property: Bool {
-    get := (self) {
-        match self {
-            Ordering.Greater { true }
-            _ { false }
-        }
-    };
-};
-
-/** Returns the reversed ordering (`Less <-> Greater`, `Equal -> Equal`). */
-pub Ordering.reverse := fn(self: Self): Self {
-    match self {
-        Ordering.Less { Ordering.Greater }
-        Ordering.Equal { Ordering.Equal }
-        Ordering.Greater { Ordering.Less }
-    }
-};
-
-/** Structural value equality contract (`==`, `=!=`).
- *
- * Floating-point equality follows IEEE-754 (`-0.0.eq(0.0)` is `true`,
- * `NaN.eq(NaN)` is `false`). Types implementing both `Equatable` and
- * `Hashable` must preserve `a.eq(b) => hash(a) == hash(b)`.
- */
-pub Equatable := interface {
-    eq: fn(self: Self, other: Self): Bool;
-};
-
-/** Total-ordering comparison contract (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=`).
- *
- * Floating-point `Comparable.cmp` defines a deterministic total order for sorting
- * and ordered containers: finite values and infinities compare numerically
- * (`-0.0` equals `+0.0`), `NaN` sorts after `+Infinity`, and two `NaN` values
- * compare `Ordering.Equal`. Native float `<`, `<=`, `>`, `>=` retain IEEE-754
- * semantics directly.
- */
-pub Comparable := interface {
-    cmp: fn(self: Self, other: Self): Ordering;
 };
 
 /** Zero-cost compile-time comparator contract parameterized by element type `T`. */
 pub Comparator := interface<T: Type> {
-    compare: fn(a: T, b: T): Ordering;
+    pub compare: fn(a: T, b: T): Ordering;
 };
 
-/** Read-only key-to-value indexed lookup contract (`container[key]`). */
-pub IndexGet := interface<K: Type, V: Type> {
-    get: fn(self: Self, key: K): V;
-};
-
-/** Whole-value key-to-value indexed replacement contract (`container[key] = value`). */
-pub IndexSet := interface<K: Type, V: Type> {
-    set: fn(self: mut Self, key: K, value: V): Unit;
-};
-
-/** In-place mutable slot projection contract (`container[key].field = v`, `mut container[key].m()`, `edit(mut container[key])`). */
-pub IndexModify := interface<K: Type, V: Type> {
-    modify: fn(self: mut Self, key: K): mut V;
-};
+/** Whole-value key-to-value indexed replacement contract (`container[key] = value`) bound to stdlib `Unit`. */
+pub IndexSet := alias<K: Type, V: Type> IntrIndexSet<K, V, Unit>;
 
 /** Explicit value-duplication contract. */
 pub Cloneable := interface {
-    clone: fn(self: Self): Self;
+    pub clone: fn(self: Self): Self;
 };
 
 /** Default value construction contract. */
 pub Defaultable := interface {
-    default: fn(): Self;
+    pub default: fn(): Self;
 };
 
 /** Any signed or unsigned integer scalar type. */
@@ -271,11 +163,17 @@ pub impl Floating as Comparable {
     };
 };
 
+pub { IndexGet, IndexModify } := import "lite/intrinsic/index";
+{ IndexSet as IntrIndexSet } := import "lite/intrinsic/index";
+pub { Plus, Minus, Mul, Div, FloorDiv, Rem, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";
+{ Equatable as IntrEquatable, Comparable as IntrComparable, RawComparable as IntrRawComparable } := import "lite/intrinsic/ops";
+prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Float, Floating } := import "./float";
 /** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/type/lifecycle.lt`. */
 pub { Init, Move, Copy, Drop } := import "./lifecycle";
 pub import "./ops/scalar";
+pub { Ordering } := import "./ordering";
 { Unit } := import "./unit";
 
 /* Layer 0 unified operator, comparison, comparator, and indexing contracts. */

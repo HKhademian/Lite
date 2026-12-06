@@ -7,17 +7,17 @@ pub SeekFrom := enum {
 
 /** Synchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
 pub Reader := interface {
-    read: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;
+    pub read: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;
 };
 
 /** Synchronous line-oriented reading contract returning `.None` at EOF. */
 pub BufferedReader := interface {
-    readLine: fn(self: mut Self): Option<String> ! Error;
+    pub readLine: fn(self: mut Self): Option<String> ! Error;
 };
 
 /** Random-access byte cursor positioning contract. */
 pub Seeker := interface {
-    seek: fn(self: mut Self, pos: SeekFrom): Int ! Error;
+    pub seek: fn(self: mut Self, pos: SeekFrom): Int ! Error;
 };
 
 /** Universal in-memory byte cursor implementing `Reader`, `BufferedReader`, `Seeker`, and `Closer`. */

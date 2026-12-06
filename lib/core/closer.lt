@@ -1,6 +1,6 @@
 /** Deterministic resource-closing contract. */
 pub Closer := interface {
-    close: fn(self: mut Self): Unit;
+    pub close: fn(self: mut Self): Unit;
 };
 
 /** Closes any `Closer` resource via bare interface dispatch. */

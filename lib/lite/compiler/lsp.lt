@@ -1128,11 +1128,11 @@ declOrFieldHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): B
     false
 };
 
-/** Appends a clear compiler-enforcement note to hover docs on `#sealed #intrinsic` or non-`pub` `#intrinsic` declarations. */
+/** Appends a clear compiler-enforcement note to hover docs on `#sealed #intrinsic` declarations. */
 enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
     hasIntr := declOrFieldHasAttr(tm, d, ast.ATTR_INTRINSIC);
-    hasSealOrProt := declOrFieldHasAttr(tm, d, ast.ATTR_SEALED) or declOrFieldHasAttr(tm, d, ast.ATTR_PROTECTED);
-    if not (hasIntr and hasSealOrProt) {
+    hasSeal := declOrFieldHasAttr(tm, d, ast.ATTR_SEALED);
+    if not (hasIntr and hasSeal) {
         return baseDoc;
     }
     note := if d.name == "Init" or d.name == "Move" or d.name == "Copy" or d.name == "Drop" {

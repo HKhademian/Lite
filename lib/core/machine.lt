@@ -54,12 +54,12 @@ pub StepOutput := record<S: Type, Ctx: Type, Eff: Type> {
 
 /** Declarative state-machine contract with optional `onEnter` / `onExit` lifecycle hooks. */
 pub Machine := interface<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> {
-    step: fn(self: Self, state: S, ctx: Ctx, event: Ev): StepOutput<S, Ctx, Eff> ! Err;
-    onEnter := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
+    pub step: fn(self: Self, state: S, ctx: Ctx, event: Ev): StepOutput<S, Ctx, Eff> ! Err;
+    pub onEnter := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
         emptyEffs: List<Eff> = [];
         (ctx = ctx, effects = emptyEffs)
     };
-    onExit := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
+    pub onExit := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
         emptyEffs: List<Eff> = [];
         (ctx = ctx, effects = emptyEffs)
     };

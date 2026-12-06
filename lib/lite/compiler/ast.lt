@@ -18,7 +18,6 @@ pub ATTR_EXPORT := "export";
 pub ATTR_PACKED := "packed";
 pub ATTR_OVERLAP := "overlap";
 pub ATTR_ALIGN := "align";
-pub ATTR_PROTECTED := "protected";
 pub ATTR_SEALED := "sealed";
 pub ATTR_NO_NICHE := "no_niche";
 pub ATTR_INLINE := "inline";
@@ -212,7 +211,7 @@ pub DeclNode := record {
     pub endTokenId: lexer.TokenId;
 };
 
-/** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#protected`, etc.). */
+/** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic(...)`, `#sealed`, etc.). */
 pub AttrNode := record {
     pub name: String;
     pub argStart: Int;

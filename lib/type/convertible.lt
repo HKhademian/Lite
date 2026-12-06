@@ -1,11 +1,11 @@
 /** Lossless value-to-value conversion into target type `T`. */
 pub Into := interface<T: Type> {
-    into: fn(self: Self): T;
+    pub into: fn(self: Self): T;
 };
 
 /** Fallible value-to-value conversion into target type `T` with typed error `E`. */
 pub TryInto := interface<T: Type, E: Type> {
-    tryInto: fn(self: Self): T ! E;
+    pub tryInto: fn(self: Self): T ! E;
 };
 
 /** Converts `value` into target type `T` via `Into<T>`. */

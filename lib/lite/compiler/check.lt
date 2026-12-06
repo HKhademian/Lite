@@ -59,6 +59,7 @@ pub TyDesc := record {
     pub fieldNamesStart: Int;
     pub fieldTypesStart: Int;
     pub fieldCount: Int;
+    pub intrinsicKind: intrinsics.CompilerIntrinsicKind = .None;
 };
 
 /** Symbol summary returned for inspection / tooling. */
@@ -386,6 +387,10 @@ pub CheckSession := record {
     pub intrinsicIdConsts: Map<String, String> = [];
     pub boundIntrinsicByKey: Map<String, String> = [];
     pub declIntrinsicKeyByKey: Map<String, String> = [];
+    pub canonicalImplKinds: Set<String> = [];
+    pub canonicalImplDeclKeys: Map<String, String> = [];
+    pub implIfaceModByDeclKey: Map<String, String> = [];
+    pub implIfaceIdByDeclKey: Map<String, Int> = [];
 };
 
 /* Preallocated builtin TypeIds */
@@ -549,11 +554,9 @@ pub newMultiRootCheckSession := fn(
     emptyImplDeclList: List<ImplDeclEntry> = [];
     emptyImplDeclIdx: Map<String, Int> = [];
     emptyIndexImplDecls: List<IndexImplDeclRef> = [];
-    mut emptyIntProtIfaces: Set<String> = [];
-    mut emptyIntProtIfaces.add("Init");
-    mut emptyIntProtIfaces.add("Move");
+    emptyIntProtIfaces: Set<String> = [];
     emptyProtIfaceOwners: Map<String, String> = [];
-    mut emptyIfaceIntProtM: List<String> = ["Copy::copy", "Drop::drop"];
+    emptyIfaceIntProtM: List<String> = [];
     emptyIfaceProtM: List<String> = [];
     emptyUninitTop: Map<String, Int> = [];
     emptyIfLocs: List<Int> = [];
@@ -861,11 +864,9 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyImplPairs: Set<String> = [];
     emptyImplDeclList: List<ImplDeclEntry> = [];
     emptyImplDeclIdx: Map<String, Int> = [];
-    mut emptyIntProtIfaces: Set<String> = [];
-    mut emptyIntProtIfaces.add("Init");
-    mut emptyIntProtIfaces.add("Move");
+    emptyIntProtIfaces: Set<String> = [];
     emptyProtIfaceOwners: Map<String, String> = [];
-    mut emptyIfaceIntProtM: List<String> = ["Copy::copy", "Drop::drop"];
+    emptyIfaceIntProtM: List<String> = [];
     emptyIfaceProtM: List<String> = [];
     emptyUninitTop: Map<String, Int> = [];
     emptyIfLocs: List<Int> = [];
@@ -942,11 +943,9 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.implDeclList = emptyImplDeclListR;
     sess.implDeclIdx = emptyImplDeclIdxR;
     sess.indexImplDecls = emptyIndexImplDeclsR;
-    mut emptyIntProtIfacesR: Set<String> = [];
-    mut emptyIntProtIfacesR.add("Init");
-    mut emptyIntProtIfacesR.add("Move");
+    emptyIntProtIfacesR: Set<String> = [];
     emptyProtIfaceOwnersR: Map<String, String> = [];
-    mut emptyIfaceIntProtMR: List<String> = ["Copy::copy", "Drop::drop"];
+    emptyIfaceIntProtMR: List<String> = [];
     emptyIfaceProtMR: List<String> = [];
     sess.intrinsicProtectedIfaces = emptyIntProtIfacesR;
     sess.protectedIfacesOwnerMod = emptyProtIfaceOwnersR;
@@ -988,12 +987,20 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyIntrIdConsts: Map<String, String> = [];
     emptyBoundIntr: Map<String, String> = [];
     emptyDeclIntrKey: Map<String, String> = [];
+    emptyCanonImplKinds: Set<String> = [];
+    emptyCanonImplDecls: Map<String, String> = [];
+    emptyImplIfaceMod: Map<String, String> = [];
+    emptyImplIfaceId: Map<String, Int> = [];
     sess.modParamLookup = emptyModParamMap;
     sess.instModPathBySite = emptyInstSiteMap;
     sess.aliasInstCache = emptyAliasInstCacheR;
     sess.intrinsicIdConsts = emptyIntrIdConsts;
     sess.boundIntrinsicByKey = emptyBoundIntr;
     sess.declIntrinsicKeyByKey = emptyDeclIntrKey;
+    sess.canonicalImplKinds = emptyCanonImplKinds;
+    sess.canonicalImplDeclKeys = emptyCanonImplDecls;
+    sess.implIfaceModByDeclKey = emptyImplIfaceMod;
+    sess.implIfaceIdByDeclKey = emptyImplIfaceId;
     sess.modInstDepth = 0;
     sess.coroActive = false;
     sess.coroKind = "";
@@ -1343,33 +1350,25 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
         if d.isVar or d.isUninit or (d.kind == ast.DeclKind.Context and d.isMut) { mut sess.declIsVarKeys.add(dkKey); }
         if d.isMut { mut sess.declIsMutKeys.add(dkKey); }
         if d.kind == ast.DeclKind.Interface and d.name =!= "" {
-            isSealedOrProt := declHasAttr(m, d, ast.ATTR_SEALED) or declHasAttr(m, d, ast.ATTR_PROTECTED);
-            if declHasAttr(m, d, ast.ATTR_INTRINSIC) and isSealedOrProt {
-                mut sess.intrinsicProtectedIfaces.add(d.name);
-            } else if isSealedOrProt {
-                mut sess.protectedIfacesOwnerMod.set(d.name, modPath);
-            }
-            var hasExplicitPubMember := false;
-            var piScan := 0;
-            loop piScan < d.fieldCount {
-                if m.fields[d.fieldStart + piScan].isPub { hasExplicitPubMember = true; break; }
-                piScan += 1;
+            ifaceCanonKey := modPath + "#" + d.name;
+            isSealedIface := declHasAttr(m, d, ast.ATTR_SEALED);
+            if declHasAttr(m, d, ast.ATTR_INTRINSIC) and isSealedIface {
+                mut sess.intrinsicProtectedIfaces.add(ifaceCanonKey);
+            } else if isSealedIface {
+                mut sess.protectedIfacesOwnerMod.set(ifaceCanonKey, modPath);
             }
             var ifi := 0;
             loop ifi < d.fieldCount {
                 ifld := m.fields[d.fieldStart + ifi];
-                if ifld.name =!= "" {
-                    mKey := d.name + "::" + ifld.name;
-                    isFldIntr := fieldHasAttr(m, ifld, ast.ATTR_INTRINSIC);
-                    isFldNonPub := not ifld.isPub;
-                    if isFldIntr and (isFldNonPub or fieldHasAttr(m, ifld, ast.ATTR_PROTECTED)) {
+                if ifld.name =!= "" and not ifld.isPub {
+                    mKey := modPath + "#" + d.name + "::" + ifld.name;
+                    if fieldHasAttr(m, ifld, ast.ATTR_INTRINSIC) {
                         if not sess.ifaceIntrinsicProtectedMethods.contains(mKey) {
                             mut sess.ifaceIntrinsicProtectedMethods.pushBack(mKey);
                         }
-                    } else if fieldHasAttr(m, ifld, ast.ATTR_PROTECTED) or (hasExplicitPubMember and isFldNonPub) {
-                        pEntry := mKey + "::" + modPath;
-                        if not sess.ifaceProtectedMethods.contains(pEntry) {
-                            mut sess.ifaceProtectedMethods.pushBack(pEntry);
+                    } else {
+                        if not sess.ifaceProtectedMethods.contains(mKey) {
+                            mut sess.ifaceProtectedMethods.pushBack(mKey);
                         }
                     }
                 }
@@ -1754,11 +1753,11 @@ unwrapBaseTy := fn(sess: CheckSession, tyId: Int): Int {
     cur
 };
 
-/** Returns `true` if `td` implements `Drop` (directly or structurally through a field/element). */
+/** Returns `true` if `td` implements canonical `Drop` (`LifecycleDrop`) directly or structurally through a field/element. */
 typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro { return true; }
-    if td.name =!= "" and sess.implPairs.has(td.name + "::Drop") { return true; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleDrop") { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -1772,12 +1771,12 @@ typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     false
 };
 
-/** Returns `true` if `td` is move-only (implements `Drop` without `Copy`, or contains a move-only field/element without explicit `Copy`). */
+/** Returns `true` if `td` is move-only (implements canonical `Drop` without canonical `Copy`, or contains a move-only field/element). */
 isTypeDescMoveOnly := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro { return true; }
-    if td.name =!= "" and sess.implPairs.has(td.name + "::Copy") { return false; }
-    if td.name =!= "" and sess.implPairs.has(td.name + "::Drop") { return true; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleCopy") { return false; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleDrop") { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -1797,6 +1796,33 @@ isTypeMoveOnly := fn(sess: CheckSession, tyId: Int): Bool {
 };
 
 /** Checks type compatibility (accepting `Unknown`/`Any`/`TypeParam` for inferred generic/builtin gaps). */
+/** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKind` for compiler lifecycle contracts, never bare names). */
+typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, eTd: TyDesc): Bool {
+    if eTd.intrinsicKind == .LifecycleInit or eTd.intrinsicKind == .LifecycleMove { return true; }
+    if eTd.intrinsicKind == .LifecycleCopy { return not isTypeDescMoveOnly(sess, aTd, 0); }
+    if eTd.intrinsicKind == .LifecycleDrop { return typeDescHasDrop(sess, aTd, 0); }
+    if eTd.name == "" { return true; }
+    mut startNodes: List<String> = [];
+    if aTd.name =!= "" { mut startNodes.pushBack(aTd.name); }
+    match aTd.kind {
+        .Int { mut startNodes.pushBack("SignedInt64"); }
+        .UInt { mut startNodes.pushBack("UnsignedInt64"); }
+        .Float { mut startNodes.pushBack("Float64"); }
+        .Bool { mut startNodes.pushBack("Bool"); }
+        .String { mut startNodes.pushBack("String"); }
+        .Unit { mut startNodes.pushBack("Unit"); }
+        .List { mut startNodes.pushBack("List"); }
+        .Set { mut startNodes.pushBack("Set"); }
+        .Map { mut startNodes.pushBack("Map"); }
+        .Slice { mut startNodes.pushBack("Slice"); }
+        .Array { mut startNodes.pushBack("Array"); }
+        .Option { mut startNodes.pushBack("Option"); }
+        .Coro { mut startNodes.pushBack("Coro"); }
+        _ { }
+    };
+    implGraphReachesInModForType(sess, callerMod, startNodes, eTd.name, aTd)
+};
+
 /** Returns `true` if `aTd` implements `ifaceName` directly or transitively via visible `impl` edges from `callerMod`. */
 typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, ifaceName: String): Bool {
     if ifaceName == "" { return true; }
@@ -1943,7 +1969,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     }
     if eTd.kind == .Interface and aTd.kind == .Interface and eTd.name == aTd.name { return true; }
     if eTd.kind == .Interface and (aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Option or aTd.kind == .Coro) {
-        return typeImplementsInterface(sess, aTd, eTd.name);
+        return typeImplementsInterfaceDesc(sess, sess.currentCheckModPath, aTd, eTd);
     }
     if eTd.kind == .Record and aTd.kind == .Record and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
         if eTd.childCount > 0 and aTd.childCount > 0 and eTd.childCount == aTd.childCount {
@@ -2247,6 +2273,127 @@ ensureIntrinsicIdConstsLoaded := fn(sess: mut CheckSession, m: ast.ModuleAst): U
     }
 };
 
+/** Resolves the canonical `CompilerIntrinsicKind` declared on `(declMod, declId)` (returns `.None` if non-intrinsic). */
+resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, declId: Int): intrinsics.CompilerIntrinsicKind {
+    dKey := declMod + "#" + declId.toText();
+    if sess.declIntrinsicKeyByKey.has(dKey) {
+        return intrinsics.keyToIntrinsicKind(sess.declIntrinsicKeyByKey[dKey]);
+    }
+    if not sess.moduleIdxByPath.has(declMod) { return .None; }
+    dm := getModule(sess, declMod);
+    if declId < 0 or declId >= dm.decls.length { return .None; }
+    dd := dm.decls[declId];
+    ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
+    if not ia.found { return .None; }
+    if ia.attr.argCount > 0 {
+        ensureIntrinsicIdConstsLoaded(mut sess, dm);
+        r := intrinsics.resolveIntrinsicAttrArg(dm, ia.attr, sess.intrinsicIdConsts);
+        if r.ok and r.key =!= "" {
+            mut sess.declIntrinsicKeyByKey.set(dKey, r.key);
+            return intrinsics.keyToIntrinsicKind(r.key);
+        }
+    }
+    if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
+        mut sess.declIntrinsicKeyByKey.set(dKey, "lite.intrinsic.id");
+        return .IntrinsicIdRoot;
+    }
+    .None
+};
+
+IfaceOrigin := record {
+    found: Bool;
+    declMod: String;
+    declId: Int;
+    kind: intrinsics.CompilerIntrinsicKind;
+};
+
+/** Traces an AST type reference (`Iface`, `mod.Iface`, `Iface<...>`) through imports & transparent aliases to its canonical `(declMod, declId, intrinsicKind)`. */
+resolveAstIfaceOrigin := fn(sess: mut CheckSession, modPath: String, typeId: Int, depth: Int): IfaceOrigin {
+    if depth > 10 or typeId < 0 or not sess.moduleIdxByPath.has(modPath) {
+        return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None };
+    }
+    m := getModule(sess, modPath);
+    if typeId >= m.types.length { return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None }; }
+    tn := m.types[typeId];
+    if tn.kind == .Generic and tn.targetId >= 0 {
+        return resolveAstIfaceOrigin(mut sess, modPath, tn.targetId, depth + 1);
+    }
+    var tgtMod := "";
+    var tgtDeclId := -1;
+    if tn.kind == .Name and tn.name =!= "" {
+        sym := lookupLocalModuleSymbol(mut sess, modPath, tn.name);
+        if sym.found and sym.kind == .Decl {
+            tgtMod = sym.targetMod;
+            tgtDeclId = sym.targetDeclId;
+        }
+    } else if tn.kind == .Qualified and tn.targetId >= 0 and tn.name =!= "" {
+        var baseId := tn.targetId;
+        if baseId < m.types.length and m.types[baseId].kind == .Name {
+            mSym := lookupLocalModuleSymbol(mut sess, modPath, m.types[baseId].name);
+            if mSym.found and mSym.kind == .Module {
+                mut vis: Set<String> = [];
+                exp := lookupExportedDecl(mut sess, mSym.targetMod, tn.name, mut vis);
+                if exp.found {
+                    tgtMod = exp.ownerMod;
+                    tgtDeclId = exp.declId;
+                }
+            }
+        }
+    }
+    if tgtMod == "" or tgtDeclId < 0 or not sess.moduleIdxByPath.has(tgtMod) {
+        return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None };
+    }
+    tm := getModule(sess, tgtMod);
+    if tgtDeclId >= tm.decls.length { return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None }; }
+    td := tm.decls[tgtDeclId];
+    if td.kind == ast.DeclKind.Alias and td.typeId >= 0 {
+        return resolveAstIfaceOrigin(mut sess, tgtMod, td.typeId, depth + 1);
+    }
+    ik := resolveDeclIntrinsicKind(mut sess, tgtMod, tgtDeclId);
+    IfaceOrigin { found = true, declMod = tgtMod, declId = tgtDeclId, kind = ik }
+};
+
+/** Pre-resolves canonical `CompilerIntrinsicKind` identities for all registered `impl` declarations across loaded modules. */
+preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
+    prevHasErr := sess.hasError;
+    prevErrMsg := sess.errorMsg;
+    prevErrFile := sess.errorFile;
+    prevErrPos := sess.errorPos;
+    var i := 0;
+    loop i < sess.implDeclList.length {
+        entry := sess.implDeclList[i];
+        dKey := entry.modPath + "#" + entry.declId.toText();
+        if not sess.canonicalImplDeclKeys.has(dKey) and sess.moduleIdxByPath.has(entry.modPath) {
+            im := getModule(sess, entry.modPath);
+            if entry.declId >= 0 and entry.declId < im.decls.length {
+                idcl := im.decls[entry.declId];
+                orig := resolveAstIfaceOrigin(mut sess, entry.modPath, idcl.initExprId, 0);
+                if orig.found {
+                    mut sess.implIfaceModByDeclKey.set(dKey, orig.declMod);
+                    mut sess.implIfaceIdByDeclKey.set(dKey, orig.declId);
+                }
+                if orig.found and orig.kind =!= .None {
+                    kNm := orig.kind.name;
+                    mut sess.canonicalImplDeclKeys.set(dKey, kNm);
+                    if entry.targetName =!= "" {
+                        mut sess.canonicalImplKinds.add(entry.targetName + "#" + kNm);
+                    }
+                } else {
+                    mut sess.canonicalImplDeclKeys.set(dKey, "");
+                }
+            }
+        }
+        i += 1;
+    }
+    /* Restore pre-existing error state so speculative symbol resolution during pre-pass never masks active errors */
+    if not prevHasErr and sess.hasError {
+        sess.hasError = false;
+        sess.errorMsg = prevErrMsg;
+        sess.errorFile = prevErrFile;
+        sess.errorPos = prevErrPos;
+    }
+};
+
 /** Validates manifest `IntrinsicDecl` capability, typed `#intrinsic(IntrinsicId.X)` key resolution, `v0` support, and uniqueness. */
 validateIntrinsicDeclBinding := fn(
     sess: mut CheckSession,
@@ -2255,13 +2402,12 @@ validateIntrinsicDeclBinding := fn(
     declId: Int,
     declName: String,
     ownerType: String,
-    isProtected: Bool,
     attr: ast.AttrNode,
     loc: (line: Int, column: Int),
 ): Bool {
     capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
     if not capRes.ok {
-        setError(mut sess, modPath, loc.line, loc.column, (if isProtected { "#intrinsic #protected is restricted to granted intrinsic modules (lib/lite/intrinsic/): " } else { "#intrinsic is restricted to granted intrinsic modules (lib/lite/intrinsic/): " }) + capRes.error);
+        setError(mut sess, modPath, loc.line, loc.column, "#intrinsic is restricted to granted intrinsic modules (lib/lite/intrinsic/): " + capRes.error);
         return false;
     }
     symLabel := if ownerType =!= "" { ownerType + "." + declName } else { declName };
@@ -2288,10 +2434,6 @@ validateIntrinsicDeclBinding := fn(
     /* Root `IntrinsicId` declaration in `lite/intrinsic/id.lt` may use bare `#intrinsic` */
     if declName == "IntrinsicId" and (modPath.endsWith("/lite/intrinsic/id.lt") or modPath == "lib/lite/intrinsic/id.lt") {
         mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), "lite.intrinsic.id");
-        return true;
-    }
-    /* Temporary K1 test hook until Stage K2 retires `#protected` in favor of `#sealed` + non-`pub` */
-    if isProtected and (modPath.contains("/lite/intrinsic/custom_") or modPath.startsWith("lib/lite/intrinsic/custom_")) {
         return true;
     }
     setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' requires a typed IntrinsicId argument, e.g. #intrinsic(IntrinsicId.X)");
@@ -2361,7 +2503,7 @@ fieldHasAttr := fn(m: ast.ModuleAst, fld: ast.FieldNode, attrName: String): Bool
     false
 };
 
-/** Enforces `#intrinsic #protected` (compiler-only) and `#protected` (defining-module-only) access rules on a declaration. */
+/** Enforces non-`pub` `#intrinsic` and `#sealed` access rules on a declaration. */
 checkDeclProtectedAccess := fn(sess: mut CheckSession, callerMod: String, targetMod: String, targetDeclId: Int, displayName: String, loc: (line: Int, column: Int)): Bool {
     if not sess.moduleIdxByPath.has(targetMod) { return true; }
     tm := getModule(sess, targetMod);
@@ -2370,49 +2512,74 @@ checkDeclProtectedAccess := fn(sess: mut CheckSession, callerMod: String, target
     if td.kind == ast.DeclKind.Interface or td.kind == ast.DeclKind.Record or td.kind == ast.DeclKind.Enum or td.kind == ast.DeclKind.Distinct or td.kind == ast.DeclKind.Alias {
         return true;
     }
-    isProt := declHasAttr(tm, td, ast.ATTR_PROTECTED);
-    if not isProt { return true; }
-    isInt := declHasAttr(tm, td, ast.ATTR_INTRINSIC);
-    if isInt {
-        setError(mut sess, callerMod, loc.line, loc.column, "cannot call #intrinsic #protected " + displayName + " directly");
-        return false;
-    }
-    if callerMod =!= targetMod {
-        setError(mut sess, callerMod, loc.line, loc.column, "cannot access #protected " + displayName + " outside its defining module");
+    if not td.isPub and declHasAttr(tm, td, ast.ATTR_INTRINSIC) and not canAccessModulePrivate(sess, callerMod, targetMod) {
+        setError(mut sess, callerMod, loc.line, loc.column, "cannot call non-pub #intrinsic " + displayName + " outside its defining module");
         return false;
     }
     true
 };
 
-/** Enforces `#intrinsic #protected` and `#protected` access rules on interface methods implemented by `rTd`. */
+/** Enforces non-`pub` interface member call restrictions (compiler-only when `#intrinsic`, defining-module-only otherwise) keyed by canonical interface identity. */
 checkIfaceMethodProtectedAccess := fn(sess: mut CheckSession, callerMod: String, rTd: TyDesc, methodName: String, loc: (line: Int, column: Int)): Bool {
     if rTd.kind == .Module or rTd.kind == .Property { return true; }
-    loop sess.ifaceIntrinsicProtectedMethods as entry {
-        sep := entry.indexOf("::", 0);
-        if sep > 0 {
-            iNm := entry.slice(0, sep);
-            mNm := entry.slice(sep + 2, entry.length);
-            if mNm == methodName and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterfaceInMod(sess, "", rTd, iNm)) {
-                setError(mut sess, callerMod, loc.line, loc.column, "cannot call #intrinsic #protected method " + iNm + "." + methodName + " directly");
-                return false;
+    if rTd.kind == .Interface and rTd.declId >= 0 and sess.moduleIdxByPath.has(rTd.modulePath) {
+        ifm := getModule(sess, rTd.modulePath);
+        if rTd.declId < ifm.decls.length {
+            ifd := ifm.decls[rTd.declId];
+            var fi := 0;
+            loop fi < ifd.fieldCount {
+                fld := ifm.fields[ifd.fieldStart + fi];
+                if fld.name == methodName and not fld.isPub {
+                    if fieldHasAttr(ifm, fld, ast.ATTR_INTRINSIC) {
+                        if not canAccessModulePrivate(sess, callerMod, rTd.modulePath) {
+                            setError(mut sess, callerMod, loc.line, loc.column, "cannot call non-pub #intrinsic method " + ifd.name + "." + methodName + " directly");
+                            return false;
+                        }
+                    } else if not canAccessModulePrivate(sess, callerMod, rTd.modulePath) {
+                        setError(mut sess, callerMod, loc.line, loc.column, "cannot call non-pub interface method " + ifd.name + "." + methodName + " outside its defining module");
+                        return false;
+                    }
+                }
+                fi += 1;
             }
         }
+        return true;
     }
-    loop sess.ifaceProtectedMethods as entry {
-        sep1 := entry.indexOf("::", 0);
-        if sep1 > 0 {
-            iNm := entry.slice(0, sep1);
-            rest := entry.slice(sep1 + 2, entry.length);
-            sep2 := rest.indexOf("::", 0);
-            if sep2 > 0 {
-                mNm := rest.slice(0, sep2);
-                ownerMod := rest.slice(sep2 + 2, rest.length);
-                if mNm == methodName and not canAccessModulePrivate(sess, callerMod, ownerMod) and (rTd.kind == .Interface and rTd.name == iNm or typeImplementsInterfaceInMod(sess, "", rTd, iNm)) {
-                    setError(mut sess, callerMod, loc.line, loc.column, "cannot call #protected method " + iNm + "." + methodName + " outside its defining module");
-                    return false;
+    if rTd.name == "" { return true; }
+    /* Check all canonical impls on `rTd.name` for matching non-pub interface method hooks */
+    var ii := 0;
+    loop ii < sess.implDeclList.length {
+        entry := sess.implDeclList[ii];
+        if entry.targetName == rTd.name and sess.moduleIdxByPath.has(entry.modPath) {
+            im := getModule(sess, entry.modPath);
+            if entry.declId >= 0 and entry.declId < im.decls.length {
+                idcl := im.decls[entry.declId];
+                orig := resolveAstIfaceOrigin(mut sess, entry.modPath, idcl.initExprId, 0);
+                if orig.found and sess.moduleIdxByPath.has(orig.declMod) {
+                    ifm := getModule(sess, orig.declMod);
+                    if orig.declId >= 0 and orig.declId < ifm.decls.length {
+                        ifd := ifm.decls[orig.declId];
+                        var fi := 0;
+                        loop fi < ifd.fieldCount {
+                            fld := ifm.fields[ifd.fieldStart + fi];
+                            if fld.name == methodName and not fld.isPub {
+                                if fieldHasAttr(ifm, fld, ast.ATTR_INTRINSIC) {
+                                    if not canAccessModulePrivate(sess, callerMod, orig.declMod) {
+                                        setError(mut sess, callerMod, loc.line, loc.column, "cannot call non-pub #intrinsic method " + ifd.name + "." + methodName + " directly");
+                                        return false;
+                                    }
+                                } else if not canAccessModulePrivate(sess, callerMod, orig.declMod) {
+                                    setError(mut sess, callerMod, loc.line, loc.column, "cannot call non-pub interface method " + ifd.name + "." + methodName + " outside its defining module");
+                                    return false;
+                                }
+                            }
+                            fi += 1;
+                        }
+                    }
                 }
             }
         }
+        ii += 1;
     }
     true
 };
@@ -5270,12 +5437,14 @@ instantiateDeclWithTypeArgs := fn(
         outTy = enTyId;
     } else if d.kind == ast.DeclKind.Interface {
         cSpan := pushTyChildren(mut sess, fullArgs);
+        ifKind := resolveDeclIntrinsicKind(mut sess, declMod, declId);
         outTy = pushTy(mut sess, TyDesc {
             kind = .Interface, name = d.name, modulePath = declMod, declId = declId,
             elemTy = if fullArgs.length > 0 { fullArgs[0] } else { TY_UNKNOWN },
             keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
             childStart = cSpan.start, childCount = cSpan.count,
-            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
+            intrinsicKind = ifKind
         });
     }
 
@@ -5336,6 +5505,9 @@ pub resolveResumableContract := fn(
         pKey := rTd.name + "::" + ifaceNm;
         if sess.implDeclIdx.has(pKey) {
             entry := sess.implDeclList[sess.implDeclIdx[pKey]];
+            wantResCanon := if ifaceNm == "Awaitable" { "SugarAwaitable" } else if ifaceNm == "Yieldable" { "SugarYieldable" } else { "SugarResumable" };
+            entryCanon := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
+            if entryCanon =!= wantResCanon { continue; }
             if sess.moduleIdxByPath.has(entry.modPath) {
                 im := getModule(sess, entry.modPath);
                 if entry.declId >= 0 and entry.declId < im.decls.length {
@@ -5410,6 +5582,9 @@ resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
         pKey := sTd.name + "::" + ifaceNm;
         if sess.implDeclIdx.has(pKey) {
             entry := sess.implDeclList[sess.implDeclIdx[pKey]];
+            wantIterCanon := if ifaceNm == "Iterable" { "SugarIterable" } else { "SugarIterator" };
+            entryCanon := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
+            if entryCanon =!= wantIterCanon { continue; }
             if sess.moduleIdxByPath.has(entry.modPath) {
                 im := getModule(sess, entry.modPath);
                 if entry.declId >= 0 and entry.declId < im.decls.length {
@@ -5561,6 +5736,10 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
         setError(mut sess, modPath, loc.line, loc.column, "#host has been retired; use #intrinsic (stdlib) or #extern (host bindings)");
         return false;
     }
+    if declHasAttr(m, d, "protected") {
+        setError(mut sess, modPath, loc.line, loc.column, "#protected has been retired; use #sealed on interfaces and non-pub on interface members");
+        return false;
+    }
     var inlineCount := 0;
     var hasInlineAlways := false;
     var pureCount := 0;
@@ -5614,8 +5793,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     }
     intrAttr := intrinsics.findIntrinsicAttrInDecl(m, d);
     if intrAttr.found {
-        isProtIntr := declHasAttr(m, d, ast.ATTR_PROTECTED);
-        if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.name, d.ownerType, isProtIntr, intrAttr.attr, loc) {
+        if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.name, d.ownerType, intrAttr.attr, loc) {
             return false;
         }
     }
@@ -5746,16 +5924,21 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         mut sess.types.setAt(enumTyId, updated);
         return enumTyId;
     }
-    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+    ifKindDecl := resolveDeclIntrinsicKind(mut sess, modPath, declId);
+    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKind = ifKindDecl });
     mut mNames: List<String> = []; mut mTys: List<Int> = [];
     var fi := 0;
     loop fi < d.fieldCount {
         fld := m.fields[d.fieldStart + fi];
+        if fieldHasAttr(m, fld, "protected") {
+            fLocP := tokLoc(m, fld.tokenId);
+            setError(mut sess, modPath, fLocP.line, fLocP.column, "#protected has been retired; use non-pub on interface members instead");
+            return TY_ERROR;
+        }
         fldIntr := intrinsics.findIntrinsicAttrInField(m, fld);
         if fldIntr.found {
             fLoc := tokLoc(m, fld.tokenId);
-            isProtFld := fieldHasAttr(m, fld, "protected");
-            if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, fld.name, d.name, isProtFld, fldIntr.attr, fLoc) {
+            if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, fld.name, d.name, fldIntr.attr, fLoc) {
                 return TY_ERROR;
             }
         }
@@ -6002,22 +6185,65 @@ resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
     fnTy
 };
 
+isBuiltinBareTypeName := fn(nm: String): Bool {
+    nm == "Unit" or nm == "Bool" or nm == "Int" or nm == "Int8" or nm == "Int16" or nm == "Int32" or nm == "Int64"
+    or nm == "UInt" or nm == "UInt8" or nm == "UInt16" or nm == "UInt32" or nm == "UInt64" or nm == "Byte"
+    or nm == "Float" or nm == "Float32" or nm == "Float64" or nm == "String" or nm == "Never" or nm == "Any"
+};
+
+/** Infers unbound type parameter names referenced in generic arguments of `typeId` when `impl` omits `<...>`. */
+collectInferredTypeParamsFromAst := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, out: mut List<String>, depth: Int): Unit {
+    if depth > 8 or typeId < 0 or typeId >= m.types.length { return; }
+    tn := m.types[typeId];
+    if tn.kind == .Generic {
+        var ci := 0;
+        loop ci < tn.childCount {
+            cid := m.childIds[tn.childStart + ci];
+            if cid >= 0 and cid < m.types.length {
+                cn := m.types[cid];
+                if cn.kind == .Name and cn.name =!= "" and cn.name =!= "Self" and cn.name =!= "Type" and not out.contains(cn.name) {
+                    if not isBuiltinBareTypeName(cn.name) {
+                        sym := lookupLocalModuleSymbol(mut sess, modPath, cn.name);
+                        if not sym.found {
+                            mut out.pushBack(cn.name);
+                        }
+                    }
+                } else {
+                    collectInferredTypeParamsFromAst(mut sess, m, modPath, cid, mut out, depth + 1);
+                }
+            }
+            ci += 1;
+        }
+    } else if tn.kind == .Array or tn.kind == .Slice {
+        collectInferredTypeParamsFromAst(mut sess, m, modPath, tn.targetId, mut out, depth + 1);
+    }
+};
+
 resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, loc: (line: Int, column: Int)): Int {
     mut tParams: List<String> = [];
     var pi := 0;
     loop pi < d.paramCount { mut tParams.pushBack(m.params[d.paramStart + pi].name); pi += 1; }
+    if d.paramCount == 0 {
+        collectInferredTypeParamsFromAst(mut sess, m, modPath, d.typeId, mut tParams, 0);
+        collectInferredTypeParamsFromAst(mut sess, m, modPath, d.initExprId, mut tParams, 0);
+    }
     targetTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams) } else { TY_UNKNOWN };
     ifaceTy := if d.initExprId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.initExprId, targetTy, tParams) } else { TY_UNKNOWN };
-    rawIfaceNm := astTypeBaseName(m, d.initExprId);
-    resolvedIfaceNm := if ifaceTy > 0 and ifaceTy < sess.types.length and sess.types[ifaceTy].name =!= "" { sess.types[ifaceTy].name } else { rawIfaceNm };
-    if resolvedIfaceNm =!= "" {
-        if sess.intrinsicProtectedIfaces.has(resolvedIfaceNm) {
-            setError(mut sess, modPath, loc.line, loc.column, "cannot implement #intrinsic #protected interface " + resolvedIfaceNm);
-            return TY_ERROR;
-        }
-        if sess.protectedIfacesOwnerMod.has(resolvedIfaceNm) and sess.protectedIfacesOwnerMod[resolvedIfaceNm] =!= modPath {
-            setError(mut sess, modPath, loc.line, loc.column, "cannot implement #protected interface " + resolvedIfaceNm + " outside its defining module");
-            return TY_ERROR;
+    origIface := resolveAstIfaceOrigin(mut sess, modPath, d.initExprId, 0);
+    if origIface.found and sess.moduleIdxByPath.has(origIface.declMod) {
+        oMod := getModule(sess, origIface.declMod);
+        if origIface.declId >= 0 and origIface.declId < oMod.decls.length {
+            oDecl := oMod.decls[origIface.declId];
+            if declHasAttr(oMod, oDecl, ast.ATTR_SEALED) {
+                if origIface.kind =!= .None {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot implement #sealed #intrinsic interface " + oDecl.name);
+                    return TY_ERROR;
+                }
+                if origIface.declMod =!= modPath {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot implement #sealed interface " + oDecl.name + " outside its defining module");
+                    return TY_ERROR;
+                }
+            }
         }
     }
     if targetTy > 0 and targetTy < sess.types.length and ifaceTy > 0 and ifaceTy < sess.types.length {
@@ -6025,7 +6251,19 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         iNm := sess.types[ifaceTy].name;
         if tNm =!= "" and iNm =!= "" { recordImplEdge(mut sess, tNm, iNm, d.isPub, modPath); }
         ifTd := sess.types[ifaceTy];
-        if ifTd.kind == .Interface and ifTd.name == "IndexModify" {
+        dImplKey := modPath + "#" + declId.toText();
+        if origIface.found {
+            mut sess.implIfaceModByDeclKey.set(dImplKey, origIface.declMod);
+            mut sess.implIfaceIdByDeclKey.set(dImplKey, origIface.declId);
+        }
+        canonKind := if ifTd.intrinsicKind =!= .None { ifTd.intrinsicKind } else { origIface.kind };
+        if canonKind =!= .None {
+            mut sess.canonicalImplDeclKeys.set(dImplKey, canonKind.name);
+            if tNm =!= "" { mut sess.canonicalImplKinds.add(tNm + "#" + canonKind.name); }
+        } else {
+            mut sess.canonicalImplDeclKeys.set(dImplKey, "");
+        }
+        if ifTd.kind == .Interface and canonKind == .SugarIndexModify {
             var imIdx := 0;
             loop imIdx < d.fieldCount {
                 imFld := m.fields[d.fieldStart + imIdx];
@@ -7092,7 +7330,8 @@ resolveIndexImpl := fn(
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
     rTd := sess.types[recvTy];
-    if rTd.kind == .Interface and rTd.name == wantKind and rTd.childCount >= 2 {
+    wantCanonIdxKind: intrinsics.CompilerIntrinsicKind = if wantKind == "IndexGet" { .SugarIndexGet } else if wantKind == "IndexSet" { .SugarIndexSet } else { .SugarIndexModify };
+    if rTd.kind == .Interface and rTd.intrinsicKind == wantCanonIdxKind and rTd.childCount >= 2 {
         ik := sess.tyChildren[rTd.childStart];
         iv := sess.tyChildren[rTd.childStart + 1];
         if keyTy == TY_UNKNOWN or ik == TY_UNKNOWN or typesCompatible(sess, ik, keyTy) {
@@ -7107,7 +7346,7 @@ resolveIndexImpl := fn(
                 bTy := sess.activeTpBoundTys[tpi];
                 if bTy >= 0 and bTy < sess.types.length {
                     bTd := sess.types[bTy];
-                    if bTd.kind == .Interface and bTd.name == wantKind and bTd.childCount >= 2 {
+                    if bTd.kind == .Interface and bTd.intrinsicKind == wantCanonIdxKind and bTd.childCount >= 2 {
                         bk := sess.tyChildren[bTd.childStart];
                         bv := sess.tyChildren[bTd.childStart + 1];
                         if keyTy == TY_UNKNOWN or bk == TY_UNKNOWN or typesCompatible(sess, bk, keyTy) {
@@ -7127,6 +7366,11 @@ resolveIndexImpl := fn(
     loop ii < sess.indexImplDecls.length {
         entry := sess.indexImplDecls[ii];
         if entry.targetName == rTd.name and entry.ifaceName == wantKind {
+            eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
+            if eCanonIdx =!= wantCanonIdxKind.name {
+                ii += 1;
+                continue;
+            }
             if not entry.isPub and not canAccessModulePrivate(sess, curModPath, entry.modPath) {
                 ii += 1;
                 continue;
@@ -7907,6 +8151,26 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
     }
     if isNumericFloat(sess, lTy) or isNumericFloat(sess, rTy) { return TY_FLOAT; }
     if isNumericInt(sess, lTy) and isNumericInt(sess, rTy) { return lTy; }
+    if lTy > 0 and lTy < sess.types.length {
+        lTd := sess.types[lTy];
+        if (lTd.kind == .Record or lTd.kind == .Enum) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
+            opSugar := match {
+                e.op == "+" { "SugarPlus" }
+                e.op == "-" { "SugarMinus" }
+                e.op == "*" { "SugarMul" }
+                e.op == "/" { "SugarDiv" }
+                e.op == ":/" { "SugarFloorDiv" }
+                e.op == "%" { "SugarRem" }
+                e.op == ":%" { "SugarFloorRem" }
+                e.op == "**" { "SugarPow" }
+                _ { "" }
+            };
+            if opSugar =!= "" and not sess.canonicalImplKinds.has(lTd.name + "#" + opSugar) {
+                setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, lTy) + " does not implement canonical " + opSugar + " for operator '" + e.op + "'");
+                return TY_ERROR;
+            }
+        }
+    }
     if lTy =!= TY_UNKNOWN { lTy } else { rTy }
 };
 
@@ -9355,6 +9619,10 @@ checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                         }
                     } else {
                         itemTy = resolveIterableOrIteratorElemTy(mut sess, seqTy);
+                        if itemTy == TY_UNKNOWN and (sTd.kind == .Record or sTd.kind == .Enum or sTd.kind == .Int or sTd.kind == .Float or sTd.kind == .Bool or sTd.kind == .Unit or sTd.kind == .Tuple or sTd.kind == .Fn) and sTd.name =!= "Range" and sTd.name =!= "Map" and sTd.name =!= "Set" {
+                            setError(mut sess, modPath, loc.line, loc.column, "type '" + formatType(sess, seqTy) + "' is not iterable (does not implement canonical Iterable or Iterator)");
+                            return TY_ERROR;
+                        }
                     }
                 }
             }
@@ -10563,7 +10831,7 @@ drainPendingBodies := fn(sess: mut CheckSession) {
         } else if dTy >= 0 and dTy < sess.types.length and sess.types[dTy].kind == .Fn {
             sess.currentFnTy = dTy;
         }
-        if d.kind == ast.DeclKind.Impl and astTypeBaseName(pbMod, d.initExprId) == "Drop" {
+        if d.kind == ast.DeclKind.Impl and sess.canonicalImplDeclKeys.getOr(pb.modPath + "#" + pb.declId.toText(), "") == "LifecycleDrop" {
             sess.coroInDropOrFinally = true;
         }
         _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, pbExpTy, pb.selfTyId, tParams, mut emptyLocals, 0);
@@ -10698,6 +10966,9 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
         };
     }
+
+    /* 3b. Pre-resolve canonical IntrinsicId identities for all loaded `impl` declarations before typechecking bodies */
+    preResolveImplIdentities(mut sess);
 
     /* 4. Check declarations according to CheckMode (ActiveAll checks all entry decls + deferred bodies; stdlib strictly on demand!) */
     var skipped := 0;

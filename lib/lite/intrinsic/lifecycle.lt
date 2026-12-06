@@ -1,17 +1,17 @@
-/** Compiler-owned initialization contract (zero-init and field defaults; not user-implementable). */
-pub Init := interface #intrinsic(IntrinsicId.LifecycleInit) #protected {};
+/** Compiler-owned initialization contract (zero-init and field defaults; compiler-satisfied only). */
+pub Init := interface #sealed #intrinsic(IntrinsicId.LifecycleInit) {};
 
-/** Compiler-owned bitwise relocation contract (not user-implementable). */
-pub Move := interface #intrinsic(IntrinsicId.LifecycleMove) #protected {};
+/** Compiler-owned bitwise relocation contract (compiler-satisfied only). */
+pub Move := interface #sealed #intrinsic(IntrinsicId.LifecycleMove) {};
 
-/** Compiler-invoked value-copy hook (user-implementable, not directly callable). */
+/** Compiler-invoked value-copy hook (user-implementable, compiler-invoked only via non-`pub`). */
 pub Copy := interface #intrinsic(IntrinsicId.LifecycleCopy) {
-    copy: fn(self: Self): Self #intrinsic(IntrinsicId.LifecycleCopyFn) #protected;
+    copy: fn(self: Self): Self #intrinsic(IntrinsicId.LifecycleCopyFn);
 };
 
 /** Compiler-invoked scope-exit destruction hook (parameterized over unit carrier `U` for zero external imports). */
 pub Drop := interface<U: Type = RawUnit> #intrinsic(IntrinsicId.LifecycleDrop) {
-    drop: fn(self: mut Self): U #intrinsic(IntrinsicId.LifecycleDropFn) #protected;
+    drop: fn(self: mut Self): U #intrinsic(IntrinsicId.LifecycleDropFn);
 };
 
 { IntrinsicId } := import "./id";

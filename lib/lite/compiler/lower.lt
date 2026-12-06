@@ -454,12 +454,10 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     }
     if d.kind == .Impl and d.typeId >= 0 and d.initExprId >= 0 {
         rawT := m.types[d.typeId].name;
-        itn := m.types[d.initExprId];
-        rawI := if itn.kind == .Generic and itn.targetId >= 0 { m.types[itn.targetId].name } else { itn.name };
         tNm := lowerTypes.lastDotTail(rawT);
-        iNm := lowerTypes.lastDotTail(rawI);
-        if tNm =!= "" and iNm == "Drop" { mut ctx.dropTypes.add(tNm); }
-        if tNm =!= "" and iNm == "Copy" { mut ctx.copyTypes.add(tNm); }
+        canonK := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+        if tNm =!= "" and canonK == "LifecycleDrop" { mut ctx.dropTypes.add(tNm); }
+        if tNm =!= "" and canonK == "LifecycleCopy" { mut ctx.copyTypes.add(tNm); }
         return;
     }
     if d.ownerParamCount > 0 { return; }
@@ -1364,17 +1362,31 @@ lowerImplForConcreteTarget := fn(
 ): Unit {
     d := m.decls[declId];
     if d.kind =!= .Impl or d.typeId < 0 or d.initExprId < 0 or targetTy < 0 { return; }
+    prevTP0 := ctx.curTypeParamMap;
+    prevCP0 := ctx.curConstParamMap;
+    ctx.curTypeParamMap = tpMap;
+    ctx.curConstParamMap = cpMap;
+    dOrigKey0 := modPath + "#" + declId.toText();
+    hasOrigIface := sess.implIfaceModByDeclKey.has(dOrigKey0) and sess.implIfaceIdByDeclKey.has(dOrigKey0);
     ifaceTn := m.types[d.initExprId];
     rawIface := if ifaceTn.kind == .Generic and ifaceTn.targetId >= 0 { m.types[ifaceTn.targetId].name } else { ifaceTn.name };
     var ifaceName := lowerTypes.lastDotTail(rawIface);
-    if not ctx.ifaceDeclIdByName.has(ifaceName) or ifaceTn.kind == .Qualified or ifaceTn.kind == .Generic {
+    if hasOrigIface {
+        oMod0 := check.getModule(sess, sess.implIfaceModByDeclKey[dOrigKey0]);
+        oDecl0 := oMod0.decls[sess.implIfaceIdByDeclKey[dOrigKey0]];
+        if oDecl0.name =!= "" { ifaceName = oDecl0.name; }
+    } else if not ctx.ifaceDeclIdByName.has(ifaceName) or ifaceTn.kind == .Qualified or ifaceTn.kind == .Generic {
         ifaceLmirTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.initExprId);
         if ifaceLmirTy >= 0 and ifaceLmirTy < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[ifaceLmirTy].name) {
             ifaceName = mod.types[ifaceLmirTy].name;
         }
     }
-    hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
-    if not hasIfaceDecl and d.fieldCount == 0 { return; }
+    hasIfaceDecl := hasOrigIface or ctx.ifaceDeclIdByName.has(ifaceName);
+    if not hasIfaceDecl and d.fieldCount == 0 {
+        ctx.curTypeParamMap = prevTP0;
+        ctx.curConstParamMap = prevCP0;
+        return;
+    }
     mut ctx.implNamesByTarget.set(targetName, ifaceName);
     canonTarget := if targetTy >= 0 and targetTy < mod.types.length { mod.types[targetTy].name } else { "" };
     if canonTarget =!= "" and canonTarget =!= targetName {
@@ -1396,17 +1408,15 @@ lowerImplForConcreteTarget := fn(
     prevSP := ctx.scopeRenamePrev;
     prevSH := ctx.scopeRenameHad;
     prevMayPanic := ctx.fnMayPanic;
-    prevTP := ctx.curTypeParamMap;
-    prevCP := ctx.curConstParamMap;
+    prevTP := prevTP0;
+    prevCP := prevCP0;
 
     ctx.curSelfTypeName = targetName;
     ctx.curSelfLmirTy = targetTy;
-    ctx.curTypeParamMap = tpMap;
-    ctx.curConstParamMap = cpMap;
 
-    iModPath := if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { modPath };
-    iMod := if not hasIfaceDecl or iModPath == modPath { m } else { check.getModule(sess, iModPath) };
-    iDecl := if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { d };
+    iModPath := if hasOrigIface { sess.implIfaceModByDeclKey[dOrigKey0] } else if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { modPath };
+    iMod := if iModPath == modPath { m } else { check.getModule(sess, iModPath) };
+    iDecl := if hasOrigIface { iMod.decls[sess.implIfaceIdByDeclKey[dOrigKey0]] } else if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { d };
 
     bindImplAssocTypes(mut mod, mut ctx, sess, m, modPath, d, iMod, iModPath, iDecl, targetName, canonTarget);
 
@@ -1432,8 +1442,14 @@ lowerImplForConcreteTarget := fn(
             }
             implIdx += 1;
         }
-        implFnName := lowerTypes.registerOrPickIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name);
-        if ifaceName == "IndexModify" and iFld.name == "modify" and srcExprId >= 0 {
+        implCanon := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+        isCanonIdx := implCanon == "SugarIndexGet" or implCanon == "SugarIndexSet" or implCanon == "SugarIndexModify";
+        implFnName := if isCanonIdx {
+            lowerTypes.registerOrPickIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name)
+        } else {
+            targetName + "$" + ifaceName + "." + iFld.name
+        };
+        if implCanon == "SugarIndexModify" and iFld.name == "modify" and srcExprId >= 0 {
             var kModTyC := -1;
             if d.initExprId >= 0 and d.initExprId < m.types.length {
                 ifTnC := m.types[d.initExprId];
@@ -2838,8 +2854,9 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
                     }
                 } else {
                     tNm1 := lowerTypes.lastDotTail(tNode1.name);
-                    if tNm1 =!= "" and iNm1 == "Drop" { mut ctx.dropTypes.add(tNm1); }
-                    if tNm1 =!= "" and iNm1 == "Copy" { mut ctx.copyTypes.add(tNm1); }
+                    canonK1 := sess.canonicalImplDeclKeys.getOr(mp + "#" + dId.toText(), "");
+                    if tNm1 =!= "" and canonK1 == "LifecycleDrop" { mut ctx.dropTypes.add(tNm1); }
+                    if tNm1 =!= "" and canonK1 == "LifecycleCopy" { mut ctx.copyTypes.add(tNm1); }
                 }
             }
             if d.kind == .Property and d.ownerType =!= "" and d.ownerParamCount == 0 and not ownerDeclHasTypeParams(m, d.ownerType) {

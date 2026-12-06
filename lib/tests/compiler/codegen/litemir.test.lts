@@ -124,8 +124,11 @@ test.check("repo root found", root =!= "");
     "{ Unit } := import \"type/unit\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "{ Float } := import \"type/float\";\n" +
-        "{ IndexGet, IndexSet } := import \"type/ops\";\n" +
+        "{ Plus, IndexGet, IndexSet } := import \"type/ops\";\n" +
         "Vec2 := record { x: Int; y: Int; };\n" +
+        "impl Vec2 as Plus<Vec2, Vec2> {\n" +
+        "    add := fn(self: Self, rhs: Vec2): Vec2 { Vec2 { x = self.x + rhs.x, y = self.y + rhs.y } };\n" +
+        "};\n" +
         "impl Vec2 as IndexGet<Int, Int> {\n" +
         "    get := fn(self: Self, i: Int): Int { if i == 0 { self.x } else { self.y } };\n" +
         "};\n" +
@@ -152,7 +155,7 @@ test.check("repo root found", root =!= "");
     m := lower.lowerProject(mut s, "ops/main.lt", lower.wasm32Profile(), false);
     test.check("ops+property lower ok: " + m.error, m.ok);
     dump := litemir.dumpLmir(m);
-    test.check("Plus.add lowered", dump.contains("call Plus.add"));
+    test.check("Plus.add lowered", dump.contains("call Vec2$Plus.add"));
     test.check("IndexGet.get lowered", dump.contains("call Vec2$IndexGet.get"));
     test.check("IndexSet.set lowered", dump.contains("call Vec2$IndexSet.set"));
     test.check("Temp.c.get lowered", dump.contains("call Temp.c.get"));
