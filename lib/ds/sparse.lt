@@ -106,11 +106,11 @@ pub SparseSet.clear := fn(s: mut Self): Unit {
     s.liveCount = 0;
 };
 
+/** Sparse sets (`ds/sparse`) with O(1) membership/removal and cache-friendly dense iteration. */
+
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
 { Slice } := import "type/slice";
 { Unit } := import "type/unit";
-
-/** Sparse sets (`ds/sparse`) with O(1) membership/removal and cache-friendly dense iteration. */

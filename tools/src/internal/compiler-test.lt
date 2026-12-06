@@ -1,3 +1,5 @@
+/** Shared compiler-testing harness utilities for native `.test.lts` suites. */
+
 /** Result of compiling or executing a Lite program or compiler phase driver. */
 pub RunOutput := record {
     pub status: Int;
@@ -517,5 +519,3 @@ json := import "data/json";
 { Unit } := import "type/unit";
 cases := import "./cases";
 project := import "./project";
-
-/** Shared compiler-testing harness utilities for native `.test.lts` suites. */

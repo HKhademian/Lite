@@ -1,3 +1,5 @@
+/* Focused verification for `lib/lite/compiler/lint.lt`, `LintConfig` manifests, `lite check` CLI lint flags, and LSP severity-2 warnings (Plan 14 Stage Q3). */
+
 hasCode := fn(diags: List<lint.Diagnostic>, code: String): Bool {
     loop diags as d {
         if d.code == code and d.severity == lint.Severity.Warning { return true; }
@@ -294,5 +296,3 @@ toolchain := import "lite/toolchain";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Focused verification for `lib/lite/compiler/lint.lt`, `LintConfig` manifests, `lite check` CLI lint flags, and LSP severity-2 warnings (Plan 14 Stage Q3). */

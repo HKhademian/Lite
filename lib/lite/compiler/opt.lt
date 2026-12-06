@@ -1,3 +1,12 @@
+/* Target-agnostic LMIR optimization passes extracted from `lower.lt`:
+   - Known-concrete `dyn Interface` and closure devirtualization
+   - Small `#intrinsic` and operator/interface wrapper inlining
+   - Constant folding over canonical unary, binary, and intrinsic expressions
+   - Zero-init elision and static `$alive_*` guard removal
+   - Constant-condition branch folding and dead temp DCE
+   - Fixed-point `noPanic` propagation across nested control flow
+   - Generalized last-use Copy+Drop -> Move elision and no-panic `UnwindCheck` removal. */
+
 MAX_INLINE_NODES := 12;
 MAX_INLINE_HINT_NODES := 48;
 MAX_INLINE_ALWAYS_NODES := 256;
@@ -3119,12 +3128,3 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
 { String } := import "type/string";
 { Unit } := import "type/unit";
 lmir := import "./lmir";
-
-/* Target-agnostic LMIR optimization passes extracted from `lower.lt`:
-   - Known-concrete `dyn Interface` and closure devirtualization
-   - Small `#intrinsic` and operator/interface wrapper inlining
-   - Constant folding over canonical unary, binary, and intrinsic expressions
-   - Zero-init elision and static `$alive_*` guard removal
-   - Constant-condition branch folding and dead temp DCE
-   - Fixed-point `noPanic` propagation across nested control flow
-   - Generalized last-use Copy+Drop -> Move elision and no-panic `UnwindCheck` removal. */

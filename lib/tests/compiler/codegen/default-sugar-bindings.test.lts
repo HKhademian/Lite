@@ -1,3 +1,5 @@
+/* Stage K6: parameterized `default ... as ...` sugar bindings, custom `$preload.lt`, module-local overrides, `--no-preload` diagnostics, and 3-backend parity. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -299,5 +301,3 @@ project := import "lite/test-host";
 { Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage K6: parameterized `default ... as ...` sugar bindings, custom `$preload.lt`, module-local overrides, `--no-preload` diagnostics, and 3-backend parity. */

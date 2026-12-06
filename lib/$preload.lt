@@ -1,3 +1,5 @@
+/* Package-level automatic prelude: exposed as shadowed unprefixed defaults in every user module. */
+
 pub default Bool as BoolLiteral;
 pub default Int as IntegerLiteral;
 pub default Float as FloatingLiteral;
@@ -25,5 +27,3 @@ pub import "type/option";
 pub import "type/resumable";
 pub import "type/scalar";
 pub import "type/sugar";
-
-/* Package-level automatic prelude: exposed as shadowed unprefixed defaults in every user module. */

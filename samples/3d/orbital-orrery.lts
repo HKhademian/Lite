@@ -1,3 +1,5 @@
+/** Interactive 3D solar system orrery with orbit camera, planetary rings, moons, and live `ui/im` HUD controls. */
+
 W := 480;
 H := 300;
 hlEnv := proc.envGet("LITE_CANVAS_HEADLESS");
@@ -188,5 +190,3 @@ math := import "math/scalar";
 xform := import "math/transform";
 vec := import "math/vector";
 im := import "ui/im";
-
-/** Interactive 3D solar system orrery with orbit camera, planetary rings, moons, and live `ui/im` HUD controls. */

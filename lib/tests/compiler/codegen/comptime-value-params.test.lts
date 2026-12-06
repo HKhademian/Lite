@@ -1,3 +1,6 @@
+/* Plan 13 Stage K4: value-level fn(comptime x: T) parameters, compileError, Unit comptime evaporation,
+   pure-comptime constant folding, single-function sharing (zero monomorphization bloat), and 3-backend parity. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -188,6 +191,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/* Plan 13 Stage K4: value-level fn(comptime x: T) parameters, compileError, Unit comptime evaporation,
-   pure-comptime constant folding, single-function sharing (zero monomorphization bloat), and 3-backend parity. */

@@ -1,3 +1,5 @@
+/** Provisional feature, example, sample, and showcase verification engine (`lite verify`). */
+
 KIND_FEATURE := "feature";
 KIND_EXAMPLE := "example";
 KIND_SAMPLE := "sample";
@@ -1813,5 +1815,3 @@ cases := import "./cases";
 compilerBuild := import "./compiler-build";
 project := import "./project";
 streams := import "./streams";
-
-/** Provisional feature, example, sample, and showcase verification engine (`lite verify`). */

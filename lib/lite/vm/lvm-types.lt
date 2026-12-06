@@ -1,3 +1,6 @@
+/* LiteVM runtime value, opcode, program, frame, state, and host-table types (`lib/lite/vm/lvm-types.lt`).
+   Zero compiler dependencies: imports only core primitive & collection types. */
+
 /** Typed LVM arena/slot/PC IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
 pub LvmPc := alias Int;
 pub LvmSlot := alias Int;
@@ -249,6 +252,3 @@ pub makeOp := fn(kind: LvmOpKind): LvmOp {
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* LiteVM runtime value, opcode, program, frame, state, and host-table types (`lib/lite/vm/lvm-types.lt`).
-   Zero compiler dependencies: imports only core primitive & collection types. */

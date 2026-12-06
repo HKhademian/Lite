@@ -1,3 +1,5 @@
+/** End-to-end Stage V1 verification: LTBC v1 & LMIR v2 binary round-trip determinism, 3-backend parity, corruption rejection, and driver CLI flags. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -346,5 +348,3 @@ bin := import "lite/vm/bin-codec";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** End-to-end Stage V1 verification: LTBC v1 & LMIR v2 binary round-trip determinism, 3-backend parity, corruption rejection, and driver CLI flags. */

@@ -1,3 +1,5 @@
+/** Verification of Step 3.3 browser/worker `site/wasm-runtime.ts` Direct `.wasm` host against `--emit=wasm`. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
@@ -177,5 +179,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Verification of Step 3.3 browser/worker `site/wasm-runtime.ts` Direct `.wasm` host against `--emit=wasm`. */

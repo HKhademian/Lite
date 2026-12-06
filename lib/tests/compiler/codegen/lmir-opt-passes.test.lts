@@ -1,3 +1,10 @@
+/** Stage 2 / Gate 2 verification:
+    - Step 2.1: Operator/index (`Plus`/`Index`) & small wrapper inlining (`wrappersInlined > 0`)
+    - Step 2.2: Structured definite-init zero-init elision & static `$alive_*` guard elimination
+    - Step 2.3: Generalized last-use Copy+Drop -> Move elision & fixed-point `no-panic` call-graph propagation
+    - Step 2.4: Known-concrete `dyn Interface` devirtualization (`devirtualized > 0`), expanded constant folding, and branch/temp DCE
+    - 4-way differential parity across C11 (-O0 and -O3), Direct .wasm, and LiteVM. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -262,10 +269,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage 2 / Gate 2 verification:
-    - Step 2.1: Operator/index (`Plus`/`Index`) & small wrapper inlining (`wrappersInlined > 0`)
-    - Step 2.2: Structured definite-init zero-init elision & static `$alive_*` guard elimination
-    - Step 2.3: Generalized last-use Copy+Drop -> Move elision & fixed-point `no-panic` call-graph propagation
-    - Step 2.4: Known-concrete `dyn Interface` devirtualization (`devirtualized > 0`), expanded constant folding, and branch/temp DCE
-    - 4-way differential parity across C11 (-O0 and -O3), Direct .wasm, and LiteVM. */

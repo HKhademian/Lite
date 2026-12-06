@@ -1,3 +1,5 @@
+/** Plan 14 Step Q5.1: Immutable constant-global propagation & dead-global compaction across LMIR, C11, Direct WASM, and LiteVM. */
+
 tmpRes := fs.makeTempDir("lite-q51-const-globals-");
 test.check("makeTempDir ok: " + tmpRes.error, tmpRes.ok);
 dir := tmpRes.path;
@@ -119,5 +121,3 @@ litevm := import "lite/compiler/lvm";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Plan 14 Step Q5.1: Immutable constant-global propagation & dead-global compaction across LMIR, C11, Direct WASM, and LiteVM. */

@@ -1,3 +1,5 @@
+/** Immediate-mode HUD and widget overlay (`ui/im`) rendered onto `gfx/surface`. */
+
 /** Color palette styling immediate-mode `ui/im` panels, buttons, toggles, and sliders. */
 pub UiTheme := record {
     pub panelBg: color.Color;
@@ -231,5 +233,3 @@ math := import "math/scalar";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Immediate-mode HUD and widget overlay (`ui/im`) rendered onto `gfx/surface`. */

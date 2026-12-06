@@ -1,3 +1,5 @@
+/* Layer 0 unified operator, comparison, comparator, and indexing contracts. */
+
 /** Structural value equality contract (`==`, `=!=`) bound to stdlib `Bool`. */
 pub Equatable := alias IntrEquatable<Bool>;
 
@@ -175,5 +177,3 @@ pub { Init, Move, Copy, Drop } := import "./lifecycle";
 pub import "./ops/scalar";
 pub { Ordering } := import "./ordering";
 { Unit } := import "./unit";
-
-/* Layer 0 unified operator, comparison, comparator, and indexing contracts. */

@@ -1,3 +1,5 @@
+/** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */
+
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {
     data: List<T>;
@@ -157,5 +159,3 @@ diag := import "core/diag";
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */

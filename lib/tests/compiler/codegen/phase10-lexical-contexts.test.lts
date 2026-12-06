@@ -1,3 +1,5 @@
+/* Phase 10 verification: lexical contexts ($context.lt package defaults, context(...) requirements & order normalization, statement & expression context (...) { ... } overrides, mut & dyn exclusivity/borrowing, static generic inference, indirect calls & closures, TS/C11 -Werror/ASan/UBSan parity, ABI projection check, contextual keyword preservation, and complete rejection matrix). */
+
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -342,5 +344,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 10 verification: lexical contexts ($context.lt package defaults, context(...) requirements & order normalization, statement & expression context (...) { ... } overrides, mut & dyn exclusivity/borrowing, static generic inference, indirect calls & closures, TS/C11 -Werror/ASan/UBSan parity, ABI projection check, contextual keyword preservation, and complete rejection matrix). */

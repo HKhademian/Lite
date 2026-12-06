@@ -1,3 +1,5 @@
+/** Pure RFC-8259 JSON scanner, typed reader, and O(N) string serializer (`data/json`) across TS and C11. */
+
 /** Top-level value classification at a JSON token offset. */
 pub JsonKind := enum {
     Null;
@@ -718,5 +720,3 @@ pub encodeList := fn<T: Type>(items: List<T>, encodeItem: fn(T): String): String
 { Option } := import "type/option";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Pure RFC-8259 JSON scanner, typed reader, and O(N) string serializer (`data/json`) across TS and C11. */

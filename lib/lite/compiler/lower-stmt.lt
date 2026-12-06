@@ -1433,6 +1433,8 @@ lowerStmtInner := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     0
 };
 
+/** Lowers one AST nominal `Record` / `Enum` / `Distinct` / `Property` declaration into `mod.types`. */
+
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
@@ -1447,5 +1449,3 @@ lowerDecl := import "./lower";
 lowerCall := import "./lower-call";
 lowerExpr := import "./lower-expr";
 lowerTypes := import "./lower-types";
-
-/** Lowers one AST nominal `Record` / `Enum` / `Distinct` / `Property` declaration into `mod.types`. */

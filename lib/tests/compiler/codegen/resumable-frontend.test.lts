@@ -1,3 +1,11 @@
+/** Stage C2 (Steps C2.1–C2.4) frontend test suite for stackless resumables:
+    - Parser: `yield`, bare `yield;`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`, scoped `do binding := expr { ... }`
+    - Checker: `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, `Flow<T[, R]>`, contextual `.Case` yield,
+      union widening (`Task.await` inside `Flow`), `.await!`, `loop gen/flow` + `then { .result }`
+    - Safety (`C2.3`): move-only frames, no `Slice`/local `mut` borrow/mut `context` across suspension,
+      no suspension inside `Drop.drop` or `finally`, safe `gen`/`task` capture rules
+    - Anti-coloring (`C2.4`): color-polymorphic `#inline(always)` HOFs vs non-inline HOFs. */
+
 root := project.findRepoRoot();
 tmpRes := fs.makeTempDir("lite-c2-frontend-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -259,11 +267,3 @@ check := import "lite/compiler/check";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage C2 (Steps C2.1–C2.4) frontend test suite for stackless resumables:
-    - Parser: `yield`, bare `yield;`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`, scoped `do binding := expr { ... }`
-    - Checker: `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, `Flow<T[, R]>`, contextual `.Case` yield,
-      union widening (`Task.await` inside `Flow`), `.await!`, `loop gen/flow` + `then { .result }`
-    - Safety (`C2.3`): move-only frames, no `Slice`/local `mut` borrow/mut `context` across suspension,
-      no suspension inside `Drop.drop` or `finally`, safe `gen`/`task` capture rules
-    - Anti-coloring (`C2.4`): color-polymorphic `#inline(always)` HOFs vs non-inline HOFs. */

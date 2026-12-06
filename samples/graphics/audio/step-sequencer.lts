@@ -1,3 +1,5 @@
+/* 4x4 step sequencer: click pads to toggle notes on/off, Space pauses or resumes playhead. */
+
 ctx := canvas.play(width = 320, height = 200, title = "Step Sequencer · Click Cells, Space Pause");
 bg := canvas.rgb(10, 12, 22);
 rowFreqs: List<Int> = [523, 392, 330, 262];
@@ -114,5 +116,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* 4x4 step sequencer: click pads to toggle notes on/off, Space pauses or resumes playhead. */

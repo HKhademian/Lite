@@ -1,3 +1,10 @@
+/** Stage 4 / Step 4.1 verification: Built-in protected read-only `Enum.name` property:
+    - Unit enums and payload enums return exact source variant identifiers
+    - Compile-time constant folding on known variant literals (`Color.Red.name -> "Red"`)
+    - Zero-cost lazy table emission (enums whose `.name` is unread emit zero lookup table)
+    - O(1) static `const lt_str` table in C11 and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM)
+    - Compile-time rejection of writes (`c.name = ...`). */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -178,10 +185,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage 4 / Step 4.1 verification: Built-in protected read-only `Enum.name` property:
-    - Unit enums and payload enums return exact source variant identifiers
-    - Compile-time constant folding on known variant literals (`Color.Red.name -> "Red"`)
-    - Zero-cost lazy table emission (enums whose `.name` is unread emit zero lookup table)
-    - O(1) static `const lt_str` table in C11 and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM)
-    - Compile-time rejection of writes (`c.name = ...`). */

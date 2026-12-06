@@ -1,3 +1,5 @@
+/** Byte-exact stream descriptor validation, hashing, and byte extraction for case manifests. */
+
 isHex64 := fn(value: String): Bool {
     if value.length =!= 64 { return false; }
     var i := 0;
@@ -170,5 +172,3 @@ json := import "data/json";
 list := import "type/list";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Byte-exact stream descriptor validation, hashing, and byte extraction for case manifests. */

@@ -1,3 +1,5 @@
+/* Pure Web Audio C-major pentatonic chime cascade using `media/audio` without `gfx/canvas`. */
+
 scale: List<audio.Note> = [
     audio.Note.of(262, 160, 26),
     audio.Note.of(294, 160, 28),
@@ -14,5 +16,3 @@ loop scale as note {
 
 io := import "core/io";
 audio := import "media/audio";
-
-/* Pure Web Audio C-major pentatonic chime cascade using `media/audio` without `gfx/canvas`. */

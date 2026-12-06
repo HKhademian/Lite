@@ -1,3 +1,5 @@
+/* Canonical Lite Workspace & Project schema, config loaders (`lite.lt` via sandboxed LiteVM and `lite.json` via `data/serializable.DataDoc`), upward discovery, and single-file fallback. */
+
 /** Gas cap for deterministic `lite.lt` manifest evaluation in LiteVM. */
 pub MANIFEST_EVAL_GAS: Int = 5000000;
 
@@ -1137,5 +1139,3 @@ pub {
     WorkspaceConfig
 } := import "./manifest";
 toolchain := import "./toolchain";
-
-/* Canonical Lite Workspace & Project schema, config loaders (`lite.lt` via sandboxed LiteVM and `lite.json` via `data/serializable.DataDoc`), upward discovery, and single-file fallback. */

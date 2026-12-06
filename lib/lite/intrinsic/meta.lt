@@ -1,3 +1,7 @@
+/* Canonical read-only layout, structural category (`Enum`, `Record`, `Tuple`, `Union`, `Distinct<Base>`,
+   `Array`, `Function`, `Interface`), and reflection metadata `#intrinsic(IntrinsicId.X)` contracts.
+   Zero-external-import Layer 0 module; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */
+
 /** Compiler-known metatype handle carrying compile-time storage layout and name properties. */
 pub Type := distinct #intrinsic(IntrinsicId.TypeMetaType);
 
@@ -83,7 +87,3 @@ pub Array.length := property: RawInt {
 { RawString } := import "./containers";
 { IntrinsicId } := import "./id";
 { RawInt } := import "./primitives";
-
-/* Canonical read-only layout, structural category (`Enum`, `Record`, `Tuple`, `Union`, `Distinct<Base>`,
-   `Array`, `Function`, `Interface`), and reflection metadata `#intrinsic(IntrinsicId.X)` contracts.
-   Zero-external-import Layer 0 module; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */

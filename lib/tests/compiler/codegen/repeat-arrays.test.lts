@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11) tests for repeat-array literals `[val; N]`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -94,5 +96,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Dual-target (TS + C11) tests for repeat-array literals `[val; N]`. */

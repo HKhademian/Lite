@@ -1,3 +1,5 @@
+/* High-res pointer canvas: move to mist, drag or click to paint, swatches or 1-4 pick color. */
+
 ctx := canvas.play(width = 240, height = 160, title = "Pointer Paint · Drag to Paint, Space Clears");
 bg := canvas.rgb(12, 18, 30);
 barBg := canvas.rgb(20, 26, 40);
@@ -100,5 +102,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* High-res pointer canvas: move to mist, drag or click to paint, swatches or 1-4 pick color. */

@@ -1,3 +1,5 @@
+/* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */
+
 GEN_MASK := cast<Int>(Int32.MAX);
 ALIVE_BIT := GEN_MASK + 1;
 
@@ -230,5 +232,3 @@ pub Pool<T>.clear := fn(p: mut Self): Unit {
 { String } := import "type/string";
 { UnsignedInt32 } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */

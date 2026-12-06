@@ -1,3 +1,8 @@
+/* Focused regression tests: assignments never take a leading `mut` or `var` prefix.
+   Direct assignments (`person.age = 2`, `xs[i] = v`, `m[k] += 1`) work across C11, Direct .wasm,
+   and LiteVM, while `mut`/`var` on an assignment LHS are rejected at compile time (call-site
+   `mut` remains strictly for declarations and caller mutation grants such as `mut xs.setAt(...)`). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -123,8 +128,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Focused regression tests: assignments never take a leading `mut` or `var` prefix.
-   Direct assignments (`person.age = 2`, `xs[i] = v`, `m[k] += 1`) work across C11, Direct .wasm,
-   and LiteVM, while `mut`/`var` on an assignment LHS are rejected at compile time (call-site
-   `mut` remains strictly for declarations and caller mutation grants such as `mut xs.setAt(...)`). */

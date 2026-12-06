@@ -1,3 +1,5 @@
+/* Expression lowering (`lowerExpr`) and structured expression helpers (`.Block`, `.If`, `.Match`, `.Loop`, `.RecordLit`, `.FnLit`). */
+
 /** Materializes a `comptime` LiteVM runtime value (scalars, strings, enums, and nested POD/value `Record`/`Tuple`s) into a static LMIR constant expression (`-1` if not representable). */
 materializeComptimeLvmVal := fn(mod: mut lmir.LmirModule, ctVm: litevm.LvmState, val: litevm.LvmVal, expectedTy: Int, depth: Int): Int {
     if depth > 12 { return -1; }
@@ -5478,5 +5480,3 @@ lowerCoro := import "./lower-coro";
 lowerStmt := import "./lower-stmt";
 lowerTypes := import "./lower-types";
 litevm := import "./lvm";
-
-/* Expression lowering (`lowerExpr`) and structured expression helpers (`.Block`, `.If`, `.Match`, `.Loop`, `.RecordLit`, `.FnLit`). */

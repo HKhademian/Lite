@@ -1,3 +1,5 @@
+/* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */
+
 /** Opaque nominal handle to a synchronous byte/text input source (`"stdin"`, `"buffer"`, `"file"`, or `"error"`). */
 pub Reader := record {
     handle: Int;
@@ -390,5 +392,3 @@ mem := import "core/internal/mem";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */

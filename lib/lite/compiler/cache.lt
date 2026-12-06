@@ -1,3 +1,8 @@
+/* 3-layer incremental build cache for the LiteScript v2 pipeline:
+   - Layer 1: source_hash -> Arena AST + Decl Index (`astList` + `astIdByHash`, skipping lex+parse on unchanged sources)
+   - Layer 2: public interface hash (`computeInterfaceHash`) for early cutoff on body-only edits
+   - Layer 3: per-module artifact cache key (`sourceHash + sorted(dep_iface_hashes) -> artifactKey`). */
+
 /** Typed content hash alias (`SHA-256` hex string). */
 pub ContentHash := alias String;
 
@@ -461,8 +466,3 @@ json := import "data/json";
 ast := import "./ast";
 lexer := import "./lexer";
 parser := import "./parser";
-
-/* 3-layer incremental build cache for the LiteScript v2 pipeline:
-   - Layer 1: source_hash -> Arena AST + Decl Index (`astList` + `astIdByHash`, skipping lex+parse on unchanged sources)
-   - Layer 2: public interface hash (`computeInterfaceHash`) for early cutoff on body-only edits
-   - Layer 3: per-module artifact cache key (`sourceHash + sorted(dep_iface_hashes) -> artifactKey`). */

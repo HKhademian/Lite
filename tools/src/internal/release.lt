@@ -1,3 +1,5 @@
+/** Shared component release stream parsing, SemVer validation, and readiness profile helpers. */
+
 isIdentChar := fn(ch: String): Bool {
     ch.isDigit() or ch.isAsciiLetter() or ch == "-"
 };
@@ -388,5 +390,3 @@ list := import "type/list";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Shared component release stream parsing, SemVer validation, and readiness profile helpers. */

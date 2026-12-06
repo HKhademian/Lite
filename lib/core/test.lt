@@ -1,3 +1,5 @@
+/* Provisional bootstrap test assertions. Not an official standard library. */
+
 /** Reports `FAIL message` and exits 2 unconditionally. */
 pub fail := fn(message: String): Unit {
     io.errorLine("FAIL " + message);
@@ -79,5 +81,3 @@ io := import "core/io";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Provisional bootstrap test assertions. Not an official standard library. */

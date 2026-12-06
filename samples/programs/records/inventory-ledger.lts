@@ -1,3 +1,5 @@
+/* Warehouse inventory ledger using nominal records, =name shorthand, and uniform destructuring. */
+
 Item := record {
     sku: String;
     qty: Int = 0;
@@ -35,5 +37,3 @@ meetsTarget := totalUnits >= minUnits and totalCents >= minBudgetCents;
 io.outputLine("active:", stocked, "units:", totalUnits, "cents:", totalCents, "target:", meetsTarget);
 
 io := import "core/io";
-
-/* Warehouse inventory ledger using nominal records, =name shorthand, and uniform destructuring. */

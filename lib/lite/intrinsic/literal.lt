@@ -1,3 +1,7 @@
+/* Opaque non-forgeable raw literal payloads (`RawBoolLiteral`, `RawIntLiteral`, `RawFloatLiteral`,
+   `RawStringBytes`) and compiler-dispatched `FromRaw*Literal` `#intrinsic(IntrinsicId.X)` contracts.
+   Zero-external-import Layer 0 module; safely bridged in `lib/type/literal.lt`. */
+
 /** Opaque non-forgeable compile-time boolean literal payload produced solely from source tokens. */
 pub RawBoolLiteral := distinct #intrinsic(IntrinsicId.TypeRawBoolLiteral);
 
@@ -70,7 +74,3 @@ pub FromRawRangeLiteral := interface<T: Type>
 { IntrinsicId } := import "./id";
 { Type } := import "./meta";
 { RawInt } := import "./primitives";
-
-/* Opaque non-forgeable raw literal payloads (`RawBoolLiteral`, `RawIntLiteral`, `RawFloatLiteral`,
-   `RawStringBytes`) and compiler-dispatched `FromRaw*Literal` `#intrinsic(IntrinsicId.X)` contracts.
-   Zero-external-import Layer 0 module; safely bridged in `lib/type/literal.lt`. */

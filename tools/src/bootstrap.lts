@@ -1,3 +1,5 @@
+/** Bootstrap seed verification and promotion tool (`./bin/lite bootstrap <verify|promote>`). */
+
 /** Returns CLI usage text for `lite bootstrap`. */
 usageText := fn(): String {
     "Usage: ./bin/lite bootstrap <verify|promote> [--cc COMPILER] [--json]\n\n" +
@@ -595,5 +597,3 @@ list := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Bootstrap seed verification and promotion tool (`./bin/lite bootstrap <verify|promote>`). */

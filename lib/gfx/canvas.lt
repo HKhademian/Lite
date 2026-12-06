@@ -1,3 +1,5 @@
+/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */
+
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {
     pub width: Int;
@@ -281,5 +283,3 @@ audioLib := import "media/audio";
 { Unit } := import "type/unit";
 { Color, Rgba8 } := import "./color";
 surfLib := import "./surface";
-
-/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */

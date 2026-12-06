@@ -1,3 +1,5 @@
+/* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -263,5 +265,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */

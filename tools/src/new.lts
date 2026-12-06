@@ -1,3 +1,5 @@
+/** Project scaffold command (`lite-new`); creates a new standalone Lite project directory with manifest, source, and test files. */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: lite new <name> [--lt|--json] [--lib]");
     io.exit(2);
@@ -108,5 +110,3 @@ json := import "data/json";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Project scaffold command (`lite-new`); creates a new standalone Lite project directory with manifest, source, and test files. */

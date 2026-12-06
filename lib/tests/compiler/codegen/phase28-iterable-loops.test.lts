@@ -1,3 +1,5 @@
+/* Phase 28 (Plan Phase 14.2): Lazy Iterable<T, I> lowering for `loop xs as x` and `loop xs` across top-level, block, and expression loops (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -173,5 +175,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 28 (Plan Phase 14.2): Lazy Iterable<T, I> lowering for `loop xs as x` and `loop xs` across top-level, block, and expression loops (TS + C11 + ASan/UBSan). */

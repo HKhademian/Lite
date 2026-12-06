@@ -1,3 +1,5 @@
+/* End-to-end TS, C11, comptime, re-export, and diagnostic tests for destructured module imports (`[pub] { ... } := import "..."`). */
+
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
     xs
@@ -327,5 +329,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* End-to-end TS, C11, comptime, re-export, and diagnostic tests for destructured module imports (`[pub] { ... } := import "..."`). */

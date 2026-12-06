@@ -1,3 +1,8 @@
+/** Stage W1 / Gate W1 verification:
+    - Step W1.1: `lite/toolchain` discovery and `LITE_*` env contract
+    - Step W1.2: `lite/project` canonical schema, `lite.json` & gas-bounded LiteVM `lite.lt` loaders, conflict rejection, upward discovery, and ephemeral single-file fallback
+    - Step W1.3: Multi-root `CheckSession` (`projectRoot`, `stdlibRoot`, `packageRoots`), active checking of a user project's own `lib/` folder, and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM) completely outside the LiteScript repository. */
+
 repoRoot := project.findRepoRoot();
 test.check("repo root found", repoRoot =!= "");
 nodeBin := project.nodeExecPath();
@@ -218,8 +223,3 @@ tc := import "lite/toolchain";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
-
-/** Stage W1 / Gate W1 verification:
-    - Step W1.1: `lite/toolchain` discovery and `LITE_*` env contract
-    - Step W1.2: `lite/project` canonical schema, `lite.json` & gas-bounded LiteVM `lite.lt` loaders, conflict rejection, upward discovery, and ephemeral single-file fallback
-    - Step W1.3: Multi-root `CheckSession` (`projectRoot`, `stdlibRoot`, `packageRoots`), active checking of a user project's own `lib/` folder, and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM) completely outside the LiteScript repository. */

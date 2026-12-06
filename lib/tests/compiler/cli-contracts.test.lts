@@ -1,3 +1,16 @@
+/* Real v2 CLI contracts for `bin/lite`, `bin/lite-compile`, `bin/lite-compile-c`, source names, rejection, and determinism.
+   Migrated ledger coverage:
+   - compiler, L0 and lexer declarations carry doc comments
+   - compiler applications preserve optional logical source names in their own diagnostics only
+   - real compiler CLI forwards source-name context without changing emitted bytes
+   - lite and compiler commands route through the compiler and selected target
+   - lite help and docs expose the command matrix and documentation roots
+   - lite verify uses generated TS, reports migration gaps and rejects the retired reference flag
+   - source graph artifacts are deterministic and leak no timestamps or host paths
+   - whole-source TS and C compilers reject later statements and decoding failures before artifact output
+   - checked-in TS output and explicit Node adapter typecheck and reproduce the reference bytes
+   - root launcher compiles artifacts and forwards their input, diagnostics and status from caller directories */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -97,16 +110,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Real v2 CLI contracts for `bin/lite`, `bin/lite-compile`, `bin/lite-compile-c`, source names, rejection, and determinism.
-   Migrated ledger coverage:
-   - compiler, L0 and lexer declarations carry doc comments
-   - compiler applications preserve optional logical source names in their own diagnostics only
-   - real compiler CLI forwards source-name context without changing emitted bytes
-   - lite and compiler commands route through the compiler and selected target
-   - lite help and docs expose the command matrix and documentation roots
-   - lite verify uses generated TS, reports migration gaps and rejects the retired reference flag
-   - source graph artifacts are deterministic and leak no timestamps or host paths
-   - whole-source TS and C compilers reject later statements and decoding failures before artifact output
-   - checked-in TS output and explicit Node adapter typecheck and reproduce the reference bytes
-   - root launcher compiles artifacts and forwards their input, diagnostics and status from caller directories */

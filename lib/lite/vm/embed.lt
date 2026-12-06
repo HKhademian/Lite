@@ -1,3 +1,7 @@
+/* Embeddable C11 LiteVM Library (`lib/lite/vm/embed.lt` -> compiled with `--emit=c --library` into freestanding `liblitevm.c`).
+   - Zero compiler, filesystem, or POSIX dependencies: imports ONLY `lite/vm/{lvm-types,lvm-codec,lvm-rt}`.
+   - Exposes a pure scalar C11 ABI (`#export`) consumed by `lib/lite/vm/liblitevm.h` for C/C++/Rust/Zig game engines. */
+
 /* Return status codes for `lite_vm_run_budget` / `lite_vm_step` */
 STATUS_ERR := -1;
 STATUS_OK := 0;
@@ -428,7 +432,3 @@ pub vmClockNowMs := fn(): Int #export("lite_vm_clock_now_ms") {
 lvmCodec := import "./lvm-codec";
 lvmRt := import "./lvm-rt";
 lvmTypes := import "./lvm-types";
-
-/* Embeddable C11 LiteVM Library (`lib/lite/vm/embed.lt` -> compiled with `--emit=c --library` into freestanding `liblitevm.c`).
-   - Zero compiler, filesystem, or POSIX dependencies: imports ONLY `lite/vm/{lvm-types,lvm-codec,lvm-rt}`.
-   - Exposes a pure scalar C11 ABI (`#export`) consumed by `lib/lite/vm/liblitevm.h` for C/C++/Rust/Zig game engines. */

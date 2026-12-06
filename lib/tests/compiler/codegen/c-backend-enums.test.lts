@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C2: plain enums and value enums (Int, Float, Bool, String backing). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -128,5 +130,3 @@ test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
-
-/* End-to-end C11 execution tests for Phase C2: plain enums and value enums (Int, Float, Bool, String backing). */

@@ -1,3 +1,6 @@
+/* Core stackless resumable protocol (`Step<Y, R>`, `Resumable<Y, In, R>`),
+   O(1) Submit/Park `Waker` + `WakeQueue` routing, and `Iterator<Y>` bridge. */
+
 /** Logical task identifier owned by an executor or combinator. */
 pub TaskId := alias Int;
 
@@ -252,6 +255,3 @@ pub import "type/resumable";
 { Step } := import "type/resumable";
 { Set } := import "type/set";
 { Unit } := import "type/unit";
-
-/* Core stackless resumable protocol (`Step<Y, R>`, `Resumable<Y, In, R>`),
-   O(1) Submit/Park `Waker` + `WakeQueue` routing, and `Iterator<Y>` bridge. */

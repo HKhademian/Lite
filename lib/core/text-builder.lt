@@ -1,3 +1,5 @@
+/* List-backed O(n) nominal text builder utility. Zero-initialize with `mut b: tb.TextBuilder;`. */
+
 /** Buffered string builder backed by a list of chunks and a single final concatenation. */
 pub TextBuilder := record {
     chunks: List<String>;
@@ -42,5 +44,3 @@ pub TextBuilder.clear := fn(b: mut Self): Unit {
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* List-backed O(n) nominal text builder utility. Zero-initialize with `mut b: tb.TextBuilder;`. */

@@ -1,3 +1,5 @@
+/** Parallel unit test discovery and execution utilities for `.test.lts` files. */
+
 unitTestUsage := fn(): String {
     "Usage: ./bin/lite test --unit [--jobs N] [--verbose|--mute|--silence] [FILTER]"
 };
@@ -373,5 +375,3 @@ pool := import "external/pool";
 cases := import "./cases";
 compilerBuild := import "./compiler-build";
 project := import "./project";
-
-/** Parallel unit test discovery and execution utilities for `.test.lts` files. */

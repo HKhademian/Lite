@@ -1,3 +1,12 @@
+/* Plan 11 Step D0.4b regression suite: unified property `(Get, Set, Modify)` 7-case matrix
+   (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) and zero-copy direct-slot `modify` projection
+   across C11, Direct .wasm, and LiteVM:
+   1. All 7 combinations (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) positive behaviors
+   2. Zero-copy in-place mutation: `r.prop.x = v`, `r.prop.x += v`, `mut r.prop.bump()`, `edit(mut r.prop)`
+   3. Chained `modify` properties (`wrapper.inner.origin.x = 99`)
+   4. `modify` with prelude (`r.dirty = true; mut r._origin`) & cross-module private backing field encapsulation
+   5. Negative compile-time rejections for every forbidden cell of the 7-case matrix + non-slot `modify` + immutable-receiver mutating `modify` read */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -220,12 +229,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.4b regression suite: unified property `(Get, Set, Modify)` 7-case matrix
-   (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) and zero-copy direct-slot `modify` projection
-   across C11, Direct .wasm, and LiteVM:
-   1. All 7 combinations (`gsm`, `gs`, `gm`, `g`, `sm`, `s`, `m`) positive behaviors
-   2. Zero-copy in-place mutation: `r.prop.x = v`, `r.prop.x += v`, `mut r.prop.bump()`, `edit(mut r.prop)`
-   3. Chained `modify` properties (`wrapper.inner.origin.x = 99`)
-   4. `modify` with prelude (`r.dirty = true; mut r._origin`) & cross-module private backing field encapsulation
-   5. Negative compile-time rejections for every forbidden cell of the 7-case matrix + non-slot `modify` + immutable-receiver mutating `modify` read */

@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C6: statement-bearing value blocks, early return inside value blocks/conditionals, and complex subject match expressions. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -72,5 +74,3 @@ test.done("c-backend-value-blocks");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* End-to-end C11 execution tests for Phase C6: statement-bearing value blocks, early return inside value blocks/conditionals, and complex subject match expressions. */

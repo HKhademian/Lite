@@ -1,3 +1,5 @@
+/* Call expression, generic call instantiation, closure adapter, and method dispatch lowering. */
+
 pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, argIds: List<Int>): String {
     var gfKey := "";
     mut explicitTys: List<Int> = [];
@@ -2315,5 +2317,3 @@ lowerDecl := import "./lower";
 lowerExpr := import "./lower-expr";
 lowerStmt := import "./lower-stmt";
 lowerTypes := import "./lower-types";
-
-/* Call expression, generic call instantiation, closure adapter, and method dispatch lowering. */

@@ -1,3 +1,5 @@
+/* Interactive RGBA mixer: click/drag horizontal channel sliders or use Keys 1-4 + Arrows. */
+
 ctx := canvas.play(width = 320, height = 200, title = "RGBA Color Mixer");
 bg := canvas.rgb(13, 15, 24);
 
@@ -111,5 +113,3 @@ canvas := import "gfx/canvas";
 color := import "gfx/color";
 math := import "math/scalar";
 audio := import "media/audio";
-
-/* Interactive RGBA mixer: click/drag horizontal channel sliders or use Keys 1-4 + Arrows. */

@@ -1,3 +1,5 @@
+/* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
+
 /** Parallel-column structure-of-arrays container `SoA<R>` backed by `RawSoA<R>`. */
 pub SoA := distinct<R: Type> c.RawSoA<R>;
 
@@ -86,5 +88,3 @@ c := import "lite/intrinsic/containers";
 { Int } := import "./int";
 { IndexGet, IndexSet } := import "./ops";
 { Unit } := import "./unit";
-
-/* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */

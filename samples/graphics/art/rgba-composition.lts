@@ -1,3 +1,5 @@
+/* High-resolution RGBA composition with sky gradient and translucent glass circles. */
+
 ctx := canvas.create(width = 360, height = 240, title = "Layered RGBA Composition");
 backdrop := canvas.rgb(12, 16, 28);
 gridTint := canvas.rgba(255, 255, 255, 14);
@@ -45,5 +47,3 @@ io.outputLine("Rendered:", ctx.title, ctx.width, "x", ctx.height);
 io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
-
-/* High-resolution RGBA composition with sky gradient and translucent glass circles. */

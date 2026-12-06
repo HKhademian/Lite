@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11) tests for `core/text-builder`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -56,5 +58,3 @@ test.done("text-builder");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Dual-target (TS + C11) tests for `core/text-builder`. */

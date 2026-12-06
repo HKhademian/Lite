@@ -1,3 +1,5 @@
+/* Core fixed-length array type (`Array<T, N>`) and operations. */
+
 /** Inline fixed-length value array `[T; N]` / `Array<T, N>` backed by `RawArray<T, N>`. */
 pub Array := distinct<T: Type, N: Int> c.RawArray<T, N>;
 
@@ -175,5 +177,3 @@ c := import "lite/intrinsic/containers";
 { IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { String } := import "./string";
 { Unit } := import "./unit";
-
-/* Core fixed-length array type (`Array<T, N>`) and operations. */

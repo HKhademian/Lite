@@ -1,3 +1,5 @@
+/** Step 5 verification: comptime LVM folding, full-program 3-way C11/WASM/LVM parity, and CLI --eval/--run-lvm/--lvm-gas. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -257,5 +259,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Step 5 verification: comptime LVM folding, full-program 3-way C11/WASM/LVM parity, and CLI --eval/--run-lvm/--lvm-gas. */

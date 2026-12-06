@@ -1,3 +1,5 @@
+/** Initialize a Lite project in an existing directory (`lite-init`). */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: lite init [--name NAME] [--lt|--json] [--lib] [DIR]");
     io.exit(2);
@@ -99,5 +101,3 @@ json := import "data/json";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Initialize a Lite project in an existing directory (`lite-init`). */

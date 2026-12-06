@@ -1,3 +1,5 @@
+/* Phase 8B verification: Simd<T, N>, SimdNative<T>, SoA<R>, TS vs C11 vector_size vs -DLITE_SIMD_SCALAR 3-way parity, ASan/LSan/UBSan, restrict columns, and compile/runtime rejections. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.buildCompiler(root, "c");
@@ -329,5 +331,3 @@ test.done("phase8b-simd-and-soa");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Phase 8B verification: Simd<T, N>, SimdNative<T>, SoA<R>, TS vs C11 vector_size vs -DLITE_SIMD_SCALAR 3-way parity, ASan/LSan/UBSan, restrict columns, and compile/runtime rejections. */

@@ -1,3 +1,10 @@
+/** Stage Z0.1 — Preload & explicit `type/resumable` import guard harness.
+    Verifies:
+    1. Under default `lib/$preload.lt` (user package without empty `$preload.lt`), bare `Gen`, `Task`,
+       `Flow`, `Coro`, `Step`, `TaskWait`, `HostIn`, `Resumable`, `Awaitable`, `Yieldable` resolve cleanly.
+    2. Under an empty `$preload.lt`, explicit `{ ... } := import "type/resumable";` resolves cleanly.
+    3. `lib/$preload.lt` re-exports `"type/resumable"`. */
+
 root := project.findRepoRoot();
 stdlibDir := path.join(root, "lib");
 defaultPreload := path.join(stdlibDir, "$preload.lt");
@@ -73,10 +80,3 @@ check := import "lite/compiler/check";
 project := import "lite/test-host";
 { Map } := import "type/map";
 { String } := import "type/string";
-
-/** Stage Z0.1 — Preload & explicit `type/resumable` import guard harness.
-    Verifies:
-    1. Under default `lib/$preload.lt` (user package without empty `$preload.lt`), bare `Gen`, `Task`,
-       `Flow`, `Coro`, `Step`, `TaskWait`, `HostIn`, `Resumable`, `Awaitable`, `Yieldable` resolve cleanly.
-    2. Under an empty `$preload.lt`, explicit `{ ... } := import "type/resumable";` resolves cleanly.
-    3. `lib/$preload.lt` re-exports `"type/resumable"`. */

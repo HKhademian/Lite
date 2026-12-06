@@ -1,3 +1,11 @@
+/* Plan 11 Steps D0.1–D0.2 regression suite (3-backend parity: C11, Direct .wasm, LiteVM):
+   - Unannotated `g := gen { var k := 0; loop k < 3 { yield k * 2 + 1; k += 1; } };`
+   - Annotated `g: Gen<Int> := gen { ... };`
+   - Direct suspending `countUp := fn(limit: Int): Gen<Int> { ... yield ... };` (both default preload & explicit import)
+   - Non-suspending wrapper `countUp := fn(limit: Int): Gen<Int> { gen { ... yield ... } };`
+   - String yield + non-Unit tail return `gen { var s := "hi"; yield s + "!"; 42 }`
+   - Annotated `task { ... }` block with local bindings & return value */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -101,11 +109,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Steps D0.1–D0.2 regression suite (3-backend parity: C11, Direct .wasm, LiteVM):
-   - Unannotated `g := gen { var k := 0; loop k < 3 { yield k * 2 + 1; k += 1; } };`
-   - Annotated `g: Gen<Int> := gen { ... };`
-   - Direct suspending `countUp := fn(limit: Int): Gen<Int> { ... yield ... };` (both default preload & explicit import)
-   - Non-suspending wrapper `countUp := fn(limit: Int): Gen<Int> { gen { ... yield ... } };`
-   - String yield + non-Unit tail return `gen { var s := "hi"; yield s + "!"; 42 }`
-   - Annotated `task { ... }` block with local bindings & return value */

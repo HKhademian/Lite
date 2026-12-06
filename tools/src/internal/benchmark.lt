@@ -1,3 +1,5 @@
+/** Generated compiler, strict-check, and runtime performance benchmark (`benchmark/compiler-performance.ts`). */
+
 /** Parses non-negative JSON decimal ms text (e.g. `12.345`) into rounded integer microseconds. */
 pub parseMsToMicros := fn(source: String, objPos: Int, key: String): (ok: Bool, micros: Int) {
     field := json.findField(source, objPos, key);
@@ -897,5 +899,3 @@ cases := import "./cases";
 corpus := import "./corpus";
 project := import "./project";
 streams := import "./streams";
-
-/** Generated compiler, strict-check, and runtime performance benchmark (`benchmark/compiler-performance.ts`). */

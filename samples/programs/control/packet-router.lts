@@ -1,3 +1,5 @@
+/* Network packet classifier using subject-based match over records, tuples, and fixed-array flags. */
+
 Packet := record {
     proto: String;
     port: Int;
@@ -44,5 +46,3 @@ status := match summary {
 io.outputLine("summary:", allowed, "allowed,", blocked, "blocked ->", status);
 
 io := import "core/io";
-
-/* Network packet classifier using subject-based match over records, tuples, and fixed-array flags. */

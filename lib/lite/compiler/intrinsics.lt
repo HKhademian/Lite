@@ -1,3 +1,6 @@
+/* Canonical compiler-intrinsic registry (`CompilerIntrinsicKind`), typed `#intrinsic(IntrinsicId.X)`
+   argument extraction, and `v0` known-ID validation for `LiteCheck` and `LiteValidate`. */
+
 /** Canonical compiler-known intrinsic identities (v0-internal mapping decoupled from target `IntrinsicId` source). */
 pub CompilerIntrinsicKind := enum {
     None;
@@ -621,6 +624,3 @@ pub isKnownIntrinsicDeclName := fn(rawName: String): Bool {
 { String } := import "type/string";
 { Unit } := import "type/unit";
 ast := import "./ast";
-
-/* Canonical compiler-intrinsic registry (`CompilerIntrinsicKind`), typed `#intrinsic(IntrinsicId.X)`
-   argument extraction, and `v0` known-ID validation for `LiteCheck` and `LiteValidate`. */

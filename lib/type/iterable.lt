@@ -1,3 +1,12 @@
+/* Standard iteration contracts (`Iterator<T>`, `Iterable<T, I>`) and built-in container iterators.
+ *
+ * Ownership and mutation policy:
+ * - `Iterable.iter(self: Self)` constructs an owned value-semantic cursor `I`.
+ * - Because `self` is read-only and value-semantic, mutating the source container
+ *   during a `loop xs as x` loop cannot invalidate the active cursor.
+ * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
+ */
+
 /** Stateful single-pass cursor yielding elements of type `T` until `.None`. */
 pub Iterator := alias<T: Type> IntrIterator<T, Option<T>>;
 
@@ -110,12 +119,3 @@ pub { MapEntry, MapIter } := import "./map";
 { Set, SetIter } := import "./set";
 pub { SliceIter } := import "./slice";
 { Slice } := import "./slice";
-
-/* Standard iteration contracts (`Iterator<T>`, `Iterable<T, I>`) and built-in container iterators.
- *
- * Ownership and mutation policy:
- * - `Iterable.iter(self: Self)` constructs an owned value-semantic cursor `I`.
- * - Because `self` is read-only and value-semantic, mutating the source container
- *   during a `loop xs as x` loop cannot invalidate the active cursor.
- * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
- */

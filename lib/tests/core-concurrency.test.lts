@@ -1,3 +1,13 @@
+/** Stage C4 (Steps C4.1–C4.4) 3-backend integration & stress suite:
+    - 10 overlapping concurrent fetches via `task.joinAll` completing out-of-order on 1 thread (O(1) routing, peakInFlight=10)
+    - Fixed-arity stack-allocated `task.join2`
+    - 100 tasks rate-limited to 4 concurrent in-flight via `Semaphore(4)` + `Drop` `Permit`s (0 leaks)
+    - `task.race2(fetch, timer)` with virtual clock + loser cancellation (`FetchGuard` / `cancelOp`)
+    - `task.withScope` structured `CancelScope` auto-cancellation
+    - Bidirectional Host -> Lite game cutscene (`Coro<CutsceneWait, Float, Int>`) stepped by `HostDriver.tickFrame`
+    - Cold `Flow` `.take(3)` & `filterTake` early upstream cancellation + `zipFlows`, `mergeFlows`, `fromChannel`, `fromState`
+    - Byte-identical across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -331,13 +341,3 @@ lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage C4 (Steps C4.1–C4.4) 3-backend integration & stress suite:
-    - 10 overlapping concurrent fetches via `task.joinAll` completing out-of-order on 1 thread (O(1) routing, peakInFlight=10)
-    - Fixed-arity stack-allocated `task.join2`
-    - 100 tasks rate-limited to 4 concurrent in-flight via `Semaphore(4)` + `Drop` `Permit`s (0 leaks)
-    - `task.race2(fetch, timer)` with virtual clock + loser cancellation (`FetchGuard` / `cancelOp`)
-    - `task.withScope` structured `CancelScope` auto-cancellation
-    - Bidirectional Host -> Lite game cutscene (`Coro<CutsceneWait, Float, Int>`) stepped by `HostDriver.tickFrame`
-    - Cold `Flow` `.take(3)` & `filterTake` early upstream cancellation + `zipFlows`, `mergeFlows`, `fromChannel`, `fromState`
-    - Byte-identical across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */

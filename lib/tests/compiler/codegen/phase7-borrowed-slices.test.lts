@@ -1,3 +1,5 @@
+/* Phase 7 verification: borrowed zero-copy Slice<T>, mut slices, splitAt suspension/disjointness, String.bytes(), and compile-time/runtime rejections on TS & C11. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.buildCompiler(root, "c");
@@ -241,5 +243,3 @@ test.done("phase7-borrowed-slices");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Phase 7 verification: borrowed zero-copy Slice<T>, mut slices, splitAt suspension/disjointness, String.bytes(), and compile-time/runtime rejections on TS & C11. */

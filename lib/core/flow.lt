@@ -1,3 +1,9 @@
+/* Lazy Cold `Flow<T>` Stream Pipeline (`Step C4.2`):
+   - Explicit cold-vs-hot separation (honors `INV-060`): nothing executes until pulled via
+     `next()`, `collect()`, or `toList()`.
+   - Automatic pull backpressure and deterministic upstream cancellation on `.take(n)` / `Drop`.
+   - Seamless bridges from `List<T>`, ranges, hot `Channel<T>`, and hot `State<T>`. */
+
 /** Handle id for shared upstream cancellation tracking on a cold `Flow` (`0` = inert). */
 pub FlowCancelId := alias Int;
 
@@ -465,9 +471,3 @@ pub impl<T: Type> ColdFlow<T> as Yieldable<T, Unit, Unit, ColdFlow<T>> {
 { Unit } := import "type/unit";
 chanMod := import "./channel";
 stateMod := import "./state";
-
-/* Lazy Cold `Flow<T>` Stream Pipeline (`Step C4.2`):
-   - Explicit cold-vs-hot separation (honors `INV-060`): nothing executes until pulled via
-     `next()`, `collect()`, or `toList()`.
-   - Automatic pull backpressure and deterministic upstream cancellation on `.take(n)` / `Drop`.
-   - Seamless bridges from `List<T>`, ranges, hot `Channel<T>`, and hot `State<T>`. */

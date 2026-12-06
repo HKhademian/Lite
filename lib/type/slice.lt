@@ -1,3 +1,6 @@
+/* Core zero-copy borrowed contiguous slice type (`Slice<T>`), implemented in 100% pure Lite
+   over `RawPtr<T>` and `internal/mem`. */
+
 sliceTrap := fn<T: Type>(msg: String): Never {
     _ := msg;
     prim.trap();
@@ -167,6 +170,3 @@ prim := import "lite/intrinsic/primitives";
 { Option } := import "./option";
 { String } := import "./string";
 { Unit } := import "./unit";
-
-/* Core zero-copy borrowed contiguous slice type (`Slice<T>`), implemented in 100% pure Lite
-   over `RawPtr<T>` and `internal/mem`. */

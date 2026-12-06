@@ -1,3 +1,5 @@
+/** Native Lite v2 tool igniter and CLI dispatcher (`tools/src/ignite.lts`, zero legacy compiler dependencies). */
+
 /** Maps a launcher symlink or alias script path to its canonical `tools/src/<name>.lts` tool name, or `""` for direct igniter CLI mode. */
 toolForEntry := fn(rawEntry: String): String {
     if rawEntry == "" { return ""; }
@@ -930,5 +932,3 @@ text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Native Lite v2 tool igniter and CLI dispatcher (`tools/src/ignite.lts`, zero legacy compiler dependencies). */

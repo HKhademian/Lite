@@ -1,3 +1,5 @@
+/* Interactive studio lamp: click the bulb or press Space/Enter to toggle glow & chime. */
+
 ctx := canvas.play(width = 280, height = 180, title = "Studio Lamp · Click or Space");
 bg := canvas.rgb(12, 16, 26);
 var lit := true;
@@ -58,5 +60,3 @@ io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
 audio := import "media/audio";
-
-/* Interactive studio lamp: click the bulb or press Space/Enter to toggle glow & chime. */

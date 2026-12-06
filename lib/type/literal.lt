@@ -1,3 +1,6 @@
+/* Double-staged safe literal protocols (`From*Literal`), public `*Literal` aliases for `$preload.lt`,
+   private stdlib `FromRaw*Literal` conformances, and `Distinct<Base>` literal propagation. */
+
 /** Public canonical boolean literal protocol alias (for `$preload.lt` `default` bindings). */
 pub BoolLiteral := alias FromRawBoolLiteral;
 
@@ -192,6 +195,3 @@ impl Range as FromRawRangeLiteral<Int> {
 { Set } := import "./set";
 { Slice } := import "./slice";
 { String } := import "./string";
-
-/* Double-staged safe literal protocols (`From*Literal`), public `*Literal` aliases for `$preload.lt`,
-   private stdlib `FromRaw*Literal` conformances, and `Distinct<Base>` literal propagation. */

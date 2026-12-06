@@ -1,3 +1,5 @@
+/* Brick breaker game: move paddle with Left/Right or pointer; clear all 18 RGBA bricks! */
+
 ctx := canvas.play(width = 320, height = 200, title = "Brick Breaker · Arrows or Pointer");
 bg := canvas.rgb(11, 13, 24);
 padW := 68;
@@ -166,5 +168,3 @@ canvas := import "gfx/canvas";
 color := import "gfx/color";
 math := import "math/scalar";
 audio := import "media/audio";
-
-/* Brick breaker game: move paddle with Left/Right or pointer; clear all 18 RGBA bricks! */

@@ -1,3 +1,6 @@
+/* Plan 13 Stage K2: canonical IntrinsicId interface identity isolation (water-droplet Drop, user Plus/IndexGet/Iterable),
+   #sealed user interfaces, non-pub interface hooks, optional <...> impl inference, and 3-backend runtime parity. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -247,6 +250,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/* Plan 13 Stage K2: canonical IntrinsicId interface identity isolation (water-droplet Drop, user Plus/IndexGet/Iterable),
-   #sealed user interfaces, non-pub interface hooks, optional <...> impl inference, and 3-backend runtime parity. */

@@ -1,3 +1,5 @@
+/* Provisional core host process signatures and stream-based execution helper. This module adds no host authority by itself. */
+
 procEnvGetFound := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
 procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
 procReset := fn(): Unit #extern("lite_host", "proc_reset");
@@ -134,5 +136,3 @@ tgt := import "lite/intrinsic/target";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Provisional core host process signatures and stream-based execution helper. This module adds no host authority by itself. */

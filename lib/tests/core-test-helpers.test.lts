@@ -1,3 +1,5 @@
+/* Focused unit tests for `lib/core/test.lt` assertion helpers (`fail`, `checkNotEq`, `checkContains`, `checkStartsWith`, `checkEndsWith`). */
+
 /* 1. Passing assertions across Int, String, Bool, and boundary inputs */
 test.checkNotEq("int not eq", 1, 2);
 test.checkNotEq("string not eq", "alpha", "beta");
@@ -50,5 +52,3 @@ test := import "core/test";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Focused unit tests for `lib/core/test.lt` assertion helpers (`fail`, `checkNotEq`, `checkContains`, `checkStartsWith`, `checkEndsWith`). */

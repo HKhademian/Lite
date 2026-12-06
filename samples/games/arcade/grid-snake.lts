@@ -1,3 +1,5 @@
+/* Grid snake mini-game: steer with Arrows or WASD, collect glowing fruit, Space restarts. */
+
 tile := 16;
 cols := 20;
 rows := 12;
@@ -176,5 +178,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 rand := import "math/random";
 audio := import "media/audio";
-
-/* Grid snake mini-game: steer with Arrows or WASD, collect glowing fruit, Space restarts. */

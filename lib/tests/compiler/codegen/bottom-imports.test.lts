@@ -1,3 +1,5 @@
+/** Plan 14 Step Q2.1: 3-backend verification of bottom-of-file imports (aliases, destructured types/fns used in records/impls/aliases above, pub import barrels, and cyclic bottom imports). */
+
 tmpRes := fs.makeTempDir("lite-q21-bottom-imports-");
 test.check("makeTempDir ok: " + tmpRes.error, tmpRes.ok);
 dir := tmpRes.path;
@@ -165,5 +167,3 @@ litevm := import "lite/compiler/lvm";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Plan 14 Step Q2.1: 3-backend verification of bottom-of-file imports (aliases, destructured types/fns used in records/impls/aliases above, pub import barrels, and cyclic bottom imports). */

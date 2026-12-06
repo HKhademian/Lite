@@ -1,3 +1,5 @@
+/* ordinary /* nested */ comment */
+
 /*## raw /* #*/ still ##*/
 name := 42;
 flag := true;
@@ -6,5 +8,3 @@ pair := (name, flag);
 name = name + 1;
 outputLine(pair.1);
 if flag and name >= 40 { outputLine(text); }
-
-/* ordinary /* nested */ comment */

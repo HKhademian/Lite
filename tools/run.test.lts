@@ -1,3 +1,5 @@
+/** The run adapter executes from a real temporary artifact and removes it afterwards. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -60,5 +62,3 @@ test := import "core/test";
 { List } := import "type/list";
 { String } := import "type/string";
 project := import "./src/internal/project";
-
-/** The run adapter executes from a real temporary artifact and removes it afterwards. */

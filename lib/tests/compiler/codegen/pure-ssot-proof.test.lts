@@ -1,3 +1,10 @@
+/** Plan 11 Step D4.3 verification:
+    1. Single-source-of-truth (SSOT) virtual-file mutation proofs for `lib/type/list.lt` and `lib/type/string.lt`:
+       mutating the stdlib method body in a virtual overlay changes the compiled output identically across
+       C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and `LiteVM` — mathematically proving
+       zero hidden compiler bypasses.
+    2. User-defined `record Map<K, V>` coexistence & feature parity with stdlib `Map<K, V>` across all 3 backends. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -150,10 +157,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Plan 11 Step D4.3 verification:
-    1. Single-source-of-truth (SSOT) virtual-file mutation proofs for `lib/type/list.lt` and `lib/type/string.lt`:
-       mutating the stdlib method body in a virtual overlay changes the compiled output identically across
-       C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and `LiteVM` — mathematically proving
-       zero hidden compiler bypasses.
-    2. User-defined `record Map<K, V>` coexistence & feature parity with stdlib `Map<K, V>` across all 3 backends. */

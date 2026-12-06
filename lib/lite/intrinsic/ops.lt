@@ -1,3 +1,6 @@
+/* Canonical arithmetic, equality, and ordering `#intrinsic(IntrinsicId.X)` syntax-sugar contracts.
+   Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */
+
 /** Binary addition syntax-sugar contract (`+`, `+=`). */
 pub Plus := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarPlus) {
     pub add: fn(self: Self, rhs: Rhs): Out;
@@ -60,6 +63,3 @@ pub RawComparable := interface #intrinsic(IntrinsicId.SugarRawComparable) {
 
 { IntrinsicId } := import "./id";
 { RawBool, RawInt } := import "./primitives";
-
-/* Canonical arithmetic, equality, and ordering `#intrinsic(IntrinsicId.X)` syntax-sugar contracts.
-   Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */

@@ -1,3 +1,5 @@
+/** 3D perspective/orthographic cameras and interactive orbit controller (`gfx/camera`) across TS and C11. */
+
 /** Projection mode for `Camera3D`. */
 pub ProjectionKind := enum: Int {
     Perspective = 0;
@@ -205,5 +207,3 @@ math := import "math/scalar";
 { Int } := import "type/int";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** 3D perspective/orthographic cameras and interactive orbit controller (`gfx/camera`) across TS and C11. */

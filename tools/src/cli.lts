@@ -1,3 +1,5 @@
+/** Pure `lite` CLI router (`./bin/lite`); resolves toolchain + workspace/project, exports `LITE_*` env vars, and dynamically dispatches `lite <cmd>` across workspace tasks, active toolchain `LITE_BIN_DIR`, and `PATH` `lite-*` plugins. */
+
 fallbackUsage := fn(): String {
     "Usage: lite <command> [options]\n\n" +
         "Run `lite help` for installed commands and workspace tasks."
@@ -234,5 +236,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Pure `lite` CLI router (`./bin/lite`); resolves toolchain + workspace/project, exports `LITE_*` env vars, and dynamically dispatches `lite <cmd>` across workspace tasks, active toolchain `LITE_BIN_DIR`, and `PATH` `lite-*` plugins. */

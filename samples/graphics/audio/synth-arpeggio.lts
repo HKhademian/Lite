@@ -1,3 +1,5 @@
+/* High-res synth arpeggio: press Space to toggle playback, Arrows or Click pads to step. */
+
 ctx := canvas.play(width = 320, height = 180, title = "Synth Arpeggio · Space or Click Pads");
 bg := canvas.rgb(10, 12, 20);
 frame := canvas.rgba(255, 255, 255, 28);
@@ -110,5 +112,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* High-res synth arpeggio: press Space to toggle playback, Arrows or Click pads to step. */

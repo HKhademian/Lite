@@ -1,3 +1,6 @@
+/* Bounded `Channel<T>` (with explicit `OverflowPolicy`) and 1-to-many `Broadcast<T>`,
+   backed by `ds/ring.Ring<T>` and `core/coro.Waker` waiter queues. */
+
 /** Backpressure / overflow strategy when sending to a full `Channel<T>`. */
 pub OverflowPolicy := enum {
     DropOldest;
@@ -335,6 +338,3 @@ ring := import "ds/ring";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Bounded `Channel<T>` (with explicit `OverflowPolicy`) and 1-to-many `Broadcast<T>`,
-   backed by `ds/ring.Ring<T>` and `core/coro.Waker` waiter queues. */

@@ -1,3 +1,5 @@
+/* AST + CheckSession -> Typed Structured LMIR declaration lowering and project driver. */
+
 pub wasm32Profile := fn(): TargetProfile {
     lowerTypes.wasm32Profile()
 };
@@ -4101,5 +4103,3 @@ lowerTypes := import "./lower-types";
 pub { TargetProfile, LmirBuilder } := import "./lower-types";
 opt := import "./opt";
 validate := import "./validate";
-
-/* AST + CheckSession -> Typed Structured LMIR declaration lowering and project driver. */

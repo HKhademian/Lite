@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/matrix` 3D ops, `math/transform`, `gfx/camera`, `gfx/scene`, and `ui/im`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -153,5 +155,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/matrix` 3D ops, `math/transform`, `gfx/camera`, `gfx/scene`, and `ui/im`. */

@@ -1,3 +1,5 @@
+/* Structured parent-child cancellation (`CancelScope`, `CancelToken`) with automatic `Drop` cascading. */
+
 /** Handle id identifying a node in the cooperative cancellation tree (`0` = inert/empty). */
 pub ScopeId := alias Int;
 
@@ -159,5 +161,3 @@ pub impl CancelScope as Drop {
 { Drop } := import "type/ops";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Structured parent-child cancellation (`CancelScope`, `CancelToken`) with automatic `Drop` cascading. */

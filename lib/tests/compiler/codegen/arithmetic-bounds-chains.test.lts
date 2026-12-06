@@ -1,3 +1,5 @@
+/* Int64 boundaries, overflow/division/bounds faults, inequality, comparison chains, and C argument output order tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -492,5 +494,3 @@ host := import "lite/test-host";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Int64 boundaries, overflow/division/bounds faults, inequality, comparison chains, and C argument output order tests migrated from compiler/tests/host.test.ts. */

@@ -1,3 +1,13 @@
+/* Step 2.1 Verification Suite:
+   - Full-language single-pass `v2/lexer` (//, nested /* */, /** */, /*# #*/, comments, bracket spans, escapes)
+   - Full-repo parse sweep (~709 valid .lt/.lts files with 0 parse failures)
+   - All 25 rejection corpus fixtures (002-*)
+   - Cyclic imports (mutual fns pass; unboxed value record cycle & constant cycle fail) + strict `pub import` barrels
+   - Controlled demand-driven stdlib checking vs ActiveAll active-project checking
+   - Contextual dot expressions (.Case, .static) & type-attached computed `property` desugaring + rejections
+   - 3-layer incremental cache (Layer 1 AST cache hit, Layer 2 early cutoff, Layer 3 artifact key)
+   - `--frontend=v2` CLI (`--dump-tokens`, `--dump-ast`, typecheck). */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -447,13 +457,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
-
-/* Step 2.1 Verification Suite:
-   - Full-language single-pass `v2/lexer` (//, nested /* */, /** */, /*# #*/, comments, bracket spans, escapes)
-   - Full-repo parse sweep (~709 valid .lt/.lts files with 0 parse failures)
-   - All 25 rejection corpus fixtures (002-*)
-   - Cyclic imports (mutual fns pass; unboxed value record cycle & constant cycle fail) + strict `pub import` barrels
-   - Controlled demand-driven stdlib checking vs ActiveAll active-project checking
-   - Contextual dot expressions (.Case, .static) & type-attached computed `property` desugaring + rejections
-   - 3-layer incremental cache (Layer 1 AST cache hit, Layer 2 early cutoff, Layer 3 artifact key)
-   - `--frontend=v2` CLI (`--dump-tokens`, `--dump-ast`, typecheck). */

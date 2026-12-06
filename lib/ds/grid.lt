@@ -1,3 +1,5 @@
+/** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
+
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {
     pub width: Int;
@@ -146,5 +148,3 @@ diag := import "core/diag";
 { List } := import "type/list";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */

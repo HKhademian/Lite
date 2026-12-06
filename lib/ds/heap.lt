@@ -1,3 +1,5 @@
+/** Binary heaps and generic keyed priority queues (`ds/heap`) for timers, schedulers, and pathfinding. */
+
 /** Zero-sized ascending `Comparator<T>` adapter for any `Comparable` type. */
 pub MinOrder := record<T: Type<Comparable>> {};
 
@@ -247,5 +249,3 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.clear := fn(pq: mut Self): Unit 
 { List } := import "type/list";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** Binary heaps and generic keyed priority queues (`ds/heap`) for timers, schedulers, and pathfinding. */

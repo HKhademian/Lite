@@ -1,3 +1,5 @@
+/* Inline C11 fixed-size [T; N] array value structs, operations, nesting, and zero-malloc codegen parity tests. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -141,5 +143,3 @@ proc := import "core/process";
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Inline C11 fixed-size [T; N] array value structs, operations, nesting, and zero-malloc codegen parity tests. */

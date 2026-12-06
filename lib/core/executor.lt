@@ -1,3 +1,5 @@
+/* Single-threaded cooperative task executor backed by `core/coro.WakeQueue` and `ds/pool.SlotPool`. */
+
 /** Handle id identifying a `SingleThreadExecutor` instance (`0` = inert). */
 pub ExecId := alias Int;
 
@@ -224,5 +226,3 @@ pool := import "ds/pool";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Single-threaded cooperative task executor backed by `core/coro.WakeQueue` and `ds/pool.SlotPool`. */

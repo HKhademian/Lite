@@ -1,3 +1,5 @@
+/** Offline documentation discovery, search formatting, and Markdown integrity verification. */
+
 /** Default directory names excluded when discovering repository Markdown files. */
 pub defaultIgnoredDirs := fn(): List<String> {
     dirs: List<String> = [".git", ".cache", "node_modules", "dist", ".agent"];
@@ -843,5 +845,3 @@ list := import "type/list";
 { Map } := import "type/map";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Offline documentation discovery, search formatting, and Markdown integrity verification. */

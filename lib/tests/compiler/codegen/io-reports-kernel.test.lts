@@ -1,3 +1,5 @@
+/* Report evaluation order, self-hosting kernel scoping, and temporary I/O helper tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -186,5 +188,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Report evaluation order, self-hosting kernel scoping, and temporary I/O helper tests migrated from compiler/tests/host.test.ts. */

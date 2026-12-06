@@ -1,3 +1,5 @@
+/** 3D unit quaternions and TRS spatial transforms (`math/transform`) across TS and C11. */
+
 /** Unit-convention 3D rotation quaternion `(x, y, z, w)` backed by `FVec4`. */
 pub Quat := distinct FVec4;
 
@@ -245,5 +247,3 @@ math := import "math/scalar";
 { FVec3, FVec4, Vec, Vec3, Vec4 } := import "math/vector";
 { Float } := import "type/float";
 { Int } := import "type/int";
-
-/** 3D unit quaternions and TRS spatial transforms (`math/transform`) across TS and C11. */

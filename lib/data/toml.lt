@@ -715,6 +715,8 @@ pub fromToml := fn<T: Type<ser.Deserializable>>(source: String): T ! Error {
     T.decode(mut dec)
 };
 
+/* Pure self-hosted TOML 1.0 core codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
+
 { TextBuilder } := import "core/text-builder";
 ser := import "data/serializable";
 { Bool } := import "type/bool";
@@ -723,5 +725,3 @@ ser := import "data/serializable";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Pure self-hosted TOML 1.0 core codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */

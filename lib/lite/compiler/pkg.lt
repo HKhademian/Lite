@@ -1,3 +1,7 @@
+/* Precompiled distributable library builder (`litec` v2):
+   - Mode 1 (`buildLmirPackage`): `.lmir` + `.lti` / `.h` / `.wit` interfaces (local/open-source with generic monomorphization)
+   - Mode 2 (`buildWasmLibrary`): `.wasm` binary library + `.lti` / `.h` / `.wit` interfaces (zero caller monomorphization). */
+
 /** Result of writing a distributable Mode 1 (`.lmir`) or Mode 2 (`.wasm`/`.a`) package + headers. */
 pub PkgBuildResult := record {
     pub ok: Bool;
@@ -625,7 +629,3 @@ emitC := import "./emit-c";
 emitWasm := import "./emit-wasm";
 lmir := import "./lmir";
 parser := import "./parser";
-
-/* Precompiled distributable library builder (`litec` v2):
-   - Mode 1 (`buildLmirPackage`): `.lmir` + `.lti` / `.h` / `.wit` interfaces (local/open-source with generic monomorphization)
-   - Mode 2 (`buildWasmLibrary`): `.wasm` binary library + `.lti` / `.h` / `.wit` interfaces (zero caller monomorphization). */

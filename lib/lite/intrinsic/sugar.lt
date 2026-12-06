@@ -1,3 +1,5 @@
+/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`). */
+
 /** Compiler-recognized type sugar contract backing `[T; N]`. */
 pub ArraySugar := interface<T: Type, N: RawInt> #intrinsic(IntrinsicId.SugarArrayType) {};
 
@@ -19,5 +21,3 @@ pub TaskSugar := interface<R: Type> #intrinsic(IntrinsicId.SugarTaskType) {};
 { IntrinsicId } := import "./id";
 { Type } := import "./meta";
 { RawInt } := import "./primitives";
-
-/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`). */

@@ -1,3 +1,8 @@
+/* Production explicit finite state machine module (`core/machine`) following the pure Sans-I/O
+   architecture: named states with payloads, extended context `Ctx`, pure effects `List<Eff>`,
+   `.Next` vs `.Stay` lifecycle (`onExit`/`onEnter`), guard errors via `T ! E`, FIFO re-entrant
+   event queuing, replayable trace entries, and deterministic `Drop` exit cleanup. */
+
 /** Distinguishes external state changes (`Next`, running `onExit` -> swap -> `onEnter`) from
     internal self-transitions (`Stay`, updating context/effects without exit/enter churn). */
 pub TransitionKind := enum {
@@ -282,8 +287,3 @@ deque := import "ds/deque";
 { Drop } := import "type/ops";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/* Production explicit finite state machine module (`core/machine`) following the pure Sans-I/O
-   architecture: named states with payloads, extended context `Ctx`, pure effects `List<Eff>`,
-   `.Next` vs `.Stay` lifecycle (`onExit`/`onEnter`), guard errors via `T ! E`, FIFO re-entrant
-   event queuing, replayable trace entries, and deterministic `Drop` exit cleanup. */

@@ -1,3 +1,5 @@
+/** Named CI tasks executed directly by Node; workflow YAML contains no shell programs. */
+
 failCi := fn(message: String): Unit {
     io.errorLine(message);
     io.exit(1);
@@ -332,5 +334,3 @@ text := import "type/string";
 project := import "./internal/project";
 rel := import "./internal/release";
 unitTests := import "./internal/unit-tests";
-
-/** Named CI tasks executed directly by Node; workflow YAML contains no shell programs. */

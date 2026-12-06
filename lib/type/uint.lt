@@ -1,3 +1,5 @@
+/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
+
 /** 1-bit unsigned integer backed by `IntegerBits<1>` (`0..1`). */
 pub UnsignedInt1 := distinct prim.IntegerBits<1>;
 
@@ -276,5 +278,3 @@ prim := import "lite/intrinsic/primitives";
 { Int } := import "./int";
 { Integer } := import "./ops";
 { String } := import "./string";
-
-/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */

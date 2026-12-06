@@ -1,3 +1,5 @@
+/* Reusable project test discovery and execution SDK (`lite/tester`) consuming `lite/project`, `lite/compiler`, and `lite/eval`. */
+
 /** Result of executing one test file. */
 pub TestCaseResult := record {
     pub ok: Bool;
@@ -171,5 +173,3 @@ time := import "core/time";
 compiler := import "./compiler";
 eval := import "./eval";
 project := import "./project";
-
-/* Reusable project test discovery and execution SDK (`lite/tester`) consuming `lite/project`, `lite/compiler`, and `lite/eval`. */

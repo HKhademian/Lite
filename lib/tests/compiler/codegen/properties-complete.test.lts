@@ -1,3 +1,11 @@
+/* Stage O3.1 verification: full computed-property parity across C11, Direct .wasm, and LiteVM:
+   1. Generic type-attached & inline-generic properties (`Box<T>.val`, `Box<Int>.doubled`, `Vec<T, 2/3>.x/z`, `Vec<Float, N>.lengthSq`).
+   2. Inline record properties (`get := (self) { ... }`, `set := (self, v) { ... }`, `set { ... }`, `fn(...)`, `:` and `:=`).
+   3. First-class `Type.prop.get` / `Type.prop.set` (direct calls, fn values, module-qualified, generic).
+   4. Interface property contracts, default accessors, `T: Type<Iface>` bounds, and `dyn Iface` read/write/compound.
+   5. Typed compound assignment (`Int`, `Float`, `String`) and single receiver evaluation.
+   6. Negative compile-time rejections for every invalid form. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -323,11 +331,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage O3.1 verification: full computed-property parity across C11, Direct .wasm, and LiteVM:
-   1. Generic type-attached & inline-generic properties (`Box<T>.val`, `Box<Int>.doubled`, `Vec<T, 2/3>.x/z`, `Vec<Float, N>.lengthSq`).
-   2. Inline record properties (`get := (self) { ... }`, `set := (self, v) { ... }`, `set { ... }`, `fn(...)`, `:` and `:=`).
-   3. First-class `Type.prop.get` / `Type.prop.set` (direct calls, fn values, module-qualified, generic).
-   4. Interface property contracts, default accessors, `T: Type<Iface>` bounds, and `dyn Iface` read/write/compound.
-   5. Typed compound assignment (`Int`, `Float`, `String`) and single receiver evaluation.
-   6. Negative compile-time rejections for every invalid form. */

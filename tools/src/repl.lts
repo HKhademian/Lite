@@ -1,3 +1,5 @@
+/** Interactive Lite REPL (`lite repl` / `bin/lite-repl`): persistent incremental declarations, multi-line `{ ... }` continuation, and `:type` / `:ast` / `:lmir` / `:lvm` / `:reset` / `:help` meta-commands. */
+
 /** Counts net unclosed `{}` / `()` / `[]` depth outside string literals and comments. */
 braceBalance := fn(src: String): Int {
     var depth := 0;
@@ -246,5 +248,3 @@ lvmTypes := import "lite/vm/lvm-types";
 { Map } := import "type/map";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Interactive Lite REPL (`lite repl` / `bin/lite-repl`): persistent incremental declarations, multi-line `{ ... }` continuation, and `:type` / `:ast` / `:lmir` / `:lvm` / `:reset` / `:help` meta-commands. */

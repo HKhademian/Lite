@@ -1,3 +1,5 @@
+/* Pure-Lite three-way total-ordering enum (`Ordering`) and helper properties/methods. */
+
 /** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
 pub Ordering := enum {
     Less;
@@ -45,5 +47,3 @@ pub Ordering.reverse := fn(self: Self): Self {
 };
 
 { Bool } := import "./bool";
-
-/* Pure-Lite three-way total-ordering enum (`Ordering`) and helper properties/methods. */

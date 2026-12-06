@@ -1,3 +1,5 @@
+/* Interactive one-octave C-major keyboard: click keys or press 1-8 to sound pitches & glow bars. */
+
 ctx := canvas.play(width = 320, height = 180, title = "Tone Keyboard · Click Keys or 1-8");
 bg := canvas.rgb(12, 14, 24);
 freqs: List<Int> = [262, 294, 330, 349, 392, 440, 494, 523];
@@ -68,5 +70,3 @@ io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
 audio := import "media/audio";
-
-/* Interactive one-octave C-major keyboard: click keys or press 1-8 to sound pitches & glow bars. */

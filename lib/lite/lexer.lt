@@ -1,3 +1,5 @@
+/* Public lexical scanner barrel re-exporting LiteToken types and helpers for library callers. */
+
 pub LiteToken := alias Token;
 pub LiteTokenKind := alias TokenKind;
 pub LiteLexResult := alias LexResult;
@@ -25,5 +27,3 @@ pub {
     CommentKind,
     LexResult
 } := import "./compiler/lexer";
-
-/* Public lexical scanner barrel re-exporting LiteToken types and helpers for library callers. */

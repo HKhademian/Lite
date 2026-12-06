@@ -1,3 +1,5 @@
+/* Composable optimization & emission pass configuration tests: -Oc zero-default, -O0..-Os presets, -f/-fno overrides, and comment/doc preservation on TS & C11. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -143,5 +145,3 @@ test.done("opt-config");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Composable optimization & emission pass configuration tests: -Oc zero-default, -O0..-Os presets, -f/-fno overrides, and comment/doc preservation on TS & C11. */

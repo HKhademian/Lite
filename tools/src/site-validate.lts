@@ -1,3 +1,5 @@
+/** CLI entrypoint validating all built site references in `dist/site/` (`site/lite-uri.ts`). */
+
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
     if args.length =!= 1 {
@@ -16,5 +18,3 @@ io := import "core/io";
 { Unit } := import "type/unit";
 siteValidate := import "../../site/src/validate";
 cli := import "./internal/cli";
-
-/** CLI entrypoint validating all built site references in `dist/site/` (`site/lite-uri.ts`). */

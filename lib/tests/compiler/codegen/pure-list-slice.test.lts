@@ -1,3 +1,8 @@
+/** Plan 11 Step D4.1b-3 verification: 100% pure-Lite `List<T>` (`lib/type/list.lt`) and `Slice<T>`
+    (`lib/type/slice.lt`) over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW
+    lifecycle hooks across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawList`/`RawSlice`/
+    `list_*`/`slice_*` compiler or host runtime magic. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -182,8 +187,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Plan 11 Step D4.1b-3 verification: 100% pure-Lite `List<T>` (`lib/type/list.lt`) and `Slice<T>`
-    (`lib/type/slice.lt`) over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW
-    lifecycle hooks across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawList`/`RawSlice`/
-    `list_*`/`slice_*` compiler or host runtime magic. */

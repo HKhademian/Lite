@@ -1,3 +1,7 @@
+/* Public stdlib runtime facade exposing pure-Lite dual-mode allocator controls,
+   16-byte `record #overlap` SSO string + 256-slot UTF-8 cursor cache, and pure-Lite
+   CoW/RAII containers (`PureSlice`, `PureList`, `PureRc`, `PureSoA2`, `PureIntMap`, `PureIntSet`). */
+
 pub isFreestanding := alloc.isFreestanding;
 pub arenaReset := alloc.arenaReset;
 pub arenaUsedBytes := alloc.arenaUsedBytes;
@@ -21,7 +25,3 @@ pub PureIntSet := alias pc.PureIntSet;
 alloc := import "core/internal/alloc";
 pc := import "type/internal/pure-containers";
 sso := import "type/internal/sso-string";
-
-/* Public stdlib runtime facade exposing pure-Lite dual-mode allocator controls,
-   16-byte `record #overlap` SSO string + 256-slot UTF-8 cursor cache, and pure-Lite
-   CoW/RAII containers (`PureSlice`, `PureList`, `PureRc`, `PureSoA2`, `PureIntMap`, `PureIntSet`). */

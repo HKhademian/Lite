@@ -1,3 +1,5 @@
+/* Iterative Fibonacci sequence collected with loop `.collected` metadata. */
+
 fibIter := fn(n: Int): Int {
     if n <= 1 { return n; }
     var prev := 0;
@@ -23,5 +25,3 @@ io.outputLine("fib(12):", fibIter(12));
 
 io := import "core/io";
 tb := import "core/text-builder";
-
-/* Iterative Fibonacci sequence collected with loop `.collected` metadata. */

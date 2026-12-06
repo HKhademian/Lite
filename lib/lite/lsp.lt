@@ -1,3 +1,5 @@
+/* Public workspace-aware LSP SDK (`lite/lsp`) wrapping `lib/lite/compiler/lsp.lt` with `lite/project` multi-root resolution. */
+
 /** Creates a multi-root `CheckSession` ready for LSP queries inside `ctx` (with `LintConfig` applied). */
 pub newWorkspaceSession := fn(ctx: project.ResolvedContext): check.CheckSession {
     liteChecker.newSessionForContext(ctx)
@@ -98,5 +100,3 @@ pub {
 formatter := import "./formatter";
 project := import "./project";
 toolchain := import "./toolchain";
-
-/* Public workspace-aware LSP SDK (`lite/lsp`) wrapping `lib/lite/compiler/lsp.lt` with `lite/project` multi-root resolution. */

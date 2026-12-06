@@ -1,3 +1,5 @@
+/* Focused tests for Map `[k = v, ...]` / `[]` and Set `[a, b, ...]` / `[]` literal initializers. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -61,5 +63,3 @@ test.done("map-set-literals");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Focused tests for Map `[k = v, ...]` / `[]` and Set `[a, b, ...]` / `[]` literal initializers. */

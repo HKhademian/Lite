@@ -1,3 +1,13 @@
+/* Stage O5 verification:
+   1. Dual-mode Hosted (default) vs Freestanding (`--freestanding` / `-ffreestanding -DLITE_FREESTANDING`) runtime
+      + `-DLITE_MULTI_INSTANCE` + 1000-iteration `arenaReset()` zero-growth verification.
+   2. Pure-Lite 16-byte `record #overlap` `SsoString`, 64-bit SWAR UTF-8 scanner, 256-slot 4-way cursor cache,
+      and pure-Lite `String.fromUtf8Strict`/`fromUtf8Lossy`/`fromUtf16Strict` with zero JS codec imports in `.wasm`.
+   3. Pure-Lite containers (`PureSlice`, `PureList` CoW `Copy`/`Drop`, `PureRc` `Copy`/`Drop`,
+      `PureSoA2`, `PureIntMap` CoW `Copy`/`Drop`, `PureIntSet`) over `RawPtr<T>` + `internal/alloc`.
+   4. 4-way differential parity: Hosted C11 (`-O3`) == Freestanding C11 (`-ffreestanding -DLITE_FREESTANDING`)
+      == Direct `.wasm` == LiteVM. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccInfo := host.probeCc();
@@ -287,13 +297,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Stage O5 verification:
-   1. Dual-mode Hosted (default) vs Freestanding (`--freestanding` / `-ffreestanding -DLITE_FREESTANDING`) runtime
-      + `-DLITE_MULTI_INSTANCE` + 1000-iteration `arenaReset()` zero-growth verification.
-   2. Pure-Lite 16-byte `record #overlap` `SsoString`, 64-bit SWAR UTF-8 scanner, 256-slot 4-way cursor cache,
-      and pure-Lite `String.fromUtf8Strict`/`fromUtf8Lossy`/`fromUtf16Strict` with zero JS codec imports in `.wasm`.
-   3. Pure-Lite containers (`PureSlice`, `PureList` CoW `Copy`/`Drop`, `PureRc` `Copy`/`Drop`,
-      `PureSoA2`, `PureIntMap` CoW `Copy`/`Drop`, `PureIntSet`) over `RawPtr<T>` + `internal/alloc`.
-   4. 4-way differential parity: Hosted C11 (`-O3`) == Freestanding C11 (`-ffreestanding -DLITE_FREESTANDING`)
-      == Direct `.wasm` == LiteVM. */

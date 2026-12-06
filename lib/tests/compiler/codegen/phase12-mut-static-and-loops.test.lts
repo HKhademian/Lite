@@ -1,3 +1,5 @@
+/* Phase 12 verification: prefix mut placement cutover + aligned context mut syntax, contextual static calls (.op(...)), writable loop iteration (loop mut source [as r] / .item), TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */
+
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -375,5 +377,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 12 verification: prefix mut placement cutover + aligned context mut syntax, contextual static calls (.op(...)), writable loop iteration (loop mut source [as r] / .item), TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */

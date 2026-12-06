@@ -1,3 +1,5 @@
+/** End-to-end verification of Step 5 Direct LMIR -> Flattened LVM bytecode VM, debugger/gas metering, and 3-way C11/WASM/LVM parity. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
@@ -236,5 +238,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** End-to-end verification of Step 5 Direct LMIR -> Flattened LVM bytecode VM, debugger/gas metering, and 3-way C11/WASM/LVM parity. */

@@ -1,3 +1,5 @@
+/** Stage R1 verification: freestanding lt_mem*, 16-byte SSO lt_str, 64-bit SWAR UTF-8, 256-slot cache, and 3-way C11/WASM/LiteVM parity. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -212,5 +214,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Stage R1 verification: freestanding lt_mem*, 16-byte SSO lt_str, 64-bit SWAR UTF-8, 256-slot cache, and 3-way C11/WASM/LiteVM parity. */

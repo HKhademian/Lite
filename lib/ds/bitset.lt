@@ -1,3 +1,5 @@
+/** Compact bit-arrays (`ds/bitset`) packed 30 bits per word for masks, visited flags, and collision layers. */
+
 WORD_BITS := 30;
 FULL_WORD := cast<Int>(Int32.MAX) / 2; /* (2^30) - 1 */
 
@@ -226,5 +228,3 @@ diag := import "core/diag";
 { Int, Int32 } := import "type/int";
 { List } := import "type/list";
 { Unit } := import "type/unit";
-
-/** Compact bit-arrays (`ds/bitset`) packed 30 bits per word for masks, visited flags, and collision layers. */

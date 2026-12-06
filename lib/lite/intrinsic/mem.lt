@@ -1,3 +1,6 @@
+/* Canonical raw pointer, memory, and value-lifecycle `#intrinsic(IntrinsicId.X)` operations.
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
+
 /** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS := prim.TARGET_PTR_BITS;
 
@@ -52,6 +55,3 @@ pub copyValue := fn<T: Type>(v: T): T #intrinsic(IntrinsicId.OpCopyValue);
 { IntrinsicId } := import "./id";
 prim := import "./primitives";
 { IntegerBits, RawBool, RawPtr, RawUnit } := import "./primitives";
-
-/* Canonical raw pointer, memory, and value-lifecycle `#intrinsic(IntrinsicId.X)` operations.
-   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

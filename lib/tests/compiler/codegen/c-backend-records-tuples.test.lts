@@ -1,3 +1,5 @@
+/** Verifies Phase C4 C11 backend support for tuples, nominal records, lists/arrays of structs, destructuring, and 1/2-level field assignment. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -71,5 +73,3 @@ test.done("c-backend-records-tuples");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/** Verifies Phase C4 C11 backend support for tuples, nominal records, lists/arrays of structs, destructuring, and 1/2-level field assignment. */

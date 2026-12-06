@@ -1,3 +1,5 @@
+/* First-class non-capturing function values, callable types, contextual inference, self recursion, DCE, and rejections migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -175,5 +177,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/* First-class non-capturing function values, callable types, contextual inference, self recursion, DCE, and rejections migrated from compiler/tests/host.test.ts. */

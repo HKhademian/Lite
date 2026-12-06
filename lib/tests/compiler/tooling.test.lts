@@ -1,3 +1,5 @@
+/** Real CLI contracts for generated compiler tools, independent of T00. */
+
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -333,5 +335,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Real CLI contracts for generated compiler tools, independent of T00. */

@@ -1,3 +1,5 @@
+/* Animated miniature solar orbit using integer LUT waypoints and concentric rings. */
+
 ctx := canvas.play(width = 320, height = 220, title = "Solar Orbit");
 bg := canvas.rgb(9, 12, 22);
 cx := ctx.width / 2;
@@ -63,5 +65,3 @@ io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
 io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
-
-/* Animated miniature solar orbit using integer LUT waypoints and concentric rings. */

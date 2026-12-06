@@ -1,3 +1,5 @@
+/* Structured message logging contract (`Logger`). */
+
 /** Structured message logger interface. */
 pub Logger := interface {
     pub log: fn(self: mut Self, level: String, msg: String): Unit;
@@ -5,5 +7,3 @@ pub Logger := interface {
 
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Structured message logging contract (`Logger`). */

@@ -1,3 +1,5 @@
+/* Core cryptography primitives (host CSPRNG plus pure-Lite SHA-256, SHA-512, HMAC, and encodings). This module adds no host authority by itself. */
+
 BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);
 
@@ -552,5 +554,3 @@ io := import "core/io";
 { String } := import "type/string";
 { Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Core cryptography primitives (host CSPRNG plus pure-Lite SHA-256, SHA-512, HMAC, and encodings). This module adds no host authority by itself. */

@@ -1,3 +1,7 @@
+/* Wasm32 linear-memory shadow-stack frame planner: addrTaken / written-param analysis,
+   liveness-pooled local frame slots, fixed-watermark expression temporaries, and guarded
+   prologue/epilogue emitters (Plan 15 Stage W2). */
+
 /** Per-function Wasm32 shadow-stack frame layout, liveness-pooled local slots,
     and statement-scoped expression temporary offsets. */
 pub WasmFramePlan := record {
@@ -739,7 +743,3 @@ pub emitFrameEpilogueRestore := fn(code: mut List<Int>, plan: WasmFramePlan, sav
 wasmRt := import "./emit-wasm-rt";
 wasmTypes := import "./emit-wasm-types";
 lmir := import "./lmir";
-
-/* Wasm32 linear-memory shadow-stack frame planner: addrTaken / written-param analysis,
-   liveness-pooled local frame slots, fixed-watermark expression temporaries, and guarded
-   prologue/epilogue emitters (Plan 15 Stage W2). */

@@ -1,3 +1,5 @@
+/** 3D voxel tank arena game with twin hull/turret transforms, chasing drones, projectiles, waves, and HUD. */
+
 Shot := record {
     x: Float;
     z: Float;
@@ -290,5 +292,3 @@ math := import "math/scalar";
 xform := import "math/transform";
 vec := import "math/vector";
 im := import "ui/im";
-
-/** 3D voxel tank arena game with twin hull/turret transforms, chasing drones, projectiles, waves, and HUD. */

@@ -1,3 +1,6 @@
+/* Core hash set type (`Set<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
+
 /** Internal heap header shared by CoW `Set<T>` and `SetIter<T>` handles. */
 SetHeader := record<T: Type> {
     rc: Int;
@@ -462,6 +465,3 @@ mem := import "core/internal/mem";
 { String } := import "./string";
 { Byte } := import "./uint";
 { Unit } := import "./unit";
-
-/* Core hash set type (`Set<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
-   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */

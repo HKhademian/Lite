@@ -1,3 +1,5 @@
+/** Offline documentation discovery, rendering, module API extraction, and local Markdown integrity checks. */
+
 splitNonEmptyLines := fn(raw: String): List<String> {
     mut lines: List<String> = [];
     size := raw.length;
@@ -118,5 +120,3 @@ text := import "type/string";
 { Unit } := import "type/unit";
 docsUtil := import "./internal/docs";
 project := import "./internal/project";
-
-/** Offline documentation discovery, rendering, module API extraction, and local Markdown integrity checks. */

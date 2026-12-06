@@ -1,3 +1,5 @@
+/** Gate W5 verification suite: 5-format round-trip differential parity (`lite.lt`, `lite.json`, `lite.toml`, `lite.yaml`, `lite.xml`) for `ProjectConfig` and `WorkspaceConfig`, `lite config --export`/`--validate` CLI checks, and conflicting-manifest diagnostics. */
+
 var passed := 0;
 var failed := 0;
 
@@ -198,5 +200,3 @@ toolchain := import "lite/toolchain";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Gate W5 verification suite: 5-format round-trip differential parity (`lite.lt`, `lite.json`, `lite.toml`, `lite.yaml`, `lite.xml`) for `ProjectConfig` and `WorkspaceConfig`, `lite config --export`/`--validate` CLI checks, and conflicting-manifest diagnostics. */

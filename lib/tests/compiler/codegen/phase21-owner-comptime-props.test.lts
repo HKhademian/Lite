@@ -1,3 +1,5 @@
+/* Phase 21 (Plan Phase 6): Owner-dependent compile-time properties on generic families, narrowed aliases, interfaces, and closed unions. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -143,5 +145,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 21 (Plan Phase 6): Owner-dependent compile-time properties on generic families, narrowed aliases, interfaces, and closed unions. */

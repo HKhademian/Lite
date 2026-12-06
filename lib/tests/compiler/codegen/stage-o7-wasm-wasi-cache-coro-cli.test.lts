@@ -1,3 +1,10 @@
+/* Gate O7 verification:
+   - O7.1: Direct .wasm lt_wasm_alloc/lt_wasm_free/cabi_realloc, real WIT (list/option/result/imports), wasm-bindgen .js/.d.ts/.wit round-trip
+   - O7.2: Standalone wasm32-wasi (wasi_snapshot_preview1 only, zero lite_host imports) in node:wasi
+   - O7.3: .lite-cache/ disk persistence + reload + early-cutoff LSP cache + Mode 1 generic .lmir pkg + Mode 2 native .a/.dylib library
+   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + runSync/poll, flow.lt operators, LSP coro hover
+   - O7.5: manifest.lt Serializable/Deserializable round-trip, compile-c without findRepoRoot, project-aware lite-docgen. */
+
 emptyEnv: List<String> = [];
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -455,10 +462,3 @@ wasmBindgen := import "lite/wasm-bindgen";
 { Option } := import "type/option";
 { Resumable } := import "type/resumable";
 { String } := import "type/string";
-
-/* Gate O7 verification:
-   - O7.1: Direct .wasm lt_wasm_alloc/lt_wasm_free/cabi_realloc, real WIT (list/option/result/imports), wasm-bindgen .js/.d.ts/.wit round-trip
-   - O7.2: Standalone wasm32-wasi (wasi_snapshot_preview1 only, zero lite_host imports) in node:wasi
-   - O7.3: .lite-cache/ disk persistence + reload + early-cutoff LSP cache + Mode 1 generic .lmir pkg + Mode 2 native .a/.dylib library
-   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + runSync/poll, flow.lt operators, LSP coro hover
-   - O7.5: manifest.lt Serializable/Deserializable round-trip, compile-c without findRepoRoot, project-aware lite-docgen. */

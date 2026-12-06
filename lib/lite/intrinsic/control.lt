@@ -1,3 +1,6 @@
+/* Canonical diverging control intrinsics (`trap`, `compileError`).
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
+
 /** Emits a compile-time diagnostic error with message `msg` when evaluated in a `comptime` context. */
 pub compileError := fn(msg: RawString): Never #intrinsic(IntrinsicId.OpCompileError);
 
@@ -6,6 +9,3 @@ pub compileError := fn(msg: RawString): Never #intrinsic(IntrinsicId.OpCompileEr
 /** Unconditionally aborts execution with a hardware/runtime trap. */
 pub { trap } := import "./primitives";
 { Never } := import "./primitives";
-
-/* Canonical diverging control intrinsics (`trap`, `compileError`).
-   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

@@ -1,3 +1,5 @@
+/** Compile one script to a temporary artifact, execute it with the selected runtime target, and forward its status. */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: ./bin/lite run [--target c|lvm] [--freestanding] [-O0|-O1|-O2|-O3] [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
     io.exit(2);
@@ -188,5 +190,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Compile one script to a temporary artifact, execute it with the selected runtime target, and forward its status. */

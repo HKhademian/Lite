@@ -1,3 +1,6 @@
+/** Stage C1 (Steps C1.1, C1.3, C1.4) 3-backend test suite for `core/coro`, `core/cancel`,
+    `core/executor`, `core/state`, `core/channel`, and `core/sync`. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -281,6 +284,3 @@ lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage C1 (Steps C1.1, C1.3, C1.4) 3-backend test suite for `core/coro`, `core/cancel`,
-    `core/executor`, `core/state`, `core/channel`, and `core/sync`. */

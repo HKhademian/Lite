@@ -1,3 +1,5 @@
+/* Phase 9 verification: explicit nominal interfaces, conformance (impl), generic protocol bounds (Type<Iface> / multi-bound), borrowed zero-alloc dyn/mut dyn dispatch, TS/C11 -Werror/ASan/UBSan parity, zero-vtable static generic inspection, multi-module coherence, and complete rejection matrix. */
+
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -370,5 +372,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 9 verification: explicit nominal interfaces, conformance (impl), generic protocol bounds (Type<Iface> / multi-bound), borrowed zero-alloc dyn/mut dyn dispatch, TS/C11 -Werror/ASan/UBSan parity, zero-vtable static generic inspection, multi-module coherence, and complete rejection matrix. */

@@ -1,3 +1,6 @@
+/* Workspace preload for Lite's own sources: declares default literal/sugar bindings with private imports
+   so first-party modules still require explicit type imports (zero `pub import` symbol injection). */
+
 pub default Bool as BoolLiteral;
 pub default Int as IntegerLiteral;
 pub default Float as FloatingLiteral;
@@ -45,6 +48,3 @@ pub default Task<R> as TaskSugar<R>;
     TaskSugar
 } := import "type/sugar";
 { Unit } := import "type/unit";
-
-/* Workspace preload for Lite's own sources: declares default literal/sugar bindings with private imports
-   so first-party modules still require explicit type imports (zero `pub import` symbol injection). */

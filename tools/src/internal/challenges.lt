@@ -1,3 +1,5 @@
+/** Shared helpers and validators for challenge corpus and benchmark tools (`benchmark/challenges/tools/`). */
+
 pub readNormalizedText := fn(filePath: String): (ok: Bool, text: String, error: String) {
     res := fs.readText(filePath);
     if not res.ok { return (ok = false, text = "", error = res.error); }
@@ -2682,5 +2684,3 @@ list := import "type/list";
 { Set } := import "type/set";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Shared helpers and validators for challenge corpus and benchmark tools (`benchmark/challenges/tools/`). */

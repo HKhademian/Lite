@@ -1,3 +1,5 @@
+/* Freestanding Direct-.wasm linear-memory runtime: segregated free-list allocator, 2x i64 SSO String, SWAR UTF-8 cursor cache, and native in-WASM string/int helpers. */
+
 /* Fixed linear-memory layout below STATIC_BASE = 4096:
    [0..64)      null guard
    [64..80)     16B SIMD dynamic-lane scratch buffer (RT_SIMD_SCRATCH, 16-byte aligned)
@@ -1612,5 +1614,3 @@ pub encodeWasiArgAt := fn(argsSizesFn: Int, argsGetFn: Int, ids: WasmRtIds): Lis
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Freestanding Direct-.wasm linear-memory runtime: segregated free-list allocator, 2x i64 SSO String, SWAR UTF-8 cursor cache, and native in-WASM string/int helpers. */

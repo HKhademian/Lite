@@ -1,3 +1,5 @@
+/** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */
+
 writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
         wr := fs.writeText(outFile, content);
@@ -656,5 +658,3 @@ opt := import "./opt";
 parser := import "./parser";
 pkg := import "./pkg";
 validate := import "./validate";
-
-/** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */

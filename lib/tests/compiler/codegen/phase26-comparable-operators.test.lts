@@ -1,3 +1,5 @@
+/* Phase 26 (Plan Phase 13.2): Language-wired Equatable (`==`, `=!=`) and Comparable (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=` and chains) operator hooks across TS, C11, and ASan/UBSan. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -146,5 +148,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 26 (Plan Phase 13.2): Language-wired Equatable (`==`, `=!=`) and Comparable (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=` and chains) operator hooks across TS, C11, and ASan/UBSan. */

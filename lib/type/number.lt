@@ -1,3 +1,5 @@
+/* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */
+
 /** Reinterprets the raw bit pattern of `v` as `To`, verifying equal `bitSize` at compile time. */
 pub bitCast := fn<From: Type, To: Type>(v: From): To #inline(always) {
     comptime {
@@ -14,5 +16,3 @@ pub import "./float";
 pub import "./int";
 pub { Integer, SignedNumber, Number } := import "./ops";
 pub import "./uint";
-
-/* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */

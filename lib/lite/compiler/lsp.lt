@@ -1,3 +1,11 @@
+/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript:
+   - Live incremental diagnostics (`diagnosticsForFile`)
+   - Go-to-definition (`definitionAt`): locals, params, module decls, Type.member, properties, fields, enum cases, cross-module imports
+   - Hover (`hoverAt`): resolved semantic type signatures + attached doc comments
+   - Completion (`completeAt`): contextual `.Case` enum variants, `recv.` members/fields/properties/module exports, identifier prefix
+   - Symbol rename (`renameAt`): scope-aware & project-aware identifier token edits (skipping comments & strings)
+   - Stdio JSON-RPC 2.0 server (`handleLspMessage` / `runStdioServer`). */
+
 /** Live diagnostic entry reported for a checked Lite module. */
 pub LspDiagnostic := record {
     pub file: String;
@@ -2473,11 +2481,3 @@ checker := import "./check";
 format := import "./format";
 lexer := import "./lexer";
 parser := import "./parser";
-
-/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript:
-   - Live incremental diagnostics (`diagnosticsForFile`)
-   - Go-to-definition (`definitionAt`): locals, params, module decls, Type.member, properties, fields, enum cases, cross-module imports
-   - Hover (`hoverAt`): resolved semantic type signatures + attached doc comments
-   - Completion (`completeAt`): contextual `.Case` enum variants, `recv.` members/fields/properties/module exports, identifier prefix
-   - Symbol rename (`renameAt`): scope-aware & project-aware identifier token edits (skipping comments & strings)
-   - Stdio JSON-RPC 2.0 server (`handleLspMessage` / `runStdioServer`). */

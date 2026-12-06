@@ -1,3 +1,6 @@
+/* Core hash map type (`Map<K, V>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
+
 mapTrap := fn<T: Type>(msg: String): Never {
     _ := msg;
     prim.trap();
@@ -602,6 +605,3 @@ prim := import "lite/intrinsic/primitives";
 { String } := import "./string";
 { Byte } := import "./uint";
 { Unit } := import "./unit";
-
-/* Core hash map type (`Map<K, V>`), implemented in 100% pure Lite over `RawPtr<T>`,
-   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */

@@ -1,3 +1,5 @@
+/* Step 1.1 verification: --platform wasm (freestanding wasm32) and --platform wasi (zero-SDK WASI preview 1) build and execute identically to TS in Node. */
+
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -237,5 +239,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Step 1.1 verification: --platform wasm (freestanding wasm32) and --platform wasi (zero-SDK WASI preview 1) build and execute identically to TS in Node. */

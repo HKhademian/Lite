@@ -1,3 +1,5 @@
+/* Step 0.3 verification: freestanding formatting, parsing, sorting, and math eliminate `<math.h>`, `<errno.h>`, `snprintf`, `strtod`/`strtof`, `strtoll`, and `-lm`. */
+
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -115,5 +117,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Step 0.3 verification: freestanding formatting, parsing, sorting, and math eliminate `<math.h>`, `<errno.h>`, `snprintf`, `strtod`/`strtof`, `strtoll`, and `-lm`. */

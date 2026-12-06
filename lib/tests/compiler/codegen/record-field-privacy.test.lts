@@ -1,3 +1,7 @@
+/* Stage O2 verification: private-by-default record fields across file modules and inline `module { ... }`
+   boundaries (reads, writes, literal construction including default-valued private fields, match destructuring,
+   inline properties, same-module factories, docgen filtering, and 3-backend C11 + Direct .wasm + LiteVM parity). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -305,7 +309,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage O2 verification: private-by-default record fields across file modules and inline `module { ... }`
-   boundaries (reads, writes, literal construction including default-valued private fields, match destructuring,
-   inline properties, same-module factories, docgen filtering, and 3-backend C11 + Direct .wasm + LiteVM parity). */

@@ -1,3 +1,11 @@
+/* Plan 11 Step D0.5a regression suite: leading-dot `.fn(...)` current-function recursion
+   across C11, Direct .wasm, and LiteVM:
+   1. Named top-level function recursion via `.fn(...)`
+   2. Shadowed-binding recursion (`step` shadowing earlier `step`)
+   3. Type-attached method with receiver named `self: Self` calling `.fn(self, ...)` (zero collision!)
+   4. Anonymous & capturing recursive lambdas via `.fn(...)`
+   5. Compile-time rejections: `.fn` outside a function, wrong arity, wrong argument type */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -113,11 +121,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.5a regression suite: leading-dot `.fn(...)` current-function recursion
-   across C11, Direct .wasm, and LiteVM:
-   1. Named top-level function recursion via `.fn(...)`
-   2. Shadowed-binding recursion (`step` shadowing earlier `step`)
-   3. Type-attached method with receiver named `self: Self` calling `.fn(self, ...)` (zero collision!)
-   4. Anonymous & capturing recursive lambdas via `.fn(...)`
-   5. Compile-time rejections: `.fn` outside a function, wrong arity, wrong argument type */

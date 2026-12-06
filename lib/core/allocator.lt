@@ -1,3 +1,5 @@
+/* Explicit byte-buffer allocator contract (`Allocator`) and runtime allocator controls. */
+
 /** Explicit byte-buffer allocator interface with reset capability. */
 pub Allocator := interface {
     pub alloc: fn(self: mut Self, bytes: Int): List<Byte>;
@@ -25,5 +27,3 @@ alloc := import "core/internal/alloc";
 { List } := import "type/list";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Explicit byte-buffer allocator contract (`Allocator`) and runtime allocator controls. */

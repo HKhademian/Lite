@@ -1,3 +1,5 @@
+/** Isolated process measurement worker (`benchmark/compiler-worker.ts`). */
+
 run := fn(rawArgs: List<String>): Int {
     mut args: List<String> = rawArgs;
     if args.length < 2 {
@@ -31,5 +33,3 @@ bench := import "external/bench";
 { List } := import "type/list";
 { String } := import "type/string";
 project := import "./internal/project";
-
-/** Isolated process measurement worker (`benchmark/compiler-worker.ts`). */

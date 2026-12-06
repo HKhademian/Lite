@@ -1,3 +1,5 @@
+/** Tier 2 Portable IR Runner (`liteir-run`): loads binary `.lmir`, optionally optimizes, compiles to LiteVM, and executes (zero frontend/emitter imports). */
+
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -113,5 +115,3 @@ lvmTypes := import "lite/vm/lvm-types";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Tier 2 Portable IR Runner (`liteir-run`): loads binary `.lmir`, optionally optimizes, compiles to LiteVM, and executes (zero frontend/emitter imports). */

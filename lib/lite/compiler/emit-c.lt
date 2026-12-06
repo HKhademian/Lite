@@ -1,3 +1,9 @@
+/* Lean LMIR -> strict ISO C11 (`-std=c11 -Wall -Wextra -Werror`) backend + header generator (`emitCHeader`).
+   - Targets the freestanding runtime model (zero `libc` core dependency: only freestanding `<stdint.h>`, `<stdbool.h>`, `<stddef.h>`).
+   - Preserves exact types (`Record`, `Enum`, `FloatBits`, `SignedBits`, `UnsignedBits`, `#packed`, `#align`, `lt_str`),
+     structured control flow (`if`/`else`, `for (;;)`, `break`, `continue`, `return`), and `#export` / `#extern` ABI symbols.
+   - Replaces legacy string-emitter edge cases with uniform type-arena emission. */
+
 /** Complete C11 translation result from an `LmirModule`. */
 pub CEmitResult := record {
     pub ok: Bool;
@@ -3602,9 +3608,3 @@ tb := import "core/text-builder";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 lmir := import "./lmir";
-
-/* Lean LMIR -> strict ISO C11 (`-std=c11 -Wall -Wextra -Werror`) backend + header generator (`emitCHeader`).
-   - Targets the freestanding runtime model (zero `libc` core dependency: only freestanding `<stdint.h>`, `<stdbool.h>`, `<stddef.h>`).
-   - Preserves exact types (`Record`, `Enum`, `FloatBits`, `SignedBits`, `UnsignedBits`, `#packed`, `#align`, `lt_str`),
-     structured control flow (`if`/`else`, `for (;;)`, `break`, `continue`, `return`), and `#export` / `#extern` ABI symbols.
-   - Replaces legacy string-emitter edge cases with uniform type-arena emission. */

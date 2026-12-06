@@ -1,3 +1,5 @@
+/** Active Lite toolchain inspection and self-update command (`lite-self`). */
+
 usageText := fn(): String {
     "Usage: lite self <status|update> [options]\n\n" +
         "Subcommands:\n" +
@@ -176,5 +178,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Active Lite toolchain inspection and self-update command (`lite-self`). */

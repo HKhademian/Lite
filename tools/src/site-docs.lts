@@ -1,3 +1,5 @@
+/** CLI entrypoint for `/docs/` discovery, Markdown rendering, and portal page generation (`site/docs-pages.ts`). */
+
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     if args.length > 0 and args[0] == "--" {
@@ -42,5 +44,3 @@ io := import "core/io";
 { Unit } := import "type/unit";
 siteDocs := import "../../site/src/docs";
 project := import "./internal/project";
-
-/** CLI entrypoint for `/docs/` discovery, Markdown rendering, and portal page generation (`site/docs-pages.ts`). */

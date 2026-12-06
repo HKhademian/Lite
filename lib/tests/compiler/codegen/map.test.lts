@@ -1,3 +1,5 @@
+/* Map<K, V>: typed key-value maps, indexing, type/map intrinsics, iteration, value semantics, and diagnostics. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -138,5 +140,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Map<K, V>: typed key-value maps, indexing, type/map intrinsics, iteration, value semantics, and diagnostics. */

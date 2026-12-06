@@ -1,3 +1,5 @@
+/* Stage 4: Grouping interfaces, comptime bounds, transitive constraints, Neg exclusion on UnsignedInteger, List/String Plus, #host container impls, and standalone type modules (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -222,5 +224,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage 4: Grouping interfaces, comptime bounds, transitive constraints, Neg exclusion on UnsignedInteger, List/String Plus, #host container impls, and standalone type modules (TS + C11 + ASan/UBSan). */

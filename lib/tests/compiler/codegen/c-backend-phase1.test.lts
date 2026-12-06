@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C1: stdin builtins, String properties & slicing, and named/reordered call args. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -60,5 +62,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* End-to-end C11 execution tests for Phase C1: stdin builtins, String properties & slicing, and named/reordered call args. */

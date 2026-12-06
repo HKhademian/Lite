@@ -1,3 +1,10 @@
+/* Bidirectional Submit/Park Host <-> Lite Suspension Contract (`Step C4.3`):
+   - Cleanly separates non-blocking Submit commands (`submitFetch`, `submitTimer`, `cancelOp`)
+     from Park suspension so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap on 1 thread.
+   - `FetchGuard` implements `Drop` so cancelling or dropping any suspended task automatically
+     submits `cancelOp(reqId)` (firing `AbortController.abort()` on JS/WASM or closing FDs on C11).
+   - Supports deterministic virtual-clock stepping (`advanceClock`, `tickFrame`) across C11, Direct `.wasm`, and LiteVM. */
+
 /** Handle id identifying a `HostDriver` instance (`0` = inert). */
 pub DriverId := alias Int;
 
@@ -366,10 +373,3 @@ deque := import "ds/deque";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Bidirectional Submit/Park Host <-> Lite Suspension Contract (`Step C4.3`):
-   - Cleanly separates non-blocking Submit commands (`submitFetch`, `submitTimer`, `cancelOp`)
-     from Park suspension so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap on 1 thread.
-   - `FetchGuard` implements `Drop` so cancelling or dropping any suspended task automatically
-     submits `cancelOp(reqId)` (firing `AbortController.abort()` on JS/WASM or closing FDs on C11).
-   - Supports deterministic virtual-clock stepping (`advanceClock`, `tickFrame`) across C11, Direct `.wasm`, and LiteVM. */

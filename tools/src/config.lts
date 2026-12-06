@@ -1,3 +1,5 @@
+/** Inspect, validate, and convert Lite project/workspace manifests across `lt`, `json`, `toml`, `yaml`, and `xml` (`lite-config`). */
+
 usageText := fn(): String {
     "Usage: lite config [--validate] [--export lt|json|toml|yaml|xml] [--file MANIFEST_OR_DIR] [-o OUTPUT]"
 };
@@ -131,5 +133,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Inspect, validate, and convert Lite project/workspace manifests across `lt`, `json`, `toml`, `yaml`, and `xml` (`lite-config`). */

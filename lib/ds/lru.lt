@@ -1,3 +1,5 @@
+/** Bounded-capacity generic O(1) LRU caches (`ds/lru`) with strict memory ceilings across TS and C11. */
+
 /** Cache occupancy and hit/miss/eviction counters. */
 pub LruStats := record {
     pub count: Int;
@@ -265,5 +267,3 @@ pub Lru<K, V>.clear := fn(c: mut Self): Unit {
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Bounded-capacity generic O(1) LRU caches (`ds/lru`) with strict memory ceilings across TS and C11. */

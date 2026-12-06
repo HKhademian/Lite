@@ -1,3 +1,5 @@
+/** Dedicated interactive Play leaf binary (`lite-play`); runs `gfx/canvas` apps in a desktop window via `lite/runner`. */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: lite-play [--scale N] [--fps N|--uncap] [--fullscreen] [--debug|--hide-bar] [--capture PNG] [file.lts] [-- argument ...]");
     io.exit(2);
@@ -137,5 +139,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Dedicated interactive Play leaf binary (`lite-play`); runs `gfx/canvas` apps in a desktop window via `lite/runner`. */

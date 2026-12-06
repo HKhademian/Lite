@@ -1,3 +1,5 @@
+/* Dual-target (TS and C11) + pure/host soft-builtin tests for Unicode 16.0.0 UAX #31 identifiers. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -158,5 +160,3 @@ host := import "lite/test-host";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Dual-target (TS and C11) + pure/host soft-builtin tests for Unicode 16.0.0 UAX #31 identifiers. */

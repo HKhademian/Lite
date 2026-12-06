@@ -1,3 +1,5 @@
+/* Phase 19 (Plan Phase 4): Coherent conformance identity, order-independent overlap detection, type-side interface requirements, and target-first impl bridge. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -250,5 +252,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 19 (Plan Phase 4): Coherent conformance identity, order-independent overlap detection, type-side interface requirements, and target-first impl bridge. */

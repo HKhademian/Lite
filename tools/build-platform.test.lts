@@ -1,3 +1,5 @@
+/** Platform-target flags and standalone single-file HTML5 web export tests for `lite build`. */
+
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -166,5 +168,3 @@ test := import "core/test";
 { List } := import "type/list";
 { String } := import "type/string";
 project := import "./src/internal/project";
-
-/** Platform-target flags and standalone single-file HTML5 web export tests for `lite build`. */

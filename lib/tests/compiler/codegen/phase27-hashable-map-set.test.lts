@@ -1,3 +1,5 @@
+/* Phase 27 (Plan Phase 13.4): Custom Equatable + Hashable record keys (including heap-owning fields) in Map<K, V> and Set<K> across TS, C11, and ASan/UBSan. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -104,5 +106,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 27 (Plan Phase 13.4): Custom Equatable + Hashable record keys (including heap-owning fields) in Map<K, V> and Set<K> across TS, C11, and ASan/UBSan. */

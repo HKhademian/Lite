@@ -1,3 +1,7 @@
+/* Zero-import Layer 0 root defining the open string-keyed `IntrinsicId` token and
+   all canonical compiler-intrinsic identifiers. Extensible via `alias` / `distinct`
+   for future target or plugin intrinsic families. */
+
 /** Open compiler-intrinsic identity token backed by a namespaced string key (e.g. `"lite.op.plus"`, `"gpu.thread_idx_x"`). */
 pub IntrinsicId := distinct #intrinsic;
 
@@ -217,7 +221,3 @@ pub IntrinsicId.SugarOptionType := "lite.sugar.option_type";
 pub IntrinsicId.SugarResultType := "lite.sugar.result_type";
 pub IntrinsicId.SugarGenType := "lite.sugar.gen_type";
 pub IntrinsicId.SugarTaskType := "lite.sugar.task_type";
-
-/* Zero-import Layer 0 root defining the open string-keyed `IntrinsicId` token and
-   all canonical compiler-intrinsic identifiers. Extensible via `alias` / `distinct`
-   for future target or plugin intrinsic families. */

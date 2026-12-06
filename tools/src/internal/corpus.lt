@@ -1,3 +1,5 @@
+/** Shared Lite utilities for generated-compiler build, three-generation self-hosting, and corpus parity verification. */
+
 /** Reads string items from a JSON array starting at `arrPos`. */
 pub readStringListAt := fn(source: String, arrPos: Int): List<String> {
     mut out: List<String> = [];
@@ -804,5 +806,3 @@ cases := import "./cases";
 compilerBuild := import "./compiler-build";
 project := import "./project";
 streams := import "./streams";
-
-/** Shared Lite utilities for generated-compiler build, three-generation self-hosting, and corpus parity verification. */

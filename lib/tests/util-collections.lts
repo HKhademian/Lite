@@ -1,3 +1,5 @@
+/** Dual-target tests for `util/collections` O(n log n) sorts and O(n) Set/Map helpers. */
+
 /* sortIndicesBy with capturing multi-key closure */
 keys: List<String> = ["b", "a", "c", "a2"];
 scores: List<Int> = [20, 50, 20, 50];
@@ -62,5 +64,3 @@ collections := import "type/list";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Dual-target tests for `util/collections` O(n log n) sorts and O(n) Set/Map helpers. */

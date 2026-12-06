@@ -1,3 +1,5 @@
+/* Stage 5.4: Zero-cycle verification for `lib/type/` and host-type + provider relocation behind a public facade across TS and C11. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -207,5 +209,3 @@ host := import "lite/test-host";
 { Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage 5.4: Zero-cycle verification for `lib/type/` and host-type + provider relocation behind a public facade across TS and C11. */

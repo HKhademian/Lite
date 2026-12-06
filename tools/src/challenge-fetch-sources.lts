@@ -1,3 +1,5 @@
+/** Caches upstream challenge metadata into `benchmark/challenges/.cache/`. */
+
 failFetch := fn(message: String): Int {
     io.errorLine("FAIL: " + message);
     1
@@ -192,5 +194,3 @@ list := import "type/list";
 { String } := import "type/string";
 cfetch := import "./internal/challenge-fetch";
 project := import "./internal/project";
-
-/** Caches upstream challenge metadata into `benchmark/challenges/.cache/`. */

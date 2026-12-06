@@ -1,3 +1,5 @@
+/** CLI entrypoint collecting Playground library items JSON (`site/playground-library.ts`). */
+
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
     root := if args.length > 0 { args[0] } else { project.findRepoRoot() };
@@ -28,5 +30,3 @@ io := import "core/io";
 siteLib := import "../../site/src/library";
 cli := import "./internal/cli";
 project := import "./internal/project";
-
-/** CLI entrypoint collecting Playground library items JSON (`site/playground-library.ts`). */

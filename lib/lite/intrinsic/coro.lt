@@ -1,3 +1,7 @@
+/* Canonical stackless resumable state-machine family (`Coro<Y, In, R>`) and resumable
+   syntax-sugar contracts (`Resumable`, `RawResumable`, `Awaitable`, `Yieldable`).
+   Zero-external-import Layer 0 module; concretely aliased in `lib/type/resumable.lt`. */
+
 /** Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
     Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
 pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic(IntrinsicId.TypeCoro);
@@ -41,7 +45,3 @@ pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
 { IntrinsicId } := import "./id";
 { Drop } := import "./lifecycle";
 { RawBool } := import "./primitives";
-
-/* Canonical stackless resumable state-machine family (`Coro<Y, In, R>`) and resumable
-   syntax-sugar contracts (`Resumable`, `RawResumable`, `Awaitable`, `Yieldable`).
-   Zero-external-import Layer 0 module; concretely aliased in `lib/type/resumable.lt`. */

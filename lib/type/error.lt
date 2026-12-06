@@ -1,3 +1,5 @@
+/* Core value-semantic general error record (`Error`) and error conversion interface (`ToError`). */
+
 /** Value-semantic general recoverable error used by `T!` (`T ! Error`). */
 pub Error := record {
     pub kind: String = "Error";
@@ -50,5 +52,3 @@ intrErr := import "lite/intrinsic/error";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { String } := import "./string";
-
-/* Core value-semantic general error record (`Error`) and error conversion interface (`ToError`). */

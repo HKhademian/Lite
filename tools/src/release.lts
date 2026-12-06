@@ -1,3 +1,5 @@
+/** Component-specific source distributions; never creates tags or rewrites releases. */
+
 failRelease := fn(workToClean: String, message: String): Unit {
     if workToClean =!= "" {
         removed := fs.remove(workToClean);
@@ -486,5 +488,3 @@ text := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
 rel := import "./internal/release";
-
-/** Component-specific source distributions; never creates tags or rewrites releases. */

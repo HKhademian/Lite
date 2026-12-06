@@ -1,3 +1,5 @@
+/** Interactive Lite CLI Debugger (`lite debug` / `bin/lite-debug`): compiles `.lts` or loads `.ltbc` into LiteVM and launches interactive step/breakpoint/locals/backtrace debugging. */
+
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -90,5 +92,3 @@ lvmTypes := import "lite/vm/lvm-types";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
-
-/** Interactive Lite CLI Debugger (`lite debug` / `bin/lite-debug`): compiles `.lts` or loads `.ltbc` into LiteVM and launches interactive step/breakpoint/locals/backtrace debugging. */

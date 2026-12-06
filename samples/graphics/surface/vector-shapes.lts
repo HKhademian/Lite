@@ -1,3 +1,5 @@
+/* Interactive 2D vector primitives and color blending with `gfx/surface` and `gfx/color`. */
+
 W := 360;
 H := 220;
 hlEnv := proc.envGet("LITE_CANVAS_HEADLESS");
@@ -77,5 +79,3 @@ proc := import "core/process";
 color := import "gfx/color";
 surf := import "gfx/surface";
 math := import "math/scalar";
-
-/* Interactive 2D vector primitives and color blending with `gfx/surface` and `gfx/color`. */

@@ -1,3 +1,5 @@
+/** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */
+
 /** Generic R×C numeric matrix stored row-major as `[Vec<T, C>; R]`. */
 pub Mat := record<T: Type<Number>, R: Int, C: Int> {
     pub rows: [Vec<T, C>; R];
@@ -452,5 +454,3 @@ math := import "math/scalar";
 { Number } := import "type/number";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */

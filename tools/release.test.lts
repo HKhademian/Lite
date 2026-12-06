@@ -1,3 +1,5 @@
+/** Release requirements distinguish usable tools, compiler previews and language conformance. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -294,5 +296,3 @@ json := import "data/json";
 { String } := import "type/string";
 challenges := import "./src/internal/challenges";
 project := import "./src/internal/project";
-
-/** Release requirements distinguish usable tools, compiler previews and language conformance. */

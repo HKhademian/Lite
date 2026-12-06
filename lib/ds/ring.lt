@@ -1,3 +1,5 @@
+/** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */
+
 /** Generic fixed-capacity circular ring buffer storing `T` values. */
 pub Ring := record<T: Type> {
     data: List<T>;
@@ -177,5 +179,3 @@ diag := import "core/diag";
 { Number } := import "type/number";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */

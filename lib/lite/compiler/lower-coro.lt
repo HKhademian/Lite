@@ -1,3 +1,11 @@
+/* Stackless Resumable / Coroutine LiteMIR Lowering Pass (`Steps C3.1–C3.4`):
+   - Pre-lowering transparent `#inline(always)` HOF expansion (Step C3.1)
+   - Selective ANF suspension hoisting, frame `Record` synthesis, direct recursion cycle check (Step C3.2)
+   - Flat single structured `loop` state-transition lowering with 0-yield `[no-suspend]` fast path,
+     inline `.await`/`.yieldAll` child frames + union widening, `!` and early-`return` cleanup (Step C3.3)
+   - Deterministic inner-to-outer `impl Frame as Drop` synthesis (Step C3.4)
+   - Zero emitter changes: emits only ordinary structured LiteMIR for C11, Direct `.wasm`, and LiteVM. */
+
 /** Parsed resumable return signature extracted from `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, or `Flow<T[, R]>`. */
 pub ResumableSig := record {
     pub isResumable: Bool;
@@ -2925,11 +2933,3 @@ lowerCall := import "./lower-call";
 lowerExpr := import "./lower-expr";
 lowerStmt := import "./lower-stmt";
 lowerTypes := import "./lower-types";
-
-/* Stackless Resumable / Coroutine LiteMIR Lowering Pass (`Steps C3.1–C3.4`):
-   - Pre-lowering transparent `#inline(always)` HOF expansion (Step C3.1)
-   - Selective ANF suspension hoisting, frame `Record` synthesis, direct recursion cycle check (Step C3.2)
-   - Flat single structured `loop` state-transition lowering with 0-yield `[no-suspend]` fast path,
-     inline `.await`/`.yieldAll` child frames + union widening, `!` and early-`return` cleanup (Step C3.3)
-   - Deterministic inner-to-outer `impl Frame as Drop` synthesis (Step C3.4)
-   - Zero emitter changes: emits only ordinary structured LiteMIR for C11, Direct `.wasm`, and LiteVM. */

@@ -1,3 +1,5 @@
+/* Step 3A verification: Standalone v2 compiler.wasm (root.lts) emits valid .wasm, .wat, and C11 under both Node FS and browser Virtual FS. */
+
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -111,5 +113,3 @@ test := import "core/test";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Step 3A verification: Standalone v2 compiler.wasm (root.lts) emits valid .wasm, .wat, and C11 under both Node FS and browser Virtual FS. */

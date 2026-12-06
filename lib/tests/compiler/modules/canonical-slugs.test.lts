@@ -1,3 +1,5 @@
+/* Canonical module ordering and path-based module slug collision tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -134,5 +136,3 @@ test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
-
-/* Canonical module ordering and path-based module slug collision tests migrated from compiler/tests/host.test.ts. */

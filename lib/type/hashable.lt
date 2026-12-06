@@ -1,3 +1,5 @@
+/* Standard hashing contracts (`Hasher`, `Hashable`) and FNV-1a 64-bit hasher (`FnvHasher`). */
+
 /** Stateful byte-stream hasher contract. */
 pub Hasher := interface {
     pub writeByte: fn(self: mut Self, byte: Byte): Unit;
@@ -119,5 +121,3 @@ pub impl String as Hashable {
 { String } := import "./string";
 { UnsignedInteger, UnsignedInt64, Byte } := import "./uint";
 { Unit } := import "./unit";
-
-/* Standard hashing contracts (`Hasher`, `Hashable`) and FNV-1a 64-bit hasher (`FnvHasher`). */

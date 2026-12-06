@@ -1,3 +1,6 @@
+/* Standalone LiteVM bytecode interpreter runtime (`lib/lite/vm/lvm-rt.lt`).
+   Zero compiler dependencies: imports ONLY `core/crypto`, `lite/vm/lvm-types`, and core primitive/collection types. */
+
 /** Formats a single `LvmVal` cleanly for CLI and differential parity output. */
 pub formatLvmVal := fn(v: LvmVal): String {
     var res := "";
@@ -2152,6 +2155,3 @@ crypto := import "core/crypto";
     LvmOpKind, LvmOp, LvmFnMeta, LvmProgram, LvmFrame, LvmState, LvmRunResult,
     LvmHostTable, lookupHostId
 } := import "./lvm-types";
-
-/* Standalone LiteVM bytecode interpreter runtime (`lib/lite/vm/lvm-rt.lt`).
-   Zero compiler dependencies: imports ONLY `core/crypto`, `lite/vm/lvm-types`, and core primitive/collection types. */

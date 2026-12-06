@@ -1,3 +1,5 @@
+/* LiteScript root workspace manifest (`lite.lt`); dogfoods explicit stdlib, root preload, member projects, and workspace-scoped maintainer tasks. */
+
 buildWorkspace := fn(): m.WorkspaceConfig {
     var mut ws := m.defineWorkspace("litescript", ["lib", "tools", "site"]);
     ws.preload = m.preloadPath("./$preload.lt");
@@ -7,7 +9,7 @@ buildWorkspace := fn(): m.WorkspaceConfig {
         lineWidth = 0,
         sortImports = true,
         imports = .Bottom,
-        fileDoc = .Footer,
+        fileDoc = .Header,
         exclude = ["dist", "node_modules", "bootstrap", "language"],
     };
     ws.tasks = [
@@ -26,5 +28,3 @@ buildWorkspace := fn(): m.WorkspaceConfig {
 pub workspace := buildWorkspace();
 
 m := import "lite/manifest";
-
-/* LiteScript root workspace manifest (`lite.lt`); dogfoods explicit stdlib, root preload, member projects, and workspace-scoped maintainer tasks. */

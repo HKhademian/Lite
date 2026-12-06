@@ -1,3 +1,10 @@
+/* Pure-Lite dual-mode allocator (`lib/core/internal/alloc.lt`).
+   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
+     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
+   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
+     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
+   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */
+
 rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
 rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
 rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern("lite_host", "rt_realloc_bytes");
@@ -58,10 +65,3 @@ target := import "lite/intrinsic/target";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
 mem := import "./mem";
-
-/* Pure-Lite dual-mode allocator (`lib/core/internal/alloc.lt`).
-   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
-     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
-   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
-     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
-   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */

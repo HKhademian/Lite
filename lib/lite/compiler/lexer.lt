@@ -1,3 +1,9 @@
+/* Full-language single-pass lexer for the LiteScript v2 frontend:
+   - Line comments (`// ...`), nested block comments (`/* ... */`), doc comments (`/** ... */`), and raw fenced comments (`/*# ... #*/`)
+   - Comment attachment to following tokens
+   - Pre-matched bracket spans (`()`, `{}`, `[]`) in a single O(N) pass
+   - Full numeric, string, escape, identifier, keyword, and multi-char symbol coverage. */
+
 /** Typed token arena index (`-1` = none; stepping stone toward `distinct Int`). */
 pub TokenId := alias Int;
 pub NO_TOKEN_ID: TokenId = -1;
@@ -729,9 +735,3 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Full-language single-pass lexer for the LiteScript v2 frontend:
-   - Line comments (`// ...`), nested block comments (`/* ... */`), doc comments (`/** ... */`), and raw fenced comments (`/*# ... #*/`)
-   - Comment attachment to following tokens
-   - Pre-matched bracket spans (`()`, `{}`, `[]`) in a single O(N) pass
-   - Full numeric, string, escape, identifier, keyword, and multi-char symbol coverage. */

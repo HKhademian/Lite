@@ -1,3 +1,5 @@
+/* Verification for the reusable `lib/lite/` v2 compiler and tooling library modules. */
+
 /* 1. v2 lexer, parser, and checker libraries */
 snippet := "answer := 40 + 2;\n";
 lexRes := lexer.tokenize(snippet);
@@ -132,5 +134,3 @@ runner := import "lite/runner";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Verification for the reusable `lib/lite/` v2 compiler and tooling library modules. */

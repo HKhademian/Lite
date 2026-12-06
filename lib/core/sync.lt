@@ -1,3 +1,6 @@
+/* Single-thread cooperative synchronization primitives wired to `core/coro.Waker` and `Drop`:
+   `Semaphore`/`Permit`, `MutexLock`/`Mutex<T>`/`MutexGuard`, `AtomicInt`, and `Atomic<T>`. */
+
 /** Handle id identifying a `Semaphore` slot (`0` = inert). */
 pub SemId := alias Int;
 
@@ -408,6 +411,3 @@ deque := import "ds/deque";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Single-thread cooperative synchronization primitives wired to `core/coro.Waker` and `Drop`:
-   `Semaphore`/`Permit`, `MutexLock`/`Mutex<T>`/`MutexGuard`, `AtomicInt`, and `Atomic<T>`. */

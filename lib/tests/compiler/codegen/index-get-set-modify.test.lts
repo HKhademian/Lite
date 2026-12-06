@@ -1,3 +1,15 @@
+/* Plan 11 Step D0.4b regression suite: unified `IndexGet`, `IndexSet`, and `IndexModify`
+   plus uniform `[idx]` in-place mutation traversal across C11, Direct .wasm, and LiteVM:
+   1. Built-in `[T; N]` (const & runtime index), `List<T>`, nested `List<List<T>>`, `Slice<T>`, `Map<K, V>`:
+      `c[k].field = v`, `c[k].field += v`, `mut c[k].method()`, `edit(mut c[k])`
+   2. User `IndexGet`/`IndexSet`/`IndexModify` combinations (`gsm`, `gs`, `m` with implicit `get`, `sm` with compound assign, multi-key `IndexGet`)
+   3. Negative compile-time rejections:
+      - `IndexGet`+`IndexSet`-only rejects `c[0].x = v`, `mut c[0].shift(...)`, `edit(mut c[0])`
+      - `IndexModify`-only rejects whole-value `c[0] = v`
+      - `IndexSet`-only rejects read `c[0]` and in-place `c[0].x = v`
+      - non-slot `IndexModify.modify` rejected
+      - mutating `IndexModify.modify` without `IndexGet` rejected on immutable receiver */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -221,15 +233,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.4b regression suite: unified `IndexGet`, `IndexSet`, and `IndexModify`
-   plus uniform `[idx]` in-place mutation traversal across C11, Direct .wasm, and LiteVM:
-   1. Built-in `[T; N]` (const & runtime index), `List<T>`, nested `List<List<T>>`, `Slice<T>`, `Map<K, V>`:
-      `c[k].field = v`, `c[k].field += v`, `mut c[k].method()`, `edit(mut c[k])`
-   2. User `IndexGet`/`IndexSet`/`IndexModify` combinations (`gsm`, `gs`, `m` with implicit `get`, `sm` with compound assign, multi-key `IndexGet`)
-   3. Negative compile-time rejections:
-      - `IndexGet`+`IndexSet`-only rejects `c[0].x = v`, `mut c[0].shift(...)`, `edit(mut c[0])`
-      - `IndexModify`-only rejects whole-value `c[0] = v`
-      - `IndexSet`-only rejects read `c[0]` and in-place `c[0].x = v`
-      - non-slot `IndexModify.modify` rejected
-      - mutating `IndexModify.modify` without `IndexGet` rejected on immutable receiver */

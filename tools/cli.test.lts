@@ -1,3 +1,5 @@
+/** Routed aliases and direct operation commands must share behavior. */
+
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -445,5 +447,3 @@ pool := import "external/pool";
 compilerBuild := import "./src/internal/compiler-build";
 compilerTest := import "./src/internal/compiler-test";
 project := import "./src/internal/project";
-
-/** Routed aliases and direct operation commands must share behavior. */

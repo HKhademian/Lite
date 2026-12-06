@@ -1,3 +1,5 @@
+/** Universal mathematical constants and generic/scalar numeric helpers. */
+
 /** Default geometric floating-point tolerance (`1e-12`). */
 pub EPSILON := 1e-12;
 
@@ -276,5 +278,3 @@ pub atan2 := fn(y: Float, x: Float): Float {
 { Int } := import "type/int";
 { Number } := import "type/number";
 { Comparable, Integer } := import "type/ops";
-
-/** Universal mathematical constants and generic/scalar numeric helpers. */

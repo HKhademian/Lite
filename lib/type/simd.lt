@@ -1,3 +1,5 @@
+/* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */
+
 /** Fixed-width portable SIMD vector type `Simd<T, N>` backed by `SimdBus<N * T.bitSize>`. */
 pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * T.bitSize>;
 
@@ -265,5 +267,3 @@ prim := import "lite/intrinsic/primitives";
 sliceLib := import "./slice";
 uintLib := import "./uint";
 { Unit } := import "./unit";
-
-/* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */

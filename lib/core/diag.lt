@@ -1,3 +1,5 @@
+/* Provisional bootstrap diagnostic support. Not an official standard library. */
+
 /** Process status used for source, type and unsupported-feature diagnostics. */
 diagnosticExit := 2;
 
@@ -26,5 +28,3 @@ io := import "core/io";
 { Bool } := import "type/bool";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Provisional bootstrap diagnostic support. Not an official standard library. */

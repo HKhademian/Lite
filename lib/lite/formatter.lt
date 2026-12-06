@@ -1,3 +1,5 @@
+/* Reusable Lite source formatter library powered by `lite/compiler/format` and `lite/project` `FormatConfig`. */
+
 /** Structured result of checking or formatting a file on disk. */
 pub FormatFileResult := record {
     pub ok: Bool;
@@ -138,5 +140,3 @@ path := import "core/path";
 fmtCore := import "./compiler/format";
 pub { FormatOptions } := import "./compiler/format";
 project := import "./project";
-
-/* Reusable Lite source formatter library powered by `lite/compiler/format` and `lite/project` `FormatConfig`. */

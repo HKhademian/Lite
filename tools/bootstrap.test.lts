@@ -1,3 +1,5 @@
+/** CLI routing, argument validation, and dual-target compilation tests for `lite bootstrap`. */
+
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -88,5 +90,3 @@ test := import "core/test";
 compilerBuild := import "./src/internal/compiler-build";
 compilerTest := import "./src/internal/compiler-test";
 project := import "./src/internal/project";
-
-/** CLI routing, argument validation, and dual-target compilation tests for `lite bootstrap`. */

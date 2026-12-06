@@ -1,3 +1,5 @@
+/** Selects and builds generated TS compiler and TS-hosted C emitter metadata (`compiler/scripts/build.ts`). */
+
 run := fn(rawArgs: List<String>): Int {
     mut args: List<String> = rawArgs;
     var root := "";
@@ -70,5 +72,3 @@ io := import "core/io";
 compilerBuild := import "./internal/compiler-build";
 corpus := import "./internal/corpus";
 project := import "./internal/project";
-
-/** Selects and builds generated TS compiler and TS-hosted C emitter metadata (`compiler/scripts/build.ts`). */

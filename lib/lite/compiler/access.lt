@@ -1,3 +1,5 @@
+/* Manifest-driven path encapsulation (`restrictPaths`) and capability grant (`grants`) engine for `LiteCheck`, `lite-lsp`, and `docgen`. */
+
 /** Canonical capability key for importing intrinsic modules (`lite/intrinsic/` and legacy `internal/` pre-K1). */
 pub CAP_INTRINSIC_IMPORT := "intrinsic_import";
 
@@ -449,5 +451,3 @@ path := import "core/path";
 { Unit } := import "type/unit";
 ast := import "./ast";
 parser := import "./parser";
-
-/* Manifest-driven path encapsulation (`restrictPaths`) and capability grant (`grants`) engine for `LiteCheck`, `lite-lsp`, and `docgen`. */

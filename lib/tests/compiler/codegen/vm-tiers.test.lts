@@ -1,3 +1,5 @@
+/** Stage V2 regression suite: 3-tier VM binary size & tree-shaking ladder, freestanding liblitevm build, and 10,000-frame C11 host companion execution. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -127,5 +129,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage V2 regression suite: 3-tier VM binary size & tree-shaking ladder, freestanding liblitevm build, and 10,000-frame C11 host companion execution. */

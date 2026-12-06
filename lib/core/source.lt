@@ -1,3 +1,5 @@
+/* Provisional bootstrap source-position support. Not an official standard library. */
+
 /** Clamps one offset into the inclusive range `0..text.length(source)`. */
 pub clampPosition := fn(source: String, position: Int): Int {
     size := source.length;
@@ -57,5 +59,3 @@ pub lineEndOffset := fn(source: String, line: Int): Int {
 
 { Int } := import "type/int";
 { String } := import "type/string";
-
-/* Provisional bootstrap source-position support. Not an official standard library. */

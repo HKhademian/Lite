@@ -1,3 +1,5 @@
+/* Builtins, runtime helper panics, I/O, and C backend rejection tests migrated from igniter/test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -256,5 +258,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/* Builtins, runtime helper panics, I/O, and C backend rejection tests migrated from igniter/test.ts. */

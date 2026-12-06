@@ -1,3 +1,5 @@
+/** Procedural 3D meshes, materials, lighting, and painter-sorted software renderer (`gfx/scene`) on `gfx/surface`. */
+
 /** Indexed triangle mesh storing 3D object-space positions and triangle index triples. */
 pub Mesh := record {
     pub vertices: List<FVec3>;
@@ -585,5 +587,3 @@ math := import "math/scalar";
 listMod := import "type/list";
 { List } := import "type/list";
 { Unit } := import "type/unit";
-
-/** Procedural 3D meshes, materials, lighting, and painter-sorted software renderer (`gfx/scene`) on `gfx/surface`. */

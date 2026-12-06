@@ -1,3 +1,5 @@
+/* Strict zero-exception `#intrinsic(IntrinsicId.X)` boundary, uniqueness, and known-ID tests (Plan 13, Stage K1). */
+
 root := ".";
 
 /* 1. Reject `#intrinsic` in `lib/type/` (zero carve-outs!) */
@@ -108,5 +110,3 @@ root := ".";
 
 test := import "core/test";
 check := import "lite/compiler/check";
-
-/* Strict zero-exception `#intrinsic(IntrinsicId.X)` boundary, uniqueness, and known-ID tests (Plan 13, Stage K1). */

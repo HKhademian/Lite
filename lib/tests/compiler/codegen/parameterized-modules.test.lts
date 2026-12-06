@@ -1,3 +1,9 @@
+/** Gate M3 test suite: parameterized `module<...> { ... }` templates, applicative cross-file
+    identity, partial specialization collapsing, `Type<Bound>` & comptime value params (`Int`,
+    `Bool`, `String`, `enum`), per-instantiation comptime consts & isolated/shared `var` globals,
+    two-level generics (`record<U>` / `fn<U>`), zero unused-template emission, Layer-2 interface
+    hashing, compile-time rejections, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -274,9 +280,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Gate M3 test suite: parameterized `module<...> { ... }` templates, applicative cross-file
-    identity, partial specialization collapsing, `Type<Bound>` & comptime value params (`Int`,
-    `Bool`, `String`, `enum`), per-instantiation comptime consts & isolated/shared `var` globals,
-    two-level generics (`record<U>` / `fn<U>`), zero unused-template emission, Layer-2 interface
-    hashing, compile-time rejections, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */

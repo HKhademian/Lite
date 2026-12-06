@@ -1,3 +1,5 @@
+/* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */
+
 /** Result of compiling or executing a Lite program across any v2 backend. */
 pub RunOutput := record {
     pub status: Int;
@@ -600,5 +602,3 @@ emitWasm := import "./compiler/emit-wasm";
 lower := import "./compiler/lower";
 litevm := import "./compiler/lvm";
 toolHost := import "./internal/tool-host";
-
-/* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */

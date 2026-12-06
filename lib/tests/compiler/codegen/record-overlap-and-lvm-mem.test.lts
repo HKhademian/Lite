@@ -1,3 +1,7 @@
+/* Stage O4 verification: `record #overlap`, inline sub-records, `#packed`/`#align`,
+   IEEE-754 & little-endian bit-punning, `RawPtr<T>`/`mem*` linear memory, and LTBC round-trip
+   across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -274,7 +278,3 @@ lvmRt := import "lite/vm/lvm-rt";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/* Stage O4 verification: `record #overlap`, inline sub-records, `#packed`/`#align`,
-   IEEE-754 & little-endian bit-punning, `RawPtr<T>`/`mem*` linear memory, and LTBC round-trip
-   across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */

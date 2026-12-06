@@ -1,3 +1,5 @@
+/* Internal host-discovery helpers shared by `lite/builder` and `lite/runner` with zero repo-tool or compiler dependencies. */
+
 /** Resolves the Node executable path from `LITE_NODE`, `proc.execPath()`, or `"node"`. */
 pub nodeExecPath := fn(): String {
     envNode := proc.envGet("LITE_NODE");
@@ -69,5 +71,3 @@ json := import "data/json";
 { List } := import "type/list";
 { String } := import "type/string";
 toolchain := import "../toolchain";
-
-/* Internal host-discovery helpers shared by `lite/builder` and `lite/runner` with zero repo-tool or compiler dependencies. */

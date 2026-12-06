@@ -1,3 +1,5 @@
+/** Standalone C11 compiler command (`lite-compile-c`); selects the native v2 compiler and emits C11. */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: ./bin/lite-compile-c [-O0|-O1|-O2|-O3|-Os] [-o OUTPUT] [--root DIR] file.lts");
     io.exit(2);
@@ -114,5 +116,3 @@ toolchain := import "lite/toolchain";
 { Unit } := import "type/unit";
 compilerBuild := import "./internal/compiler-build";
 project := import "./internal/project";
-
-/** Standalone C11 compiler command (`lite-compile-c`); selects the native v2 compiler and emits C11. */

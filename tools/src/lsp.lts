@@ -1,3 +1,5 @@
+/** Dedicated Lite Language Server leaf binary (`lite-lsp`); starts JSON-RPC 2.0 stdio LSP wired to `lite/project`. */
+
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "checker", "lite-lsp");
     loop rawArgs as arg {
@@ -26,5 +28,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Dedicated Lite Language Server leaf binary (`lite-lsp`); starts JSON-RPC 2.0 stdio LSP wired to `lite/project`. */

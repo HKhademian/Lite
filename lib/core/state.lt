@@ -1,3 +1,6 @@
+/* Hot observable `State<T>` (StateFlow-style): always-valid value, dedup updates, atomic `transact`,
+   and `core/coro.Waker` subscriber notifications. */
+
 /** Handle id for shared subscriber & version metadata of a `State<T>`. */
 pub StateMetaId := alias Int;
 
@@ -153,6 +156,3 @@ pub State<T>.subscriberCount := property: Int {
 { List } := import "type/list";
 { Unit } := import "type/unit";
 coro := import "./coro";
-
-/* Hot observable `State<T>` (StateFlow-style): always-valid value, dedup updates, atomic `transact`,
-   and `core/coro.Waker` subscriber notifications. */

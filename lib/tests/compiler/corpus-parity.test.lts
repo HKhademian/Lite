@@ -1,3 +1,13 @@
+/* v2 Compiler source-graph & corpus manifest integrity suite (no v1 TS manifests or ../../tools imports).
+   Migrated ledger coverage:
+   - compiler verification cases are well-formed and cover both categories
+   - compiler manifests name graph roots and no flattened source bundle
+   - bundle compilers reproduce every compiler case with exact artifacts and diagnostics
+   - restricted compiler corpus keeps 69 program and 25 rejection cases
+   - Lite-generated native C, TS and igniter programs have identical output bytes and status
+   - compiler applications reject fixture sources with exact diagnostics, positions and docs before artifact output
+   - emitted TS and igniter outputs match byte for byte across the admitted compiler corpus */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -55,13 +65,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* v2 Compiler source-graph & corpus manifest integrity suite (no v1 TS manifests or ../../tools imports).
-   Migrated ledger coverage:
-   - compiler verification cases are well-formed and cover both categories
-   - compiler manifests name graph roots and no flattened source bundle
-   - bundle compilers reproduce every compiler case with exact artifacts and diagnostics
-   - restricted compiler corpus keeps 69 program and 25 rejection cases
-   - Lite-generated native C, TS and igniter programs have identical output bytes and status
-   - compiler applications reject fixture sources with exact diagnostics, positions and docs before artifact output
-   - emitted TS and igniter outputs match byte for byte across the admitted compiler corpus */

@@ -1,3 +1,5 @@
+/** Multi-version Lite toolchain manager (`lite-toolchain`): list, install, use, remove, env, and `litew` wrapper generator. */
+
 usageText := fn(): String {
     "Usage: lite toolchain <subcommand> [options]\n\n" +
         "Subcommands:\n" +
@@ -368,5 +370,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Multi-version Lite toolchain manager (`lite-toolchain`): list, install, use, remove, env, and `litew` wrapper generator. */

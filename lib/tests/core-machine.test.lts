@@ -1,3 +1,8 @@
+/** Step C1.2 — Explicit Finite State Machine (`core/machine`) 3-backend test suite.
+    Verifies payload states, extended `Ctx`, internal `.Stay` vs external `.Next` (`onExit`/
+    `onEnter` counts), guard rejection via `T ! E`, FIFO re-entrant event queue, replayable
+    trace log, and automatic `Drop` `onExit` cleanup across C11, Direct `.wasm`, and LiteVM. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -168,8 +173,3 @@ lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Step C1.2 — Explicit Finite State Machine (`core/machine`) 3-backend test suite.
-    Verifies payload states, extended `Ctx`, internal `.Stay` vs external `.Next` (`onExit`/
-    `onEnter` counts), guard rejection via `T ! E`, FIFO re-entrant event queue, replayable
-    trace log, and automatic `Drop` `onExit` cleanup across C11, Direct `.wasm`, and LiteVM. */

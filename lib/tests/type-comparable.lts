@@ -1,3 +1,5 @@
+/* Standalone tests for `type/comparable` (`Ordering`, `Equatable`, `Comparable`). */
+
 /* 1. Ordering helpers and conformances */
 test.check("Ordering.Less.isLess", Ordering.Less.isLess);
 test.check("Ordering.Equal.isEqual", Ordering.Equal.isEqual);
@@ -149,5 +151,3 @@ test := import "core/test";
 { Int, Int8 } := import "type/int";
 { List } := import "type/list";
 { Byte } := import "type/uint";
-
-/* Standalone tests for `type/comparable` (`Ordering`, `Equatable`, `Comparable`). */

@@ -1,3 +1,5 @@
+/* Expanding concentric water ripples using `board.drawCircle` and fading alpha. */
+
 ctx := canvas.play(width = 320, height = 200, title = "Pulse Ripples");
 bg := canvas.rgb(10, 18, 30);
 var phase := 0;
@@ -46,5 +48,3 @@ io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
 io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
-
-/* Expanding concentric water ripples using `board.drawCircle` and fading alpha. */

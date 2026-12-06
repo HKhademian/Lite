@@ -1,3 +1,5 @@
+/** Unit and CLI tests for lite fmt. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -427,5 +429,3 @@ cases := import "./src/internal/cases";
 compilerBuild := import "./src/internal/compiler-build";
 compilerTest := import "./src/internal/compiler-test";
 project := import "./src/internal/project";
-
-/** Unit and CLI tests for lite fmt. */

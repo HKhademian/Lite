@@ -2,7 +2,7 @@
 
 pub stripTypes := fn(source: String): (ok: Bool, code: String, error: String) #extern("lite_host", "ts_strip_types");
 
+/* Provisional external TypeScript stripping host bindings backed by Node `node:module`. */
+
 { Bool } := import "type/bool";
 { String } := import "type/string";
-
-/* Provisional external TypeScript stripping host bindings backed by Node `node:module`. */

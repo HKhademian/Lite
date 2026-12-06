@@ -93,9 +93,9 @@ pub nextBool := fn(): Bool {
     mut defaultRng.nextBool()
 };
 
+/** Deterministic, seedable pseudorandom number generator (`math/random`). */
+
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
-
-/** Deterministic, seedable pseudorandom number generator (`math/random`). */

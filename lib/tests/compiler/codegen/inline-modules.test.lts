@@ -1,3 +1,8 @@
+/** Gate M2 test suite: inline & nested `module { ... }` blocks, parent -> child comptime
+    visibility, private-member isolation, cross-file export/alias/destructuring, block-local
+    inline modules, runtime-local capture & executable-statement rejections, Layer-2 early
+    cutoff, zero-overhead C11 erasure, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -217,8 +222,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Gate M2 test suite: inline & nested `module { ... }` blocks, parent -> child comptime
-    visibility, private-member isolation, cross-file export/alias/destructuring, block-local
-    inline modules, runtime-local capture & executable-statement rejections, Layer-2 early
-    cutoff, zero-overhead C11 erasure, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */

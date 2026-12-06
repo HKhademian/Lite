@@ -1,3 +1,5 @@
+/* Subject-based match tests: literals, all 10 comparison patterns, or alternatives, if guards, aggregate patterns, exhaustiveness, and C rejection. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -216,5 +218,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Subject-based match tests: literals, all 10 comparison patterns, or alternatives, if guards, aggregate patterns, exhaustiveness, and C rejection. */

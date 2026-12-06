@@ -1,3 +1,10 @@
+/* Stage O6 verification:
+   - O6.1: Interactive REPL (`./bin/lite repl`) multi-turn state persistence, multi-line `{ ... }` continuation,
+           and `:type` / `:ast` / `:lmir` / `:lvm` / `:reset` meta-commands.
+   - O6.2: Gas- and memory-bounded runtime `eval(...)` (`lib/lite/eval.lt`) AND `Record`-typed `comptime { ... }`
+           constant folding across C11 (`-O3 -Werror`), Direct `.wasm`, and LiteVM.
+   - O6.3: Interactive CLI Debugger (`./bin/lite debug` & `litevm --debug`): `break`, `continue`, `locals`, `bt`, `step`, `next`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccInfo := host.probeCc();
@@ -159,10 +166,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Stage O6 verification:
-   - O6.1: Interactive REPL (`./bin/lite repl`) multi-turn state persistence, multi-line `{ ... }` continuation,
-           and `:type` / `:ast` / `:lmir` / `:lvm` / `:reset` meta-commands.
-   - O6.2: Gas- and memory-bounded runtime `eval(...)` (`lib/lite/eval.lt`) AND `Record`-typed `comptime { ... }`
-           constant folding across C11 (`-O3 -Werror`), Direct `.wasm`, and LiteVM.
-   - O6.3: Interactive CLI Debugger (`./bin/lite debug` & `litevm --debug`): `break`, `continue`, `locals`, `bt`, `step`, `next`. */

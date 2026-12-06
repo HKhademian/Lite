@@ -1,3 +1,5 @@
+/* Phase 8A verification: sound C11 restrict proofs, #packed/#align/#no_niche layout attributes, type/option Option<T>, and C11 niche packing + tagged fallback. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.buildCompiler(root, "c");
@@ -358,5 +360,3 @@ tb := import "core/text-builder";
 host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
-
-/* Phase 8A verification: sound C11 restrict proofs, #packed/#align/#no_niche layout attributes, type/option Option<T>, and C11 niche packing + tagged fallback. */

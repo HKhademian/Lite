@@ -1,3 +1,5 @@
+/* Phase 2c hard-builtin integer & float operations: bitwise, checked shifts, wrapping rotates, wrapping/saturating/unchecked arithmetic, bit manip, wideningMul, and FMA parity tests. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -120,5 +122,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 2c hard-builtin integer & float operations: bitwise, checked shifts, wrapping rotates, wrapping/saturating/unchecked arithmetic, bit manip, wideningMul, and FMA parity tests. */

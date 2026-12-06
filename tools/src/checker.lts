@@ -1,3 +1,5 @@
+/** Standalone source-check command (`lite check`); checks via the self-hosted v2 frontend (`LiteCheck` / `LiteMIR`). */
+
 parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     colon := raw.indexOf(":", 0);
     if colon <= 0 or colon + 1 >= raw.length {
@@ -721,5 +723,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Standalone source-check command (`lite check`); checks via the self-hosted v2 frontend (`LiteCheck` / `LiteMIR`). */

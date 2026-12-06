@@ -1,3 +1,5 @@
+/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */
+
 /** Duplicates a `Cloneable` value. */
 pub cloneValue := fn<T: Type<Cloneable>>(value: T): T {
     value.clone()
@@ -49,5 +51,3 @@ pub fillArrayCloned := fn<T: Type<Cloneable>, N: Int>(values: mut [T; N], item: 
 { List } := import "./list";
 pub { Cloneable, Defaultable } := import "./ops";
 { Unit } := import "./unit";
-
-/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */

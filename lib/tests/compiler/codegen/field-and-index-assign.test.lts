@@ -1,3 +1,5 @@
+/* Focused tests for mutable record/tuple field assignment and compound index assignment. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -89,5 +91,3 @@ test.done("field-and-index-assign");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Focused tests for mutable record/tuple field assignment and compound index assignment. */

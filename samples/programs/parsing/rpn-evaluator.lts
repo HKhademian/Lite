@@ -1,3 +1,5 @@
+/* Reverse Polish Notation (RPN) stack evaluator using `type/list` and `type/string`. */
+
 evalRpn := fn(tokens: List<String>): Int {
     mut stack: List<Int> = [];
     loop tokens as tok {
@@ -21,5 +23,3 @@ expr: List<String> = ["5", "1", "2", "+", "4", "*", "+", "3", "-"];
 io.outputLine("RPN(5 1 2 + 4 * + 3 -) =", evalRpn(expr));
 
 io := import "core/io";
-
-/* Reverse Polish Notation (RPN) stack evaluator using `type/list` and `type/string`. */

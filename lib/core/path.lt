@@ -1,3 +1,5 @@
+/** Core path manipulation, traversal, and filesystem-kind query helpers. */
+
 /** True when the active host platform uses Windows path rules. */
 isWin32 := fn(): Bool {
     proc.platform() == "win32"
@@ -336,5 +338,3 @@ proc := import "core/process";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Core path manipulation, traversal, and filesystem-kind query helpers. */

@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C3: Fixed Arrays [T; N], Growable List<T>, slicing, type/list, and loop traversal. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -51,5 +53,3 @@ test.done("c-backend-lists");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* End-to-end C11 execution tests for Phase C3: Fixed Arrays [T; N], Growable List<T>, slicing, type/list, and loop traversal. */

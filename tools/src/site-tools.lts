@@ -1,3 +1,5 @@
+/** CLI entrypoint emitting `/tools/` body HTML and search entries JSON (`site/tools-page.ts`). */
+
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
     repoUrl := if args.length > 0 { args[0] } else { "" };
@@ -13,5 +15,3 @@ io := import "core/io";
 { Unit } := import "type/unit";
 siteTools := import "../../site/src/tools";
 cli := import "./internal/cli";
-
-/** CLI entrypoint emitting `/tools/` body HTML and search entries JSON (`site/tools-page.ts`). */

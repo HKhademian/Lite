@@ -626,6 +626,10 @@ pub PureIntSet.remove := fn(s: mut Self, v: Int): Bool {
     mut s.inner.remove(v)
 };
 
+/* Pure-Lite core containers (`PureSlice<T>`, `PureList<T>`, `PureRc<T>`, `PureSoA2<A, B>`,
+   `PureIntMap<V>`, `PureIntSet`) implemented strictly over `RawPtr<T>`, `core/internal/mem`,
+   `core/internal/alloc`, and `Copy`/`Drop` lifecycle hooks — zero emitter-baked container codegen. */
+
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
 { IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
@@ -634,7 +638,3 @@ mem := import "core/internal/mem";
 { Copy, Drop } := import "type/ops";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Pure-Lite core containers (`PureSlice<T>`, `PureList<T>`, `PureRc<T>`, `PureSoA2<A, B>`,
-   `PureIntMap<V>`, `PureIntSet`) implemented strictly over `RawPtr<T>`, `core/internal/mem`,
-   `core/internal/alloc`, and `Copy`/`Drop` lifecycle hooks — zero emitter-baked container codegen. */

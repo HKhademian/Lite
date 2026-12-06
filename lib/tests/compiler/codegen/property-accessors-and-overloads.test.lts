@@ -1,3 +1,12 @@
+/* Plan 11 Step D0.5a regression suite: explicit-receiver `:=` property accessors
+   and typed `set` overloads across C11, Direct .wasm, and LiteVM:
+   1. Explicit-receiver compact `(t) { ... }` / `(t, v) { ... }` and full `fn(...)` accessors
+   2. Multiple typed `set` overloads on the same property (`Float`, `Int`, `String`) + static `Type.prop.set(...)`
+   3. Union `set := (t, v: Float | Int)` setter
+   4. Write-only overloaded property (`set` for `Int` and `String`)
+   5. Generic owner `Box<T>` explicit-receiver property
+   6. Compile-time rejections: duplicate `get`, duplicate `set` value type `V`, receiver type mismatch, unmatched RHS */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -193,12 +202,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.5a regression suite: explicit-receiver `:=` property accessors
-   and typed `set` overloads across C11, Direct .wasm, and LiteVM:
-   1. Explicit-receiver compact `(t) { ... }` / `(t, v) { ... }` and full `fn(...)` accessors
-   2. Multiple typed `set` overloads on the same property (`Float`, `Int`, `String`) + static `Type.prop.set(...)`
-   3. Union `set := (t, v: Float | Int)` setter
-   4. Write-only overloaded property (`set` for `Int` and `String`)
-   5. Generic owner `Box<T>` explicit-receiver property
-   6. Compile-time rejections: duplicate `get`, duplicate `set` value type `V`, receiver type mismatch, unmatched RHS */

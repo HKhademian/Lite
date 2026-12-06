@@ -1,3 +1,5 @@
+/** Abstract, encoding-independent color values and color-space helpers. */
+
 /** Generic 4-channel RGBA color parameterized over numeric channel scalar `T`. */
 pub Rgba := record<T: Type<Number>> {
     pub r: T;
@@ -367,5 +369,3 @@ pub Color.MAGENTA := Color.fromRgb(1.0, 0.0, 1.0);
     Float16,
     Float32
 } := import "type/number";
-
-/** Abstract, encoding-independent color values and color-space helpers. */

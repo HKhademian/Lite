@@ -1,3 +1,5 @@
+/* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */
+
 BYTE_MASK := cast<Int>(Byte.MAX);
 INT32_MIN := cast<Int>(Int32.MIN);
 INT32_MAX := cast<Int>(Int32.MAX);
@@ -493,5 +495,3 @@ diag := import "core/diag";
 { Option } := import "type/option";
 { Byte, UnsignedInt32 } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */

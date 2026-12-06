@@ -1,3 +1,12 @@
+/* Step 2.2 Verification Suite:
+   - Structural layouts (Unit=0b, Bool=1b, #packed, #align, niche-packed Option<T>, #no_niche)
+   - Target & layout constants (T.bitSize, T.byteSize, T.byteAlign, TARGET_PTR_BITS, wasm32 vs native64)
+   - `lib/internal/` `#intrinsic` boundary (allowed in lib/type/ and lib/core/, rejected in user code)
+   - Pure `ops.lt` operator/indexing desugaring & computed `property` lowering
+   - Compile-time LIFO `defer` / `finally` / `$drop` cleanup & cooperative `UnwindCheck` + `noPanic` analysis
+   - Target-agnostic LMIR optimization passes (const fold, copy+drop move elision, zero-init elision, DCE)
+   - `--frontend=v2 --dump-lmir` CLI check. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -447,12 +456,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Step 2.2 Verification Suite:
-   - Structural layouts (Unit=0b, Bool=1b, #packed, #align, niche-packed Option<T>, #no_niche)
-   - Target & layout constants (T.bitSize, T.byteSize, T.byteAlign, TARGET_PTR_BITS, wasm32 vs native64)
-   - `lib/internal/` `#intrinsic` boundary (allowed in lib/type/ and lib/core/, rejected in user code)
-   - Pure `ops.lt` operator/indexing desugaring & computed `property` lowering
-   - Compile-time LIFO `defer` / `finally` / `$drop` cleanup & cooperative `UnwindCheck` + `noPanic` analysis
-   - Target-agnostic LMIR optimization passes (const fold, copy+drop move elision, zero-init elision, DCE)
-   - `--frontend=v2 --dump-lmir` CLI check. */

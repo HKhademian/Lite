@@ -1,3 +1,5 @@
+/** Native Lite v2 compiler selector and cache builder under `dist/compiler-cache/`. */
+
 /** Result returned by `buildCompiler`. */
 pub CompilerBuildResult := record {
     pub ok: Bool;
@@ -392,5 +394,3 @@ list := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
 project := import "./project";
-
-/** Native Lite v2 compiler selector and cache builder under `dist/compiler-cache/`. */

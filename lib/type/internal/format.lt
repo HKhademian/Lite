@@ -1,3 +1,6 @@
+/* Pure-Lite shared decimal formatting helpers for `lib/type/`.
+   Restricted to `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */
+
 /** Converts one `0..9` digit value into its ASCII numeral string. */
 pub decimalDigitChar := fn(digit: Int): String {
     match {
@@ -16,6 +19,3 @@ pub decimalDigitChar := fn(digit: Int): String {
 
 { Int } := import "type/int";
 { String } := import "type/string";
-
-/* Pure-Lite shared decimal formatting helpers for `lib/type/`.
-   Restricted to `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */

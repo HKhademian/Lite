@@ -1,3 +1,5 @@
+/* Single-source Direct `.wasm` type-representation classifier (`WasmTypeRepr`), stack-size option parser (`WasmEmitOptions`), and layout predicates (Plan 15, Stage W0). */
+
 pub DEFAULT_WASM_STACK_SIZE := 1048576;
 pub MIN_WASM_STACK_SIZE := 65536;
 pub MAX_WASM_STACK_SIZE := 268435456;
@@ -223,5 +225,3 @@ pub fnHasSret := fn(m: lmir.LmirModule, f: lmir.LmirFn): Bool {
 { String } := import "type/string";
 wasmRt := import "./emit-wasm-rt";
 lmir := import "./lmir";
-
-/* Single-source Direct `.wasm` type-representation classifier (`WasmTypeRepr`), stack-size option parser (`WasmEmitOptions`), and layout predicates (Plan 15, Stage W0). */

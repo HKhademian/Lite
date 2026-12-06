@@ -1,3 +1,8 @@
+/* Phase 5 verification: explicit Rc<T> wrapper, packed ds/arena + VM-backed VmArena,
+   packed generational ds/pool, multi-file 3-module game dogfood (0 heap allocs/frame over
+   2,000 headless frames), backward-compatibility of ds tests, particle-pool C11 build,
+   and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -429,8 +434,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 5 verification: explicit Rc<T> wrapper, packed ds/arena + VM-backed VmArena,
-   packed generational ds/pool, multi-file 3-module game dogfood (0 heap allocs/frame over
-   2,000 headless frames), backward-compatibility of ds tests, particle-pool C11 build,
-   and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */

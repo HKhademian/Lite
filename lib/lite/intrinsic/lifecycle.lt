@@ -1,3 +1,6 @@
+/* Canonical value lifecycle `#intrinsic(IntrinsicId.X)` contracts (`Init`, `Move`, `Copy`, `Drop<U>`).
+   Zero-external-import Layer 0 module; publicly wrapped in `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */
+
 /** Compiler-owned initialization contract (zero-init and field defaults; compiler-satisfied only). */
 pub Init := interface #sealed #intrinsic(IntrinsicId.LifecycleInit) {};
 
@@ -16,6 +19,3 @@ pub Drop := interface<U: Type = RawUnit> #intrinsic(IntrinsicId.LifecycleDrop) {
 
 { IntrinsicId } := import "./id";
 { RawUnit } := import "./primitives";
-
-/* Canonical value lifecycle `#intrinsic(IntrinsicId.X)` contracts (`Init`, `Move`, `Copy`, `Drop<U>`).
-   Zero-external-import Layer 0 module; publicly wrapped in `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */

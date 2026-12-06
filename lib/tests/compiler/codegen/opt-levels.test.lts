@@ -1,3 +1,5 @@
+/* Multi-level optimization flags: -O0, -O1 (default), -O2, -O3, and --opt=0..3 on TS and C compilers. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -99,5 +101,3 @@ test.done("opt-levels");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Multi-level optimization flags: -O0, -O1 (default), -O2, -O3, and --opt=0..3 on TS and C compilers. */

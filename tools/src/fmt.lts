@@ -1,3 +1,5 @@
+/** Format Lite (.lts / .lt) source files with canonical indentation, wrapping, import sorting, and layout. */
+
 CliFormatOverrides := record {
     hasIndentWidth: Bool;
     indentWidth: Int;
@@ -298,5 +300,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Format Lite (.lts / .lt) source files with canonical indentation, wrapping, import sorting, and layout. */

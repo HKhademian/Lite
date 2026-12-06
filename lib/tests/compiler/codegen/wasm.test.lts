@@ -1,3 +1,5 @@
+/** End-to-end verification of Step 3.1 Direct `LMIR -> .wasm` binary encoder and `--emit wat`. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
@@ -248,5 +250,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** End-to-end verification of Step 3.1 Direct `LMIR -> .wasm` binary encoder and `--emit wat`. */

@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/scalar` constraints/trig, generic `math/vector` `Vec<T, N>`, and `math/geom`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -250,5 +252,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/scalar` constraints/trig, generic `math/vector` `Vec<T, N>`, and `math/geom`. */

@@ -1,3 +1,5 @@
+/** Standalone generated test runner (`lite-test`); handles smoke/fast/full suites and `--cases`. */
+
 smokeTestFiles := fn(): List<String> {
     files: List<String> = [
         "../site/features.test.ts",
@@ -233,5 +235,3 @@ cases := import "./internal/cases";
 project := import "./internal/project";
 unitTests := import "./internal/unit-tests";
 verify := import "./internal/verify";
-
-/** Standalone generated test runner (`lite-test`); handles smoke/fast/full suites and `--cases`. */

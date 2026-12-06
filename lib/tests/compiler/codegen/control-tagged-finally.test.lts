@@ -1,3 +1,5 @@
+/* Partial conditionals, value blocks, Never/io.exit, unnamed loops, Boolean match, tagged blocks/conditionals, loop metadata/then, and finally cleanup tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -783,5 +785,3 @@ host := import "lite/test-host";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Partial conditionals, value blocks, Never/io.exit, unnamed loops, Boolean match, tagged blocks/conditionals, loop metadata/then, and finally cleanup tests migrated from compiler/tests/host.test.ts. */

@@ -2,7 +2,7 @@
 
 pub measureCompilerArtifact := fn(engine: String, artifactPath: String, sourceName: String, rootPath: String, metricsFile: String): Int #extern("lite_host", "bench_measure_compiler_artifact");
 
+/* Provisional external compiler-worker measurement host bindings. */
+
 { Int } := import "type/int";
 { String } := import "type/string";
-
-/* Provisional external compiler-worker measurement host bindings. */

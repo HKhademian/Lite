@@ -1,3 +1,5 @@
+/** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */
+
 /** 2D point in logical surface coordinates. */
 pub Point := record {
     pub x: Float;
@@ -377,5 +379,3 @@ pub { Rect } := import "math/geom";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */

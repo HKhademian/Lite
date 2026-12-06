@@ -1,3 +1,12 @@
+/** Step C1.0 — Prerequisite 3-Backend `Drop` Audit.
+    Verifies user-defined `impl MyRecord as Drop` parity across C11 (`-O3 -Werror`),
+    Direct `.wasm`, and `LiteVM` for:
+    1. Normal scope exit (LIFO ordering)
+    2. Early `return`
+    3. Loop `break` and `continue`
+    4. `!` fallible propagation
+    5. Nested `Drop` record fields & definite-init `?` guards */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -146,12 +155,3 @@ lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Step C1.0 — Prerequisite 3-Backend `Drop` Audit.
-    Verifies user-defined `impl MyRecord as Drop` parity across C11 (`-O3 -Werror`),
-    Direct `.wasm`, and `LiteVM` for:
-    1. Normal scope exit (LIFO ordering)
-    2. Early `return`
-    3. Loop `break` and `continue`
-    4. `!` fallible propagation
-    5. Nested `Drop` record fields & definite-init `?` guards */

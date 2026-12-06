@@ -1,3 +1,13 @@
+/** Interactive desktop canvas demo with live vitals HUD (FPS, UPS, frame time, CPU time, RSS memory)
+ * and runtime frame-cap controls (1=30fps, 2=60fps, 3=120fps, 0/u=uncapped, Esc/q=quit).
+ *
+ * Run natively (C11 macOS AppKit window):
+ *   ./bin/lite run --target c samples/programs/gui/bouncing-canvas.lts
+ *
+ * Benchmark N frames uncapped:
+ *   LITE_CANVAS_HEADLESS=1 ./bin/lite run --target c samples/programs/gui/bouncing-canvas.lts -- --bench 300 --uncapped
+ */
+
 roundInt := fn(v: Float): Int {
     if v <= 0.0 { return 0; }
     var hi := 1;
@@ -193,13 +203,3 @@ io := import "core/io";
 proc := import "core/process";
 color := import "gfx/color";
 canvas := import "gfx/surface";
-
-/** Interactive desktop canvas demo with live vitals HUD (FPS, UPS, frame time, CPU time, RSS memory)
- * and runtime frame-cap controls (1=30fps, 2=60fps, 3=120fps, 0/u=uncapped, Esc/q=quit).
- *
- * Run natively (C11 macOS AppKit window):
- *   ./bin/lite run --target c samples/programs/gui/bouncing-canvas.lts
- *
- * Benchmark N frames uncapped:
- *   LITE_CANVAS_HEADLESS=1 ./bin/lite run --target c samples/programs/gui/bouncing-canvas.lts -- --bench 300 --uncapped
- */

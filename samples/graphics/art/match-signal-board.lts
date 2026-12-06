@@ -1,3 +1,5 @@
+/* 360x240 RGBA telemetry signal board styled via subject-based match over records, comparisons, and guards. */
+
 Sensor := record {
     col: Int;
     row: Int;
@@ -60,5 +62,3 @@ io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
-
-/* 360x240 RGBA telemetry signal board styled via subject-based match over records, comparisons, and guards. */

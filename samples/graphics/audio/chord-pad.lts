@@ -1,3 +1,5 @@
+/* Polyphonic chord pad: click cards or press Keys 1-4 to sound C, F, G, or Am triads. */
+
 ctx := canvas.play(width = 320, height = 180, title = "Chord Pad · Click Cards or Keys 1-4");
 bg := canvas.rgb(11, 14, 24);
 padColors: List<color.Color> = [
@@ -79,5 +81,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* Polyphonic chord pad: click cards or press Keys 1-4 to sound C, F, G, or Am triads. */

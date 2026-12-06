@@ -1,3 +1,7 @@
+/* Direct LMIR -> Flattened LVM Bytecode compiler (`lib/lite/compiler/lvm.lt`).
+   - Compiles structured LMIR into flat `LvmProgram` bytecode (`compileLmirToLvm`, `evalLmir`).
+   - Re-exports runtime & codec types/functions from `lite/vm/{lvm-types,lvm-codec,lvm-rt}` for backward compatibility. */
+
 pub LTBC_MAGIC_0 := 76;
 pub LTBC_MAGIC_1 := 84;
 pub LTBC_MAGIC_2 := 66;
@@ -1070,7 +1074,3 @@ pub {
 { String } := import "type/string";
 { Unit } := import "type/unit";
 lmir := import "./lmir";
-
-/* Direct LMIR -> Flattened LVM Bytecode compiler (`lib/lite/compiler/lvm.lt`).
-   - Compiles structured LMIR into flat `LvmProgram` bytecode (`compileLmirToLvm`, `evalLmir`).
-   - Re-exports runtime & codec types/functions from `lite/vm/{lvm-types,lvm-codec,lvm-rt}` for backward compatibility. */

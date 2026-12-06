@@ -1,3 +1,5 @@
+/* Phase 18 verification: interface associated types & default method bodies, context C FFI NULL default shims / unused-context diagnostics / escaping mut closures, bit-packed Bool/Int1..4/UnsignedInt1..4 slices & non-byte splitAt, float-niche finite ingress & Option<Float*> packing, and complete rejection matrix. */
+
 emptyEnv: List<String> = [];
 emptyBytes: List<Int> = [];
 
@@ -533,5 +535,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 18 verification: interface associated types & default method bodies, context C FFI NULL default shims / unused-context diagnostics / escaping mut closures, bit-packed Bool/Int1..4/UnsignedInt1..4 slices & non-byte splitAt, float-niche finite ingress & Option<Float*> packing, and complete rejection matrix. */

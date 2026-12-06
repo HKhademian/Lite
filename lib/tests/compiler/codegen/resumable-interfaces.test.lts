@@ -1,3 +1,13 @@
+/** Pure-Lite interface-driven resumable protocol verification (`lib/type/resumable.lt`):
+    - Pure-Lite `Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`, `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`
+    - Custom `impl Countdown as Resumable<Int, Unit, String>` with `loop ... then { .result }`, `.yieldAll`, `.await`, and `Drop` unrolling
+    - Custom `impl DelayedVal as Awaitable<TaskWait, HostIn, Int, DelayedState>` (custom `Resumable` state machine)
+    - Custom `impl CoroBackedDelay as Awaitable<TaskWait, HostIn, Int, Task<Int>>` (resumable `await` method returning `Task<Int>`)
+    - Custom `impl RangeProducer as Yieldable<Int, Unit, String, Countdown>`
+    - Negative typecheck errors for non-Awaitable / mismatched yield types
+    - LSP `.await` / `.yieldAll` completions on custom `Awaitable` / `Yieldable` types
+    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -246,13 +256,3 @@ project := import "lite/test-host";
 { Bool } := import "type/bool";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Pure-Lite interface-driven resumable protocol verification (`lib/type/resumable.lt`):
-    - Pure-Lite `Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`, `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`
-    - Custom `impl Countdown as Resumable<Int, Unit, String>` with `loop ... then { .result }`, `.yieldAll`, `.await`, and `Drop` unrolling
-    - Custom `impl DelayedVal as Awaitable<TaskWait, HostIn, Int, DelayedState>` (custom `Resumable` state machine)
-    - Custom `impl CoroBackedDelay as Awaitable<TaskWait, HostIn, Int, Task<Int>>` (resumable `await` method returning `Task<Int>`)
-    - Custom `impl RangeProducer as Yieldable<Int, Unit, String, Countdown>`
-    - Negative typecheck errors for non-Awaitable / mismatched yield types
-    - LSP `.await` / `.yieldAll` completions on custom `Awaitable` / `Yieldable` types
-    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */

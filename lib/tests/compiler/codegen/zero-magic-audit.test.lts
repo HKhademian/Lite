@@ -1,3 +1,5 @@
+/* Permanent zero-magic compiler & stdlib cleanliness audit guard (Plan 8, Step Z8.1). */
+
 root := project.findRepoRoot();
 libRoot := path.join(root, "lib");
 
@@ -117,5 +119,3 @@ path := import "core/path";
 test := import "core/test";
 project := import "lite/test-host";
 { String } := import "type/string";
-
-/* Permanent zero-magic compiler & stdlib cleanliness audit guard (Plan 8, Step Z8.1). */

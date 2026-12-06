@@ -1,3 +1,5 @@
+/** Validates component release streams directly against `lib/util/release.lts`. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -248,5 +250,3 @@ json := import "data/json";
 challenges := import "./src/internal/challenges";
 project := import "./src/internal/project";
 rel := import "./src/internal/release";
-
-/** Validates component release streams directly against `lib/util/release.lts`. */

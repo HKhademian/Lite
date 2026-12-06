@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C5b: Map<K, V> and Set<T> literals, indexing, type/map & type/set intrinsics, value-copy, loops, and output formatting. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -86,5 +88,3 @@ test.done("c-backend-maps-sets");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* End-to-end C11 execution tests for Phase C5b: Map<K, V> and Set<T> literals, indexing, type/map & type/set intrinsics, value-copy, loops, and output formatting. */

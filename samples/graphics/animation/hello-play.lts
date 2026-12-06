@@ -1,3 +1,5 @@
+/* Minimal gfx/canvas + media/audio starter: runs identically in Browser Play and natively via `./bin/lite play`. */
+
 ctx := canvas.play(width = 320, height = 180, title = "Hello Play · Space/Click Chime");
 bg := canvas.rgb(12, 16, 28);
 boxColor := canvas.rgb(104, 196, 224);
@@ -60,5 +62,3 @@ io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
 io := import "core/io";
 canvas := import "gfx/canvas";
 audio := import "media/audio";
-
-/* Minimal gfx/canvas + media/audio starter: runs identically in Browser Play and natively via `./bin/lite play`. */

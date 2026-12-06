@@ -1,3 +1,5 @@
+/* Packed Nibble Codec — bit-packed Slice<Int4> & Slice<Bool>, Byte/Int4 bitops, #packed header, Option<T>, and Rc<T>. */
+
 PacketMeta := record #packed {
     version: Nibble;
     flags: Nibble;
@@ -37,5 +39,3 @@ io.outputLine("flags:", flags[0], flags[3], "byte:", sharedTag.get(), "ver:", ve
 io := import "core/io";
 opt := import "type/option";
 rc := import "type/rc";
-
-/* Packed Nibble Codec — bit-packed Slice<Int4> & Slice<Bool>, Byte/Int4 bitops, #packed header, Option<T>, and Rc<T>. */

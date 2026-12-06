@@ -1,3 +1,7 @@
+/* Phase 16 verification: portable compile-time evaluator (TS + C11 -Werror + ASan/UBSan + LITE_CHECK_LEAKS=1 parity),
+   Stage-1 .lt pure initializers, comptime { ... } build-time I/O & --trace-json file dependency tracking,
+   dual-stage user functions, speculative pure propagation for [T; N] / fn<N>(), handled/untaken failures, and rejection matrix. */
+
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
     xs
@@ -407,7 +411,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 16 verification: portable compile-time evaluator (TS + C11 -Werror + ASan/UBSan + LITE_CHECK_LEAKS=1 parity),
-   Stage-1 .lt pure initializers, comptime { ... } build-time I/O & --trace-json file dependency tracking,
-   dual-stage user functions, speculative pure propagation for [T; N] / fn<N>(), handled/untaken failures, and rejection matrix. */

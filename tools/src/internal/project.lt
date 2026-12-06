@@ -1,3 +1,5 @@
+/** Shared repository discovery and component-version CLI helpers for Lite tools. */
+
 /** Resolves the active Lite workspace or toolchain root via `LITE_WORKSPACE_ROOT` and `lite/toolchain` (zero repo-marker walking). */
 pub findRepoRoot := fn(): String {
     envWs := proc.envGet(toolchain.ENV_WORKSPACE_ROOT);
@@ -337,5 +339,3 @@ toolchain := import "lite/toolchain";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** Shared repository discovery and component-version CLI helpers for Lite tools. */

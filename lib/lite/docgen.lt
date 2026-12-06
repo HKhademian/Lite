@@ -1,3 +1,5 @@
+/** Module API documentation extractor powered by `v2/lexer` + `v2/parser` across `lib/`. */
+
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {
     size := rawComment.length;
@@ -561,5 +563,3 @@ fmtCore := import "./compiler/format";
 lexer := import "./compiler/lexer";
 parser := import "./compiler/parser";
 project := import "./project";
-
-/** Module API documentation extractor powered by `v2/lexer` + `v2/parser` across `lib/`. */

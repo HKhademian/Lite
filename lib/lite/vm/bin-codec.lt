@@ -1,3 +1,8 @@
+/* Endian-independent binary wire codec primitives shared by `LTBC` (LiteVM bytecode) and `LMIR` (LiteMIR) codecs.
+   - Zero compiler dependencies: imports only core primitive/collection types.
+   - Provides unsigned LEB128 (`uvarint`), zigzag-encoded signed LEB128 (`svarint`), exact IEEE-754 little-endian `f64`,
+     FNV-1a 32-bit framing checksums, deduplicated UTF-8 string & float64 pools, and deterministic key sorting. */
+
 pub ByteOffset := alias Int;
 pub PoolIndex := alias Int;
 pub Checksum32 := alias Int;
@@ -562,8 +567,3 @@ pub sortStrings := fn(input: List<String>): List<String> {
 { Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Endian-independent binary wire codec primitives shared by `LTBC` (LiteVM bytecode) and `LMIR` (LiteMIR) codecs.
-   - Zero compiler dependencies: imports only core primitive/collection types.
-   - Provides unsigned LEB128 (`uvarint`), zigzag-encoded signed LEB128 (`svarint`), exact IEEE-754 little-endian `f64`,
-     FNV-1a 32-bit framing checksums, deduplicated UTF-8 string & float64 pools, and deterministic key sorting. */

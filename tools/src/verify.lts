@@ -1,3 +1,5 @@
+/** Standalone verifier command (`lite-verify`); verifies declarative manifests or `language/verifications`. */
+
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "verifier", "verify");
     args := cli.stripLeadingSeparator(rawArgs);
@@ -24,5 +26,3 @@ cases := import "./internal/cases";
 cli := import "./internal/cli";
 project := import "./internal/project";
 verify := import "./internal/verify";
-
-/** Standalone verifier command (`lite-verify`); verifies declarative manifests or `language/verifications`. */

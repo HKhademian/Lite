@@ -1,3 +1,5 @@
+/** Step R2.3 & Gate R2 verification: direct CoW value-struct List/Map/Set (zero handle pools), compact Bool/Int32 lists, 3-backend parity, and bounded-RSS memory reclamation. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -314,5 +316,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Step R2.3 & Gate R2 verification: direct CoW value-struct List/Map/Set (zero handle pools), compact Bool/Int32 lists, 3-backend parity, and bounded-RSS memory reclamation. */

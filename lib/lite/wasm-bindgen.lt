@@ -1,3 +1,5 @@
+/* Tier 2 & Tier 3 WASM bindgen generator: emits `.js`, `.d.ts`, and `.wit` glue from compiler `LITE_WASM_ABI` JSON. */
+
 ABI_PREFIX := "/* LITE_WASM_ABI: ";
 
 /** Extracts the embedded `LITE_WASM_ABI` JSON payload from emitted C11 source, or `""` when absent. */
@@ -754,5 +756,3 @@ json := import "data/json";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Tier 2 & Tier 3 WASM bindgen generator: emits `.js`, `.d.ts`, and `.wit` glue from compiler `LITE_WASM_ABI` JSON. */

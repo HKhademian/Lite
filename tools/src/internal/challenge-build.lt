@@ -1,3 +1,5 @@
+/** Normalizes cached challenge sources into `data/` and `schema/taxonomy.json` (`benchmark/challenges/tools/build.ts`). */
+
 /** Converts display text to a lowercase URL slug (`"A & B"` -> `"a-and-b"`). */
 pub slugifyText := fn(value: String): String {
     lowered := value.trim().toLowerAscii();
@@ -1452,5 +1454,3 @@ list := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
 challenges := import "./challenges";
-
-/** Normalizes cached challenge sources into `data/` and `schema/taxonomy.json` (`benchmark/challenges/tools/build.ts`). */

@@ -1,3 +1,5 @@
+/* Stage 2: Interface-target impls, transitive grouping chains, diamond dedup, concrete override, cycle/ambiguity/orphan errors, cross-module impls, and #host grouping bindings (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -371,5 +373,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage 2: Interface-target impls, transitive grouping chains, diamond dedup, concrete override, cycle/ambiguity/orphan errors, cross-module impls, and #host grouping bindings (TS + C11 + ASan/UBSan). */

@@ -1,3 +1,5 @@
+/* Dual-target tests for `type/cloneable`, `type/parsable`, and `type/convertible`. */
+
 /* 1. Cloneable & Defaultable on primitives, containers, and custom types */
 test.checkInt("defaultValue Int", 0, defaultValue<Int>());
 test.check("defaultValue Bool", not defaultValue<Bool>());
@@ -120,5 +122,3 @@ pool := import "ds/pool";
 { Parsable, parseValue } := import "type/parsable";
 { String } := import "type/string";
 { Byte, UnsignedInt64 } := import "type/uint";
-
-/* Dual-target tests for `type/cloneable`, `type/parsable`, and `type/convertible`. */

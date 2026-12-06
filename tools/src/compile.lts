@@ -1,3 +1,5 @@
+/** Target-routing compiler command (`lite-compile`, alias `litec`); routes to `lite-compile-c`, `lite-compile-wasm`, or `lite-compile-lvm`. */
+
 Target := enum : String {
     C = "c";
     Wasm = "wasm";
@@ -82,5 +84,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Target-routing compiler command (`lite-compile`, alias `litec`); routes to `lite-compile-c`, `lite-compile-wasm`, or `lite-compile-lvm`. */

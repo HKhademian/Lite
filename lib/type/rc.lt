@@ -1,3 +1,6 @@
+/* Core explicit reference-counted shared wrapper (`Rc<T>`), implemented in 100% pure Lite
+   over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` lifecycle hooks. */
+
 /** Reference-counted shared heap box `Rc<T>` with automatic `Copy` retention and `Drop` cleanup. */
 pub Rc := record<T: Type> {
     rcPtr: RawPtr<Int>;
@@ -124,6 +127,3 @@ prim := import "lite/intrinsic/primitives";
 { Int } := import "./int";
 { Copy, Drop } := import "./ops";
 { Unit } := import "./unit";
-
-/* Core explicit reference-counted shared wrapper (`Rc<T>`), implemented in 100% pure Lite
-   over `RawPtr<T>`, `internal/mem`, `internal/alloc`, and `Copy`/`Drop` lifecycle hooks. */

@@ -1,3 +1,5 @@
+/* Stage 3: Layer 0 type/ops contracts, custom/heterogeneous/multi-impl overloaded operators, unary Neg, compound assign, generic constraints, and #host grouping operator bindings (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -308,5 +310,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage 3: Layer 0 type/ops contracts, custom/heterogeneous/multi-impl overloaded operators, unary Neg, compound assign, generic constraints, and #host grouping operator bindings (TS + C11 + ASan/UBSan). */

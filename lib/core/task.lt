@@ -1,3 +1,9 @@
+/* Pure Concurrent Task Combinators (`Step C4.1`):
+   - Fixed-arity stack-allocated `join2`, `join3`, `join4` (zero heap boxing)
+   - Dynamic `joinAll<T>` with O(1) `reqId -> childIdx` completion routing (zero O(N^2) polling)
+   - `race2<A, B>` stepping both branches immediately and cancelling the loser on first completion
+   - `withScope` structured cancellation boundary via `core/cancel.CancelScope`. */
+
 /** Outcome of polling one cooperative task step in a combinator. */
 pub PollOut := record<T: Type> {
     pub isDone: Bool;
@@ -406,9 +412,3 @@ pub runSync := fn<R: Type>(
 cancel := import "./cancel";
 coro := import "./coro";
 hostIo := import "./host-io";
-
-/* Pure Concurrent Task Combinators (`Step C4.1`):
-   - Fixed-arity stack-allocated `join2`, `join3`, `join4` (zero heap boxing)
-   - Dynamic `joinAll<T>` with O(1) `reqId -> childIdx` completion routing (zero O(N^2) polling)
-   - `race2<A, B>` stepping both branches immediately and cancelling the loser on first completion
-   - `withScope` structured cancellation boundary via `core/cancel.CancelScope`. */

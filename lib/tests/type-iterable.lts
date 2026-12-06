@@ -1,3 +1,5 @@
+/* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */
+
 /* 1. Range.iter() / RangeIter.next() */
 r := Range { start = 2, end = 5 };
 mut rit := r.iter();
@@ -143,5 +145,3 @@ ring := import "ds/ring";
 { Option } := import "type/option";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */

@@ -1,3 +1,7 @@
+/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, configurable indent/line width,
+   canonical 3-group import sorting, import/file-doc placement, LF, single-pass idempotent).
+   Zero project/filesystem dependencies so `driver.lt` and `compiler.wasm` can expose `--format` directly. */
+
 /** Placement policy for top-level import declarations. */
 pub ImportPlacement := enum {
     Preserve;
@@ -1014,7 +1018,3 @@ pub formatLite := fn(source: String): String {
 { String } := import "type/string";
 { Unit } := import "type/unit";
 lexer := import "./lexer";
-
-/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, configurable indent/line width,
-   canonical 3-group import sorting, import/file-doc placement, LF, single-pass idempotent).
-   Zero project/filesystem dependencies so `driver.lt` and `compiler.wasm` can expose `--format` directly. */

@@ -1,3 +1,5 @@
+/* Format-agnostic serialization contracts (`Encoder`, `Decoder`, `Serializable`, `Deserializable`) with JSON and CSV codecs. */
+
 /** Format-agnostic structured value encoder contract. */
 pub Encoder := interface {
     pub beginObject: fn(self: mut Self): Unit;
@@ -1013,5 +1015,3 @@ json := import "data/json";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Format-agnostic serialization contracts (`Encoder`, `Decoder`, `Serializable`, `Deserializable`) with JSON and CSV codecs. */

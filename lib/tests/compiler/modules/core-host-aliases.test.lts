@@ -1,3 +1,5 @@
+/* Core host alias contracts, forged declaration rejection, evaluation order, and immutable module value tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -100,5 +102,3 @@ path := import "core/path";
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Core host alias contracts, forged declaration rejection, evaluation order, and immutable module value tests migrated from compiler/tests/host.test.ts. */

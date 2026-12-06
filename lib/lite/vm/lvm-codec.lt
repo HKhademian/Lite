@@ -1,3 +1,6 @@
+/* Portable LTBC v1 binary wire codec and human-readable disassembler (`lib/lite/vm/lvm-codec.lt`).
+   Zero compiler dependencies: imports only `core/text-builder`, `lite/vm/bin-codec`, and `lite/vm/lvm-types`. */
+
 /** Formats flattened `LvmProgram` instructions deterministically with `pc` offsets. */
 pub dumpLvm := fn(prog: LvmProgram): String {
     if not prog.ok { return "LVM_ERROR: " + prog.error + "\n"; }
@@ -582,6 +585,3 @@ bin := import "./bin-codec";
     LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
     LvmOpKind, LvmOp, LvmFnMeta, LvmProgram
 } := import "./lvm-types";
-
-/* Portable LTBC v1 binary wire codec and human-readable disassembler (`lib/lite/vm/lvm-codec.lt`).
-   Zero compiler dependencies: imports only `core/text-builder`, `lite/vm/bin-codec`, and `lite/vm/lvm-types`. */

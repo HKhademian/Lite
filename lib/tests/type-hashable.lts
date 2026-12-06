@@ -1,3 +1,5 @@
+/* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */
+
 /* 1. Primitive hashing consistency and hash/equality agreement */
 test.check("Int hash deterministic", hashValue(42) == hashValue(42));
 test.check("Int hash distinct", hashValue(42) =!= hashValue(43));
@@ -96,5 +98,3 @@ lru := import "ds/lru";
 { String } := import "type/string";
 { UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */

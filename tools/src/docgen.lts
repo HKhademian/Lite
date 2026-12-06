@@ -1,3 +1,5 @@
+/** Project-aware LiteScript documentation generator (`lite-docgen`). */
+
 usageText := fn(): String {
     "Usage: lite docgen [--project DIR] [--out FILE] [target-dir]\n\n" +
         "Discovers the active Lite project/workspace via `lite.lt` and extracts module API JSON."
@@ -85,5 +87,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Project-aware LiteScript documentation generator (`lite-docgen`). */

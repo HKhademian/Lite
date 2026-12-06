@@ -1,3 +1,5 @@
+/* Word frequency counter using Map<String, Int> and type/map lookups. */
+
 words := ["lite", "map", "lite", "code", "map", "lite"];
 mut counts: Map<String, Int>;
 loop words as word {
@@ -11,5 +13,3 @@ loop counts as entry {
 }
 
 io := import "core/io";
-
-/* Word frequency counter using Map<String, Int> and type/map lookups. */

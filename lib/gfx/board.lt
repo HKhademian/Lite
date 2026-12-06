@@ -1,3 +1,5 @@
+/* Optional 2D shape, sprite, and pixel-grid helpers built on `gfx/canvas` and `gfx/color`. */
+
 /** Draws a crisp 1-pixel outline rectangle at `(x, y, width, height)` without double-blending corners. */
 pub drawRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit {
     if width <= 0 or height <= 0 { return; }
@@ -132,5 +134,3 @@ pub fillGrid := fn(color: Color): List<Color> {
 { Unit } := import "type/unit";
 canvas := import "./canvas";
 { Color } := import "./color";
-
-/* Optional 2D shape, sprite, and pixel-grid helpers built on `gfx/canvas` and `gfx/color`. */

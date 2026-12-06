@@ -1,3 +1,5 @@
+/* Plan 13 Stage K0: manifest restrictPaths, symmetric capability grants (empty [] = deny), dependency trust gate, LSP & docgen filtering, and 5-format round-trip parity. */
+
 root := ".";
 
 /* 1. Deterministic glob matcher across POSIX/Windows separators */
@@ -246,5 +248,3 @@ toolchain := import "lite/toolchain";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
-
-/* Plan 13 Stage K0: manifest restrictPaths, symmetric capability grants (empty [] = deny), dependency trust gate, LSP & docgen filtering, and 5-format round-trip parity. */

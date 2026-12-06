@@ -1,3 +1,5 @@
+/** Uniform 2D spatial hash grid (`ds/spatial`) for fast broad-phase range queries across TS and C11. */
+
 /** Unbounded 2D spatial hash grid indexing integer entity IDs across uniform square cells. */
 pub SpatialGrid2D := record {
     cellSize: Float;
@@ -141,5 +143,3 @@ math := import "math/scalar";
 { Map } := import "type/map";
 { Set } := import "type/set";
 { Unit } := import "type/unit";
-
-/** Uniform 2D spatial hash grid (`ds/spatial`) for fast broad-phase range queries across TS and C11. */

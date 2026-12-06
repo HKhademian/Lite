@@ -1,3 +1,5 @@
+/* Unified block model Slices 1, 2a, 2b, and 3 tests (uniqueness, inner aliases, DCE, lexical captures, trace safety) migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -630,5 +632,3 @@ host := import "lite/test-host";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Unified block model Slices 1, 2a, 2b, and 3 tests (uniqueness, inner aliases, DCE, lexical captures, trace safety) migrated from compiler/tests/host.test.ts. */

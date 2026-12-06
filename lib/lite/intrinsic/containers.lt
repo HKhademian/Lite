@@ -1,3 +1,7 @@
+/* Canonical core container `#intrinsic(IntrinsicId.X)` types (`RawString`, `RawArray`, `RawSoA`)
+   and their irreducible runtime operations.
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
+
 pub RawUnit := alias prim.RawUnit;
 pub RawBool := alias prim.RawBool;
 pub RawByte := alias prim.RawByte;
@@ -38,7 +42,3 @@ pub soaUncheckedSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R)
 
 { IntrinsicId } := import "./id";
 prim := import "./primitives";
-
-/* Canonical core container `#intrinsic(IntrinsicId.X)` types (`RawString`, `RawArray`, `RawSoA`)
-   and their irreducible runtime operations.
-   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

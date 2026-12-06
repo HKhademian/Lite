@@ -1,3 +1,5 @@
+/* Stage 6.2 / O1.3: Borrowed Slice<T> return-authority enforcement across C11, Direct .wasm, and LiteVM. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -87,5 +89,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage 6.2 / O1.3: Borrowed Slice<T> return-authority enforcement across C11, Direct .wasm, and LiteVM. */

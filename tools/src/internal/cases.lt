@@ -1,3 +1,5 @@
+/** Provisional case manifest validation and scenario execution utilities for `.case.json` fixtures. */
+
 CASE_KIND_TOOL := "tool";
 CASE_KIND_FEATURE := "feature";
 CASE_KIND_REJECT := "reject";
@@ -951,5 +953,3 @@ text := import "type/string";
 { String } := import "type/string";
 project := import "./project";
 streams := import "./streams";
-
-/** Provisional case manifest validation and scenario execution utilities for `.case.json` fixtures. */

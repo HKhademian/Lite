@@ -1,3 +1,5 @@
+/* Phase 2b Full Numeric Ladder, Checked Cast/Trunc, Bit-Packed Sub-Byte Arrays, Float8 E4M3 & Float16 parity tests. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -164,5 +166,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 2b Full Numeric Ladder, Checked Cast/Trunc, Bit-Packed Sub-Byte Arrays, Float8 E4M3 & Float16 parity tests. */

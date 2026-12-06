@@ -1,3 +1,5 @@
+/* Focused tests for borrowed zero-copy range slicing on List<T>, [T; N], and String. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -72,5 +74,3 @@ test.done("range-slicing");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Focused tests for borrowed zero-copy range slicing on List<T>, [T; N], and String. */

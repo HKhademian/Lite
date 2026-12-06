@@ -1,3 +1,5 @@
+/* Step 0.4 verification: thin platform edge adapter removes non-POSIX libc I/O, exit, panic, and clock calls from runtime body and compiles emitted C under -D__wasm__. */
+
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -159,5 +161,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Step 0.4 verification: thin platform edge adapter removes non-POSIX libc I/O, exit, panic, and clock calls from runtime body and compiles emitted C under -D__wasm__. */

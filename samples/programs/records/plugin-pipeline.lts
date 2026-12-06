@@ -1,3 +1,5 @@
+/* Plugin Pipeline — target-first impl, conformance inference, unified bare interface dispatch, lexical contexts, and overloading. */
+
 Metric := interface<V: Type> {
     measure: fn(self: Self): V;
 };
@@ -54,5 +56,3 @@ dispatchStage(flt);
 io.outputLine(fmtMetric(readMetric(flt)), fmtMetric("done"));
 
 io := import "core/io";
-
-/* Plugin Pipeline — target-first impl, conformance inference, unified bare interface dispatch, lexical contexts, and overloading. */

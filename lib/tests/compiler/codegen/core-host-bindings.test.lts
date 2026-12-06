@@ -1,3 +1,5 @@
+/* Core os/fs/process/crypto/time/unicode/external host bindings, standalone CLI execution, and C backend rejections migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -650,5 +652,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/* Core os/fs/process/crypto/time/unicode/external host bindings, standalone CLI execution, and C backend rejections migrated from compiler/tests/host.test.ts. */

@@ -1,3 +1,5 @@
+/* High-res RGBA color spectrum cards and alpha-blended luminance overlay bars. */
+
 ctx := canvas.create(width = 340, height = 200, title = "Spectrum & Alpha Bars");
 canvas.clear(canvas.rgb(14, 16, 26));
 
@@ -32,5 +34,3 @@ io.outputLine("Rendered:", ctx.title, ctx.width, "x", ctx.height);
 io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
-
-/* High-res RGBA color spectrum cards and alpha-blended luminance overlay bars. */

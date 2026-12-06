@@ -1,3 +1,5 @@
+/* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `SignedIntPtrSize`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
+
 /** 1-bit signed integer backed by `IntegerBits<1>` (`-1..0`). */
 pub SignedInt1 := distinct prim.IntegerBits<1>;
 
@@ -250,5 +252,3 @@ prim := import "lite/intrinsic/primitives";
 { Formattable, Debug } := import "./formattable";
 { Integer, SignedNumber } := import "./ops";
 { String } := import "./string";
-
-/* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `SignedIntPtrSize`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */

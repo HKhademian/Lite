@@ -110,6 +110,8 @@ pub Interner.clear := fn(table: mut Self): Unit {
     table.hitCalls = 0;
 };
 
+/** String interner and symbol table (`ds/intern`) for O(1) identity checks and deduplication. */
+
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
@@ -117,5 +119,3 @@ pub Interner.clear := fn(table: mut Self): Unit {
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/** String interner and symbol table (`ds/intern`) for O(1) identity checks and deduplication. */

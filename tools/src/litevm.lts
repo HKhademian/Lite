@@ -1,3 +1,5 @@
+/** Tier 3 Bytecode-Only Runner (`litevm`): executes precompiled binary `.ltbc` files with zero compiler dependencies. */
+
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -109,5 +111,3 @@ lvmTypes := import "lite/vm/lvm-types";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Tier 3 Bytecode-Only Runner (`litevm`): executes precompiled binary `.ltbc` files with zero compiler dependencies. */

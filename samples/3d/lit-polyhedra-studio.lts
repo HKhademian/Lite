@@ -1,3 +1,5 @@
+/** Lit 3D polyhedra & material studio with selectable primitives, directional lighting sliders, and render telemetry. */
+
 ShapeKind := enum: Int {
     Torus = 0;
     Cube = 1;
@@ -152,5 +154,3 @@ math := import "math/scalar";
 xform := import "math/transform";
 vec := import "math/vector";
 im := import "ui/im";
-
-/** Lit 3D polyhedra & material studio with selectable primitives, directional lighting sliders, and render telemetry. */

@@ -1,3 +1,5 @@
+/* High-resolution bouncing ℓite emblem with RGBA halo and wall-bounce chimes. */
+
 ctx := canvas.play(width = 320, height = 200, title = "Bounce · ℓite Mark");
 bg := canvas.rgb(11, 14, 24);
 gridTint := canvas.rgba(255, 255, 255, 10);
@@ -98,5 +100,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* High-resolution bouncing ℓite emblem with RGBA halo and wall-bounce chimes. */

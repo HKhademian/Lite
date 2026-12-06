@@ -1,3 +1,5 @@
+/** Focused tests for `lite verify --pedantic` and `lite test --pedantic` across `-O0..-O3`. */
+
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -56,5 +58,3 @@ test := import "core/test";
 { List } := import "type/list";
 { String } := import "type/string";
 project := import "./src/internal/project";
-
-/** Focused tests for `lite verify --pedantic` and `lite test --pedantic` across `-O0..-O3`. */

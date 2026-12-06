@@ -1,3 +1,5 @@
+/** Builds the VS Code extension JS artifacts into `dist/vscode/` (`editors/vscode/scripts/build.ts`). */
+
 buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: Bool, error: String) {
     srcPath := path.join(extRoot, "src/" + name + ".ts");
     srcRead := fs.readText(srcPath);
@@ -52,5 +54,3 @@ extTs := import "external/ts";
 text := import "type/string";
 { String } := import "type/string";
 project := import "./internal/project";
-
-/** Builds the VS Code extension JS artifacts into `dist/vscode/` (`editors/vscode/scripts/build.ts`). */

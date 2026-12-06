@@ -1,3 +1,5 @@
+/* Binary search returning an Option index over sorted integers. */
+
 binarySearch := fn(items: List<Int>, len: Int, target: Int): Option<Int> {
     var lo := 0;
     var hi := len - 1;
@@ -22,5 +24,3 @@ io.outputLine("find 42:", hit.isSome(), "at", hit.unwrapOr(-1));
 io.outputLine("find 20:", miss.isSome(), "at", miss.unwrapOr(-1));
 
 io := import "core/io";
-
-/* Binary search returning an Option index over sorted integers. */

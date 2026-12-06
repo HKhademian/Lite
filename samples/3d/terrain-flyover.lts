@@ -1,3 +1,5 @@
+/** Procedural 3D Alpine terrain flyover with elevation shading, fog, glider craft, and `ui/im` flight controls. */
+
 W := 480;
 H := 300;
 hlEnv := proc.envGet("LITE_CANVAS_HEADLESS");
@@ -206,5 +208,3 @@ math := import "math/scalar";
 xform := import "math/transform";
 vec := import "math/vector";
 im := import "ui/im";
-
-/** Procedural 3D Alpine terrain flyover with elevation shading, fog, glider craft, and `ui/im` flight controls. */

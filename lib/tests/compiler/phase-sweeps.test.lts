@@ -1,3 +1,9 @@
+/* Migrated ledger coverage:
+   - Lite lexer tokenizes all bootstrap S and compiler cases
+   - Lite parser parses L0 libraries and original program cases
+   - Lite parser coverage follows the compiler source graph
+   - Lite checker collects symbols from the assembled S */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -38,9 +44,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Migrated ledger coverage:
-   - Lite lexer tokenizes all bootstrap S and compiler cases
-   - Lite parser parses L0 libraries and original program cases
-   - Lite parser coverage follows the compiler source graph
-   - Lite checker collects symbols from the assembled S */

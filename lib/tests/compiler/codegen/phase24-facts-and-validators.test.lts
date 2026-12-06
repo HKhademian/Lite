@@ -1,3 +1,5 @@
+/* Phase 24 (Plan Phase 9): Per-implementation compile-time facts, conformance-admission validators (FACT-01), distinct shared owner properties, zero-runtime-metadata guarantee, and opt-in runtime exposure. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -182,5 +184,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 24 (Plan Phase 9): Per-implementation compile-time facts, conformance-admission validators (FACT-01), distinct shared owner properties, zero-runtime-metadata guarantee, and opt-in runtime exposure. */

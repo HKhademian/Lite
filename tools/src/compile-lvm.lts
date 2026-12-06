@@ -1,3 +1,5 @@
+/** Pure single-purpose LiteVM bytecode compiler leaf binary (`lite-compile-lvm`); requires explicit `--stdlib` or `LITE_STDLIB_DIR` with zero silent repo-walking. */
+
 usageExit := fn(): Unit {
     io.errorLine("Usage: lite-compile-lvm --stdlib DIR [--project DIR] [--pkg NAME=DIR]... [--preload FILE|--no-preload] [--dump|--run] [--fn NAME] [--gas N] [-o OUTPUT] file.lts");
     io.exit(2);
@@ -199,5 +201,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Pure single-purpose LiteVM bytecode compiler leaf binary (`lite-compile-lvm`); requires explicit `--stdlib` or `LITE_STDLIB_DIR` with zero silent repo-walking. */

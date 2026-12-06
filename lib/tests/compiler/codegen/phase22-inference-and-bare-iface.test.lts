@@ -1,3 +1,5 @@
+/* Phase 22 (Plan Phase 7): Interface argument inference (Metric<V>) and single-API bare interface parameters/locals with zero-overhead direct specialization (DISPATCH-01). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -190,5 +192,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 22 (Plan Phase 7): Interface argument inference (Metric<V>) and single-API bare interface parameters/locals with zero-overhead direct specialization (DISPATCH-01). */

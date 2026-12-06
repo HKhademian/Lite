@@ -1,3 +1,5 @@
+/** Caches Project Euler statements and published answers (`fetch_benchmark_euler.ts`). */
+
 extractEulerNumber := fn(entryPath: String): (ok: Bool, num: Int) {
     if not entryPath.startsWith("python/p") or not entryPath.endsWith(".py") or entryPath.length =!= 14 {
         return (ok = false, num = 0);
@@ -86,5 +88,3 @@ json := import "data/json";
 { String } := import "type/string";
 cfetch := import "./internal/challenge-fetch";
 project := import "./internal/project";
-
-/** Caches Project Euler statements and published answers (`fetch_benchmark_euler.ts`). */

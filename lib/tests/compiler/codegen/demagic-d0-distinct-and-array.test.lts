@@ -1,3 +1,10 @@
+/* Plan 11 Step D0.3 + fixed-array compound index assignment regression suite
+   (3-backend parity: C11, Direct .wasm, LiteVM):
+   - Unified generic `distinct` static & instance members (`Array<Int, 8>.filled(7)`,
+     `Array<Int, 4>.zeroed()`, `List<Int>.filled(4, 9)`, and user `distinct<T> Box<T>.filled(...)`)
+   - Fixed-array compound index assignment (constant and runtime indices)
+   - Compile-time rejection of invalid `Array.filled<Int, 8>(7)` */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -79,10 +86,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.3 + fixed-array compound index assignment regression suite
-   (3-backend parity: C11, Direct .wasm, LiteVM):
-   - Unified generic `distinct` static & instance members (`Array<Int, 8>.filled(7)`,
-     `Array<Int, 4>.zeroed()`, `List<Int>.filled(4, 9)`, and user `distinct<T> Box<T>.filled(...)`)
-   - Fixed-array compound index assignment (constant and runtime indices)
-   - Compile-time rejection of invalid `Array.filled<Int, 8>(7)` */

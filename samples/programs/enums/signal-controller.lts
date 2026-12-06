@@ -1,3 +1,5 @@
+/* Traffic signal controller using value enums, .Case shorthand, and exhaustive match. */
+
 Signal := enum : Int {
     Red = 30;
     Green = 25;
@@ -21,5 +23,3 @@ loop step < 4 {
 }
 
 io := import "core/io";
-
-/* Traffic signal controller using value enums, .Case shorthand, and exhaustive match. */

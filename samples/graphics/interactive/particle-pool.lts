@@ -1,3 +1,5 @@
+/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, gfx/canvas, and media/audio. */
+
 ctx := canvas.play(width = 320, height = 200, title = "Particle Pool · Click/Space Burst");
 bg := canvas.rgb(10, 14, 24);
 MAX_PARTICLES := 128;
@@ -170,5 +172,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 audio := import "media/audio";
-
-/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, gfx/canvas, and media/audio. */

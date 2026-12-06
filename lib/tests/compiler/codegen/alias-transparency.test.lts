@@ -1,3 +1,11 @@
+/* Plan 11 Step D0.5b regression suite: pure transparent `alias` normalization
+   across C11, Direct .wasm, and LiteVM:
+   1. Cross-module alias inherits target record's privacy (allows public-field literal, rejects private field read/init)
+   2. Alias inherits target's Drop / move-only semantics (automatic drop + double-move rejection)
+   3. Alias inherits target's `pub impl` vs private `impl` visibility (`dyn I`, `Type<I>` bounds)
+   4. Multi-hop alias chains and generic aliases (`IntBox := alias Box<Int>`, `PairOf := alias<T> Pair<T, T>`)
+   5. Self-referential / cyclic alias rejection */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -137,11 +145,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Plan 11 Step D0.5b regression suite: pure transparent `alias` normalization
-   across C11, Direct .wasm, and LiteVM:
-   1. Cross-module alias inherits target record's privacy (allows public-field literal, rejects private field read/init)
-   2. Alias inherits target's Drop / move-only semantics (automatic drop + double-move rejection)
-   3. Alias inherits target's `pub impl` vs private `impl` visibility (`dyn I`, `Type<I>` bounds)
-   4. Multi-hop alias chains and generic aliases (`IntBox := alias Box<Int>`, `PairOf := alias<T> Pair<T, T>`)
-   5. Self-referential / cyclic alias rejection */

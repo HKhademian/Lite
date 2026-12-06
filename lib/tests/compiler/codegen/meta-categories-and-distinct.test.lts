@@ -1,3 +1,6 @@
+/* Plan 13 Stage K3: canonical meta reflection categories (Enum, Record, Tuple, Union, Distinct<Base>,
+   Array, Function, Interface), #sealed rejection, layout/name/count properties, and 3-backend parity. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -222,6 +225,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/* Plan 13 Stage K3: canonical meta reflection categories (Enum, Record, Tuple, Union, Distinct<Base>,
-   Array, Function, Interface), #sealed rejection, layout/name/count properties, and 3-backend parity. */

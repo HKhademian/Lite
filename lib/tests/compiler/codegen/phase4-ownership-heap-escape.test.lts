@@ -1,3 +1,7 @@
+/* Phase 4 verification: exclusivity, compact rc-free containers (16B List, 24B Map/Set),
+   Tier 2 VM slab heap (lt_heap), const * + restrict borrowing, Move-on-Last-Use,
+   Scope Data Stack escape promotion, stack closures, and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -323,7 +327,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 4 verification: exclusivity, compact rc-free containers (16B List, 24B Map/Set),
-   Tier 2 VM slab heap (lt_heap), const * + restrict borrowing, Move-on-Last-Use,
-   Scope Data Stack escape promotion, stack closures, and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */

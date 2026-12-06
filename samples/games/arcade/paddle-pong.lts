@@ -1,3 +1,5 @@
+/* Classic two-paddle Pong: move left paddle with Up/Down, W/S, or pointer; Space resets scores. */
+
 ctx := canvas.play(width = 320, height = 200, title = "Paddle Pong · W/S or Arrows");
 bg := canvas.rgb(10, 14, 24);
 padW := 8;
@@ -152,5 +154,3 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 math := import "math/scalar";
 audio := import "media/audio";
-
-/* Classic two-paddle Pong: move left paddle with Up/Down, W/S, or pointer; Space resets scores. */

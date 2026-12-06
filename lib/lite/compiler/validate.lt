@@ -1,3 +1,5 @@
+/* Structural and arena-invariant validator for Typed Structured LMIR modules. */
+
 MAX_VALIDATION_ERRORS := 64;
 
 /** Result returned by `validateLmir`. */
@@ -436,5 +438,3 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
 { Unit } := import "type/unit";
 intrinsics := import "./intrinsics";
 lmir := import "./lmir";
-
-/* Structural and arena-invariant validator for Typed Structured LMIR modules. */

@@ -1,3 +1,12 @@
+/* Demand-driven TypeChecker for the LiteScript v2 pipeline (`--frontend=v2`):
+   - Single-pass Arena AST per file via Layer 1 `cache.parseCached`
+   - Cyclic imports supported seamlessly via per-declaration demand resolution (`Unvisited -> Resolving -> Resolved`)
+   - Rejects true infinite cycles (unboxed value records, cyclic aliases, cyclic constants)
+   - Strict `pub import` barrel forwarding without implicit local scope binding
+   - Controlled demand-driven stdlib checking (`lib/`) vs full active-project checking (`ActiveAll`)
+   - Contextual dot expressions (`.Case`, `.static(...)`) & type-attached computed `property` desugaring
+   - Layer 2 public interface hash early cutoff & Layer 3 per-module artifact key. */
+
 /** Typed semantic checker type ID (`-1` / `0` = none/unknown; `alias Int` stepping stone toward `distinct Int`). */
 pub CheckTypeId := alias Int;
 pub NO_CHECK_TYPE_ID: CheckTypeId = -1;
@@ -12245,12 +12254,3 @@ intrinsics := import "./intrinsics";
 lexer := import "./lexer";
 lint := import "./lint";
 parser := import "./parser";
-
-/* Demand-driven TypeChecker for the LiteScript v2 pipeline (`--frontend=v2`):
-   - Single-pass Arena AST per file via Layer 1 `cache.parseCached`
-   - Cyclic imports supported seamlessly via per-declaration demand resolution (`Unvisited -> Resolving -> Resolved`)
-   - Rejects true infinite cycles (unboxed value records, cyclic aliases, cyclic constants)
-   - Strict `pub import` barrel forwarding without implicit local scope binding
-   - Controlled demand-driven stdlib checking (`lib/`) vs full active-project checking (`ActiveAll`)
-   - Contextual dot expressions (`.Case`, `.static(...)`) & type-attached computed `property` desugaring
-   - Layer 2 public interface hash early cutoff & Layer 3 per-module artifact key. */

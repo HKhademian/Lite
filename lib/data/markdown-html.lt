@@ -1,3 +1,5 @@
+/** Provisional GFM-subset Markdown-to-HTML renderer, TOC extractor, and doc-status detector. */
+
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`). */
 pub escapeHtml := fn(raw: String): String {
     size := raw.length;
@@ -855,5 +857,3 @@ md := import "data/markdown";
 { List } := import "type/list";
 text := import "type/string";
 { String } := import "type/string";
-
-/** Provisional GFM-subset Markdown-to-HTML renderer, TOC extractor, and doc-status detector. */

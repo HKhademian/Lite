@@ -1,3 +1,5 @@
+/** Tier 1 Full Source Runner (`lite-eval`): compiles and evaluates Lite source files or `--eval` expressions directly in LiteVM with zero C toolchain. */
+
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -138,5 +140,3 @@ lvmTypes := import "lite/vm/lvm-types";
 { Map } := import "type/map";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Tier 1 Full Source Runner (`lite-eval`): compiles and evaluates Lite source files or `--eval` expressions directly in LiteVM with zero C toolchain. */

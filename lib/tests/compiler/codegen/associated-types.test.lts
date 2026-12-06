@@ -1,3 +1,6 @@
+/* Three-backend (C11, Direct .wasm, LiteVM) verification for interface associated types,
+   default associated types, default method bodies, cross-module impls, and full rejection matrix. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -179,6 +182,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Three-backend (C11, Direct .wasm, LiteVM) verification for interface associated types,
-   default associated types, default method bodies, cross-module impls, and full rejection matrix. */

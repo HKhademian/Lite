@@ -1,3 +1,5 @@
+/* Public LiteVM evaluator SDK supporting single-file, multi-root `lite/project`, and gas-/memory-bounded sandboxed `eval(...)` execution. */
+
 pub LiteVMVal := alias LvmVal;
 pub LiteVMValKind := alias LvmValKind;
 pub LiteVMProgram := alias LvmProgram;
@@ -210,5 +212,3 @@ pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
 project := import "./project";
 toolchain := import "./toolchain";
 lvmRt := import "./vm/lvm-rt";
-
-/* Public LiteVM evaluator SDK supporting single-file, multi-root `lite/project`, and gas-/memory-bounded sandboxed `eval(...)` execution. */

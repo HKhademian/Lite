@@ -1,3 +1,5 @@
+/* Phase 14 verification: definite initialization for partial expressions, immutable Bool predicate correlation, dynamic 1-byte C11 init/drop guards only for maybe-initialized owned locals, uninitialized-array slice rejection, TS strict + C11 -Werror + ASan/LSan/UBSan + LITE_CHECK_LEAKS=1 parity, and rejection matrix. */
+
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
     xs
@@ -353,5 +355,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 14 verification: definite initialization for partial expressions, immutable Bool predicate correlation, dynamic 1-byte C11 init/drop guards only for maybe-initialized owned locals, uninitialized-array slice rejection, TS strict + C11 -Werror + ASan/LSan/UBSan + LITE_CHECK_LEAKS=1 parity, and rejection matrix. */

@@ -1,3 +1,11 @@
+/* Standard synchronous byte writing and flushing contracts (`Writer`, `Flusher`).
+ *
+ * Error and borrow contract:
+ * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
+ * - `Writer.write(self: mut Self, data: Slice<Byte>)` borrows `data` synchronously for the call
+ *   duration without escaping and returns the number of bytes written.
+ */
+
 /** Synchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
 pub Writer := interface {
     pub write: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
@@ -173,11 +181,3 @@ tb := import "core/text-builder";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Standard synchronous byte writing and flushing contracts (`Writer`, `Flusher`).
- *
- * Error and borrow contract:
- * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
- * - `Writer.write(self: mut Self, data: Slice<Byte>)` borrows `data` synchronously for the call
- *   duration without escaping and returns the number of bytes written.
- */

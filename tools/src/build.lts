@@ -1,3 +1,5 @@
+/** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */
+
 usageText := fn(): String {
     "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--wasm-stack-size SIZE] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
@@ -211,5 +213,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */

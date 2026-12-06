@@ -1,3 +1,5 @@
+/* Dual-target tests for `type/formattable` (`Formattable`, `Debug`, `format`, `debug`). */
+
 /* 1. Built-in primitive conformances via bare interface parameters */
 test.checkText("format Int", "-42", format(-42));
 test.checkText("format Byte", "255", format(Byte.MAX));
@@ -50,5 +52,3 @@ test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Byte } := import "type/uint";
-
-/* Dual-target tests for `type/formattable` (`Formattable`, `Debug`, `format`, `debug`). */

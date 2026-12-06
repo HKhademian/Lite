@@ -1,3 +1,5 @@
+/* Permanent repo-wide `#intrinsic` cleanliness & zero-external-import `lib/lite/intrinsic/` DAG audit guard (Plan 13, Stage K1). */
+
 root := project.findRepoRoot();
 libRoot := path.join(root, "lib");
 
@@ -89,5 +91,3 @@ test := import "core/test";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Permanent repo-wide `#intrinsic` cleanliness & zero-external-import `lib/lite/intrinsic/` DAG audit guard (Plan 13, Stage K1). */

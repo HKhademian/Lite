@@ -1,3 +1,7 @@
+/** Plan 11 Step D4.1b-2 verification: 100% pure-Lite `Map<K, V>` (`lib/type/map.lt`) over `RawPtr<T>`,
+    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
+    Direct `.wasm`, and `LiteVM` — zero `RawMap`/`map_si_`/`map_ss_`/`map_ii_` compiler or runtime magic. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -171,7 +175,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Plan 11 Step D4.1b-2 verification: 100% pure-Lite `Map<K, V>` (`lib/type/map.lt`) over `RawPtr<T>`,
-    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
-    Direct `.wasm`, and `LiteVM` — zero `RawMap`/`map_si_`/`map_ss_`/`map_ii_` compiler or runtime magic. */

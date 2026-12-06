@@ -1,3 +1,6 @@
+/* Canonical hardware `#intrinsic(IntrinsicId.X)` primitive type families and atomic CPU/SIMD operations.
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
+
 /** Uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
 pub Never := distinct #intrinsic(IntrinsicId.TypeNever);
 
@@ -118,6 +121,3 @@ pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<B
 pub trap := fn(): Never #intrinsic(IntrinsicId.OpTrap);
 
 { IntrinsicId } := import "./id";
-
-/* Canonical hardware `#intrinsic(IntrinsicId.X)` primitive type families and atomic CPU/SIMD operations.
-   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

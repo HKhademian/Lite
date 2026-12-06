@@ -1,3 +1,5 @@
+/* Pure 2D interactive ripple rings using `gfx/surface` and `gfx/color` directly. */
+
 Ripple := record {
     x: Float;
     y: Float;
@@ -80,5 +82,3 @@ proc := import "core/process";
 color := import "gfx/color";
 surf := import "gfx/surface";
 math := import "math/scalar";
-
-/* Pure 2D interactive ripple rings using `gfx/surface` and `gfx/color` directly. */

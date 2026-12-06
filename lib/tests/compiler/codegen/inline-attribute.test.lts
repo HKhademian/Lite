@@ -1,3 +1,9 @@
+/** Stage V0 / Step V0.4 verification: 3-mode `#inline`, `#inline(always)`, `#inline(never)` attribute:
+    - 3-backend execution parity (`C11 -std=c11 -O2 -Wall -Wextra -Werror`, Direct `.wasm`, `LiteVM`)
+    - LiteMIR `--dump-lmir` verification (`#inline(always)` expands direct calls; `#inline(never)` preserves calls)
+    - Emitted C11 verification (`LT_ALWAYS_INLINE`, `LT_INLINE`, `LT_NOINLINE`)
+    - Compile-time rejections (invalid arg, duplicate `#inline`, bodyless `#extern` with `#inline(always)`, direct & mutual `#inline(always)` recursion cycles). */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -243,9 +249,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage V0 / Step V0.4 verification: 3-mode `#inline`, `#inline(always)`, `#inline(never)` attribute:
-    - 3-backend execution parity (`C11 -std=c11 -O2 -Wall -Wextra -Werror`, Direct `.wasm`, `LiteVM`)
-    - LiteMIR `--dump-lmir` verification (`#inline(always)` expands direct calls; `#inline(never)` preserves calls)
-    - Emitted C11 verification (`LT_ALWAYS_INLINE`, `LT_INLINE`, `LT_NOINLINE`)
-    - Compile-time rejections (invalid arg, duplicate `#inline`, bodyless `#extern` with `#inline(always)`, direct & mutual `#inline(always)` recursion cycles). */

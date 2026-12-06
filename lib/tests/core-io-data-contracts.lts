@@ -1,3 +1,5 @@
+/* Dual-target tests for Category 3 contracts (`core/reader`, `core/writer`, `core/closer`, `core/clock`, `core/timer`, `math/random`, `data/serializable`). */
+
 /* 1. Reader, BufferedReader, Seeker, Closer on ByteReader & io.Reader */
 mut br := ByteReader.fromText("alpha\r\nbeta\ngamma");
 l1 := (mut br.readLine() else(_e) { .None }).unwrapOr("");
@@ -132,5 +134,3 @@ rand := import "math/random";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Dual-target tests for Category 3 contracts (`core/reader`, `core/writer`, `core/closer`, `core/clock`, `core/timer`, `math/random`, `data/serializable`). */

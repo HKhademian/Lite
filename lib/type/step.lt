@@ -1,3 +1,5 @@
+/* Single step outcome record (`Step<Y, R>`) shared by `internal/coro` and `type/resumable`. */
+
 /** Single step outcome produced by resuming a coroutine or state machine.
     Failure is intentionally orthogonal: compose with `T ! E` directly. */
 pub Step := record<Y: Type, R: Type> {
@@ -24,5 +26,3 @@ pub Step<Y, R>.isYielded := property: Bool {
 };
 
 { Bool } := import "./bool";
-
-/* Single step outcome record (`Step<Y, R>`) shared by `internal/coro` and `type/resumable`. */

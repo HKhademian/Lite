@@ -1,3 +1,7 @@
+/** Plan 11 Step D4.1a verification: 100% pure-Lite `Rc<T>` (`lib/type/rc.lt`) over `RawPtr<T>`,
+    `internal/mem` (`ptrEq`, `dropInPlace`, `copyValue`), `internal/alloc`, and `Copy`/`Drop`
+    across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawRc`/`$Rc<` compiler magic. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -103,7 +107,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Plan 11 Step D4.1a verification: 100% pure-Lite `Rc<T>` (`lib/type/rc.lt`) over `RawPtr<T>`,
-    `internal/mem` (`ptrEq`, `dropInPlace`, `copyValue`), `internal/alloc`, and `Copy`/`Drop`
-    across C11 `-O3 -Werror`, Direct `.wasm`, and `LiteVM` — zero `RawRc`/`$Rc<` compiler magic. */

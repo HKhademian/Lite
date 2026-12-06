@@ -1,3 +1,5 @@
+/* Set<T>: typed value sets, type/set intrinsics, iteration, value semantics, enum elements, and diagnostics. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -105,5 +107,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Set<T>: typed value sets, type/set intrinsics, iteration, value semantics, enum elements, and diagnostics. */

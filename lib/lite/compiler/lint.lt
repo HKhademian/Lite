@@ -1,3 +1,7 @@
+/* Pure AST + token-stream code quality and style linter (`lib/lite/compiler/lint.lt`).
+   Produces non-blocking `.Warning` diagnostics without mutating AST or touching the filesystem.
+   Shares canonical import ordering and module-summary detection directly with `lib/lite/compiler/format.lt`. */
+
 /** Diagnostic severity level (`Warning` for all lint rules). */
 pub Severity := enum {
     Error;
@@ -527,7 +531,3 @@ pub lintModule := fn(mod: ast.ModuleAst, limits: LintLimits): List<Diagnostic> {
 ast := import "./ast";
 format := import "./format";
 lexer := import "./lexer";
-
-/* Pure AST + token-stream code quality and style linter (`lib/lite/compiler/lint.lt`).
-   Produces non-blocking `.Warning` diagnostics without mutating AST or touching the filesystem.
-   Shares canonical import ordering and module-summary detection directly with `lib/lite/compiler/format.lt`. */

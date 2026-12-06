@@ -1,3 +1,5 @@
+/* End-to-end C11 execution tests for Phase C7: type/string Unicode codecs, core/io streams, core/file, core/process queries, pure-Lite core/crypto, and Copy-on-Write list value semantics. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -140,5 +142,3 @@ test.done("c-backend-host-builtins");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* End-to-end C11 execution tests for Phase C7: type/string Unicode codecs, core/io streams, core/file, core/process queries, pure-Lite core/crypto, and Copy-on-Write list value semantics. */

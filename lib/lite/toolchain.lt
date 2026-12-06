@@ -1,3 +1,5 @@
+/* Lite Toolchain discovery, layout descriptors, multi-version store helpers, and explicit `LITE_*` env contract. */
+
 /** Standardized environment variable names exported by `lite` to leaf binaries and plugins. */
 pub ENV_HOME: String = "LITE_HOME";
 pub ENV_TOOLCHAIN_DIR: String = "LITE_TOOLCHAIN_DIR";
@@ -311,5 +313,3 @@ json := import "data/json";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Lite Toolchain discovery, layout descriptors, multi-version store helpers, and explicit `LITE_*` env contract. */

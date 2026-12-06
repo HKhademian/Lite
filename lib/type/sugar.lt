@@ -1,3 +1,5 @@
+/* Public re-exports of canonical type-position syntax-sugar interfaces and stdlib conformances. */
+
 pub impl<T, N: Int> Array<T, N> as ArraySugar<T, N> {};
 
 pub impl<T: Type> Slice<T> as SliceSugar<T> {};
@@ -28,5 +30,3 @@ pub {
 { Option } := import "./option";
 { Gen, Task } := import "./resumable";
 { Slice } := import "./slice";
-
-/* Public re-exports of canonical type-position syntax-sugar interfaces and stdlib conformances. */

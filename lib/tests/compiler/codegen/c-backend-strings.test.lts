@@ -1,3 +1,5 @@
+/* Tests length-prefixed fat `lt_str` C11 string semantics: ASCII, multi-byte UTF-8, default zero-init, collections, and string-backed enums. */
+
 assert := fn(cond: Bool, msg: String): Unit {
     if not cond { diag.fail("", "c-backend-strings failed: " + msg); }
 };
@@ -98,5 +100,3 @@ io := import "core/io";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Tests length-prefixed fat `lt_str` C11 string semantics: ASCII, multi-byte UTF-8, default zero-init, collections, and string-backed enums. */

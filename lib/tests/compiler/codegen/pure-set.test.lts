@@ -1,3 +1,7 @@
+/** Plan 11 Step D4.1b-1 verification: 100% pure-Lite `Set<T>` (`lib/type/set.lt`) over `RawPtr<T>`,
+    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
+    Direct `.wasm`, and `LiteVM` — zero `RawSet`/`set_str_`/`set_i64_` compiler or runtime magic. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -122,7 +126,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Plan 11 Step D4.1b-1 verification: 100% pure-Lite `Set<T>` (`lib/type/set.lt`) over `RawPtr<T>`,
-    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks across C11 `-O3 -Werror`,
-    Direct `.wasm`, and `LiteVM` — zero `RawSet`/`set_str_`/`set_i64_` compiler or runtime magic. */

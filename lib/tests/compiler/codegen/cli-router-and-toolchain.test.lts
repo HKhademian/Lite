@@ -1,3 +1,5 @@
+/** Gate W3 verification suite: pure `lite` router, `lite new` -> `check`/`test`/`build`/`run`/`fmt`, explicit leaf compilers (`lite-compile-wasm`/`lite-compile-lvm`), `lite toolchain` / `lite self` / `litew`, and `lite lsp` in external and repo workspaces. */
+
 var passed := 0;
 var failed := 0;
 
@@ -164,5 +166,3 @@ toolchain := import "lite/toolchain";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Gate W3 verification suite: pure `lite` router, `lite new` -> `check`/`test`/`build`/`run`/`fmt`, explicit leaf compilers (`lite-compile-wasm`/`lite-compile-lvm`), `lite toolchain` / `lite self` / `litew`, and `lite lsp` in external and repo workspaces. */

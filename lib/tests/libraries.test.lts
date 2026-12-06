@@ -1,3 +1,5 @@
+/* L0 shared libraries have direct bootstrap tests (v2 C11 runner). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -113,5 +115,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* L0 shared libraries have direct bootstrap tests (v2 C11 runner). */

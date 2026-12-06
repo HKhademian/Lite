@@ -1,3 +1,5 @@
+/* Phase 11 verification: function & method overloading (direct/type-op/mut/labels/specificity/generics/contexts/first-class values/bodyless impl), Index/IndexMut/Range slice hook migration, TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */
+
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -369,5 +371,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Phase 11 verification: function & method overloading (direct/type-op/mut/labels/specificity/generics/contexts/first-class values/bodyless impl), Index/IndexMut/Range slice hook migration, TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */

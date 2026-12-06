@@ -1,3 +1,11 @@
+/* Standard synchronous byte/line reading and seeking contracts (`Reader`, `BufferedReader`, `Seeker`).
+ *
+ * Error and borrow contract:
+ * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
+ * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
+ *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
+ */
+
 /** Seek anchor used by `Seeker.seek`. */
 pub SeekFrom := enum {
     Start(Int);
@@ -195,11 +203,3 @@ io := import "core/io";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
-
-/* Standard synchronous byte/line reading and seeking contracts (`Reader`, `BufferedReader`, `Seeker`).
- *
- * Error and borrow contract:
- * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
- * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
- *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
- */

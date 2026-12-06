@@ -232,6 +232,8 @@ pub Circle.intersectsRect := fn(c: Self, r: Rect): Bool {
     ((dx * dx) + (dy * dy)) <= (c.radius * c.radius)
 };
 
+/** General-purpose N-dimensional and 2D/3D geometry primitives (`math/geom`) across TS and C11. */
+
 math := import "math/scalar";
 { Vec, FVec2, Vec2 } := import "math/vector";
 { Bool } := import "type/bool";
@@ -239,5 +241,3 @@ math := import "math/scalar";
 { Int } := import "type/int";
 { Number, Floating } := import "type/number";
 { Option } := import "type/option";
-
-/** General-purpose N-dimensional and 2D/3D geometry primitives (`math/geom`) across TS and C11. */

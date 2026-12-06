@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11) tests for abstract `gfx/color` and `gfx/canvas` APIs. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -254,5 +256,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Dual-target (TS + C11) tests for abstract `gfx/color` and `gfx/canvas` APIs. */

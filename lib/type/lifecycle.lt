@@ -1,9 +1,9 @@
+/* Unified compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`),
+   wrapped/re-exported from `lib/lite/intrinsic/lifecycle.lt`. */
+
 /** Compiler-invoked scope-exit destruction hook bound to stdlib `Unit`. */
 pub Drop := alias intr.Drop<Unit>;
 
 intr := import "lite/intrinsic/lifecycle";
 pub { Init, Move, Copy } := import "lite/intrinsic/lifecycle";
 { Unit } := import "./unit";
-
-/* Unified compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`),
-   wrapped/re-exported from `lib/lite/intrinsic/lifecycle.lt`. */

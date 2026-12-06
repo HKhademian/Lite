@@ -1,3 +1,5 @@
+/* Interactive maze walker: move with Arrows/WASD, reach the emerald goal tile, Space resets. */
+
 mazeRows: List<String> = [
     "###########",
     "#@..#.....#",
@@ -126,5 +128,3 @@ io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
 audio := import "media/audio";
-
-/* Interactive maze walker: move with Arrows/WASD, reach the emerald goal tile, Space resets. */

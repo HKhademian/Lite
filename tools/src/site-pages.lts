@@ -1,3 +1,5 @@
+/** CLI entrypoint generating `/`, `/gallery/`, and `/playground/` page bodies JSON (`site/build.ts`). */
+
 run := fn(): Unit {
     stdinRes := io.Reader.stdin().readAllText();
     if not stdinRes.ok {
@@ -18,5 +20,3 @@ io := import "core/io";
 { Int } := import "type/int";
 { Unit } := import "type/unit";
 sitePages := import "../../site/src/pages";
-
-/** CLI entrypoint generating `/`, `/gallery/`, and `/playground/` page bodies JSON (`site/build.ts`). */

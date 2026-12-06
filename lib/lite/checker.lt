@@ -1,3 +1,5 @@
+/* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */
+
 pub LiteCheckMode := alias CheckMode;
 pub LiteCheckResult := alias CheckResult;
 pub LiteCheckSession := alias CheckSession;
@@ -84,5 +86,3 @@ impl := import "./compiler/check";
 pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
 lintCore := import "./compiler/lint";
 project := import "./project";
-
-/* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */

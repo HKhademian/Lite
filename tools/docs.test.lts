@@ -1,3 +1,5 @@
+/** Markdown integrity boundaries that ordinary command fixtures cannot isolate. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -361,5 +363,3 @@ text := import "type/string";
 cases := import "./src/internal/cases";
 compilerBuild := import "./src/internal/compiler-build";
 project := import "./src/internal/project";
-
-/** Markdown integrity boundaries that ordinary command fixtures cannot isolate. */

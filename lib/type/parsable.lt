@@ -1,3 +1,5 @@
+/* Standard text-parsing contract (`Parsable`) with built-in primitive conformances. */
+
 /** Value parsing contract from textual input (`Option<Self>`). */
 pub Parsable := interface {
     pub parse: fn(text: String): Option<Self>;
@@ -183,5 +185,3 @@ pub impl Float32 as Parsable {
 { Option } := import "./option";
 { String } := import "./string";
 { UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64 } := import "./uint";
-
-/* Standard text-parsing contract (`Parsable`) with built-in primitive conformances. */

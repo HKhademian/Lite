@@ -1,3 +1,11 @@
+/* Typed Structured LiteMIR (Lite Middle IR) flat arena representation for the LiteScript compiler pipeline.
+   - Zero cyclic heap graphs; all types, fields, expressions, statements, blocks, locals, and functions
+     live in flat `List<...>` arenas indexed by `Int` (`-1` = none).
+   - Preserves structured control flow (`If`, `Loop`, `Block`, `Break`, `Continue`, `Return`), exact layouts
+     (`bitSize`, `byteSize`, `byteAlign`, `#packed`, `#align`, niche-packed `Option<T>`), LIFO cleanup hooks
+     (`defer`/`finally`/`Drop`/`Copy`), and cooperative panic unwinding (`UnwindCheck`, `RecoverBlock`).
+   - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */
+
 /** Typed LMIR arena IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
 pub LmirTypeId := alias Int;
 pub LmirExprId := alias Int;
@@ -2136,11 +2144,3 @@ bin := import "lite/vm/bin-codec";
 { Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Typed Structured LiteMIR (Lite Middle IR) flat arena representation for the LiteScript compiler pipeline.
-   - Zero cyclic heap graphs; all types, fields, expressions, statements, blocks, locals, and functions
-     live in flat `List<...>` arenas indexed by `Int` (`-1` = none).
-   - Preserves structured control flow (`If`, `Loop`, `Block`, `Break`, `Continue`, `Return`), exact layouts
-     (`bitSize`, `byteSize`, `byteAlign`, `#packed`, `#align`, niche-packed `Option<T>`), LIFO cleanup hooks
-     (`defer`/`finally`/`Drop`/`Copy`), and cooperative panic unwinding (`UnwindCheck`, `RecoverBlock`).
-   - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */

@@ -1,3 +1,5 @@
+/** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */
+
 findLineEnd := fn(source: String, start: Int, size: Int): Int {
     idx := source.indexOf("\n", start);
     if idx < 0 { size } else { idx }
@@ -426,5 +428,3 @@ pub extractBacktickFenceBodies := fn(docText: String): List<String> {
 { Map } := import "type/map";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */

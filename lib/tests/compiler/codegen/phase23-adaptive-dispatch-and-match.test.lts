@@ -1,3 +1,5 @@
+/* Phase 23 (Plan Phase 8): Unified single-API adaptive dispatch (concrete, finite union, open impl-table), var reassignment, bare context/fn types, shared match coverage across all three lowerings, lifetime boundaries, and C11 ASan/UBSan parity. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -333,5 +335,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 23 (Plan Phase 8): Unified single-API adaptive dispatch (concrete, finite union, open impl-table), var reassignment, bare context/fn types, shared match coverage across all three lowerings, lifetime boundaries, and C11 ASan/UBSan parity. */

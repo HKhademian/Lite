@@ -1,3 +1,7 @@
+/* Stage O1.4: Three-backend (C11, Direct .wasm, LiteVM) verification for canonical union normalization,
+   nested union ABI, union widening & equality, empty zero-init, flow-narrowed residual sub-union match,
+   all-alternative union field reads/writes, and plain-union diagnostics. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -167,7 +171,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage O1.4: Three-backend (C11, Direct .wasm, LiteVM) verification for canonical union normalization,
-   nested union ABI, union widening & equality, empty zero-init, flow-narrowed residual sub-union match,
-   all-alternative union field reads/writes, and plain-union diagnostics. */

@@ -1,3 +1,9 @@
+/** Stage W2 / Gate W2 verification:
+    End-to-end custom project automation importing ONLY public `lib/lite/` SDK modules
+    (`lite/toolchain`, `lite/project`, `lite/compiler`, `lite/checker`, `lite/builder`,
+    `lite/runner`, `lite/formatter`, `lite/tester`, `lite/docgen`, `lite/lsp`, `lite/eval`)
+    with ZERO dependencies on `tools/src/internal/`. */
+
 activeTc := tc.discoverToolchain(proc.cwd(), "");
 test.check("discover active toolchain: " + activeTc.error, activeTc.ok);
 
@@ -119,9 +125,3 @@ tst := import "lite/tester";
 tc := import "lite/toolchain";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage W2 / Gate W2 verification:
-    End-to-end custom project automation importing ONLY public `lib/lite/` SDK modules
-    (`lite/toolchain`, `lite/project`, `lite/compiler`, `lite/checker`, `lite/builder`,
-    `lite/runner`, `lite/formatter`, `lite/tester`, `lite/docgen`, `lite/lsp`, `lite/eval`)
-    with ZERO dependencies on `tools/src/internal/`. */

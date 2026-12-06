@@ -1,3 +1,8 @@
+/* Single-pass full-grammar parser for LiteScript v2:
+   - Parses complete source into flat `ast.ModuleAst` arenas in O(N)
+   - Populates `pubIndex`, `pubExports`, and `imports` (including `pub import` barrels)
+   - Supports full records, enums, interfaces, impls, properties, generics, lambdas, comptime, defer, match, loop, context, and layout attributes. */
+
 /** Stateful single-pass recursive-descent parser owning the target `ModuleAst` and token cursor. */
 pub Parser := record {
     pub m: ast.ModuleAst;
@@ -3313,8 +3318,3 @@ tb := import "core/text-builder";
 { Unit } := import "type/unit";
 ast := import "./ast";
 lexer := import "./lexer";
-
-/* Single-pass full-grammar parser for LiteScript v2:
-   - Parses complete source into flat `ast.ModuleAst` arenas in O(N)
-   - Populates `pubIndex`, `pubExports`, and `imports` (including `pub import` barrels)
-   - Supports full records, enums, interfaces, impls, properties, generics, lambdas, comptime, defer, match, loop, context, and layout attributes. */

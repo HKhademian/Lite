@@ -1,3 +1,5 @@
+/* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */
+
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
 pub monotonicNs := fn(): Int #extern("lite_host", "time_monotonic_ns");
 
@@ -53,5 +55,3 @@ pub utcIsoNow := fn(): String {
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */

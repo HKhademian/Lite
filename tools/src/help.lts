@@ -1,3 +1,5 @@
+/** Dynamic `lite help` command (`lite-help`); renders focused top-level usage from active toolchain binaries and project/workspace tasks. */
+
 isCoreCmd := fn(name: String): Bool {
     name == "new" or name == "init" or name == "check" or name == "test"
     or name == "build" or name == "run" or name == "play" or name == "fmt"
@@ -108,5 +110,3 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
-
-/** Dynamic `lite help` command (`lite-help`); renders focused top-level usage from active toolchain binaries and project/workspace tasks. */

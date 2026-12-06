@@ -1,3 +1,5 @@
+/* Pure self-hosted YAML 1.2 core/safe subset codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
+
 YamlLine := record {
     lineNum: Int;
     indent: Int;
@@ -637,5 +639,3 @@ ser := import "data/serializable";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Pure self-hosted YAML 1.2 core/safe subset codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */

@@ -1,3 +1,7 @@
+/** Gate M1 test suite: uniform module symbol propagation (file1/file2/file3),
+    parallel block-local imports (including bottom-of-block), misuse rejections,
+    3-backend parity (C11 / Direct WASM / LiteVM), and LSP queries. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -257,7 +261,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Gate M1 test suite: uniform module symbol propagation (file1/file2/file3),
-    parallel block-local imports (including bottom-of-block), misuse rejections,
-    3-backend parity (C11 / Direct WASM / LiteVM), and LSP queries. */

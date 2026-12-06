@@ -1,3 +1,5 @@
+/** Historical native compiler/C release packaging (`compiler/scripts/release.ts`). */
+
 usageLine := fn(): String {
     "Usage: node compiler/scripts/release.ts prepare|finalize OUT | native OUT SOURCES"
 };
@@ -563,5 +565,3 @@ corpus := import "./corpus";
 project := import "./project";
 rel := import "./release";
 streams := import "./streams";
-
-/** Historical native compiler/C release packaging (`compiler/scripts/release.ts`). */

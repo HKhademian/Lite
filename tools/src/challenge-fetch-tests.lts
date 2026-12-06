@@ -1,3 +1,5 @@
+/** Caches official sample pages for CSES, AtCoder, and Rosalind challenges. */
+
 run := fn(rawArgs: List<String>): Int {
     loop rawArgs as arg {
         if arg == "--help" or arg == "-h" {
@@ -88,5 +90,3 @@ json := import "data/json";
 cfetch := import "./internal/challenge-fetch";
 challenges := import "./internal/challenges";
 project := import "./internal/project";
-
-/** Caches official sample pages for CSES, AtCoder, and Rosalind challenges. */

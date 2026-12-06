@@ -1,3 +1,5 @@
+/* Float literals, mixed Float arithmetic, power precedence/exponents, numeric aliases/contexts, and narrow numeric widths tests migrated from compiler/tests/host.test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -590,5 +592,3 @@ host := import "lite/test-host";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Float literals, mixed Float arithmetic, power precedence/exponents, numeric aliases/contexts, and narrow numeric widths tests migrated from compiler/tests/host.test.ts. */

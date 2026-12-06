@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11 + ASan/UBSan) tests for generic `ds/{ring,deque,grid}`, `ds/spatial`, `data/json`, and `data/csv`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -212,5 +214,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Dual-target (TS + C11 + ASan/UBSan) tests for generic `ds/{ring,deque,grid}`, `ds/spatial`, `data/json`, and `data/csv`. */

@@ -1,3 +1,5 @@
+/** Shared CLI argument munching and entrypoint normalization helpers. */
+
 /** Strips a leading `--` argument separator when present using `list.popFront`. */
 pub stripLeadingSeparator := fn(rawArgs: List<String>): List<String> {
     mut args: List<String> = rawArgs;
@@ -55,5 +57,3 @@ proc := import "core/process";
 list := import "type/list";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Shared CLI argument munching and entrypoint normalization helpers. */

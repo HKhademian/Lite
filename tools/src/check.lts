@@ -1,3 +1,5 @@
+/** Repository consistency checks; source checking remains `lite check FILE`. */
+
 failDoctor := fn(message: String): Unit {
     io.errorLine(message);
     io.exit(1);
@@ -153,5 +155,3 @@ text := import "type/string";
 casesUtil := import "./internal/cases";
 docsUtil := import "./internal/docs";
 project := import "./internal/project";
-
-/** Repository consistency checks; source checking remains `lite check FILE`. */

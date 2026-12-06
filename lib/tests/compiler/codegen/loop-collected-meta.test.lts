@@ -1,3 +1,5 @@
+/* Focused tests for loop `.collected` metadata and `.collected`/`.count`/`.value` loop suffixes. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -146,5 +148,3 @@ test.done("loop-collected-meta");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* Focused tests for loop `.collected` metadata and `.collected`/`.count`/`.value` loop suffixes. */

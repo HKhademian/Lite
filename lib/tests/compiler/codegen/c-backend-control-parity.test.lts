@@ -1,3 +1,5 @@
+/* End-to-end C11 vs TS parity tests for Phase C10a: tagged blocks/conditionals/loops, then, finally (including LIFO unwinding on early return/goto), and break/continue payloads. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -96,5 +98,3 @@ test.done("c-backend-control-parity");
 test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
-
-/* End-to-end C11 vs TS parity tests for Phase C10a: tagged blocks/conditionals/loops, then, finally (including LIFO unwinding on early return/goto), and break/continue payloads. */

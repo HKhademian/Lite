@@ -1,3 +1,5 @@
+/* Phase 13 verification: standalone do { ... } blocks & bare expression block retirement, pattern binding in if, dependent record defaults, TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */
+
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -251,5 +253,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 13 verification: standalone do { ... } blocks & bare expression block retirement, pattern binding in if, dependent record defaults, TS/C11 -Werror/ASan/UBSan parity, and complete rejection matrix. */

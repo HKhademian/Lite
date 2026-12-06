@@ -1,3 +1,10 @@
+/* Lowering Context, Target Profiles, Type Layout Helpers, and Shared Utilities for `lower*.lt`:
+   - Computes exact bitSize / byteSize / byteAlign (Bit-packed Bool/SignedBits, #packed, #align, niche Option<T>)
+   - Resolves T.bitSize / byteSize / byteAlign and TARGET_* constants
+   - Uniformly desugars non-primitive operators & indexing to pure `ops.lt` interfaces
+   - Keeps shared cleanup/local/type/host helpers used by `lower-expr.lt`, `lower-call.lt`, `lower-stmt.lt`, and `lower.lt`
+   - 100% C11-compatible. */
+
 /** Target architecture/OS layout parameters supplied to LMIR lowering. */
 pub TargetProfile := record {
     pub os: String;
@@ -5776,10 +5783,3 @@ pub hoistAnfExprList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprs: m
 ast := import "./ast";
 check := import "./check";
 lmir := import "./lmir";
-
-/* Lowering Context, Target Profiles, Type Layout Helpers, and Shared Utilities for `lower*.lt`:
-   - Computes exact bitSize / byteSize / byteAlign (Bit-packed Bool/SignedBits, #packed, #align, niche Option<T>)
-   - Resolves T.bitSize / byteSize / byteAlign and TARGET_* constants
-   - Uniformly desugars non-primitive operators & indexing to pure `ops.lt` interfaces
-   - Keeps shared cleanup/local/type/host helpers used by `lower-expr.lt`, `lower-call.lt`, `lower-stmt.lt`, and `lower.lt`
-   - 100% C11-compatible. */

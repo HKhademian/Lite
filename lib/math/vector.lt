@@ -1,3 +1,5 @@
+/** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */
+
 /** Generic N-dimensional numeric vector backed by a fixed-length array `[T; N]`. */
 pub Vec := record<T: Type<Number>, N: Int> {
     pub data: [T; N];
@@ -386,5 +388,3 @@ math := import "math/scalar";
 { Number, Floating } := import "type/number";
 { Option } := import "type/option";
 { Unit } := import "type/unit";
-
-/** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */

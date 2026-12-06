@@ -1,3 +1,5 @@
+/** Step W5.1 codec conformance tests: pure-Lite TOML, YAML, and XML codecs (`DataDoc`, `Encoder`, `Decoder`, escaping, comments, nested records/arrays, cross-format round-trips, and malformed-input diagnostics). */
+
 var passed := 0;
 var failed := 0;
 
@@ -240,5 +242,3 @@ yaml := import "data/yaml";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Step W5.1 codec conformance tests: pure-Lite TOML, YAML, and XML codecs (`DataDoc`, `Encoder`, `Decoder`, escaping, comments, nested records/arrays, cross-format round-trips, and malformed-input diagnostics). */

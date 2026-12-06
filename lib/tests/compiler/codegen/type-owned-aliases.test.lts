@@ -1,3 +1,5 @@
+/* Dual-target (TS + C11) tests for type-owned attached aliases (`Owner[<...>].Member := alias[<...>] Target`). */
+
 emptyStrs := fn(): List<String> {
     xs: List<String> = [];
     xs
@@ -305,5 +307,3 @@ host := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Dual-target (TS + C11) tests for type-owned attached aliases (`Owner[<...>].Member := alias[<...>] Target`). */

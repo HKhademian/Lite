@@ -1,3 +1,5 @@
+/** Stage C5.1 tooling verification: formatter idempotency, LSP hover & `.await`/`.yieldAll`/`.resume` completions, and docgen across `lib/core/` resumable modules. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -117,5 +119,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Stage C5.1 tooling verification: formatter idempotency, LSP hover & `.await`/`.yieldAll`/`.resume` completions, and docgen across `lib/core/` resumable modules. */

@@ -1,3 +1,5 @@
+/** Standalone declarative benchmark runner (`lite bench OUTPUT [FILTER]`). */
+
 formatNsAsMsJson := fn(nsRaw: Int): String {
     ns := if nsRaw < 0 { 0 } else { nsRaw };
     wholeMs := ns / 1000000;
@@ -245,5 +247,3 @@ text := import "type/string";
 cases := import "./internal/cases";
 project := import "./internal/project";
 release := import "./internal/release";
-
-/** Standalone declarative benchmark runner (`lite bench OUTPUT [FILTER]`). */

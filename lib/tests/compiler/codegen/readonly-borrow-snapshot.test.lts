@@ -1,3 +1,6 @@
+/* Dual-target (TS + C11 + ASan/UBSan) verification for implicit zero-copy read-only borrows
+ * and automatic CoW/copy snapshots when aliasing or mutation during a call is possible. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -202,6 +205,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Dual-target (TS + C11 + ASan/UBSan) verification for implicit zero-copy read-only borrows
- * and automatic CoW/copy snapshots when aliasing or mutation during a call is possible. */

@@ -1,3 +1,13 @@
+/** Plan 11 Step D3.3 / Gate D3 verification:
+    Proves a user-defined generic `record<T>` container backed solely by `RawPtr<T>`, `internal/mem`,
+    and `internal/alloc` enjoys full protocol parity with stdlib containers across C11 `-O3 -Werror`,
+    Direct `.wasm`, and `LiteVM`:
+    - `Copy` & `Drop` (CoW strongCount detach + deterministic cleanup)
+    - `IndexGet` / `IndexSet` / `IndexModify` (`v[i]`, `v[i] = x`, `v[i] += d`)
+    - `Iterable` (`loop v as x`)
+    - General `[a, b, c]` and `[k = v]` literal construction via `create` + `pushBack`/`set`
+    - Zero compiler name-magic or host container shims. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -153,13 +163,3 @@ project := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Plan 11 Step D3.3 / Gate D3 verification:
-    Proves a user-defined generic `record<T>` container backed solely by `RawPtr<T>`, `internal/mem`,
-    and `internal/alloc` enjoys full protocol parity with stdlib containers across C11 `-O3 -Werror`,
-    Direct `.wasm`, and `LiteVM`:
-    - `Copy` & `Drop` (CoW strongCount detach + deterministic cleanup)
-    - `IndexGet` / `IndexSet` / `IndexModify` (`v[i]`, `v[i] = x`, `v[i] += d`)
-    - `Iterable` (`loop v as x`)
-    - General `[a, b, c]` and `[k = v]` literal construction via `create` + `pushBack`/`set`
-    - Zero compiler name-magic or host container shims. */

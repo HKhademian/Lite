@@ -1,3 +1,12 @@
+/** Transitive `impl` graph, unified `0..N` generic `impl` monomorphization,
+    `Comparable.cmp` / `Neg.neg` operator dispatch, and user `Iterable`/`Iterator` loops (`Z2.1–Z2.4`):
+    - Multi-hop user `impl` graph (`Foo -> IfaceA -> IfaceB -> IfaceC`) + negative rejection
+    - Generic `impl<T> Box<T> as Drop / Equatable / Comparable / Plus / Neg`
+    - Concrete & generic `Comparable.cmp` (`<`, `<=`, `>`, `>=` against `Ordering.Equal == 1`) and unary `-x` (`Neg.neg`)
+    - Built-in `ListIter<Int>` (`impl<T> ListIter<T> as Iterator<T>`) in `loop it as x`
+    - Custom user `Iterable<Int, StepIter>` & `Iterator<Int>` with `Drop` on normal exit, early `break`, `.collected`, and inside a `Gen<Int>` coroutine
+    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
 root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -260,12 +269,3 @@ validate := import "lite/compiler/validate";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/** Transitive `impl` graph, unified `0..N` generic `impl` monomorphization,
-    `Comparable.cmp` / `Neg.neg` operator dispatch, and user `Iterable`/`Iterator` loops (`Z2.1–Z2.4`):
-    - Multi-hop user `impl` graph (`Foo -> IfaceA -> IfaceB -> IfaceC`) + negative rejection
-    - Generic `impl<T> Box<T> as Drop / Equatable / Comparable / Plus / Neg`
-    - Concrete & generic `Comparable.cmp` (`<`, `<=`, `>`, `>=` against `Ordering.Equal == 1`) and unary `-x` (`Neg.neg`)
-    - Built-in `ListIter<Int>` (`impl<T> ListIter<T> as Iterator<T>`) in `loop it as x`
-    - Custom user `Iterable<Int, StepIter>` & `Iterator<Int>` with `Drop` on normal exit, early `break`, `.collected`, and inside a `Gen<Int>` coroutine
-    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */

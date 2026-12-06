@@ -1,3 +1,5 @@
+/* Radial geometric mandala combining concentric RGBA circles and symmetric spokes. */
+
 ctx := canvas.create(width = 320, height = 240, title = "Geometric Mandala");
 canvas.clear(canvas.rgb(10, 14, 24));
 
@@ -45,5 +47,3 @@ io := import "core/io";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
-
-/* Radial geometric mandala combining concentric RGBA circles and symmetric spokes. */

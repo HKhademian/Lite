@@ -1,3 +1,5 @@
+/* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`) and bounds. */
+
 /** 8-bit OCP E4M3 floating-point primitive backed by `FloatBits<8>`. */
 pub Float8 := distinct prim.FloatBits<8>;
 
@@ -82,5 +84,3 @@ fmt := import "lite/intrinsic/format";
 prim := import "lite/intrinsic/primitives";
 { Formattable, Debug } := import "./formattable";
 { String } := import "./string";
-
-/* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`) and bounds. */

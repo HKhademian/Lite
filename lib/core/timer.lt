@@ -1,3 +1,5 @@
+/** Nominal fixed-timestep accumulators, cooldowns, and monotonic stopwatches (`core/timer`). */
+
 /** Fixed-timestep accumulator state for deterministic simulation updates (UPS). */
 pub StepClock := record {
     pub stepSec: Float;
@@ -158,5 +160,3 @@ time := import "core/time";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { Unit } := import "type/unit";
-
-/** Nominal fixed-timestep accumulators, cooldowns, and monotonic stopwatches (`core/timer`). */

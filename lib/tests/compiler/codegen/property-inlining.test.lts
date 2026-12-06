@@ -1,3 +1,12 @@
+/* Stage O3.2 & O3.4 verification: zero-overhead LMIR inlining gate.
+   Asserts 0 residual direct `.get` / `.set` calls in `--dump-lmir` for:
+   - Direct computed property read / write / compound-assign (`Temp.celsius`)
+   - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
+   - Small multi-statement getter (`Bucket.clamped`)
+   - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
+   - Explicit `#inline(never)` preserves `.get`/`.set` calls
+   - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -122,12 +131,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Stage O3.2 & O3.4 verification: zero-overhead LMIR inlining gate.
-   Asserts 0 residual direct `.get` / `.set` calls in `--dump-lmir` for:
-   - Direct computed property read / write / compound-assign (`Temp.celsius`)
-   - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
-   - Small multi-statement getter (`Bucket.clamped`)
-   - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
-   - Explicit `#inline(never)` preserves `.get`/`.set` calls
-   - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */

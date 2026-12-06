@@ -1,3 +1,5 @@
+/* Built-in `Bool` type declaration. */
+
 /** One-bit boolean primitive (`true` or `false`) backed by `IntegerBits<1>`. */
 pub Bool := distinct prim.IntegerBits<1>;
 
@@ -23,5 +25,3 @@ prim := import "lite/intrinsic/primitives";
 { Formattable, Debug } := import "./formattable";
 { Scalar } := import "./ops/scalar";
 { String } := import "./string";
-
-/* Built-in `Bool` type declaration. */

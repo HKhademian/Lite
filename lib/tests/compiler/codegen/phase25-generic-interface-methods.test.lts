@@ -1,3 +1,5 @@
+/* Phase 25 (Plan Phase 12): Generic type parameters on interface methods across concrete, bounded-generic, finite-union, and closed-build runtime-selected receivers (TS + C11 + ASan/UBSan). */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -293,5 +295,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
-
-/* Phase 25 (Plan Phase 12): Generic type parameters on interface methods across concrete, bounded-generic, finite-union, and closed-build runtime-selected receivers (TS + C11 + ASan/UBSan). */

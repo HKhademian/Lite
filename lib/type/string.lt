@@ -1,3 +1,5 @@
+/* Core String type, Unicode scalar codecs, and UAX #31 identifier classification (hard builtins, soft builtins, pure Lite). */
+
 /** Immutable UTF-8 scalar string backed by `RawString`. */
 pub String := distinct c.RawString;
 
@@ -1031,5 +1033,3 @@ c := import "lite/intrinsic/containers";
 sliceLib := import "./slice";
 { Byte } := import "./uint";
 { Unit } := import "./unit";
-
-/* Core String type, Unicode scalar codecs, and UAX #31 identifier classification (hard builtins, soft builtins, pure Lite). */

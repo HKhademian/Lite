@@ -1,3 +1,5 @@
+/** Host entrypoint target for text-cache artifact comparison (`benchmark/text-cache.ts`). */
+
 run := fn(): Int {
     root := project.findRepoRoot();
     if root == "" {
@@ -15,5 +17,3 @@ io := import "core/io";
 benchUtil := import "./internal/benchmark";
 cli := import "./internal/cli";
 project := import "./internal/project";
-
-/** Host entrypoint target for text-cache artifact comparison (`benchmark/text-cache.ts`). */

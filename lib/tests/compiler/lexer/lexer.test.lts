@@ -1,3 +1,5 @@
+/* Lexer and numeric-literal phase regression suite migrated from igniter/test.ts. */
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -82,5 +84,3 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
-
-/* Lexer and numeric-literal phase regression suite migrated from igniter/test.ts. */

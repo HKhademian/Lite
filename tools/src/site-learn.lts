@@ -1,3 +1,5 @@
+/** CLI entrypoint generating `/learn/` section pages, payloads, and search entries JSON (`site/learn-pages.ts`). */
+
 run := fn(): Unit {
     stdinRes := io.Reader.stdin().readAllText();
     if not stdinRes.ok {
@@ -18,5 +20,3 @@ io := import "core/io";
 { Int } := import "type/int";
 { Unit } := import "type/unit";
 siteLearn := import "../../site/src/learn";
-
-/** CLI entrypoint generating `/learn/` section pages, payloads, and search entries JSON (`site/learn-pages.ts`). */

@@ -1,3 +1,5 @@
+/** High-speed 3D star-tunnel racer with banking craft, procedural rings, obstacle gates, shields, and audio cues. */
+
 Obstacle := record {
     x: Float;
     y: Float;
@@ -210,5 +212,3 @@ math := import "math/scalar";
 xform := import "math/transform";
 vec := import "math/vector";
 im := import "ui/im";
-
-/** High-speed 3D star-tunnel racer with banking craft, procedural rings, obstacle gates, shields, and audio cues. */

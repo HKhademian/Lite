@@ -1,3 +1,5 @@
+/** Local HTTP static site preview server (`site/serve.ts`). */
+
 run := fn(): Int {
     root := project.findRepoRoot();
     if root == "" {
@@ -33,5 +35,3 @@ proc := import "core/process";
 http := import "external/http";
 { Int } := import "type/int";
 project := import "./internal/project";
-
-/** Local HTTP static site preview server (`site/serve.ts`). */

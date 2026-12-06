@@ -1,3 +1,5 @@
+/** Stage R2.2 verification: general #intrinsic #protected rules, move-only Drop-without-Copy, 4-row lifecycle matrix, and interleaved LIFO Drop/defer/finally across C11, Direct WASM, and LiteVM. */
+
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -380,5 +382,3 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
-
-/** Stage R2.2 verification: general #intrinsic #protected rules, move-only Drop-without-Copy, 4-row lifecycle matrix, and interleaved LIFO Drop/defer/finally across C11, Direct WASM, and LiteVM. */

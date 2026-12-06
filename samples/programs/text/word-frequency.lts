@@ -1,3 +1,5 @@
+/* Word frequency counter scanning tokens into a Map<String, Int>. */
+
 corpus := "lite is light and lite is explicit and clear";
 size := corpus.length;
 mut counts: Map<String, Int>;
@@ -22,5 +24,3 @@ loop counts as entry {
 }
 
 io := import "core/io";
-
-/* Word frequency counter scanning tokens into a Map<String, Int>. */
