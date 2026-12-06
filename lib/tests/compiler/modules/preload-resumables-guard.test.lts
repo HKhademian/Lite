@@ -11,7 +11,7 @@ defaultPreload := path.join(stdlibDir, "$preload.lt");
 
 preloadSrc := fs.readText(defaultPreload);
 test.check("read lib/$preload.lt", preloadSrc.ok);
-test.check("lib/$preload.lt exports type/resumable", preloadSrc.text.contains("pub import \"type/resumable\";"));
+test.check("lib/$preload.lt exports type/resumable", preloadSrc.text.contains("pub ...import \"type/resumable\";"));
 
 tmpRes := fs.makeTempDir("lite-z0-preload-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);

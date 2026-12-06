@@ -1,6 +1,6 @@
 /* Legacy user-default preload for hash-locked lexer fixtures/drivers. */
 
-pub import "type/collection";
-pub import "type/error";
-pub import "type/option";
-pub import "type/scalar";
+pub ...import "type/collection";
+pub ...import "type/error";
+pub ...import "type/option";
+pub ...import "type/scalar";

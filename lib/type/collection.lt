@@ -10,10 +10,9 @@ pub List<T>.counts := fn(values: Self): Map<T, Int> {
     out
 };
 
-pub import "./array";
+pub ...import "./array";
 { Int } := import "./int";
-pub import "./list";
-{ List } := import "./list";
-pub import "./map";
-pub import "./set";
-pub import "./slice";
+pub ...import "./list";
+pub ...import "./map";
+pub ...import "./set";
+pub ...import "./slice";

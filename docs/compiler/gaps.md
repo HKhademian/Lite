@@ -5,7 +5,6 @@ The self-hosted Lite v2 compiler (`lib/lite/compiler/`) reaches a 3-generation s
 ## Open tracked items & deferred horizons
 
 - **Deferred composition & module horizons (`Plan 12` §5):**
-  - `module → module` spreads (`pub ...subMod;` / `...sub: SubMod;`) — scheduled for Wave 7 Stage M1.
   - Inherent `Base.op` forwarding on named embeds (`...base: Base;`) — unplanned future possibility only (V1 locks Option 1 shape/fields-only forwarding).
 - **Deferred language & tooling backlog:**
   - Declarative `machine { ... }` sugar (`Plan 7 Stage C6`, [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md)).

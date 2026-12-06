@@ -209,20 +209,24 @@ does not complete module/import grammar.
 
 ### Import expansion and re-exports
 
-Design selected **2026-11-26**. Import spelling controls how the imported
-module's public symbols enter the receiving scope. `pub` controls what that
-scope exports to its consumers.
+Module spreading (`...`) unifies file barrels, inline submodules, parameterized module instances, and `M: Module<Contract>` forwarding under one pure-aliasing law (`[pub] ...sub;` ≡ `[pub] X := alias sub.X;` for every `pub` member `X` of `sub`, plus forwarding `pub` scoped extensions and `pub impl` blocks). Bare `[pub] import "..."` has been retired in favor of `[pub] ...import "..."`.
 
 ```text
-import "./shapes";                              /* only allowed in $preload.lt: expand public names */
-shapes := import "./shapes";                    /* bind namespace alias privately */
-{ Point, =Rect, Line = Segment } := import "./shapes"; /* selectively import named exports */
-pub import "./shapes";                          /* re-export all public names */
-pub shapes := import "./shapes";                /* re-export namespace alias */
+shapes := import "./shapes";                            /* bind namespace alias privately */
+{ Point, =Rect, Line = Segment } := import "./shapes";  /* selectively import named exports */
+...import "./shapes";                                   /* spread public names into local scope privately */
+pub shapes := import "./shapes";                        /* re-export namespace alias */
 pub { Point, =Rect, Line = Segment } := import "./shapes"; /* selectively re-export named exports */
+pub ...import "./shapes";                               /* spread public names locally AND re-export */
+pub ...shapes := import "./shapes";                     /* named spread: bind `pub shapes` AND spread `pub ...shapes;` */
+pub ...sub := alias OtherMod;                           /* named spread of an aliased/specialized module */
+pub ...module { secret := 1; pub api := fn() { secret }; }; /* private helper island */
 ```
 
-A destructured `[pub] { Name, =Name, Local = Exported } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or collisions between distinct declarations with the same local name. An unaliased `pub import "./shapes";` brings the public names into the receiving module and forwards them to its consumers.
+A destructured `[pub] { Name, =Name, Local = Exported } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or collisions between distinct declarations with the same local name. A module spread `[pub] ...target;` brings every `pub` member of `target` directly into the receiving module's local scope, and with `pub` also re-exports them to downstream consumers. Named spreads (`[pub] ...sub := <import | alias | module { ... }>;`) desugar 1-to-1 to declaring `[pub] sub := ...;` followed by `[pub] ...sub;`.
+
+- **Diamond deduplication:** Spreading the same canonical declaration via multiple paths under the same name deduplicates cleanly.
+- **Zero Silent Ambiguity:** Local-vs-spread collisions, spread-vs-spread collisions between distinct canonical declarations, and direct or transitive module spread cycles are compile-time errors citing the conflicting `file:line` locations. Uninstantiated generic modules (`module<T> { ... }` or unapplied `ModTemplate`) cannot be spread without first specializing (`...ModTemplate<Int>;`).
 
 An aliased import collects the public
 names under the explicit alias. For example, if `./shapes` exports `Point`,
@@ -230,7 +234,7 @@ names under the explicit alias. For example, if `./shapes` exports `Point`,
 A re-export preserves the original declaration's identity and access rules. Multiple re-export paths to the same declaration under the same name contribute one export. Renames expose additional names.
 The imported file's private declarations remain private to that file.
 
-The namespace and destructured import forms are implemented across both TS and C11 backends, while plain unaliased `import` outside `$preload.lt` continues to require an explicit alias or `{ ... }` selection. See also
+The namespace, destructured, and module-spread forms are implemented across C11, Direct `.wasm`, and LiteVM backends; bare `[pub] import "..."` without a binding or `...` spread is rejected at parse time. See also
 [visibility](lite://doc/modules-and-packages#visibility).
 
 ### Namespace import history

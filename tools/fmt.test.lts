@@ -272,7 +272,7 @@ impRaw := [
     "    Beta,",
     "    Alpha",
     "} := import \"./a\";",
-    "pub import \"core/path\";",
+    "pub ...import \"core/path\";",
     "io := import \"core/io\";",
     "relUp := import \"../parent\";",
     "",
@@ -281,7 +281,7 @@ impRaw := [
 ].join("\n");
 impExpected := [
     "io := import \"core/io\";",
-    "pub import \"core/path\";",
+    "pub ...import \"core/path\";",
     "absA := import \"/opt/pkg/a\";",
     "relUp := import \"../parent\";",
     "pub {",

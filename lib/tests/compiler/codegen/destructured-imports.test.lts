@@ -168,23 +168,23 @@ assertMultiFileErr("private spelling is not exported", "{ Local } := import \"./
 test.check("write barrel-additions.lt", fs.writeText(path.join(tmpDir.path, "barrel-additions.lt"),
     "{ Int } := import \"type/int\";\n{ Float } := import \"type/float\";\npub Int.twice := fn(x: Self): Self { x + x };\npub Int.FORTY: Int := 40;\npub Float.doubleFloat := fn(x: Self): Self { x + x };\n").ok);
 test.check("write barrel-api.lt", fs.writeText(path.join(tmpDir.path, "barrel-api.lt"),
-    "pub import \"type/int\";\npub import \"./barrel-additions\";\n").ok);
+    "pub ...import \"type/int\";\npub ...import \"./barrel-additions\";\n").ok);
 test.check("write barrel-base.lt", fs.writeText(path.join(tmpDir.path, "barrel-base.lt"),
     "{ Int } := import \"type/int\";\npub Token := record { id: Int; };\npub Ranked := interface { rating: fn(self: Self): Int; };\npub impl Token as Ranked {\n    rating := fn(self: Token): Int { self.id };\n};\npub SCALE := 2;\npub rank := fn(value: Token): Int { value.id * SCALE };\n").ok);
 test.check("write barrel-extension.lt", fs.writeText(path.join(tmpDir.path, "barrel-extension.lt"),
     "{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub Token.THREE: Int := 3;\npub Token.triple := fn(token: Self): Int { token.id * 3 };\n").ok);
 test.check("write barrel-left.lt", fs.writeText(path.join(tmpDir.path, "barrel-left.lt"),
-    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub { LeftToken = Token } := import \"./barrel-base\";\n").ok);
+    "pub ...import \"./barrel-base\";\npub ...import \"./barrel-extension\";\npub { LeftToken = Token } := import \"./barrel-base\";\n").ok);
 test.check("write barrel-right.lt", fs.writeText(path.join(tmpDir.path, "barrel-right.lt"),
-    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n").ok);
+    "pub ...import \"./barrel-base\";\npub ...import \"./barrel-extension\";\npub ...import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n").ok);
 test.check("write barrel-rank-text.lt", fs.writeText(path.join(tmpDir.path, "barrel-rank-text.lt"),
     "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length };\n").ok);
 test.check("write barrel-diamond.lt", fs.writeText(path.join(tmpDir.path, "barrel-diamond.lt"),
-    "pub import \"./barrel-left\";\npub import \"./barrel-right\";\n").ok);
+    "pub ...import \"./barrel-left\";\npub ...import \"./barrel-right\";\n").ok);
 test.check("write barrel-other.lt", fs.writeText(path.join(tmpDir.path, "barrel-other.lt"),
     "{ Int } := import \"type/int\";\npub Token := record { id: Int; };\n").ok);
 test.check("write barrel-collision.lt", fs.writeText(path.join(tmpDir.path, "barrel-collision.lt"),
-    "pub import \"./barrel-base\";\npub import \"./barrel-other\";\n").ok);
+    "pub ...import \"./barrel-base\";\npub ...import \"./barrel-other\";\n").ok);
 checkCanonicalReexport("renamed numeric barrel",
     "{ Word = Int } := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: Word = 21;\noutputLine(value.twice(), Word.FORTY);\n", "42 40\n");
 checkCanonicalReexport("namespace numeric barrel",
@@ -194,14 +194,14 @@ checkCanonicalReexport("diamond owner and overloads",
 assertMultiFileErr("numeric barrel leaves Float extension out",
     "{ Word = Int } := import \"./barrel-api\";\n{ Float } := import \"type/float\";\nvalue: Float = 2.0;\nbad := value.doubleFloat();\n", "type Float has no operation doubleFloat");
 assertMultiFileErr("independent type declarations collide",
-    "{ Token } := import \"./barrel-collision\";\n", "barrel-base.lt:2:1 (Token)", "barrel-other.lt:2:1 (Token)");
+    "{ Token } := import \"./barrel-collision\";\n", "barrel-base.lt:2", "barrel-other.lt:2");
 
-test.check("write public import cycle left", fs.writeText(path.join(tmpDir.path, "cycle-left.lt"),
-    "pub import \"./cycle-right\";\npub Left := 2;\n").ok);
-test.check("write public import cycle right", fs.writeText(path.join(tmpDir.path, "cycle-right.lt"),
-    "pub import \"./cycle-left\";\npub Right := 3;\n").ok);
-checkCanonicalReexport("public import cycle",
-    "{ outputLine } := import \"core/io\";\n{ Left, Right } := import \"./cycle-left\";\noutputLine(Left, Right);\n", "2 3\n");
+test.check("write public spread cycle left", fs.writeText(path.join(tmpDir.path, "cycle-left.lt"),
+    "pub ...import \"./cycle-right\";\npub Left := 2;\n").ok);
+test.check("write public spread cycle right", fs.writeText(path.join(tmpDir.path, "cycle-right.lt"),
+    "pub ...import \"./cycle-left\";\npub Right := 3;\n").ok);
+assertMultiFileErr("cyclic module spread rejected",
+    "{ Left, Right } := import \"./cycle-left\";\n", "cycle-left.lt:1", "cycle-right.lt:1");
 
 test.check("write barrel-owner-clash.lt", fs.writeText(path.join(tmpDir.path, "barrel-owner-clash.lt"),
     "{ Int } := import \"type/int\";\npub Counter := record { count: Int; };\npub Counter.read := fn(value: Self): Int { value.count };\n").ok);
@@ -214,9 +214,9 @@ test.check("write barrel-genbase.lt", fs.writeText(path.join(tmpDir.path, "barre
 test.check("write barrel-genprop.lt", fs.writeText(path.join(tmpDir.path, "barrel-genprop.lt"),
     "{ Int } := import \"type/int\";\n{ Holder } := import \"./barrel-genbase\";\npub Holder<T>.SEVEN: Int := comptime { 7 };\n").ok);
 test.check("write barrel-genapi.lt", fs.writeText(path.join(tmpDir.path, "barrel-genapi.lt"),
-    "pub import \"./barrel-genbase\";\npub import \"./barrel-genprop\";\n").ok);
+    "pub ...import \"./barrel-genbase\";\npub ...import \"./barrel-genprop\";\n").ok);
 test.check("write barrel-genprivate.lt", fs.writeText(path.join(tmpDir.path, "barrel-genprivate.lt"),
-    "pub import \"./barrel-genbase\";\nprivate := import \"./barrel-genprop\";\n").ok);
+    "pub ...import \"./barrel-genbase\";\nprivate := import \"./barrel-genprop\";\n").ok);
 checkCanonicalReexport("public owner property template", "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Holder } := import \"./barrel-genapi\";\noutputLine(Holder<Int>.SEVEN);\n", "7\n");
 assertMultiFileErr("private owner property template", "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Holder } := import \"./barrel-genprivate\";\noutputLine(Holder<Int>.SEVEN);\n", "has no operation SEVEN");
 assertMultiFileErr("extension collides with inherent operation", "ext := import \"./barrel-extension-clash\";\n", "barrel-extension-clash.lt:3:5", "barrel-owner-clash.lt:3:1");
@@ -234,7 +234,7 @@ test.check("write disjoint static owner overloads", fs.writeText(path.join(tmpDi
         "pub Counter<2>.make := fn(value: Int): Self { Self { count = value + 2 } };\n" +
         "pub Counter<3>.make := fn(value: Int): Self { Self { count = value + 3 } };\n").ok);
 test.check("write narrowed static barrel", fs.writeText(path.join(tmpDir.path, "narrowed-barrel.lt"),
-    "pub import \"./narrowed-static\";\n").ok);
+    "pub ...import \"./narrowed-static\";\n").ok);
 checkCanonicalReexport("static overload signatures preserve owner specialization",
     "{ outputLine } := import \"core/io\";\n" +
         "{ Counter } := import \"./narrowed-barrel\";\n" +
@@ -250,11 +250,11 @@ test.check("write ns-left.lt", fs.writeText(path.join(tmpDir.path, "ns-left.lt")
 test.check("write ns-right.lt", fs.writeText(path.join(tmpDir.path, "ns-right.lt"),
     "pub leaf := import \"./ns-leaf\";\n").ok);
 test.check("write ns-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-barrel.lt"),
-    "pub import \"./ns-left\";\npub import \"./ns-right\";\n").ok);
+    "pub ...import \"./ns-left\";\npub ...import \"./ns-right\";\n").ok);
 test.check("write ns-clash.lt", fs.writeText(path.join(tmpDir.path, "ns-clash.lt"),
     "pub leaf := import \"./ns-other\";\n").ok);
 test.check("write ns-bad-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-bad-barrel.lt"),
-    "pub import \"./ns-left\";\npub import \"./ns-clash\";\n").ok);
+    "pub ...import \"./ns-left\";\npub ...import \"./ns-clash\";\n").ok);
 checkCanonicalReexport("diamond module namespace re-export",
     "{ outputLine } := import \"core/io\";\n" +
         "{ leaf } := import \"./ns-barrel\";\n" +

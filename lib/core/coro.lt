@@ -251,7 +251,6 @@ pool := import "ds/pool";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Option } := import "type/option";
-pub import "type/resumable";
-{ Step } := import "type/resumable";
+pub ...import "type/resumable";
 { Set } := import "type/set";
 { Unit } := import "type/unit";

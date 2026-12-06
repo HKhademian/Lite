@@ -21,11 +21,11 @@ typesSrc := [
     ""
 ].join("\n");
 
-/* Module 2: barrel.lt with bottom pub import */
+/* Module 2: barrel.lt with bottom pub ...import */
 barrelSrc := [
     "pub tag := fn(): String { \"barrel-ok\" };",
     "",
-    "pub import \"./types\";",
+    "pub ...import \"./types\";",
     "{ String } := import \"type/string\";",
     ""
 ].join("\n");

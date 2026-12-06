@@ -227,6 +227,21 @@ expectRejectAll(
     ["unknown value secret"],
 );
 
+/* 8. Bare `pub import` and bare `import` are retired */
+expectRejectAll(
+    "reject retired bare pub import",
+    "m1_bad_bare_pub_import.lts",
+    "pub import \"./m1_core\";\n",
+    ["bare 'pub import", "pub ...import"],
+);
+
+expectRejectAll(
+    "reject bare non-pub import",
+    "m1_bad_bare_import.lts",
+    "import \"./m1_core\";\n",
+    ["import"],
+);
+
 _rmWs := fs.remove(wsDir);
 io.outputLine("module-spreads: ok");
 

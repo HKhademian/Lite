@@ -234,8 +234,8 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         }
     }
 
-    /* Recursively include `pub` children of inline/parameterized `module` declarations (private helpers stay excluded for early cutoff!) */
-    if d.kind == ast.DeclKind.Module {
+    /* Recursively include `pub` children of inline/parameterized `module` declarations and `pub ...module { ... }` islands (private helpers stay excluded for early cutoff!) */
+    if d.kind == ast.DeclKind.Module or (d.kind == ast.DeclKind.ModuleSpread and d.childCount > 0) {
         mut b.append("|MOD{\n");
         var ci := 0;
         loop ci < d.childCount {
