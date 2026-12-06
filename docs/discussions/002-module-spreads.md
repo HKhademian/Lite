@@ -1,6 +1,6 @@
 # Topic 002 — Named & Unnamed `module` Spreads
 
-Status: **Locked & Reported to Coordinator (2026-12-06, scheduled for Wave 7)**.
+Status: **Locked & Reported to Coordinator (2026-12-06; amended post-`71c243e1` to restore export-only `pub import "path";` barrels + default-`.Deny` `noSpreadImport` lint rule)**.
 
 ## Origin & Motivation
 
@@ -19,7 +19,10 @@ Deferred out of Plan 12 V1 (`docs/composition-and-interfaces.md:146`), module sp
   - Owner chose **S1** as far more readable — and spotted the key simplification: **`S1` is pure 1-to-1 desugaring** onto `[pub] sub := <...>; [pub] ...sub;`!
 - **Core semantic law:** Owner crystallized the entire feature into one sentence:
   > *"A spread just makes dot-level access one level shallower — that's it. So it is aliasing, not re-instantiating — there is no need to think about private storages."*
-- **Unaliased imports retired:** Owner noted that `[pub] ...import "./file2";` becomes the explicit (and sole) way to perform wildcard import / barrel re-export, retiring bare `[pub] import "./file2";`.
+- **Barrel re-exports vs. local-scope wildcard pollution (Amendment after `71c243e1`):**
+  - During Wave 7 Stage M1b (`71c243e1`), retiring `pub import "type/resumable";` caused `lib/core/coro.lt` (and `lib/type/collection.lt`) to collapse `pub import` + explicit `{ Step } := import` into `pub ...import "type/resumable";`.
+  - Owner flagged this as a critical regression: `pub ...import` injects **all** of the imported module's `pub` symbols into the receiving module's **local scope**, hiding local dependencies (`Step`, `List`, `Map`) and causing fragile collisions between local private helpers and future upstream `pub` exports.
+  - Owner locked **Solution 1**: restore `pub import "path";` strictly as an **export-only re-barrel** (zero local scope injection; bare non-`pub` `import "path";` stays rejected), keep `[pub] ...target;` / `[pub] ...named := ...;` as valid generalized module spread, and add a **default-`.Deny` lint rule (`noSpreadImport`)** blocking `[pub] ...[named :=] import "..."` unless a project explicitly opts in via `lite.lt` ([Topic 004](./004-formatter-and-linter-policy.md)). Generalizing export-only re-export syntax is queued as [Topic 016](./016-export-only-visibility-and-alias-destructuring.md).
 - **Private helper islands:** `[pub] ...module { ... };` falls out of the orthogonal matrix naturally — private helpers stay encapsulated inside the anonymous module block while its `pub` items spread out.
 - **Collisions vs. Overrides:** Considered Option A (strict comptime error on every collision) vs. Option B (local explicit decl overrides flat spread). Owner chose **Option A** under Lite's Law 0 (*"collision means comptime error"*).
 - **Diamond spreads:** When `A` and `B` both spread `Core.foo` and `C` spreads both `...A; ...B;`, owner confirmed `C.foo` resolves to the exact same canonical `Core.foo` — **no collision** (deduplicates cleanly).
@@ -48,7 +51,10 @@ Deferred out of Plan 12 V1 (`docs/composition-and-interfaces.md:146`), module sp
    | **Generic `module<T, U>`** | `[pub] m := module<T, U> { ... };` | **Error** — must supply args (`...m<Int, Float>;`) | **Error** — use `[pub] ...inst := alias m<Int, Float>;` |
 
    - Works uniformly in inline `module { ... }`, parameterized `module<...> { ... }` (including `M: Module<Contract>` and specialized `subT<...>`), and file-root modules.
-   - Bare `import "./f";` and `pub import "./f";` (without `...`, binding, or `{ ... }`) are retired in favor of `[pub] ...import "./f";`.
+   - **Export-only re-barrel vs. spread import (Post-`71c243e1` Amendment):**
+     - `pub import "path";` is **restored** strictly as a file-level **export-only re-barrel** (forwards `"path"`'s `pub` symbols, `pub` scoped extensions, and `pub impl`s to downstream consumers with **zero local scope injection**). Bare non-`pub` `import "path";` remains **rejected**.
+     - `[pub] ...import "path";` and `[pub] ...named := import "path";` remain valid generalized language syntax (injecting into local scope + re-exporting when `pub`), **gated by a default-`.Deny` lint rule (`noSpreadImport`)** in `LintConfig` so wildcard local-scope pollution is prevented by default unless a project opts in via `lite.lt` ([Topic 004](./004-formatter-and-linter-policy.md)).
+     - In-file module spreads (`[pub] ...module { ... };` helper islands, `[pub] ...Storage;` on `M: Module<Contract>`, `[pub] ...subMod;`) remain allowed by default.
 
 3. **Zero Silent Ambiguity (Collisions, Diamonds, & Cycles)**
    - **Every collision** between distinct declarations (spread vs. spread AND local decl vs. spread) is a **comptime error** citing `file:line` of both (zero silent shadowing/overrides).
@@ -62,19 +68,21 @@ Deferred out of Plan 12 V1 (`docs/composition-and-interfaces.md:146`), module sp
 ## Examples
 
 ```lite
-// 1. Barrel re-export (replaces legacy `pub import`)
-pub ...import "./shapes";
+// 1. Export-only barrel re-export (zero local scope pollution!)
+pub import "type/resumable";
+{ Step } := import "type/resumable"; // explicit local dependency
 
-// 2. Named + spread (exposes both `geo.Circle` and `Circle`)
-pub ...geo := import "./geometry";
+// 2. Wildcard spread import (valid syntax, `.Deny` by default via `ws.lint.noSpreadImport`; opt-in via `lite.lt`)
+// pub ...import "./shapes";
+// pub ...geo := import "./geometry";
 
-// 3. Private helper island (helpers stay hidden, `pub` items spread out)
+// 3. Private helper island (in-file spread — allowed by default; helpers stay hidden, `pub` items spread out)
 pub ...module {
     secretFactor := 42;
     pub compute := fn(x: Int): Int { x * secretFactor };
 };
 
-// 4. Composing inside a parameterized module
+// 4. Composing inside a parameterized module (in-file spread — allowed by default)
 pub Engine := module<Storage: Module<StoreContract>> {
     pub ...Storage;
     pub run := fn(): Unit { ... };
@@ -85,6 +93,7 @@ pub Engine := module<Storage: Module<StoreContract>> {
 // X defines pub bar, Y defines pub bar   -> Z spreads ...X; ...Y;  (COMPTIME ERROR with file:line of both)
 ```
 
-## Follow-Up Topic Spawned
+## Follow-Up Topics Spawned
 
 - [Topic 010 — File-Level Bare `module` / `module<T, U, V>`](./010-file-level-parameterized-modules.md).
+- [Topic 016 — Export-Only Visibility & `alias` Destructuring](./016-export-only-visibility-and-alias-destructuring.md).

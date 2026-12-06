@@ -20,9 +20,9 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | ID | Topic | Status | Document |
 |---|---|---|---|
 | **001** | Optional-Scope Dot Syntax (`[Scope].symbol`) | **Locked & Reported** | [001-optional-scope-dot-syntax.md](./001-optional-scope-dot-syntax.md) |
-| **002** | Named & Unnamed `module` Spreads | **Locked & Reported** | [002-module-spreads.md](./002-module-spreads.md) |
+| **002** | Named & Unnamed `module` Spreads | **Locked & Amended** | [002-module-spreads.md](./002-module-spreads.md) |
 | **003** | `Self` Semantics on Plain `interface` Used as `Module<Contract>` | **Locked & Reported** | [003-self-semantics-and-module-contracts.md](./003-self-semantics-and-module-contracts.md) |
-| **004** | Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI) | **Locked & Reported** | [004-formatter-and-linter-policy.md](./004-formatter-and-linter-policy.md) |
+| **004** | Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI) | **Locked & Amended** | [004-formatter-and-linter-policy.md](./004-formatter-and-linter-policy.md) |
 | **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Queued** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
 | **006** | Attribute Metadata & Declaration Model | **Locked & Reported** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
@@ -34,6 +34,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **013** | Attribute Alterations, Decorators & Runtime Effects | **Queued** | [013-attribute-alterations-decorators-and-effects.md](./013-attribute-alterations-decorators-and-effects.md) |
 | **014** | Type-Level vs. Instance-Level Interface Contracts | **Queued** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
+| **016** | Export-Only Visibility & `alias` Destructuring | **Queued** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
 
 ## Coordinator Priority Order (Next Up)
 

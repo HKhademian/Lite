@@ -1,6 +1,6 @@
 # Topic 004 — Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI)
 
-Status: **Locked & Reported to Coordinator (2026-12-06, scheduled for Wave 7)**.
+Status: **Locked & Reported to Coordinator (2026-12-06; amended post-`71c243e1` with default-`.Deny` `noSpreadImport` rule)**.
 
 ## Origin & Motivation
 
@@ -40,6 +40,7 @@ After formatting the repo with `fileDoc = .Header` and `imports = .Bottom` in ro
    - **Root `lite.lt` defaults:**
      - `enabled = true`, `denyWarnings = false`
      - `sortedImports`: selectively `.Deny` (aligned with `fmt --check`)
+     - `noSpreadImport`: **`.Deny` by default in `LintConfig`** — blocks wildcard file-import spreads (`...import "..."`, `pub ...import "..."`, `...named := import "..."`, `pub ...named := import "..."`) unless a project explicitly accepts the local-scope coupling cost and overrides it to `.Warn` or `.Off` in `lite.lt`. Export-only `pub import "...";` barrels and in-file module spreads (`...module { ... };`, `...Storage;`, `...subMod;`) remain allowed by default (see [Topic 002](./002-module-spreads.md)).
      - `warnUndocumented = false` at root (advisory `true` in `lib/lite.lt`)
      - `maxLineChars = 120` (advisory — friendlier with `lineWidth = 0`)
      - Remaining schema defaults kept as advisory refactoring signals (`maxFnLines = 60`, `maxFnSymbols = 350`, `maxFnDepth = 4`, `maxFnComplexity = 15`, `maxFnParams = 6`, `maxLineSymbols = 20`, `maxFileLines = 600`, `maxFileDecls = 40`).
