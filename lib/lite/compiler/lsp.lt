@@ -509,6 +509,20 @@ pub diagnosticsWithCacheStats := fn(sess: mut checker.CheckSession, filePath: St
             severity = 1,
             message = res.error
         });
+    } else {
+        loop res.warnings as w {
+            wFile := if w.file =!= "" { displayModulePath(sess, w.file) } else { displayModulePath(sess, norm) };
+            wLn := if w.line > 0 { w.line } else { 1 };
+            wCol := if w.column > 0 { w.column } else { 1 };
+            wEndLn := if w.endLine >= wLn { w.endLine } else { wLn };
+            wEndCol := if w.endLine == wLn and w.endColumn > wCol { w.endColumn } else { wCol + 1 };
+            mut diags.pushBack(LspDiagnostic {
+                file = wFile,
+                span = lexer.makeSourceSpan(lexer.makeSourcePos(0, wLn, wCol), lexer.makeSourcePos(0, wEndLn, wEndCol)),
+                severity = 2,
+                message = "[" + w.code + "] " + w.message
+            });
+        }
     }
     (diagnostics = diags, astHits = res.astHits, checkHits = res.checkHits, earlyCutoffHits = res.earlyCutoffHits)
 };

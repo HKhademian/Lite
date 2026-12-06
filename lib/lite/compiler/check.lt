@@ -15,6 +15,7 @@ lexer := import "./lexer";
 ast := import "./ast";
 parser := import "./parser";
 cache := import "./cache";
+lint := import "./lint";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -215,6 +216,7 @@ pub CheckResult := record {
     pub earlyCutoffHits: Int;
     pub desugaredProperties: List<DesugaredPropertyAccess>;
     pub symbols: List<SymbolInfo>;
+    pub warnings: List<lint.Diagnostic> = [];
 };
 
 /** Pending function/property body to typecheck after publishing its signature. */
@@ -405,6 +407,7 @@ pub CheckSession := record {
     pub errorMsg: String;
     pub errorFile: ModulePath;
     pub errorPos: lexer.SourcePos;
+    pub lintLimits: lint.LintLimits = lint.disabledLintLimits();
 };
 
 /* Preallocated builtin TypeIds */
@@ -10487,6 +10490,32 @@ drainPendingBodies := fn(sess: mut CheckSession) {
     }
 };
 
+/** Runs configured `lint.lintModule` checks on the entry module (or all non-stdlib loaded modules when `warnAllModules`). */
+runSessionLint := fn(sess: CheckSession, normEntry: String): List<lint.Diagnostic> {
+    mut out: List<lint.Diagnostic> = [];
+    if not sess.lintLimits.enabled { return out; }
+    if not sess.lintLimits.warnAllModules {
+        if hasModule(sess, normEntry) {
+            return lint.lintModule(getModule(sess, normEntry), sess.lintLimits);
+        }
+        return out;
+    }
+    normStd := if sess.stdlibRoot =!= "" { normalizeVirtualPath(sess.stdlibRoot) } else { "" };
+    normPre := if sess.preloadPath =!= "" { normalizeVirtualPath(sess.preloadPath) } else { "" };
+    loop sess.modulePaths as mp {
+        if mp =!= normEntry {
+            if normPre =!= "" and mp == normPre { continue; }
+            if normStd =!= "" and (mp == normStd or mp.startsWith(normStd + "/")) { continue; }
+        }
+        if hasModule(sess, mp) {
+            loop lint.lintModule(getModule(sess, mp), sess.lintLimits) as d {
+                mut out.pushBack(d);
+            }
+        }
+    }
+    out
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -10552,6 +10581,8 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         loop depRes.depSources.keys() as dk {
             mut sess.prevDepSrcFlat.set(normEntry + "|" + dk, depRes.depSources.getOr(dk, ""));
         }
+        emptyWarnsC: List<lint.Diagnostic> = [];
+        cachedWarns := if cached.ok { runSessionLint(sess, normEntry) } else { emptyWarnsC };
         return CheckResult {
             ok = cached.ok, error = cached.error, errorFile = normEntry, errorPos = cached.errorPos,
             exitCode = if cached.ok { 0 } else { 2 },
@@ -10559,7 +10590,8 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             checkedModules = 0, checkedDecls = 0, demandOnlyDeclsSkipped = 0,
             astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
             checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols,
+            warnings = cachedWarns
         };
     }
 
@@ -10648,6 +10680,8 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
     });
     sess.cacheSess = csSave;
 
+    emptyWarnsF: List<lint.Diagnostic> = [];
+    finalWarns := if okNow { runSessionLint(sess, normEntry) } else { emptyWarnsF };
     CheckResult {
         ok = okNow,
         error = sess.errorMsg,
@@ -10666,7 +10700,8 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         checkMisses = sess.cacheSess.checkMisses,
         earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
         desugaredProperties = sess.desugaredProperties,
-        symbols = sess.symbols
+        symbols = sess.symbols,
+        warnings = finalWarns
     }
 };
 

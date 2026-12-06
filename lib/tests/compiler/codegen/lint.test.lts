@@ -1,0 +1,298 @@
+/* Focused verification for `lib/lite/compiler/lint.lt`, `LintConfig` manifests, `lite check` CLI lint flags, and LSP severity-2 warnings (Plan 14 Stage Q3). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+format := import "lite/compiler/format";
+lint := import "lite/compiler/lint";
+lsp := import "lite/compiler/lsp";
+parser := import "lite/compiler/parser";
+liteLsp := import "lite/lsp";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+hasCode := fn(diags: List<lint.Diagnostic>, code: String): Bool {
+    loop diags as d {
+        if d.code == code and d.severity == lint.Severity.Warning { return true; }
+    }
+    false
+};
+
+countCode := fn(diags: List<lint.Diagnostic>, code: String): Int {
+    var cnt := 0;
+    loop diags as d {
+        if d.code == code { cnt += 1; }
+    }
+    cnt
+};
+
+/* 1. Function metrics: maxFnLines, maxFnSymbols, maxFnDepth (else-if flat), maxFnComplexity, maxFnParams + 0 disables */
+paramsSrc := [
+    "{ Int } := import \"type/int\";",
+    "tooMany := fn<T: Type>(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int): Int {",
+    "    a + b + c + d + e + f + g",
+    "};",
+    ""
+].join("\n");
+paramsMod := parser.parseSource("params.lt", paramsSrc);
+test.check("parse paramsSrc", paramsMod.ok);
+dParams := lint.lintModule(paramsMod, lint.defaultLintLimits());
+test.check("maxFnParams triggers at 7 > 6", hasCode(dParams, "max-fn-params"));
+var mut noParamsLim := lint.defaultLintLimits();
+noParamsLim.maxFnParams = 0;
+test.check("maxFnParams=0 disables", not hasCode(lint.lintModule(paramsMod, noParamsLim), "max-fn-params"));
+
+linesSrc := [
+    "{ Int } := import \"type/int\";",
+    "tall := fn(x: Int): Int {",
+    "    a := x + 1;",
+    "    b := a + 1;",
+    "    c := b + 1;",
+    "    d := c + 1;",
+    "    d",
+    "};",
+    ""
+].join("\n");
+linesMod := parser.parseSource("lines.lt", linesSrc);
+var mut tightFn := lint.defaultLintLimits();
+tightFn.maxFnLines = 4;
+tightFn.maxFnSymbols = 10;
+dLines := lint.lintModule(linesMod, tightFn);
+test.check("maxFnLines triggers", hasCode(dLines, "max-fn-lines"));
+test.check("maxFnSymbols triggers", hasCode(dLines, "max-fn-symbols"));
+tightFn.maxFnLines = 0;
+tightFn.maxFnSymbols = 0;
+dLinesOff := lint.lintModule(linesMod, tightFn);
+test.check("maxFnLines=0 disables", not hasCode(dLinesOff, "max-fn-lines"));
+test.check("maxFnSymbols=0 disables", not hasCode(dLinesOff, "max-fn-symbols"));
+
+/* else-if chain keeps depth == 1 while still adding cyclomatic complexity */
+elseIfSrc := [
+    "{ Int } := import \"type/int\";",
+    "classify := fn(x: Int): Int {",
+    "    if x == 1 { 1 }",
+    "    else if x == 2 { 2 }",
+    "    else if x == 3 { 3 }",
+    "    else if x == 4 { 4 }",
+    "    else if x == 5 { 5 }",
+    "    else { 0 }",
+    "};",
+    ""
+].join("\n");
+elseIfMod := parser.parseSource("elseif.lt", elseIfSrc);
+var mut depth1Lim := lint.defaultLintLimits();
+depth1Lim.maxFnDepth = 1;
+depth1Lim.maxFnComplexity = 5;
+dElseIf := lint.lintModule(elseIfMod, depth1Lim);
+test.check("else-if chain stays at depth 1", not hasCode(dElseIf, "max-fn-depth"));
+test.check("else-if chain increments cyclomatic complexity (1 + 5 = 6 > 5)", hasCode(dElseIf, "max-fn-complexity"));
+
+nestedSrc := [
+    "{ Int } := import \"type/int\";",
+    "deep := fn(a: Int, b: Int): Int {",
+    "    if a > 0 {",
+    "        loop a > 1 {",
+    "            match b {",
+    "                1 { if a > 2 and b > 0 { break; } }",
+    "                _ { break; }",
+    "            }",
+    "            break;",
+    "        }",
+    "    }",
+    "    a",
+    "};",
+    ""
+].join("\n");
+nestedMod := parser.parseSource("nested.lt", nestedSrc);
+var mut depth3Lim := lint.defaultLintLimits();
+depth3Lim.maxFnDepth = 3;
+dNested := lint.lintModule(nestedMod, depth3Lim);
+test.check("deep nesting depth 4 triggers maxFnDepth=3", hasCode(dNested, "max-fn-depth"));
+depth3Lim.maxFnDepth = 0;
+test.check("maxFnDepth=0 disables", not hasCode(lint.lintModule(nestedMod, depth3Lim), "max-fn-depth"));
+
+/* 2. Line metrics: maxLineChars (exempting comments & string payloads) and maxLineSymbols (excluding structural delims) */
+lineMetricsSrc := [
+    "{ String } := import \"type/string\";",
+    "{ Int } := import \"type/int\";",
+    "// This is a very long comment-only line that should definitely be exempt from maxLineChars even when limit is tiny",
+    "msg: String = \"this is an intentionally very long string literal payload that must be completely exempt from maxLineChars\";",
+    "shortCode := 1; /* trailing comment that is intentionally very long and must be completely exempt from maxLineChars */",
+    "wideCode := alphaVar + betaVar + gammaVar + deltaVar + epsilonVar + zetaVar;",
+    "dense := a+b+c+d+e+f+g+h+i+j+k;",
+    ""
+].join("\n");
+lmMod := parser.parseSource("linemetrics.lt", lineMetricsSrc);
+var mut lmLim := lint.defaultLintLimits();
+lmLim.maxLineChars = 50;
+lmLim.maxLineSymbols = 12;
+lmLim.sortedImports = false;
+dLm := lint.lintModule(lmMod, lmLim);
+test.checkInt("maxLineChars triggers ONLY on wideCode (exempts comments & strings)", 1, countCode(dLm, "max-line-chars"));
+test.check("maxLineSymbols triggers on dense arithmetic line", hasCode(dLm, "max-line-symbols"));
+lmLim.maxLineChars = 0;
+lmLim.maxLineSymbols = 0;
+dLmOff := lint.lintModule(lmMod, lmLim);
+test.check("maxLineChars=0 disables", not hasCode(dLmOff, "max-line-chars"));
+test.check("maxLineSymbols=0 disables", not hasCode(dLmOff, "max-line-symbols"));
+
+/* 3. File metrics: maxFileLines and maxFileDecls */
+fileMetricSrc := [
+    "{ Int } := import \"type/int\";",
+    "a := 1;",
+    "b := 2;",
+    "c := 3;",
+    "d := 4;",
+    ""
+].join("\n");
+fmMod := parser.parseSource("filemetrics.lt", fileMetricSrc);
+var mut fmLim := lint.defaultLintLimits();
+fmLim.maxFileLines = 4;
+fmLim.maxFileDecls = 3;
+dFm := lint.lintModule(fmMod, fmLim);
+test.check("maxFileLines triggers", hasCode(dFm, "max-file-lines"));
+test.check("maxFileDecls triggers (4 non-import decls > 3)", hasCode(dFm, "max-file-decls"));
+fmLim.maxFileLines = 0;
+fmLim.maxFileDecls = 0;
+dFmOff := lint.lintModule(fmMod, fmLim);
+test.check("maxFileLines=0 disables", not hasCode(dFmOff, "max-file-lines"));
+test.check("maxFileDecls=0 disables", not hasCode(dFmOff, "max-file-decls"));
+
+/* 4. sortedImports shares exact canonical order with format.lt */
+unsortedImpSrc := [
+    "rel := import \"./local\";",
+    "abs := import \"/abs/mod\";",
+    "io := import \"core/io\";",
+    "x := 1;",
+    ""
+].join("\n");
+uImpMod := parser.parseSource("unsorted.lt", unsortedImpSrc);
+dImp := lint.lintModule(uImpMod, lint.defaultLintLimits());
+test.check("sortedImports flags unsorted imports", hasCode(dImp, "sorted-imports"));
+formattedImpSrc := format.formatLite(unsortedImpSrc);
+fImpMod := parser.parseSource("sorted.lt", formattedImpSrc);
+test.check("format.lt output has zero sorted-imports warnings", not hasCode(lint.lintModule(fImpMod, lint.defaultLintLimits()), "sorted-imports"));
+var mut noSortLim := lint.defaultLintLimits();
+noSortLim.sortedImports = false;
+test.check("sortedImports=false disables", not hasCode(lint.lintModule(uImpMod, noSortLim), "sorted-imports"));
+
+/* 5. warnUndocumented (respects module summary comment, off by default) */
+undocSrc := [
+    "/* Module summary should not satisfy pub decl doc. */",
+    "",
+    "{ Int } := import \"type/int\";",
+    "",
+    "pub missingDoc := fn(x: Int): Int { x };",
+    "",
+    "/** Has doc. */",
+    "pub hasDoc := fn(x: Int): Int { x };",
+    ""
+].join("\n");
+undocMod := parser.parseSource("undoc.lt", undocSrc);
+test.check("warnUndocumented off by default", not hasCode(lint.lintModule(undocMod, lint.defaultLintLimits()), "undocumented-pub"));
+var mut docLim := lint.defaultLintLimits();
+docLim.warnUndocumented = true;
+dUndoc := lint.lintModule(undocMod, docLim);
+test.checkInt("warnUndocumented flags exactly missingDoc", 1, countCode(dUndoc, "undocumented-pub"));
+
+/* 6. enabled=false disables everything */
+test.checkInt("disabledLintLimits returns 0 warnings", 0, lint.lintModule(uImpMod, lint.disabledLintLimits()).length);
+
+/* 7. End-to-end: lite.lt LintConfig overrides, CLI flag precedence, --deny-warnings, --no-warn, --warn-all, and LSP severity-2 warnings */
+cwd := proc.cwd();
+tc := toolchain.discoverToolchain(cwd, "");
+test.check("toolchain discovered", tc.ok);
+tmpRes := fs.makeTempDir("lite-lint-e2e-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpDir := tmpRes.path;
+test.check("mkdir src", fs.makeDir(path.join(tmpDir, "src")).ok);
+
+manifestSrc := [
+    "m := import \"lite/manifest\";",
+    "build := fn(): m.ProjectConfig {",
+    "    var mut cfg := m.defineProject(\"lint-demo\", \"0.1.0\", .App, \"src/main.lts\");",
+    "    cfg.lint = m.LintConfig {",
+    "        enabled = true,",
+    "        denyWarnings = false,",
+    "        warnUndocumented = true,",
+    "        warnAllModules = false,",
+    "        sortedImports = true,",
+    "        maxFnParams = 2",
+    "    };",
+    "    cfg",
+    "};",
+    "pub project := build();",
+    ""
+].join("\n");
+test.check("write lite.lt", fs.writeText(path.join(tmpDir, "lite.lt"), manifestSrc).ok);
+helperPath := path.join(tmpDir, "src/helper.lt");
+mainPath := path.join(tmpDir, "src/main.lts");
+helperSrc := [
+    "{ Int } := import \"type/int\";",
+    "pub add3 := fn(a: Int, b: Int, c: Int): Int { a + b + c };",
+    ""
+].join("\n");
+mainSrc := [
+    "h := import \"./helper\";",
+    "{ Int } := import \"type/int\";",
+    "pub runDemo := fn(x: Int, y: Int, z: Int): Int { h.add3(x, y, z) };",
+    "_r := runDemo(1, 2, 3);",
+    ""
+].join("\n");
+test.check("write helper.lt", fs.writeText(helperPath, helperSrc).ok);
+test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+
+/* 7a. LSP diagnosticsInContext surfaces severity-2 warnings from lite.lt LintConfig */
+ctx := liteProject.discoverContext(mainPath, tc);
+test.check("discoverContext lint-demo ok: " + ctx.error, ctx.ok and not ctx.isEphemeral);
+test.checkInt("lite.lt maxFnParams loaded", 2, ctx.project.lint.maxFnParams);
+test.check("lite.lt warnUndocumented loaded", ctx.project.lint.warnUndocumented);
+lspDiags := liteLsp.diagnosticsInContext(ctx, mainPath, mainSrc);
+var hasLspWarn := false;
+var hasLspSorted := false;
+var hasLspUndoc := false;
+loop lspDiags as ld {
+    if ld.severity == 2 {
+        hasLspWarn = true;
+        if ld.message.contains("[sorted-imports]") { hasLspSorted = true; }
+        if ld.message.contains("[undocumented-pub]") { hasLspUndoc = true; }
+    }
+}
+test.check("LSP publishes severity 2 lint warnings", hasLspWarn);
+test.check("LSP includes sorted-imports warning", hasLspSorted);
+test.check("LSP includes undocumented-pub warning from lite.lt", hasLspUndoc);
+
+/* 7b. CLI `lite check` respects lite.lt, --deny-warnings, --no-warn, --warn-all, and CLI precedence */
+checkBin := path.join(cwd, "dist/tools/checker");
+emptyEnv: List<String> = [];
+
+rDefault := proc.run(checkBin, [mainPath], tmpDir, emptyEnv, true, "");
+test.checkInt("lite check warns but exits 0 without --deny-warnings: " + rDefault.stderr, 0, rDefault.status);
+test.check("lite check reports max-fn-params from lite.lt", rDefault.stderr.contains("[max-fn-params]"));
+test.check("lite check reports sorted-imports", rDefault.stderr.contains("[sorted-imports]"));
+test.check("lite check reports undocumented-pub from lite.lt", rDefault.stderr.contains("[undocumented-pub]"));
+
+rDeny := proc.run(checkBin, ["--deny-warnings", mainPath], tmpDir, emptyEnv, true, "");
+test.checkInt("lite check --deny-warnings exits 2 on warnings", 2, rDeny.status);
+
+rNoWarn := proc.run(checkBin, ["--no-warn", "--deny-warnings", mainPath], tmpDir, emptyEnv, true, "");
+test.checkInt("lite check --no-warn silences warnings and exits 0: " + rNoWarn.stderr, 0, rNoWarn.status);
+test.check("lite check --no-warn emits no warning text", not rNoWarn.stderr.contains("warning ["));
+
+rCliOverride := proc.run(checkBin, ["--max-fn-params=5", "--no-sort-imports", mainPath], tmpDir, emptyEnv, true, "");
+test.checkInt("lite check CLI override exits 0", 0, rCliOverride.status);
+test.check("CLI --max-fn-params=5 overrides lite.lt maxFnParams=2", not rCliOverride.stderr.contains("[max-fn-params]"));
+test.check("CLI --no-sort-imports overrides lite.lt sortedImports=true", not rCliOverride.stderr.contains("[sorted-imports]"));
+
+rWarnAll := proc.run(checkBin, ["--warn-all", mainPath], tmpDir, emptyEnv, true, "");
+test.checkInt("lite check --warn-all exits 0", 0, rWarnAll.status);
+test.check("lite check --warn-all reports warnings from imported helper.lt", rWarnAll.stderr.contains("helper.lt"));
+
+_rmTmp := fs.remove(tmpDir);
+test.done("lint");

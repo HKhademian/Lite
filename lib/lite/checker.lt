@@ -1,6 +1,7 @@
 /* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */
 
 impl := import "./compiler/check";
+lintCore := import "./compiler/lint";
 project := import "./project";
 path := import "core/path";
 pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
@@ -26,9 +27,31 @@ pub newMultiRootCheckSession := fn(
     impl.newMultiRootCheckSession(projectRoot, stdlibRoot, packageRoots, preloadPath)
 };
 
-/** Creates a multi-root `CheckSession` pre-wired to a resolved `project.ResolvedContext`. */
+/** Converts manifest `project.LintConfig` into `lite/compiler/lint.LintLimits`. */
+pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
+    lintCore.LintLimits {
+        enabled = cfg.enabled,
+        denyWarnings = cfg.denyWarnings,
+        warnUndocumented = cfg.warnUndocumented,
+        warnAllModules = cfg.warnAllModules,
+        sortedImports = cfg.sortedImports,
+        maxFnLines = cfg.maxFnLines,
+        maxFnSymbols = cfg.maxFnSymbols,
+        maxFnDepth = cfg.maxFnDepth,
+        maxFnComplexity = cfg.maxFnComplexity,
+        maxFnParams = cfg.maxFnParams,
+        maxLineChars = cfg.maxLineChars,
+        maxLineSymbols = cfg.maxLineSymbols,
+        maxFileLines = cfg.maxFileLines,
+        maxFileDecls = cfg.maxFileDecls
+    }
+};
+
+/** Creates a multi-root `CheckSession` pre-wired to a resolved `project.ResolvedContext` (including `LintConfig`). */
 pub newSessionForContext := fn(ctx: project.ResolvedContext): CheckSession {
-    impl.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath)
+    var mut sess := impl.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    sess.lintLimits = lintLimitsFromConfig(ctx.project.lint);
+    sess
 };
 
 /** Attaches or updates in-memory source `content` for virtual `filePath`. */

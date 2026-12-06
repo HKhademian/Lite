@@ -8,6 +8,7 @@ project := import "./internal/project";
 lexer := import "lite/compiler/lexer";
 parser := import "lite/compiler/parser";
 check := import "lite/compiler/check";
+lint := import "lite/compiler/lint";
 litemir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 lsp := import "lite/compiler/lsp";
@@ -70,10 +71,186 @@ parseRenameSpec := fn(raw: String): (ok: Bool, line: Int, column: Int, newName: 
     (ok = true, line = lc.line, column = lc.column, newName = newNm)
 };
 
+CliLintOverrides := record {
+    hasEnabled: Bool;
+    enabled: Bool;
+    hasDenyWarnings: Bool;
+    denyWarnings: Bool;
+    hasWarnUndocumented: Bool;
+    warnUndocumented: Bool;
+    hasWarnAll: Bool;
+    warnAll: Bool;
+    hasSortedImports: Bool;
+    sortedImports: Bool;
+    hasMaxFnLines: Bool;
+    maxFnLines: Int;
+    hasMaxFnSymbols: Bool;
+    maxFnSymbols: Int;
+    hasMaxFnDepth: Bool;
+    maxFnDepth: Int;
+    hasMaxFnComplexity: Bool;
+    maxFnComplexity: Int;
+    hasMaxFnParams: Bool;
+    maxFnParams: Int;
+    hasMaxLineChars: Bool;
+    maxLineChars: Int;
+    hasMaxLineSymbols: Bool;
+    maxLineSymbols: Int;
+    hasMaxFileLines: Bool;
+    maxFileLines: Int;
+    hasMaxFileDecls: Bool;
+    maxFileDecls: Int;
+};
+
+defaultCliLintOverrides := fn(): CliLintOverrides {
+    CliLintOverrides {
+        hasEnabled = false, enabled = true,
+        hasDenyWarnings = false, denyWarnings = false,
+        hasWarnUndocumented = false, warnUndocumented = false,
+        hasWarnAll = false, warnAll = false,
+        hasSortedImports = false, sortedImports = true,
+        hasMaxFnLines = false, maxFnLines = 0,
+        hasMaxFnSymbols = false, maxFnSymbols = 0,
+        hasMaxFnDepth = false, maxFnDepth = 0,
+        hasMaxFnComplexity = false, maxFnComplexity = 0,
+        hasMaxFnParams = false, maxFnParams = 0,
+        hasMaxLineChars = false, maxLineChars = 0,
+        hasMaxLineSymbols = false, maxLineSymbols = 0,
+        hasMaxFileLines = false, maxFileLines = 0,
+        hasMaxFileDecls = false, maxFileDecls = 0
+    }
+};
+
+sliceAfterPrefix := fn(arg: String, prefix: String): String {
+    arg.slice(prefix.length, arg.length)
+};
+
+parseNonNegInt := fn(raw: String): (ok: Bool, value: Int) {
+    s := raw.trim();
+    if s == "" { return (ok = false, value = 0); }
+    var acc := 0;
+    var i := 0;
+    loop i < s.length {
+        ch := s.at(i);
+        if ch < "0" or ch > "9" { return (ok = false, value = 0); }
+        acc = (acc * 10) + ch.digitValue();
+        i += 1;
+    }
+    (ok = true, value = acc)
+};
+
+applyLintOverrides := fn(base: lint.LintLimits, ov: CliLintOverrides): lint.LintLimits {
+    var mut out := base;
+    if ov.hasEnabled { out.enabled = ov.enabled; }
+    if ov.hasDenyWarnings { out.denyWarnings = ov.denyWarnings; }
+    if ov.hasWarnUndocumented { out.warnUndocumented = ov.warnUndocumented; }
+    if ov.hasWarnAll { out.warnAllModules = ov.warnAll; }
+    if ov.hasSortedImports { out.sortedImports = ov.sortedImports; }
+    if ov.hasMaxFnLines { out.maxFnLines = ov.maxFnLines; }
+    if ov.hasMaxFnSymbols { out.maxFnSymbols = ov.maxFnSymbols; }
+    if ov.hasMaxFnDepth { out.maxFnDepth = ov.maxFnDepth; }
+    if ov.hasMaxFnComplexity { out.maxFnComplexity = ov.maxFnComplexity; }
+    if ov.hasMaxFnParams { out.maxFnParams = ov.maxFnParams; }
+    if ov.hasMaxLineChars { out.maxLineChars = ov.maxLineChars; }
+    if ov.hasMaxLineSymbols { out.maxLineSymbols = ov.maxLineSymbols; }
+    if ov.hasMaxFileLines { out.maxFileLines = ov.maxFileLines; }
+    if ov.hasMaxFileDecls { out.maxFileDecls = ov.maxFileDecls; }
+    out
+};
+
+reportWarningsAndExit := fn(warnings: List<lint.Diagnostic>, denyWarnings: Bool): Unit {
+    loop warnings as w {
+        io.errorLine(w.file + ":" + w.line.toText() + ":" + w.column.toText() + ": warning [" + w.code + "]: " + w.message);
+    }
+    if denyWarnings and warnings.length > 0 {
+        io.exit(2);
+    }
+    io.exit(0);
+};
+
+parseIntFlagValue := fn(flagName: String, rawVal: String): Int {
+    parsed := parseNonNegInt(rawVal);
+    if not parsed.ok {
+        io.errorLine("lite check: invalid integer for " + flagName + ": '" + rawVal + "'");
+        io.exit(2);
+    }
+    parsed.value
+};
+
+parseLintFlag := fn(arg: String, args: mut List<String>, ov: mut CliLintOverrides): Bool {
+    if arg == "--no-warn" { ov.hasEnabled = true; ov.enabled = false; return true; }
+    if arg == "--deny-warnings" { ov.hasDenyWarnings = true; ov.denyWarnings = true; return true; }
+    if arg == "--warn-undocumented" { ov.hasWarnUndocumented = true; ov.warnUndocumented = true; return true; }
+    if arg == "--warn-all" { ov.hasWarnAll = true; ov.warnAll = true; return true; }
+    if arg == "--sort-imports" { ov.hasSortedImports = true; ov.sortedImports = true; return true; }
+    if arg == "--no-sort-imports" { ov.hasSortedImports = true; ov.sortedImports = false; return true; }
+
+    pFnLines := "--max-fn-lines=";
+    pFnSyms := "--max-fn-symbols=";
+    pFnDepth := "--max-fn-depth=";
+    pFnComp := "--max-fn-complexity=";
+    pFnParams := "--max-fn-params=";
+    pLineChars := "--max-line-chars=";
+    pLineSyms := "--max-line-symbols=";
+    pFileLines := "--max-file-lines=";
+    pFileDecls := "--max-file-decls=";
+
+    if arg == "--max-fn-lines" or arg.startsWith(pFnLines) {
+        raw := if arg == "--max-fn-lines" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFnLines) };
+        ov.hasMaxFnLines = true; ov.maxFnLines = parseIntFlagValue("--max-fn-lines", raw); return true;
+    }
+    if arg == "--max-fn-symbols" or arg.startsWith(pFnSyms) {
+        raw := if arg == "--max-fn-symbols" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFnSyms) };
+        ov.hasMaxFnSymbols = true; ov.maxFnSymbols = parseIntFlagValue("--max-fn-symbols", raw); return true;
+    }
+    if arg == "--max-fn-depth" or arg.startsWith(pFnDepth) {
+        raw := if arg == "--max-fn-depth" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFnDepth) };
+        ov.hasMaxFnDepth = true; ov.maxFnDepth = parseIntFlagValue("--max-fn-depth", raw); return true;
+    }
+    if arg == "--max-fn-complexity" or arg.startsWith(pFnComp) {
+        raw := if arg == "--max-fn-complexity" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFnComp) };
+        ov.hasMaxFnComplexity = true; ov.maxFnComplexity = parseIntFlagValue("--max-fn-complexity", raw); return true;
+    }
+    if arg == "--max-fn-params" or arg.startsWith(pFnParams) {
+        raw := if arg == "--max-fn-params" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFnParams) };
+        ov.hasMaxFnParams = true; ov.maxFnParams = parseIntFlagValue("--max-fn-params", raw); return true;
+    }
+    if arg == "--max-line-chars" or arg.startsWith(pLineChars) {
+        raw := if arg == "--max-line-chars" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pLineChars) };
+        ov.hasMaxLineChars = true; ov.maxLineChars = parseIntFlagValue("--max-line-chars", raw); return true;
+    }
+    if arg == "--max-line-symbols" or arg.startsWith(pLineSyms) {
+        raw := if arg == "--max-line-symbols" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pLineSyms) };
+        ov.hasMaxLineSymbols = true; ov.maxLineSymbols = parseIntFlagValue("--max-line-symbols", raw); return true;
+    }
+    if arg == "--max-file-lines" or arg.startsWith(pFileLines) {
+        raw := if arg == "--max-file-lines" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFileLines) };
+        ov.hasMaxFileLines = true; ov.maxFileLines = parseIntFlagValue("--max-file-lines", raw); return true;
+    }
+    if arg == "--max-file-decls" or arg.startsWith(pFileDecls) {
+        raw := if arg == "--max-file-decls" { if args.length > 0 { mut args.popFront() } else { "" } } else { sliceAfterPrefix(arg, pFileDecls) };
+        ov.hasMaxFileDecls = true; ov.maxFileDecls = parseIntFlagValue("--max-file-decls", raw); return true;
+    }
+    false
+};
+
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "checker", "check");
     mut args: List<String> = rawArgs;
     mut positional: List<String> = [];
+    var mut lintOv := defaultCliLintOverrides();
+    pLvmFn := "--lvm-fn=";
+    pLvmGas := "--lvm-gas=";
+    pGas := "--gas=";
+    pEval := "--eval=";
+    pEmit := "--emit=";
+    pOut := "--out=";
+    pTargetProf := "--target-profile=";
+    pFrontend := "--frontend=";
+    pComplete := "--complete=";
+    pHover := "--hover=";
+    pDef := "--definition=";
+    pRename := "--rename=";
     var queryMode := "";
     var queryLine := 0;
     var queryCol := 0;
@@ -112,68 +289,44 @@ run := fn(rawArgs: List<String>): Unit {
             runLvm = true;
         } else if arg == "--lvm-fn" and args.length > 0 {
             lvmFn = mut args.popFront();
-        } else if arg.startsWith("--lvm-fn=") {
-            lvmFn = arg.slice(9, arg.length);
+        } else if arg.startsWith(pLvmFn) {
+            lvmFn = sliceAfterPrefix(arg, pLvmFn);
         } else if arg == "--lvm-gas" and args.length > 0 {
-            gasStr := mut args.popFront();
-            var gAcc := 0;
-            var gi := 0;
-            loop gi < gasStr.length {
-                ch := gasStr.at(gi);
-                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
-                gi += 1;
-            }
-            lvmGas = gAcc;
-        } else if arg.startsWith("--lvm-gas=") {
-            gasStr := arg.slice(10, arg.length);
-            var gAcc := 0;
-            var gi := 0;
-            loop gi < gasStr.length {
-                ch := gasStr.at(gi);
-                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
-                gi += 1;
-            }
-            lvmGas = gAcc;
-        } else if arg.startsWith("--gas=") {
-            gasStr := arg.slice(6, arg.length);
-            var gAcc := 0;
-            var gi := 0;
-            loop gi < gasStr.length {
-                ch := gasStr.at(gi);
-                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
-                gi += 1;
-            }
-            lvmGas = gAcc;
+            lvmGas = parseIntFlagValue("--lvm-gas", mut args.popFront());
+        } else if arg.startsWith(pLvmGas) {
+            lvmGas = parseIntFlagValue("--lvm-gas", sliceAfterPrefix(arg, pLvmGas));
+        } else if arg.startsWith(pGas) {
+            lvmGas = parseIntFlagValue("--gas", sliceAfterPrefix(arg, pGas));
         } else if arg == "--eval" and args.length > 0 {
             evalExpr = mut args.popFront();
-        } else if arg.startsWith("--eval=") {
-            evalExpr = arg.slice(7, arg.length);
+        } else if arg.startsWith(pEval) {
+            evalExpr = sliceAfterPrefix(arg, pEval);
         } else if arg == "--emit" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
                 io.exit(2);
             }
             emitMode = mut args.popFront();
-        } else if arg.startsWith("--emit=") {
-            emitMode = arg.slice(7, arg.length);
+        } else if arg.startsWith(pEmit) {
+            emitMode = sliceAfterPrefix(arg, pEmit);
         } else if arg == "-o" or arg == "--out" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
                 io.exit(2);
             }
             outFile = mut args.popFront();
-        } else if arg.startsWith("--out=") {
-            outFile = arg.slice(6, arg.length);
-        } else if arg.startsWith("--target-profile=") {
-            targetProfile = arg.slice(17, arg.length);
+        } else if arg.startsWith(pOut) {
+            outFile = sliceAfterPrefix(arg, pOut);
+        } else if arg.startsWith(pTargetProf) {
+            targetProfile = sliceAfterPrefix(arg, pTargetProf);
         } else if arg == "--frontend" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v1|v2] [--dump-tokens|--dump-ast] file.lts");
                 io.exit(2);
             }
             frontendMode = mut args.popFront();
-        } else if arg.startsWith("--frontend=") {
-            frontendMode = arg.slice(11, arg.length);
+        } else if arg.startsWith(pFrontend) {
+            frontendMode = sliceAfterPrefix(arg, pFrontend);
         } else if arg == "--complete" or arg == "--definition" or arg == "--hover" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL|--hover LINE:COL] [--stdin] file.lts");
@@ -187,10 +340,10 @@ run := fn(rawArgs: List<String>): Unit {
             queryMode = if arg == "--complete" { "complete" } else if arg == "--hover" { "hover" } else { "definition" };
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
-        } else if arg.startsWith("--complete=") or arg.startsWith("--definition=") or arg.startsWith("--hover=") {
-            isComp := arg.startsWith("--complete=");
-            isHov := arg.startsWith("--hover=");
-            specVal := if isComp { arg.slice(11, arg.length) } else if isHov { arg.slice(8, arg.length) } else { arg.slice(13, arg.length) };
+        } else if arg.startsWith(pComplete) or arg.startsWith(pDef) or arg.startsWith(pHover) {
+            isComp := arg.startsWith(pComplete);
+            isHov := arg.startsWith(pHover);
+            specVal := if isComp { sliceAfterPrefix(arg, pComplete) } else if isHov { sliceAfterPrefix(arg, pHover) } else { sliceAfterPrefix(arg, pDef) };
             parsedLc := parseQueryLineCol(specVal);
             if not parsedLc.ok {
                 io.errorLine("lite check: invalid LINE:COL in " + arg);
@@ -213,8 +366,8 @@ run := fn(rawArgs: List<String>): Unit {
             queryLine = rnSpec.line;
             queryCol = rnSpec.column;
             renameNewName = rnSpec.newName;
-        } else if arg.startsWith("--rename=") {
-            rnSpec := parseRenameSpec(arg.slice(9, arg.length));
+        } else if arg.startsWith(pRename) {
+            rnSpec := parseRenameSpec(sliceAfterPrefix(arg, pRename));
             if not rnSpec.ok {
                 io.errorLine("lite check: invalid LINE:COL:NEWNAME in " + arg);
                 io.exit(2);
@@ -223,6 +376,8 @@ run := fn(rawArgs: List<String>): Unit {
             queryLine = rnSpec.line;
             queryCol = rnSpec.column;
             renameNewName = rnSpec.newName;
+        } else if parseLintFlag(arg, mut args, mut lintOv) {
+            /* handled by parseLintFlag */
         } else {
             mut positional.pushBack(arg);
         }
@@ -242,13 +397,17 @@ run := fn(rawArgs: List<String>): Unit {
     if positional.length == 0 and evalExpr == "" {
         ctx := liteProject.discoverContext(cwd, tc);
         if ctx.ok and not ctx.isEphemeral and ctx.project.entry =!= "" {
-            res := liteChecker.checkContext(ctx, "", check.CheckMode.ActiveAll);
+            var mut sess0 := liteChecker.newSessionForContext(ctx);
+            effLint0 := applyLintOverrides(liteChecker.lintLimitsFromConfig(ctx.project.lint), lintOv);
+            sess0.lintLimits = effLint0;
+            absEntry0 := if path.isAbsolute(ctx.project.entry) { path.normalize(ctx.project.entry) } else { path.resolve(ctx.project.rootDir, ctx.project.entry) };
+            res := check.checkProject(mut sess0, absEntry0, check.CheckMode.ActiveAll);
             if not res.ok {
                 errPrefix := if res.errorFile =!= "" { res.errorFile } else { ctx.project.entry };
                 io.errorLine(errPrefix + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error);
                 io.exit(2);
             }
-            io.exit(0);
+            reportWarningsAndExit(res.warnings, effLint0.denyWarnings);
         }
         io.errorLine("Usage: ./bin/lite check [file.lts]");
         io.exit(2);
@@ -494,13 +653,20 @@ run := fn(rawArgs: List<String>): Unit {
             }
             io.exit(0);
         }
+        baseLint := if targetCtx.ok and not targetCtx.isEphemeral {
+            liteChecker.lintLimitsFromConfig(targetCtx.project.lint)
+        } else {
+            lint.defaultLintLimits()
+        };
+        effLint := applyLintOverrides(baseLint, lintOv);
+        sess.lintLimits = effLint;
         res := check.checkProject(mut sess, target, check.CheckMode.ActiveAll);
         if not res.ok {
             errPrefix := if res.errorFile =!= "" { res.errorFile } else { target };
             io.errorLine(errPrefix + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error);
             io.exit(2);
         }
-        io.exit(0);
+        reportWarningsAndExit(res.warnings, effLint.denyWarnings);
     }
 
     if queryMode =!= "" {

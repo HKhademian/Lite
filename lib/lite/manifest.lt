@@ -97,6 +97,24 @@ pub FormatConfig := record {
     pub exclude: List<String> = [];
 };
 
+/** Code quality and style linter settings. Any numeric threshold set to `0` disables that check. */
+pub LintConfig := record {
+    pub enabled: Bool = true;
+    pub denyWarnings: Bool = false;
+    pub warnUndocumented: Bool = false;
+    pub warnAllModules: Bool = false;
+    pub sortedImports: Bool = true;
+    pub maxFnLines: Int = 60;
+    pub maxFnSymbols: Int = 350;
+    pub maxFnDepth: Int = 4;
+    pub maxFnComplexity: Int = 15;
+    pub maxFnParams: Int = 6;
+    pub maxLineChars: Int = 100;
+    pub maxLineSymbols: Int = 20;
+    pub maxFileLines: Int = 600;
+    pub maxFileDecls: Int = 40;
+};
+
 /** Named workspace or project task/tool binding. */
 pub TaskConfig := record {
     pub name: String;
@@ -124,6 +142,7 @@ pub ProjectConfig := record {
     pub dependencies: List<DependencySpec>;
     pub test: TestConfig;
     pub format: FormatConfig;
+    pub lint: LintConfig;
     pub tasks: List<TaskConfig>;
 };
 
@@ -139,6 +158,7 @@ pub WorkspaceConfig := record {
     pub stdlib: StdlibConfig;
     pub members: List<String>;
     pub format: FormatConfig;
+    pub lint: LintConfig;
     pub tasks: List<TaskConfig>;
 };
 
@@ -168,6 +188,25 @@ pub defaultFormatConfig := fn(): FormatConfig {
         imports = .Preserve,
         fileDoc = .Preserve,
         exclude = emptyExclude
+    }
+};
+
+pub defaultLintConfig := fn(): LintConfig {
+    LintConfig {
+        enabled = true,
+        denyWarnings = false,
+        warnUndocumented = false,
+        warnAllModules = false,
+        sortedImports = true,
+        maxFnLines = 60,
+        maxFnSymbols = 350,
+        maxFnDepth = 4,
+        maxFnComplexity = 15,
+        maxFnParams = 6,
+        maxLineChars = 100,
+        maxLineSymbols = 20,
+        maxFileLines = 600,
+        maxFileDecls = 40
     }
 };
 
@@ -201,6 +240,7 @@ pub defaultProjectConfig := fn(): ProjectConfig {
         dependencies = emptyDeps,
         test = defaultTestConfig(),
         format = defaultFormatConfig(),
+        lint = defaultLintConfig(),
         tasks = emptyTasks
     }
 };
@@ -228,6 +268,7 @@ pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
         stdlib = stdlibDefault(),
         members = emptyMembers,
         format = defaultFormatConfig(),
+        lint = defaultLintConfig(),
         tasks = emptyTasks
     }
 };
@@ -271,6 +312,29 @@ encodeFormatToDoc := fn(doc: mut ser.DataDoc, fmt: FormatConfig): Int {
         ser.docPushString(mut doc, fmt.imports.name.toLowerAscii()),
         ser.docPushString(mut doc, fmt.fileDoc.name.toLowerAscii()),
         ser.docPushArray(mut doc, exclItems)
+    ])
+};
+
+encodeLintToDoc := fn(doc: mut ser.DataDoc, l: LintConfig): Int {
+    ser.docPushObject(mut doc, [
+        "enabled", "denyWarnings", "warnUndocumented", "warnAllModules", "sortedImports",
+        "maxFnLines", "maxFnSymbols", "maxFnDepth", "maxFnComplexity", "maxFnParams",
+        "maxLineChars", "maxLineSymbols", "maxFileLines", "maxFileDecls"
+    ], [
+        ser.docPushBool(mut doc, l.enabled),
+        ser.docPushBool(mut doc, l.denyWarnings),
+        ser.docPushBool(mut doc, l.warnUndocumented),
+        ser.docPushBool(mut doc, l.warnAllModules),
+        ser.docPushBool(mut doc, l.sortedImports),
+        ser.docPushInt(mut doc, l.maxFnLines),
+        ser.docPushInt(mut doc, l.maxFnSymbols),
+        ser.docPushInt(mut doc, l.maxFnDepth),
+        ser.docPushInt(mut doc, l.maxFnComplexity),
+        ser.docPushInt(mut doc, l.maxFnParams),
+        ser.docPushInt(mut doc, l.maxLineChars),
+        ser.docPushInt(mut doc, l.maxLineSymbols),
+        ser.docPushInt(mut doc, l.maxFileLines),
+        ser.docPushInt(mut doc, l.maxFileDecls)
     ])
 };
 
@@ -349,6 +413,9 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks.pushBack("format");
     mut vs.pushBack(encodeFormatToDoc(mut doc, cfg.format));
 
+    mut ks.pushBack("lint");
+    mut vs.pushBack(encodeLintToDoc(mut doc, cfg.lint));
+
     mut ks.pushBack("tasks");
     mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
     ser.docPushObject(mut doc, ks, vs)
@@ -372,6 +439,8 @@ pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int 
     mut vs.pushBack(ser.docPushArray(mut doc, memItems));
     mut ks.pushBack("format");
     mut vs.pushBack(encodeFormatToDoc(mut doc, cfg.format));
+    mut ks.pushBack("lint");
+    mut vs.pushBack(encodeLintToDoc(mut doc, cfg.lint));
     mut ks.pushBack("tasks");
     mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
     ser.docPushObject(mut doc, ks, vs)
@@ -454,6 +523,63 @@ decodeFormatFromDecoder := fn<D: Type<Decoder>>(inp: mut D): FormatConfig ! Erro
     f
 };
 
+encodeLintToEncoder := fn<E: Type<Encoder>>(out: mut E, l: LintConfig): Unit {
+    mut out.beginObject();
+    mut out.writeFieldName("enabled"); mut out.writeBool(l.enabled);
+    mut out.writeFieldName("denyWarnings"); mut out.writeBool(l.denyWarnings);
+    mut out.writeFieldName("warnUndocumented"); mut out.writeBool(l.warnUndocumented);
+    mut out.writeFieldName("warnAllModules"); mut out.writeBool(l.warnAllModules);
+    mut out.writeFieldName("sortedImports"); mut out.writeBool(l.sortedImports);
+    mut out.writeFieldName("maxFnLines"); mut out.writeInt(l.maxFnLines);
+    mut out.writeFieldName("maxFnSymbols"); mut out.writeInt(l.maxFnSymbols);
+    mut out.writeFieldName("maxFnDepth"); mut out.writeInt(l.maxFnDepth);
+    mut out.writeFieldName("maxFnComplexity"); mut out.writeInt(l.maxFnComplexity);
+    mut out.writeFieldName("maxFnParams"); mut out.writeInt(l.maxFnParams);
+    mut out.writeFieldName("maxLineChars"); mut out.writeInt(l.maxLineChars);
+    mut out.writeFieldName("maxLineSymbols"); mut out.writeInt(l.maxLineSymbols);
+    mut out.writeFieldName("maxFileLines"); mut out.writeInt(l.maxFileLines);
+    mut out.writeFieldName("maxFileDecls"); mut out.writeInt(l.maxFileDecls);
+    mut out.endObject();
+};
+
+decodeLintJsonAt := fn(source: String, objPos: Int): LintConfig {
+    var mut l := defaultLintConfig();
+    enR := json.readFieldBool(source, objPos, "enabled"); if enR.found and enR.ok { l.enabled = enR.value; }
+    dwR := json.readFieldBool(source, objPos, "denyWarnings"); if dwR.found and dwR.ok { l.denyWarnings = dwR.value; }
+    wuR := json.readFieldBool(source, objPos, "warnUndocumented"); if wuR.found and wuR.ok { l.warnUndocumented = wuR.value; }
+    waR := json.readFieldBool(source, objPos, "warnAllModules"); if waR.found and waR.ok { l.warnAllModules = waR.value; }
+    siR := json.readFieldBool(source, objPos, "sortedImports"); if siR.found and siR.ok { l.sortedImports = siR.value; }
+    flR := json.readFieldInt(source, objPos, "maxFnLines"); if flR.found and flR.ok { l.maxFnLines = flR.value; }
+    fsR := json.readFieldInt(source, objPos, "maxFnSymbols"); if fsR.found and fsR.ok { l.maxFnSymbols = fsR.value; }
+    fdR := json.readFieldInt(source, objPos, "maxFnDepth"); if fdR.found and fdR.ok { l.maxFnDepth = fdR.value; }
+    fcR := json.readFieldInt(source, objPos, "maxFnComplexity"); if fcR.found and fcR.ok { l.maxFnComplexity = fcR.value; }
+    fpR := json.readFieldInt(source, objPos, "maxFnParams"); if fpR.found and fpR.ok { l.maxFnParams = fpR.value; }
+    lcR := json.readFieldInt(source, objPos, "maxLineChars"); if lcR.found and lcR.ok { l.maxLineChars = lcR.value; }
+    lsR := json.readFieldInt(source, objPos, "maxLineSymbols"); if lsR.found and lsR.ok { l.maxLineSymbols = lsR.value; }
+    mlR := json.readFieldInt(source, objPos, "maxFileLines"); if mlR.found and mlR.ok { l.maxFileLines = mlR.value; }
+    mdR := json.readFieldInt(source, objPos, "maxFileDecls"); if mdR.found and mdR.ok { l.maxFileDecls = mdR.value; }
+    l
+};
+
+decodeLintFromDecoder := fn<D: Type<Decoder>>(inp: mut D): LintConfig ! Error {
+    var mut l := defaultLintConfig();
+    if inp.hasField("enabled") { l.enabled = mut inp.readFieldBool("enabled")!; }
+    if inp.hasField("denyWarnings") { l.denyWarnings = mut inp.readFieldBool("denyWarnings")!; }
+    if inp.hasField("warnUndocumented") { l.warnUndocumented = mut inp.readFieldBool("warnUndocumented")!; }
+    if inp.hasField("warnAllModules") { l.warnAllModules = mut inp.readFieldBool("warnAllModules")!; }
+    if inp.hasField("sortedImports") { l.sortedImports = mut inp.readFieldBool("sortedImports")!; }
+    if inp.hasField("maxFnLines") { l.maxFnLines = mut inp.readFieldInt("maxFnLines")!; }
+    if inp.hasField("maxFnSymbols") { l.maxFnSymbols = mut inp.readFieldInt("maxFnSymbols")!; }
+    if inp.hasField("maxFnDepth") { l.maxFnDepth = mut inp.readFieldInt("maxFnDepth")!; }
+    if inp.hasField("maxFnComplexity") { l.maxFnComplexity = mut inp.readFieldInt("maxFnComplexity")!; }
+    if inp.hasField("maxFnParams") { l.maxFnParams = mut inp.readFieldInt("maxFnParams")!; }
+    if inp.hasField("maxLineChars") { l.maxLineChars = mut inp.readFieldInt("maxLineChars")!; }
+    if inp.hasField("maxLineSymbols") { l.maxLineSymbols = mut inp.readFieldInt("maxLineSymbols")!; }
+    if inp.hasField("maxFileLines") { l.maxFileLines = mut inp.readFieldInt("maxFileLines")!; }
+    if inp.hasField("maxFileDecls") { l.maxFileDecls = mut inp.readFieldInt("maxFileDecls")!; }
+    l
+};
+
 /** Encodes a `ProjectConfig` into JSON via `ser.JsonEncoder`. */
 pub ProjectConfig.encodeJson := fn(self: Self): String {
     mut out := JsonEncoder.create();
@@ -473,6 +599,8 @@ pub ProjectConfig.encodeJson := fn(self: Self): String {
     mut out.endObject();
     mut out.writeFieldName("format");
     encodeFormatToEncoder(mut out, self.format);
+    mut out.writeFieldName("lint");
+    encodeLintToEncoder(mut out, self.lint);
     mut out.endObject();
     out.finish()
 };
@@ -517,6 +645,10 @@ pub ProjectConfig.decodeJson := fn(source: String): Self ! Error {
     if fF.found {
         cfg.format = decodeFormatJsonAt(source, fF.valuePos);
     }
+    lF := json.findField(source, 0, "lint");
+    if lF.found {
+        cfg.lint = decodeLintJsonAt(source, lF.valuePos);
+    }
     cfg
 };
 
@@ -532,6 +664,8 @@ pub WorkspaceConfig.encodeJson := fn(self: Self): String {
     mut out.endArray();
     mut out.writeFieldName("format");
     encodeFormatToEncoder(mut out, self.format);
+    mut out.writeFieldName("lint");
+    encodeLintToEncoder(mut out, self.lint);
     mut out.endObject();
     out.finish()
 };
@@ -559,6 +693,10 @@ pub WorkspaceConfig.decodeJson := fn(source: String): Self ! Error {
     if fF.found {
         cfg.format = decodeFormatJsonAt(source, fF.valuePos);
     }
+    lF := json.findField(source, 0, "lint");
+    if lF.found {
+        cfg.lint = decodeLintJsonAt(source, lF.valuePos);
+    }
     cfg
 };
 
@@ -580,6 +718,8 @@ pub impl ProjectConfig as Serializable {
         mut out.endObject();
         mut out.writeFieldName("format");
         encodeFormatToEncoder(mut out, self.format);
+        mut out.writeFieldName("lint");
+        encodeLintToEncoder(mut out, self.lint);
         mut out.endObject();
     };
 };
@@ -618,6 +758,13 @@ pub impl ProjectConfig as Deserializable {
                 mut inp.leaveScope();
             }
         }
+        if inp.hasField("lint") {
+            enteredL := mut inp.enterObjectField("lint")!;
+            if enteredL {
+                cfg.lint = decodeLintFromDecoder(mut inp)!;
+                mut inp.leaveScope();
+            }
+        }
         cfg
     };
 };
@@ -633,6 +780,8 @@ pub impl WorkspaceConfig as Serializable {
         mut out.endArray();
         mut out.writeFieldName("format");
         encodeFormatToEncoder(mut out, self.format);
+        mut out.writeFieldName("lint");
+        encodeLintToEncoder(mut out, self.lint);
         mut out.endObject();
     };
 };
@@ -648,6 +797,13 @@ pub impl WorkspaceConfig as Deserializable {
             entered := mut inp.enterObjectField("format")!;
             if entered {
                 cfg.format = decodeFormatFromDecoder(mut inp)!;
+                mut inp.leaveScope();
+            }
+        }
+        if inp.hasField("lint") {
+            enteredL := mut inp.enterObjectField("lint")!;
+            if enteredL {
+                cfg.lint = decodeLintFromDecoder(mut inp)!;
                 mut inp.leaveScope();
             }
         }

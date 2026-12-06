@@ -4,6 +4,7 @@ impl := import "./compiler/lsp";
 check := import "./compiler/check";
 fmtCore := import "./compiler/format";
 formatter := import "./formatter";
+liteChecker := import "./checker";
 toolchain := import "./toolchain";
 project := import "./project";
 path := import "core/path";
@@ -23,9 +24,9 @@ pub {
 { String } := import "type/string";
 { List } := import "type/list";
 
-/** Creates a multi-root `CheckSession` ready for LSP queries inside `ctx`. */
+/** Creates a multi-root `CheckSession` ready for LSP queries inside `ctx` (with `LintConfig` applied). */
 pub newWorkspaceSession := fn(ctx: project.ResolvedContext): check.CheckSession {
-    check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath)
+    liteChecker.newSessionForContext(ctx)
 };
 
 normalizeInCtx := fn(ctx: project.ResolvedContext, filePath: String): String {

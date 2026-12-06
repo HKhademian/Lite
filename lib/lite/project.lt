@@ -24,6 +24,7 @@ pub {
     ImportPlacement,
     FileDocPlacement,
     FormatConfig,
+    LintConfig,
     TaskConfig,
     ProjectConfig,
     WorkspaceConfig
@@ -74,6 +75,7 @@ pub stdlibPath := fn(p: String): StdlibConfig { manifestMod.stdlibPath(p) };
 pub defaultTargetConfig := fn(): TargetConfig { manifestMod.defaultTargetConfig() };
 pub defaultTestConfig := fn(): TestConfig { manifestMod.defaultTestConfig() };
 pub defaultFormatConfig := fn(): FormatConfig { manifestMod.defaultFormatConfig() };
+pub defaultLintConfig := fn(): LintConfig { manifestMod.defaultLintConfig() };
 pub taskCommand := fn(name: String, command: String, description: String): TaskConfig { manifestMod.taskCommand(name, command, description) };
 pub taskEntry := fn(name: String, entry: String, description: String): TaskConfig { manifestMod.taskEntry(name, entry, description) };
 pub defaultProjectConfig := fn(): ProjectConfig { manifestMod.defaultProjectConfig() };
@@ -157,6 +159,47 @@ inheritFormatConfig := fn(wsFmt: FormatConfig, projFmt: FormatConfig): FormatCon
     if out.exclude.length == 0 and wsFmt.exclude.length > 0 {
         out.exclude = wsFmt.exclude;
     }
+    out
+};
+
+decodeLintFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): LintConfig {
+    var mut l := defaultLintConfig();
+    leId := ser.docField(doc, objId, fieldName);
+    if leId < 0 or leId >= doc.nodes.length or doc.nodes[leId].kind =!= .Object { return l; }
+    l.enabled = ser.docFieldBoolOr(doc, leId, "enabled", l.enabled);
+    l.denyWarnings = ser.docFieldBoolOr(doc, leId, "denyWarnings", l.denyWarnings);
+    l.warnUndocumented = ser.docFieldBoolOr(doc, leId, "warnUndocumented", l.warnUndocumented);
+    l.warnAllModules = ser.docFieldBoolOr(doc, leId, "warnAllModules", l.warnAllModules);
+    l.sortedImports = ser.docFieldBoolOr(doc, leId, "sortedImports", l.sortedImports);
+    l.maxFnLines = ser.docFieldIntOr(doc, leId, "maxFnLines", l.maxFnLines);
+    l.maxFnSymbols = ser.docFieldIntOr(doc, leId, "maxFnSymbols", l.maxFnSymbols);
+    l.maxFnDepth = ser.docFieldIntOr(doc, leId, "maxFnDepth", l.maxFnDepth);
+    l.maxFnComplexity = ser.docFieldIntOr(doc, leId, "maxFnComplexity", l.maxFnComplexity);
+    l.maxFnParams = ser.docFieldIntOr(doc, leId, "maxFnParams", l.maxFnParams);
+    l.maxLineChars = ser.docFieldIntOr(doc, leId, "maxLineChars", l.maxLineChars);
+    l.maxLineSymbols = ser.docFieldIntOr(doc, leId, "maxLineSymbols", l.maxLineSymbols);
+    l.maxFileLines = ser.docFieldIntOr(doc, leId, "maxFileLines", l.maxFileLines);
+    l.maxFileDecls = ser.docFieldIntOr(doc, leId, "maxFileDecls", l.maxFileDecls);
+    l
+};
+
+inheritLintConfig := fn(wsLint: LintConfig, projLint: LintConfig): LintConfig {
+    def := defaultLintConfig();
+    var mut out := projLint;
+    if out.enabled == def.enabled and wsLint.enabled =!= def.enabled { out.enabled = wsLint.enabled; }
+    if out.denyWarnings == def.denyWarnings and wsLint.denyWarnings =!= def.denyWarnings { out.denyWarnings = wsLint.denyWarnings; }
+    if out.warnUndocumented == def.warnUndocumented and wsLint.warnUndocumented =!= def.warnUndocumented { out.warnUndocumented = wsLint.warnUndocumented; }
+    if out.warnAllModules == def.warnAllModules and wsLint.warnAllModules =!= def.warnAllModules { out.warnAllModules = wsLint.warnAllModules; }
+    if out.sortedImports == def.sortedImports and wsLint.sortedImports =!= def.sortedImports { out.sortedImports = wsLint.sortedImports; }
+    if out.maxFnLines == def.maxFnLines and wsLint.maxFnLines =!= def.maxFnLines { out.maxFnLines = wsLint.maxFnLines; }
+    if out.maxFnSymbols == def.maxFnSymbols and wsLint.maxFnSymbols =!= def.maxFnSymbols { out.maxFnSymbols = wsLint.maxFnSymbols; }
+    if out.maxFnDepth == def.maxFnDepth and wsLint.maxFnDepth =!= def.maxFnDepth { out.maxFnDepth = wsLint.maxFnDepth; }
+    if out.maxFnComplexity == def.maxFnComplexity and wsLint.maxFnComplexity =!= def.maxFnComplexity { out.maxFnComplexity = wsLint.maxFnComplexity; }
+    if out.maxFnParams == def.maxFnParams and wsLint.maxFnParams =!= def.maxFnParams { out.maxFnParams = wsLint.maxFnParams; }
+    if out.maxLineChars == def.maxLineChars and wsLint.maxLineChars =!= def.maxLineChars { out.maxLineChars = wsLint.maxLineChars; }
+    if out.maxLineSymbols == def.maxLineSymbols and wsLint.maxLineSymbols =!= def.maxLineSymbols { out.maxLineSymbols = wsLint.maxLineSymbols; }
+    if out.maxFileLines == def.maxFileLines and wsLint.maxFileLines =!= def.maxFileLines { out.maxFileLines = wsLint.maxFileLines; }
+    if out.maxFileDecls == def.maxFileDecls and wsLint.maxFileDecls =!= def.maxFileDecls { out.maxFileDecls = wsLint.maxFileDecls; }
     out
 };
 
@@ -308,6 +351,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     }
 
     cfg.format = decodeFormatFromDoc(doc, objId, "format");
+    cfg.lint = decodeLintFromDoc(doc, objId, "lint");
 
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
     cfg
@@ -322,6 +366,7 @@ pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig 
     cfg.stdlib = decodeStdlibFromDoc(doc, objId, "stdlib");
     cfg.members = ser.docFieldStringList(doc, objId, "members");
     cfg.format = decodeFormatFromDoc(doc, objId, "format");
+    cfg.lint = decodeLintFromDoc(doc, objId, "lint");
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
     cfg
 };
@@ -650,9 +695,11 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
         proj.entry = if isFileStart { rawStart } else { "" };
         if hasWs {
             proj.format = ws.format;
+            proj.lint = ws.lint;
         }
     } else if hasWs {
         proj.format = inheritFormatConfig(ws.format, proj.format);
+        proj.lint = inheritLintConfig(ws.lint, proj.lint);
     }
 
     pinnedTc := if proj.toolchain =!= "" { proj.toolchain } else if hasWs { ws.toolchain } else { "" };
@@ -727,6 +774,35 @@ formatFormatLt := fn(f: FormatConfig): String {
     ", exclude = [" + exLits.join(", ") + "] }"
 };
 
+isDefaultLintConfig := fn(l: LintConfig): Bool {
+    def := defaultLintConfig();
+    l.enabled == def.enabled and l.denyWarnings == def.denyWarnings and
+    l.warnUndocumented == def.warnUndocumented and l.warnAllModules == def.warnAllModules and
+    l.sortedImports == def.sortedImports and l.maxFnLines == def.maxFnLines and
+    l.maxFnSymbols == def.maxFnSymbols and l.maxFnDepth == def.maxFnDepth and
+    l.maxFnComplexity == def.maxFnComplexity and l.maxFnParams == def.maxFnParams and
+    l.maxLineChars == def.maxLineChars and l.maxLineSymbols == def.maxLineSymbols and
+    l.maxFileLines == def.maxFileLines and l.maxFileDecls == def.maxFileDecls
+};
+
+formatLintLt := fn(l: LintConfig): String {
+    boolStr := fn(v: Bool): String { if v { "true" } else { "false" } };
+    "m.LintConfig { enabled = " + boolStr(l.enabled) +
+    ", denyWarnings = " + boolStr(l.denyWarnings) +
+    ", warnUndocumented = " + boolStr(l.warnUndocumented) +
+    ", warnAllModules = " + boolStr(l.warnAllModules) +
+    ", sortedImports = " + boolStr(l.sortedImports) +
+    ", maxFnLines = " + l.maxFnLines.toText() +
+    ", maxFnSymbols = " + l.maxFnSymbols.toText() +
+    ", maxFnDepth = " + l.maxFnDepth.toText() +
+    ", maxFnComplexity = " + l.maxFnComplexity.toText() +
+    ", maxFnParams = " + l.maxFnParams.toText() +
+    ", maxLineChars = " + l.maxLineChars.toText() +
+    ", maxLineSymbols = " + l.maxLineSymbols.toText() +
+    ", maxFileLines = " + l.maxFileLines.toText() +
+    ", maxFileDecls = " + l.maxFileDecls.toText() + " }"
+};
+
 formatStdlibLt := fn(s: StdlibConfig): String {
     if s.mode == .Path { return "m.stdlibPath(" + json.quoteString(s.path) + ")"; }
     "m.stdlibDefault()"
@@ -762,6 +838,7 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         if ws.preload.mode =!= .Default { mut b.append("    ws.preload = " + formatPreloadLt(ws.preload) + ";\n"); }
         if ws.stdlib.mode =!= .Default { mut b.append("    ws.stdlib = " + formatStdlibLt(ws.stdlib) + ";\n"); }
         if not isDefaultFormatConfig(ws.format) { mut b.append("    ws.format = " + formatFormatLt(ws.format) + ";\n"); }
+        if not isDefaultLintConfig(ws.lint) { mut b.append("    ws.lint = " + formatLintLt(ws.lint) + ";\n"); }
         appendTasksLt(mut b, "ws", ws.tasks);
         mut b.append("    ws\n};\n\npub workspace := buildWorkspace();\n");
         if hasProj { mut b.append("\n"); }
@@ -777,6 +854,7 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + " };\n");
         mut b.append("    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " + json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n");
         mut b.append("    cfg.format = " + formatFormatLt(proj.format) + ";\n");
+        if not isDefaultLintConfig(proj.lint) { mut b.append("    cfg.lint = " + formatLintLt(proj.lint) + ";\n"); }
         if proj.profiles.length > 0 {
             mut b.append("    cfg_profiles: List<m.BuildProfile> = [\n");
             var pi := 0;

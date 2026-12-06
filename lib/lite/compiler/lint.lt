@@ -1,0 +1,533 @@
+/* Pure AST + token-stream code quality and style linter (`lib/lite/compiler/lint.lt`).
+   Produces non-blocking `.Warning` diagnostics without mutating AST or touching the filesystem.
+   Shares canonical import ordering and module-summary detection directly with `lib/lite/compiler/format.lt`. */
+
+lexer := import "./lexer";
+ast := import "./ast";
+format := import "./format";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/** Diagnostic severity level (`Warning` for all lint rules). */
+pub Severity := enum {
+    Error;
+    Warning;
+};
+
+/** Structured lint diagnostic record with 1-based line/column span. */
+pub Diagnostic := record {
+    pub file: String;
+    pub line: Int;
+    pub column: Int;
+    pub endLine: Int;
+    pub endColumn: Int;
+    pub severity: Severity;
+    pub code: String;
+    pub message: String;
+};
+
+/** Configurable code quality & style thresholds (`0` disables any numeric limit). */
+pub LintLimits := record {
+    pub enabled: Bool = true;
+    pub denyWarnings: Bool = false;
+    pub warnUndocumented: Bool = false;
+    pub warnAllModules: Bool = false;
+    pub sortedImports: Bool = true;
+    pub maxFnLines: Int = 60;
+    pub maxFnSymbols: Int = 350;
+    pub maxFnDepth: Int = 4;
+    pub maxFnComplexity: Int = 15;
+    pub maxFnParams: Int = 6;
+    pub maxLineChars: Int = 100;
+    pub maxLineSymbols: Int = 20;
+    pub maxFileLines: Int = 600;
+    pub maxFileDecls: Int = 40;
+};
+
+/** Returns canonical default lint limits matching `manifest.defaultLintConfig()`. */
+pub defaultLintLimits := fn(): LintLimits {
+    LintLimits {
+        enabled = true,
+        denyWarnings = false,
+        warnUndocumented = false,
+        warnAllModules = false,
+        sortedImports = true,
+        maxFnLines = 60,
+        maxFnSymbols = 350,
+        maxFnDepth = 4,
+        maxFnComplexity = 15,
+        maxFnParams = 6,
+        maxLineChars = 100,
+        maxLineSymbols = 20,
+        maxFileLines = 600,
+        maxFileDecls = 40
+    }
+};
+
+/** Returns a disabled `LintLimits` preset (used by default for internal compiler sessions). */
+pub disabledLintLimits := fn(): LintLimits {
+    var mut l := defaultLintLimits();
+    l.enabled = false;
+    l
+};
+
+pushWarn := fn(
+    out: mut List<Diagnostic>,
+    file: String,
+    line: Int,
+    col: Int,
+    endLine: Int,
+    endCol: Int,
+    code: String,
+    message: String
+): Unit {
+    el := if endLine >= line { endLine } else { line };
+    ec := if endLine == line and endCol > col { endCol } else { col + 1 };
+    mut out.pushBack(Diagnostic {
+        file = file,
+        line = line,
+        column = col,
+        endLine = el,
+        endColumn = ec,
+        severity = Severity.Warning,
+        code = code,
+        message = message
+    });
+};
+
+isStructuralDelimiter := fn(tok: lexer.Token): Bool {
+    if tok.kind =!= lexer.TokenKind.Symbol { return false; }
+    t := tok.text;
+    t == "(" or t == ")" or t == "{" or t == "}" or t == "[" or t == "]" or t == "," or t == ";" or t == "."
+};
+
+FnMetrics := record {
+    maxDepth: Int;
+    complexity: Int;
+};
+
+walkStmtMetrics := fn(m: ast.ModuleAst, stmtId: Int, depth: Int, acc: mut FnMetrics): Unit {
+    if stmtId < 0 or stmtId >= m.stmts.length { return; }
+    st := m.stmts[stmtId];
+    match st.kind {
+        .Expr or .Return or .Break or .Continue or .Defer {
+            walkExprMetrics(m, st.lhsId, depth, mut acc);
+            walkExprMetrics(m, st.rhsId, depth, mut acc);
+        }
+        .Assign or .CompoundAssign {
+            walkExprMetrics(m, st.lhsId, depth, mut acc);
+            walkExprMetrics(m, st.rhsId, depth, mut acc);
+        }
+        .Decl {
+            if st.declId >= 0 and st.declId < m.decls.length {
+                dd := m.decls[st.declId];
+                walkExprMetrics(m, dd.initExprId, depth, mut acc);
+            }
+        }
+        .If or .Loop or .Match or .Block {
+            walkExprMetrics(m, st.lhsId, depth, mut acc);
+            walkExprMetrics(m, st.rhsId, depth, mut acc);
+        }
+        .Empty or .Error { }
+    }
+};
+
+walkExprMetrics := fn(m: ast.ModuleAst, exprId: Int, depth: Int, acc: mut FnMetrics): Unit {
+    if exprId < 0 or exprId >= m.exprs.length { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .FnLit or .Lambda {
+            /* Do not fold nested closures into the enclosing function's depth/complexity. */
+            return;
+        }
+        .Block {
+            if e.op == "if_then" or e.op == "with_finally" {
+                walkExprMetrics(m, e.lhsId, depth, mut acc);
+                walkExprMetrics(m, e.rhsId, depth, mut acc);
+                return;
+            }
+            var i := 0;
+            loop i < e.childCount {
+                walkStmtMetrics(m, m.childIds[e.childStart + i], depth, mut acc);
+                i += 1;
+            }
+            walkExprMetrics(m, e.rhsId, depth, mut acc);
+        }
+        .If {
+            acc.complexity += 1;
+            nextDepth := depth + 1;
+            if nextDepth > acc.maxDepth { acc.maxDepth = nextDepth; }
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, nextDepth, mut acc);
+            if e.extraId >= 0 and e.extraId < m.exprs.length {
+                /* `else if` keeps the same nesting depth while still adding +1 cyclomatic complexity. */
+                if m.exprs[e.extraId].kind == ast.ExprKind.If {
+                    walkExprMetrics(m, e.extraId, depth, mut acc);
+                } else {
+                    walkExprMetrics(m, e.extraId, nextDepth, mut acc);
+                }
+            }
+        }
+        .Loop {
+            acc.complexity += 1;
+            nextDepth := depth + 1;
+            if nextDepth > acc.maxDepth { acc.maxDepth = nextDepth; }
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, nextDepth, mut acc);
+            walkExprMetrics(m, e.extraId, nextDepth, mut acc);
+        }
+        .Match {
+            acc.complexity += e.armCount;
+            nextDepth := depth + 1;
+            if nextDepth > acc.maxDepth { acc.maxDepth = nextDepth; }
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            var ai := 0;
+            loop ai < e.armCount {
+                arm := m.arms[e.armStart + ai];
+                walkExprMetrics(m, arm.guardExprId, nextDepth, mut acc);
+                walkExprMetrics(m, arm.bodyExprId, nextDepth, mut acc);
+                ai += 1;
+            }
+            walkExprMetrics(m, e.extraId, nextDepth, mut acc);
+        }
+        .Binary {
+            if e.op == "and" or e.op == "or" or e.op == "&&" or e.op == "||" {
+                acc.complexity += 1;
+            }
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, depth, mut acc);
+        }
+        .Call or .TupleLit or .ListLit or .ArrayRepeatLit or .RecordLit {
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, depth, mut acc);
+            walkExprMetrics(m, e.extraId, depth, mut acc);
+            var ci := 0;
+            loop ci < e.childCount {
+                walkExprMetrics(m, m.childIds[e.childStart + ci], depth, mut acc);
+                ci += 1;
+            }
+        }
+        .ResumableBlock {
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, depth, mut acc);
+            walkExprMetrics(m, e.extraId, depth, mut acc);
+        }
+        _ {
+            walkExprMetrics(m, e.lhsId, depth, mut acc);
+            walkExprMetrics(m, e.rhsId, depth, mut acc);
+            walkExprMetrics(m, e.extraId, depth, mut acc);
+        }
+    }
+};
+
+countNonTypeParams := fn(m: ast.ModuleAst, paramStart: Int, paramCount: Int): Int {
+    var cnt := 0;
+    var i := 0;
+    loop i < paramCount {
+        idx := paramStart + i;
+        if idx >= 0 and idx < m.params.length and not m.params[idx].isTypeParam {
+            cnt += 1;
+        }
+        i += 1;
+    }
+    cnt
+};
+
+lintFunctionBody := fn(
+    m: ast.ModuleAst,
+    fnName: String,
+    startTokId: Int,
+    endTokId: Int,
+    paramStart: Int,
+    paramCount: Int,
+    bodyExprId: Int,
+    limits: LintLimits,
+    out: mut List<Diagnostic>
+): Unit {
+    tLen := m.tokens.length;
+    if startTokId < 0 or startTokId >= tLen { return; }
+    sTok := m.tokens[startTokId];
+    eIdx := if endTokId >= startTokId and endTokId < tLen { endTokId } else { startTokId };
+    eTok := m.tokens[eIdx];
+    dispName := if fnName =!= "" { "'" + fnName + "'" } else { "function" };
+
+    if limits.maxFnParams > 0 {
+        pCnt := countNonTypeParams(m, paramStart, paramCount);
+        if pCnt > limits.maxFnParams {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-params",
+                "function " + dispName + " has " + pCnt.toText() + " parameters (limit: " + limits.maxFnParams.toText() + ")");
+        }
+    }
+
+    if bodyExprId < 0 or bodyExprId >= m.exprs.length { return; }
+
+    if limits.maxFnLines > 0 {
+        bExpr := m.exprs[bodyExprId];
+        bStartTok := if bExpr.tokenId >= 0 and bExpr.tokenId < tLen { m.tokens[bExpr.tokenId] } else { sTok };
+        bEndTok := if bExpr.endTokenId >= 0 and bExpr.endTokenId < tLen { m.tokens[bExpr.endTokenId] } else { eTok };
+        fnLines := bEndTok.line - bStartTok.line + 1;
+        if fnLines > limits.maxFnLines {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-lines",
+                "function " + dispName + " spans " + fnLines.toText() + " lines (limit: " + limits.maxFnLines.toText() + ")");
+        }
+    }
+
+    if limits.maxFnSymbols > 0 {
+        var symCount := 0;
+        var ti := startTokId;
+        loop ti <= eIdx and ti < tLen {
+            if m.tokens[ti].kind =!= lexer.TokenKind.EOF { symCount += 1; }
+            ti += 1;
+        }
+        if symCount > limits.maxFnSymbols {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-symbols",
+                "function " + dispName + " has " + symCount.toText() + " tokens (limit: " + limits.maxFnSymbols.toText() + ")");
+        }
+    }
+
+    if limits.maxFnDepth > 0 or limits.maxFnComplexity > 0 {
+        var mut metrics := FnMetrics { maxDepth = 0, complexity = 1 };
+        walkExprMetrics(m, bodyExprId, 0, mut metrics);
+        if limits.maxFnDepth > 0 and metrics.maxDepth > limits.maxFnDepth {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-depth",
+                "function " + dispName + " reaches nesting depth " + metrics.maxDepth.toText() + " (limit: " + limits.maxFnDepth.toText() + ")");
+        }
+        if limits.maxFnComplexity > 0 and metrics.complexity > limits.maxFnComplexity {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-complexity",
+                "function " + dispName + " has cyclomatic complexity " + metrics.complexity.toText() + " (limit: " + limits.maxFnComplexity.toText() + ")");
+        }
+    }
+};
+
+lintDeclList := fn(m: ast.ModuleAst, declIds: List<Int>, limits: LintLimits, out: mut List<Diagnostic>): Unit {
+    loop declIds as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        fullName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        if d.initExprId >= 0 and d.initExprId < m.exprs.length {
+            ie := m.exprs[d.initExprId];
+            if ie.kind == ast.ExprKind.FnLit or ie.kind == ast.ExprKind.Lambda {
+                lintFunctionBody(m, fullName, d.tokenId, d.endTokenId, ie.paramStart, ie.paramCount, ie.rhsId, limits, mut out);
+            } else if d.kind == ast.DeclKind.Fn {
+                lintFunctionBody(m, fullName, d.tokenId, d.endTokenId, d.paramStart, d.paramCount, d.initExprId, limits, mut out);
+            }
+        } else if d.kind == ast.DeclKind.Impl {
+            var fi := 0;
+            loop fi < d.fieldCount {
+                fld := m.fields[d.fieldStart + fi];
+                if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length {
+                    fe := m.exprs[fld.defaultExprId];
+                    if fe.kind == ast.ExprKind.FnLit or fe.kind == ast.ExprKind.Lambda {
+                        lintFunctionBody(m, fld.name, fld.tokenId, fe.endTokenId, fe.paramStart, fe.paramCount, fe.rhsId, limits, mut out);
+                    }
+                }
+                fi += 1;
+            }
+        } else if d.kind == ast.DeclKind.Module and d.childCount > 0 {
+            mut kids: List<Int> = [];
+            var ci := 0;
+            loop ci < d.childCount {
+                mut kids.pushBack(m.childIds[d.childStart + ci]);
+                ci += 1;
+            }
+            lintDeclList(m, kids, limits, mut out);
+        }
+    }
+};
+
+lintLinesAndFileMetrics := fn(m: ast.ModuleAst, limits: LintLimits, out: mut List<Diagnostic>): Unit {
+    tokens := m.tokens;
+    tLen := tokens.length;
+    comments := m.comments;
+    cLen := comments.length;
+
+    var ti := 0;
+    var cCursor := 0;
+    loop ti < tLen {
+        if tokens[ti].kind == lexer.TokenKind.EOF { break; }
+        lineNum := tokens[ti].line;
+        var semSymCount := 0;
+        var strPayloadSaved := 0;
+        var maxCodeCol := 0;
+        var lastCodeEndOff := 0;
+        firstTok := tokens[ti];
+        lineStartOff := firstTok.offset - (firstTok.column - 1);
+
+        loop ti < tLen and tokens[ti].kind =!= lexer.TokenKind.EOF and tokens[ti].line == lineNum {
+            tk := tokens[ti];
+            tokLen := tk.endOffset - tk.offset;
+            endCol := tk.column + tokLen - 1;
+            if endCol > maxCodeCol { maxCodeCol = endCol; }
+            if tk.endOffset > lastCodeEndOff { lastCodeEndOff = tk.endOffset; }
+            if not isStructuralDelimiter(tk) { semSymCount += 1; }
+            if tk.kind == lexer.TokenKind.String and tokLen > 2 {
+                strPayloadSaved += (tokLen - 2);
+            }
+            ti += 1;
+        }
+
+        if limits.maxLineChars > 0 {
+            loop cCursor < cLen and comments[cCursor].endOffset <= lineStartOff {
+                cCursor += 1;
+            }
+            var commentSaved := 0;
+            var ci := cCursor;
+            loop ci < cLen and comments[ci].offset < lastCodeEndOff {
+                c := comments[ci];
+                cStart := if c.offset > lineStartOff { c.offset } else { lineStartOff };
+                cEnd := if c.endOffset < lastCodeEndOff { c.endOffset } else { lastCodeEndOff };
+                if cEnd > cStart { commentSaved += (cEnd - cStart); }
+                ci += 1;
+            }
+            effChars := maxCodeCol - strPayloadSaved - commentSaved;
+            if effChars > limits.maxLineChars {
+                pushWarn(mut out, m.path, lineNum, 1, lineNum, maxCodeCol + 1, "max-line-chars",
+                    "line exceeds " + limits.maxLineChars.toText() + " characters (" + effChars.toText() + " code chars)");
+            }
+        }
+
+        if limits.maxLineSymbols > 0 and semSymCount > limits.maxLineSymbols {
+            pushWarn(mut out, m.path, lineNum, 1, lineNum, maxCodeCol + 1, "max-line-symbols",
+                "line has " + semSymCount.toText() + " semantic tokens (limit: " + limits.maxLineSymbols.toText() + ")");
+        }
+    }
+
+    var totalLines := 0;
+    if tLen > 0 {
+        eofTok := tokens[tLen - 1];
+        if eofTok.offset > 0 {
+            totalLines = if eofTok.column == 1 and eofTok.line > 1 { eofTok.line - 1 } else { eofTok.line };
+        }
+    }
+    if limits.maxFileLines > 0 and totalLines > limits.maxFileLines {
+        pushWarn(mut out, m.path, 1, 1, 1, 2, "max-file-lines",
+            "file has " + totalLines.toText() + " lines (limit: " + limits.maxFileLines.toText() + ")");
+    }
+
+    if limits.maxFileDecls > 0 {
+        var declCount := 0;
+        loop m.topDecls as dId {
+            if dId < 0 or dId >= m.decls.length { continue; }
+            k := m.decls[dId].kind;
+            if k =!= ast.DeclKind.Import and k =!= ast.DeclKind.DestructureImport and
+                k =!= ast.DeclKind.PubImport and k =!= ast.DeclKind.TopStmt and k =!= ast.DeclKind.Error {
+                declCount += 1;
+            }
+        }
+        if declCount > limits.maxFileDecls {
+            pushWarn(mut out, m.path, 1, 1, 1, 2, "max-file-decls",
+                "file has " + declCount.toText() + " top-level declarations (limit: " + limits.maxFileDecls.toText() + ")");
+        }
+    }
+};
+
+hasCommentBetween := fn(comments: List<lexer.Comment>, startOff: Int, endOff: Int): Bool {
+    loop comments as c {
+        if c.offset >= endOff { return false; }
+        if c.offset >= startOff { return true; }
+    }
+    false
+};
+
+importTieKey := fn(tokens: List<lexer.Token>, startIdx: Int, endIdx: Int): String {
+    mut parts: List<String> = [];
+    var k := startIdx;
+    loop k <= endIdx and k < tokens.length {
+        mut parts.pushBack(tokens[k].text);
+        k += 1;
+    }
+    parts.join(" ")
+};
+
+lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
+    tLen := m.tokens.length;
+    var hasPrev := false;
+    var prevSpec := "";
+    var prevTie := "";
+    var prevEndOff := 0;
+
+    loop m.topDecls as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and d.kind =!= ast.DeclKind.PubImport {
+            hasPrev = false;
+            continue;
+        }
+        if d.tokenId < 0 or d.tokenId >= tLen { continue; }
+        sTok := m.tokens[d.tokenId];
+        var eIdx := if d.endTokenId >= d.tokenId and d.endTokenId < tLen { d.endTokenId } else { d.tokenId };
+        if eIdx + 1 < tLen and m.tokens[eIdx + 1].isSym(";") and m.tokens[eIdx + 1].line == m.tokens[eIdx].line {
+            eIdx += 1;
+        }
+        eTok := m.tokens[eIdx];
+        tie := importTieKey(m.tokens, d.tokenId, eIdx);
+
+        /* Break contiguous run if any comment sits between consecutive imports */
+        if hasPrev and hasCommentBetween(m.comments, prevEndOff, sTok.offset) {
+            hasPrev = false;
+        }
+
+        if hasPrev and format.compareImportOrder(prevSpec, prevTie, d.specifier, tie) > 0 {
+            pushWarn(mut out, m.path, sTok.line, sTok.column, eTok.line, eTok.column + eTok.text.length, "sorted-imports",
+                "import \"" + d.specifier + "\" is out of canonical sort order after \"" + prevSpec + "\" (run `lite fmt`)");
+        }
+
+        hasPrev = true;
+        prevSpec = d.specifier;
+        prevTie = tie;
+        prevEndOff = eTok.endOffset;
+    }
+};
+
+lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
+    summaryIdx := format.findModuleSummaryCommentIdx(m.tokens, m.comments);
+    tLen := m.tokens.length;
+    cLen := m.comments.length;
+    loop m.topDecls as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        if not d.isPub { continue; }
+        if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or
+            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or
+            d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
+            continue;
+        }
+        if d.tokenId < 0 or d.tokenId >= tLen { continue; }
+        tok := m.tokens[d.tokenId];
+        var hasDoc := false;
+        if tok.firstComment >= 0 and tok.commentCount > 0 {
+            var ci := 0;
+            loop ci < tok.commentCount {
+                idx := tok.firstComment + ci;
+                if idx >= 0 and idx < cLen and idx =!= summaryIdx and m.comments[idx].kind == lexer.CommentKind.Doc {
+                    hasDoc = true;
+                    break;
+                }
+                ci += 1;
+            }
+        }
+        if not hasDoc {
+            fullName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+            pushWarn(mut out, m.path, tok.line, tok.column, tok.line, tok.column + tok.text.length, "undocumented-pub",
+                "public declaration '" + fullName + "' is missing a /** ... */ doc comment");
+        }
+    }
+};
+
+/** Runs all enabled code-quality and style checks on parsed `mod`, returning `.Warning` diagnostics. */
+pub lintModule := fn(mod: ast.ModuleAst, limits: LintLimits): List<Diagnostic> {
+    mut out: List<Diagnostic> = [];
+    if not limits.enabled or not mod.ok { return out; }
+    lintDeclList(mod, mod.topDecls, limits, mut out);
+    lintLinesAndFileMetrics(mod, limits, mut out);
+    if limits.sortedImports {
+        lintSortedImports(mod, mut out);
+    }
+    if limits.warnUndocumented {
+        lintUndocumentedPubs(mod, mut out);
+    }
+    out
+};
