@@ -2610,11 +2610,38 @@ foldConstBranchesAndDeadTemps := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Post-inlining unreachable LMIR function DCE (`Z5.1`): iterative worklist reachability
-    pruning unreferenced stdlib wrappers, trampolines (`$_ifw_*`), unused `$host_*` imports,
-    and dead monomorphized `$` impl helpers (zero recursion depth limit). */
+/** Returns true if `exprId` is a side-effect-free constant/aggregate global initializer expression. */
+isPureGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return true; }
+    if depth > 12 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .EnumInit { true }
+        .Unary {
+            uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
+            isPureGlobalInitExpr(m, uSub, depth + 1)
+        }
+        .Cast or .BitCast { isPureGlobalInitExpr(m, e.lhsId, depth + 1) }
+        .IntrinsicCall { e.intrinsicOp == .PtrNull }
+        .RecordInit or .TupleInit or .ArrayInit {
+            var ai := 0;
+            loop ai < e.argCount {
+                if not isPureGlobalInitExpr(m, m.childIds[e.argStart + ai], depth + 1) { return false; }
+                ai += 1;
+            }
+            true
+        }
+        _ { false }
+    }
+};
+
+/** Post-inlining unreachable LMIR function & read-only global DCE (`Z5.1` / `D6.1`): iterative
+    worklist reachability pruning unreferenced stdlib wrappers, trampolines (`$_ifw_*`), unused
+    `$host_*` imports, dead monomorphized `$` impl helpers, and unreferenced globals. */
 eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     mut live: Set<String> = [];
+    mut liveGlobals: Set<String> = [];
+    mut globalIdxByName: Map<String, Int> = [];
     mut fnWork: List<String> = [];
     mut blkWork: List<Int> = [];
     mut visitedBlks: Set<Int> = [];
@@ -2623,7 +2650,7 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
-        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or (not f.isExtern and not f.name.contains("$")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or (not f.isExtern and not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
         if isRoot and not live.has(f.name) {
             mut live.add(f.name);
             mut fnWork.pushBack(f.name);
@@ -2633,7 +2660,7 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var gi := 0;
     loop gi < m.globals.length() {
         g := m.globals[gi];
-        if g.initExprId >= 0 { mut exprWork.pushBack(g.initExprId); }
+        mut globalIdxByName.set(g.name, gi);
         gi += 1;
     }
 
@@ -2668,7 +2695,16 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
                     mut live.add(s.strVal);
                     mut fnWork.pushBack(s.strVal);
                 }
-                if s.exprId >= 0 { mut exprWork.pushBack(s.exprId); }
+                isPureGlobalInit := (s.kind == .LocalSet or s.kind == .LocalDecl) and s.strVal =!= "" and globalIdxByName.has(s.strVal) and isPureGlobalInitExpr(m, s.exprId, 0);
+                if not isPureGlobalInit {
+                    if s.strVal =!= "" and globalIdxByName.has(s.strVal) and not liveGlobals.has(s.strVal) {
+                        mut liveGlobals.add(s.strVal);
+                        gInitS := m.globals[globalIdxByName[s.strVal]].initExprId;
+                        if gInitS >= 0 { mut exprWork.pushBack(gInitS); }
+                    }
+                    if s.exprId >= 0 { mut exprWork.pushBack(s.exprId); }
+                }
+                if s.targetId >= 0 { mut exprWork.pushBack(s.targetId); }
                 if s.condId >= 0 { mut exprWork.pushBack(s.condId); }
                 if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) { mut visitedBlks.add(s.thenBlockId); mut blkWork.pushBack(s.thenBlockId); }
                 if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) { mut visitedBlks.add(s.elseBlockId); mut blkWork.pushBack(s.elseBlockId); }
@@ -2687,6 +2723,11 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
                 mut live.add(e.strVal);
                 mut fnWork.pushBack(e.strVal);
             }
+            if e.strVal =!= "" and globalIdxByName.has(e.strVal) and not liveGlobals.has(e.strVal) {
+                mut liveGlobals.add(e.strVal);
+                gInitE := m.globals[globalIdxByName[e.strVal]].initExprId;
+                if gInitE >= 0 { mut exprWork.pushBack(gInitE); }
+            }
             if e.lhsId >= 0 { mut exprWork.pushBack(e.lhsId); }
             if e.rhsId >= 0 { mut exprWork.pushBack(e.rhsId); }
             if e.extraId >= 0 { mut exprWork.pushBack(e.extraId); }
@@ -2694,6 +2735,43 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
             loop ai < e.argCount {
                 mut exprWork.pushBack(m.childIds[e.argStart + ai]);
                 ai += 1;
+            }
+        }
+    }
+    if liveGlobals.size() < m.globals.length() {
+        mut keptGlobals: List<lmir.LmirGlobal> = [];
+        mut prunedGlobals: Set<String> = [];
+        var kgi := 0;
+        loop kgi < m.globals.length() {
+            g := m.globals[kgi];
+            if liveGlobals.has(g.name) {
+                mut keptGlobals.pushBack(g);
+            } else {
+                mut prunedGlobals.add(g.name);
+                m.optStats.dceRemoved += 1;
+            }
+            kgi += 1;
+        }
+        m.globals = keptGlobals;
+        if m.fnIdxByName.has(lmir.ENTRY_MAIN) {
+            mainFn := m.fns[m.fnIdxByName[lmir.ENTRY_MAIN]];
+            mut mainLocalNames: Set<String> = [];
+            var mli := 0;
+            loop mli < mainFn.localCount {
+                mut mainLocalNames.add(m.locals[mainFn.localStart + mli].name);
+                mli += 1;
+            }
+            if mainFn.bodyBlockId >= 0 and mainFn.bodyBlockId < m.blocks.length() {
+                mb := m.blocks[mainFn.bodyBlockId];
+                var msi := 0;
+                loop msi < mb.stmtCount {
+                    sIdx := mb.stmtStart + msi;
+                    sg := m.stmts[sIdx];
+                    if (sg.kind == .LocalSet or sg.kind == .LocalDecl) and sg.strVal =!= "" and prunedGlobals.has(sg.strVal) and not mainLocalNames.has(sg.strVal) and isPureGlobalInitExpr(m, sg.exprId, 0) {
+                        mut m.stmts.setAt(sIdx, lmir.makeStmt(.Nop));
+                    }
+                    msi += 1;
+                }
             }
         }
     }

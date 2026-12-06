@@ -12,6 +12,7 @@ lmir := import "./lmir";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** Complete C11 translation result from an `LmirModule`. */
 pub CEmitResult := record {
@@ -21,12 +22,17 @@ pub CEmitResult := record {
     pub header: String;
 };
 
-/** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, non-SSO literal pool, and build mode. */
+/** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, non-SSO literal pool, live-type reachability, and build mode. */
 pub C11Emitter := record {
     pub m: lmir.LmirModule;
     pub fnSymByName: Map<String, String>;
     pub strPoolIdx: Map<String, Int>;
     pub strPoolVals: List<String>;
+    pub liveTypes: Set<Int>;
+    pub liveOvfTypes: Set<Int>;
+    pub liveHasClosures: Bool;
+    pub liveHasSimd: Bool;
+    pub liveHasSimdSqrt: Bool;
     pub libraryMode: Bool;
 };
 
@@ -276,7 +282,7 @@ cStrLitExpr := fn(raw: String, isStaticInit: Bool): String {
     "LT_STR_LIT(" + q + ", " + utfLen.toText() + ", " + cpLen.toText() + ")"
 };
 
-emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
+emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuilder): Unit {
     mut b.append("#ifndef LT_TYPE_HELPERS\n#define LT_TYPE_HELPERS\n");
     mut b.append("#if defined(__GNUC__) || defined(__clang__)\n");
     mut b.append("#define LT_UNUSED __attribute__((unused))\n");
@@ -343,9 +349,10 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
     mut b.append("_Static_assert(sizeof(lt_v128) == 16, \"lt_v128 must be 16 bytes\");\n");
     mut b.append("#endif\n\n");
 
-    /* Emit enums and forward typedefs for all composite types first */
+    /* Emit enums and forward typedefs for reachable composite types first */
     var ti0 := 0;
     loop ti0 < m.types.length() {
+        if not liveTypes.has(ti0) { ti0 += 1; continue; }
         td := m.types[ti0];
         if td.kind == .Enum {
             enCTy := if td.byteSize == 1 { "uint8_t" } else if td.byteSize == 2 { "uint16_t" } else if td.byteSize == 8 { "int64_t" } else { "int32_t" };
@@ -400,7 +407,9 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
     }
     var ti := 0;
     loop ti < m.types.length() {
-        emitCompositeTypeDefRec(m, ti, mut vis, mut b);
+        if liveTypes.has(ti) {
+            emitCompositeTypeDefRec(m, ti, mut vis, mut b);
+        }
         ti += 1;
     }
     mut b.append("\n");
@@ -511,26 +520,150 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
     mut b.append(")");
 };
 
-/** Constructs a `C11Emitter` pass for `m` with pre-populated C symbol mapping and deduplicated non-SSO string literal pool. */
+/** Marks `tid` and all transitively referenced types into `liveTypes`. */
+markLiveC11Type := fn(m: lmir.LmirModule, startTid: Int, liveTypes: mut Set<Int>): Unit {
+    if startTid < 0 or startTid >= m.types.length() or liveTypes.has(startTid) { return; }
+    mut work: List<Int> = [startTid];
+    mut liveTypes.add(startTid);
+    var wi := 0;
+    loop wi < work.length() {
+        tid := work[wi];
+        wi += 1;
+        td := m.types[tid];
+        if td.elemTypeId >= 0 and td.elemTypeId < m.types.length() and not liveTypes.has(td.elemTypeId) {
+            mut liveTypes.add(td.elemTypeId); mut work.pushBack(td.elemTypeId);
+        }
+        if td.keyTypeId >= 0 and td.keyTypeId < m.types.length() and not liveTypes.has(td.keyTypeId) {
+            mut liveTypes.add(td.keyTypeId); mut work.pushBack(td.keyTypeId);
+        }
+        if td.retTypeId >= 0 and td.retTypeId < m.types.length() and not liveTypes.has(td.retTypeId) {
+            mut liveTypes.add(td.retTypeId); mut work.pushBack(td.retTypeId);
+        }
+        var fi := 0;
+        loop fi < td.fieldCount {
+            ft := m.fields[td.fieldStart + fi].typeId;
+            if ft >= 0 and ft < m.types.length() and not liveTypes.has(ft) {
+                mut liveTypes.add(ft); mut work.pushBack(ft);
+            }
+            fi += 1;
+        }
+        var pi := 0;
+        loop pi < td.paramCount {
+            pt := m.childIds[td.paramStart + pi];
+            if pt >= 0 and pt < m.types.length() and not liveTypes.has(pt) {
+                mut liveTypes.add(pt); mut work.pushBack(pt);
+            }
+            pi += 1;
+        }
+    }
+};
+
+/** Constructs a `C11Emitter` pass for `m` with live-only symbol mapping, deduplicated non-SSO string pool, and type reachability. */
 pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     mut fnSymByName: Map<String, String> = [];
+    mut strPoolIdx: Map<String, Int> = [];
+    mut strPoolVals: List<String> = [];
+    mut liveTypes: Set<Int> = [];
+    mut liveOvfTypes: Set<Int> = [];
+    mut blkWork: List<Int> = [];
+    mut visitedBlks: Set<Int> = [];
+    mut exprWork: List<Int> = [];
+    var liveHasClosures := false;
+    var liveHasSimd := false;
+    var liveHasSimdSqrt := false;
+
     loop m.fns as f {
         if not f.isIntrinsic {
             mut fnSymByName.set(f.name, cFnSymbol(f));
         }
+        markLiveC11Type(m, f.fnTypeId, mut liveTypes);
+        markLiveC11Type(m, f.retTypeId, mut liveTypes);
+        var pi := 0;
+        loop pi < f.paramCount {
+            markLiveC11Type(m, m.childIds[f.paramStart + pi], mut liveTypes);
+            pi += 1;
+        }
+        var li := 0;
+        loop li < f.localCount {
+            markLiveC11Type(m, m.locals[f.localStart + li].typeId, mut liveTypes);
+            li += 1;
+        }
+        if not f.isIntrinsic and not f.isExtern {
+            if f.bodyBlockId >= 0 and not visitedBlks.has(f.bodyBlockId) {
+                mut visitedBlks.add(f.bodyBlockId); mut blkWork.pushBack(f.bodyBlockId);
+            }
+            if f.cleanupBlockId >= 0 and not visitedBlks.has(f.cleanupBlockId) {
+                mut visitedBlks.add(f.cleanupBlockId); mut blkWork.pushBack(f.cleanupBlockId);
+            }
+        }
     }
-    mut strPoolIdx: Map<String, Int> = [];
-    mut strPoolVals: List<String> = [];
-    loop m.exprs as e {
-        if e.kind == .StringConst {
-            if e.strVal.utf8Encode().length() > 14 and not strPoolIdx.has(e.strVal) {
+    loop m.globals as g {
+        if not g.isIntrinsic {
+            markLiveC11Type(m, g.typeId, mut liveTypes);
+            if g.initExprId >= 0 { mut exprWork.pushBack(g.initExprId); }
+        }
+    }
+    var bwi := 0;
+    var ewi := 0;
+    loop bwi < blkWork.length() or ewi < exprWork.length() {
+        loop bwi < blkWork.length() {
+            blkId := blkWork[bwi];
+            bwi += 1;
+            if blkId < 0 or blkId >= m.blocks.length() { continue; }
+            blk := m.blocks[blkId];
+            var si := 0;
+            loop si < blk.stmtCount {
+                s := m.stmts[blk.stmtStart + si];
+                if s.kind == .Nop { si += 1; continue; }
+                if s.targetId >= 0 { mut exprWork.pushBack(s.targetId); }
+                if s.exprId >= 0 { mut exprWork.pushBack(s.exprId); }
+                if s.condId >= 0 { mut exprWork.pushBack(s.condId); }
+                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) { mut visitedBlks.add(s.thenBlockId); mut blkWork.pushBack(s.thenBlockId); }
+                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) { mut visitedBlks.add(s.elseBlockId); mut blkWork.pushBack(s.elseBlockId); }
+                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) { mut visitedBlks.add(s.bodyBlockId); mut blkWork.pushBack(s.bodyBlockId); }
+                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) { mut visitedBlks.add(s.cleanupBlockId); mut blkWork.pushBack(s.cleanupBlockId); }
+                si += 1;
+            }
+            if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
+        }
+        loop ewi < exprWork.length() {
+            eId := exprWork[ewi];
+            ewi += 1;
+            if eId < 0 or eId >= m.exprs.length() { continue; }
+            e := m.exprs[eId];
+            markLiveC11Type(m, e.typeId, mut liveTypes);
+            if e.kind == .StringConst and e.strVal.utf8Encode().length() > 14 and not strPoolIdx.has(e.strVal) {
                 idx := strPoolVals.length();
                 mut strPoolIdx.set(e.strVal, idx);
                 mut strPoolVals.pushBack(e.strVal);
             }
+            if e.kind == .AddrOf or e.kind == .IndirectCall { liveHasClosures = true; }
+            if e.kind == .IntrinsicCall {
+                opS := e.intrinsicOp;
+                if opS == .SignedIntAddOverflow or opS == .UnsignedIntAddOverflow or opS == .SignedIntSubOverflow or opS == .UnsignedIntSubOverflow or opS == .SignedIntMulOverflow or opS == .UnsignedIntMulOverflow {
+                    if e.typeId >= 0 { mut liveOvfTypes.add(e.typeId); }
+                } else if opS == .SimdLaneSqrt {
+                    liveHasSimd = true; liveHasSimdSqrt = true;
+                } else if opS == .SimdBitAnd or opS == .SimdBitOr or opS == .SimdBitXor or opS == .SimdBitNot or opS == .SimdBitSelect or opS == .SimdSplat or opS == .SimdSplatI32 or opS == .SimdSplatF32 or opS == .SimdMakeI32x4 or opS == .SimdMakeF32x4 or opS == .SimdExtractLane or opS == .SimdExtractI32 or opS == .SimdExtractF32 or opS == .SimdReplaceLane or opS == .SimdShuffle or opS == .SimdLaneAdd or opS == .SimdLaneSub or opS == .SimdLaneMul or opS == .SimdLaneDiv or opS == .SimdLaneMin or opS == .SimdLaneMax or opS == .SimdLaneCmp or opS == .SimdLaneFma or opS == .SimdAddI32 or opS == .SimdMulI32 or opS == .SimdFmaF32x4 {
+                    liveHasSimd = true;
+                }
+            }
+            if e.lhsId >= 0 { mut exprWork.pushBack(e.lhsId); }
+            if e.rhsId >= 0 { mut exprWork.pushBack(e.rhsId); }
+            if e.extraId >= 0 { mut exprWork.pushBack(e.extraId); }
+            var ai := 0;
+            loop ai < e.argCount {
+                mut exprWork.pushBack(m.childIds[e.argStart + ai]);
+                ai += 1;
+            }
         }
     }
-    C11Emitter { m = m, fnSymByName = fnSymByName, strPoolIdx = strPoolIdx, strPoolVals = strPoolVals, libraryMode = libraryMode }
+    C11Emitter {
+        m = m, fnSymByName = fnSymByName, strPoolIdx = strPoolIdx, strPoolVals = strPoolVals,
+        liveTypes = liveTypes, liveOvfTypes = liveOvfTypes,
+        liveHasClosures = liveHasClosures, liveHasSimd = liveHasSimd, liveHasSimdSqrt = liveHasSimdSqrt,
+        libraryMode = libraryMode
+    }
 };
 
 cPooledStrLitExpr := fn(em: C11Emitter, raw: String, isStaticInit: Bool): String {
@@ -552,7 +685,7 @@ cPooledStrLitExpr := fn(em: C11Emitter, raw: String, isStaticInit: Bool): String
 };
 
 C11Emitter.emitTypeDefs := fn(em: Self, b: mut tb.TextBuilder): Unit {
-    emitCTypeDefs(em.m, mut b);
+    emitCTypeDefs(em.m, em.liveTypes, mut b);
 };
 
 C11Emitter.emitFnSignature := fn(em: Self, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
@@ -1530,11 +1663,14 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                     rhsS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(stCtx.pre.build());
-                    mut b.append(indent);
-                    if isGlb { mut b.append("lt_g_"); mut b.append(sanitizeIdent(s.strVal)); }
-                    else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) { mut b.append("*"); mut b.append(cLocalIdent(s.strVal)); }
-                    else { mut b.append(cLocalIdent(s.strVal)); }
-                    mut b.append(" = "); mut b.append(rhsS); mut b.append(";\n");
+                    lhsS := if isGlb { "lt_g_" + sanitizeIdent(s.strVal) }
+                    else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) { "*" + cLocalIdent(s.strVal) }
+                    else { cLocalIdent(s.strVal) };
+                    if lhsS =!= rhsS {
+                        mut b.append(indent);
+                        mut b.append(lhsS);
+                        mut b.append(" = "); mut b.append(rhsS); mut b.append(";\n");
+                    }
                     mut b.append(stCtx.post.build());
                 }
             }
@@ -1745,49 +1881,12 @@ emitCMemPrimitives := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("    for (size_t i = 0u; i < n; i += 1u) { if (pa[i] != pb[i]) { return (int)pa[i] - (int)pb[i]; } }\n");
     mut b.append("    return 0;\n");
     mut b.append("#endif\n}\n");
-    mut b.append("LT_INLINE void *lt_memchr(const void *s, int c, size_t n) {\n");
-    mut b.append("    const unsigned char *p = (const unsigned char *)s;\n");
-    mut b.append("    unsigned char uc = (unsigned char)c;\n");
-    mut b.append("    size_t i = 0u;\n");
-    mut b.append("    if (n >= 8u) {\n");
-    mut b.append("        uint64_t mask = (uint64_t)uc * UINT64_C(0x0101010101010101);\n");
-    mut b.append("        while (i + 8u <= n) {\n");
-    mut b.append("            uint64_t w = 0u; lt_memcpy(&w, p + i, 8u);\n");
-    mut b.append("            uint64_t x = w ^ mask;\n");
-    mut b.append("            if (((x - UINT64_C(0x0101010101010101)) & ~x & UINT64_C(0x8080808080808080)) != 0u) {\n");
-    mut b.append("                for (size_t k = 0u; k < 8u; k += 1u) { if (p[i + k] == uc) { return (void *)(uintptr_t)(p + i + k); } }\n");
-    mut b.append("            }\n");
-    mut b.append("            i += 8u;\n");
-    mut b.append("        }\n");
-    mut b.append("    }\n");
-    mut b.append("    while (i < n) { if (p[i] == uc) { return (void *)(uintptr_t)(p + i); } i += 1u; }\n");
-    mut b.append("    return NULL;\n}\n");
     mut b.append("LT_INLINE size_t lt_strlen(const char *s) {\n");
     mut b.append("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__) && !defined(LT_FREESTANDING)\n");
     mut b.append("    return __builtin_strlen(s);\n");
     mut b.append("#else\n");
     mut b.append("    size_t n = 0u; while (s[n] != '\\0') { n += 1u; } return n;\n");
     mut b.append("#endif\n}\n");
-    mut b.append("LT_INLINE int lt_strcmp(const char *a, const char *b) {\n");
-    mut b.append("    const unsigned char *pa = (const unsigned char *)a;\n");
-    mut b.append("    const unsigned char *pb = (const unsigned char *)b;\n");
-    mut b.append("    while (*pa != '\\0' && *pa == *pb) { pa += 1; pb += 1; }\n");
-    mut b.append("    return (int)*pa - (int)*pb;\n}\n");
-    mut b.append("LT_INLINE const char *lt_memmem(const char *hay, size_t hlen, const char *ndl, size_t nlen) {\n");
-    mut b.append("    if (nlen == 0u) { return hay; }\n");
-    mut b.append("    if (nlen > hlen) { return NULL; }\n");
-    mut b.append("    if (nlen == 1u) { return (const char *)lt_memchr(hay, (unsigned char)ndl[0], hlen); }\n");
-    mut b.append("    const unsigned char first = (unsigned char)ndl[0];\n");
-    mut b.append("    const unsigned char last = (unsigned char)ndl[nlen - 1u];\n");
-    mut b.append("    const char *p = hay;\n");
-    mut b.append("    const char *end = hay + (hlen - nlen) + 1u;\n");
-    mut b.append("    while (p < end) {\n");
-    mut b.append("        const char *hit = (const char *)lt_memchr(p, (int)first, (size_t)(end - p));\n");
-    mut b.append("        if (!hit) { return NULL; }\n");
-    mut b.append("        if ((unsigned char)hit[nlen - 1u] == last && (nlen == 2u || lt_memcmp(hit + 1u, ndl + 1u, nlen - 2u) == 0)) { return hit; }\n");
-    mut b.append("        p = hit + 1u;\n");
-    mut b.append("    }\n");
-    mut b.append("    return NULL;\n}\n");
     mut b.append("LT_INLINE void lt_mem_copy(void *dst, const void *src, size_t n) { lt_memcpy(dst, src, n); }\n");
     mut b.append("LT_INLINE void lt_mem_zero(void *dst, size_t n) { lt_memset(dst, 0, n); }\n");
     mut b.append("LT_INLINE void lt_mem_move(void *dst, const void *src, size_t n) { lt_memmove(dst, src, n); }\n");
@@ -1826,7 +1925,9 @@ emitCPlatformEdgeAndAlloc := fn(b: mut tb.TextBuilder, hasLiteHost: Bool, needTi
     mut b.append("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasm_exit((int32_t)code); __builtin_trap(); }\n");
     mut b.append("LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) { lt_wasm_panic(ptr, (uint32_t)len); __builtin_trap(); }\n");
     mut b.append("#elif defined(LT_FREESTANDING)\n");
-    mut b.append("#ifndef LT_CUSTOM_HOST_HOOKS\n");
+    mut b.append("#ifdef LT_CUSTOM_HOST_HOOKS\n");
+    mut b.append("static void LT_UNUSED lt_custom_host_hooks_use(void) { (void)lt_host_write; (void)lt_host_flush; (void)lt_host_read; (void)lt_host_exit; (void)lt_host_panic; }\n");
+    mut b.append("#else\n");
     mut b.append("#if defined(__unix__) || defined(__APPLE__)\n");
     mut b.append("extern long write(int fd, const void *buf, size_t count);\n");
     mut b.append("extern long read(int fd, void *buf, size_t count);\n");
@@ -2952,7 +3053,7 @@ collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String
     false
 };
 
-/** Demand flags capturing which C11 runtime preamble sections are referenced by `m`. */
+/** Demand flags capturing which C11 runtime preamble sections are referenced by live functions in `m`. */
 C11RuntimeNeeds := record {
     hasLiteHost: Bool;
     needPosix: Bool;
@@ -2966,10 +3067,27 @@ C11RuntimeNeeds := record {
     needFloatBits: Bool;
     needFloatFmt: Bool;
     needIntFmt: Bool;
+    needIntToText: Bool;
+    needFloatToText: Bool;
     needSort: Bool;
     needStdin: Bool;
     needIoReader: Bool;
-    needStrBasic: Bool;
+    needIoWriter: Bool;
+    needArgs: Bool;
+    needWriteBool: Bool;
+    needWriteStr: Bool;
+    needErrorLine: Bool;
+    needIoExit: Bool;
+    needFloorDiv: Bool;
+    needFloorRem: Bool;
+    needIntPow: Bool;
+    needCryptoRand: Bool;
+    needStrConcat: Bool;
+    needStrEq: Bool;
+    needStrCmp: Bool;
+    needBoolToText: Bool;
+    needStrUtf8Len: Bool;
+    needStrBytesPtr: Bool;
     needStrRich: Bool;
     needStrHash: Bool;
     needClosures: Bool;
@@ -2979,8 +3097,9 @@ C11RuntimeNeeds := record {
     needAlloc: Bool;
 };
 
-/** Scans `m` to compute transitive runtime feature dependencies for demand-driven C11 emission. */
-scanC11RuntimeNeeds := fn(m: lmir.LmirModule): C11RuntimeNeeds {
+/** Scans live functions and types in `em` to compute exact transitive C11 runtime dependencies. */
+scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
+    m := em.m;
     var hasLiteHost := false;
     var needPosix := false;
     var needTime := false;
@@ -2989,17 +3108,34 @@ scanC11RuntimeNeeds := fn(m: lmir.LmirModule): C11RuntimeNeeds {
     var needRtAlloc := false;
     var needSurface := false;
     var needVmArena := false;
-    var needMath := false;
+    var needMath := em.liveHasSimdSqrt;
     var needFloatBits := false;
     var needFloatFmt := false;
     var needIntFmt := false;
+    var needIntToText := false;
+    var needFloatToText := false;
     var needSort := false;
     var needStdin := false;
     var needIoReader := false;
-    var needStrBasic := false;
+    var needIoWriter := false;
+    var needArgs := false;
+    var needWriteBool := false;
+    var needWriteStr := false;
+    var needErrorLine := false;
+    var needIoExit := false;
+    var needFloorDiv := false;
+    var needFloorRem := false;
+    var needIntPow := false;
+    var needCryptoRand := false;
+    var needStrConcat := false;
+    var needStrEq := false;
+    var needStrCmp := false;
+    var needBoolToText := false;
+    var needStrUtf8Len := false;
+    var needStrBytesPtr := false;
     var needStrRich := false;
     var needStrHash := false;
-    var needClosures := false;
+    var needClosures := em.liveHasClosures;
     var hasEnvTypes := false;
     loop m.fns as f {
         if f.isExtern and f.externMod == "lite_host" {
@@ -3015,42 +3151,58 @@ scanC11RuntimeNeeds := fn(m: lmir.LmirModule): C11RuntimeNeeds {
             if en.startsWith("vm_arena_") { needVmArena = true; }
             if en == "float_pow" { needMath = true; }
             if en == "write_float" or en == "write_line_float" or en == "float_to_text" or en == "read_float" { needFloatFmt = true; }
+            if en == "float_to_text" { needFloatToText = true; }
             if en == "write_int" or en == "write_line_int" or en == "int_to_text" or en == "read_int" { needIntFmt = true; }
+            if en == "int_to_text" { needIntToText = true; }
+            if en == "write_bool" or en == "write_line_bool" { needWriteBool = true; }
+            if en == "write_str" or en == "write_line_str" { needWriteStr = true; }
+            if en == "error_line_str" { needErrorLine = true; }
+            if en == "io_exit" { needIoExit = true; }
+            if en == "floor_div" { needFloorDiv = true; }
+            if en == "floor_rem" { needFloorRem = true; }
+            if en == "int_pow" { needIntPow = true; }
+            if en == "crypto_random_fill" { needCryptoRand = true; }
+            if en.startsWith("io_writer_") or en == "io_write_stream" or en == "io_flush_stream" { needIoWriter = true; }
+            if en == "io_arg_count" or en == "io_arg_at" { needArgs = true; }
             if en.startsWith("read_") { needStdin = true; }
             if en.startsWith("io_reader_") { needIoReader = true; needStdin = true; }
-            if en == "str_concat" or en == "str_eq" or en == "str_cmp" or en == "str_utf8_len" or en == "str_bytes_ptr" or en == "str_hash" or en == "int_to_text" or en == "float_to_text" or en == "bool_to_text" { needStrBasic = true; }
+            if en == "str_concat" { needStrConcat = true; }
+            if en == "str_eq" { needStrEq = true; }
+            if en == "str_cmp" { needStrCmp = true; }
+            if en == "bool_to_text" { needBoolToText = true; }
+            if en == "str_utf8_len" { needStrUtf8Len = true; }
+            if en == "str_bytes_ptr" { needStrBytesPtr = true; }
             if en == "str_hash" { needStrHash = true; }
             if en.startsWith("str_") and en =!= "str_concat" and en =!= "str_eq" and en =!= "str_cmp" and en =!= "str_utf8_len" and en =!= "str_bytes_ptr" and en =!= "str_hash" { needStrRich = true; }
         }
     }
-    loop m.types as tdScan {
-        if tdScan.kind == .Record and tdScan.name.startsWith("$Env_") { hasEnvTypes = true; needClosures = true; }
-    }
-    var needSimd := false;
-    var needSimdSqrt := false;
-    loop m.exprs as exScan {
-        if exScan.kind == .Closure or exScan.kind == .CallIndirect { needClosures = true; }
-        if exScan.kind == .IntrinsicCall {
-            opS := exScan.intrinsicOp;
-            if opS == .SimdLaneSqrt { needSimd = true; needSimdSqrt = true; needMath = true; }
-            else if opS == .SimdBitAnd or opS == .SimdBitOr or opS == .SimdBitXor or opS == .SimdBitNot or opS == .SimdBitSelect or opS == .SimdSplat or opS == .SimdSplatI32 or opS == .SimdSplatF32 or opS == .SimdMakeI32x4 or opS == .SimdMakeF32x4 or opS == .SimdExtractLane or opS == .SimdExtractI32 or opS == .SimdExtractF32 or opS == .SimdReplaceLane or opS == .SimdShuffle or opS == .SimdLaneAdd or opS == .SimdLaneSub or opS == .SimdLaneMul or opS == .SimdLaneDiv or opS == .SimdLaneMin or opS == .SimdLaneMax or opS == .SimdLaneCmp or opS == .SimdLaneFma or opS == .SimdAddI32 or opS == .SimdMulI32 or opS == .SimdFmaF32x4 { needSimd = true; }
+    var envScanTi := 0;
+    loop envScanTi < m.types.length() {
+        if em.liveTypes.has(envScanTi) {
+            tdScan := m.types[envScanTi];
+            if tdScan.kind == .Record and tdScan.name.startsWith("$Env_") { hasEnvTypes = true; needClosures = true; }
         }
+        envScanTi += 1;
     }
     if needPool { needPosix = true; }
-    if needPosix { needSort = true; needStrBasic = true; }
+    if needPosix { needSort = true; needStrCmp = true; needIoWriter = true; needArgs = true; }
     if needIoReader { needStdin = true; }
     if needStdin { needIntFmt = true; needFloatFmt = true; }
-    if needStrRich { needStrBasic = true; }
-    if needSort { needStrBasic = true; }
+    if needSort { needStrCmp = true; }
     if needFloatFmt or needMath { needFloatBits = true; }
-    needAlloc := needRtAlloc or needStrBasic or needStrRich or needStdin or needPosix or needSha256 or needSurface or needVmArena or (hasLiteHost and needClosures) or hasEnvTypes or needTime;
+    needAlloc := needRtAlloc or needStrConcat or needStrRich or needStdin or needPosix or needSha256 or needSurface or needVmArena or (hasLiteHost and needClosures) or hasEnvTypes or needTime or needIoWriter or needArgs or needIntToText or needFloatToText;
     C11RuntimeNeeds {
         hasLiteHost = hasLiteHost, needPosix = needPosix, needTime = needTime, needSha256 = needSha256,
         needPool = needPool, needRtAlloc = needRtAlloc, needSurface = needSurface, needVmArena = needVmArena,
         needMath = needMath, needFloatBits = needFloatBits, needFloatFmt = needFloatFmt, needIntFmt = needIntFmt,
-        needSort = needSort, needStdin = needStdin, needIoReader = needIoReader, needStrBasic = needStrBasic,
+        needIntToText = needIntToText, needFloatToText = needFloatToText,
+        needSort = needSort, needStdin = needStdin, needIoReader = needIoReader, needIoWriter = needIoWriter,
+        needArgs = needArgs, needWriteBool = needWriteBool, needWriteStr = needWriteStr, needErrorLine = needErrorLine,
+        needIoExit = needIoExit, needFloorDiv = needFloorDiv, needFloorRem = needFloorRem, needIntPow = needIntPow,
+        needCryptoRand = needCryptoRand, needStrConcat = needStrConcat, needStrEq = needStrEq, needStrCmp = needStrCmp,
+        needBoolToText = needBoolToText, needStrUtf8Len = needStrUtf8Len, needStrBytesPtr = needStrBytesPtr,
         needStrRich = needStrRich, needStrHash = needStrHash, needClosures = needClosures, hasEnvTypes = hasEnvTypes,
-        needSimd = needSimd, needSimdSqrt = needSimdSqrt, needAlloc = needAlloc
+        needSimd = em.liveHasSimd, needSimdSqrt = em.liveHasSimdSqrt, needAlloc = needAlloc
     }
 };
 
@@ -3059,22 +3211,24 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
     m := em.m;
     var ovfTi := 0;
     loop ovfTi < m.types.length() {
-        oTd := m.types[ovfTi];
-        if oTd.kind == .Tuple and oTd.fieldCount == 2 and oTd.fieldStart + 1 < m.fields.length() {
-            f0 := m.fields[oTd.fieldStart];
-            f1 := m.fields[oTd.fieldStart + 1];
-            if f0.name == "value" and f1.name == "overflow" {
-                vBits := cTypeBits(m, f0.typeId);
-                vC := cTypeName(m, f0.typeId);
-                sC := cSignedTypeForBits(vBits);
-                uC := cUnsignedTypeForBits(vBits);
-                tNm := "lt_t_" + ovfTi.toText();
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_sadd_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_add_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa + (" + uC + ")sb); o = ((sb > 0 && sa > (" + sC + ")(((((" + uC + ")1) << (" + (vBits - 1).toText() + ")) - 1) - sb)) || (sb < 0 && sa < (" + sC + ")((~(((" + uC + ")1) << (" + (vBits - 1).toText() + "))) + 1) - sb));\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_uadd_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b; " + uC + " ur = (" + uC + ")(ua + ub); return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = ur < ua }; }\n");
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_ssub_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_sub_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa - (" + uC + ")sb); o = ((sa ^ sb) & (sa ^ sr)) < 0;\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_usub_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b; " + uC + " ur = (" + uC + ")(ua - ub); return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = ua < ub }; }\n");
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_smul_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_mul_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa * (" + uC + ")sb); o = (sb != 0 && (sr / sb) != sa);\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
-                mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_umul_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b, ur = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_mul_overflow(ua, ub, &ur);\n#else\n    ur = (" + uC + ")(ua * ub); o = (ub != 0 && (ur / ub) != ua);\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = o }; }\n");
+        if em.liveOvfTypes.has(ovfTi) {
+            oTd := m.types[ovfTi];
+            if oTd.kind == .Tuple and oTd.fieldCount == 2 and oTd.fieldStart + 1 < m.fields.length() {
+                f0 := m.fields[oTd.fieldStart];
+                f1 := m.fields[oTd.fieldStart + 1];
+                if f0.name == "value" and f1.name == "overflow" {
+                    vBits := cTypeBits(m, f0.typeId);
+                    vC := cTypeName(m, f0.typeId);
+                    sC := cSignedTypeForBits(vBits);
+                    uC := cUnsignedTypeForBits(vBits);
+                    tNm := "lt_t_" + ovfTi.toText();
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_sadd_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_add_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa + (" + uC + ")sb); o = ((sb > 0 && sa > (" + sC + ")(((((" + uC + ")1) << (" + (vBits - 1).toText() + ")) - 1) - sb)) || (sb < 0 && sa < (" + sC + ")((~(((" + uC + ")1) << (" + (vBits - 1).toText() + "))) + 1) - sb));\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_uadd_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b; " + uC + " ur = (" + uC + ")(ua + ub); return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = ur < ua }; }\n");
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_ssub_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_sub_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa - (" + uC + ")sb); o = ((sa ^ sb) & (sa ^ sr)) < 0;\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_usub_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b; " + uC + " ur = (" + uC + ")(ua - ub); return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = ua < ub }; }\n");
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_smul_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + sC + " sa = (" + sC + ")a, sb = (" + sC + ")b, sr = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_mul_overflow(sa, sb, &sr);\n#else\n    sr = (" + sC + ")((" + uC + ")sa * (" + uC + ")sb); o = (sb != 0 && (sr / sb) != sa);\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")sr, .overflow = o }; }\n");
+                    mut b.append("static inline " + tNm + " LT_UNUSED lt_ovf_umul_" + ovfTi.toText() + "(" + vC + " a, " + vC + " b) { " + uC + " ua = (" + uC + ")a, ub = (" + uC + ")b, ur = 0; bool o = false;\n#if defined(__GNUC__) || defined(__clang__)\n    o = __builtin_mul_overflow(ua, ub, &ur);\n#else\n    ur = (" + uC + ")(ua * ub); o = (ub != 0 && (ur / ub) != ua);\n#endif\n    return (" + tNm + "){ .value = (" + vC + ")ur, .overflow = o }; }\n");
+                }
             }
         }
         ovfTi += 1;
@@ -3092,27 +3246,29 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
     }
     var envTi := 0;
     loop envTi < m.types.length() {
-        eTd := m.types[envTi];
-        if eTd.kind == .Record and eTd.name.startsWith("$Env_") {
-            mut b.append("static lt_t_"); mut b.append(envTi.toText()); mut b.append(" LT_UNUSED lt_new_env_"); mut b.append(envTi.toText()); mut b.append("(");
-            if eTd.fieldCount == 0 { mut b.append("void"); }
-            else {
-                var efi := 0;
-                loop efi < eTd.fieldCount {
-                    if efi > 0 { mut b.append(", "); }
-                    efld := m.fields[eTd.fieldStart + efi];
-                    mut b.append(cTypeName(m, efld.typeId)); mut b.append(" p_"); mut b.append(efi.toText());
-                    efi += 1;
+        if em.liveTypes.has(envTi) {
+            eTd := m.types[envTi];
+            if eTd.kind == .Record and eTd.name.startsWith("$Env_") {
+                mut b.append("static lt_t_"); mut b.append(envTi.toText()); mut b.append(" LT_UNUSED lt_new_env_"); mut b.append(envTi.toText()); mut b.append("(");
+                if eTd.fieldCount == 0 { mut b.append("void"); }
+                else {
+                    var efi := 0;
+                    loop efi < eTd.fieldCount {
+                        if efi > 0 { mut b.append(", "); }
+                        efld := m.fields[eTd.fieldStart + efi];
+                        mut b.append(cTypeName(m, efld.typeId)); mut b.append(" p_"); mut b.append(efi.toText());
+                        efi += 1;
+                    }
                 }
+                mut b.append(") { lt_t_"); mut b.append(envTi.toText()); mut b.append(" p = (lt_t_"); mut b.append(envTi.toText()); mut b.append(")lt_alloc(sizeof(*p)); ");
+                var efi2 := 0;
+                loop efi2 < eTd.fieldCount {
+                    efld := m.fields[eTd.fieldStart + efi2];
+                    mut b.append("p->"); mut b.append(sanitizeIdent(efld.name)); mut b.append(" = p_"); mut b.append(efi2.toText()); mut b.append("; ");
+                    efi2 += 1;
+                }
+                mut b.append("return p; }\n");
             }
-            mut b.append(") { lt_t_"); mut b.append(envTi.toText()); mut b.append(" p = (lt_t_"); mut b.append(envTi.toText()); mut b.append(")lt_alloc(sizeof(*p)); ");
-            var efi2 := 0;
-            loop efi2 < eTd.fieldCount {
-                efld := m.fields[eTd.fieldStart + efi2];
-                mut b.append("p->"); mut b.append(sanitizeIdent(efld.name)); mut b.append(" = p_"); mut b.append(efi2.toText()); mut b.append("; ");
-                efi2 += 1;
-            }
-            mut b.append("return p; }\n");
         }
         envTi += 1;
     }
@@ -3135,6 +3291,9 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
 
 /** Emits the demand-selected `lite_host` C11 runtime functions (I/O, strings, readers, POSIX, time, crypto, surfaces). */
 emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libraryMode: Bool): Unit {
+    if needs.needPosix or needs.needStdin {
+        mut b.append("LT_INLINE int lt_strcmp(const char *a, const char *b) { const unsigned char *pa = (const unsigned char *)a, *pb = (const unsigned char *)b; while (*pa != '\\0' && *pa == *pb) { pa += 1; pb += 1; } return (int)*pa - (int)*pb; }\n");
+    }
     if needs.needPosix {
         mut b.append("#if !defined(__wasm__) && !defined(LT_FREESTANDING)\nLT_INLINE lt_str lt_str_from_malloc(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); free(buf); return r; } return lt_str_view(buf, blen, cp_len); }\n#endif\n");
     }
@@ -3156,37 +3315,57 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("static void LT_UNUSED write_line_float(double v) { char buf[64]; size_t n = lt_f64_to_str(v, buf); buf[n++] = '\\n'; (void)lt_host_write(1, buf, n); }\n");
         mut b.append("static void LT_UNUSED write_float(double v) { char buf[64]; size_t n = lt_f64_to_str(v, buf); (void)lt_host_write(1, buf, n); }\n");
     }
-    mut b.append("static void LT_UNUSED write_line_bool(bool v) { if (v) { (void)lt_host_write(1, \"true\\n\", 5u); } else { (void)lt_host_write(1, \"false\\n\", 6u); } }\n");
-    mut b.append("static void LT_UNUSED write_bool(bool v) { if (v) { (void)lt_host_write(1, \"true\", 4u); } else { (void)lt_host_write(1, \"false\", 5u); } }\n");
-    mut b.append("static void LT_UNUSED write_line_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(1, lt_str_data(&s), sl); } (void)lt_host_write(1, \"\\n\", 1u); }\n");
-    mut b.append("static void LT_UNUSED write_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(1, lt_str_data(&s), sl); } }\n");
-    mut b.append("static void LT_UNUSED error_line_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(2, lt_str_data(&s), sl); } (void)lt_host_write(2, \"\\n\", 1u); }\n");
-    mut b.append("static void LT_UNUSED io_exit(int64_t code) { lt_host_exit((int)code); }\n");
-    mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
-    mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n");
-    mut b.append("static int64_t LT_UNUSED int_pow(int64_t b, int64_t e) { if (e < 0) { return 0; } uint64_t r = 1u, base = (uint64_t)b, exp = (uint64_t)e; while (exp > 0u) { if (exp & 1u) { r *= base; } base *= base; exp >>= 1u; } return (int64_t)r; }\n");
+    if needs.needWriteBool {
+        mut b.append("static void LT_UNUSED write_line_bool(bool v) { if (v) { (void)lt_host_write(1, \"true\\n\", 5u); } else { (void)lt_host_write(1, \"false\\n\", 6u); } }\n");
+        mut b.append("static void LT_UNUSED write_bool(bool v) { if (v) { (void)lt_host_write(1, \"true\", 4u); } else { (void)lt_host_write(1, \"false\", 5u); } }\n");
+    }
+    if needs.needWriteStr {
+        mut b.append("static void LT_UNUSED write_line_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(1, lt_str_data(&s), sl); } (void)lt_host_write(1, \"\\n\", 1u); }\n");
+        mut b.append("static void LT_UNUSED write_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(1, lt_str_data(&s), sl); } }\n");
+    }
+    if needs.needErrorLine {
+        mut b.append("static void LT_UNUSED error_line_str(lt_str s) { size_t sl = lt_str_byte_len(s); if (sl > 0u) { (void)lt_host_write(2, lt_str_data(&s), sl); } (void)lt_host_write(2, \"\\n\", 1u); }\n");
+    }
+    if needs.needIoExit {
+        mut b.append("static void LT_UNUSED io_exit(int64_t code) { lt_host_exit((int)code); }\n");
+    }
+    if needs.needFloorDiv {
+        mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
+    }
+    if needs.needFloorRem {
+        mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n");
+    }
+    if needs.needIntPow {
+        mut b.append("static int64_t LT_UNUSED int_pow(int64_t b, int64_t e) { if (e < 0) { return 0; } uint64_t r = 1u, base = (uint64_t)b, exp = (uint64_t)e; while (exp > 0u) { if (exp & 1u) { r *= base; } base *= base; exp >>= 1u; } return (int64_t)r; }\n");
+    }
     if needs.needMath {
         mut b.append("static double LT_UNUSED float_pow(double a, double b) { return lt_math_pow(a, b); }\n");
     }
-    mut b.append("typedef struct { char *buf; size_t len; size_t cap; bool used; void *fp; } lt_io_buf;\n");
-    mut b.append("static lt_io_buf lt_io_wbufs[32] LT_UNUSED;\n");
-    mut b.append("static int64_t LT_UNUSED io_writer_buffer(void) { for (int64_t i = 0; i < 32; i++) { if (!lt_io_wbufs[i].used) { lt_io_wbufs[i].used = true; lt_io_wbufs[i].buf = NULL; lt_io_wbufs[i].len = 0u; lt_io_wbufs[i].cap = 0u; lt_io_wbufs[i].fp = NULL; return 10 + i; } } return 10; }\n");
-    mut b.append("static bool LT_UNUSED io_flush_stream(int64_t h) { if (h == 1 || h == 2) { lt_host_flush((int)h); } return true; }\n");
-    mut b.append("static bool LT_UNUSED io_write_stream(int64_t h, lt_str s) { size_t sl = lt_str_byte_len(s); if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; if (sl == 0u) return true; if (wb->len + sl + 1u > wb->cap) { size_t nc = wb->cap ? wb->cap * 2u : 64u; while (nc < wb->len + sl + 1u) nc *= 2u; char *nb = (char *)lt_realloc(wb->buf, nc); if (!nb) return false; wb->buf = nb; wb->cap = nc; } lt_memcpy(wb->buf + wb->len, lt_str_data(&s), sl); wb->len += sl; wb->buf[wb->len] = '\\0'; return true; } if (sl > 0u) { return lt_host_write(h == 2 ? 2 : 1, lt_str_data(&s), sl) == 0; } return true; }\n");
-    mut b.append("static lt_str LT_UNUSED io_writer_text(int64_t h) { if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; if (!wb->buf || wb->len == 0u) return LT_EMPTY_STR; return lt_str_make(wb->buf, wb->len, -1); } return LT_EMPTY_STR; }\n");
-    mut b.append("static void LT_UNUSED io_writer_clear(int64_t h) { if (h >= 10 && h < 42) { lt_io_wbufs[h - 10].len = 0u; } }\n");
-    if not libraryMode {
-        mut b.append("static int64_t LT_UNUSED io_arg_count(void) { return lt_argc > 1 ? (int64_t)(lt_argc - 1) : 0; }\n");
-        mut b.append("static lt_str LT_UNUSED io_arg_at(int64_t idx) { if (idx < 0 || idx + 1 >= (int64_t)lt_argc) return LT_EMPTY_STR; const char *s = lt_argv[idx + 1]; return lt_str_view(s, lt_strlen(s), -1); }\n");
-    } else {
-        mut b.append("static int64_t LT_UNUSED io_arg_count(void) { return 0; }\n");
-        mut b.append("static lt_str LT_UNUSED io_arg_at(int64_t idx) { (void)idx; return LT_EMPTY_STR; }\n");
+    if needs.needIoWriter {
+        mut b.append("typedef struct { char *buf; size_t len; size_t cap; bool used; void *fp; } lt_io_buf;\n");
+        mut b.append("static lt_io_buf lt_io_wbufs[32] LT_UNUSED;\n");
+        mut b.append("static int64_t LT_UNUSED io_writer_buffer(void) { for (int64_t i = 0; i < 32; i++) { if (!lt_io_wbufs[i].used) { lt_io_wbufs[i].used = true; lt_io_wbufs[i].buf = NULL; lt_io_wbufs[i].len = 0u; lt_io_wbufs[i].cap = 0u; lt_io_wbufs[i].fp = NULL; return 10 + i; } } return 10; }\n");
+        mut b.append("static bool LT_UNUSED io_flush_stream(int64_t h) { if (h == 1 || h == 2) { lt_host_flush((int)h); } return true; }\n");
+        mut b.append("static bool LT_UNUSED io_write_stream(int64_t h, lt_str s) { size_t sl = lt_str_byte_len(s); if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; if (sl == 0u) return true; if (wb->len + sl + 1u > wb->cap) { size_t nc = wb->cap ? wb->cap * 2u : 64u; while (nc < wb->len + sl + 1u) nc *= 2u; char *nb = (char *)lt_realloc(wb->buf, nc); if (!nb) return false; wb->buf = nb; wb->cap = nc; } lt_memcpy(wb->buf + wb->len, lt_str_data(&s), sl); wb->len += sl; wb->buf[wb->len] = '\\0'; return true; } if (sl > 0u) { return lt_host_write(h == 2 ? 2 : 1, lt_str_data(&s), sl) == 0; } return true; }\n");
+        mut b.append("static lt_str LT_UNUSED io_writer_text(int64_t h) { if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; if (!wb->buf || wb->len == 0u) return LT_EMPTY_STR; return lt_str_make(wb->buf, wb->len, -1); } return LT_EMPTY_STR; }\n");
+        mut b.append("static void LT_UNUSED io_writer_clear(int64_t h) { if (h >= 10 && h < 42) { lt_io_wbufs[h - 10].len = 0u; } }\n");
+        mut b.append("static bool LT_UNUSED io_writer_write_ptr(int64_t h, void *src, int64_t n) { if (n <= 0 || !src) return true; if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; size_t sl = (size_t)n; if (wb->len + sl + 1u > wb->cap) { size_t nc = wb->cap ? wb->cap * 2u : 64u; while (nc < wb->len + sl + 1u) nc *= 2u; char *nb = (char *)lt_realloc(wb->buf, nc); if (!nb) return false; wb->buf = nb; wb->cap = nc; } lt_memcpy(wb->buf + wb->len, src, sl); wb->len += sl; wb->buf[wb->len] = '\\0'; return true; } return lt_host_write(h == 2 ? 2 : 1, (const char *)src, (size_t)n) == 0; }\n");
+        mut b.append("static int64_t LT_UNUSED io_writer_len(int64_t h) { if (h >= 10 && h < 42) return (int64_t)lt_io_wbufs[h - 10].len; return 0; }\n");
+        mut b.append("static int64_t LT_UNUSED io_writer_copy(int64_t h, void *dst, int64_t maxLen) { if (!dst || maxLen <= 0 || h < 10 || h >= 42) return 0; lt_io_buf *wb = &lt_io_wbufs[h - 10]; size_t n = (size_t)maxLen < wb->len ? (size_t)maxLen : wb->len; if (n > 0u && wb->buf) lt_memcpy(dst, wb->buf, n); return (int64_t)n; }\n");
     }
-    mut b.append("static void LT_UNUSED crypto_random_fill(void *dst, int64_t n) { if (!dst || n <= 0) return; uint8_t *out = (uint8_t *)dst; static uint64_t st = UINT64_C(0x9E3779B97F4A7C15); st ^= (uint64_t)(uintptr_t)dst + UINT64_C(0x517CC1B727220A95); for (int64_t i = 0; i < n; i++) { st ^= st >> 12; st ^= st << 25; st ^= st >> 27; uint64_t r = st * UINT64_C(0x2545F4914F6CDD1D); out[i] = (uint8_t)((r >> 56) & 0xFFu); } }\n");
-    mut b.append("static bool LT_UNUSED io_writer_write_ptr(int64_t h, void *src, int64_t n) { if (n <= 0 || !src) return true; if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; size_t sl = (size_t)n; if (wb->len + sl + 1u > wb->cap) { size_t nc = wb->cap ? wb->cap * 2u : 64u; while (nc < wb->len + sl + 1u) nc *= 2u; char *nb = (char *)lt_realloc(wb->buf, nc); if (!nb) return false; wb->buf = nb; wb->cap = nc; } lt_memcpy(wb->buf + wb->len, src, sl); wb->len += sl; wb->buf[wb->len] = '\\0'; return true; } return lt_host_write(h == 2 ? 2 : 1, (const char *)src, (size_t)n) == 0; }\n");
-    mut b.append("static int64_t LT_UNUSED io_writer_len(int64_t h) { if (h >= 10 && h < 42) return (int64_t)lt_io_wbufs[h - 10].len; return 0; }\n");
-    mut b.append("static int64_t LT_UNUSED io_writer_copy(int64_t h, void *dst, int64_t maxLen) { if (!dst || maxLen <= 0 || h < 10 || h >= 42) return 0; lt_io_buf *wb = &lt_io_wbufs[h - 10]; size_t n = (size_t)maxLen < wb->len ? (size_t)maxLen : wb->len; if (n > 0u && wb->buf) lt_memcpy(dst, wb->buf, n); return (int64_t)n; }\n");
-    if needs.needStrBasic {
+    if needs.needArgs {
+        if not libraryMode {
+            mut b.append("static int64_t LT_UNUSED io_arg_count(void) { return lt_argc > 1 ? (int64_t)(lt_argc - 1) : 0; }\n");
+            mut b.append("static lt_str LT_UNUSED io_arg_at(int64_t idx) { if (idx < 0 || idx + 1 >= (int64_t)lt_argc) return LT_EMPTY_STR; const char *s = lt_argv[idx + 1]; return lt_str_view(s, lt_strlen(s), -1); }\n");
+        } else {
+            mut b.append("static int64_t LT_UNUSED io_arg_count(void) { return 0; }\n");
+            mut b.append("static lt_str LT_UNUSED io_arg_at(int64_t idx) { (void)idx; return LT_EMPTY_STR; }\n");
+        }
+    }
+    if needs.needCryptoRand {
+        mut b.append("static void LT_UNUSED crypto_random_fill(void *dst, int64_t n) { if (!dst || n <= 0) return; uint8_t *out = (uint8_t *)dst; static uint64_t st = UINT64_C(0x9E3779B97F4A7C15); st ^= (uint64_t)(uintptr_t)dst + UINT64_C(0x517CC1B727220A95); for (int64_t i = 0; i < n; i++) { st ^= st >> 12; st ^= st << 25; st ^= st >> 27; uint64_t r = st * UINT64_C(0x2545F4914F6CDD1D); out[i] = (uint8_t)((r >> 56) & 0xFFu); } }\n");
+    }
+    if needs.needStrConcat {
         mut b.append("static lt_str LT_UNUSED str_concat(lt_str a, lt_str b) {\n");
         mut b.append("    size_t la = lt_str_byte_len(a); if (la == 0u) { return b; }\n");
         mut b.append("    size_t lb = lt_str_byte_len(b); if (lb == 0u) { return a; }\n");
@@ -3198,6 +3377,8 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("    char *p = (char *)lt_alloc(tot + 1u); if (!p) { return LT_EMPTY_STR; }\n");
         mut b.append("    lt_memcpy(p, da, la); lt_memcpy(p + la, db, lb); p[tot] = '\\0';\n");
         mut b.append("    return lt_str_view(p, tot, cp);\n}\n");
+    }
+    if needs.needStrEq {
         mut b.append("static bool LT_UNUSED str_eq(lt_str a, lt_str b) {\n");
         mut b.append("    if (!lt_str_is_ext(a)) { return a.raw.w0 == b.raw.w0 && a.raw.w1 == b.raw.w1; }\n");
         mut b.append("    if (!lt_str_is_ext(b)) { return false; }\n");
@@ -3205,17 +3386,19 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("    if (al != bl) { return false; }\n");
         mut b.append("    if (a.ext.data == b.ext.data || al == 0u) { return true; }\n");
         mut b.append("    return lt_memcmp(a.ext.data, b.ext.data, al) == 0;\n}\n");
+    }
+    if needs.needStrCmp {
         mut b.append("static int64_t LT_UNUSED str_cmp(lt_str a, lt_str b) {\n");
         mut b.append("    size_t al = lt_str_byte_len(a), bl = lt_str_byte_len(b);\n");
         mut b.append("    size_t mn = al < bl ? al : bl;\n");
         mut b.append("    if (mn > 0u) { int c = lt_memcmp(lt_str_data(&a), lt_str_data(&b), mn); if (c != 0) { return c < 0 ? -1 : 1; } }\n");
         mut b.append("    return al < bl ? -1 : (al > bl ? 1 : 0);\n}\n");
-        if needs.needIntFmt { mut b.append("static lt_str LT_UNUSED int_to_text(int64_t v) { char buf[32]; size_t n = lt_i64_to_str(v, buf); return lt_str_make(buf, n, (int64_t)n); }\n"); }
-        if needs.needFloatFmt { mut b.append("static lt_str LT_UNUSED float_to_text(double v) { char buf[64]; size_t n = lt_f64_to_str(v, buf); return lt_str_make(buf, n, (int64_t)n); }\n"); }
-        mut b.append("static lt_str LT_UNUSED bool_to_text(bool v) { return v ? LT_STR_SSO(\"true\", 4) : LT_STR_SSO(\"false\", 5); }\n");
-        mut b.append("static int64_t LT_UNUSED str_utf8_len(lt_str s) { return (int64_t)lt_str_byte_len(s); }\n");
-        mut b.append("static void * LT_UNUSED str_bytes_ptr(const void *p) { return p ? (void *)lt_str_data((const lt_str *)p) : NULL; }\n");
     }
+    if needs.needIntToText { mut b.append("static lt_str LT_UNUSED int_to_text(int64_t v) { char buf[32]; size_t n = lt_i64_to_str(v, buf); return lt_str_make(buf, n, (int64_t)n); }\n"); }
+    if needs.needFloatToText { mut b.append("static lt_str LT_UNUSED float_to_text(double v) { char buf[64]; size_t n = lt_f64_to_str(v, buf); return lt_str_make(buf, n, (int64_t)n); }\n"); }
+    if needs.needBoolToText { mut b.append("static lt_str LT_UNUSED bool_to_text(bool v) { return v ? LT_STR_SSO(\"true\", 4) : LT_STR_SSO(\"false\", 5); }\n"); }
+    if needs.needStrUtf8Len { mut b.append("static int64_t LT_UNUSED str_utf8_len(lt_str s) { return (int64_t)lt_str_byte_len(s); }\n"); }
+    if needs.needStrBytesPtr { mut b.append("static void * LT_UNUSED str_bytes_ptr(const void *p) { return p ? (void *)lt_str_data((const lt_str *)p) : NULL; }\n"); }
     if needs.needStrHash {
         mut b.append("static uint64_t LT_UNUSED lt_hash_str(lt_str s) { uint64_t h = UINT64_C(14695981039346656037); const unsigned char *p = (const unsigned char *)lt_str_data(&s); size_t bl = lt_str_byte_len(s), i = 0u; while (i + 8u <= bl) { uint64_t w = 0u; lt_memcpy(&w, p + i, 8u); h ^= w; h *= UINT64_C(1099511628211); i += 8u; } while (i < bl) { h ^= (uint64_t)p[i]; h *= UINT64_C(1099511628211); i += 1u; } return h ^ (h >> 33); }\n");
         mut b.append("static int64_t LT_UNUSED str_hash(lt_str s) { return (int64_t)lt_hash_str(s); }\n");
@@ -3228,7 +3411,7 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("static bool LT_UNUSED io_writer_close(int64_t h) { if (h >= 10 && h < 42) { lt_io_buf *wb = &lt_io_wbufs[h - 10]; if (wb->fp) { if (wb->len > 0u && wb->buf) { (void)fwrite(wb->buf, 1u, wb->len, (FILE *)wb->fp); } fclose((FILE *)wb->fp); wb->fp = NULL; } if (wb->buf) { lt_free(wb->buf); wb->buf = NULL; } wb->len = 0u; wb->cap = 0u; wb->used = false; } return true; }\n");
         mut b.append("static lt_str LT_UNUSED lt_cstr_to_lt(const char *s) { if (!s) return LT_EMPTY_STR; size_t n = lt_strlen(s); return lt_str_make(s, n, -1); }\n");
     }
-    if needs.needSort and needs.needStrBasic {
+    if needs.needSort and needs.needStrCmp {
         mut b.append("static int LT_UNUSED lt_cmp_lt_str(const void *ap, const void *bp) { const lt_str *a = (const lt_str *)ap; const lt_str *b = (const lt_str *)bp; return (int)str_cmp(*a, *b); }\n");
     }
     if needs.needIoReader {
@@ -3298,7 +3481,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         return CEmitResult { ok = false, error = m.error, code = "", header = "" };
     }
     hdr := em.emitHeader();
-    needs := scanC11RuntimeNeeds(m);
+    needs := scanC11RuntimeNeeds(em);
     mut b: tb.TextBuilder;
     mut b.append("/* Generated by LiteScript LiteMIR -> C11 backend (dual-mode hosted / freestanding C11). */\n");
     mut b.append("#if defined(LITE_FREESTANDING) || defined(_LITE_FREESTANDING)\n#ifndef LT_FREESTANDING\n#define LT_FREESTANDING 1\n#endif\n#endif\n");
@@ -3322,7 +3505,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     em.emitTypeDefs(mut b);
 
     mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL int32_t lt_panicking LT_UNUSED = 0;\n#else\nstatic int32_t lt_panicking LT_UNUSED = 0;\n#endif\n");
-    if needs.hasLiteHost {
+    if needs.needArgs {
         mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL int lt_argc LT_UNUSED = 0;\nLT_THREAD_LOCAL char **lt_argv LT_UNUSED = NULL;\n#else\nstatic int lt_argc LT_UNUSED = 0;\nstatic char **lt_argv LT_UNUSED = NULL;\n#endif\n");
     }
     emitCMemPrimitives(mut b);
@@ -3412,7 +3595,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     }
 
     if not libraryMode and not hasCMain and fnSymByName.has("$main") {
-        if needs.hasLiteHost {
+        if needs.needArgs {
             mut b.append("int main(int argc, char **argv) {\n    lt_argc = argc;\n    lt_argv = argv;\n    lt_entry_main();\n    return lt_panicking ? 1 : 0;\n}\n");
         } else {
             mut b.append("int main(void) {\n    lt_entry_main();\n    return lt_panicking ? 1 : 0;\n}\n");

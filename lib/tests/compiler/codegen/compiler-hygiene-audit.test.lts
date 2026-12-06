@@ -1,0 +1,114 @@
+/* Permanent compiler modularization & FFI hygiene audit guard (Plan 11, Step D6.2):
+   1. Enforces max function length <= 250 lines across all compiler `.lt` modules.
+   2. Enforces 0 unannotated bare `#extern;` declarations across all non-test files under `lib/`. */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+MAX_FN_LINES := 250;
+
+root := project.findRepoRoot();
+libRoot := path.join(root, "lib");
+
+isIdentChar := fn(ch: String): Bool {
+    (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_" or ch == "."
+};
+
+stripFnModifiers := fn(s: String): String {
+    var cur := s;
+    loop true {
+        if cur.startsWith("pub ") { cur = cur.slice(4, cur.length()).trimStart(); continue; }
+        if cur.startsWith("pure ") { cur = cur.slice(5, cur.length()).trimStart(); continue; }
+        if cur.startsWith("static ") { cur = cur.slice(7, cur.length()).trimStart(); continue; }
+        break;
+    }
+    cur
+};
+
+parseTopOrMethodFnName := fn(line: String): (ok: Bool, indent: String, name: String) {
+    var ind := "";
+    if line.startsWith("    ") and not line.startsWith("     ") {
+        ind = "    ";
+    } else if line.startsWith(" ") or line.startsWith("\t") {
+        return (ok = false, indent = "", name = "");
+    }
+    rest := stripFnModifiers(line.slice(ind.length(), line.length()));
+    assignPos := rest.indexOf(":=", 0);
+    if assignPos <= 0 { return (ok = false, indent = "", name = ""); }
+    nm := rest.slice(0, assignPos).trim();
+    if nm == "" { return (ok = false, indent = "", name = ""); }
+    var ci := 0;
+    loop ci < nm.length() {
+        if not isIdentChar(nm.slice(ci, ci + 1)) { return (ok = false, indent = "", name = ""); }
+        ci += 1;
+    }
+    var rhs := rest.slice(assignPos + 2, rest.length()).trimStart();
+    if rhs.startsWith("pure ") { rhs = rhs.slice(5, rhs.length()).trimStart(); }
+    if rhs.startsWith("gen ") { rhs = rhs.slice(4, rhs.length()).trimStart(); }
+    isFn := rhs == "fn" or rhs.startsWith("fn(") or rhs.startsWith("fn<") or rhs.startsWith("fn ");
+    if not isFn { return (ok = false, indent = "", name = ""); }
+    (ok = true, indent = ind, name = nm)
+};
+
+/* 1. Max function length <= 250 lines across compiler `.lt` modules */
+compDir := path.join(libRoot, "lite/compiler");
+compList := fs.listDir(compDir);
+test.check("listDir lib/lite/compiler", compList.length() > 0);
+var totalFns := 0;
+var maxSeenLines := 0;
+loop compList as ent {
+    if not ent.endsWith(".lt") { continue; }
+    rd := fs.readText(path.join(compDir, ent));
+    test.check("read compiler/" + ent, rd.ok);
+    lines := rd.text.split("\n");
+    var i := 0;
+    loop i < lines.length() {
+        hdr := parseTopOrMethodFnName(lines[i]);
+        if hdr.ok {
+            start := i;
+            closeA := hdr.indent + "};";
+            closeB := hdr.indent + "}";
+            var j := i + 1;
+            loop j < lines.length() {
+                trimmedEnd := lines[j].trimEnd();
+                if trimmedEnd == closeA or trimmedEnd == closeB { break; }
+                j += 1;
+            }
+            if j < lines.length() {
+                fnLen := j - start + 1;
+                totalFns += 1;
+                if fnLen > maxSeenLines { maxSeenLines = fnLen; }
+                test.check("compiler/" + ent + ":" + (start + 1).toText() + " " + hdr.name + " length " + fnLen.toText() + " <= " + MAX_FN_LINES.toText(), fnLen <= MAX_FN_LINES);
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+test.check("audited > 500 compiler functions", totalFns > 500);
+test.check("max compiler function length <= 250", maxSeenLines <= MAX_FN_LINES);
+
+/* 2. Zero unannotated bare `#extern;` declarations across all non-test `lib/` files */
+checkNoBareExternDir := fn(dirPath: String, relPrefix: String): Unit {
+    entries := fs.listDir(dirPath);
+    loop entries as ent {
+        if ent == "tests" and relPrefix == "" { continue; }
+        full := path.join(dirPath, ent);
+        rel := if relPrefix == "" { ent } else { relPrefix + "/" + ent };
+        if fs.kind(full) == fs.FILE_KIND_DIR {
+            checkNoBareExternDir(full, rel);
+        } else if ent.endsWith(".lt") or ent.endsWith(".lts") {
+            rd := fs.readText(full);
+            test.check("read lib/" + rel, rd.ok);
+            test.check("lib/" + rel + " has no bare #extern;", not rd.text.contains("#extern;"));
+        }
+    }
+};
+checkNoBareExternDir(libRoot, "");

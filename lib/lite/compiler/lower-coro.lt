@@ -955,10 +955,129 @@ makeStepDoneExpr := fn(mod: mut lmir.LmirModule, stepTyId: Int, yTy: Int, rTy: I
     lmir.pushExpr(mut mod, ri)
 };
 
-/** Spills all user-local mirror variables back into `self.<name>` before leaving the current state arm. */
+/** Finds the root local variable name targeted by a chained `FieldGet`/`IndexGet`/`LocalGet` place expression. */
+coroExprRootLocal := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): String {
+    if exprId < 0 or exprId >= mod.exprs.length() or depth > 16 { return ""; }
+    e := mod.exprs[exprId];
+    if e.kind == .LocalGet { return e.strVal; }
+    if (e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .AddrOf) and e.lhsId >= 0 {
+        return coroExprRootLocal(mod, e.lhsId, depth + 1);
+    }
+    ""
+};
+
+/** Collects local variables read (`reads`) and potentially mutated (`writes`) inside `exprId`. */
+collectCoroExprLocalRW := fn(
+mod: lmir.LmirModule,
+exprId: Int,
+reads: mut Set<String>,
+writes: mut Set<String>,
+depth: Int
+): Unit {
+    if exprId < 0 or exprId >= mod.exprs.length() or depth > 24 { return; }
+    e := mod.exprs[exprId];
+    if e.kind == .LocalGet and e.strVal =!= "" {
+        mut reads.add(e.strVal);
+    }
+    if e.kind == .AddrOf {
+        rootNm := coroExprRootLocal(mod, e.lhsId, 0);
+        if rootNm =!= "" { mut writes.add(rootNm); }
+    } else if e.kind == .IntrinsicCall and (e.intrinsicOp == .AddrOf or e.intrinsicOp == .PtrStore) and e.argCount >= 1 {
+        rootNm := coroExprRootLocal(mod, mod.childIds[e.argStart], 0);
+        if rootNm =!= "" { mut writes.add(rootNm); }
+    } else if e.kind == .DirectCall or e.kind == .IndirectCall {
+        hasCallee := e.kind == .DirectCall and e.strVal =!= "" and mod.fnIdxByName.has(e.strVal);
+        var aiW := 0;
+        loop aiW < e.argCount {
+            aId := mod.childIds[e.argStart + aiW];
+            var isMutArg := not hasCallee;
+            if hasCallee {
+                cf := mod.fns[mod.fnIdxByName[e.strVal]];
+                if aiW < cf.paramCount and cf.localStart + aiW < mod.locals.length() {
+                    isMutArg = mod.locals[cf.localStart + aiW].isMut;
+                }
+            }
+            if isMutArg {
+                rootNm := coroExprRootLocal(mod, aId, 0);
+                if rootNm =!= "" { mut writes.add(rootNm); }
+            }
+            aiW += 1;
+        }
+    }
+    if e.lhsId >= 0 { collectCoroExprLocalRW(mod, e.lhsId, mut reads, mut writes, depth + 1); }
+    if e.rhsId >= 0 { collectCoroExprLocalRW(mod, e.rhsId, mut reads, mut writes, depth + 1); }
+    if e.extraId >= 0 { collectCoroExprLocalRW(mod, e.extraId, mut reads, mut writes, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        collectCoroExprLocalRW(mod, mod.childIds[e.argStart + ai], mut reads, mut writes, depth + 1);
+        ai += 1;
+    }
+};
+
+/** Collects local variables read (`reads`) and potentially mutated (`writes`) inside `blkId`. */
+collectCoroBlockLocalRW := fn(
+mod: lmir.LmirModule,
+blkId: Int,
+reads: mut Set<String>,
+writes: mut Set<String>,
+depth: Int
+): Unit {
+    if blkId < 0 or blkId >= mod.blocks.length() or depth > 24 { return; }
+    blk := mod.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := mod.stmts[blk.stmtStart + si];
+        if (s.kind == .LocalDecl or s.kind == .LocalSet) and s.strVal =!= "" {
+            mut writes.add(s.strVal);
+        } else if (s.kind == .FieldSet or s.kind == .PtrStore) and s.targetId >= 0 {
+            rootNm := coroExprRootLocal(mod, s.targetId, 0);
+            if rootNm =!= "" { mut writes.add(rootNm); }
+        }
+        if s.targetId >= 0 { collectCoroExprLocalRW(mod, s.targetId, mut reads, mut writes, depth + 1); }
+        if s.exprId >= 0 { collectCoroExprLocalRW(mod, s.exprId, mut reads, mut writes, depth + 1); }
+        if s.condId >= 0 { collectCoroExprLocalRW(mod, s.condId, mut reads, mut writes, depth + 1); }
+        if s.thenBlockId >= 0 { collectCoroBlockLocalRW(mod, s.thenBlockId, mut reads, mut writes, depth + 1); }
+        if s.elseBlockId >= 0 { collectCoroBlockLocalRW(mod, s.elseBlockId, mut reads, mut writes, depth + 1); }
+        if s.bodyBlockId >= 0 { collectCoroBlockLocalRW(mod, s.bodyBlockId, mut reads, mut writes, depth + 1); }
+        if s.cleanupBlockId >= 0 { collectCoroBlockLocalRW(mod, s.cleanupBlockId, mut reads, mut writes, depth + 1); }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 { collectCoroExprLocalRW(mod, blk.resultExprId, mut reads, mut writes, depth + 1); }
+};
+
+/** Collects local variables read (`reads`) and potentially mutated (`writes`) across `stmts`. */
+collectCoroStmtsLocalRW := fn(
+mod: lmir.LmirModule,
+stmts: List<lmir.LmirStmt>,
+reads: mut Set<String>,
+writes: mut Set<String>
+): Unit {
+    loop stmts as s {
+        if (s.kind == .LocalDecl or s.kind == .LocalSet) and s.strVal =!= "" {
+            mut writes.add(s.strVal);
+        } else if (s.kind == .FieldSet or s.kind == .PtrStore) and s.targetId >= 0 {
+            rootNm := coroExprRootLocal(mod, s.targetId, 0);
+            if rootNm =!= "" { mut writes.add(rootNm); }
+        }
+        if s.targetId >= 0 { collectCoroExprLocalRW(mod, s.targetId, mut reads, mut writes, 0); }
+        if s.exprId >= 0 { collectCoroExprLocalRW(mod, s.exprId, mut reads, mut writes, 0); }
+        if s.condId >= 0 { collectCoroExprLocalRW(mod, s.condId, mut reads, mut writes, 0); }
+        if s.thenBlockId >= 0 { collectCoroBlockLocalRW(mod, s.thenBlockId, mut reads, mut writes, 0); }
+        if s.elseBlockId >= 0 { collectCoroBlockLocalRW(mod, s.elseBlockId, mut reads, mut writes, 0); }
+        if s.bodyBlockId >= 0 { collectCoroBlockLocalRW(mod, s.bodyBlockId, mut reads, mut writes, 0); }
+        if s.cleanupBlockId >= 0 { collectCoroBlockLocalRW(mod, s.cleanupBlockId, mut reads, mut writes, 0); }
+    }
+};
+
+/** Spills user-local mirror variables mutated in the current state arm back into `self.<name>` (`D6.1` liveness). */
 emitSpillAllLocals := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb: mut CoroStateBuilder): Unit {
+    mut armReads: Set<String> = [];
+    mut armWrites: Set<String> = [];
+    if cb.curState >= 0 and cb.curState < cb.states.length() {
+        collectCoroStmtsLocalRW(mod, cb.states[cb.curState], mut armReads, mut armWrites);
+    }
     loop cb.fields as f {
-        if f.isUserLocal {
+        if f.isUserLocal and armWrites.has(f.name) {
             locInfo := lowerTypes.findLowerLocal(ctx, f.name);
             if locInfo.found {
                 mut lg := lmir.makeExpr(.LocalGet, f.typeId); lg.strVal = f.name;
@@ -968,11 +1087,14 @@ emitSpillAllLocals := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb:
     }
 };
 
-/** Builds reload statements (`x = self.x;`) to prepend at the start of a resumed state arm. */
-buildReloadStmts := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb: CoroStateBuilder): List<lmir.LmirStmt> {
+/** Builds reload statements (`x = self.x;`) only for user-locals actually read in `armStmts` (`D6.1` liveness). */
+buildReloadStmts := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb: CoroStateBuilder, armStmts: List<lmir.LmirStmt>): List<lmir.LmirStmt> {
+    mut armReads: Set<String> = [];
+    mut armWrites: Set<String> = [];
+    collectCoroStmtsLocalRW(mod, armStmts, mut armReads, mut armWrites);
     mut out: List<lmir.LmirStmt> = [];
     loop cb.fields as f {
-        if f.isUserLocal {
+        if f.isUserLocal and armReads.has(f.name) {
             locInfo := lowerTypes.findLowerLocal(ctx, f.name);
             if locInfo.found {
                 fg := emitSelfFieldGet(mut mod, cb.frameTyId, f.name, f.typeId);
@@ -2249,7 +2371,7 @@ hasSuspend: Bool
         ifDone.elseBlockId = -1;
 
         mut fastStmts: List<lmir.LmirStmt> = [ifDone];
-        reloads := buildReloadStmts(mut mod, ctx, cb);
+        reloads := buildReloadStmts(mut mod, ctx, cb, cb.states[1]);
         loop reloads as rs { mut fastStmts.pushBack(rs); }
         loop cb.states[1] as s1 { mut fastStmts.pushBack(s1); }
         resumeBodyBlk = lmir.pushBlock(mut mod, fastStmts, -1);
@@ -2263,7 +2385,7 @@ hasSuspend: Bool
         loop stIdx >= 1 {
             mut armStmts: List<lmir.LmirStmt> = [];
             if cb.stateNeedsReload[stIdx] {
-                reloads := buildReloadStmts(mut mod, ctx, cb);
+                reloads := buildReloadStmts(mut mod, ctx, cb, cb.states[stIdx]);
                 loop reloads as rs { mut armStmts.pushBack(rs); }
             }
             loop cb.states[stIdx] as st { mut armStmts.pushBack(st); }
@@ -2556,6 +2678,7 @@ fnName: String
         });
         ci += 1;
     }
+    mut initStmts: List<lmir.LmirStmt> = [];
     mut initArgs: List<Int> = [];
     mut stateOne := lmir.makeExpr(.IntConst, cb.stateTyId); stateOne.intVal = 1;
     mut initArgs.pushBack(lmir.pushExpr(mut mod, stateOne));
@@ -2568,7 +2691,14 @@ fnName: String
         loop pIdx < ctorParamNames.length() {
             if ctorParamNames[pIdx] == fld.name {
                 mut lgP := lmir.makeExpr(.LocalGet, fld.typeId); lgP.strVal = fld.name;
-                mut initArgs.pushBack(lmir.pushExpr(mut mod, lgP));
+                cpP := lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, fld.typeId, lmir.pushExpr(mut mod, lgP), mut initStmts, 0, false);
+                mut initArgs.pushBack(cpP);
+                matchedParam = true;
+                break;
+            }
+            if fld.name == "$alive_" + ctorParamNames[pIdx] {
+                mut bTrueP := lmir.makeExpr(.BoolConst, 1); bTrueP.boolVal = true;
+                mut initArgs.pushBack(lmir.pushExpr(mut mod, bTrueP));
                 matchedParam = true;
                 break;
             }
@@ -2586,7 +2716,8 @@ fnName: String
     ri.argCount = iSpan.count;
     mut retCtor := lmir.makeStmt(.Return);
     retCtor.exprId = lmir.pushExpr(mut mod, ri);
-    ctorBlk := lmir.pushBlock(mut mod, [retCtor], -1);
+    mut initStmts.pushBack(retCtor);
+    ctorBlk := lmir.pushBlock(mut mod, initStmts, -1);
     cpSpan := lmir.pushChildren(mut mod, ctorParamTys);
     clSpan := lmir.pushLocals(mut mod, ctorLocs);
     _cfId := lmir.pushFn(mut mod, lmir.LmirFn {
@@ -2777,7 +2908,14 @@ depth: Int
         var k := 0;
         loop k < capNames.length() {
             if capNames[k] == fld.name {
-                mut initArgs.pushBack(capVals[k]);
+                cpC := lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, fld.typeId, capVals[k], mut outStmts, depth, false);
+                mut initArgs.pushBack(cpC);
+                matchedCap = true;
+                break;
+            }
+            if fld.name == "$alive_" + capNames[k] {
+                mut bTrueC := lmir.makeExpr(.BoolConst, 1); bTrueC.boolVal = true;
+                mut initArgs.pushBack(lmir.pushExpr(mut mod, bTrueC));
                 matchedCap = true;
                 break;
             }
@@ -2793,6 +2931,5 @@ depth: Int
     ri.strVal = finalMeta.frameName;
     ri.argStart = iSpan.start;
     ri.argCount = iSpan.count;
-    _unusedOut := outStmts;
     lmir.pushExpr(mut mod, ri)
 };

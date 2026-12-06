@@ -66,3 +66,34 @@ test.check("internal/meta.lt declares Type.bitSize/byteSize/byteAlign", metaIntR
 test.check("internal/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
 test.check("type/meta.lt re-exports internal/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("internal/meta") and not metaPubRd.text.contains("#intrinsic"));
 test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
+
+/* 7. Plan 11 (`D6.2`): permanently ban retired demagic shortcuts across all compiler `.lt` modules */
+compDir := path.join(libRoot, "lite/compiler");
+compEntries := fs.listDir(compDir);
+test.check("listDir lib/lite/compiler", compEntries.length() > 0);
+bannedTokens: List<String> = [
+    "#Vec",
+    "#Mat",
+    "isCryptoAllowedDecl",
+    "ioAliases",
+    "$IoWriter",
+    "$IoReader",
+    "isPureReadOnlyHostFn",
+    "list_t_",
+    "map_st_",
+    "set_i64_",
+    "isGenericContainerTm",
+    "isBuiltinContainerWrapper"
+];
+loop compEntries as ent {
+    if ent.endsWith(".lt") or ent.endsWith(".lts") {
+        srcRd := fs.readText(path.join(compDir, ent));
+        test.check("read compiler/" + ent, srcRd.ok);
+        loop bannedTokens as tok {
+            test.check("compiler/" + ent + " has no " + tok, not srcRd.text.contains(tok));
+        }
+    }
+}
+test.check("check.lt has no .Coro Resumable short-circuit", not chkRd.text.contains("eTd.name == \"Resumable\""));
+test.check("check.lt has no .Coro Awaitable short-circuit", not chkRd.text.contains("eTd.name == \"Awaitable\""));
+test.check("check.lt has no .Coro Yieldable short-circuit", not chkRd.text.contains("eTd.name == \"Yieldable\""));

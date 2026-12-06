@@ -702,7 +702,8 @@ preloadPath: String,
 pub newCheckSession := fn(rootDir: String): CheckSession {
     emptyPkgs: Map<String, String> = [];
     stdDir := if rootDir =!= "" { path.join(rootDir, "lib") } else { "" };
-    newMultiRootCheckSession(rootDir, stdDir, emptyPkgs, "")
+    prePath := if stdDir =!= "" { path.join(stdDir, "$preload.lt") } else { "" };
+    newMultiRootCheckSession(rootDir, stdDir, emptyPkgs, prePath)
 };
 
 /** Idiomatic pass-owned alias and constructor for `CheckSession`. */
