@@ -121,7 +121,10 @@ pub LowerCtx := record {
     pub enumIsStrBacked: Set<String>;
     pub enumValStartByName: Map<String, Int>;
     pub enumValCountByName: Map<String, Int>;
-    pub typeAliases: Map<String, Int>;
+    /** Unified canonical alias table replacing split type/fn/module/symbol/global alias maps. */
+    pub aliases: Map<String, AliasBinding> = [];
+    pub declFnNameByKey: Map<String, String> = [];
+    pub declStaticGlobalByKey: Map<String, String> = [];
     pub loopItemListName: String;
     pub loopItemListTy: Int;
     pub loopItemValName: String;
@@ -173,7 +176,6 @@ pub LowerCtx := record {
     pub curExpectedResumableAstTy: Int;
     pub curExpectedResumableModPath: String;
     pub loopCollectDidMatchNm: String;
-    pub fnAliasTarget: Map<String, String>;
     pub fnDeclModByName: Map<String, String>;
     pub fnDeclIdByName: Map<String, Int>;
     pub fnAstModByName: Map<String, String> = [];
@@ -185,7 +187,6 @@ pub LowerCtx := record {
     pub scopeRenameHad: List<Bool>;
     pub normEntryPath: String;
     pub modIdxByPath: Map<String, Int>;
-    pub modImportAlias: Map<String, String>;
     pub modImportSymMod: Map<String, String>;
     pub modImportSymOrig: Map<String, String>;
     pub virtualParentModPath: Map<String, String>;
@@ -212,8 +213,6 @@ pub LowerCtx := record {
     pub ownerTypeDeclMod: List<String>;
     pub ownerTypeDeclId: List<Int>;
     pub ownerTypeDeclNext: List<Int>;
-    pub symAliasModByKey: Map<String, String>;
-    pub symAliasDeclByKey: Map<String, Int>;
     pub curTypeParamMap: Map<String, Int>;
     pub curConstParamMap: Map<String, Int>;
     pub aliasNameByModTypeKey: Map<String, String>;
@@ -516,7 +515,7 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             if td.modulePath =!= "" and td.name =!= "" {
                 k := td.modulePath + "#" + td.name;
                 if ctx.modTypeIdMap.has(k) { return ctx.modTypeIdMap[k]; }
-                if ctx.typeAliases.has(k) { return ctx.typeAliases[k]; }
+                if aliasHasType(ctx, k) { return aliasGetType(ctx, k, 6); }
             }
             if td.name =!= "" {
                 r := resolveNamedLmirType(mod, td.name);
@@ -527,6 +526,120 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
         _ { return 6; }
     };
     6
+};
+
+/** Unified canonical alias entry stored in `LowerCtx.aliases`. */
+pub AliasBinding := record {
+    pub hasType: Bool = false;
+    pub typeId: Int = -1;
+    pub fnTarget: String = "";
+    pub modPath: String = "";
+    pub symMod: String = "";
+    pub symDeclId: Int = -1;
+    pub globalTarget: String = "";
+};
+
+pub aliasHasType := fn(ctx: LowerCtx, key: String): Bool {
+    ctx.aliases.has(key) and ctx.aliases[key].hasType
+};
+
+pub aliasGetType := fn(ctx: LowerCtx, key: String, fallback: Int): Int {
+    if ctx.aliases.has(key) and ctx.aliases[key].hasType { ctx.aliases[key].typeId } else { fallback }
+};
+
+pub aliasSetType := fn(ctx: mut LowerCtx, key: String, tyId: Int): Unit {
+    var ent := if ctx.aliases.has(key) { ctx.aliases[key] } else { AliasBinding { } };
+    ent.hasType = true;
+    ent.typeId = tyId;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasRemoveType := fn(ctx: mut LowerCtx, key: String): Unit {
+    if not ctx.aliases.has(key) { return; }
+    var ent := ctx.aliases[key];
+    ent.hasType = false;
+    ent.typeId = -1;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasHasFn := fn(ctx: LowerCtx, key: String): Bool {
+    ctx.aliases.has(key) and ctx.aliases[key].fnTarget =!= ""
+};
+
+pub aliasGetFn := fn(ctx: LowerCtx, key: String): String {
+    if ctx.aliases.has(key) { ctx.aliases[key].fnTarget } else { "" }
+};
+
+pub aliasSetFn := fn(ctx: mut LowerCtx, key: String, fnNm: String): Unit {
+    var ent := if ctx.aliases.has(key) { ctx.aliases[key] } else { AliasBinding { } };
+    ent.fnTarget = fnNm;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasHasMod := fn(ctx: LowerCtx, key: String): Bool {
+    ctx.aliases.has(key) and ctx.aliases[key].modPath =!= ""
+};
+
+pub aliasGetMod := fn(ctx: LowerCtx, key: String): String {
+    if ctx.aliases.has(key) { ctx.aliases[key].modPath } else { "" }
+};
+
+pub aliasSetMod := fn(ctx: mut LowerCtx, key: String, mp: String): Unit {
+    var ent := if ctx.aliases.has(key) { ctx.aliases[key] } else { AliasBinding { } };
+    ent.modPath = mp;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasRemoveMod := fn(ctx: mut LowerCtx, key: String): Unit {
+    if not ctx.aliases.has(key) { return; }
+    var ent := ctx.aliases[key];
+    ent.modPath = "";
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasModKeys := fn(ctx: LowerCtx): List<String> {
+    mut out: List<String> = [];
+    loop ctx.aliases.keys() as k {
+        if ctx.aliases[k].modPath =!= "" { mut out.pushBack(k); }
+    }
+    out
+};
+
+pub aliasHasSym := fn(ctx: LowerCtx, key: String): Bool {
+    ctx.aliases.has(key) and ctx.aliases[key].symDeclId >= 0
+};
+
+pub aliasGetSymMod := fn(ctx: LowerCtx, key: String): String {
+    if ctx.aliases.has(key) { ctx.aliases[key].symMod } else { "" }
+};
+
+pub aliasGetSymDecl := fn(ctx: LowerCtx, key: String): Int {
+    if ctx.aliases.has(key) { ctx.aliases[key].symDeclId } else { -1 }
+};
+
+pub aliasSetSym := fn(ctx: mut LowerCtx, key: String, sm: String, sd: Int): Unit {
+    var ent := if ctx.aliases.has(key) { ctx.aliases[key] } else { AliasBinding { } };
+    ent.symMod = sm;
+    ent.symDeclId = sd;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasRemoveSym := fn(ctx: mut LowerCtx, key: String): Unit {
+    if not ctx.aliases.has(key) { return; }
+    var ent := ctx.aliases[key];
+    ent.symMod = "";
+    ent.symDeclId = -1;
+    mut ctx.aliases.set(key, ent);
+};
+
+pub aliasGetGlobal := fn(ctx: LowerCtx, key: String): String {
+    if ctx.aliases.has(key) { ctx.aliases[key].globalTarget } else { "" }
+};
+
+pub aliasSetGlobal := fn(ctx: mut LowerCtx, key: String, gNm: String): Unit {
+    var ent := if ctx.aliases.has(key) { ctx.aliases[key] } else { AliasBinding { } };
+    ent.globalTarget = gNm;
+    mut ctx.aliases.set(key, ent);
 };
 
 /** Evaluates a simple compile-time integer expression inside type args (e.g. `N * T.bitSize`). */
@@ -704,7 +817,7 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
     if nm == "String" or nm == "RawString" {
         if not isStdTypeOrIntrinsicMod(modPath) {
             if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
-            if ctx.typeAliases.has(modPath + "#" + nm) and ctx.typeAliases[modPath + "#" + nm] >= 0 { return ctx.typeAliases[modPath + "#" + nm]; }
+            if aliasHasType(ctx, modPath + "#" + nm) and aliasGetType(ctx, modPath + "#" + nm, -1) >= 0 { return aliasGetType(ctx, modPath + "#" + nm, 4); }
         }
         return 4;
     }
@@ -714,8 +827,8 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
     var walkG := 0;
     loop walkG < 16 and walkM =!= "" {
         modKey := walkM + "#" + nm;
-        if ctx.typeAliases.has(modKey) {
-            a := ctx.typeAliases[modKey];
+        if aliasHasType(ctx, modKey) {
+            a := aliasGetType(ctx, modKey, -1);
             if a >= 0 { return a; }
         }
         if ctx.modTypeIdMap.has(modKey) { return ctx.modTypeIdMap[modKey]; }
@@ -729,8 +842,8 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
             orig := ctx.modImportSymOrig.getOr(hopKey, curN);
             tKey := tgtMod + "#" + orig;
             if ctx.modTypeIdMap.has(tKey) { return ctx.modTypeIdMap[tKey]; }
-            if ctx.typeAliases.has(tKey) {
-                ta := ctx.typeAliases[tKey];
+            if aliasHasType(ctx, tKey) {
+                ta := aliasGetType(ctx, tKey, -1);
                 if ta >= 0 { return ta; }
             }
             curM = tgtMod;
@@ -741,8 +854,8 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
         walkM = ctx.virtualParentModPath[walkM];
         walkG += 1;
     }
-    if ctx.typeAliases.has(nm) {
-        ba := ctx.typeAliases[nm];
+    if aliasHasType(ctx, nm) {
+        ba := aliasGetType(ctx, nm, -1);
         if ba >= 0 { return ba; }
     }
     resolveNamedLmirType(m, nm)
@@ -1539,8 +1652,8 @@ pub registerOwnerTypeDecl := fn(ctx: mut LowerCtx, modPath: String, fullName: St
 /** Looks up a top-level, imported, barrel-re-exported, or block-local `alias` declaration for `name` in `modPath`. */
 pub lookupSymAlias := fn(ctx: LowerCtx, modPath: String, name: String): (found: Bool, declMod: String, declId: Int) {
     k0 := modPath + "#" + name;
-    if ctx.symAliasDeclByKey.has(k0) {
-        return (found = true, declMod = ctx.symAliasModByKey[k0], declId = ctx.symAliasDeclByKey[k0]);
+    if aliasHasSym(ctx, k0) {
+        return (found = true, declMod = aliasGetSymMod(ctx, k0), declId = aliasGetSymDecl(ctx, k0));
     }
     var curM := modPath;
     var curN := name;
@@ -1551,8 +1664,8 @@ pub lookupSymAlias := fn(ctx: LowerCtx, modPath: String, name: String): (found: 
         nextM := ctx.modImportSymMod[hk];
         nextN := ctx.modImportSymOrig.getOr(hk, curN);
         nk := nextM + "#" + nextN;
-        if ctx.symAliasDeclByKey.has(nk) {
-            return (found = true, declMod = ctx.symAliasModByKey[nk], declId = ctx.symAliasDeclByKey[nk]);
+        if aliasHasSym(ctx, nk) {
+            return (found = true, declMod = aliasGetSymMod(ctx, nk), declId = aliasGetSymDecl(ctx, nk));
         }
         curM = nextM;
         curN = nextN;
@@ -2390,10 +2503,10 @@ pub resolveOwnedTypeInAst := fn(
         emptyV2: List<Int> = [];
         resN := instantiateOwnedTypeMember(mut mod, mut ctx, sess, oMod2, oPath2, oTy, emptyC2, emptyV2, memName, memEval.isConst, memEval.vals);
         if resN >= 0 { return resN; }
-        /* Fallback to direct non-generic modTypeIdMap / typeAliases under `oMod2#oPath2.memName` */
+        /* Fallback to direct non-generic modTypeIdMap / aliases under `oMod2#oPath2.memName` */
         fKey := oMod2 + "#" + oPath2 + "." + memName;
         if ctx.modTypeIdMap.has(fKey) { return ctx.modTypeIdMap[fKey]; }
-        if ctx.typeAliases.has(fKey) { return ctx.typeAliases[fKey]; }
+        if aliasHasType(ctx, fKey) { return aliasGetType(ctx, fKey, -1); }
     }
     -1
 };
@@ -2452,8 +2565,8 @@ pub resolveTypeExprToLmir := fn(
         if tgtMod =!= "" {
             rM := ctx.modTypeIdMap.getOr(tgtMod + "#" + en.text, -1);
             if rM >= 0 { return rM; }
-            if ctx.typeAliases.has(tgtMod + "#" + en.text) {
-                taM := ctx.typeAliases[tgtMod + "#" + en.text];
+            if aliasHasType(ctx, tgtMod + "#" + en.text) {
+                taM := aliasGetType(ctx, tgtMod + "#" + en.text, -1);
                 if taM >= 0 { return taM; }
             }
             rM2 := resolveTypeInMod(ctx, mod, tgtMod, en.text);
@@ -2495,7 +2608,7 @@ pub resolveTypeExprToLmir := fn(
             if resN >= 0 { return resN; }
             fKey := oMod2 + "#" + oPath2 + "." + en.text;
             if ctx.modTypeIdMap.has(fKey) { return ctx.modTypeIdMap[fKey]; }
-            if ctx.typeAliases.has(fKey) { return ctx.typeAliases[fKey]; }
+            if aliasHasType(ctx, fKey) { return aliasGetType(ctx, fKey, -1); }
         }
         return -1;
     }
@@ -3084,12 +3197,12 @@ pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
     }
     if tn.kind == .Name {
         if ctx.curModParamMap.has(tn.name) { return ctx.curModParamMap[tn.name]; }
-        return ctx.modImportAlias.getOr(modPath + "#" + tn.name, "");
+        return aliasGetMod(ctx, modPath + "#" + tn.name);
     }
     if tn.kind == .Qualified {
         baseMod := resolveLowerModType(ctx, m, modPath, tn.targetId);
         if baseMod =!= "" {
-            return ctx.modImportAlias.getOr(baseMod + "#" + tn.name, "");
+            return aliasGetMod(ctx, baseMod + "#" + tn.name);
         }
     }
     ""
@@ -3108,12 +3221,12 @@ pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
     if e.kind == .Name {
         if ctx.curModParamMap.has(e.text) { return ctx.curModParamMap[e.text]; }
         if findLowerLocal(ctx, resolveLocalName(ctx, e.text)).found { return ""; }
-        return ctx.modImportAlias.getOr(modPath + "#" + e.text, "");
+        return aliasGetMod(ctx, modPath + "#" + e.text);
     }
     if e.kind == .Field {
         baseMod := resolveLowerModExpr(ctx, m, modPath, e.lhsId);
         if baseMod =!= "" {
-            return ctx.modImportAlias.getOr(baseMod + "#" + e.text, "");
+            return aliasGetMod(ctx, baseMod + "#" + e.text);
         }
     }
     ""
@@ -3469,7 +3582,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 if tgtMod =!= "" {
                     tKey := tgtMod + "#" + tn.name;
                     if ctx.modTypeIdMap.has(tKey) { return ctx.modTypeIdMap[tKey]; }
-                    if ctx.typeAliases.has(tKey) and ctx.typeAliases[tKey] >= 0 { return ctx.typeAliases[tKey]; }
+                    if aliasHasType(ctx, tKey) and aliasGetType(ctx, tKey, -1) >= 0 { return aliasGetType(ctx, tKey, 6); }
                     if mod.typeIdxByKey.has(tKey) { return mod.typeIdxByKey[tKey]; }
                     resolvedQ := resolveTypeInMod(ctx, mod, tgtMod, tn.name);
                     if resolvedQ >= 0 { return resolvedQ; }

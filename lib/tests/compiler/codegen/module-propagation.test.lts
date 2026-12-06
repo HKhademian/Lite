@@ -83,7 +83,7 @@ mySolverSrc := [
     "pub BASE := 10;",
     "pub Mode := enum { Fast; Accurate; };",
     "pub State := record {",
-    "    count: Int;",
+    "    pub count: Int;",
     "};",
     "pub State.doubled := fn(self: Self): Int {",
     "    self.count * 2",

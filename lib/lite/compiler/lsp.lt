@@ -1161,11 +1161,23 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
                     pos = mPos
                 };
             }
+            var canonDetail := sym.targetMod;
+            var lastColon := -1;
+            var ciL := 0;
+            loop ciL < sym.targetMod.length {
+                hitC := sym.targetMod.indexOf("::", ciL);
+                if hitC < 0 { break; }
+                lastColon = hitC;
+                ciL = hitC + 1;
+            }
+            if lastColon >= 0 and lastColon + 2 < sym.targetMod.length {
+                canonDetail = sym.targetMod.slice(lastColon + 2, sym.targetMod.length);
+            }
             return LspLocation {
                 found = true,
                 name = symName,
                 kind = "module",
-                detail = "module " + sym.targetMod,
+                detail = "module " + canonDetail,
                 file = displayModulePath(sess, sym.targetMod),
                 pos = lexer.makeSourcePos(0, 1, 1)
             };

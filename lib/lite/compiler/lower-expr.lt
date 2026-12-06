@@ -256,12 +256,11 @@ registerBlockLocalTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                         saKey := modPath + "#" + ltd.name;
                         if not snap.symAlKeys.contains(saKey) {
                             mut snap.symAlKeys.pushBack(saKey);
-                            mut snap.symAlHad.pushBack(ctx.symAliasDeclByKey.has(saKey));
-                            mut snap.symAlMod.pushBack(ctx.symAliasModByKey.getOr(saKey, ""));
-                            mut snap.symAlId.pushBack(ctx.symAliasDeclByKey.getOr(saKey, -1));
+                            mut snap.symAlHad.pushBack(lowerTypes.aliasHasSym(ctx, saKey));
+                            mut snap.symAlMod.pushBack(lowerTypes.aliasGetSymMod(ctx, saKey));
+                            mut snap.symAlId.pushBack(lowerTypes.aliasGetSymDecl(ctx, saKey));
                         }
-                        mut ctx.symAliasModByKey.set(saKey, modPath);
-                        mut ctx.symAliasDeclByKey.set(saKey, ltSt.declId);
+                        lowerTypes.aliasSetSym(mut ctx, saKey, modPath, ltSt.declId);
                     }
                     if ltd.paramCount > 0 {
                         gKey := modPath + "#" + ltd.name;
@@ -333,10 +332,10 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                     mKey := modPath + "#" + imd.name;
                     if not snap.modAlKeys.contains(mKey) {
                         mut snap.modAlKeys.pushBack(mKey);
-                        mut snap.modAlHad.pushBack(ctx.modImportAlias.has(mKey));
-                        mut snap.modAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
+                        mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, mKey));
+                        mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
                     }
-                    mut ctx.modImportAlias.set(mKey, vPath);
+                    lowerTypes.aliasSetMod(mut ctx, mKey, vPath);
                 }
             } else if imd.kind == .Import and imd.name =!= "" {
                 impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
@@ -344,10 +343,10 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                     mKey := modPath + "#" + imd.name;
                     if not snap.modAlKeys.contains(mKey) {
                         mut snap.modAlKeys.pushBack(mKey);
-                        mut snap.modAlHad.pushBack(ctx.modImportAlias.has(mKey));
-                        mut snap.modAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
+                        mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, mKey));
+                        mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
                     }
-                    mut ctx.modImportAlias.set(mKey, impRes.modPath);
+                    lowerTypes.aliasSetMod(mut ctx, mKey, impRes.modPath);
                 }
             } else if imd.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
@@ -360,14 +359,14 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                         localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
                         if localNm =!= "" {
                             lKey := modPath + "#" + localNm;
-                            reexpMod := ctx.modImportAlias.getOr(impRes.modPath + "#" + orig, "");
+                            reexpMod := lowerTypes.aliasGetMod(ctx, impRes.modPath + "#" + orig);
                             if reexpMod =!= "" {
                                 if not snap.modAlKeys.contains(lKey) {
                                     mut snap.modAlKeys.pushBack(lKey);
-                                    mut snap.modAlHad.pushBack(ctx.modImportAlias.has(lKey));
-                                    mut snap.modAlVal.pushBack(ctx.modImportAlias.getOr(lKey, ""));
+                                    mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, lKey));
+                                    mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, lKey));
                                 }
-                                mut ctx.modImportAlias.set(lKey, reexpMod);
+                                lowerTypes.aliasSetMod(mut ctx, lKey, reexpMod);
                             } else {
                                 if not snap.symModKeys.contains(lKey) {
                                     mut snap.symModKeys.pushBack(lKey);
@@ -401,27 +400,27 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                         mKey := modPath + "#" + ad.name;
                         if not snap.modAlKeys.contains(mKey) {
                             mut snap.modAlKeys.pushBack(mKey);
-                            mut snap.modAlHad.pushBack(ctx.modImportAlias.has(mKey));
-                            mut snap.modAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
+                            mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, mKey));
+                            mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
                         }
-                        mut ctx.modImportAlias.set(mKey, modTgt);
+                        lowerTypes.aliasSetMod(mut ctx, mKey, modTgt);
                     } else {
                         isSimple := m.types[ad.typeId].kind == .Name;
                         if (aiPass == 0 and isSimple) or (aiPass == 1 and not isSimple) {
                             modAKey := modPath + "#" + ad.name;
                             if not snap.aliasNames.contains(modAKey) {
                                 mut snap.aliasNames.pushBack(modAKey);
-                                mut snap.aliasHad.pushBack(ctx.typeAliases.has(modAKey));
-                                mut snap.aliasVal.pushBack(ctx.typeAliases.getOr(modAKey, 6));
+                                mut snap.aliasHad.pushBack(lowerTypes.aliasHasType(ctx, modAKey));
+                                mut snap.aliasVal.pushBack(lowerTypes.aliasGetType(ctx, modAKey, 6));
                             }
                             if not snap.aliasNames.contains(ad.name) {
                                 mut snap.aliasNames.pushBack(ad.name);
-                                mut snap.aliasHad.pushBack(ctx.typeAliases.has(ad.name));
-                                mut snap.aliasVal.pushBack(ctx.typeAliases.getOr(ad.name, 6));
+                                mut snap.aliasHad.pushBack(lowerTypes.aliasHasType(ctx, ad.name));
+                                mut snap.aliasVal.pushBack(lowerTypes.aliasGetType(ctx, ad.name, 6));
                             }
                             aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, ad.typeId);
-                            mut ctx.typeAliases.set(modAKey, aTy);
-                            mut ctx.typeAliases.set(ad.name, aTy);
+                            lowerTypes.aliasSetType(mut ctx, modAKey, aTy);
+                            lowerTypes.aliasSetType(mut ctx, ad.name, aTy);
                         }
                     }
                 }
@@ -447,14 +446,14 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                         localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
                         if localNm =!= "" {
                             lKey := modPath + "#" + localNm;
-                            subMod := ctx.modImportAlias.getOr(baseMod + "#" + orig, "");
+                            subMod := lowerTypes.aliasGetMod(ctx, baseMod + "#" + orig);
                             if subMod =!= "" {
                                 if not snap.modAlKeys.contains(lKey) {
                                     mut snap.modAlKeys.pushBack(lKey);
-                                    mut snap.modAlHad.pushBack(ctx.modImportAlias.has(lKey));
-                                    mut snap.modAlVal.pushBack(ctx.modImportAlias.getOr(lKey, ""));
+                                    mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, lKey));
+                                    mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, lKey));
                                 }
-                                mut ctx.modImportAlias.set(lKey, subMod);
+                                lowerTypes.aliasSetMod(mut ctx, lKey, subMod);
                             } else {
                                 if not snap.symModKeys.contains(lKey) {
                                     mut snap.symModKeys.pushBack(lKey);
@@ -537,18 +536,18 @@ restoreBlockLocalScopes := fn(ctx: mut lowerTypes.LowerCtx, snap: BlockScopeSnap
     var rsi := snap.aliasNames.length - 1;
     loop rsi >= 0 {
         if snap.aliasHad[rsi] {
-            mut ctx.typeAliases.set(snap.aliasNames[rsi], snap.aliasVal[rsi]);
+            lowerTypes.aliasSetType(mut ctx, snap.aliasNames[rsi], snap.aliasVal[rsi]);
         } else {
-            mut ctx.typeAliases.set(snap.aliasNames[rsi], -1);
+            lowerTypes.aliasRemoveType(mut ctx, snap.aliasNames[rsi]);
         }
         rsi = rsi - 1;
     }
     var rmi := snap.modAlKeys.length - 1;
     loop rmi >= 0 {
         if snap.modAlHad[rmi] {
-            mut ctx.modImportAlias.set(snap.modAlKeys[rmi], snap.modAlVal[rmi]);
+            lowerTypes.aliasSetMod(mut ctx, snap.modAlKeys[rmi], snap.modAlVal[rmi]);
         } else {
-            _rmM := mut ctx.modImportAlias.remove(snap.modAlKeys[rmi]);
+            lowerTypes.aliasRemoveMod(mut ctx, snap.modAlKeys[rmi]);
         }
         rmi = rmi - 1;
     }
@@ -595,11 +594,9 @@ restoreBlockLocalScopes := fn(ctx: mut lowerTypes.LowerCtx, snap: BlockScopeSnap
     var rsai := snap.symAlKeys.length - 1;
     loop rsai >= 0 {
         if snap.symAlHad[rsai] {
-            mut ctx.symAliasModByKey.set(snap.symAlKeys[rsai], snap.symAlMod[rsai]);
-            mut ctx.symAliasDeclByKey.set(snap.symAlKeys[rsai], snap.symAlId[rsai]);
+            lowerTypes.aliasSetSym(mut ctx, snap.symAlKeys[rsai], snap.symAlMod[rsai], snap.symAlId[rsai]);
         } else {
-            _rmSa1 := mut ctx.symAliasModByKey.remove(snap.symAlKeys[rsai]);
-            _rmSa2 := mut ctx.symAliasDeclByKey.remove(snap.symAlKeys[rsai]);
+            lowerTypes.aliasRemoveSym(mut ctx, snap.symAlKeys[rsai]);
         }
         rsai -= 1;
     }
@@ -3502,6 +3499,7 @@ lowerNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     var gName := e.text;
     foundGlb := lowerTypes.lookupModGlobalWithParents(ctx, modPath, e.text);
     if foundGlb =!= "" { gName = foundGlb; }
+    else if lowerTypes.aliasGetGlobal(ctx, modPath + "#" + e.text) =!= "" { gName = lowerTypes.aliasGetGlobal(ctx, modPath + "#" + e.text); }
     var gTy := 6;
     var hasGlbG := false;
     loop mod.globals as g {
@@ -4033,8 +4031,8 @@ tryLowerGenericStaticConst := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
     var stConstTy := -1;
     if lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found {
         stConstTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
-    } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name and ctx.modImportAlias.has(modPath + "#" + m.exprs[lhsNode.lhsId].text) {
-        tgtMC := ctx.modImportAlias[modPath + "#" + m.exprs[lhsNode.lhsId].text];
+    } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name and lowerTypes.aliasHasMod(ctx, modPath + "#" + m.exprs[lhsNode.lhsId].text) {
+        tgtMC := lowerTypes.aliasGetMod(ctx, modPath + "#" + m.exprs[lhsNode.lhsId].text);
         stConstTy = lowerTypes.resolveTypeInMod(ctx, mod, tgtMC, lhsNode.text);
     } else if lhsNode.kind == .Cast and lhsNode.op == "generic" {
         stConstTy = lowerTypes.resolveTypeExprToLmir(mut mod, mut ctx, sess, m, modPath, e.lhsId);
@@ -4388,7 +4386,7 @@ tryLowerUnionFieldRead := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
     lmir.pushExpr(mut mod, lgResR)
 };
 
-lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     lhsNode := m.exprs[e.lhsId];
     if (e.text == "count" or e.text == "value") and e.lhsId >= 0 and (lhsNode.kind == .Loop or (lhsNode.kind == .MacroTag and lhsNode.rhsId >= 0 and m.exprs[lhsNode.rhsId].kind == .Loop)) {
         svWc := ctx.loopWantCount; svWv := ctx.loopWantValue;
@@ -4420,6 +4418,17 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     }
     lbRes := tryLowerFieldLayoutOrBounds(mut mod, mut ctx, sess, m, modPath, e, lhsNode);
     if lbRes >= 0 { return lbRes; }
+    resMemKeyF := modPath + "#" + exprId.toText();
+    if sess.resolvedMemberDeclByExpr.has(resMemKeyF) {
+        rmModF := sess.resolvedMemberModByExpr.getOr(resMemKeyF, "");
+        rmDeclF := sess.resolvedMemberDeclByExpr[resMemKeyF];
+        rmKeyF := rmModF + "#" + rmDeclF.toText();
+        if ctx.declStaticGlobalByKey.has(rmKeyF) {
+            gNmF := ctx.declStaticGlobalByKey[rmKeyF];
+            mut geF := lmir.makeExpr(.GlobalGet, ctx.globalVarTypes.getOr(gNmF, 6)); geF.strVal = gNmF;
+            return lmir.pushExpr(mut mod, geF);
+        }
+    }
     gcRes := tryLowerGenericStaticConst(mut mod, mut ctx, sess, m, modPath, e, lhsNode, mut outStmts, depth);
     if gcRes >= 0 { return gcRes; }
     meRes := tryLowerModOrEnumField(mut mod, mut ctx, sess, m, modPath, e, lhsNode);
@@ -5914,7 +5923,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         .Name { return lowerNameExpr(mut mod, mut ctx, sess, modPath, e, mut outStmts, depth); }
         .Unary { return lowerUnaryExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
         .Binary { return lowerBinaryExpr(mut mod, mut ctx, sess, m, modPath, exprId, e, mut outStmts, depth); }
-        .Field { return lowerFieldExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
+        .Field { return lowerFieldExpr(mut mod, mut ctx, sess, m, modPath, exprId, e, mut outStmts, depth); }
         .Index { return lowerIndexExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
         .Call {
             return lowerCall.lowerCallExpr(mut mod, mut ctx, sess, m, modPath, exprId, mut outStmts, depth);

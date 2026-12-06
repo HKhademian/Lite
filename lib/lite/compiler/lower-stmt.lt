@@ -679,7 +679,22 @@ lowerStmtExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
 
 lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, s: ast.StmtNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
     d := m.decls[s.declId];
-    if d.kind == .Alias or d.kind == .Record or d.kind == .Enum or d.kind == .Distinct or d.kind == .Interface or d.kind == .Import or d.kind == .DestructureImport or d.kind == .Module { return; }
+    if d.kind == .Alias {
+        if d.ownerType == "" and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 and d.typeId < m.types.length {
+            alTn := m.types[d.typeId];
+            if alTn.kind == .Name {
+                tgtLocNm := lowerTypes.resolveLocalName(ctx, alTn.name);
+                if lowerTypes.findLowerLocal(ctx, tgtLocNm).found {
+                    mut ctx.scopeRenameKeys.pushBack(d.name);
+                    mut ctx.scopeRenameHad.pushBack(ctx.localRename.has(d.name));
+                    mut ctx.scopeRenamePrev.pushBack(ctx.localRename.getOr(d.name, ""));
+                    mut ctx.localRename.set(d.name, tgtLocNm);
+                }
+            }
+        }
+        return;
+    }
+    if d.kind == .Record or d.kind == .Enum or d.kind == .Distinct or d.kind == .Interface or d.kind == .Import or d.kind == .DestructureImport or d.kind == .Module { return; }
     if d.kind == .Destructure {
         lowerDestructureDecl(mut mod, mut ctx, sess, m, modPath, d, mut outStmts, depth);
         return;
@@ -878,6 +893,8 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         if ctx.modConstGlobalName.has(modPath + "#" + lhsNode.text) {
             targetNm = ctx.modConstGlobalName[modPath + "#" + lhsNode.text];
+        } else if lowerTypes.aliasGetGlobal(ctx, modPath + "#" + lhsNode.text) =!= "" {
+            targetNm = lowerTypes.aliasGetGlobal(ctx, modPath + "#" + lhsNode.text);
         }
     }
     var lTy := if locRes.found { locRes.local.typeId } else { mod.exprs[rhsE].typeId };

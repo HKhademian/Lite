@@ -1,0 +1,299 @@
+/** Stage U1 (Topic 007): Universal `alias` transparency audit across C11 `-Werror`, Direct `.wasm`, and LiteVM. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+stdPreload := path.join(root, "lib/$preload.lt");
+
+tmpRes := fs.makeTempDir("lite-u1-alias-audit-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runC11Backend := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
+    cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+};
+
+runWasmBackend := fn(name: String, projDir: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sessW := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs';"
+    + " import { runLiteWasm } from './site/compile.ts';"
+    + " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));"
+    + " if (!r.ok) { console.error(r.error); process.exit(1); }"
+    + " process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+};
+
+runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + res.error, res.ok);
+    if not res.ok { return; }
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    runC11Backend(name, mC, wantOut);
+    runWasmBackend(name, projDir, entryPath, wantOut);
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+expectCheckFail := fn(name: String, projDir: String, src: String, wantSub: String): Unit {
+    srcPath := path.join(projDir, name + ".lts");
+    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check(name + " fails (err=" + res.error + ")", not res.ok);
+    if wantSub =!= "" {
+        test.check(name + " err contains '" + wantSub + "' (got: " + res.error + ")", res.error.contains(wantSub));
+    }
+};
+
+/* 1. Canonical TyDesc identity: Coro/Task/Gen/Flow and Module aliases leak zero wrapper names. */
+canonSrc := [
+    "io := import \"core/io\";",
+    "m1 := module { pub val := 7; };",
+    "m2 := alias m1;",
+    "MyTask := alias Task<Int>;",
+    "MyGen := alias Gen<Int>;",
+    "tFn := fn(): MyTask { 1 };",
+    "gFn := fn(): MyGen { yield 2; };",
+    "io.outputLine(m1.val, m2.val);",
+    ""
+].join("\n");
+canonPath := path.join(wsDir, "canon_ident.lts");
+test.check("write canon_ident.lts", fs.writeText(canonPath, canonSrc).ok);
+emptyPkgsC: Map<String, String> = [];
+var mut sessC := check.newMultiRootCheckSession(wsDir, path.join(root, "lib"), emptyPkgsC, stdPreload);
+resC := check.checkProject(mut sessC, canonPath, .ActiveAll);
+test.check("canon_ident checks ok: " + resC.error, resC.ok);
+hovM1 := lsp.hoverAt(mut sessC, canonPath, canonSrc, 2, 1);
+hovM2 := lsp.hoverAt(mut sessC, canonPath, canonSrc, 3, 1);
+modHovMatch := hovM1.found and hovM2.found and hovM1.typeText == hovM2.typeText;
+test.check("module alias hover matches target: " + hovM1.typeText + " vs " + hovM2.typeText, modHovMatch);
+hovT := lsp.hoverAt(mut sessC, canonPath, canonSrc, 6, 1);
+hovG := lsp.hoverAt(mut sessC, canonPath, canonSrc, 7, 1);
+test.check("MyTask formats canonically as Task<Int>: " + hovT.typeText, hovT.typeText.contains("Task<Int>") and not hovT.typeText.contains("MyTask"));
+test.check("MyGen formats canonically as Gen<Int>: " + hovG.typeText, hovG.typeText.contains("Gen<Int>") and not hovG.typeText.contains("MyGen"));
+
+/* 2. Value/var/mut/fn/module/chained alias transparency (3 backends). */
+valAliasSrc := [
+    "io := import \"core/io\";",
+    "var g := 5;",
+    "ga := alias g;",
+    "gb := alias ga;",
+    "gb = 9;",
+    "mut topList: List<Int> = [10];",
+    "tlAlias := alias topList;",
+    "mut tlAlias.pushBack(20);",
+    "add := fn(a: Int, b: Int): Int { a + b };",
+    "plus := alias add;",
+    "runLocal := fn(): Int {",
+    "    var x := 3;",
+    "    xa := alias x;",
+    "    xb := alias xa;",
+    "    xb = xb + 4;",
+    "    mut ys: List<Int> = [1];",
+    "    ya := alias ys;",
+    "    mut ya.pushBack(x);",
+    "    plus(x, ys[1])",
+    "};",
+    "io.outputLine(g, ga, gb, topList.length, topList[1], runLocal());",
+    ""
+].join("\n");
+valAliasPath := path.join(wsDir, "val_alias.lts");
+test.check("write val_alias.lts", fs.writeText(valAliasPath, valAliasSrc).ok);
+runAll3("value-alias-transparency", wsDir, valAliasPath, "9 9 9 2 20 14\n");
+
+/* 3. Multi-module inherent ops vs scoped extensions + private-target re-export (3 backends). */
+extTmp := fs.makeTempDir("lite-u1-ext-");
+test.check("makeTempDir ext: " + extTmp.error, extTmp.ok);
+extDir := extTmp.path;
+
+vecBaseSrc := [
+    "pub Vec := record<T: Type, N: Int> { pub data: [T; N]; };",
+    "pub IVec2 := alias Vec<Int, 2>;",
+    "pub Vec<T, N>.dim := fn(v: Self): Int { _u := v; N };",
+    "pub IVec2.baseTag := fn(v: Self): Int { v.data[0] * 10 + v.data[1] };",
+    ""
+].join("\n");
+test.check("write vec_base.lt", fs.writeText(path.join(extDir, "vec_base.lt"), vecBaseSrc).ok);
+
+vecExtSrc := [
+    "pub { Vec, IVec2 } := import \"./vec_base\";",
+    "pub MyVec := alias IVec2;",
+    "pub Unrelated := record { pub z: Int; };",
+    "pub FVec3 := alias Vec<Float, 3>;",
+    "pub MyVec.sum2 := fn(v: Self): Int { v.data[0] + v.data[1] };",
+    "pub IVec2.diff2 := fn(v: Self): Int { v.data[0] - v.data[1] };",
+    "pub Vec<Int, 2>.prod2 := fn(v: Self): Int { v.data[0] * v.data[1] };",
+    "pub MyVec.TAG := 77;",
+    "MyVec.secret := fn(v: Self): Int { _u := v; 999 };",
+    ""
+].join("\n");
+test.check("write vec_ext.lt", fs.writeText(path.join(extDir, "vec_ext.lt"), vecExtSrc).ok);
+
+privReexpSrc := [
+    "PrivRec := record { pub pubVal: Int; hiddenVal: Int; };",
+    "pub PubRec := alias PrivRec;",
+    "privHelper := fn(n: Int): Int { n + 100 };",
+    "pub pubHelper := alias privHelper;",
+    "pub makeRec := fn(a: Int, b: Int): PubRec { PrivRec { pubVal = a, hiddenVal = b } };",
+    ""
+].join("\n");
+test.check("write priv_reexp.lt", fs.writeText(path.join(extDir, "priv_reexp.lt"), privReexpSrc).ok);
+
+/* 3a. Selective import `{ MyVec } := import "./vec_ext"` activates all matching `Vec<Int, 2>` pub extensions on `MyVec`, `IVec2`, and `Vec<Int, 2>`! */
+selOkSrc := [
+    "io := import \"core/io\";",
+    "{ Vec, IVec2 } := import \"./vec_base\";",
+    "{ MyVec } := import \"./vec_ext\";",
+    "{ PubRec, pubHelper, makeRec } := import \"./priv_reexp\";",
+    "vRaw := Vec<Int, 2> { data = [6, 2] };",
+    "vIv: IVec2 = vRaw;",
+    "vMy: MyVec = vIv;",
+    "pr: PubRec = makeRec(5, 99);",
+    "io.outputLine(vRaw.dim(), vRaw.baseTag(), vRaw.sum2(), vIv.diff2(), vMy.prod2(), MyVec.TAG, Vec<Int, 2>.TAG, pr.pubVal, pubHelper(7));",
+    ""
+].join("\n");
+selOkPath := path.join(extDir, "sel_ok.lts");
+test.check("write sel_ok.lts", fs.writeText(selOkPath, selOkSrc).ok);
+runAll3("selective-ext-and-reexport", extDir, selOkPath, "2 62 8 4 12 77 77 5 107\n");
+
+/* 3b. Namespace import `ext := import "./vec_ext"` activates all pub extensions. */
+nsOkSrc := [
+    "io := import \"core/io\";",
+    "ext := import \"./vec_ext\";",
+    "v := ext.Vec<Int, 2> { data = [9, 3] };",
+    "io.outputLine(v.sum2(), v.diff2(), v.prod2(), ext.IVec2.TAG);",
+    ""
+].join("\n");
+nsOkPath := path.join(extDir, "ns_ok.lts");
+test.check("write ns_ok.lts", fs.writeText(nsOkPath, nsOkSrc).ok);
+runAll3("namespace-ext-activation", extDir, nsOkPath, "12 6 27 77\n");
+
+/* 4. Negative audits: isolation, private fields/ops, collisions with file:line, permission non-upgrade, cycles, boundaries. */
+expectCheckFail("ext-hidden-without-import", extDir,
+    "{ Vec } := import \"./vec_base\";\nv := Vec<Int, 2> { data = [1, 2] };\n_x := v.sum2();\n",
+    "has no");
+
+expectCheckFail("ext-private-not-exported", extDir,
+    "ext := import \"./vec_ext\";\nv := ext.Vec<Int, 2> { data = [1, 2] };\n_x := v.secret();\n",
+    "has no");
+
+expectCheckFail("ext-unrelated-selective-no-leak", extDir,
+    "{ Vec } := import \"./vec_base\";\n{ Unrelated } := import \"./vec_ext\";\n_u := Unrelated { z = 1 };\nv := Vec<Int, 2> { data = [1, 2] };\n_x := v.sum2();\n",
+    "has no");
+
+expectCheckFail("ext-wrong-dim-selective-no-leak", extDir,
+    "{ Vec } := import \"./vec_base\";\n{ FVec3 } := import \"./vec_ext\";\n_f: FVec3 = Vec<Float, 3> { data = [1.0, 2.0, 3.0] };\nv := Vec<Int, 2> { data = [1, 2] };\n_x := v.sum2();\n",
+    "has no");
+
+expectCheckFail("private-field-stays-private-through-pub-alias", extDir,
+    "{ makeRec } := import \"./priv_reexp\";\nr := makeRec(1, 2);\n_h := r.hiddenVal;\n",
+    "cannot read private field 'hiddenVal'");
+
+/* Collisions: same-module and cross-module */
+expectCheckFail("same-mod-alias-vs-target-collision", extDir,
+    "{ Vec, IVec2 } := import \"./vec_base\";\nIVec2.dup := fn(v: Self): Int { v.data[0] };\nVec<Int, 2>.dup := fn(v: Self): Int { v.data[1] };\nv := Vec<Int, 2> { data = [1, 2] };\n_x := v.dup();\n",
+    "ambiguous member 'dup'");
+
+_wColA := fs.writeText(path.join(extDir, "col_a.lt"),
+    "pub A := alias Int;\npub A.bump := fn(x: Self): Int { x + 1 };\n"
+);
+_wColB := fs.writeText(path.join(extDir, "col_b.lt"),
+    "pub B := alias Int;\npub B.bump := fn(x: Self): Int { x + 2 };\n"
+);
+expectCheckFail("cross-mod-ext-collision", extDir,
+    "ca := import \"./col_a\";\ncb := import \"./col_b\";\nx := 1;\n_y := x.bump();\n",
+    "collides between");
+
+_wColInh := fs.writeText(path.join(extDir, "col_inh.lt"),
+    "pub { IVec2 } := import \"./vec_base\";\npub IVec2.dim := fn(v: Self): Int { _u := v; 99 };\n"
+);
+expectCheckFail("inherent-vs-ext-collision", extDir,
+    "{ Vec } := import \"./vec_base\";\nci := import \"./col_inh\";\nv := Vec<Int, 2> { data = [1, 2] };\n_y := v.dim();\n",
+    "collides between");
+
+/* Permission non-upgrade */
+expectCheckFail("no-var-upgrade-local", wsDir,
+    "f := fn(): Int { x := 10; var xa := alias x; xa };\n",
+    "cannot upgrade var/mut");
+
+expectCheckFail("no-mut-upgrade-local", wsDir,
+    "f := fn(): Int { xs: List<Int> = [1]; mut xsa := alias xs; xsa.length };\n",
+    "cannot upgrade var/mut");
+
+expectCheckFail("no-var-upgrade-top", wsDir,
+    "x := 10;\nvar xa := alias x;\n",
+    "cannot upgrade var/mut");
+
+/* Cycles & target boundaries */
+expectCheckFail("cyclic-type-alias", wsDir,
+    "A := alias B;\nB := alias A;\nx: A = 1;\n",
+    "cyclic alias");
+
+expectCheckFail("cyclic-mod-alias", wsDir,
+    "m1 := alias m2;\nm2 := alias m1;\n",
+    "cyclic alias");
+
+expectCheckFail("reject-computed-expr-alias", wsDir,
+    "a := 1;\nb := 2;\nc := alias (a + b);\n",
+    "invalid alias target");
+
+expectCheckFail("reject-place-field-alias-local", wsDir,
+    "Pt := record { x: Int; };\nf := fn(): Int { p := Pt { x = 1 }; px := alias p.x; 0 };\n",
+    "place alias");
+
+expectCheckFail("reject-place-field-alias-top", wsDir,
+    "Pt := record { x: Int; };\np := Pt { x = 1 };\npx := alias p.x;\n",
+    "place alias");
+
+_rmExt := fs.remove(extDir);
+_rmWs := fs.remove(wsDir);
+test.done("alias-transparency-audit");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+lvm := import "lite/compiler/lvm";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "../../../../tools/src/internal/project";

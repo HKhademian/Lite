@@ -66,7 +66,7 @@ valid.
 
 Any static or instance operation owned by an underlying nominal type is automatically available through transparent concrete or generic aliases with pre-bound compile-time arguments.
 
-### Static properties and scoped `Alias.op`
+### Type-attached operations and scoped extensions (`Alias.op` = `Target.op`)
 
 ```text
 pub Vec  := record<T: Type<Number>, N: Int> { data: [T; N]; }
@@ -78,13 +78,18 @@ pub Vec<T, N>.zeroed := fn(): Self { res: Self; res };
 pub Vec<T, N>.splat  := fn(val: T): Self { ... };
 
 pub FVec2.ZERO := FVec2 { data = [0.0, 0.0] };  /* contextual `.ZERO` and `FVec2.ZERO` */
-pub FVec2.x    := fn(v: Self): Float { v.data[0] }; /* visible only where FVec2 / its module is imported */
-
-z := IVec2.zeroed();      // pre-binds T = Int, N = 2
-s := Vec2.splat(3.5);     // pre-binds N = 2, infers T = Float
+pub FVec2.x    := fn(v: Self): Float { v.data[0] };
 ```
 
-Unlike nominal `Type.op` declarations, scoped `Alias.op` and `Alias.PROP` definitions are **non-transitive**: they are invisible on the underlying type in external modules until the module (or that specific alias via `{ FVec2 } := import "..."`) is imported, at which point the operation is callable on both the alias and matching underlying values (enforcing compile-time overload collision checks).
+Under the **Single Transparency Law**, `alias` introduces only a lexical name — never a distinct type identity, storage slot, or permission upgrade. Writing `IVec2.myOp`, `Vec<Int, 2>.myOp`, or `MyVec.myOp` resolves identically to the canonical target `Vec<Int, 2>`. Whether a type-attached operation is **inherent** or a **scoped extension** depends **only** on which module defines it:
+
+- **In the canonical type's defining module:** the operation is inherent and travels with the type everywhere (subject to normal `pub` visibility).
+- **In an external module `m`:** the operation is a **scoped extension** owned by `m` (requiring `pub` to export). It is invisible outside `m` unless a caller imports `m` (`ext := import "m"` / `pub import "m"`) **or** selectively imports a `pub` symbol from `m` whose canonical type matches (e.g., `{ MyVec } := import "m"` where `pub MyVec := alias IVec2`), which activates `m`'s matching `pub` extensions on all aliases and the underlying canonical type alike.
+- **Zero Silent Ambiguity:** colliding operations/extensions on the same canonical target type (within one module or across imported modules) are a compile-time error citing the conflicting `file:line` declarations.
+
+### Private-target re-export (`pub U := alias T`)
+
+A `pub` alias may re-export a private binding (`pub U := alias T`, `pub f := alias privFn`, `pub val := alias privVal`). Visibility is checked on the accessed binding (`U`, `f`, `val`); internal fields and members of `T` keep their own `pub`/private visibility, and `var`/`mut` permissions are never upgraded.
 
 ### Specializing standalone generic functions with `alias`
 

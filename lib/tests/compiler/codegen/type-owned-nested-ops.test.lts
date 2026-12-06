@@ -220,14 +220,13 @@ runMultiBoth("cross-module pub multi-segment attached ops",
         "outputLine(x.first, x.second.length, x.score(5), TTST1<Int>.score(x, 7));\n",
     "9 3 5 7\n");
 
-expectRejectMultiBoth("cannot attach operation to foreign attached nominal type",
+expectRejectMultiBoth("cannot attach operation to unknown type",
     tmpDir.path,
     mainPath,
-    "{ TestType1 } := import \"./defs\";\n" +
-        "{ Int } := import \"type/int\";\n" +
+    "{ Int } := import \"type/int\";\n" +
         "{ String } := import \"type/string\";\n" +
-        "TestType1<Int>.SubRec<String>.extOp := fn(self: Self): Int { self.first };\n",
-    "cannot attach operation to foreign type");
+        "UnknownOwner<Int>.SubRec<String>.extOp := fn(self: Self): Int { self.first };\n",
+    "cannot attach operation to unknown type");
 
 _rm := fs.remove(tmpDir.path);
 

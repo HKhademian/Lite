@@ -196,8 +196,8 @@ resolveAliasGenKey := fn(ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, modPath: St
     } else if baseNode.kind == .Qualified and baseNode.targetId >= 0 {
         baseNm = baseNode.name;
         qBase := m.types[baseNode.targetId];
-        if qBase.kind == .Name and ctx.modImportAlias.has(modPath + "#" + qBase.name) {
-            candQ := ctx.modImportAlias[modPath + "#" + qBase.name] + "#" + baseNm;
+        if qBase.kind == .Name and lowerTypes.aliasHasMod(ctx, modPath + "#" + qBase.name) {
+            candQ := lowerTypes.aliasGetMod(ctx, modPath + "#" + qBase.name) + "#" + baseNm;
             if ctx.genRecDeclByKey.has(candQ) { return candQ; }
         }
     }
