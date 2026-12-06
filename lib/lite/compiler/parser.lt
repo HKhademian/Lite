@@ -11,6 +11,7 @@ pub Parser := record {
     pub hasError: Bool;
     pub errorMsg: String;
     pub errorPos: lexer.SourcePos;
+    pub pendingExtraDecls: List<Int> = [];
 };
 
 pub newParser := fn(m: ast.ModuleAst): Parser {
@@ -20,7 +21,8 @@ pub newParser := fn(m: ast.ModuleAst): Parser {
         tokenCount = m.tokens.length,
         hasError = false,
         errorMsg = "",
-        errorPos = lexer.zeroSourcePos()
+        errorPos = lexer.zeroSourcePos(),
+        pendingExtraDecls = []
     }
 };
 
@@ -3112,6 +3114,104 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
 };
 
 /** Parses one declaration if the current cursor begins a declaration, or returns `-1`. */
+/** Parses module spread declarations:
+    - `[pub] ...import "./f";`
+    - `[pub] ...module { ... };` (private helper island)
+    - `[pub] ...sub := <alias ... | import ... | module { ... }>;` (named spread S1 -> 1-to-1 desugaring)
+    - `[pub] ...other;` / `[pub] ...other<A, B>;` / `[pub] ...a.b;` / `[pub] ...M;` */
+Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTopLevel: Bool): Int {
+    if not isTopLevel {
+        mut p.failTok(p.peek(), "module spread '...' is only allowed at file root or inside a module body");
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+    }
+    _dots := mut p.advance();
+    /* Case 1: `[pub] ...import "./f"` */
+    if p.peek().isKw("import") {
+        _im := mut p.advance();
+        spTok := p.peek();
+        if spTok.kind =!= lexer.TokenKind.String {
+            mut p.failTok(spTok, "expected module specifier string after '...import'");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        _sp := mut p.advance();
+        mut d := makeDecl(.ModuleSpread, startIdx);
+        d.isPub = isPub;
+        d.isReexport = isPub;
+        d.specifier = spTok.text;
+        d.endTokenId = p.tokenId - 1;
+        dId := ast.pushDecl(mut p.m, d);
+        mut p.m.imports.pushBack(ast.ImportEdge {
+            specifier = spTok.text, bindingName = "", isPubBarrel = isPub,
+            nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx
+        });
+        return dId;
+    }
+    /* Case 2: `[pub] ...module { ... }` (private helper island) or rejected `...module<T> { ... }` */
+    if p.peek().isName("module") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<")) {
+        if p.peekAt(1).isSym("<") {
+            mut p.failTok(p.peek(), "cannot spread uninstantiated generic module; bind it without '...' and spread an instantiation with <...>");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        _mkw := mut p.advance();
+        cSpan := mut p.parseModuleBody();
+        synNm := "$spread_mod_" + startIdx.toText();
+        mut md := makeDecl(.Module, startIdx);
+        md.name = synNm;
+        md.isPub = false;
+        md.childStart = cSpan.start;
+        md.childCount = cSpan.count;
+        md.endTokenId = p.tokenId - 1;
+        mdId := ast.pushDecl(mut p.m, md);
+        mut p.pendingExtraDecls.pushBack(mdId);
+        mut refTyN := makeType(.Name, startIdx);
+        refTyN.name = synNm;
+        refTy := ast.pushType(mut p.m, refTyN);
+        mut sd := makeDecl(.ModuleSpread, startIdx);
+        sd.isPub = isPub;
+        sd.isReexport = isPub;
+        sd.typeId = refTy;
+        sd.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, sd);
+    }
+    /* Case 3: Named spread S1 `[pub] ...sub := <alias ... | import ... | module { ... }>` */
+    if p.peek().isNameOrKw() and p.peekAt(1).isSym(":=") {
+        nmTok := mut p.advance();
+        d1Id := mut p.parseDeclAfterColonEq(startIdx, nmTok.text, "", isPub, false, false);
+        if p.hasError { return d1Id; }
+        d1 := p.m.decls[d1Id];
+        if d1.kind == .Module and d1.paramCount > 0 {
+            mut p.failTok(nmTok, "cannot spread uninstantiated generic module '" + d1.name + "'; bind it without '...' and spread an instantiation like '..." + d1.name + "<...>;'");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        if d1.kind == .Alias and d1.paramCount > 0 {
+            mut p.failTok(nmTok, "cannot spread uninstantiated generic module alias '" + d1.name + "'");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        if d1.kind =!= .Import and d1.kind =!= .Alias and d1.kind =!= .Module {
+            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := ...' requires an import, alias, or module");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        mut p.pendingExtraDecls.pushBack(d1Id);
+        mut refTyN := makeType(.Name, startIdx);
+        refTyN.name = nmTok.text;
+        refTy := ast.pushType(mut p.m, refTyN);
+        mut sd := makeDecl(.ModuleSpread, startIdx);
+        sd.isPub = isPub;
+        sd.isReexport = isPub;
+        sd.typeId = refTy;
+        sd.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, sd);
+    }
+    /* Case 4: Flat module reference/instantiation spread `[pub] ...other` / `...other<A, B>` / `...a.b` / `...M` */
+    tgtTy := mut p.parseTypeExpr();
+    mut sd := makeDecl(.ModuleSpread, startIdx);
+    sd.isPub = isPub;
+    sd.isReexport = isPub;
+    sd.typeId = tgtTy;
+    sd.endTokenId = p.tokenId - 1;
+    ast.pushDecl(mut p.m, sd)
+};
+
 Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
     startIdx := p.tokenId;
     var isPub := false;
@@ -3122,6 +3222,10 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
         }
         isPub = true;
         _p := mut p.advance();
+    }
+
+    if p.peek().isSym("...") {
+        return mut p.parseModuleSpreadDecl(startIdx, isPub, isTopLevel);
     }
 
     if isPub and p.peek().isKw("import") {
@@ -3375,11 +3479,18 @@ Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
             _sc := mut p.advance();
             continue;
         }
+        savedExLen := p.pendingExtraDecls.length;
         dId := mut p.tryParseDecl(true);
         if dId >= 0 {
             endIdx := p.m.decls[dId].endTokenId;
             endTok := if endIdx >= 0 and endIdx < p.m.tokens.length { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
             _sep := mut p.consumeSeparatorOrCheck(endTok);
+            var exi := savedExLen;
+            loop exi < p.pendingExtraDecls.length {
+                mut declIds.pushBack(p.pendingExtraDecls[exi]);
+                exi += 1;
+            }
+            loop p.pendingExtraDecls.length > savedExLen { _popEx := mut p.pendingExtraDecls.popBack(); }
             mut declIds.pushBack(dId);
         } else if not p.hasError {
             mut p.failTok(p.peek(), "inline module body only allows declarations, not executable statements");
@@ -3428,7 +3539,7 @@ Parser.registerTopDecl := fn(p: mut Self, dId: Int): Unit {
             });
             i = i + 1;
         }
-    } else if d.kind == ast.DeclKind.PubImport {
+    } else if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread {
         mut p.m.pubExports.pushBack(ast.PubExport {
             name = "",
             declId = dId,
@@ -3448,11 +3559,18 @@ pub Parser.parseModule := fn(p: mut Self): Unit {
             continue;
         }
         tokenId := p.tokenId;
+        savedExLenT := p.pendingExtraDecls.length;
         dId := mut p.tryParseDecl(true);
         if dId >= 0 {
             endIdx := p.m.decls[dId].endTokenId;
             endTok := if endIdx >= 0 and endIdx < p.m.tokens.length { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
             _sep := mut p.consumeSeparatorOrCheck(endTok);
+            var exiT := savedExLenT;
+            loop exiT < p.pendingExtraDecls.length {
+                mut p.registerTopDecl(p.pendingExtraDecls[exiT]);
+                exiT += 1;
+            }
+            loop p.pendingExtraDecls.length > savedExLenT { _popExT := mut p.pendingExtraDecls.popBack(); }
             mut p.registerTopDecl(dId);
         } else if not p.hasError {
             /* Executable script top-level statement */

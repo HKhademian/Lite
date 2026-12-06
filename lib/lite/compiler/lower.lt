@@ -70,6 +70,45 @@ registerFnValueAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         }
         pass += 1;
     }
+    /* Propagate module spread symbols (`[pub] ...sub;`, `...import`, `...module`) into fn/global/generic maps */
+    var spPass := 0;
+    loop spPass < 2 {
+        loop sess.modulePaths as mp {
+            if not sess.spreadExportedStartByMod.has(mp) { continue; }
+            spSt := sess.spreadExportedStartByMod[mp];
+            spCnt := sess.spreadExportedCountByMod[mp];
+            var si := 0;
+            loop si < spCnt {
+                sNm := sess.spreadExportedSymNames[spSt + si];
+                cMod := sess.spreadExportedSymOwnerMods[spSt + si];
+                cDecl := sess.spreadExportedSymDeclIds[spSt + si];
+                sIsMod := sess.spreadExportedSymIsMod[spSt + si];
+                if not sIsMod and sNm =!= "" and cMod =!= "" {
+                    origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
+                        check.getModule(sess, cMod).decls[cDecl].name
+                    } else { sNm };
+                    dKey := mp + "#" + sNm;
+                    tKey := cMod + "#" + origNm;
+                    if not ctx.modFnNameMap.has(dKey) and ctx.modFnNameMap.has(tKey) {
+                        mut ctx.modFnNameMap.set(dKey, ctx.modFnNameMap[tKey]);
+                    }
+                    if not ctx.genFnDeclByKey.has(dKey) and ctx.genFnDeclByKey.has(tKey) {
+                        mut ctx.genFnModByKey.set(dKey, ctx.genFnModByKey[tKey]);
+                        mut ctx.genFnDeclByKey.set(dKey, ctx.genFnDeclByKey[tKey]);
+                    }
+                    if not ctx.genRecDeclByKey.has(dKey) and ctx.genRecDeclByKey.has(tKey) {
+                        mut ctx.genRecModByKey.set(dKey, ctx.genRecModByKey[tKey]);
+                        mut ctx.genRecDeclByKey.set(dKey, ctx.genRecDeclByKey[tKey]);
+                    }
+                    if not ctx.modConstGlobalName.has(dKey) and ctx.modConstGlobalName.has(tKey) {
+                        mut ctx.modConstGlobalName.set(dKey, ctx.modConstGlobalName[tKey]);
+                    }
+                }
+                si += 1;
+            }
+        }
+        spPass += 1;
+    }
 };
 
 /** True when `ownerType` refers to a generic declaration in `m` (avoiding hardcoded container-name lists). */
@@ -3576,6 +3615,36 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         }
         if not modAliasChanged { break; }
         modAliasRound += 1;
+    }
+
+    /* Register spread symbols (`[pub] ...sub;`, `...import`, `...module`) into `aliasMod` and `modImportSymMod` */
+    loop sess.modulePaths as spMp {
+        if not sess.spreadExportedStartByMod.has(spMp) { continue; }
+        spSt := sess.spreadExportedStartByMod[spMp];
+        spCnt := sess.spreadExportedCountByMod[spMp];
+        var si := 0;
+        loop si < spCnt {
+            sNm := sess.spreadExportedSymNames[spSt + si];
+            cMod := sess.spreadExportedSymOwnerMods[spSt + si];
+            cDecl := sess.spreadExportedSymDeclIds[spSt + si];
+            sIsMod := sess.spreadExportedSymIsMod[spSt + si];
+            sModTgt := sess.spreadExportedSymModTarget[spSt + si];
+            lKey := spMp + "#" + sNm;
+            if sIsMod and sModTgt =!= "" {
+                if not lowerTypes.aliasHasMod(ctx, lKey) {
+                    lowerTypes.aliasSetMod(mut ctx, lKey, sModTgt);
+                }
+            } else if sNm =!= "" and cMod =!= "" {
+                origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
+                    check.getModule(sess, cMod).decls[cDecl].name
+                } else { sNm };
+                if not ctx.modImportSymMod.has(lKey) {
+                    mut ctx.modImportSymMod.set(lKey, cMod);
+                    mut ctx.modImportSymOrig.set(lKey, origNm);
+                }
+            }
+            si += 1;
+        }
     }
 
     var symHopRound := 0;

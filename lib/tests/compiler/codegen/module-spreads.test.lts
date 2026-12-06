@@ -1,0 +1,241 @@
+/* Stage M1 verification (Topic 002 — Named & Unnamed `module` Spreads):
+   - Core law: pure aliasing one dot-level shallower (`[pub] ...sub;` == `[pub] X := alias sub.X;`).
+   - Named spread S1 desugaring: `[pub] ...sub := <alias | import | module { ... }>;`.
+   - Full orthogonal matrix: `...import "./f"`, `...other`, `...other<A>`, `...M`, `...module { ... }` helper islands.
+   - Diamond deduplication (same canonical source symbol allowed cleanly).
+   - Zero Silent Ambiguity: spread-vs-spread & local-vs-spread collisions and direct/transitive cycles cite `file:line`.
+   - `pub` scoped extensions & `pub impl` forwarding, plus `Module<Contract>` structural satisfaction.
+   Verified across C11 (`-Werror`), Direct `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-m1-mod-spreads-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+/* Shared helper modules on disk for file-root barrel & diamond tests */
+coreModSrc := [
+    "pub CORE_K := 100;",
+    "pub Point := record { pub x: Int; pub y: Int; };",
+    "pub Point.sum := fn(p: Self): Int { p.x + p.y };",
+    "pub Showable := interface { pub show: fn(v: Self): String; };",
+    "pub impl Point as Showable { show := fn(v: Self): String { v.x.toText() + \":\" + v.y.toText() }; };",
+    "pub coreFn := fn(v: Int): Int { v + CORE_K };",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write m1_core.lt", fs.writeText(path.join(wsDir, "m1_core.lt"), coreModSrc).ok);
+
+barrelASrc := [
+    "pub ...import \"./m1_core\";",
+    "pub fromA := fn(): Int { 11 };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_a.lt", fs.writeText(path.join(wsDir, "m1_a.lt"), barrelASrc).ok);
+
+barrelBSrc := [
+    "pub ...import \"./m1_core\";",
+    "pub fromB := fn(): Int { 22 };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_b.lt", fs.writeText(path.join(wsDir, "m1_b.lt"), barrelBSrc).ok);
+
+diamondCSrc := [
+    "pub ...import \"./m1_a\";",
+    "pub ...import \"./m1_b\";",
+    ""
+].join("\n");
+test.check("write m1_diamond.lt", fs.writeText(path.join(wsDir, "m1_diamond.lt"), diamondCSrc).ok);
+
+privHelperSrc := [
+    "pub helperVal := fn(): Int { 7 };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_priv_helper.lt", fs.writeText(path.join(wsDir, "m1_priv_helper.lt"), privHelperSrc).ok);
+
+namedBarrelSrc := [
+    "pub ...geo := import \"./m1_core\";",
+    "...import \"./m1_priv_helper\";",
+    "pub useLocal := fn(): Int { helperVal() + coreFn(3) };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_named_barrel.lt", fs.writeText(path.join(wsDir, "m1_named_barrel.lt"), namedBarrelSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectRejectAll := fn(
+    label: String,
+    fileName: String,
+    src: String,
+    expectedSubs: List<String>
+): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    loop expectedSubs as sub {
+        test.check(label + " diagnostic contains '" + sub + "', got: " + res.stderr, res.stderr.contains(sub));
+    }
+};
+
+/* 1. Positive 3-backend test: full orthogonal matrix + diamond dedup + extensions/impls + Module<Contract> */
+posSrc := [
+    "/* Private helper island at file root */",
+    "pub ...module {",
+    "    secretFactor := 42;",
+    "    pub islandCompute := fn(x: Int): Int { x + secretFactor };",
+    "};",
+    "/* Inline named spread S1 (`pub ...sub := module { ... }`, `pub ...al := alias ...`) */",
+    "BaseM := module {",
+    "    pub baseVal := fn(): Int { 5 };",
+    "};",
+    "OuterM := module {",
+    "    pub ...sub := alias BaseM;",
+    "    pub ...loc := module { pub locVal := fn(): Int { 6 }; };",
+    "};",
+    "/* Parameterized module spreading `M: Module<Contract>` and specialized `SubT<Int>` */",
+    "StoreC := interface {",
+    "    pub baseVal: fn(): Int;",
+    "};",
+    "SubT := module<N: Int> {",
+    "    pub getN := fn(): Int { N };",
+    "};",
+    "Engine := module<S: Module<StoreC>> {",
+    "    pub ...S;",
+    "    pub ...SubT<9>;",
+    "    pub total := fn(): Int { baseVal() + getN() };",
+    "};",
+    "eng := alias Engine<OuterM>;",
+    "engSub := alias Engine<OuterM.sub>;",
+    "p := nb.Point { x = 3, y = 4 };",
+    "p2 := nb.geo.Point { x = 1, y = 2 };",
+    "res := [",
+    "    dia.coreFn(5).toText(),",
+    "    dia.fromA().toText(),",
+    "    dia.fromB().toText(),",
+    "    nb.useLocal().toText(),",
+    "    p.sum().toText(),",
+    "    p2.show(),",
+    "    islandCompute(8).toText(),",
+    "    OuterM.baseVal().toText(),",
+    "    OuterM.sub.baseVal().toText(),",
+    "    OuterM.locVal().toText(),",
+    "    OuterM.loc.locVal().toText(),",
+    "    eng.total().toText(),",
+    "    eng.baseVal().toText(),",
+    "    engSub.total().toText()",
+    "].join(\",\");",
+    "io.outputLine(res);",
+    "dia := import \"./m1_diamond\";",
+    "nb := import \"./m1_named_barrel\";",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("m1_module_spreads_full", "m1_pos.lts", posSrc, "105,11,22,110,7,1:2,50,5,5,6,6,14,5,14\n");
+
+/* 2. Negative Law 0 tests: spread-vs-spread collision citing BOTH file:line locations */
+expectRejectAll(
+    "reject spread-vs-spread distinct collision with file:line",
+    "m1_bad_coll_ss.lts",
+    "X := module { pub bar := fn(): Int { 1 }; };\nY := module { pub bar := fn(): Int { 2 }; };\nZ := module {\n    pub ...X;\n    pub ...Y;\n};\n_ := Z.bar();\n",
+    ["module spread collision on 'bar'", "m1_bad_coll_ss.lts:4", "m1_bad_coll_ss.lts:5"],
+);
+
+/* 3. Local-vs-spread collision citing BOTH file:line locations */
+expectRejectAll(
+    "reject local-vs-spread collision with file:line",
+    "m1_bad_coll_ls.lts",
+    "X := module { pub bar := fn(): Int { 1 }; };\nZ := module {\n    pub bar := fn(): Int { 2 };\n    pub ...X;\n};\n_ := Z.bar();\n",
+    ["module spread collision on 'bar'", "m1_bad_coll_ls.lts:3", "m1_bad_coll_ls.lts:4"],
+);
+
+/* 4. Direct & transitive spread cycles citing full file:line chain */
+cycASrc := "pub ...import \"./m1_cyc_b\";\n";
+cycBSrc := "pub ...import \"./m1_cyc_a\";\n";
+test.check("write m1_cyc_a.lt", fs.writeText(path.join(wsDir, "m1_cyc_a.lt"), cycASrc).ok);
+test.check("write m1_cyc_b.lt", fs.writeText(path.join(wsDir, "m1_cyc_b.lt"), cycBSrc).ok);
+expectRejectAll(
+    "reject transitive module spread cycle with file:line chain",
+    "m1_bad_cyc.lts",
+    "a := import \"./m1_cyc_a\";\n_ := a;\n",
+    ["cyclic module spread detected", "m1_cyc_a.lt:1", "m1_cyc_b.lt:1"],
+);
+
+/* 5. Reject spreading uninstantiated generic module<T> */
+expectRejectAll(
+    "reject spreading uninstantiated generic module ref",
+    "m1_bad_gen_ref.lts",
+    "G := module<T: Type> { pub x := 1; };\nU := module { pub ...G; };\n_ := U.x;\n",
+    ["cannot spread uninstantiated parameterized module 'G'"],
+);
+
+expectRejectAll(
+    "reject named spread of generic module<T>",
+    "m1_bad_gen_named.lts",
+    "U := module { pub ...g := module<T: Type> { pub x := 1; }; };\n",
+    ["cannot spread uninstantiated generic module 'g'"],
+);
+
+expectRejectAll(
+    "reject unnamed spread of generic module<T>",
+    "m1_bad_gen_anon.lts",
+    "U := module { pub ...module<T: Type> { pub x := 1; }; };\n",
+    ["cannot spread uninstantiated generic module"],
+);
+
+/* 6. Private spread does NOT export symbols externally */
+expectRejectAll(
+    "reject external access to private spread symbol",
+    "m1_bad_priv_spread.lts",
+    "nb := import \"./m1_named_barrel\";\n_ := nb.helperVal();\n",
+    ["has no exported member helperVal"],
+);
+
+/* 7. Private helper inside `pub ...module { ... }` stays hidden */
+expectRejectAll(
+    "reject access to private helper inside helper island",
+    "m1_bad_island_priv.lts",
+    "pub ...module { secret := 42; pub exposed := fn(): Int { secret }; };\n_ := secret;\n",
+    ["unknown value secret"],
+);
+
+_rmWs := fs.remove(wsDir);
+io.outputLine("module-spreads: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

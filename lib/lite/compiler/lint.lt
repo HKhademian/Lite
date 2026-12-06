@@ -404,7 +404,7 @@ lintLinesAndFileMetrics := fn(m: ast.ModuleAst, limits: LintLimits, out: mut Lis
             if dId < 0 or dId >= m.decls.length { continue; }
             k := m.decls[dId].kind;
             if k =!= ast.DeclKind.Import and k =!= ast.DeclKind.DestructureImport and
-                k =!= ast.DeclKind.PubImport and k =!= ast.DeclKind.TopStmt and k =!= ast.DeclKind.Error {
+                k =!= ast.DeclKind.PubImport and k =!= ast.DeclKind.ModuleSpread and k =!= ast.DeclKind.TopStmt and k =!= ast.DeclKind.Error {
                 declCount += 1;
             }
         }
@@ -443,7 +443,8 @@ lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     loop m.topDecls as dId {
         if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
-        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and d.kind =!= ast.DeclKind.PubImport {
+        isSpreadImport := d.kind == ast.DeclKind.ModuleSpread and d.specifier =!= "";
+        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and d.kind =!= ast.DeclKind.PubImport and not isSpreadImport {
             hasPrev = false;
             continue;
         }
@@ -482,7 +483,7 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
+            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
             d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }

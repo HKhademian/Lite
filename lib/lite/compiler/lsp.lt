@@ -1440,6 +1440,12 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPa
             if impRes.ok {
                 collectModuleExportCompletions(mut sess, callerModPath, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
+        } else if exp.kind == ast.DeclKind.ModuleSpread {
+            mut rSpVisL: Set<String> = [];
+            spTgtL := checker.resolveModuleSpreadTarget(mut sess, modPath, exp.declId, mut rSpVisL);
+            if spTgtL.ok and spTgtL.targetMod =!= "" {
+                collectModuleExportCompletions(mut sess, callerModPath, spTgtL.targetMod, prefix, mut out, mut seen, mut visitedMods);
+            }
         } else if exp.name =!= "" and exp.ownerType == "" {
             if isHiddenInternalCompletionSym(sess, callerModPath, exp.name) { continue; }
             if (prefix == "" or exp.name.startsWith(prefix)) and not seen.has(exp.name) {
@@ -1881,7 +1887,7 @@ pub documentSymbolsForFile := fn(sess: mut checker.CheckSession, filePath: Strin
     loop m.topDecls as dId {
         if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
-        if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport {
+        if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread {
             continue;
         }
         if d.name == "" { continue; }

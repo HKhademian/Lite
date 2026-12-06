@@ -198,7 +198,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
     loop declIds as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
-        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
+        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.DestructureImport or
             d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or d.kind == ast.DeclKind.TopStmt or
             d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;

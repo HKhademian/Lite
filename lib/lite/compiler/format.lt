@@ -638,19 +638,22 @@ extractTopLevelImports := fn(lines: List<String>, tokens: List<lexer.Token>): Li
                 if cur < tCount and tokens[cur].isKw("var") { cur += 1; }
                 if cur < tCount and tokens[cur].isKw("mut") { cur += 1; }
 
+                var isSpread := false;
+                if cur < tCount and tokens[cur].isSym("...") { isSpread = true; cur += 1; }
+
                 var matched := false;
                 var spec := "";
                 var endTokIdx := -1;
 
-                /* Form 1: `pub import "spec";` */
-                if isPub and cur + 1 < tCount and tokens[cur].isKw("import") and tokens[cur + 1].kind == lexer.TokenKind.String {
+                /* Form 1: `[pub] ...import "spec";` or legacy `pub import "spec";` */
+                if (isSpread or isPub) and cur + 1 < tCount and tokens[cur].isKw("import") and tokens[cur + 1].kind == lexer.TokenKind.String {
                     spec = tokens[cur + 1].text;
                     endTokIdx = cur + 1;
                     matched = true;
                 } else if cur + 3 < tCount and tokens[cur].kind == lexer.TokenKind.Name and
                     tokens[cur + 1].isSym(":=") and tokens[cur + 2].isKw("import") and
                     tokens[cur + 3].kind == lexer.TokenKind.String {
-                    /* Form 2: `[pub] alias := import "spec";` */
+                    /* Form 2: `[pub] [...]alias := import "spec";` */
                     spec = tokens[cur + 3].text;
                     endTokIdx = cur + 3;
                     matched = true;
