@@ -169,6 +169,27 @@ pub IntrinsicId.MetaRecordFieldCount := "lite.meta.record_field_count";
 pub IntrinsicId.MetaTupleLength := "lite.meta.tuple_length";
 pub IntrinsicId.MetaUnionVariantCount := "lite.meta.union_variant_count";
 pub IntrinsicId.MetaArrayLength := "lite.meta.array_length";
+pub IntrinsicId.MetaField := "lite.meta.field";
+pub IntrinsicId.MetaBinding := "lite.meta.binding";
+pub IntrinsicId.MetaAlias := "lite.meta.alias";
+pub IntrinsicId.MetaImpl := "lite.meta.impl";
+pub IntrinsicId.MetaBlock := "lite.meta.block";
+pub IntrinsicId.MetaControl := "lite.meta.control";
+pub IntrinsicId.AttrAnyTarget := "lite.attr.any_target";
+
+/* --- Attribute protocol & built-in compiler attributes (Topic 006) --- */
+pub IntrinsicId.AttrContract := "lite.attr.contract";
+pub IntrinsicId.AttrRepeatable := "lite.attr.repeatable";
+pub IntrinsicId.AttrIntrinsic := "lite.attr.intrinsic";
+pub IntrinsicId.AttrInline := "lite.attr.inline";
+pub IntrinsicId.AttrPacked := "lite.attr.packed";
+pub IntrinsicId.AttrOverlap := "lite.attr.overlap";
+pub IntrinsicId.AttrAlign := "lite.attr.align";
+pub IntrinsicId.AttrExtern := "lite.attr.extern";
+pub IntrinsicId.AttrExport := "lite.attr.export";
+pub IntrinsicId.AttrSealed := "lite.attr.sealed";
+pub IntrinsicId.AttrNoNiche := "lite.attr.no_niche";
+pub IntrinsicId.AttrPure := "lite.attr.pure";
 
 /* --- Syntax-sugar interfaces --- */
 pub IntrinsicId.SugarPlus := "lite.sugar.plus";

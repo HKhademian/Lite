@@ -16,13 +16,14 @@ pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 
+pub ...import "type/attrs";
 pub ...import "type/collection";
 pub ...import "type/error";
 pub ...import "type/formattable";
 pub ...import "type/indexable";
 pub ...import "type/lifecycle";
 pub ...import "type/literal";
-pub { Type, Enum, Record, Tuple, Union, Distinct, Function, Interface, Module, InlineMode } := import "type/meta";
+pub { Distinct, Enum, Function, InlineMode, Interface, Module, Record, Tuple, Type, Union } := import "type/meta";
 pub ...import "type/option";
 pub ...import "type/resumable";
 pub ...import "type/scalar";

@@ -170,6 +170,27 @@ pub CompilerIntrinsicKind := enum {
     MetaTupleLength;
     MetaUnionVariantCount;
     MetaArrayLength;
+    MetaField;
+    MetaBinding;
+    MetaAlias;
+    MetaImpl;
+    MetaBlock;
+    MetaControl;
+    AttrAnyTarget;
+
+    /* Attribute protocol & built-in compiler attributes (Topic 006) */
+    AttrContract;
+    AttrRepeatable;
+    AttrIntrinsic;
+    AttrInline;
+    AttrPacked;
+    AttrOverlap;
+    AttrAlign;
+    AttrExtern;
+    AttrExport;
+    AttrSealed;
+    AttrNoNiche;
+    AttrPure;
 
     /* Syntax-sugar interfaces (Stage K2) */
     SugarPlus;
@@ -395,6 +416,25 @@ keyToLifecycleAndMetaKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.meta.tuple_length" { .MetaTupleLength }
         key == "lite.meta.union_variant_count" { .MetaUnionVariantCount }
         key == "lite.meta.array_length" { .MetaArrayLength }
+        key == "lite.meta.field" { .MetaField }
+        key == "lite.meta.binding" { .MetaBinding }
+        key == "lite.meta.alias" { .MetaAlias }
+        key == "lite.meta.impl" { .MetaImpl }
+        key == "lite.meta.block" { .MetaBlock }
+        key == "lite.meta.control" { .MetaControl }
+        key == "lite.attr.any_target" { .AttrAnyTarget }
+        key == "lite.attr.contract" { .AttrContract }
+        key == "lite.attr.repeatable" { .AttrRepeatable }
+        key == "lite.attr.intrinsic" { .AttrIntrinsic }
+        key == "lite.attr.inline" { .AttrInline }
+        key == "lite.attr.packed" { .AttrPacked }
+        key == "lite.attr.overlap" { .AttrOverlap }
+        key == "lite.attr.align" { .AttrAlign }
+        key == "lite.attr.extern" { .AttrExtern }
+        key == "lite.attr.export" { .AttrExport }
+        key == "lite.attr.sealed" { .AttrSealed }
+        key == "lite.attr.no_niche" { .AttrNoNiche }
+        key == "lite.attr.pure" { .AttrPure }
         _ { .None }
     }
 };
