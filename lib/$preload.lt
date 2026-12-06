@@ -1,10 +1,10 @@
-/* Package-level automatic prelude: exposed as shadowed unprefixed defaults in every user module. */
-
-pub import "type/scalar";
 pub import "type/collection";
-pub import "type/option";
 pub import "type/error";
 pub import "type/formattable";
 pub import "type/lifecycle";
-pub import "type/resumable";
 pub import "type/meta";
+pub import "type/option";
+pub import "type/resumable";
+pub import "type/scalar";
+
+/* Package-level automatic prelude: exposed as shadowed unprefixed defaults in every user module. */

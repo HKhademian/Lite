@@ -1,12 +1,3 @@
-/* Brick breaker game: move paddle with Left/Right or pointer; clear all 18 RGBA bricks! */
-
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-math := import "math/scalar";
-
 ctx := canvas.play(width = 320, height = 200, title = "Brick Breaker · Arrows or Pointer");
 bg := canvas.rgb(11, 13, 24);
 padW := 68;
@@ -15,9 +6,9 @@ brickCols := 6;
 brickCount := brickRows * brickCols;
 
 brickColors: List<color.Color> = [
-canvas.rgb(235, 114, 126),
-canvas.rgb(240, 180, 92),
-canvas.rgb(132, 210, 148),
+    canvas.rgb(235, 114, 126),
+    canvas.rgb(240, 180, 92),
+    canvas.rgb(132, 210, 148),
 ];
 
 Ball := record {
@@ -168,3 +159,12 @@ onCanvasPointerMove := fn(col: Int, row: Int): Unit {
 resetBricks();
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+math := import "math/scalar";
+audio := import "media/audio";
+
+/* Brick breaker game: move paddle with Left/Right or pointer; clear all 18 RGBA bricks! */

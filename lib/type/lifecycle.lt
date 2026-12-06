@@ -1,4 +1,4 @@
+pub { Init, Move, Copy, Drop } := import "internal/lifecycle";
+
 /* Unified compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`),
    re-exported from `lib/internal/lifecycle.lt`. */
-
-pub { Init, Move, Copy, Drop } := import "internal/lifecycle";

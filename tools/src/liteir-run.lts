@@ -1,21 +1,3 @@
-/** Tier 2 Portable IR Runner (`liteir-run`): loads binary `.lmir`, optionally optimizes, compiles to LiteVM, and executes (zero frontend/emitter imports). */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-lmir := import "lite/compiler/lmir";
-validate := import "lite/compiler/validate";
-opt := import "lite/compiler/opt";
-lvmComp := import "lite/compiler/lvm";
-lvmTypes := import "lite/vm/lvm-types";
-lvmRt := import "lite/vm/lvm-rt";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -115,3 +97,21 @@ mainRun := fn(): Int {
 
 code := mainRun();
 if code =!= 0 { io.exit(code); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+lmir := import "lite/compiler/lmir";
+lvmComp := import "lite/compiler/lvm";
+opt := import "lite/compiler/opt";
+validate := import "lite/compiler/validate";
+lvmRt := import "lite/vm/lvm-rt";
+lvmTypes := import "lite/vm/lvm-types";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/** Tier 2 Portable IR Runner (`liteir-run`): loads binary `.lmir`, optionally optimizes, compiles to LiteVM, and executes (zero frontend/emitter imports). */

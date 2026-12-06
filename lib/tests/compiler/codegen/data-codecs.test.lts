@@ -1,16 +1,3 @@
-/** Step W5.1 codec conformance tests: pure-Lite TOML, YAML, and XML codecs (`DataDoc`, `Encoder`, `Decoder`, escaping, comments, nested records/arrays, cross-format round-trips, and malformed-input diagnostics). */
-
-io := import "core/io";
-ser := import "data/serializable";
-toml := import "data/toml";
-yaml := import "data/yaml";
-xml := import "data/xml";
-{ Error } := import "type/error";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 var passed := 0;
 var failed := 0;
 
@@ -172,11 +159,11 @@ runCodecTests := fn(): Unit {
     /* 3. Hand-authored TOML with comments, literal strings, dotted keys, inline tables, underscore ints */
     handToml :=
     "# top comment\n" +
-    "title = 'hello # not comment'\n" +
-    "count = 1_000\n" +
-    "inline = { a = 1, b = true }\n" +
-    "nested.deep = \"ok\"\n" +
-    "nums = [\n  10, # inline comment\n  20,\n]\n";
+        "title = 'hello # not comment'\n" +
+        "count = 1_000\n" +
+        "inline = { a = 1, b = true }\n" +
+        "nested.deep = \"ok\"\n" +
+        "nums = [\n  10, # inline comment\n  20,\n]\n";
     htDoc := toml.parseTomlDoc(handToml);
     assertTrue("hand TOML parses: " + htDoc.error, htDoc.ok, htDoc.error);
     assertEq("hand TOML title", "hello # not comment", ser.docFieldStringOr(htDoc, htDoc.rootId, "title", ""));
@@ -189,11 +176,11 @@ runCodecTests := fn(): Unit {
     /* 4. Hand-authored YAML with comments, document markers, flow collections, single quotes */
     handYaml :=
     "---\n" +
-    "# comment\n" +
-    "title: 'it''s yaml'\n" +
-    "items: [a, b, c]\n" +
-    "meta: { ok: true, count: 7 }\n" +
-    "...\n";
+        "# comment\n" +
+        "title: 'it''s yaml'\n" +
+        "items: [a, b, c]\n" +
+        "meta: { ok: true, count: 7 }\n" +
+        "...\n";
     hyDoc := yaml.parseYamlDoc(handYaml);
     assertTrue("hand YAML parses: " + hyDoc.error, hyDoc.ok, hyDoc.error);
     assertEq("hand YAML single-quote", "it's yaml", ser.docFieldStringOr(hyDoc, hyDoc.rootId, "title", ""));
@@ -203,12 +190,12 @@ runCodecTests := fn(): Unit {
     /* 5. Hand-authored XML with declaration, comments, attributes, entities */
     handXml :=
     "<?xml version=\"1.0\"?>\n" +
-    "<!-- config -->\n" +
-    "<lite>\n" +
-    "  <name>a &amp; b</name>\n" +
-    "  <count type=\"int\">99</count>\n" +
-    "  <flag type=\"bool\">false</flag>\n" +
-    "</lite>\n";
+        "<!-- config -->\n" +
+        "<lite>\n" +
+        "  <name>a &amp; b</name>\n" +
+        "  <count type=\"int\">99</count>\n" +
+        "  <flag type=\"bool\">false</flag>\n" +
+        "</lite>\n";
     hxDoc := xml.parseXmlDoc(handXml);
     assertTrue("hand XML parses: " + hxDoc.error, hxDoc.ok, hxDoc.error);
     assertEq("hand XML entity", "a & b", ser.docFieldStringOr(hxDoc, hxDoc.rootId, "name", ""));
@@ -242,3 +229,16 @@ runCodecTests := fn(): Unit {
 };
 
 runCodecTests();
+
+io := import "core/io";
+ser := import "data/serializable";
+toml := import "data/toml";
+xml := import "data/xml";
+yaml := import "data/yaml";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Step W5.1 codec conformance tests: pure-Lite TOML, YAML, and XML codecs (`DataDoc`, `Encoder`, `Decoder`, escaping, comments, nested records/arrays, cross-format round-trips, and malformed-input diagnostics). */

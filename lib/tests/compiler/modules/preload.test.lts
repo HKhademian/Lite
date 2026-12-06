@@ -1,15 +1,3 @@
-/* Package `$preload.lt` discovery, overrides, unpacked/aliased re-exports, isolation, and explicit module ownership of Rc/Slice/Simd/SoA on v2 C11. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -35,43 +23,43 @@ runParity := fn(label: String, src: String, fileName: String, expectedOut: Strin
 
 /* 1. Default lib/$preload.lt exposes Option<T> and Slice<T> without explicit import */
 defaultPreloadSrc := [
-"io := import \"core/io\";",
-"sumSlice := fn(s: Slice<Int>): Int {",
-"    var total := 0;",
-"    loop s as v { total += v; }",
-"    total",
-"};",
-"a: Option<Int> = .Some(20);",
-"b: Option<Int> = .None;",
-"xs: List<Int> = [10, 12];",
-"io.outputLine(a.isSome(), a.unwrapOr(0), b.unwrapOr(5), sumSlice(xs[0..2]));"
+    "io := import \"core/io\";",
+    "sumSlice := fn(s: Slice<Int>): Int {",
+    "    var total := 0;",
+    "    loop s as v { total += v; }",
+    "    total",
+    "};",
+    "a: Option<Int> = .Some(20);",
+    "b: Option<Int> = .None;",
+    "xs: List<Int> = [10, 12];",
+    "io.outputLine(a.isSome(), a.unwrapOr(0), b.unwrapOr(5), sumSlice(xs[0..2]));"
 ].join("\n");
 runParity("default preload Option+Slice", defaultPreloadSrc, "preload-default.lts", "true 20 5 22\n");
 
 /* 2. Explicit type module imports and transparent aliases work on v2 C11 */
 explicitModulesSrc := [
-"io := import \"core/io\";",
-"rc := import \"type/rc\";",
-"soa := import \"type/soa\";",
-"simd := import \"type/simd\";",
-"Pt := record { x: Float; y: Float; };",
-"MySoA := alias soa.SoA<Pt>;",
-"shared := rc.Rc.create(42);",
-"mut pts: soa.SoA<Pt> = soa.SoA.create();",
-"mut pts.pushBack(Pt { x = 1.5, y = 2.5 });",
-"v := simd.Float32x4.splat(2.0);",
-"vn := simd.Int32x4.splat(3);",
-"io.outputLine(shared.get(), pts[0].x + pts[0].y, v.reduceAdd(), vn.extract(0));"
+    "io := import \"core/io\";",
+    "rc := import \"type/rc\";",
+    "soa := import \"type/soa\";",
+    "simd := import \"type/simd\";",
+    "Pt := record { x: Float; y: Float; };",
+    "MySoA := alias soa.SoA<Pt>;",
+    "shared := rc.Rc.create(42);",
+    "mut pts: soa.SoA<Pt> = soa.SoA.create();",
+    "mut pts.pushBack(Pt { x = 1.5, y = 2.5 });",
+    "v := simd.Float32x4.splat(2.0);",
+    "vn := simd.Int32x4.splat(3);",
+    "io.outputLine(shared.get(), pts[0].x + pts[0].y, v.reduceAdd(), vn.extract(0));"
 ].join("\n");
 runParity("explicit type/rc,soa,simd + alias", explicitModulesSrc, "preload-explicit.lts", "42 4 8 3\n");
 
 /* 3. Explicit local declaration cleanly shadows preloaded Option without duplicate error */
 shadowPreloadSrc := [
-"io := import \"core/io\";",
-"Option := enum { Empty; Just(Int); };",
-"x := Option.Just(7);",
-"y := match x { Option.Empty { 0 } Option.Just(v) { v } };",
-"io.outputLine(y);"
+    "io := import \"core/io\";",
+    "Option := enum { Empty; Just(Int); };",
+    "x := Option.Just(7);",
+    "y := match x { Option.Empty { 0 } Option.Just(v) { v } };",
+    "io.outputLine(y);"
 ].join("\n");
 runParity("local enum Option shadows preload", shadowPreloadSrc, "preload-shadow.lts", "7\n");
 
@@ -87,19 +75,19 @@ _c2 := fs.writeText(path.join(customPkgDir, "types.lt"), "{ Int } := import \"ty
 _c3 := fs.writeText(path.join(customPkgDir, "mathx.lt"), "{ Int } := import \"type/int\";\npub add2 := fn(x: Int, y: Int): Int { x + y };\n");
 _c4 := fs.writeText(path.join(customPkgDir, "alt.lt"), "pub add2 := fn(x: Int, y: Int): Int { x * 100 + y };\n");
 _c5 := fs.writeText(path.join(customPkgDir, "$preload.lt"), [
-"pub import \"type/scalar\";",
-"helper := import \"./helper\";",
-"pub import \"./types\";",
-"pub mv := import \"./mathx\";",
-"pub SCALE := helper.BASE * 2;"
-].join("\n") + "\n");
+    "pub import \"type/scalar\";",
+    "helper := import \"./helper\";",
+    "pub import \"./types\";",
+    "pub mv := import \"./mathx\";",
+    "pub SCALE := helper.BASE * 2;"
+    ].join("\n") + "\n");
 
 customApp := path.join(customPkgDir, "app.lts");
 _c6 := fs.writeText(customApp, [
-"io := import \"core/io\";",
-"p := Pair { a = 3, b = 4 };",
-"io.outputLine(mv.add2(p.a, p.b), SCALE);"
-].join("\n") + "\n");
+    "io := import \"core/io\";",
+    "p := Pair { a = 3, b = 4 };",
+    "io.outputLine(mv.add2(p.a, p.b), SCALE);"
+    ].join("\n") + "\n");
 
 cCustomOut := path.join(customPkgDir, "app.c");
 cCustomComp := host.compileFile(cComp, customPkgDir, ["--out", cCustomOut, customApp]);
@@ -111,10 +99,10 @@ test.checkText("custom $preload.lt C output", "7 20\n", cRun.stdout);
 /* Explicit import in module overrides preloaded pub alias of the same name */
 shadowAliasApp := path.join(customPkgDir, "override.lts");
 _c7 := fs.writeText(shadowAliasApp, [
-"io := import \"core/io\";",
-"mv := import \"./alt\";",
-"io.outputLine(mv.add2(2, 5));"
-].join("\n") + "\n");
+    "io := import \"core/io\";",
+    "mv := import \"./alt\";",
+    "io.outputLine(mv.add2(2, 5));"
+    ].join("\n") + "\n");
 cOvOut := path.join(customPkgDir, "override.c");
 cOvComp := host.compileFile(cComp, customPkgDir, ["--out", cOvOut, shadowAliasApp]);
 test.checkInt("override preload alias C compile: " + cOvComp.stderr, 0, cOvComp.status);
@@ -129,3 +117,15 @@ test.check("non-pub import in $preload.lt stays private (got: " + leakHelperFail
 
 _rm := fs.remove(tmpRoot);
 test.done("preload");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Package `$preload.lt` discovery, overrides, unpacked/aliased re-exports, isolation, and explicit module ownership of Rc/Slice/Simd/SoA on v2 C11. */

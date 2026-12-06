@@ -1,22 +1,3 @@
-/* Portable LTBC v1 binary wire codec and human-readable disassembler (`lib/lite/vm/lvm-codec.lt`).
-   Zero compiler dependencies: imports only `core/text-builder`, `lite/vm/bin-codec`, and `lite/vm/lvm-types`. */
-
-tb := import "core/text-builder";
-bin := import "./bin-codec";
-{
-    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget,
-    LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
-    LvmOpKind, LvmOp, LvmFnMeta, LvmProgram
-} := import "./lvm-types";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Formats flattened `LvmProgram` instructions deterministically with `pc` offsets. */
 pub dumpLvm := fn(prog: LvmProgram): String {
     if not prog.ok { return "LVM_ERROR: " + prog.error + "\n"; }
@@ -586,3 +567,21 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     }
 };
 
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+bin := import "./bin-codec";
+{
+    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget,
+    LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
+    LvmOpKind, LvmOp, LvmFnMeta, LvmProgram
+} := import "./lvm-types";
+
+/* Portable LTBC v1 binary wire codec and human-readable disassembler (`lib/lite/vm/lvm-codec.lt`).
+   Zero compiler dependencies: imports only `core/text-builder`, `lite/vm/bin-codec`, and `lite/vm/lvm-types`. */

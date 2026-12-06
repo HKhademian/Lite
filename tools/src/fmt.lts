@@ -1,20 +1,3 @@
-/** Format Lite (.lts / .lt) source files with canonical indentation, wrapping, import sorting, and layout. */
-
-fmtCore := import "lite/compiler/format";
-formatter := import "lite/formatter";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 CliFormatOverrides := record {
     hasIndentWidth: Bool;
     indentWidth: Int;
@@ -86,16 +69,16 @@ applyOverrides := fn(base: fmtCore.FormatOptions, ov: CliFormatOverrides): fmtCo
 printUsage := fn(): Unit {
     io.output(
         "Usage: ./bin/lite fmt [--check] [FILE_OR_DIR... | -]\n\n" +
-        "Options:\n" +
-        "  --check                          Exit with status 1 if any file is not formatted\n" +
-        "  --write                          Write formatted files in place (default)\n" +
-        "  --imports preserve|top|bottom    Place top-level imports\n" +
-        "  --file-doc preserve|header|footer Place file-level module doc comment\n" +
-        "  --sort-imports                   Sort top-level imports canonically (default)\n" +
-        "  --no-sort-imports                Keep top-level import order unchanged\n" +
-        "  --line-width N                   Max line width for call/binary wrapping (0 disables)\n" +
-        "  --indent-width N                 Spaces per indentation level (default: 4)\n" +
-        "  --exclude DIR                    Exclude directory name (repeatable)\n"
+            "Options:\n" +
+            "  --check                          Exit with status 1 if any file is not formatted\n" +
+            "  --write                          Write formatted files in place (default)\n" +
+            "  --imports preserve|top|bottom    Place top-level imports\n" +
+            "  --file-doc preserve|header|footer Place file-level module doc comment\n" +
+            "  --sort-imports                   Sort top-level imports canonically (default)\n" +
+            "  --no-sort-imports                Keep top-level import order unchanged\n" +
+            "  --line-width N                   Max line width for call/binary wrapping (0 disables)\n" +
+            "  --indent-width N                 Spaces per indentation level (default: 4)\n" +
+            "  --exclude DIR                    Exclude directory name (repeatable)\n"
     );
 };
 
@@ -300,3 +283,20 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+fmtCore := import "lite/compiler/format";
+formatter := import "lite/formatter";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Format Lite (.lts / .lt) source files with canonical indentation, wrapping, import sorting, and layout. */

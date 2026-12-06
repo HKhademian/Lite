@@ -1,16 +1,3 @@
-/** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
-
-diag := import "core/diag";
-{ Cloneable, Defaultable } := import "type/cloneable";
-{ Equatable } := import "type/comparable";
-{ IndexGet, IndexSet } := import "type/indexable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {
     pub width: Int;
@@ -148,3 +135,16 @@ pub impl<T: Type> Grid<T> as IndexSet<(x: Int, y: Int), T> {
         }
     };
 };
+
+diag := import "core/diag";
+{ Bool } := import "type/bool";
+{ Cloneable, Defaultable } := import "type/cloneable";
+{ Equatable } := import "type/comparable";
+{ Float } := import "type/float";
+{ IndexGet, IndexSet } := import "type/indexable";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+
+/** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */

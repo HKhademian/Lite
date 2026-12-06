@@ -1,14 +1,3 @@
-/* Module import paths, cycle visits, visibility, public types, and host source-read tests migrated from compiler/tests/host.test.ts. */
-
-fs := import "core/file";
-path := import "core/path";
-test := import "core/test";
-host := import "lite/test-host";
-json := import "data/json";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -128,21 +117,21 @@ _rmOutCwd := fs.remove(outsideCwd);
 
 /* host operations and source reads are not available as unqualified globals */
 unqualifiedCases: List<String> = [
-"outputLine(1);",
-"output(\"x\");",
-"reportError(\"x\");",
-"inputArgs();",
-"inputAll();",
-"inputLine();",
-"inputInt();",
-"inputFloat();",
-"exit(0);",
-"textLength(\"x\");",
-"textAt(\"x\", 0);",
-"textSlice(\"x\", 0, 1);",
-"readSource(\"main.lts\", \"./dep\");",
-"mut values: List<Int> = []; pushBack(mut values, 1);",
-"mut values: List<Int> = []; popBack(mut values);",
+    "outputLine(1);",
+    "output(\"x\");",
+    "reportError(\"x\");",
+    "inputArgs();",
+    "inputAll();",
+    "inputLine();",
+    "inputInt();",
+    "inputFloat();",
+    "exit(0);",
+    "textLength(\"x\");",
+    "textAt(\"x\", 0);",
+    "textSlice(\"x\", 0, 1);",
+    "readSource(\"main.lts\", \"./dep\");",
+    "mut values: List<Int> = []; pushBack(mut values, 1);",
+    "mut values: List<Int> = []; popBack(mut values);",
 ];
 loop unqualifiedCases as uSrc {
     host.assertCompileErrorContains(root, tsComp, "unqualified " + uSrc, uSrc, "unknown value");
@@ -161,10 +150,10 @@ host.assertCompileRun(root, tsComp, "type/list valid", listProg, "2 [1]\n");
 cListProgRes := host.compileStdin(root, cComp, listProg, "");
 test.checkInt("type/list C compiles: " + cListProgRes.stderr, 0, cListProgRes.status);
 invalidListCases: List<String> = [
-"mut values: List<Int> = []; mut values.pushBack(\"x\");",
-"values: List<Int> = []; mut values.pushBack(1);",
-"values: List<Int> = []; mut values.popBack();",
-"mut values: List<Int> = []; pushBack(mut values, 1);",
+    "mut values: List<Int> = []; mut values.pushBack(\"x\");",
+    "values: List<Int> = []; mut values.pushBack(1);",
+    "values: List<Int> = []; mut values.popBack();",
+    "mut values: List<Int> = []; pushBack(mut values, 1);",
 ];
 loop invalidListCases as invSrc {
     resInv := host.compileStdin(root, tsComp, invSrc, "");
@@ -197,18 +186,18 @@ test.checkText("alias-required out", "42\n", aliasReqRun.stdout);
 _rmAliasReq := fs.remove(aliasReqDir);
 
 badImportSrcs: List<String> = [
-"if true { import \"./math.lts\"; }",
-"import \"./math.lts\";",
-"math := import \"../math.lts\" io.outputLine(1);",
-"math := import \"\";",
-"math := import \"math\\\\math.lts\";",
+    "if true { import \"./math.lts\"; }",
+    "import \"./math.lts\";",
+    "math := import \"../math.lts\" io.outputLine(1);",
+    "math := import \"\";",
+    "math := import \"math\\\\math.lts\";",
 ];
 badImportErrs: List<String> = [
-"import is only allowed at top level",
-"import requires a module alias",
-"expected ; after import",
-"import path must be nonempty and use \"/\" separators",
-"import path must be nonempty and use \"/\" separators",
+    "import is only allowed at top level",
+    "import requires a module alias",
+    "expected ; after import",
+    "import path must be nonempty and use \"/\" separators",
+    "import path must be nonempty and use \"/\" separators",
 ];
 var bii := 0;
 loop bii < 5 {
@@ -328,17 +317,17 @@ ptDir := fs.realPath(tmpPubTypeRes.path).path;
 ptRoot := path.join(ptDir, "app.lts");
 ptTypes := path.join(ptDir, "types.lts");
 _wpt1 := fs.writeText(ptTypes,
-"InternalCount := alias Int;\n" +
-"pub Count := alias InternalCount;\n" +
-"pub Point := alias (x: Int, y: Int);\n" +
-"pub shift := fn(point: Point, dx: Int): Point { (x = point.x + dx, y = point.y) }\n"
+    "InternalCount := alias Int;\n" +
+        "pub Count := alias InternalCount;\n" +
+        "pub Point := alias (x: Int, y: Int);\n" +
+        "pub shift := fn(point: Point, dx: Int): Point { (x = point.x + dx, y = point.y) }\n"
 );
 _wpt2 := fs.writeText(ptRoot,
-"io := import \"core/io\"; types := import \"./types.lts\";\n" +
-"point: types.Point = (x = 40, y = 2);\n" +
-"shifted: types.Point = types.shift(point, 2);\n" +
-"count: types.Count = 42;\n" +
-"io.outputLine(shifted.x, count);\n"
+    "io := import \"core/io\"; types := import \"./types.lts\";\n" +
+        "point: types.Point = (x = 40, y = 2);\n" +
+        "shifted: types.Point = types.shift(point, 2);\n" +
+        "count: types.Count = 42;\n" +
+        "io.outputLine(shifted.x, count);\n"
 );
 host.assertCompileRunNamed(root, tsComp, "public types ok", fs.readText(ptRoot).text, ptRoot, "42 42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "hidden type rejected", "types := import \"./types.lts\"; hidden: types.InternalCount = 1;", ptRoot, "unknown type alias types.InternalCount");
@@ -367,3 +356,14 @@ host.assertCompileErrorContainsNamed(root, tsComp, ".lt rejects top-level block"
 _rmStrict := fs.remove(strictDir);
 
 test.done("modules/imports");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+json := import "data/json";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Module import paths, cycle visits, visibility, public types, and host source-read tests migrated from compiler/tests/host.test.ts. */

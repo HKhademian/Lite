@@ -1,14 +1,3 @@
-/* Lite Toolchain discovery, layout descriptors, multi-version store helpers, and explicit `LITE_*` env contract. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-json := import "data/json";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Standardized environment variable names exported by `lite` to leaf binaries and plugins. */
 pub ENV_HOME: String = "LITE_HOME";
 pub ENV_TOOLCHAIN_DIR: String = "LITE_TOOLCHAIN_DIR";
@@ -313,3 +302,14 @@ pub toEnvPairs := fn(tc: ToolchainInfo, workspaceRoot: String, projectRoot: Stri
     if projectRoot =!= "" { mut pairs.pushBack(ENV_PROJECT_ROOT + "=" + path.normalize(projectRoot)); }
     pairs
 };
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Lite Toolchain discovery, layout descriptors, multi-version store helpers, and explicit `LITE_*` env contract. */

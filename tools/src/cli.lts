@@ -1,21 +1,6 @@
-/** Pure `lite` CLI router (`./bin/lite`); resolves toolchain + workspace/project, exports `LITE_*` env vars, and dynamically dispatches `lite <cmd>` across workspace tasks, active toolchain `LITE_BIN_DIR`, and `PATH` `lite-*` plugins. */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 fallbackUsage := fn(): String {
     "Usage: lite <command> [options]\n\n" +
-    "Run `lite help` for installed commands and workspace tasks."
+        "Run `lite help` for installed commands and workspace tasks."
 };
 
 isSafeCommandName := fn(cmd: String): Bool {
@@ -24,9 +9,9 @@ isSafeCommandName := fn(cmd: String): Bool {
     loop i < cmd.length {
         ch := cmd.at(i);
         ok := (ch >= "a" and ch <= "z")
-            or (ch >= "0" and ch <= "9")
-            or ch == "-"
-            or ch == "_";
+        or (ch >= "0" and ch <= "9")
+        or ch == "-"
+        or ch == "_";
         if not ok { return false; }
         i += 1;
     }
@@ -236,3 +221,18 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Pure `lite` CLI router (`./bin/lite`); resolves toolchain + workspace/project, exports `LITE_*` env vars, and dynamically dispatches `lite <cmd>` across workspace tasks, active toolchain `LITE_BIN_DIR`, and `PATH` `lite-*` plugins. */

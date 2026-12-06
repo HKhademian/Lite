@@ -1,13 +1,3 @@
-/** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */
-
-{ TextBuilder } := import "core/text-builder";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 findLineEnd := fn(source: String, start: Int, size: Int): Int {
     idx := source.indexOf("\n", start);
     if idx < 0 { size } else { idx }
@@ -428,3 +418,13 @@ pub extractBacktickFenceBodies := fn(docText: String): List<String> {
     }
     bodies
 }
+
+{ TextBuilder } := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */

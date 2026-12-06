@@ -1,15 +1,3 @@
-/** Bounded-capacity generic O(1) LRU caches (`ds/lru`) with strict memory ceilings across TS and C11. */
-
-{ Equatable } := import "type/comparable";
-{ Hashable } := import "type/hashable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Option } := import "type/option";
-
 /** Cache occupancy and hit/miss/eviction counters. */
 pub LruStats := record {
     pub count: Int;
@@ -267,3 +255,15 @@ pub Lru<K, V>.clear := fn(c: mut Self): Unit {
     c.misses = 0;
     c.evictions = 0;
 };
+
+{ Bool } := import "type/bool";
+{ Equatable } := import "type/comparable";
+{ Hashable } := import "type/hashable";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/** Bounded-capacity generic O(1) LRU caches (`ds/lru`) with strict memory ceilings across TS and C11. */

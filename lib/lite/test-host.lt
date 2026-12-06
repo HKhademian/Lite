@@ -1,24 +1,3 @@
-/* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */
-
-crypto := import "core/crypto";
-fs := import "core/file";
-json := import "data/json";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-toolHost := import "./internal/tool-host";
-check := import "./compiler/check";
-lower := import "./compiler/lower";
-emitWasm := import "./compiler/emit-wasm";
-litevm := import "./compiler/lvm";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Result of compiling or executing a Lite program across any v2 backend. */
 pub RunOutput := record {
     pub status: Int;
@@ -90,13 +69,13 @@ pub probeCc := fn(): (available: Bool, cc: String) {
 
 /** Compiles inline `source` using v2 native `compilerPath` via `--stdin`, with custom `cwdDir`, project/root override, and extra flags. */
 pub compileStdinWithOpts := fn(
-rootDir: String,
-compilerPath: String,
-cwdDir: String,
-source: String,
-logicalName: String,
-rootTargetOverride: String,
-extraCompilerArgs: List<String>
+    rootDir: String,
+    compilerPath: String,
+    cwdDir: String,
+    source: String,
+    logicalName: String,
+    rootTargetOverride: String,
+    extraCompilerArgs: List<String>
 ): RunOutput {
     tmpRes := fs.makeTempDir("lite-comp-");
     test.check("compileStdin makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -277,20 +256,20 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
     runnerPath := path.join(workDir, "run.mjs");
     _w1 := fs.writeBytes(wasmPath, wRes.bytes);
     _w2 := fs.writeText(runnerPath, [
-    "import fs from 'node:fs';",
-    "import path from 'node:path';",
-    "import { pathToFileURL } from 'node:url';",
-    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
-    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
-    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
-    "const rt = await import(pathToFileURL(rtOutPath).href);",
-    "const bytes = fs.readFileSync(wasmPath);",
-    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
-    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
-    "if (!res.ok) { console.error(res.error); process.exit(1); }",
-    "process.stdout.write(res.stdout);",
-    ""
-    ].join("\n"));
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        "import { pathToFileURL } from 'node:url';",
+        "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+        "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+        "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+        "const rt = await import(pathToFileURL(rtOutPath).href);",
+        "const bytes = fs.readFileSync(wasmPath);",
+        "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+        "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+        "if (!res.ok) { console.error(res.error); process.exit(1); }",
+        "process.stdout.write(res.stdout);",
+        ""
+        ].join("\n"));
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
     ran := proc.runBytes(nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, emptyBytes(), outPath, errPath);
@@ -444,14 +423,14 @@ pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: St
     cPath := path.join(workDir, "driver.c");
     compErr := path.join(workDir, "compile.stderr");
     comp := proc.runBytes(
-    compilerPath,
-    ["--emit=c", "--project", rootDir, "--stdlib", path.join(rootDir, "lib"), path.join(rootDir, relSourcePath)],
-    rootDir,
-    emptyEnv(),
-    60000,
-    emptyBytes(),
-    cPath,
-    compErr
+        compilerPath,
+        ["--emit=c", "--project", rootDir, "--stdlib", path.join(rootDir, "lib"), path.join(rootDir, relSourcePath)],
+        rootDir,
+        emptyEnv(),
+        60000,
+        emptyBytes(),
+        cPath,
+        compErr
     );
     test.check("prepareDriver compiler error: " + comp.error, comp.error == "");
     test.checkInt("prepareDriver compile " + relSourcePath + ": " + fs.readText(compErr).text, 0, comp.status);
@@ -554,15 +533,15 @@ pub findProcessContract := fn(contractsJson: String, sourceText: String, stdinTe
 
 /** Checks that `process.json` records exact `(status, stdout, stderr)` for `driverRelPath` + `stdinText`. */
 pub assertRecordedContract := fn(
-rootDir: String,
-contractsJson: String,
-driverRelPath: String,
-label: String,
-stdinText: String,
-expectedStatus: Int,
-expectedStdout: String,
-expectedStderr: String,
-checkStreams: Bool
+    rootDir: String,
+    contractsJson: String,
+    driverRelPath: String,
+    label: String,
+    stdinText: String,
+    expectedStatus: Int,
+    expectedStdout: String,
+    expectedStderr: String,
+    checkStreams: Bool
 ): (status: Int, stdout: String, stderr: String) {
     srcRes := fs.readText(path.join(rootDir, driverRelPath));
     test.check("read driver source " + driverRelPath, srcRes.ok);
@@ -602,3 +581,24 @@ pub assertDriverMatchesContract := fn(rootDir: String, contractsJson: String, dr
     rec := assertRecordedContract(rootDir, contractsJson, driverRelPath, label, stdinText, expectedStatus, "", "", false);
     assertDriver(driver, label, stdinText, rec.status, rec.stdout, rec.stderr);
 };
+
+crypto := import "core/crypto";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+check := import "./compiler/check";
+emitWasm := import "./compiler/emit-wasm";
+lower := import "./compiler/lower";
+litevm := import "./compiler/lvm";
+toolHost := import "./internal/tool-host";
+
+/* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */

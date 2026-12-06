@@ -1,11 +1,3 @@
-/* Phase 27 (Plan Phase 13.4): Custom Equatable + Hashable record keys (including heap-owning fields) in Map<K, V> and Set<K> across TS, C11, and ASan/UBSan. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -41,49 +33,49 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. Custom record with heap-owning List<Int> + String fields as Map<K, V> and Set<K> keys */
 customMapSetSrc := [
-"io := import \"core/io\";",
-"{ Equatable } := import \"type/comparable\";",
-"{ Hasher, Hashable } := import \"type/hashable\";",
-"PathKey := record { ns: String; parts: List<Int>; };",
-"impl PathKey as Equatable {",
-"    eq := fn(self: Self, other: Self): Bool {",
-"        if self.ns =!= other.ns or self.parts.length =!= other.parts.length { return false; }",
-"        loop 0..self.parts.length as i {",
-"            if self.parts[i] =!= other.parts[i] { return false; }",
-"        }",
-"        true",
-"    };",
-"};",
-"impl PathKey as Hashable {",
-"    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
-"        self.ns.hash(mut h);",
-"        loop self.parts as p { p.hash(mut h); }",
-"    };",
-"};",
-"k1 := PathKey { ns = \"cfg\", parts = [1, 2] };",
-"k1Eq := PathKey { ns = \"cfg\", parts = [1, 2] };",
-"k2 := PathKey { ns = \"cfg\", parts = [1, 3] };",
-"k3 := PathKey { ns = \"net\", parts = [1, 2] };",
-"mut m: Map<PathKey, String> = [k1 = \"alpha\", k2 = \"beta\"];",
-"mut m.set(k3, \"gamma\");",
-"mut m.set(k1Eq, \"alpha2\");",
-"mCopy := m;",
-"g1 := m.get(k1Eq);",
-"rmOk := mut m.remove(k2);",
-"io.outputLine(\"map\", m.size, mCopy.size, g1.found, g1.value, m.getOr(k3, \"?\"), rmOk, m.has(k2), m.keys().length);",
-"mut m.clear();",
-"io.outputLine(\"clear\", m.size, m.has(k1));",
-"mut s: Set<PathKey> = [k1, k1Eq, k2];",
-"mut s.add(k3);",
-"sCopy := s;",
-"sRm := mut s.remove(k1Eq);",
-"io.outputLine(\"set\", s.size, sCopy.size, sRm, s.has(k1), s.has(k2), s.values().length);"
+    "io := import \"core/io\";",
+    "{ Equatable } := import \"type/comparable\";",
+    "{ Hasher, Hashable } := import \"type/hashable\";",
+    "PathKey := record { ns: String; parts: List<Int>; };",
+    "impl PathKey as Equatable {",
+    "    eq := fn(self: Self, other: Self): Bool {",
+    "        if self.ns =!= other.ns or self.parts.length =!= other.parts.length { return false; }",
+    "        loop 0..self.parts.length as i {",
+    "            if self.parts[i] =!= other.parts[i] { return false; }",
+    "        }",
+    "        true",
+    "    };",
+    "};",
+    "impl PathKey as Hashable {",
+    "    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
+    "        self.ns.hash(mut h);",
+    "        loop self.parts as p { p.hash(mut h); }",
+    "    };",
+    "};",
+    "k1 := PathKey { ns = \"cfg\", parts = [1, 2] };",
+    "k1Eq := PathKey { ns = \"cfg\", parts = [1, 2] };",
+    "k2 := PathKey { ns = \"cfg\", parts = [1, 3] };",
+    "k3 := PathKey { ns = \"net\", parts = [1, 2] };",
+    "mut m: Map<PathKey, String> = [k1 = \"alpha\", k2 = \"beta\"];",
+    "mut m.set(k3, \"gamma\");",
+    "mut m.set(k1Eq, \"alpha2\");",
+    "mCopy := m;",
+    "g1 := m.get(k1Eq);",
+    "rmOk := mut m.remove(k2);",
+    "io.outputLine(\"map\", m.size, mCopy.size, g1.found, g1.value, m.getOr(k3, \"?\"), rmOk, m.has(k2), m.keys().length);",
+    "mut m.clear();",
+    "io.outputLine(\"clear\", m.size, m.has(k1));",
+    "mut s: Set<PathKey> = [k1, k1Eq, k2];",
+    "mut s.add(k3);",
+    "sCopy := s;",
+    "sRm := mut s.remove(k1Eq);",
+    "io.outputLine(\"set\", s.size, sCopy.size, sRm, s.has(k1), s.has(k2), s.values().length);"
 ].join("\n");
 
 runBoth("phase13-custom-hashable-map-set", customMapSetSrc,
-"map 2 3 true alpha2 gamma true false 2\n" +
-"clear 0 false\n" +
-"set 2 3 true false true 2\n");
+    "map 2 3 true alpha2 gamma true false 2\n" +
+        "clear 0 false\n" +
+        "set 2 3 true false true 2\n");
 
 /* 2. C11 ASan/UBSan verification for heap-owning List<Int> key copies/drops/clear/remove */
 if ccProbe.available {
@@ -92,17 +84,25 @@ if ccProbe.available {
     cSan := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase13-hash ASan/UBSan: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase13-hash ASan/UBSan stdout",
-    "map 2 3 true alpha2 gamma true false 2\n" +
-    "clear 0 false\n" +
-    "set 2 3 true false true 2\n", cSan.stdout);
+        "map 2 3 true alpha2 gamma true false 2\n" +
+            "clear 0 false\n" +
+            "set 2 3 true false true 2\n", cSan.stdout);
 }
 
 /* 3. Rejection: record without Hashable cannot be Map/Set key */
 rejectBoth("phase13-reject-non-hashable-map-key", [
-"{ Equatable } := import \"type/comparable\";",
-"OnlyEq := record { x: Int; };",
-"impl OnlyEq as Equatable { eq := fn(self: Self, other: Self): Bool { self.x == other.x }; };",
-"m: Map<OnlyEq, Int> = [];"
-].join("\n"), "unsupported map key type");
+    "{ Equatable } := import \"type/comparable\";",
+    "OnlyEq := record { x: Int; };",
+    "impl OnlyEq as Equatable { eq := fn(self: Self, other: Self): Bool { self.x == other.x }; };",
+    "m: Map<OnlyEq, Int> = [];"
+    ].join("\n"), "unsupported map key type");
 
 test.done("phase27-hashable-map-set");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 27 (Plan Phase 13.4): Custom Equatable + Hashable record keys (including heap-owning fields) in Map<K, V> and Set<K> across TS, C11, and ASan/UBSan. */

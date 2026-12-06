@@ -1,14 +1,3 @@
-/** Focused tests for `lite verify --pedantic` and `lite test --pedantic` across `-O0..-O3`. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "./src/internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -58,3 +47,14 @@ badArgs: List<String> = ["verify", "--pedantic", "--update"];
 badRes := runLite(badArgs);
 test.checkInt("verify --pedantic --update rejected", 2, badRes.status);
 test.check("verify --pedantic --update error message", badRes.stderr.contains("--pedantic cannot be combined with --update"));
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+project := import "./src/internal/project";
+
+/** Focused tests for `lite verify --pedantic` and `lite test --pedantic` across `-O0..-O3`. */

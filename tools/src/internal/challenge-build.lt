@@ -1,22 +1,3 @@
-/** Normalizes cached challenge sources into `data/` and `schema/taxonomy.json` (`benchmark/challenges/tools/build.ts`). */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-text := import "type/string";
-list := import "type/list";
-time := import "core/time";
-collections := import "type/list";
-json := import "data/json";
-md := import "data/markdown";
-challenges := import "./challenges";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Converts display text to a lowercase URL slug (`"A & B"` -> `"a-and-b"`). */
 pub slugifyText := fn(value: String): String {
     lowered := value.trim().toLowerAscii();
@@ -157,12 +138,12 @@ isAllDigitsStr := fn(s: String): Bool {
 };
 
 buildChallengeRecordJson := fn(
-id: String, title: String, source: String, url: String, nativeId: String,
-hasSet: Bool, setVal: String, hasNum: Bool, numVal: Int,
-category: String, topics: List<String>, rawTopics: List<String>, tags: List<String>,
-diffScale: String, diffRawJson: String, diffNormJson: String, diffNormScaled: Int,
-formats: List<String>, languages: List<String>, topicsSource: String,
-popJson: String, premium: Bool, status: String
+    id: String, title: String, source: String, url: String, nativeId: String,
+    hasSet: Bool, setVal: String, hasNum: Bool, numVal: Int,
+    category: String, topics: List<String>, rawTopics: List<String>, tags: List<String>,
+    diffScale: String, diffRawJson: String, diffNormJson: String, diffNormScaled: Int,
+    formats: List<String>, languages: List<String>, topicsSource: String,
+    popJson: String, premium: Bool, status: String
 ): (jsonLine: String, id: String, source: String, setVal: String, hasNum: Bool, numVal: Int, cat: String, diffNormScaled: Int, primaryTopic: String, topicsJoined: String) {
     uniqTopics := topics.dedup();
     uniqTags := tags.dedup();
@@ -190,10 +171,10 @@ popJson: String, premium: Bool, status: String
     + ",\"status\":" + json.quoteString(status) + "}";
     _dummy := diffNormScaled;
     (
-    jsonLine = line, id = id, source = source, setVal = if hasSet { setVal } else { "" },
-    hasNum = hasNum, numVal = numVal, cat = category, diffNormScaled = diffNormScaled,
-    primaryTopic = if uniqTopics.length > 0 { uniqTopics[0] } else { "" },
-    topicsJoined = uniqTopics.join(";")
+        jsonLine = line, id = id, source = source, setVal = if hasSet { setVal } else { "" },
+        hasNum = hasNum, numVal = numVal, cat = category, diffNormScaled = diffNormScaled,
+        primaryTopic = if uniqTopics.length > 0 { uniqTopics[0] } else { "" },
+        topicsJoined = uniqTopics.join(";")
     )
 };
 
@@ -240,7 +221,7 @@ trimTrailingColons := fn(s: String): String {
 };
 
 parseRoadmapListJson := fn(
-tomlPath: String, listId: String, title: String, url: String, description: String, sortedKnownIds: List<String>
+    tomlPath: String, listId: String, title: String, url: String, description: String, sortedKnownIds: List<String>
 ): (ok: Bool, hasList: Bool, listJson: String, metaJson: String, error: String) {
     if fs.kind(tomlPath) =!= fs.FILE_KIND_FILE {
         return (ok = true, hasList = false, listJson = "", metaJson = "", error = "");
@@ -415,10 +396,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                         fmtsList: List<String> = ["stdin-stdout", "two-part"];
                         langsList: List<String> = ["any"];
                         rec := buildChallengeRecordJson(
-                        cid, ttl, "advent-of-code", curl, yr.toText() + "/" + day.toText(),
-                        true, yr.toText(), true, day, "puzzles", emptyStrs, emptyStrs, tagsList,
-                        "aoc-day", json.quoteString("Day " + day.toText()), normStr, tenths,
-                        fmtsList, langsList, "none", "null", false, "verified"
+                            cid, ttl, "advent-of-code", curl, yr.toText() + "/" + day.toText(),
+                            true, yr.toText(), true, day, "puzzles", emptyStrs, emptyStrs, tagsList,
+                            "aoc-day", json.quoteString("Day " + day.toText()), normStr, tenths,
+                            fmtsList, langsList, "none", "null", false, "verified"
                         );
                         mut recJsons.pushBack(rec.jsonLine);
                         mut recIds.pushBack(rec.id);
@@ -430,9 +411,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                         mut recTopSrcs.pushBack("none");
                         mut recStatuses.pushBack("verified");
                         mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",advent-of-code,puzzles,,,,"
-                        + challenges.csvEscapeField(tagsList.join(";")) + ","
-                        + challenges.csvEscapeField("Day " + day.toText()) + "," + formatCsvTenths(tenths) + ",none,"
-                        + challenges.csvEscapeField("stdin-stdout;two-part") + ",False," + challenges.csvEscapeField(curl));
+                            + challenges.csvEscapeField(tagsList.join(";")) + ","
+                            + challenges.csvEscapeField("Day " + day.toText()) + "," + formatCsvTenths(tenths) + ",none,"
+                            + challenges.csvEscapeField("stdin-stdout;two-part") + ",False," + challenges.csvEscapeField(curl));
                     }
                 }
             }
@@ -486,9 +467,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         langsList: List<String> = ["any"];
         emptyStrs: List<String> = [];
         rec := buildChallengeRecordJson(
-        cid, ttl, "project-euler", curl, n.toText(), true, "Project Euler", true, n,
-        "mathematics", topicsList, emptyStrs, tagsList, "project-euler-number", n.toText(),
-        normStr, tenths, fmtsList, langsList, "curated", "null", false, "verified"
+            cid, ttl, "project-euler", curl, n.toText(), true, "Project Euler", true, n,
+            "mathematics", topicsList, emptyStrs, tagsList, "project-euler-number", n.toText(),
+            normStr, tenths, fmtsList, langsList, "curated", "null", false, "verified"
         );
         mut recJsons.pushBack(rec.jsonLine);
         mut recIds.pushBack(rec.id);
@@ -501,8 +482,8 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         mut recStatuses.pushBack("verified");
         mut recTopicsAll.pushBack("math");
         mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",project-euler,mathematics,math,math,,"
-        + challenges.csvEscapeField(tagsList.join(";")) + "," + n.toText() + "," + formatCsvTenths(tenths)
-        + ",curated," + challenges.csvEscapeField("stdin-stdout;single-answer") + ",False," + challenges.csvEscapeField(curl));
+            + challenges.csvEscapeField(tagsList.join(";")) + "," + n.toText() + "," + formatCsvTenths(tenths)
+            + ",curated," + challenges.csvEscapeField("stdin-stdout;single-answer") + ",False," + challenges.csvEscapeField(curl));
     }
 
     lcApiPath := path.join(cacheDir, "leetcode/api-all.json");
@@ -588,9 +569,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             cid := "leetcode-" + qidStr;
             curl := "https://leetcode.com/problems/" + slug + "/";
             rec := buildChallengeRecordJson(
-            cid, ttl, "leetcode", curl, qidStr, false, "", isAllDigitsStr(qidStr), qidNum,
-            cat, mappedTopics, rawTopics, tagsList, "leetcode", json.quoteString(diffLabel),
-            (normTenths / 10).toText(), normTenths, [fmtStr], [langStr], tpSrc, popJson, paid, stVal
+                cid, ttl, "leetcode", curl, qidStr, false, "", isAllDigitsStr(qidStr), qidNum,
+                cat, mappedTopics, rawTopics, tagsList, "leetcode", json.quoteString(diffLabel),
+                (normTenths / 10).toText(), normTenths, [fmtStr], [langStr], tpSrc, popJson, paid, stVal
             );
             mut recJsons.pushBack(rec.jsonLine);
             mut recIds.pushBack(rec.id);
@@ -602,10 +583,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut recTopSrcs.pushBack(tpSrc);
             mut recStatuses.pushBack(stVal);
             mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",leetcode," + challenges.csvEscapeField(cat) + ","
-            + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ","
-            + challenges.csvEscapeField(rawTopics.join(";")) + "," + challenges.csvEscapeField(tagsList.join(";")) + ","
-            + challenges.csvEscapeField(diffLabel) + "," + formatCsvTenths(normTenths) + "," + tpSrc + "," + challenges.csvEscapeField(fmtStr) + ","
-            + (if paid { "True" } else { "False" }) + "," + challenges.csvEscapeField(curl));
+                + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ","
+                + challenges.csvEscapeField(rawTopics.join(";")) + "," + challenges.csvEscapeField(tagsList.join(";")) + ","
+                + challenges.csvEscapeField(diffLabel) + "," + formatCsvTenths(normTenths) + "," + tpSrc + "," + challenges.csvEscapeField(fmtStr) + ","
+                + (if paid { "True" } else { "False" }) + "," + challenges.csvEscapeField(curl));
         }
     }
 
@@ -737,9 +718,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             tagsList: List<String> = ["codeforces", "rating-" + rating.toText(), "contest-" + cId.toText(), "index-" + cIdx.toLowerAscii()];
             popJson := "{\"solved\":" + solved.toText() + "}";
             rec := buildChallengeRecordJson(
-            cid, ttl, "codeforces", curl, cId.toText() + cIdx, true, "contest-" + cId.toText(),
-            false, 0, "algorithms", mappedTags, rawTags, tagsList, "codeforces-rating", rating.toText(),
-            normStr, tenths, ["stdin-stdout"], ["any"], "source", popJson, false, "verified"
+                cid, ttl, "codeforces", curl, cId.toText() + cIdx, true, "contest-" + cId.toText(),
+                false, 0, "algorithms", mappedTags, rawTags, tagsList, "codeforces-rating", rating.toText(),
+                normStr, tenths, ["stdin-stdout"], ["any"], "source", popJson, false, "verified"
             );
             mut recJsons.pushBack(rec.jsonLine);
             mut recIds.pushBack(rec.id);
@@ -751,9 +732,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut recTopSrcs.pushBack("source");
             mut recStatuses.pushBack("verified");
             mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",codeforces,algorithms,"
-            + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ","
-            + challenges.csvEscapeField(rawTags.join(";")) + "," + challenges.csvEscapeField(tagsList.join(";")) + ","
-            + rating.toText() + "," + formatCsvTenths(tenths) + ",source,stdin-stdout,False," + challenges.csvEscapeField(curl));
+                + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ","
+                + challenges.csvEscapeField(rawTags.join(";")) + "," + challenges.csvEscapeField(tagsList.join(";")) + ","
+                + rating.toText() + "," + formatCsvTenths(tenths) + ",source,stdin-stdout,False," + challenges.csvEscapeField(curl));
         }
     }
 
@@ -806,9 +787,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     normStr := formatTenthsJson(baseVal);
                     emptyStrsCses: List<String> = [];
                     rec := buildChallengeRecordJson(
-                    cid, ttl, "cses", curl, taskId, true, curSec, true, n,
-                    "algorithms", tpList, emptyStrsCses, tagsList, "cses-section", json.quoteString(curSec),
-                    normStr, baseVal, ["stdin-stdout"], ["any"], "section", "null", false, "verified"
+                        cid, ttl, "cses", curl, taskId, true, curSec, true, n,
+                        "algorithms", tpList, emptyStrsCses, tagsList, "cses-section", json.quoteString(curSec),
+                        normStr, baseVal, ["stdin-stdout"], ["any"], "section", "null", false, "verified"
                     );
                     mut recJsons.pushBack(rec.jsonLine);
                     mut recIds.pushBack(rec.id);
@@ -820,9 +801,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     mut recTopSrcs.pushBack("section");
                     mut recStatuses.pushBack("verified");
                     mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",cses,algorithms,"
-                    + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ",,"
-                    + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(curSec)
-                    + "," + formatCsvTenths(baseVal) + ",section,stdin-stdout,False," + challenges.csvEscapeField(curl));
+                        + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ",,"
+                        + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(curSec)
+                        + "," + formatCsvTenths(baseVal) + ",section,stdin-stdout,False," + challenges.csvEscapeField(curl));
                     pos = aEnd + 4;
                 } else {
                     pos = hrefPos + 23;
@@ -928,9 +909,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             popJson := "{\"users\":" + cUsers[idx].toText() + "}";
             emptyStrs: List<String> = [];
             rec := buildChallengeRecordJson(
-            cid, ttl, "atcoder", curl, pid, true, cId, false, 0,
-            "algorithms", emptyStrs, emptyStrs, tagsList, "atcoder-difficulty", cDiffRaw[idx],
-            normStr, cDiffTenths[idx], ["stdin-stdout"], ["any"], "none", popJson, false, "verified"
+                cid, ttl, "atcoder", curl, pid, true, cId, false, 0,
+                "algorithms", emptyStrs, emptyStrs, tagsList, "atcoder-difficulty", cDiffRaw[idx],
+                normStr, cDiffTenths[idx], ["stdin-stdout"], ["any"], "none", popJson, false, "verified"
             );
             mut recJsons.pushBack(rec.jsonLine);
             mut recIds.pushBack(rec.id);
@@ -942,8 +923,8 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut recTopSrcs.pushBack("none");
             mut recStatuses.pushBack("verified");
             mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",atcoder,algorithms,,,,"
-            + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(cDiffRaw[idx])
-            + "," + formatCsvTenths(cDiffTenths[idx]) + ",none,stdin-stdout,False," + challenges.csvEscapeField(curl));
+                + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(cDiffRaw[idx])
+                + "," + formatCsvTenths(cDiffTenths[idx]) + ",none,stdin-stdout,False," + challenges.csvEscapeField(curl));
         }
     }
 
@@ -985,9 +966,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     tagsList: List<String> = ["cryptopals", "set-" + setNo];
                     emptyStrsCp: List<String> = [];
                     rec := buildChallengeRecordJson(
-                    cid, ttl, "cryptopals", curl, cNoStr, true, "Set " + setNo + ": " + setName,
-                    true, cNum, "security", tpList, emptyStrsCp, tagsList, "cryptopals-set", json.quoteString("Set " + setNo),
-                    (1 + setNum).toText(), tenths, ["programming"], ["any"], "curated", "null", false, "verified"
+                        cid, ttl, "cryptopals", curl, cNoStr, true, "Set " + setNo + ": " + setName,
+                        true, cNum, "security", tpList, emptyStrsCp, tagsList, "cryptopals-set", json.quoteString("Set " + setNo),
+                        (1 + setNum).toText(), tenths, ["programming"], ["any"], "curated", "null", false, "verified"
                     );
                     mut recJsons.pushBack(rec.jsonLine);
                     mut recIds.pushBack(rec.id);
@@ -999,9 +980,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     mut recTopSrcs.pushBack("curated");
                     mut recStatuses.pushBack("verified");
                     mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",cryptopals,security,"
-                    + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ",,"
-                    + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField("Set " + setNo)
-                    + "," + (1 + setNum).toText() + ",curated,programming,False," + challenges.csvEscapeField(curl));
+                        + challenges.csvEscapeField(rec.primaryTopic) + "," + challenges.csvEscapeField(rec.topicsJoined) + ",,"
+                        + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField("Set " + setNo)
+                        + "," + (1 + setNum).toText() + ",curated,programming,False," + challenges.csvEscapeField(curl));
                     pos = aEnd + 4;
                 } else {
                     pos = nPos + needle.length;
@@ -1099,9 +1080,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             emptyStrsRos: List<String> = [];
             mut recTopicsAll.pushBack("bioinformatics");
             rec := buildChallengeRecordJson(
-            cid, ttl, "rosalind", curl, pid, true, "Bioinformatics Stronghold", false, 0,
-            "bioinformatics", topicsList, emptyStrsRos, tagsList, "acceptance-proxy", json.quoteString(diffRaw),
-            normStr, tenths, ["stdin-stdout"], ["any"], "curated", popJson, false, "verified"
+                cid, ttl, "rosalind", curl, pid, true, "Bioinformatics Stronghold", false, 0,
+                "bioinformatics", topicsList, emptyStrsRos, tagsList, "acceptance-proxy", json.quoteString(diffRaw),
+                normStr, tenths, ["stdin-stdout"], ["any"], "curated", popJson, false, "verified"
             );
             mut recJsons.pushBack(rec.jsonLine);
             mut recIds.pushBack(rec.id);
@@ -1113,8 +1094,8 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut recTopSrcs.pushBack("curated");
             mut recStatuses.pushBack("verified");
             mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",rosalind,bioinformatics,bioinformatics,bioinformatics,,"
-            + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(diffRaw)
-            + "," + formatCsvTenths(tenths) + ",curated,stdin-stdout,False," + challenges.csvEscapeField(curl));
+                + challenges.csvEscapeField(tagsList.join(";")) + "," + challenges.csvEscapeField(diffRaw)
+                + "," + formatCsvTenths(tenths) + ",curated,stdin-stdout,False," + challenges.csvEscapeField(curl));
         }
     }
 
@@ -1174,9 +1155,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             if month =!= "" { mut tagsList.pushBack(slugifyText(month)); }
             emptyStrsJs: List<String> = [];
             rec := buildChallengeRecordJson(
-            cid, ttl, "jane-street", curl, slug, month =!= "", month, false, 0,
-            "puzzles", emptyStrsJs, emptyStrsJs, tagsList, "editorial", json.quoteString("Puzzle"),
-            "7", 70, ["puzzle"], ["any"], "none", "null", false, "verified"
+                cid, ttl, "jane-street", curl, slug, month =!= "", month, false, 0,
+                "puzzles", emptyStrsJs, emptyStrsJs, tagsList, "editorial", json.quoteString("Puzzle"),
+                "7", 70, ["puzzle"], ["any"], "none", "null", false, "verified"
             );
             mut recJsons.pushBack(rec.jsonLine);
             mut recIds.pushBack(rec.id);
@@ -1188,7 +1169,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut recTopSrcs.pushBack("none");
             mut recStatuses.pushBack("verified");
             mut recCsvRows.pushBack(challenges.csvEscapeField(cid) + "," + challenges.csvEscapeField(ttl) + ",jane-street,puzzles,,,,"
-            + challenges.csvEscapeField(tagsList.join(";")) + ",Puzzle,7.0,none,puzzle,False," + challenges.csvEscapeField(curl));
+                + challenges.csvEscapeField(tagsList.join(";")) + ",Puzzle,7.0,none,puzzle,False," + challenges.csvEscapeField(curl));
         }
     }
 
@@ -1246,18 +1227,18 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
     rmTitles: List<String> = ["Blind 75", "NeetCode 150"];
     rmFiles: List<String> = ["blind_75.toml", "neetcode_150.toml"];
     rmUrls: List<String> = [
-    "https://leetcode.com/discuss/general-discussion/460599/blind-75",
-    "https://neetcode.io/practice"
+        "https://leetcode.com/discuss/general-discussion/460599/blind-75",
+        "https://neetcode.io/practice"
     ];
     rmDescs: List<String> = [
-    "The classic 75-question interview list, grouped by pattern.",
-    "NeetCode's curated 150-question roadmap, grouped by pattern."
+        "The classic 75-question interview list, grouped by pattern.",
+        "NeetCode's curated 150-question roadmap, grouped by pattern."
     ];
     var rmi := 0;
     loop rmi < 2 {
         rmRes := parseRoadmapListJson(
-        path.join(cacheDir, "roadmaps/" + rmFiles[rmi]),
-        rmIds[rmi], rmTitles[rmi], rmUrls[rmi], rmDescs[rmi], sortedIdsForCheck
+            path.join(cacheDir, "roadmaps/" + rmFiles[rmi]),
+            rmIds[rmi], rmTitles[rmi], rmUrls[rmi], rmDescs[rmi], sortedIdsForCheck
         );
         if not rmRes.ok { return (ok = false, summaryText = "", error = rmRes.error); }
         if rmRes.hasList {
@@ -1342,9 +1323,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
     lcCatIds: List<String> = ["databases", "concurrency", "shell"];
     lcCatTitles: List<String> = ["LeetCode · Database", "LeetCode · Concurrency", "LeetCode · Shell"];
     lcCatDescs: List<String> = [
-    "All SQL/database problems in the corpus; good for SQL interview prep.",
-    "Threads, locks and synchronization problems.",
-    "Unix shell and command-line problems."
+        "All SQL/database problems in the corpus; good for SQL interview prep.",
+        "Threads, locks and synchronization problems.",
+        "Unix shell and command-line problems."
     ];
     var lci := 0;
     loop lci < 3 {
@@ -1427,7 +1408,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
     _wt := fs.writeText(path.join(schemaDir, "taxonomy.json"), taxJson);
 
     mut sumLines: List<String> = [
-    "wrote " + allN.toText() + " challenges, " + listsJsonEntries.length.toText() + " lists"
+        "wrote " + allN.toText() + " challenges, " + listsJsonEntries.length.toText() + " lists"
     ];
     loop sourceOrder as sid {
         var sc := 0;
@@ -1454,3 +1435,22 @@ pub runBuildCorpusCommand := fn(rootDir: String): Int {
     io.outputLine(res.summaryText);
     0
 };
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+time := import "core/time";
+json := import "data/json";
+md := import "data/markdown";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+collections := import "type/list";
+list := import "type/list";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+challenges := import "./challenges";
+
+/** Normalizes cached challenge sources into `data/` and `schema/taxonomy.json` (`benchmark/challenges/tools/build.ts`). */

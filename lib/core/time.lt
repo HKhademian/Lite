@@ -1,9 +1,3 @@
-/* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */
-
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
 pub monotonicNs := fn(): Int #extern("lite_host", "time_monotonic_ns");
 
@@ -52,6 +46,12 @@ pub utcIsoNow := fn(): String {
         padFixed(year, 4)
     };
     yearText + "-" + padFixed(month, 2) + "-" + padFixed(day, 2) + "T" +
-    padFixed(hour, 2) + ":" + padFixed(minute, 2) + ":" + padFixed(second, 2) + "." +
-    padFixed(millisecond, 3) + "Z"
+        padFixed(hour, 2) + ":" + padFixed(minute, 2) + ":" + padFixed(second, 2) + "." +
+        padFixed(millisecond, 3) + "Z"
 }
+
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */

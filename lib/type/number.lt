@@ -1,6 +1,6 @@
-/* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */
-
-pub import "./int";
-pub import "./uint";
 pub import "./float";
+pub import "./int";
 pub { Integer, SignedNumber, Number } := import "./ops";
+pub import "./uint";
+
+/* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */

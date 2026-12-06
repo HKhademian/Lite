@@ -1,12 +1,3 @@
-/* Phase 21 (Plan Phase 6): Owner-dependent compile-time properties on generic families, narrowed aliases, interfaces, and closed unions. */
-
-io := import "core/io";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -42,41 +33,41 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. FVec<N>.DIM, Vec<T, N>.ZERO, Block<N>.DIM (via interface AND via implementer), equivalent alias spellings, and nested comptime reads. */
 propsSrc := [
-"io := import \"core/io\";",
-"Vec := record<T: Type<Number>, N: Int> { x: T; y: T; };",
-"Vec<T, N>.SLOTS := comptime { N * 2 };",
-"FVec := alias<N: Int> Vec<Float, N>;",
-"FVec<N>.DIM := comptime { N };",
-"FVec<N>.ZERO : Self := comptime { Self { x = 0.0, y = 0.0 } };",
-"Block := interface<N: Int> {",
-"    remaining: fn(self: Self): Int;",
-"};",
-"Block<N>.DIM := comptime { N };",
-"MemBlock := record { left: Int; };",
-"impl MemBlock as Block<64> {",
-"    remaining := fn(self: Self): Int { self.left };",
-"};",
-"d1 := FVec<3>.DIM;",
-"d2 := Vec<Float, 3>.DIM;",
-"b1 := Block<64>.DIM;",
-"b2 := MemBlock.DIM;",
-"s1 := Vec<Int, 5>.SLOTS;",
-"z := FVec<3>.ZERO;",
-"nested := comptime { FVec<3>.DIM + Block<64>.DIM };",
-"io.outputLine(d1, d2, b1, b2, s1, z.x, z.y, nested);"
+    "io := import \"core/io\";",
+    "Vec := record<T: Type<Number>, N: Int> { x: T; y: T; };",
+    "Vec<T, N>.SLOTS := comptime { N * 2 };",
+    "FVec := alias<N: Int> Vec<Float, N>;",
+    "FVec<N>.DIM := comptime { N };",
+    "FVec<N>.ZERO : Self := comptime { Self { x = 0.0, y = 0.0 } };",
+    "Block := interface<N: Int> {",
+    "    remaining: fn(self: Self): Int;",
+    "};",
+    "Block<N>.DIM := comptime { N };",
+    "MemBlock := record { left: Int; };",
+    "impl MemBlock as Block<64> {",
+    "    remaining := fn(self: Self): Int { self.left };",
+    "};",
+    "d1 := FVec<3>.DIM;",
+    "d2 := Vec<Float, 3>.DIM;",
+    "b1 := Block<64>.DIM;",
+    "b2 := MemBlock.DIM;",
+    "s1 := Vec<Int, 5>.SLOTS;",
+    "z := FVec<3>.ZERO;",
+    "nested := comptime { FVec<3>.DIM + Block<64>.DIM };",
+    "io.outputLine(d1, d2, b1, b2, s1, z.x, z.y, nested);"
 ].join("\n");
 
 runBoth("owner-comptime-props-core", propsSrc, "3 3 64 64 10 0 0 67\n");
 
 /* Verify FVec<3>.DIM = 3 and Block<64>.DIM = 64 fold at compile time with ZERO emitted runtime property calls on TS & C11. */
 foldCheckSrc := [
-"io := import \"core/io\";",
-"Vec := record<T: Type<Number>, N: Int> { x: T; };",
-"FVec := alias<N: Int> Vec<Float, N>;",
-"FVec<N>.DIM := comptime { N };",
-"Block := interface<N: Int> { remaining: fn(self: Self): Int; };",
-"Block<N>.DIM := comptime { N };",
-"io.outputLine(FVec<3>.DIM, Block<64>.DIM);"
+    "io := import \"core/io\";",
+    "Vec := record<T: Type<Number>, N: Int> { x: T; };",
+    "FVec := alias<N: Int> Vec<Float, N>;",
+    "FVec<N>.DIM := comptime { N };",
+    "Block := interface<N: Int> { remaining: fn(self: Self): Int; };",
+    "Block<N>.DIM := comptime { N };",
+    "io.outputLine(FVec<3>.DIM, Block<64>.DIM);"
 ].join("\n");
 
 tsFold := host.compileStdin(root, tsComp, foldCheckSrc, "fold-ts.lts");
@@ -92,56 +83,65 @@ if ccProbe.available {
 
 /* 2. Closed union owner-dependent comptime properties (named union + parenthesized union + Self.BIT_SIZE dependency). */
 unionPropsSrc := [
-"io := import \"core/io\";",
-"Small := record { v: Int; };",
-"Small.BITS := comptime { 8 };",
-"Large := record { v: Int; };",
-"Large.BITS := comptime { 32 };",
-"Sized := alias Small | Large;",
-"Sized.BYTES := comptime { Self.BITS / 8 };",
-"(Small | Large).MAX_COUNT := comptime { Self.BITS * 2 };",
-"io.outputLine(Small.BYTES, Large.BYTES, Small.MAX_COUNT, Large.MAX_COUNT);"
+    "io := import \"core/io\";",
+    "Small := record { v: Int; };",
+    "Small.BITS := comptime { 8 };",
+    "Large := record { v: Int; };",
+    "Large.BITS := comptime { 32 };",
+    "Sized := alias Small | Large;",
+    "Sized.BYTES := comptime { Self.BITS / 8 };",
+    "(Small | Large).MAX_COUNT := comptime { Self.BITS * 2 };",
+    "io.outputLine(Small.BYTES, Large.BYTES, Small.MAX_COUNT, Large.MAX_COUNT);"
 ].join("\n");
 
 runBoth("owner-comptime-props-union", unionPropsSrc, "1 4 16 64\n");
 
 /* 3. Negative checks: no generic header on comptime, runtime dependency rejected, non-comptime generic property rejected, ambiguous union property rejected. */
 rejectBoth("owner-comptime-reject-generic-comptime-header",
-[
-"Vec := record<T: Type<Number>, N: Int> { x: T; };",
-"FVec := alias<N: Int> Vec<Float, N>;",
-"FVec<N>.DIM := comptime<N: Int> { N };"
-].join("\n"),
-"expected { after comptime");
+    [
+        "Vec := record<T: Type<Number>, N: Int> { x: T; };",
+        "FVec := alias<N: Int> Vec<Float, N>;",
+        "FVec<N>.DIM := comptime<N: Int> { N };"
+    ].join("\n"),
+    "expected { after comptime");
 
 rejectBoth("owner-comptime-reject-runtime-dep",
-[
-"Vec := record<T: Type<Number>, N: Int> { x: T; };",
-"FVec := alias<N: Int> Vec<Float, N>;",
-"var rt := 7;",
-"rt = rt + 1;",
-"FVec<N>.BAD := comptime { N + rt };",
-"x := FVec<3>.BAD;"
-].join("\n"),
-"runtime value rt");
+    [
+        "Vec := record<T: Type<Number>, N: Int> { x: T; };",
+        "FVec := alias<N: Int> Vec<Float, N>;",
+        "var rt := 7;",
+        "rt = rt + 1;",
+        "FVec<N>.BAD := comptime { N + rt };",
+        "x := FVec<3>.BAD;"
+    ].join("\n"),
+    "runtime value rt");
 
 rejectBoth("owner-comptime-reject-non-comptime-generic-prop",
-[
-"Vec := record<T: Type<Number>, N: Int> { x: T; };",
-"FVec := alias<N: Int> Vec<Float, N>;",
-"FVec<N>.DIM := 3;"
-].join("\n"),
-"must use a comptime { ... } block");
+    [
+        "Vec := record<T: Type<Number>, N: Int> { x: T; };",
+        "FVec := alias<N: Int> Vec<Float, N>;",
+        "FVec<N>.DIM := 3;"
+    ].join("\n"),
+    "must use a comptime { ... } block");
 
 rejectBoth("owner-comptime-reject-ambiguous-union-prop",
-[
-"A := record { x: Int; };",
-"B := record { x: Int; };",
-"C := record { x: Int; };",
-"(A | B).TAG := comptime { 1 };",
-"(A | B | C).TAG := comptime { 2 };",
-"x := A.TAG;"
-].join("\n"),
-"ambiguous static property TAG");
+    [
+        "A := record { x: Int; };",
+        "B := record { x: Int; };",
+        "C := record { x: Int; };",
+        "(A | B).TAG := comptime { 1 };",
+        "(A | B | C).TAG := comptime { 2 };",
+        "x := A.TAG;"
+    ].join("\n"),
+    "ambiguous static property TAG");
 
 test.done("phase21-owner-comptime-props");
+
+io := import "core/io";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 21 (Plan Phase 6): Owner-dependent compile-time properties on generic families, narrowed aliases, interfaces, and closed unions. */

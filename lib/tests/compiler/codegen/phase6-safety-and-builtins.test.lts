@@ -1,16 +1,3 @@
-/* Phase 6 verification: safety/sanitize presets & flag precedence, unchecked List/Array & float bit casts, and 4-way soft builtins parity. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -37,9 +24,9 @@ compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
     ccArgs: List<String> = [
-    "-std=c11", "-Wall", "-Wextra", "-Werror",
-    "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", "-fno-omit-frame-pointer", "-g",
-    cPath, "-o", exePath, "-lm"
+        "-std=c11", "-Wall", "-Wextra", "-Werror",
+        "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", "-fno-omit-frame-pointer", "-g",
+        cPath, "-o", exePath, "-lm"
     ];
     ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOut, ccErr);
     test.check("compileAndRunCSanitized cc error: " + ccRes.error, ccRes.error == "");
@@ -87,9 +74,9 @@ checkFault := fn(label: String, src: String, opts: List<String>, needle: String)
 /* 1. Safety preset & flag precedence matrix (O0, O1..O3, Os, Oc, --sanitize, explicit -f* wins regardless of order). */
 nanUncheckedSrc :=
 "io := import \"core/io\";\n" +
-"bits: UnsignedInt32 = 2143289344;\n" +
-"x := Float32.uncheckedFromBits(bits);\n" +
-"io.outputLine((x =!= x).toText());\n";
+    "bits: UnsignedInt32 = 2143289344;\n" +
+    "x := Float32.uncheckedFromBits(bits);\n" +
+    "io.outputLine((x =!= x).toText());\n";
 
 checkFault("-O0 enables checkUnchecked", nanUncheckedSrc, ["-O0"], "ArithmeticPanic");
 checkFault("--sanitize enables checkUnchecked", nanUncheckedSrc, ["--sanitize"], "ArithmeticPanic");
@@ -116,21 +103,21 @@ test.checkText("--sanitize -fno-check-unchecked stdout", "true\n", sanNoUnchRun.
 /* 2. Individual safety switches: -fno-check-arithmetic, -fno-check-bounds, -fno-check-float-finite, -fdebug-info. */
 arithOvSrc :=
 "io := import \"core/io\";\n" +
-"hi: Int8 = 127;\n" +
-"one: Int8 = 1;\n" +
-"x := hi + one;\n" +
-"io.outputLine(x.toText());\n";
+    "hi: Int8 = 127;\n" +
+    "one: Int8 = 1;\n" +
+    "x := hi + one;\n" +
+    "io.outputLine(x.toText());\n";
 
 checkFault("default checks Int8 overflow", arithOvSrc, ["-O1"], "ArithmeticPanic");
 checkParity("-fno-check-arithmetic wraps Int8 overflow", arithOvSrc, ["-fno-check-arithmetic"], "-128\n");
 
 boundsValidSrc :=
 "io := import \"core/io\";\n" +
-"mut xs: List<Int> = [10, 20, 30];\n" +
-"xs[1] = 25;\n" +
-"mut arr: [Int; 3] = [1, 2, 3];\n" +
-"arr[2] = 9;\n" +
-"io.outputLine(xs[1].toText() + \":\" + arr[2].toText());\n";
+    "mut xs: List<Int> = [10, 20, 30];\n" +
+    "xs[1] = 25;\n" +
+    "mut arr: [Int; 3] = [1, 2, 3];\n" +
+    "arr[2] = 9;\n" +
+    "io.outputLine(xs[1].toText() + \":\" + arr[2].toText());\n";
 
 noBoundsTs := host.compileStdinWithOpts(root, tsComp, root, boundsValidSrc, "p6.lts", "", ["-O1", "-fno-check-bounds"]);
 test.check("-fno-check-bounds TS omits BoundPanic", noBoundsTs.status == 0 and not noBoundsTs.stdout.contains("BoundPanic"));
@@ -138,10 +125,10 @@ checkParity("-fno-check-bounds runs valid indexing on TS & C11", boundsValidSrc,
 
 floatNonFiniteSrc :=
 "io := import \"core/io\";\n" +
-"a := 1e308;\n" +
-"b := 10.0;\n" +
-"z := a * b;\n" +
-"io.outputLine((z > 1000.0).toText());\n";
+    "a := 1e308;\n" +
+    "b := 10.0;\n" +
+    "z := a * b;\n" +
+    "io.outputLine((z > 1000.0).toText());\n";
 
 checkFault("default checks non-finite float", floatNonFiniteSrc, ["-O1"], "ArithmeticPanic");
 checkParity("-fno-check-float-finite skips finite check", floatNonFiniteSrc, ["-fno-check-float-finite"], "true\n");
@@ -160,21 +147,21 @@ test.checkInt("-O2 -fdebug-info C compiles cleanly", 0, debugCO2Dbg.status);
 /* 3. List.uncheckedGet/Set and Array.uncheckedGet/Set (byte-aligned AND bit-packed [Bool; 10] / [Int4; 6]). */
 uncheckedValidSrc :=
 "io := import \"core/io\";\n" +
-"lists := import \"type/list\";\n" +
-"arrs := import \"type/array\";\n" +
-"mut xs: List<Int> = [10, 20, 30];\n" +
-"mut xs.uncheckedSet(1, 77);\n" +
-"mut arr: [Int; 4] = [1, 2, 3, 4];\n" +
-"mut arr.uncheckedSet(2, 88);\n" +
-"mut bits: [Bool; 10] = [false, true, false, false, true, false, false, false, true, false];\n" +
-"mut bits.uncheckedSet(7, true);\n" +
-"mut nibbles: [Int4; 6] = [1, -2, 3, -4, 5, -6];\n" +
-"mut nibbles.uncheckedSet(4, -7);\n" +
-"io.outputLine(\n" +
-"    xs.uncheckedGet(1).toText() + \":\" + arr.uncheckedGet(2).toText() + \":\" +\n" +
-"    bits.uncheckedGet(7).toText() + \":\" + bits.uncheckedGet(0).toText() + \":\" +\n" +
-"    nibbles.uncheckedGet(4).toText() + \":\" + nibbles.uncheckedGet(5).toText()\n" +
-");\n";
+    "lists := import \"type/list\";\n" +
+    "arrs := import \"type/array\";\n" +
+    "mut xs: List<Int> = [10, 20, 30];\n" +
+    "mut xs.uncheckedSet(1, 77);\n" +
+    "mut arr: [Int; 4] = [1, 2, 3, 4];\n" +
+    "mut arr.uncheckedSet(2, 88);\n" +
+    "mut bits: [Bool; 10] = [false, true, false, false, true, false, false, false, true, false];\n" +
+    "mut bits.uncheckedSet(7, true);\n" +
+    "mut nibbles: [Int4; 6] = [1, -2, 3, -4, 5, -6];\n" +
+    "mut nibbles.uncheckedSet(4, -7);\n" +
+    "io.outputLine(\n" +
+    "    xs.uncheckedGet(1).toText() + \":\" + arr.uncheckedGet(2).toText() + \":\" +\n" +
+    "    bits.uncheckedGet(7).toText() + \":\" + bits.uncheckedGet(0).toText() + \":\" +\n" +
+    "    nibbles.uncheckedGet(4).toText() + \":\" + nibbles.uncheckedGet(5).toText()\n" +
+    ");\n";
 
 checkParity("uncheckedGet/Set -O1", uncheckedValidSrc, ["-O1"], "77:88:true:false:-7:-6\n");
 checkParity("uncheckedGet/Set -O0", uncheckedValidSrc, ["-O0"], "77:88:true:false:-7:-6\n");
@@ -192,112 +179,112 @@ test.check("-O2 TS uncheckedGet/Set omits BoundPanic", not noUnchIdxTs.stdout.co
 
 listOobUnchSrc :=
 "io := import \"core/io\";\n" +
-"_ := import \"type/list\";\n" +
-"xs: List<Int> = [1, 2];\n" +
-"io.outputLine(xs.uncheckedGet(5).toText());\n";
+    "_ := import \"type/list\";\n" +
+    "xs: List<Int> = [1, 2];\n" +
+    "io.outputLine(xs.uncheckedGet(5).toText());\n";
 checkFault("List.uncheckedGet OOB faults under -fcheck-unchecked", listOobUnchSrc, ["-O1", "-fcheck-unchecked"], "BoundPanic");
 
 bitsOobUnchSrc :=
 "io := import \"core/io\";\n" +
-"_ := import \"type/array\";\n" +
-"bits: [Bool; 10] = [false; 10];\n" +
-"io.outputLine(bits.uncheckedGet(10).toText());\n";
+    "_ := import \"type/array\";\n" +
+    "bits: [Bool; 10] = [false; 10];\n" +
+    "io.outputLine(bits.uncheckedGet(10).toText());\n";
 checkFault("[Bool; 10].uncheckedGet OOB faults under -O0", bitsOobUnchSrc, ["-O0"], "BoundPanic");
 
 /* 4. Float32/Float64 toBits, fromBits, uncheckedFromBits, and uncheckedFma. */
 floatBitsSrc :=
 "io := import \"core/io\";\n" +
-"f32: Float32 = 1.5;\n" +
-"negZ32: Float32 = -0.0;\n" +
-"b32 := f32.toBits();\n" +
-"rt32 := Float32.fromBits(b32);\n" +
-"u32rt := Float32.uncheckedFromBits(b32);\n" +
-"f64 := 1.5;\n" +
-"negZ64 := -0.0;\n" +
-"b64 := f64.toBits();\n" +
-"rt64 := Float.fromBits(b64);\n" +
-"u64rt := Float.uncheckedFromBits(b64);\n" +
-"fma32 := Float32.uncheckedFma(2.0, 3.0, 1.5);\n" +
-"fma64 := Float.uncheckedFma(2.0, 3.0, 1.5);\n" +
-"io.outputLine(\n" +
-"    b32.toText() + \":\" + negZ32.toBits().toText() + \":\" + (rt32 == f32).toText() + \":\" + (u32rt == f32).toText() + \":\" +\n" +
-"    b64.toText() + \":\" + negZ64.toBits().toText() + \":\" + (rt64 == f64).toText() + \":\" + (u64rt == f64).toText() + \":\" +\n" +
-"    fma32.toBits().toText() + \":\" + fma64.toBits().toText()\n" +
-");\n";
+    "f32: Float32 = 1.5;\n" +
+    "negZ32: Float32 = -0.0;\n" +
+    "b32 := f32.toBits();\n" +
+    "rt32 := Float32.fromBits(b32);\n" +
+    "u32rt := Float32.uncheckedFromBits(b32);\n" +
+    "f64 := 1.5;\n" +
+    "negZ64 := -0.0;\n" +
+    "b64 := f64.toBits();\n" +
+    "rt64 := Float.fromBits(b64);\n" +
+    "u64rt := Float.uncheckedFromBits(b64);\n" +
+    "fma32 := Float32.uncheckedFma(2.0, 3.0, 1.5);\n" +
+    "fma64 := Float.uncheckedFma(2.0, 3.0, 1.5);\n" +
+    "io.outputLine(\n" +
+    "    b32.toText() + \":\" + negZ32.toBits().toText() + \":\" + (rt32 == f32).toText() + \":\" + (u32rt == f32).toText() + \":\" +\n" +
+    "    b64.toText() + \":\" + negZ64.toBits().toText() + \":\" + (rt64 == f64).toText() + \":\" + (u64rt == f64).toText() + \":\" +\n" +
+    "    fma32.toBits().toText() + \":\" + fma64.toBits().toText()\n" +
+    ");\n";
 
 checkParity("Float bit casts & uncheckedFma -O1", floatBitsSrc, ["-O1"], "1069547520:2147483648:true:true:4609434218613702656:9223372036854775808:true:true:1089470464:4620130267728707584\n");
 checkParity("Float bit casts & uncheckedFma -O0", floatBitsSrc, ["-O0"], "1069547520:2147483648:true:true:4609434218613702656:9223372036854775808:true:true:1089470464:4620130267728707584\n");
 
 nanFromBitsSrc :=
 "io := import \"core/io\";\n" +
-"nb: UnsignedInt64 = 9221120237041090560;\n" +
-"x := Float.fromBits(nb);\n" +
-"io.outputLine((x =!= x).toText());\n";
+    "nb: UnsignedInt64 = 9221120237041090560;\n" +
+    "x := Float.fromBits(nb);\n" +
+    "io.outputLine((x =!= x).toText());\n";
 checkFault("Float64.fromBits NaN faults under default", nanFromBitsSrc, ["-O1"], "ArithmeticPanic");
 checkParity("Float64.fromBits NaN allowed under -fno-check-float-finite", nanFromBitsSrc, ["-fno-check-float-finite"], "true\n");
 
 ufmaNanSrc :=
 "io := import \"core/io\";\n" +
-"a: Float = 1e308;\n" +
-"b: Float = 1e10;\n" +
-"c: Float = 0.0;\n" +
-"r := Float.uncheckedFma(a, b, c);\n" +
-"io.outputLine((r > 0.0).toText());\n";
+    "a: Float = 1e308;\n" +
+    "b: Float = 1e10;\n" +
+    "c: Float = 0.0;\n" +
+    "r := Float.uncheckedFma(a, b, c);\n" +
+    "io.outputLine((r > 0.0).toText());\n";
 checkFault("Float64.uncheckedFma Inf faults under -fcheck-unchecked", ufmaNanSrc, ["-O1", "-fcheck-unchecked"], "ArithmeticPanic");
 
 /* 5. All 18 Soft Builtins: full 4-way (TS, C11) x (builtin, pure) parity + --sanitize + fault parity. */
 softAllSrc :=
 "io := import \"core/io\";\n" +
-"_ := import \"type/int\";\n" +
-"lists := import \"type/list\";\n" +
-"z32: UnsignedInt32 = 0;\n" +
-"o32: UnsignedInt32 = 1;\n" +
-"m32: UnsignedInt32 = 2147483648;\n" +
-"v32: UnsignedInt32 = 305419896;\n" +
-"z64: UnsignedInt64 = 0;\n" +
-"o64: UnsignedInt64 = 1;\n" +
-"two64: UnsignedInt64 = 2;\n" +
-"max64: UnsignedInt64 = 18446744073709551615;\n" +
-"v64: UnsignedInt64 = 72623859790382856;\n" +
-"wm1 := UnsignedInt64.mulWide(max64, max64);\n" +
-"wm2 := UnsignedInt64.mulWide(max64, two64);\n" +
-"ac1 := UnsignedInt64.addWithCarry(max64, o64, false);\n" +
-"ac2 := UnsignedInt64.addWithCarry(max64, z64, true);\n" +
-"ac3 := UnsignedInt64.addWithCarry(two64, two64, true);\n" +
-"sb1 := UnsignedInt64.subWithBorrow(z64, o64, false);\n" +
-"sb2 := UnsignedInt64.subWithBorrow(two64, two64, true);\n" +
-"sb3 := UnsignedInt64.subWithBorrow(two64, o64, true);\n" +
-"mut buf: List<Byte> = [1, 2, 3, 4, 5, 6];\n" +
-"src: List<Byte> = [10, 20, 30, 40, 50];\n" +
-"List.fillBytes(mut buf, 1, 3, 9);\n" +
-"List.copyBytes(mut buf, 2, src, 1, 3);\n" +
-"List.copyBytes(mut buf, 0, src, 0, 0);\n" +
-"idxA := List.indexOfByte(buf, 9, -5);\n" +
-"idxB := List.indexOfByte(buf, 30, 2);\n" +
-"idxC := List.indexOfByte(buf, 99, 0);\n" +
-"io.outputLine(\n" +
-"    Int.abs(-42).toText() + \":\" + Int.abs(42).toText() + \":\" +\n" +
-"    Int.min(-3, 7).toText() + \":\" + Int.max(-3, 7).toText() + \":\" +\n" +
-"    Int.clamp(-5, 0, 10).toText() + \":\" + Int.clamp(5, 0, 10).toText() + \":\" + Int.clamp(99, 0, 10).toText() + \"|\" +\n" +
-"    z32.clz().toText() + \":\" + o32.clz().toText() + \":\" + m32.clz().toText() + \":\" +\n" +
-"    z32.ctz().toText() + \":\" + m32.ctz().toText() + \":\" + v32.popcnt().toText() + \":\" + v32.bswap().toText() + \"|\" +\n" +
-"    z64.clz().toText() + \":\" + o64.clz().toText() + \":\" + v64.ctz().toText() + \":\" +\n" +
-"    max64.popcnt().toText() + \":\" + v64.bswap().toText() + \"|\" +\n" +
-"    wm1.lo.toText() + \":\" + wm1.hi.toText() + \":\" + wm2.lo.toText() + \":\" + wm2.hi.toText() + \"|\" +\n" +
-"    ac1.sum.toText() + \":\" + ac1.carry.toText() + \":\" + ac2.sum.toText() + \":\" + ac2.carry.toText() + \":\" + ac3.sum.toText() + \":\" + ac3.carry.toText() + \"|\" +\n" +
-"    sb1.diff.toText() + \":\" + sb1.borrow.toText() + \":\" + sb2.diff.toText() + \":\" + sb2.borrow.toText() + \":\" + sb3.diff.toText() + \":\" + sb3.borrow.toText() + \"|\" +\n" +
-"    buf[0].toText() + \":\" + buf[1].toText() + \":\" + buf[2].toText() + \":\" + buf[3].toText() + \":\" + buf[4].toText() + \":\" + buf[5].toText() + \":\" +\n" +
-"    idxA.toText() + \":\" + idxB.toText() + \":\" + idxC.toText()\n" +
-");\n";
+    "_ := import \"type/int\";\n" +
+    "lists := import \"type/list\";\n" +
+    "z32: UnsignedInt32 = 0;\n" +
+    "o32: UnsignedInt32 = 1;\n" +
+    "m32: UnsignedInt32 = 2147483648;\n" +
+    "v32: UnsignedInt32 = 305419896;\n" +
+    "z64: UnsignedInt64 = 0;\n" +
+    "o64: UnsignedInt64 = 1;\n" +
+    "two64: UnsignedInt64 = 2;\n" +
+    "max64: UnsignedInt64 = 18446744073709551615;\n" +
+    "v64: UnsignedInt64 = 72623859790382856;\n" +
+    "wm1 := UnsignedInt64.mulWide(max64, max64);\n" +
+    "wm2 := UnsignedInt64.mulWide(max64, two64);\n" +
+    "ac1 := UnsignedInt64.addWithCarry(max64, o64, false);\n" +
+    "ac2 := UnsignedInt64.addWithCarry(max64, z64, true);\n" +
+    "ac3 := UnsignedInt64.addWithCarry(two64, two64, true);\n" +
+    "sb1 := UnsignedInt64.subWithBorrow(z64, o64, false);\n" +
+    "sb2 := UnsignedInt64.subWithBorrow(two64, two64, true);\n" +
+    "sb3 := UnsignedInt64.subWithBorrow(two64, o64, true);\n" +
+    "mut buf: List<Byte> = [1, 2, 3, 4, 5, 6];\n" +
+    "src: List<Byte> = [10, 20, 30, 40, 50];\n" +
+    "List.fillBytes(mut buf, 1, 3, 9);\n" +
+    "List.copyBytes(mut buf, 2, src, 1, 3);\n" +
+    "List.copyBytes(mut buf, 0, src, 0, 0);\n" +
+    "idxA := List.indexOfByte(buf, 9, -5);\n" +
+    "idxB := List.indexOfByte(buf, 30, 2);\n" +
+    "idxC := List.indexOfByte(buf, 99, 0);\n" +
+    "io.outputLine(\n" +
+    "    Int.abs(-42).toText() + \":\" + Int.abs(42).toText() + \":\" +\n" +
+    "    Int.min(-3, 7).toText() + \":\" + Int.max(-3, 7).toText() + \":\" +\n" +
+    "    Int.clamp(-5, 0, 10).toText() + \":\" + Int.clamp(5, 0, 10).toText() + \":\" + Int.clamp(99, 0, 10).toText() + \"|\" +\n" +
+    "    z32.clz().toText() + \":\" + o32.clz().toText() + \":\" + m32.clz().toText() + \":\" +\n" +
+    "    z32.ctz().toText() + \":\" + m32.ctz().toText() + \":\" + v32.popcnt().toText() + \":\" + v32.bswap().toText() + \"|\" +\n" +
+    "    z64.clz().toText() + \":\" + o64.clz().toText() + \":\" + v64.ctz().toText() + \":\" +\n" +
+    "    max64.popcnt().toText() + \":\" + v64.bswap().toText() + \"|\" +\n" +
+    "    wm1.lo.toText() + \":\" + wm1.hi.toText() + \":\" + wm2.lo.toText() + \":\" + wm2.hi.toText() + \"|\" +\n" +
+    "    ac1.sum.toText() + \":\" + ac1.carry.toText() + \":\" + ac2.sum.toText() + \":\" + ac2.carry.toText() + \":\" + ac3.sum.toText() + \":\" + ac3.carry.toText() + \"|\" +\n" +
+    "    sb1.diff.toText() + \":\" + sb1.borrow.toText() + \":\" + sb2.diff.toText() + \":\" + sb2.borrow.toText() + \":\" + sb3.diff.toText() + \":\" + sb3.borrow.toText() + \"|\" +\n" +
+    "    buf[0].toText() + \":\" + buf[1].toText() + \":\" + buf[2].toText() + \":\" + buf[3].toText() + \":\" + buf[4].toText() + \":\" + buf[5].toText() + \":\" +\n" +
+    "    idxA.toText() + \":\" + idxB.toText() + \":\" + idxC.toText()\n" +
+    ");\n";
 
 expectedSoftAll :=
 "42:42:-3:7:0:5:10|" +
-"32:31:0:32:31:13:2018915346|" +
-"64:63:3:64:578437695752307201|" +
-"1:18446744073709551614:18446744073709551614:1|" +
-"0:true:0:true:5:false|" +
-"18446744073709551615:true:18446744073709551615:true:0:false|" +
-"1:9:20:30:40:6:1:3:-1\n";
+    "32:31:0:32:31:13:2018915346|" +
+    "64:63:3:64:578437695752307201|" +
+    "1:18446744073709551614:18446744073709551614:1|" +
+    "0:true:0:true:5:false|" +
+    "18446744073709551615:true:18446744073709551615:true:0:false|" +
+    "1:9:20:30:40:6:1:3:-1\n";
 
 builtinModes: List<String> = ["--builtin-mode=type/int=builtin", "--builtin-mode=type/uint=builtin", "--builtin-mode=type/list=builtin"];
 pureModes: List<String> = ["--builtin-mode=type/int=pure", "--builtin-mode=type/uint=pure", "--builtin-mode=type/list=pure"];
@@ -313,24 +300,24 @@ test.checkText("soft builtins --sanitize stdout", expectedSoftAll, sanSoftRun.st
 /* Soft builtin fault parity across builtin vs pure modes */
 absMinSrc :=
 "io := import \"core/io\";\n" +
-"_ := import \"type/int\";\n" +
-"m := -9223372036854775807 - 1;\n" +
-"io.outputLine(Int.abs(m).toText());\n";
+    "_ := import \"type/int\";\n" +
+    "m := -9223372036854775807 - 1;\n" +
+    "io.outputLine(Int.abs(m).toText());\n";
 checkFault("Int.abs(Int.min) builtin faults", absMinSrc, builtinModes, "ArithmeticPanic");
 checkFault("Int.abs(Int.min) pure faults", absMinSrc, pureModes, "ArithmeticPanic");
 
 fillOobSrc :=
 "_ := import \"type/list\";\n" +
-"mut buf: List<Byte> = [1, 2, 3];\n" +
-"List.fillBytes(mut buf, 2, 2, 0);\n";
+    "mut buf: List<Byte> = [1, 2, 3];\n" +
+    "List.fillBytes(mut buf, 2, 2, 0);\n";
 checkFault("List.fillBytes OOB builtin faults", fillOobSrc, builtinModes, "BoundPanic");
 checkFault("List.fillBytes OOB pure faults", fillOobSrc, pureModes, "BoundPanic");
 
 copyOobSrc :=
 "_ := import \"type/list\";\n" +
-"mut dst: List<Byte> = [1, 2, 3];\n" +
-"src: List<Byte> = [4, 5];\n" +
-"List.copyBytes(mut dst, 1, src, 1, 2);\n";
+    "mut dst: List<Byte> = [1, 2, 3];\n" +
+    "src: List<Byte> = [4, 5];\n" +
+    "List.copyBytes(mut dst, 1, src, 1, 2);\n";
 checkFault("List.copyBytes OOB builtin faults", copyOobSrc, builtinModes, "BoundPanic");
 checkFault("List.copyBytes OOB pure faults", copyOobSrc, pureModes, "BoundPanic");
 
@@ -347,3 +334,16 @@ test.check("CLI --target c -O2 -fdebug-info exits 0: " + cliDbg.stderr, cliDbg.s
 test.checkText("CLI --target c -O2 -fdebug-info stdout", "77:88:true:false:-7:-6\n", cliDbg.stdout);
 _rmCli := fs.remove(tmpCli.path);
 io.outputLine("phase6-safety-and-builtins: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 6 verification: safety/sanitize presets & flag precedence, unchecked List/Array & float bit casts, and 4-way soft builtins parity. */

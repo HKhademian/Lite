@@ -45,7 +45,12 @@ Provisional diagnostics and unresolved semantics must remain explicitly marked.
 Put the caller contract in the public `/** ... */` comment. Describe
 effects, result fields, and failure behavior where they matter. Keep
 implementation rationale in internal comments. The generated module reference
-takes the declaration and comment from source.
+takes the declaration and comment from source. Module summary comments
+(`/* ... */` or detached `/** ... */`) are supported in both **header** position
+(top of file, separated from declarations) and **footer** position (after
+bottom-of-file imports, the canonical workspace layout configured in root
+`lite.lt` with `imports = .Bottom, fileDoc = .Footer`); `docgen`, `lsp`, and
+`lite fmt` handle both positions without detaching declaration comments.
 
 The [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip)
 uses one canonical showcase source. Its Handbook fence is registered in

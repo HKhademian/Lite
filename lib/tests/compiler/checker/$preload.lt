@@ -1,5 +1,6 @@
-/* Legacy user-default preload for hash-locked checker fixtures/drivers. */
-pub import "type/scalar";
 pub import "type/collection";
-pub import "type/option";
 pub import "type/error";
+pub import "type/option";
+pub import "type/scalar";
+
+/* Legacy user-default preload for hash-locked checker fixtures/drivers. */

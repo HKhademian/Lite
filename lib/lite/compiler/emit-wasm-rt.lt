@@ -1,11 +1,3 @@
-/* Freestanding Direct-.wasm linear-memory runtime: segregated free-list allocator, 2x i64 SSO String, SWAR UTF-8 cursor cache, and native in-WASM string/int helpers. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /* Fixed linear-memory layout below STATIC_BASE = 4096:
    [0..64)      null guard
    [64..80)     16B SIMD dynamic-lane scratch buffer (RT_SIMD_SCRATCH, 16-byte aligned)
@@ -940,13 +932,13 @@ pub encodeRtByteToCp := fn(): List<Int> {
 /** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.1. */
 pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "str_eq" or fldNm == "str_cmp" or fldNm == "str_concat" or fldNm == "str_hash" or
-    fldNm == "str_utf8_len" or fldNm == "str_bytes_ptr" or fldNm == "str_scalar_len" or fldNm == "str_cp_to_byte" or fldNm == "str_at" or
-    fldNm == "str_slice" or fldNm == "str_from_cp_text" or
-    fldNm == "int_to_text" or fldNm == "bool_to_text" or fldNm == "int_pow" or
-    fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
-    fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
-    fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes" or
-    fldNm == "host_io_poll_wait"
+        fldNm == "str_utf8_len" or fldNm == "str_bytes_ptr" or fldNm == "str_scalar_len" or fldNm == "str_cp_to_byte" or fldNm == "str_at" or
+        fldNm == "str_slice" or fldNm == "str_from_cp_text" or
+        fldNm == "int_to_text" or fldNm == "bool_to_text" or fldNm == "int_pow" or
+        fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
+        fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
+        fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes" or
+        fldNm == "host_io_poll_wait"
 };
 
 /** `str_hash(w0, w1) -> i64`: 64-bit FNV-1a hash (fast SSO mix for len <= 14). */
@@ -1613,3 +1605,11 @@ pub encodeWasiArgAt := fn(argsSizesFn: Int, argsGetFn: Int, ids: WasmRtIds): Lis
     wLGet(mut b, 6); wLGet(mut b, 7); wCall(mut b, ids.strFromSliceFn);
     finishBody(7, 0, b)
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Freestanding Direct-.wasm linear-memory runtime: segregated free-list allocator, 2x i64 SSO String, SWAR UTF-8 cursor cache, and native in-WASM string/int helpers. */

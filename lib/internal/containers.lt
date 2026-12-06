@@ -1,13 +1,3 @@
-/* Compiler-trusted core container `#intrinsic` types (`RawString`, `RawArray`, `RawSoA`)
-   and their irreducible runtime operations.
-   Strictly acyclic: imports ONLY `./primitives` (zero imports from `lib/type/`).
-   Restricted to `lib/internal/`; public `lib/type/{string,array,soa}.lt` wrap
-   these via `distinct` and `#inline(always)` pure-Lite methods & interface `impl`s.
-   (`List<T>`, `Slice<T>`, `Map<K, V>`, `Set<T>`, and `Rc<T>` are 100% pure-Lite `record`s
-   with zero entries here.) */
-
-prim := import "./primitives";
-
 pub RawUnit := alias prim.IntegerBits<0>;
 pub RawBool := alias prim.IntegerBits<1>;
 pub RawByte := alias prim.IntegerBits<8>;
@@ -45,3 +35,13 @@ pub soaGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic;
 pub soaSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic;
 pub soaUncheckedGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic;
 pub soaUncheckedSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic;
+
+prim := import "./primitives";
+
+/* Compiler-trusted core container `#intrinsic` types (`RawString`, `RawArray`, `RawSoA`)
+   and their irreducible runtime operations.
+   Strictly acyclic: imports ONLY `./primitives` (zero imports from `lib/type/`).
+   Restricted to `lib/internal/`; public `lib/type/{string,array,soa}.lt` wrap
+   these via `distinct` and `#inline(always)` pure-Lite methods & interface `impl`s.
+   (`List<T>`, `Slice<T>`, `Map<K, V>`, `Set<T>`, and `Rc<T>` are 100% pure-Lite `record`s
+   with zero entries here.) */

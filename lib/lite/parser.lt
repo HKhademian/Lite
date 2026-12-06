@@ -1,13 +1,4 @@
-/* Public parser barrel re-exporting LiteAST types and parser helpers for library callers. */
-
-lex := import "./compiler/lexer";
-impl := import "./compiler/parser";
-pub {
-    ModuleAst, DeclNode, DeclKind, ExprNode, ExprKind, StmtNode, StmtKind,
-    TypeNode, TypeKind, ParamNode, FieldNode, MatchArmNode
-} := import "./compiler/ast";
 pub LiteAST := alias ModuleAst;
-{ String } := import "type/string";
 
 /** Parses Lite `source` into a `LiteAST` (`ModuleAst`). */
 pub parseSource := fn(filePath: String, source: String): ModuleAst {
@@ -23,3 +14,13 @@ pub parseTokens := fn(filePath: String, sourceHash: String, lexRes: lex.LexResul
 pub dumpAst := fn(m: ModuleAst): String {
     impl.dumpAst(m)
 };
+
+{ String } := import "type/string";
+pub {
+    ModuleAst, DeclNode, DeclKind, ExprNode, ExprKind, StmtNode, StmtKind,
+    TypeNode, TypeKind, ParamNode, FieldNode, MatchArmNode
+} := import "./compiler/ast";
+lex := import "./compiler/lexer";
+impl := import "./compiler/parser";
+
+/* Public parser barrel re-exporting LiteAST types and parser helpers for library callers. */

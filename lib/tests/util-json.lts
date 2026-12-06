@@ -1,8 +1,3 @@
-json := import "data/json";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 sample := "{\n  \"name\": \"lite\",\n  \"nested\": { \"name\": \"inner\", \"count\": 2 },\n  \"items\": [\"a\", \"b\\n\\\"c\\\"\", \"\\u003cok\\u003e\"],\n  \"flag\": true\n}";
 
 valCheck := json.validate(sample);
@@ -88,3 +83,8 @@ test.checkText("sibling b", "y", sibB.value);
 test.checkText("encodeList bools", "[true,false]", json.encodeList([true, false], json.encodeBool));
 
 test.done("util-json");
+
+test := import "core/test";
+json := import "data/json";
+{ Int } := import "type/int";
+{ String } := import "type/string";

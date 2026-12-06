@@ -1,30 +1,3 @@
-/* Step 2.2 Verification Suite:
-   - Structural layouts (Unit=0b, Bool=1b, #packed, #align, niche-packed Option<T>, #no_niche)
-   - Target & layout constants (T.bitSize, T.byteSize, T.byteAlign, TARGET_PTR_BITS, wasm32 vs native64)
-   - `lib/internal/` `#intrinsic` boundary (allowed in lib/type/ and lib/core/, rejected in user code)
-   - Pure `ops.lt` operator/indexing desugaring & computed `property` lowering
-   - Compile-time LIFO `defer` / `finally` / `$drop` cleanup & cooperative `UnwindCheck` + `noPanic` analysis
-   - Target-agnostic LMIR optimization passes (const fold, copy+drop move elision, zero-init elision, DCE)
-   - `--frontend=v2 --dump-lmir` CLI check. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-check := import "lite/compiler/check";
-emitC := import "lite/compiler/emit-c";
-emitWasm := import "lite/compiler/emit-wasm";
-litemir := import "lite/compiler/lmir";
-lowerTypes := import "lite/compiler/lower-types";
-lower := import "lite/compiler/lower";
-litevm := import "lite/compiler/lvm";
-validate := import "lite/compiler/validate";
-project := import "lite/test-host";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -32,21 +5,21 @@ test.check("repo root found", root =!= "");
 {
     src :=
     "{ Bool } := import \"type/bool\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ UnsignedInt8, UnsignedInt32 } := import \"type/uint\";\n" +
-    "{ Option } := import \"type/option\";\n" +
-    "PackedRec := record #packed { a: UnsignedInt8; b: UnsignedInt32; };\n" +
-    "AlignedRec := record #align(16) { a: UnsignedInt8; b: Int; };\n" +
-    "Mode := enum { A; B; };\n" +
-    "NoNicheMode := enum #no_niche { X; Y; };\n" +
-    "inspect := fn(): Int {\n" +
-    "    pBits := PackedRec.byteSize;\n" +
-    "    aAln := AlignedRec.byteAlign;\n" +
-    "    tPtr := TARGET_PTR_BITS;\n" +
-    "    ob: Option<Bool> = .Some(true);\n" +
-    "    _u := ob;\n" +
-    "    pBits + aAln + tPtr\n" +
-    "};\n";
+        "{ Int } := import \"type/int\";\n" +
+        "{ UnsignedInt8, UnsignedInt32 } := import \"type/uint\";\n" +
+        "{ Option } := import \"type/option\";\n" +
+        "PackedRec := record #packed { a: UnsignedInt8; b: UnsignedInt32; };\n" +
+        "AlignedRec := record #align(16) { a: UnsignedInt8; b: Int; };\n" +
+        "Mode := enum { A; B; };\n" +
+        "NoNicheMode := enum #no_niche { X; Y; };\n" +
+        "inspect := fn(): Int {\n" +
+        "    pBits := PackedRec.byteSize;\n" +
+        "    aAln := AlignedRec.byteAlign;\n" +
+        "    tPtr := TARGET_PTR_BITS;\n" +
+        "    ob: Option<Bool> = .Some(true);\n" +
+        "    _u := ob;\n" +
+        "    pBits + aAln + tPtr\n" +
+        "};\n";
 
     var mut sWasm := check.newCheckSession(root);
     check.setVirtualFile(mut sWasm, "lay/test.lt", src);
@@ -97,16 +70,16 @@ test.check("repo root found", root =!= "");
     /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + Drop/Copy container */
     var mut sLib := check.newCheckSession(root);
     check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ RawPtr } := import \"internal/primitives\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "mem := import \"internal/mem\";\n" +
-    "pub RawBuf := record { data: RawPtr<Int>; len: Int; };\n" +
-    "pub impl RawBuf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
-    "pub impl RawBuf as Copy { copy := fn(self: Self): Self { self }; };\n" +
-    "pub makeBuf := fn(): RawBuf {\n" +
-    "    RawBuf { data = mem.ptrNull<Int>(), len = mem.TARGET_PTR_BITS }\n" +
-    "};\n");
+        "{ Unit } := import \"type/unit\";\n" +
+            "{ RawPtr } := import \"internal/primitives\";\n" +
+            "{ Int } := import \"type/int\";\n" +
+            "mem := import \"internal/mem\";\n" +
+            "pub RawBuf := record { data: RawPtr<Int>; len: Int; };\n" +
+            "pub impl RawBuf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
+            "pub impl RawBuf as Copy { copy := fn(self: Self): Self { self }; };\n" +
+            "pub makeBuf := fn(): RawBuf {\n" +
+            "    RawBuf { data = mem.ptrNull<Int>(), len = mem.TARGET_PTR_BITS }\n" +
+            "};\n");
     mLib := lower.lowerProject(mut sLib, "lib/type/rawbuf.lt", lower.wasm32Profile(), true);
     test.check("lib/type/rawbuf.lt with RawPtr+Drop+Copy lowers cleanly: " + mLib.error, mLib.ok);
     rbIdx := mLib.typeIdxByKey["RawBuf"];
@@ -114,34 +87,34 @@ test.check("repo root found", root =!= "");
 
     /* Rejected: user code importing internal/primitives or internal/mem */
     badImp := check.checkSingleSource(root, "user/bad_imp.lts",
-    "mem := import \"internal/mem\";\n" +
-    "x := mem.ptrNull();\n");
+        "mem := import \"internal/mem\";\n" +
+            "x := mem.ptrNull();\n");
     test.check("user import of internal/* rejected", not badImp.ok and badImp.error.contains("internal/*"));
 
     /* Rejected: user code declaring #intrinsic outside trusted stdlib */
     badIntr := check.checkSingleSource(root, "user/bad_intr.lts",
-    "{ Int } := import \"type/int\";\n" +
-    "myTrap := fn(): Int #intrinsic;\n");
+        "{ Int } := import \"type/int\";\n" +
+            "myTrap := fn(): Int #intrinsic;\n");
     test.check("#intrinsic in user code rejected", not badIntr.ok and badIntr.error.contains("#intrinsic"));
 
     /* Rejected: retired legacy #host attribute */
     badHost := check.checkSingleSource(root, "user/bad_host.lts",
-    "{ Int } := import \"type/int\";\n" +
-    "oldFn := fn(): Int #host;\n");
+        "{ Int } := import \"type/int\";\n" +
+            "oldFn := fn(): Int #host;\n");
     test.check("#host retired and rejected", not badHost.ok and badHost.error.contains("#host has been retired"));
 
     /* Rejected: retired legacy $getIndex / $setIndex / $drop / $copy hooks */
     badHook := check.checkSingleSource(root, "user/bad_hook.lts",
-    "{ Int } := import \"type/int\";\n" +
-    "Box := record { v: Int; };\n" +
-    "Box.$getIndex := fn(self: Self, i: Int): Int { self.v + i };\n");
+        "{ Int } := import \"type/int\";\n" +
+            "Box := record { v: Int; };\n" +
+            "Box.$getIndex := fn(self: Self, i: Int): Int { self.v + i };\n");
     test.check("$getIndex retired and rejected", not badHook.ok and badHook.error.contains("legacy hook $getIndex has been retired"));
 
     badDropHook := check.checkSingleSource(root, "user/bad_drop_hook.lts",
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "Box := record { v: Int; };\n" +
-    "Box.$drop := fn(self: mut Self): Unit {};\n");
+        "{ Unit } := import \"type/unit\";\n" +
+            "{ Int } := import \"type/int\";\n" +
+            "Box := record { v: Int; };\n" +
+            "Box.$drop := fn(self: mut Self): Unit {};\n");
     test.check("$drop retired and rejected", not badDropHook.ok and badDropHook.error.contains("legacy hook $drop has been retired"));
 }
 
@@ -149,31 +122,31 @@ test.check("repo root found", root =!= "");
 {
     opsSrc :=
     "{ Unit } := import \"type/unit\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ Float } := import \"type/float\";\n" +
-    "{ IndexGet, IndexSet } := import \"type/ops\";\n" +
-    "Vec2 := record { x: Int; y: Int; };\n" +
-    "impl Vec2 as IndexGet<Int, Int> {\n" +
-    "    get := fn(self: Self, i: Int): Int { if i == 0 { self.x } else { self.y } };\n" +
-    "};\n" +
-    "impl Vec2 as IndexSet<Int, Int> {\n" +
-    "    set := fn(self: mut Self, i: Int, v: Int): Unit { if i == 0 { self.x = v; } else { self.y = v; } };\n" +
-    "};\n" +
-    "Temp := record { k: Float; };\n" +
-    "Temp.c := property: Float {\n" +
-    "    get := fn(t: Self): Float { t.k - 273.15 };\n" +
-    "    set := fn(t: mut Self, v: Float): Unit { t.k = v + 273.15 };\n" +
-    "};\n" +
-    "compute := fn(a: Vec2, b: Vec2): Vec2 {\n" +
-    "    mut sum := a + b;\n" +
-    "    _elem := sum[0];\n" +
-    "    sum[0] = 42;\n" +
-    "    var mut t := Temp { k = 300.0 };\n" +
-    "    _cur := t.c;\n" +
-    "    t.c = 20.0;\n" +
-    "    t.c += 5.0;\n" +
-    "    sum\n" +
-    "};\n";
+        "{ Int } := import \"type/int\";\n" +
+        "{ Float } := import \"type/float\";\n" +
+        "{ IndexGet, IndexSet } := import \"type/ops\";\n" +
+        "Vec2 := record { x: Int; y: Int; };\n" +
+        "impl Vec2 as IndexGet<Int, Int> {\n" +
+        "    get := fn(self: Self, i: Int): Int { if i == 0 { self.x } else { self.y } };\n" +
+        "};\n" +
+        "impl Vec2 as IndexSet<Int, Int> {\n" +
+        "    set := fn(self: mut Self, i: Int, v: Int): Unit { if i == 0 { self.x = v; } else { self.y = v; } };\n" +
+        "};\n" +
+        "Temp := record { k: Float; };\n" +
+        "Temp.c := property: Float {\n" +
+        "    get := fn(t: Self): Float { t.k - 273.15 };\n" +
+        "    set := fn(t: mut Self, v: Float): Unit { t.k = v + 273.15 };\n" +
+        "};\n" +
+        "compute := fn(a: Vec2, b: Vec2): Vec2 {\n" +
+        "    mut sum := a + b;\n" +
+        "    _elem := sum[0];\n" +
+        "    sum[0] = 42;\n" +
+        "    var mut t := Temp { k = 300.0 };\n" +
+        "    _cur := t.c;\n" +
+        "    t.c = 20.0;\n" +
+        "    t.c += 5.0;\n" +
+        "    sum\n" +
+        "};\n";
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "ops/main.lt", opsSrc);
     m := lower.lowerProject(mut s, "ops/main.lt", lower.wasm32Profile(), false);
@@ -197,27 +170,27 @@ test.check("repo root found", root =!= "");
 {
     lifeSrc :=
     "{ Unit } := import \"type/unit\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "Buf := record { len: Int; };\n" +
-    "impl Buf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
-    "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
-    "logClose := fn(code: Int): Unit { _ := code; };\n" +
-    "mayFault := fn(d: Int): Int { 10 / d };\n" +
-    "pureFn := fn(): Int {\n" +
-    "    k := 2 + 3;\n" +
-    "    return k;\n" +
-    "    dead := 99;\n" +
-    "    dead\n" +
-    "};\n" +
-    "cleanupFn := fn(src: Buf): Int {\n" +
-    "    b := Buf { len = 1 };\n" +
-    "    b2 := src;\n" +
-    "    defer logClose(99);\n" +
-    "    res := { mayFault(2) } else { 0 };\n" +
-    "    _ := b;\n" +
-    "    _ := b2;\n" +
-    "    res\n" +
-    "};\n";
+        "{ Int } := import \"type/int\";\n" +
+        "Buf := record { len: Int; };\n" +
+        "impl Buf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
+        "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
+        "logClose := fn(code: Int): Unit { _ := code; };\n" +
+        "mayFault := fn(d: Int): Int { 10 / d };\n" +
+        "pureFn := fn(): Int {\n" +
+        "    k := 2 + 3;\n" +
+        "    return k;\n" +
+        "    dead := 99;\n" +
+        "    dead\n" +
+        "};\n" +
+        "cleanupFn := fn(src: Buf): Int {\n" +
+        "    b := Buf { len = 1 };\n" +
+        "    b2 := src;\n" +
+        "    defer logClose(99);\n" +
+        "    res := { mayFault(2) } else { 0 };\n" +
+        "    _ := b;\n" +
+        "    _ := b2;\n" +
+        "    res\n" +
+        "};\n";
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "life/main.lt", lifeSrc);
     m := lower.lowerProject(mut s, "life/main.lt", lower.wasm32Profile(), true);
@@ -305,42 +278,42 @@ test.check("repo root found", root =!= "");
 {
     step02Src :=
     "prim := import \"internal/primitives\";\n" +
-    "io := import \"core/io\";\n" +
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ Bool } := import \"type/bool\";\n" +
-    "{ Int, SignedIntPtrSize } := import \"type/int\";\n" +
-    "{ UnsignedIntPtrSize } := import \"type/uint\";\n" +
-    "pub SRec := record { p: SignedIntPtrSize; u: UnsignedIntPtrSize; };\n" +
-    "pub checkWordBits := fn(): Int { prim.TARGET_WORD_BITS };\n" +
-    "pub checkPtrBits := fn(): Int { prim.TARGET_PTR_BITS };\n" +
-    "pub checkOverflow := fn(): Int {\n" +
-    "    var score := 0;\n" +
-    "    w := prim.intAddWrap<64>(10, 20);\n" +
-    "    if w == 30 { score += 1; }\n" +
-    "    if prim.signedIntLt<64>(-5, 3) { score += 10; }\n" +
-    "    okPair := prim.signedIntAddOverflow<64>(1, 2);\n" +
-    "    if okPair.value == 3 and not okPair.overflow { score += 100; }\n" +
-    "    ovfPair := prim.signedIntAddOverflow<64>(9223372036854775807, 1);\n" +
-    "    if ovfPair.overflow { score += 1000; }\n" +
-    "    uPair := prim.unsignedIntAddOverflow<64>(-1, 2);\n" +
-    "    if uPair.overflow { score += 10000; }\n" +
-    "    score\n" +
-    "};\n" +
-    "pub checkTrapDce := fn(flag: Bool): Int {\n" +
-    "    if flag {\n" +
-    "        prim.trap();\n" +
-    "        var dead := 123;\n" +
-    "        return dead;\n" +
-    "    }\n" +
-    "    77\n" +
-    "};\n" +
-    "pub runStep02 := fn(): Int {\n" +
-    "    if checkTrapDce(false) =!= 77 { return -1; }\n" +
-    "    out := checkOverflow() + checkWordBits() * 100000;\n" +
-    "    io.outputLine(out);\n" +
-    "    out\n" +
-    "};\n" +
-    "_ := runStep02();\n";
+        "io := import \"core/io\";\n" +
+        "{ Unit } := import \"type/unit\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ Int, SignedIntPtrSize } := import \"type/int\";\n" +
+        "{ UnsignedIntPtrSize } := import \"type/uint\";\n" +
+        "pub SRec := record { p: SignedIntPtrSize; u: UnsignedIntPtrSize; };\n" +
+        "pub checkWordBits := fn(): Int { prim.TARGET_WORD_BITS };\n" +
+        "pub checkPtrBits := fn(): Int { prim.TARGET_PTR_BITS };\n" +
+        "pub checkOverflow := fn(): Int {\n" +
+        "    var score := 0;\n" +
+        "    w := prim.intAddWrap<64>(10, 20);\n" +
+        "    if w == 30 { score += 1; }\n" +
+        "    if prim.signedIntLt<64>(-5, 3) { score += 10; }\n" +
+        "    okPair := prim.signedIntAddOverflow<64>(1, 2);\n" +
+        "    if okPair.value == 3 and not okPair.overflow { score += 100; }\n" +
+        "    ovfPair := prim.signedIntAddOverflow<64>(9223372036854775807, 1);\n" +
+        "    if ovfPair.overflow { score += 1000; }\n" +
+        "    uPair := prim.unsignedIntAddOverflow<64>(-1, 2);\n" +
+        "    if uPair.overflow { score += 10000; }\n" +
+        "    score\n" +
+        "};\n" +
+        "pub checkTrapDce := fn(flag: Bool): Int {\n" +
+        "    if flag {\n" +
+        "        prim.trap();\n" +
+        "        var dead := 123;\n" +
+        "        return dead;\n" +
+        "    }\n" +
+        "    77\n" +
+        "};\n" +
+        "pub runStep02 := fn(): Int {\n" +
+        "    if checkTrapDce(false) =!= 77 { return -1; }\n" +
+        "    out := checkOverflow() + checkWordBits() * 100000;\n" +
+        "    io.outputLine(out);\n" +
+        "    out\n" +
+        "};\n" +
+        "_ := runStep02();\n";
 
     var mut sWasm := check.newCheckSession(root);
     check.setVirtualFile(mut sWasm, "lib/type/step02_test.lt", step02Src);
@@ -397,16 +370,16 @@ test.check("repo root found", root =!= "");
 {
     noFmtSrc :=
     "{ Bool } := import \"type/bool\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ UnsignedInt64 } := import \"type/uint\";\n" +
-    "{ Float } := import \"type/float\";\n" +
-    "{ String } := import \"type/string\";\n" +
-    "{ List } := import \"type/list\";\n" +
-    "pub formatAll := fn(): String {\n" +
-    "    u: UnsignedInt64 = 7;\n" +
-    "    parts: List<String> = [42.toText(), u.toText(), true.toText(), 3.5.toText()];\n" +
-    "    parts.join(\",\")\n" +
-    "};\n";
+        "{ Int } := import \"type/int\";\n" +
+        "{ UnsignedInt64 } := import \"type/uint\";\n" +
+        "{ Float } := import \"type/float\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "pub formatAll := fn(): String {\n" +
+        "    u: UnsignedInt64 = 7;\n" +
+        "    parts: List<String> = [42.toText(), u.toText(), true.toText(), 3.5.toText()];\n" +
+        "    parts.join(\",\")\n" +
+        "};\n";
 
     var mut sNoFmt := check.newCheckSession(root);
     check.setVirtualFile(mut sNoFmt, "user/no_fmt_needed.lts", noFmtSrc);
@@ -453,3 +426,30 @@ test.check("repo root found", root =!= "");
     wBad := emitWasm.emitWasm(badMod);
     test.check("step05a emitWasm rejects LmirBinaryOp.None", not wBad.ok and wBad.error.contains("unsupported binary op"));
 }
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+litemir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lowerTypes := import "lite/compiler/lower-types";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 2.2 Verification Suite:
+   - Structural layouts (Unit=0b, Bool=1b, #packed, #align, niche-packed Option<T>, #no_niche)
+   - Target & layout constants (T.bitSize, T.byteSize, T.byteAlign, TARGET_PTR_BITS, wasm32 vs native64)
+   - `lib/internal/` `#intrinsic` boundary (allowed in lib/type/ and lib/core/, rejected in user code)
+   - Pure `ops.lt` operator/indexing desugaring & computed `property` lowering
+   - Compile-time LIFO `defer` / `finally` / `$drop` cleanup & cooperative `UnwindCheck` + `noPanic` analysis
+   - Target-agnostic LMIR optimization passes (const fold, copy+drop move elision, zero-init elision, DCE)
+   - `--frontend=v2 --dump-lmir` CLI check. */

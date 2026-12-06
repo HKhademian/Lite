@@ -1,13 +1,3 @@
-/** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */
-
-{ Color } := import "gfx/color";
-pub { Rect } := import "math/geom";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-
 /** 2D point in logical surface coordinates. */
 pub Point := record {
     pub x: Float;
@@ -379,3 +369,13 @@ pub scratchMark := fn(): Int #extern("lite_host", "surf_scratch_mark");
 
 /** Reclaims frame-scratch strings allocated after `mark` (O(1) no-op on GC targets, frees transient C11 slabs). */
 pub scratchRewind := fn(mark: Int): Unit #extern("lite_host", "surf_scratch_rewind");
+
+{ Color } := import "gfx/color";
+pub { Rect } := import "math/geom";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */

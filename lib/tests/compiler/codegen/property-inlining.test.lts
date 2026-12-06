@@ -1,21 +1,3 @@
-/* Stage O3.2 & O3.4 verification: zero-overhead LMIR inlining gate.
-   Asserts 0 residual direct `.get` / `.set` calls in `--dump-lmir` for:
-   - Direct computed property read / write / compound-assign (`Temp.celsius`)
-   - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
-   - Small multi-statement getter (`Bucket.clamped`)
-   - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
-   - Explicit `#inline(never)` preserves `.get`/`.set` calls
-   - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -29,54 +11,54 @@ test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
 irSrc := [
-"io := import \"core/io\";",
-"Temp := record { kelvin: Float; };",
-"Temp.celsius := property: Float {",
-"    get := fn(self: Self): Float { self.kelvin - 273.15 };",
-"    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };",
-"};",
-"Rect := record { w: Int; h: Int; };",
-"Rect.area := property: Int { get := (self) { self.w * self.h }; };",
-"Widget := record { box: Rect; };",
-"Widget.bounds := property: Rect { get := (self) { self.box }; };",
-"Bucket := record { raw: Int; };",
-"Bucket.clamped := property: Int {",
-"    get := (self) {",
-"        var v := self.raw;",
-"        if v < 0 { v = 0; }",
-"        if v > 100 { v = 100; }",
-"        v",
-"    };",
-"};",
-"VecN := record<T: Type, N: Int> { pub data: [T; N]; };",
-"VecN<T, 3>.x := property: T {",
-"    get := (self) { self.data[0] };",
-"    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
-"};",
-"VecN<Float, 3>.lengthSq := property: Float {",
-"    get := (self) { (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2]) };",
-"};",
-"Cold := record { n: Int; };",
-"Cold.val := property: Int #inline(never) {",
-"    get := (self) { self.n + 1 };",
-"    set := (self, v) { self.n = v; };",
-"};",
-"mut t := Temp { kelvin = 293.15 };",
-"t.celsius = 25.0;",
-"t.celsius += 5.0;",
-"w := Widget { box = Rect { w = 6, h = 7 } };",
-"a := w.bounds.area;",
-"b := Bucket { raw = 150 };",
-"c := b.clamped;",
-"mut v := VecN<Float, 3> { data = [3.0, 4.0, 0.0] };",
-"v.x = 6.0;",
-"v.x += 2.0;",
-"lsq := v.lengthSq;",
-"mut cold := Cold { n = 9 };",
-"cold.val = 11;",
-"cv := cold.val;",
-"io.outputLine(t.celsius, a, c, v.x, lsq, cv);",
-""
+    "io := import \"core/io\";",
+    "Temp := record { kelvin: Float; };",
+    "Temp.celsius := property: Float {",
+    "    get := fn(self: Self): Float { self.kelvin - 273.15 };",
+    "    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };",
+    "};",
+    "Rect := record { w: Int; h: Int; };",
+    "Rect.area := property: Int { get := (self) { self.w * self.h }; };",
+    "Widget := record { box: Rect; };",
+    "Widget.bounds := property: Rect { get := (self) { self.box }; };",
+    "Bucket := record { raw: Int; };",
+    "Bucket.clamped := property: Int {",
+    "    get := (self) {",
+    "        var v := self.raw;",
+    "        if v < 0 { v = 0; }",
+    "        if v > 100 { v = 100; }",
+    "        v",
+    "    };",
+    "};",
+    "VecN := record<T: Type, N: Int> { pub data: [T; N]; };",
+    "VecN<T, 3>.x := property: T {",
+    "    get := (self) { self.data[0] };",
+    "    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
+    "};",
+    "VecN<Float, 3>.lengthSq := property: Float {",
+    "    get := (self) { (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2]) };",
+    "};",
+    "Cold := record { n: Int; };",
+    "Cold.val := property: Int #inline(never) {",
+    "    get := (self) { self.n + 1 };",
+    "    set := (self, v) { self.n = v; };",
+    "};",
+    "mut t := Temp { kelvin = 293.15 };",
+    "t.celsius = 25.0;",
+    "t.celsius += 5.0;",
+    "w := Widget { box = Rect { w = 6, h = 7 } };",
+    "a := w.bounds.area;",
+    "b := Bucket { raw = 150 };",
+    "c := b.clamped;",
+    "mut v := VecN<Float, 3> { data = [3.0, 4.0, 0.0] };",
+    "v.x = 6.0;",
+    "v.x += 2.0;",
+    "lsq := v.lengthSq;",
+    "mut cold := Cold { n = 9 };",
+    "cold.val = 11;",
+    "cv := cold.val;",
+    "io.outputLine(t.celsius, a, c, v.x, lsq, cv);",
+    ""
 ].join("\n");
 
 irPath := path.join(wsDir, "inline_check.lts");
@@ -131,3 +113,21 @@ test.checkInt("benchmark C -O3 run: " + bCRun.stderr, 0, bCRun.status);
 test.check("benchmark direct == directProp == prop numerical result: " + bCRun.stdout, bCRun.stdout.contains("direct= 6437382.25 directProp= 6437382.25 prop= 6437382.25"));
 
 test.done("property-inlining");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Stage O3.2 & O3.4 verification: zero-overhead LMIR inlining gate.
+   Asserts 0 residual direct `.get` / `.set` calls in `--dump-lmir` for:
+   - Direct computed property read / write / compound-assign (`Temp.celsius`)
+   - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
+   - Small multi-statement getter (`Bucket.clamped`)
+   - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
+   - Explicit `#inline(never)` preserves `.get`/`.set` calls
+   - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */

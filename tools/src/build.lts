@@ -1,16 +1,3 @@
-/** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */
-
-io := import "core/io";
-proc := import "core/process";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-builder := import "lite/builder";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 usageText := fn(): String {
     "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
@@ -191,3 +178,16 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+io := import "core/io";
+proc := import "core/process";
+builder := import "lite/builder";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */

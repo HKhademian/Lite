@@ -1,14 +1,3 @@
-/** Platform-target flags and standalone single-file HTML5 web export tests for `lite build`. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "./src/internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -22,27 +11,27 @@ tmpDir := tmpRes.path;
 appPath := path.join(tmpDir, "demo_stage.lts");
 appSrc :=
 "io := import \"core/io\";\n" +
-"color := import \"gfx/color\";\n" +
-"surf := import \"gfx/surface\";\n" +
-"win := surf.Surface.open(\"PlatformDemo\", 24, 16);\n" +
-"win.uncapFrameRate();\n" +
-"var moved := 0;\n" +
-"var frames := 0;\n" +
-"win.run(fn(inp: surf.FrameInput): Bool {\n" +
-"    if not inp.open { return false; }\n" +
-"    if win.isKeyDown(\"ArrowRight\") or inp.key == \"ArrowRight\" {\n" +
-"        moved = moved + 1;\n" +
-"    }\n" +
-"    win.clear(color.Color.BLACK);\n" +
-"    win.fillRect(surf.Rect.of(2.0 + moved * 2.0, 2.0, 4.0, 4.0), color.Color.RED);\n" +
-"    win.drawText(\"OK\", surf.Point.of(1.0, 8.0), 7.0, color.Color.WHITE);\n" +
-"    frames = frames + 1;\n" +
-"    if frames == 3 {\n" +
-"        io.outputLine(\"frames=\" + frames.toText() + \",moved=\" + moved.toText());\n" +
-"    }\n" +
-"    frames < 4\n" +
-"});\n" +
-"win.close();\n";
+    "color := import \"gfx/color\";\n" +
+    "surf := import \"gfx/surface\";\n" +
+    "win := surf.Surface.open(\"PlatformDemo\", 24, 16);\n" +
+    "win.uncapFrameRate();\n" +
+    "var moved := 0;\n" +
+    "var frames := 0;\n" +
+    "win.run(fn(inp: surf.FrameInput): Bool {\n" +
+    "    if not inp.open { return false; }\n" +
+    "    if win.isKeyDown(\"ArrowRight\") or inp.key == \"ArrowRight\" {\n" +
+    "        moved = moved + 1;\n" +
+    "    }\n" +
+    "    win.clear(color.Color.BLACK);\n" +
+    "    win.fillRect(surf.Rect.of(2.0 + moved * 2.0, 2.0, 4.0, 4.0), color.Color.RED);\n" +
+    "    win.drawText(\"OK\", surf.Point.of(1.0, 8.0), 7.0, color.Color.WHITE);\n" +
+    "    frames = frames + 1;\n" +
+    "    if frames == 3 {\n" +
+    "        io.outputLine(\"frames=\" + frames.toText() + \",moved=\" + moved.toText());\n" +
+    "    }\n" +
+    "    frames < 4\n" +
+    "});\n" +
+    "win.close();\n";
 test.check("write demo_stage.lts", fs.writeText(appPath, appSrc).ok);
 
 /* 1. Flag validation and help output */
@@ -107,64 +96,75 @@ test.check("no unescaped </script in js payload", not scriptBody.toLowerAscii().
 verifyScriptPath := path.join(tmpDir, "verify_web.mjs");
 verifyScript :=
 "import assert from 'node:assert/strict';\n" +
-"import { readFileSync } from 'node:fs';\n" +
-"const html = readFileSync(process.argv[2], 'utf8');\n" +
-"const openTag = '<script type=\"module\">\\n';\n" +
-"const i0 = html.indexOf(openTag) + openTag.length;\n" +
-"const i1 = html.indexOf('\\n</script>', i0);\n" +
-"const js = html.slice(i0, i1);\n" +
-"const listeners = new Map();\n" +
-"const rafQueue = [];\n" +
-"let putCalls = 0;\n" +
-"let lastPixels = null;\n" +
-"const mockCanvas = {\n" +
-"  width: 0, height: 0, title: '', style: {},\n" +
-"  focus() {},\n" +
-"  getBoundingClientRect: () => ({ left: 0, top: 0, width: 24, height: 16 }),\n" +
-"  getContext: () => ({\n" +
-"    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),\n" +
-"    putImageData: (img) => { putCalls += 1; lastPixels = new Uint8ClampedArray(img.data); }\n" +
-"  }),\n" +
-"  addEventListener: (t, fn) => { const a = listeners.get(t) ?? []; a.push(fn); listeners.set(t, a); }\n" +
-"};\n" +
-"const errEl = { textContent: '' };\n" +
-"const fpsEl = { textContent: '' };\n" +
-"const logs = [];\n" +
-"const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'process');\n" +
-"delete globalThis.process;\n" +
-"globalThis.document = {\n" +
-"  title: '',\n" +
-"  getElementById: (id) => id === 'lite-stage' ? mockCanvas : (id === 'lite-err' ? errEl : (id === 'lite-fps' ? fpsEl : null))\n" +
-"};\n" +
-"globalThis.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length; };\n" +
-"globalThis.cancelAnimationFrame = () => { rafQueue.length = 0; };\n" +
-"const origLog = console.log;\n" +
-"console.log = (...args) => { logs.push(args.join(' ')); };\n" +
-"try {\n" +
-"  new Function(js)();\n" +
-"  assert.equal(errEl.textContent, '', 'unexpected web runtime error: ' + errEl.textContent);\n" +
-"  assert.equal(mockCanvas.width, 24);\n" +
-"  assert.equal(mockCanvas.height, 16);\n" +
-"  for (const fn of listeners.get('keydown') ?? []) fn({ key: 'ArrowRight', preventDefault() {} });\n" +
-"  for (let step = 0; step < 3 && rafQueue.length > 0; step += 1) {\n" +
-"    const cb = rafQueue.shift();\n" +
-"    cb(16 * (step + 2));\n" +
-"  }\n" +
-"  assert.equal(errEl.textContent, '', 'step error: ' + errEl.textContent);\n" +
-"  assert(putCalls >= 3, 'expected at least 3 canvas presents, got ' + putCalls);\n" +
-"  assert(lastPixels !== null && lastPixels.some((v) => v !== 0), 'expected non-zero RGBA pixels');\n" +
-"  const movedRedOffset = (2 * 24 + 6) * 4;\n" +
-"  assert.equal(lastPixels[movedRedOffset], 255, 'expected red rect shifted right on keydown');\n" +
-"  assert.equal(lastPixels[movedRedOffset + 1], 0);\n" +
-"  assert(rafQueue.length === 0, 'expected loop to stop after frame 4, remaining raf=' + rafQueue.length);\n" +
-"  assert(logs.includes('frames=3,moved=2'), 'expected frame=3 log, got ' + JSON.stringify(logs));\n" +
-"} finally {\n" +
-"  console.log = origLog;\n" +
-"  if (prevDesc) Object.defineProperty(globalThis, 'process', prevDesc);\n" +
-"}\n";
+    "import { readFileSync } from 'node:fs';\n" +
+    "const html = readFileSync(process.argv[2], 'utf8');\n" +
+    "const openTag = '<script type=\"module\">\\n';\n" +
+    "const i0 = html.indexOf(openTag) + openTag.length;\n" +
+    "const i1 = html.indexOf('\\n</script>', i0);\n" +
+    "const js = html.slice(i0, i1);\n" +
+    "const listeners = new Map();\n" +
+    "const rafQueue = [];\n" +
+    "let putCalls = 0;\n" +
+    "let lastPixels = null;\n" +
+    "const mockCanvas = {\n" +
+    "  width: 0, height: 0, title: '', style: {},\n" +
+    "  focus() {},\n" +
+    "  getBoundingClientRect: () => ({ left: 0, top: 0, width: 24, height: 16 }),\n" +
+    "  getContext: () => ({\n" +
+    "    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),\n" +
+    "    putImageData: (img) => { putCalls += 1; lastPixels = new Uint8ClampedArray(img.data); }\n" +
+    "  }),\n" +
+    "  addEventListener: (t, fn) => { const a = listeners.get(t) ?? []; a.push(fn); listeners.set(t, a); }\n" +
+    "};\n" +
+    "const errEl = { textContent: '' };\n" +
+    "const fpsEl = { textContent: '' };\n" +
+    "const logs = [];\n" +
+    "const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'process');\n" +
+    "delete globalThis.process;\n" +
+    "globalThis.document = {\n" +
+    "  title: '',\n" +
+    "  getElementById: (id) => id === 'lite-stage' ? mockCanvas : (id === 'lite-err' ? errEl : (id === 'lite-fps' ? fpsEl : null))\n" +
+    "};\n" +
+    "globalThis.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length; };\n" +
+    "globalThis.cancelAnimationFrame = () => { rafQueue.length = 0; };\n" +
+    "const origLog = console.log;\n" +
+    "console.log = (...args) => { logs.push(args.join(' ')); };\n" +
+    "try {\n" +
+    "  new Function(js)();\n" +
+    "  assert.equal(errEl.textContent, '', 'unexpected web runtime error: ' + errEl.textContent);\n" +
+    "  assert.equal(mockCanvas.width, 24);\n" +
+    "  assert.equal(mockCanvas.height, 16);\n" +
+    "  for (const fn of listeners.get('keydown') ?? []) fn({ key: 'ArrowRight', preventDefault() {} });\n" +
+    "  for (let step = 0; step < 3 && rafQueue.length > 0; step += 1) {\n" +
+    "    const cb = rafQueue.shift();\n" +
+    "    cb(16 * (step + 2));\n" +
+    "  }\n" +
+    "  assert.equal(errEl.textContent, '', 'step error: ' + errEl.textContent);\n" +
+    "  assert(putCalls >= 3, 'expected at least 3 canvas presents, got ' + putCalls);\n" +
+    "  assert(lastPixels !== null && lastPixels.some((v) => v !== 0), 'expected non-zero RGBA pixels');\n" +
+    "  const movedRedOffset = (2 * 24 + 6) * 4;\n" +
+    "  assert.equal(lastPixels[movedRedOffset], 255, 'expected red rect shifted right on keydown');\n" +
+    "  assert.equal(lastPixels[movedRedOffset + 1], 0);\n" +
+    "  assert(rafQueue.length === 0, 'expected loop to stop after frame 4, remaining raf=' + rafQueue.length);\n" +
+    "  assert(logs.includes('frames=3,moved=2'), 'expected frame=3 log, got ' + JSON.stringify(logs));\n" +
+    "} finally {\n" +
+    "  console.log = origLog;\n" +
+    "  if (prevDesc) Object.defineProperty(globalThis, 'process', prevDesc);\n" +
+    "}\n";
 test.check("write verify_web.mjs", fs.writeText(verifyScriptPath, verifyScript).ok);
 
 webExec := proc.run(project.nodeExecPath(), [verifyScriptPath, webHtmlOut], root, emptyEnv, true, "");
 test.checkInt("web html mock DOM execution: " + webExec.stderr, 0, webExec.status);
 
 _rmTmp := fs.remove(tmpDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+project := import "./src/internal/project";
+
+/** Platform-target flags and standalone single-file HTML5 web export tests for `lite build`. */

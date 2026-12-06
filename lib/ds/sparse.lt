@@ -1,12 +1,4 @@
-/** Sparse sets (`ds/sparse`) with O(1) membership/removal and cache-friendly dense iteration. */
-
 /** Bounded-universe integer sparse set (`0..capacity-1`) with O(1) ops and dense iteration. */
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ List } := import "type/list";
-{ Slice } := import "type/slice";
-{ Option } := import "type/option";
 
 pub SparseSet := record {
     sparse: List<Int>;
@@ -113,3 +105,12 @@ pub SparseSet.hasAny := fn(s: Self, values: Slice<Int>): Bool {
 pub SparseSet.clear := fn(s: mut Self): Unit {
     s.liveCount = 0;
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+{ Unit } := import "type/unit";
+
+/** Sparse sets (`ds/sparse`) with O(1) membership/removal and cache-friendly dense iteration. */

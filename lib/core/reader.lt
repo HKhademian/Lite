@@ -1,24 +1,3 @@
-/* Standard synchronous byte/line reading and seeking contracts (`Reader`, `BufferedReader`, `Seeker`).
- *
- * Error and borrow contract:
- * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
- * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
- *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
- */
-
-io := import "core/io";
-{ Closer } := import "core/closer";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Byte } := import "type/uint";
-{ String } := import "type/string";
-{ Array } := import "type/array";
-{ List } := import "type/list";
-{ Slice } := import "type/slice";
-{ Option } := import "type/option";
-{ Error } := import "type/error";
-
 /** Seek anchor used by `Seeker.seek`. */
 pub SeekFrom := enum {
     Start(Int);
@@ -203,3 +182,24 @@ pub readAllBytes := fn(r: mut Reader): List<Byte> ! Error {
     }
     out
 };
+
+{ Closer } := import "core/closer";
+io := import "core/io";
+{ Array } := import "type/array";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Standard synchronous byte/line reading and seeking contracts (`Reader`, `BufferedReader`, `Seeker`).
+ *
+ * Error and borrow contract:
+ * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
+ * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
+ *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
+ */

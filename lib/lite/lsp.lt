@@ -1,29 +1,3 @@
-/* Public workspace-aware LSP SDK (`lite/lsp`) wrapping `lib/lite/compiler/lsp.lt` with `lite/project` multi-root resolution. */
-
-impl := import "./compiler/lsp";
-check := import "./compiler/check";
-fmtCore := import "./compiler/format";
-formatter := import "./formatter";
-liteChecker := import "./checker";
-toolchain := import "./toolchain";
-project := import "./project";
-path := import "core/path";
-pub {
-    LspDiagnostic,
-    LspLocation,
-    LspHover,
-    LspCompletionKind,
-    LspCompletion,
-    LspTextEdit,
-    LspRenameResult,
-    LspSymbolKind,
-    LspSymbol
-} := import "./compiler/lsp";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Creates a multi-root `CheckSession` ready for LSP queries inside `ctx` (with `LintConfig` applied). */
 pub newWorkspaceSession := fn(ctx: project.ResolvedContext): check.CheckSession {
     liteChecker.newSessionForContext(ctx)
@@ -100,3 +74,29 @@ pub runWorkspaceStdioServer := fn(startDir: String, tcOverride: toolchain.Toolch
     fmtOpts := formatter.formatOptionsFromConfig(ctx.project.format);
     impl.runStdioServerWithSessionOpts(mut sess, rootDir, fmtOpts);
 };
+
+path := import "core/path";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+liteChecker := import "./checker";
+check := import "./compiler/check";
+fmtCore := import "./compiler/format";
+impl := import "./compiler/lsp";
+pub {
+    LspDiagnostic,
+    LspLocation,
+    LspHover,
+    LspCompletionKind,
+    LspCompletion,
+    LspTextEdit,
+    LspRenameResult,
+    LspSymbolKind,
+    LspSymbol
+} := import "./compiler/lsp";
+formatter := import "./formatter";
+project := import "./project";
+toolchain := import "./toolchain";
+
+/* Public workspace-aware LSP SDK (`lite/lsp`) wrapping `lib/lite/compiler/lsp.lt` with `lite/project` multi-root resolution. */

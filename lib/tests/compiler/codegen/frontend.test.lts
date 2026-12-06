@@ -1,29 +1,3 @@
-/* Step 2.1 Verification Suite:
-   - Full-language single-pass `v2/lexer` (//, nested /* */, /** */, /*# #*/, comments, bracket spans, escapes)
-   - Full-repo parse sweep (~709 valid .lt/.lts files with 0 parse failures)
-   - All 25 rejection corpus fixtures (002-*)
-   - Cyclic imports (mutual fns pass; unboxed value record cycle & constant cycle fail) + strict `pub import` barrels
-   - Controlled demand-driven stdlib checking vs ActiveAll active-project checking
-   - Contextual dot expressions (.Case, .static) & type-attached computed `property` desugaring + rejections
-   - 3-layer incremental cache (Layer 1 AST cache hit, Layer 2 early cutoff, Layer 3 artifact key)
-   - `--frontend=v2` CLI (`--dump-tokens`, `--dump-ast`, typecheck). */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-lexer := import "lite/compiler/lexer";
-ast := import "lite/compiler/ast";
-parser := import "lite/compiler/parser";
-cache := import "lite/compiler/cache";
-check := import "lite/compiler/check";
-project := import "lite/test-host";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -31,17 +5,17 @@ test.check("repo root found", root =!= "");
 {
     lexSrc :=
     "// line comment\n" +
-    "/* nested /* inner /*# raw /* */ #*/ */ comment */\n" +
-    "/** doc comment */\n" +
-    "/**/\n" +
-    "pub fn $drop(a: [Int; 2]): Int {\n" +
-    "    n := 0xDEAD_BEEF;\n" +
-    "    f := 1_250.5e-2;\n" +
-    "    t := (10, 20);\n" +
-    "    rng := 0..10;\n" +
-    "    s := \"hi\\x21\\n\";\n" +
-    "    t.0 + rng.start + a[0]\n" +
-    "}\n";
+        "/* nested /* inner /*# raw /* */ #*/ */ comment */\n" +
+        "/** doc comment */\n" +
+        "/**/\n" +
+        "pub fn $drop(a: [Int; 2]): Int {\n" +
+        "    n := 0xDEAD_BEEF;\n" +
+        "    f := 1_250.5e-2;\n" +
+        "    t := (10, 20);\n" +
+        "    rng := 0..10;\n" +
+        "    s := \"hi\\x21\\n\";\n" +
+        "    t.0 + rng.start + a[0]\n" +
+        "}\n";
     lr := lexer.tokenize(lexSrc);
     test.check("lex ok: " + lr.error, lr.ok);
     /* Comments: line, nested block, doc, empty block (/**/ is Block, not Doc!) */
@@ -119,8 +93,8 @@ test.check("repo root found", root =!= "");
     mut failures: List<String> = [];
     loop allFiles as f {
         if f.contains("/002-") or f.contains("reject") or f.contains("invalid") or
-        f.contains("/lib/tests/compiler/lexer/") or f.contains("/subject-match-guard/starter.lts") or
-        f.contains("/prefix-mut-loop-mut/starter.lts") {
+            f.contains("/lib/tests/compiler/lexer/") or f.contains("/subject-match-guard/starter.lts") or
+            f.contains("/prefix-mut-loop-mut/starter.lts") {
             continue;
         }
         r := fs.readText(f);
@@ -161,60 +135,60 @@ test.check("repo root found", root =!= "");
     /* 4a. Valid mutual function cycle parses each file once and typechecks cleanly */
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "proj/a.lt",
-    "b := import \"./b\";\n" +
-    "{ Bool } := import \"type/bool\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "pub even := fn(n: Int): Bool { if n == 0 { true } else { b.odd(n - 1) } };\n" +
-    "main := fn(): Bool { even(4) };\n");
+        "b := import \"./b\";\n" +
+            "{ Bool } := import \"type/bool\";\n" +
+            "{ Int } := import \"type/int\";\n" +
+            "pub even := fn(n: Int): Bool { if n == 0 { true } else { b.odd(n - 1) } };\n" +
+            "main := fn(): Bool { even(4) };\n");
     check.setVirtualFile(mut s, "proj/b.lt",
-    "a := import \"./a\";\n" +
-    "{ Bool } := import \"type/bool\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "pub odd := fn(n: Int): Bool { if n == 0 { false } else { a.even(n - 1) } };\n");
+        "a := import \"./a\";\n" +
+            "{ Bool } := import \"type/bool\";\n" +
+            "{ Int } := import \"type/int\";\n" +
+            "pub odd := fn(n: Int): Bool { if n == 0 { false } else { a.even(n - 1) } };\n");
     rValid := check.checkProject(mut s, "proj/a.lt", check.CheckMode.ActiveAll);
     test.check("mutual cyclic fn import passes: " + rValid.error, rValid.ok);
 
     /* 4b. Infinite unboxed value record cycle across modules MUST be rejected */
     var mut sRec := check.newCheckSession(root);
     check.setVirtualFile(mut sRec, "cyc/a.lt",
-    "b := import \"./b\";\n" +
-    "pub RecA := record { inner: b.RecB; };\n");
+        "b := import \"./b\";\n" +
+            "pub RecA := record { inner: b.RecB; };\n");
     check.setVirtualFile(mut sRec, "cyc/b.lt",
-    "a := import \"./a\";\n" +
-    "pub RecB := record { back: a.RecA; };\n");
+        "a := import \"./a\";\n" +
+            "pub RecB := record { back: a.RecA; };\n");
     rRec := check.checkProject(mut sRec, "cyc/a.lt", check.CheckMode.ActiveAll);
     test.check("cyclic unboxed record rejected", not rRec.ok and rRec.error.contains("cyclic"));
 
     /* 4c. Cyclic constant initializer across modules MUST be rejected */
     var mut sConst := check.newCheckSession(root);
     check.setVirtualFile(mut sConst, "cc/a.lt",
-    "b := import \"./b\";\n" +
-    "pub X := b.Y + 1;\n");
+        "b := import \"./b\";\n" +
+            "pub X := b.Y + 1;\n");
     check.setVirtualFile(mut sConst, "cc/b.lt",
-    "a := import \"./a\";\n" +
-    "pub Y := a.X + 1;\n");
+        "a := import \"./a\";\n" +
+            "pub Y := a.X + 1;\n");
     rConst := check.checkProject(mut sConst, "cc/a.lt", check.CheckMode.ActiveAll);
     test.check("cyclic constant rejected", not rConst.ok and rConst.error.contains("cyclic"));
 
     /* 4d. Strict `pub import` barrel: re-exports to importers, NO local scope injection inside barrel */
     var mut sBarrel := check.newCheckSession(root);
     check.setVirtualFile(mut sBarrel, "pkg/leaf.lt",
-    "{ Int } := import \"type/int\";\n" +
-    "pub answer := 42;\n" +
-    "pub addOne := fn(x: Int): Int { x + 1 };\n");
+        "{ Int } := import \"type/int\";\n" +
+            "pub answer := 42;\n" +
+            "pub addOne := fn(x: Int): Int { x + 1 };\n");
     check.setVirtualFile(mut sBarrel, "pkg/barrel.lt",
-    "pub import \"./leaf\";\n");
+        "pub import \"./leaf\";\n");
     check.setVirtualFile(mut sBarrel, "pkg/app.lt",
-    "{ answer, addOne } := import \"./barrel\";\n" +
-    "res := addOne(answer);\n");
+        "{ answer, addOne } := import \"./barrel\";\n" +
+            "res := addOne(answer);\n");
     rBarrel := check.checkProject(mut sBarrel, "pkg/app.lt", check.CheckMode.ActiveAll);
     test.check("pub import barrel re-exports cleanly: " + rBarrel.error, rBarrel.ok);
 
     var mut sBadBarrel := check.newCheckSession(root);
     check.setVirtualFile(mut sBadBarrel, "pkg/leaf.lt", "pub answer := 42;\n");
     check.setVirtualFile(mut sBadBarrel, "pkg/barrel.lt",
-    "pub import \"./leaf\";\n" +
-    "localUse := answer;\n");
+        "pub import \"./leaf\";\n" +
+            "localUse := answer;\n");
     rBadBarrel := check.checkProject(mut sBadBarrel, "pkg/barrel.lt", check.CheckMode.ActiveAll);
     test.check("pub import does NOT inject into barrel local scope", not rBadBarrel.ok and rBadBarrel.error.contains("unknown value answer"));
 }
@@ -223,9 +197,9 @@ test.check("repo root found", root =!= "");
 {
     srcWithDeadErr :=
     "io := import \"core/io\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "unusedBad := fn(): Int { \"not an int\" };\n" +
-    "io.outputLine(1);\n";
+        "{ Int } := import \"type/int\";\n" +
+        "unusedBad := fn(): Int { \"not an int\" };\n" +
+        "io.outputLine(1);\n";
     var mut sActive := check.newCheckSession(root);
     check.setVirtualFile(mut sActive, "dd/main.lts", srcWithDeadErr);
     rAct := check.checkProject(mut sActive, "dd/main.lts", check.CheckMode.ActiveAll);
@@ -241,36 +215,36 @@ test.check("repo root found", root =!= "");
 {
     propSrc :=
     "io := import \"core/io\";\n" +
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ Bool } := import \"type/bool\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ Float } := import \"type/float\";\n" +
-    "Color := enum { Red; Green; Blue; };\n" +
-    "Temperature := record { kelvin: Float; };\n" +
-    "Temperature.zero := fn(): Self { Temperature { kelvin = 273.15 } };\n" +
-    "Temperature.celsius := property: Float {\n" +
-    "    get := fn(t: Self): Float { t.kelvin - 273.15 };\n" +
-    "    set := fn(t: mut Self, c: Float): Unit { t.kelvin = c + 273.15 };\n" +
-    "};\n" +
-    "Temperature.ro := property: Float {\n" +
-    "    get := fn(t: Self): Float { t.kelvin };\n" +
-    "};\n" +
-    "HasCelsius := interface {\n" +
-    "    celsius: property: Float { get; set; };\n" +
-    "};\n" +
-    "Pair := alias (a: Int, b: Int);\n" +
-    "Pair.total := property: Int { get := fn(p: Self): Int { p.a + p.b }; };\n" +
-    "describe := fn(c: Color): Int {\n" +
-    "    match c { .Red { 1 } .Green { 2 } .Blue { 3 } }\n" +
-    "};\n" +
-    "var mut t: Temperature = .zero();\n" +
-    "c1 := t.celsius;\n" +
-    "t.celsius = 25.0;\n" +
-    "t.celsius += 5.0;\n" +
-    "getter := Temperature.celsius.get;\n" +
-    "setter := Temperature.celsius.set;\n" +
-    "c2 := getter(t);\n" +
-    "io.outputLine(c1, c2, describe(.Red));\n";
+        "{ Unit } := import \"type/unit\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ Int } := import \"type/int\";\n" +
+        "{ Float } := import \"type/float\";\n" +
+        "Color := enum { Red; Green; Blue; };\n" +
+        "Temperature := record { kelvin: Float; };\n" +
+        "Temperature.zero := fn(): Self { Temperature { kelvin = 273.15 } };\n" +
+        "Temperature.celsius := property: Float {\n" +
+        "    get := fn(t: Self): Float { t.kelvin - 273.15 };\n" +
+        "    set := fn(t: mut Self, c: Float): Unit { t.kelvin = c + 273.15 };\n" +
+        "};\n" +
+        "Temperature.ro := property: Float {\n" +
+        "    get := fn(t: Self): Float { t.kelvin };\n" +
+        "};\n" +
+        "HasCelsius := interface {\n" +
+        "    celsius: property: Float { get; set; };\n" +
+        "};\n" +
+        "Pair := alias (a: Int, b: Int);\n" +
+        "Pair.total := property: Int { get := fn(p: Self): Int { p.a + p.b }; };\n" +
+        "describe := fn(c: Color): Int {\n" +
+        "    match c { .Red { 1 } .Green { 2 } .Blue { 3 } }\n" +
+        "};\n" +
+        "var mut t: Temperature = .zero();\n" +
+        "c1 := t.celsius;\n" +
+        "t.celsius = 25.0;\n" +
+        "t.celsius += 5.0;\n" +
+        "getter := Temperature.celsius.get;\n" +
+        "setter := Temperature.celsius.set;\n" +
+        "c2 := getter(t);\n" +
+        "io.outputLine(c1, c2, describe(.Red));\n";
     rProp := check.checkSingleSource(root, "prop/ok.lts", propSrc);
     test.check("contextual dot + property program passes: " + rProp.error, rProp.ok);
 
@@ -294,31 +268,31 @@ test.check("repo root found", root =!= "");
 
     /* Reject write to read-only property */
     roErr := check.checkSingleSource(root, "prop/ro.lts",
-    "{ Float } := import \"type/float\";\n" +
-    "T := record { k: Float; };\n" +
-    "T.ro := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
-    "var mut t := T { k = 1.0 };\n" +
-    "t.ro = 2.0;\n");
+        "{ Float } := import \"type/float\";\n" +
+            "T := record { k: Float; };\n" +
+            "T.ro := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+            "var mut t := T { k = 1.0 };\n" +
+            "t.ro = 2.0;\n");
     test.check("writing read-only property rejected", not roErr.ok and roErr.error.contains("read-only"));
 
     /* Reject mut location grant to property */
     grantErr := check.checkSingleSource(root, "prop/grant.lts",
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ Float } := import \"type/float\";\n" +
-    "T := record { k: Float; };\n" +
-    "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
-    "bump := fn(x: mut Float): Unit { x += 1.0 };\n" +
-    "var mut t := T { k = 1.0 };\n" +
-    "bump(mut t.c);\n");
+        "{ Unit } := import \"type/unit\";\n" +
+            "{ Float } := import \"type/float\";\n" +
+            "T := record { k: Float; };\n" +
+            "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+            "bump := fn(x: mut Float): Unit { x += 1.0 };\n" +
+            "var mut t := T { k = 1.0 };\n" +
+            "bump(mut t.c);\n");
     test.check("mut location grant to property rejected", not grantErr.ok and grantErr.error.contains("location"));
 
     /* Reject match pattern targeting computed property */
     matchErr := check.checkSingleSource(root, "prop/match.lts",
-    "{ Float } := import \"type/float\";\n" +
-    "T := record { k: Float; };\n" +
-    "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
-    "t := T { k = 1.0 };\n" +
-    "x := match t { { c = v } { v } };\n");
+        "{ Float } := import \"type/float\";\n" +
+            "T := record { k: Float; };\n" +
+            "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+            "t := T { k = 1.0 };\n" +
+            "x := match t { { c = v } { v } };\n");
     test.check("matching on computed property rejected", not matchErr.ok and matchErr.error.contains("computed property"));
 }
 
@@ -327,13 +301,13 @@ test.check("repo root found", root =!= "");
     var mut s := check.newCheckSession(root);
     depV1 :=
     "{ Int } := import \"type/int\";\n" +
-    "pub calc := fn(a: Int, b: Int): Int { a + b };\n";
+        "pub calc := fn(a: Int, b: Int): Int { a + b };\n";
     appSrc :=
     "dep := import \"./dep\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "x: Int = 3;\n" +
-    "y: Int = 4;\n" +
-    "mainVal := dep.calc(x, y);\n";
+        "{ Int } := import \"type/int\";\n" +
+        "x: Int = 3;\n" +
+        "y: Int = 4;\n" +
+        "mainVal := dep.calc(x, y);\n";
     check.setVirtualFile(mut s, "inc/dep.lt", depV1);
     check.setVirtualFile(mut s, "inc/app.lt", appSrc);
 
@@ -352,8 +326,8 @@ test.check("repo root found", root =!= "");
     /* Run 3: body-only edit + private helper added in dep.lt -> interfaceHash unchanged -> Layer 2 early cutoff! */
     depV2BodyOnly :=
     "{ Int } := import \"type/int\";\n" +
-    "helper := fn(z: Int): Int { z * 2 };\n" +
-    "pub calc := fn(a: Int, b: Int): Int { helper(a) + b - a };\n";
+        "helper := fn(z: Int): Int { z * 2 };\n" +
+        "pub calc := fn(a: Int, b: Int): Int { helper(a) + b - a };\n";
     check.setVirtualFile(mut s, "inc/dep.lt", depV2BodyOnly);
     r3 := check.checkProject(mut s, "inc/app.lt", check.CheckMode.ActiveAll);
     test.check("inc run 3 ok", r3.ok);
@@ -364,7 +338,7 @@ test.check("repo root found", root =!= "");
     /* Run 4: public signature edit in dep.lt -> ifaceHash & artifactKey change -> downstream re-checked! */
     depV3SigChange :=
     "{ Float } := import \"type/float\";\n" +
-    "pub calc := fn(a: Float, b: Float): Float { a + b };\n";
+        "pub calc := fn(a: Float, b: Float): Float { a + b };\n";
     check.setVirtualFile(mut s, "inc/dep.lt", depV3SigChange);
     r4 := check.checkProject(mut s, "inc/app.lt", check.CheckMode.ActiveAll);
     test.check("inc run 4 artifactKey changed on signature edit", r4.artifactKey =!= r1.artifactKey);
@@ -405,18 +379,18 @@ test.check("repo root found", root =!= "");
 {
     var mut selfSess := check.newCheckSession(root);
     compilerMods: List<String> = [
-    "lib/lite/compiler/lexer.lt",
-    "lib/lite/compiler/ast.lt",
-    "lib/lite/compiler/cache.lt",
-    "lib/lite/compiler/parser.lt",
-    "lib/lite/compiler/check.lt",
-    "lib/lite/compiler/lmir.lt",
-    "lib/lite/compiler/lower.lt",
-    "lib/lite/compiler/emit-c.lt",
-    "lib/lite/compiler/emit-wasm.lt",
-    "lib/lite/compiler/pkg.lt",
-    "lib/lite/compiler/lsp.lt",
-    "lib/lite/compiler/lvm.lt"
+        "lib/lite/compiler/lexer.lt",
+        "lib/lite/compiler/ast.lt",
+        "lib/lite/compiler/cache.lt",
+        "lib/lite/compiler/parser.lt",
+        "lib/lite/compiler/check.lt",
+        "lib/lite/compiler/lmir.lt",
+        "lib/lite/compiler/lower.lt",
+        "lib/lite/compiler/emit-c.lt",
+        "lib/lite/compiler/emit-wasm.lt",
+        "lib/lite/compiler/pkg.lt",
+        "lib/lite/compiler/lsp.lt",
+        "lib/lite/compiler/lvm.lt"
     ];
     loop compilerMods as modFile {
         selfRes := check.checkProject(mut selfSess, modFile, check.CheckMode.ActiveAll);
@@ -457,3 +431,29 @@ test.check("repo root found", root =!= "");
     tcTy := mut tc.ensureDeclResolved("lib/lite/compiler/lsp.lt", tcSym.targetDeclId, true);
     test.check("TypeChecker.formatType returns enum name", tc.formatType(tcTy).contains("LspCompletionKind"));
 }
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+ast := import "lite/compiler/ast";
+cache := import "lite/compiler/cache";
+check := import "lite/compiler/check";
+lexer := import "lite/compiler/lexer";
+parser := import "lite/compiler/parser";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+
+/* Step 2.1 Verification Suite:
+   - Full-language single-pass `v2/lexer` (//, nested /* */, /** */, /*# #*/, comments, bracket spans, escapes)
+   - Full-repo parse sweep (~709 valid .lt/.lts files with 0 parse failures)
+   - All 25 rejection corpus fixtures (002-*)
+   - Cyclic imports (mutual fns pass; unboxed value record cycle & constant cycle fail) + strict `pub import` barrels
+   - Controlled demand-driven stdlib checking vs ActiveAll active-project checking
+   - Contextual dot expressions (.Case, .static) & type-attached computed `property` desugaring + rejections
+   - 3-layer incremental cache (Layer 1 AST cache hit, Layer 2 early cutoff, Layer 3 artifact key)
+   - `--frontend=v2` CLI (`--dump-tokens`, `--dump-ast`, typecheck). */

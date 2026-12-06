@@ -1,29 +1,3 @@
-/** Gate M3 test suite: parameterized `module<...> { ... }` templates, applicative cross-file
-    identity, partial specialization collapsing, `Type<Bound>` & comptime value params (`Int`,
-    `Bool`, `String`, `enum`), per-instantiation comptime consts & isolated/shared `var` globals,
-    two-level generics (`record<U>` / `fn<U>`), zero unused-template emission, Layer-2 interface
-    hashing, compile-time rejections, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-parser := import "lite/compiler/parser";
-cache := import "lite/compiler/cache";
-check := import "lite/compiler/check";
-lower := import "lite/compiler/lower";
-emitC := import "lite/compiler/emit-c";
-emitWasm := import "lite/compiler/emit-wasm";
-lvm := import "lite/compiler/lvm";
-lsp := import "lite/compiler/lsp";
-format := import "lite/compiler/format";
-docgen := import "lite/docgen";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 ccEnv := proc.envGet("CC");
@@ -101,77 +75,77 @@ modBPath := path.join(wsDir, "mod_b.lt");
 appPath := path.join(wsDir, "app.lts");
 
 solverSrc := [
-"{ Int } := import \"type/int\";",
-"{ Float } := import \"type/float\";",
-"{ Number } := import \"type/ops\";",
-"pub Mode := enum { Fast; Exact; };",
-"/** Parameterized fixed-width numeric solver. */",
-"pub solverT := module<W: Int, T: Type<Number>, M: Mode> {",
-"    secretBias := 1;",
-"    pub BITS := 2 ** W;",
-"    pub Vec := alias [T; W];",
-"    pub Pair := record { pub a: T; pub b: T; };",
-"    pub Pair.sum := fn(self: Self): T { self.a + self.b };",
-"    pub Box := record<U: Type> { pub val: T; pub tag: U; pub width: Int; };",
-"    pub wrap := fn<U: Type>(v: T, tag: U): Box<U> { Box<U> { val = v, tag = tag, width = W } };",
-"    /** Returns the first lane of the vector. */",
-"    pub first := fn(v: Vec): T { v[0] };",
-"    pub modeBonus := fn(): Int { match M { .Fast { 10 + secretBias } .Exact { 20 + secretBias } } };",
-"    pub var hits := 0;",
-"    pub bump := fn(): Int { hits = hits + BITS; hits };",
-"};",
-"pub taggedT := module<Tag: String, Enabled: Bool> {",
-"    pub label := fn(): String { if Enabled { Tag + \"!\" } else { Tag } };",
-"};",
-"pub unusedT := module<N: Int> {",
-"    pub NEVER_EMITTED_CONST := N * 12345;",
-"};",
-""
+    "{ Int } := import \"type/int\";",
+    "{ Float } := import \"type/float\";",
+    "{ Number } := import \"type/ops\";",
+    "pub Mode := enum { Fast; Exact; };",
+    "/** Parameterized fixed-width numeric solver. */",
+    "pub solverT := module<W: Int, T: Type<Number>, M: Mode> {",
+    "    secretBias := 1;",
+    "    pub BITS := 2 ** W;",
+    "    pub Vec := alias [T; W];",
+    "    pub Pair := record { pub a: T; pub b: T; };",
+    "    pub Pair.sum := fn(self: Self): T { self.a + self.b };",
+    "    pub Box := record<U: Type> { pub val: T; pub tag: U; pub width: Int; };",
+    "    pub wrap := fn<U: Type>(v: T, tag: U): Box<U> { Box<U> { val = v, tag = tag, width = W } };",
+    "    /** Returns the first lane of the vector. */",
+    "    pub first := fn(v: Vec): T { v[0] };",
+    "    pub modeBonus := fn(): Int { match M { .Fast { 10 + secretBias } .Exact { 20 + secretBias } } };",
+    "    pub var hits := 0;",
+    "    pub bump := fn(): Int { hits = hits + BITS; hits };",
+    "};",
+    "pub taggedT := module<Tag: String, Enabled: Bool> {",
+    "    pub label := fn(): String { if Enabled { Tag + \"!\" } else { Tag } };",
+    "};",
+    "pub unusedT := module<N: Int> {",
+    "    pub NEVER_EMITTED_CONST := N * 12345;",
+    "};",
+    ""
 ].join("\n");
 
 /* Multi-file applicative identity: mod_a instantiates solverT<4, Int, Mode.Fast> and re-exports solverT */
 modASrc := [
-"sol := import \"./solver\";",
-"pub reSolverT := alias sol.solverT;",
-"pub sA := alias sol.solverT<4, Int, sol.Mode.Fast>;",
-"pub makeVec := fn(): sA.Vec { [7, 8, 9, 10] };",
-"pub touchA := fn(): Int { sA.bump() };",
-""
+    "sol := import \"./solver\";",
+    "pub reSolverT := alias sol.solverT;",
+    "pub sA := alias sol.solverT<4, Int, sol.Mode.Fast>;",
+    "pub makeVec := fn(): sA.Vec { [7, 8, 9, 10] };",
+    "pub touchA := fn(): Int { sA.bump() };",
+    ""
 ].join("\n");
 
 /* mod_b instantiates via equivalent comptime expr `2 + 2` and re-exported template `reSolverT` */
 modBSrc := [
-"sol := import \"./solver\";",
-"a := import \"./mod_a\";",
-"pub sB := alias a.reSolverT<2 + 2, Int, sol.Mode.Fast>;",
-"pub readFromA := fn(v: sB.Vec): Int { sB.first(v) + sB.bump() };",
-""
+    "sol := import \"./solver\";",
+    "a := import \"./mod_a\";",
+    "pub sB := alias a.reSolverT<2 + 2, Int, sol.Mode.Fast>;",
+    "pub readFromA := fn(v: sB.Vec): Int { sB.first(v) + sB.bump() };",
+    ""
 ].join("\n");
 
 appSrc := [
-"io := import \"core/io\";",
-"sol := import \"./solver\";",
-"a := import \"./mod_a\";",
-"b := import \"./mod_b\";",
-"s4f := alias sol.solverT<4, Int, sol.Mode.Fast>;",
-"sPartial := alias<W: Int> sol.solverT<W, Int, sol.Mode.Fast>;",
-"s4fPart := alias sPartial<4>;",
-"s3e := alias sol.solverT<3, Int, sol.Mode.Exact>;",
-"tOn := alias sol.taggedT<\"ok\", true>;",
-"tOff := alias sol.taggedT<\"no\", false>;",
-"vA := a.makeVec();",
-"hA := a.touchA();",
-"rB := b.readFromA(vA);",
-"hPart := s4fPart.bump();",
-"h3e := s3e.bump();",
-"p := s4f.Pair { a = 2, b = 3 };",
-"bx: s4f.Box<String> = s4f.wrap<String>(11, tOn.label());",
-"{ first, BITS } := sol.solverT<4, Int, sol.Mode.Fast>;",
-"vPart: s4fPart.Vec = vA;",
-"tagLen := bx.tag.length + tOff.label().length;",
-"tot := hA + rB + hPart + h3e + p.sum() + bx.val + bx.width + first(vPart) + sol.solverT<4, Int, sol.Mode.Fast>.first(vA) + s4f.modeBonus() + s3e.modeBonus() + BITS + tagLen;",
-"io.outputLine(tot.toText());",
-""
+    "io := import \"core/io\";",
+    "sol := import \"./solver\";",
+    "a := import \"./mod_a\";",
+    "b := import \"./mod_b\";",
+    "s4f := alias sol.solverT<4, Int, sol.Mode.Fast>;",
+    "sPartial := alias<W: Int> sol.solverT<W, Int, sol.Mode.Fast>;",
+    "s4fPart := alias sPartial<4>;",
+    "s3e := alias sol.solverT<3, Int, sol.Mode.Exact>;",
+    "tOn := alias sol.taggedT<\"ok\", true>;",
+    "tOff := alias sol.taggedT<\"no\", false>;",
+    "vA := a.makeVec();",
+    "hA := a.touchA();",
+    "rB := b.readFromA(vA);",
+    "hPart := s4fPart.bump();",
+    "h3e := s3e.bump();",
+    "p := s4f.Pair { a = 2, b = 3 };",
+    "bx: s4f.Box<String> = s4f.wrap<String>(11, tOn.label());",
+    "{ first, BITS } := sol.solverT<4, Int, sol.Mode.Fast>;",
+    "vPart: s4fPart.Vec = vA;",
+    "tagLen := bx.tag.length + tOff.label().length;",
+    "tot := hA + rB + hPart + h3e + p.sum() + bx.val + bx.width + first(vPart) + sol.solverT<4, Int, sol.Mode.Fast>.first(vA) + s4f.modeBonus() + s3e.modeBonus() + BITS + tagLen;",
+    "io.outputLine(tot.toText());",
+    ""
 ].join("\n");
 
 test.check("write solver.lt", fs.writeText(solverPath, solverSrc).ok);
@@ -213,35 +187,35 @@ test.check("Layer-2 invalidation: param constraint edit changes ifaceHash", hOri
 rejPath := path.join(wsDir, "reject_m3.lts");
 baseHdr := "sol := import \"./solver\";\n";
 expectReject("mismatched array width s3.Vec = s4.Vec", rejPath,
-baseHdr + "s4 := alias sol.solverT<4, Int, sol.Mode.Fast>;\ns3 := alias sol.solverT<3, Int, sol.Mode.Fast>;\na: s4.Vec = [1,2,3,4];\nb: s3.Vec = a;\n",
-"cannot initialize b");
+    baseHdr + "s4 := alias sol.solverT<4, Int, sol.Mode.Fast>;\ns3 := alias sol.solverT<3, Int, sol.Mode.Fast>;\na: s4.Vec = [1,2,3,4];\nb: s3.Vec = a;\n",
+    "cannot initialize b");
 expectReject("Type<Number> constraint violation with String", rejPath,
-baseHdr + "bad := alias sol.solverT<4, String, sol.Mode.Fast>;\n",
-"does not satisfy constraint Number");
+    baseHdr + "bad := alias sol.solverT<4, String, sol.Mode.Fast>;\n",
+    "does not satisfy constraint Number");
 expectReject("bare instantiation without alias rejected", rejPath,
-baseHdr + "bare := sol.solverT<4, Int, sol.Mode.Fast>;\n",
-"requires 'alias'");
+    baseHdr + "bare := sol.solverT<4, Int, sol.Mode.Fast>;\n",
+    "requires 'alias'");
 expectReject("uninstantiated template member access in expr rejected", rejPath,
-baseHdr + "x := sol.solverT.BITS;\n",
-"requires type/comptime arguments");
+    baseHdr + "x := sol.solverT.BITS;\n",
+    "requires type/comptime arguments");
 expectReject("uninstantiated template member access in type rejected", rejPath,
-baseHdr + "x: sol.solverT.Vec = [1];\n",
-"requires type/comptime arguments");
+    baseHdr + "x: sol.solverT.Vec = [1];\n",
+    "requires type/comptime arguments");
 expectReject("runtime variable passed to comptime module param rejected", rejPath,
-baseHdr + "var n := 4;\nbad := alias sol.solverT<n, Int, sol.Mode.Fast>;\n",
-"compile-time known");
+    baseHdr + "var n := 4;\nbad := alias sol.solverT<n, Int, sol.Mode.Fast>;\n",
+    "compile-time known");
 expectReject("arity mismatch rejected", rejPath,
-baseHdr + "bad := alias sol.solverT<4, Int>;\n",
-"expects 3 argument(s), got 2");
+    baseHdr + "bad := alias sol.solverT<4, Int>;\n",
+    "expects 3 argument(s), got 2");
 expectReject("non-parameterized module with <...> rejected", rejPath,
-baseHdr + "x := sol<4>.Mode;\n",
-"not parameterized");
+    baseHdr + "x := sol<4>.Mode;\n",
+    "not parameterized");
 expectReject("mutable module template rejected", rejPath,
-"var mutT := module<N: Int> { pub x := N; };\n",
-"must be immutable");
+    "var mutT := module<N: Int> { pub x := N; };\n",
+    "must be immutable");
 expectReject("recursive module instantiation depth guard (>32)", rejPath,
-"Bad := module<N: Int> { pub next := alias Bad<N + 1>; };\nx := alias Bad<1>;\n",
-"recursion depth limit");
+    "Bad := module<N: Int> { pub next := alias Bad<N + 1>; };\nx := alias Bad<1>;\n",
+    "recursion depth limit");
 
 /* LSP tests: hover on solverT template, hover on s4f instantiation, dot-completion on s4f. and inline sol.solverT<4, Int, sol.Mode.Fast>. */
 var mut lspSess := check.newCheckSession(root);
@@ -280,3 +254,29 @@ test.check("docgen extracts nested pub solverT.first", docJson.contains("\"name\
 test.check("docgen hides private secretBias", not docJson.contains("secretBias"));
 
 _rmWs := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+cache := import "lite/compiler/cache";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+format := import "lite/compiler/format";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+lvm := import "lite/compiler/lvm";
+parser := import "lite/compiler/parser";
+docgen := import "lite/docgen";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Gate M3 test suite: parameterized `module<...> { ... }` templates, applicative cross-file
+    identity, partial specialization collapsing, `Type<Bound>` & comptime value params (`Int`,
+    `Bool`, `String`, `enum`), per-instantiation comptime consts & isolated/shared `var` globals,
+    two-level generics (`record<U>` / `fn<U>`), zero unused-template emission, Layer-2 interface
+    hashing, compile-time rejections, 3-backend parity (C11 / Direct WASM / LiteVM), and LSP. */

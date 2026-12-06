@@ -1,11 +1,3 @@
-/* Types, aliases, tuples, and collections codegen/diagnostic tests migrated from igniter/test.ts. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -27,16 +19,16 @@ if ccInfo.available {
     test.checkText("typed scalar locals C stderr", "", cRes.stderr);
 }
 badScalarSrc: List<String> = [
-"x: Int = \"a\";\n",
-"x: Int = 1; x = \"a\";\n",
-"x: Missing = 1;\n",
-"var x: Bool = 1;\n",
+    "x: Int = \"a\";\n",
+    "x: Int = 1; x = \"a\";\n",
+    "x: Missing = 1;\n",
+    "var x: Bool = 1;\n",
 ];
 badScalarErr: List<String> = [
-"1:1: cannot initialize Int with String\n",
-"1:13: cannot assign to immutable local x\n",
-"1:4: unsupported local type Missing\n",
-"1:5: cannot initialize Bool with Int\n",
+    "1:1: cannot initialize Int with String\n",
+    "1:13: cannot assign to immutable local x\n",
+    "1:4: unsupported local type Missing\n",
+    "1:5: cannot initialize Bool with Int\n",
 ];
 var si := 0;
 loop si < 4 {
@@ -47,39 +39,39 @@ loop si < 4 {
 /* restricted compiler resolves transparent scalar aliases */
 aliasSrc :=
 "Count := alias Int;\n" +
-"Alias := alias Count;\n" +
-"Forward := alias Later;\n" +
-"Later := alias Int;\n" +
-"Word := alias String;\n" +
-"Flag := alias Bool;\n" +
-"Nothing := alias Unit;\n" +
-"add := fn (a: Alias, b: Count): Alias { a + b }\n" +
-"echo := fn (text: Word): Word { text }\n" +
-"noop := fn (): Nothing { return; }\n" +
-"x: Alias = 2;\n" +
-"var y: Count = 40;\n" +
-"y = y + 1;\n" +
-"s: Word = \"ok\";\n" +
-"b: Flag = true;\n" +
-"z: Forward = 3;\n" +
-"io := import \"core/io\"; io.outputLine(x, y, s, b, add(x, y), echo(s), z);\n" +
-"noop();\n";
+    "Alias := alias Count;\n" +
+    "Forward := alias Later;\n" +
+    "Later := alias Int;\n" +
+    "Word := alias String;\n" +
+    "Flag := alias Bool;\n" +
+    "Nothing := alias Unit;\n" +
+    "add := fn (a: Alias, b: Count): Alias { a + b }\n" +
+    "echo := fn (text: Word): Word { text }\n" +
+    "noop := fn (): Nothing { return; }\n" +
+    "x: Alias = 2;\n" +
+    "var y: Count = 40;\n" +
+    "y = y + 1;\n" +
+    "s: Word = \"ok\";\n" +
+    "b: Flag = true;\n" +
+    "z: Forward = 3;\n" +
+    "io := import \"core/io\"; io.outputLine(x, y, s, b, add(x, y), echo(s), z);\n" +
+    "noop();\n";
 host.assertCompileRun(root, tsComp, "scalar aliases TS", aliasSrc, "2 41 ok true 43 ok 3\n");
 
 aliasCSrc :=
 "Count := alias Int;\n" +
-"Alias := alias Count;\n" +
-"Forward := alias Later;\n" +
-"Later := alias Int;\n" +
-"Word := alias String;\n" +
-"Flag := alias Bool;\n" +
-"x: Alias = 2;\n" +
-"var y: Count = 40;\n" +
-"y = y + 1;\n" +
-"s: Word = \"ok\";\n" +
-"b: Flag = true;\n" +
-"z: Forward = 3;\n" +
-"io := import \"core/io\"; io.outputLine(x, y, s, b, z);\n";
+    "Alias := alias Count;\n" +
+    "Forward := alias Later;\n" +
+    "Later := alias Int;\n" +
+    "Word := alias String;\n" +
+    "Flag := alias Bool;\n" +
+    "x: Alias = 2;\n" +
+    "var y: Count = 40;\n" +
+    "y = y + 1;\n" +
+    "s: Word = \"ok\";\n" +
+    "b: Flag = true;\n" +
+    "z: Forward = 3;\n" +
+    "io := import \"core/io\"; io.outputLine(x, y, s, b, z);\n";
 if ccInfo.available {
     cAlias := host.compileCheckRunC(root, cComp, ccInfo.cc, aliasCSrc, "", "");
     test.checkInt("scalar aliases C status", 0, cAlias.status);
@@ -87,22 +79,22 @@ if ccInfo.available {
     test.checkText("scalar aliases C stderr", "", cAlias.stderr);
 }
 badAliasSrc: List<String> = [
-"A := alias Int;\nA := alias String;\n",
-"A := alias Missing;\n",
-"A := alias B;\nB := alias A;\n",
-"A := alias A;\n",
-"A := alias List<>;\n",
-"A := alias ();\n",
-"A := alias Float128;\n",
+    "A := alias Int;\nA := alias String;\n",
+    "A := alias Missing;\n",
+    "A := alias B;\nB := alias A;\n",
+    "A := alias A;\n",
+    "A := alias List<>;\n",
+    "A := alias ();\n",
+    "A := alias Float128;\n",
 ];
 badAliasErr: List<String> = [
-"2:1: duplicate type alias A\n",
-"1:12: unknown type alias Missing\n",
-"2:1: recursive type alias B\n",
-"1:1: recursive type alias A\n",
-"1:12: expected a list element type\n",
-"1:12: tuple type needs at least one field\n",
-"1:12: unknown type alias Float128\n",
+    "2:1: duplicate type alias A\n",
+    "1:12: unknown type alias Missing\n",
+    "2:1: recursive type alias B\n",
+    "1:1: recursive type alias A\n",
+    "1:12: expected a list element type\n",
+    "1:12: tuple type needs at least one field\n",
+    "1:12: unknown type alias Float128\n",
 ];
 var ai := 0;
 loop ai < 7 {
@@ -114,39 +106,39 @@ loop ai < 7 {
 /* restricted compiler compiles flat named tuples and tuple functions to runnable TS */
 tupleSrc :=
 "io := import \"core/io\";\n" +
-"Pair := alias (kind: String, code: String);\n" +
-"Pair2 := alias Pair;\n" +
-"rewrap := fn (value: Pair2): Pair { (kind = value.kind, code = value.code) }\n" +
-"label := fn (value: (kind: String, code: String)): String { value.kind }\n" +
-"p: Pair2 = (kind = \"number\", code = \"12\");\n" +
-"q := p;\n" +
-"var current := p;\n" +
-"current = (kind = \"symbol\", code = \"+\");\n" +
-"blank: Pair2;\n" +
-"io.outputLine(p.kind, p.code, q.kind, current.kind, current.code);\n" +
-"io.outputLine(blank.kind);\n" +
-"io.outputLine(blank.code);\n" +
-"io.outputLine(rewrap(p).kind, rewrap(p).code, label((kind = \"call\", code = \"1\")));\n";
+    "Pair := alias (kind: String, code: String);\n" +
+    "Pair2 := alias Pair;\n" +
+    "rewrap := fn (value: Pair2): Pair { (kind = value.kind, code = value.code) }\n" +
+    "label := fn (value: (kind: String, code: String)): String { value.kind }\n" +
+    "p: Pair2 = (kind = \"number\", code = \"12\");\n" +
+    "q := p;\n" +
+    "var current := p;\n" +
+    "current = (kind = \"symbol\", code = \"+\");\n" +
+    "blank: Pair2;\n" +
+    "io.outputLine(p.kind, p.code, q.kind, current.kind, current.code);\n" +
+    "io.outputLine(blank.kind);\n" +
+    "io.outputLine(blank.code);\n" +
+    "io.outputLine(rewrap(p).kind, rewrap(p).code, label((kind = \"call\", code = \"1\")));\n";
 host.assertCompileRun(root, tsComp, "flat named tuples", tupleSrc, "number 12 number symbol +\n\n\nnumber 12 call\n");
 
 /* restricted compiler diagnoses invalid flat named tuples clearly */
 badTupleSrc: List<String> = [
-"io := import \"core/io\"; p: (kind: String) = (kind = \"a\");\nio.outputLine(p.nope);\n",
-"p: (kind: String) = (kind = 1);\n",
-"p := (kind = 1, kind = 2);\n",
-"p: (kind: String, kind: Int) = (kind = \"a\", kind = 2);\n",
-"io := import \"core/io\"; f := fn (x: (kind: String)): String { return x.kind; }\nio.outputLine(f((kind = 1)));\n",
-"f := fn (): (kind: String) { return (kind = 1); }\n",
-"p := (kind = (a = 1));\n",
+    "io := import \"core/io\"; p: (kind: String) = (kind = \"a\");\nio.outputLine(p.nope);\n",
+    "p: (kind: String) = (kind = 1);\n",
+    "p := (kind = 1, kind = 2);\n",
+    "p: (kind: String, kind: Int) = (kind = \"a\", kind = 2);\n",
+    "io := import \"core/io\"; f := fn (x: (kind: String)): String { return x.kind; }\nio.outputLine(f((kind = 1)));\n",
+    "f := fn (): (kind: String) { return (kind = 1); }\n",
+    "p := (kind = (a = 1));\n",
 ];
 badTupleErr: List<String> = [
-"2:17: tuple has no field nope\n",
-"1:1: cannot initialize (kind: String) with (kind: Int)\n",
-"1:17: duplicate tuple field kind\n",
-"1:19: duplicate tuple field kind\n",
-"2:17: argument 1 of f must be (kind: String), got (kind: Int)\n",
-"1:37: cannot return (kind: Int) from function f returning (kind: String)\n",
-"1:14: nested tuple values are not supported\n",
+    "2:17: tuple has no field nope\n",
+    "1:1: cannot initialize (kind: String) with (kind: Int)\n",
+    "1:17: duplicate tuple field kind\n",
+    "1:19: duplicate tuple field kind\n",
+    "2:17: argument 1 of f must be (kind: String), got (kind: Int)\n",
+    "1:37: cannot return (kind: Int) from function f returning (kind: String)\n",
+    "1:14: nested tuple values are not supported\n",
 ];
 var ti := 0;
 loop ti < 7 {
@@ -159,28 +151,28 @@ test.checkInt("tuple compiles in C: " + cTupleRes.stderr, 0, cTupleRes.status);
 /* restricted compiler compiles growable lists, literals and indexing to runnable TS */
 listSrc :=
 "io := import \"core/io\";\n" +
-"Ints := alias List<Int>;\n" +
-"Chain := alias Ints;\n" +
-"Count := alias Int;\n" +
-"Counts := alias List<Count>;\n" +
-"Words := alias List<String>;\n" +
-"Pair := alias (kind: String, code: String);\n" +
-"Pairs := alias List<Pair>;\n" +
-"first := fn (values: Ints): Int { values[0] }\n" +
-"make := fn (): Chain { res: Chain = [6, 7]; res }\n" +
-"none := fn (): List<Int> { [] }\n" +
-"copy := fn (words: Words): Words { words }\n" +
-"count := fn (values: List<Int>): Int { 0 }\n" +
-"values: List<Int> = [10, 20, 30];\n" +
-"names: List<String> = [\"alpha\", \"beta\"];\n" +
-"empty: List<Int> = [];\n" +
-"pairs: Pairs = [(kind = \"number\", code = \"12\"), (kind = \"symbol\", code = \"+\")];\n" +
-"more: Chain = [7];\n" +
-"counts: Counts = [8, 9];\n" +
-"var editable: List<Int> = [1];\n" +
-"editable = [];\n" +
-"io.outputLine(values[1], names[0], first(more), pairs[1].kind, pairs[0].code, make()[1], copy(names)[1], count([]));\n" +
-"io.outputLine([4, 5][1], count(empty), count(none()), counts[1]);\n";
+    "Ints := alias List<Int>;\n" +
+    "Chain := alias Ints;\n" +
+    "Count := alias Int;\n" +
+    "Counts := alias List<Count>;\n" +
+    "Words := alias List<String>;\n" +
+    "Pair := alias (kind: String, code: String);\n" +
+    "Pairs := alias List<Pair>;\n" +
+    "first := fn (values: Ints): Int { values[0] }\n" +
+    "make := fn (): Chain { res: Chain = [6, 7]; res }\n" +
+    "none := fn (): List<Int> { [] }\n" +
+    "copy := fn (words: Words): Words { words }\n" +
+    "count := fn (values: List<Int>): Int { 0 }\n" +
+    "values: List<Int> = [10, 20, 30];\n" +
+    "names: List<String> = [\"alpha\", \"beta\"];\n" +
+    "empty: List<Int> = [];\n" +
+    "pairs: Pairs = [(kind = \"number\", code = \"12\"), (kind = \"symbol\", code = \"+\")];\n" +
+    "more: Chain = [7];\n" +
+    "counts: Counts = [8, 9];\n" +
+    "var editable: List<Int> = [1];\n" +
+    "editable = [];\n" +
+    "io.outputLine(values[1], names[0], first(more), pairs[1].kind, pairs[0].code, make()[1], copy(names)[1], count([]));\n" +
+    "io.outputLine([4, 5][1], count(empty), count(none()), counts[1]);\n";
 host.assertCompileRun(root, tsComp, "growable lists", listSrc, "20 alpha 7 symbol 12 7 beta 0\n5 0 0 9\n");
 
 boundsRes := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(values[1]);\n", "");
@@ -189,20 +181,20 @@ test.check("list bounds panic", boundsRes.stderr.contains("BoundPanic: list inde
 
 /* restricted compiler diagnoses invalid list types, literals and indexes clearly */
 badListSrc: List<String> = [
-"values: List<Int> = [\"bad\"];\n",
-"io := import \"core/io\"; x := 1;\nio.outputLine(x[0]);\n",
-"io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(values[\"x\"]);\n",
-"values: List<Int> = [1];\nother: List<String> = values;\n",
-"values := [];\n",
-"values: List<List<Int>> = [];\n",
+    "values: List<Int> = [\"bad\"];\n",
+    "io := import \"core/io\"; x := 1;\nio.outputLine(x[0]);\n",
+    "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(values[\"x\"]);\n",
+    "values: List<Int> = [1];\nother: List<String> = values;\n",
+    "values := [];\n",
+    "values: List<List<Int>> = [];\n",
 ];
 badListErr: List<String> = [
-"1:22: list element 1 must be Int, got String\n",
-"2:16: type Int does not define $getIndex or Index for indexing\n",
-"2:22: index must be Int, got String\n",
-"2:1: cannot initialize List<String> with List<Int>\n",
-"1:11: empty list literal requires a List element type\n",
-"1:14: nested list types are not supported\n",
+    "1:22: list element 1 must be Int, got String\n",
+    "2:16: type Int does not define $getIndex or Index for indexing\n",
+    "2:22: index must be Int, got String\n",
+    "2:1: cannot initialize List<String> with List<Int>\n",
+    "1:11: empty list literal requires a List element type\n",
+    "1:14: nested list types are not supported\n",
 ];
 var li := 0;
 loop li < 6 {
@@ -217,42 +209,42 @@ test.checkInt("list C compiles 2: " + cList2.stderr, 0, cList2.status);
 /* restricted compiler compiles list traversal to runnable TS */
 travSrc :=
 "io := import \"core/io\";\n" +
-"Ints := alias List<Int>;\n" +
-"Chain := alias Ints;\n" +
-"Pair := alias (kind: String, code: Int);\n" +
-"Pairs := alias List<Pair>;\n" +
-"make := fn (): Chain { res: Chain = [6, 7]; res }\n" +
-"pairs := fn (): Pairs { res: Pairs = [(kind = \"number\", code = 12), (kind = \"symbol\", code = 3)]; res }\n" +
-"values: Ints = [10, 20];\n" +
-"names: List<String> = [\"alpha\", \"beta\"];\n" +
-"loop values as value {\n    io.outputLine(value);\n}\n" +
-"loop names as name {\n    io.outputLine(name);\n}\n" +
-"loop pairs() as pair {\n    io.outputLine(pair.kind, pair.code);\n}\n" +
-"loop make() as value {\n    io.outputLine(value);\n}\n" +
-"item: String = \"outer\";\n" +
-"loop values as item {\n" +
-"    io.outputLine(item);\n" +
-"    if item == 10 {\n        item: String = \"inner\";\n        io.outputLine(item);\n    }\n" +
-"    io.outputLine(item);\n" +
-"}\n" +
-"io.outputLine(item);\n" +
-"loop values as ignored {\n    io.outputLine(\"tick\");\n}\n";
+    "Ints := alias List<Int>;\n" +
+    "Chain := alias Ints;\n" +
+    "Pair := alias (kind: String, code: Int);\n" +
+    "Pairs := alias List<Pair>;\n" +
+    "make := fn (): Chain { res: Chain = [6, 7]; res }\n" +
+    "pairs := fn (): Pairs { res: Pairs = [(kind = \"number\", code = 12), (kind = \"symbol\", code = 3)]; res }\n" +
+    "values: Ints = [10, 20];\n" +
+    "names: List<String> = [\"alpha\", \"beta\"];\n" +
+    "loop values as value {\n    io.outputLine(value);\n}\n" +
+    "loop names as name {\n    io.outputLine(name);\n}\n" +
+    "loop pairs() as pair {\n    io.outputLine(pair.kind, pair.code);\n}\n" +
+    "loop make() as value {\n    io.outputLine(value);\n}\n" +
+    "item: String = \"outer\";\n" +
+    "loop values as item {\n" +
+    "    io.outputLine(item);\n" +
+    "    if item == 10 {\n        item: String = \"inner\";\n        io.outputLine(item);\n    }\n" +
+    "    io.outputLine(item);\n" +
+    "}\n" +
+    "io.outputLine(item);\n" +
+    "loop values as ignored {\n    io.outputLine(\"tick\");\n}\n";
 host.assertCompileRun(root, tsComp, "list traversal", travSrc, "10\n20\nalpha\nbeta\nnumber 12\nsymbol 3\n6\n7\n10\ninner\n10\n20\n20\nouter\ntick\ntick\n");
 
 /* restricted compiler diagnoses invalid list traversal clearly */
 badTravSrc: List<String> = [
-"io := import \"core/io\"; loop 1 as item { io.outputLine(item); }\n",
-"io := import \"core/io\"; loop true as item { io.outputLine(item); }\n",
-"values: List<Int> = [1];\nloop values as {\n}\n",
-"values: List<Int> = [1];\nloop values as item {\n    item = 2;\n}\n",
-"io := import \"core/io\"; values: List<Int> = [1];\nloop values as item {\n    io.outputLine(item);\n}\nio.outputLine(item);\n",
+    "io := import \"core/io\"; loop 1 as item { io.outputLine(item); }\n",
+    "io := import \"core/io\"; loop true as item { io.outputLine(item); }\n",
+    "values: List<Int> = [1];\nloop values as {\n}\n",
+    "values: List<Int> = [1];\nloop values as item {\n    item = 2;\n}\n",
+    "io := import \"core/io\"; values: List<Int> = [1];\nloop values as item {\n    io.outputLine(item);\n}\nio.outputLine(item);\n",
 ];
 badTravErr: List<String> = [
-"1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Int\n",
-"1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Bool\n",
-"2:16: expected an item name after as\n",
-"3:5: cannot assign to immutable local item\n",
-"5:15: unknown value item\n",
+    "1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Int\n",
+    "1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Bool\n",
+    "2:16: expected an item name after as\n",
+    "3:5: cannot assign to immutable local item\n",
+    "5:15: unknown value item\n",
 ];
 var lti := 0;
 loop lti < 5 {
@@ -265,51 +257,51 @@ test.checkInt("list traversal C compiles: " + cTravRes.stderr, 0, cTravRes.statu
 /* restricted compiler compiles list mutation grants, push and pop to runnable TS */
 mutSrc :=
 "io := import \"core/io\";\n" +
-"Ints := alias List<Int>;\n" +
-"Values := alias Ints;\n" +
-"Pair := alias (kind: String, code: Int);\n" +
-"pass := fn (items: List<Int>): List<Int> { items }\n" +
-"mut values: Values = [1, 2];\n" +
-"mut values.pushBack(3);\n" +
-"io.outputLine(values[0], values[2]);\n" +
-"io.outputLine(mut values.popBack());\n" +
-"io.outputLine(values[1]);\n" +
-"source: List<Int> = [10, 20];\n" +
-"mut copy: List<Int> = source;\n" +
-"mut copy.pushBack(9);\n" +
-"io.outputLine(source[0], source[1], copy[2]);\n" +
-"var mut replaced: List<Int> = [4];\n" +
-"replaced = [7];\n" +
-"mut replaced.pushBack(8);\n" +
-"io.outputLine(replaced[0], replaced[1]);\n" +
-"mut origin: List<Int> = [5];\n" +
-"mut detached: List<Int> = pass(origin);\n" +
-"mut detached.pushBack(6);\n" +
-"io.outputLine(origin[0], detached[1]);\n" +
-"var mut first: List<Int> = [1];\n" +
-"mut second: List<Int> = [2, 4];\n" +
-"first = second;\n" +
-"mut first.pushBack(3);\n" +
-"io.outputLine(mut second.popBack(), first[2]);\n" +
-"mut stack: List<Int> = [1, 2, 3];\n" +
-"io.outputLine(mut stack.popBack(), mut stack.popBack(), mut stack.popBack());\n" +
-"mut growing: List<Int> = [1];\n" +
-"loop growing as value {\n" +
-"    if value == 1 {\n        mut growing.pushBack(2);\n    }\n" +
-"    io.outputLine(value);\n" +
-"}\n" +
-"io.outputLine(growing[1]);\n" +
-"mut pairs: List<Pair> = [(kind = \"a\", code = 1)];\n" +
-"mut pairs.pushBack((kind = \"b\", code = 2));\n" +
-"pair := mut pairs.popBack();\n" +
-"io.outputLine(pair.kind, pair.code, pairs[0].kind);\n" +
-"mut blank: List<String>;\n" +
-"mut blank.pushBack(\"ok\");\n" +
-"mut blank.pushBack(\"later\");\n" +
-"io.outputLine(mut blank.popBack());\n" +
-"mut blank.popBack();\n" +
-"mut blank.pushBack(\"again\");\n" +
-"io.outputLine(blank[0]);\n";
+    "Ints := alias List<Int>;\n" +
+    "Values := alias Ints;\n" +
+    "Pair := alias (kind: String, code: Int);\n" +
+    "pass := fn (items: List<Int>): List<Int> { items }\n" +
+    "mut values: Values = [1, 2];\n" +
+    "mut values.pushBack(3);\n" +
+    "io.outputLine(values[0], values[2]);\n" +
+    "io.outputLine(mut values.popBack());\n" +
+    "io.outputLine(values[1]);\n" +
+    "source: List<Int> = [10, 20];\n" +
+    "mut copy: List<Int> = source;\n" +
+    "mut copy.pushBack(9);\n" +
+    "io.outputLine(source[0], source[1], copy[2]);\n" +
+    "var mut replaced: List<Int> = [4];\n" +
+    "replaced = [7];\n" +
+    "mut replaced.pushBack(8);\n" +
+    "io.outputLine(replaced[0], replaced[1]);\n" +
+    "mut origin: List<Int> = [5];\n" +
+    "mut detached: List<Int> = pass(origin);\n" +
+    "mut detached.pushBack(6);\n" +
+    "io.outputLine(origin[0], detached[1]);\n" +
+    "var mut first: List<Int> = [1];\n" +
+    "mut second: List<Int> = [2, 4];\n" +
+    "first = second;\n" +
+    "mut first.pushBack(3);\n" +
+    "io.outputLine(mut second.popBack(), first[2]);\n" +
+    "mut stack: List<Int> = [1, 2, 3];\n" +
+    "io.outputLine(mut stack.popBack(), mut stack.popBack(), mut stack.popBack());\n" +
+    "mut growing: List<Int> = [1];\n" +
+    "loop growing as value {\n" +
+    "    if value == 1 {\n        mut growing.pushBack(2);\n    }\n" +
+    "    io.outputLine(value);\n" +
+    "}\n" +
+    "io.outputLine(growing[1]);\n" +
+    "mut pairs: List<Pair> = [(kind = \"a\", code = 1)];\n" +
+    "mut pairs.pushBack((kind = \"b\", code = 2));\n" +
+    "pair := mut pairs.popBack();\n" +
+    "io.outputLine(pair.kind, pair.code, pairs[0].kind);\n" +
+    "mut blank: List<String>;\n" +
+    "mut blank.pushBack(\"ok\");\n" +
+    "mut blank.pushBack(\"later\");\n" +
+    "io.outputLine(mut blank.popBack());\n" +
+    "mut blank.popBack();\n" +
+    "mut blank.pushBack(\"again\");\n" +
+    "io.outputLine(blank[0]);\n";
 host.assertCompileRun(root, tsComp, "list mutation grants", mutSrc, "1 3\n3\n2\n10 20 9\n7 8\n5 6\n4 3\n3 2 1\n1\n2\nb 2 a\nlater\nagain\n");
 
 emptyPopRes := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; mut empty: List<Int> = [];\nio.outputLine(mut empty.popBack());\n", "");
@@ -317,28 +309,28 @@ test.check("empty pop nonzero", emptyPopRes.status =!= 0);
 test.check("empty pop panic", emptyPopRes.stderr.contains("BoundPanic: pop_back on an empty list"));
 
 badMutSrc: List<String> = [
-"mut values: List<Int> = [];\nList.pushBack(mut values, \"x\");\n",
-"values: List<Int> = [];\nList.pushBack(mut values, 1);\n",
-"var values: List<Int> = [];\nList.pushBack(mut values, 1);\n",
-"values: List<Int> = [];\nList.pushBack(values, 1);\n",
-"x := 1;\nList.pushBack(mut x, 2);\n",
-"List.pushBack(mut missing, 1);\n",
-"mut values: List<Int> = [];\nList.pushBack(mut values);\n",
-"io := import \"core/io\"; mut values: List<Int> = [];\nio.outputLine(List.popBack(values));\n",
-"mut values: Int = 1;\n",
-"mut values: List<Int> = [];\nx := List.pushBack(mut values, 1);\n",
+    "mut values: List<Int> = [];\nList.pushBack(mut values, \"x\");\n",
+    "values: List<Int> = [];\nList.pushBack(mut values, 1);\n",
+    "var values: List<Int> = [];\nList.pushBack(mut values, 1);\n",
+    "values: List<Int> = [];\nList.pushBack(values, 1);\n",
+    "x := 1;\nList.pushBack(mut x, 2);\n",
+    "List.pushBack(mut missing, 1);\n",
+    "mut values: List<Int> = [];\nList.pushBack(mut values);\n",
+    "io := import \"core/io\"; mut values: List<Int> = [];\nio.outputLine(List.popBack(values));\n",
+    "mut values: Int = 1;\n",
+    "mut values: List<Int> = [];\nx := List.pushBack(mut values, 1);\n",
 ];
 badMutErr: List<String> = [
-"2:27: pushBack element must be Int, got String\n",
-"2:19: cannot mutate list values without mut\n",
-"2:19: cannot mutate list values without mut\n",
-"2:15: pushBack requires mut list argument\n",
-"2:19: pushBack requires a List value, got Int\n",
-"1:19: unknown value missing\n",
-"2:25: pushBack expects a value after the mut list\n",
-"2:28: popBack requires mut list argument\n",
-"1:5: mut requires a List, Map, Set, or record type, got Int\n",
-"2:1: cannot declare a Unit local x\n",
+    "2:27: pushBack element must be Int, got String\n",
+    "2:19: cannot mutate list values without mut\n",
+    "2:19: cannot mutate list values without mut\n",
+    "2:15: pushBack requires mut list argument\n",
+    "2:19: pushBack requires a List value, got Int\n",
+    "1:19: unknown value missing\n",
+    "2:25: pushBack expects a value after the mut list\n",
+    "2:28: popBack requires mut list argument\n",
+    "1:5: mut requires a List, Map, Set, or record type, got Int\n",
+    "2:1: cannot declare a Unit local x\n",
 ];
 var mi := 0;
 loop mi < 10 {
@@ -346,11 +338,19 @@ loop mi < 10 {
     mi = mi + 1;
 }
 mutCOk: List<String> = [
-"mut values: List<Int> = [1];\nmut values.pushBack(2);\n",
-"io := import \"core/io\"; mut values: List<Int> = [1];\nio.outputLine(mut values.popBack());\n",
-"mut values: List<Int>;\nmut values.pushBack(2);\n",
+    "mut values: List<Int> = [1];\nmut values.pushBack(2);\n",
+    "io := import \"core/io\"; mut values: List<Int> = [1];\nio.outputLine(mut values.popBack());\n",
+    "mut values: List<Int>;\nmut values.pushBack(2);\n",
 ];
 loop mutCOk as src {
     cMutRes := host.compileStdin(root, cComp, src, "");
     test.checkInt("mut C compiles: " + cMutRes.stderr, 0, cMutRes.status);
 }
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Types, aliases, tuples, and collections codegen/diagnostic tests migrated from igniter/test.ts. */

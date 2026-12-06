@@ -1,7 +1,3 @@
-source := import "core/source";
-test := import "core/test";
-{ Int } := import "type/int";
-
 place := source.lineColumn("ab\ncd", 3);
 test.checkInt("line column line", 2, place.line);
 test.checkInt("line column column", 1, place.column);
@@ -21,3 +17,7 @@ test.checkInt("clamp below", 0, source.clampPosition("abc", -2));
 test.checkInt("clamp above", 3, source.clampPosition("abc", 9));
 
 test.done("source");
+
+source := import "core/source";
+test := import "core/test";
+{ Int } := import "type/int";

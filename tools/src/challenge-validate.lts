@@ -1,10 +1,3 @@
-/** Challenge corpus validator (`benchmark/challenges/tools/validate.ts`). */
-
-io := import "core/io";
-project := import "./internal/project";
-challenges := import "./internal/challenges";
-{ Int } := import "type/int";
-
 run := fn(): Int {
     root := project.findRepoRoot();
     if root == "" {
@@ -15,3 +8,10 @@ run := fn(): Int {
 };
 
 io.exit(run());
+
+io := import "core/io";
+{ Int } := import "type/int";
+challenges := import "./internal/challenges";
+project := import "./internal/project";
+
+/** Challenge corpus validator (`benchmark/challenges/tools/validate.ts`). */

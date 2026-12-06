@@ -1,23 +1,3 @@
-/* Standard iteration contracts (`Iterator<T>`, `Iterable<T, I>`) and built-in container iterators.
- *
- * Ownership and mutation policy:
- * - `Iterable.iter(self: Self)` constructs an owned value-semantic cursor `I`.
- * - Because `self` is read-only and value-semantic, mutating the source container
- *   during a `loop xs as x` loop cannot invalidate the active cursor.
- * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
- */
-
-{ Int } := import "./int";
-{ Option } := import "./option";
-{ Range } := import "./indexable";
-{ Array } := import "./array";
-{ List } := import "./list";
-{ Slice } := import "./slice";
-pub { SliceIter } := import "./slice";
-{ Map } := import "./map";
-pub { MapEntry, MapIter } := import "./map";
-{ Set, SetIter } := import "./set";
-
 /** Stateful single-pass cursor yielding elements of type `T` until `.None`. */
 pub Iterator := interface<T: Type> {
     next: fn(self: mut Self): Option<T>;
@@ -122,3 +102,23 @@ pub impl<K: Type, V: Type> Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> 
         self.iter()
     };
 };
+
+{ Array } := import "./array";
+{ Range } := import "./indexable";
+{ Int } := import "./int";
+{ List } := import "./list";
+pub { MapEntry, MapIter } := import "./map";
+{ Map } := import "./map";
+{ Option } := import "./option";
+{ Set, SetIter } := import "./set";
+pub { SliceIter } := import "./slice";
+{ Slice } := import "./slice";
+
+/* Standard iteration contracts (`Iterator<T>`, `Iterable<T, I>`) and built-in container iterators.
+ *
+ * Ownership and mutation policy:
+ * - `Iterable.iter(self: Self)` constructs an owned value-semantic cursor `I`.
+ * - Because `self` is read-only and value-semantic, mutating the source container
+ *   during a `loop xs as x` loop cannot invalidate the active cursor.
+ * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
+ */

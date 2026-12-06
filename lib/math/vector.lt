@@ -1,15 +1,3 @@
-/** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */
-
-{ Number, Floating } := import "type/number";
-{ IndexGet, IndexSet, IndexModify } := import "type/indexable";
-math := import "math/scalar";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ Array } := import "type/array";
-{ Option } := import "type/option";
-
 /** Generic N-dimensional numeric vector backed by a fixed-length array `[T; N]`. */
 pub Vec := record<T: Type<Number>, N: Int> {
     pub data: [T; N];
@@ -329,9 +317,9 @@ pub Vec<T, 3>.b := property: T {
 /** 3D cross product `a x b`. */
 pub Vec<Float, 3>.cross := fn(a: Self, b: Self): Self {
     Vec3.of(
-    (a.y * b.z) - (a.z * b.y),
-    (a.z * b.x) - (a.x * b.z),
-    (a.x * b.y) - (a.y * b.x)
+        (a.y * b.z) - (a.z * b.y),
+        (a.z * b.x) - (a.x * b.z),
+        (a.x * b.y) - (a.y * b.x)
     )
 };
 
@@ -388,3 +376,15 @@ pub Vec<T, 4>.a := property: T {
     get := (self) { self.data[3] };
     set := (self, val) { var d := self.data; d[3] = val; self.data = d; };
 };
+
+math := import "math/scalar";
+{ Array } := import "type/array";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ IndexGet, IndexSet, IndexModify } := import "type/indexable";
+{ Int } := import "type/int";
+{ Number, Floating } := import "type/number";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+
+/** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */

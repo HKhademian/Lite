@@ -1,14 +1,3 @@
-/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, gfx/canvas, and media/audio. */
-
-arena := import "ds/arena";
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-pool := import "ds/pool";
-sparse := import "ds/sparse";
-
 ctx := canvas.play(width = 320, height = 200, title = "Particle Pool · Click/Space Burst");
 bg := canvas.rgb(10, 14, 24);
 MAX_PARTICLES := 128;
@@ -172,3 +161,14 @@ onCanvasKeyDown := fn(key: String): Unit {
 spawnBurst(ctx.width / 2, ctx.height - 28, 36, false);
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+arena := import "ds/arena";
+pool := import "ds/pool";
+sparse := import "ds/sparse";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+audio := import "media/audio";
+
+/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, gfx/canvas, and media/audio. */

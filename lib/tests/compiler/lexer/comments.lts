@@ -1,4 +1,5 @@
-/* outer /* inner */ still outer */
 /*# raw /* not a close */ #*/
 /*## longer fence with #*/ inside ##*/
 after := 1;
+
+/* outer /* inner */ still outer */

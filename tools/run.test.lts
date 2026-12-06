@@ -1,14 +1,3 @@
-/** The run adapter executes from a real temporary artifact and removes it afterwards. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "./src/internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -33,8 +22,8 @@ scratchRes := fs.makeTempDir("lite-run-probe-");
 test.check("makeTempDir scratch: " + scratchRes.error, scratchRes.ok);
 scratch := scratchRes.path;
 run1 := runNode(
-[path.join(root, "bin/lite-run"), "language/examples/io/process/script-arguments.lts", "hello"],
-["TMPDIR=" + scratch]
+    [path.join(root, "bin/lite-run"), "language/examples/io/process/script-arguments.lts", "hello"],
+    ["TMPDIR=" + scratch]
 );
 test.checkInt("lite-run status: " + run1.stderr, 0, run1.status);
 test.checkText("lite-run stdout", "hello\n", run1.stdout);
@@ -62,3 +51,14 @@ test.checkInt("lite-run import status: " + ran.stderr, 0, ran.status);
 test.checkText("lite-run import stdout", "42\n", ran.stdout);
 
 _rmDir := fs.remove(dir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+project := import "./src/internal/project";
+
+/** The run adapter executes from a real temporary artifact and removes it afterwards. */

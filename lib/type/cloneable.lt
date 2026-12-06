@@ -1,11 +1,3 @@
-/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */
-
-pub { Cloneable, Defaultable } := import "./ops";
-{ Unit } := import "./unit";
-{ Int } := import "./int";
-{ List } := import "./list";
-{ Array } := import "./array";
-
 /** Duplicates a `Cloneable` value. */
 pub cloneValue := fn<T: Type<Cloneable>>(value: T): T {
     value.clone()
@@ -51,3 +43,11 @@ pub fillArrayCloned := fn<T: Type<Cloneable>, N: Int>(values: mut [T; N], item: 
         values[i] = item.clone();
     }
 };
+
+{ Array } := import "./array";
+{ Int } := import "./int";
+{ List } := import "./list";
+pub { Cloneable, Defaultable } := import "./ops";
+{ Unit } := import "./unit";
+
+/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */

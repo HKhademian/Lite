@@ -1,9 +1,3 @@
-/* Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
-   Restricted to `lib/internal/`; re-exported by `lib/type/resumable.lt`. */
-
-{ Drop } := import "./lifecycle";
-{ Step } := import "type/step";
-
 /** Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
     Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
 pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic;
@@ -13,3 +7,9 @@ pub Coro<Y, In, R>.resume := fn(self: mut Self, input: In): Step<Y, R> #intrinsi
 
 /** Built-in `Drop` conformance running inner-to-outer cleanup on abandoned frames. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Drop #intrinsic;
+
+{ Step } := import "type/step";
+{ Drop } := import "./lifecycle";
+
+/* Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
+   Restricted to `lib/internal/`; re-exported by `lib/type/resumable.lt`. */

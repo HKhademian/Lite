@@ -1,11 +1,3 @@
-/* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -41,33 +33,33 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. Runtime [v; cap] list repeat + ASan/UBSan safety for heap-owning elements */
 repeatSrc := [
-"io := import \"core/io\";",
-"Bag := record { xs: List<Int>; };",
-"var n := 3;",
-"ints: List<Int> = [42; n];",
-"var m := 2;",
-"strs := [\"hi-\" + \"there\"; m];",
-"bags := [Bag { xs = [1, 2] }; m];",
-"mut mutBags := bags;",
-"mut b0 := mutBags[0];",
-"mut b0.xs.pushBack(9);",
-"mutBags[0] = b0;",
-"var zeroN := 0;",
-"var negN := -4;",
-"empty0 := [\"leak-\" + \"check\"; zeroN];",
-"emptyNeg := [[\"nested-\" + \"drop\"]; negN];",
-"fixedArr := [7; 4];",
-"io.outputLine(\"ints\", ints.length, ints[0], ints[2]);",
-"io.outputLine(\"strs\", strs.length, strs[0], strs[1]);",
-"io.outputLine(\"bags\", mutBags[0].xs.length, bags[1].xs.length);",
-"io.outputLine(\"empty\", empty0.length, emptyNeg.length, fixedArr.length, fixedArr[3]);"
+    "io := import \"core/io\";",
+    "Bag := record { xs: List<Int>; };",
+    "var n := 3;",
+    "ints: List<Int> = [42; n];",
+    "var m := 2;",
+    "strs := [\"hi-\" + \"there\"; m];",
+    "bags := [Bag { xs = [1, 2] }; m];",
+    "mut mutBags := bags;",
+    "mut b0 := mutBags[0];",
+    "mut b0.xs.pushBack(9);",
+    "mutBags[0] = b0;",
+    "var zeroN := 0;",
+    "var negN := -4;",
+    "empty0 := [\"leak-\" + \"check\"; zeroN];",
+    "emptyNeg := [[\"nested-\" + \"drop\"]; negN];",
+    "fixedArr := [7; 4];",
+    "io.outputLine(\"ints\", ints.length, ints[0], ints[2]);",
+    "io.outputLine(\"strs\", strs.length, strs[0], strs[1]);",
+    "io.outputLine(\"bags\", mutBags[0].xs.length, bags[1].xs.length);",
+    "io.outputLine(\"empty\", empty0.length, emptyNeg.length, fixedArr.length, fixedArr[3]);"
 ].join("\n");
 
 runBoth("phase29-runtime-repeat", repeatSrc,
-"ints 3 42 42\n" +
-"strs 2 hi-there hi-there\n" +
-"bags 3 2\n" +
-"empty 0 0 4 7\n");
+    "ints 3 42 42\n" +
+        "strs 2 hi-there hi-there\n" +
+        "bags 3 2\n" +
+        "empty 0 0 4 7\n");
 
 if ccProbe.available {
     cEmitRep := host.compileStdin(root, cComp, repeatSrc, "phase29-repeat-asan.lts");
@@ -78,49 +70,49 @@ if ccProbe.available {
 
 /* 1b. Comptime + runtime parity for [v; cap], List<T>.filled, and List<T>.zeroed */
 filledZeroedParitySrc := [
-"io := import \"core/io\";",
-"Bag := record { count: Int; flag: Bool; label: String; xs: List<Int>; };",
-"runCheck := fn(): String {",
-"    var cap := 3;",
-"    var neg := -2;",
-"    fInt := List<Int>.filled(cap, 42);",
-"    fStr := List<String>.filled(2, \"hi-\" + \"lite\");",
-"    mut fBag := List<Bag>.filled(2, Bag { count = 7, flag = true, label = \"b\", xs = [1, 2] });",
-"    mut b0 := fBag[0];",
-"    mut b0Xs := b0.xs;",
-"    mut b0Xs.pushBack(99);",
-"    b0.xs = b0Xs;",
-"    b0.count = 88;",
-"    fBag[0] = b0;",
-"    fEmpty := List<String>.filled(neg, \"drop-\" + \"me\");",
-"    zInt := List<Int>.zeroed(2);",
-"    zStr := List<String>.zeroed(2);",
-"    zBag := List<Bag>.zeroed(2);",
-"    zZero := List<Bag>.zeroed(0);",
-"    zNeg := List<Int>.zeroed(neg);",
-"    repArr: [Int; 3] = [5; 3];",
-"    mut repLst := [Bag { count = 4, flag = false, label = \"r\", xs = [8] }; cap];",
-"    mut r0 := repLst[0];",
-"    r0.count = 9;",
-"    repLst[0] = r0;",
-"    fInt.length.toText() + \":\" + fInt[2].toText() + \"|\" +",
-"    fStr.length.toText() + \":\" + fStr[1] + \"|\" +",
-"    fBag[0].count.toText() + \":\" + fBag[0].xs.length.toText() + \":\" + fBag[1].count.toText() + \":\" + fBag[1].xs.length.toText() + \"|\" +",
-"    fEmpty.length.toText() + \"|\" +",
-"    zInt[0].toText() + \":\" + zInt[1].toText() + \":\" + (zStr[1] == \"\").toText() + \"|\" +",
-"    zBag.length.toText() + \":\" + zBag[1].count.toText() + \":\" + zBag[1].flag.toText() + \":\" + (zBag[1].label == \"\").toText() + \":\" + zBag[1].xs.length.toText() + \"|\" +",
-"    zZero.length.toText() + \":\" + zNeg.length.toText() + \"|\" +",
-"    repArr.length.toText() + \":\" + repArr[2].toText() + \":\" + repLst.length.toText() + \":\" + repLst[0].count.toText() + \":\" + repLst[2].count.toText()",
-"};",
-"rtOut := runCheck();",
-"ctOut := comptime { runCheck() };",
-"io.outputLine(rtOut);",
-"io.outputLine(rtOut == ctOut, ctOut);"
+    "io := import \"core/io\";",
+    "Bag := record { count: Int; flag: Bool; label: String; xs: List<Int>; };",
+    "runCheck := fn(): String {",
+    "    var cap := 3;",
+    "    var neg := -2;",
+    "    fInt := List<Int>.filled(cap, 42);",
+    "    fStr := List<String>.filled(2, \"hi-\" + \"lite\");",
+    "    mut fBag := List<Bag>.filled(2, Bag { count = 7, flag = true, label = \"b\", xs = [1, 2] });",
+    "    mut b0 := fBag[0];",
+    "    mut b0Xs := b0.xs;",
+    "    mut b0Xs.pushBack(99);",
+    "    b0.xs = b0Xs;",
+    "    b0.count = 88;",
+    "    fBag[0] = b0;",
+    "    fEmpty := List<String>.filled(neg, \"drop-\" + \"me\");",
+    "    zInt := List<Int>.zeroed(2);",
+    "    zStr := List<String>.zeroed(2);",
+    "    zBag := List<Bag>.zeroed(2);",
+    "    zZero := List<Bag>.zeroed(0);",
+    "    zNeg := List<Int>.zeroed(neg);",
+    "    repArr: [Int; 3] = [5; 3];",
+    "    mut repLst := [Bag { count = 4, flag = false, label = \"r\", xs = [8] }; cap];",
+    "    mut r0 := repLst[0];",
+    "    r0.count = 9;",
+    "    repLst[0] = r0;",
+    "    fInt.length.toText() + \":\" + fInt[2].toText() + \"|\" +",
+    "    fStr.length.toText() + \":\" + fStr[1] + \"|\" +",
+    "    fBag[0].count.toText() + \":\" + fBag[0].xs.length.toText() + \":\" + fBag[1].count.toText() + \":\" + fBag[1].xs.length.toText() + \"|\" +",
+    "    fEmpty.length.toText() + \"|\" +",
+    "    zInt[0].toText() + \":\" + zInt[1].toText() + \":\" + (zStr[1] == \"\").toText() + \"|\" +",
+    "    zBag.length.toText() + \":\" + zBag[1].count.toText() + \":\" + zBag[1].flag.toText() + \":\" + (zBag[1].label == \"\").toText() + \":\" + zBag[1].xs.length.toText() + \"|\" +",
+    "    zZero.length.toText() + \":\" + zNeg.length.toText() + \"|\" +",
+    "    repArr.length.toText() + \":\" + repArr[2].toText() + \":\" + repLst.length.toText() + \":\" + repLst[0].count.toText() + \":\" + repLst[2].count.toText()",
+    "};",
+    "rtOut := runCheck();",
+    "ctOut := comptime { runCheck() };",
+    "io.outputLine(rtOut);",
+    "io.outputLine(rtOut == ctOut, ctOut);"
 ].join("\n");
 
 expectedFilledZeroed :=
 "3:42|2:hi-lite|88:3:7:2|0|0:0:true|2:0:false:true:0|0:0|3:5:3:9:4\n" +
-"true 3:42|2:hi-lite|88:3:7:2|0|0:0:true|2:0:false:true:0|0:0|3:5:3:9:4\n";
+    "true 3:42|2:hi-lite|88:3:7:2|0|0:0:true|2:0:false:true:0|0:0|3:5:3:9:4\n";
 
 runBoth("phase29-filled-zeroed-comptime-parity", filledZeroedParitySrc, expectedFilledZeroed);
 
@@ -133,89 +125,89 @@ if ccProbe.available {
 
 /* 2. Union-target impls (bodyless `;`, inline `{ ... }`, generic methods, finite union & dyn dispatch) */
 unionImplSrc := [
-"io := import \"core/io\";",
-"BoxA := record { tag: String; score: Int; };",
-"BoxB := record { tag: String; score: Int; };",
-"BoxAB := alias BoxA | BoxB;",
-"Describable := interface {",
-"    describe: fn(self: Self): String;",
-"};",
-"BoxA.describe := fn(self: Self): String { \"A:\" + self.tag };",
-"BoxB.describe := fn(self: Self): String { \"B:\" + self.tag };",
-"impl BoxA | BoxB as Describable;",
-"Taggable := interface {",
-"    label: fn(self: Self): String;",
-"    choose: fn<U: Type>(self: Self, fallback: U): U;",
-"};",
-"TagA := record { name: String; count: Int; };",
-"TagB := record { name: String; count: Int; };",
-"impl TagA | TagB as Taggable {",
-"    label := fn(self: Self): String { self.name + \":\" + self.count.toText() };",
-"    choose := fn<U: Type>(self: Self, fallback: U): U { if self.count > 0 { fallback } else { fallback } };",
-"};",
-"AliasShow := interface {",
-"    shown: fn(self: Self): String;",
-"};",
-"BoxAB.shown := fn(self: Self): String { self.tag + \"!\" };",
-"impl BoxA | BoxB as AliasShow;",
-"showDyn := fn(d: Describable): String { d.describe() };",
-"pickDyn := fn(t: Taggable, alt: String): String { t.label() + \"/\" + t.choose<String>(alt) };",
-"renderGeneric := fn<T: Type<Taggable>>(x: T): String { x.label() };",
-"a := BoxA { tag = \"alpha\", score = 1 };",
-"b := BoxB { tag = \"beta\", score = 2 };",
-"ta := TagA { name = \"first\", count = 3 };",
-"tb := TagB { name = \"second\", count = 0 };",
-"var u: Describable = a;",
-"d1 := u.describe();",
-"u = b;",
-"d2 := u.describe();",
-"var u2: Taggable = ta;",
-"io.outputLine(\"desc\", showDyn(a), showDyn(b), d1, d2);",
-"io.outputLine(\"alias\", a.shown(), b.shown());",
-"io.outputLine(\"tag\", renderGeneric(ta), renderGeneric(tb), u2.label(), pickDyn(tb, \"ok\"));"
+    "io := import \"core/io\";",
+    "BoxA := record { tag: String; score: Int; };",
+    "BoxB := record { tag: String; score: Int; };",
+    "BoxAB := alias BoxA | BoxB;",
+    "Describable := interface {",
+    "    describe: fn(self: Self): String;",
+    "};",
+    "BoxA.describe := fn(self: Self): String { \"A:\" + self.tag };",
+    "BoxB.describe := fn(self: Self): String { \"B:\" + self.tag };",
+    "impl BoxA | BoxB as Describable;",
+    "Taggable := interface {",
+    "    label: fn(self: Self): String;",
+    "    choose: fn<U: Type>(self: Self, fallback: U): U;",
+    "};",
+    "TagA := record { name: String; count: Int; };",
+    "TagB := record { name: String; count: Int; };",
+    "impl TagA | TagB as Taggable {",
+    "    label := fn(self: Self): String { self.name + \":\" + self.count.toText() };",
+    "    choose := fn<U: Type>(self: Self, fallback: U): U { if self.count > 0 { fallback } else { fallback } };",
+    "};",
+    "AliasShow := interface {",
+    "    shown: fn(self: Self): String;",
+    "};",
+    "BoxAB.shown := fn(self: Self): String { self.tag + \"!\" };",
+    "impl BoxA | BoxB as AliasShow;",
+    "showDyn := fn(d: Describable): String { d.describe() };",
+    "pickDyn := fn(t: Taggable, alt: String): String { t.label() + \"/\" + t.choose<String>(alt) };",
+    "renderGeneric := fn<T: Type<Taggable>>(x: T): String { x.label() };",
+    "a := BoxA { tag = \"alpha\", score = 1 };",
+    "b := BoxB { tag = \"beta\", score = 2 };",
+    "ta := TagA { name = \"first\", count = 3 };",
+    "tb := TagB { name = \"second\", count = 0 };",
+    "var u: Describable = a;",
+    "d1 := u.describe();",
+    "u = b;",
+    "d2 := u.describe();",
+    "var u2: Taggable = ta;",
+    "io.outputLine(\"desc\", showDyn(a), showDyn(b), d1, d2);",
+    "io.outputLine(\"alias\", a.shown(), b.shown());",
+    "io.outputLine(\"tag\", renderGeneric(ta), renderGeneric(tb), u2.label(), pickDyn(tb, \"ok\"));"
 ].join("\n");
 
 runBoth("phase29-union-impls", unionImplSrc,
-"desc A:alpha B:beta A:alpha B:beta\n" +
-"alias alpha! beta!\n" +
-"tag first:3 second:0 first:3 second:0/ok\n");
+    "desc A:alpha B:beta A:alpha B:beta\n" +
+        "alias alpha! beta!\n" +
+        "tag first:3 second:0 first:3 second:0/ok\n");
 
 /* 3. Standard contract methods exercised directly, generically, and via runtime dyn */
 contractDispatchSrc := [
-"io := import \"core/io\";",
-"{ Equatable, Comparable, Ordering } := import \"type/comparable\";",
-"{ Cloneable, Defaultable } := import \"type/cloneable\";",
-"{ IndexGet, IndexSet } := import \"type/indexable\";",
-"makeDef := fn<T: Type<Defaultable>>(): T { T.default() };",
-"cloneIt := fn<T: Type<Cloneable>>(v: T): T { v.clone() };",
-"eqSame := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
-"cmpSelf := fn<T: Type<Comparable>>(a: T, b: T): Int { if a.cmp(b) == Ordering.Equal { 1 } else { 0 } };",
-"readAt := fn(c: IndexGet<Int, Int>, i: Int): Int { c.get(i) };",
-"writeAt := fn(c: mut IndexSet<Int, Int>, i: Int, v: Int): Unit { mut c.set(i, v); };",
-"readStrAt := fn(c: IndexGet<Int, String>, i: Int): String { c.get(i) };",
-"writeStrAt := fn(c: mut IndexSet<Int, String>, i: Int, v: String): Unit { mut c.set(i, v); };",
-"cloneDyn := fn(c: Cloneable): Int { _ := c.clone(); 7 };",
-"dInt := Int.default();",
-"dStr := makeDef<String>();",
-"dList := makeDef<List<Int>>();",
-"cList := cloneIt<List<Int>>([1, 2, 3]);",
-"mut xs: List<Int> = [10, 20, 30];",
-"mut arr: [Int; 3] = [4, 5, 6];",
-"v0 := xs.get(1);",
-"mut xs.set(1, 99);",
-"writeAt(mut xs, 0, 88);",
-"writeAt(mut arr, 2, 77);",
-"mut sList: List<String> = [\"a\", \"b\"];",
-"writeStrAt(mut sList, 1, \"B\" + \"!\");",
-"b0 := (5).eq(5);",
-"b1 := (5).cmp(9) == Ordering.Less;",
-"io.outputLine(\"contracts\", dInt, dStr == \"\", dList.length, cList.length, v0, xs.get(1), b0, b1);",
-"io.outputLine(\"dyn\", eqSame(\"hi\", \"hi\"), cmpSelf(12, 12), cloneDyn(xs), readAt(xs, 0), readAt(arr, 2), readStrAt(sList, 1));"
+    "io := import \"core/io\";",
+    "{ Equatable, Comparable, Ordering } := import \"type/comparable\";",
+    "{ Cloneable, Defaultable } := import \"type/cloneable\";",
+    "{ IndexGet, IndexSet } := import \"type/indexable\";",
+    "makeDef := fn<T: Type<Defaultable>>(): T { T.default() };",
+    "cloneIt := fn<T: Type<Cloneable>>(v: T): T { v.clone() };",
+    "eqSame := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
+    "cmpSelf := fn<T: Type<Comparable>>(a: T, b: T): Int { if a.cmp(b) == Ordering.Equal { 1 } else { 0 } };",
+    "readAt := fn(c: IndexGet<Int, Int>, i: Int): Int { c.get(i) };",
+    "writeAt := fn(c: mut IndexSet<Int, Int>, i: Int, v: Int): Unit { mut c.set(i, v); };",
+    "readStrAt := fn(c: IndexGet<Int, String>, i: Int): String { c.get(i) };",
+    "writeStrAt := fn(c: mut IndexSet<Int, String>, i: Int, v: String): Unit { mut c.set(i, v); };",
+    "cloneDyn := fn(c: Cloneable): Int { _ := c.clone(); 7 };",
+    "dInt := Int.default();",
+    "dStr := makeDef<String>();",
+    "dList := makeDef<List<Int>>();",
+    "cList := cloneIt<List<Int>>([1, 2, 3]);",
+    "mut xs: List<Int> = [10, 20, 30];",
+    "mut arr: [Int; 3] = [4, 5, 6];",
+    "v0 := xs.get(1);",
+    "mut xs.set(1, 99);",
+    "writeAt(mut xs, 0, 88);",
+    "writeAt(mut arr, 2, 77);",
+    "mut sList: List<String> = [\"a\", \"b\"];",
+    "writeStrAt(mut sList, 1, \"B\" + \"!\");",
+    "b0 := (5).eq(5);",
+    "b1 := (5).cmp(9) == Ordering.Less;",
+    "io.outputLine(\"contracts\", dInt, dStr == \"\", dList.length, cList.length, v0, xs.get(1), b0, b1);",
+    "io.outputLine(\"dyn\", eqSame(\"hi\", \"hi\"), cmpSelf(12, 12), cloneDyn(xs), readAt(xs, 0), readAt(arr, 2), readStrAt(sList, 1));"
 ].join("\n");
 
 runBoth("phase29-contract-dispatch", contractDispatchSrc,
-"contracts 0 true 0 3 20 99 true true\n" +
-"dyn true 1 7 88 77 B!\n");
+    "contracts 0 true 0 3 20 99 true true\n" +
+        "dyn true 1 7 88 77 B!\n");
 
 if ccProbe.available {
     cEmitC := host.compileStdin(root, cComp, contractDispatchSrc, "phase29-contracts-asan.lts");
@@ -226,42 +218,50 @@ if ccProbe.available {
 
 /* 4. Rejections: non-constant fixed-array repeat count, user #host impl, overlapping union impl */
 rejectBoth("phase29-reject-runtime-fixed-array", [
-"var n := 4;",
-"xs: [Int; 4] = [1; n];"
-].join("\n"), "compile-time Int constant");
+    "var n := 4;",
+    "xs: [Int; 4] = [1; n];"
+    ].join("\n"), "compile-time Int constant");
 
 rejectBoth("phase29-reject-user-host-impl", [
-"I := interface { f: fn(self: Self): Int; };",
-"R := record { v: Int; };",
-"impl R as I #host;"
-].join("\n"), "host modules");
+    "I := interface { f: fn(self: Self): Int; };",
+    "R := record { v: Int; };",
+    "impl R as I #host;"
+    ].join("\n"), "host modules");
 
 rejectBoth("phase29-reject-overlapping-union-impl", [
-"I := interface { f: fn(self: Self): Int; };",
-"A := record { v: Int; };",
-"B := record { v: Int; };",
-"impl A | B as I { f := fn(self: Self): Int { self.v }; };",
-"impl B as I { f := fn(self: Self): Int { self.v + 1 }; };"
-].join("\n"), "duplicate impl of I for B");
+    "I := interface { f: fn(self: Self): Int; };",
+    "A := record { v: Int; };",
+    "B := record { v: Int; };",
+    "impl A | B as I { f := fn(self: Self): Int { self.v }; };",
+    "impl B as I { f := fn(self: Self): Int { self.v + 1 }; };"
+    ].join("\n"), "duplicate impl of I for B");
 
 rejectBoth("phase29-reject-generic-union-overlap", [
-"J := interface { g: fn(self: Self): Int; };",
-"A := record { v: Int; };",
-"Box := record<T: Type> { item: T; };",
-"impl<T: Type> Box<T> as J { g := fn(self: Self): Int { 1 }; };",
-"impl A | Box<Int> as J { g := fn(self: Self): Int { 2 }; };"
-].join("\n"), "overlapping impl");
+    "J := interface { g: fn(self: Self): Int; };",
+    "A := record { v: Int; };",
+    "Box := record<T: Type> { item: T; };",
+    "impl<T: Type> Box<T> as J { g := fn(self: Self): Int { 1 }; };",
+    "impl A | Box<Int> as J { g := fn(self: Self): Int { 2 }; };"
+    ].join("\n"), "overlapping impl");
 
 rejectBoth("phase29-reject-filled-element-type", [
-"xs := List<Int>.filled(3, \"bad\");"
-].join("\n"), "String");
+    "xs := List<Int>.filled(3, \"bad\");"
+    ].join("\n"), "String");
 
 rejectBoth("phase29-reject-zeroed-count-type", [
-"xs := List<Int>.zeroed(\"bad\");"
-].join("\n"), "Int");
+    "xs := List<Int>.zeroed(\"bad\");"
+    ].join("\n"), "Int");
 
 rejectBoth("phase29-reject-comptime-neg-array", [
-"x := comptime { a := [1; -1]; a.length };"
-].join("\n"), "negative");
+    "x := comptime { a := [1; -1]; a.length };"
+    ].join("\n"), "negative");
 
 test.done("phase29-host-union-impls-and-list-repeat");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */

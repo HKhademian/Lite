@@ -1,18 +1,3 @@
-/* Provisional core host process signatures and stream-based execution helper. This module adds no host authority by itself. */
-
-file := import "core/file";
-io := import "core/io";
-tgt := import "internal/target";
-{ RawPtr, IntegerBits } := import "internal/primitives";
-mem := import "internal/mem";
-alloc := import "internal/alloc";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Byte } := import "type/uint";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 procEnvGetFound := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
 procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
 procReset := fn(): Unit #extern("lite_host", "proc_reset");
@@ -56,7 +41,7 @@ pub envGet := fn(name: String): (found: Bool, value: String) {
 
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */
 pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, capture: Bool,
-stdinText: String): (status: Int, stdout: String, stderr: String, error: String) {
+    stdinText: String): (status: Int, stdout: String, stderr: String, error: String) {
     procReset();
     loop args as a { procPushArg(a); }
     loop envOverrides as e { procPushEnv(e); }
@@ -66,7 +51,7 @@ stdinText: String): (status: Int, stdout: String, stderr: String, error: String)
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
 pub runBytes := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int,
-stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) {
+    stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) {
     procReset();
     loop args as a { procPushArg(a); }
     loop envOverrides as e { procPushEnv(e); }
@@ -88,14 +73,14 @@ stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, er
 
 /** Runs `command` with `args`, feeding `stdinReader` and streaming captured stdout/stderr synchronously into `stdoutWriter` and `stderrWriter`. */
 pub runStreams := fn(
-command: String,
-args: List<String>,
-workDir: String,
-envOverrides: List<String>,
-timeoutMs: Int,
-stdinReader: io.Reader,
-stdoutWriter: io.Writer,
-stderrWriter: io.Writer
+    command: String,
+    args: List<String>,
+    workDir: String,
+    envOverrides: List<String>,
+    timeoutMs: Int,
+    stdinReader: io.Reader,
+    stdoutWriter: io.Writer,
+    stderrWriter: io.Writer
 ): (status: Int, error: String) {
     if not stdinReader.ok() {
         return (status = -1, error = stdinReader.error());
@@ -136,3 +121,18 @@ stderrWriter: io.Writer
     _rm := file.remove(tmp.path);
     res
 }
+
+file := import "core/file";
+io := import "core/io";
+alloc := import "internal/alloc";
+mem := import "internal/mem";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+tgt := import "internal/target";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Provisional core host process signatures and stream-based execution helper. This module adds no host authority by itself. */

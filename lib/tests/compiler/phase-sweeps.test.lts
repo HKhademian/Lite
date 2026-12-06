@@ -1,27 +1,11 @@
-/* Migrated ledger coverage:
-   - Lite lexer tokenizes all bootstrap S and compiler cases
-   - Lite parser parses L0 libraries and original program cases
-   - Lite parser coverage follows the compiler source graph
-   - Lite checker collects symbols from the assembled S */
-
-fs := import "core/file";
-path := import "core/path";
-test := import "core/test";
-host := import "lite/test-host";
-lexer := import "lite/compiler/lexer";
-parser := import "lite/compiler/parser";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
 sweepDirs: List<String> = [
-path.join(root, "lib/lite/compiler"),
-path.join(root, "lib/lite/vm"),
-path.join(root, "lib/type"),
-path.join(root, "lib/core")
+    path.join(root, "lib/lite/compiler"),
+    path.join(root, "lib/lite/vm"),
+    path.join(root, "lib/type"),
+    path.join(root, "lib/core")
 ];
 
 files := path.collectFiles(root, sweepDirs, ".lt", ["node_modules", "dist", "tmp", "build"], true);
@@ -44,3 +28,19 @@ loop files as absPath {
 test.checkInt("all files lexed", files.length, lexOk);
 test.checkInt("all files parsed", files.length, parseOk);
 test.done("phase-sweeps");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+lexer := import "lite/compiler/lexer";
+parser := import "lite/compiler/parser";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Migrated ledger coverage:
+   - Lite lexer tokenizes all bootstrap S and compiler cases
+   - Lite parser parses L0 libraries and original program cases
+   - Lite parser coverage follows the compiler source graph
+   - Lite checker collects symbols from the assembled S */

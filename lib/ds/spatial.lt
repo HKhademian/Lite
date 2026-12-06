@@ -1,14 +1,3 @@
-/** Uniform 2D spatial hash grid (`ds/spatial`) for fast broad-phase range queries across TS and C11. */
-
-math := import "math/scalar";
-geom := import "math/geom";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Unbounded 2D spatial hash grid indexing integer entity IDs across uniform square cells. */
 pub SpatialGrid2D := record {
     cellSize: Float;
@@ -143,3 +132,14 @@ pub SpatialGrid2D.queryCircle := fn(g: Self, c: geom.Circle): List<Int> {
 pub SpatialGrid2D.queryPoint := fn(g: Self, x: Float, y: Float): List<Int> {
     g.queryRect(geom.Rect.of(x, y, 0.0, 0.0))
 };
+
+geom := import "math/geom";
+math := import "math/scalar";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ Unit } := import "type/unit";
+
+/** Uniform 2D spatial hash grid (`ds/spatial`) for fast broad-phase range queries across TS and C11. */

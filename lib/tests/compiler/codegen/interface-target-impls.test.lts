@@ -1,15 +1,3 @@
-/* Stage 2: Interface-target impls, transitive grouping chains, diamond dedup, concrete override, cycle/ambiguity/orphan errors, cross-module impls, and #host grouping bindings (TS + C11 + ASan/UBSan). */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -83,87 +71,87 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. Multi-hop empty grouping interface chain + inline Self/default/static/shared-op/comptime-prop/generic/dyn */
 chainSrc := [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ Bool } := import \"type/bool\";",
-"{ String } := import \"type/string\";",
-"Cap := interface {",
-"    val: fn(self: Self): Int;",
-"    same: fn(self: Self, other: Self): Bool;",
-"    dup: fn(self: Self): Self;",
-"    label := fn(self: Self): String { \"val=\" + self.val().toText() };",
-"    zeroCap: fn(): Int;",
-"};",
-"Group := interface {};",
-"SubGroup := interface {};",
-"Group.helper := fn(self: Self): Int { self.val() * 10 };",
-"Group.TAG: String := comptime { \"grp\" };",
-"impl Group as Cap {",
-"    val := fn(self: Self): Int { self.n };",
-"    same := fn(self: Self, other: Self): Bool { self.n == other.n };",
-"    dup := fn(self: Self): Self { Self { n = self.n + 1 } };",
-"    zeroCap := fn(): Int { 0 };",
-"};",
-"impl SubGroup as Group {};",
-"MyVal := record { n: Int; };",
-"impl MyVal as SubGroup {};",
-"OtherVal := record { n: Int; };",
-"impl OtherVal as Group {};",
-"genVal := fn<T: Type<Cap>>(x: T): Int { x.val() + x.dup().val() };",
-"dynVal := fn(x: Cap): String { x.label() + \":\" + x.val().toText() };",
-"a := MyVal { n = 7 };",
-"b := MyVal { n = 7 };",
-"c := OtherVal { n = 4 };",
-"var d: Cap = a;",
-"io.outputLine(\"dot\", a.val(), a.same(b), a.dup().n, a.label(), a.helper(), MyVal.TAG, MyVal.zeroCap());",
-"io.outputLine(\"poly\", genVal(a), genVal(c), dynVal(a), dynVal(c), d.label());"
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "Cap := interface {",
+    "    val: fn(self: Self): Int;",
+    "    same: fn(self: Self, other: Self): Bool;",
+    "    dup: fn(self: Self): Self;",
+    "    label := fn(self: Self): String { \"val=\" + self.val().toText() };",
+    "    zeroCap: fn(): Int;",
+    "};",
+    "Group := interface {};",
+    "SubGroup := interface {};",
+    "Group.helper := fn(self: Self): Int { self.val() * 10 };",
+    "Group.TAG: String := comptime { \"grp\" };",
+    "impl Group as Cap {",
+    "    val := fn(self: Self): Int { self.n };",
+    "    same := fn(self: Self, other: Self): Bool { self.n == other.n };",
+    "    dup := fn(self: Self): Self { Self { n = self.n + 1 } };",
+    "    zeroCap := fn(): Int { 0 };",
+    "};",
+    "impl SubGroup as Group {};",
+    "MyVal := record { n: Int; };",
+    "impl MyVal as SubGroup {};",
+    "OtherVal := record { n: Int; };",
+    "impl OtherVal as Group {};",
+    "genVal := fn<T: Type<Cap>>(x: T): Int { x.val() + x.dup().val() };",
+    "dynVal := fn(x: Cap): String { x.label() + \":\" + x.val().toText() };",
+    "a := MyVal { n = 7 };",
+    "b := MyVal { n = 7 };",
+    "c := OtherVal { n = 4 };",
+    "var d: Cap = a;",
+    "io.outputLine(\"dot\", a.val(), a.same(b), a.dup().n, a.label(), a.helper(), MyVal.TAG, MyVal.zeroCap());",
+    "io.outputLine(\"poly\", genVal(a), genVal(c), dynVal(a), dynVal(c), d.label());"
 ].join("\n");
 
 runBothAsan("iface-target-chain", chainSrc,
-"dot 7 true 8 val=7 70 grp 0\n" +
-"poly 15 9 val=7:7 val=4:4 val=7\n");
+    "dot 7 true 8 val=7 70 grp 0\n" +
+        "poly 15 9 val=7:7 val=4:4 val=7\n");
 
 /* 2. Diamond hierarchy reaching the exact same top impl (no false ambiguity) */
 diamondSrc := [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ String } := import \"type/string\";",
-"Cap := interface { score: fn(self: Self): Int; };",
-"Top := interface {};",
-"Left := interface {};",
-"Right := interface {};",
-"impl Top as Cap { score := fn(self: Self): Int { self.x + 100 }; };",
-"impl Left as Top {};",
-"impl Right as Top {};",
-"DiamondVal := record { x: Int; };",
-"impl DiamondVal as Left {};",
-"impl DiamondVal as Right {};",
-"useCap := fn<T: Type<Cap>>(v: T): Int { v.score() };",
-"dv := DiamondVal { x = 23 };",
-"var d: Cap = dv;",
-"io.outputLine(\"diamond\", dv.score(), useCap(dv), d.score());"
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "Cap := interface { score: fn(self: Self): Int; };",
+    "Top := interface {};",
+    "Left := interface {};",
+    "Right := interface {};",
+    "impl Top as Cap { score := fn(self: Self): Int { self.x + 100 }; };",
+    "impl Left as Top {};",
+    "impl Right as Top {};",
+    "DiamondVal := record { x: Int; };",
+    "impl DiamondVal as Left {};",
+    "impl DiamondVal as Right {};",
+    "useCap := fn<T: Type<Cap>>(v: T): Int { v.score() };",
+    "dv := DiamondVal { x = 23 };",
+    "var d: Cap = dv;",
+    "io.outputLine(\"diamond\", dv.score(), useCap(dv), d.score());"
 ].join("\n");
 
 runBothAsan("iface-target-diamond", diamondSrc, "diamond 123 123 123\n");
 
 /* 3. Direct concrete impl cleanly overrides conflicting dual grouping paths */
 overrideSrc := [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ String } := import \"type/string\";",
-"Cap := interface { tag: fn(self: Self): String; };",
-"PathA := interface {};",
-"PathB := interface {};",
-"impl PathA as Cap { tag := fn(self: Self): String { \"A\" }; };",
-"impl PathB as Cap { tag := fn(self: Self): String { \"B\" }; };",
-"OverVal := record { v: Int; };",
-"impl OverVal as PathA {};",
-"impl OverVal as PathB {};",
-"impl OverVal as Cap { tag := fn(self: Self): String { \"DIRECT:\" + self.v.toText() }; };",
-"getGeneric := fn<T: Type<Cap>>(x: T): String { x.tag() };",
-"getDyn := fn(x: Cap): String { x.tag() };",
-"ov := OverVal { v = 5 };",
-"io.outputLine(\"override\", ov.tag(), getGeneric(ov), getDyn(ov));"
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "Cap := interface { tag: fn(self: Self): String; };",
+    "PathA := interface {};",
+    "PathB := interface {};",
+    "impl PathA as Cap { tag := fn(self: Self): String { \"A\" }; };",
+    "impl PathB as Cap { tag := fn(self: Self): String { \"B\" }; };",
+    "OverVal := record { v: Int; };",
+    "impl OverVal as PathA {};",
+    "impl OverVal as PathB {};",
+    "impl OverVal as Cap { tag := fn(self: Self): String { \"DIRECT:\" + self.v.toText() }; };",
+    "getGeneric := fn<T: Type<Cap>>(x: T): String { x.tag() };",
+    "getDyn := fn(x: Cap): String { x.tag() };",
+    "ov := OverVal { v = 5 };",
+    "io.outputLine(\"override\", ov.tag(), getGeneric(ov), getDyn(ov));"
 ].join("\n");
 
 runBoth("iface-target-override", overrideSrc, "override DIRECT:5 DIRECT:5 DIRECT:5\n");
@@ -175,25 +163,25 @@ modDir := fs.realPath(modTmp.path).path;
 modGroupPath := path.join(modDir, "group.lt");
 modMainPath := path.join(modDir, "main.lts");
 wrGrp := fs.writeText(modGroupPath, [
-"{ Int } := import \"type/int\";",
-"pub Metric := interface { weight: fn(self: Self): Int; };",
-"pub HasCount := interface {};",
-"pub impl HasCount as Metric {",
-"    weight := fn(self: Self): Int { self.count * 2 };",
-"};"
-].join("\n") + "\n");
+    "{ Int } := import \"type/int\";",
+    "pub Metric := interface { weight: fn(self: Self): Int; };",
+    "pub HasCount := interface {};",
+    "pub impl HasCount as Metric {",
+    "    weight := fn(self: Self): Int { self.count * 2 };",
+    "};"
+    ].join("\n") + "\n");
 test.check("write cross-module group.lt", wrGrp.ok);
 wrMain := fs.writeText(modMainPath, [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ Metric, HasCount } := import \"./group\";",
-"Item := record { count: Int; };",
-"impl Item as HasCount {};",
-"measure := fn<T: Type<Metric>>(x: T): Int { x.weight() };",
-"it := Item { count = 9 };",
-"var d: Metric = it;",
-"io.outputLine(\"crossmod\", it.weight(), measure(it), d.weight());"
-].join("\n") + "\n");
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Metric, HasCount } := import \"./group\";",
+    "Item := record { count: Int; };",
+    "impl Item as HasCount {};",
+    "measure := fn<T: Type<Metric>>(x: T): Int { x.weight() };",
+    "it := Item { count = 9 };",
+    "var d: Metric = it;",
+    "io.outputLine(\"crossmod\", it.weight(), measure(it), d.weight());"
+    ].join("\n") + "\n");
 test.check("write cross-module main.lts", wrMain.ok);
 
 tsCrossEmit := host.compileFile(tsComp, modDir, [modMainPath]);
@@ -212,76 +200,76 @@ _rmMod := fs.remove(modTmp.path);
 
 /* 5. Negative: Direct, 2-node, and 3-node cycle detection */
 rejectBoth("reject-self-cycle", [
-"A := interface {};",
-"impl A as A {};"
-].join("\n"), "cyclic interface impl");
+    "A := interface {};",
+    "impl A as A {};"
+    ].join("\n"), "cyclic interface impl");
 
 rejectBoth("reject-2node-cycle", [
-"A := interface {};",
-"B := interface {};",
-"impl A as B {};",
-"impl B as A {};"
-].join("\n"), "cyclic interface impl");
+    "A := interface {};",
+    "B := interface {};",
+    "impl A as B {};",
+    "impl B as A {};"
+    ].join("\n"), "cyclic interface impl");
 
 rejectBoth("reject-3node-cycle", [
-"A := interface {};",
-"B := interface {};",
-"C := interface {};",
-"impl A as B {};",
-"impl B as C {};",
-"impl C as A {};"
-].join("\n"), "cyclic interface impl");
+    "A := interface {};",
+    "B := interface {};",
+    "C := interface {};",
+    "impl A as B {};",
+    "impl B as C {};",
+    "impl C as A {};"
+    ].join("\n"), "cyclic interface impl");
 
 /* 6. Negative: Ambiguity diagnostics (dot call, generic bound, dyn coercion) */
 rejectBoth("reject-ambiguous-dot", [
-"{ Int } := import \"type/int\";",
-"Cap := interface { f: fn(self: Self): Int; };",
-"G1 := interface {};",
-"G2 := interface {};",
-"impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
-"impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
-"R := record { x: Int; };",
-"impl R as G1 {};",
-"impl R as G2 {};",
-"r := R { x = 0 };",
-"_ := r.f();"
-].join("\n"), "ambiguous");
+    "{ Int } := import \"type/int\";",
+    "Cap := interface { f: fn(self: Self): Int; };",
+    "G1 := interface {};",
+    "G2 := interface {};",
+    "impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
+    "impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
+    "R := record { x: Int; };",
+    "impl R as G1 {};",
+    "impl R as G2 {};",
+    "r := R { x = 0 };",
+    "_ := r.f();"
+    ].join("\n"), "ambiguous");
 
 rejectBoth("reject-ambiguous-generic", [
-"{ Int } := import \"type/int\";",
-"Cap := interface { f: fn(self: Self): Int; };",
-"G1 := interface {};",
-"G2 := interface {};",
-"impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
-"impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
-"R := record { x: Int; };",
-"impl R as G1 {};",
-"impl R as G2 {};",
-"g := fn<T: Type<Cap>>(x: T): Int { x.f() };",
-"r := R { x = 0 };",
-"_ := g(r);"
-].join("\n"), "ambiguous conformance");
+    "{ Int } := import \"type/int\";",
+    "Cap := interface { f: fn(self: Self): Int; };",
+    "G1 := interface {};",
+    "G2 := interface {};",
+    "impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
+    "impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
+    "R := record { x: Int; };",
+    "impl R as G1 {};",
+    "impl R as G2 {};",
+    "g := fn<T: Type<Cap>>(x: T): Int { x.f() };",
+    "r := R { x = 0 };",
+    "_ := g(r);"
+    ].join("\n"), "ambiguous conformance");
 
 rejectBoth("reject-ambiguous-dyn", [
-"{ Int } := import \"type/int\";",
-"Cap := interface { f: fn(self: Self): Int; };",
-"G1 := interface {};",
-"G2 := interface {};",
-"impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
-"impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
-"R := record { x: Int; };",
-"impl R as G1 {};",
-"impl R as G2 {};",
-"r := R { x = 0 };",
-"var d: Cap = r;"
-].join("\n"), "ambiguous conformance");
+    "{ Int } := import \"type/int\";",
+    "Cap := interface { f: fn(self: Self): Int; };",
+    "G1 := interface {};",
+    "G2 := interface {};",
+    "impl G1 as Cap { f := fn(self: Self): Int { 1 }; };",
+    "impl G2 as Cap { f := fn(self: Self): Int { 2 }; };",
+    "R := record { x: Int; };",
+    "impl R as G1 {};",
+    "impl R as G2 {};",
+    "r := R { x = 0 };",
+    "var d: Cap = r;"
+    ].join("\n"), "ambiguous conformance");
 
 /* 7. Negative: Orphan rule on foreign interface target implementing foreign interface */
 rejectBoth("reject-orphan-iface-target", [
-"{ Equatable } := import \"type/comparable\";",
-"{ Cloneable } := import \"type/cloneable\";",
-"impl Cloneable as Equatable { eq := fn(self: Self, other: Self): Bool { true }; };"
-].join("\n"), "orphan impl");
+    "{ Equatable } := import \"type/comparable\";",
+    "{ Cloneable } := import \"type/cloneable\";",
+    "impl Cloneable as Equatable { eq := fn(self: Self, other: Self): Bool { true }; };"
+    ].join("\n"), "orphan impl");
 
 /* 8. Host module #host impl on a grouping interface (isolated temp projectRoot so shipped lib/ stays untouched) */
 hostTmp := fs.makeTempDir("lite-iface-host-grp-");
@@ -309,9 +297,9 @@ _cpCComp := proc.runBytes("cp", [cComp, hostCComp], hostRoot, cpEmptyStrs, 10000
 test.checkInt("copy cComp for host group test", 0, _cpCComp.status);
 
 hostOpsAdd := [
-"",
-"pub GroupNonHost := interface {};",
-"pub impl GroupNonHost as Equatable #host;"
+    "",
+    "pub GroupNonHost := interface {};",
+    "pub impl GroupNonHost as Equatable #host;"
 ].join("\n") + "\n";
 origOps := fs.readText(path.join(hostRoot, "lib/type/ops.lt")).text;
 _wrHostOps := fs.writeText(path.join(hostRoot, "lib/type/ops.lt"), origOps + hostOpsAdd);
@@ -322,19 +310,19 @@ test.check("write temp builtin ops.lt", _wrProvOps.ok);
 
 hostPassMain := path.join(hostRoot, "pass.lts");
 _wrHostPass := fs.writeText(hostPassMain, [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ Float } := import \"type/float\";",
-"{ Byte } := import \"type/uint\";",
-"{ Bool } := import \"type/bool\";",
-"{ String } := import \"type/string\";",
-"{ Equatable } := import \"type/ops\";",
-"checkEqViaGroup := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
-"checkGroupMethod := fn(a: Int, b: Int): Bool { a.eq(b) };",
-"fb: Float = 1.5;",
-"bb: Byte = 7;",
-"io.outputLine(\"hostgrp\", checkEqViaGroup(4, 4), checkEqViaGroup(4, 5), checkGroupMethod(9, 9) and checkEqViaGroup(fb, 1.5) and checkEqViaGroup(bb, 7));"
-].join("\n") + "\n");
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Float } := import \"type/float\";",
+    "{ Byte } := import \"type/uint\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ Equatable } := import \"type/ops\";",
+    "checkEqViaGroup := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
+    "checkGroupMethod := fn(a: Int, b: Int): Bool { a.eq(b) };",
+    "fb: Float = 1.5;",
+    "bb: Byte = 7;",
+    "io.outputLine(\"hostgrp\", checkEqViaGroup(4, 4), checkEqViaGroup(4, 5), checkGroupMethod(9, 9) and checkEqViaGroup(fb, 1.5) and checkEqViaGroup(bb, 7));"
+    ].join("\n") + "\n");
 test.check("write hostPassMain", _wrHostPass.ok);
 
 tsHostEmit := host.compileFile(hostTsComp, hostRoot, [hostPassMain]);
@@ -352,14 +340,14 @@ if ccProbe.available {
 
 hostRejectMain := path.join(hostRoot, "reject.lts");
 _wrHostRej := fs.writeText(hostRejectMain, [
-"{ Int } := import \"type/int\";",
-"{ Bool } := import \"type/bool\";",
-"{ GroupNonHost } := import \"type/ops\";",
-"UserRec := record { x: Int; };",
-"impl UserRec as GroupNonHost {};",
-"a := UserRec { x = 1 };",
-"_ := a.eq(a);"
-].join("\n") + "\n");
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ GroupNonHost } := import \"type/ops\";",
+    "UserRec := record { x: Int; };",
+    "impl UserRec as GroupNonHost {};",
+    "a := UserRec { x = 1 };",
+    "_ := a.eq(a);"
+    ].join("\n") + "\n");
 test.check("write hostRejectMain", _wrHostRej.ok);
 
 tsHostRej := host.compileFile(hostTsComp, hostRoot, [hostRejectMain]);
@@ -373,3 +361,15 @@ if ccProbe.available {
 _rmHostTmp := fs.remove(hostTmp.path);
 
 test.done("interface-target-impls");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Stage 2: Interface-target impls, transitive grouping chains, diamond dedup, concrete override, cycle/ambiguity/orphan errors, cross-module impls, and #host grouping bindings (TS + C11 + ASan/UBSan). */

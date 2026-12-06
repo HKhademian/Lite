@@ -1,38 +1,19 @@
-/** Standalone generated test runner (`lite-test`); handles smoke/fast/full suites and `--cases`. */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-path := import "core/path";
-cases := import "./internal/cases";
-project := import "./internal/project";
-unitTests := import "./internal/unit-tests";
-verify := import "./internal/verify";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-tester := import "lite/tester";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 smokeTestFiles := fn(): List<String> {
     files: List<String> = [
-    "../site/features.test.ts",
-    "../site/build.test.ts"
+        "../site/features.test.ts",
+        "../site/build.test.ts"
     ];
     files
 };
 
 smokeUnitTestFiles := fn(): List<String> {
     files: List<String> = [
-    "tools/release-streams.test.lts",
-    "igniter/source-files.test.lts",
-    "tools/cli.test.lts",
-    "tools/docs.test.lts",
-    "tools/release.test.lts",
-    "tools/run.test.lts"
+        "tools/release-streams.test.lts",
+        "igniter/source-files.test.lts",
+        "tools/cli.test.lts",
+        "tools/docs.test.lts",
+        "tools/release.test.lts",
+        "tools/run.test.lts"
     ];
     files
 };
@@ -235,3 +216,22 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+liteProject := import "lite/project";
+tester := import "lite/tester";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+cases := import "./internal/cases";
+project := import "./internal/project";
+unitTests := import "./internal/unit-tests";
+verify := import "./internal/verify";
+
+/** Standalone generated test runner (`lite-test`); handles smoke/fast/full suites and `--cases`. */

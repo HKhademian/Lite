@@ -1,19 +1,3 @@
-/** Unit and CLI tests for lite fmt. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-text := import "type/string";
-cases := import "./src/internal/cases";
-compilerBuild := import "./src/internal/compiler-build";
-compilerTest := import "./src/internal/compiler-test";
-project := import "./src/internal/project";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -35,7 +19,7 @@ runNode := fn(args: List<String>, stdinText: String): (status: Int, stdout: Stri
 };
 
 formatLite := fn(source: String): String {
-    res := runNode([fmtBin, "-"], source);
+    res := runNode([fmtBin, "--imports=preserve", "--file-doc=preserve", "-"], source);
     test.checkInt("lite fmt - status: " + res.stderr, 0, res.status);
     res.stdout
 };
@@ -53,27 +37,27 @@ isHex12 := fn(s: String): Bool {
 
 /* 1. formatLite normalizes indentation, brace spacing, blank lines, and EOF newline idempotently */
 input1Lines: List<String> = [
-"",
-"  io := import \"core/io\";  ",
-"",
-"",
-"if 1 < 2{",
-"io.outputLine(\"ok {not a brace}\");",
-"}else{",
-"  io.outputLine(\"no\");",
-"}",
-"",
-""
+    "",
+    "  io := import \"core/io\";  ",
+    "",
+    "",
+    "if 1 < 2{",
+    "io.outputLine(\"ok {not a brace}\");",
+    "}else{",
+    "  io.outputLine(\"no\");",
+    "}",
+    "",
+    ""
 ];
 expected1Lines: List<String> = [
-"io := import \"core/io\";",
-"",
-"if 1 < 2 {",
-"    io.outputLine(\"ok {not a brace}\");",
-"} else {",
-"    io.outputLine(\"no\");",
-"}",
-""
+    "io := import \"core/io\";",
+    "",
+    "if 1 < 2 {",
+    "    io.outputLine(\"ok {not a brace}\");",
+    "} else {",
+    "    io.outputLine(\"no\");",
+    "}",
+    ""
 ];
 expected1 := expected1Lines.join("\n");
 once1 := formatLite(input1Lines.join("\n"));
@@ -85,8 +69,8 @@ corpusTmpRes := fs.makeTempDir("lite-fmt-corpus-test-");
 test.check("corpus makeTempDir", corpusTmpRes.ok);
 corpusTmp := corpusTmpRes.path;
 corpusDirs: List<String> = [
-"language/examples", "language/showcases", "language/learn/tutorials",
-"language/gym", "samples", "lib/core", "lib/gfx", "lib/media"
+    "language/examples", "language/showcases", "language/learn/tutorials",
+    "language/gym", "samples", "lib/core", "lib/gfx", "lib/media"
 ];
 noIgnore: List<String> = [];
 mut copiedFiles: List<String> = [];
@@ -218,26 +202,26 @@ t9Res := fs.makeTempDir("lite-fmt-finally-test-");
 test.check("t9 makeTempDir", t9Res.ok);
 sample9 := path.join(t9Res.path, "then_finally.lts");
 test.check(
-"write sample9",
-fs.writeText(
-sample9,
-"io := import \"core/io\";\n\n\n@outer loop [1, 2]{\nio.outputLine(.item);\n}then{\nio.outputLine(\"then\");\n}finally{\nio.outputLine(\"fin\");\n}\nx := if true{ 1 }else{ 2 }finally{ io.outputLine(\"cond\"); }\n\n"
-).ok
+    "write sample9",
+    fs.writeText(
+        sample9,
+        "io := import \"core/io\";\n\n\n@outer loop [1, 2]{\nio.outputLine(.item);\n}then{\nio.outputLine(\"then\");\n}finally{\nio.outputLine(\"fin\");\n}\nx := if true{ 1 }else{ 2 }finally{ io.outputLine(\"cond\"); }\n\n"
+    ).ok
 );
 fmt9 := runNode([liteBin, "fmt", sample9], "");
 test.checkInt("sample9 fmt: " + fmt9.stderr, 0, fmt9.status);
 expected9Lines: List<String> = [
-"io := import \"core/io\";",
-"",
-"@outer loop [1, 2] {",
-"    io.outputLine(.item);",
-"} then {",
-"    io.outputLine(\"then\");",
-"} finally {",
-"    io.outputLine(\"fin\");",
-"}",
-"x := if true { 1 } else { 2 } finally { io.outputLine(\"cond\"); }",
-""
+    "io := import \"core/io\";",
+    "",
+    "@outer loop [1, 2] {",
+    "    io.outputLine(.item);",
+    "} then {",
+    "    io.outputLine(\"then\");",
+    "} finally {",
+    "    io.outputLine(\"fin\");",
+    "}",
+    "x := if true { 1 } else { 2 } finally { io.outputLine(\"cond\"); }",
+    ""
 ];
 expected9 := expected9Lines.join("\n");
 test.checkText("sample9 content", expected9, fs.readText(sample9).text);
@@ -256,18 +240,18 @@ test.check("write sample10", fs.writeText(sample10, sample10Raw).ok);
 fmt10 := runNode([liteBin, "fmt", sample10], "");
 test.checkInt("sample10 fmt: " + fmt10.stderr, 0, fmt10.status);
 expected10Lines: List<String> = [
-"pub TestType1<T: Type>.SubRec := record<U: Type> {",
-"    a: T;",
-"    b: U;",
-"}",
-"pub TestType1<T: Type>.SubType := alias<V: Type> TestType1<T>.SubRec<List<V>>;",
-"pub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self {",
-"    Self { a = a, b = b }",
-"}",
-"pub Box<T>.Visitor := interface {",
-"    visit: fn(self: Self): Int;",
-"}",
-""
+    "pub TestType1<T: Type>.SubRec := record<U: Type> {",
+    "    a: T;",
+    "    b: U;",
+    "}",
+    "pub TestType1<T: Type>.SubType := alias<V: Type> TestType1<T>.SubRec<List<V>>;",
+    "pub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self {",
+    "    Self { a = a, b = b }",
+    "}",
+    "pub Box<T>.Visitor := interface {",
+    "    visit: fn(self: Self): Int;",
+    "}",
+    ""
 ];
 expected10 := expected10Lines.join("\n");
 test.checkText("sample10 content", expected10, fs.readText(sample10).text);
@@ -311,7 +295,7 @@ impOnce := formatLite(impRaw);
 test.checkText("3-group canonical import sort once", impExpected, impOnce);
 test.checkText("3-group canonical import sort twice", impExpected, formatLite(impOnce));
 
-noSortRes := runNode([fmtBin, "--no-sort-imports", "-"], impRaw);
+noSortRes := runNode([fmtBin, "--imports=preserve", "--file-doc=preserve", "--no-sort-imports", "-"], impRaw);
 test.checkInt("fmt --no-sort-imports status: " + noSortRes.stderr, 0, noSortRes.status);
 test.checkText("fmt --no-sort-imports preserves order", impRaw, noSortRes.stdout);
 
@@ -429,3 +413,19 @@ test.check("write extra_skip/bad.lts", fs.writeText(path.join(t14Dir, "extra_ski
 chk14Excl := runNode([liteBin, "fmt", "--check", "--exclude", "extra_skip", t14Dir], "");
 test.checkInt("fmt --exclude skips CLI-excluded dir: " + chk14Excl.stdout + chk14Excl.stderr, 0, chk14Excl.status);
 _rm14 := fs.remove(t14Dir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+cases := import "./src/internal/cases";
+compilerBuild := import "./src/internal/compiler-build";
+compilerTest := import "./src/internal/compiler-test";
+project := import "./src/internal/project";
+
+/** Unit and CLI tests for lite fmt. */

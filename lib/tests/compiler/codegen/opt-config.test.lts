@@ -1,9 +1,3 @@
-/* Composable optimization & emission pass configuration tests: -Oc zero-default, -O0..-Os presets, -f/-fno overrides, and comment/doc preservation on TS & C11. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -17,14 +11,14 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"/** Doubles an integer. */\n" +
-"dbl := fn(n: Int): Int { n + n };\n" +
-"/* ordinary note with /* nested */ comment */\n" +
-"unusedCalc := 1 + 2 * 3;\n" +
-"if false {\n" +
-"    io.outputLine(\"dead-branch\");\n" +
-"}\n" +
-"io.outputLine(dbl(21));\n";
+    "/** Doubles an integer. */\n" +
+    "dbl := fn(n: Int): Int { n + n };\n" +
+    "/* ordinary note with /* nested */ comment */\n" +
+    "unusedCalc := 1 + 2 * 3;\n" +
+    "if false {\n" +
+    "    io.outputLine(\"dead-branch\");\n" +
+    "}\n" +
+    "io.outputLine(dbl(21));\n";
 
 /* 1. -Oc has ZERO defaults enabled: no DCE, no const fold, no branch simplify, no inline, no source map, no comments/docs. */
 ocTs := host.compileStdinWithOpts(root, tsComp, root, src, "demo.lts", "", ["-Oc"]);
@@ -145,3 +139,9 @@ nicheFlagOk := host.compileStdinWithOpts(root, cComp, root, src, "demo.lts", "",
 test.checkInt("accepts -fniche-opt / -fno-niche-opt: " + nicheFlagOk.stderr, 0, nicheFlagOk.status);
 
 test.done("opt-config");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* Composable optimization & emission pass configuration tests: -Oc zero-default, -O0..-Os presets, -f/-fno overrides, and comment/doc preservation on TS & C11. */

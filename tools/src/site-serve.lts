@@ -1,13 +1,3 @@
-/** Local HTTP static site preview server (`site/serve.ts`). */
-
-fs := import "core/file";
-http := import "external/http";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-project := import "./internal/project";
-{ Int } := import "type/int";
-
 run := fn(): Int {
     root := project.findRepoRoot();
     if root == "" {
@@ -35,3 +25,13 @@ run := fn(): Int {
 
 status := run();
 if status =!= 0 { io.exit(status); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+http := import "external/http";
+{ Int } := import "type/int";
+project := import "./internal/project";
+
+/** Local HTTP static site preview server (`site/serve.ts`). */

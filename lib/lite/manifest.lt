@@ -1,16 +1,3 @@
-/* Zero-compiler-dependency Lite Workspace & Project manifest schema, ergonomic builders, and DataDoc encoders.
-   Import `"lite/manifest"` in `lite.lt` manifests for fast, sandboxed LiteVM evaluation. */
-
-json := import "data/json";
-ser := import "data/serializable";
-{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder } := import "data/serializable";
-{ Error } := import "type/error";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Package classification for a Lite project. */
 pub ProjectKind := enum {
     App;
@@ -320,21 +307,21 @@ encodeLintToDoc := fn(doc: mut ser.DataDoc, l: LintConfig): Int {
         "enabled", "denyWarnings", "warnUndocumented", "warnAllModules", "sortedImports",
         "maxFnLines", "maxFnSymbols", "maxFnDepth", "maxFnComplexity", "maxFnParams",
         "maxLineChars", "maxLineSymbols", "maxFileLines", "maxFileDecls"
-    ], [
-        ser.docPushBool(mut doc, l.enabled),
-        ser.docPushBool(mut doc, l.denyWarnings),
-        ser.docPushBool(mut doc, l.warnUndocumented),
-        ser.docPushBool(mut doc, l.warnAllModules),
-        ser.docPushBool(mut doc, l.sortedImports),
-        ser.docPushInt(mut doc, l.maxFnLines),
-        ser.docPushInt(mut doc, l.maxFnSymbols),
-        ser.docPushInt(mut doc, l.maxFnDepth),
-        ser.docPushInt(mut doc, l.maxFnComplexity),
-        ser.docPushInt(mut doc, l.maxFnParams),
-        ser.docPushInt(mut doc, l.maxLineChars),
-        ser.docPushInt(mut doc, l.maxLineSymbols),
-        ser.docPushInt(mut doc, l.maxFileLines),
-        ser.docPushInt(mut doc, l.maxFileDecls)
+        ], [
+            ser.docPushBool(mut doc, l.enabled),
+            ser.docPushBool(mut doc, l.denyWarnings),
+            ser.docPushBool(mut doc, l.warnUndocumented),
+            ser.docPushBool(mut doc, l.warnAllModules),
+            ser.docPushBool(mut doc, l.sortedImports),
+            ser.docPushInt(mut doc, l.maxFnLines),
+            ser.docPushInt(mut doc, l.maxFnSymbols),
+            ser.docPushInt(mut doc, l.maxFnDepth),
+            ser.docPushInt(mut doc, l.maxFnComplexity),
+            ser.docPushInt(mut doc, l.maxFnParams),
+            ser.docPushInt(mut doc, l.maxLineChars),
+            ser.docPushInt(mut doc, l.maxLineSymbols),
+            ser.docPushInt(mut doc, l.maxFileLines),
+            ser.docPushInt(mut doc, l.maxFileDecls)
     ])
 };
 
@@ -810,3 +797,16 @@ pub impl WorkspaceConfig as Deserializable {
         cfg
     };
 };
+
+json := import "data/json";
+ser := import "data/serializable";
+{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder } := import "data/serializable";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Zero-compiler-dependency Lite Workspace & Project manifest schema, ergonomic builders, and DataDoc encoders.
+   Import `"lite/manifest"` in `lite.lt` manifests for fast, sandboxed LiteVM evaluation. */

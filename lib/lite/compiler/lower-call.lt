@@ -1,20 +1,3 @@
-/* Call expression, generic call instantiation, closure adapter, and method dispatch lowering. */
-
-ast := import "./ast";
-check := import "./check";
-lmir := import "./lmir";
-lowerTypes := import "./lower-types";
-lowerExpr := import "./lower-expr";
-lowerStmt := import "./lower-stmt";
-lowerDecl := import "./lower";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, argIds: List<Int>): String {
     var gfKey := "";
     mut explicitTys: List<Int> = [];
@@ -243,9 +226,9 @@ pub lowerBoxedOrCapMethodRecv := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lo
 /** Emits LIFO cleanups (including AST `finally` blocks) with optional loop-boundary stop. */
 /** Lowers a payload-enum variant constructor call `Enum.Case(args...)` / `.Case(args...)`. */
 lowerPayloadEnumCaseCtor := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode,
-peTy: Int, cIdx: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode,
+    peTy: Int, cIdx: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Int {
     payTy := mod.types[peTy].elemTypeId;
     var vExpr := -1;
@@ -276,9 +259,9 @@ peTy: Int, cIdx: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Resolves general non-type callable symbol alias calls (`mkCfg(...)`, `mkBoxV<String>(...)`, etc.). */
 tryLowerSymAliasCall := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, plainFn: String) {
     var saName := "";
     mut saCallExpTys: List<Int> = [];
@@ -415,9 +398,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Resolves a `.Name` callee (indirect local/capture/global function value or direct function name). */
 lowerNameCallee := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
     locNm := lowerTypes.resolveLocalName(ctx, calleeNode.text);
     locFnRes := lowerTypes.findLowerLocal(ctx, locNm);
@@ -490,9 +473,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers leading-dot contextual calls (`.Some(v)`, `.ok(v)`, `.err(e)`, `.Case(v)`, `.static(...)`). */
 lowerDotNameCallee := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
     optCase := lookupStdlibEnumCase(sess, "type/option.lt", "Option", calleeNode.text);
     if optCase.found and optCase.hasPayload {
@@ -560,9 +543,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Resolves a `base.method(...)` field callee target (static/module/property/enum/instance receiver). */
 lowerFieldCalleeTarget := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String, recvArg: Int) {
     wantCallRecvPlace := ctx.wantNextCallRecvPlace;
     ctx.wantNextCallRecvPlace = false;
@@ -730,9 +713,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers an arbitrary expression callee returning a function/closure value. */
 lowerIndirectExprCallee := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, wbMarkCall: Int,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, wbMarkCall: Int,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     var calleeFnExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
     cfTy := mod.exprs[calleeFnExpr].typeId;
@@ -780,11 +763,11 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Instantiates a generic instance/static type-member method when not yet resolved. */
 tryInstantiateMethodCallee := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
-recvArg: Int, initCalleeName: String,
-preArgIds: mut List<Int>, preArgMutFlags: mut List<Bool>,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
+    recvArg: Int, initCalleeName: String,
+    preArgIds: mut List<Int>, preArgMutFlags: mut List<Bool>,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (calleeName: String, hasPreLoweredArgs: Bool) {
     var calleeName := initCalleeName;
     var hasPreLoweredArgs := false;
@@ -860,11 +843,11 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers positional, named, and defaulted call arguments into `argIds` / `argMutFlags`. */
 lowerCallArgsWithSlots := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvArg: Int,
-hasPreLoweredArgs: Bool, preArgIds: List<Int>, preArgMutFlags: List<Bool>,
-argIds: mut List<Int>, argMutFlags: mut List<Bool>,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvArg: Int,
+    hasPreLoweredArgs: Bool, preArgIds: List<Int>, preArgMutFlags: List<Bool>,
+    argIds: mut List<Int>, argMutFlags: mut List<Bool>,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Unit {
     var hasNamedArgs := false;
     var nai := 0;
@@ -1069,9 +1052,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers core primitive `toText`, `toDebug`, `hash64`, `eq`, `String.length`, `Enum.from`, and `bitNot`. */
 tryLowerCoreMethodFastPaths := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
-recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
+    recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     if calleeNode.kind =!= .Field { return (handled = false, exprId = -1); }
     if (calleeNode.text == "toText" or calleeNode.text == "toDebug") and argIds.length >= 1 {
@@ -1195,9 +1178,9 @@ recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers static scalar wrapping/saturating/widening ops, SoA constructors, and SIMD static splat/load ops. */
 tryLowerStaticScalarSoaSimd := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
-recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
+    recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     if calleeNode.kind == .Field and calleeNode.lhsId >= 0 {
         stBaseR := m.exprs[calleeNode.lhsId];
@@ -1244,7 +1227,7 @@ recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
                             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
                             arrayLen = 0, fieldStart = fSpW.start, fieldCount = fSpW.count, paramStart = 0, paramCount = 0
-                        }, tKeyW)
+                            }, tKeyW)
                     };
                     wArgs := lmir.pushChildren(mut mod, [loW, hiW]);
                     mut wRi := lmir.makeExpr(.RecordInit, tTyW); wRi.strVal = mod.types[tTyW].name; wRi.argStart = wArgs.start; wRi.argCount = wArgs.count;
@@ -1399,9 +1382,9 @@ recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers SoA (`pushBack`, `length`) and SIMD (`mul`, `reduceAdd`, `fma`, `store`) instance methods. */
 tryLowerSoaAndSimdMethod := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-modPath: String, recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
-argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    modPath: String, recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
+    argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     if rtKind == .Record and mod.types[rtId].name.startsWith("$SoA<") and mNm == "pushBack" and argIds.length >= 2 {
         soaTd := mod.types[rtId];
@@ -1518,9 +1501,9 @@ argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers hardware scalar integer/float instance methods (`countOnes`, `saturating*`, `rotate*`, `bit*`, `wrapping*`, `fma`). */
 tryLowerScalarMethod := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
-recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
-argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
+    recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
+    argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     if not (rtKind == .SignedBits or rtKind == .UnsignedBits or rtKind == .FloatBits or rtId == 2 or rtId == 3) {
         return (handled = false, exprId = -1);
@@ -1656,9 +1639,9 @@ argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers String SSO ops (`at`/`slice`/`bytes`), Array/Option/dyn-interface methods, and impl-method fallbacks. */
 tryLowerStringArrayOptionDynMethod := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-modPath: String, recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
-initCalleeName: String, argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    modPath: String, recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
+    initCalleeName: String, argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
     var calleeName := initCalleeName;
     if rtKind == .String or rtId == 4 {
@@ -1678,7 +1661,7 @@ initCalleeName: String, argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                 hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
                 arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-            }, "UnsignedBits<8>");
+                }, "UnsignedBits<8>");
             slBTy := lowerTypes.ensureStdSliceRecordTy(mut mod, mut ctx, sess, elByteTy);
             rawBytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elByteTy);
             addrS := lmir.makeIntrinsicCall(mut mod, .AddrOf, rawBytePtrTy, [sBRef]);
@@ -1766,11 +1749,11 @@ initCalleeName: String, argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>
 
 /** Resolves generic static/fn calls, overloads, variadic rest packing, and parameter coercions. */
 resolveCalleeOverloadAndCoerceArgs := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode,
-recvArg: Int, initCalleeName: String,
-argIds: mut List<Int>, argMutFlags: List<Bool>,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode,
+    recvArg: Int, initCalleeName: String,
+    argIds: mut List<Int>, argMutFlags: List<Bool>,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): String {
     var calleeName := initCalleeName;
     if recvArg < 0 and calleeNode.kind == .Field and calleeNode.lhsId >= 0 and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and argIds.length >= 1 {
@@ -1927,9 +1910,9 @@ outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Lowers lifecycle/pointer builtins (`ptrEq`, `copyValue`, `dropInPlace`). */
 tryLowerLifecycleBuiltinCall := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, tailIntr: String,
-argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, tailIntr: String,
+    argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
     if tailIntr == "ptrEq" and argIds.length >= 2 {
         return (handled = true, exprId = lmir.makeBinaryExpr(mut mod, .Eq, 1, argIds[0], argIds[1]));
@@ -1975,9 +1958,9 @@ argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 
 /** Computes the return LMIR type ID and SIMD lane tag for an intrinsic call. */
 resolveIntrinsicRetAndLane := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
-intrOp: lmir.LmirIntrinsicOp, argIds: List<Int>
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
+    intrOp: lmir.LmirIntrinsicOp, argIds: List<Int>
 ): (retTy: Int, laneTag: Int) {
     arg0Ty := if argIds.length >= 1 { mod.exprs[argIds[0]].typeId } else { 2 };
     var simdLaneTy := -1;
@@ -2049,10 +2032,10 @@ intrOp: lmir.LmirIntrinsicOp, argIds: List<Int>
 
 /** Emits post-call panic unwind checks and pending place writebacks for `callId`. */
 emitCallUnwindAndWritebacks := fn(
-mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-m: ast.ModuleAst, modPath: String, calleeName: String,
-isIntr: Bool, intrOp: lmir.LmirIntrinsicOp, callId: Int, retTy: Int, wbMarkCall: Int,
-outStmts: mut List<lmir.LmirStmt>, depth: Int
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeName: String,
+    isIntr: Bool, intrOp: lmir.LmirIntrinsicOp, callId: Int, retTy: Int, wbMarkCall: Int,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Int {
     callMayPanic := if isIntr {
         intrOp == .Trap or intrOp == .SignedIntDiv or intrOp == .UnsignedIntDiv or intrOp == .SignedIntRem or intrOp == .UnsignedIntRem
@@ -2280,3 +2263,20 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     callId := lmir.pushExpr(mut mod, ce);
     emitCallUnwindAndWritebacks(mut mod, mut ctx, sess, m, modPath, calleeName, isIntr, intrOp, callId, retTy, wbMarkCall, mut outStmts, depth)
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+check := import "./check";
+lmir := import "./lmir";
+lowerDecl := import "./lower";
+lowerExpr := import "./lower-expr";
+lowerStmt := import "./lower-stmt";
+lowerTypes := import "./lower-types";
+
+/* Call expression, generic call instantiation, closure adapter, and method dispatch lowering. */

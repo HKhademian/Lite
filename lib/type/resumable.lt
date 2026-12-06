@@ -1,14 +1,3 @@
-/* Core stackless resumable protocol (`Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`,
-   `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`) and pure-Lite aliases (`Gen`, `Task`, `Flow`)
-   built on top of the minimal compiler-intrinsic `Coro<Y, In, R>` state-machine family in `lib/internal/coro.lt`. */
-
-{ Unit } := import "./unit";
-{ Int } := import "./int";
-{ Option } := import "./option";
-{ Iterator } := import "./iterable";
-pub { Step } := import "./step";
-pub { Coro } := import "internal/coro";
-
 /** Standard cooperative wait tag yielded by `Task<R>` and `Flow<T, R>` resumables. */
 pub TaskWait := enum {
     YieldNow;
@@ -75,3 +64,14 @@ pub FlowStep := alias<T: Type> T | TaskWait;
 
 /** Pure-Lite cold async stream alias (`Coro<FlowStep<T>, HostIn, R>`; 1-arg `Flow<T>` defaults `R` to `Unit`). */
 pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;
+
+pub { Coro } := import "internal/coro";
+{ Int } := import "./int";
+{ Iterator } := import "./iterable";
+{ Option } := import "./option";
+pub { Step } := import "./step";
+{ Unit } := import "./unit";
+
+/* Core stackless resumable protocol (`Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`,
+   `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`) and pure-Lite aliases (`Gen`, `Task`, `Flow`)
+   built on top of the minimal compiler-intrinsic `Coro<Y, In, R>` state-machine family in `lib/internal/coro.lt`. */

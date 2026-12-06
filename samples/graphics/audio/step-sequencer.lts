@@ -1,19 +1,11 @@
-/* 4x4 step sequencer: click pads to toggle notes on/off, Space pauses or resumes playhead. */
-
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-
 ctx := canvas.play(width = 320, height = 200, title = "Step Sequencer · Click Cells, Space Pause");
 bg := canvas.rgb(10, 12, 22);
 rowFreqs: List<Int> = [523, 392, 330, 262];
 rowColors: List<color.Color> = [
-canvas.rgb(240, 180, 90),
-canvas.rgb(198, 152, 232),
-canvas.rgb(137, 206, 142),
-canvas.rgb(104, 196, 224),
+    canvas.rgb(240, 180, 90),
+    canvas.rgb(198, 152, 232),
+    canvas.rgb(137, 206, 142),
+    canvas.rgb(104, 196, 224),
 ];
 
 Sequencer := record {
@@ -24,10 +16,10 @@ Sequencer := record {
 
 /* Flattened 4 rows x 4 steps active pattern */
 mut cells: List<Bool> = [
-true, false, false, true,
-false, true, false, false,
-false, false, true, false,
-true, false, true, true,
+    true, false, false, true,
+    false, true, false, false,
+    false, false, true, false,
+    true, false, true, true,
 ];
 var seq := Sequencer { step = 0, playing = true, acc = 0.0 };
 
@@ -116,3 +108,11 @@ onCanvasKeyDown := fn(key: String): Unit {
 
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+audio := import "media/audio";
+
+/* 4x4 step sequencer: click pads to toggle notes on/off, Space pauses or resumes playhead. */

@@ -1,7 +1,3 @@
-/* UTF-8 character inspector — Unicode scalar code points, UTF-8 byte lengths, and round-trips. */
-
-io := import "core/io";
-
 inspectChar := fn(label: String, ch: String): Unit {
     cp := ch.codePointAt(0);
     bytes := ch.utf8Encode();
@@ -18,3 +14,7 @@ inspectChar("Greek", "Ω");
 inspectChar("Russian", "я");
 inspectChar("Armenian", "բ");
 inspectChar("Georgian", "ს");
+
+io := import "core/io";
+
+/* UTF-8 character inspector — Unicode scalar code points, UTF-8 byte lengths, and round-trips. */

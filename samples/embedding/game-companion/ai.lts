@@ -1,9 +1,3 @@
-/* Game-AI companion script compiled AOT to `.ltbc` and embedded in `host.c` via `liblitevm`. */
-
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ Unit } := import "type/unit";
-
 /** Host-provided query returning the player's current X coordinate. */
 get_player_x := fn(): Float #extern("game_host", "get_player_x");
 
@@ -34,3 +28,9 @@ pub infinite_spin := fn(): Int {
     }
     acc
 };
+
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+
+/* Game-AI companion script compiled AOT to `.ltbc` and embedded in `host.c` via `liblitevm`. */

@@ -1,6 +1,3 @@
-/* Compiler-trusted hardware `#intrinsic` primitive type families and minimal CPU/SIMD intrinsics.
-   Zero-import Layer 0 root restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
-
 /** Uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
 pub Never := distinct #intrinsic;
 
@@ -107,3 +104,6 @@ pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<B
 /* --- Control intrinsics --- */
 
 pub trap := fn(): Never #intrinsic;
+
+/* Compiler-trusted hardware `#intrinsic` primitive type families and minimal CPU/SIMD intrinsics.
+   Zero-import Layer 0 root restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */

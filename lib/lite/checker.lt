@@ -1,16 +1,6 @@
-/* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */
-
-impl := import "./compiler/check";
-lintCore := import "./compiler/lint";
-project := import "./project";
-path := import "core/path";
-pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
 pub LiteCheckMode := alias CheckMode;
 pub LiteCheckResult := alias CheckResult;
 pub LiteCheckSession := alias CheckSession;
-{ Unit } := import "type/unit";
-{ String } := import "type/string";
-{ Map } := import "type/map";
 
 /** Creates a demand-driven `LiteCheckSession` (`CheckSession`) rooted at `rootDir`. */
 pub newCheckSession := fn(rootDir: String): CheckSession {
@@ -84,3 +74,14 @@ pub checkSourceInContext := fn(ctx: project.ResolvedContext, filePath: String, s
 pub checkSource := fn(source: String, filePath: String, rootDir: String): CheckResult {
     impl.checkSingleSource(rootDir, filePath, source)
 };
+
+path := import "core/path";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+impl := import "./compiler/check";
+pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
+lintCore := import "./compiler/lint";
+project := import "./project";
+
+/* Public checker SDK barrel re-exporting LiteCheck session, single-file, and multi-root `lite/project` checking APIs. */

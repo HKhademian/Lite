@@ -1,11 +1,3 @@
-/* Provisional external HTTP client and static-file server host bindings. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 httpResetHeaders := fn(): Unit #extern("lite_host", "http_reset_headers");
 httpPushHeader := fn(header: String): Unit #extern("lite_host", "http_push_header");
 httpFetchToFileFlat := fn(url: String, outPath: String, timeoutMs: Int): (ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String) #extern("lite_host", "http_fetch_to_file_flat");
@@ -19,3 +11,11 @@ pub fetchToFile := fn(url: String, outPath: String, timeoutMs: Int, headers: Lis
 
 /** Serves static files from `siteDir` (and `/brand/` from `brandDir`) on `host:port`. */
 pub serveStatic := fn(siteDir: String, brandDir: String, host: String, port: Int): Int #extern("lite_host", "http_serve_static");
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Provisional external HTTP client and static-file server host bindings. */

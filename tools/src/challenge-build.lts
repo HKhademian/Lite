@@ -1,10 +1,3 @@
-/** Challenge corpus builder (`benchmark/challenges/tools/build.ts`). */
-
-io := import "core/io";
-project := import "./internal/project";
-chBuild := import "./internal/challenge-build";
-{ Int } := import "type/int";
-
 run := fn(): Int {
     root := project.findRepoRoot();
     if root == "" {
@@ -15,3 +8,10 @@ run := fn(): Int {
 };
 
 io.exit(run());
+
+io := import "core/io";
+{ Int } := import "type/int";
+chBuild := import "./internal/challenge-build";
+project := import "./internal/project";
+
+/** Challenge corpus builder (`benchmark/challenges/tools/build.ts`). */

@@ -1,21 +1,3 @@
-/* Dual-target tests for Category 3 contracts (`core/reader`, `core/writer`, `core/closer`, `core/clock`, `core/timer`, `math/random`, `data/serializable`). */
-
-test := import "core/test";
-io := import "core/io";
-tb := import "core/text-builder";
-timer := import "core/timer";
-rand := import "math/random";
-{ Closer, closeResource } := import "core/closer";
-{ SeekFrom, Reader, BufferedReader, Seeker, ByteReader, IoReader, readAllBytes } := import "core/reader";
-{ Writer, Flusher, ByteWriter, IoWriter, writeAll, writeText } := import "core/writer";
-{ Clock, ManualClock, readNowNs } := import "core/clock";
-{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder, CsvRowEncoder, CsvRowDecoder, toJson, fromJson, toCsvRow, fromCsvRow } := import "data/serializable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ Error } := import "type/error";
-
 /* 1. Reader, BufferedReader, Seeker, Closer on ByteReader & io.Reader */
 mut br := ByteReader.fromText("alpha\r\nbeta\ngamma");
 l1 := (mut br.readLine() else(_e) { .None }).unwrapOr("");
@@ -134,3 +116,21 @@ test.checkInt("Person fromCsvRow age", 36, decodedCsv.age);
 test.check("Person fromCsvRow active", decodedCsv.active);
 
 test.done("core-io-data-contracts");
+
+{ Clock, ManualClock, readNowNs } := import "core/clock";
+{ Closer, closeResource } := import "core/closer";
+io := import "core/io";
+{ SeekFrom, Reader, BufferedReader, Seeker, ByteReader, IoReader, readAllBytes } := import "core/reader";
+test := import "core/test";
+tb := import "core/text-builder";
+timer := import "core/timer";
+{ Writer, Flusher, ByteWriter, IoWriter, writeAll, writeText } := import "core/writer";
+{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder, CsvRowEncoder, CsvRowDecoder, toJson, fromJson, toCsvRow, fromCsvRow } := import "data/serializable";
+rand := import "math/random";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Dual-target tests for Category 3 contracts (`core/reader`, `core/writer`, `core/closer`, `core/clock`, `core/timer`, `math/random`, `data/serializable`). */

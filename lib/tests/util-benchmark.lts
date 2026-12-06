@@ -1,7 +1,3 @@
-benchUtil := import "../../tools/src/internal/benchmark";
-test := import "core/test";
-{ Int } := import "type/int";
-
 p1 := benchUtil.parseMsToMicros("{\"loadMs\": 12.345}", 0, "loadMs");
 test.checkBool("parse fractional ms ok", true, p1.ok);
 test.checkInt("parse fractional ms micros", 12345, p1.micros);
@@ -20,3 +16,7 @@ test.checkInt("median odd", 20, benchUtil.medianInt([30, 10, 20]));
 test.checkInt("median even", 25, benchUtil.medianInt([40, 10, 30, 20]));
 
 test.done("util-benchmark");
+
+test := import "core/test";
+{ Int } := import "type/int";
+benchUtil := import "../../tools/src/internal/benchmark";

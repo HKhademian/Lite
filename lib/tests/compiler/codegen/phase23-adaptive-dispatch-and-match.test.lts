@@ -1,12 +1,3 @@
-/* Phase 23 (Plan Phase 8): Unified single-API adaptive dispatch (concrete, finite union, open impl-table), var reassignment, bare context/fn types, shared match coverage across all three lowerings, lifetime boundaries, and C11 ASan/UBSan parity. */
-
-io := import "core/io";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -47,72 +38,72 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
    Verifies identical Stage interface method selection (ignoring conflicting inherent FilterStage.render)
    and identical bare context(audit: mut Audit) behavior across all three paths. */
 dispatch03Src := [
-"io := import \"core/io\";",
-"Audit := interface {",
-"    write: fn(self: mut Self, msg: String): Unit;",
-"    summary: fn(self: Self): String;",
-"};",
-"MemAudit := record { log: String; };",
-"impl MemAudit as Audit {",
-"    write := fn(self: mut Self, msg: String): Unit {",
-"        if self.log == \"\" { self.log = msg; } else { self.log = self.log + \"|\" + msg; }",
-"    };",
-"    summary := fn(self: Self): String { self.log };",
-"};",
-"Stage := interface {",
-"    render: fn(self: Self): String;",
-"};",
-"Stage.describe := fn(self: Self): String { \"stage:\" + self.render() };",
-"FilterStage := record { tag: String; };",
-"FilterStage.render := fn(self: Self): String { \"INHERENT:\" + self.tag };",
-"impl FilterStage as Stage {",
-"    render := fn(self: Self): String { \"filter:\" + self.tag };",
-"};",
-"FormatStage := record { tag: String; };",
-"impl FormatStage as Stage {",
-"    render := fn(self: Self): String { \"format:\" + self.tag };",
-"};",
-"AuditStage := record { tag: String; };",
-"impl AuditStage as Stage {",
-"    render := fn(self: Self): String { \"audit:\" + self.tag };",
-"};",
-"runStage := fn(s: Stage) context(audit: mut Audit): String {",
-"    out := s.describe();",
-"    mut audit.write(out);",
-"    out",
-"};",
-"invokeOpen := fn(runner: fn(Stage) context(audit: mut Audit): String, s: Stage) context(audit: mut Audit): String {",
-"    runner(s)",
-"};",
-"pickFlag := fn(n: Int): Bool { n > 0 };",
-"mut log := MemAudit { log = \"\" };",
-"context(audit = mut log) {",
-"    r1 := runStage(FilterStage { tag = \"a\" });",
-"    fin1: Stage = if pickFlag(1) { FilterStage { tag = \"b\" } } else { FormatStage { tag = \"b\" } };",
-"    fin2: Stage = if pickFlag(0) { FilterStage { tag = \"c\" } } else { FormatStage { tag = \"c\" } };",
-"    r2 := runStage(fin1);",
-"    r3 := runStage(fin2);",
-"    r4 := invokeOpen(runStage, FilterStage { tag = \"d\" });",
-"    r5 := invokeOpen(runStage, fin2);",
-"    r6 := invokeOpen(runStage, AuditStage { tag = \"e\" });",
-"    io.outputLine(r1, r2, r3, r4, r5, r6);",
-"}",
-"io.outputLine(log.summary());"
+    "io := import \"core/io\";",
+    "Audit := interface {",
+    "    write: fn(self: mut Self, msg: String): Unit;",
+    "    summary: fn(self: Self): String;",
+    "};",
+    "MemAudit := record { log: String; };",
+    "impl MemAudit as Audit {",
+    "    write := fn(self: mut Self, msg: String): Unit {",
+    "        if self.log == \"\" { self.log = msg; } else { self.log = self.log + \"|\" + msg; }",
+    "    };",
+    "    summary := fn(self: Self): String { self.log };",
+    "};",
+    "Stage := interface {",
+    "    render: fn(self: Self): String;",
+    "};",
+    "Stage.describe := fn(self: Self): String { \"stage:\" + self.render() };",
+    "FilterStage := record { tag: String; };",
+    "FilterStage.render := fn(self: Self): String { \"INHERENT:\" + self.tag };",
+    "impl FilterStage as Stage {",
+    "    render := fn(self: Self): String { \"filter:\" + self.tag };",
+    "};",
+    "FormatStage := record { tag: String; };",
+    "impl FormatStage as Stage {",
+    "    render := fn(self: Self): String { \"format:\" + self.tag };",
+    "};",
+    "AuditStage := record { tag: String; };",
+    "impl AuditStage as Stage {",
+    "    render := fn(self: Self): String { \"audit:\" + self.tag };",
+    "};",
+    "runStage := fn(s: Stage) context(audit: mut Audit): String {",
+    "    out := s.describe();",
+    "    mut audit.write(out);",
+    "    out",
+    "};",
+    "invokeOpen := fn(runner: fn(Stage) context(audit: mut Audit): String, s: Stage) context(audit: mut Audit): String {",
+    "    runner(s)",
+    "};",
+    "pickFlag := fn(n: Int): Bool { n > 0 };",
+    "mut log := MemAudit { log = \"\" };",
+    "context(audit = mut log) {",
+    "    r1 := runStage(FilterStage { tag = \"a\" });",
+    "    fin1: Stage = if pickFlag(1) { FilterStage { tag = \"b\" } } else { FormatStage { tag = \"b\" } };",
+    "    fin2: Stage = if pickFlag(0) { FilterStage { tag = \"c\" } } else { FormatStage { tag = \"c\" } };",
+    "    r2 := runStage(fin1);",
+    "    r3 := runStage(fin2);",
+    "    r4 := invokeOpen(runStage, FilterStage { tag = \"d\" });",
+    "    r5 := invokeOpen(runStage, fin2);",
+    "    r6 := invokeOpen(runStage, AuditStage { tag = \"e\" });",
+    "    io.outputLine(r1, r2, r3, r4, r5, r6);",
+    "}",
+    "io.outputLine(log.summary());"
 ].join("\n");
 
 runBoth("dispatch-03-unified-3way", dispatch03Src,
-"stage:filter:a stage:filter:b stage:format:c stage:filter:d stage:format:c stage:audit:e\n" +
-"stage:filter:a|stage:filter:b|stage:format:c|stage:filter:d|stage:format:c|stage:audit:e\n");
+    "stage:filter:a stage:filter:b stage:format:c stage:filter:d stage:format:c stage:audit:e\n" +
+        "stage:filter:a|stage:filter:b|stage:format:c|stage:filter:d|stage:format:c|stage:audit:e\n");
 
 /* Verify zero interface-dispatch overhead on the concrete path at -O0 on both TS and C11. */
 dispatch03ConcreteOnlySrc := [
-"io := import \"core/io\";",
-"Stage := interface { render: fn(self: Self): String; };",
-"FilterStage := record { tag: String; };",
-"FilterStage.render := fn(self: Self): String { \"INHERENT:\" + self.tag };",
-"impl FilterStage as Stage { render := fn(self: Self): String { \"filter:\" + self.tag }; };",
-"runStage := fn(s: Stage): String { s.render() };",
-"io.outputLine(runStage(FilterStage { tag = \"zero\" }));"
+    "io := import \"core/io\";",
+    "Stage := interface { render: fn(self: Self): String; };",
+    "FilterStage := record { tag: String; };",
+    "FilterStage.render := fn(self: Self): String { \"INHERENT:\" + self.tag };",
+    "impl FilterStage as Stage { render := fn(self: Self): String { \"filter:\" + self.tag }; };",
+    "runStage := fn(s: Stage): String { s.render() };",
+    "io.outputLine(runStage(FilterStage { tag = \"zero\" }));"
 ].join("\n");
 
 tsZeroEmit := host.compileStdin(root, tsComp, dispatch03ConcreteOnlySrc, "dispatch03-zero-ts.lts");
@@ -135,197 +126,197 @@ if ccProbe.available {
 /* 2. DISPATCH-02: var s: Stage reassignment (finite union + open dyn), narrowed direct concrete call
    on tagged slot, mut Stage mutation (concrete, finite union, open), and bare-interface closure. */
 dispatch02Src := [
-"io := import \"core/io\";",
-"Stage := interface {",
-"    step: fn(self: mut Self): Int;",
-"    label: fn(self: Self): String;",
-"};",
-"Alpha := record { n: Int; name: String; };",
-"Alpha.onlyAlpha := fn(self: Self): String { \"alpha-direct:\" + self.name };",
-"impl Alpha as Stage {",
-"    step := fn(self: mut Self): Int { self.n = self.n + 1; self.n };",
-"    label := fn(self: Self): String { \"A:\" + self.name + \":\" + self.n.toText() };",
-"};",
-"Beta := record { n: Int; name: String; };",
-"impl Beta as Stage {",
-"    step := fn(self: mut Self): Int { self.n = self.n + 10; self.n };",
-"    label := fn(self: Self): String { \"B:\" + self.name + \":\" + self.n.toText() };",
-"};",
-"stepAndRead := fn(s: mut Stage): String {",
-"    _ := mut s.step();",
-"    s.label()",
-"};",
-"pick := fn(k: Int): Bool { k == 1 };",
-"var s: Stage = Alpha { n = 1, name = \"first\" };",
-"var directOut := \"\";",
-"if s: Alpha {",
-"    directOut = s.onlyAlpha();",
-"}",
-"if pick(1) {",
-"    s = Beta { n = 20, name = \"second\" };",
-"}",
-"afterReassign := s.label();",
-"mut choice: Stage = if pick(0) { Alpha { n = 5, name = \"x\" } } else { Beta { n = 5, name = \"y\" } };",
-"m1 := stepAndRead(mut choice);",
-"openStep: fn(mut Stage): String = stepAndRead;",
-"m2 := openStep(mut choice);",
-"cb := fn(x: Stage): String { \"cb:\" + x.label() };",
-"io.outputLine(directOut, afterReassign, m1, m2, cb(s), cb(choice));"
+    "io := import \"core/io\";",
+    "Stage := interface {",
+    "    step: fn(self: mut Self): Int;",
+    "    label: fn(self: Self): String;",
+    "};",
+    "Alpha := record { n: Int; name: String; };",
+    "Alpha.onlyAlpha := fn(self: Self): String { \"alpha-direct:\" + self.name };",
+    "impl Alpha as Stage {",
+    "    step := fn(self: mut Self): Int { self.n = self.n + 1; self.n };",
+    "    label := fn(self: Self): String { \"A:\" + self.name + \":\" + self.n.toText() };",
+    "};",
+    "Beta := record { n: Int; name: String; };",
+    "impl Beta as Stage {",
+    "    step := fn(self: mut Self): Int { self.n = self.n + 10; self.n };",
+    "    label := fn(self: Self): String { \"B:\" + self.name + \":\" + self.n.toText() };",
+    "};",
+    "stepAndRead := fn(s: mut Stage): String {",
+    "    _ := mut s.step();",
+    "    s.label()",
+    "};",
+    "pick := fn(k: Int): Bool { k == 1 };",
+    "var s: Stage = Alpha { n = 1, name = \"first\" };",
+    "var directOut := \"\";",
+    "if s: Alpha {",
+    "    directOut = s.onlyAlpha();",
+    "}",
+    "if pick(1) {",
+    "    s = Beta { n = 20, name = \"second\" };",
+    "}",
+    "afterReassign := s.label();",
+    "mut choice: Stage = if pick(0) { Alpha { n = 5, name = \"x\" } } else { Beta { n = 5, name = \"y\" } };",
+    "m1 := stepAndRead(mut choice);",
+    "openStep: fn(mut Stage): String = stepAndRead;",
+    "m2 := openStep(mut choice);",
+    "cb := fn(x: Stage): String { \"cb:\" + x.label() };",
+    "io.outputLine(directOut, afterReassign, m1, m2, cb(s), cb(choice));"
 ].join("\n");
 
 runBoth("dispatch-02-var-mut-closure", dispatch02Src,
-"alpha-direct:first B:second:20 B:y:15 B:y:25 cb:B:second:20 cb:B:y:25\n");
+    "alpha-direct:first B:second:20 B:y:15 B:y:25 cb:B:second:20 cb:B:y:25\n");
 
 /* 3. Shared match coverage & narrowing across ALL three lowerings (docs/match.md:232). */
 matchCoverageSrc := [
-"io := import \"core/io\";",
-"Animal := interface { speak: fn(self: Self): String; };",
-"Cat := record { name: String; age: Int; };",
-"Cat.purr := fn(self: Self): String { \"purr:\" + self.name };",
-"impl Cat as Animal { speak := fn(self: Self): String { \"meow:\" + self.name }; };",
-"Dog := record { name: String; age: Int; };",
-"Dog.bark := fn(self: Self): String { \"bark:\" + self.name };",
-"impl Dog as Animal { speak := fn(self: Self): String { \"woof:\" + self.name }; };",
-"Bird := record { name: String; };",
-"impl Bird as Animal { speak := fn(self: Self): String { \"chirp:\" + self.name }; };",
-"ClosedPet := alias Cat | Dog;",
-"matchClosed := fn(p: ClosedPet): String {",
-"    match p {",
-"        c: Cat { c.purr() }",
-"        d: Dog { d.bark() }",
-"    }",
-"};",
-"matchOpen := fn(a: Animal): String {",
-"    match a {",
-"        c: Cat if c.age > 2 { \"old-\" + c.purr() }",
-"        c: Cat { c.purr() }",
-"        d: Dog { d.bark() }",
-"        other { \"other:\" + other.speak() }",
-"    }",
-"};",
-"matchNarrowed := fn(a: Animal): String {",
-"    if a: (Cat | Dog) {",
-"        match a {",
-"            c: Cat { \"narrow-\" + c.purr() }",
-"            d: Dog { \"narrow-\" + d.bark() }",
-"        }",
-"    } else {",
-"        \"else:\" + a.speak()",
-"    }",
-"};",
-"matchAnonTypePat := fn(a: Animal): String {",
-"    match a {",
-"        : Cat { a.purr() }",
-"        _ { a.speak() }",
-"    }",
-"};",
-"pick := fn(b: Int): Bool { b > 0 };",
-"cat1 := Cat { name = \"Milo\", age = 1 };",
-"cat5 := Cat { name = \"Luna\", age = 5 };",
-"dog := Dog { name = \"Rex\", age = 3 };",
-"bird := Bird { name = \"Pip\" };",
-"closedChoice: ClosedPet = if pick(1) { cat1 } else { dog };",
-"finAnimal: Animal = if pick(0) { cat5 } else { dog };",
-"openMatchFn: fn(Animal): String = matchOpen;",
-"openNarrowFn: fn(Animal): String = matchNarrowed;",
-"var evals := 0;",
-"getClosed := fn(): ClosedPet { evals = evals + 1; cat1 };",
-"once := match getClosed() { c: Cat { c.name } d: Dog { d.name } };",
-"io.outputLine(matchClosed(closedChoice), matchOpen(cat5), matchOpen(finAnimal), openMatchFn(bird), openMatchFn(cat1));",
-"io.outputLine(matchNarrowed(cat1), matchNarrowed(finAnimal), openNarrowFn(dog), openNarrowFn(bird), matchAnonTypePat(cat1), once, evals);"
+    "io := import \"core/io\";",
+    "Animal := interface { speak: fn(self: Self): String; };",
+    "Cat := record { name: String; age: Int; };",
+    "Cat.purr := fn(self: Self): String { \"purr:\" + self.name };",
+    "impl Cat as Animal { speak := fn(self: Self): String { \"meow:\" + self.name }; };",
+    "Dog := record { name: String; age: Int; };",
+    "Dog.bark := fn(self: Self): String { \"bark:\" + self.name };",
+    "impl Dog as Animal { speak := fn(self: Self): String { \"woof:\" + self.name }; };",
+    "Bird := record { name: String; };",
+    "impl Bird as Animal { speak := fn(self: Self): String { \"chirp:\" + self.name }; };",
+    "ClosedPet := alias Cat | Dog;",
+    "matchClosed := fn(p: ClosedPet): String {",
+    "    match p {",
+    "        c: Cat { c.purr() }",
+    "        d: Dog { d.bark() }",
+    "    }",
+    "};",
+    "matchOpen := fn(a: Animal): String {",
+    "    match a {",
+    "        c: Cat if c.age > 2 { \"old-\" + c.purr() }",
+    "        c: Cat { c.purr() }",
+    "        d: Dog { d.bark() }",
+    "        other { \"other:\" + other.speak() }",
+    "    }",
+    "};",
+    "matchNarrowed := fn(a: Animal): String {",
+    "    if a: (Cat | Dog) {",
+    "        match a {",
+    "            c: Cat { \"narrow-\" + c.purr() }",
+    "            d: Dog { \"narrow-\" + d.bark() }",
+    "        }",
+    "    } else {",
+    "        \"else:\" + a.speak()",
+    "    }",
+    "};",
+    "matchAnonTypePat := fn(a: Animal): String {",
+    "    match a {",
+    "        : Cat { a.purr() }",
+    "        _ { a.speak() }",
+    "    }",
+    "};",
+    "pick := fn(b: Int): Bool { b > 0 };",
+    "cat1 := Cat { name = \"Milo\", age = 1 };",
+    "cat5 := Cat { name = \"Luna\", age = 5 };",
+    "dog := Dog { name = \"Rex\", age = 3 };",
+    "bird := Bird { name = \"Pip\" };",
+    "closedChoice: ClosedPet = if pick(1) { cat1 } else { dog };",
+    "finAnimal: Animal = if pick(0) { cat5 } else { dog };",
+    "openMatchFn: fn(Animal): String = matchOpen;",
+    "openNarrowFn: fn(Animal): String = matchNarrowed;",
+    "var evals := 0;",
+    "getClosed := fn(): ClosedPet { evals = evals + 1; cat1 };",
+    "once := match getClosed() { c: Cat { c.name } d: Dog { d.name } };",
+    "io.outputLine(matchClosed(closedChoice), matchOpen(cat5), matchOpen(finAnimal), openMatchFn(bird), openMatchFn(cat1));",
+    "io.outputLine(matchNarrowed(cat1), matchNarrowed(finAnimal), openNarrowFn(dog), openNarrowFn(bird), matchAnonTypePat(cat1), once, evals);"
 ].join("\n");
 
 runBoth("shared-match-coverage-3-lowerings", matchCoverageSrc,
-"purr:Milo old-purr:Luna bark:Rex other:chirp:Pip purr:Milo\n" +
-"narrow-purr:Milo narrow-bark:Rex narrow-bark:Rex else:chirp:Pip purr:Milo Milo 1\n");
+    "purr:Milo old-purr:Luna bark:Rex other:chirp:Pip purr:Milo\n" +
+        "narrow-purr:Milo narrow-bark:Rex narrow-bark:Rex else:chirp:Pip purr:Milo Milo 1\n");
 
 /* Open Animal MUST require fallback _ across ALL three lowerings, even when all visible impls are listed. */
 openMissingFallbackConcrete := [
-"Animal := interface { speak: fn(self: Self): String; };",
-"Cat := record { x: Int; };",
-"impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
-"Dog := record { x: Int; };",
-"impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
-"f := fn(a: Animal): String { match a { c: Cat { \"c\" } d: Dog { \"d\" } } };",
-"r := f(Cat { x = 1 });"
+    "Animal := interface { speak: fn(self: Self): String; };",
+    "Cat := record { x: Int; };",
+    "impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
+    "Dog := record { x: Int; };",
+    "impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
+    "f := fn(a: Animal): String { match a { c: Cat { \"c\" } d: Dog { \"d\" } } };",
+    "r := f(Cat { x = 1 });"
 ].join("\n");
 rejectBoth("open-match-concrete-requires-fallback", openMissingFallbackConcrete, "match requires an exhaustive fallback arm");
 
 openMissingFallbackFinite := [
-"Animal := interface { speak: fn(self: Self): String; };",
-"Cat := record { x: Int; };",
-"impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
-"Dog := record { x: Int; };",
-"impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
-"pick := fn(n: Int): Bool { n > 0 };",
-"a: Animal = if pick(1) { Cat { x = 1 } } else { Dog { x = 2 } };",
-"r := match a { c: Cat { \"c\" } d: Dog { \"d\" } };"
+    "Animal := interface { speak: fn(self: Self): String; };",
+    "Cat := record { x: Int; };",
+    "impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
+    "Dog := record { x: Int; };",
+    "impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
+    "pick := fn(n: Int): Bool { n > 0 };",
+    "a: Animal = if pick(1) { Cat { x = 1 } } else { Dog { x = 2 } };",
+    "r := match a { c: Cat { \"c\" } d: Dog { \"d\" } };"
 ].join("\n");
 rejectBoth("open-match-finite-requires-fallback", openMissingFallbackFinite, "match requires an exhaustive fallback arm");
 
 openMissingFallbackDyn := [
-"Animal := interface { speak: fn(self: Self): String; };",
-"Cat := record { x: Int; };",
-"impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
-"Dog := record { x: Int; };",
-"impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
-"f := fn(a: Animal): String { match a { c: Cat { \"c\" } d: Dog { \"d\" } } };",
-"g: fn(Animal): String = f;"
+    "Animal := interface { speak: fn(self: Self): String; };",
+    "Cat := record { x: Int; };",
+    "impl Cat as Animal { speak := fn(self: Self): String { \"m\" }; };",
+    "Dog := record { x: Int; };",
+    "impl Dog as Animal { speak := fn(self: Self): String { \"w\" }; };",
+    "f := fn(a: Animal): String { match a { c: Cat { \"c\" } d: Dog { \"d\" } } };",
+    "g: fn(Animal): String = f;"
 ].join("\n");
 rejectBoth("open-match-dyn-requires-fallback", openMissingFallbackDyn, "match requires an exhaustive fallback arm");
 
 /* 4. LIFETIME-01: Reject escaping and owned bare interface storage. */
 rejectBoth("lifetime-01-return-bare-iface",
-"Stage := interface { id: fn(self: Self): Int; };\n" +
-"A := record { x: Int; };\n" +
-"impl A as Stage { id := fn(self: Self): Int { self.x }; };\n" +
-"bad := fn(): Stage { A { x = 1 } };\n",
-"bare interface");
+    "Stage := interface { id: fn(self: Self): Int; };\n" +
+        "A := record { x: Int; };\n" +
+        "impl A as Stage { id := fn(self: Self): Int { self.x }; };\n" +
+        "bad := fn(): Stage { A { x = 1 } };\n",
+    "bare interface");
 
 rejectBoth("lifetime-01-record-field-bare-iface",
-"Stage := interface { id: fn(self: Self): Int; };\n" +
-"Holder := record { s: Stage; };\n",
-"bare interface");
+    "Stage := interface { id: fn(self: Self): Int; };\n" +
+        "Holder := record { s: Stage; };\n",
+    "bare interface");
 
 rejectBoth("lifetime-01-list-elem-bare-iface",
-"Stage := interface { id: fn(self: Self): Int; };\n" +
-"xs: List<Stage> = [];\n",
-"bare interface");
+    "Stage := interface { id: fn(self: Self): Int; };\n" +
+        "xs: List<Stage> = [];\n",
+    "bare interface");
 
 rejectBoth("lifetime-01-closure-capture-open-iface",
-"Stage := interface { id: fn(self: Self): Int; };\n" +
-"A := record { x: Int; };\n" +
-"impl A as Stage { id := fn(self: Self): Int { self.x }; };\n" +
-"make := fn(s: Stage): fn(): Int { fn(): Int { s.id() } };\n" +
-"openMake: fn(Stage): fn(): Int = make;\n",
-"cannot be captured by closure");
+    "Stage := interface { id: fn(self: Self): Int; };\n" +
+        "A := record { x: Int; };\n" +
+        "impl A as Stage { id := fn(self: Self): Int { self.x }; };\n" +
+        "make := fn(s: Stage): fn(): Int { fn(): Int { s.id() } };\n" +
+        "openMake: fn(Stage): fn(): Int = make;\n",
+    "cannot be captured by closure");
 
 /* 5. C11 ASan/UBSan check on heap-owning var reassignment + narrowed Dyn -> Union match. */
 if ccProbe.available {
     asanSrc := [
-    "io := import \"core/io\";",
-    "Animal := interface { speak: fn(self: Self): String; };",
-    "Cat := record { name: String; };",
-    "impl Cat as Animal { speak := fn(self: Self): String { \"cat:\" + self.name }; };",
-    "Dog := record { name: String; };",
-    "impl Dog as Animal { speak := fn(self: Self): String { \"dog:\" + self.name }; };",
-    "inspect := fn(a: Animal): String {",
-    "    if a: (Cat | Dog) {",
-    "        match a {",
-    "            c: Cat { c.name + \"!\" }",
-    "            d: Dog { d.name + \"?\" }",
-    "        }",
-    "    } else { a.speak() }",
-    "};",
-    "openInspect: fn(Animal): String = inspect;",
-    "var cur: Animal = Cat { name = \"init\" };",
-    "var i := 0;",
-    "loop i < 4 {",
-    "    if i % 2 == 0 { cur = Dog { name = \"dog-\" + i.toText() }; }",
-    "    else { cur = Cat { name = \"cat-\" + i.toText() }; }",
-    "    i = i + 1;",
-    "}",
-    "io.outputLine(cur.speak(), openInspect(cur));"
+        "io := import \"core/io\";",
+        "Animal := interface { speak: fn(self: Self): String; };",
+        "Cat := record { name: String; };",
+        "impl Cat as Animal { speak := fn(self: Self): String { \"cat:\" + self.name }; };",
+        "Dog := record { name: String; };",
+        "impl Dog as Animal { speak := fn(self: Self): String { \"dog:\" + self.name }; };",
+        "inspect := fn(a: Animal): String {",
+        "    if a: (Cat | Dog) {",
+        "        match a {",
+        "            c: Cat { c.name + \"!\" }",
+        "            d: Dog { d.name + \"?\" }",
+        "        }",
+        "    } else { a.speak() }",
+        "};",
+        "openInspect: fn(Animal): String = inspect;",
+        "var cur: Animal = Cat { name = \"init\" };",
+        "var i := 0;",
+        "loop i < 4 {",
+        "    if i % 2 == 0 { cur = Dog { name = \"dog-\" + i.toText() }; }",
+        "    else { cur = Cat { name = \"cat-\" + i.toText() }; }",
+        "    i = i + 1;",
+        "}",
+        "io.outputLine(cur.speak(), openInspect(cur));"
     ].join("\n");
     cAsanEmit := host.compileStdin(root, cComp, asanSrc, "phase23-asan.lts");
     test.checkInt("phase23 asan c emit: " + cAsanEmit.stderr, 0, cAsanEmit.status);
@@ -335,3 +326,12 @@ if ccProbe.available {
 }
 
 test.done("phase23-adaptive-dispatch-and-match");
+
+io := import "core/io";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 23 (Plan Phase 8): Unified single-API adaptive dispatch (concrete, finite union, open impl-table), var reassignment, bare context/fn types, shared match coverage across all three lowerings, lifetime boundaries, and C11 ASan/UBSan parity. */

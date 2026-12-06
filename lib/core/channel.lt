@@ -1,15 +1,3 @@
-/* Bounded `Channel<T>` (with explicit `OverflowPolicy`) and 1-to-many `Broadcast<T>`,
-   backed by `ds/ring.Ring<T>` and `core/coro.Waker` waiter queues. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-ring := import "ds/ring";
-deque := import "ds/deque";
-coro := import "./coro";
-
 /** Backpressure / overflow strategy when sending to a full `Channel<T>`. */
 pub OverflowPolicy := enum {
     DropOldest;
@@ -338,3 +326,15 @@ pub Broadcast<T>.close := fn(bc: mut Self): Unit {
         wakeAllBcast(bc.metaId);
     }
 };
+
+deque := import "ds/deque";
+ring := import "ds/ring";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+coro := import "./coro";
+
+/* Bounded `Channel<T>` (with explicit `OverflowPolicy`) and 1-to-many `Broadcast<T>`,
+   backed by `ds/ring.Ring<T>` and `core/coro.Waker` waiter queues. */

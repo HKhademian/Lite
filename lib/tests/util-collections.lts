@@ -1,14 +1,3 @@
-/** Dual-target tests for `util/collections` O(n log n) sorts and O(n) Set/Map helpers. */
-
-collections := import "type/list";
-test := import "core/test";
-text := import "type/string";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-_coll := import "type/collection";
-
 /* sortIndicesBy with capturing multi-key closure */
 keys: List<String> = ["b", "a", "c", "a2"];
 scores: List<Int> = [20, 50, 20, 50];
@@ -64,3 +53,14 @@ test.check("é <= ü is true", "é" <= "ü");
 test.check("ü <= é is false", not ("ü" <= "é"));
 
 test.done("util-collections");
+
+test := import "core/test";
+{ Bool } := import "type/bool";
+_coll := import "type/collection";
+{ Int } := import "type/int";
+collections := import "type/list";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+
+/** Dual-target tests for `util/collections` O(n log n) sorts and O(n) Set/Map helpers. */

@@ -1,18 +1,11 @@
-/* Interactive maze walker: move with Arrows/WASD, reach the emerald goal tile, Space resets. */
-
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-io := import "core/io";
-
 mazeRows: List<String> = [
-"###########",
-"#@..#.....#",
-"#.#.#.###.#",
-"#.#...#...#",
-"#.#####.#.#",
-"#.....#.#*#",
-"###########",
+    "###########",
+    "#@..#.....#",
+    "#.#.#.###.#",
+    "#.#...#...#",
+    "#.#####.#.#",
+    "#.....#.#*#",
+    "###########",
 ];
 tile := 26;
 cols := 11;
@@ -33,14 +26,14 @@ Player := record {
 };
 
 moveKeys: Map<String, Direction> = [
-"ArrowLeft" = .Left,
-"a" = .Left,
-"ArrowRight" = .Right,
-"d" = .Right,
-"ArrowUp" = .Up,
-"w" = .Up,
-"ArrowDown" = .Down,
-"s" = .Down,
+    "ArrowLeft" = .Left,
+    "a" = .Left,
+    "ArrowRight" = .Right,
+    "d" = .Right,
+    "ArrowUp" = .Up,
+    "w" = .Up,
+    "ArrowDown" = .Down,
+    "s" = .Down,
 ];
 
 dirDelta := fn(d: Direction): (dc: Int, dr: Int) {
@@ -128,3 +121,10 @@ onCanvasKeyDown := fn(key: String): Unit {
 
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+audio := import "media/audio";
+
+/* Interactive maze walker: move with Arrows/WASD, reach the emerald goal tile, Space resets. */

@@ -1,17 +1,3 @@
-/* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */
-
-test := import "core/test";
-deque := import "ds/deque";
-ring := import "ds/ring";
-{ Range } := import "type/indexable";
-{ Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-{ Option } := import "type/option";
-
 /* 1. Range.iter() / RangeIter.next() */
 r := Range { start = 2, end = 5 };
 mut rit := r.iter();
@@ -145,3 +131,17 @@ loop rg as v {
 test.checkText("Ring loop order after overwrite", "2,3,4", rgSeen.join(","));
 
 test.done("type-iterable");
+
+test := import "core/test";
+deque := import "ds/deque";
+ring := import "ds/ring";
+{ Range } := import "type/indexable";
+{ Int } := import "type/int";
+{ Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */

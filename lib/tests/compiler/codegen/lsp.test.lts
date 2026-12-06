@@ -1,20 +1,3 @@
-/** End-to-end tests for Step 2.3 unified v2 LSP (`lite lsp`), semantic queries, and JSON-RPC 2.0 stdio framing. */
-
-fs := import "core/file";
-json := import "data/json";
-path := import "core/path";
-proc := import "core/process";
-time := import "core/time";
-test := import "core/test";
-project := import "lite/test-host";
-check := import "lite/compiler/check";
-lsp := import "lite/compiler/lsp";
-fmtCore := import "lite/compiler/format";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
@@ -59,50 +42,50 @@ mathPath := path.join(wsDir, "math_mod.lt");
 mainPath := path.join(wsDir, "main.lts");
 
 mathSrc := [
-"pub Circle := record {",
-"    pub radius: Int;",
-"};",
-"pub Circle.area := fn(self: Self): Int {",
-"    self.radius * self.radius",
-"};",
-"/** Adds two integers cleanly. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */",
-"pub add := fn(a: Int, b: Int): Int {",
-"    a + b",
-"};",
-"pub Direction := enum {",
-"    North;",
-"    South;",
-"    East;",
-"    West;",
-"};",
-"pub Vault := record {",
-"    secretPin: Int;",
-"    pub label: String;",
-"};",
-"pub Vault.create := fn(pin: Int, label: String): Self {",
-"    Self { secretPin = pin, label = label }",
-"};",
-""
+    "pub Circle := record {",
+    "    pub radius: Int;",
+    "};",
+    "pub Circle.area := fn(self: Self): Int {",
+    "    self.radius * self.radius",
+    "};",
+    "/** Adds two integers cleanly. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */",
+    "pub add := fn(a: Int, b: Int): Int {",
+    "    a + b",
+    "};",
+    "pub Direction := enum {",
+    "    North;",
+    "    South;",
+    "    East;",
+    "    West;",
+    "};",
+    "pub Vault := record {",
+    "    secretPin: Int;",
+    "    pub label: String;",
+    "};",
+    "pub Vault.create := fn(pin: Int, label: String): Self {",
+    "    Self { secretPin = pin, label = label }",
+    "};",
+    ""
 ].join("\n");
 
 mainSrc := [
-"{ Circle, Direction } := import \"./math_mod\";",
-"mm := import \"./math_mod\";",
-"helper := fn(scale: Int): Int {",
-"    // total comment should not be renamed",
-"    total := mm.add(scale, 2);",
-"    c := Circle { radius = 5 };",
-"    msg := \"total string stays untouched\";",
-"    _m := msg;",
-"    dir: Direction = .North;",
-"    step := match dir {",
-"        .North { 1 }",
-"        .South { 2 }",
-"        _ { 0 }",
-"    };",
-"    total + c.radius + c.area() + step",
-"};",
-""
+    "{ Circle, Direction } := import \"./math_mod\";",
+    "mm := import \"./math_mod\";",
+    "helper := fn(scale: Int): Int {",
+    "    // total comment should not be renamed",
+    "    total := mm.add(scale, 2);",
+    "    c := Circle { radius = 5 };",
+    "    msg := \"total string stays untouched\";",
+    "    _m := msg;",
+    "    dir: Direction = .North;",
+    "    step := match dir {",
+    "        .North { 1 }",
+    "        .South { 2 }",
+    "        _ { 0 }",
+    "    };",
+    "    total + c.radius + c.area() + step",
+    "};",
+    ""
 ].join("\n");
 
 test.check("write math_mod.lt", fs.writeText(mathPath, mathSrc).ok);
@@ -172,10 +155,10 @@ test.check("comp c. includes area", hasCompletionLabel(compRec, "area"));
 
 vaultMainPath := path.join(wsDir, "vault_main.lts");
 vaultMainSrc := [
-"mm := import \"./math_mod\";",
-"v := mm.Vault.create(1234, \"gold\");",
-"x := v.",
-""
+    "mm := import \"./math_mod\";",
+    "v := mm.Vault.create(1234, \"gold\");",
+    "x := v.",
+    ""
 ].join("\n");
 test.check("write vault_main.lts", fs.writeText(vaultMainPath, vaultMainSrc).ok);
 compVault := lsp.completeAt(mut sess, vaultMainPath, vaultMainSrc, 3, 8);
@@ -278,21 +261,21 @@ messyUri := "file://" + messyPath;
 test.check("write messy.lts", fs.writeText(messyPath, messySrc).ok);
 rpcTranscript :=
 lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + root + "\",\"capabilities\":{}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mathSrc) + "}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(messySrc) + "}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + "}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"version\":2},\"contentChanges\":[{\"text\":" + json.quoteString(brokenSrc) + "}]}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didSave\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"text\":" + json.quoteString(mainSrc) + "}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "}}}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}") +
-lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mathSrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(messySrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"version\":2},\"contentChanges\":[{\"text\":" + json.quoteString(brokenSrc) + "}]}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didSave\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"text\":" + json.quoteString(mainSrc) + "}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
 lspRes := runCmdWithStdin(["lsp"], rpcTranscript);
 test.checkInt("./bin/lite lsp exit: " + lspRes.stderr, 0, lspRes.status);
@@ -313,7 +296,7 @@ test.check("lsp stdout has Content-Length header", lspRes.stdout.contains("Conte
 /* 8. Type-owned members (`PriorityQueue<Int, String>.Entry` and narrowed alias `IntPriorityQueue.Entry`) */
 pqPath := path.join(wsDir, "pq_owned.lts");
 pqSrc :=
-    "{ Int } := import \"type/int\";\n" +
+"{ Int } := import \"type/int\";\n" +
     "{ String } := import \"type/string\";\n" +
     "{ PriorityQueue, IntPriorityQueue } := import \"ds/heap\";\n" +
     "a: PriorityQueue<Int, String>.Entry = PriorityQueue<Int, String>.Entry { priority = 1, value = \"a\" };\n" +
@@ -361,3 +344,20 @@ test.checkText("hover header module alias usage doc", "Shared geometry helpers."
 test.checkText("hover footer module alias usage doc matches header", hovHdrUse.doc, hovFtrUse.doc);
 
 _rmWs := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+time := import "core/time";
+json := import "data/json";
+check := import "lite/compiler/check";
+fmtCore := import "lite/compiler/format";
+lsp := import "lite/compiler/lsp";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** End-to-end tests for Step 2.3 unified v2 LSP (`lite lsp`), semantic queries, and JSON-RPC 2.0 stdio framing. */

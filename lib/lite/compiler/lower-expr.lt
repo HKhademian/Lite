@@ -1,22 +1,3 @@
-/* Expression lowering (`lowerExpr`) and structured expression helpers (`.Block`, `.If`, `.Match`, `.Loop`, `.RecordLit`, `.FnLit`). */
-
-ast := import "./ast";
-check := import "./check";
-lmir := import "./lmir";
-litevm := import "./lvm";
-lowerTypes := import "./lower-types";
-lowerCall := import "./lower-call";
-lowerStmt := import "./lower-stmt";
-lowerCoro := import "./lower-coro";
-lowerDecl := import "./lower";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Materializes a `comptime` LiteVM runtime value (scalars, strings, enums, and nested POD/value `Record`/`Tuple`s) into a static LMIR constant expression (`-1` if not representable). */
 materializeComptimeLvmVal := fn(mod: mut lmir.LmirModule, ctVm: litevm.LvmState, val: litevm.LvmVal, expectedTy: Int, depth: Int): Int {
     if depth > 12 { return -1; }
@@ -98,7 +79,7 @@ emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = retTy,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = fnSp.start, paramCount = fnSp.count
-    }, fnKey);
+        }, fnKey);
     adExpr := lowerCall.emitFnSubtypingAdapter(mut mod, mut ctx, sess, fnTy, fnNm);
     if adExpr >= 0 { return adExpr; }
     mut ao := lmir.makeExpr(.AddrOf, fnTy);
@@ -324,7 +305,7 @@ registerBlockLocalTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                                 hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
                                 arrayLen = 0, fieldStart = fSpB.start, fieldCount = fSpB.count, paramStart = 0, paramCount = 0
-                            }, uniqRecKey);
+                                }, uniqRecKey);
                             mut ctx.typeModByTypeIdKey.set(rTid.toText(), modPath);
                             mut ctx.recDeclModByTyKey.set(rTid.toText(), modPath);
                             mut ctx.recDeclIdByTyKey.set(rTid.toText(), ltSt.declId);
@@ -2448,7 +2429,7 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = aSpanF.start, fieldCount = aSpanF.count, paramStart = 0, paramCount = 0
-        }, arName);
+            }, arName);
         vSp := lmir.pushChildren(mut mod, fldVals);
         mut aRi := lmir.makeExpr(.RecordInit, arTy);
         aRi.strVal = arName; aRi.argStart = vSp.start; aRi.argCount = vSp.count;
@@ -2601,7 +2582,7 @@ buildClosureEnvRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = efSpan.start, fieldCount = efSpan.count, paramStart = 0, paramCount = 0
-    }, envName);
+        }, envName);
     eaSpan := lmir.pushChildren(mut mod, eArgs);
     mut eRi := lmir.makeExpr(.RecordInit, envTy);
     eRi.strVal = envName;
@@ -2825,7 +2806,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = actualRetTy,
             arrayLen = clsMutMask, fieldStart = 0, fieldCount = 0, paramStart = uPSpan.start, paramCount = uPSpan.count
-        }, "");
+            }, "");
     }
     mut ao := lmir.makeExpr(.AddrOf, fnTyId);
     ao.strVal = clsFnName;
@@ -3012,7 +2993,7 @@ lowerDotNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
                 hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = retTyF,
                 arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = fnSpF.start, paramCount = fnSpF.count
-            }, fnKeyF);
+                }, fnKeyF);
             mut lgEnvF := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy);
             lgEnvF.strVal = ctx.curClosureEnvParam;
             mut aoF := lmir.makeExpr(.AddrOf, fnTyF);
@@ -4684,7 +4665,7 @@ lowerTupleLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-        }, tupKey);
+            }, tupKey);
     }
     tOutNm := mod.types[tupTy].name;
     aSpan := lmir.pushChildren(mut mod, tArgs);
@@ -4848,7 +4829,7 @@ lowerListLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                 hasDrop = false, hasCopy = false, elemTypeId = elemTy, keyTypeId = -1, retTypeId = -1,
                 arrayLen = elemExprs.length, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-            }, aKey)
+                }, aKey)
         };
         aSpan := lmir.pushChildren(mut mod, elemExprs);
         mut ri := lmir.makeExpr(.RecordInit, arrTy); ri.strVal = mod.types[arrTy].name; ri.argStart = aSpan.start; ri.argCount = aSpan.count;
@@ -5153,3 +5134,22 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     };
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+check := import "./check";
+lmir := import "./lmir";
+lowerDecl := import "./lower";
+lowerCall := import "./lower-call";
+lowerCoro := import "./lower-coro";
+lowerStmt := import "./lower-stmt";
+lowerTypes := import "./lower-types";
+litevm := import "./lvm";
+
+/* Expression lowering (`lowerExpr`) and structured expression helpers (`.Block`, `.If`, `.Match`, `.Loop`, `.RecordLit`, `.FnLit`). */

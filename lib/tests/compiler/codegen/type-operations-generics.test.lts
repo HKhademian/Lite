@@ -1,12 +1,3 @@
-/* Dual-target (TS + C11) tests for Slice 1B generic function bodies and monomorphization. */
-
-test := import "core/test";
-file := import "core/file";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -40,90 +31,90 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 /* 1. Standalone generic functions: identity, pair, forward calls, mut List<T>, self recursion, mapList with unannotated lambda, expected-return inference. */
 genStandaloneSrc :=
 "io := import \"core/io\";\n" +
-"list := import \"type/list\";\n" +
-"\n" +
-"forwardDouble := fn(x: Int): Int {\n" +
-"    identity(x) * 2\n" +
-"};\n" +
-"\n" +
-"identity := fn<T>(x: T): T {\n" +
-"    x\n" +
-"};\n" +
-"\n" +
-"makePair := fn<A, B>(first: A, second: B): (a: A, b: B) {\n" +
-"    (a = first, b = second)\n" +
-"};\n" +
-"\n" +
-"pushTwice := fn<T>(dst: mut List<T>, val: T): Unit {\n" +
-"    mut dst.pushBack(val);\n" +
-"    mut dst.pushBack(val);\n" +
-"};\n" +
-"\n" +
-"repeatInto := fn<T>(dst: mut List<T>, val: T, n: Int): Unit {\n" +
-"    if n <= 0 { return; }\n" +
-"    mut dst.pushBack(val);\n" +
-"    .fn(mut dst, val, n - 1);\n" +
-"};\n" +
-"\n" +
-"mapList := fn<T, U>(items: List<T>, f: fn(T): U): List<U> {\n" +
-"    mut out: List<U> = [];\n" +
-"    loop items as item {\n" +
-"        mut out.pushBack(f(item));\n" +
-"    }\n" +
-"    out\n" +
-"};\n" +
-"\n" +
-"emptyList := fn<T>(): List<T> {\n" +
-"    res: List<T> = [];\n" +
-"    res\n" +
-"};\n" +
-"\n" +
-"a := forwardDouble(21);\n" +
-"b := identity(\"hello\");\n" +
-"p := makePair(second = \"ok\", first = 7);\n" +
-"mut nums: List<Int> = [];\n" +
-"pushTwice(mut nums, 5);\n" +
-"repeatInto(mut nums, 9, 2);\n" +
-"mut words: List<String> = [];\n" +
-"pushTwice(mut words, \"go\");\n" +
-"doubled := mapList(nums, fn(n) { n * 2 });\n" +
-"flags := mapList(nums, fn(n) { n > 6 });\n" +
-"emptyInts: List<Int> = emptyList();\n" +
-"io.outputLine(a, b, p.a, p.b);\n" +
-"io.outputLine(nums.length, nums[0], nums[2], words.length, words[1]);\n" +
-"io.outputLine(doubled[0], doubled[2], flags[0], flags[2], emptyInts.length);\n";
+    "list := import \"type/list\";\n" +
+    "\n" +
+    "forwardDouble := fn(x: Int): Int {\n" +
+    "    identity(x) * 2\n" +
+    "};\n" +
+    "\n" +
+    "identity := fn<T>(x: T): T {\n" +
+    "    x\n" +
+    "};\n" +
+    "\n" +
+    "makePair := fn<A, B>(first: A, second: B): (a: A, b: B) {\n" +
+    "    (a = first, b = second)\n" +
+    "};\n" +
+    "\n" +
+    "pushTwice := fn<T>(dst: mut List<T>, val: T): Unit {\n" +
+    "    mut dst.pushBack(val);\n" +
+    "    mut dst.pushBack(val);\n" +
+    "};\n" +
+    "\n" +
+    "repeatInto := fn<T>(dst: mut List<T>, val: T, n: Int): Unit {\n" +
+    "    if n <= 0 { return; }\n" +
+    "    mut dst.pushBack(val);\n" +
+    "    .fn(mut dst, val, n - 1);\n" +
+    "};\n" +
+    "\n" +
+    "mapList := fn<T, U>(items: List<T>, f: fn(T): U): List<U> {\n" +
+    "    mut out: List<U> = [];\n" +
+    "    loop items as item {\n" +
+    "        mut out.pushBack(f(item));\n" +
+    "    }\n" +
+    "    out\n" +
+    "};\n" +
+    "\n" +
+    "emptyList := fn<T>(): List<T> {\n" +
+    "    res: List<T> = [];\n" +
+    "    res\n" +
+    "};\n" +
+    "\n" +
+    "a := forwardDouble(21);\n" +
+    "b := identity(\"hello\");\n" +
+    "p := makePair(second = \"ok\", first = 7);\n" +
+    "mut nums: List<Int> = [];\n" +
+    "pushTwice(mut nums, 5);\n" +
+    "repeatInto(mut nums, 9, 2);\n" +
+    "mut words: List<String> = [];\n" +
+    "pushTwice(mut words, \"go\");\n" +
+    "doubled := mapList(nums, fn(n) { n * 2 });\n" +
+    "flags := mapList(nums, fn(n) { n > 6 });\n" +
+    "emptyInts: List<Int> = emptyList();\n" +
+    "io.outputLine(a, b, p.a, p.b);\n" +
+    "io.outputLine(nums.length, nums[0], nums[2], words.length, words[1]);\n" +
+    "io.outputLine(doubled[0], doubled[2], flags[0], flags[2], emptyInts.length);\n";
 
 runBoth("standalone-generics", genStandaloneSrc, "42 hello 7 ok\n4 5 9 2 go\n10 18 false true 0\n");
 
 /* 2. Generic type-attached operations on owned nominal records, including mut Self, callbacks with inferred lambda types, and nested generics. */
 genTypeOpSrc :=
 "io := import \"core/io\";\n" +
-"\n" +
-"Vec2 := record {\n" +
-"    x: Int;\n" +
-"    y: Int;\n" +
-"}\n" +
-"\n" +
-"Vec2.fold := fn<U>(v: Self, init: U, step: fn(U, Int): U): U {\n" +
-"    s1 := step(init, v.x);\n" +
-"    step(s1, v.y)\n" +
-"};\n" +
-"\n" +
-"Vec2.tagWith := fn<T>(v: Self, tag: T): (tag: T, sum: Int) {\n" +
-"    (tag = tag, sum = v.x + v.y)\n" +
-"};\n" +
-"\n" +
-"Vec2.updateAndTag := fn<T>(v: mut Self, dx: Int, tag: T): (tag: T, x: Int) {\n" +
-"    v.x += dx;\n" +
-"    (tag = tag, x = v.x)\n" +
-"};\n" +
-"\n" +
-"mut v := Vec2 { x = 3, y = 4 };\n" +
-"snap := v;\n" +
-"total := v.fold(10, fn(acc, n) { acc + n });\n" +
-"t1 := v.tagWith(\"pt\");\n" +
-"t2 := mut v.updateAndTag(5, true);\n" +
-"io.outputLine(total, t1.tag, t1.sum, t2.tag, t2.x, snap.x, v.x);\n";
+    "\n" +
+    "Vec2 := record {\n" +
+    "    x: Int;\n" +
+    "    y: Int;\n" +
+    "}\n" +
+    "\n" +
+    "Vec2.fold := fn<U>(v: Self, init: U, step: fn(U, Int): U): U {\n" +
+    "    s1 := step(init, v.x);\n" +
+    "    step(s1, v.y)\n" +
+    "};\n" +
+    "\n" +
+    "Vec2.tagWith := fn<T>(v: Self, tag: T): (tag: T, sum: Int) {\n" +
+    "    (tag = tag, sum = v.x + v.y)\n" +
+    "};\n" +
+    "\n" +
+    "Vec2.updateAndTag := fn<T>(v: mut Self, dx: Int, tag: T): (tag: T, x: Int) {\n" +
+    "    v.x += dx;\n" +
+    "    (tag = tag, x = v.x)\n" +
+    "};\n" +
+    "\n" +
+    "mut v := Vec2 { x = 3, y = 4 };\n" +
+    "snap := v;\n" +
+    "total := v.fold(10, fn(acc, n) { acc + n });\n" +
+    "t1 := v.tagWith(\"pt\");\n" +
+    "t2 := mut v.updateAndTag(5, true);\n" +
+    "io.outputLine(total, t1.tag, t1.sum, t2.tag, t2.x, snap.x, v.x);\n";
 
 runBoth("generic-type-ops", genTypeOpSrc, "17 pt 7 true 8 3 8\n");
 
@@ -136,30 +127,30 @@ appPath := tmpDir.path + "/app.lts";
 
 libSrc :=
 "pub Box := record { value: Int; }\n" +
-"pub Box.transform := fn<U>(b: Self, f: fn(Int): U): U {\n" +
-"    f(b.value)\n" +
-"};\n" +
-"pub filterList := fn<T>(items: List<T>, pred: fn(T): Bool): List<T> {\n" +
-"    mut out: List<T> = [];\n" +
-"    loop items as item {\n" +
-"        if pred(item) { mut out.pushBack(item); }\n" +
-"    }\n" +
-"    out\n" +
-"};\n";
+    "pub Box.transform := fn<U>(b: Self, f: fn(Int): U): U {\n" +
+    "    f(b.value)\n" +
+    "};\n" +
+    "pub filterList := fn<T>(items: List<T>, pred: fn(T): Bool): List<T> {\n" +
+    "    mut out: List<T> = [];\n" +
+    "    loop items as item {\n" +
+    "        if pred(item) { mut out.pushBack(item); }\n" +
+    "    }\n" +
+    "    out\n" +
+    "};\n";
 
 midSrc :=
 "g := import \"./genlib.lts\";\n" +
-"pub makeBox := fn(v: Int): g.Box { g.Box { value = v } };\n";
+    "pub makeBox := fn(v: Int): g.Box { g.Box { value = v } };\n";
 
 appSrc :=
 "io := import \"core/io\";\n" +
-"g := import \"./genlib.lts\";\n" +
-"f := import \"./factory.lts\";\n" +
-"b := f.makeBox(7);\n" +
-"doubled := b.transform(fn(n) { n * 3 });\n" +
-"isPos := b.transform(fn(n) { n > 0 });\n" +
-"evens := g.filterList([1, 2, 3, 4, 5, 6], fn(n) { n % 2 == 0 });\n" +
-"io.outputLine(doubled, isPos, evens.length, evens[0], evens[2]);\n";
+    "g := import \"./genlib.lts\";\n" +
+    "f := import \"./factory.lts\";\n" +
+    "b := f.makeBox(7);\n" +
+    "doubled := b.transform(fn(n) { n * 3 });\n" +
+    "isPos := b.transform(fn(n) { n > 0 });\n" +
+    "evens := g.filterList([1, 2, 3, 4, 5, 6], fn(n) { n % 2 == 0 });\n" +
+    "io.outputLine(doubled, isPos, evens.length, evens[0], evens[2]);\n";
 
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(midPath, midSrc);
@@ -181,179 +172,188 @@ _rm := file.remove(tmpDir.path);
 
 /* 4. Rejections: bare generic fn value, conflicting bindings, uninferrable type param, invalid Set<T> key. */
 expectRejectBoth("bare-generic-value",
-"id := fn<T>(x: T): T { x };\n" +
-"f := id;\n",
-"cannot use generic function id as a value without calling it");
+    "id := fn<T>(x: T): T { x };\n" +
+        "f := id;\n",
+    "cannot use generic function id as a value without calling it");
 
 expectRejectBoth("conflicting-type-bindings",
-"same := fn<T>(a: T, b: T): T { a };\n" +
-"x := same(1, \"two\");\n",
-"conflicting type bindings for T");
+    "same := fn<T>(a: T, b: T): T { a };\n" +
+        "x := same(1, \"two\");\n",
+    "conflicting type bindings for T");
 
 expectRejectBoth("uninferrable-type-param",
-"empty := fn<T>(): List<T> { res: List<T> = []; res };\n" +
-"x := empty();\n",
-"cannot infer type parameter T");
+    "empty := fn<T>(): List<T> { res: List<T> = []; res };\n" +
+        "x := empty();\n",
+    "cannot infer type parameter T");
 
 expectRejectBoth("invalid-set-elem-type",
-"asSet := fn<T>(x: T): Set<T> { mut s: Set<T>; s };\n" +
-"s := asSet([1, 2]);\n",
-"unsupported set element type");
+    "asSet := fn<T>(x: T): Set<T> { mut s: Set<T>; s };\n" +
+        "s := asSet([1, 2]);\n",
+    "unsupported set element type");
 
 /* Specialized Self uses the same arguments and constraints as the attached owner. */
 runBoth("equivalent specialized Self receiver",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(value: Self<T, N>): Self<Bool, 2> {\n" +
-"    copy: Self<T, N> = value;\n" +
-"    _ := copy;\n" +
-"    result: Self<Bool, 2> = { value = true };\n" +
-"    result\n" +
-"};\n" +
-"v := Box<Int, 1> { value = 42 };\n" +
-"outputLine(v.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(value: Self<T, N>): Self<Bool, 2> {\n" +
+        "    copy: Self<T, N> = value;\n" +
+        "    _ := copy;\n" +
+        "    result: Self<Bool, 2> = { value = true };\n" +
+        "    result\n" +
+        "};\n" +
+        "v := Box<Int, 1> { value = 42 };\n" +
+        "outputLine(v.flag().value);\n",
+    "true\n");
 
 runBoth("specialized Self in a static property",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.VALUE: Int := comptime {\n" +
-"    item: Self<Int, 2> = { value = 42 };\n" +
-"    item.value\n" +
-"};\n" +
-"outputLine(Box<Bool, 1>.VALUE);\n",
-"42\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.VALUE: Int := comptime {\n" +
+        "    item: Self<Int, 2> = { value = 42 };\n" +
+        "    item.value\n" +
+        "};\n" +
+        "outputLine(Box<Bool, 1>.VALUE);\n",
+    "42\n");
 
 runBoth("specialized Self through a generic alias",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Pair := alias<T: Type> Box<T, 2>;\n" +
-"Pair<T>.flag := fn(value: Self<T>): Self<Bool> {\n" +
-"    _ := value;\n" +
-"    result: Self<Bool> = { value = true };\n" +
-"    result\n" +
-"};\n" +
-"v := Pair<Int> { value = 42 };\n" +
-"outputLine(v.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Pair := alias<T: Type> Box<T, 2>;\n" +
+        "Pair<T>.flag := fn(value: Self<T>): Self<Bool> {\n" +
+        "    _ := value;\n" +
+        "    result: Self<Bool> = { value = true };\n" +
+        "    result\n" +
+        "};\n" +
+        "v := Pair<Int> { value = 42 };\n" +
+        "outputLine(v.flag().value);\n",
+    "true\n");
 
 runBoth("specialized Self on a narrowed owner",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, 1>.flag := fn(value: Self): Self<Bool, 2> {\n" +
-"    _ := value;\n" +
-"    result: Self<Bool, 2> = { value = true };\n" +
-"    result\n" +
-"};\n" +
-"v := Box<Int, 1> { value = 42 };\n" +
-"outputLine(v.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, 1>.flag := fn(value: Self): Self<Bool, 2> {\n" +
+        "    _ := value;\n" +
+        "    result: Self<Bool, 2> = { value = true };\n" +
+        "    result\n" +
+        "};\n" +
+        "v := Box<Int, 1> { value = 42 };\n" +
+        "outputLine(v.flag().value);\n",
+    "true\n");
 
 runBoth("different Self specialization stays a static argument",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(value: Self<Bool, 2>): Bool { value.value };\n" +
-"v := Box<Bool, 2> { value = true };\n" +
-"outputLine(Box<Int, 1>.flag(v));\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(value: Self<Bool, 2>): Bool { value.value };\n" +
+        "v := Box<Bool, 2> { value = true };\n" +
+        "outputLine(Box<Int, 1>.flag(v));\n",
+    "true\n");
 
 expectRejectBoth("Self type argument must satisfy the owner constraint",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"Box := record<T: Type<Int>> { value: T; };\n" +
-"Box<T>.flag := fn(value: Self): Self<Bool> { _ := value; loop true { } };\n",
-"type Bool does not satisfy constraint Int for parameter T");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "Box := record<T: Type<Int>> { value: T; };\n" +
+        "Box<T>.flag := fn(value: Self): Self<Bool> { _ := value; loop true { } };\n",
+    "type Bool does not satisfy constraint Int for parameter T");
 
 expectRejectBoth("Self rejects missing arguments",
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(value: Self): Self<Int> { value };\n",
-"expects 2 comptime argument(s)");
+    "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(value: Self): Self<Int> { value };\n",
+    "expects 2 comptime argument(s)");
 
 expectRejectBoth("Self rejects extra arguments",
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(value: Self): Self<Int, 1, 2> { value };\n",
-"expects 2 comptime argument(s)");
+    "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(value: Self): Self<Int, 1, 2> { value };\n",
+    "expects 2 comptime argument(s)");
 
 expectRejectBoth("Self arguments require an owner pattern",
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box.flag := fn<T: Type>(value: Self<T, 1>): Int { 42 };\n",
-"declare generic arguments on the owner pattern");
+    "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box.flag := fn<T: Type>(value: Self<T, 1>): Int { 42 };\n",
+    "declare generic arguments on the owner pattern");
 
 runBoth("static owner uses declared specialization with Self result",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(): Self<Bool, 2> {\n" +
-"    Self<Bool, 2> { value = true }\n" +
-"};\n" +
-"outputLine(Box<Int, 1>.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(): Self<Bool, 2> {\n" +
+        "    Self<Bool, 2> { value = true }\n" +
+        "};\n" +
+        "outputLine(Box<Int, 1>.flag().value);\n",
+    "true\n");
 
 runBoth("static owner uses declared specialization with explicit result",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<T, N>.flag := fn(): Box<Bool, 2> {\n" +
-"    Box<Bool, 2> { value = true }\n" +
-"};\n" +
-"outputLine(Box<Int, 1>.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<T, N>.flag := fn(): Box<Bool, 2> {\n" +
+        "    Box<Bool, 2> { value = true }\n" +
+        "};\n" +
+        "outputLine(Box<Int, 1>.flag().value);\n",
+    "true\n");
 
 runBoth("narrowed static owner returns another specialization",
-"{ Int } := import \"type/int\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { value: T; };\n" +
-"Box<Int, 1>.flag := fn(): Self<Bool, 2> {\n" +
-"    Self<Bool, 2> { value = true }\n" +
-"};\n" +
-"outputLine(Box<Int, 1>.flag().value);\n",
-"true\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { value: T; };\n" +
+        "Box<Int, 1>.flag := fn(): Self<Bool, 2> {\n" +
+        "    Self<Bool, 2> { value = true }\n" +
+        "};\n" +
+        "outputLine(Box<Int, 1>.flag().value);\n",
+    "true\n");
 
 runBoth("generic aliases filter narrowed static owner overloads",
-"{ Int } := import \"type/int\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Pair := record<T: Type, N: Int> { val: T; };\n" +
-"Pair2 := alias<T: Type> Pair<T, 2>;\n" +
-"Pair3 := alias<T: Type> Pair<T, 3>;\n" +
-"Pair<Int, 2>.make := fn(x: Int): Self { Self { val = x + 2 } };\n" +
-"Pair<Int, 3>.make := fn(x: Int): Self { Self { val = x + 3 } };\n" +
-"Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
-"outputLine(Pair2.make(10).val, Pair3.make(10).val, Pair3.only3().val);\n",
-"12 13 30\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Pair := record<T: Type, N: Int> { val: T; };\n" +
+        "Pair2 := alias<T: Type> Pair<T, 2>;\n" +
+        "Pair3 := alias<T: Type> Pair<T, 3>;\n" +
+        "Pair<Int, 2>.make := fn(x: Int): Self { Self { val = x + 2 } };\n" +
+        "Pair<Int, 3>.make := fn(x: Int): Self { Self { val = x + 3 } };\n" +
+        "Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
+        "outputLine(Pair2.make(10).val, Pair3.make(10).val, Pair3.only3().val);\n",
+    "12 13 30\n");
 
 expectRejectBoth("generic alias rejects non-matching narrowed static op",
-"{ Int } := import \"type/int\";\n" +
-"Pair := record<T: Type, N: Int> { val: T; };\n" +
-"Pair2 := alias<T: Type> Pair<T, 2>;\n" +
-"Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
-"bad := Pair2.only3();\n",
-"has no operation only3");
+    "{ Int } := import \"type/int\";\n" +
+        "Pair := record<T: Type, N: Int> { val: T; };\n" +
+        "Pair2 := alias<T: Type> Pair<T, 2>;\n" +
+        "Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
+        "bad := Pair2.only3();\n",
+    "has no operation only3");
 
 runBoth("narrowed owner comptime static call binds owner pattern",
-"{ Int } := import \"type/int\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Box := record<T: Type, N: Int> { items: [T; N]; };\n" +
-"Box<Int, N>.unit := fn(): Self {\n" +
-"    var items: [Int; N];\n" +
-"    loop 0..N as i { items[i] = i + 1; }\n" +
-"    Self { items = items }\n" +
-"};\n" +
-"Box<Int, N>.UNIT: Self := comptime { Self.unit() };\n" +
-"u := Box<Int, 3>.UNIT;\n" +
-"outputLine(u.items[0], u.items[1], u.items[2]);\n",
-"1 2 3\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Box := record<T: Type, N: Int> { items: [T; N]; };\n" +
+        "Box<Int, N>.unit := fn(): Self {\n" +
+        "    var items: [Int; N];\n" +
+        "    loop 0..N as i { items[i] = i + 1; }\n" +
+        "    Self { items = items }\n" +
+        "};\n" +
+        "Box<Int, N>.UNIT: Self := comptime { Self.unit() };\n" +
+        "u := Box<Int, 3>.UNIT;\n" +
+        "outputLine(u.items[0], u.items[1], u.items[2]);\n",
+    "1 2 3\n");
 
 test.done("type-operations-generics");
+
+file := import "core/file";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Dual-target (TS + C11) tests for Slice 1B generic function bodies and monomorphization. */

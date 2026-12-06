@@ -1,14 +1,3 @@
-/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/scalar` constraints/trig, generic `math/vector` `Vec<T, N>`, and `math/geom`. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -22,180 +11,180 @@ tmpDir := tmpRes.path;
 
 functionalSrc :=
 "io := import \"core/io\";\n" +
-"math := import \"math/scalar\";\n" +
-"vec := import \"math/vector\";\n" +
-"geom := import \"math/geom\";\n" +
-"\n" +
-"near := fn(a: Float, b: Float): Bool { math.approxEq(a, b, 0.0001) };\n" +
-"\n" +
-"/* 1. math/scalar rounding, trig, smoothstep, and constrained generic helpers */\n" +
-"bigExact := 1099511627776.25;\n" +
-"mathCheck :=\n" +
-"    math.floor(3.7) == 3.0\n" +
-"    and math.floor(-3.2) == -4.0\n" +
-"    and math.floor(-3.0) == -3.0\n" +
-"    and math.floor(0.0) == 0.0\n" +
-"    and math.floor(bigExact) == 1099511627776.0\n" +
-"    and math.floorToInt(-2.9) == -3\n" +
-"    and math.ceil(3.1) == 4.0\n" +
-"    and math.ceil(-0.3) == 0.0\n" +
-"    and math.round(2.5) == 3.0\n" +
-"    and math.round(-2.5) == -3.0\n" +
-"    and math.trunc(-2.9) == -2.0\n" +
-"    and near(math.fract(3.75), 0.75)\n" +
-"    and near(math.fract(-1.25), 0.75)\n" +
-"    and math.sign(-4.5) == -1.0\n" +
-"    and math.sign(0.0) == 0.0\n" +
-"    and math.sign(9.0) == 1.0\n" +
-"    and near(math.degToRad(180.0), math.PI)\n" +
-"    and near(math.radToDeg(math.HALF_PI), 90.0)\n" +
-"    and near(math.smoothstep(0.0, 10.0, 5.0), 0.5)\n" +
-"    and math.smoothstep(2.0, 2.0, 1.0) == 0.0\n" +
-"    and near(math.sin(math.HALF_PI), 1.0)\n" +
-"    and near(math.cos(math.PI), -1.0)\n" +
-"    and near(math.sin(100.0 * math.TAU + math.PI / 6.0), 0.5)\n" +
-"    and near(math.tan(math.PI / 4.0), 1.0)\n" +
-"    and near(math.atan(1.0), math.PI / 4.0)\n" +
-"    and near(math.atan2(1.0, -1.0), 3.0 * math.PI / 4.0)\n" +
-"    and near(math.atan2(-1.0, 0.0), 0.0 - math.HALF_PI);\n" +
-"i32a: Int32 = -15;\n" +
-"i32b: Int32 = -5;\n" +
-"i32c: Int32 = 10;\n" +
-"f32a: Float32 = -2.5;\n" +
-"f32b: Float32 = 1.5;\n" +
-"f32c: Float32 = 4.0;\n" +
-"genericScalar := math.abs(i32a) == 15\n" +
-"    and math.min(10, -3) == -3\n" +
-"    and math.max(i32b, i32c) == 10\n" +
-"    and math.clamp(i32c, i32a, i32b) == -5\n" +
-"    and math.sign(-5) == -1 and math.sign(0) == 0 and math.sign(9) == 1\n" +
-"    and math.sign(i32a) == -1\n" +
-"    and math.abs(f32a) > 2.0\n" +
-"    and math.sign(f32a) == -1.0\n" +
-"    and math.clamp(f32c, f32a, f32b) == f32b\n" +
-"    and math.clamp(\"z\", \"a\", \"m\") == \"m\";\n" +
-"io.outputLine(\"scalar\", mathCheck, genericScalar);\n" +
-"\n" +
-"/* 2. Generic Vec<T, N> across Int, Int32, Float, Float32, Index/IndexMut, and mut setters */\n" +
-"iv1 := vec.Vec2.of(3, 4);\n" +
-"iv2 := vec.Vec2.of(1, -2);\n" +
-"ivSum := iv1.add(iv2);\n" +
-"ivNeg := iv2.neg();\n" +
-"mut v32: vec.Vec<Int32, 3> = vec.Vec<Int32, 3>.splat(i32b);\n" +
-"v32[0] = 2;\n" +
-"v32.y = 3;\n" +
-"mut v32.set(2, 6);\n" +
-"fvA := vec.Vec3.of(1.0, 2.0, 3.0);\n" +
-"fvB := vec.Vec3.of(4.0, 6.0, 3.0);\n" +
-"fvLerp := fvA.lerp(fvB, 0.5);\n" +
-"fvZero := vec.FVec4.zeroed();\n" +
-"mut fvMut := vec.Vec4.of(0.1, 0.2, 0.3, 1.0);\n" +
-"fvMut.z = 0.8;\n" +
-"fvMut.w = 0.5;\n" +
-"vf32a := vec.Vec.from([f32b, f32c]);\n" +
-"vf32b := vec.Vec2.splat(f32b);\n" +
-"v32Alias: vec.Vec3<Int32> = v32;\n" +
-"epsCheck := math.isNearZero(0.0) and math.isNearZero(1e-13) and not math.isNearZero(0.01)\n" +
-"    and near(math.safeDiv(6.0, 2.0), 3.0) and near(math.safeDiv(6.0, 0.0, -9.0), -9.0);\n" +
-"vecCheck :=\n" +
-"    epsCheck\n" +
-"    and iv1.dim == 2 and iv1[0] == 3 and iv1[1] == 4\n" +
-"    and iv1.dot(iv2) == -5\n" +
-"    and ivSum.x == 4 and ivSum.y == 2\n" +
-"    and ivNeg.x == -1 and ivNeg.y == 2\n" +
-"    and v32Alias.x == 2 and v32Alias.y == 3 and v32Alias.z == 6\n" +
-"    and v32.lengthSq == 49\n" +
-"    and near(fvA.distance(vec.Vec3.of(1.0, 6.0, 6.0)), 5.0)\n" +
-"    and near(fvLerp.x, 2.5) and near(fvLerp.y, 4.0) and near(fvLerp.z, 3.0)\n" +
-"    and near(fvZero.w, 0.0)\n" +
-"    and near(fvMut.r, 0.1) and near(fvMut.g, 0.2) and near(fvMut.b, 0.8) and near(fvMut.a, 0.5)\n" +
-"    and near(vec.Vec2.of(3.0, 4.0).normalize().x, 0.6)\n" +
-"    and vec.FVec2.ZERO.isNearZero()\n" +
-"    and vec.FVec2.ZERO.tryNormalize().isNone()\n" +
-"    and vec.Vec2.of(3.0, 4.0).tryNormalize().isSome()\n" +
-"    and near(vec.FVec2.ZERO.normalizeOr(vec.FVec2.UNIT_X).x, 1.0)\n" +
-"    and near(vec.FVec2.UNIT_Y.y, 1.0)\n" +
-"    and near(vf32a.dot(vf32b), 8.25);\n" +
-"io.outputLine(\"vecN\", vecCheck);\n" +
-"iv5: vec.IVec<5> = vec.IVec.from([1, 2, 3, 4, 5]);\n" +
-"fv5: vec.FVec<5> = vec.FVec<5>.splat(1.5);\n" +
-"iv4: vec.Vec4<Int> = vec.IVec4.from([1, 2, 3, 4]);\n" +
-"io.outputLine(\"vector aliases\", iv5.dim == 5 and iv5.get(4) == 5,\n" +
-"    fv5.dim == 5 and near(fv5.get(4), 1.5), iv4.dim == 4 and iv4.w == 4);\n" +
-"\n" +
-"/* 3. math/geom generic Box<T, N>, Ray<T, N>, Segment<T, N>, Ball<T, N>, and 2D/3D shapes */\n" +
-"iboxA := geom.Box.fromMinMax(vec.Vec2.of(0, 0), vec.Vec2.of(4, 6));\n" +
-"iboxB := geom.Box.fromMinMax(vec.Vec2.of(3, 5), vec.Vec2.of(8, 9));\n" +
-"iboxExp := iboxA.expandPoint(vec.Vec2.of(-2, 10));\n" +
-"fbox3 := geom.Box.fromMinMax(vec.Vec3.of(2.0, -1.0, -1.0), vec.Vec3.of(4.0, 1.0, 1.0));\n" +
-"rayHit3 := geom.Ray.create(vec.Vec3.of(0.0, 0.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
-"rayMiss3 := geom.Ray.create(vec.Vec3.of(0.0, 5.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
-"hBox1 := rayHit3.hitBox(fbox3);\n" +
-"hBox2 := rayMiss3.hitBox(fbox3);\n" +
-"seg2 := geom.Segment.create(vec.Vec2.of(1.0, 1.0), vec.Vec2.of(4.0, 5.0));\n" +
-"r1 := geom.Rect.of(0.0, 0.0, 10.0, 6.0);\n" +
-"c1: geom.Ball<Float, 2> = geom.Circle.create(vec.Vec2.of(12.0, 3.0), 2.5);\n" +
-"s1: geom.Ball<Float, 3> = geom.Sphere.create(vec.Vec3.of(5.0, 0.0, 0.0), 1.0);\n" +
-"b2Gen := geom.Ball.create(vec.Vec2.of(5.0, 0.0), 1.0);\n" +
-"hb2 := geom.Ray.create(vec.FVec2.ZERO, vec.Vec2.of(1.0, 0.0)).hitBall(b2Gen);\n" +
-"hs1 := geom.Ray.create(vec.FVec3.ZERO, vec.FVec3.UNIT_X).hitBall(s1);\n" +
-"hs2 := geom.Ray.create(vec.Vec3.of(5.0, 0.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
-"hs3 := geom.Ray.create(vec.Vec3.of(0.0, 3.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
-"boxDist := match hBox1 { .Some(d) { d } .None { -1.0 } };\n" +
-"geomCheck :=\n" +
-"    iboxA.size.x == 4 and iboxA.size.y == 6\n" +
-"    and iboxA.containsPoint(vec.Vec2.of(4, 3))\n" +
-"    and not iboxA.containsPoint(vec.Vec2.of(5, 3))\n" +
-"    and iboxA.intersects(iboxB)\n" +
-"    and iboxExp.min.x == -2 and iboxExp.max.y == 10\n" +
-"    and iboxA.unionBox(iboxB).max.x == 8\n" +
-"    and near(fbox3.center.x, 3.0)\n" +
-"    and hBox1.isSome() and near(boxDist, 2.0) and near(hBox1.unwrapOr(-1.0), 2.0)\n" +
-"    and hBox2.isNone() and hBox2.unwrapOr(-1.0) == -1.0\n" +
-"    and near(rayHit3.at(2.0).x, 2.0)\n" +
-"    and near(seg2.length, 5.0) and near(seg2.at(0.5).y, 3.0)\n" +
-"    and r1.containsPoint(vec.Vec2.of(10.0, 6.0))\n" +
-"    and r1.inset(1.0).area == 32.0\n" +
-"    and c1.intersectsRect(r1)\n" +
-"    and c1.area > 19.0\n" +
-"    and not c1.containsPoint(vec.Vec2.of(0.0, 0.0))\n" +
-"    and s1.containsPoint(vec.Vec3.of(5.0, 0.5, 0.0))\n" +
-"    and near(hb2.unwrapOr(-1.0), 4.0)\n" +
-"    and near(hs1.unwrapOr(-1.0), 4.0)\n" +
-"    and near(hs2.unwrapOr(-1.0), 1.0)\n" +
-"    and hs3.isNone();\n" +
-"arrI := Array<Int, 4>.filled(9);\n" +
-"mut arrM := Array.filled<Int, 3>(1);\n" +
-"mut arrM.fill(7);\n" +
-"arrF := Array<Float, 3>.filled(1.5);\n" +
-"arrZ := Array<Int, 4>.zeroed();\n" +
-"arrZ2 := Array.zeroed<Float, 2>();\n" +
-"ivZero := vec.IVec3.zeroed();\n" +
-"ivGen2: vec.Vec2<Int> = vec.Vec2.of(3, 4);\n" +
-"fvGen2: vec.Vec2<Float> = vec.Vec2.of(3.0, 4.0);\n" +
-"arrCheck :=\n" +
-"    arrI.length == 4 and arrI[0] == 9 and arrI[3] == 9\n" +
-"    and arrM[0] == 7 and arrM[2] == 7\n" +
-"    and near(arrF[1], 1.5)\n" +
-"    and arrZ.length == 4 and arrZ[0] == 0 and arrZ[3] == 0\n" +
-"    and arrZ2.length == 2 and arrZ2[1] == 0.0\n" +
-"    and ivZero.x == 0 and ivZero.z == 0\n" +
-"    and ivGen2.x == 3 and ivGen2.y == 4\n" +
-"    and near(fvGen2.cross2(vec.Vec2.of(1.0, 2.0)), 2.0)\n" +
-"    and vec.FVec2.ZERO.x == 0.0 and vec.FVec2.ZERO.y == 0.0\n" +
-"    and vec.FVec4.ZERO.w == 0.0\n" +
-"    and vec.Vec2.of(3, 4).y == 4\n" +
-"    and near(vec.FVec3.of(1.0, 2.0, 3.0).z, 3.0)\n" +
-"    and vec.IVec4.of(1, 2, 3, 4).w == 4\n" +
-"    and near(vec.FVec2.ZERO.x, 0.0) and near(vec.FVec3.UNIT_X.x, 1.0)\n" +
-"    and near(vec.FVec3.UNIT_Y.y, 1.0) and near(vec.FVec3.UNIT_Z.z, 1.0);\n" +
-"io.outputLine(\"geom\", geomCheck and arrCheck);\n";
+    "math := import \"math/scalar\";\n" +
+    "vec := import \"math/vector\";\n" +
+    "geom := import \"math/geom\";\n" +
+    "\n" +
+    "near := fn(a: Float, b: Float): Bool { math.approxEq(a, b, 0.0001) };\n" +
+    "\n" +
+    "/* 1. math/scalar rounding, trig, smoothstep, and constrained generic helpers */\n" +
+    "bigExact := 1099511627776.25;\n" +
+    "mathCheck :=\n" +
+    "    math.floor(3.7) == 3.0\n" +
+    "    and math.floor(-3.2) == -4.0\n" +
+    "    and math.floor(-3.0) == -3.0\n" +
+    "    and math.floor(0.0) == 0.0\n" +
+    "    and math.floor(bigExact) == 1099511627776.0\n" +
+    "    and math.floorToInt(-2.9) == -3\n" +
+    "    and math.ceil(3.1) == 4.0\n" +
+    "    and math.ceil(-0.3) == 0.0\n" +
+    "    and math.round(2.5) == 3.0\n" +
+    "    and math.round(-2.5) == -3.0\n" +
+    "    and math.trunc(-2.9) == -2.0\n" +
+    "    and near(math.fract(3.75), 0.75)\n" +
+    "    and near(math.fract(-1.25), 0.75)\n" +
+    "    and math.sign(-4.5) == -1.0\n" +
+    "    and math.sign(0.0) == 0.0\n" +
+    "    and math.sign(9.0) == 1.0\n" +
+    "    and near(math.degToRad(180.0), math.PI)\n" +
+    "    and near(math.radToDeg(math.HALF_PI), 90.0)\n" +
+    "    and near(math.smoothstep(0.0, 10.0, 5.0), 0.5)\n" +
+    "    and math.smoothstep(2.0, 2.0, 1.0) == 0.0\n" +
+    "    and near(math.sin(math.HALF_PI), 1.0)\n" +
+    "    and near(math.cos(math.PI), -1.0)\n" +
+    "    and near(math.sin(100.0 * math.TAU + math.PI / 6.0), 0.5)\n" +
+    "    and near(math.tan(math.PI / 4.0), 1.0)\n" +
+    "    and near(math.atan(1.0), math.PI / 4.0)\n" +
+    "    and near(math.atan2(1.0, -1.0), 3.0 * math.PI / 4.0)\n" +
+    "    and near(math.atan2(-1.0, 0.0), 0.0 - math.HALF_PI);\n" +
+    "i32a: Int32 = -15;\n" +
+    "i32b: Int32 = -5;\n" +
+    "i32c: Int32 = 10;\n" +
+    "f32a: Float32 = -2.5;\n" +
+    "f32b: Float32 = 1.5;\n" +
+    "f32c: Float32 = 4.0;\n" +
+    "genericScalar := math.abs(i32a) == 15\n" +
+    "    and math.min(10, -3) == -3\n" +
+    "    and math.max(i32b, i32c) == 10\n" +
+    "    and math.clamp(i32c, i32a, i32b) == -5\n" +
+    "    and math.sign(-5) == -1 and math.sign(0) == 0 and math.sign(9) == 1\n" +
+    "    and math.sign(i32a) == -1\n" +
+    "    and math.abs(f32a) > 2.0\n" +
+    "    and math.sign(f32a) == -1.0\n" +
+    "    and math.clamp(f32c, f32a, f32b) == f32b\n" +
+    "    and math.clamp(\"z\", \"a\", \"m\") == \"m\";\n" +
+    "io.outputLine(\"scalar\", mathCheck, genericScalar);\n" +
+    "\n" +
+    "/* 2. Generic Vec<T, N> across Int, Int32, Float, Float32, Index/IndexMut, and mut setters */\n" +
+    "iv1 := vec.Vec2.of(3, 4);\n" +
+    "iv2 := vec.Vec2.of(1, -2);\n" +
+    "ivSum := iv1.add(iv2);\n" +
+    "ivNeg := iv2.neg();\n" +
+    "mut v32: vec.Vec<Int32, 3> = vec.Vec<Int32, 3>.splat(i32b);\n" +
+    "v32[0] = 2;\n" +
+    "v32.y = 3;\n" +
+    "mut v32.set(2, 6);\n" +
+    "fvA := vec.Vec3.of(1.0, 2.0, 3.0);\n" +
+    "fvB := vec.Vec3.of(4.0, 6.0, 3.0);\n" +
+    "fvLerp := fvA.lerp(fvB, 0.5);\n" +
+    "fvZero := vec.FVec4.zeroed();\n" +
+    "mut fvMut := vec.Vec4.of(0.1, 0.2, 0.3, 1.0);\n" +
+    "fvMut.z = 0.8;\n" +
+    "fvMut.w = 0.5;\n" +
+    "vf32a := vec.Vec.from([f32b, f32c]);\n" +
+    "vf32b := vec.Vec2.splat(f32b);\n" +
+    "v32Alias: vec.Vec3<Int32> = v32;\n" +
+    "epsCheck := math.isNearZero(0.0) and math.isNearZero(1e-13) and not math.isNearZero(0.01)\n" +
+    "    and near(math.safeDiv(6.0, 2.0), 3.0) and near(math.safeDiv(6.0, 0.0, -9.0), -9.0);\n" +
+    "vecCheck :=\n" +
+    "    epsCheck\n" +
+    "    and iv1.dim == 2 and iv1[0] == 3 and iv1[1] == 4\n" +
+    "    and iv1.dot(iv2) == -5\n" +
+    "    and ivSum.x == 4 and ivSum.y == 2\n" +
+    "    and ivNeg.x == -1 and ivNeg.y == 2\n" +
+    "    and v32Alias.x == 2 and v32Alias.y == 3 and v32Alias.z == 6\n" +
+    "    and v32.lengthSq == 49\n" +
+    "    and near(fvA.distance(vec.Vec3.of(1.0, 6.0, 6.0)), 5.0)\n" +
+    "    and near(fvLerp.x, 2.5) and near(fvLerp.y, 4.0) and near(fvLerp.z, 3.0)\n" +
+    "    and near(fvZero.w, 0.0)\n" +
+    "    and near(fvMut.r, 0.1) and near(fvMut.g, 0.2) and near(fvMut.b, 0.8) and near(fvMut.a, 0.5)\n" +
+    "    and near(vec.Vec2.of(3.0, 4.0).normalize().x, 0.6)\n" +
+    "    and vec.FVec2.ZERO.isNearZero()\n" +
+    "    and vec.FVec2.ZERO.tryNormalize().isNone()\n" +
+    "    and vec.Vec2.of(3.0, 4.0).tryNormalize().isSome()\n" +
+    "    and near(vec.FVec2.ZERO.normalizeOr(vec.FVec2.UNIT_X).x, 1.0)\n" +
+    "    and near(vec.FVec2.UNIT_Y.y, 1.0)\n" +
+    "    and near(vf32a.dot(vf32b), 8.25);\n" +
+    "io.outputLine(\"vecN\", vecCheck);\n" +
+    "iv5: vec.IVec<5> = vec.IVec.from([1, 2, 3, 4, 5]);\n" +
+    "fv5: vec.FVec<5> = vec.FVec<5>.splat(1.5);\n" +
+    "iv4: vec.Vec4<Int> = vec.IVec4.from([1, 2, 3, 4]);\n" +
+    "io.outputLine(\"vector aliases\", iv5.dim == 5 and iv5.get(4) == 5,\n" +
+    "    fv5.dim == 5 and near(fv5.get(4), 1.5), iv4.dim == 4 and iv4.w == 4);\n" +
+    "\n" +
+    "/* 3. math/geom generic Box<T, N>, Ray<T, N>, Segment<T, N>, Ball<T, N>, and 2D/3D shapes */\n" +
+    "iboxA := geom.Box.fromMinMax(vec.Vec2.of(0, 0), vec.Vec2.of(4, 6));\n" +
+    "iboxB := geom.Box.fromMinMax(vec.Vec2.of(3, 5), vec.Vec2.of(8, 9));\n" +
+    "iboxExp := iboxA.expandPoint(vec.Vec2.of(-2, 10));\n" +
+    "fbox3 := geom.Box.fromMinMax(vec.Vec3.of(2.0, -1.0, -1.0), vec.Vec3.of(4.0, 1.0, 1.0));\n" +
+    "rayHit3 := geom.Ray.create(vec.Vec3.of(0.0, 0.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
+    "rayMiss3 := geom.Ray.create(vec.Vec3.of(0.0, 5.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
+    "hBox1 := rayHit3.hitBox(fbox3);\n" +
+    "hBox2 := rayMiss3.hitBox(fbox3);\n" +
+    "seg2 := geom.Segment.create(vec.Vec2.of(1.0, 1.0), vec.Vec2.of(4.0, 5.0));\n" +
+    "r1 := geom.Rect.of(0.0, 0.0, 10.0, 6.0);\n" +
+    "c1: geom.Ball<Float, 2> = geom.Circle.create(vec.Vec2.of(12.0, 3.0), 2.5);\n" +
+    "s1: geom.Ball<Float, 3> = geom.Sphere.create(vec.Vec3.of(5.0, 0.0, 0.0), 1.0);\n" +
+    "b2Gen := geom.Ball.create(vec.Vec2.of(5.0, 0.0), 1.0);\n" +
+    "hb2 := geom.Ray.create(vec.FVec2.ZERO, vec.Vec2.of(1.0, 0.0)).hitBall(b2Gen);\n" +
+    "hs1 := geom.Ray.create(vec.FVec3.ZERO, vec.FVec3.UNIT_X).hitBall(s1);\n" +
+    "hs2 := geom.Ray.create(vec.Vec3.of(5.0, 0.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
+    "hs3 := geom.Ray.create(vec.Vec3.of(0.0, 3.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
+    "boxDist := match hBox1 { .Some(d) { d } .None { -1.0 } };\n" +
+    "geomCheck :=\n" +
+    "    iboxA.size.x == 4 and iboxA.size.y == 6\n" +
+    "    and iboxA.containsPoint(vec.Vec2.of(4, 3))\n" +
+    "    and not iboxA.containsPoint(vec.Vec2.of(5, 3))\n" +
+    "    and iboxA.intersects(iboxB)\n" +
+    "    and iboxExp.min.x == -2 and iboxExp.max.y == 10\n" +
+    "    and iboxA.unionBox(iboxB).max.x == 8\n" +
+    "    and near(fbox3.center.x, 3.0)\n" +
+    "    and hBox1.isSome() and near(boxDist, 2.0) and near(hBox1.unwrapOr(-1.0), 2.0)\n" +
+    "    and hBox2.isNone() and hBox2.unwrapOr(-1.0) == -1.0\n" +
+    "    and near(rayHit3.at(2.0).x, 2.0)\n" +
+    "    and near(seg2.length, 5.0) and near(seg2.at(0.5).y, 3.0)\n" +
+    "    and r1.containsPoint(vec.Vec2.of(10.0, 6.0))\n" +
+    "    and r1.inset(1.0).area == 32.0\n" +
+    "    and c1.intersectsRect(r1)\n" +
+    "    and c1.area > 19.0\n" +
+    "    and not c1.containsPoint(vec.Vec2.of(0.0, 0.0))\n" +
+    "    and s1.containsPoint(vec.Vec3.of(5.0, 0.5, 0.0))\n" +
+    "    and near(hb2.unwrapOr(-1.0), 4.0)\n" +
+    "    and near(hs1.unwrapOr(-1.0), 4.0)\n" +
+    "    and near(hs2.unwrapOr(-1.0), 1.0)\n" +
+    "    and hs3.isNone();\n" +
+    "arrI := Array<Int, 4>.filled(9);\n" +
+    "mut arrM := Array.filled<Int, 3>(1);\n" +
+    "mut arrM.fill(7);\n" +
+    "arrF := Array<Float, 3>.filled(1.5);\n" +
+    "arrZ := Array<Int, 4>.zeroed();\n" +
+    "arrZ2 := Array.zeroed<Float, 2>();\n" +
+    "ivZero := vec.IVec3.zeroed();\n" +
+    "ivGen2: vec.Vec2<Int> = vec.Vec2.of(3, 4);\n" +
+    "fvGen2: vec.Vec2<Float> = vec.Vec2.of(3.0, 4.0);\n" +
+    "arrCheck :=\n" +
+    "    arrI.length == 4 and arrI[0] == 9 and arrI[3] == 9\n" +
+    "    and arrM[0] == 7 and arrM[2] == 7\n" +
+    "    and near(arrF[1], 1.5)\n" +
+    "    and arrZ.length == 4 and arrZ[0] == 0 and arrZ[3] == 0\n" +
+    "    and arrZ2.length == 2 and arrZ2[1] == 0.0\n" +
+    "    and ivZero.x == 0 and ivZero.z == 0\n" +
+    "    and ivGen2.x == 3 and ivGen2.y == 4\n" +
+    "    and near(fvGen2.cross2(vec.Vec2.of(1.0, 2.0)), 2.0)\n" +
+    "    and vec.FVec2.ZERO.x == 0.0 and vec.FVec2.ZERO.y == 0.0\n" +
+    "    and vec.FVec4.ZERO.w == 0.0\n" +
+    "    and vec.Vec2.of(3, 4).y == 4\n" +
+    "    and near(vec.FVec3.of(1.0, 2.0, 3.0).z, 3.0)\n" +
+    "    and vec.IVec4.of(1, 2, 3, 4).w == 4\n" +
+    "    and near(vec.FVec2.ZERO.x, 0.0) and near(vec.FVec3.UNIT_X.x, 1.0)\n" +
+    "    and near(vec.FVec3.UNIT_Y.y, 1.0) and near(vec.FVec3.UNIT_Z.z, 1.0);\n" +
+    "io.outputLine(\"geom\", geomCheck and arrCheck);\n";
 
 expectedOut :=
 "scalar true true\n" +
-"vecN true\n" +
-"vector aliases true true true\n" +
-"geom true\n";
+    "vecN true\n" +
+    "vector aliases true true true\n" +
+    "geom true\n";
 
 emptyEnv: List<String> = [];
 
@@ -224,31 +213,42 @@ if ccInfo.available {
 /* 4. Constraint rejection diagnostics across TS and C11 */
 rejectVecString :=
 "vec := import \"math/vector\";\n" +
-"v: vec.Vec<String, 2>;\n";
+    "v: vec.Vec<String, 2>;\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject Vec<String, 2> c", rejectVecString, "does not satisfy constraint");
 }
 
 rejectAbsString :=
 "math := import \"math/scalar\";\n" +
-"_ := math.abs(\"a\");\n";
+    "_ := math.abs(\"a\");\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject abs<String> c", rejectAbsString, "does not satisfy constraint");
 }
 
 rejectVec2Z :=
 "vec := import \"math/vector\";\n" +
-"v := vec.Vec2.of(1.0, 2.0);\n" +
-"_ := v.z;\n";
+    "v := vec.Vec2.of(1.0, 2.0);\n" +
+    "_ := v.z;\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject Vec2.z c", rejectVec2Z, "has no field or operation z");
 }
 
 rejectSphereArea :=
 "vec := import \"math/vector\";\n" +
-"geom := import \"math/geom\";\n" +
-"s := geom.Sphere.create(vec.FVec3.ZERO, 1.0);\n" +
-"_ := s.area;\n";
+    "geom := import \"math/geom\";\n" +
+    "s := geom.Sphere.create(vec.FVec3.ZERO, 1.0);\n" +
+    "_ := s.area;\n";
 if ccInfo.available {
     host.assertCompileErrorContains(root, cComp, "reject Sphere.area c", rejectSphereArea, "has no field or operation area");
 }
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Dual-target (TS + C11 + ASan/UBSan) tests for `math/scalar` constraints/trig, generic `math/vector` `Vec<T, N>`, and `math/geom`. */

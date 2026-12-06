@@ -1,19 +1,3 @@
-/* Stage O3.1 verification: full computed-property parity across C11, Direct .wasm, and LiteVM:
-   1. Generic type-attached & inline-generic properties (`Box<T>.val`, `Box<Int>.doubled`, `Vec<T, 2/3>.x/z`, `Vec<Float, N>.lengthSq`).
-   2. Inline record properties (`get := (self) { ... }`, `set := (self, v) { ... }`, `set { ... }`, `fn(...)`, `:` and `:=`).
-   3. First-class `Type.prop.get` / `Type.prop.set` (direct calls, fn values, module-qualified, generic).
-   4. Interface property contracts, default accessors, `T: Type<Iface>` bounds, and `dyn Iface` read/write/compound.
-   5. Typed compound assignment (`Int`, `Float`, `String`) and single receiver evaluation.
-   6. Negative compile-time rejections for every invalid form. */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -27,29 +11,29 @@ test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
 modSrc := [
-"pub Temp := record {",
-"    kelvin: Float;",
-"};",
-"pub Temp.fromC := fn(c: Float): Temp { Temp { kelvin = c + 273.15 } };",
-"pub Temp.celsius := property: Float {",
-"    get := fn(self: Self): Float { self.kelvin - 273.15 };",
-"    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };",
-"};",
-"Temp.secretK := property: Float {",
-"    get := (self) { self.kelvin };",
-"};",
-"pub Account := record {",
-"    bal: Int;",
-"    pub balance: property: Int {",
-"        get := (self) { self.bal };",
-"        set := (self, v) { self.bal = v; };",
-"    };",
-"    hidden: property: Int {",
-"        get := (self) { self.bal + 1 };",
-"    };",
-"};",
-"pub Account.of := fn(b: Int): Account { Account { bal = b } };",
-""
+    "pub Temp := record {",
+    "    kelvin: Float;",
+    "};",
+    "pub Temp.fromC := fn(c: Float): Temp { Temp { kelvin = c + 273.15 } };",
+    "pub Temp.celsius := property: Float {",
+    "    get := fn(self: Self): Float { self.kelvin - 273.15 };",
+    "    set := fn(self: mut Self, c: Float): Unit { self.kelvin = c + 273.15; };",
+    "};",
+    "Temp.secretK := property: Float {",
+    "    get := (self) { self.kelvin };",
+    "};",
+    "pub Account := record {",
+    "    bal: Int;",
+    "    pub balance: property: Int {",
+    "        get := (self) { self.bal };",
+    "        set := (self, v) { self.bal = v; };",
+    "    };",
+    "    hidden: property: Int {",
+    "        get := (self) { self.bal + 1 };",
+    "    };",
+    "};",
+    "pub Account.of := fn(b: Int): Account { Account { bal = b } };",
+    ""
 ].join("\n");
 test.check("write mod_props.lt", fs.writeText(path.join(wsDir, "mod_props.lt"), modSrc).ok);
 
@@ -82,252 +66,268 @@ expectReject := fn(label: String, fileName: String, src: String, expectedMsg: St
 
 /* 1. Generic properties (inline & standalone, type & const specialization) */
 checkAllBackends("generic-properties", "generic_props.lts", [
-"io := import \"core/io\";",
-"Box := record<T: Type> {",
-"    raw: T;",
-"    pub val: property: T {",
-"        get := (self) { self.raw };",
-"        set := (self, v) { self.raw = v; };",
-"    };",
-"};",
-"Box<Int>.doubled := property: Int {",
-"    get := fn(self: Self): Int { self.raw * 2 };",
-"};",
-"VecN := record<T: Type, N: Int> {",
-"    pub data: [T; N];",
-"};",
-"VecN<T, 2>.x := property: T {",
-"    get := (self) { self.data[0] };",
-"    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
-"};",
-"VecN<T, 3>.x := property: T {",
-"    get := (self) { self.data[0] };",
-"    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
-"};",
-"VecN<T, 3>.z := property: T {",
-"    get := (self) { self.data[2] };",
-"    set := (self, v) { var d := self.data; d[2] = v; self.data = d; };",
-"};",
-"VecN<Int, N>.sumAll := property: Int {",
-"    get := (self) {",
-"        var acc := 0;",
-"        loop 0..N as i { acc += self.data[i]; }",
-"        acc",
-"    };",
-"};",
-"mut bi := Box<Int> { raw = 21 };",
-"bi.val += 9;",
-"mut bs := Box<String> { raw = \"hi\" };",
-"bs.val += \"!\";",
-"mut v2 := VecN<Int, 2> { data = [3, 4] };",
-"v2.x = 10;",
-"mut v3 := VecN<Int, 3> { data = [1, 2, 5] };",
-"v3.z += 7;",
-"io.outputLine(bi.val, bi.doubled, bs.val, v2.x, v2.sumAll, v3.x, v3.z, v3.sumAll);",
-""
-].join("\n"), "30 60 hi! 10 14 1 12 15\n");
+    "io := import \"core/io\";",
+    "Box := record<T: Type> {",
+    "    raw: T;",
+    "    pub val: property: T {",
+    "        get := (self) { self.raw };",
+    "        set := (self, v) { self.raw = v; };",
+    "    };",
+    "};",
+    "Box<Int>.doubled := property: Int {",
+    "    get := fn(self: Self): Int { self.raw * 2 };",
+    "};",
+    "VecN := record<T: Type, N: Int> {",
+    "    pub data: [T; N];",
+    "};",
+    "VecN<T, 2>.x := property: T {",
+    "    get := (self) { self.data[0] };",
+    "    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
+    "};",
+    "VecN<T, 3>.x := property: T {",
+    "    get := (self) { self.data[0] };",
+    "    set := (self, v) { var d := self.data; d[0] = v; self.data = d; };",
+    "};",
+    "VecN<T, 3>.z := property: T {",
+    "    get := (self) { self.data[2] };",
+    "    set := (self, v) { var d := self.data; d[2] = v; self.data = d; };",
+    "};",
+    "VecN<Int, N>.sumAll := property: Int {",
+    "    get := (self) {",
+    "        var acc := 0;",
+    "        loop 0..N as i { acc += self.data[i]; }",
+    "        acc",
+    "    };",
+    "};",
+    "mut bi := Box<Int> { raw = 21 };",
+    "bi.val += 9;",
+    "mut bs := Box<String> { raw = \"hi\" };",
+    "bs.val += \"!\";",
+    "mut v2 := VecN<Int, 2> { data = [3, 4] };",
+    "v2.x = 10;",
+    "mut v3 := VecN<Int, 3> { data = [1, 2, 5] };",
+    "v3.z += 7;",
+    "io.outputLine(bi.val, bi.doubled, bs.val, v2.x, v2.sumAll, v3.x, v3.z, v3.sumAll);",
+    ""
+    ].join("\n"), "30 60 hi! 10 14 1 12 15\n");
 
 /* 2. Inline record properties (all accessor shorthands + cross-module access) */
 checkAllBackends("inline-record-properties", "inline_props.lts", [
-"io := import \"core/io\";",
-"mp := import \"./mod_props\";",
-"Meter := record {",
-"    raw: Int;",
-"    pub value: property: Int {",
-"        get := (self) { self.raw };",
-"        set := (self, value) { self.raw = value; };",
-"    };",
-"    pub scaled := property: Int {",
-"        get := (self) { self.raw * 10 };",
-"        set := (self, v) { self.raw = v / 10; };",
-"    };",
-"};",
-"mut m := Meter { raw = 5 };",
-"m.value = 8;",
-"m.scaled += 40;",
-"mut a := mp.Account.of(100);",
-"a.balance += 25;",
-"io.outputLine(m.value, m.scaled, a.balance);",
-""
-].join("\n"), "12 120 125\n");
+    "io := import \"core/io\";",
+    "mp := import \"./mod_props\";",
+    "Meter := record {",
+    "    raw: Int;",
+    "    pub value: property: Int {",
+    "        get := (self) { self.raw };",
+    "        set := (self, value) { self.raw = value; };",
+    "    };",
+    "    pub scaled := property: Int {",
+    "        get := (self) { self.raw * 10 };",
+    "        set := (self, v) { self.raw = v / 10; };",
+    "    };",
+    "};",
+    "mut m := Meter { raw = 5 };",
+    "m.value = 8;",
+    "m.scaled += 40;",
+    "mut a := mp.Account.of(100);",
+    "a.balance += 25;",
+    "io.outputLine(m.value, m.scaled, a.balance);",
+    ""
+    ].join("\n"), "12 120 125\n");
 
 /* 3. First-class Type.prop.get & Type.prop.set (direct, fn values, module-qualified, generic) */
 checkAllBackends("first-class-properties", "first_class_props.lts", [
-"io := import \"core/io\";",
-"mp := import \"./mod_props\";",
-"Counter := record {",
-"    n: Int;",
-"};",
-"Counter.val := property: Int {",
-"    get := fn(self: Self): Int { self.n };",
-"    set := fn(self: mut Self, v: Int): Unit { self.n = v; };",
-"};",
-"Box := record<T: Type> { raw: T; };",
-"Box<T>.item := property: T {",
-"    get := (self) { self.raw };",
-"    set := (self, v) { self.raw = v; };",
-"};",
-"applyGet := fn(f: fn(Counter): Int, c: Counter): Int { f(c) };",
-"mut c := Counter { n = 10 };",
-"Counter.val.set(mut c, 42);",
-"g := Counter.val.get;",
-"r1 := Counter.val.get(c);",
-"r2 := g(c);",
-"r3 := applyGet(Counter.val.get, c);",
-"mut acc := mp.Account.of(7);",
-"mp.Account.balance.set(mut acc, 19);",
-"accGetter := mp.Account.balance.get;",
-"r4 := accGetter(acc);",
-"mut bx := Box<Int> { raw = 3 };",
-"Box<Int>.item.set(mut bx, 99);",
-"bxGetter := Box<Int>.item.get;",
-"r5 := bxGetter(bx);",
-"io.outputLine(r1, r2, r3, r4, r5);",
-""
-].join("\n"), "42 42 42 19 99\n");
+    "io := import \"core/io\";",
+    "mp := import \"./mod_props\";",
+    "Counter := record {",
+    "    n: Int;",
+    "};",
+    "Counter.val := property: Int {",
+    "    get := fn(self: Self): Int { self.n };",
+    "    set := fn(self: mut Self, v: Int): Unit { self.n = v; };",
+    "};",
+    "Box := record<T: Type> { raw: T; };",
+    "Box<T>.item := property: T {",
+    "    get := (self) { self.raw };",
+    "    set := (self, v) { self.raw = v; };",
+    "};",
+    "applyGet := fn(f: fn(Counter): Int, c: Counter): Int { f(c) };",
+    "mut c := Counter { n = 10 };",
+    "Counter.val.set(mut c, 42);",
+    "g := Counter.val.get;",
+    "r1 := Counter.val.get(c);",
+    "r2 := g(c);",
+    "r3 := applyGet(Counter.val.get, c);",
+    "mut acc := mp.Account.of(7);",
+    "mp.Account.balance.set(mut acc, 19);",
+    "accGetter := mp.Account.balance.get;",
+    "r4 := accGetter(acc);",
+    "mut bx := Box<Int> { raw = 3 };",
+    "Box<Int>.item.set(mut bx, 99);",
+    "bxGetter := Box<Int>.item.get;",
+    "r5 := bxGetter(bx);",
+    "io.outputLine(r1, r2, r3, r4, r5);",
+    ""
+    ].join("\n"), "42 42 42 19 99\n");
 
 /* 4. Interface property contracts, defaults, generic bounds & dyn Iface dispatch */
 checkAllBackends("interface-properties", "iface_props.lts", [
-"io := import \"core/io\";",
-"Meter := interface {",
-"    count: property: Int { get; set; };",
-"    doubled: property: Int {",
-"        get := (self) { self.count * 2 };",
-"    };",
-"};",
-"Step := record { cur: Int; };",
-"impl Step as Meter {",
-"    count := property: Int {",
-"        get := (self) { self.cur };",
-"        set := (self, v) { self.cur = v; };",
-"    };",
-"};",
-"Attached := record { n: Int; };",
-"Attached.count := property: Int {",
-"    get := (self) { self.n };",
-"    set := (self, v) { self.n = v; };",
-"};",
-"impl Attached as Meter {};",
-"readMeter := fn<T: Type<Meter>>(x: T): Int { x.count + x.doubled };",
-"bumpDyn := fn(d: mut dyn Meter, delta: Int): Int {",
-"    d.count += delta;",
-"    d.count + d.doubled",
-"};",
-"mut s := Step { cur = 5 };",
-"s.count += 3;",
-"r1 := readMeter(s);",
-"mut a := Attached { n = 10 };",
-"r2 := readMeter(a);",
-"mut dm: dyn Meter = s;",
-"r3 := bumpDyn(mut dm, 4);",
-"r4 := dm.count;",
-"io.outputLine(r1, r2, r3, r4);",
-""
-].join("\n"), "24 30 36 12\n");
+    "io := import \"core/io\";",
+    "Meter := interface {",
+    "    count: property: Int { get; set; };",
+    "    doubled: property: Int {",
+    "        get := (self) { self.count * 2 };",
+    "    };",
+    "};",
+    "Step := record { cur: Int; };",
+    "impl Step as Meter {",
+    "    count := property: Int {",
+    "        get := (self) { self.cur };",
+    "        set := (self, v) { self.cur = v; };",
+    "    };",
+    "};",
+    "Attached := record { n: Int; };",
+    "Attached.count := property: Int {",
+    "    get := (self) { self.n };",
+    "    set := (self, v) { self.n = v; };",
+    "};",
+    "impl Attached as Meter {};",
+    "readMeter := fn<T: Type<Meter>>(x: T): Int { x.count + x.doubled };",
+    "bumpDyn := fn(d: mut dyn Meter, delta: Int): Int {",
+    "    d.count += delta;",
+    "    d.count + d.doubled",
+    "};",
+    "mut s := Step { cur = 5 };",
+    "s.count += 3;",
+    "r1 := readMeter(s);",
+    "mut a := Attached { n = 10 };",
+    "r2 := readMeter(a);",
+    "mut dm: dyn Meter = s;",
+    "r3 := bumpDyn(mut dm, 4);",
+    "r4 := dm.count;",
+    "io.outputLine(r1, r2, r3, r4);",
+    ""
+    ].join("\n"), "24 30 36 12\n");
 
 /* 5. Compound assignment typing (Int/Float/String) & single receiver evaluation */
 checkAllBackends("compound-assign-single-eval", "compound_props.lts", [
-"io := import \"core/io\";",
-"var evals := 0;",
-"Acc := record { n: Int; f: Float; s: String; };",
-"Acc.num := property: Int {",
-"    get := (self) { self.n };",
-"    set := (self, v) { self.n = v; };",
-"};",
-"Acc.flt := property: Float {",
-"    get := (self) { self.f };",
-"    set := (self, v) { self.f = v; };",
-"};",
-"Acc.txt := property: String {",
-"    get := (self) { self.s };",
-"    set := (self, v) { self.s = v; };",
-"};",
-"mut a := Acc { n = 10, f = 1.5, s = \"ab\" };",
-"a.num += 5;",
-"a.num *= 2;",
-"a.num -= 4;",
-"a.flt += 2.5;",
-"a.txt += \"cd\";",
-"makeAcc := fn(): Acc {",
-"    evals += 1;",
-"    Acc { n = 1, f = 0.0, s = \"\" }",
-"};",
-"makeAcc().num += 1;",
-"io.outputLine(a.num, a.flt, a.txt, evals);",
-""
-].join("\n"), "26 4 abcd 1\n");
+    "io := import \"core/io\";",
+    "var evals := 0;",
+    "Acc := record { n: Int; f: Float; s: String; };",
+    "Acc.num := property: Int {",
+    "    get := (self) { self.n };",
+    "    set := (self, v) { self.n = v; };",
+    "};",
+    "Acc.flt := property: Float {",
+    "    get := (self) { self.f };",
+    "    set := (self, v) { self.f = v; };",
+    "};",
+    "Acc.txt := property: String {",
+    "    get := (self) { self.s };",
+    "    set := (self, v) { self.s = v; };",
+    "};",
+    "mut a := Acc { n = 10, f = 1.5, s = \"ab\" };",
+    "a.num += 5;",
+    "a.num *= 2;",
+    "a.num -= 4;",
+    "a.flt += 2.5;",
+    "a.txt += \"cd\";",
+    "makeAcc := fn(): Acc {",
+    "    evals += 1;",
+    "    Acc { n = 1, f = 0.0, s = \"\" }",
+    "};",
+    "makeAcc().num += 1;",
+    "io.outputLine(a.num, a.flt, a.txt, evals);",
+    ""
+    ].join("\n"), "26 4 abcd 1\n");
 
 /* 6. Negative compile-time rejections */
 expectReject("missing-iface-prop-getter", "neg_missing_get.lts", [
-"I := interface { x: property: Int { get; }; };",
-"R := record { a: Int; };",
-"impl R as I {};",
-""
-].join("\n"), "missing required property getter x");
+    "I := interface { x: property: Int { get; }; };",
+    "R := record { a: Int; };",
+    "impl R as I {};",
+    ""
+    ].join("\n"), "missing required property getter x");
 
 expectReject("missing-iface-prop-setter", "neg_missing_set.lts", [
-"I := interface { x: property: Int { get; set; }; };",
-"R := record { a: Int; };",
-"impl R as I { x := property: Int { get := (self) { self.a }; }; };",
-""
-].join("\n"), "missing required property setter x");
+    "I := interface { x: property: Int { get; set; }; };",
+    "R := record { a: Int; };",
+    "impl R as I { x := property: Int { get := (self) { self.a }; }; };",
+    ""
+    ].join("\n"), "missing required property setter x");
 
 expectReject("iface-prop-type-mismatch", "neg_type_mismatch.lts", [
-"I := interface { x: property: Int { get; }; };",
-"R := record { s: String; };",
-"impl R as I { x := property: String { get := (self) { self.s }; }; };",
-""
-].join("\n"), "property x type mismatch");
+    "I := interface { x: property: Int { get; }; };",
+    "R := record { s: String; };",
+    "impl R as I { x := property: String { get := (self) { self.s }; }; };",
+    ""
+    ].join("\n"), "property x type mismatch");
 
 expectReject("read-write-only-inline-prop", "neg_read_wo.lts", [
-"R := record {",
-"    a: Int;",
-"    pub w: property: Int { set := (self, v) { self.a = v; }; };",
-"};",
-"r := R { a = 1 };",
-"x := r.w;",
-""
-].join("\n"), "has no getter");
+    "R := record {",
+    "    a: Int;",
+    "    pub w: property: Int { set := (self, v) { self.a = v; }; };",
+    "};",
+    "r := R { a = 1 };",
+    "x := r.w;",
+    ""
+    ].join("\n"), "has no getter");
 
 expectReject("write-read-only-prop", "neg_write_ro.lts", [
-"R := record {",
-"    a: Int;",
-"    pub r: property: Int { get := (self) { self.a }; };",
-"};",
-"mut v := R { a = 1 };",
-"v.r = 2;",
-""
-].join("\n"), "cannot assign to read-only property");
+    "R := record {",
+    "    a: Int;",
+    "    pub r: property: Int { get := (self) { self.a }; };",
+    "};",
+    "mut v := R { a = 1 };",
+    "v.r = 2;",
+    ""
+    ].join("\n"), "cannot assign to read-only property");
 
 expectReject("mut-grant-computed-prop", "neg_mut_grant.lts", [
-"R := record { a: Int; };",
-"R.p := property: Int { get := (self) { self.a }; set := (self, v) { self.a = v; }; };",
-"bump := fn(x: mut Int): Unit { x += 1; };",
-"mut r := R { a = 1 };",
-"bump(mut r.p);",
-""
-].join("\n"), "cannot grant mut location access to computed property");
+    "R := record { a: Int; };",
+    "R.p := property: Int { get := (self) { self.a }; set := (self, v) { self.a = v; }; };",
+    "bump := fn(x: mut Int): Unit { x += 1; };",
+    "mut r := R { a = 1 };",
+    "bump(mut r.p);",
+    ""
+    ].join("\n"), "cannot grant mut location access to computed property");
 
 expectReject("match-computed-prop", "neg_match_prop.lts", [
-"R := record { a: Int; };",
-"R.p := property: Int { get := (self) { self.a }; };",
-"r := R { a = 1 };",
-"x := match r { { p } { p } };",
-""
-].join("\n"), "cannot match on computed property");
+    "R := record { a: Int; };",
+    "R.p := property: Int { get := (self) { self.a }; };",
+    "r := R { a = 1 };",
+    "x := match r { { p } { p } };",
+    ""
+    ].join("\n"), "cannot match on computed property");
 
 expectReject("private-inline-prop-cross-mod", "neg_priv_inline.lts", [
-"mp := import \"./mod_props\";",
-"a := mp.Account.of(10);",
-"x := a.hidden;",
-""
-].join("\n"), "cannot read private property 'hidden'");
+    "mp := import \"./mod_props\";",
+    "a := mp.Account.of(10);",
+    "x := a.hidden;",
+    ""
+    ].join("\n"), "cannot read private property 'hidden'");
 
 expectReject("private-standalone-prop-cross-mod", "neg_priv_standalone.lts", [
-"mp := import \"./mod_props\";",
-"t := mp.Temp.fromC(0.0);",
-"x := t.secretK;",
-""
-].join("\n"), "cannot read private property 'secretK'");
+    "mp := import \"./mod_props\";",
+    "t := mp.Temp.fromC(0.0);",
+    "x := t.secretK;",
+    ""
+    ].join("\n"), "cannot read private property 'secretK'");
 
 test.done("properties-complete");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Stage O3.1 verification: full computed-property parity across C11, Direct .wasm, and LiteVM:
+   1. Generic type-attached & inline-generic properties (`Box<T>.val`, `Box<Int>.doubled`, `Vec<T, 2/3>.x/z`, `Vec<Float, N>.lengthSq`).
+   2. Inline record properties (`get := (self) { ... }`, `set := (self, v) { ... }`, `set { ... }`, `fn(...)`, `:` and `:=`).
+   3. First-class `Type.prop.get` / `Type.prop.set` (direct calls, fn values, module-qualified, generic).
+   4. Interface property contracts, default accessors, `T: Type<Iface>` bounds, and `dyn Iface` read/write/compound.
+   5. Typed compound assignment (`Int`, `Float`, `String`) and single receiver evaluation.
+   6. Negative compile-time rejections for every invalid form. */

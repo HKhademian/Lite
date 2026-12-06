@@ -1,18 +1,3 @@
-/* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */
-
-test := import "core/test";
-lru := import "ds/lru";
-{ Hasher, Hashable, FnvHasher, hashValue } := import "type/hashable";
-{ Equatable } := import "type/comparable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ UnsignedInt64 } := import "type/uint";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /* 1. Primitive hashing consistency and hash/equality agreement */
 test.check("Int hash deterministic", hashValue(42) == hashValue(42));
 test.check("Int hash distinct", hashValue(42) =!= hashValue(43));
@@ -98,3 +83,18 @@ test.check("Lru<UserKey, String> evicts LRU custom key", ev3.evicted and ev3.key
 test.check("Lru<UserKey, String> retains promoted key", cache.has(k1) and cache.has(k4) and not cache.has(k3));
 
 test.done("type-hashable");
+
+test := import "core/test";
+lru := import "ds/lru";
+{ Bool } := import "type/bool";
+{ Equatable } := import "type/comparable";
+{ Float } := import "type/float";
+{ Hasher, Hashable, FnvHasher, hashValue } := import "type/hashable";
+{ Int } := import "type/int";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ UnsignedInt64 } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */

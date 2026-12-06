@@ -1,18 +1,3 @@
-/* Core dynamic list type (`List<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
-   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
-
-prim := import "internal/primitives";
-{ RawPtr, IntegerBits } := import "internal/primitives";
-mem := import "internal/mem";
-alloc := import "internal/alloc";
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Int } := import "./int";
-{ Byte } := import "./uint";
-{ String } := import "./string";
-{ Copy, Drop, Plus, IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
-{ Formattable } := import "./formattable";
-
 listTrap := fn<T: Type>(msg: String): Never {
     _ := msg;
     prim.trap();
@@ -698,3 +683,18 @@ pub List<String>.join := fn(values: Self, separator: String): String {
     }
     cur.at(0)
 };
+
+alloc := import "internal/alloc";
+mem := import "internal/mem";
+prim := import "internal/primitives";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+{ Bool } := import "./bool";
+{ Formattable } := import "./formattable";
+{ Int } := import "./int";
+{ Copy, Drop, Plus, IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ String } := import "./string";
+{ Byte } := import "./uint";
+{ Unit } := import "./unit";
+
+/* Core dynamic list type (`List<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */

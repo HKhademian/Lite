@@ -1,11 +1,3 @@
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-test := import "core/test";
-{ Int } := import "type/int";
-{ List } := import "type/list";
-
 countList := fn(values: List<Int>): Int {
     var count := 0;
     loop values as value {
@@ -88,3 +80,11 @@ test.checkInt("second tone volume", 40, tones[5]);
 test.checkInt("audio drain clears queue", 0, countList(audio.drain()));
 
 test.done("play");
+
+test := import "core/test";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+audio := import "media/audio";
+{ Int } := import "type/int";
+{ List } := import "type/list";

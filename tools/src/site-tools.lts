@@ -1,13 +1,3 @@
-/** CLI entrypoint emitting `/tools/` body HTML and search entries JSON (`site/tools-page.ts`). */
-
-cli := import "./internal/cli";
-io := import "core/io";
-siteTools := import "../../site/src/tools";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
     repoUrl := if args.length > 0 { args[0] } else { "" };
@@ -15,3 +5,13 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+siteTools := import "../../site/src/tools";
+cli := import "./internal/cli";
+
+/** CLI entrypoint emitting `/tools/` body HTML and search entries JSON (`site/tools-page.ts`). */

@@ -1,10 +1,3 @@
-corpus := import "../../tools/src/internal/corpus";
-project := import "../../tools/src/internal/project";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 allowed: List<String> = ["out", "artifact"];
 
 ok1 := corpus.parseToolOptions(["--out", "dist/out", "--artifact", "dist/a.ts"], allowed);
@@ -40,3 +33,10 @@ test.checkBool("readCompilerMeta ts ok", true, meta.ok);
 test.checkBool("readCompilerMeta has artifactSha256", true, meta.artifactSha256 =!= "");
 
 test.done("util-corpus");
+
+test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+corpus := import "../../tools/src/internal/corpus";
+project := import "../../tools/src/internal/project";

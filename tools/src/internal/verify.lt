@@ -1,27 +1,3 @@
-/** Provisional feature, example, sample, and showcase verification engine (`lite verify`). */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-project := import "./project";
-crypto := import "core/crypto";
-text := import "type/string";
-time := import "core/time";
-list := import "type/list";
-path := import "core/path";
-json := import "data/json";
-streams := import "./streams";
-cases := import "./cases";
-compilerBuild := import "./compiler-build";
-pool := import "external/pool";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 KIND_FEATURE := "feature";
 KIND_EXAMPLE := "example";
 KIND_SAMPLE := "sample";
@@ -89,8 +65,8 @@ parseShardSpec := fn(raw: String): (ok: Bool, index: Int, count: Int) {
 
 /** Parses `lite verify` CLI options without consulting or executing manifests. */
 pub parseVerifyArgs := fn(args: List<String>): (
-ok: Bool, help: Bool, update: Bool, coverage: Bool, pedantic: Bool, changed: Bool, cache: Bool, quiet: Bool,
-jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, shardCount: Int, shardResult: String, error: String
+    ok: Bool, help: Bool, update: Bool, coverage: Bool, pedantic: Bool, changed: Bool, cache: Bool, quiet: Bool,
+    jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, shardCount: Int, shardResult: String, error: String
 ) {
     var update := false;
     var coverage := false;
@@ -128,23 +104,23 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
             quiet = true;
         } else if flag == "--help" or flag == "-h" {
             return (
-            ok = true, help = true, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-            jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "", error = ""
+                ok = true, help = true, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "", error = ""
             );
         } else if flag == "--jobs" {
             if i + 1 >= count {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--jobs requires a positive integer"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--jobs requires a positive integer"
                 );
             }
             parsedJobs := parsePositiveInt(args[i + 1]);
             if not parsedJobs.ok {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--jobs requires a positive integer"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--jobs requires a positive integer"
                 );
             }
             jobs = parsedJobs.value;
@@ -152,9 +128,9 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
         } else if flag == "--filter" {
             if i + 1 >= count {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--filter requires a value"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--filter requires a value"
                 );
             }
             hasFilter = true;
@@ -163,24 +139,24 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
         } else if flag == "--shard" {
             if i + 1 >= count {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--shard requires i/n"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--shard requires i/n"
                 );
             }
             parsed := parseShardSpec(args[i + 1]);
             if not parsed.ok {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--shard requires i/n"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--shard requires i/n"
                 );
             }
             if parsed.index < 1 or parsed.count < 1 or parsed.index > parsed.count {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--shard requires 1 <= i <= n"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--shard requires 1 <= i <= n"
                 );
             }
             hasShard = true;
@@ -190,18 +166,18 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
         } else if flag == "--shard-result" {
             if i + 1 >= count {
                 return (
-                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-                error = "--shard-result requires a path"
+                    ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                    jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                    error = "--shard-result requires a path"
                 );
             }
             shardResult = args[i + 1];
             i = i + 1;
         } else {
             return (
-            ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-            jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-            error = "unknown argument " + flag
+                ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+                jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+                error = "unknown argument " + flag
             );
         }
         i = i + 1;
@@ -209,15 +185,15 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
 
     if pedantic and update {
         return (
-        ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
-        jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
-        error = "--pedantic cannot be combined with --update"
+            ok = false, help = false, update = false, coverage = false, pedantic = false, changed = true, cache = true, quiet = false,
+            jobs = 0, hasFilter = false, filter = "", hasShard = false, shardIndex = 0, shardCount = 0, shardResult = "",
+            error = "--pedantic cannot be combined with --update"
         );
     }
 
     (
-    ok = true, help = false, update = update, coverage = coverage, pedantic = pedantic, changed = changed, cache = cache, quiet = quiet,
-    jobs = jobs, hasFilter = hasFilter, filter = filter, hasShard = hasShard, shardIndex = shardIndex, shardCount = shardCount, shardResult = shardResult, error = ""
+        ok = true, help = false, update = update, coverage = coverage, pedantic = pedantic, changed = changed, cache = cache, quiet = quiet,
+        jobs = jobs, hasFilter = hasFilter, filter = filter, hasShard = hasShard, shardIndex = shardIndex, shardCount = shardCount, shardResult = shardResult, error = ""
     )
 };
 
@@ -344,18 +320,18 @@ registryFeatureIds := fn(regSrc: String, verifiedOnly: Bool): List<String> {
 };
 
 failManifestText := fn(err: String): (
-ok: Bool, id: String, hasSourceFile: Bool, sourceFile: String, sourcePath: String,
-sourceHashField: String, hasAppend: Bool, appendText: String, text: String, error: String
+    ok: Bool, id: String, hasSourceFile: Bool, sourceFile: String, sourcePath: String,
+    sourceHashField: String, hasAppend: Bool, appendText: String, text: String, error: String
 ) {
     (
-    ok = false, id = "", hasSourceFile = false, sourceFile = "", sourcePath = "",
-    sourceHashField = "", hasAppend = false, appendText = "", text = "", error = err
+        ok = false, id = "", hasSourceFile = false, sourceFile = "", sourcePath = "",
+        sourceHashField = "", hasAppend = false, appendText = "", text = "", error = err
     )
 };
 
 validateManifestText := fn(rootDir: String, file: String, expectedKind: String, featureIdSet: Set<String>): (
-ok: Bool, id: String, hasSourceFile: Bool, sourceFile: String, sourcePath: String,
-sourceHashField: String, hasAppend: Bool, appendText: String, text: String, error: String
+    ok: Bool, id: String, hasSourceFile: Bool, sourceFile: String, sourcePath: String,
+    sourceHashField: String, hasAppend: Bool, appendText: String, text: String, error: String
 ) {
     label := path.relative(rootDir, file);
     readRes := fs.readText(file);
@@ -518,8 +494,8 @@ sourceHashField: String, hasAppend: Bool, appendText: String, text: String, erro
     }
 
     (
-    ok = true, id = manifestId, hasSourceFile = hasSourceFile, sourceFile = sourceFile, sourcePath = sourcePath,
-    sourceHashField = sourceHashField, hasAppend = hasAppend, appendText = appendText, text = src, error = ""
+        ok = true, id = manifestId, hasSourceFile = hasSourceFile, sourceFile = sourceFile, sourcePath = sourcePath,
+        sourceHashField = sourceHashField, hasAppend = hasAppend, appendText = appendText, text = src, error = ""
     )
 };
 
@@ -644,19 +620,19 @@ resolveCompilerBuild := fn(rootDir: String): (ok: Bool, compilerPath: String, se
 computeRuntimeHash := fn(rootDir: String, compilerDeps: List<String>): (ok: Bool, hex: String, error: String) {
     mut parts: List<String> = [];
     staticFiles: List<String> = [
-    "igniter/artifacts.ts",
-    "igniter/tsconfig.json",
-    "igniter/package-lock.json",
-    "tools/src/ignite.lts",
-    "tools/src/verify.lts",
-    "tools/src/internal/verify.lt",
-    "tools/src/internal/cases.lt",
-    "tools/src/internal/streams.lt",
-    "lib/data/json.lt",
-    "tools/src/internal/compiler-build.lt",
-    "tools/src/compiler-build.lts",
-    "bootstrap/igniter.ts",
-    "bootstrap/seed.ts"
+        "igniter/artifacts.ts",
+        "igniter/tsconfig.json",
+        "igniter/package-lock.json",
+        "tools/src/ignite.lts",
+        "tools/src/verify.lts",
+        "tools/src/internal/verify.lt",
+        "tools/src/internal/cases.lt",
+        "tools/src/internal/streams.lt",
+        "lib/data/json.lt",
+        "tools/src/internal/compiler-build.lt",
+        "tools/src/compiler-build.lts",
+        "bootstrap/igniter.ts",
+        "bootstrap/seed.ts"
     ];
     loop staticFiles as rel {
         full := path.join(rootDir, rel);
@@ -727,11 +703,11 @@ writeShardResult := fn(resultPath: String, executed: Int, cached: Int, failures:
 };
 
 isManifestSelected := fn(
-rootDir: String, mFile: String, mId: String, mText: String,
-hasSourceFile: Bool, sourcePath: String,
-hasFilter: Bool, filter: String,
-hasGitChanges: Bool, invalidateAll: Bool,
-gitPaths: Set<String>, changedFeatures: Set<String>
+    rootDir: String, mFile: String, mId: String, mText: String,
+    hasSourceFile: Bool, sourcePath: String,
+    hasFilter: Bool, filter: String,
+    hasGitChanges: Bool, invalidateAll: Bool,
+    gitPaths: Set<String>, changedFeatures: Set<String>
 ): Bool {
     if not manifestMatchesFilter(rootDir, mFile, mId, mText, hasFilter, filter) {
         return false;
@@ -769,17 +745,17 @@ finishVerificationSummary := fn(verifyStartNs: Int, failures: Int, executed: Int
 };
 
 runParallelShards := fn(
-rootDir: String,
-changed: Bool,
-cache: Bool,
-quiet: Bool,
-hasFilter: Bool,
-filter: String,
-uncachedManifests: Int,
-workerBudget: Int,
-verifyStartNs: Int,
-cacheFile: String,
-passedKeysIn: Set<String>
+    rootDir: String,
+    changed: Bool,
+    cache: Bool,
+    quiet: Bool,
+    hasFilter: Bool,
+    filter: String,
+    uncachedManifests: Int,
+    workerBudget: Int,
+    verifyStartNs: Int,
+    cacheFile: String,
+    passedKeysIn: Set<String>
 ): Int {
     mut passedKeys: Set<String> = passedKeysIn;
     workerCount := if uncachedManifests < workerBudget { uncachedManifests } else { workerBudget };
@@ -963,27 +939,27 @@ parseGitStatusPaths := fn(stdout: String): List<String> {
 
 invalidatesVerification := fn(relPath: String): Bool {
     exact: List<String> = [
-    "igniter/artifacts.ts",
-    "igniter/tsconfig.json",
-    "igniter/package-lock.json",
-    "language/verifications/features.json",
-    "language/verifications/schema/verification.schema.json",
-    "tools/src/internal/compiler-build.lt",
-    "tools/src/compiler-build.lts",
-    "tools/src/ignite.lts",
-    "tools/src/verify.lts",
-    "tools/src/internal/verify.lt",
-    "tools/src/internal/cases.lt",
-    "tools/src/internal/streams.lt",
-    "lib/data/json.lt"
+        "igniter/artifacts.ts",
+        "igniter/tsconfig.json",
+        "igniter/package-lock.json",
+        "language/verifications/features.json",
+        "language/verifications/schema/verification.schema.json",
+        "tools/src/internal/compiler-build.lt",
+        "tools/src/compiler-build.lts",
+        "tools/src/ignite.lts",
+        "tools/src/verify.lts",
+        "tools/src/internal/verify.lt",
+        "tools/src/internal/cases.lt",
+        "tools/src/internal/streams.lt",
+        "lib/data/json.lt"
     ];
     if exact.contains(relPath) { return true; }
     prefixes: List<String> = [
-    "lib/lite/compiler/",
-    "bootstrap/",
-    "lib/type/",
-    "lib/core/",
-    "lib/external/"
+        "lib/lite/compiler/",
+        "bootstrap/",
+        "lib/type/",
+        "lib/core/",
+        "lib/external/"
     ];
     loop prefixes as prefix {
         if relPath.startsWith(prefix) { return true; }
@@ -1081,8 +1057,8 @@ formatScenarioSpanJson := fn(srcText: String, sPos: Int): String {
 };
 
 formatUpdatedScenarioJson := fn(
-srcText: String, sPos: Int, baseDir: String,
-actualStdout: List<Int>, actualStderr: List<Int>, actualExit: Int
+    srcText: String, sPos: Int, baseDir: String,
+    actualStdout: List<Int>, actualStderr: List<Int>, actualExit: Int
 ): String {
     emptyBytes: List<Int> = [];
     mut fields: List<String> = [];
@@ -1161,8 +1137,8 @@ describeBytes := fn(bytes: List<Int>): String {
 };
 
 compileManifestArtifactOpt := fn(
-rootDir: String, compilerPath: String, ccBin: String, workDir: String,
-sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
+    rootDir: String, compilerPath: String, ccBin: String, workDir: String,
+    sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
 ): (ok: Bool, artifactPath: String, compileNs: Int, emittedBytes: Int, error: String) {
     absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     lvText := optLevel.toText();
@@ -1207,8 +1183,8 @@ formatTenthMs := fn(ns: Int): String {
 };
 
 printPedanticBenchmark := fn(
-manifestCount: Int, scenarioCount: Int,
-totalCompileNs: List<Int>, totalRunNs: List<Int>, totalBytes: List<Int>
+    manifestCount: Int, scenarioCount: Int,
+    totalCompileNs: List<Int>, totalRunNs: List<Int>, totalBytes: List<Int>
 ): Unit {
     io.outputLine("");
     io.outputLine("Pedantic optimization benchmark (" + manifestCount.toText() + " manifest(s), " + scenarioCount.toText() + " scenario(s) x 4 levels):");
@@ -1220,13 +1196,13 @@ totalCompileNs: List<Int>, totalRunNs: List<Int>, totalBytes: List<Int>
         avgComp := if manifestCount > 0 { cNs / manifestCount } else { 0 };
         avgRun := if scenarioCount > 0 { rNs / scenarioCount } else { 0 };
         io.outputLine(
-        "  "
-        + ("-O" + lv.toText()).padRight(8)
-        + formatTenthMs(cNs).padRight(14)
-        + formatTenthMs(avgComp).padRight(14)
-        + formatTenthMs(rNs).padRight(12)
-        + formatTenthMs(avgRun).padRight(12)
-        + totalBytes[lv].toText()
+            "  "
+            + ("-O" + lv.toText()).padRight(8)
+            + formatTenthMs(cNs).padRight(14)
+            + formatTenthMs(avgComp).padRight(14)
+            + formatTenthMs(rNs).padRight(12)
+            + formatTenthMs(avgRun).padRight(12)
+            + totalBytes[lv].toText()
         );
         lv = lv + 1;
     }
@@ -1245,8 +1221,8 @@ manifestIncludesC := fn(mText: String): Bool {
 };
 
 compileManifestArtifactC := fn(
-rootDir: String, cCompilerPath: String, ccBin: String, workDir: String,
-sourceText: String, hasSourceFile: Bool, sourcePath: String
+    rootDir: String, cCompilerPath: String, ccBin: String, workDir: String,
+    sourceText: String, hasSourceFile: Bool, sourcePath: String
 ): (ok: Bool, binaryPath: String, error: String) {
     absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     outCPath := path.join(workDir, "artifact.c");
@@ -1280,8 +1256,8 @@ sourceText: String, hasSourceFile: Bool, sourcePath: String
 };
 
 runCArtifactScenario := fn(
-binaryPath: String, workDir: String,
-stdinBytes: List<Int>, scenarioArgs: List<String>, idx: Int
+    binaryPath: String, workDir: String,
+    stdinBytes: List<Int>, scenarioArgs: List<String>, idx: Int
 ): (ok: Bool, outPath: String, errPath: String, exitCode: Int, error: String) {
     outPath := path.join(workDir, "run-c-" + idx.toText() + ".stdout");
     errPath := path.join(workDir, "run-c-" + idx.toText() + ".stderr");
@@ -1294,8 +1270,8 @@ stdinBytes: List<Int>, scenarioArgs: List<String>, idx: Int
 };
 
 compileManifestArtifact := fn(
-rootDir: String, compilerPath: String, workDir: String,
-sourceText: String, hasSourceFile: Bool, sourcePath: String
+    rootDir: String, compilerPath: String, workDir: String,
+    sourceText: String, hasSourceFile: Bool, sourcePath: String
 ): (ok: Bool, artifactPath: String, error: String) {
     displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
     absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
@@ -1324,8 +1300,8 @@ sourceText: String, hasSourceFile: Bool, sourcePath: String
 };
 
 runArtifactScenario := fn(
-rootDir: String, artifactPath: String, workDir: String,
-stdinBytes: List<Int>, scenarioArgs: List<String>, idx: Int
+    rootDir: String, artifactPath: String, workDir: String,
+    stdinBytes: List<Int>, scenarioArgs: List<String>, idx: Int
 ): (ok: Bool, outPath: String, errPath: String, exitCode: Int, error: String) {
     runnerPath := path.join(workDir, "runner.ts");
     _wRun := cases.writeTsRunner(runnerPath);
@@ -1495,8 +1471,8 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
         }
         if uncachedManifests >= 4 {
             return runParallelShards(
-            rootDir, opts.changed, opts.cache, opts.quiet, opts.hasFilter, opts.filter,
-            uncachedManifests, workerBudget, verifyStartNs, cacheFile, passedKeys
+                rootDir, opts.changed, opts.cache, opts.quiet, opts.hasFilter, opts.filter,
+                uncachedManifests, workerBudget, verifyStartNs, cacheFile, passedKeys
             );
         }
     }
@@ -1512,8 +1488,8 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
             mDir := path.parentDir(mFile);
 
             selectedManifest := isManifestSelected(
-            rootDir, mFile, mId, mText, meta.hasSourceFile, meta.sourcePath,
-            opts.hasFilter, opts.filter, hasGitChanges, invalidateAll, gitPaths, changedFeatures
+                rootDir, mFile, mId, mText, meta.hasSourceFile, meta.sourcePath,
+                opts.hasFilter, opts.filter, hasGitChanges, invalidateAll, gitPaths, changedFeatures
             );
 
             if selectedManifest {
@@ -1692,9 +1668,9 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                                 sameErr := streams.equalBytes(stderrBytes, expStderr);
                                                 sameExit := ran.exitCode == expExit;
                                                 sameAsO0 := lv == 0 or (
-                                                streams.equalBytes(stdoutBytes, baseOutBytes)
-                                                and streams.equalBytes(stderrBytes, baseErrBytes)
-                                                and ran.exitCode == baseExitCode
+                                                    streams.equalBytes(stdoutBytes, baseOutBytes)
+                                                    and streams.equalBytes(stderrBytes, baseErrBytes)
+                                                    and ran.exitCode == baseExitCode
                                                 );
                                                 if not sameOut or not sameErr or not sameExit or not sameAsO0 {
                                                     io.outputLine("FAIL " + lvLabel);
@@ -1815,3 +1791,27 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
     }
     finishVerificationSummary(verifyStartNs, failures, executed, cached, opts.update)
 };
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+json := import "data/json";
+pool := import "external/pool";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+cases := import "./cases";
+compilerBuild := import "./compiler-build";
+project := import "./project";
+streams := import "./streams";
+
+/** Provisional feature, example, sample, and showcase verification engine (`lite verify`). */

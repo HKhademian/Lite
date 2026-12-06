@@ -1,12 +1,3 @@
-/** Nominal fixed-timestep accumulators, cooldowns, and monotonic stopwatches (`core/timer`). */
-
-time := import "core/time";
-{ Clock } := import "core/clock";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-
 /** Fixed-timestep accumulator state for deterministic simulation updates (UPS). */
 pub StepClock := record {
     pub stepSec: Float;
@@ -160,3 +151,12 @@ pub Stopwatch.lap := fn(sw: mut Self): Float {
     sw.lastLapMs = lapMs;
     lapMs
 };
+
+{ Clock } := import "core/clock";
+time := import "core/time";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+
+/** Nominal fixed-timestep accumulators, cooldowns, and monotonic stopwatches (`core/timer`). */

@@ -1,31 +1,3 @@
-/** Standalone source-check command (`lite check`); checks via the self-hosted v2 frontend (`LiteCheck` / `LiteMIR`). */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-path := import "core/path";
-project := import "./internal/project";
-lexer := import "lite/compiler/lexer";
-parser := import "lite/compiler/parser";
-check := import "lite/compiler/check";
-lint := import "lite/compiler/lint";
-litemir := import "lite/compiler/lmir";
-lower := import "lite/compiler/lower";
-lsp := import "lite/compiler/lsp";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-pkg := import "lite/compiler/pkg";
-litevm := import "lite/compiler/lvm";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-liteChecker := import "lite/checker";
-lspSdk := import "lite/lsp";
-{ Bool } := import "type/bool";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     colon := raw.indexOf(":", 0);
     if colon <= 0 or colon + 1 >= raw.length {
@@ -702,3 +674,31 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+liteChecker := import "lite/checker";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lexer := import "lite/compiler/lexer";
+lint := import "lite/compiler/lint";
+litemir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+litevm := import "lite/compiler/lvm";
+parser := import "lite/compiler/parser";
+pkg := import "lite/compiler/pkg";
+lspSdk := import "lite/lsp";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Standalone source-check command (`lite check`); checks via the self-hosted v2 frontend (`LiteCheck` / `LiteMIR`). */

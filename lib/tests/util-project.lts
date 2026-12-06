@@ -1,6 +1,3 @@
-project := import "../../tools/src/internal/project";
-test := import "core/test";
-
 root := project.findRepoRoot();
 test.checkBool("repo root found", true, root =!= "");
 test.checkText("linker null version", "unassigned", project.readComponentVersion("linker"));
@@ -8,3 +5,6 @@ test.checkBool("compiler version assigned", true, project.readComponentVersion("
 test.checkText("unknown component", "unassigned", project.readComponentVersion("nonexistentComponent"));
 
 test.done("util-project");
+
+test := import "core/test";
+project := import "../../tools/src/internal/project";

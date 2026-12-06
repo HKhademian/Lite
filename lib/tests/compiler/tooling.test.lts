@@ -1,18 +1,3 @@
-/** Real CLI contracts for generated compiler tools, independent of T00. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-json := import "data/json";
-project := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
 root := fs.realPath(rawRoot).path;
@@ -150,9 +135,9 @@ broken := path.join(dir2, "broken artifact.ts");
 test.check("write broken artifact", fs.writeText(broken, "export function main(): string { return 42; }").ok);
 
 toolCmds: List<String> = [
-"compiler/scripts/self-host.ts",
-"compiler/scripts/corpus-parity.ts",
-"benchmark/compiler-performance.ts"
+    "compiler/scripts/self-host.ts",
+    "compiler/scripts/corpus-parity.ts",
+    "benchmark/compiler-performance.ts"
 ];
 loop toolCmds as cmd {
     rUnk := invoke(root, cmd, ["--unknown"], 180000);
@@ -309,8 +294,8 @@ emitSrc := fs.readText(emitPath).text;
 anchor := "    outLine(\"export function main(lite$write?: (text: string) => void): string {\");";
 test.check("emit-ts anchor found", emitSrc.indexOf(anchor, 0) >= 0);
 test.check(
-"write modified emit-ts.lts",
-fs.writeText(emitPath, replaceOnce(emitSrc, anchor, "        io.outputLine(\"// generated refresh probe\");\n" + anchor)).ok
+    "write modified emit-ts.lts",
+    fs.writeText(emitPath, replaceOnce(emitSrc, anchor, "        io.outputLine(\"// generated refresh probe\");\n" + anchor)).ok
 );
 
 ladder5Out := path.join(dir5, ".cache/ladder");
@@ -335,3 +320,18 @@ test.checkText("refresh g1 builder == g0 art", g0Art, g1Bld);
 gen3Text := fs.readText(path.join(ladder5Out, "generation-3.ts")).text;
 test.check("refresh probe in generation-3.ts", gen3Text.indexOf("// generated refresh probe\nexport function main(", 0) >= 0);
 _rm5 := fs.remove(dir5);
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+json := import "data/json";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/** Real CLI contracts for generated compiler tools, independent of T00. */

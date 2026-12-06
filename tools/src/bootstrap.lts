@@ -1,28 +1,11 @@
-/** Bootstrap seed verification and promotion tool (`./bin/lite bootstrap <verify|promote>`). */
-
-crypto := import "core/crypto";
-fs := import "core/file";
-io := import "core/io";
-list := import "type/list";
-path := import "core/path";
-proc := import "core/process";
-time := import "core/time";
-json := import "data/json";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Returns CLI usage text for `lite bootstrap`. */
 usageText := fn(): String {
     "Usage: ./bin/lite bootstrap <verify|promote> [--cc COMPILER] [--json]\n\n" +
-    "Subcommands:\n" +
-    "  verify   Verify strict tsc, seed provenance, C11 & WASM 3-gen fixed points, WASM->C11 parity, and ignition\n" +
-    "  promote  Rebuild C11 & Direct WASM 3-gen seeds, check cross-bootstrap parity, update bootstrap/, and verify\n\n" +
-    "Options:\n" +
-    "  --json   Stream JSON Lines progress events per step followed by a final summary JSON line"
+        "Subcommands:\n" +
+        "  verify   Verify strict tsc, seed provenance, C11 & WASM 3-gen fixed points, WASM->C11 parity, and ignition\n" +
+        "  promote  Rebuild C11 & Direct WASM 3-gen seeds, check cross-bootstrap parity, update bootstrap/, and verify\n\n" +
+        "Options:\n" +
+        "  --json   Stream JSON Lines progress events per step followed by a final summary JSON line"
 };
 
 /** Writes `line` to stdout and flushes immediately so piped callers see progress live. */
@@ -109,23 +92,23 @@ readSeedProvenance := fn(rootDir: String): (
     seedRead := fs.readText(seedPath);
     if not seedRead.ok {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: cannot read bootstrap/seed.ts: " + seedRead.error);
+            error = "bootstrap: cannot read bootstrap/seed.ts: " + seedRead.error);
     }
     brace := seedRead.text.indexOf("{", 0);
     if brace < 0 {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: invalid bootstrap/seed.ts object");
+            error = "bootstrap: invalid bootstrap/seed.ts object");
     }
     ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
     srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
     cArtField := json.readFieldString(seedRead.text, brace, "cArtifactSha256");
     wArtField := json.readFieldString(seedRead.text, brace, "wasmArtifactSha256");
     if not ignField.found or not ignField.ok or
-       not srcField.found or not srcField.ok or
-       not cArtField.found or not cArtField.ok or
-       not wArtField.found or not wArtField.ok {
+        not srcField.found or not srcField.ok or
+        not cArtField.found or not cArtField.ok or
+        not wArtField.found or not wArtField.ok {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-        error = "bootstrap: missing v2 SHA-256 fields in bootstrap/seed.ts");
+            error = "bootstrap: missing v2 SHA-256 fields in bootstrap/seed.ts");
     }
     (ok = true, igniterSha256 = ignField.value, sourceSha256 = srcField.value, cArtifactSha256 = cArtField.value, wasmArtifactSha256 = wArtField.value, error = "")
 };
@@ -163,7 +146,7 @@ runCSelfHost := fn(rootDir: String, ccBin: String, cOutDir: String, requireSeedM
     }
     if (requireSeedMatch and h1.hex =!= h2.hex) or h2.hex =!= h3.hex {
         return (ok = false, sha256 = "", gen3Path = "",
-        error = "bootstrap: C11 generations did not reach a fixed point (" + h1.hex + " / " + h2.hex + " / " + h3.hex + ")");
+            error = "bootstrap: C11 generations did not reach a fixed point (" + h1.hex + " / " + h2.hex + " / " + h3.hex + ")");
     }
     (ok = true, sha256 = h3.hex, gen3Path = g3Path, error = "")
 };
@@ -201,35 +184,35 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     scriptPath := path.join(workDir, "wasm-step.mjs");
     scriptBody :=
     "import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';\n" +
-    "import { join } from 'node:path';\n" +
-    "import { pathToFileURL } from 'node:url';\n" +
-    "const [rootDir, compilerWasmPath, emitMode, outPath] = process.argv.slice(2);\n" +
-    "const { wasmRuntimeJs } = await import(pathToFileURL(join(rootDir, 'site/wasm-runtime.ts')).href);\n" +
-    "const runtimePath = join(import.meta.dirname, 'wasm-runtime.mjs');\n" +
-    "if (!existsSync(runtimePath)) writeFileSync(runtimePath, wasmRuntimeJs, 'utf8');\n" +
-    "const rt = await import(pathToFileURL(runtimePath).href);\n" +
-    "const te = new TextEncoder();\n" +
-    "const vfs = new Map();\n" +
-    "const addTree = (relDir) => {\n" +
-    "  const absDir = join(rootDir, relDir);\n" +
-    "  if (!existsSync(absDir)) return;\n" +
-    "  for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {\n" +
-    "    const rel = relDir + '/' + ent.name;\n" +
-    "    if (ent.isDirectory()) addTree(rel);\n" +
-    "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
-    "  }\n" +
-    "};\n" +
-    "for (const d of ['lib/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
-    "for (const s of ['$preload.lt', 'lib/$preload.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
-    "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
-    "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
-    "const outVirt = '/project/.out.' + emitMode;\n" +
-    "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
-    "const outBytes = res.files.get(outVirt);\n" +
-    "if (res.exitCode !== 0 || !outBytes || outBytes.length === 0 || (emitMode === 'wasm' && !rt.validateWasm(outBytes))) {\n" +
-    "  throw new Error('wasm emit=' + emitMode + ' failed: ' + res.stderr);\n" +
-    "}\n" +
-    "writeFileSync(outPath, outBytes);\n";
+        "import { join } from 'node:path';\n" +
+        "import { pathToFileURL } from 'node:url';\n" +
+        "const [rootDir, compilerWasmPath, emitMode, outPath] = process.argv.slice(2);\n" +
+        "const { wasmRuntimeJs } = await import(pathToFileURL(join(rootDir, 'site/wasm-runtime.ts')).href);\n" +
+        "const runtimePath = join(import.meta.dirname, 'wasm-runtime.mjs');\n" +
+        "if (!existsSync(runtimePath)) writeFileSync(runtimePath, wasmRuntimeJs, 'utf8');\n" +
+        "const rt = await import(pathToFileURL(runtimePath).href);\n" +
+        "const te = new TextEncoder();\n" +
+        "const vfs = new Map();\n" +
+        "const addTree = (relDir) => {\n" +
+        "  const absDir = join(rootDir, relDir);\n" +
+        "  if (!existsSync(absDir)) return;\n" +
+        "  for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {\n" +
+        "    const rel = relDir + '/' + ent.name;\n" +
+        "    if (ent.isDirectory()) addTree(rel);\n" +
+        "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
+        "  }\n" +
+        "};\n" +
+        "for (const d of ['lib/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
+        "for (const s of ['$preload.lt', 'lib/$preload.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
+        "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
+        "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
+        "const outVirt = '/project/.out.' + emitMode;\n" +
+        "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
+        "const outBytes = res.files.get(outVirt);\n" +
+        "if (res.exitCode !== 0 || !outBytes || outBytes.length === 0 || (emitMode === 'wasm' && !rt.validateWasm(outBytes))) {\n" +
+        "  throw new Error('wasm emit=' + emitMode + ' failed: ' + res.stderr);\n" +
+        "}\n" +
+        "writeFileSync(outPath, outBytes);\n";
 
     wr := fs.writeText(scriptPath, scriptBody);
     if not wr.ok {
@@ -263,7 +246,7 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     }
     if h0.hex =!= h1.hex or h1.hex =!= h2.hex {
         return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "",
-        error = "bootstrap: WASM self-host did not reach a fixed point (" + h0.hex + " / " + h1.hex + " / " + h2.hex + ")");
+            error = "bootstrap: WASM self-host did not reach a fixed point (" + h0.hex + " / " + h1.hex + " / " + h2.hex + ")");
     }
     (ok = true, wasmSha256 = h2.hex, crossCSha256 = hc.hex, gen2Path = gen2Path, error = "")
 };
@@ -284,10 +267,10 @@ emitResult := fn(commandName: String, jsonOut: Bool, sourceSha256: String, cArti
     } else {
         verb := if commandName == "promote" { "promoted and verified" } else { "verified" };
         flushOutLine("bootstrap: " + verb + " (source=" + sourceSha256.slice(0, 8)
-        + ", c=" + cArtifactSha256.slice(0, 8)
-        + ", wasm=" + wasmArtifactSha256.slice(0, 8)
-        + ", igniter=" + igniterSha256.slice(0, 8)
-        + ", " + totalMs.toText() + "ms)");
+            + ", c=" + cArtifactSha256.slice(0, 8)
+            + ", wasm=" + wasmArtifactSha256.slice(0, 8)
+            + ", igniter=" + igniterSha256.slice(0, 8)
+            + ", " + totalMs.toText() + "ms)");
     }
 };
 
@@ -597,3 +580,20 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Bootstrap seed verification and promotion tool (`./bin/lite bootstrap <verify|promote>`). */

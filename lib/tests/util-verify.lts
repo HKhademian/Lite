@@ -1,7 +1,3 @@
-verify := import "../../tools/src/internal/verify";
-test := import "core/test";
-{ Int } := import "type/int";
-
 test.checkBool("usage mentions --coverage", true, verify.usageText().contains("--coverage"));
 test.checkBool("usage mentions --jobs", true, verify.usageText().contains("--jobs"));
 
@@ -63,3 +59,7 @@ badUnknown := verify.parseVerifyArgs(["--unknown-flag"]);
 test.checkBool("unknown flag rejected", false, badUnknown.ok);
 
 test.done("util-verify");
+
+test := import "core/test";
+{ Int } := import "type/int";
+verify := import "../../tools/src/internal/verify";

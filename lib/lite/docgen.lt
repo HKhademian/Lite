@@ -1,21 +1,3 @@
-/** Module API documentation extractor powered by `v2/lexer` + `v2/parser` across `lib/`. */
-
-fs := import "core/file";
-path := import "core/path";
-json := import "data/json";
-{ TextBuilder } := import "core/text-builder";
-lexer := import "./compiler/lexer";
-ast := import "./compiler/ast";
-parser := import "./compiler/parser";
-fmtCore := import "./compiler/format";
-project := import "./project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {
     size := rawComment.length;
@@ -215,8 +197,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
-        d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.TopStmt or
-        d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
+            d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.TopStmt or
+            d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
         if d.name == "" or d.tokenId < 0 or d.tokenId >= tCount { continue; }
@@ -230,8 +212,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         if d.kind == ast.DeclKind.Module {
             kind = "module";
         } else if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or
-        d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
-        d.kind == ast.DeclKind.Distinct {
+            d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
+            d.kind == ast.DeclKind.Distinct {
             kind = "type";
         } else if d.kind == ast.DeclKind.Fn {
             kind = "fn";
@@ -347,17 +329,17 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         }
 
         symJson := "{\"kind\":" + json.quoteString(kind) +
-        ",\"name\":" + json.quoteString(declName) +
-        ",\"signature\":" + json.quoteString(sig) +
-        ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
-        ",\"originKind\":" + json.quoteString(originKindLabel(originKind)) +
-        ",\"doc\":" + json.quoteString(doc) +
-        ",\"line\":" + declLine.toText() +
-        recFieldsJson +
-        (if inlinePol == "" { "" } else { ",\"inlinePolicy\":" + json.quoteString(inlinePol) }) +
-        (if propAccessors == "" { "" } else { ",\"accessors\":" + json.quoteString(propAccessors) }) +
-        (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
-        (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
+            ",\"name\":" + json.quoteString(declName) +
+            ",\"signature\":" + json.quoteString(sig) +
+            ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
+            ",\"originKind\":" + json.quoteString(originKindLabel(originKind)) +
+            ",\"doc\":" + json.quoteString(doc) +
+            ",\"line\":" + declLine.toText() +
+            recFieldsJson +
+            (if inlinePol == "" { "" } else { ",\"inlinePolicy\":" + json.quoteString(inlinePol) }) +
+            (if propAccessors == "" { "" } else { ",\"accessors\":" + json.quoteString(propAccessors) }) +
+            (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
+            (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
         mut namesOut.pushBack(declName);
         mut jsonsOut.pushBack(symJson);
 
@@ -428,12 +410,12 @@ formatModuleDocJson := fn(namespace: String, name: String, fileRel: String, modu
     modId := namespace + "/" + name;
     env := classifyEnvironment(namespace, name);
     "{\"id\":" + json.quoteString(modId) +
-    ",\"namespace\":" + json.quoteString(namespace) +
-    ",\"name\":" + json.quoteString(name) +
-    ",\"file\":" + json.quoteString(fileRel) +
-    ",\"environment\":" + json.quoteString(env) +
-    ",\"summary\":" + json.quoteString(moduleSummary) +
-    ",\"symbols\":[" + symbolsJson.join(",") + "]}"
+        ",\"namespace\":" + json.quoteString(namespace) +
+        ",\"name\":" + json.quoteString(name) +
+        ",\"file\":" + json.quoteString(fileRel) +
+        ",\"environment\":" + json.quoteString(env) +
+        ",\"summary\":" + json.quoteString(moduleSummary) +
+        ",\"symbols\":[" + symbolsJson.join(",") + "]}"
 };
 
 /** Extracts module summary and public `type`/`fn`/`const` symbol records from one `.lt`/`.lts` source string as JSON. */
@@ -559,3 +541,21 @@ pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (ok: Bool, js
     }
     (ok = true, jsonText = "[" + entries.join(",") + "]", moduleCount = entries.length, error = "")
 };
+
+fs := import "core/file";
+path := import "core/path";
+{ TextBuilder } := import "core/text-builder";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./compiler/ast";
+fmtCore := import "./compiler/format";
+lexer := import "./compiler/lexer";
+parser := import "./compiler/parser";
+project := import "./project";
+
+/** Module API documentation extractor powered by `v2/lexer` + `v2/parser` across `lib/`. */

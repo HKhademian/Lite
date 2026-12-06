@@ -1,20 +1,5 @@
 /* Structured statement, assignment, destructuring, cleanup, and block-tail lowering. */
 
-ast := import "./ast";
-check := import "./check";
-lmir := import "./lmir";
-lowerTypes := import "./lower-types";
-lowerExpr := import "./lower-expr";
-lowerCall := import "./lower-call";
-lowerDecl := import "./lower";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
     if d.specifier == "{" and d.initExprId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, d.initExprId) =!= "" {
         return;
@@ -339,7 +324,7 @@ pub ensureEnvBoxType := fn(mod: mut lmir.LmirModule, innerTy: Int): Int {
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = fSp.start, fieldCount = fSp.count, paramStart = 0, paramCount = 0
-    }, boxNm)
+        }, boxNm)
 };
 
 /** Infers the LMIR type of a sibling block declaration before pre-boxing. */
@@ -388,7 +373,7 @@ pub inferPreDeclBoxType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = rTy,
             arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = pSp.start, paramCount = pSp.count
-        }, fKey);
+            }, fKey);
     }
     if d.typeId >= 0 {
         tId := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId);
@@ -1425,5 +1410,20 @@ lowerStmtInner := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     };
     0
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+check := import "./check";
+lmir := import "./lmir";
+lowerDecl := import "./lower";
+lowerCall := import "./lower-call";
+lowerExpr := import "./lower-expr";
+lowerTypes := import "./lower-types";
 
 /** Lowers one AST nominal `Record` / `Enum` / `Distinct` / `Property` declaration into `mod.types`. */

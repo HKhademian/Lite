@@ -1,20 +1,3 @@
-/** End-to-end verification of Step 3.2 Lean `LMIR -> C11` backend, precompiled library packaging, and C11 vs `.wasm` differential parity. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-check := import "lite/compiler/check";
-lmir := import "lite/compiler/lmir";
-lower := import "lite/compiler/lower";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-pkg := import "lite/compiler/pkg";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
@@ -41,66 +24,66 @@ wsDir := tmpRes.path;
 
 appPath := path.join(wsDir, "app.lts");
 appSrc := [
-"pub Point := record {",
-"    x: Int;",
-"    y: Int;",
-"};",
-"Point.total := property: Int {",
-"    get := fn(p: Self): Int { p.x + p.y };",
-"};",
-"pub Direction := enum {",
-"    North;",
-"    South;",
-"    East;",
-"    West;",
-"};",
-"hostMul2 := fn(v: Int): Int #extern(\"host\", \"mul2\");",
-"pub add := fn(a: Int, b: Int): Int #export(\"add\") { a + b };",
-"pub subNeg := fn(a: Int, b: Int): Int #export(\"subNeg\") { a - b };",
-"pub addF := fn(a: Float, b: Float): Float #export(\"addF\") { a + b };",
-"pub fib := fn(n: Int): Int #export(\"fib\") {",
-"    if n <= 1 { return n; }",
-"    fib(n - 1) + fib(n - 2)",
-"};",
-"pub fact := fn(n: Int): Int #export(\"fact\") {",
-"    var acc := 1;",
-"    var i := 2;",
-"    loop i <= n {",
-"        acc = acc * i;",
-"        i = i + 1;",
-"    }",
-"    acc",
-"};",
-"pub sumOddsSkip := fn(limit: Int): Int #export(\"sumOddsSkip\") {",
-"    var sum := 0;",
-"    var i := 0;",
-"    loop {",
-"        i = i + 1;",
-"        if i > limit { break; }",
-"        if (i % 2) == 0 { continue; }",
-"        sum = sum + i;",
-"    }",
-"    sum",
-"};",
-"pub maxIf := fn(a: Int, b: Int): Int #export(\"maxIf\") {",
-"    if a > b { a } else { b }",
-"};",
-"pub pointTest := fn(px: Int, py: Int): Int #export(\"pointTest\") {",
-"    var mut p := Point { x = px, y = py };",
-"    p.x = p.x + 10;",
-"    p.total - 10",
-"};",
-"pub dirScore := fn(kindIdx: Int): Int #export(\"dirScore\") {",
-"    d: Direction = if kindIdx == 0 { .North } else { .South };",
-"    match d {",
-"        .North { 10 }",
-"        .South { 20 }",
-"        _ { 0 }",
-"    }",
-"};",
-"pub greeting := fn(): String #export(\"greeting\") { \"hello c11+wasm\" };",
-"pub callHostMul := fn(x: Int): Int #export(\"callHostMul\") { hostMul2(x) };",
-""
+    "pub Point := record {",
+    "    x: Int;",
+    "    y: Int;",
+    "};",
+    "Point.total := property: Int {",
+    "    get := fn(p: Self): Int { p.x + p.y };",
+    "};",
+    "pub Direction := enum {",
+    "    North;",
+    "    South;",
+    "    East;",
+    "    West;",
+    "};",
+    "hostMul2 := fn(v: Int): Int #extern(\"host\", \"mul2\");",
+    "pub add := fn(a: Int, b: Int): Int #export(\"add\") { a + b };",
+    "pub subNeg := fn(a: Int, b: Int): Int #export(\"subNeg\") { a - b };",
+    "pub addF := fn(a: Float, b: Float): Float #export(\"addF\") { a + b };",
+    "pub fib := fn(n: Int): Int #export(\"fib\") {",
+    "    if n <= 1 { return n; }",
+    "    fib(n - 1) + fib(n - 2)",
+    "};",
+    "pub fact := fn(n: Int): Int #export(\"fact\") {",
+    "    var acc := 1;",
+    "    var i := 2;",
+    "    loop i <= n {",
+    "        acc = acc * i;",
+    "        i = i + 1;",
+    "    }",
+    "    acc",
+    "};",
+    "pub sumOddsSkip := fn(limit: Int): Int #export(\"sumOddsSkip\") {",
+    "    var sum := 0;",
+    "    var i := 0;",
+    "    loop {",
+    "        i = i + 1;",
+    "        if i > limit { break; }",
+    "        if (i % 2) == 0 { continue; }",
+    "        sum = sum + i;",
+    "    }",
+    "    sum",
+    "};",
+    "pub maxIf := fn(a: Int, b: Int): Int #export(\"maxIf\") {",
+    "    if a > b { a } else { b }",
+    "};",
+    "pub pointTest := fn(px: Int, py: Int): Int #export(\"pointTest\") {",
+    "    var mut p := Point { x = px, y = py };",
+    "    p.x = p.x + 10;",
+    "    p.total - 10",
+    "};",
+    "pub dirScore := fn(kindIdx: Int): Int #export(\"dirScore\") {",
+    "    d: Direction = if kindIdx == 0 { .North } else { .South };",
+    "    match d {",
+    "        .North { 10 }",
+    "        .South { 20 }",
+    "        _ { 0 }",
+    "    }",
+    "};",
+    "pub greeting := fn(): String #export(\"greeting\") { \"hello c11+wasm\" };",
+    "pub callHostMul := fn(x: Int): Int #export(\"callHostMul\") { hostMul2(x) };",
+    ""
 ].join("\n");
 test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
 
@@ -128,25 +111,25 @@ arRes := runProc("ar", ["rcs", aFile, oFile], wsDir);
 test.checkInt("ar libapp.a (" + arRes.stderr + ")", 0, arRes.status);
 
 drvSrc := [
-"#include <stdio.h>",
-"#include \"app.h\"",
-"int64_t mul2(int64_t x) { return x * 2; }",
-"int main(void) {",
-"    lt_str g = greeting();",
-"    printf(\"add=%lld\\n\", (long long)add(19, 23));",
-"    printf(\"subNeg=%lld\\n\", (long long)subNeg(5, 12));",
-"    printf(\"addF=%.2f\\n\", addF(1.5, 2.25));",
-"    printf(\"fib=%lld\\n\", (long long)fib(10));",
-"    printf(\"fact=%lld\\n\", (long long)fact(6));",
-"    printf(\"sumOdds=%lld\\n\", (long long)sumOddsSkip(9));",
-"    printf(\"maxIf=%lld,%lld\\n\", (long long)maxIf(17, 42), (long long)maxIf(99, 10));",
-"    printf(\"pointTest=%lld\\n\", (long long)pointTest(10, 32));",
-"    printf(\"dirScore=%lld,%lld\\n\", (long long)dirScore(0), (long long)dirScore(1));",
-"    printf(\"greeting=%.*s\\n\", (int)lt_str_byte_len(g), lt_str_data(&g));",
-"    printf(\"hostMul=%lld\\n\", (long long)callHostMul(7));",
-"    return 0;",
-"}",
-""
+    "#include <stdio.h>",
+    "#include \"app.h\"",
+    "int64_t mul2(int64_t x) { return x * 2; }",
+    "int main(void) {",
+    "    lt_str g = greeting();",
+    "    printf(\"add=%lld\\n\", (long long)add(19, 23));",
+    "    printf(\"subNeg=%lld\\n\", (long long)subNeg(5, 12));",
+    "    printf(\"addF=%.2f\\n\", addF(1.5, 2.25));",
+    "    printf(\"fib=%lld\\n\", (long long)fib(10));",
+    "    printf(\"fact=%lld\\n\", (long long)fact(6));",
+    "    printf(\"sumOdds=%lld\\n\", (long long)sumOddsSkip(9));",
+    "    printf(\"maxIf=%lld,%lld\\n\", (long long)maxIf(17, 42), (long long)maxIf(99, 10));",
+    "    printf(\"pointTest=%lld\\n\", (long long)pointTest(10, 32));",
+    "    printf(\"dirScore=%lld,%lld\\n\", (long long)dirScore(0), (long long)dirScore(1));",
+    "    printf(\"greeting=%.*s\\n\", (int)lt_str_byte_len(g), lt_str_data(&g));",
+    "    printf(\"hostMul=%lld\\n\", (long long)callHostMul(7));",
+    "    return 0;",
+    "}",
+    ""
 ].join("\n");
 test.check("write driver.c", fs.writeText(drvFile, drvSrc).ok);
 ccDrv := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", drvFile, aFile, "-o", drvBin], wsDir);
@@ -164,25 +147,25 @@ wasmFile := path.join(wsDir, "app.wasm");
 wasmJs := path.join(wsDir, "run-wasm.mjs");
 test.check("write app.wasm", fs.writeBytes(wasmFile, wRes.bytes).ok);
 test.check("write run-wasm.mjs", fs.writeText(wasmJs, [
-"import fs from 'node:fs';",
-"const bytes = fs.readFileSync(process.argv[2]);",
-"const { instance } = await WebAssembly.instantiate(bytes, { host: { mul2: (x) => x * 2n } });",
-"const ex = instance.exports;",
-"const [gPtr, gLen] = ex.greeting();",
-"const gStr = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, gPtr, gLen));",
-"console.log('add=' + ex.add(19n, 23n));",
-"console.log('subNeg=' + ex.subNeg(5n, 12n));",
-"console.log('addF=' + ex.addF(1.5, 2.25).toFixed(2));",
-"console.log('fib=' + ex.fib(10n));",
-"console.log('fact=' + ex.fact(6n));",
-"console.log('sumOdds=' + ex.sumOddsSkip(9n));",
-"console.log('maxIf=' + ex.maxIf(17n, 42n) + ',' + ex.maxIf(99n, 10n));",
-"console.log('pointTest=' + ex.pointTest(10n, 32n));",
-"console.log('dirScore=' + ex.dirScore(0n) + ',' + ex.dirScore(1n));",
-"console.log('greeting=' + gStr);",
-"console.log('hostMul=' + ex.callHostMul(7n));",
-""
-].join("\n")).ok);
+    "import fs from 'node:fs';",
+    "const bytes = fs.readFileSync(process.argv[2]);",
+    "const { instance } = await WebAssembly.instantiate(bytes, { host: { mul2: (x) => x * 2n } });",
+    "const ex = instance.exports;",
+    "const [gPtr, gLen] = ex.greeting();",
+    "const gStr = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, gPtr, gLen));",
+    "console.log('add=' + ex.add(19n, 23n));",
+    "console.log('subNeg=' + ex.subNeg(5n, 12n));",
+    "console.log('addF=' + ex.addF(1.5, 2.25).toFixed(2));",
+    "console.log('fib=' + ex.fib(10n));",
+    "console.log('fact=' + ex.fact(6n));",
+    "console.log('sumOdds=' + ex.sumOddsSkip(9n));",
+    "console.log('maxIf=' + ex.maxIf(17n, 42n) + ',' + ex.maxIf(99n, 10n));",
+    "console.log('pointTest=' + ex.pointTest(10n, 32n));",
+    "console.log('dirScore=' + ex.dirScore(0n) + ',' + ex.dirScore(1n));",
+    "console.log('greeting=' + gStr);",
+    "console.log('hostMul=' + ex.callHostMul(7n));",
+    ""
+    ].join("\n")).ok);
 wRun := runProc(nodeBin, [wasmJs, wasmFile], wsDir);
 test.checkInt("run wasm differential harness (" + wRun.stderr + ")", 0, wRun.status);
 test.checkText("Differential C11 libapp.a === Direct .wasm output", cRun.stdout, wRun.stdout);
@@ -215,36 +198,36 @@ test.check("cli --emit=wit has world", cliWit.stdout.contains("world module"));
 /* 4. Step 0.6.1: Nested-arena mut lvalue passes & scalar mutations in-place in C11 */
 nestedPath := path.join(wsDir, "nested_arena.lts");
 nestedSrc := [
-"{ Unit } := import \"type/unit\";",
-"{ Int } := import \"type/int\";",
-"{ List } := import \"type/list\";",
-"Arena := record {",
-"    vals: List<Int>;",
-"    count: Int;",
-"    sum: Int;",
-"};",
-"pushArena := fn(a: mut Arena, v: Int): Int #inline(never) {",
-"    mut a.vals.pushBack(v);",
-"    a.count += 1;",
-"    a.sum += v;",
-"    a.count",
-"};",
-"Pass := record {",
-"    m: Arena;",
-"    pos: Int;",
-"};",
-"Pass.add := fn(p: mut Self, v: Int): Int {",
-"    p.pos += 1;",
-"    pushArena(mut p.m, v)",
-"};",
-"pub nestedArenaTest := fn(): Int #export(\"nestedArenaTest\") {",
-"    var mut r := Pass { m = Arena { vals = [], count = 0, sum = 0 }, pos = 0 };",
-"    c1 := mut r.add(42);",
-"    c2 := mut r.add(99);",
-"    out := r.m;",
-"    c1 * 100000 + c2 * 10000 + out.vals.length * 1000 + out.count * 100 + out.sum",
-"};",
-""
+    "{ Unit } := import \"type/unit\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "Arena := record {",
+    "    vals: List<Int>;",
+    "    count: Int;",
+    "    sum: Int;",
+    "};",
+    "pushArena := fn(a: mut Arena, v: Int): Int #inline(never) {",
+    "    mut a.vals.pushBack(v);",
+    "    a.count += 1;",
+    "    a.sum += v;",
+    "    a.count",
+    "};",
+    "Pass := record {",
+    "    m: Arena;",
+    "    pos: Int;",
+    "};",
+    "Pass.add := fn(p: mut Self, v: Int): Int {",
+    "    p.pos += 1;",
+    "    pushArena(mut p.m, v)",
+    "};",
+    "pub nestedArenaTest := fn(): Int #export(\"nestedArenaTest\") {",
+    "    var mut r := Pass { m = Arena { vals = [], count = 0, sum = 0 }, pos = 0 };",
+    "    c1 := mut r.add(42);",
+    "    c2 := mut r.add(99);",
+    "    out := r.m;",
+    "    c1 * 100000 + c2 * 10000 + out.vals.length * 1000 + out.count * 100 + out.sum",
+    "};",
+    ""
 ].join("\n");
 test.check("write nested_arena.lts", fs.writeText(nestedPath, nestedSrc).ok);
 var mut sessN := check.newCheckSession(root);
@@ -258,12 +241,12 @@ test.check("write nested_arena_lib.c", fs.writeText(path.join(wsDir, "nested_are
 nestedMainC := path.join(wsDir, "nested_main.c");
 nestedMainBin := path.join(wsDir, "nested_main");
 test.check("write nested_main.c", fs.writeText(nestedMainC, [
-"#include <stdio.h>",
-"#include <stdint.h>",
-"#include \"nested_arena.h\"",
-"int main(void) { printf(\"%lld\\n\", (long long)nestedArenaTest()); return 0; }",
-""
-].join("\n")).ok);
+    "#include <stdio.h>",
+    "#include <stdint.h>",
+    "#include \"nested_arena.h\"",
+    "int main(void) { printf(\"%lld\\n\", (long long)nestedArenaTest()); return 0; }",
+    ""
+    ].join("\n")).ok);
 ccN := runProc(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", nestedMainC, path.join(wsDir, "nested_arena_lib.c"), "-lm", "-o", nestedMainBin], wsDir);
 test.checkInt("compile nested_arena C (" + ccN.stderr + ")", 0, ccN.status);
 runN := runProc(nestedMainBin, [], wsDir);
@@ -276,3 +259,20 @@ test.check("C11Emitter.emit ok: " + cEm.error, cEm.ok);
 test.checkText("C11Emitter.emit matches emitC", cN.code, cEm.code);
 
 _rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+pkg := import "lite/compiler/pkg";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** End-to-end verification of Step 3.2 Lean `LMIR -> C11` backend, precompiled library packaging, and C11 vs `.wasm` differential parity. */

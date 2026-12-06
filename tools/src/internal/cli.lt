@@ -1,12 +1,3 @@
-/** Shared CLI argument munching and entrypoint normalization helpers. */
-
-list := import "type/list";
-proc := import "core/process";
-path := import "core/path";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Strips a leading `--` argument separator when present using `list.popFront`. */
 pub stripLeadingSeparator := fn(rawArgs: List<String>): List<String> {
     mut args: List<String> = rawArgs;
@@ -57,3 +48,12 @@ pub normalizeSubcommand := fn(token: String, commands: List<String>): String {
     }
     ""
 };
+
+path := import "core/path";
+proc := import "core/process";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Shared CLI argument munching and entrypoint normalization helpers. */

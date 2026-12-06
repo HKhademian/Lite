@@ -1,13 +1,3 @@
-/* Structural and arena-invariant validator for Typed Structured LMIR modules. */
-
-lmir := import "./lmir";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 MAX_VALIDATION_ERRORS := 64;
 
 /** Result returned by `validateLmir`. */
@@ -75,12 +65,12 @@ blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
 };
 
 validateBlock := fn(
-m: lmir.LmirModule,
-blkId: Int,
-ctxLabel: String,
-loopDepth: Int,
-visitedBlocks: mut Set<Int>,
-errors: mut List<String>,
+    m: lmir.LmirModule,
+    blkId: Int,
+    ctxLabel: String,
+    loopDepth: Int,
+    visitedBlocks: mut Set<Int>,
+    errors: mut List<String>,
 ): Unit {
     if errors.length >= MAX_VALIDATION_ERRORS { return; }
     if blkId < 0 or blkId >= m.blocks.length {
@@ -445,3 +435,13 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         errors = errors
     }
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+lmir := import "./lmir";
+
+/* Structural and arena-invariant validator for Typed Structured LMIR modules. */

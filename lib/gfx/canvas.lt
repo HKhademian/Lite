@@ -1,17 +1,3 @@
-/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */
-
-audioLib := import "media/audio";
-{ Color, Rgba8 } := import "./color";
-surfLib := import "./surface";
-{ UnsignedInt32 } := import "type/uint";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {
     pub width: Int;
@@ -283,3 +269,17 @@ pub start := fn(onUpdate: fn(Float): Int): Unit {
     });
     win.close();
 };
+
+audioLib := import "media/audio";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ String } := import "type/string";
+{ UnsignedInt32 } := import "type/uint";
+{ Unit } := import "type/unit";
+{ Color, Rgba8 } := import "./color";
+surfLib := import "./surface";
+
+/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */

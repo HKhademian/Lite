@@ -1,10 +1,3 @@
-/* 360x240 translucent RGBA card mosaic driven by nominal records, =name shorthand, and aggregate destructuring. */
-
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-
 Tile := record {
     x: Int;
     y: Int;
@@ -17,9 +10,9 @@ Tile := record {
 ctx := canvas.create(width = 360, height = 240, title = "Record Card Mosaic");
 
 palette: [color.Color; 3] = [
-canvas.rgb(12, 16, 28),
-canvas.rgba(255, 255, 255, 16),
-canvas.rgba(240, 180, 90, 210),
+    canvas.rgb(12, 16, 28),
+    canvas.rgba(255, 255, 255, 16),
+    canvas.rgba(240, 180, 90, 210),
 ];
 [bg, gridTint, frameTint] := palette;
 
@@ -49,10 +42,10 @@ topLeftTile := do {
 };
 
 tiles: [Tile; 4] = [
-topLeftTile,
-Tile { x = 188, y = 24, fill = canvas.rgba(240, 180, 90, 155), accent = cyanAccent },
-{ x = 24, y = 132, fill = canvas.rgba(198, 154, 232, 145), accent = cyanAccent },
-{ x = 188, y = 132, w = 148, h = 84, fill = canvas.rgba(104, 214, 172, 145), accent = amberAccent },
+    topLeftTile,
+    Tile { x = 188, y = 24, fill = canvas.rgba(240, 180, 90, 155), accent = cyanAccent },
+    { x = 24, y = 132, fill = canvas.rgba(198, 154, 232, 145), accent = cyanAccent },
+    { x = 188, y = 132, w = 148, h = 84, fill = canvas.rgba(104, 214, 172, 145), accent = amberAccent },
 ];
 
 loop tiles as tile {
@@ -65,3 +58,10 @@ loop tiles as tile {
 
 board.drawRect(8, 8, ctx.width - 16, ctx.height - 16, frameTint);
 io.outputLine("Rendered:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+
+/* 360x240 translucent RGBA card mosaic driven by nominal records, =name shorthand, and aggregate destructuring. */

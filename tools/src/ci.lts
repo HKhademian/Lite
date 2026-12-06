@@ -1,20 +1,3 @@
-/** Named CI tasks executed directly by Node; workflow YAML contains no shell programs. */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-text := import "type/string";
-path := import "core/path";
-json := import "data/json";
-project := import "./internal/project";
-rel := import "./internal/release";
-unitTests := import "./internal/unit-tests";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 failCi := fn(message: String): Unit {
     io.errorLine(message);
     io.exit(1);
@@ -262,18 +245,18 @@ runTask := fn(root: String, task: String): Unit {
     }
     if task == "release-unit" {
         unitArgs: List<String> = [
-        "--test",
-        "site/features.test.ts", "site/build.test.ts"
+            "--test",
+            "site/features.test.ts", "site/build.test.ts"
         ];
         invokeNode(unitArgs, root);
         releaseUnitFiles: List<String> = [
-        "tools/release-streams.test.lts",
-        "tools/cases.test.lts",
-        "tools/cli.test.lts",
-        "tools/docs.test.lts",
-        "tools/fmt.test.lts",
-        "tools/release.test.lts",
-        "tools/run.test.lts"
+            "tools/release-streams.test.lts",
+            "tools/cases.test.lts",
+            "tools/cli.test.lts",
+            "tools/docs.test.lts",
+            "tools/fmt.test.lts",
+            "tools/release.test.lts",
+            "tools/run.test.lts"
         ];
         if unitTests.runUnitTestFiles(root, releaseUnitFiles, 0, "") =!= 0 {
             io.exit(1);
@@ -334,3 +317,20 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+rel := import "./internal/release";
+unitTests := import "./internal/unit-tests";
+
+/** Named CI tasks executed directly by Node; workflow YAML contains no shell programs. */

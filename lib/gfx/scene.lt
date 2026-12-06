@@ -1,19 +1,3 @@
-/** Procedural 3D meshes, materials, lighting, and painter-sorted software renderer (`gfx/scene`) on `gfx/surface`. */
-
-listMod := import "type/list";
-math := import "math/scalar";
-{ FVec3, Vec3, Vec4 } := import "math/vector";
-{ FMat4 } := import "math/matrix";
-{ Transform3D } := import "math/transform";
-{ Color } := import "gfx/color";
-{ Surface, Point } := import "gfx/surface";
-{ Camera3D } := import "gfx/camera";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ List } := import "type/list";
-
 /** Indexed triangle mesh storing 3D object-space positions and triangle index triples. */
 pub Mesh := record {
     pub vertices: List<FVec3>;
@@ -351,11 +335,11 @@ pub Mesh.pyramid := fn(baseSize: Float, height: Float): Self {
     hs := baseSize * 0.5;
     hy := height * 0.5;
     verts: List<FVec3> = [
-    Vec3.of(-hs, -hy, -hs),
-    Vec3.of(hs, -hy, -hs),
-    Vec3.of(hs, -hy, hs),
-    Vec3.of(-hs, -hy, hs),
-    Vec3.of(0.0, hy, 0.0)
+        Vec3.of(-hs, -hy, -hs),
+        Vec3.of(hs, -hy, -hs),
+        Vec3.of(hs, -hy, hs),
+        Vec3.of(-hs, -hy, hs),
+        Vec3.of(0.0, hy, 0.0)
     ];
     mut idxs: List<Int> = [];
     pushQuad(mut idxs, 0, 1, 2, 3);
@@ -369,16 +353,16 @@ pub Mesh.pyramid := fn(baseSize: Float, height: Float): Self {
 /** Creates a regular octahedron centered at the origin with vertex radius `radius`. */
 pub Mesh.octahedron := fn(radius: Float): Self {
     verts: List<FVec3> = [
-    Vec3.of(0.0, radius, 0.0),
-    Vec3.of(radius, 0.0, 0.0),
-    Vec3.of(0.0, 0.0, radius),
-    Vec3.of(-radius, 0.0, 0.0),
-    Vec3.of(0.0, 0.0, -radius),
-    Vec3.of(0.0, -radius, 0.0)
+        Vec3.of(0.0, radius, 0.0),
+        Vec3.of(radius, 0.0, 0.0),
+        Vec3.of(0.0, 0.0, radius),
+        Vec3.of(-radius, 0.0, 0.0),
+        Vec3.of(0.0, 0.0, -radius),
+        Vec3.of(0.0, -radius, 0.0)
     ];
     idxs: List<Int> = [
-    0, 2, 1, 0, 1, 4, 0, 4, 3, 0, 3, 2,
-    5, 1, 2, 5, 4, 1, 5, 3, 4, 5, 2, 3
+        0, 2, 1, 0, 1, 4, 0, 4, 3, 0, 3, 2,
+        5, 1, 2, 5, 4, 1, 5, 3, 4, 5, 2, 3
     ];
     Self { vertices = verts, indices = idxs }
 };
@@ -568,7 +552,7 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
 
 /** Draws a 3D reference ground grid at world elevation `y` spanning `[-halfExtent*step, +halfExtent*step]` along X and Z. */
 pub renderWireframeGrid := fn(
-surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: Color
+    surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: Color
 ): Unit {
     ext := halfExtent * step;
     loop -halfExtent..=halfExtent as i {
@@ -587,3 +571,19 @@ surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent:
         }
     }
 };
+
+{ Camera3D } := import "gfx/camera";
+{ Color } := import "gfx/color";
+{ Surface, Point } := import "gfx/surface";
+{ FMat4 } := import "math/matrix";
+math := import "math/scalar";
+{ Transform3D } := import "math/transform";
+{ FVec3, Vec3, Vec4 } := import "math/vector";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+listMod := import "type/list";
+{ List } := import "type/list";
+{ Unit } := import "type/unit";
+
+/** Procedural 3D meshes, materials, lighting, and painter-sorted software renderer (`gfx/scene`) on `gfx/surface`. */

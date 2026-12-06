@@ -1,15 +1,10 @@
-/* Strict zero-exception `#intrinsic` boundary & explicit registry tests (Plan 9, Stage I4). */
-
-test := import "core/test";
-check := import "lite/compiler/check";
-
 root := ".";
 
 /* 1. Reject `#intrinsic` in `lib/type/` (zero carve-outs!) */
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/type/bad_type_intr.lt",
-    "pub BadType := distinct #intrinsic;\n");
+        "pub BadType := distinct #intrinsic;\n");
     r := check.checkProject(mut s, "lib/type/bad_type_intr.lt", .ActiveAll);
     test.check("reject #intrinsic in lib/type/", not r.ok and r.error.contains("lib/internal/"));
 }
@@ -18,7 +13,7 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/type/bad_type_prot.lt",
-    "pub BadProt := interface #intrinsic #protected {};\n");
+        "pub BadProt := interface #intrinsic #protected {};\n");
     r := check.checkProject(mut s, "lib/type/bad_type_prot.lt", .ActiveAll);
     test.check("reject #intrinsic #protected in lib/type/", not r.ok and r.error.contains("lib/internal/"));
 }
@@ -27,7 +22,7 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/type/bad_type_field.lt",
-    "pub BadIface := interface { hook: fn(self: Self): Int #intrinsic #protected; };\n");
+        "pub BadIface := interface { hook: fn(self: Self): Int #intrinsic #protected; };\n");
     r := check.checkProject(mut s, "lib/type/bad_type_field.lt", .ActiveAll);
     test.check("reject #intrinsic #protected interface field in lib/type/", not r.ok and r.error.contains("lib/internal/"));
 }
@@ -36,7 +31,7 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/core/bad_core_intr.lt",
-    "pub badCoreFn := fn(): Int #intrinsic;\n");
+        "pub badCoreFn := fn(): Int #intrinsic;\n");
     r := check.checkProject(mut s, "lib/core/bad_core_intr.lt", .ActiveAll);
     test.check("reject #intrinsic in lib/core/", not r.ok and r.error.contains("lib/internal/"));
 }
@@ -44,7 +39,7 @@ root := ".";
 /* 5. Reject `#intrinsic` in user code */
 {
     r := check.checkSingleSource(root, "user/bad_user_intr.lts",
-    "badUserFn := fn(): Int #intrinsic;\n");
+        "badUserFn := fn(): Int #intrinsic;\n");
     test.check("reject #intrinsic in user code", not r.ok and r.error.contains("lib/internal/"));
 }
 
@@ -52,7 +47,7 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/internal/bogus.lt",
-    "pub totallyFakeIntrinsic := fn(): Int #intrinsic;\n");
+        "pub totallyFakeIntrinsic := fn(): Int #intrinsic;\n");
     r := check.checkProject(mut s, "lib/internal/bogus.lt", .ActiveAll);
     test.check("reject unknown #intrinsic in lib/internal/bogus.lt", not r.ok and r.error.contains("unknown #intrinsic declaration"));
 }
@@ -61,8 +56,8 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/internal/target.lt",
-    "pub TARGET_OS: String #intrinsic;\n" +
-    "pub TARGET_TYPO: String #intrinsic;\n");
+        "pub TARGET_OS: String #intrinsic;\n" +
+            "pub TARGET_TYPO: String #intrinsic;\n");
     r := check.checkProject(mut s, "lib/internal/target.lt", .ActiveAll);
     test.check("reject unknown #intrinsic in lib/internal/target.lt", not r.ok and r.error.contains("unknown #intrinsic declaration"));
 }
@@ -70,22 +65,22 @@ root := ".";
 /* 8. Reject user code importing `internal/` directly */
 {
     r := check.checkSingleSource(root, "user/bad_import_internal.lts",
-    "prim := import \"internal/primitives\";\n" +
-    "x := prim.TARGET_WORD_BITS;\n");
+        "prim := import \"internal/primitives\";\n" +
+            "x := prim.TARGET_WORD_BITS;\n");
     test.check("reject user import of internal/primitives", not r.ok and r.error.contains("internal"));
 }
 
 /* 9. Allow `lib/type/` and `lib/core/` to import `internal/` and check all real `lib/internal/` modules cleanly */
 {
     mods := [
-    "lib/internal/primitives.lt",
-    "lib/internal/target.lt",
-    "lib/internal/mem.lt",
-    "lib/internal/lifecycle.lt",
-    "lib/internal/format.lt",
-    "lib/internal/coro.lt",
-    "lib/internal/meta.lt",
-    "lib/internal/containers.lt"
+        "lib/internal/primitives.lt",
+        "lib/internal/target.lt",
+        "lib/internal/mem.lt",
+        "lib/internal/lifecycle.lt",
+        "lib/internal/format.lt",
+        "lib/internal/coro.lt",
+        "lib/internal/meta.lt",
+        "lib/internal/containers.lt"
     ];
     loop mods as mp {
         var mut s := check.newCheckSession(root);
@@ -93,3 +88,8 @@ root := ".";
         test.check("real internal module checks cleanly: " + mp, r.ok);
     }
 }
+
+test := import "core/test";
+check := import "lite/compiler/check";
+
+/* Strict zero-exception `#intrinsic` boundary & explicit registry tests (Plan 9, Stage I4). */

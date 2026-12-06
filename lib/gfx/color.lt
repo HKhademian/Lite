@@ -1,18 +1,3 @@
-/** Abstract, encoding-independent color values and color-space helpers. */
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-
-{
-    Number,
-    Byte,
-    Nibble,
-    UnsignedInt16,
-    UnsignedInt32,
-    Float8,
-    Float16,
-    Float32
-} := import "type/number";
-
 /** Generic 4-channel RGBA color parameterized over numeric channel scalar `T`. */
 pub Rgba := record<T: Type<Number>> {
     pub r: T;
@@ -369,3 +354,18 @@ pub Color.CYAN := Color.fromRgb(0.0, 1.0, 1.0);
 
 /** Pure magenta. */
 pub Color.MAGENTA := Color.fromRgb(1.0, 0.0, 1.0);
+
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{
+    Number,
+    Byte,
+    Nibble,
+    UnsignedInt16,
+    UnsignedInt32,
+    Float8,
+    Float16,
+    Float32
+} := import "type/number";
+
+/** Abstract, encoding-independent color values and color-space helpers. */

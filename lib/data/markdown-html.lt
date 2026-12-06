@@ -1,14 +1,3 @@
-/** Provisional GFM-subset Markdown-to-HTML renderer, TOC extractor, and doc-status detector. */
-
-text := import "type/string";
-json := import "data/json";
-md := import "data/markdown";
-{ TextBuilder } := import "core/text-builder";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`). */
 pub escapeHtml := fn(raw: String): String {
     size := raw.length;
@@ -852,8 +841,19 @@ pub renderMarkdownJson := fn(docText: String, docPath: String): String {
     rendered := renderMarkdown(docText);
     title := if rendered.title == "" { docPath } else { rendered.title };
     "{\"path\":" + json.quoteString(docPath) +
-    ",\"title\":" + json.quoteString(title) +
-    ",\"status\":" + json.quoteString(rendered.status) +
-    ",\"toc\":" + rendered.tocJson +
-    ",\"html\":" + json.quoteString(rendered.html) + "}"
+        ",\"title\":" + json.quoteString(title) +
+        ",\"status\":" + json.quoteString(rendered.status) +
+        ",\"toc\":" + rendered.tocJson +
+        ",\"html\":" + json.quoteString(rendered.html) + "}"
 };
+
+{ TextBuilder } := import "core/text-builder";
+json := import "data/json";
+md := import "data/markdown";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+
+/** Provisional GFM-subset Markdown-to-HTML renderer, TOC extractor, and doc-status detector. */

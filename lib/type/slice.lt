@@ -1,18 +1,3 @@
-/* Core zero-copy borrowed contiguous slice type (`Slice<T>`), implemented in 100% pure Lite
-   over `RawPtr<T>` and `internal/mem`. */
-
-prim := import "internal/primitives";
-{ RawPtr } := import "internal/primitives";
-mem := import "internal/mem";
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Int } := import "./int";
-{ String } := import "./string";
-{ List } := import "./list";
-{ Option } := import "./option";
-{ IndexGet, IndexSet, IndexModify } := import "./ops";
-{ Formattable } := import "./formattable";
-
 sliceTrap := fn<T: Type>(msg: String): Never {
     _ := msg;
     prim.trap();
@@ -170,3 +155,18 @@ pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
 pub impl<T: Type> Slice<T> as Formattable {
     toText := fn(self: Self): String { self.formatSlice() };
 };
+
+mem := import "internal/mem";
+prim := import "internal/primitives";
+{ RawPtr } := import "internal/primitives";
+{ Bool } := import "./bool";
+{ Formattable } := import "./formattable";
+{ Int } := import "./int";
+{ List } := import "./list";
+{ IndexGet, IndexSet, IndexModify } := import "./ops";
+{ Option } := import "./option";
+{ String } := import "./string";
+{ Unit } := import "./unit";
+
+/* Core zero-copy borrowed contiguous slice type (`Slice<T>`), implemented in 100% pure Lite
+   over `RawPtr<T>` and `internal/mem`. */

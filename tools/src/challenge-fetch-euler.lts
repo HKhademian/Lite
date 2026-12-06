@@ -1,16 +1,3 @@
-/** Caches Project Euler statements and published answers (`fetch_benchmark_euler.ts`). */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-cfetch := import "./internal/challenge-fetch";
-json := import "data/json";
-project := import "./internal/project";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 extractEulerNumber := fn(entryPath: String): (ok: Bool, num: Int) {
     if not entryPath.startsWith("python/p") or not entryPath.endsWith(".py") or entryPath.length =!= 14 {
         return (ok = false, num = 0);
@@ -88,3 +75,16 @@ run := fn(rawArgs: List<String>): Int {
 
 status := run(io.inputArgs());
 if status =!= 0 { io.exit(status); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+cfetch := import "./internal/challenge-fetch";
+project := import "./internal/project";
+
+/** Caches Project Euler statements and published answers (`fetch_benchmark_euler.ts`). */

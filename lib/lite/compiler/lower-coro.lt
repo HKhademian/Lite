@@ -1,26 +1,3 @@
-/* Stackless Resumable / Coroutine LiteMIR Lowering Pass (`Steps C3.1–C3.4`):
-   - Pre-lowering transparent `#inline(always)` HOF expansion (Step C3.1)
-   - Selective ANF suspension hoisting, frame `Record` synthesis, direct recursion cycle check (Step C3.2)
-   - Flat single structured `loop` state-transition lowering with 0-yield `[no-suspend]` fast path,
-     inline `.await`/`.yieldAll` child frames + union widening, `!` and early-`return` cleanup (Step C3.3)
-   - Deterministic inner-to-outer `impl Frame as Drop` synthesis (Step C3.4)
-   - Zero emitter changes: emits only ordinary structured LiteMIR for C11, Direct `.wasm`, and LiteVM. */
-
-ast := import "./ast";
-check := import "./check";
-lmir := import "./lmir";
-lowerTypes := import "./lower-types";
-lowerExpr := import "./lower-expr";
-lowerCall := import "./lower-call";
-lowerStmt := import "./lower-stmt";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Parsed resumable return signature extracted from `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, or `Flow<T[, R]>`. */
 pub ResumableSig := record {
     pub isResumable: Bool;
@@ -59,11 +36,11 @@ storageTyId := fn(tyId: Int): Int {
 /** Resolves a `Coro` frame OR any user type implementing `Awaitable` / `Yieldable` / `Resumable`
     into a concrete pollable resumable value + `CoroFrameMeta` for `.await`, `.yieldAll`, or `loop`. */
 pub resolveResumableValueForPoll := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-modPath: String,
-valExpr: Int,
-opKind: String,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    modPath: String,
+    valExpr: Int,
+    opKind: String,
 ): (found: Bool, childVal: Int, childTy: Int, meta: lowerTypes.CoroFrameMeta, resumeHasInputParam: Bool) {
     emptyMeta := lowerTypes.CoroFrameMeta {
         frameName = "", frameTyId = -1, stepTyId = -1, yTyId = 0, inTyId = 0, rTyId = 0,
@@ -190,9 +167,9 @@ pub instantiateStepType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
     off += rTd.byteSize;
     totalBytes := lowerTypes.alignUp(off, maxA);
     fSpan := lmir.pushFields(mut mod, [
-    lmir.LmirField { name = "isDone", typeId = 1, byteOffset = 0, bitOffset = 0 },
-    lmir.LmirField { name = "yielded", typeId = yS, byteOffset = yOff, bitOffset = yOff * 8 },
-    lmir.LmirField { name = "done", typeId = rS, byteOffset = rOff, bitOffset = rOff * 8 }
+        lmir.LmirField { name = "isDone", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "yielded", typeId = yS, byteOffset = yOff, bitOffset = yOff * 8 },
+        lmir.LmirField { name = "done", typeId = rS, byteOffset = rOff, bitOffset = rOff * 8 }
     ]);
     lmir.pushType(mut mod, lmir.LmirType {
         kind = .Record, name = "Step$" + yS.toText() + "," + rS.toText(),
@@ -200,7 +177,7 @@ pub instantiateStepType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = yS, keyTypeId = -1, retTypeId = rS,
         arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-    }, k)
+        }, k)
 };
 
 /** Resolves a generic type alias key `(gModPath#name)` for `baseNode` in `modPath`. */
@@ -268,13 +245,13 @@ pub isResumableAstType := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession,
 
 /** Recursively expands ANY generic `alias` chain down to `Coro<Y, In, R>` and lowers `(yTy, inTy, rTy)`. */
 extractResumableSigDepth := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-typeId: Int,
-depth: Int,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    typeId: Int,
+    depth: Int,
 ): ResumableSig {
     if depth > 10 or typeId < 0 or typeId >= m.types.length {
         return ResumableSig { isResumable = false, kindName = "", yTy = 0, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
@@ -372,12 +349,12 @@ depth: Int,
 
 /** Extracts lowered `(yTy, inTy, rTy, isFlow, flowItemTy)` from an AST resumable return type node (expanding any pure-Lite alias chain). */
 pub extractResumableSig := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-typeId: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    typeId: Int
 ): ResumableSig {
     extractResumableSigDepth(mut mod, mut ctx, sess, m, modPath, typeId, 0)
 };
@@ -743,7 +720,7 @@ stateU32TypeId := fn(mod: mut lmir.LmirModule): Int {
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-    }, "UnsignedBits<32>")
+        }, "UnsignedBits<32>")
 };
 
 makeCoroBuilder := fn(mod: mut lmir.LmirModule, frameName: String, frameTyId: Int, stepTyId: Int, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, flowItemTy: Int): CoroStateBuilder {
@@ -762,7 +739,7 @@ makeCoroBuilder := fn(mod: mut lmir.LmirModule, frameName: String, frameTyId: In
         isPacked = false, isOverlap = true, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-    }, uName);
+        }, uName);
     CoroStateBuilder {
         frameName = frameName,
         frameTyId = frameTyId,
@@ -812,13 +789,13 @@ cbAppendStmts := fn(cb: mut CoroStateBuilder, sts: List<lmir.LmirStmt>): Unit {
 };
 
 cbAddField := fn(
-cb: mut CoroStateBuilder,
-mod: lmir.LmirModule,
-ctx: lowerTypes.LowerCtx,
-name: String,
-typeId: Int,
-isUserLocal: Bool,
-scopeDepth: Int
+    cb: mut CoroStateBuilder,
+    mod: lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    name: String,
+    typeId: Int,
+    isUserLocal: Bool,
+    scopeDepth: Int
 ): String {
     sTy := storageTyId(typeId);
     if cb.fieldIdxByName.has(name) { return name; }
@@ -845,11 +822,11 @@ scopeDepth: Int
 };
 
 cbAddChildField := fn(
-cb: mut CoroStateBuilder,
-childTyId: Int,
-childDropFn: String,
-scopeDepth: Int,
-isSequential: Bool
+    cb: mut CoroStateBuilder,
+    childTyId: Int,
+    childDropFn: String,
+    scopeDepth: Int,
+    isSequential: Bool
 ): (childField: String, aliveField: String, startedField: String) {
     idx := cb.tmpIdx;
     cb.tmpIdx += 1;
@@ -968,11 +945,11 @@ coroExprRootLocal := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): String {
 
 /** Collects local variables read (`reads`) and potentially mutated (`writes`) inside `exprId`. */
 collectCoroExprLocalRW := fn(
-mod: lmir.LmirModule,
-exprId: Int,
-reads: mut Set<String>,
-writes: mut Set<String>,
-depth: Int
+    mod: lmir.LmirModule,
+    exprId: Int,
+    reads: mut Set<String>,
+    writes: mut Set<String>,
+    depth: Int
 ): Unit {
     if exprId < 0 or exprId >= mod.exprs.length or depth > 24 { return; }
     e := mod.exprs[exprId];
@@ -1016,11 +993,11 @@ depth: Int
 
 /** Collects local variables read (`reads`) and potentially mutated (`writes`) inside `blkId`. */
 collectCoroBlockLocalRW := fn(
-mod: lmir.LmirModule,
-blkId: Int,
-reads: mut Set<String>,
-writes: mut Set<String>,
-depth: Int
+    mod: lmir.LmirModule,
+    blkId: Int,
+    reads: mut Set<String>,
+    writes: mut Set<String>,
+    depth: Int
 ): Unit {
     if blkId < 0 or blkId >= mod.blocks.length or depth > 24 { return; }
     blk := mod.blocks[blkId];
@@ -1047,10 +1024,10 @@ depth: Int
 
 /** Collects local variables read (`reads`) and potentially mutated (`writes`) across `stmts`. */
 collectCoroStmtsLocalRW := fn(
-mod: lmir.LmirModule,
-stmts: List<lmir.LmirStmt>,
-reads: mut Set<String>,
-writes: mut Set<String>
+    mod: lmir.LmirModule,
+    stmts: List<lmir.LmirStmt>,
+    reads: mut Set<String>,
+    writes: mut Set<String>
 ): Unit {
     loop stmts as s {
         if (s.kind == .LocalDecl or s.kind == .LocalSet) and s.strVal =!= "" {
@@ -1110,12 +1087,12 @@ buildReloadStmts := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb: C
 
 /** Emits guarded drops + finally cleanups for all active entries at `scopeDepth >= minDepth` (inner-to-outer). */
 emitScopeUnwindStmts := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-cb: mut CoroStateBuilder,
-minDepth: Int,
-outStmts: mut List<lmir.LmirStmt>
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    cb: mut CoroStateBuilder,
+    minDepth: Int,
+    outStmts: mut List<lmir.LmirStmt>
 ): Unit {
     /* 1. Active finally blocks inner-to-outer */
     var fi := cb.finSpecs.length - 1;
@@ -1184,11 +1161,11 @@ emitStateJump := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, cb: mut 
 
 /** Emits final completion `spill; unwind; self.$state = 0; return Step.done(retExpr);`. */
 emitCoroComplete := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-cb: mut CoroStateBuilder,
-retExpr: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    cb: mut CoroStateBuilder,
+    retExpr: Int
 ): Unit {
     if cb.curStateTerminated { return; }
     emitSpillAllLocals(mut mod, ctx, mut cb);
@@ -2055,14 +2032,14 @@ lowerCoroCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
 /** Lowers an expression inside a suspending coroutine body, splitting states cleanly at `yield`, `.await`,
     `.yieldAll`, suspending `if`/`loop`/`match`, and Selective ANF left-to-right sub-expressions. */
 lowerCoroExpr := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-cb: mut CoroStateBuilder,
-exprId: Int,
-depth: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    cb: mut CoroStateBuilder,
+    exprId: Int,
+    depth: Int
 ): Int {
     if exprId < 0 or exprId >= m.exprs.length { return lowerTypes.zeroExprForLmirType(mut mod, 0); }
     e := m.exprs[exprId];
@@ -2144,14 +2121,14 @@ depth: Int
 };
 
 lowerCoroStmt := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-cb: mut CoroStateBuilder,
-stmtId: Int,
-depth: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    cb: mut CoroStateBuilder,
+    stmtId: Int,
+    depth: Int
 ): Int {
     if stmtId < 0 or stmtId >= m.stmts.length or cb.curStateTerminated {
         return lowerTypes.zeroExprForLmirType(mut mod, 0);
@@ -2278,13 +2255,13 @@ depth: Int
 /** Finalizes the frame `Record` type layout, synthesizes `impl Frame as Drop`, emits the flat
     structured `resume(self: mut Frame, input: In): Step` function, and registers `CoroFrameMeta`. */
 finalizeCoroFrameAndFns := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-cb: mut CoroStateBuilder,
-resumeFnName: String,
-dropFnName: String,
-hasSuspend: Bool
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    cb: mut CoroStateBuilder,
+    resumeFnName: String,
+    dropFnName: String,
+    hasSuspend: Bool
 ): lowerTypes.CoroFrameMeta {
     /* 1. Compute frame Record field offsets (`$state: UnsignedInt32` at offset 0, plus `#overlap` union for sequential child frames!) */
     u32Ty := cb.stateTyId;
@@ -2345,8 +2322,8 @@ hasSuspend: Bool
     /* 2. Build flat structured state-transition loop for `resume(self: mut Frame, $input: In)` */
     inStore := storageTyId(cb.inTy);
     mut resumeLocals: List<lmir.LmirLocal> = [
-    lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-    lmir.LmirLocal { name = "$input", typeId = inStore, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "$input", typeId = inStore, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     loop ctx.curFnLocals as fl {
         if fl.name =!= "self" and fl.name =!= "$input" {
@@ -2480,7 +2457,7 @@ hasSuspend: Bool
     mut dropStmts.pushBack(emitStateSet(mut mod, cb.frameTyId, 0));
 
     mut dropLmirLocs: List<lmir.LmirLocal> = [
-    lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     loop ctx.curFnLocals as dl {
         mut dropLmirLocs.pushBack(lmir.LmirLocal {
@@ -2526,13 +2503,13 @@ hasSuspend: Bool
 /** Pre-registers a resumable function's concrete Frame `Record` type in Pass 1.5 so callers and
     nested `.await`/`.yieldAll` sites immediately know its return `frameTyId`. */
 pub preRegisterResumableFn := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-fnName: String,
-retAstTyId: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnName: String,
+    retAstTyId: Int
 ): Int {
     if ctx.coroRetFrameByFnName.has(fnName) {
         return ctx.coroRetFrameByFnName[fnName];
@@ -2547,7 +2524,7 @@ retAstTyId: Int
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = true, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-    }, frameKey);
+        }, frameKey);
     stepTyId := instantiateStepType(mut mod, mut ctx, sess, sig.yTy, sig.rTy);
     resumeFnName := frameName + ".resume";
     dropFnName := frameName + "$Drop.drop";
@@ -2579,13 +2556,13 @@ retAstTyId: Int
     3. `CoroFrame$<fnName>$Drop.drop(self: mut Frame): Unit`
     4. Its constructor `fnName(params...): Frame` (initializes `$state = 1` + param fields). */
 pub lowerResumableFnDecl := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-d: ast.DeclNode,
-fnName: String
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    d: ast.DeclNode,
+    fnName: String
 ): Unit {
     fnExpr := m.exprs[d.initExprId];
     retAstTy := if d.typeId >= 0 { d.typeId } else { fnExpr.typeId };
@@ -2618,8 +2595,8 @@ fnName: String
     ctx.localRename = emptyRen;
 
     var mut cb := makeCoroBuilder(
-    mut mod, preMeta.frameName, frameTyId, preMeta.stepTyId,
-    preMeta.yTyId, preMeta.inTyId, preMeta.rTyId, preMeta.isFlow, preMeta.flowItemTyId
+        mut mod, preMeta.frameName, frameTyId, preMeta.stepTyId,
+        preMeta.yTyId, preMeta.inTyId, preMeta.rTyId, preMeta.isFlow, preMeta.flowItemTyId
     );
 
     /* Add function parameters as frame fields & mirror locals */
@@ -2734,14 +2711,14 @@ fnName: String
 
 /** Lowers an `impl` method whose return type is a resumable (`Coro`/`Gen`/`Task`/`Flow`), such as `Awaitable.await` or `Yieldable.yieldAll`. */
 pub lowerResumableImplMethod := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-fnExprId: Int,
-fnName: String,
-selfTyId: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnExprId: Int,
+    fnName: String,
+    selfTyId: Int
 ): Unit {
     prevSelfTy := ctx.curSelfLmirTy;
     ctx.curSelfLmirTy = selfTyId;
@@ -2777,14 +2754,14 @@ pub bodyReturnsResumableBlock := fn(m: ast.ModuleAst, fnExprId: Int): Bool {
 /** Lowers an inline `gen { ... }` or `task { ... }` block expression by synthesizing an anonymous
     monomorphic `CoroFrame` capturing referenced outer locals by value and returning the initialized frame. */
 pub lowerResumableBlockExpr := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-e: ast.ExprNode,
-outStmts: mut List<lmir.LmirStmt>,
-depth: Int
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    e: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int
 ): Int {
     isTask := e.op == "task";
     blkIdx := ctx.coroBlockCounter;
@@ -2830,7 +2807,7 @@ depth: Int
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = true, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-    }, frameKey);
+        }, frameKey);
     stepTyId := instantiateStepType(mut mod, mut ctx, sess, if yTy >= 0 { yTy } else { 0 }, if rTy >= 0 { rTy } else { 0 });
     hasSusp := exprContainsSuspend(m, e.rhsId);
 
@@ -2933,3 +2910,26 @@ depth: Int
     ri.argCount = iSpan.count;
     lmir.pushExpr(mut mod, ri)
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+check := import "./check";
+lmir := import "./lmir";
+lowerCall := import "./lower-call";
+lowerExpr := import "./lower-expr";
+lowerStmt := import "./lower-stmt";
+lowerTypes := import "./lower-types";
+
+/* Stackless Resumable / Coroutine LiteMIR Lowering Pass (`Steps C3.1–C3.4`):
+   - Pre-lowering transparent `#inline(always)` HOF expansion (Step C3.1)
+   - Selective ANF suspension hoisting, frame `Record` synthesis, direct recursion cycle check (Step C3.2)
+   - Flat single structured `loop` state-transition lowering with 0-yield `[no-suspend]` fast path,
+     inline `.await`/`.yieldAll` child frames + union widening, `!` and early-`return` cleanup (Step C3.3)
+   - Deterministic inner-to-outer `impl Frame as Drop` synthesis (Step C3.4)
+   - Zero emitter changes: emits only ordinary structured LiteMIR for C11, Direct `.wasm`, and LiteVM. */

@@ -1,15 +1,3 @@
-/** High-speed 3D star-tunnel racer with banking craft, procedural rings, obstacle gates, shields, and audio cues. */
-
-math := import "math/scalar";
-vec := import "math/vector";
-xform := import "math/transform";
-color := import "gfx/color";
-surf := import "gfx/surface";
-camera := import "gfx/camera";
-scene := import "gfx/scene";
-im := import "ui/im";
-proc := import "core/process";
-
 Obstacle := record {
     x: Float;
     y: Float;
@@ -212,3 +200,15 @@ win.run(fn(inp: surf.FrameInput): Bool {
     true
 });
 win.close();
+
+proc := import "core/process";
+camera := import "gfx/camera";
+color := import "gfx/color";
+scene := import "gfx/scene";
+surf := import "gfx/surface";
+math := import "math/scalar";
+xform := import "math/transform";
+vec := import "math/vector";
+im := import "ui/im";
+
+/** High-speed 3D star-tunnel racer with banking craft, procedural rings, obstacle gates, shields, and audio cues. */

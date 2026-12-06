@@ -1,21 +1,3 @@
-/** Component-specific source distributions; never creates tags or rewrites releases. */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-text := import "type/string";
-crypto := import "core/crypto";
-path := import "core/path";
-json := import "data/json";
-project := import "./internal/project";
-rel := import "./internal/release";
-tb := import "core/text-builder";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 failRelease := fn(workToClean: String, message: String): Unit {
     if workToClean =!= "" {
         removed := fs.remove(workToClean);
@@ -150,14 +132,14 @@ handleInternalMode := fn(rawArgs: List<String>): Bool {
         tagMsgOpt := readOptionalJsonString(payload, 0, "tagMessage");
         tagMessage := if tagMsgOpt.present { tagMsgOpt.value.trim() } else { "" };
         rendered := rel.formatReleaseNotes(
-        label, commit, profile,
-        hasComp, compName, compVer,
-        archive, archiveSha, manifestSha,
-        hasVsix, vsixFile, vsixSha,
-        hasBoot, bootGens, bootFixed,
-        hasCases, corpusCases, corpusPrograms, corpusRejections, corpusExecutions, corpusMismatches,
-        bootSupport,
-        tagMessage
+            label, commit, profile,
+            hasComp, compName, compVer,
+            archive, archiveSha, manifestSha,
+            hasVsix, vsixFile, vsixSha,
+            hasBoot, bootGens, bootFixed,
+            hasCases, corpusCases, corpusPrograms, corpusRejections, corpusExecutions, corpusMismatches,
+            bootSupport,
+            tagMessage
         );
         io.output(rendered);
         return true;
@@ -284,8 +266,8 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
         hasBoot = true;
         bootJson = "{\n  \"ladder\": " + ladderRaw.slice(ladderSpan.start, ladderSpan.end) +
-        ",\n  \"corpus\": " + corpusRaw.slice(corpusSpan.start, corpusSpan.end) +
-        ",\n  \"support\": " + json.quoteString(bootSupport) + "\n}";
+            ",\n  \"corpus\": " + corpusRaw.slice(corpusSpan.start, corpusSpan.end) +
+            ",\n  \"support\": " + json.quoteString(bootSupport) + "\n}";
 
         releaseDir := path.join(source, "release");
         if fs.kind(releaseDir) =!= fs.FILE_KIND_MISSING {
@@ -358,26 +340,26 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         "null"
     } else {
         "{\n    \"component\": " + json.quoteString(selected.component) +
-        ",\n    \"version\": " + json.quoteString(selected.version) + "\n  }"
+            ",\n    \"version\": " + json.quoteString(selected.version) + "\n  }"
     };
     vsixJson := if not hasVsix {
         "null"
     } else {
         "{\n    \"file\": " + json.quoteString(vsixFile) +
-        ",\n    \"sha256\": " + json.quoteString(vsixSha) + "\n  }"
+            ",\n    \"sha256\": " + json.quoteString(vsixSha) + "\n  }"
     };
 
     manifestJson := "{\n" +
-    "  \"schemaVersion\": 3,\n" +
-    "  \"tag\": " + tagJson + ",\n" +
-    "  \"commit\": " + json.quoteString(commit) + ",\n" +
-    "  \"releasedComponent\": " + compJson + ",\n" +
-    "  \"componentVersions\": " + compVersionsRes.jsonText + ",\n" +
-    "  \"profile\": " + json.quoteString(profile) + ",\n" +
-    "  \"bootstrap\": " + bootJson + ",\n" +
-    "  \"nativeCompiler\": false,\n" +
-    "  \"vsix\": " + vsixJson + "\n" +
-    "}\n";
+        "  \"schemaVersion\": 3,\n" +
+        "  \"tag\": " + tagJson + ",\n" +
+        "  \"commit\": " + json.quoteString(commit) + ",\n" +
+        "  \"releasedComponent\": " + compJson + ",\n" +
+        "  \"componentVersions\": " + compVersionsRes.jsonText + ",\n" +
+        "  \"profile\": " + json.quoteString(profile) + ",\n" +
+        "  \"bootstrap\": " + bootJson + ",\n" +
+        "  \"nativeCompiler\": false,\n" +
+        "  \"vsix\": " + vsixJson + "\n" +
+        "}\n";
 
     releaseJsonPath := path.join(source, "RELEASE.json");
     if fs.kind(releaseJsonPath) =!= fs.FILE_KIND_MISSING {
@@ -438,14 +420,14 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
     if not wrMan.ok { failRelease(work, wrMan.error); }
 
     notes := rel.formatReleaseNotes(
-    label, commit, profile,
-    selected.hasTag, selected.component, selected.version,
-    archive, archiveSha, manifestSha,
-    hasVsix, vsixFile, vsixSha,
-    hasBoot, bootGens, bootFixed,
-    hasCases, corpusCases, corpusPrograms, corpusRejections, corpusExecutions, corpusMismatches,
-    bootSupport,
-    tagMessage
+        label, commit, profile,
+        selected.hasTag, selected.component, selected.version,
+        archive, archiveSha, manifestSha,
+        hasVsix, vsixFile, vsixSha,
+        hasBoot, bootGens, bootFixed,
+        hasCases, corpusCases, corpusPrograms, corpusRejections, corpusExecutions, corpusMismatches,
+        bootSupport,
+        tagMessage
     );
     wrNotes := fs.writeText(path.join(output, "RELEASE-NOTES.md"), notes);
     if not wrNotes.ok { failRelease(work, wrNotes.error); }
@@ -488,3 +470,21 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+tb := import "core/text-builder";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+rel := import "./internal/release";
+
+/** Component-specific source distributions; never creates tags or rewrites releases. */

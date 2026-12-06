@@ -1,9 +1,3 @@
-/* Dual-target (TS + C11) tests for user-defined `mut List<T>` parameters and call-site `mut` grants. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -16,32 +10,32 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"text := import \"type/string\";\n" +
-"\n" +
-"Buf := alias List<String>;\n" +
-"\n" +
-"pushChunk := fn(b: mut Buf, s: String): Unit {\n" +
-"    if s.length > 0 {\n" +
-"        mut b.pushBack(s);\n" +
-"    }\n" +
-"};\n" +
-"\n" +
-"pushPair := fn(b: mut Buf, a: String, c: String): Unit {\n" +
-"    pushChunk(mut b, a);\n" +
-"    pushChunk(s = c, b = mut b);\n" +
-"};\n" +
-"\n" +
-"mut b: Buf;\n" +
-"pushChunk(mut b, \"hello\");\n" +
-"pushChunk(mut b, \"\");\n" +
-"pushPair(mut b, \" \", \"world\");\n" +
-"io.outputLine(b.length, b.join(\"\"));\n" +
-"mut b.clear();\n" +
-"io.outputLine(b.length, b.join(\"\"));\n";
+    "text := import \"type/string\";\n" +
+    "\n" +
+    "Buf := alias List<String>;\n" +
+    "\n" +
+    "pushChunk := fn(b: mut Buf, s: String): Unit {\n" +
+    "    if s.length > 0 {\n" +
+    "        mut b.pushBack(s);\n" +
+    "    }\n" +
+    "};\n" +
+    "\n" +
+    "pushPair := fn(b: mut Buf, a: String, c: String): Unit {\n" +
+    "    pushChunk(mut b, a);\n" +
+    "    pushChunk(s = c, b = mut b);\n" +
+    "};\n" +
+    "\n" +
+    "mut b: Buf;\n" +
+    "pushChunk(mut b, \"hello\");\n" +
+    "pushChunk(mut b, \"\");\n" +
+    "pushPair(mut b, \" \", \"world\");\n" +
+    "io.outputLine(b.length, b.join(\"\"));\n" +
+    "mut b.clear();\n" +
+    "io.outputLine(b.length, b.join(\"\"));\n";
 
 expected :=
 "3 hello world\n" +
-"0 \n";
+    "0 \n";
 
 tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
@@ -57,24 +51,30 @@ if ccInfo.available {
 
 /* Negative diagnostics on both TS and C */
 host.assertCompileErrorContains(root, tsComp, "missing mut at call site (ts)",
-"f := fn(b: mut List<String>): Unit { }; mut xs: List<String>; f(xs);",
-"requires mut argument");
+    "f := fn(b: mut List<String>): Unit { }; mut xs: List<String>; f(xs);",
+    "requires mut argument");
 host.assertCompileErrorContains(root, cComp, "missing mut at call site (c)",
-"f := fn(b: mut List<String>): Unit { }; mut xs: List<String>; f(xs);",
-"requires mut argument");
+    "f := fn(b: mut List<String>): Unit { }; mut xs: List<String>; f(xs);",
+    "requires mut argument");
 
 host.assertCompileErrorContains(root, tsComp, "immutable list passed with mut (ts)",
-"f := fn(b: mut List<String>): Unit { }; xs: List<String> = [\"a\"]; f(mut xs);",
-"cannot mutate xs without mut");
+    "f := fn(b: mut List<String>): Unit { }; xs: List<String> = [\"a\"]; f(mut xs);",
+    "cannot mutate xs without mut");
 host.assertCompileErrorContains(root, cComp, "immutable list passed with mut (c)",
-"f := fn(b: mut List<String>): Unit { }; xs: List<String> = [\"a\"]; f(mut xs);",
-"cannot mutate xs without mut");
+    "f := fn(b: mut List<String>): Unit { }; xs: List<String> = [\"a\"]; f(mut xs);",
+    "cannot mutate xs without mut");
 
 host.assertCompileErrorContains(root, tsComp, "mut Int param rejected (ts)",
-"f := fn(x: mut Int): Unit { };",
-"mut parameter signatures are reserved for List, Map, Set, or record parameters");
+    "f := fn(x: mut Int): Unit { };",
+    "mut parameter signatures are reserved for List, Map, Set, or record parameters");
 host.assertCompileErrorContains(root, cComp, "mut Int param rejected (c)",
-"f := fn(x: mut Int): Unit { };",
-"mut parameter signatures are reserved for List, Map, Set, or record parameters");
+    "f := fn(x: mut Int): Unit { };",
+    "mut parameter signatures are reserved for List, Map, Set, or record parameters");
 
 test.done("mut-list-params");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* Dual-target (TS + C11) tests for user-defined `mut List<T>` parameters and call-site `mut` grants. */

@@ -1,16 +1,3 @@
-/** Caches upstream challenge metadata into `benchmark/challenges/.cache/`. */
-
-fs := import "core/file";
-io := import "core/io";
-list := import "type/list";
-path := import "core/path";
-cfetch := import "./internal/challenge-fetch";
-project := import "./internal/project";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 failFetch := fn(message: String): Int {
     io.errorLine("FAIL: " + message);
     1
@@ -194,3 +181,16 @@ run := fn(rawArgs: List<String>): Int {
 
 status := run(io.inputArgs());
 if status =!= 0 { io.exit(status); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ String } := import "type/string";
+cfetch := import "./internal/challenge-fetch";
+project := import "./internal/project";
+
+/** Caches upstream challenge metadata into `benchmark/challenges/.cache/`. */

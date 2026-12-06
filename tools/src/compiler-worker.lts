@@ -1,14 +1,3 @@
-/** Isolated process measurement worker (`benchmark/compiler-worker.ts`). */
-
-bench := import "external/bench";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-project := import "./internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 run := fn(rawArgs: List<String>): Int {
     mut args: List<String> = rawArgs;
     if args.length < 2 {
@@ -33,3 +22,14 @@ run := fn(rawArgs: List<String>): Int {
 
 status := run(io.inputArgs());
 if status =!= 0 { io.exit(status); }
+
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+bench := import "external/bench";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+project := import "./internal/project";
+
+/** Isolated process measurement worker (`benchmark/compiler-worker.ts`). */

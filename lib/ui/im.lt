@@ -1,14 +1,3 @@
-/** Immediate-mode HUD and widget overlay (`ui/im`) rendered onto `gfx/surface`. */
-
-math := import "math/scalar";
-color := import "gfx/color";
-surf := import "gfx/surface";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-
 /** Color palette styling immediate-mode `ui/im` panels, buttons, toggles, and sliders. */
 pub UiTheme := record {
     pub panelBg: color.Color;
@@ -186,7 +175,7 @@ pub UiState.toggle := fn(ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect
 
 /** Immediate-mode horizontal float slider in `[minVal, maxVal]` identified by unique `id`. */
 pub UiState.slider := fn(
-ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect, labelText: String, value: Float, minVal: Float, maxVal: Float
+    ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect, labelText: String, value: Float, minVal: Float, maxVal: Float
 ): Float {
     lo := math.min(minVal, maxVal);
     hi := math.max(minVal, maxVal);
@@ -233,3 +222,14 @@ pub UiState.progressBar := fn(ui: Self, s: surf.Surface, area: surf.Rect, fracti
     }
     s.strokeRect(area, 1.0, ui.theme.panelBorder);
 };
+
+color := import "gfx/color";
+surf := import "gfx/surface";
+math := import "math/scalar";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/** Immediate-mode HUD and widget overlay (`ui/im`) rendered onto `gfx/surface`. */

@@ -1,13 +1,3 @@
-/* Standard hashing contracts (`Hasher`, `Hashable`) and FNV-1a 64-bit hasher (`FnvHasher`). */
-
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Int, SignedInteger } := import "./int";
-{ UnsignedInteger, UnsignedInt64, Byte } := import "./uint";
-{ Floating, Float64 } := import "./float";
-{ String } := import "./string";
-{ Slice } := import "./slice";
-
 /** Stateful byte-stream hasher contract. */
 pub Hasher := interface {
     writeByte: fn(self: mut Self, byte: Byte): Unit;
@@ -121,3 +111,13 @@ pub impl String as Hashable {
         mut h.writeBytes(bs);
     };
 };
+
+{ Bool } := import "./bool";
+{ Floating, Float64 } := import "./float";
+{ Int, SignedInteger } := import "./int";
+{ Slice } := import "./slice";
+{ String } := import "./string";
+{ UnsignedInteger, UnsignedInt64, Byte } := import "./uint";
+{ Unit } := import "./unit";
+
+/* Standard hashing contracts (`Hasher`, `Hashable`) and FNV-1a 64-bit hasher (`FnvHasher`). */

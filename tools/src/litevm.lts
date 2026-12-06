@@ -1,19 +1,3 @@
-/** Tier 3 Bytecode-Only Runner (`litevm`): executes precompiled binary `.ltbc` files with zero compiler dependencies. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-lvmTypes := import "lite/vm/lvm-types";
-lvmCodec := import "lite/vm/lvm-codec";
-lvmRt := import "lite/vm/lvm-rt";
-dbg := import "lite/vm/debugger";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -111,3 +95,19 @@ mainRun := fn(): Int {
 
 code := mainRun();
 if code =!= 0 { io.exit(code); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+dbg := import "lite/vm/debugger";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmRt := import "lite/vm/lvm-rt";
+lvmTypes := import "lite/vm/lvm-types";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/** Tier 3 Bytecode-Only Runner (`litevm`): executes precompiled binary `.ltbc` files with zero compiler dependencies. */

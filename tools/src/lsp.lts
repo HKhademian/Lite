@@ -1,14 +1,3 @@
-/** Dedicated Lite Language Server leaf binary (`lite-lsp`); starts JSON-RPC 2.0 stdio LSP wired to `lite/project`. */
-
-io := import "core/io";
-proc := import "core/process";
-toolchain := import "lite/toolchain";
-lspSdk := import "lite/lsp";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "checker", "lite-lsp");
     loop rawArgs as arg {
@@ -28,3 +17,14 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+io := import "core/io";
+proc := import "core/process";
+lspSdk := import "lite/lsp";
+toolchain := import "lite/toolchain";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Dedicated Lite Language Server leaf binary (`lite-lsp`); starts JSON-RPC 2.0 stdio LSP wired to `lite/project`. */

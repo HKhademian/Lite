@@ -1,8 +1,3 @@
-integer := import "type/int";
-uinteger := import "type/uint";
-test := import "core/test";
-{ Int } := import "type/int";
-
 sum := 2.checkedAdd(3);
 test.checkInt("int add", 5, sum.value);
 test.checkBool("int add ok", true, sum.ok);
@@ -101,3 +96,8 @@ test.checkText("UnsignedInt64 MIN", "0", uinteger.UnsignedInt64.MIN.toText());
 test.checkText("UnsignedInt64 MAX", "18446744073709551615", uinteger.UnsignedInt64.MAX.toText());
 
 test.done("int");
+
+test := import "core/test";
+integer := import "type/int";
+{ Int } := import "type/int";
+uinteger := import "type/uint";

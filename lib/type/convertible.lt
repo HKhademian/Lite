@@ -1,12 +1,3 @@
-/* Standard lossless (`Into<T>`) and fallible (`TryInto<T, E>`) value conversion contracts. */
-
-{ Error } := import "./error";
-{ Bool } := import "./bool";
-{ SignedInt8, SignedInt16, SignedInt32, SignedInt64 } := import "./int";
-{ UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64 } := import "./uint";
-{ Float32, Float64 } := import "./float";
-{ String } := import "./string";
-
 /** Lossless value-to-value conversion into target type `T`. */
 pub Into := interface<T: Type> {
     into: fn(self: Self): T;
@@ -96,3 +87,12 @@ pub impl String as TryInto<SignedInt64, Error> {
         parsed.value
     };
 };
+
+{ Bool } := import "./bool";
+{ Error } := import "./error";
+{ Float32, Float64 } := import "./float";
+{ SignedInt8, SignedInt16, SignedInt32, SignedInt64 } := import "./int";
+{ String } := import "./string";
+{ UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64 } := import "./uint";
+
+/* Standard lossless (`Into<T>`) and fallible (`TryInto<T, E>`) value conversion contracts. */

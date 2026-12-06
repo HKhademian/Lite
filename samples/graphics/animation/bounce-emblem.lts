@@ -1,37 +1,29 @@
-/* High-resolution bouncing ℓite emblem with RGBA halo and wall-bounce chimes. */
-
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-
 ctx := canvas.play(width = 320, height = 200, title = "Bounce · ℓite Mark");
 bg := canvas.rgb(11, 14, 24);
 gridTint := canvas.rgba(255, 255, 255, 10);
 border := canvas.rgba(255, 255, 255, 36);
 shadow := canvas.rgba(0, 0, 0, 115);
 haloColors: List<color.Color> = [
-canvas.rgba(240, 180, 90, 32),
-canvas.rgba(110, 196, 216, 32),
-canvas.rgba(137, 201, 131, 32),
-canvas.rgba(198, 154, 232, 32),
+    canvas.rgba(240, 180, 90, 32),
+    canvas.rgba(110, 196, 216, 32),
+    canvas.rgba(137, 201, 131, 32),
+    canvas.rgba(198, 154, 232, 32),
 ];
 palette: List<color.Color> = [
-canvas.rgb(240, 180, 90),
-canvas.rgb(110, 196, 216),
-canvas.rgb(137, 201, 131),
-canvas.rgb(198, 154, 232),
+    canvas.rgb(240, 180, 90),
+    canvas.rgb(110, 196, 216),
+    canvas.rgb(137, 201, 131),
+    canvas.rgb(198, 154, 232),
 ];
 notes: List<Int> = [330, 392, 494, 587];
 sprite: List<String> = [
-"...##..",
-"..#..#.",
-"..#..#.",
-".###...",
-".#..#..",
-".#..#..",
-"..###..",
+    "...##..",
+    "..#..#.",
+    "..#..#.",
+    ".###...",
+    ".#..#..",
+    ".#..#..",
+    "..###..",
 ];
 scale := 6;
 spriteW := 7 * scale;
@@ -100,3 +92,11 @@ onCanvasUpdate := fn(dt: Float): Int {
 
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+audio := import "media/audio";
+
+/* High-resolution bouncing ℓite emblem with RGBA halo and wall-bounce chimes. */

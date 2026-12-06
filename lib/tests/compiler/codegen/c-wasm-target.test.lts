@@ -1,16 +1,3 @@
-/* Step 1.1 verification: --platform wasm (freestanding wasm32) and --platform wasi (zero-SDK WASI preview 1) build and execute identically to TS in Node. */
-
-builder := import "lite/builder";
-host := import "lite/test-host";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -29,38 +16,38 @@ test.check("build TS compiler: " + builtTs.error, builtTs.ok);
 tsComp := builtTs.path;
 
 richProg := [
-"io := import \"core/io\";",
-"time := import \"core/time\";",
-"{ Int, Int32 } := import \"type/int\";",
-"{ String } := import \"type/string\";",
-"{ UnsignedInt64 } := import \"type/uint\";",
-"{ List } := import \"type/list\";",
-"{ Map } := import \"type/map\";",
-"{ Option } := import \"type/option\";",
-"{ Set } := import \"type/set\";",
-"simd := import \"type/simd\";",
-"_err := import \"type/error\";",
-"Color := enum { Red; Green; Payload(Int); };",
-"Pair := record { a: Int; b: String; };",
-"t0 := time.monotonicNs();",
-"u: UnsignedInt64 = 42;",
-"c1: Color = .Red;",
-"c2: Color = .Payload(7);",
-"rec := Pair { a = 3, b = \"hi🚀\" };",
-"tup := (10, \"ok\");",
-"xs: List<Int> = [1, 2, 3];",
-"mp: Map<String, Int> = [ \"k\" = 9 ];",
-"st: Set<Int> = [ 4, 5 ];",
-"opt: Option<Int> = .Some(11);",
-"res: Int!String = .ok(12);",
-"v1 := simd.Int32x4.splat(cast<Int32>(3));",
-"v2 := simd.Int32x4.splat(cast<Int32>(4));",
-"vsum := v1.add(v2).reduceAdd();",
-"f := 27.0 ** (1.0 / 3.0);",
-"lineTxt := io.inputLine(\"\");",
-"t1 := time.monotonicNs();",
-"io.outputLine((), true, -17, u, f, \"lit🚀\", c1, c2, rec, tup, xs, mp, st, opt, res, vsum, lineTxt, t0 >= 0, t1 >= t0);",
-"if lineTxt == \"done\" { io.exit(0); }"
+    "io := import \"core/io\";",
+    "time := import \"core/time\";",
+    "{ Int, Int32 } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ UnsignedInt64 } := import \"type/uint\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ Option } := import \"type/option\";",
+    "{ Set } := import \"type/set\";",
+    "simd := import \"type/simd\";",
+    "_err := import \"type/error\";",
+    "Color := enum { Red; Green; Payload(Int); };",
+    "Pair := record { a: Int; b: String; };",
+    "t0 := time.monotonicNs();",
+    "u: UnsignedInt64 = 42;",
+    "c1: Color = .Red;",
+    "c2: Color = .Payload(7);",
+    "rec := Pair { a = 3, b = \"hi🚀\" };",
+    "tup := (10, \"ok\");",
+    "xs: List<Int> = [1, 2, 3];",
+    "mp: Map<String, Int> = [ \"k\" = 9 ];",
+    "st: Set<Int> = [ 4, 5 ];",
+    "opt: Option<Int> = .Some(11);",
+    "res: Int!String = .ok(12);",
+    "v1 := simd.Int32x4.splat(cast<Int32>(3));",
+    "v2 := simd.Int32x4.splat(cast<Int32>(4));",
+    "vsum := v1.add(v2).reduceAdd();",
+    "f := 27.0 ** (1.0 / 3.0);",
+    "lineTxt := io.inputLine(\"\");",
+    "t1 := time.monotonicNs();",
+    "io.outputLine((), true, -17, u, f, \"lit🚀\", c1, c2, rec, tup, xs, mp, st, opt, res, vsum, lineTxt, t0 >= 0, t1 >= t0);",
+    "if lineTxt == \"done\" { io.exit(0); }"
 ].join("\n");
 
 stdinTxt := "done\n";
@@ -103,77 +90,77 @@ test.check("build --platform wasi: " + wasiBuild.error + wasiBuild.stderr, wasiB
 
 wasmRunnerJs := path.join(workDir, "run_wasm.mjs");
 wasmRunnerCode := [
-"import { readFileSync } from 'node:fs';",
-"const mode = process.argv[2];",
-"const wasmPath = process.argv[3];",
-"const stdinBuf = Buffer.from(process.argv[4] ?? '', 'utf8');",
-"let stdinPos = 0;",
-"const td = new TextDecoder();",
-"let inst = null;",
-"const outChunks = [];",
-"const errChunks = [];",
-"class HostExit extends Error { constructor(code) { super('exit:' + code); this.code = code; } }",
-"let panicMsg = '';",
-"const mod = await WebAssembly.compile(readFileSync(wasmPath));",
-"inst = await WebAssembly.instantiate(mod, {",
-"  env: {",
-"    lt_wasm_write(fd, ptr, len) {",
-"      const bytes = new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, len >>> 0);",
-"      const copy = Buffer.from(bytes);",
-"      if (fd === 2) errChunks.push(copy); else outChunks.push(copy);",
-"      return len | 0;",
-"    },",
-"    lt_wasm_read(fd, ptr, cap) {",
-"      if (fd !== 0 || stdinPos >= stdinBuf.length) return 0;",
-"      const n = Math.min(cap >>> 0, stdinBuf.length - stdinPos);",
-"      new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, n).set(stdinBuf.subarray(stdinPos, stdinPos + n));",
-"      stdinPos += n;",
-"      return n | 0;",
-"    },",
-"    lt_wasm_exit(code) { throw new HostExit(code | 0); },",
-"    lt_wasm_panic(ptr, len) {",
-"      panicMsg = td.decode(new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, len >>> 0));",
-"      errChunks.push(Buffer.from(panicMsg, 'utf8'));",
-"    },",
-"    lt_wasm_clock_ns(rt) { return rt ? BigInt(Date.now()) * 1000000n : process.hrtime.bigint(); }",
-"  }",
-"});",
-"if (mode === 'alloc') {",
-"  if (typeof inst.exports.lt_wasm_alloc !== 'function' || typeof inst.exports.lt_wasm_free !== 'function') {",
-"    console.error('missing lt_wasm_alloc/lt_wasm_free exports');",
-"    process.exit(2);",
-"  }",
-"  const p = inst.exports.lt_wasm_alloc(64, 8);",
-"  if ((p >>> 0) === 0) { console.error('null alloc'); process.exit(3); }",
-"  new Uint8Array(inst.exports.memory.buffer, p >>> 0, 4).set([11, 22, 33, 44]);",
-"  inst.exports.lt_wasm_free(p, 64, 8);",
-"  process.stdout.write('alloc_ok');",
-"  process.exit(0);",
-"}",
-"let rc = 0;",
-"try {",
-"  rc = inst.exports.lt_wasm_main() | 0;",
-"} catch (e) {",
-"  if (e instanceof HostExit) { rc = e.code; }",
-"  else { rc = 1; if (!panicMsg) errChunks.push(Buffer.from(String(e), 'utf8')); }",
-"}",
-"process.stdout.write(Buffer.concat(outChunks));",
-"process.stderr.write(Buffer.concat(errChunks));",
-"process.exit(rc);"
+    "import { readFileSync } from 'node:fs';",
+    "const mode = process.argv[2];",
+    "const wasmPath = process.argv[3];",
+    "const stdinBuf = Buffer.from(process.argv[4] ?? '', 'utf8');",
+    "let stdinPos = 0;",
+    "const td = new TextDecoder();",
+    "let inst = null;",
+    "const outChunks = [];",
+    "const errChunks = [];",
+    "class HostExit extends Error { constructor(code) { super('exit:' + code); this.code = code; } }",
+    "let panicMsg = '';",
+    "const mod = await WebAssembly.compile(readFileSync(wasmPath));",
+    "inst = await WebAssembly.instantiate(mod, {",
+    "  env: {",
+    "    lt_wasm_write(fd, ptr, len) {",
+    "      const bytes = new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, len >>> 0);",
+    "      const copy = Buffer.from(bytes);",
+    "      if (fd === 2) errChunks.push(copy); else outChunks.push(copy);",
+    "      return len | 0;",
+    "    },",
+    "    lt_wasm_read(fd, ptr, cap) {",
+    "      if (fd !== 0 || stdinPos >= stdinBuf.length) return 0;",
+    "      const n = Math.min(cap >>> 0, stdinBuf.length - stdinPos);",
+    "      new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, n).set(stdinBuf.subarray(stdinPos, stdinPos + n));",
+    "      stdinPos += n;",
+    "      return n | 0;",
+    "    },",
+    "    lt_wasm_exit(code) { throw new HostExit(code | 0); },",
+    "    lt_wasm_panic(ptr, len) {",
+    "      panicMsg = td.decode(new Uint8Array(inst.exports.memory.buffer, ptr >>> 0, len >>> 0));",
+    "      errChunks.push(Buffer.from(panicMsg, 'utf8'));",
+    "    },",
+    "    lt_wasm_clock_ns(rt) { return rt ? BigInt(Date.now()) * 1000000n : process.hrtime.bigint(); }",
+    "  }",
+    "});",
+    "if (mode === 'alloc') {",
+    "  if (typeof inst.exports.lt_wasm_alloc !== 'function' || typeof inst.exports.lt_wasm_free !== 'function') {",
+    "    console.error('missing lt_wasm_alloc/lt_wasm_free exports');",
+    "    process.exit(2);",
+    "  }",
+    "  const p = inst.exports.lt_wasm_alloc(64, 8);",
+    "  if ((p >>> 0) === 0) { console.error('null alloc'); process.exit(3); }",
+    "  new Uint8Array(inst.exports.memory.buffer, p >>> 0, 4).set([11, 22, 33, 44]);",
+    "  inst.exports.lt_wasm_free(p, 64, 8);",
+    "  process.stdout.write('alloc_ok');",
+    "  process.exit(0);",
+    "}",
+    "let rc = 0;",
+    "try {",
+    "  rc = inst.exports.lt_wasm_main() | 0;",
+    "} catch (e) {",
+    "  if (e instanceof HostExit) { rc = e.code; }",
+    "  else { rc = 1; if (!panicMsg) errChunks.push(Buffer.from(String(e), 'utf8')); }",
+    "}",
+    "process.stdout.write(Buffer.concat(outChunks));",
+    "process.stderr.write(Buffer.concat(errChunks));",
+    "process.exit(rc);"
 ].join("\n");
 test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, wasmRunnerCode).ok);
 
 wasiRunnerJs := path.join(workDir, "run_wasi.mjs");
 wasiRunnerCode := [
-"import { readFileSync } from 'node:fs';",
-"import { WASI } from 'node:wasi';",
-"const wasmPath = process.argv[2];",
-"const cliArgs = process.argv.slice(3);",
-"const wasi = new WASI({ version: 'preview1', args: ['prog.wasm', ...cliArgs], env: {}, returnOnExit: true });",
-"const mod = await WebAssembly.compile(readFileSync(wasmPath));",
-"const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());",
-"const rc = wasi.start(inst);",
-"process.exit(rc | 0);"
+    "import { readFileSync } from 'node:fs';",
+    "import { WASI } from 'node:wasi';",
+    "const wasmPath = process.argv[2];",
+    "const cliArgs = process.argv.slice(3);",
+    "const wasi = new WASI({ version: 'preview1', args: ['prog.wasm', ...cliArgs], env: {}, returnOnExit: true });",
+    "const mod = await WebAssembly.compile(readFileSync(wasmPath));",
+    "const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());",
+    "const rc = wasi.start(inst);",
+    "process.exit(rc | 0);"
 ].join("\n");
 test.check("write run_wasi.mjs", fs.writeText(wasiRunnerJs, wasiRunnerCode).ok);
 
@@ -198,10 +185,10 @@ test.checkText("wasi vs ts richProg stdout parity", tsRun.stdout, fs.readText(ru
 
 /* 4. WASI preview 1 CLI args forwarding via io.inputArgs() */
 argsProg := [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"args := io.inputArgs();",
-"io.outputLine(args.length, args[0], args[1]);"
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "args := io.inputArgs();",
+    "io.outputLine(args.length, args[0], args[1]);"
 ].join("\n");
 argsLts := path.join(workDir, "args.lts");
 argsWasi := path.join(workDir, "args.wasi.wasm");
@@ -214,11 +201,11 @@ test.checkText("wasi args stdout", "2 alpha beta\n", fs.readText(runOut).text);
 
 /* 5. Runtime panic propagation on both wasm and wasi */
 panicProg := [
-"io := import \"core/io\";",
-"{ Int } := import \"type/int\";",
-"{ List } := import \"type/list\";",
-"xs: List<Int> = [1, 2];",
-"io.outputLine(xs[9]);"
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "xs: List<Int> = [1, 2];",
+    "io.outputLine(xs[9]);"
 ].join("\n");
 panicLts := path.join(workDir, "panic.lts");
 panicWasm := path.join(workDir, "panic.wasm");
@@ -239,3 +226,16 @@ test.check("wasi panic diagnostic", fs.readText(runErr).text.contains("BoundPani
 
 _rm := fs.remove(workDir);
 io.outputLine("c-wasm-target: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+builder := import "lite/builder";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 1.1 verification: --platform wasm (freestanding wasm32) and --platform wasi (zero-SDK WASI preview 1) build and execute identically to TS in Node. */

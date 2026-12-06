@@ -9,4 +9,5 @@ explore, understand and cross-link. Follow [documentation maintenance](../../doc
 - Update consumers, CLI help and editor support with each relevant change.
 - Use descriptive links, logical headings, plain English and accessible text.
 - Check local links/fragments, navigation, versions and referenced executable cases.
+- Module-level doc comments (`/* ... */` or `/** ... */`) may appear as a leading file header or a trailing footer after bottom-of-file imports (`FormatConfig { imports = .Bottom, fileDoc = .Footer }` in root `lite.lt`); `docgen` and `lsp` recognize both positions while keeping declaration-attached `/** ... */` comments on their declarations.
 - Study presentation from relevant languages such as C3 and V; this adopts no syntax.

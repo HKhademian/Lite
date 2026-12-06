@@ -1,9 +1,4 @@
-/* Optional Web Audio tone queue for Lite Play programs. */
-
 /** Validated tone request in hertz (20..20000), milliseconds (1..3000), and percent volume (1..100). */
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ List } := import "type/list";
 
 pub Note := record {
     pub frequency: Int;
@@ -42,3 +37,9 @@ pub drain := fn(): List<Int> {
 
 /** Host bridge: drains queued tone triples for the browser Play stage. */
 pub litePlayAudioDrain := fn(): List<Int> { drain() }
+
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Unit } := import "type/unit";
+
+/* Optional Web Audio tone queue for Lite Play programs. */

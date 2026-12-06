@@ -1,29 +1,3 @@
-/* Demand-driven TypeChecker for the LiteScript v2 pipeline (`--frontend=v2`):
-   - Single-pass Arena AST per file via Layer 1 `cache.parseCached`
-   - Cyclic imports supported seamlessly via per-declaration demand resolution (`Unvisited -> Resolving -> Resolved`)
-   - Rejects true infinite cycles (unboxed value records, cyclic aliases, cyclic constants)
-   - Strict `pub import` barrel forwarding without implicit local scope binding
-   - Controlled demand-driven stdlib checking (`lib/`) vs full active-project checking (`ActiveAll`)
-   - Contextual dot expressions (`.Case`, `.static(...)`) & type-attached computed `property` desugaring
-   - Layer 2 public interface hash early cutoff & Layer 3 per-module artifact key. */
-
-crypto := import "core/crypto";
-fs := import "core/file";
-path := import "core/path";
-tb := import "core/text-builder";
-lexer := import "./lexer";
-ast := import "./ast";
-parser := import "./parser";
-cache := import "./cache";
-lint := import "./lint";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Typed semantic checker type ID (`-1` / `0` = none/unknown; `alias Int` stepping stone toward `distinct Int`). */
 pub CheckTypeId := alias Int;
 pub NO_CHECK_TYPE_ID: CheckTypeId = -1;
@@ -489,10 +463,10 @@ stripTrailingSlash := fn(p: String): String {
 
 /** Creates a fresh multi-root `CheckSession` with explicit `projectRoot`, `stdlibRoot`, `packageRoots`, and `preloadPath`. */
 pub newMultiRootCheckSession := fn(
-projectRoot: String,
-stdlibRoot: String,
-packageRoots: Map<String, String>,
-preloadPath: String,
+    projectRoot: String,
+    stdlibRoot: String,
+    packageRoots: Map<String, String>,
+    preloadPath: String,
 ): CheckSession {
     normProj := if projectRoot =!= "" { stripTrailingSlash(path.normalize(projectRoot)) } else { "" };
     normStd := if stdlibRoot =!= "" { stripTrailingSlash(path.normalize(stdlibRoot)) } else { "" };
@@ -505,25 +479,25 @@ preloadPath: String,
     emptyPrevFlat: Map<String, String> = [];
     emptyPrevRoots: Set<String> = [];
     mut initTypes: List<TyDesc> = [
-    baseTy(.Unknown, "Unknown"),
-    baseTy(.Unit, "Unit"),
-    baseTy(.Bool, "Bool"),
-    baseTy(.Int, "Int"),
-    baseTy(.Float, "Float"),
-    baseTy(.String, "String"),
-    baseTy(.Any, "Any"),
-    baseTy(.Error, "Error"),
-    baseTy(.Int, "SignedInt8"),
-    baseTy(.Int, "SignedInt16"),
-    baseTy(.Int, "SignedInt32"),
-    baseTy(.Int, "SignedInt64"),
-    baseTy(.UInt, "UnsignedInt8"),
-    baseTy(.UInt, "UnsignedInt16"),
-    baseTy(.UInt, "UnsignedInt32"),
-    baseTy(.UInt, "UnsignedInt64"),
-    baseTy(.Float, "Float32"),
-    baseTy(.Float, "Float64"),
-    baseTy(.Never, "Never")
+        baseTy(.Unknown, "Unknown"),
+        baseTy(.Unit, "Unit"),
+        baseTy(.Bool, "Bool"),
+        baseTy(.Int, "Int"),
+        baseTy(.Float, "Float"),
+        baseTy(.String, "String"),
+        baseTy(.Any, "Any"),
+        baseTy(.Error, "Error"),
+        baseTy(.Int, "SignedInt8"),
+        baseTy(.Int, "SignedInt16"),
+        baseTy(.Int, "SignedInt32"),
+        baseTy(.Int, "SignedInt64"),
+        baseTy(.UInt, "UnsignedInt8"),
+        baseTy(.UInt, "UnsignedInt16"),
+        baseTy(.UInt, "UnsignedInt32"),
+        baseTy(.UInt, "UnsignedInt64"),
+        baseTy(.Float, "Float32"),
+        baseTy(.Float, "Float64"),
+        baseTy(.Never, "Never")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -1824,8 +1798,8 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     }
     if eTd.kind == .Fallible {
         return typesCompatible(sess, eTd.elemTy, actual) or
-        (aTd.kind == .Fallible and typesCompatible(sess, eTd.elemTy, aTd.elemTy)) or
-        (aTd.kind == .Enum and (aTd.name == "Result" or aTd.name == "$DotResult"));
+            (aTd.kind == .Fallible and typesCompatible(sess, eTd.elemTy, aTd.elemTy)) or
+            (aTd.kind == .Enum and (aTd.name == "Result" or aTd.name == "$DotResult"));
     }
     if eTd.kind == .Option and aTd.kind == .Option {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
@@ -1928,7 +1902,7 @@ stripIntUnderscores := fn(digits: String): String {
 fitsInt64Decimal := fn(rawDigits: String, negative: Bool): Bool {
     digits := stripIntUnderscores(rawDigits);
     if digits.startsWith("0x") or digits.startsWith("0X") or digits.startsWith("0b") or
-    digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
+        digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
         return true;
     }
     var i := 0;
@@ -1946,7 +1920,7 @@ fitsInt64Decimal := fn(rawDigits: String, negative: Bool): Bool {
 fitsUint64Decimal := fn(rawDigits: String): Bool {
     digits := stripIntUnderscores(rawDigits);
     if digits.startsWith("0x") or digits.startsWith("0X") or digits.startsWith("0b") or
-    digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
+        digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
         return true;
     }
     var i := 0;
@@ -2086,10 +2060,10 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
     if not sess.hasVirtualOnly {
         if sess.stdlibRoot =!= "" {
             stdRelCands: List<String> = [
-            spec + ".lt",
-            spec + ".lts",
-            spec + "/$preload.lt",
-            spec
+                spec + ".lt",
+                spec + ".lts",
+                spec + "/$preload.lt",
+                spec
             ];
             loop stdRelCands as relC {
                 absS := path.resolve(sess.stdlibRoot, relC);
@@ -2234,7 +2208,7 @@ isTrustedStdlibCaller := fn(sess: CheckSession, modPath: String): Bool {
     if modPath.startsWith("lib/type/") or modPath.startsWith("lib/core/") { return true; }
     if sess.stdlibRoot =!= "" {
         if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
-        isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
+            isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
             return true;
         }
     }
@@ -4138,22 +4112,22 @@ scoreOwnedTypeMemberCand := fn(sess: mut CheckSession, cMod: String, cm: ast.Mod
 };
 
 instantiateOwnedTypeMemberDecl := fn(
-sess: mut CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-gMod: String,
-gId: Int,
-ownerPath: String,
-ownerTyId: Int,
-ownerArgs: List<Int>,
-bestBNames: List<String>,
-bestBTys: List<Int>,
-memName: String,
-memArgStart: Int,
-memArgCount: Int,
-selfTyId: Int,
-typeParams: List<String>,
-errLoc: (line: Int, column: Int)
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    gMod: String,
+    gId: Int,
+    ownerPath: String,
+    ownerTyId: Int,
+    ownerArgs: List<Int>,
+    bestBNames: List<String>,
+    bestBTys: List<Int>,
+    memName: String,
+    memArgStart: Int,
+    memArgCount: Int,
+    selfTyId: Int,
+    typeParams: List<String>,
+    errLoc: (line: Int, column: Int)
 ): Int {
     gm := getModule(sess, gMod);
     gd := gm.decls[gId];
@@ -4305,21 +4279,21 @@ errLoc: (line: Int, column: Int)
 
 /** Core matcher/instantiator for a type-owned type member given resolved owner metadata. */
 resolveOwnedTypeMemberFromOwner := fn(
-sess: mut CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-ownerMod: String,
-ownerPath: String,
-ownerTyId: Int,
-ownerArgs: List<Int>,
-isSelfOwner: Bool,
-memName: String,
-memArgStart: Int,
-memArgCount: Int,
-selfTyId: Int,
-typeParams: List<String>,
-errLoc: (line: Int, column: Int),
-fromExpr: Bool
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    ownerMod: String,
+    ownerPath: String,
+    ownerTyId: Int,
+    ownerArgs: List<Int>,
+    isSelfOwner: Bool,
+    memName: String,
+    memArgStart: Int,
+    memArgCount: Int,
+    selfTyId: Int,
+    typeParams: List<String>,
+    errLoc: (line: Int, column: Int),
+    fromExpr: Bool
 ): Int {
     mut candMods: List<String> = [];
     mut candIds: List<Int> = [];
@@ -4422,16 +4396,16 @@ fromExpr: Bool
 /** Resolves a type-owned member `ownerAstId.memName[<memArgStart..memArgCount>]` in `check.lt`.
     Returns `TY_UNKNOWN` if `ownerAstId` is not a type owner, `TY_ERROR` if a diagnostic was reported, or the resolved `TyId`. */
 resolveOwnedTypeMemberCheck := fn(
-sess: mut CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-ownerAstId: Int,
-memName: String,
-memArgStart: Int,
-memArgCount: Int,
-selfTyId: Int,
-typeParams: List<String>,
-errLoc: (line: Int, column: Int)
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    ownerAstId: Int,
+    memName: String,
+    memArgStart: Int,
+    memArgCount: Int,
+    selfTyId: Int,
+    typeParams: List<String>,
+    errLoc: (line: Int, column: Int)
 ): Int {
     if ownerAstId < 0 or ownerAstId >= m.types.length { return TY_UNKNOWN; }
     oNode := m.types[ownerAstId];
@@ -5033,12 +5007,12 @@ validateTypeParamDefaults := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
 /** Unified `0..N` parameterized type instantiation (`Alias`, `Record`, `Enum`, `Distinct`, `Interface`),
     filling omitted trailing default type/comptime parameters and memoizing in `sess.aliasInstCache`. */
 instantiateDeclWithTypeArgs := fn(
-sess: mut CheckSession,
-declMod: String,
-declId: Int,
-givenArgs: List<Int>,
-callMod: String,
-loc: (line: Int, column: Int)
+    sess: mut CheckSession,
+    declMod: String,
+    declId: Int,
+    givenArgs: List<Int>,
+    callMod: String,
+    loc: (line: Int, column: Int)
 ): Int {
     if sess.hasError or not sess.moduleIdxByPath.has(declMod) { return TY_ERROR; }
     dm := getModule(sess, declMod);
@@ -5215,9 +5189,9 @@ pub resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, s
 
 /** Resolves the `(Y, In, R)` contract of `recvTy` via `Coro`, `Awaitable`, `Yieldable`, or `Resumable`. */
 pub resolveResumableContract := fn(
-sess: mut CheckSession,
-recvTy: Int,
-opKind: String,
+    sess: mut CheckSession,
+    recvTy: Int,
+    opKind: String,
 ): (ok: Bool, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, viaIface: String) {
     if recvTy < 0 or recvTy >= sess.types.length {
         return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
@@ -6997,11 +6971,11 @@ checkMutPlaceChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
 
 /** Resolves a visible `IndexGet`/`IndexSet`/`IndexModify` impl for `recvTy` and `keyTy`. */
 resolveIndexImpl := fn(
-sess: mut CheckSession,
-curModPath: String,
-recvTy: Int,
-keyTy: Int,
-wantKind: String,
+    sess: mut CheckSession,
+    curModPath: String,
+    recvTy: Int,
+    keyTy: Int,
+    wantKind: String,
 ): (found: Bool, hasAny: Bool, keyTy: Int, valTy: Int, declMod: String, declId: Int) {
     if recvTy < 0 or recvTy >= sess.types.length {
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
@@ -7513,8 +7487,8 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if d.initExprId >= 0 and not d.isUninit {
                 initNode := m.exprs[d.initExprId];
                 isRecZeroOrEmpty := annTy >= 0 and annTy < sess.types.length and sess.types[annTy].kind == .Record and (
-                (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
-                (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
+                    (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
+                        (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
                 );
                 initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
@@ -7802,7 +7776,7 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
 
     if e.op == "and" or e.op == "or" or e.op == "&&" or e.op == "||" { return TY_BOOL; }
     if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<!" or e.op == "<=" or
-    e.op == "<!=" or e.op == ">" or e.op == ">!" or e.op == ">=" or e.op == ">!=" {
+        e.op == "<!=" or e.op == ">" or e.op == ">!" or e.op == ">=" or e.op == ">!=" {
         bothNum := (isNumericInt(sess, lTy) or isNumericFloat(sess, lTy)) and (isNumericInt(sess, rTy) or isNumericFloat(sess, rTy));
         eqSymOk := (e.op == "==" or e.op == "=!=") and typesCompatible(sess, rTy, lTy);
         if not bothNum and not eqSymOk and lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
@@ -10737,3 +10711,29 @@ pub inferExprTyForTooling := fn(sess: mut CheckSession, modPath: ModulePath, exp
     sess.errorPos = savedPos;
     ty
 };
+
+crypto := import "core/crypto";
+fs := import "core/file";
+path := import "core/path";
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+cache := import "./cache";
+lexer := import "./lexer";
+lint := import "./lint";
+parser := import "./parser";
+
+/* Demand-driven TypeChecker for the LiteScript v2 pipeline (`--frontend=v2`):
+   - Single-pass Arena AST per file via Layer 1 `cache.parseCached`
+   - Cyclic imports supported seamlessly via per-declaration demand resolution (`Unvisited -> Resolving -> Resolved`)
+   - Rejects true infinite cycles (unboxed value records, cyclic aliases, cyclic constants)
+   - Strict `pub import` barrel forwarding without implicit local scope binding
+   - Controlled demand-driven stdlib checking (`lib/`) vs full active-project checking (`ActiveAll`)
+   - Contextual dot expressions (`.Case`, `.static(...)`) & type-attached computed `property` desugaring
+   - Layer 2 public interface hash early cutoff & Layer 3 per-module artifact key. */

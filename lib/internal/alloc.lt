@@ -1,18 +1,3 @@
-/* Compiler-trusted dual-mode allocator (`lib/internal/alloc.lt`).
-   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
-     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
-   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
-     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
-
-{ RawPtr } := import "./primitives";
-target := import "./target";
-mem := import "./mem";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Byte } := import "type/uint";
-
 rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
 rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
 rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern("lite_host", "rt_realloc_bytes");
@@ -65,3 +50,18 @@ pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(always) {
 pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(always) {
     rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+mem := import "./mem";
+{ RawPtr } := import "./primitives";
+target := import "./target";
+
+/* Compiler-trusted dual-mode allocator (`lib/internal/alloc.lt`).
+   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
+     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
+   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
+     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
+   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */

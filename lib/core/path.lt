@@ -1,13 +1,3 @@
-/** Core path manipulation, traversal, and filesystem-kind query helpers. */
-
-file := import "core/file";
-io := import "core/io";
-proc := import "core/process";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** True when the active host platform uses Windows path rules. */
 isWin32 := fn(): Bool {
     proc.platform() == "win32"
@@ -338,3 +328,13 @@ pub copyFiltered := fn(srcDir: String, dstDir: String, topSkipNames: List<String
     }
     (ok = true, error = "")
 }
+
+file := import "core/file";
+io := import "core/io";
+proc := import "core/process";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Core path manipulation, traversal, and filesystem-kind query helpers. */

@@ -1,14 +1,3 @@
-/* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */
-
-{ Cloneable, Defaultable } := import "type/cloneable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int, Int32 } := import "type/int";
-{ UnsignedInt32 } := import "type/uint";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-
 GEN_MASK := cast<Int>(Int32.MAX);
 ALIVE_BIT := GEN_MASK + 1;
 
@@ -232,3 +221,14 @@ pub Pool<T>.clear := fn(p: mut Self): Unit {
     }
     p.liveCount = 0;
 };
+
+{ Bool } := import "type/bool";
+{ Cloneable, Defaultable } := import "type/cloneable";
+{ Int, Int32 } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ String } := import "type/string";
+{ UnsignedInt32 } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */

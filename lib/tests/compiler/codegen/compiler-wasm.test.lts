@@ -1,14 +1,3 @@
-/* Step 3A verification: Standalone v2 compiler.wasm (root.lts) emits valid .wasm, .wat, and C11 under both Node FS and browser Virtual FS. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-project := import "lite/test-host";
-test := import "core/test";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -56,52 +45,52 @@ test.check("node_crd.c contains lt_entry_main", cRead.ok and cRead.text.contains
 /* 2. Browser Worker Virtual FS: site/wasm-runtime.ts compiles multi-module + Gym workout to .wasm and runs it */
 vfsDriver := path.join(workDir, "verify_compiler_vfs.mjs");
 vfsDriverCode := [
-"import assert from 'node:assert/strict';",
-"import fs from 'node:fs';",
-"import path from 'node:path';",
-"import { pathToFileURL } from 'node:url';",
-"const [rootDir, wasmPath, nodeWasmPath, solPath, rtOutPath] = process.argv.slice(2);",
-"const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
-"fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
-"const rt = await import(pathToFileURL(rtOutPath).href);",
-"const nodeBytes = fs.readFileSync(nodeWasmPath);",
-"assert.equal(rt.validateWasm(nodeBytes), true, 'Node FS .wasm invalid');",
-"const nodeExec = await rt.runDirectWasm(nodeBytes, { entry: '_start', stdin: '10\\n6\\n' });",
-"assert.equal(nodeExec.ok, true, nodeExec.error);",
-"assert.equal(nodeExec.stdout, 'end=21 adapted=42\\n');",
-"const vfiles = new Map();",
-"const addTree = (dirRel) => {",
-"  const abs = path.join(rootDir, dirRel);",
-"  if (!fs.existsSync(abs)) return;",
-"  for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {",
-"    const rel = dirRel + '/' + ent.name;",
-"    if (ent.isDirectory()) addTree(rel);",
-"    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) {",
-"      vfiles.set('/project/' + rel, fs.readFileSync(path.join(rootDir, rel), 'utf8'));",
-"    }",
-"  }",
-"};",
-"for (const ns of ['internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) addTree('lib/' + ns);",
-"vfiles.set('/project/lib/$preload.lt', fs.readFileSync(path.join(rootDir, 'lib/$preload.lt'), 'utf8'));",
-"vfiles.set('/project/math.lt', 'pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };');",
-"vfiles.set('/project/app.lts', 'io := import \"core/io\"; math := import \"./math\"; io.outputLine(math.mulAdd(6, 7, 5));');",
-"vfiles.set('/project/gym.lts', fs.readFileSync(solPath, 'utf8'));",
-"const compMod = await WebAssembly.compile(fs.readFileSync(wasmPath));",
-"const r1 = await rt.runCompilerWasm(compMod, vfiles, ['compiler.wasm', '--emit=wasm', '--root', '/project', '/project/app.lts', '-o', '/project/app.wasm'], { cwd: '/project' });",
-"assert.equal(r1.exitCode, 0, r1.stderr);",
-"const appBytes = r1.files.get('/project/app.wasm');",
-"assert.ok(appBytes && appBytes.length > 0 && rt.validateWasm(appBytes));",
-"const e1 = await rt.runDirectWasm(appBytes, { entry: '_start', stdin: '' });",
-"assert.equal(e1.ok, true, e1.error);",
-"assert.equal(e1.stdout, '47\\n');",
-"const r2 = await rt.runCompilerWasm(compMod, vfiles, ['compiler.wasm', '--emit=wasm', '--root', '/project', '/project/gym.lts', '-o', '/project/gym.wasm'], { cwd: '/project' });",
-"assert.equal(r2.exitCode, 0, r2.stderr);",
-"const gymBytes = r2.files.get('/project/gym.wasm');",
-"assert.ok(gymBytes && gymBytes.length > 0 && rt.validateWasm(gymBytes));",
-"const e2 = await rt.runDirectWasm(gymBytes, { entry: '_start', stdin: '10\\n6\\n' });",
-"assert.equal(e2.ok, true, e2.error);",
-"assert.equal(e2.stdout, 'end=21 adapted=42\\n');",
-"console.log('COMPILER_VFS_OK');"
+    "import assert from 'node:assert/strict';",
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, nodeWasmPath, solPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const nodeBytes = fs.readFileSync(nodeWasmPath);",
+    "assert.equal(rt.validateWasm(nodeBytes), true, 'Node FS .wasm invalid');",
+    "const nodeExec = await rt.runDirectWasm(nodeBytes, { entry: '_start', stdin: '10\\n6\\n' });",
+    "assert.equal(nodeExec.ok, true, nodeExec.error);",
+    "assert.equal(nodeExec.stdout, 'end=21 adapted=42\\n');",
+    "const vfiles = new Map();",
+    "const addTree = (dirRel) => {",
+    "  const abs = path.join(rootDir, dirRel);",
+    "  if (!fs.existsSync(abs)) return;",
+    "  for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {",
+    "    const rel = dirRel + '/' + ent.name;",
+    "    if (ent.isDirectory()) addTree(rel);",
+    "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) {",
+    "      vfiles.set('/project/' + rel, fs.readFileSync(path.join(rootDir, rel), 'utf8'));",
+    "    }",
+    "  }",
+    "};",
+    "for (const ns of ['internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) addTree('lib/' + ns);",
+    "vfiles.set('/project/lib/$preload.lt', fs.readFileSync(path.join(rootDir, 'lib/$preload.lt'), 'utf8'));",
+    "vfiles.set('/project/math.lt', 'pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };');",
+    "vfiles.set('/project/app.lts', 'io := import \"core/io\"; math := import \"./math\"; io.outputLine(math.mulAdd(6, 7, 5));');",
+    "vfiles.set('/project/gym.lts', fs.readFileSync(solPath, 'utf8'));",
+    "const compMod = await WebAssembly.compile(fs.readFileSync(wasmPath));",
+    "const r1 = await rt.runCompilerWasm(compMod, vfiles, ['compiler.wasm', '--emit=wasm', '--root', '/project', '/project/app.lts', '-o', '/project/app.wasm'], { cwd: '/project' });",
+    "assert.equal(r1.exitCode, 0, r1.stderr);",
+    "const appBytes = r1.files.get('/project/app.wasm');",
+    "assert.ok(appBytes && appBytes.length > 0 && rt.validateWasm(appBytes));",
+    "const e1 = await rt.runDirectWasm(appBytes, { entry: '_start', stdin: '' });",
+    "assert.equal(e1.ok, true, e1.error);",
+    "assert.equal(e1.stdout, '47\\n');",
+    "const r2 = await rt.runCompilerWasm(compMod, vfiles, ['compiler.wasm', '--emit=wasm', '--root', '/project', '/project/gym.lts', '-o', '/project/gym.wasm'], { cwd: '/project' });",
+    "assert.equal(r2.exitCode, 0, r2.stderr);",
+    "const gymBytes = r2.files.get('/project/gym.wasm');",
+    "assert.ok(gymBytes && gymBytes.length > 0 && rt.validateWasm(gymBytes));",
+    "const e2 = await rt.runDirectWasm(gymBytes, { entry: '_start', stdin: '10\\n6\\n' });",
+    "assert.equal(e2.ok, true, e2.error);",
+    "assert.equal(e2.stdout, 'end=21 adapted=42\\n');",
+    "console.log('COMPILER_VFS_OK');"
 ].join("\n");
 test.check("write verify_compiler_vfs.mjs", fs.writeText(vfsDriver, vfsDriverCode).ok);
 
@@ -112,3 +101,14 @@ test.check("Browser VFS output OK", vfsRun.stdout.contains("COMPILER_VFS_OK"));
 
 _rm := fs.remove(workDir);
 io.outputLine("compiler-wasm ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 3A verification: Standalone v2 compiler.wasm (root.lts) emits valid .wasm, .wat, and C11 under both Node FS and browser Virtual FS. */

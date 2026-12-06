@@ -1,9 +1,3 @@
-/* Core value-semantic general error record (`Error`) and error conversion interface (`ToError`). */
-
-{ Int } := import "./int";
-{ String } := import "./string";
-{ Formattable, Debug } := import "./formattable";
-
 /** Value-semantic general recoverable error used by `T!` (`T ! Error`). */
 pub Error := record {
     pub kind: String = "Error";
@@ -45,3 +39,9 @@ pub impl Error as Formattable {
 pub impl Error as Debug {
     toDebug := fn(self: Self): String { "Error(" + self.format().toDebug() + ")" };
 };
+
+{ Formattable, Debug } := import "./formattable";
+{ Int } := import "./int";
+{ String } := import "./string";
+
+/* Core value-semantic general error record (`Error`) and error conversion interface (`ToError`). */

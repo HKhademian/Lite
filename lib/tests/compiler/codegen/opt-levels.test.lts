@@ -1,9 +1,3 @@
-/* Multi-level optimization flags: -O0, -O1 (default), -O2, -O3, and --opt=0..3 on TS and C compilers. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -16,23 +10,23 @@ cComp := selC.path;
 
 src :=
 "io := import \"core/io\";\n" +
-"State := enum { Idle; Active; Done; };\n" +
-"nextState := fn(s: State): State {\n" +
-"    match s {\n" +
-"        .Idle { .Active }\n" +
-"        .Active { .Done }\n" +
-"        .Done { .Idle }\n" +
-"    }\n" +
-"};\n" +
-"inc := fn(x: Int): Int { x + 1 };\n" +
-"var dead := 10;\n" +
-"dead = 20;\n" +
-"if false {\n" +
-"    io.outputLine(\"never-printed\");\n" +
-"}\n" +
-"var st: State = .Idle;\n" +
-"st = nextState(st);\n" +
-"io.outputLine(inc(dead), st);\n";
+    "State := enum { Idle; Active; Done; };\n" +
+    "nextState := fn(s: State): State {\n" +
+    "    match s {\n" +
+    "        .Idle { .Active }\n" +
+    "        .Active { .Done }\n" +
+    "        .Done { .Idle }\n" +
+    "    }\n" +
+    "};\n" +
+    "inc := fn(x: Int): Int { x + 1 };\n" +
+    "var dead := 10;\n" +
+    "dead = 20;\n" +
+    "if false {\n" +
+    "    io.outputLine(\"never-printed\");\n" +
+    "}\n" +
+    "var st: State = .Idle;\n" +
+    "st = nextState(st);\n" +
+    "io.outputLine(inc(dead), st);\n";
 
 o0 := host.compileStdinWithOpts(root, tsComp, root, src, "", "", ["-O0"]);
 test.checkInt("-O0 compiles", 0, o0.status);
@@ -77,11 +71,11 @@ test.check("C backend -O3 inlines inc", not co3.stdout.contains("lt_fn_inc("));
 /* 2-argument leaf inlining at -O3 and zero-copy immutable list loop + no double [...([...(...)])] */
 twoArgSrc :=
 "io := import \"core/io\";\n" +
-"addPair := fn(a: Int, b: Int): Int { a + b };\n" +
-"nums: List<Int> = [1, 2, 3];\n" +
-"var sum := 0;\n" +
-"loop nums as n { sum = addPair(sum, n); }\n" +
-"io.outputLine(sum);\n";
+    "addPair := fn(a: Int, b: Int): Int { a + b };\n" +
+    "nums: List<Int> = [1, 2, 3];\n" +
+    "var sum := 0;\n" +
+    "loop nums as n { sum = addPair(sum, n); }\n" +
+    "io.outputLine(sum);\n";
 t3 := host.compileStdinWithOpts(root, tsComp, root, twoArgSrc, "", "", ["-O3"]);
 test.checkInt("2-arg -O3 compiles", 0, t3.status);
 test.check("-O3 inlines 2-arg leaf addPair", not t3.stdout.contains("function liteFn_addPair"));
@@ -101,3 +95,9 @@ test.check("rejects --opt 9", badOpt.status == 2);
 test.check("--opt 9 diagnostic: " + badOpt.stderr, badOpt.stderr.contains("unsupported optimization level 9"));
 
 test.done("opt-levels");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* Multi-level optimization flags: -O0, -O1 (default), -O2, -O3, and --opt=0..3 on TS and C compilers. */

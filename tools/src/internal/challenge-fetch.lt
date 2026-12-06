@@ -1,15 +1,3 @@
-/** Shared cached HTTP downloads for challenge source-fetching commands. */
-
-fs := import "core/file";
-http := import "external/http";
-io := import "core/io";
-path := import "core/path";
-time := import "core/time";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 USER_AGENT := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
 /** Parses non-negative integer seconds from `Retry-After`, defaulting to `5`. */
@@ -23,7 +11,7 @@ parseRetrySeconds := fn(raw: String): Int {
 
 /** Downloads `url` into `destPath` with retries, rate-limit backoff, and atomic placement. */
 pub downloadFile := fn(
-url: String, destPath: String, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int, allowMissing: Bool, rateLimit: Bool
+    url: String, destPath: String, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int, allowMissing: Bool, rateLimit: Bool
 ): (ok: Bool, skipped: Bool, error: String) {
     mkRes := fs.makeDir(path.parentDir(destPath));
     if not mkRes.ok {
@@ -87,8 +75,8 @@ url: String, destPath: String, force: Bool, retries: Int, timeoutMs: Int, delayM
 
 /** Downloads a batch of `(urls, paths)` sequentially with progress reporting. */
 pub downloadBatch := fn(
-urls: List<String>, paths: List<String>, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int,
-allowMissing: Bool, rateLimit: Bool, progressEvery: Int
+    urls: List<String>, paths: List<String>, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int,
+    allowMissing: Bool, rateLimit: Bool, progressEvery: Int
 ): (failures: Int, skipped: Int) {
     total := urls.length;
     var failures := 0;
@@ -109,3 +97,15 @@ allowMissing: Bool, rateLimit: Bool, progressEvery: Int
     }
     (failures = failures, skipped = skipped)
 };
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+time := import "core/time";
+http := import "external/http";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Shared cached HTTP downloads for challenge source-fetching commands. */

@@ -1,8 +1,3 @@
-/* Fallible Config Parser — A | B unions, T!, ToError, postfix ! propagation, else(err) recovery, if patterns, and { ... } records. */
-
-io := import "core/io";
-errs := import "type/error";
-
 ConfigErr := enum {
     EmptyKey;
     InvalidPort(Int);
@@ -67,3 +62,8 @@ valDesc := match valA {
 
 io.outputLine(summary.service, summary.port, summary.defRetries, summary.val);
 io.outputLine(badEntry.name, badEntry.port, errReport, valDesc);
+
+io := import "core/io";
+errs := import "type/error";
+
+/* Fallible Config Parser — A | B unions, T!, ToError, postfix ! propagation, else(err) recovery, if patterns, and { ... } records. */

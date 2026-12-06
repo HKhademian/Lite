@@ -1,11 +1,3 @@
-/** 3D unit quaternions and TRS spatial transforms (`math/transform`) across TS and C11. */
-
-math := import "math/scalar";
-{ FVec3, FVec4, Vec, Vec3, Vec4 } := import "math/vector";
-{ Mat, FMat4 } := import "math/matrix";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-
 /** Unit-convention 3D rotation quaternion `(x, y, z, w)` backed by `FVec4`. */
 pub Quat := distinct FVec4;
 
@@ -60,10 +52,10 @@ pub Quat.mul := fn(a: Self, b: Self): Self {
     av := cast<FVec4>(a);
     bv := cast<FVec4>(b);
     Quat.fromXYZW(
-    (av.w * bv.x) + (av.x * bv.w) + (av.y * bv.z) - (av.z * bv.y),
-    (av.w * bv.y) - (av.x * bv.z) + (av.y * bv.w) + (av.z * bv.x),
-    (av.w * bv.z) + (av.x * bv.y) - (av.y * bv.x) + (av.z * bv.w),
-    (av.w * bv.w) - (av.x * bv.x) - (av.y * bv.y) - (av.z * bv.z)
+        (av.w * bv.x) + (av.x * bv.w) + (av.y * bv.z) - (av.z * bv.y),
+        (av.w * bv.y) - (av.x * bv.z) + (av.y * bv.w) + (av.z * bv.x),
+        (av.w * bv.z) + (av.x * bv.y) - (av.y * bv.x) + (av.z * bv.w),
+        (av.w * bv.w) - (av.x * bv.x) - (av.y * bv.y) - (av.z * bv.z)
     )
 };
 
@@ -88,10 +80,10 @@ pub Quat.fromEuler := fn(pitchX: Float, yawY: Float, rollZ: Float): Self {
     sz := math.sin(hz); cz := math.cos(hz);
     /* Y * X * Z */
     Quat.fromXYZW(
-    (cy * sx * cz) + (sy * cx * sz),
-    (sy * cx * cz) - (cy * sx * sz),
-    (cy * cx * sz) - (sy * sx * cz),
-    (cy * cx * cz) + (sy * sx * sz)
+        (cy * sx * cz) + (sy * cx * sz),
+        (sy * cx * cz) - (cy * sx * sz),
+        (cy * cx * sz) - (sy * sx * cz),
+        (cy * cx * cz) + (sy * sx * sz)
     ).normalize()
 };
 
@@ -138,10 +130,10 @@ pub Quat.toMat4 := fn(q: Self): FMat4 {
     wy := qw * qy;
     wz := qw * qz;
     Mat.from([
-    Vec4.of(1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy), 0.0),
-    Vec4.of(2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx), 0.0),
-    Vec4.of(2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy), 0.0),
-    Vec4.of(0.0, 0.0, 0.0, 1.0)
+        Vec4.of(1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy), 0.0),
+        Vec4.of(2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx), 0.0),
+        Vec4.of(2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy), 0.0),
+        Vec4.of(0.0, 0.0, 0.0, 1.0)
     ])
 };
 
@@ -199,10 +191,10 @@ pub Transform3D.toMat4 := fn(t: Self): FMat4 {
     sy := t.scale.y;
     sz := t.scale.z;
     Mat.from([
-    Vec4.of((1.0 - 2.0 * (yy + zz)) * sx, (2.0 * (xy - wz)) * sy, (2.0 * (xz + wy)) * sz, t.position.x),
-    Vec4.of((2.0 * (xy + wz)) * sx, (1.0 - 2.0 * (xx + zz)) * sy, (2.0 * (yz - wx)) * sz, t.position.y),
-    Vec4.of((2.0 * (xz - wy)) * sx, (2.0 * (yz + wx)) * sy, (1.0 - 2.0 * (xx + yy)) * sz, t.position.z),
-    Vec4.of(0.0, 0.0, 0.0, 1.0)
+        Vec4.of((1.0 - 2.0 * (yy + zz)) * sx, (2.0 * (xy - wz)) * sy, (2.0 * (xz + wy)) * sz, t.position.x),
+        Vec4.of((2.0 * (xy + wz)) * sx, (1.0 - 2.0 * (xx + zz)) * sy, (2.0 * (yz - wx)) * sz, t.position.y),
+        Vec4.of((2.0 * (xz - wy)) * sx, (2.0 * (yz + wx)) * sy, (1.0 - 2.0 * (xx + yy)) * sz, t.position.z),
+        Vec4.of(0.0, 0.0, 0.0, 1.0)
     ])
 };
 
@@ -247,3 +239,11 @@ pub Transform3D.lerp := fn(a: Self, b: Self, alpha: Float): Self {
         scale = a.scale.lerp(b.scale, t)
     }
 };
+
+{ Mat, FMat4 } := import "math/matrix";
+math := import "math/scalar";
+{ FVec3, FVec4, Vec, Vec3, Vec4 } := import "math/vector";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+
+/** 3D unit quaternions and TRS spatial transforms (`math/transform`) across TS and C11. */

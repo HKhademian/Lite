@@ -1,11 +1,3 @@
-/* Collection host runtime module (retired in Step D4.1b-3: List/Slice/Map/Set are 100% pure-Lite stdlib records). */
-
-rt := import "./emit-wasm-rt";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 pub isNativeCollHostFn := fn(fldNm: String): Bool {
     _ := fldNm;
     false
@@ -17,3 +9,11 @@ pub encodeNativeCollHostBody := fn(fldNm: String, ids: rt.WasmRtIds): List<Int> 
     mut empty: List<Int> = [];
     empty
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+rt := import "./emit-wasm-rt";
+
+/* Collection host runtime module (retired in Step D4.1b-3: List/Slice/Map/Set are 100% pure-Lite stdlib records). */

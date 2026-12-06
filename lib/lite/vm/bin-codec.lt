@@ -1,16 +1,3 @@
-/* Endian-independent binary wire codec primitives shared by `LTBC` (LiteVM bytecode) and `LMIR` (LiteMIR) codecs.
-   - Zero compiler dependencies: imports only core primitive/collection types.
-   - Provides unsigned LEB128 (`uvarint`), zigzag-encoded signed LEB128 (`svarint`), exact IEEE-754 little-endian `f64`,
-     FNV-1a 32-bit framing checksums, deduplicated UTF-8 string & float64 pools, and deterministic key sorting. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 pub ByteOffset := alias Int;
 pub PoolIndex := alias Int;
 pub Checksum32 := alias Int;
@@ -523,7 +510,7 @@ pub wrapFrame := fn(m0: Int, m1: Int, m2: Int, m3: Int, version: Int, flags: Int
 
 /** Validates a 12-byte binary frame header (magic, version, FNV-1a checksum) and returns a reader positioned at payload byte 0. */
 pub unwrapFrame := fn(
-bytes: List<Int>, m0: Int, m1: Int, m2: Int, m3: Int, expectedVersion: Int, label: String
+    bytes: List<Int>, m0: Int, m1: Int, m2: Int, m3: Int, expectedVersion: Int, label: String
 ): (ok: Bool, flags: Int, reader: BinReader, error: String) {
     if bytes.length < FRAME_HEADER_BYTES {
         err := label + ": truncated header (" + bytes.length.toText() + " bytes)";
@@ -567,3 +554,16 @@ pub sortStrings := fn(input: List<String>): List<String> {
     }
     out
 };
+
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Endian-independent binary wire codec primitives shared by `LTBC` (LiteVM bytecode) and `LMIR` (LiteMIR) codecs.
+   - Zero compiler dependencies: imports only core primitive/collection types.
+   - Provides unsigned LEB128 (`uvarint`), zigzag-encoded signed LEB128 (`svarint`), exact IEEE-754 little-endian `f64`,
+     FNV-1a 32-bit framing checksums, deduplicated UTF-8 string & float64 pools, and deterministic key sorting. */

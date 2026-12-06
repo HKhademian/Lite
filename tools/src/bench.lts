@@ -1,22 +1,3 @@
-/** Standalone declarative benchmark runner (`lite bench OUTPUT [FILTER]`). */
-
-io := import "core/io";
-fs := import "core/file";
-proc := import "core/process";
-crypto := import "core/crypto";
-text := import "type/string";
-time := import "core/time";
-path := import "core/path";
-project := import "./internal/project";
-json := import "data/json";
-cases := import "./internal/cases";
-release := import "./internal/release";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 formatNsAsMsJson := fn(nsRaw: Int): String {
     ns := if nsRaw < 0 { 0 } else { nsRaw };
     wholeMs := ns / 1000000;
@@ -247,3 +228,22 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+cases := import "./internal/cases";
+project := import "./internal/project";
+release := import "./internal/release";
+
+/** Standalone declarative benchmark runner (`lite bench OUTPUT [FILTER]`). */

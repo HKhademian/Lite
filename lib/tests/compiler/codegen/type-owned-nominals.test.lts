@@ -1,14 +1,3 @@
-/* Dual-target (TS + C11) tests for attached nominal records, enums, distincts, and interfaces (`Owner[<...>].Member := record|enum|distinct|interface ...`). */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyStrs := fn(): List<String> {
     xs: List<String> = [];
     xs
@@ -74,332 +63,343 @@ expectRejectMultiBoth := fn(label: String, workDir: String, entryPath: String, m
 
 /* 1. Attached records: nongeneric with default, Self owner, #packed, generic owner+member, forward alias equivalence */
 runBoth("attached nominal records with defaults, packed layout, Self, and forward alias equivalence",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ List } := import \"type/list\";\n" +
-"{ Byte } := import \"type/uint\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"\n" +
-"TTST1 := alias<V: Type> TestType1<V>.SubRec<List<V>>;\n" +
-"sumListRec := fn(r: TTST1<Int>): Int { r.val + r.extra.length };\n" +
-"\n" +
-"Config := record { id: Int; };\n" +
-"Config.Meta := record { label: String; tag: Int = 42; };\n" +
-"Config.Node := record { owner: Self; depth: Int; };\n" +
-"Config.Hdr := record #packed { hi: Byte; lo: Byte; };\n" +
-"\n" +
-"TestType1 := record<T: Type> { head: T; };\n" +
-"TestType1<T>.SubRec := record<U: Type> { val: T; extra: U; };\n" +
-"\n" +
-"m := Config.Meta { label = \"cfg\" };\n" +
-"n := Config.Node { owner = Config { id = 7 }, depth = 2 };\n" +
-"h := Config.Hdr { hi = cast<Byte>(1), lo = cast<Byte>(2) };\n" +
-"r: TestType1<Int>.SubRec<List<Int>> = TTST1<Int> { val = 10, extra = [1, 2, 3] };\n" +
-"outputLine(m.label, m.tag, n.owner.id, n.depth, cast<Int>(h.hi) + cast<Int>(h.lo), sumListRec(r));\n",
-"cfg 42 7 2 3 13\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "{ Byte } := import \"type/uint\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "\n" +
+        "TTST1 := alias<V: Type> TestType1<V>.SubRec<List<V>>;\n" +
+        "sumListRec := fn(r: TTST1<Int>): Int { r.val + r.extra.length };\n" +
+        "\n" +
+        "Config := record { id: Int; };\n" +
+        "Config.Meta := record { label: String; tag: Int = 42; };\n" +
+        "Config.Node := record { owner: Self; depth: Int; };\n" +
+        "Config.Hdr := record #packed { hi: Byte; lo: Byte; };\n" +
+        "\n" +
+        "TestType1 := record<T: Type> { head: T; };\n" +
+        "TestType1<T>.SubRec := record<U: Type> { val: T; extra: U; };\n" +
+        "\n" +
+        "m := Config.Meta { label = \"cfg\" };\n" +
+        "n := Config.Node { owner = Config { id = 7 }, depth = 2 };\n" +
+        "h := Config.Hdr { hi = cast<Byte>(1), lo = cast<Byte>(2) };\n" +
+        "r: TestType1<Int>.SubRec<List<Int>> = TTST1<Int> { val = 10, extra = [1, 2, 3] };\n" +
+        "outputLine(m.label, m.tag, n.owner.id, n.depth, cast<Int>(h.hi) + cast<Int>(h.lo), sumListRec(r));\n",
+    "cfg 42 7 2 3 13\n");
 
 /* 2. Attached enums: unit, backing + #no_niche, generic payload enum, TTST1 equivalence, and match patterns */
 runBoth("attached nominal enums with backing types, payload, TTST1 equivalence, and pattern match",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ List } := import \"type/list\";\n" +
-"{ Option } := import \"type/option\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"\n" +
-"Config := record { id: Int; };\n" +
-"Config.Mode := enum : Int #no_niche { Fast = 1; Safe = 2; };\n" +
-"Config.toLabel := fn(m: Self.Mode): String {\n" +
-"    match m {\n" +
-"        .Fast { \"fast\" }\n" +
-"        .Safe { \"safe\" }\n" +
-"    }\n" +
-"};\n" +
-"Config.toQualLabel := fn(m: Self.Mode): String {\n" +
-"    match m {\n" +
-"        Self.Mode.Fast { \"qfast\" }\n" +
-"        Self.Mode.Safe { \"qsafe\" }\n" +
-"    }\n" +
-"};\n" +
-"\n" +
-"TestType1 := record<T: Type> { v: T; };\n" +
-"TestType1<T>.SubType1 := enum<U: Type> {\n" +
-"    Empty,\n" +
-"    Pair(T, U),\n" +
-"};\n" +
-"TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>;\n" +
-"\n" +
-"ev: TTST1<Int> = TestType1<Int>.SubType1<List<Int>>.Pair(9, [4, 5, 6]);\n" +
-"res := match ev {\n" +
-"    TTST1<Int>.Empty { 0 }\n" +
-"    TestType1<Int>.SubType1<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
-"};\n" +
-"resShort := match ev {\n" +
-"    .Empty { 0 }\n" +
-"    .Pair(a, xs) { a + xs.length + 1 }\n" +
-"};\n" +
-"fastVal: Config.Mode = .Fast;\n" +
-"modeVal := Config.Mode.from(2);\n" +
-"modeText := match modeVal {\n" +
-"    Option<Config.Mode>.Some(mm) { Config.toLabel(mm) }\n" +
-"    .None { \"none\" }\n" +
-"};\n" +
-"outputLine(modeText, Config.toQualLabel(fastVal), res, resShort);\n",
-"safe qfast 12 13\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "{ Option } := import \"type/option\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "\n" +
+        "Config := record { id: Int; };\n" +
+        "Config.Mode := enum : Int #no_niche { Fast = 1; Safe = 2; };\n" +
+        "Config.toLabel := fn(m: Self.Mode): String {\n" +
+        "    match m {\n" +
+        "        .Fast { \"fast\" }\n" +
+        "        .Safe { \"safe\" }\n" +
+        "    }\n" +
+        "};\n" +
+        "Config.toQualLabel := fn(m: Self.Mode): String {\n" +
+        "    match m {\n" +
+        "        Self.Mode.Fast { \"qfast\" }\n" +
+        "        Self.Mode.Safe { \"qsafe\" }\n" +
+        "    }\n" +
+        "};\n" +
+        "\n" +
+        "TestType1 := record<T: Type> { v: T; };\n" +
+        "TestType1<T>.SubType1 := enum<U: Type> {\n" +
+        "    Empty,\n" +
+        "    Pair(T, U),\n" +
+        "};\n" +
+        "TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>;\n" +
+        "\n" +
+        "ev: TTST1<Int> = TestType1<Int>.SubType1<List<Int>>.Pair(9, [4, 5, 6]);\n" +
+        "res := match ev {\n" +
+        "    TTST1<Int>.Empty { 0 }\n" +
+        "    TestType1<Int>.SubType1<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
+        "};\n" +
+        "resShort := match ev {\n" +
+        "    .Empty { 0 }\n" +
+        "    .Pair(a, xs) { a + xs.length + 1 }\n" +
+        "};\n" +
+        "fastVal: Config.Mode = .Fast;\n" +
+        "modeVal := Config.Mode.from(2);\n" +
+        "modeText := match modeVal {\n" +
+        "    Option<Config.Mode>.Some(mm) { Config.toLabel(mm) }\n" +
+        "    .None { \"none\" }\n" +
+        "};\n" +
+        "outputLine(modeText, Config.toQualLabel(fastVal), res, resShort);\n",
+    "safe qfast 12 13\n");
 
 /* 3. Block-scoped attached records, enums, and distincts in do { ... }, sibling blocks, and fn bodies */
 runBoth("block-scoped attached nominals inside do blocks and fn bodies without collision",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ List } := import \"type/list\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"\n" +
-"helper := fn(): String {\n" +
-"    Local := record<T: Type> { item: T; };\n" +
-"    Local<T>.Box := record<U: Type> { a: T; b: U; scale: Int = 3; };\n" +
-"    Local<T>.Tag := distinct<U: Type> U;\n" +
-"    b := Local<String>.Box<Int> { a = \"ok\", b = 4 };\n" +
-"    t := cast<Local<String>.Tag<Int>>(b.b + b.scale);\n" +
-"    b.a + \":\" + cast<Int>(t).toText()\n" +
-"};\n" +
-"\n" +
-"x := do {\n" +
-"    TestType2 := record<T: Type> { v: T; };\n" +
-"    TestType2<T>.SubType2 := enum<U: Type> {\n" +
-"        None,\n" +
-"        Item(T, U),\n" +
-"    };\n" +
-"    TTST2 := alias<V: Type> TestType2<V>.SubType2<List<V>>;\n" +
-"    v: TTST2<Int> = TestType2<Int>.SubType2<List<Int>>.Item(5, [1, 2]);\n" +
-"    n := match v {\n" +
-"        TestType2<Int>.SubType2<List<Int>>.None { 0 }\n" +
-"        TTST2<Int>.Item(a, xs) { a + xs.length }\n" +
-"    };\n" +
-"    if n == 7 { \"hi\" } else { \"bad\" }\n" +
-"};\n" +
-"\n" +
-"y := do {\n" +
-"    TestType2 := record<T: Type> { w: T; };\n" +
-"    TestType2<T>.SubType2 := record<U: Type> { first: T; second: U; };\n" +
-"    TTST2 := alias<V: Type> TestType2<V>.SubType2<String>;\n" +
-"    r := TTST2<Int> { first = 8, second = \"two\" };\n" +
-"    r.second + \":\" + r.first.toText()\n" +
-"};\n" +
-"\n" +
-"outputLine(x, y, helper());\n",
-"hi two:8 ok:7\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "\n" +
+        "helper := fn(): String {\n" +
+        "    Local := record<T: Type> { item: T; };\n" +
+        "    Local<T>.Box := record<U: Type> { a: T; b: U; scale: Int = 3; };\n" +
+        "    Local<T>.Tag := distinct<U: Type> U;\n" +
+        "    b := Local<String>.Box<Int> { a = \"ok\", b = 4 };\n" +
+        "    t := cast<Local<String>.Tag<Int>>(b.b + b.scale);\n" +
+        "    b.a + \":\" + cast<Int>(t).toText()\n" +
+        "};\n" +
+        "\n" +
+        "x := do {\n" +
+        "    TestType2 := record<T: Type> { v: T; };\n" +
+        "    TestType2<T>.SubType2 := enum<U: Type> {\n" +
+        "        None,\n" +
+        "        Item(T, U),\n" +
+        "    };\n" +
+        "    TTST2 := alias<V: Type> TestType2<V>.SubType2<List<V>>;\n" +
+        "    v: TTST2<Int> = TestType2<Int>.SubType2<List<Int>>.Item(5, [1, 2]);\n" +
+        "    n := match v {\n" +
+        "        TestType2<Int>.SubType2<List<Int>>.None { 0 }\n" +
+        "        TTST2<Int>.Item(a, xs) { a + xs.length }\n" +
+        "    };\n" +
+        "    if n == 7 { \"hi\" } else { \"bad\" }\n" +
+        "};\n" +
+        "\n" +
+        "y := do {\n" +
+        "    TestType2 := record<T: Type> { w: T; };\n" +
+        "    TestType2<T>.SubType2 := record<U: Type> { first: T; second: U; };\n" +
+        "    TTST2 := alias<V: Type> TestType2<V>.SubType2<String>;\n" +
+        "    r := TTST2<Int> { first = 8, second = \"two\" };\n" +
+        "    r.second + \":\" + r.first.toText()\n" +
+        "};\n" +
+        "\n" +
+        "outputLine(x, y, helper());\n",
+    "hi two:8 ok:7\n");
 
 /* 4. Attached distincts: cast wrap/unwrap */
 runBoth("attached distinct wrap and unwrap",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"Config := record { n: Int; };\n" +
-"Config.Id := distinct Int;\n" +
-"Owner := record<T: Type> { x: T; };\n" +
-"Owner<T>.Wrap := distinct<U: Type> U;\n" +
-"id := cast<Config.Id>(7);\n" +
-"w := cast<Owner<Int>.Wrap<String>>(\"ok\");\n" +
-"outputLine(cast<Int>(id), cast<String>(w));\n",
-"7 ok\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "Config := record { n: Int; };\n" +
+        "Config.Id := distinct Int;\n" +
+        "Owner := record<T: Type> { x: T; };\n" +
+        "Owner<T>.Wrap := distinct<U: Type> U;\n" +
+        "id := cast<Config.Id>(7);\n" +
+        "w := cast<Owner<Int>.Wrap<String>>(\"ok\");\n" +
+        "outputLine(cast<Int>(id), cast<String>(w));\n",
+    "7 ok\n");
 
 /* 5. Attached interfaces: Self as implementor, owner params in scope, forward impl, generic constraint, bare interface param */
 runBoth("attached interfaces with Self implementor, outer params, forward impl, and interface param",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"\n" +
-"Acc := record { scale: Int; };\n" +
-"impl Acc as Owner<Int>.Visitor<String> {\n" +
-"    visit := fn(self: Self, item: String): Int { self.scale + item.length };\n" +
-"};\n" +
-"impl Acc as Owner<String>.Show {\n" +
-"    show := fn(self: Self): String { \"acc=\" + self.scale.toText() };\n" +
-"};\n" +
-"\n" +
-"Owner := record<T: Type> { seed: T; };\n" +
-"Owner<T>.Visitor := interface<U: Type> {\n" +
-"    visit: fn(self: Self, item: U): T;\n" +
-"};\n" +
-"Owner<T>.Show := interface {\n" +
-"    show: fn(self: Self): String;\n" +
-"};\n" +
-"\n" +
-"runVisitor := fn<V: Type<Owner<Int>.Visitor<String>>>(v: V, s: String): Int {\n" +
-"    v.visit(s)\n" +
-"};\n" +
-"runShow := fn(s: Owner<String>.Show): String {\n" +
-"    s.show()\n" +
-"};\n" +
-"\n" +
-"a := Acc { scale = 10 };\n" +
-"outputLine(runVisitor(a, \"abcd\"), runShow(a));\n",
-"14 acc=10\n");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "\n" +
+        "Acc := record { scale: Int; };\n" +
+        "impl Acc as Owner<Int>.Visitor<String> {\n" +
+        "    visit := fn(self: Self, item: String): Int { self.scale + item.length };\n" +
+        "};\n" +
+        "impl Acc as Owner<String>.Show {\n" +
+        "    show := fn(self: Self): String { \"acc=\" + self.scale.toText() };\n" +
+        "};\n" +
+        "\n" +
+        "Owner := record<T: Type> { seed: T; };\n" +
+        "Owner<T>.Visitor := interface<U: Type> {\n" +
+        "    visit: fn(self: Self, item: U): T;\n" +
+        "};\n" +
+        "Owner<T>.Show := interface {\n" +
+        "    show: fn(self: Self): String;\n" +
+        "};\n" +
+        "\n" +
+        "runVisitor := fn<V: Type<Owner<Int>.Visitor<String>>>(v: V, s: String): Int {\n" +
+        "    v.visit(s)\n" +
+        "};\n" +
+        "runShow := fn(s: Owner<String>.Show): String {\n" +
+        "    s.show()\n" +
+        "};\n" +
+        "\n" +
+        "a := Acc { scale = 10 };\n" +
+        "outputLine(runVisitor(a, \"abcd\"), runShow(a));\n",
+    "14 acc=10\n");
 
 /* 6. Cross-module pub attached nominals: record (with defaults), enum (with match), distinct, interface + impl, barrel & diamond */
 tmpDir := fs.makeTempDir("lite-type-owned-nominals-");
 test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
 
 _wDefs := fs.writeText(path.join(tmpDir.path, "defs.lt"),
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ List } := import \"type/list\";\n" +
-"pub Config := record { pub id: Int; };\n" +
-"pub Config.Rec := record { pub name: String; pub count: Int = 5; };\n" +
-"pub Config.Mode := enum { On; Off; };\n" +
-"pub Config.Key := distinct Int;\n" +
-"pub TestType1 := record<T: Type> { pub head: T; };\n" +
-"pub TestType1<T>.SubEnum := enum<U: Type> {\n" +
-"    Zero,\n" +
-"    Pair(T, U),\n" +
-"};\n" +
-"pub TestType1<T>.Mapper := interface<U: Type> {\n" +
-"    mapIt: fn(self: Self, v: T): U;\n" +
-"};\n" +
-"pub TTST1 := alias<V: Type> TestType1<V>.SubEnum<List<V>>;\n" +
-"TestType1<T>.HiddenRec := record { x: T; };\n"
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "pub Config := record { pub id: Int; };\n" +
+        "pub Config.Rec := record { pub name: String; pub count: Int = 5; };\n" +
+        "pub Config.Mode := enum { On; Off; };\n" +
+        "pub Config.Key := distinct Int;\n" +
+        "pub TestType1 := record<T: Type> { pub head: T; };\n" +
+        "pub TestType1<T>.SubEnum := enum<U: Type> {\n" +
+        "    Zero,\n" +
+        "    Pair(T, U),\n" +
+        "};\n" +
+        "pub TestType1<T>.Mapper := interface<U: Type> {\n" +
+        "    mapIt: fn(self: Self, v: T): U;\n" +
+        "};\n" +
+        "pub TTST1 := alias<V: Type> TestType1<V>.SubEnum<List<V>>;\n" +
+        "TestType1<T>.HiddenRec := record { x: T; };\n"
 );
 
 _wMidA := fs.writeText(path.join(tmpDir.path, "mida.lt"),
-"pub import \"./defs\";\n"
+    "pub import \"./defs\";\n"
 );
 
 _wMidB := fs.writeText(path.join(tmpDir.path, "midb.lt"),
-"pub { Config, TestType1, TTST1 } := import \"./defs\";\n"
+    "pub { Config, TestType1, TTST1 } := import \"./defs\";\n"
 );
 
 _wDiamond := fs.writeText(path.join(tmpDir.path, "diamond.lt"),
-"pub import \"./mida\";\n" +
-"pub import \"./midb\";\n"
+    "pub import \"./mida\";\n" +
+        "pub import \"./midb\";\n"
 );
 
 _wBarrelNs := fs.writeText(path.join(tmpDir.path, "barrelns.lt"),
-"pub d := import \"./defs\";\n"
+    "pub d := import \"./defs\";\n"
 );
 
 mainPath := path.join(tmpDir.path, "main.lts");
 
 runMultiBoth("cross-module attached nominals with namespace, selective, barrel, diamond, and impl",
-tmpDir.path,
-mainPath,
-"defsNs := import \"./defs\";\n" +
-"{ Config, TestType1, TTST1 } := import \"./diamond\";\n" +
-"{ d } := import \"./barrelns\";\n" +
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ List } := import \"type/list\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"BoxMapper := record { mult: Int; };\n" +
-"impl BoxMapper as TestType1<Int>.Mapper<String> {\n" +
-"    mapIt := fn(self: Self, v: Int): String { (v * self.mult).toText() };\n" +
-"};\n" +
-"callMap := fn<M: Type<d.TestType1<Int>.Mapper<String>>>(m: M, n: Int): String {\n" +
-"    m.mapIt(n)\n" +
-"};\n" +
-"r := defsNs.Config.Rec { name = \"n\" };\n" +
-"k := cast<Config.Key>(8);\n" +
-"ev: d.TestType1<Int>.SubEnum<List<Int>> = TTST1<Int>.Pair(3, [1, 2]);\n" +
-"sumE := match ev {\n" +
-"    defsNs.TTST1<Int>.Zero { 0 }\n" +
-"    TestType1<Int>.SubEnum<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
-"};\n" +
-"mTxt := match d.Config.Mode.On {\n" +
-"    Config.Mode.On { \"on\" }\n" +
-"    defsNs.Config.Mode.Off { \"off\" }\n" +
-"};\n" +
-"bm := BoxMapper { mult = 4 };\n" +
-"outputLine(r.name, r.count, cast<Int>(k), sumE, mTxt, callMap(bm, 6));\n",
-"n 5 8 5 on 24\n");
+    tmpDir.path,
+    mainPath,
+    "defsNs := import \"./defs\";\n" +
+        "{ Config, TestType1, TTST1 } := import \"./diamond\";\n" +
+        "{ d } := import \"./barrelns\";\n" +
+        "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "{ outputLine } := import \"core/io\";\n" +
+        "BoxMapper := record { mult: Int; };\n" +
+        "impl BoxMapper as TestType1<Int>.Mapper<String> {\n" +
+        "    mapIt := fn(self: Self, v: Int): String { (v * self.mult).toText() };\n" +
+        "};\n" +
+        "callMap := fn<M: Type<d.TestType1<Int>.Mapper<String>>>(m: M, n: Int): String {\n" +
+        "    m.mapIt(n)\n" +
+        "};\n" +
+        "r := defsNs.Config.Rec { name = \"n\" };\n" +
+        "k := cast<Config.Key>(8);\n" +
+        "ev: d.TestType1<Int>.SubEnum<List<Int>> = TTST1<Int>.Pair(3, [1, 2]);\n" +
+        "sumE := match ev {\n" +
+        "    defsNs.TTST1<Int>.Zero { 0 }\n" +
+        "    TestType1<Int>.SubEnum<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
+        "};\n" +
+        "mTxt := match d.Config.Mode.On {\n" +
+        "    Config.Mode.On { \"on\" }\n" +
+        "    defsNs.Config.Mode.Off { \"off\" }\n" +
+        "};\n" +
+        "bm := BoxMapper { mult = 4 };\n" +
+        "outputLine(r.name, r.count, cast<Int>(k), sumE, mTxt, callMap(bm, 6));\n",
+    "n 5 8 5 on 24\n");
 
 expectRejectMultiBoth("private attached nominal rejected across modules",
-tmpDir.path,
-mainPath,
-"{ TestType1 } := import \"./defs\";\n" +
-"{ Int } := import \"type/int\";\n" +
-"bad: TestType1<Int>.HiddenRec = TestType1<Int>.HiddenRec { x = 1 };\n",
-"is private");
+    tmpDir.path,
+    mainPath,
+    "{ TestType1 } := import \"./defs\";\n" +
+        "{ Int } := import \"type/int\";\n" +
+        "bad: TestType1<Int>.HiddenRec = TestType1<Int>.HiddenRec { x = 1 };\n",
+    "is private");
 
 /* 7. Negative diagnostics */
 expectRejectBoth("block-scoped attached enum does not leak outside do block (expr)",
-"{ Int } := import \"type/int\";\n" +
-"Box := record<T: Type> { v: T; };\n" +
-"x := do {\n" +
-"    Box<T>.LocalE := enum { A, B };\n" +
-"    1\n" +
-"};\n" +
-"bad := Box<Int>.LocalE.A;\n",
-"has no operation LocalE");
+    "{ Int } := import \"type/int\";\n" +
+        "Box := record<T: Type> { v: T; };\n" +
+        "x := do {\n" +
+        "    Box<T>.LocalE := enum { A, B };\n" +
+        "    1\n" +
+        "};\n" +
+        "bad := Box<Int>.LocalE.A;\n",
+    "has no operation LocalE");
 
 expectRejectBoth("block-scoped attached enum does not leak outside do block (type annotation)",
-"{ Int } := import \"type/int\";\n" +
-"Box := record<T: Type> { v: T; };\n" +
-"x := do {\n" +
-"    Box<T>.LocalE := enum { A, B };\n" +
-"    1\n" +
-"};\n" +
-"bad: Box<Int>.LocalE = 1;\n",
-"has no associated type LocalE");
+    "{ Int } := import \"type/int\";\n" +
+        "Box := record<T: Type> { v: T; };\n" +
+        "x := do {\n" +
+        "    Box<T>.LocalE := enum { A, B };\n" +
+        "    1\n" +
+        "};\n" +
+        "bad: Box<Int>.LocalE = 1;\n",
+    "has no associated type LocalE");
 
 expectRejectBoth("distinct owner specializations yield incompatible attached records even when owner param unused",
-"{ Int } := import \"type/int\";\n" +
-"{ Float } := import \"type/float\";\n" +
-"Owner := record<T: Type> { v: T; };\n" +
-"Owner<T>.Marker := record { n: Int; };\n" +
-"bad: Owner<Int>.Marker = Owner<Float>.Marker { n = 1 };\n",
-"Owner.Marker<Int>");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Float } := import \"type/float\";\n" +
+        "Owner := record<T: Type> { v: T; };\n" +
+        "Owner<T>.Marker := record { n: Int; };\n" +
+        "bad: Owner<Int>.Marker = Owner<Float>.Marker { n = 1 };\n",
+    "Owner.Marker<Int>");
 
 expectRejectBoth("distinct owner specializations yield incompatible attached distincts",
-"{ Int } := import \"type/int\";\n" +
-"{ Float } := import \"type/float\";\n" +
-"Owner := record<T: Type> { v: T; };\n" +
-"Owner<T>.Id := distinct Int;\n" +
-"bad: Owner<Int>.Id = cast<Owner<Float>.Id>(1);\n",
-"Owner.Id<Int>");
+    "{ Int } := import \"type/int\";\n" +
+        "{ Float } := import \"type/float\";\n" +
+        "Owner := record<T: Type> { v: T; };\n" +
+        "Owner<T>.Id := distinct Int;\n" +
+        "bad: Owner<Int>.Id = cast<Owner<Float>.Id>(1);\n",
+    "Owner.Id<Int>");
 
 expectRejectBoth("recursive attached record without indirection rejected",
-"{ Int } := import \"type/int\";\n" +
-"Owner := record<T: Type> { v: T; };\n" +
-"Owner<T>.Loop := record { next: Owner<T>.Loop; };\n",
-"recursive type alias Loop");
+    "{ Int } := import \"type/int\";\n" +
+        "Owner := record<T: Type> { v: T; };\n" +
+        "Owner<T>.Loop := record { next: Owner<T>.Loop; };\n",
+    "recursive type alias Loop");
 
 expectRejectBoth("duplicate attached nominal member rejected",
-"{ Int } := import \"type/int\";\n" +
-"Owner := record<T: Type> { v: T; };\n" +
-"Owner<T>.Dup := record { a: T; };\n" +
-"Owner<T>.Dup := enum { A, B };\n",
-"duplicate type member Owner.Dup");
+    "{ Int } := import \"type/int\";\n" +
+        "Owner := record<T: Type> { v: T; };\n" +
+        "Owner<T>.Dup := record { a: T; };\n" +
+        "Owner<T>.Dup := enum { A, B };\n",
+    "duplicate type member Owner.Dup");
 
 expectRejectBoth("attached interface rejected inside do block",
-"{ Int } := import \"type/int\";\n" +
-"Owner := record { v: Int; };\n" +
-"x := do {\n" +
-"    Owner.I := interface { get: fn(self: Self): Int; };\n" +
-"    1\n" +
-"};\n",
-"interface declarations are only allowed at top level");
+    "{ Int } := import \"type/int\";\n" +
+        "Owner := record { v: Int; };\n" +
+        "x := do {\n" +
+        "    Owner.I := interface { get: fn(self: Self): Int; };\n" +
+        "    1\n" +
+        "};\n",
+    "interface declarations are only allowed at top level");
 
 expectRejectBoth("#host attached record rejected inside do block",
-"{ Int } := import \"type/int\";\n" +
-"Owner := record { v: Int; };\n" +
-"x := do {\n" +
-"    Owner.H := record #host { v: Int; };\n" +
-"    1\n" +
-"};\n",
-"#host type declarations are only allowed at top level");
+    "{ Int } := import \"type/int\";\n" +
+        "Owner := record { v: Int; };\n" +
+        "x := do {\n" +
+        "    Owner.H := record #host { v: Int; };\n" +
+        "    1\n" +
+        "};\n",
+    "#host type declarations are only allowed at top level");
 
 expectRejectBoth("bare attached interface field rejected without storage contract",
-"{ Int } := import \"type/int\";\n" +
-"Owner := record { v: Int; };\n" +
-"Owner.I := interface { get: fn(self: Self): Int; };\n" +
-"Bad := record { f: Owner.I; };\n",
-"cannot be used in record field");
+    "{ Int } := import \"type/int\";\n" +
+        "Owner := record { v: Int; };\n" +
+        "Owner.I := interface { get: fn(self: Self): Int; };\n" +
+        "Bad := record { f: Owner.I; };\n",
+    "cannot be used in record field");
 
 expectRejectBoth("wrong type arg constraint on attached nominal rejected",
-"{ Int } := import \"type/int\";\n" +
-"{ String } := import \"type/string\";\n" +
-"{ Bool } := import \"type/bool\";\n" +
-"Owner := record<T: Type> { v: T; };\n" +
-"Owner<T>.Box := record<U: Type<Int | String>> { a: T; b: U; };\n" +
-"bad: Owner<Int>.Box<Bool> = Owner<Int>.Box<Bool> { a = 1, b = true };\n",
-"does not satisfy constraint");
+    "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "Owner := record<T: Type> { v: T; };\n" +
+        "Owner<T>.Box := record<U: Type<Int | String>> { a: T; b: U; };\n" +
+        "bad: Owner<Int>.Box<Bool> = Owner<Int>.Box<Bool> { a = 1, b = true };\n",
+    "does not satisfy constraint");
 
 _rm := fs.remove(tmpDir.path);
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Dual-target (TS + C11) tests for attached nominal records, enums, distincts, and interfaces (`Owner[<...>].Member := record|enum|distinct|interface ...`). */

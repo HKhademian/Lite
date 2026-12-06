@@ -1,16 +1,3 @@
-/* Core os/fs/process/crypto/time/unicode/external host bindings, standalone CLI execution, and C backend rejections migrated from compiler/tests/host.test.ts. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-text := import "type/string";
-host := import "lite/test-host";
-json := import "data/json";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -33,184 +20,184 @@ emptyArgs := fn(): List<String> {
 
 /* core os/fs/process/crypto/time host bindings */
 coreHostSrc := [
-"fs := import \"core/file\";",
-"pathLib := import \"core/path\";",
-"proc := import \"core/process\";",
-"crypto := import \"core/crypto\";",
-"time := import \"core/time\";",
-"io := import \"core/io\";",
-"writeTwoLines := fn(w: io.Writer, a: String, b: String): Bool {",
-"    r1 := w.writeLine(a);",
-"    r2 := w.writeLine(b);",
-"    r1.ok and r2.ok",
-"};",
-"collectAllLines := fn(r: io.Reader): String {",
-"    var out := \"\";",
-"    loop true {",
-"        res := r.readLine();",
-"        if not res.ok or res.eof { break; }",
-"        if out =!= \"\" { out = out + \"|\"; }",
-"        out = out + res.line;",
-"    }",
-"    out",
-"};",
-"bw := io.Writer.buffer();",
-"bwOk := writeTwoLines(bw, \"alpha\", \"beta\");",
-"bwTxt := bw.text();",
-"trLines := collectAllLines(io.Reader.fromText(\"alpha\\r\\nbeta\\ngamma\"));",
-"tmp := fs.makeTempDir(\"lite-os-host-\");",
-"if not tmp.ok { io.outputLine(\"mkdir-temp-fail\", tmp.error); io.exit(1); }",
-"dir := tmp.path;",
-"sub := dir + \"/sub\";",
-"made := fs.makeDir(sub);",
-"file := sub + \"/target.txt\";",
-"wrote := fs.writeText(file, \"hello world\\n\");",
-"readOk := fs.readText(file);",
-"appFile := sub + \"/append.txt\";",
-"fw := fs.openWriter(appFile);",
-"fwOk := writeTwoLines(fw, \"first\", \"second\");",
-"_fwFlush := fw.flush();",
-"_fwClose := fw.close();",
-"appRes := fs.appendText(appFile, \"third\\n\");",
-"fr := fs.openReader(appFile);",
-"frLines := collectAllLines(fr);",
-"_frClose := fr.close();",
-"badOpen := fs.openReader(dir + \"/absent.txt\");",
-"rawFile := sub + \"/raw.bin\";",
-"rawBytes: List<Int> = [0, 65, 255, 13, 10];",
-"wroteRaw := fs.writeBytes(rawFile, rawBytes);",
-"readRaw := fs.readBytes(rawFile);",
-"emptyFile := sub + \"/empty.bin\";",
-"wroteEmpty := fs.writeBytes(emptyFile, []);",
-"readEmpty := fs.readBytes(emptyFile);",
-"badByteHigh := fs.writeBytes(dir + \"/bad-high.bin\", [256]);",
-"badByteNeg := fs.writeBytes(dir + \"/bad-neg.bin\", [-1]);",
-"badRead := fs.readText(dir + \"/missing.txt\");",
-"subCopy := dir + \"/sub-copy\";",
-"copied := fs.copy(sub, subCopy);",
-"entries := fs.listDir(dir);",
-"linkPath := dir + \"/link.txt\";",
-"linked := fs.symlink(\"sub/target.txt\", linkPath);",
-"real := fs.realPath(linkPath);",
-"removed := fs.remove(subCopy);",
-"removedMissing := fs.remove(subCopy);",
-"unsetEnv := proc.envGet(\"LITE_DEFINITELY_UNSET_XYZ\");",
-"homeEnv := proc.envGet(\"PATH\");",
-"childOk := proc.run(proc.execPath(), [\"-e\", \"process.stdout.write(process.env.LITE_ENV_CHILD + ':' + process.getBuiltinModule('node:fs').readFileSync(0,'utf8'))\"], dir, [\"LITE_ENV_CHILD=ok\"], true, \"ping\");",
-"childFail := proc.run(\"/no/such/binary-lite-xyz\", [], \"\", [], true, \"\");",
-"bytesOutPath := dir + \"/child-out.bin\";",
-"bytesErrPath := dir + \"/child-err.bin\";",
-"childBytes := proc.runBytes(proc.execPath(), [\"-e\", \"const b = process.getBuiltinModule('node:fs').readFileSync(0); process.stdout.write(b); process.stderr.write(Buffer.from([b.length, 42])); process.exit(3);\"], dir, [], 5000, rawBytes, bytesOutPath, bytesErrPath);",
-"childTimeout := proc.runBytes(proc.execPath(), [\"-e\", \"setTimeout(() => {}, 2000)\"], dir, [], 50, [], dir + \"/t-out.bin\", dir + \"/t-err.bin\");",
-"utfBytes := \"A€\".utf8Encode();",
-"hashText := crypto.sha256Text(\"hello\");",
-"hashBytes := crypto.sha256Bytes(rawBytes);",
-"hashEmptyBytes := crypto.sha256Bytes([]);",
-"hashRawFile := crypto.sha256File(rawFile);",
-"hashFile := crypto.sha256File(file);",
-"hashMissing := crypto.sha256File(dir + \"/missing.txt\");",
-"t0 := time.monotonicNs();",
-"t1 := time.monotonicNs();",
-"iso := time.utcIsoNow();",
-"io.outputLine(fs.kind(dir), fs.kind(file), fs.kind(linkPath), fs.kind(dir + \"/missing.txt\"), pathLib.isDirectory(dir), pathLib.isFile(file), not pathLib.exists(dir + \"/missing.txt\"), pathLib.stem(file), pathLib.withExt(file, \"md\") == sub + \"/target.md\");",
-"io.outputLine(bwOk, bwTxt.ok, bwTxt.text == \"alpha\\nbeta\\n\", trLines, fwOk, appRes.ok, frLines, not badOpen.ok(), badOpen.error() =!= \"\");",
-"io.outputLine(made.ok, wrote.ok, readOk.ok, readOk.text == \"hello world\\n\", not badRead.ok, copied.ok);",
-"io.outputLine(wroteRaw.ok, readRaw, wroteEmpty.ok, readEmpty, not badByteHigh.ok, fs.kind(dir + \"/bad-high.bin\"), not badByteNeg.ok);",
-"io.outputLine(entries, linked.ok, real.ok, real.path == fs.realPath(file).path, removed.ok, removedMissing.ok);",
-"io.outputLine(proc.cwd() =!= \"\", proc.execPath() =!= \"\", proc.platform() =!= \"\", proc.arch() =!= \"\", proc.runtimeVersion() =!= \"\", not unsetEnv.found, unsetEnv.value == \"\", homeEnv.found);",
-"io.outputLine(childOk.status, childOk.stdout, childOk.stderr == \"\", childOk.error == \"\", childFail.status, childFail.error =!= \"\");",
-"io.outputLine(childBytes.status, childBytes.error == \"\", fs.readBytes(bytesOutPath), fs.readBytes(bytesErrPath), childTimeout.status, childTimeout.error =!= \"\", utfBytes, \"\".utf8Encode());",
-"io.outputLine(hashText == \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\", hashBytes == hashRawFile.hex, hashEmptyBytes == crypto.sha256Text(\"\"), hashFile.ok, hashFile.hex == crypto.sha256Text(\"hello world\\n\"), not hashMissing.ok);",
-"io.outputLine(t1 >= t0, iso =!= \"\");",
-"clean := fs.remove(dir);",
-"io.outputLine(clean.ok, fs.kind(dir));"
+    "fs := import \"core/file\";",
+    "pathLib := import \"core/path\";",
+    "proc := import \"core/process\";",
+    "crypto := import \"core/crypto\";",
+    "time := import \"core/time\";",
+    "io := import \"core/io\";",
+    "writeTwoLines := fn(w: io.Writer, a: String, b: String): Bool {",
+    "    r1 := w.writeLine(a);",
+    "    r2 := w.writeLine(b);",
+    "    r1.ok and r2.ok",
+    "};",
+    "collectAllLines := fn(r: io.Reader): String {",
+    "    var out := \"\";",
+    "    loop true {",
+    "        res := r.readLine();",
+    "        if not res.ok or res.eof { break; }",
+    "        if out =!= \"\" { out = out + \"|\"; }",
+    "        out = out + res.line;",
+    "    }",
+    "    out",
+    "};",
+    "bw := io.Writer.buffer();",
+    "bwOk := writeTwoLines(bw, \"alpha\", \"beta\");",
+    "bwTxt := bw.text();",
+    "trLines := collectAllLines(io.Reader.fromText(\"alpha\\r\\nbeta\\ngamma\"));",
+    "tmp := fs.makeTempDir(\"lite-os-host-\");",
+    "if not tmp.ok { io.outputLine(\"mkdir-temp-fail\", tmp.error); io.exit(1); }",
+    "dir := tmp.path;",
+    "sub := dir + \"/sub\";",
+    "made := fs.makeDir(sub);",
+    "file := sub + \"/target.txt\";",
+    "wrote := fs.writeText(file, \"hello world\\n\");",
+    "readOk := fs.readText(file);",
+    "appFile := sub + \"/append.txt\";",
+    "fw := fs.openWriter(appFile);",
+    "fwOk := writeTwoLines(fw, \"first\", \"second\");",
+    "_fwFlush := fw.flush();",
+    "_fwClose := fw.close();",
+    "appRes := fs.appendText(appFile, \"third\\n\");",
+    "fr := fs.openReader(appFile);",
+    "frLines := collectAllLines(fr);",
+    "_frClose := fr.close();",
+    "badOpen := fs.openReader(dir + \"/absent.txt\");",
+    "rawFile := sub + \"/raw.bin\";",
+    "rawBytes: List<Int> = [0, 65, 255, 13, 10];",
+    "wroteRaw := fs.writeBytes(rawFile, rawBytes);",
+    "readRaw := fs.readBytes(rawFile);",
+    "emptyFile := sub + \"/empty.bin\";",
+    "wroteEmpty := fs.writeBytes(emptyFile, []);",
+    "readEmpty := fs.readBytes(emptyFile);",
+    "badByteHigh := fs.writeBytes(dir + \"/bad-high.bin\", [256]);",
+    "badByteNeg := fs.writeBytes(dir + \"/bad-neg.bin\", [-1]);",
+    "badRead := fs.readText(dir + \"/missing.txt\");",
+    "subCopy := dir + \"/sub-copy\";",
+    "copied := fs.copy(sub, subCopy);",
+    "entries := fs.listDir(dir);",
+    "linkPath := dir + \"/link.txt\";",
+    "linked := fs.symlink(\"sub/target.txt\", linkPath);",
+    "real := fs.realPath(linkPath);",
+    "removed := fs.remove(subCopy);",
+    "removedMissing := fs.remove(subCopy);",
+    "unsetEnv := proc.envGet(\"LITE_DEFINITELY_UNSET_XYZ\");",
+    "homeEnv := proc.envGet(\"PATH\");",
+    "childOk := proc.run(proc.execPath(), [\"-e\", \"process.stdout.write(process.env.LITE_ENV_CHILD + ':' + process.getBuiltinModule('node:fs').readFileSync(0,'utf8'))\"], dir, [\"LITE_ENV_CHILD=ok\"], true, \"ping\");",
+    "childFail := proc.run(\"/no/such/binary-lite-xyz\", [], \"\", [], true, \"\");",
+    "bytesOutPath := dir + \"/child-out.bin\";",
+    "bytesErrPath := dir + \"/child-err.bin\";",
+    "childBytes := proc.runBytes(proc.execPath(), [\"-e\", \"const b = process.getBuiltinModule('node:fs').readFileSync(0); process.stdout.write(b); process.stderr.write(Buffer.from([b.length, 42])); process.exit(3);\"], dir, [], 5000, rawBytes, bytesOutPath, bytesErrPath);",
+    "childTimeout := proc.runBytes(proc.execPath(), [\"-e\", \"setTimeout(() => {}, 2000)\"], dir, [], 50, [], dir + \"/t-out.bin\", dir + \"/t-err.bin\");",
+    "utfBytes := \"A€\".utf8Encode();",
+    "hashText := crypto.sha256Text(\"hello\");",
+    "hashBytes := crypto.sha256Bytes(rawBytes);",
+    "hashEmptyBytes := crypto.sha256Bytes([]);",
+    "hashRawFile := crypto.sha256File(rawFile);",
+    "hashFile := crypto.sha256File(file);",
+    "hashMissing := crypto.sha256File(dir + \"/missing.txt\");",
+    "t0 := time.monotonicNs();",
+    "t1 := time.monotonicNs();",
+    "iso := time.utcIsoNow();",
+    "io.outputLine(fs.kind(dir), fs.kind(file), fs.kind(linkPath), fs.kind(dir + \"/missing.txt\"), pathLib.isDirectory(dir), pathLib.isFile(file), not pathLib.exists(dir + \"/missing.txt\"), pathLib.stem(file), pathLib.withExt(file, \"md\") == sub + \"/target.md\");",
+    "io.outputLine(bwOk, bwTxt.ok, bwTxt.text == \"alpha\\nbeta\\n\", trLines, fwOk, appRes.ok, frLines, not badOpen.ok(), badOpen.error() =!= \"\");",
+    "io.outputLine(made.ok, wrote.ok, readOk.ok, readOk.text == \"hello world\\n\", not badRead.ok, copied.ok);",
+    "io.outputLine(wroteRaw.ok, readRaw, wroteEmpty.ok, readEmpty, not badByteHigh.ok, fs.kind(dir + \"/bad-high.bin\"), not badByteNeg.ok);",
+    "io.outputLine(entries, linked.ok, real.ok, real.path == fs.realPath(file).path, removed.ok, removedMissing.ok);",
+    "io.outputLine(proc.cwd() =!= \"\", proc.execPath() =!= \"\", proc.platform() =!= \"\", proc.arch() =!= \"\", proc.runtimeVersion() =!= \"\", not unsetEnv.found, unsetEnv.value == \"\", homeEnv.found);",
+    "io.outputLine(childOk.status, childOk.stdout, childOk.stderr == \"\", childOk.error == \"\", childFail.status, childFail.error =!= \"\");",
+    "io.outputLine(childBytes.status, childBytes.error == \"\", fs.readBytes(bytesOutPath), fs.readBytes(bytesErrPath), childTimeout.status, childTimeout.error =!= \"\", utfBytes, \"\".utf8Encode());",
+    "io.outputLine(hashText == \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\", hashBytes == hashRawFile.hex, hashEmptyBytes == crypto.sha256Text(\"\"), hashFile.ok, hashFile.hex == crypto.sha256Text(\"hello world\\n\"), not hashMissing.ok);",
+    "io.outputLine(t1 >= t0, iso =!= \"\");",
+    "clean := fs.remove(dir);",
+    "io.outputLine(clean.ok, fs.kind(dir));"
 ].join("\n");
 coreHostExpected := [
-"dir file file missing true true true target true",
-"true true true alpha|beta|gamma true true first|second|third true true",
-"true true true true true true",
-"true [0, 65, 255, 13, 10] true [] true missing true",
-"[sub, sub-copy] true true true true true",
-"true true true true true true true true",
-"0 ok:ping true true -1 true",
-"3 true [0, 65, 255, 13, 10] [5, 42] -1 true [65, 226, 130, 172] []",
-"true true true true true true",
-"true true",
-"true missing"
+    "dir file file missing true true true target true",
+    "true true true alpha|beta|gamma true true first|second|third true true",
+    "true true true true true true",
+    "true [0, 65, 255, 13, 10] true [] true missing true",
+    "[sub, sub-copy] true true true true true",
+    "true true true true true true true true",
+    "0 ok:ping true true -1 true",
+    "3 true [0, 65, 255, 13, 10] [5, 42] -1 true [65, 226, 130, 172] []",
+    "true true true true true true",
+    "true true",
+    "true missing"
 ].join("\n") + "\n";
 host.assertCompileRunNamed(root, tsComp, "core-host-os", coreHostSrc, fixtureName, coreHostExpected);
 
 /* type/string unicode scalar length/at */
 host.assertCompileRunNamed(
-root,
-tsComp,
-"core-text-scalar",
-"io := import \"core/io\"; io.outputLine(\"A🙂\".length, \"A🙂\".at(1));",
-fixtureName,
-"2 🙂\n"
+    root,
+    tsComp,
+    "core-text-scalar",
+    "io := import \"core/io\"; io.outputLine(\"A🙂\".length, \"A🙂\".at(1));",
+    fixtureName,
+    "2 🙂\n"
 );
 
 /* extended core crypto, time, and unicode */
 extCoreSrc := [
-"crypto := import \"core/crypto\";",
-"list := import \"type/list\";",
-"text := import \"type/string\";",
-"time := import \"core/time\";",
-"io := import \"core/io\";",
-"raw: List<Int> = [0, 65, 255];",
-"b64 := crypto.base64Encode(raw);",
-"b64Ok := crypto.isValidBase64(b64);",
-"b64Dec := crypto.base64Decode(b64);",
-"b64Bad1 := crypto.isValidBase64(\"not-base64!\");",
-"b64Bad2 := crypto.isValidBase64(\"YWJj=\");",
-"hex := crypto.hexEncode(raw);",
-"hexOk := crypto.isValidHex(\"0041FF\");",
-"hexDec := crypto.hexDecode(\"0041FF\");",
-"hexBadOdd := crypto.isValidHex(\"abc\");",
-"hexBadChar := crypto.isValidHex(\"zz\");",
-"sha512 := crypto.sha512Text(\"abc\");",
-"sha512b := crypto.sha512Bytes([97, 98, 99]);",
-"hmac := crypto.hmacSha256Bytes([107, 101, 121], [97, 98, 99]);",
-"var mut longKey: List<Int> = [];",
-"loop longKey.length < 80 { mut longKey.pushBack(170); }",
-"hmacLong := crypto.hmacSha256Bytes(longKey, [84, 101, 115, 116]);",
-"rand0 := crypto.randomBytes(0);",
-"rand16 := crypto.randomBytes(16);",
-"ms0 := time.epochMs();",
-"ns0 := time.epochNs();",
-"isoNow := time.utcIsoNow();",
-"mono0 := time.monotonicNs();",
-"time.sleepMs(15);",
-"mono1 := time.monotonicNs();",
-"ldate := time.localDate();",
-"u8 := \"A€🙂\".utf8Encode();",
-"u8Ok := String.fromUtf8Strict(u8);",
-"u8Bad := String.fromUtf8Strict([255]);",
-"u8Overlong := String.fromUtf8Strict([192, 175]);",
-"u8Surrogate := String.fromUtf8Strict([237, 160, 128]);",
-"u8BadVal := String.fromUtf8Strict([256]);",
-"u8Lossy := String.fromUtf8Lossy([65, 255, 66]);",
-"u8LossyEdge := String.fromUtf8Lossy([65, 224, 128, 66, 226, 130]);",
-"u16 := \"A🙂\".utf16Encode();",
-"u16Ok := String.fromUtf16Strict(u16);",
-"u16BadHigh := String.fromUtf16Strict([55357]);",
-"u16BadLow := String.fromUtf16Strict([56898]);",
-"u16BadRange := String.fromUtf16Strict([65536]);",
-"cps := \"A€🙂\".toCodePoints();",
-"cpOk := String.fromCodePoints(cps);",
-"cpBadSur := String.fromCodePoints([55296]);",
-"cpBadHi := String.fromCodePoints([1114112]);",
-"oneCp := String.fromCodePoint(128578);",
-"io.outputLine(b64, b64Ok, b64Dec, not b64Bad1, not b64Bad2);",
-"io.outputLine(hex, hexOk, hexDec, not hexBadOdd, not hexBadChar);",
-"io.outputLine(sha512 == \"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f\", sha512 == sha512b);",
-"io.outputLine(hmac, hmacLong, rand0.length, rand16.length);",
-"io.outputLine(ms0 > 1700000000000, ns0 >= ms0 * 1000000, mono1 > mono0, ldate, isoNow);",
-"io.outputLine(u8, u8Ok.ok, u8Ok.text == \"A€🙂\", not u8Bad.ok, not u8Overlong.ok, not u8Surrogate.ok, not u8BadVal.ok, u8Lossy, u8LossyEdge);",
-"io.outputLine(String.isValidUtf8(u8), not String.isValidUtf8([255]), \"A🙂\".utf16Length(), u16, u16Ok.ok, u16Ok.text == \"A🙂\");",
-"io.outputLine(not u16BadHigh.ok, not u16BadLow.ok, not u16BadRange.ok);",
-"io.outputLine(cps, cpOk.ok, cpOk.text == \"A€🙂\", not cpBadSur.ok, not cpBadHi.ok);",
-"io.outputLine(oneCp.ok, oneCp.text == \"🙂\", \"A€🙂\".codePointAt(2), text.isValidScalar(65), not text.isValidScalar(55296), not text.isValidScalar(1114112));"
+    "crypto := import \"core/crypto\";",
+    "list := import \"type/list\";",
+    "text := import \"type/string\";",
+    "time := import \"core/time\";",
+    "io := import \"core/io\";",
+    "raw: List<Int> = [0, 65, 255];",
+    "b64 := crypto.base64Encode(raw);",
+    "b64Ok := crypto.isValidBase64(b64);",
+    "b64Dec := crypto.base64Decode(b64);",
+    "b64Bad1 := crypto.isValidBase64(\"not-base64!\");",
+    "b64Bad2 := crypto.isValidBase64(\"YWJj=\");",
+    "hex := crypto.hexEncode(raw);",
+    "hexOk := crypto.isValidHex(\"0041FF\");",
+    "hexDec := crypto.hexDecode(\"0041FF\");",
+    "hexBadOdd := crypto.isValidHex(\"abc\");",
+    "hexBadChar := crypto.isValidHex(\"zz\");",
+    "sha512 := crypto.sha512Text(\"abc\");",
+    "sha512b := crypto.sha512Bytes([97, 98, 99]);",
+    "hmac := crypto.hmacSha256Bytes([107, 101, 121], [97, 98, 99]);",
+    "var mut longKey: List<Int> = [];",
+    "loop longKey.length < 80 { mut longKey.pushBack(170); }",
+    "hmacLong := crypto.hmacSha256Bytes(longKey, [84, 101, 115, 116]);",
+    "rand0 := crypto.randomBytes(0);",
+    "rand16 := crypto.randomBytes(16);",
+    "ms0 := time.epochMs();",
+    "ns0 := time.epochNs();",
+    "isoNow := time.utcIsoNow();",
+    "mono0 := time.monotonicNs();",
+    "time.sleepMs(15);",
+    "mono1 := time.monotonicNs();",
+    "ldate := time.localDate();",
+    "u8 := \"A€🙂\".utf8Encode();",
+    "u8Ok := String.fromUtf8Strict(u8);",
+    "u8Bad := String.fromUtf8Strict([255]);",
+    "u8Overlong := String.fromUtf8Strict([192, 175]);",
+    "u8Surrogate := String.fromUtf8Strict([237, 160, 128]);",
+    "u8BadVal := String.fromUtf8Strict([256]);",
+    "u8Lossy := String.fromUtf8Lossy([65, 255, 66]);",
+    "u8LossyEdge := String.fromUtf8Lossy([65, 224, 128, 66, 226, 130]);",
+    "u16 := \"A🙂\".utf16Encode();",
+    "u16Ok := String.fromUtf16Strict(u16);",
+    "u16BadHigh := String.fromUtf16Strict([55357]);",
+    "u16BadLow := String.fromUtf16Strict([56898]);",
+    "u16BadRange := String.fromUtf16Strict([65536]);",
+    "cps := \"A€🙂\".toCodePoints();",
+    "cpOk := String.fromCodePoints(cps);",
+    "cpBadSur := String.fromCodePoints([55296]);",
+    "cpBadHi := String.fromCodePoints([1114112]);",
+    "oneCp := String.fromCodePoint(128578);",
+    "io.outputLine(b64, b64Ok, b64Dec, not b64Bad1, not b64Bad2);",
+    "io.outputLine(hex, hexOk, hexDec, not hexBadOdd, not hexBadChar);",
+    "io.outputLine(sha512 == \"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f\", sha512 == sha512b);",
+    "io.outputLine(hmac, hmacLong, rand0.length, rand16.length);",
+    "io.outputLine(ms0 > 1700000000000, ns0 >= ms0 * 1000000, mono1 > mono0, ldate, isoNow);",
+    "io.outputLine(u8, u8Ok.ok, u8Ok.text == \"A€🙂\", not u8Bad.ok, not u8Overlong.ok, not u8Surrogate.ok, not u8BadVal.ok, u8Lossy, u8LossyEdge);",
+    "io.outputLine(String.isValidUtf8(u8), not String.isValidUtf8([255]), \"A🙂\".utf16Length(), u16, u16Ok.ok, u16Ok.text == \"A🙂\");",
+    "io.outputLine(not u16BadHigh.ok, not u16BadLow.ok, not u16BadRange.ok);",
+    "io.outputLine(cps, cpOk.ok, cpOk.text == \"A€🙂\", not cpBadSur.ok, not cpBadHi.ok);",
+    "io.outputLine(oneCp.ok, oneCp.text == \"🙂\", \"A€🙂\".codePointAt(2), text.isValidScalar(65), not text.isValidScalar(55296), not text.isValidScalar(1114112));"
 ].join("\n");
 extRun := host.compileCheckRun(root, tsComp, extCoreSrc, fixtureName);
 test.checkInt("ext-core status", 0, extRun.status);
@@ -271,11 +258,11 @@ test.check("bad hex stderr", badDecode2.stderr.contains("invalid hex input"));
 
 /* standalone generated TS script execution */
 standaloneSrc := [
-"fs := import \"core/file\";",
-"proc := import \"core/process\";",
-"io := import \"core/io\";",
-"if proc.entryPath() == \"\" { _in := io.inputAll(\"\"); _txt := fs.readText(\".\"); }",
-"io.outputLine(proc.entryPath() =!= \"\", io.inputArgs());"
+    "fs := import \"core/file\";",
+    "proc := import \"core/process\";",
+    "io := import \"core/io\";",
+    "if proc.entryPath() == \"\" { _in := io.inputAll(\"\"); _txt := fs.readText(\".\"); }",
+    "io.outputLine(proc.entryPath() =!= \"\", io.inputArgs());"
 ].join("\n");
 standaloneComp := host.compileStdin(root, tsComp, standaloneSrc, fixtureName);
 test.checkInt("standalone compile", 0, standaloneComp.status);
@@ -291,15 +278,15 @@ _rmStandalone := fs.remove(tmpStandalone.path);
 
 /* proc.runStreams + crypto.sha256Reader + Reader.copyTo + Writer.writeAndClose */
 streamChildSrc := [
-"io := import \"core/io\";",
-"bytes := io.Reader.stdin().readAll();",
-"out := io.Writer.stdout();",
-"err := io.Writer.stderr();",
-"_w1 := out.write(bytes);",
-"_w2 := out.writeText(\"|done\");",
-"_f1 := out.flush();",
-"_w3 := err.writeLine(\"warn\");",
-"_f2 := err.flush();"
+    "io := import \"core/io\";",
+    "bytes := io.Reader.stdin().readAll();",
+    "out := io.Writer.stdout();",
+    "err := io.Writer.stderr();",
+    "_w1 := out.write(bytes);",
+    "_w2 := out.writeText(\"|done\");",
+    "_f1 := out.flush();",
+    "_w3 := err.writeLine(\"warn\");",
+    "_f2 := err.flush();"
 ].join("\n");
 streamChildComp := host.compileStdin(root, tsComp, streamChildSrc, fixtureName);
 test.checkInt("stream-child compile", 0, streamChildComp.status);
@@ -310,51 +297,51 @@ childScript := path.join(tmpStream.path, "echo-stream.ts");
 multiBin := path.join(tmpStream.path, "multi-chunk.bin");
 _wtChild := fs.writeText(childScript, streamChildComp.stdout);
 parentSrc := [
-"crypto := import \"core/crypto\";",
-"file := import \"core/file\";",
-"io := import \"core/io\";",
-"proc := import \"core/process\";",
-"outW := io.Writer.buffer();",
-"errW := io.Writer.buffer();",
-"res := proc.runStreams(proc.execPath(), [" + json.quoteString(childScript) + "], \"\", [], 10000, io.Reader.fromBytes([65, 0, 66]), outW, errW);",
-"outBytes := outW.bytes();",
-"errTxt := errW.text();",
-"bigFile := " + json.quoteString(multiBin) + ";",
-"var mut big: List<Int> = [];",
-"loop big.length < 20000 { mut big.pushBack((big.length * 13) % 256); }",
-"_wb := file.writeBytes(bigFile, big);",
-"rBig := file.openReader(bigFile);",
-"hStreamFile := crypto.sha256Reader(rBig);",
-"_rc := rBig.close();",
-"hFastFile := crypto.sha256File(bigFile);",
-"hStream := crypto.sha256Reader(io.Reader.fromText(\"hello\"));",
-"h512 := crypto.sha512Text(\"abc\");",
-"ioW := io.Writer.buffer();",
-"ioCopied := io.Reader.fromText(\"via-io\").copyTo(ioW);",
-"ioWTxt := ioW.text();",
-"wcWriter := io.Writer.buffer();",
-"wcRes := wcWriter.writeAndClose([120, 121]);",
-"wcBytes := wcWriter.bytes();",
-"wcClosed := wcWriter.ok();",
-"io.outputLine(res.status, res.error == \"\", outBytes, errTxt.ok, errTxt.text == \"warn\\n\", hStreamFile.ok, hStreamFile.hex == hFastFile.hex, hStream.ok, hStream.hex == crypto.sha256Text(\"hello\"), h512 == crypto.sha512Text(\"abc\"), ioCopied.ok, ioCopied.copied, ioWTxt.ok, ioWTxt.text, wcRes.ok, wcBytes, wcClosed);"
+    "crypto := import \"core/crypto\";",
+    "file := import \"core/file\";",
+    "io := import \"core/io\";",
+    "proc := import \"core/process\";",
+    "outW := io.Writer.buffer();",
+    "errW := io.Writer.buffer();",
+    "res := proc.runStreams(proc.execPath(), [" + json.quoteString(childScript) + "], \"\", [], 10000, io.Reader.fromBytes([65, 0, 66]), outW, errW);",
+    "outBytes := outW.bytes();",
+    "errTxt := errW.text();",
+    "bigFile := " + json.quoteString(multiBin) + ";",
+    "var mut big: List<Int> = [];",
+    "loop big.length < 20000 { mut big.pushBack((big.length * 13) % 256); }",
+    "_wb := file.writeBytes(bigFile, big);",
+    "rBig := file.openReader(bigFile);",
+    "hStreamFile := crypto.sha256Reader(rBig);",
+    "_rc := rBig.close();",
+    "hFastFile := crypto.sha256File(bigFile);",
+    "hStream := crypto.sha256Reader(io.Reader.fromText(\"hello\"));",
+    "h512 := crypto.sha512Text(\"abc\");",
+    "ioW := io.Writer.buffer();",
+    "ioCopied := io.Reader.fromText(\"via-io\").copyTo(ioW);",
+    "ioWTxt := ioW.text();",
+    "wcWriter := io.Writer.buffer();",
+    "wcRes := wcWriter.writeAndClose([120, 121]);",
+    "wcBytes := wcWriter.bytes();",
+    "wcClosed := wcWriter.ok();",
+    "io.outputLine(res.status, res.error == \"\", outBytes, errTxt.ok, errTxt.text == \"warn\\n\", hStreamFile.ok, hStreamFile.hex == hFastFile.hex, hStream.ok, hStream.hex == crypto.sha256Text(\"hello\"), h512 == crypto.sha512Text(\"abc\"), ioCopied.ok, ioCopied.copied, ioWTxt.ok, ioWTxt.text, wcRes.ok, wcBytes, wcClosed);"
 ].join("\n");
 host.assertCompileRunNamed(
-root,
-tsComp,
-"proc-streams-parent",
-parentSrc,
-fixtureName,
-"0 true [65, 0, 66, 124, 100, 111, 110, 101] true true true true true true true true 6 true via-io true [120, 121] false\n"
+    root,
+    tsComp,
+    "proc-streams-parent",
+    parentSrc,
+    fixtureName,
+    "0 true [65, 0, 66, 124, 100, 111, 110, 101] true true true true true true true true 6 true via-io true [120, 121] false\n"
 );
 _rmStream := fs.remove(tmpStream.path);
 
 host.assertCompileErrorContainsNamed(
-root,
-tsComp,
-"removed file.copyStream",
-"file := import \"core/file\"; io := import \"core/io\"; _ := file.copyStream(io.Reader.fromText(\"a\"), io.Writer.buffer());",
-fixtureName,
-"unknown module member file.copyStream"
+    root,
+    tsComp,
+    "removed file.copyStream",
+    "file := import \"core/file\"; io := import \"core/io\"; _ := file.copyStream(io.Reader.fromText(\"a\"), io.Writer.buffer());",
+    fixtureName,
+    "unknown module member file.copyStream"
 );
 
 /* unbound host declaration rejections */
@@ -375,10 +362,10 @@ host.assertCompileErrorContainsNamed(root, tsComp, "bad ext-pool abi", "{ String
 
 /* external/ts, external/pool, external/http, external/bench */
 extTsRun := host.compileCheckRun(
-root,
-tsComp,
-"io := import \"core/io\"; extTs := import \"external/ts\"; good := extTs.stripTypes(\"const x: number = 42;\"); io.outputLine(good.ok, good.code);",
-fixtureName
+    root,
+    tsComp,
+    "io := import \"core/io\"; extTs := import \"external/ts\"; good := extTs.stripTypes(\"const x: number = 42;\"); io.outputLine(good.ok, good.code);",
+    fixtureName
 );
 test.checkInt("external-ts status", 0, extTsRun.status);
 test.checkText("external-ts stdout", "true const x         = 42;\n", extTsRun.stdout);
@@ -401,10 +388,10 @@ test.checkText("ext-pool 1 stderr", "", json.readFieldString(poolJsonText, poolE
 test.checkText("ext-pool 1 error", "", json.readFieldString(poolJsonText, poolElems[1], "error").value);
 
 extProbes: List<String> = [
-"extHttp := import \"external/http\"; res := extHttp.fetchToFile(\"http://127.0.0.1:1/\", \"\", 50, []); if res.ok { _ := res.status; }",
-"extHttp := import \"external/http\"; if false { _ := extHttp.serveStatic(\".\", \"\", \"127.0.0.1\", 0); }",
-"extBench := import \"external/bench\"; if false { _ := extBench.measureCompilerArtifact(\"T11\", \"a\", \"b\", \"c\", \"d\"); }",
-"pool := import \"external/pool\"; if false { _a := pool.cpuCount(); _b := pool.runPoolJson([], [], \"\", 0); }"
+    "extHttp := import \"external/http\"; res := extHttp.fetchToFile(\"http://127.0.0.1:1/\", \"\", 50, []); if res.ok { _ := res.status; }",
+    "extHttp := import \"external/http\"; if false { _ := extHttp.serveStatic(\".\", \"\", \"127.0.0.1\", 0); }",
+    "extBench := import \"external/bench\"; if false { _ := extBench.measureCompilerArtifact(\"T11\", \"a\", \"b\", \"c\", \"d\"); }",
+    "pool := import \"external/pool\"; if false { _a := pool.cpuCount(); _b := pool.runPoolJson([], [], \"\", 0); }"
 ];
 loop extProbes as probe {
     pComp := host.compileStdin(root, tsComp, probe, fixtureName);
@@ -419,26 +406,26 @@ test.check("reachable-c emits 42", reachableCComp.stdout.contains("42"));
 
 ccInfo := host.probeCc();
 cFnParityCases: List<(label: String, src: String, expectedOut: String)> = [
-(
-label = "basic scalar fn",
-src = "unused := fn(): Int { 1 }; used := fn(a: Int, b: Int): Int { a + b * 2 }; io := import \"core/io\"; io.outputLine(used(10, 5));",
-expectedOut = "20\n"
-),
-(
-label = "mutual recursion and forward call",
-src = "isEven := fn(n: Int): Bool { if n == 0 { return true; } isOdd(n - 1) }; isOdd := fn(n: Int): Bool { if n == 0 { return false; } isEven(n - 1) }; fact := fn(n: Int): Int { if n <= 1 { return 1; } n * fact(n - 1) }; io := import \"core/io\"; io.outputLine(isEven(6), isOdd(6), fact(5));",
-expectedOut = "true false 120\n"
-),
-(
-label = "unit fn output and mixed scalars",
-src = "io := import \"core/io\"; say := fn(tag: String): Unit { io.outputLine(\"say\", tag); }; greet := fn(name: String, n: Int, f: Float, b: Bool): String { if b { return name + \":ok\"; } name + \":no\" }; io.outputLine(say(\"first\"), greet(\"x\", 1, 1.5, true), 42);",
-expectedOut = "say first\nUnit x:ok 42\n"
-),
-(
-label = "captured globals and future init",
-src = "base := 10; var acc := 1; addFuture := fn(x: Int): Int { x + base + later }; bump := fn(d: Int): Int { acc = acc + d; acc }; later := 5; io := import \"core/io\"; io.outputLine(addFuture(2), bump(4), acc);",
-expectedOut = "17 5 5\n"
-)
+    (
+        label = "basic scalar fn",
+        src = "unused := fn(): Int { 1 }; used := fn(a: Int, b: Int): Int { a + b * 2 }; io := import \"core/io\"; io.outputLine(used(10, 5));",
+        expectedOut = "20\n"
+    ),
+    (
+        label = "mutual recursion and forward call",
+        src = "isEven := fn(n: Int): Bool { if n == 0 { return true; } isOdd(n - 1) }; isOdd := fn(n: Int): Bool { if n == 0 { return false; } isEven(n - 1) }; fact := fn(n: Int): Int { if n <= 1 { return 1; } n * fact(n - 1) }; io := import \"core/io\"; io.outputLine(isEven(6), isOdd(6), fact(5));",
+        expectedOut = "true false 120\n"
+    ),
+    (
+        label = "unit fn output and mixed scalars",
+        src = "io := import \"core/io\"; say := fn(tag: String): Unit { io.outputLine(\"say\", tag); }; greet := fn(name: String, n: Int, f: Float, b: Bool): String { if b { return name + \":ok\"; } name + \":no\" }; io.outputLine(say(\"first\"), greet(\"x\", 1, 1.5, true), 42);",
+        expectedOut = "say first\nUnit x:ok 42\n"
+    ),
+    (
+        label = "captured globals and future init",
+        src = "base := 10; var acc := 1; addFuture := fn(x: Int): Int { x + base + later }; bump := fn(d: Int): Int { acc = acc + d; acc }; later := 5; io := import \"core/io\"; io.outputLine(addFuture(2), bump(4), acc);",
+        expectedOut = "17 5 5\n"
+    )
 ];
 loop cFnParityCases as cfn {
     tsFnRun := host.compileCheckRun(root, tsComp, cfn.src, fixtureName);
@@ -473,9 +460,9 @@ _rmMod := fs.remove(modTmp.path);
 host.assertCompileErrorContainsNamed(root, cComp, "c trace pre-init", "f := fn(): Int { late }; early := f(); late := 1;", fixtureName, "cannot call before late is initialized");
 
 cRejCases: List<(src: String, sub: String)> = [
-(src = "extTs := import \"external/ts\"; x := extTs.stripTypes(\"const a: number = 1;\");", sub = "external host builtins"),
-(src = "extHttp := import \"external/http\"; x := extHttp.serveStatic(\".\", \"\", \"127.0.0.1\", 0);", sub = "external host builtins"),
-(src = "extBench := import \"external/bench\"; x := extBench.measureCompilerArtifact(\"T11\", \"a\", \"b\", \"c\", \"d\");", sub = "external host builtins")
+    (src = "extTs := import \"external/ts\"; x := extTs.stripTypes(\"const a: number = 1;\");", sub = "external host builtins"),
+    (src = "extHttp := import \"external/http\"; x := extHttp.serveStatic(\".\", \"\", \"127.0.0.1\", 0);", sub = "external host builtins"),
+    (src = "extBench := import \"external/bench\"; x := extBench.measureCompilerArtifact(\"T11\", \"a\", \"b\", \"c\", \"d\");", sub = "external host builtins")
 ];
 loop cRejCases as cr {
     cR := host.compileStdin(root, cComp, cr.src, fixtureName);
@@ -550,22 +537,22 @@ if ccInfo.available {
 
 /* Marked Lite bodies still support forward calls, generics, and renamed public imports. */
 markerDefs := [
-"{ Int } := import \"type/int\";",
-"pub Box := record { value: Int; };",
-"pub readBox := fn(box: Box): Int { box.valuePlus() };",
-"pub callLater := fn(value: Int): Int { later(value) };",
-"later := fn(value: Int): Int #host { value + 1 };",
-"pub Box.valuePlus := fn(box: Self): Int #host { later(box.value) };",
-"pub id := fn<T: Type>(value: T): T #host { value };",
-"pub increment := fn(value: Int): Int #host { value + 1 };"
+    "{ Int } := import \"type/int\";",
+    "pub Box := record { value: Int; };",
+    "pub readBox := fn(box: Box): Int { box.valuePlus() };",
+    "pub callLater := fn(value: Int): Int { later(value) };",
+    "later := fn(value: Int): Int #host { value + 1 };",
+    "pub Box.valuePlus := fn(box: Self): Int #host { later(box.value) };",
+    "pub id := fn<T: Type>(value: T): T #host { value };",
+    "pub increment := fn(value: Int): Int #host { value + 1 };"
 ].join("\n");
 markerFacade := "pub { plusOne = increment, Box, readBox, callLater, id } := import \"./marker-defs\";";
 markerApp := [
-"{ Int } := import \"type/int\";",
-"{ outputLine } := import \"core/io\";",
-"{ plusOne, Box, readBox, callLater, id } := import \"./marker-facade\";",
-"b := Box { value = 40 };",
-"outputLine(plusOne(41), readBox(b), b.valuePlus(), callLater(1), id<Int>(5));"
+    "{ Int } := import \"type/int\";",
+    "{ outputLine } := import \"core/io\";",
+    "{ plusOne, Box, readBox, callLater, id } := import \"./marker-facade\";",
+    "b := Box { value = 40 };",
+    "outputLine(plusOne(41), readBox(b), b.valuePlus(), callLater(1), id<Int>(5));"
 ].join("\n");
 test.check("write marked declarations", fs.writeText(path.join(userFixtureDir, "marker-defs.lt"), markerDefs).ok);
 test.check("write marked facade", fs.writeText(path.join(userFixtureDir, "marker-facade.lt"), markerFacade).ok);
@@ -579,27 +566,27 @@ if ccInfo.available {
 }
 
 markerTypes := [
-"{ Int } := import \"type/int\";",
-"pub Payload := record<T: Type> #host { value: T; };",
-"pub Code := enum : Int #host { Ok = 42; };",
-"pub Id := distinct<T: Type> #host T;",
-"pub Pair := distinct #host/* representation */(first: Int, second: Int);",
-"pub Read := interface<T: Type> #host { read: fn(self: Self): T; };",
-"pub impl<T: Type> Payload<T> as Read<T> #host {",
-"    read := fn(self: Self): T { self.value };",
-"};"
+    "{ Int } := import \"type/int\";",
+    "pub Payload := record<T: Type> #host { value: T; };",
+    "pub Code := enum : Int #host { Ok = 42; };",
+    "pub Id := distinct<T: Type> #host T;",
+    "pub Pair := distinct #host/* representation */(first: Int, second: Int);",
+    "pub Read := interface<T: Type> #host { read: fn(self: Self): T; };",
+    "pub impl<T: Type> Payload<T> as Read<T> #host {",
+    "    read := fn(self: Self): T { self.value };",
+    "};"
 ].join("\n");
 markerTypeFacade := "pub { Value = Payload, Code, Id, Pair, Read } := import \"./marker-types\";";
 markerTypeApp := [
-"{ Int } := import \"type/int\";",
-"{ outputLine } := import \"core/io\";",
-"{ Value, Code, Id, Pair, Read } := import \"./marker-type-facade\";",
-"read := fn<T: Type<Read<Int>>>(value: T): Int { value.read() };",
-"p := Value<Int> { value = 42 };",
-"id := cast<Id<Int>>(43);",
-"pair := cast<Pair>((first = 1, second = 2));",
-"raw := cast<(first: Int, second: Int)>(pair);",
-"outputLine(read(p), Code.Ok.value, cast<Int>(id), raw.first + raw.second);"
+    "{ Int } := import \"type/int\";",
+    "{ outputLine } := import \"core/io\";",
+    "{ Value, Code, Id, Pair, Read } := import \"./marker-type-facade\";",
+    "read := fn<T: Type<Read<Int>>>(value: T): Int { value.read() };",
+    "p := Value<Int> { value = 42 };",
+    "id := cast<Id<Int>>(43);",
+    "pair := cast<Pair>((first = 1, second = 2));",
+    "raw := cast<(first: Int, second: Int)>(pair);",
+    "outputLine(read(p), Code.Ok.value, cast<Int>(id), raw.first + raw.second);"
 ].join("\n");
 test.check("write marked types and impl", fs.writeText(path.join(userFixtureDir, "marker-types.lt"), markerTypes).ok);
 test.check("write marked type facade", fs.writeText(path.join(userFixtureDir, "marker-type-facade.lt"), markerTypeFacade).ok);
@@ -614,25 +601,25 @@ if ccInfo.available {
 
 /* Required host bindings, misplaced markers, and marked body type errors. */
 hostRejectCases: List<(label: String, src: String, expectedErr: String)> = [
-(label = "user top-level #host fn", src = "pub f := fn(): Int #host;\n", expectedErr = "#host declarations are only allowed"),
-(label = "user #host type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int #host;\n", expectedErr = "#host declarations are only allowed"),
-(label = "local #host fn literal", src = "f := fn(): Int { g := fn(): Int #host;\n0 };\n", expectedErr = "#host declarations are only allowed"),
-(label = "local #host body", src = "f := fn(): Int { g := fn(): Int #host { 1 }; g() };", expectedErr = "#host declarations are only allowed"),
-(label = "duplicate #host", src = "f := fn(): Int #host #host { 1 };", expectedErr = "duplicate #host attribute"),
-(label = "arguments on #host", src = "f := fn(): Int #host(1) { 1 };", expectedErr = "#host does not take arguments"),
-(label = "marked body type error", src = "f := fn(): Int #host { \"wrong\" };", expectedErr = "cannot return String"),
-(label = "bodyless generic host type", src = "Foo := distinct<T: Type> #host;", expectedErr = "#host type declarations are only allowed"),
-(label = "duplicate record marker", src = "R := record #host #packed #host { x: Int; };", expectedErr = "duplicate #host attribute"),
-(label = "argument on enum marker", src = "E := enum : Int #host(1) { X; };", expectedErr = "#host does not take arguments"),
-(label = "duplicate interface marker", src = "I := interface #host #host {};", expectedErr = "duplicate #host attribute"),
-(label = "adjacent distinct marker arguments", src = "D := distinct #host(first: Int, second: Int);", expectedErr = "#host does not take arguments"),
-(label = "adjacent generic distinct marker arguments", src = "D := distinct<T: Type> #host(1);", expectedErr = "#host does not take arguments"),
-(label = "duplicate distinct marker", src = "D := distinct #host #host Int;", expectedErr = "duplicate #host attribute"),
-(label = "local represented host type", src = "f := fn(): Int { D := distinct #host Int; 1 };", expectedErr = "#host type declarations are only allowed at top level"),
-(label = "duplicate impl marker", src = "I := interface {}; R := record { x: Int; }; impl R as I #host #host {};", expectedErr = "duplicate #host attribute"),
-(label = "unknown fn attribute", src = "pub f := fn(): Int #bogus;\n", expectedErr = "unknown function attribute #bogus"),
-(label = "bare bodyless top fn", src = "pub f := fn(): Int;\n", expectedErr = "require #host;"),
-(label = "bare bodyless type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int;\n", expectedErr = "require #host;")
+    (label = "user top-level #host fn", src = "pub f := fn(): Int #host;\n", expectedErr = "#host declarations are only allowed"),
+    (label = "user #host type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int #host;\n", expectedErr = "#host declarations are only allowed"),
+    (label = "local #host fn literal", src = "f := fn(): Int { g := fn(): Int #host;\n0 };\n", expectedErr = "#host declarations are only allowed"),
+    (label = "local #host body", src = "f := fn(): Int { g := fn(): Int #host { 1 }; g() };", expectedErr = "#host declarations are only allowed"),
+    (label = "duplicate #host", src = "f := fn(): Int #host #host { 1 };", expectedErr = "duplicate #host attribute"),
+    (label = "arguments on #host", src = "f := fn(): Int #host(1) { 1 };", expectedErr = "#host does not take arguments"),
+    (label = "marked body type error", src = "f := fn(): Int #host { \"wrong\" };", expectedErr = "cannot return String"),
+    (label = "bodyless generic host type", src = "Foo := distinct<T: Type> #host;", expectedErr = "#host type declarations are only allowed"),
+    (label = "duplicate record marker", src = "R := record #host #packed #host { x: Int; };", expectedErr = "duplicate #host attribute"),
+    (label = "argument on enum marker", src = "E := enum : Int #host(1) { X; };", expectedErr = "#host does not take arguments"),
+    (label = "duplicate interface marker", src = "I := interface #host #host {};", expectedErr = "duplicate #host attribute"),
+    (label = "adjacent distinct marker arguments", src = "D := distinct #host(first: Int, second: Int);", expectedErr = "#host does not take arguments"),
+    (label = "adjacent generic distinct marker arguments", src = "D := distinct<T: Type> #host(1);", expectedErr = "#host does not take arguments"),
+    (label = "duplicate distinct marker", src = "D := distinct #host #host Int;", expectedErr = "duplicate #host attribute"),
+    (label = "local represented host type", src = "f := fn(): Int { D := distinct #host Int; 1 };", expectedErr = "#host type declarations are only allowed at top level"),
+    (label = "duplicate impl marker", src = "I := interface {}; R := record { x: Int; }; impl R as I #host #host {};", expectedErr = "duplicate #host attribute"),
+    (label = "unknown fn attribute", src = "pub f := fn(): Int #bogus;\n", expectedErr = "unknown function attribute #bogus"),
+    (label = "bare bodyless top fn", src = "pub f := fn(): Int;\n", expectedErr = "require #host;"),
+    (label = "bare bodyless type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int;\n", expectedErr = "require #host;")
 ];
 loop hostRejectCases as hrc {
     tsRej := host.compileStdin(root, tsComp, hrc.src, fixtureName);
@@ -652,3 +639,16 @@ test.checkInt("c iface bodyless ok", 0, host.compileStdin(root, cComp, ifaceBody
 _rmUserFix := fs.remove(userFixtureDir);
 
 test.done("core-host-bindings");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+json := import "data/json";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+
+/* Core os/fs/process/crypto/time/unicode/external host bindings, standalone CLI execution, and C backend rejections migrated from compiler/tests/host.test.ts. */

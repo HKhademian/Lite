@@ -1,10 +1,3 @@
-/* Compiler-trusted target platform & architecture `#intrinsic` constants (`TARGET_OS`, `TARGET_ARCH`,
-   and re-exported bit-width constants from `internal/primitives`).
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
-
-prim := import "./primitives";
-{ String } := import "type/string";
-
 /** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS := prim.TARGET_PTR_BITS;
 
@@ -22,3 +15,10 @@ pub TARGET_ARCH: String #intrinsic;
 
 /** True when compiling in freestanding mode (`--freestanding`, `-DLITE_FREESTANDING`, or `wasm32`/`wasi`). */
 pub TARGET_FREESTANDING: Bool #intrinsic;
+
+{ String } := import "type/string";
+prim := import "./primitives";
+
+/* Compiler-trusted target platform & architecture `#intrinsic` constants (`TARGET_OS`, `TARGET_ARCH`,
+   and re-exported bit-width constants from `internal/primitives`).
+   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */

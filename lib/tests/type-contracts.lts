@@ -1,20 +1,3 @@
-/* Dual-target tests for `type/cloneable`, `type/parsable`, and `type/convertible`. */
-
-test := import "core/test";
-grid := import "ds/grid";
-pool := import "ds/pool";
-{ Cloneable, Defaultable, cloneValue, defaultValue, repeatCloned, repeatDefault, defaultArray, fillArrayCloned } := import "type/cloneable";
-{ Parsable, parseValue } := import "type/parsable";
-{ Into, TryInto, convert, tryConvert } := import "type/convertible";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Byte, UnsignedInt64 } := import "type/uint";
-{ Float, Float32, Float64 } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-{ Error } := import "type/error";
-
 /* 1. Cloneable & Defaultable on primitives, containers, and custom types */
 test.checkInt("defaultValue Int", 0, defaultValue<Int>());
 test.check("defaultValue Bool", not defaultValue<Bool>());
@@ -122,3 +105,20 @@ test.checkInt("String TryInto<Int> ok", 512, parseViaTryInto("512"));
 test.checkInt("String TryInto<Int> error", -999, parseViaTryInto("nope"));
 
 test.done("type-contracts");
+
+test := import "core/test";
+grid := import "ds/grid";
+pool := import "ds/pool";
+{ Bool } := import "type/bool";
+{ Cloneable, Defaultable, cloneValue, defaultValue, repeatCloned, repeatDefault, defaultArray, fillArrayCloned } := import "type/cloneable";
+{ Into, TryInto, convert, tryConvert } := import "type/convertible";
+{ Error } := import "type/error";
+{ Float, Float32, Float64 } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Parsable, parseValue } := import "type/parsable";
+{ String } := import "type/string";
+{ Byte, UnsignedInt64 } := import "type/uint";
+
+/* Dual-target tests for `type/cloneable`, `type/parsable`, and `type/convertible`. */

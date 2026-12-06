@@ -483,7 +483,7 @@ test('all Playground interactive, surface, animation, 3D, and game playSamples c
       if (typeof runRes.play.keyUp === 'function') runRes.play.keyUp('ArrowRight');
       runRes.play.stop();
     } else if (sample.group === 'play-art') {
-      assert(runRes.canvas !== null && runRes.canvas.width > 0 && runRes.canvas.height > 0, `${sample.id}: expected static canvas output`);
+      assert(runRes.staticFrame !== null && runRes.staticFrame.width > 0 && runRes.staticFrame.height > 0, `${sample.id}: expected static canvas output`);
     }
   }
   assert(interactiveCount >= 10, `expected at least 10 interactive/animated play samples, got ${String(interactiveCount)}`);

@@ -1,26 +1,3 @@
-/** Stage W1 / Gate W1 verification:
-    - Step W1.1: `lite/toolchain` discovery and `LITE_*` env contract
-    - Step W1.2: `lite/project` canonical schema, `lite.json` & gas-bounded LiteVM `lite.lt` loaders, conflict rejection, upward discovery, and ephemeral single-file fallback
-    - Step W1.3: Multi-root `CheckSession` (`projectRoot`, `stdlibRoot`, `packageRoots`), active checking of a user project's own `lib/` folder, and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM) completely outside the LiteScript repository. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-tc := import "lite/toolchain";
-proj := import "lite/project";
-check := import "lite/compiler/check";
-lower := import "lite/compiler/lower";
-validate := import "lite/compiler/validate";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-litevm := import "lite/compiler/lvm";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 repoRoot := project.findRepoRoot();
 test.check("repo root found", repoRoot =!= "");
 nodeBin := project.nodeExecPath();
@@ -63,32 +40,32 @@ extBase := tmpRootRes.path;
 
     manifestJson :=
     "{\n" +
-    "  \"name\": \"ext-json-app\",\n" +
-    "  \"version\": \"1.2.3\",\n" +
-    "  \"kind\": \"app\",\n" +
-    "  \"entry\": \"src/main.lts\",\n" +
-    "  \"target\": { \"platform\": \"native\", \"optLevel\": \"O2\", \"outDir\": \"out\" },\n" +
-    "  \"dependencies\": [ { \"name\": \"mylib\", \"path\": \"../pkg-mylib\" } ],\n" +
-    "  \"tasks\": [ { \"name\": \"greet\", \"command\": \"echo hi\", \"description\": \"sample\" } ]\n" +
-    "}\n";
+        "  \"name\": \"ext-json-app\",\n" +
+        "  \"version\": \"1.2.3\",\n" +
+        "  \"kind\": \"app\",\n" +
+        "  \"entry\": \"src/main.lts\",\n" +
+        "  \"target\": { \"platform\": \"native\", \"optLevel\": \"O2\", \"outDir\": \"out\" },\n" +
+        "  \"dependencies\": [ { \"name\": \"mylib\", \"path\": \"../pkg-mylib\" } ],\n" +
+        "  \"tasks\": [ { \"name\": \"greet\", \"command\": \"echo hi\", \"description\": \"sample\" } ]\n" +
+        "}\n";
     test.check("write lite.json", fs.writeText(path.join(appDir, "lite.json"), manifestJson).ok);
 
     depMath :=
     "{ Int } := import \"type/int\";\n" +
-    "pub triple := fn(n: Int): Int { n * 3 };\n";
+        "pub triple := fn(n: Int): Int { n * 3 };\n";
     test.check("write dep/math.lt", fs.writeText(path.join(depDir, "math.lt"), depMath).ok);
 
     userLibHelper :=
     "{ Int } := import \"type/int\";\n" +
-    "pub bump := fn(n: Int): Int { n + 5 };\n";
+        "pub bump := fn(n: Int): Int { n + 5 };\n";
     test.check("write app/lib/helper.lt", fs.writeText(path.join(appDir, "lib/helper.lt"), userLibHelper).ok);
 
     mainSrc :=
     "io := import \"core/io\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "helper := import \"../lib/helper\";\n" +
-    "mylibMath := import \"mylib/math\";\n" +
-    "io.outputLine(\"ext=\" + (helper.bump(10) + mylibMath.triple(7)).toText());\n";
+        "{ Int } := import \"type/int\";\n" +
+        "helper := import \"../lib/helper\";\n" +
+        "mylibMath := import \"mylib/math\";\n" +
+        "io.outputLine(\"ext=\" + (helper.bump(10) + mylibMath.triple(7)).toText());\n";
     mainPath := path.join(appDir, "src/main.lts");
     test.check("write app/src/main.lts", fs.writeText(mainPath, mainSrc).ok);
 
@@ -123,13 +100,13 @@ extBase := tmpRootRes.path;
     runnerPath := path.join(appDir, "run-wasm.mjs");
     runnerSrc :=
     "import { readFileSync } from 'node:fs';\n" +
-    "import { wasmRuntimeJs } from '" + path.join(repoRoot, "site/wasm-runtime.ts") + "';\n" +
-    "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
-    "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
-    "const bytes = readFileSync(process.argv[2]);\n" +
-    "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
-    "const res = await runDirectWasm(bytes);\n" +
-    "process.stdout.write(res.stdout);\n";
+        "import { wasmRuntimeJs } from '" + path.join(repoRoot, "site/wasm-runtime.ts") + "';\n" +
+        "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
+        "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
+        "const bytes = readFileSync(process.argv[2]);\n" +
+        "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
+        "const res = await runDirectWasm(bytes);\n" +
+        "process.stdout.write(res.stdout);\n";
     test.check("write run-wasm.mjs", fs.writeText(runnerPath, runnerSrc).ok);
     wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], appDir);
     test.check("Direct .wasm exit 0: " + wasmRun.stderr, wasmRun.status == 0);
@@ -156,16 +133,16 @@ extBase := tmpRootRes.path;
     test.check("mkdir ltDir", fs.makeDir(ltDir).ok);
     liteLt :=
     "p := import \"lite/project\";\n" +
-    "makeProj := fn(): p.ProjectConfig {\n" +
-    "    var mut cfg := p.defaultProjectConfig();\n" +
-    "    cfg.name = \"ext-lt-app\";\n" +
-    "    cfg.version = \"2.0.0\";\n" +
-    "    cfg.kind = .Tool;\n" +
-    "    cfg.entry = \"cli.lts\";\n" +
-    "    cfg.target.optLevel = \"O3\";\n" +
-    "    cfg\n" +
-    "};\n" +
-    "pub project := makeProj();\n";
+        "makeProj := fn(): p.ProjectConfig {\n" +
+        "    var mut cfg := p.defaultProjectConfig();\n" +
+        "    cfg.name = \"ext-lt-app\";\n" +
+        "    cfg.version = \"2.0.0\";\n" +
+        "    cfg.kind = .Tool;\n" +
+        "    cfg.entry = \"cli.lts\";\n" +
+        "    cfg.target.optLevel = \"O3\";\n" +
+        "    cfg\n" +
+        "};\n" +
+        "pub project := makeProj();\n";
     test.check("write lite.lt", fs.writeText(path.join(ltDir, "lite.lt"), liteLt).ok);
     ctxLt := proj.discoverContext(ltDir, activeTc);
     test.check("discoverContext lite.lt ok: " + ctxLt.error, ctxLt.ok);
@@ -208,12 +185,12 @@ extBase := tmpRootRes.path;
     test.check("mkdir usrLib/lib", fs.makeDir(path.join(usrLibDir, "lib")).ok);
     badUserLib :=
     "{ Int } := import \"type/int\";\n" +
-    "pub okFn := fn(): Int { 1 };\n" +
-    "unusedBroken := fn(): Int { \"not-an-int\" };\n";
+        "pub okFn := fn(): Int { 1 };\n" +
+        "unusedBroken := fn(): Int { \"not-an-int\" };\n";
     test.check("write usrLib/lib/bad.lt", fs.writeText(path.join(usrLibDir, "lib/bad.lt"), badUserLib).ok);
     mainUse :=
     "b := import \"../lib/bad\";\n" +
-    "x := b.okFn();\n";
+        "x := b.okFn();\n";
     mainUsePath := path.join(usrLibDir, "src/main.lts");
     test.check("write usrLib/src/main.lts", fs.writeText(mainUsePath, mainUse).ok);
     emptyPkgs: Map<String, String> = [];
@@ -223,3 +200,26 @@ extBase := tmpRootRes.path;
 }
 
 _rmAll := fs.remove(extBase);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+proj := import "lite/project";
+project := import "lite/test-host";
+tc := import "lite/toolchain";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+
+/** Stage W1 / Gate W1 verification:
+    - Step W1.1: `lite/toolchain` discovery and `LITE_*` env contract
+    - Step W1.2: `lite/project` canonical schema, `lite.json` & gas-bounded LiteVM `lite.lt` loaders, conflict rejection, upward discovery, and ephemeral single-file fallback
+    - Step W1.3: Multi-root `CheckSession` (`projectRoot`, `stdlibRoot`, `packageRoots`), active checking of a user project's own `lib/` folder, and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM) completely outside the LiteScript repository. */

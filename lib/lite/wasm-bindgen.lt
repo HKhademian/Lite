@@ -1,12 +1,3 @@
-/* Tier 2 & Tier 3 WASM bindgen generator: emits `.js`, `.d.ts`, and `.wit` glue from compiler `LITE_WASM_ABI` JSON. */
-
-json := import "data/json";
-tb := import "core/text-builder";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 ABI_PREFIX := "/* LITE_WASM_ABI: ";
 
 /** Extracts the embedded `LITE_WASM_ABI` JSON payload from emitted C11 source, or `""` when absent. */
@@ -756,3 +747,12 @@ pub generateWit := fn(abiJson: String, pkgName: String): String {
     mut b.appendLine("}");
     b.build()
 };
+
+tb := import "core/text-builder";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Tier 2 & Tier 3 WASM bindgen generator: emits `.js`, `.d.ts`, and `.wit` glue from compiler `LITE_WASM_ABI` JSON. */

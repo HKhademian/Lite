@@ -1,26 +1,7 @@
-/* Public LiteVM evaluator SDK supporting single-file, multi-root `lite/project`, and gas-/memory-bounded sandboxed `eval(...)` execution. */
-
-check := import "./compiler/check";
-lmir := import "./compiler/lmir";
-lower := import "./compiler/lower";
-impl := import "./compiler/lvm";
-lvmRt := import "./vm/lvm-rt";
-project := import "./project";
-toolchain := import "./toolchain";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
 pub LiteVMVal := alias LvmVal;
 pub LiteVMValKind := alias LvmValKind;
 pub LiteVMProgram := alias LvmProgram;
 pub LiteVMRunResult := alias LvmRunResult;
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
 
 /** Structured result returned by sandboxed `eval` and `evalWithLimits`. */
 pub EvalResult := record {
@@ -208,3 +189,23 @@ pub evalWithLimits := fn(source: String, gas: Int, memMaxBytes: Int, rootDir: St
 pub eval := fn(source: String, gas: Int = 100000): EvalResult {
     evalWithLimits(source, gas, DEFAULT_EVAL_MEM_BYTES, "")
 };
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+check := import "./compiler/check";
+lmir := import "./compiler/lmir";
+lower := import "./compiler/lower";
+impl := import "./compiler/lvm";
+pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
+project := import "./project";
+toolchain := import "./toolchain";
+lvmRt := import "./vm/lvm-rt";
+
+/* Public LiteVM evaluator SDK supporting single-file, multi-root `lite/project`, and gas-/memory-bounded sandboxed `eval(...)` execution. */

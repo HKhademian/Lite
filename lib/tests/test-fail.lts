@@ -1,5 +1,5 @@
-test := import "core/test";
-io := import "core/io";
-
 test.check("bad", false);
 io.outputLine("unreachable");
+
+io := import "core/io";
+test := import "core/test";

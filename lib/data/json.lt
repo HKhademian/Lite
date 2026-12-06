@@ -1,16 +1,3 @@
-/** Pure RFC-8259 JSON scanner, typed reader, and O(N) string serializer (`data/json`) across TS and C11. */
-
-text := import "type/string";
-{ TextBuilder } := import "core/text-builder";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Number } := import "type/number";
-{ String } := import "type/string";
-{ Array } := import "type/array";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-{ Error } := import "type/error";
-
 /** Top-level value classification at a JSON token offset. */
 pub JsonKind := enum {
     Null;
@@ -65,8 +52,8 @@ skipSpaces := fn(source: String, start: Int): Int {
 
 isHexDigit := fn(ch: String): Bool {
     ch.isDigit() or
-    ch == "a" or ch == "b" or ch == "c" or ch == "d" or ch == "e" or ch == "f" or
-    ch == "A" or ch == "B" or ch == "C" or ch == "D" or ch == "E" or ch == "F"
+        ch == "a" or ch == "b" or ch == "c" or ch == "d" or ch == "e" or ch == "f" or
+        ch == "A" or ch == "B" or ch == "C" or ch == "D" or ch == "E" or ch == "F"
 };
 
 hexDigitVal := fn(ch: String): Int {
@@ -720,3 +707,16 @@ pub encodeList := fn<T: Type>(items: List<T>, encodeItem: fn(T): String): String
     }
     "[" + encoded.join(",") + "]"
 };
+
+{ TextBuilder } := import "core/text-builder";
+{ Array } := import "type/array";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Number } := import "type/number";
+{ Option } := import "type/option";
+text := import "type/string";
+{ String } := import "type/string";
+
+/** Pure RFC-8259 JSON scanner, typed reader, and O(N) string serializer (`data/json`) across TS and C11. */

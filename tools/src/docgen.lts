@@ -1,21 +1,6 @@
-/** Project-aware LiteScript documentation generator (`lite-docgen`). */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-docgen := import "lite/docgen";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 usageText := fn(): String {
     "Usage: lite docgen [--project DIR] [--out FILE] [target-dir]\n\n" +
-    "Discovers the active Lite project/workspace via `lite.lt` and extracts module API JSON."
+        "Discovers the active Lite project/workspace via `lite.lt` and extracts module API JSON."
 };
 
 run := fn(rawArgs: List<String>): Unit {
@@ -87,3 +72,18 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+docgen := import "lite/docgen";
+liteProject := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Project-aware LiteScript documentation generator (`lite-docgen`). */

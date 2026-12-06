@@ -1,7 +1,3 @@
-/* Standard display (`Formattable`) and diagnostic (`Debug`) interfaces and generic formatting helpers. */
-
-{ String } := import "./string";
-
 /** Human-readable display formatting contract. */
 pub Formattable := interface {
     toText: fn(self: Self): String;
@@ -21,3 +17,7 @@ pub format := fn(value: Formattable): String {
 pub debug := fn(value: Debug): String {
     value.toDebug()
 };
+
+{ String } := import "./string";
+
+/* Standard display (`Formattable`) and diagnostic (`Debug`) interfaces and generic formatting helpers. */

@@ -1,13 +1,3 @@
-/* Single-threaded cooperative task executor backed by `core/coro.WakeQueue` and `ds/pool.SlotPool`. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-pool := import "ds/pool";
-coro := import "./coro";
-
 /** Handle id identifying a `SingleThreadExecutor` instance (`0` = inert). */
 pub ExecId := alias Int;
 
@@ -226,3 +216,13 @@ pub SingleThreadExecutor.tickCount := fn(ex: Self): Int {
     if ex.execId <= 0 or ex.execId >= execSlots.length { return 0; }
     execSlots[ex.execId].ticks
 };
+
+pool := import "ds/pool";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+coro := import "./coro";
+
+/* Single-threaded cooperative task executor backed by `core/coro.WakeQueue` and `ds/pool.SlotPool`. */

@@ -1,8 +1,3 @@
-md := import "data/markdown";
-list := import "type/list";
-test := import "core/test";
-{ Int } := import "type/int";
-
 doc := "# Title\n\n## A `name` <T>\n\n## A `name` <T>\n\n`[skip](ignored.md)`\n\n[one](topic.md#a-name-) [two](<space path.md> \"t\")\n\n```lts\n[in-code](missing.md)\n```\n";
 
 prose := md.stripCodeBlocks(doc);
@@ -30,3 +25,8 @@ test.checkInt("fence body count", 1, bodies.length);
 test.checkText("fence body", "[in-code](missing.md)\n", bodies[0]);
 
 test.done("util-markdown");
+
+test := import "core/test";
+md := import "data/markdown";
+{ Int } := import "type/int";
+list := import "type/list";

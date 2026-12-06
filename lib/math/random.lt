@@ -1,10 +1,4 @@
-/** Deterministic, seedable pseudorandom number generator (`math/random`). */
-
 /** Random number source contract producing unsigned 64-bit values. */
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ UnsignedInt64 } := import "type/uint";
 
 pub RandomSource := interface {
     nextU64: fn(self: mut Self): UnsignedInt64;
@@ -98,3 +92,10 @@ pub rangeInt := fn(minVal: Int, maxExclusive: Int): Int {
 pub nextBool := fn(): Bool {
     mut defaultRng.nextBool()
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ UnsignedInt64 } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/** Deterministic, seedable pseudorandom number generator (`math/random`). */

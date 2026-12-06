@@ -1,10 +1,3 @@
-/* Provisional bootstrap diagnostic support. Not an official standard library. */
-
-io := import "core/io";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ String } := import "type/string";
-
 /** Process status used for source, type and unsupported-feature diagnostics. */
 diagnosticExit := 2;
 
@@ -28,3 +21,10 @@ pub fail := fn(prefix: String, message: String): Unit {
 pub expect := fn(prefix: String, condition: Bool, message: String): Unit {
     if not condition { fail(prefix, message); } else { }
 }
+
+io := import "core/io";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Provisional bootstrap diagnostic support. Not an official standard library. */

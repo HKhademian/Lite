@@ -1,10 +1,3 @@
-/** CLI entrypoint generating `/modules/` section pages & search entries JSON (`site/modules-pages.ts`). */
-
-io := import "core/io";
-siteMods := import "../../site/src/modules";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-
 run := fn(): Unit {
     stdinRes := io.Reader.stdin().readAllText();
     if not stdinRes.ok {
@@ -20,3 +13,10 @@ run := fn(): Unit {
 };
 
 run();
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+siteMods := import "../../site/src/modules";
+
+/** CLI entrypoint generating `/modules/` section pages & search entries JSON (`site/modules-pages.ts`). */

@@ -1,17 +1,3 @@
-/* Phase 16 verification: portable compile-time evaluator (TS + C11 -Werror + ASan/UBSan + LITE_CHECK_LEAKS=1 parity),
-   Stage-1 .lt pure initializers, comptime { ... } build-time I/O & --trace-json file dependency tracking,
-   dual-stage user functions, speculative pure propagation for [T; N] / fn<N>(), handled/untaken failures, and rejection matrix. */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
     xs
@@ -125,72 +111,72 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
     dir := dirRes.path;
     pureLt :=
     "pub Config := record { width: Int; height: Int; labels: List<String>; counts: [Int; 3]; }\n" +
-    "pub Shape := enum { empty; rect(Int, Int); }\n" +
-    "pub ValOrMsg := alias Int | String;\n" +
-    "dbl := fn(x: Int): Int { x * 2 };\n" +
-    "pub square := fn(x: Int): Int { x * x };\n" +
-    "buildLabels := fn(n: Int): List<String> {\n" +
-    "    mut out: List<String> = [];\n" +
-    "    var i := 0;\n" +
-    "    loop i < n {\n" +
-    "        mut out.pushBack(\"item-\" + i.toText());\n" +
-    "        i = i + 1;\n" +
-    "    }\n" +
-    "    out\n" +
-    "};\n" +
-    "pub WIDTH := dbl(3);\n" +
-    "pub AREA := square(WIDTH);\n" +
-    "var mutSum := do {\n" +
-    "    var s := 0;\n" +
-    "    var k := 1;\n" +
-    "    loop k <= WIDTH { s = s + k; k = k + 1; }\n" +
-    "    s\n" +
-    "};\n" +
-    "mut tags: List<String> = buildLabels(3);\n" +
-    "var mut bucket: List<Int> = [WIDTH, AREA];\n" +
-    "pub bumpAndRead := fn(delta: Int, tag: String): String {\n" +
-    "    mutSum = mutSum + delta;\n" +
-    "    mut tags.pushBack(tag);\n" +
-    "    bucket = [mutSum, tags.length];\n" +
-    "    mut bucket.pushBack(delta);\n" +
-    "    \"mut=\" + mutSum.toText() + \",tags=\" + tags.length.toText() + \",bucket=\" + bucket[2].toText()\n" +
-    "};\n" +
-    "pub CFG := Config { width = WIDTH, height = AREA, labels = buildLabels(2), counts = [10, WIDTH, AREA] };\n" +
-    "scoresInit: Map<String, Int> = [\"a\" = 7, \"b\" = AREA];\n" +
-    "pub SCORES := scoresInit;\n" +
-    "flagsInit: Set<String> = [\"alpha\", \"beta\"];\n" +
-    "pub FLAGS := flagsInit;\n" +
-    "pub SH := Shape.rect(WIDTH, 9);\n" +
-    "uniInit: ValOrMsg = if AREA > 20 { \"big\" } else { AREA };\n" +
-    "pub UNI := uniInit;\n" +
-    "safeHalf := fn(x: Int): Int ! String {\n" +
-    "    if x % 2 =!= 0 { return .err(\"odd\"); }\n" +
-    "    .ok(x / 2)\n" +
-    "};\n" +
-    "pub HALF := safeHalf(WIDTH) else(e) { -1 };\n" +
-    "pub BAD := safeHalf(5) else(e) { -1 };\n";
+        "pub Shape := enum { empty; rect(Int, Int); }\n" +
+        "pub ValOrMsg := alias Int | String;\n" +
+        "dbl := fn(x: Int): Int { x * 2 };\n" +
+        "pub square := fn(x: Int): Int { x * x };\n" +
+        "buildLabels := fn(n: Int): List<String> {\n" +
+        "    mut out: List<String> = [];\n" +
+        "    var i := 0;\n" +
+        "    loop i < n {\n" +
+        "        mut out.pushBack(\"item-\" + i.toText());\n" +
+        "        i = i + 1;\n" +
+        "    }\n" +
+        "    out\n" +
+        "};\n" +
+        "pub WIDTH := dbl(3);\n" +
+        "pub AREA := square(WIDTH);\n" +
+        "var mutSum := do {\n" +
+        "    var s := 0;\n" +
+        "    var k := 1;\n" +
+        "    loop k <= WIDTH { s = s + k; k = k + 1; }\n" +
+        "    s\n" +
+        "};\n" +
+        "mut tags: List<String> = buildLabels(3);\n" +
+        "var mut bucket: List<Int> = [WIDTH, AREA];\n" +
+        "pub bumpAndRead := fn(delta: Int, tag: String): String {\n" +
+        "    mutSum = mutSum + delta;\n" +
+        "    mut tags.pushBack(tag);\n" +
+        "    bucket = [mutSum, tags.length];\n" +
+        "    mut bucket.pushBack(delta);\n" +
+        "    \"mut=\" + mutSum.toText() + \",tags=\" + tags.length.toText() + \",bucket=\" + bucket[2].toText()\n" +
+        "};\n" +
+        "pub CFG := Config { width = WIDTH, height = AREA, labels = buildLabels(2), counts = [10, WIDTH, AREA] };\n" +
+        "scoresInit: Map<String, Int> = [\"a\" = 7, \"b\" = AREA];\n" +
+        "pub SCORES := scoresInit;\n" +
+        "flagsInit: Set<String> = [\"alpha\", \"beta\"];\n" +
+        "pub FLAGS := flagsInit;\n" +
+        "pub SH := Shape.rect(WIDTH, 9);\n" +
+        "uniInit: ValOrMsg = if AREA > 20 { \"big\" } else { AREA };\n" +
+        "pub UNI := uniInit;\n" +
+        "safeHalf := fn(x: Int): Int ! String {\n" +
+        "    if x % 2 =!= 0 { return .err(\"odd\"); }\n" +
+        "    .ok(x / 2)\n" +
+        "};\n" +
+        "pub HALF := safeHalf(WIDTH) else(e) { -1 };\n" +
+        "pub BAD := safeHalf(5) else(e) { -1 };\n";
 
     entryLts :=
     "io := import \"core/io\";\n" +
-    "pm := import \"./pure_mod\";\n" +
-    "makeArray := fn<N: Int>(seed: Int): [Int; N] {\n" +
-    "    var out := [0; N];\n" +
-    "    var i := 0;\n" +
-    "    loop i < N { out[i] = seed + i; i = i + 1; }\n" +
-    "    out\n" +
-    "};\n" +
-    "mutStats := pm.bumpAndRead(100, \"extra\");\n" +
-    "grid: [Int; pm.WIDTH] = makeArray<pm.WIDTH>(pm.AREA);\n" +
-    "match pm.SH {\n" +
-    "    .rect(w, h) { io.outputLine(\"shape=\" + w.toText() + \"x\" + h.toText()); }\n" +
-    "    .empty { io.outputLine(\"empty\"); }\n" +
-    "}\n" +
-    "io.outputLine(\"cfg=\" + pm.CFG.width.toText() + \",\" + pm.CFG.height.toText() + \",\" + pm.CFG.labels.length.toText() + \",\" + pm.CFG.counts[2].toText());\n" +
-    "io.outputLine(\"map=\" + pm.SCORES.getOr(\"b\", 0).toText() + \",set=\" + pm.FLAGS.has(\"beta\").toText());\n" +
-    "uniStr := match pm.UNI { s: String { s } n: Int { n.toText() } };\n" +
-    "io.outputLine(\"uni=\" + uniStr + \",half=\" + pm.HALF.toText() + \",bad=\" + pm.BAD.toText());\n" +
-    "io.outputLine(mutStats + \",grid=\" + grid.length.toText() + \":\" + grid[5].toText());\n" +
-    "io.outputLine(\"rt=\" + pm.square(grid.length + 1).toText());\n";
+        "pm := import \"./pure_mod\";\n" +
+        "makeArray := fn<N: Int>(seed: Int): [Int; N] {\n" +
+        "    var out := [0; N];\n" +
+        "    var i := 0;\n" +
+        "    loop i < N { out[i] = seed + i; i = i + 1; }\n" +
+        "    out\n" +
+        "};\n" +
+        "mutStats := pm.bumpAndRead(100, \"extra\");\n" +
+        "grid: [Int; pm.WIDTH] = makeArray<pm.WIDTH>(pm.AREA);\n" +
+        "match pm.SH {\n" +
+        "    .rect(w, h) { io.outputLine(\"shape=\" + w.toText() + \"x\" + h.toText()); }\n" +
+        "    .empty { io.outputLine(\"empty\"); }\n" +
+        "}\n" +
+        "io.outputLine(\"cfg=\" + pm.CFG.width.toText() + \",\" + pm.CFG.height.toText() + \",\" + pm.CFG.labels.length.toText() + \",\" + pm.CFG.counts[2].toText());\n" +
+        "io.outputLine(\"map=\" + pm.SCORES.getOr(\"b\", 0).toText() + \",set=\" + pm.FLAGS.has(\"beta\").toText());\n" +
+        "uniStr := match pm.UNI { s: String { s } n: Int { n.toText() } };\n" +
+        "io.outputLine(\"uni=\" + uniStr + \",half=\" + pm.HALF.toText() + \",bad=\" + pm.BAD.toText());\n" +
+        "io.outputLine(mutStats + \",grid=\" + grid.length.toText() + \":\" + grid[5].toText());\n" +
+        "io.outputLine(\"rt=\" + pm.square(grid.length + 1).toText());\n";
 
     test.check("s1 write pure_mod.lt", fs.writeText(path.join(dir, "pure_mod.lt"), pureLt).ok);
     test.check("s1 write main.lts", fs.writeText(path.join(dir, "main.lts"), entryLts).ok);
@@ -207,31 +193,31 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
     }
     expectedS1 :=
     "shape=6x9\n" +
-    "cfg=6,36,2,36\n" +
-    "map=36,set=true\n" +
-    "uni=big,half=3,bad=-1\n" +
-    "mut=121,tags=4,bucket=100,grid=6:41\n" +
-    "rt=49\n";
+        "cfg=6,36,2,36\n" +
+        "map=36,set=true\n" +
+        "uni=big,half=3,bad=-1\n" +
+        "mut=121,tags=4,bucket=100,grid=6:41\n" +
+        "rt=49\n";
     runTargetArtifact("stage1-lt-pure", fs.readText(tsOutP).text, cOutText, expectedS1);
     _ := fs.remove(dir);
 }
 
 /* 2. Dual-stage ordinary function & speculative pure propagation inside .lts ([T; N] & fn<N>()). */
 runAll("dual-stage-and-speculative",
-"io := import \"core/io\";\n" +
-"square := fn(x: Int): Int { x * x };\n" +
-"makeArray := fn<N: Int>(): [Int; N] { [0; N] };\n" +
-"a := 4;\n" +
-"b := square(a);\n" +
-"arr := makeArray<b>();\n" +
-"fixedLen := a + 2;\n" +
-"fixed: [Int; fixedLen] = [1, 2, 3, 4, 5, 6];\n" +
-"pair := (w = a, h = fixed.length);\n" +
-"pw := pair.w;\n" +
-"doubled: [Int; pw] = [10, 20, 30, 40];\n" +
-"rtArg := arr.length - 10;\n" +
-"io.outputLine(arr.length.toText() + \",\" + fixed[5].toText() + \",\" + doubled[3].toText() + \",\" + square(rtArg).toText());\n",
-"16,6,40,36\n");
+    "io := import \"core/io\";\n" +
+        "square := fn(x: Int): Int { x * x };\n" +
+        "makeArray := fn<N: Int>(): [Int; N] { [0; N] };\n" +
+        "a := 4;\n" +
+        "b := square(a);\n" +
+        "arr := makeArray<b>();\n" +
+        "fixedLen := a + 2;\n" +
+        "fixed: [Int; fixedLen] = [1, 2, 3, 4, 5, 6];\n" +
+        "pair := (w = a, h = fixed.length);\n" +
+        "pw := pair.w;\n" +
+        "doubled: [Int; pw] = [10, 20, 30, 40];\n" +
+        "rtArg := arr.length - 10;\n" +
+        "io.outputLine(arr.length.toText() + \",\" + fixed[5].toText() + \",\" + doubled[3].toText() + \",\" + square(rtArg).toText());\n",
+    "16,6,40,36\n");
 
 /* 3. Explicit comptime { ... } reading compile-time stdin while runtime program receives empty stdin. */
 {
@@ -240,8 +226,8 @@ runAll("dual-stage-and-speculative",
     dir := dirRes.path;
     src :=
     "io := import \"core/io\";\n" +
-    "baked := comptime { io.inputInt() };\n" +
-    "io.outputLine(\"baked=\" + baked.toText());\n";
+        "baked := comptime { io.inputInt() };\n" +
+        "io.outputLine(\"baked=\" + baked.toText());\n";
     test.check("ct-stdin write main.lts", fs.writeText(path.join(dir, "main.lts"), src).ok);
 
     tsOutP := path.join(dir, "out.ts");
@@ -268,20 +254,20 @@ runAll("dual-stage-and-speculative",
 
     src :=
     "fs := import \"core/file\";\n" +
-    "io := import \"core/io\";\n" +
-    "ParsedCfg := record { lines: List<String>; count: Int; }\n" +
-    "cfg := comptime {\n" +
-    "    r := fs.readText(\"config.txt\");\n" +
-    "    mut outLines: List<String> = [];\n" +
-    "    if r.ok {\n" +
-    "        loop r.text.split(\"\\n\") as ln {\n" +
-    "            t := ln.trim();\n" +
-    "            if t =!= \"\" { mut outLines.pushBack(t); }\n" +
-    "        }\n" +
-    "    }\n" +
-    "    ParsedCfg { lines = outLines, count = outLines.length }\n" +
-    "};\n" +
-    "io.outputLine(\"count=\" + cfg.count.toText() + \",first=\" + cfg.lines[0] + \",last=\" + cfg.lines[2]);\n";
+        "io := import \"core/io\";\n" +
+        "ParsedCfg := record { lines: List<String>; count: Int; }\n" +
+        "cfg := comptime {\n" +
+        "    r := fs.readText(\"config.txt\");\n" +
+        "    mut outLines: List<String> = [];\n" +
+        "    if r.ok {\n" +
+        "        loop r.text.split(\"\\n\") as ln {\n" +
+        "            t := ln.trim();\n" +
+        "            if t =!= \"\" { mut outLines.pushBack(t); }\n" +
+        "        }\n" +
+        "    }\n" +
+        "    ParsedCfg { lines = outLines, count = outLines.length }\n" +
+        "};\n" +
+        "io.outputLine(\"count=\" + cfg.count.toText() + \",first=\" + cfg.lines[0] + \",last=\" + cfg.lines[2]);\n";
     test.check("ct-file write main.lts", fs.writeText(path.join(dir, "main.lts"), src).ok);
 
     tsOutP := path.join(dir, "out.ts");
@@ -328,86 +314,100 @@ runAll("dual-stage-and-speculative",
 
 /* 5. Handled failure & untaken failure branch succeed at compile time. */
 runAll("handled-and-untaken-failure",
-"fs := import \"core/file\";\n" +
-"io := import \"core/io\";\n" +
-"mightFail := fn(flag: Bool): Int ! String {\n" +
-"    if flag { return .err(\"boom\"); }\n" +
-"    .ok(77)\n" +
-"};\n" +
-"v1 := comptime {\n" +
-"    missing := fs.readText(\"/nonexistent/__lite_missing_p16__.txt\");\n" +
-"    a := if missing.ok { 1 } else { 10 };\n" +
-"    b := mightFail(true) else(err) { if err == \"boom\" { 20 } else { 0 } };\n" +
-"    c := if false { loop true { } 0 } else { 99 };\n" +
-"    a + b + c\n" +
-"};\n" +
-"io.outputLine(v1.toText());\n",
-"129\n");
+    "fs := import \"core/file\";\n" +
+        "io := import \"core/io\";\n" +
+        "mightFail := fn(flag: Bool): Int ! String {\n" +
+        "    if flag { return .err(\"boom\"); }\n" +
+        "    .ok(77)\n" +
+        "};\n" +
+        "v1 := comptime {\n" +
+        "    missing := fs.readText(\"/nonexistent/__lite_missing_p16__.txt\");\n" +
+        "    a := if missing.ok { 1 } else { 10 };\n" +
+        "    b := mightFail(true) else(err) { if err == \"boom\" { 20 } else { 0 } };\n" +
+        "    c := if false { loop true { } 0 } else { 99 };\n" +
+        "    a + b + c\n" +
+        "};\n" +
+        "io.outputLine(v1.toText());\n",
+    "129\n");
 
 /* 6. Rejection matrix (asserted on both TS & C11). */
 expectRejectProjBoth("bare-lt-inputInt",
-[(name = "bad.lt", content = "io := import \"core/io\";\npub X := io.inputInt();\n"),
-(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
-"main.lts", "comptime { ... }");
+    [(name = "bad.lt", content = "io := import \"core/io\";\npub X := io.inputInt();\n"),
+        (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+    "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-wrapper-fn",
-[(name = "bad.lt", content = "io := import \"core/io\";\nreadVal := fn(): Int { io.inputInt() };\npub X := readVal();\n"),
-(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
-"main.lts", "comptime { ... }");
+    [(name = "bad.lt", content = "io := import \"core/io\";\nreadVal := fn(): Int { io.inputInt() };\npub X := readVal();\n"),
+        (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+    "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-readText",
-[(name = "bad.lt", content = "fs := import \"core/file\";\npub X := fs.readText(\"nope.txt\").ok;\n"),
-(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
-"main.lts", "comptime { ... }");
+    [(name = "bad.lt", content = "fs := import \"core/file\";\npub X := fs.readText(\"nope.txt\").ok;\n"),
+        (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+    "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-reads-mutable-global",
-[(name = "bad.lt", content = "var counter := 1;\npub X := counter + 1;\n"),
-(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
-"main.lts", "mutable binding counter");
+    [(name = "bad.lt", content = "var counter := 1;\npub X := counter + 1;\n"),
+        (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+    "main.lts", "mutable binding counter");
 
 expectRejectBoth("runtime-local-in-comptime",
-"io := import \"core/io\";\nx := io.inputInt();\ny := comptime { x + 1 };\nio.outputLine(y.toText());\n",
-"runtime value x");
+    "io := import \"core/io\";\nx := io.inputInt();\ny := comptime { x + 1 };\nio.outputLine(y.toText());\n",
+    "runtime value x");
 
 expectRejectBoth("runtime-local-in-array-extent",
-"io := import \"core/io\";\nn := io.inputInt();\nvar a: [Int; n];\nio.outputLine(a.length.toText());\n",
-"positive integer");
+    "io := import \"core/io\";\nn := io.inputInt();\nvar a: [Int; n];\nio.outputLine(a.length.toText());\n",
+    "positive integer");
 
 expectRejectBoth("runtime-local-in-generic-int-arg",
-"io := import \"core/io\";\nmakeArray := fn<N: Int>(): [Int; N] { [0; N] };\nn := io.inputInt();\na := makeArray<n>();\nio.outputLine(a.length.toText());\n",
-"expected comptime Int value");
+    "io := import \"core/io\";\nmakeArray := fn<N: Int>(): [Int; N] { [0; N] };\nn := io.inputInt();\na := makeArray<n>();\nio.outputLine(a.length.toText());\n",
+    "expected comptime Int value");
 
 expectRejectBoth("non-materializable-writer",
-"io := import \"core/io\";\nw := comptime { io.Writer.buffer() };\nio.outputLine(\"x\");\n",
-"cannot be materialized");
+    "io := import \"core/io\";\nw := comptime { io.Writer.buffer() };\nio.outputLine(\"x\");\n",
+    "cannot be materialized");
 
 expectRejectBoth("non-materializable-slice",
-"io := import \"core/io\";\ns := comptime { xs := [1, 2, 3]; xs[0..2] };\nio.outputLine(s.length.toText());\n",
-"cannot be materialized");
+    "io := import \"core/io\";\ns := comptime { xs := [1, 2, 3]; xs[0..2] };\nio.outputLine(s.length.toText());\n",
+    "cannot be materialized");
 
 expectRejectBoth("step-limit-panic",
-"io := import \"core/io\";\nx := comptime { loop true { } 0 };\nio.outputLine(x.toText());\n",
-"step limit");
+    "io := import \"core/io\";\nx := comptime { loop true { } 0 };\nio.outputLine(x.toText());\n",
+    "step limit");
 
 expectRejectBoth("memory-limit-panic",
-"io := import \"core/io\";\n" +
-"Row := record { vals: List<Int>; }\n" +
-"x := comptime {\n" +
-"    mut outer: List<Row> = [];\n" +
-"    var i := 0;\n" +
-"    loop i < 8000 {\n" +
-"        mut outer.pushBack(Row { vals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });\n" +
-"        i = i + 1;\n" +
-"    }\n" +
-"    outer.length\n" +
-"};\n" +
-"io.outputLine(x.toText());\n",
-"memory allocation limit");
+    "io := import \"core/io\";\n" +
+        "Row := record { vals: List<Int>; }\n" +
+        "x := comptime {\n" +
+        "    mut outer: List<Row> = [];\n" +
+        "    var i := 0;\n" +
+        "    loop i < 8000 {\n" +
+        "        mut outer.pushBack(Row { vals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });\n" +
+        "        i = i + 1;\n" +
+        "    }\n" +
+        "    outer.length\n" +
+        "};\n" +
+        "io.outputLine(x.toText());\n",
+    "memory allocation limit");
 
 expectRejectBoth("div-by-zero-panic",
-"io := import \"core/io\";\nx := comptime { 10 / 0 };\nio.outputLine(x.toText());\n",
-"division by zero");
+    "io := import \"core/io\";\nx := comptime { 10 / 0 };\nio.outputLine(x.toText());\n",
+    "division by zero");
 
 expectRejectBoth("diag-fail-panic",
-"diag := import \"core/diag\";\nio := import \"core/io\";\nx := comptime { diag.fail(\"ct\", \"broken\"); 0 };\nio.outputLine(x.toText());\n",
-"broken");
+    "diag := import \"core/diag\";\nio := import \"core/io\";\nx := comptime { diag.fail(\"ct\", \"broken\"); 0 };\nio.outputLine(x.toText());\n",
+    "broken");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 16 verification: portable compile-time evaluator (TS + C11 -Werror + ASan/UBSan + LITE_CHECK_LEAKS=1 parity),
+   Stage-1 .lt pure initializers, comptime { ... } build-time I/O & --trace-json file dependency tracking,
+   dual-stage user functions, speculative pure propagation for [T; N] / fn<N>(), handled/untaken failures, and rejection matrix. */

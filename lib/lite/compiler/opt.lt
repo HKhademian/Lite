@@ -1,21 +1,3 @@
-/* Target-agnostic LMIR optimization passes extracted from `lower.lt`:
-   - Known-concrete `dyn Interface` and closure devirtualization
-   - Small `#intrinsic` and operator/interface wrapper inlining
-   - Constant folding over canonical unary, binary, and intrinsic expressions
-   - Zero-init elision and static `$alive_*` guard removal
-   - Constant-condition branch folding and dead temp DCE
-   - Fixed-point `noPanic` propagation across nested control flow
-   - Generalized last-use Copy+Drop -> Move elision and no-panic `UnwindCheck` removal. */
-
-lmir := import "./lmir";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 MAX_INLINE_NODES := 12;
 MAX_INLINE_HINT_NODES := 48;
 MAX_INLINE_ALWAYS_NODES := 256;
@@ -24,7 +6,7 @@ isPureLeafArg := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return false; }
     k := m.exprs[exprId].kind;
     k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
-    k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst
+        k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst
 };
 
 isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
@@ -45,7 +27,7 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
-            op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
                 return false;
             }
             var i := 0;
@@ -61,13 +43,13 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
 
 /** Inspects a candidate wrapper return expression; returns node count (> maxNodes = reject) and fills param `useCounts`. */
 analyzeInlineExpr := fn(
-m: lmir.LmirModule,
-fnName: String,
-paramNames: List<String>,
-exprId: Int,
-depth: Int,
-maxNodes: Int,
-useCounts: mut List<Int>,
+    m: lmir.LmirModule,
+    fnName: String,
+    paramNames: List<String>,
+    exprId: Int,
+    depth: Int,
+    maxNodes: Int,
+    useCounts: mut List<Int>,
 ): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 14 { return maxNodes + 1; }
     e := m.exprs[exprId];
@@ -140,11 +122,11 @@ useCounts: mut List<Int>,
 
 /** Clones `exprId` into `m.exprs`, substituting parameter `LocalGet`s with `argExprIds`. */
 cloneSubstExpr := fn(
-m: mut lmir.LmirModule,
-paramNames: List<String>,
-argExprIds: List<Int>,
-exprId: Int,
-depth: Int,
+    m: mut lmir.LmirModule,
+    paramNames: List<String>,
+    argExprIds: List<Int>,
+    exprId: Int,
+    depth: Int,
 ): lmir.LmirExpr {
     e := m.exprs[exprId];
     if depth > 12 { return e; }
@@ -535,12 +517,12 @@ analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, all
 
 /** Clones an expression substituting parameters (`paramNames -> argExprIds`) and renaming callee locals (`localRenameMap`). */
 cloneSubstExprWithRename := fn(
-m: mut lmir.LmirModule,
-paramNames: List<String>,
-argExprIds: List<Int>,
-localRenameMap: Map<String, String>,
-exprId: Int,
-depth: Int,
+    m: mut lmir.LmirModule,
+    paramNames: List<String>,
+    argExprIds: List<Int>,
+    localRenameMap: Map<String, String>,
+    exprId: Int,
+    depth: Int,
 ): lmir.LmirExpr {
     e := m.exprs[exprId];
     if depth > 16 { return e; }
@@ -614,14 +596,14 @@ depth: Int,
 
 /** Clones a statement block for statement-level inlining; skips a trailing `Return` when `skipTrailingReturn` is true. */
 cloneSubstStmts := fn(
-m: mut lmir.LmirModule,
-paramNames: List<String>,
-argExprIds: List<Int>,
-localRenameMap: Map<String, String>,
-blkId: Int,
-skipTrailingReturn: Bool,
-outStmts: mut List<lmir.LmirStmt>,
-depth: Int,
+    m: mut lmir.LmirModule,
+    paramNames: List<String>,
+    argExprIds: List<Int>,
+    localRenameMap: Map<String, String>,
+    blkId: Int,
+    skipTrailingReturn: Bool,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 64 { return; }
     blk := m.blocks[blkId];
@@ -741,14 +723,14 @@ depth: Int,
 
 /** Rewrites eligible getter calls inside `exprId` by emitting hoisted args & prefix statements into `preStmts` (stopping before short-circuit And/Or RHS). */
 hoistGetterCallsInExpr := fn(
-m: mut lmir.LmirModule,
-callerFnName: String,
-getterFnIdx: Map<String, Int>,
-exprId: Int,
-preStmts: mut List<lmir.LmirStmt>,
-addedLocals: mut List<lmir.LmirLocal>,
-inlCounter: mut List<Int>,
-depth: Int,
+    m: mut lmir.LmirModule,
+    callerFnName: String,
+    getterFnIdx: Map<String, Int>,
+    exprId: Int,
+    preStmts: mut List<lmir.LmirStmt>,
+    addedLocals: mut List<lmir.LmirLocal>,
+    inlCounter: mut List<Int>,
+    depth: Int,
 ): Bool {
     if exprId < 0 or exprId >= m.exprs.length or depth > 14 { return false; }
     e := m.exprs[exprId];
@@ -869,13 +851,13 @@ depth: Int,
 
 /** Inlines a top-level statement RHS call to a `mut`-parameter value-returning wrapper (`mutGetterFnIdx`), preserving exact evaluation order. */
 tryInlineTopMutCall := fn(
-m: mut lmir.LmirModule,
-callerFnName: String,
-mutGetterFnIdx: Map<String, Int>,
-exprId: Int,
-preStmts: mut List<lmir.LmirStmt>,
-addedLocals: mut List<lmir.LmirLocal>,
-inlCounter: mut List<Int>,
+    m: mut lmir.LmirModule,
+    callerFnName: String,
+    mutGetterFnIdx: Map<String, Int>,
+    exprId: Int,
+    preStmts: mut List<lmir.LmirStmt>,
+    addedLocals: mut List<lmir.LmirLocal>,
+    inlCounter: mut List<Int>,
 ): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return false; }
     e := m.exprs[exprId];
@@ -952,15 +934,15 @@ inlCounter: mut List<Int>,
 
 /** Rewrites one block in `callerFnName`, inlining void `mut`-receiver setters, top-level `mut` value-returning wrappers, and non-leaf / multi-statement getters. */
 inlineStmtsInBlock := fn(
-m: mut lmir.LmirModule,
-callerFnName: String,
-voidFnIdx: Map<String, Int>,
-getterFnIdx: Map<String, Int>,
-mutGetterFnIdx: Map<String, Int>,
-blkId: Int,
-addedLocals: mut List<lmir.LmirLocal>,
-inlCounter: mut List<Int>,
-depth: Int,
+    m: mut lmir.LmirModule,
+    callerFnName: String,
+    voidFnIdx: Map<String, Int>,
+    getterFnIdx: Map<String, Int>,
+    mutGetterFnIdx: Map<String, Int>,
+    blkId: Int,
+    addedLocals: mut List<lmir.LmirLocal>,
+    inlCounter: mut List<Int>,
+    depth: Int,
 ): Bool {
     if blkId < 0 or blkId >= m.blocks.length or depth > 16 { return false; }
     blk := m.blocks[blkId];
@@ -1249,13 +1231,13 @@ cloneStrSet := fn(src: Set<String>): Set<String> {
 
 /** Structured definite-initialization dataflow walk over `blkId`; returns true if the block definitely terminates. */
 analyzeDefInitBlock := fn(
-m: lmir.LmirModule,
-blkId: Int,
-uninitLocals: Set<String>,
-knownInit: mut Set<String>,
-everWritten: mut Set<String>,
-readBeforeWrite: mut Set<String>,
-depth: Int,
+    m: lmir.LmirModule,
+    blkId: Int,
+    uninitLocals: Set<String>,
+    knownInit: mut Set<String>,
+    everWritten: mut Set<String>,
+    readBeforeWrite: mut Set<String>,
+    depth: Int,
 ): Bool {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return false; }
     blk := m.blocks[blkId];
@@ -1369,12 +1351,12 @@ elideSyntheticZeroInitDecls := fn(m: mut lmir.LmirModule, blkId: Int, elidedLoca
 
 /** Collects constant boolean writes (`true`/`false`/dynamic) to `$alive_*` guard locals across all nested blocks. */
 scanAliveGuardsBlock := fn(
-m: lmir.LmirModule,
-blkId: Int,
-sawTrue: mut Set<String>,
-sawFalse: mut Set<String>,
-sawDynamic: mut Set<String>,
-depth: Int,
+    m: lmir.LmirModule,
+    blkId: Int,
+    sawTrue: mut Set<String>,
+    sawFalse: mut Set<String>,
+    sawDynamic: mut Set<String>,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
     blk := m.blocks[blkId];
@@ -1399,11 +1381,11 @@ depth: Int,
 
 /** Eliminates statically constant `$alive_*` guard declarations, sets, and `if ($alive_*)` branches. */
 rewriteStaticAliveGuardsBlock := fn(
-m: mut lmir.LmirModule,
-blkId: Int,
-alwaysTrue: Set<String>,
-alwaysFalse: Set<String>,
-depth: Int,
+    m: mut lmir.LmirModule,
+    blkId: Int,
+    alwaysTrue: Set<String>,
+    alwaysFalse: Set<String>,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
     blk := m.blocks[blkId];
@@ -1984,12 +1966,12 @@ rootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
 };
 
 collectSingleDefsBlock := fn(
-m: lmir.LmirModule,
-blkId: Int,
-isParam: Set<String>,
-writeCount: mut Map<String, Int>,
-singleDefExpr: mut Map<String, Int>,
-depth: Int,
+    m: lmir.LmirModule,
+    blkId: Int,
+    isParam: Set<String>,
+    writeCount: mut Map<String, Int>,
+    singleDefExpr: mut Map<String, Int>,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
     blk := m.blocks[blkId];
@@ -2017,11 +1999,11 @@ depth: Int,
 };
 
 resolveSingleDefExpr := fn(
-m: lmir.LmirModule,
-writeCount: Map<String, Int>,
-singleDefExpr: Map<String, Int>,
-exprId: Int,
-depth: Int,
+    m: lmir.LmirModule,
+    writeCount: Map<String, Int>,
+    singleDefExpr: Map<String, Int>,
+    exprId: Int,
+    depth: Int,
 ): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 10 { return exprId; }
     e := m.exprs[exprId];
@@ -2032,11 +2014,11 @@ depth: Int,
 };
 
 resolveKnownAddrOf := fn(
-m: lmir.LmirModule,
-writeCount: Map<String, Int>,
-singleDefExpr: Map<String, Int>,
-exprId: Int,
-depth: Int,
+    m: lmir.LmirModule,
+    writeCount: Map<String, Int>,
+    singleDefExpr: Map<String, Int>,
+    exprId: Int,
+    depth: Int,
 ): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 10 { return -1; }
     curId := resolveSingleDefExpr(m, writeCount, singleDefExpr, exprId, 0);
@@ -2063,10 +2045,10 @@ depth: Int,
 };
 
 tryDevirtualizeIndirectCall := fn(
-m: mut lmir.LmirModule,
-writeCount: Map<String, Int>,
-singleDefExpr: Map<String, Int>,
-ei: Int,
+    m: mut lmir.LmirModule,
+    writeCount: Map<String, Int>,
+    singleDefExpr: Map<String, Int>,
+    ei: Int,
 ): Bool {
     if ei < 0 or ei >= m.exprs.length { return false; }
     e := m.exprs[ei];
@@ -2182,11 +2164,11 @@ ei: Int,
 };
 
 devirtExprInFn := fn(
-m: mut lmir.LmirModule,
-writeCount: Map<String, Int>,
-singleDefExpr: Map<String, Int>,
-exprId: Int,
-depth: Int,
+    m: mut lmir.LmirModule,
+    writeCount: Map<String, Int>,
+    singleDefExpr: Map<String, Int>,
+    exprId: Int,
+    depth: Int,
 ): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return; }
     e := m.exprs[exprId];
@@ -2203,11 +2185,11 @@ depth: Int,
 };
 
 devirtBlockInFn := fn(
-m: mut lmir.LmirModule,
-writeCount: Map<String, Int>,
-singleDefExpr: Map<String, Int>,
-blkId: Int,
-depth: Int,
+    m: mut lmir.LmirModule,
+    writeCount: Map<String, Int>,
+    singleDefExpr: Map<String, Int>,
+    blkId: Int,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
     blk := m.blocks[blkId];
@@ -2852,13 +2834,13 @@ isPropagatableConstGlobalExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
 };
 
 collectConstGlobalDisqualifiersBlock := fn(
-m: lmir.LmirModule,
-blkId: Int,
-fnLocals: Set<String>,
-constInitByName: Map<String, Int>,
-initStmtIdxByName: Map<String, Int>,
-disqualified: mut Set<String>,
-depth: Int,
+    m: lmir.LmirModule,
+    blkId: Int,
+    fnLocals: Set<String>,
+    constInitByName: Map<String, Int>,
+    initStmtIdxByName: Map<String, Int>,
+    disqualified: mut Set<String>,
+    depth: Int,
 ): Unit {
     if blkId < 0 or blkId >= m.blocks.length or depth > 64 { return; }
     blk := m.blocks[blkId];
@@ -3128,3 +3110,21 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) */
     eliminateDeadLmirFns(mut m);
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+lmir := import "./lmir";
+
+/* Target-agnostic LMIR optimization passes extracted from `lower.lt`:
+   - Known-concrete `dyn Interface` and closure devirtualization
+   - Small `#intrinsic` and operator/interface wrapper inlining
+   - Constant folding over canonical unary, binary, and intrinsic expressions
+   - Zero-init elision and static `$alive_*` guard removal
+   - Constant-condition branch folding and dead temp DCE
+   - Fixed-point `noPanic` propagation across nested control flow
+   - Generalized last-use Copy+Drop -> Move elision and no-panic `UnwindCheck` removal. */

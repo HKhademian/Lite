@@ -1,15 +1,3 @@
-/* Step 0.4 verification: thin platform edge adapter removes non-POSIX libc I/O, exit, panic, and clock calls from runtime body and compiles emitted C under -D__wasm__. */
-
-host := import "lite/test-host";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -33,35 +21,35 @@ cComp := builtC.path;
 ccInfo := host.probeCc();
 
 edgeProg := [
-"io := import \"core/io\";",
-"time := import \"core/time\";",
-"{ List } := import \"type/list\";",
-"{ Map } := import \"type/map\";",
-"{ Option } := import \"type/option\";",
-"{ Set } := import \"type/set\";",
-"_err := import \"type/error\";",
-"Color := enum { Red; Green; Payload(Int); };",
-"Pair := record { a: Int; b: String; };",
-"t0 := time.monotonicNs();",
-"u: UnsignedInt64 = 42;",
-"c1: Color = .Red;",
-"c2: Color = .Payload(7);",
-"rec := Pair { a = 3, b = \"hi\" };",
-"tup := (10, \"ok\");",
-"xs: List<Int> = [1, 2, 3];",
-"mp: Map<String, Int> = [ \"k\" = 9 ];",
-"st: Set<Int> = [ 4, 5 ];",
-"opt: Option<Int> = .Some(11);",
-"res: Int!String = .ok(12);",
-"nInt := io.inputInt(\"n? \");",
-"nFloat := io.inputFloat(\"f? \");",
-"lineTxt := io.inputLine(\"l? \");",
-"t1 := time.monotonicNs();",
-"checked := if nInt > 0 { xs[1] + 5 } else { 0 };",
-"vb := if true { io.output(1, u, true, ()); io.outputLine(); checked } else { 0 };",
-"io.outputLine((), true, -17, u, 2.5, \"lit\", c1, c2, rec, tup, xs, mp, st, opt, res, vb);",
-"io.outputLine(nInt, nFloat, lineTxt, checked, t0 >= 0, t1 >= t0);",
-"if lineTxt == \"quit\" { io.exit(0); }"
+    "io := import \"core/io\";",
+    "time := import \"core/time\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ Option } := import \"type/option\";",
+    "{ Set } := import \"type/set\";",
+    "_err := import \"type/error\";",
+    "Color := enum { Red; Green; Payload(Int); };",
+    "Pair := record { a: Int; b: String; };",
+    "t0 := time.monotonicNs();",
+    "u: UnsignedInt64 = 42;",
+    "c1: Color = .Red;",
+    "c2: Color = .Payload(7);",
+    "rec := Pair { a = 3, b = \"hi\" };",
+    "tup := (10, \"ok\");",
+    "xs: List<Int> = [1, 2, 3];",
+    "mp: Map<String, Int> = [ \"k\" = 9 ];",
+    "st: Set<Int> = [ 4, 5 ];",
+    "opt: Option<Int> = .Some(11);",
+    "res: Int!String = .ok(12);",
+    "nInt := io.inputInt(\"n? \");",
+    "nFloat := io.inputFloat(\"f? \");",
+    "lineTxt := io.inputLine(\"l? \");",
+    "t1 := time.monotonicNs();",
+    "checked := if nInt > 0 { xs[1] + 5 } else { 0 };",
+    "vb := if true { io.output(1, u, true, ()); io.outputLine(); checked } else { 0 };",
+    "io.outputLine((), true, -17, u, 2.5, \"lit\", c1, c2, rec, tup, xs, mp, st, opt, res, vb);",
+    "io.outputLine(nInt, nFloat, lineTxt, checked, t0 >= 0, t1 >= t0);",
+    "if lineTxt == \"quit\" { io.exit(0); }"
 ].join("\n");
 
 stdinSample := "21 3.25 quit\n";
@@ -147,10 +135,10 @@ if ccInfo.available {
 
     /* 2. Full emitted C file compiles cleanly as a standalone -D__wasm__ object file with ZERO hosted libc headers. */
     wasmFullC := [
-    "#define __wasm__ 1",
-    "static int lt_stub_wasm_grow(int idx, __SIZE_TYPE__ pages) { (void)idx; (void)pages; return 1; }",
-    "#define __builtin_wasm_memory_grow(m, p) lt_stub_wasm_grow((m), (p))",
-    cOut
+        "#define __wasm__ 1",
+        "static int lt_stub_wasm_grow(int idx, __SIZE_TYPE__ pages) { (void)idx; (void)pages; return 1; }",
+        "#define __builtin_wasm_memory_grow(m, p) lt_stub_wasm_grow((m), (p))",
+        cOut
     ].join("\n");
     wasmFile := path.join(workDir, "edge_wasm.c");
     objFile := path.join(workDir, "edge_wasm.o");
@@ -161,3 +149,15 @@ if ccInfo.available {
 }
 
 io.outputLine("c-freestanding-edge: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 0.4 verification: thin platform edge adapter removes non-POSIX libc I/O, exit, panic, and clock calls from runtime body and compiles emitted C under -D__wasm__. */

@@ -1,10 +1,3 @@
-/* Provisional external bounded worker-pool host bindings. */
-
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 poolReset := fn(): Unit #extern("lite_host", "pool_reset");
 poolPushJob := fn(command: String, argListJson: String): Unit #extern("lite_host", "pool_push_job");
 poolRunFlat := fn(cwd: String, maxJobs: Int): String #extern("lite_host", "pool_run_flat");
@@ -24,3 +17,10 @@ pub runPoolJson := fn(commands: List<String>, argListsJson: List<String>, cwd: S
     }
     poolRunFlat(cwd, maxJobs)
 };
+
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Provisional external bounded worker-pool host bindings. */

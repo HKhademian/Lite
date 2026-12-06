@@ -1,15 +1,3 @@
-/* Full-language single-pass lexer for the LiteScript v2 frontend:
-   - Line comments (`// ...`), nested block comments (`/* ... */`), doc comments (`/** ... */`), and raw fenced comments (`/*# ... #*/`)
-   - Comment attachment to following tokens
-   - Pre-matched bracket spans (`()`, `{}`, `[]`) in a single O(N) pass
-   - Full numeric, string, escape, identifier, keyword, and multi-char symbol coverage. */
-
-tb := import "core/text-builder";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Typed token arena index (`-1` = none; stepping stone toward `distinct Int`). */
 pub TokenId := alias Int;
 pub NO_TOKEN_ID: TokenId = -1;
@@ -240,19 +228,19 @@ isBinDigit := fn(ch: String): Bool {
 /** True for reserved keywords in the v2 grammar. Contextual keywords stay `Name`. */
 pub isKeyword := fn(word: String): Bool {
     word == "pub" or word == "var" or word == "mut" or word == "fn" or word == "loop" or
-    word == "break" or word == "continue" or word == "return" or word == "if" or
-    word == "else" or word == "then" or word == "finally" or word == "match" or
-    word == "do" or word == "comptime" or word == "import" or word == "using" or
-    word == "record" or word == "enum" or
-    word == "and" or word == "or" or word == "not"
+        word == "break" or word == "continue" or word == "return" or word == "if" or
+        word == "else" or word == "then" or word == "finally" or word == "match" or
+        word == "do" or word == "comptime" or word == "import" or word == "using" or
+        word == "record" or word == "enum" or
+        word == "and" or word == "or" or word == "not"
 };
 
 isSingleSymbol := fn(ch: String): Bool {
     ch == "(" or ch == ")" or ch == "{" or ch == "}" or ch == "[" or ch == "]" or
-    ch == "," or ch == ";" or ch == ":" or ch == "." or ch == "?" or ch == "!" or
-    ch == "=" or ch == "+" or ch == "-" or ch == "*" or ch == "/" or ch == "%" or
-    ch == "<" or ch == ">" or ch == "|" or ch == "&" or ch == "^" or ch == "~" or
-    ch == "@" or ch == "#"
+        ch == "," or ch == ";" or ch == ":" or ch == "." or ch == "?" or ch == "!" or
+        ch == "=" or ch == "+" or ch == "-" or ch == "*" or ch == "/" or ch == "%" or
+        ch == "<" or ch == ">" or ch == "|" or ch == "&" or ch == "^" or ch == "~" or
+        ch == "@" or ch == "#"
 };
 
 readSymbol := fn(source: String, pos: Int): String {
@@ -735,3 +723,15 @@ pub dumpTokens := fn(res: LexResult): String {
     }
     b.build()
 };
+
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Full-language single-pass lexer for the LiteScript v2 frontend:
+   - Line comments (`// ...`), nested block comments (`/* ... */`), doc comments (`/** ... */`), and raw fenced comments (`/*# ... #*/`)
+   - Comment attachment to following tokens
+   - Pre-matched bracket spans (`()`, `{}`, `[]`) in a single O(N) pass
+   - Full numeric, string, escape, identifier, keyword, and multi-char symbol coverage. */

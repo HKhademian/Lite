@@ -1,13 +1,3 @@
-/* Arithmetic, division/remainder, string concatenation, and deterministic emission tests migrated from igniter/test.ts. */
-
-fs := import "core/file";
-path := import "core/path";
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -43,13 +33,13 @@ wasmTailIdx := ref42C.indexOf("#if defined(__wasm__) && defined(LITE_WASI)", mai
 cWasmFooter := if wasmTailIdx >= 0 { ref42C.slice(wasmTailIdx, ref42C.length) } else { "" };
 expCSeq :=
 cPreamble +
-"int main(void) {\n    int status = 0;\n" +
-"    if (lt_print_i64((int64_t)(INT64_C(42))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    if (lt_print_i64((int64_t)(INT64_C(9))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n" +
-cWasmFooter;
+    "int main(void) {\n    int status = 0;\n" +
+    "    if (lt_print_i64((int64_t)(INT64_C(42))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    if (lt_print_i64((int64_t)(INT64_C(9))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    return status;\n}\n" +
+    cWasmFooter;
 test.checkText("c seq out", expCSeq, cSeq.stdout);
 
 /* Lite-written TS emitter produces a deterministic readable reference with no extra source */
@@ -78,15 +68,15 @@ test.checkInt("seq c", 0, seqC.status);
 test.checkText("seq c err", "", seqC.stderr);
 expSeqC :=
 cPreamble +
-"int main(void) {\n    int status = 0;\n" +
-"    if (lt_print_i64((int64_t)(INT64_C(10))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    if (lt_print_i64((int64_t)(INT64_C(20))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    if (lt_print_i64((int64_t)((-INT64_C(30)))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n" +
-cWasmFooter;
+    "int main(void) {\n    int status = 0;\n" +
+    "    if (lt_print_i64((int64_t)(INT64_C(10))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    if (lt_print_i64((int64_t)(INT64_C(20))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    if (lt_print_i64((int64_t)((-INT64_C(30)))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    return status;\n}\n" +
+    cWasmFooter;
 test.checkText("seq c out", expSeqC, seqC.stdout);
 
 /* Lite-written TS and C compilers lower arithmetic expressions and immutable locals deterministically */
@@ -96,11 +86,11 @@ test.checkInt("arith ts", 0, arithTs.status);
 test.checkText("arith ts err", "", arithTs.stderr);
 expArithTs :=
 "export function main(lite$write?: (text: string) => void): string {\n    const lite$out: string[] = [];\n    function lite$emit(text: string): void {\n        if (lite$write === undefined) lite$out.push(text);\n        else lite$write(text);\n    }\n" +
-"    const lite_x = (2n * ((3n - 4n)));\n" +
-"    void lite_x;\n" +
-"    lite$emit(((lite_x + 10n)).toString() + \"\\n\");\n" +
-"    lite$emit(((-lite_x)).toString() + \"\\n\");\n" +
-"    return lite$out.join(\"\");\n}\n";
+    "    const lite_x = (2n * ((3n - 4n)));\n" +
+    "    void lite_x;\n" +
+    "    lite$emit(((lite_x + 10n)).toString() + \"\\n\");\n" +
+    "    lite$emit(((-lite_x)).toString() + \"\\n\");\n" +
+    "    return lite$out.join(\"\");\n}\n";
 test.checkText("arith ts out", expArithTs, arithTs.stdout);
 
 arithC := host.compileStdin(root, cComp, arithProg, "");
@@ -108,44 +98,21 @@ test.checkInt("arith c", 0, arithC.status);
 test.checkText("arith c err", "", arithC.stderr);
 expArithC :=
 cPreamble +
-"int main(void) {\n" +
-"    int status = 0;\n" +
-"    int64_t lite_x = (INT64_C(2) * ((INT64_C(3) - INT64_C(4))));\n" +
-"    (void)lite_x;\n" +
-"    if (lt_print_i64((int64_t)((lite_x + INT64_C(10)))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    if (lt_print_i64((int64_t)((-lite_x))) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n" +
-cWasmFooter;
+    "int main(void) {\n" +
+    "    int status = 0;\n" +
+    "    int64_t lite_x = (INT64_C(2) * ((INT64_C(3) - INT64_C(4))));\n" +
+    "    (void)lite_x;\n" +
+    "    if (lt_print_i64((int64_t)((lite_x + INT64_C(10)))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    if (lt_print_i64((int64_t)((-lite_x))) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    return status;\n}\n" +
+    cWasmFooter;
 test.checkText("arith c out", expArithC, arithC.stdout);
 
 /* restricted compiler lowers dynamic Int division and remainder with checked semantics */
 divTsSrc :=
 "io := import \"core/io\";\n" +
-"var a := -7;\n" +
-"var b := 2;\n" +
-"var c := -2;\n" +
-"io.outputLine(a / b, a % b, a :/ b, a :% b);\n" +
-"io.outputLine(a / c, a % c, a :/ c, a :% c);\n" +
-"io.outputLine(7 / c, 7 % c, 7 :/ c, 7 :% c);\n" +
-"var m := -9223372036854775808;\n" +
-"var n := -1;\n" +
-"io.outputLine(m % n, m :% n);";
-host.assertCompileRun(root, tsComp, "dynamic div TS", divTsSrc, "-3 -1 -4 1\n3 -1 3 -1\n-3 1 -4 -1\n0 0\n");
-
-/* restricted compiler lowers dynamic Int division and remainder to runnable C */
-divFaultSrcs: List<String> = [
-"io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x / y);",
-"io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x % y);",
-"io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x :/ y);",
-"io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x :% y);",
-"io := import \"core/io\"; var x := -9223372036854775808; io.outputLine(x / -1);",
-"io := import \"core/io\"; var x := -9223372036854775808; io.outputLine(x :/ -1);",
-];
-if ccInfo.available {
-    divCSrc :=
-    "io := import \"core/io\";\n" +
     "var a := -7;\n" +
     "var b := 2;\n" +
     "var c := -2;\n" +
@@ -154,7 +121,30 @@ if ccInfo.available {
     "io.outputLine(7 / c, 7 % c, 7 :/ c, 7 :% c);\n" +
     "var m := -9223372036854775808;\n" +
     "var n := -1;\n" +
-    "io.outputLine(m :% n);";
+    "io.outputLine(m % n, m :% n);";
+host.assertCompileRun(root, tsComp, "dynamic div TS", divTsSrc, "-3 -1 -4 1\n3 -1 3 -1\n-3 1 -4 -1\n0 0\n");
+
+/* restricted compiler lowers dynamic Int division and remainder to runnable C */
+divFaultSrcs: List<String> = [
+    "io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x / y);",
+    "io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x % y);",
+    "io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x :/ y);",
+    "io := import \"core/io\"; var x := 1; var y := 0; io.outputLine(x :% y);",
+    "io := import \"core/io\"; var x := -9223372036854775808; io.outputLine(x / -1);",
+    "io := import \"core/io\"; var x := -9223372036854775808; io.outputLine(x :/ -1);",
+];
+if ccInfo.available {
+    divCSrc :=
+    "io := import \"core/io\";\n" +
+        "var a := -7;\n" +
+        "var b := 2;\n" +
+        "var c := -2;\n" +
+        "io.outputLine(a / b, a % b, a :/ b, a :% b);\n" +
+        "io.outputLine(a / c, a % c, a :/ c, a :% c);\n" +
+        "io.outputLine(7 / c, 7 % c, 7 :/ c, 7 :% c);\n" +
+        "var m := -9223372036854775808;\n" +
+        "var n := -1;\n" +
+        "io.outputLine(m :% n);";
     divCRun := host.compileCheckRunC(root, cComp, ccInfo.cc, divCSrc, "", "");
     test.checkInt("div C status", 0, divCRun.status);
     test.checkText("div C stdout", "-3 -1 -4 1\n3 -1 3 -1\n-3 1 -4 -1\n0\n", divCRun.stdout);
@@ -175,20 +165,20 @@ loop divFaultSrcs as faultSrc {
 /* restricted compiler lowers dynamic String concatenation with left-to-right TS evaluation */
 strTsSrc :=
 "io := import \"core/io\";\n" +
-"join := fn (a: String, b: String): String { return a + b; }\n" +
-"var prefix := \"lit\";\n" +
-"name := \"er\";\n" +
-"pair := (left = \"tu\", right = \"ple\");\n" +
-"values := [\"li\", \"st\"];\n" +
-"io.outputLine(prefix + name);\n" +
-"io.outputLine(join(\"fun\", \"ction\"));\n" +
-"io.outputLine(pair.left + pair.right);\n" +
-"io.outputLine(values[0] + values[1]);\n" +
-"io.outputLine(\"\" + prefix + \"\" + name);\n" +
-"io.outputLine(\"snow🙂\" + \"man\");\n" +
-"io.outputLine(\"line\\n\" + \"break\");\n" +
-"io.outputLine(\"tab\\t\" + \"stop\");\n" +
-"io.outputLine(\"quote\\\"\" + \"back\\\\slash\");";
+    "join := fn (a: String, b: String): String { return a + b; }\n" +
+    "var prefix := \"lit\";\n" +
+    "name := \"er\";\n" +
+    "pair := (left = \"tu\", right = \"ple\");\n" +
+    "values := [\"li\", \"st\"];\n" +
+    "io.outputLine(prefix + name);\n" +
+    "io.outputLine(join(\"fun\", \"ction\"));\n" +
+    "io.outputLine(pair.left + pair.right);\n" +
+    "io.outputLine(values[0] + values[1]);\n" +
+    "io.outputLine(\"\" + prefix + \"\" + name);\n" +
+    "io.outputLine(\"snow🙂\" + \"man\");\n" +
+    "io.outputLine(\"line\\n\" + \"break\");\n" +
+    "io.outputLine(\"tab\\t\" + \"stop\");\n" +
+    "io.outputLine(\"quote\\\"\" + \"back\\\\slash\");";
 strTsComp := host.compileStdin(root, tsComp, strTsSrc, "");
 test.checkInt("str concat TS", 0, strTsComp.status);
 test.check("str concat no lite_concat", not strTsComp.stdout.contains("lite_concat"));
@@ -202,15 +192,15 @@ test.check("str concat order panic", ordRes.stderr.contains("BoundPanic: textAt 
 if ccInfo.available {
     strCSrc :=
     "io := import \"core/io\";\n" +
-    "var prefix := \"lit\";\n" +
-    "name := \"er\";\n" +
-    "io.outputLine(prefix + name);\n" +
-    "io.outputLine(prefix + name + \"!\");\n" +
-    "io.outputLine(\"\" + prefix + \"\");\n" +
-    "io.outputLine(\"snow🙂\" + \"man\");\n" +
-    "io.outputLine(\"line\\n\" + \"break\");\n" +
-    "io.outputLine(\"tab\\t\" + \"stop\");\n" +
-    "io.outputLine(\"quote\\\"\" + \"back\\\\slash\");";
+        "var prefix := \"lit\";\n" +
+        "name := \"er\";\n" +
+        "io.outputLine(prefix + name);\n" +
+        "io.outputLine(prefix + name + \"!\");\n" +
+        "io.outputLine(\"\" + prefix + \"\");\n" +
+        "io.outputLine(\"snow🙂\" + \"man\");\n" +
+        "io.outputLine(\"line\\n\" + \"break\");\n" +
+        "io.outputLine(\"tab\\t\" + \"stop\");\n" +
+        "io.outputLine(\"quote\\\"\" + \"back\\\\slash\");";
     strCComp := host.compileStdin(root, cComp, strCSrc, "");
     test.checkInt("str concat C", 0, strCComp.status);
     test.check("str concat C stdlib", strCComp.stdout.contains("#include <stdlib.h>"));
@@ -232,11 +222,11 @@ test.checkInt("strVal ts", 0, strValTs.status);
 test.checkText("strVal ts err", "", strValTs.stderr);
 expStrValTs :=
 "export function main(lite$write?: (text: string) => void): string {\n    const lite$out: string[] = [];\n    function lite$emit(text: string): void {\n        if (lite$write === undefined) lite$out.push(text);\n        else lite$write(text);\n    }\n" +
-"    const lite_s = \"a\\\"b\";\n" +
-"    void lite_s;\n" +
-"    lite$emit(lite_s + \"\\n\");\n" +
-"    lite$emit((1n).toString() + \" \" + lite_s + \" \" + (2n).toString() + \"\\n\");\n" +
-"    return lite$out.join(\"\");\n}\n";
+    "    const lite_s = \"a\\\"b\";\n" +
+    "    void lite_s;\n" +
+    "    lite$emit(lite_s + \"\\n\");\n" +
+    "    lite$emit((1n).toString() + \" \" + lite_s + \" \" + (2n).toString() + \"\\n\");\n" +
+    "    return lite$out.join(\"\");\n}\n";
 test.checkText("strVal ts out", expStrValTs, strValTs.stdout);
 
 strValC := host.compileStdin(root, cComp, strValProg, "");
@@ -244,26 +234,36 @@ test.checkInt("strVal c", 0, strValC.status);
 test.checkText("strVal c err", "", strValC.stderr);
 expStrValC :=
 cPreamble +
-"int main(void) {\n" +
-"    int status = 0;\n" +
-"    lt_str lite_s = LT_STR_SSO(\"a\\\"b\", 3);\n" +
-"    (void)lite_s;\n" +
-"    if (lt_print_str(lite_s) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    int64_t lt_output_0 = INT64_C(1);\n" +
-"    lt_str lt_output_1 = lite_s;\n" +
-"    int64_t lt_output_2 = INT64_C(2);\n" +
-"    if (lt_print_i64((int64_t)(lt_output_0)) < 0) { status = 1; }\n" +
-"    if (lt_print_char(' ') < 0) { status = 1; }\n" +
-"    if (lt_print_str(lt_output_1) < 0) { status = 1; }\n" +
-"    if (lt_print_char(' ') < 0) { status = 1; }\n" +
-"    if (lt_print_i64((int64_t)(lt_output_2)) < 0) { status = 1; }\n" +
-"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n" +
-cWasmFooter;
+    "int main(void) {\n" +
+    "    int status = 0;\n" +
+    "    lt_str lite_s = LT_STR_SSO(\"a\\\"b\", 3);\n" +
+    "    (void)lite_s;\n" +
+    "    if (lt_print_str(lite_s) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    int64_t lt_output_0 = INT64_C(1);\n" +
+    "    lt_str lt_output_1 = lite_s;\n" +
+    "    int64_t lt_output_2 = INT64_C(2);\n" +
+    "    if (lt_print_i64((int64_t)(lt_output_0)) < 0) { status = 1; }\n" +
+    "    if (lt_print_char(' ') < 0) { status = 1; }\n" +
+    "    if (lt_print_str(lt_output_1) < 0) { status = 1; }\n" +
+    "    if (lt_print_char(' ') < 0) { status = 1; }\n" +
+    "    if (lt_print_i64((int64_t)(lt_output_2)) < 0) { status = 1; }\n" +
+    "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+    "    return status;\n}\n" +
+    cWasmFooter;
 test.checkText("strVal c out", expStrValC, strValC.stdout);
 
 /* restricted TS compiler emits a deterministic report sequence */
 expRepSeq :=
 "export function main(lite$write?: (text: string) => void): string {\n    const lite$out: string[] = [];\n    function lite$emit(text: string): void {\n        if (lite$write === undefined) lite$out.push(text);\n        else lite$write(text);\n    }\n    lite$emit((42n).toString() + \"\\n\");\n    lite$emit((9n).toString() + \"\\n\");\n    return lite$out.join(\"\");\n}\n";
 test.checkText("report seq ts", expRepSeq, host.compileStdin(root, tsComp, "io := import \"core/io\"; io.outputLine(42);\nio.outputLine(9);", "").stdout);
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Arithmetic, division/remainder, string concatenation, and deterministic emission tests migrated from igniter/test.ts. */

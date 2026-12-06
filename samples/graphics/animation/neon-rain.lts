@@ -1,9 +1,3 @@
-/* Neon digital rain animation using multiple streak columns and fading RGBA tails. */
-
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-io := import "core/io";
-
 ctx := canvas.play(width = 320, height = 200, title = "Neon Rain");
 bg := canvas.rgb(8, 14, 24);
 frameBorder := canvas.rgba(110, 210, 255, 36);
@@ -48,3 +42,9 @@ onCanvasUpdate := fn(dt: Float): Int {
 
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+
+/* Neon digital rain animation using multiple streak columns and fading RGBA tails. */

@@ -1,16 +1,3 @@
-/* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */
-
-{ RawPtr, IntegerBits } := import "internal/primitives";
-mem := import "internal/mem";
-alloc := import "internal/alloc";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ Byte } := import "type/uint";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Opaque nominal handle to a synchronous byte/text input source (`"stdin"`, `"buffer"`, `"file"`, or `"error"`). */
 pub Reader := record {
     handle: Int;
@@ -392,3 +379,16 @@ pub Reader.copyTo := fn(reader: Self, writer: Writer): (ok: Bool, copied: Int, e
     }
     (ok = true, copied = total, error = "")
 };
+
+alloc := import "internal/alloc";
+mem := import "internal/mem";
+{ RawPtr, IntegerBits } := import "internal/primitives";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */

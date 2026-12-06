@@ -1,12 +1,3 @@
-/* Flat Arena AST and lightweight top-level `pub` declaration index for the LiteScript v2 frontend. */
-
-lexer := import "./lexer";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 /** Typed AST arena IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
 pub AstTypeId := alias Int;
 pub AstExprId := alias Int;
@@ -491,3 +482,12 @@ pub blockStmtId := fn(m: ModuleAst, node: ExprNode, index: Int): AstStmtId {
 pub declChildId := fn(m: ModuleAst, node: DeclNode, index: Int): AstDeclId {
     m.childIds[node.childStart + index]
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+lexer := import "./lexer";
+
+/* Flat Arena AST and lightweight top-level `pub` declaration index for the LiteScript v2 frontend. */

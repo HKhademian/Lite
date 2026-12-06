@@ -1,6 +1,6 @@
 # Combined Execution Roadmap: `Plans 10 (O8)` & `11–15` (`Waves 0–5`)
 
-Status: **Active Orchestration Roadmap, 2026-12-06 (`Wave 0` completed; `Wave 1` running; `Waves 2–5` staged across `Plan 14 Stages Q1–Q6`, `Plan 15 Stages W0–W7`, `Plan 13 Stages K0–K7`, and `Plan 12 Stages S0–S5`)**.
+Status: **Active Orchestration Roadmap, 2026-12-06 (`Waves 0–2` completed: `Plan 10 O8`, `Plan 11 D0–D6`, `Plan 16 P1–P3`, `Plan 14 Q1–Q6`; `Wave 3` starting: `Plan 15 W0–W7`; `Waves 4–5` staged: `Plan 13 K0–K7`, `Plan 12 S0–S5`)**.
 
 This roadmap defines the dependency-optimal execution order, safe worktree parallelism, split/no-split boundaries, and owner decision gates uniting all active LiteScript plans:
 
@@ -66,7 +66,7 @@ flowchart TB
 
 ---
 
-### Wave 1 — Parallel Foundation (`Track 1A` ∥ `Track 1B`)
+### Wave 1 — Parallel Foundation (`Track 1A` ∥ `Track 1B` ∥ `Track 1C`) *(Completed, 2026-12-06)*
 
 *Goal: Let `Plan 11` finish its destructive/structural compiler work uninterrupted on `main`, while advancing the orthogonal tooling/DX slice of `Plan 14` in parallel inside an isolated git worktree.*
 
@@ -94,7 +94,7 @@ flowchart TB
 
 ---
 
-### Wave 2 — Finish `Plan 14` (`Slice Q-B: Q2.1 + Q5`, then `Slice Q-C: Q6`) *(Sequential on clean `main`)*
+### Wave 2 — Finish `Plan 14` (`Slice Q-B: Q2.1 + Q5`, then `Slice Q-C: Q6`) *(Completed, 2026-12-06)*
 
 *Goal: Land the compiler-touching parts of `Plan 14` cleanly on `Plan 11`'s modular compiler, and optionally execute the repo-wide formatting pass before `Plan 13` begins.*
 

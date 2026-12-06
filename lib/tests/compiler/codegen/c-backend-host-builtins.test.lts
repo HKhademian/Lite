@@ -1,9 +1,3 @@
-/* End-to-end C11 execution tests for Phase C7: type/string Unicode codecs, core/io streams, core/file, core/process queries, pure-Lite core/crypto, and Copy-on-Write list value semantics. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -16,115 +10,115 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"fs := import \"core/file\";\n" +
-"proc := import \"core/process\";\n" +
-"crypto := import \"core/crypto\";\n" +
-"time := import \"core/time\";\n" +
-"listLib := import \"type/list\";\n" +
-"\n" +
-"/* 1. type/string Unicode round-trip */\n" +
-"cps := \"Hi!\".toCodePoints();\n" +
-"io.outputLine(cps);\n" +
-"dec := String.fromCodePoints([76, 105, 116, 101]);\n" +
-"io.outputLine(dec.ok);\n" +
-"io.outputLine(dec.text);\n" +
-"bad := String.fromCodePoints([-1]);\n" +
-"io.outputLine(bad.ok);\n" +
-"\n" +
-"/* 2. core/io buffer streams */\n" +
-"bw := io.Writer.buffer();\n" +
-"w1 := bw.writeText(\"hello \");\n" +
-"w2 := bw.writeText(\"streams\");\n" +
-"wt := bw.text();\n" +
-"io.outputLine(w1.ok and w2.ok and wt.ok);\n" +
-"io.outputLine(wt.text);\n" +
-"bw.clear();\n" +
-"io.outputLine(bw.text().text);\n" +
-"\n" +
-"br := io.Reader.fromBytes([65, 66, 67]);\n" +
-"rt := br.readAllText();\n" +
-"io.outputLine(rt.ok);\n" +
-"io.outputLine(rt.text);\n" +
-"\n" +
-"/* 3. core/file temp dir, write/read, listDir, copy, realPath, remove */\n" +
-"td := fs.makeTempDir(\"lite-c7-test-\");\n" +
-"io.outputLine(td.ok);\n" +
-"p1 := td.path + \"/a.txt\";\n" +
-"p2 := td.path + \"/b.txt\";\n" +
-"wr := fs.writeText(p1, \"alpha-123\");\n" +
-"rd := fs.readText(p1);\n" +
-"cp := fs.copy(p1, p2);\n" +
-"rp := fs.realPath(p1);\n" +
-"io.outputLine(wr.ok and rd.ok and cp.ok and rp.ok);\n" +
-"io.outputLine(rd.text);\n" +
-"io.outputLine(fs.kind(p1));\n" +
-"io.outputLine(fs.kind(td.path));\n" +
-"io.outputLine(fs.kind(td.path + \"/missing\"));\n" +
-"io.outputLine(fs.listDir(td.path));\n" +
-"rm := fs.remove(td.path);\n" +
-"io.outputLine(rm.ok);\n" +
-"io.outputLine(fs.kind(td.path));\n" +
-"\n" +
-"/* 4. core/process queries & pure-Lite core/crypto */\n" +
-"io.outputLine(proc.cwd() =!= \"\");\n" +
-"io.outputLine(proc.platform() =!= \"\");\n" +
-"io.outputLine(proc.arch() =!= \"\");\n" +
-"io.outputLine(proc.envGet(\"LITE_NONEXISTENT_ENV_VAR_XYZ\").found);\n" +
-"io.outputLine(crypto.sha256Text(\"abc\"));\n" +
-"\n" +
-"/* 5. Copy-on-Write list value semantics */\n" +
-"mut a: List<Int> = [1, 2, 3];\n" +
-"b := a;\n" +
-"a[0] = 99;\n" +
-"mut a.pushBack(4);\n" +
-"io.outputLine(a);\n" +
-"io.outputLine(b);\n" +
-"\n" +
-"/* 6. core/time, core/crypto.randomBytes, core/process.run */\n" +
-"t0 := time.monotonicNs();\n" +
-"time.sleepMs(2);\n" +
-"t1 := time.monotonicNs();\n" +
-"io.outputLine(t1 > t0 and time.epochNs() > 0);\n" +
-"io.outputLine(time.localDate().length == 10);\n" +
-"rnd := crypto.randomBytes(16);\n" +
-"io.outputLine(rnd.length);\n" +
-"pr := proc.run(\"sh\", [\"-c\", \"printf 'hello-%s' \\\"$LITE_TEST_ENV\\\"\"], \"\", [\"LITE_TEST_ENV=world\"], true, \"\");\n" +
-"io.outputLine(pr.status);\n" +
-"io.outputLine(pr.stdout);\n" +
-"io.outputLine(pr.error);\n";
+    "fs := import \"core/file\";\n" +
+    "proc := import \"core/process\";\n" +
+    "crypto := import \"core/crypto\";\n" +
+    "time := import \"core/time\";\n" +
+    "listLib := import \"type/list\";\n" +
+    "\n" +
+    "/* 1. type/string Unicode round-trip */\n" +
+    "cps := \"Hi!\".toCodePoints();\n" +
+    "io.outputLine(cps);\n" +
+    "dec := String.fromCodePoints([76, 105, 116, 101]);\n" +
+    "io.outputLine(dec.ok);\n" +
+    "io.outputLine(dec.text);\n" +
+    "bad := String.fromCodePoints([-1]);\n" +
+    "io.outputLine(bad.ok);\n" +
+    "\n" +
+    "/* 2. core/io buffer streams */\n" +
+    "bw := io.Writer.buffer();\n" +
+    "w1 := bw.writeText(\"hello \");\n" +
+    "w2 := bw.writeText(\"streams\");\n" +
+    "wt := bw.text();\n" +
+    "io.outputLine(w1.ok and w2.ok and wt.ok);\n" +
+    "io.outputLine(wt.text);\n" +
+    "bw.clear();\n" +
+    "io.outputLine(bw.text().text);\n" +
+    "\n" +
+    "br := io.Reader.fromBytes([65, 66, 67]);\n" +
+    "rt := br.readAllText();\n" +
+    "io.outputLine(rt.ok);\n" +
+    "io.outputLine(rt.text);\n" +
+    "\n" +
+    "/* 3. core/file temp dir, write/read, listDir, copy, realPath, remove */\n" +
+    "td := fs.makeTempDir(\"lite-c7-test-\");\n" +
+    "io.outputLine(td.ok);\n" +
+    "p1 := td.path + \"/a.txt\";\n" +
+    "p2 := td.path + \"/b.txt\";\n" +
+    "wr := fs.writeText(p1, \"alpha-123\");\n" +
+    "rd := fs.readText(p1);\n" +
+    "cp := fs.copy(p1, p2);\n" +
+    "rp := fs.realPath(p1);\n" +
+    "io.outputLine(wr.ok and rd.ok and cp.ok and rp.ok);\n" +
+    "io.outputLine(rd.text);\n" +
+    "io.outputLine(fs.kind(p1));\n" +
+    "io.outputLine(fs.kind(td.path));\n" +
+    "io.outputLine(fs.kind(td.path + \"/missing\"));\n" +
+    "io.outputLine(fs.listDir(td.path));\n" +
+    "rm := fs.remove(td.path);\n" +
+    "io.outputLine(rm.ok);\n" +
+    "io.outputLine(fs.kind(td.path));\n" +
+    "\n" +
+    "/* 4. core/process queries & pure-Lite core/crypto */\n" +
+    "io.outputLine(proc.cwd() =!= \"\");\n" +
+    "io.outputLine(proc.platform() =!= \"\");\n" +
+    "io.outputLine(proc.arch() =!= \"\");\n" +
+    "io.outputLine(proc.envGet(\"LITE_NONEXISTENT_ENV_VAR_XYZ\").found);\n" +
+    "io.outputLine(crypto.sha256Text(\"abc\"));\n" +
+    "\n" +
+    "/* 5. Copy-on-Write list value semantics */\n" +
+    "mut a: List<Int> = [1, 2, 3];\n" +
+    "b := a;\n" +
+    "a[0] = 99;\n" +
+    "mut a.pushBack(4);\n" +
+    "io.outputLine(a);\n" +
+    "io.outputLine(b);\n" +
+    "\n" +
+    "/* 6. core/time, core/crypto.randomBytes, core/process.run */\n" +
+    "t0 := time.monotonicNs();\n" +
+    "time.sleepMs(2);\n" +
+    "t1 := time.monotonicNs();\n" +
+    "io.outputLine(t1 > t0 and time.epochNs() > 0);\n" +
+    "io.outputLine(time.localDate().length == 10);\n" +
+    "rnd := crypto.randomBytes(16);\n" +
+    "io.outputLine(rnd.length);\n" +
+    "pr := proc.run(\"sh\", [\"-c\", \"printf 'hello-%s' \\\"$LITE_TEST_ENV\\\"\"], \"\", [\"LITE_TEST_ENV=world\"], true, \"\");\n" +
+    "io.outputLine(pr.status);\n" +
+    "io.outputLine(pr.stdout);\n" +
+    "io.outputLine(pr.error);\n";
 
 expected :=
 "[72, 105, 33]\n" +
-"true\n" +
-"Lite\n" +
-"false\n" +
-"true\n" +
-"hello streams\n" +
-"\n" +
-"true\n" +
-"ABC\n" +
-"true\n" +
-"true\n" +
-"alpha-123\n" +
-"file\n" +
-"dir\n" +
-"missing\n" +
-"[a.txt, b.txt]\n" +
-"true\n" +
-"missing\n" +
-"true\n" +
-"true\n" +
-"true\n" +
-"false\n" +
-"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n" +
-"[99, 2, 3, 4]\n" +
-"[1, 2, 3]\n" +
-"true\n" +
-"true\n" +
-"16\n" +
-"0\n" +
-"hello-world\n" +
-"\n";
+    "true\n" +
+    "Lite\n" +
+    "false\n" +
+    "true\n" +
+    "hello streams\n" +
+    "\n" +
+    "true\n" +
+    "ABC\n" +
+    "true\n" +
+    "true\n" +
+    "alpha-123\n" +
+    "file\n" +
+    "dir\n" +
+    "missing\n" +
+    "[a.txt, b.txt]\n" +
+    "true\n" +
+    "missing\n" +
+    "true\n" +
+    "true\n" +
+    "true\n" +
+    "false\n" +
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n" +
+    "[99, 2, 3, 4]\n" +
+    "[1, 2, 3]\n" +
+    "true\n" +
+    "true\n" +
+    "16\n" +
+    "0\n" +
+    "hello-world\n" +
+    "\n";
 
 tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
@@ -142,3 +136,9 @@ if ccInfo.available {
 }
 
 test.done("c-backend-host-builtins");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* End-to-end C11 execution tests for Phase C7: type/string Unicode codecs, core/io streams, core/file, core/process queries, pure-Lite core/crypto, and Copy-on-Write list value semantics. */

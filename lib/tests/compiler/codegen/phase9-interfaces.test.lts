@@ -1,14 +1,3 @@
-/* Phase 9 verification: explicit nominal interfaces, conformance (impl), generic protocol bounds (Type<Iface> / multi-bound), borrowed zero-alloc dyn/mut dyn dispatch, TS/C11 -Werror/ASan/UBSan parity, zero-vtable static generic inspection, multi-module coherence, and complete rejection matrix. */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyEnv := fn(): List<String> {
     m: List<String> = [];
     m
@@ -31,159 +20,159 @@ ccProbe := host.probeCc();
 
 /* 1. Core feature matrix: core/allocator, core/logger, type/indexable, bodyless & inline impl, generic impl<T>, static bounds & multi-bounds, dyn & mut dyn, rvalue post-drop, NLL scoping */
 fullSrc := [
-"io := import \"core/io\";",
-"allocMod := import \"core/allocator\";",
-"logMod := import \"core/logger\";",
-"idxMod := import \"type/indexable\";",
-"",
-"Show := interface { show: fn(self: Self): String; };",
-"Tick := interface { inc: fn(self: mut Self, delta: Int): Unit; val: fn(self: Self): Int; };",
-"PairWith := interface<U: Type> { pair: fn(self: Self, other: U): String; };",
-"",
-"Counter := record { name: String; count: Int; };",
-"Counter.show := fn(self: Self): String { self.name + \":\" + self.count.toText() };",
-"impl Counter as Show;",
-"",
-"impl Counter as Tick {",
-"    inc := fn(self: mut Self, delta: Int): Unit {",
-"        self.count = self.count + delta;",
-"    };",
-"    val := fn(self: Self): Int { self.count };",
-"};",
-"",
-"impl Counter as PairWith<Int> {",
-"    pair := fn(self: Self, other: Int): String {",
-"        self.name + \"=\" + other.toText()",
-"    };",
-"};",
-"",
-"/* Generic interface impl<T> + generic forward visibility */",
-"Boxed := record<T: Type> { item: T; };",
-"impl<T: Type<Show>> Boxed<T> as Show {",
-"    show := fn(self: Self): String { \"Box[\" + self.item.show() + \"]\" };",
-"};",
-"",
-"/* Domain contract implementations: BumpAlloc, MemLogger, IntVec */",
-"BumpAlloc := record { used: Int; cap: Int; };",
-"impl BumpAlloc as allocMod.Allocator {",
-"    alloc := fn(self: mut Self, bytes: Int): List<Byte> {",
-"        mut out: List<Byte> = [];",
-"        var i := 0;",
-"        loop i < bytes {",
-"            mut out.pushBack(cast<Byte>(i));",
-"            i += 1;",
-"        }",
-"        self.used = self.used + bytes;",
-"        out",
-"    };",
-"    reset := fn(self: mut Self): Unit {",
-"        self.used = 0;",
-"    };",
-"};",
-"",
-"MemLogger := record { entries: List<String>; };",
-"impl MemLogger as logMod.Logger {",
-"    log := fn(self: mut Self, level: String, msg: String): Unit {",
-"        mut self.entries.pushBack(level + \":\" + msg);",
-"    };",
-"};",
-"",
-"IntVec := record { data: List<Int>; };",
-"impl IntVec as idxMod.IndexGet<Int, Int> {",
-"    get := fn(self: Self, key: Int): Int { self.data[key] };",
-"};",
-"impl IntVec as idxMod.IndexSet<Int, Int> {",
-"    set := fn(self: mut Self, key: Int, value: Int): Unit {",
-"        mut self.data.setAt(key, value);",
-"    };",
-"};",
-"",
-"/* Static monomorphized generics + multi-bounds + parameterized interface bounds */",
-"renderTwice := fn<T: Type<Show>>(x: T): String {",
-"    x.show() + \"|\" + x.show()",
-"};",
-"",
-"bumpAndRender := fn<T: Type<Show, Tick>>(x: mut T, d: Int): String {",
-"    mut x.inc(d);",
-"    x.show() + \"#\" + x.val().toText()",
-"};",
-"",
-"readAt := fn<K: Type, V: Type, C: Type<idxMod.IndexGet<K, V>>>(c: C, k: K): V {",
-"    c.get(k)",
-"};",
-"",
-"/* Bare interface adaptive dispatch (including open runtime table via fn(Show)) */",
-"dynShow := fn(s: Show): String { s.show() };",
-"dynBump := fn(t: mut Tick, n: Int): Int {",
-"    mut t.inc(n);",
-"    t.val()",
-"};",
-"dynLogAlloc := fn(alloc: mut allocMod.Allocator, log: mut logMod.Logger): Int {",
-"    buf := mut alloc.alloc(4);",
-"    mut log.log(\"info\", \"n=\" + buf.length.toText());",
-"    mut alloc.reset();",
-"    buf2 := mut alloc.alloc(2);",
-"    mut log.log(\"dbg\", \"m=\" + buf2.length.toText());",
-"    buf2.length",
-"};",
-"",
-"/* Forward impl declared AFTER first use */",
-"useForward := fn(): String {",
-"    f := Fwd { v = 7 };",
-"    renderTwice(f) + \"/\" + dynShow(f)",
-"};",
-"Fwd := record { v: Int; };",
-"impl Fwd as Show {",
-"    show := fn(self: Self): String { \"fwd:\" + self.v.toText() };",
-"};",
-"",
-"main := fn(): Unit {",
-"    var mut c := Counter { name = \"hits\", count = 3 };",
-"    box := Boxed<Counter> { item = c };",
-"    io.outputLine(\"static:\", c.show(), renderTwice(c), box.show(), renderTwice(box), c.pair(9));",
-"    sMulti := bumpAndRender(mut c, 4);",
-"    io.outputLine(\"multi:\", sMulti, c.count);",
-"",
-"    /* Open runtime function value exercises 16-byte lt_dyn_ + lt_vt_ dispatch */",
-"    openShow: fn(Show): String = dynShow;",
-"    {",
-"        d1: Show = c;",
-"        io.outputLine(\"dyn1:\", d1.show(), openShow(c), openShow(box));",
-"    }",
-"    vDyn := dynBump(mut c, 5);",
-"    io.outputLine(\"dynBump:\", vDyn, c.count);",
-"",
-"    /* Local mut bare-interface binding & reassignment scoped to { ... } blocks */",
-"    var mut c2 := Counter { name = \"alt\", count = 10 };",
-"    {",
-"        mut dm: Tick = mut c;",
-"        mut dm.inc(2);",
-"        io.outputLine(\"dm1:\", dm.val());",
-"    }",
-"    io.outputLine(\"afterDm:\", c.count);",
-"    {",
-"        var dSwap: Show = c;",
-"        sA := dSwap.show();",
-"        dSwap = c2;",
-"        io.outputLine(\"swap:\", sA, dSwap.show());",
-"    }",
-"",
-"    /* Borrowed temporary owning rvalue coerced directly at open call site (post-drop safe) */",
-"    rvalOut := openShow(Boxed<Counter> { item = Counter { name = \"tmp\", count = 42 } });",
-"    io.outputLine(\"rval:\", rvalOut);",
-"",
-"    /* Domain contracts: Allocator, Logger, IndexGet, IndexSet */",
-"    var mut bump := BumpAlloc { used = 0, cap = 64 };",
-"    var mut logger := MemLogger { entries = [] };",
-"    n2 := dynLogAlloc(mut bump, mut logger);",
-"    io.outputLine(\"allocLog:\", n2, bump.used, logger.entries.length, logger.entries[0], logger.entries[1]);",
-"",
-"    var mut vec := IntVec { data = [10, 20, 30] };",
-"    v1 := readAt<Int, Int, IntVec>(vec, 1);",
-"    mut vec.set(1, 99);",
-"    io.outputLine(\"index:\", v1, vec.get(1), useForward());",
-"};",
-"main();"
+    "io := import \"core/io\";",
+    "allocMod := import \"core/allocator\";",
+    "logMod := import \"core/logger\";",
+    "idxMod := import \"type/indexable\";",
+    "",
+    "Show := interface { show: fn(self: Self): String; };",
+    "Tick := interface { inc: fn(self: mut Self, delta: Int): Unit; val: fn(self: Self): Int; };",
+    "PairWith := interface<U: Type> { pair: fn(self: Self, other: U): String; };",
+    "",
+    "Counter := record { name: String; count: Int; };",
+    "Counter.show := fn(self: Self): String { self.name + \":\" + self.count.toText() };",
+    "impl Counter as Show;",
+    "",
+    "impl Counter as Tick {",
+    "    inc := fn(self: mut Self, delta: Int): Unit {",
+    "        self.count = self.count + delta;",
+    "    };",
+    "    val := fn(self: Self): Int { self.count };",
+    "};",
+    "",
+    "impl Counter as PairWith<Int> {",
+    "    pair := fn(self: Self, other: Int): String {",
+    "        self.name + \"=\" + other.toText()",
+    "    };",
+    "};",
+    "",
+    "/* Generic interface impl<T> + generic forward visibility */",
+    "Boxed := record<T: Type> { item: T; };",
+    "impl<T: Type<Show>> Boxed<T> as Show {",
+    "    show := fn(self: Self): String { \"Box[\" + self.item.show() + \"]\" };",
+    "};",
+    "",
+    "/* Domain contract implementations: BumpAlloc, MemLogger, IntVec */",
+    "BumpAlloc := record { used: Int; cap: Int; };",
+    "impl BumpAlloc as allocMod.Allocator {",
+    "    alloc := fn(self: mut Self, bytes: Int): List<Byte> {",
+    "        mut out: List<Byte> = [];",
+    "        var i := 0;",
+    "        loop i < bytes {",
+    "            mut out.pushBack(cast<Byte>(i));",
+    "            i += 1;",
+    "        }",
+    "        self.used = self.used + bytes;",
+    "        out",
+    "    };",
+    "    reset := fn(self: mut Self): Unit {",
+    "        self.used = 0;",
+    "    };",
+    "};",
+    "",
+    "MemLogger := record { entries: List<String>; };",
+    "impl MemLogger as logMod.Logger {",
+    "    log := fn(self: mut Self, level: String, msg: String): Unit {",
+    "        mut self.entries.pushBack(level + \":\" + msg);",
+    "    };",
+    "};",
+    "",
+    "IntVec := record { data: List<Int>; };",
+    "impl IntVec as idxMod.IndexGet<Int, Int> {",
+    "    get := fn(self: Self, key: Int): Int { self.data[key] };",
+    "};",
+    "impl IntVec as idxMod.IndexSet<Int, Int> {",
+    "    set := fn(self: mut Self, key: Int, value: Int): Unit {",
+    "        mut self.data.setAt(key, value);",
+    "    };",
+    "};",
+    "",
+    "/* Static monomorphized generics + multi-bounds + parameterized interface bounds */",
+    "renderTwice := fn<T: Type<Show>>(x: T): String {",
+    "    x.show() + \"|\" + x.show()",
+    "};",
+    "",
+    "bumpAndRender := fn<T: Type<Show, Tick>>(x: mut T, d: Int): String {",
+    "    mut x.inc(d);",
+    "    x.show() + \"#\" + x.val().toText()",
+    "};",
+    "",
+    "readAt := fn<K: Type, V: Type, C: Type<idxMod.IndexGet<K, V>>>(c: C, k: K): V {",
+    "    c.get(k)",
+    "};",
+    "",
+    "/* Bare interface adaptive dispatch (including open runtime table via fn(Show)) */",
+    "dynShow := fn(s: Show): String { s.show() };",
+    "dynBump := fn(t: mut Tick, n: Int): Int {",
+    "    mut t.inc(n);",
+    "    t.val()",
+    "};",
+    "dynLogAlloc := fn(alloc: mut allocMod.Allocator, log: mut logMod.Logger): Int {",
+    "    buf := mut alloc.alloc(4);",
+    "    mut log.log(\"info\", \"n=\" + buf.length.toText());",
+    "    mut alloc.reset();",
+    "    buf2 := mut alloc.alloc(2);",
+    "    mut log.log(\"dbg\", \"m=\" + buf2.length.toText());",
+    "    buf2.length",
+    "};",
+    "",
+    "/* Forward impl declared AFTER first use */",
+    "useForward := fn(): String {",
+    "    f := Fwd { v = 7 };",
+    "    renderTwice(f) + \"/\" + dynShow(f)",
+    "};",
+    "Fwd := record { v: Int; };",
+    "impl Fwd as Show {",
+    "    show := fn(self: Self): String { \"fwd:\" + self.v.toText() };",
+    "};",
+    "",
+    "main := fn(): Unit {",
+    "    var mut c := Counter { name = \"hits\", count = 3 };",
+    "    box := Boxed<Counter> { item = c };",
+    "    io.outputLine(\"static:\", c.show(), renderTwice(c), box.show(), renderTwice(box), c.pair(9));",
+    "    sMulti := bumpAndRender(mut c, 4);",
+    "    io.outputLine(\"multi:\", sMulti, c.count);",
+    "",
+    "    /* Open runtime function value exercises 16-byte lt_dyn_ + lt_vt_ dispatch */",
+    "    openShow: fn(Show): String = dynShow;",
+    "    {",
+    "        d1: Show = c;",
+    "        io.outputLine(\"dyn1:\", d1.show(), openShow(c), openShow(box));",
+    "    }",
+    "    vDyn := dynBump(mut c, 5);",
+    "    io.outputLine(\"dynBump:\", vDyn, c.count);",
+    "",
+    "    /* Local mut bare-interface binding & reassignment scoped to { ... } blocks */",
+    "    var mut c2 := Counter { name = \"alt\", count = 10 };",
+    "    {",
+    "        mut dm: Tick = mut c;",
+    "        mut dm.inc(2);",
+    "        io.outputLine(\"dm1:\", dm.val());",
+    "    }",
+    "    io.outputLine(\"afterDm:\", c.count);",
+    "    {",
+    "        var dSwap: Show = c;",
+    "        sA := dSwap.show();",
+    "        dSwap = c2;",
+    "        io.outputLine(\"swap:\", sA, dSwap.show());",
+    "    }",
+    "",
+    "    /* Borrowed temporary owning rvalue coerced directly at open call site (post-drop safe) */",
+    "    rvalOut := openShow(Boxed<Counter> { item = Counter { name = \"tmp\", count = 42 } });",
+    "    io.outputLine(\"rval:\", rvalOut);",
+    "",
+    "    /* Domain contracts: Allocator, Logger, IndexGet, IndexSet */",
+    "    var mut bump := BumpAlloc { used = 0, cap = 64 };",
+    "    var mut logger := MemLogger { entries = [] };",
+    "    n2 := dynLogAlloc(mut bump, mut logger);",
+    "    io.outputLine(\"allocLog:\", n2, bump.used, logger.entries.length, logger.entries[0], logger.entries[1]);",
+    "",
+    "    var mut vec := IntVec { data = [10, 20, 30] };",
+    "    v1 := readAt<Int, Int, IntVec>(vec, 1);",
+    "    mut vec.set(1, 99);",
+    "    io.outputLine(\"index:\", v1, vec.get(1), useForward());",
+    "};",
+    "main();"
 ].join("\n");
 
 tsFull := host.compileCheckRun(root, tsComp, fullSrc, "phase9-full-ts.lts");
@@ -233,13 +222,13 @@ if ccProbe.available {
 
 /* 2. Zero-vtable inspection: pure static-generic program produces zero lt_vt_ / lt_dyn_ in C11 */
 staticOnlySrc := [
-"io := import \"core/io\";",
-"HashLike := interface { hashVal: fn(self: Self): Int; };",
-"Item := record { id: Int; };",
-"impl Item as HashLike { hashVal := fn(self: Self): Int { self.id * 31 }; };",
-"compute := fn<T: Type<HashLike>>(x: T): Int { x.hashVal() + 1 };",
-"it := Item { id = 5 };",
-"io.outputLine(compute(it));"
+    "io := import \"core/io\";",
+    "HashLike := interface { hashVal: fn(self: Self): Int; };",
+    "Item := record { id: Int; };",
+    "impl Item as HashLike { hashVal := fn(self: Self): Int { self.id * 31 }; };",
+    "compute := fn<T: Type<HashLike>>(x: T): Int { x.hashVal() + 1 };",
+    "it := Item { id = 5 };",
+    "io.outputLine(compute(it));"
 ].join("\n");
 staticTs := host.compileCheckRun(root, tsComp, staticOnlySrc, "phase9-static-ts.lts");
 test.checkText("static generic TS output", "156\n", staticTs.stdout);
@@ -256,29 +245,29 @@ if ccProbe.available {
 modTmp := fs.makeTempDir("lite-p9-mods-");
 test.check("makeTempDir mods", modTmp.ok);
 _wA := fs.writeText(path.join(modTmp.path, "point.lt"), [
-"pub Point := record { x: Int; y: Int; };"
-].join("\n"));
+    "pub Point := record { x: Int; y: Int; };"
+    ].join("\n"));
 _wB := fs.writeText(path.join(modTmp.path, "render.lt"), [
-"pt := import \"./point\";",
-"pub Renderable := interface {",
-"    render: fn(self: Self): String;",
-"};",
-"pub impl pt.Point as Renderable {",
-"    render := fn(self: Self): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" };",
-"};",
-"pub drawDyn := fn(r: Renderable): String { \"draw:\" + r.render() };",
-"pub drawStatic := fn<T: Type<Renderable>>(r: T): String { \"st:\" + r.render() };"
-].join("\n"));
+    "pt := import \"./point\";",
+    "pub Renderable := interface {",
+    "    render: fn(self: Self): String;",
+    "};",
+    "pub impl pt.Point as Renderable {",
+    "    render := fn(self: Self): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" };",
+    "};",
+    "pub drawDyn := fn(r: Renderable): String { \"draw:\" + r.render() };",
+    "pub drawStatic := fn<T: Type<Renderable>>(r: T): String { \"st:\" + r.render() };"
+    ].join("\n"));
 mainModSrc := [
-"io := import \"core/io\";",
-"pt := import \"./point\";",
-"rd := import \"./render\";",
-"main := fn(): Unit {",
-"    p := pt.Point { x = 3, y = 4 };",
-"    d: rd.Renderable = p;",
-"    io.outputLine(p.render(), d.render(), rd.drawDyn(p), rd.drawStatic(p));",
-"};",
-"main();"
+    "io := import \"core/io\";",
+    "pt := import \"./point\";",
+    "rd := import \"./render\";",
+    "main := fn(): Unit {",
+    "    p := pt.Point { x = 3, y = 4 };",
+    "    d: rd.Renderable = p;",
+    "    io.outputLine(p.render(), d.render(), rd.drawDyn(p), rd.drawStatic(p));",
+    "};",
+    "main();"
 ].join("\n");
 modMainPath := path.join(modTmp.path, "main.lts");
 _wMain := fs.writeText(modMainPath, mainModSrc);
@@ -296,79 +285,90 @@ if ccProbe.available {
 /* 4. Multi-module orphan impl rejection */
 orphanPath := path.join(modTmp.path, "orphan.lts");
 _wOrphan := fs.writeText(orphanPath, [
-"logMod := import \"core/logger\";",
-"pt := import \"./point\";",
-"impl pt.Point as logMod.Logger {",
-"    log := fn(self: mut Self, level: String, msg: String): Unit { };",
-"};"
-].join("\n"));
+    "logMod := import \"core/logger\";",
+    "pt := import \"./point\";",
+    "impl pt.Point as logMod.Logger {",
+    "    log := fn(self: mut Self, level: String, msg: String): Unit { };",
+    "};"
+    ].join("\n"));
 orphanRes := host.compileFile(tsComp, modTmp.path, ["--root", root, orphanPath]);
 test.check("reject orphan impl", orphanRes.status =!= 0 and orphanRes.stderr.contains("orphan impl"));
 _rmMods := fs.remove(modTmp.path);
 
 /* 5. Compile-time rejection matrix */
 host.assertCompileErrorContains(root, tsComp, "reject missing method in inline impl",
-"I := interface { a: fn(self: Self): Int; b: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { a := fn(self: Self): Int { self.x }; };",
-"missing required method b");
+    "I := interface { a: fn(self: Self): Int; b: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { a := fn(self: Self): Int { self.x }; };",
+    "missing required method b");
 
 host.assertCompileErrorContains(root, tsComp, "reject missing op in bodyless impl",
-"I := interface { a: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I;",
-"missing required operation a");
+    "I := interface { a: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I;",
+    "missing required operation a");
 
 host.assertCompileErrorContains(root, tsComp, "reject mutability mismatch in impl",
-"I := interface { bump: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as I { bump := fn(self: Self): Unit { }; };",
-"receiver mutability mismatch");
+    "I := interface { bump: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as I { bump := fn(self: Self): Unit { }; };",
+    "receiver mutability mismatch");
 
 host.assertCompileErrorContains(root, tsComp, "reject return type mismatch in impl",
-"I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): String { \"x\" }; };",
-"return type mismatch");
+    "I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): String { \"x\" }; };",
+    "return type mismatch");
 
 host.assertCompileErrorContains(root, tsComp, "reject duplicate impl",
-"I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): Int { 1 }; };\nimpl R as I { f := fn(self: Self): Int { 2 }; };",
-"duplicate impl");
+    "I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): Int { 1 }; };\nimpl R as I { f := fn(self: Self): Int { 2 }; };",
+    "duplicate impl");
 
 host.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self return)",
-"Clone := interface { copy: fn(self: Self): Self; };\nf := fn(g: fn(Clone): Unit): Unit { };",
-"cannot be used for runtime dispatch");
+    "Clone := interface { copy: fn(self: Self): Self; };\nf := fn(g: fn(Clone): Unit): Unit { };",
+    "cannot be used for runtime dispatch");
 
 host.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self non-recv param)",
-"Eq := interface { eq: fn(self: Self, other: Self): Bool; };\nf := fn(g: fn(Eq): Unit): Unit { };",
-"cannot be used for runtime dispatch");
+    "Eq := interface { eq: fn(self: Self, other: Self): Bool; };\nf := fn(g: fn(Eq): Unit): Unit { };",
+    "cannot be used for runtime dispatch");
 
 host.assertCompileErrorContains(root, tsComp, "reject escaping bare interface return type",
-"Show := interface { show: fn(self: Self): String; };\nf := fn(): Show { };",
-"cannot be used in function");
+    "Show := interface { show: fn(self: Self): String; };\nf := fn(): Show { };",
+    "cannot be used in function");
 
 host.assertCompileErrorContains(root, tsComp, "reject bare interface stored in record field",
-"Show := interface { show: fn(self: Self): String; };\nBad := record { s: Show; };",
-"cannot be used in record field");
+    "Show := interface { show: fn(self: Self): String; };\nBad := record { s: Show; };",
+    "cannot be used in record field");
 
 host.assertCompileErrorContains(root, tsComp, "reject bare interface stored in List",
-"Show := interface { show: fn(self: Self): String; };\nf := fn(xs: List<Show>): Unit { };",
-"cannot be used in");
+    "Show := interface { show: fn(self: Self): String; };\nf := fn(xs: List<Show>): Unit { };",
+    "cannot be used in");
 
 host.assertCompileErrorContains(root, tsComp, "reject bare interface captured by escaping closure",
-"Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(s: Show): fn(): String { fn(): String { s.show() } };\nmain := fn(): Unit { g: fn(Show): fn(): String = f; _ := g(R { x = 1 }); };",
-"cannot be captured by closure");
+    "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(s: Show): fn(): String { fn(): String { s.show() } };\nmain := fn(): Unit { g: fn(Show): fn(): String = f; _ := g(R { x = 1 }); };",
+    "cannot be captured by closure");
 
 host.assertCompileErrorContains(root, tsComp, "reject mut method on read-only bare interface",
-"Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: Tick): Unit { mut d.inc(); };\nmain := fn(): Unit { r := R { x = 1 }; f(r); };",
-"read-only");
+    "Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: Tick): Unit { mut d.inc(); };\nmain := fn(): Unit { r := R { x = 1 }; f(r); };",
+    "read-only");
 
 host.assertCompileErrorContains(root, tsComp, "reject mut method on mut bare interface without call-site mut",
-"Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: mut Tick): Unit { d.inc(); };\nmain := fn(): Unit { mut r := R { x = 1 }; f(mut r); };",
-"requires mut");
+    "Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: mut Tick): Unit { d.inc(); };\nmain := fn(): Unit { mut r := R { x = 1 }; f(mut r); };",
+    "requires mut");
 
 host.assertCompileErrorContains(root, tsComp, "reject ambiguous impl dot call",
-"A := interface { ping: fn(self: Self): Int; };\nB := interface { ping: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as A { ping := fn(self: Self): Int { 1 }; };\nimpl R as B { ping := fn(self: Self): Int { 2 }; };\nf := fn(r: R): Int { r.ping() };",
-"ambiguous method ping");
+    "A := interface { ping: fn(self: Self): Int; };\nB := interface { ping: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as A { ping := fn(self: Self): Int { 1 }; };\nimpl R as B { ping := fn(self: Self): Int { 2 }; };\nf := fn(r: R): Int { r.ping() };",
+    "ambiguous method ping");
 
 host.assertCompileErrorContains(root, tsComp, "reject == on open bare interface values",
-"Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(a: Show, b: Show): Bool { a == b };\nmain := fn(): Unit { g: fn(Show, Show): Bool = f; _ := g(R { x = 1 }, R { x = 2 }); };",
-"cannot compare");
+    "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(a: Show, b: Show): Bool { a == b };\nmain := fn(): Unit { g: fn(Show, Show): Bool = f; _ := g(R { x = 1 }, R { x = 2 }); };",
+    "cannot compare");
 
 host.assertCompileErrorContains(root, tsComp, "reject unsatisfied generic interface bound",
-"Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nf := fn<T: Type<Show>>(x: T): String { x.show() };\ng := fn(): String { r := R { x = 1 }; f(r) };",
-"does not satisfy constraint");
+    "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nf := fn<T: Type<Show>>(x: T): String { x.show() };\ng := fn(): String { r := R { x = 1 }; f(r) };",
+    "does not satisfy constraint");
 
 test.done("phase9-interfaces");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Phase 9 verification: explicit nominal interfaces, conformance (impl), generic protocol bounds (Type<Iface> / multi-bound), borrowed zero-alloc dyn/mut dyn dispatch, TS/C11 -Werror/ASan/UBSan parity, zero-vtable static generic inspection, multi-module coherence, and complete rejection matrix. */

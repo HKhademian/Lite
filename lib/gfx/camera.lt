@@ -1,13 +1,3 @@
-/** 3D perspective/orthographic cameras and interactive orbit controller (`gfx/camera`) across TS and C11. */
-
-math := import "math/scalar";
-{ FVec3, Vec3, Vec4 } := import "math/vector";
-{ FMat4, Mat4 } := import "math/matrix";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ Option } := import "type/option";
-
 /** Projection mode for `Camera3D`. */
 pub ProjectionKind := enum: Int {
     Perspective = 0;
@@ -29,7 +19,7 @@ pub Camera3D := record {
 
 /** Constructs a perspective `Camera3D` with vertical field of view `fovYRad` (radians). */
 pub Camera3D.perspective := fn(
-eye: FVec3, target: FVec3, up: FVec3, fovYRad: Float, aspect: Float, near: Float, far: Float
+    eye: FVec3, target: FVec3, up: FVec3, fovYRad: Float, aspect: Float, near: Float, far: Float
 ): Self {
     Self {
         =eye,
@@ -46,7 +36,7 @@ eye: FVec3, target: FVec3, up: FVec3, fovYRad: Float, aspect: Float, near: Float
 
 /** Constructs an orthographic `Camera3D` with vertical half-extent `halfHeight`. */
 pub Camera3D.orthographic := fn(
-eye: FVec3, target: FVec3, up: FVec3, halfHeight: Float, aspect: Float, near: Float, far: Float
+    eye: FVec3, target: FVec3, up: FVec3, halfHeight: Float, aspect: Float, near: Float, far: Float
 ): Self {
     Self {
         =eye,
@@ -207,3 +197,13 @@ pub OrbitCamera.eye := property: FVec3 {
 pub OrbitCamera.toCamera := fn(o: Self, aspect: Float): Camera3D {
     Camera3D.perspective(o.eye, o.target, FVec3.UNIT_Y, o.fovYRad, aspect, o.near, o.far)
 };
+
+{ FMat4, Mat4 } := import "math/matrix";
+math := import "math/scalar";
+{ FVec3, Vec3, Vec4 } := import "math/vector";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+
+/** 3D perspective/orthographic cameras and interactive orbit controller (`gfx/camera`) across TS and C11. */

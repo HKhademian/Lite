@@ -1,12 +1,3 @@
-/* Phase 25 (Plan Phase 12): Generic type parameters on interface methods across concrete, bounded-generic, finite-union, and closed-build runtime-selected receivers (TS + C11 + ASan/UBSan). */
-
-io := import "core/io";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -43,65 +34,65 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 /* 1. Closed-build 3-way acceptance test: single runConvert(s: Stage) calling s.convert<Int>() and s.convert<String>()
    on concrete FilterStage, finite union FilterStage | FormatStage, and open runtime-selected Stage (plus generic impl Box<T>). */
 stageConvertSrc := [
-"io := import \"core/io\";",
-"FromStage := interface {",
-"    fromStage: fn(score: Int, tag: String): Self;",
-"};",
-"impl Int as FromStage {",
-"    fromStage := fn(score: Int, tag: String): Self { score };",
-"};",
-"impl String as FromStage {",
-"    fromStage := fn(score: Int, tag: String): Self { tag + \":\" + score.toText() };",
-"};",
-"Stage := interface {",
-"    label: fn(self: Self): String;",
-"    convert: fn<T: Type<FromStage>>(self: Self): T;",
-"};",
-"FilterStage := record { factor: Int; };",
-"impl FilterStage as Stage {",
-"    label := fn(self: Self): String { \"filter\" };",
-"    convert := fn<T: Type<FromStage>>(self: Self): T {",
-"        T.fromStage(self.factor * 10, \"filter\")",
-"    };",
-"};",
-"FormatStage := record { prefix: String; bias: Int; };",
-"impl FormatStage as Stage {",
-"    label := fn(self: Self): String { self.prefix };",
-"    convert := fn<T: Type<FromStage>>(self: Self): T {",
-"        T.fromStage(self.bias + 7, self.prefix)",
-"    };",
-"};",
-"Box := record<T: Type> { item: T; };",
-"impl<T: Type> Box<T> as Stage {",
-"    label := fn(self: Self): String { \"box\" };",
-"    convert := fn<U: Type<FromStage>>(self: Self): U {",
-"        U.fromStage(99, \"box\")",
-"    };",
-"};",
-"runConvertInt := fn(s: Stage): Int { s.convert<Int>() };",
-"runConvertStr := fn(s: Stage): String { s.convert<String>() };",
-"pickFinite := fn(flag: Bool): FilterStage | FormatStage {",
-"    if flag { FilterStage { factor = 4 } } else { FormatStage { prefix = \"json\", bias = 5 } }",
-"};",
-"fs := FilterStage { factor = 3 };",
-"fm := FormatStage { prefix = \"csv\", bias = 2 };",
-"bx := Box<Int> { item = 1 };",
-"/* Concrete calls (direct specialized) */",
-"io.outputLine(\"concrete\", runConvertInt(fs), runConvertInt(fm), runConvertStr(fs), runConvertStr(fm));",
-"/* Finite runtime choice (tagged switch) */",
-"finA := pickFinite(true);",
-"finB := pickFinite(false);",
-"io.outputLine(\"finite\", runConvertInt(finA), runConvertInt(finB), runConvertStr(finA), runConvertStr(finB));",
-"/* Open runtime-selected Stage (closed-build runtime dispatch, including generic Box<Int>) */",
-"openInt: fn(Stage): Int = runConvertInt;",
-"openStr: fn(Stage): String = runConvertStr;",
-"io.outputLine(\"open\", openInt(fs), openInt(fm), openInt(bx), openStr(fs), openStr(fm), openStr(bx));"
+    "io := import \"core/io\";",
+    "FromStage := interface {",
+    "    fromStage: fn(score: Int, tag: String): Self;",
+    "};",
+    "impl Int as FromStage {",
+    "    fromStage := fn(score: Int, tag: String): Self { score };",
+    "};",
+    "impl String as FromStage {",
+    "    fromStage := fn(score: Int, tag: String): Self { tag + \":\" + score.toText() };",
+    "};",
+    "Stage := interface {",
+    "    label: fn(self: Self): String;",
+    "    convert: fn<T: Type<FromStage>>(self: Self): T;",
+    "};",
+    "FilterStage := record { factor: Int; };",
+    "impl FilterStage as Stage {",
+    "    label := fn(self: Self): String { \"filter\" };",
+    "    convert := fn<T: Type<FromStage>>(self: Self): T {",
+    "        T.fromStage(self.factor * 10, \"filter\")",
+    "    };",
+    "};",
+    "FormatStage := record { prefix: String; bias: Int; };",
+    "impl FormatStage as Stage {",
+    "    label := fn(self: Self): String { self.prefix };",
+    "    convert := fn<T: Type<FromStage>>(self: Self): T {",
+    "        T.fromStage(self.bias + 7, self.prefix)",
+    "    };",
+    "};",
+    "Box := record<T: Type> { item: T; };",
+    "impl<T: Type> Box<T> as Stage {",
+    "    label := fn(self: Self): String { \"box\" };",
+    "    convert := fn<U: Type<FromStage>>(self: Self): U {",
+    "        U.fromStage(99, \"box\")",
+    "    };",
+    "};",
+    "runConvertInt := fn(s: Stage): Int { s.convert<Int>() };",
+    "runConvertStr := fn(s: Stage): String { s.convert<String>() };",
+    "pickFinite := fn(flag: Bool): FilterStage | FormatStage {",
+    "    if flag { FilterStage { factor = 4 } } else { FormatStage { prefix = \"json\", bias = 5 } }",
+    "};",
+    "fs := FilterStage { factor = 3 };",
+    "fm := FormatStage { prefix = \"csv\", bias = 2 };",
+    "bx := Box<Int> { item = 1 };",
+    "/* Concrete calls (direct specialized) */",
+    "io.outputLine(\"concrete\", runConvertInt(fs), runConvertInt(fm), runConvertStr(fs), runConvertStr(fm));",
+    "/* Finite runtime choice (tagged switch) */",
+    "finA := pickFinite(true);",
+    "finB := pickFinite(false);",
+    "io.outputLine(\"finite\", runConvertInt(finA), runConvertInt(finB), runConvertStr(finA), runConvertStr(finB));",
+    "/* Open runtime-selected Stage (closed-build runtime dispatch, including generic Box<Int>) */",
+    "openInt: fn(Stage): Int = runConvertInt;",
+    "openStr: fn(Stage): String = runConvertStr;",
+    "io.outputLine(\"open\", openInt(fs), openInt(fm), openInt(bx), openStr(fs), openStr(fm), openStr(bx));"
 ].join("\n");
 
 runBoth("phase12-stage-convert-3way", stageConvertSrc,
-"concrete 30 9 filter:30 csv:9\n" +
-"finite 40 12 filter:40 json:12\n" +
-"open 30 9 99 filter:30 csv:9 box:99\n");
+    "concrete 30 9 filter:30 csv:9\n" +
+        "finite 40 12 filter:40 json:12\n" +
+        "open 30 9 99 filter:30 csv:9 box:99\n");
 
 /* Verify C11 ASan/UBSan and that generic methods do NOT bloat lt_vt_* (16-byte dyn handle) */
 if ccProbe.available {
@@ -111,25 +102,25 @@ if ccProbe.available {
     cSan := host.compileAndRunC(cEmitStage.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase12-stage ASan/UBSan: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase12-stage ASan/UBSan stdout",
-    "concrete 30 9 filter:30 csv:9\n" +
-    "finite 40 12 filter:40 json:12\n" +
-    "open 30 9 99 filter:30 csv:9 box:99\n", cSan.stdout);
+        "concrete 30 9 filter:30 csv:9\n" +
+            "finite 40 12 filter:40 json:12\n" +
+            "open 30 9 99 filter:30 csv:9 box:99\n", cSan.stdout);
 }
 
 /* Verify zero interface-dispatch overhead on a concrete-only generic interface method call */
 concreteOnlyGenericSrc := [
-"io := import \"core/io\";",
-"FromStage := interface { fromStage: fn(score: Int): Self; };",
-"impl Int as FromStage { fromStage := fn(score: Int): Self { score }; };",
-"Stage := interface { convert: fn<T: Type<FromStage>>(self: Self): T; };",
-"FilterStage := record { factor: Int; };",
-"impl FilterStage as Stage {",
-"    convert := fn<T: Type<FromStage>>(self: Self): T {",
-"        T.fromStage(self.factor * 10)",
-"    };",
-"};",
-"runConvertInt := fn(s: Stage): Int { s.convert<Int>() };",
-"io.outputLine(runConvertInt(FilterStage { factor = 6 }));"
+    "io := import \"core/io\";",
+    "FromStage := interface { fromStage: fn(score: Int): Self; };",
+    "impl Int as FromStage { fromStage := fn(score: Int): Self { score }; };",
+    "Stage := interface { convert: fn<T: Type<FromStage>>(self: Self): T; };",
+    "FilterStage := record { factor: Int; };",
+    "impl FilterStage as Stage {",
+    "    convert := fn<T: Type<FromStage>>(self: Self): T {",
+    "        T.fromStage(self.factor * 10)",
+    "    };",
+    "};",
+    "runConvertInt := fn(s: Stage): Int { s.convert<Int>() };",
+    "io.outputLine(runConvertInt(FilterStage { factor = 6 }));"
 ].join("\n");
 tsZeroGen := host.compileStdin(root, tsComp, concreteOnlyGenericSrc, "phase12-zero-ts.lts");
 test.checkInt("phase12 zero-overhead ts emit: " + tsZeroGen.stderr, 0, tsZeroGen.status);
@@ -145,153 +136,162 @@ if ccProbe.available {
 /* 2. Inferred method generic parameter with interface constraint: Hashable.hash<H: Type<Hasher>>(self, h: mut H)
    exercised across concrete, bounded generic, finite union, and open runtime-selected Hashable with 2 Hasher types! */
 hashableSrc := [
-"io := import \"core/io\";",
-"Hasher := interface {",
-"    writeInt: fn(self: mut Self, v: Int): Unit;",
-"    finish: fn(self: Self): Int;",
-"};",
-"AddHasher := record { acc: Int; };",
-"impl AddHasher as Hasher {",
-"    writeInt := fn(self: mut Self, v: Int): Unit { self.acc = self.acc + v; };",
-"    finish := fn(self: Self): Int { self.acc };",
-"};",
-"MixHasher := record { acc: Int; };",
-"impl MixHasher as Hasher {",
-"    writeInt := fn(self: mut Self, v: Int): Unit { self.acc = self.acc * 31 + v; };",
-"    finish := fn(self: Self): Int { self.acc };",
-"};",
-"Hashable := interface {",
-"    hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit;",
-"};",
-"Point := record { x: Int; y: Int; };",
-"impl Point as Hashable {",
-"    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
-"        mut h.writeInt(self.x);",
-"        mut h.writeInt(self.y);",
-"    };",
-"};",
-"Tag := record { id: Int; };",
-"impl Tag as Hashable {",
-"    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
-"        mut h.writeInt(self.id * 100);",
-"    };",
-"};",
-"hashAdd := fn(v: Hashable): Int {",
-"    mut h := AddHasher { acc = 0 };",
-"    v.hash(mut h);",
-"    h.finish()",
-"};",
-"hashMix := fn(v: Hashable): Int {",
-"    mut h := MixHasher { acc = 1 };",
-"    v.hash(mut h);",
-"    h.finish()",
-"};",
-"hashGeneric := fn<T: Type<Hashable>>(v: T): Int {",
-"    mut h := MixHasher { acc = 7 };",
-"    v.hash(mut h);",
-"    h.finish()",
-"};",
-"pick := fn(flag: Bool): Point | Tag {",
-"    if flag { Point { x = 3, y = 4 } } else { Tag { id = 5 } }",
-"};",
-"p := Point { x = 2, y = 5 };",
-"t := Tag { id = 9 };",
-"io.outputLine(\"concrete\", hashAdd(p), hashMix(p), hashGeneric(p), hashGeneric(t));",
-"u1 := pick(true);",
-"u2 := pick(false);",
-"io.outputLine(\"finite\", hashAdd(u1), hashAdd(u2), hashMix(u1), hashMix(u2));",
-"openAdd: fn(Hashable): Int = hashAdd;",
-"openMix: fn(Hashable): Int = hashMix;",
-"io.outputLine(\"open\", openAdd(p), openAdd(t), openMix(p), openMix(t));"
+    "io := import \"core/io\";",
+    "Hasher := interface {",
+    "    writeInt: fn(self: mut Self, v: Int): Unit;",
+    "    finish: fn(self: Self): Int;",
+    "};",
+    "AddHasher := record { acc: Int; };",
+    "impl AddHasher as Hasher {",
+    "    writeInt := fn(self: mut Self, v: Int): Unit { self.acc = self.acc + v; };",
+    "    finish := fn(self: Self): Int { self.acc };",
+    "};",
+    "MixHasher := record { acc: Int; };",
+    "impl MixHasher as Hasher {",
+    "    writeInt := fn(self: mut Self, v: Int): Unit { self.acc = self.acc * 31 + v; };",
+    "    finish := fn(self: Self): Int { self.acc };",
+    "};",
+    "Hashable := interface {",
+    "    hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit;",
+    "};",
+    "Point := record { x: Int; y: Int; };",
+    "impl Point as Hashable {",
+    "    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
+    "        mut h.writeInt(self.x);",
+    "        mut h.writeInt(self.y);",
+    "    };",
+    "};",
+    "Tag := record { id: Int; };",
+    "impl Tag as Hashable {",
+    "    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {",
+    "        mut h.writeInt(self.id * 100);",
+    "    };",
+    "};",
+    "hashAdd := fn(v: Hashable): Int {",
+    "    mut h := AddHasher { acc = 0 };",
+    "    v.hash(mut h);",
+    "    h.finish()",
+    "};",
+    "hashMix := fn(v: Hashable): Int {",
+    "    mut h := MixHasher { acc = 1 };",
+    "    v.hash(mut h);",
+    "    h.finish()",
+    "};",
+    "hashGeneric := fn<T: Type<Hashable>>(v: T): Int {",
+    "    mut h := MixHasher { acc = 7 };",
+    "    v.hash(mut h);",
+    "    h.finish()",
+    "};",
+    "pick := fn(flag: Bool): Point | Tag {",
+    "    if flag { Point { x = 3, y = 4 } } else { Tag { id = 5 } }",
+    "};",
+    "p := Point { x = 2, y = 5 };",
+    "t := Tag { id = 9 };",
+    "io.outputLine(\"concrete\", hashAdd(p), hashMix(p), hashGeneric(p), hashGeneric(t));",
+    "u1 := pick(true);",
+    "u2 := pick(false);",
+    "io.outputLine(\"finite\", hashAdd(u1), hashAdd(u2), hashMix(u1), hashMix(u2));",
+    "openAdd: fn(Hashable): Int = hashAdd;",
+    "openMix: fn(Hashable): Int = hashMix;",
+    "io.outputLine(\"open\", openAdd(p), openAdd(t), openMix(p), openMix(t));"
 ].join("\n");
 
 runBoth("phase12-hashable-inferred-generic-method", hashableSrc,
-"concrete 7 1028 6794 1117\n" +
-"finite 7 500 1058 531\n" +
-"open 7 900 1028 931\n");
+    "concrete 7 1028 6794 1117\n" +
+        "finite 7 500 1058 531\n" +
+        "open 7 900 1028 931\n");
 
 /* 3. Bodyless impl binding an owner-attached generic method + default generic interface method + mut receiver generic method. */
 bodylessDefaultMutSrc := [
-"io := import \"core/io\";",
-"Acc := interface {",
-"    bumpAndEcho: fn<T: Type>(self: mut Self, v: T): T;",
-"    tagAndEcho: fn<T: Type>(self: Self, v: T): T { v };",
-"    count: fn(self: Self): Int;",
-"};",
-"Counter := record { n: Int; };",
-"Counter.bumpAndEcho := fn<T: Type>(self: mut Self, v: T): T {",
-"    self.n = self.n + 1;",
-"    v",
-"};",
-"Counter.count := fn(self: Self): Int { self.n };",
-"impl Counter as Acc;",
-"AltCounter := record { n: Int; };",
-"impl AltCounter as Acc {",
-"    bumpAndEcho := fn<T: Type>(self: mut Self, v: T): T {",
-"        self.n = self.n + 10;",
-"        v",
-"    };",
-"    count := fn(self: Self): Int { self.n };",
-"};",
-"stepAll := fn(a: mut Acc): Int {",
-"    x := mut a.bumpAndEcho<Int>(42);",
-"    y := a.tagAndEcho<Int>(x);",
-"    y + a.count()",
-"};",
-"mut c := Counter { n = 0 };",
-"mut ac := AltCounter { n = 5 };",
-"io.outputLine(\"concrete\", stepAll(mut c), c.count(), stepAll(mut ac), ac.count());",
-"openStep: fn(mut Acc): Int = stepAll;",
-"io.outputLine(\"open\", openStep(mut c), c.count(), openStep(mut ac), ac.count());"
+    "io := import \"core/io\";",
+    "Acc := interface {",
+    "    bumpAndEcho: fn<T: Type>(self: mut Self, v: T): T;",
+    "    tagAndEcho: fn<T: Type>(self: Self, v: T): T { v };",
+    "    count: fn(self: Self): Int;",
+    "};",
+    "Counter := record { n: Int; };",
+    "Counter.bumpAndEcho := fn<T: Type>(self: mut Self, v: T): T {",
+    "    self.n = self.n + 1;",
+    "    v",
+    "};",
+    "Counter.count := fn(self: Self): Int { self.n };",
+    "impl Counter as Acc;",
+    "AltCounter := record { n: Int; };",
+    "impl AltCounter as Acc {",
+    "    bumpAndEcho := fn<T: Type>(self: mut Self, v: T): T {",
+    "        self.n = self.n + 10;",
+    "        v",
+    "    };",
+    "    count := fn(self: Self): Int { self.n };",
+    "};",
+    "stepAll := fn(a: mut Acc): Int {",
+    "    x := mut a.bumpAndEcho<Int>(42);",
+    "    y := a.tagAndEcho<Int>(x);",
+    "    y + a.count()",
+    "};",
+    "mut c := Counter { n = 0 };",
+    "mut ac := AltCounter { n = 5 };",
+    "io.outputLine(\"concrete\", stepAll(mut c), c.count(), stepAll(mut ac), ac.count());",
+    "openStep: fn(mut Acc): Int = stepAll;",
+    "io.outputLine(\"open\", openStep(mut c), c.count(), openStep(mut ac), ac.count());"
 ].join("\n");
 
 runBoth("phase12-bodyless-default-mut-generic-method", bodylessDefaultMutSrc,
-"concrete 43 1 57 15\n" +
-"open 44 2 67 25\n");
+    "concrete 43 1 57 15\n" +
+        "open 44 2 67 25\n");
 
 /* 4. Rejection tests (both TS & C11) */
 rejectBoth("phase12-reject-param-count-mismatch", [
-"Stage := interface {",
-"    convert: fn<T: Type>(self: Self, x: T): T;",
-"};",
-"Bad := record { n: Int; };",
-"impl Bad as Stage {",
-"    convert := fn(self: Self, x: Int): Int { x };",
-"};"
-].join("\n"), "generic parameter");
+    "Stage := interface {",
+    "    convert: fn<T: Type>(self: Self, x: T): T;",
+    "};",
+    "Bad := record { n: Int; };",
+    "impl Bad as Stage {",
+    "    convert := fn(self: Self, x: Int): Int { x };",
+    "};"
+    ].join("\n"), "generic parameter");
 
 rejectBoth("phase12-reject-constraint-violation", [
-"Hasher := interface { finish: fn(self: Self): Int; };",
-"Hashable := interface { hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit; };",
-"Item := record { id: Int; };",
-"impl Item as Hashable {",
-"    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit { _ = h.finish(); };",
-"};",
-"NotHasher := record { v: Int; };",
-"run := fn(x: Hashable): Unit {",
-"    mut nh := NotHasher { v = 1 };",
-"    x.hash(mut nh);",
-"};",
-"openRun: fn(Hashable): Unit = run;",
-"openRun(Item { id = 1 });"
-].join("\n"), "does not satisfy constraint");
+    "Hasher := interface { finish: fn(self: Self): Int; };",
+    "Hashable := interface { hash: fn<H: Type<Hasher>>(self: Self, h: mut H): Unit; };",
+    "Item := record { id: Int; };",
+    "impl Item as Hashable {",
+    "    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit { _ = h.finish(); };",
+    "};",
+    "NotHasher := record { v: Int; };",
+    "run := fn(x: Hashable): Unit {",
+    "    mut nh := NotHasher { v = 1 };",
+    "    x.hash(mut nh);",
+    "};",
+    "openRun: fn(Hashable): Unit = run;",
+    "openRun(Item { id = 1 });"
+    ].join("\n"), "does not satisfy constraint");
 
 rejectBoth("phase12-reject-uninferred-type-arg", [
-"Stage := interface { convert: fn<T: Type>(self: Self): Int; };",
-"S := record { n: Int; };",
-"impl S as Stage { convert := fn<T: Type>(self: Self): Int { self.n }; };",
-"run := fn(s: Stage): Int { s.convert() };",
-"openRun: fn(Stage): Int = run;",
-"openRun(S { n = 1 });"
-].join("\n"), "cannot infer comptime argument");
+    "Stage := interface { convert: fn<T: Type>(self: Self): Int; };",
+    "S := record { n: Int; };",
+    "impl S as Stage { convert := fn<T: Type>(self: Self): Int { self.n }; };",
+    "run := fn(s: Stage): Int { s.convert() };",
+    "openRun: fn(Stage): Int = run;",
+    "openRun(S { n = 1 });"
+    ].join("\n"), "cannot infer comptime argument");
 
 rejectBoth("phase12-reject-too-many-type-args", [
-"Stage := interface { convert: fn<T: Type>(self: Self, x: T): T; };",
-"S := record { n: Int; };",
-"impl S as Stage { convert := fn<T: Type>(self: Self, x: T): T { x }; };",
-"run := fn(s: Stage): Int { s.convert<Int, String>(1) };",
-"openRun: fn(Stage): Int = run;",
-"openRun(S { n = 1 });"
-].join("\n"), "comptime argument");
+    "Stage := interface { convert: fn<T: Type>(self: Self, x: T): T; };",
+    "S := record { n: Int; };",
+    "impl S as Stage { convert := fn<T: Type>(self: Self, x: T): T { x }; };",
+    "run := fn(s: Stage): Int { s.convert<Int, String>(1) };",
+    "openRun: fn(Stage): Int = run;",
+    "openRun(S { n = 1 });"
+    ].join("\n"), "comptime argument");
 
 test.done("phase25-generic-interface-methods");
+
+io := import "core/io";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 25 (Plan Phase 12): Generic type parameters on interface methods across concrete, bounded-generic, finite-union, and closed-build runtime-selected receivers (TS + C11 + ASan/UBSan). */

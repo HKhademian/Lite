@@ -1,11 +1,3 @@
-/* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
-
-c := import "internal/containers";
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Int } := import "./int";
-{ IndexGet, IndexSet } := import "./ops";
-
 /** Parallel-column structure-of-arrays container `SoA<R>` backed by `RawSoA<R>`. */
 pub SoA := distinct<R: Type> c.RawSoA<R>;
 
@@ -88,3 +80,11 @@ pub impl<R: Type> SoA<R> as IndexGet<Int, R> {
 pub impl<R: Type> SoA<R> as IndexSet<Int, R> {
     set := fn(self: mut Self, key: Int, value: R): Unit #inline(always) { mut self.set(key, value); };
 };
+
+c := import "internal/containers";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ IndexGet, IndexSet } := import "./ops";
+{ Unit } := import "./unit";
+
+/* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */

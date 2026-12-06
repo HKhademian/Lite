@@ -1,7 +1,3 @@
-/* Persian bookshelf — native Persian identifiers, records, helper functions, and loops. */
-
-io := import "core/io";
-
 کتاب := record {
     عنوان: String;
     صفحه: Int;
@@ -24,3 +20,7 @@ loop قفسه as کتابچه {
 }
 
 io.outputLine("تعداد:", قفسه.length, "مجموع:", مجموع);
+
+io := import "core/io";
+
+/* Persian bookshelf — native Persian identifiers, records, helper functions, and loops. */

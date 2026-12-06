@@ -1,9 +1,3 @@
-text := import "type/string";
-cli := import "../../tools/src/internal/cli";
-test := import "core/test";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 sepArgs: List<String> = ["--", "a.lts", "--", "--flag"];
 test.checkText("stripLeadingSeparator", "a.lts,--,--flag", cli.stripLeadingSeparator(sepArgs).join(","));
 plainArgs: List<String> = ["a.lts", "--flag"];
@@ -29,3 +23,9 @@ test.checkText("subcommand flag", "fmt", cli.normalizeSubcommand("--fmt", suppor
 test.checkText("subcommand unknown", "", cli.normalizeSubcommand("--help", supported));
 
 test.done("util-cli");
+
+test := import "core/test";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+cli := import "../../tools/src/internal/cli";

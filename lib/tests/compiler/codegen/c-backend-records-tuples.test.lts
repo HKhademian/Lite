@@ -1,9 +1,3 @@
-/** Verifies Phase C4 C11 backend support for tuples, nominal records, lists/arrays of structs, destructuring, and 1/2-level field assignment. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -16,47 +10,47 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"list := import \"type/list\";\n" +
-"\n" +
-"/* 1. Tuples, label conversions, and formatting */\n" +
-"stored := (width = 640, height = 480);\n" +
-"point: (x: Int, y: Int) = stored;\n" +
-"plain: (:Int, :Int) = point;\n" +
-"mixed: (:Int, height: Int) = plain;\n" +
-"single := (42,);\n" +
-"io.outputLine(stored, point, plain, mixed, single);\n" +
-"io.outputLine(stored.width, point.y, mixed.0, mixed.height, single.0);\n" +
-"\n" +
-"/* 2. Nominal records with defaults, nested records, and list fields */\n" +
-"Empty := record {};\n" +
-"Vec2 := record { x: Int = 1; y: Int = 2 };\n" +
-"Entity := record { name: String; pos: Vec2; tags: List<String> };\n" +
-"e0 := Empty {};\n" +
-"v0 := Vec2 {};\n" +
-"var ent := Entity { name = \"hero\", pos = Vec2 { x = 10, y = 20 }, tags = [\"a\", \"b\"] };\n" +
-"var snap := ent;\n" +
-"ent.pos.x += 5;\n" +
-"ent.name = \"mage\";\n" +
-"io.outputLine(e0, v0);\n" +
-"io.outputLine(ent);\n" +
-"io.outputLine(snap);\n" +
-"\n" +
-"/* 3. Lists & fixed arrays of tuples/records */\n" +
-"Token := alias (kind: String, text: String);\n" +
-"Tokens := alias List<Token>;\n" +
-"describe := fn(tok: Token): String { tok.kind + \":\" + tok.text };\n" +
-"mut tokens: Tokens = [];\n" +
-"mut tokens.pushBack((kind = \"id\", text = \"x\"));\n" +
-"mut tokens.pushBack((kind = \"op\", text = \"+\"));\n" +
-"loop tokens as tok { io.outputLine(describe(tok)); }\n" +
-"fixed := [Vec2 { x = 3, y = 4 }, Vec2 { x = 5, y = 6 }];\n" +
-"io.outputLine(fixed, fixed.0.x, fixed[1].y);\n" +
-"\n" +
-"/* 4. Destructuring (tuple, record, array) */\n" +
-"(dx, dy) := plain;\n" +
-"{ ename = name, epos = pos } := snap;\n" +
-"[fa, fb] := fixed;\n" +
-"io.outputLine(dx, dy, ename, epos.x, fa.x, fb.y);\n";
+    "list := import \"type/list\";\n" +
+    "\n" +
+    "/* 1. Tuples, label conversions, and formatting */\n" +
+    "stored := (width = 640, height = 480);\n" +
+    "point: (x: Int, y: Int) = stored;\n" +
+    "plain: (:Int, :Int) = point;\n" +
+    "mixed: (:Int, height: Int) = plain;\n" +
+    "single := (42,);\n" +
+    "io.outputLine(stored, point, plain, mixed, single);\n" +
+    "io.outputLine(stored.width, point.y, mixed.0, mixed.height, single.0);\n" +
+    "\n" +
+    "/* 2. Nominal records with defaults, nested records, and list fields */\n" +
+    "Empty := record {};\n" +
+    "Vec2 := record { x: Int = 1; y: Int = 2 };\n" +
+    "Entity := record { name: String; pos: Vec2; tags: List<String> };\n" +
+    "e0 := Empty {};\n" +
+    "v0 := Vec2 {};\n" +
+    "var ent := Entity { name = \"hero\", pos = Vec2 { x = 10, y = 20 }, tags = [\"a\", \"b\"] };\n" +
+    "var snap := ent;\n" +
+    "ent.pos.x += 5;\n" +
+    "ent.name = \"mage\";\n" +
+    "io.outputLine(e0, v0);\n" +
+    "io.outputLine(ent);\n" +
+    "io.outputLine(snap);\n" +
+    "\n" +
+    "/* 3. Lists & fixed arrays of tuples/records */\n" +
+    "Token := alias (kind: String, text: String);\n" +
+    "Tokens := alias List<Token>;\n" +
+    "describe := fn(tok: Token): String { tok.kind + \":\" + tok.text };\n" +
+    "mut tokens: Tokens = [];\n" +
+    "mut tokens.pushBack((kind = \"id\", text = \"x\"));\n" +
+    "mut tokens.pushBack((kind = \"op\", text = \"+\"));\n" +
+    "loop tokens as tok { io.outputLine(describe(tok)); }\n" +
+    "fixed := [Vec2 { x = 3, y = 4 }, Vec2 { x = 5, y = 6 }];\n" +
+    "io.outputLine(fixed, fixed.0.x, fixed[1].y);\n" +
+    "\n" +
+    "/* 4. Destructuring (tuple, record, array) */\n" +
+    "(dx, dy) := plain;\n" +
+    "{ ename = name, epos = pos } := snap;\n" +
+    "[fa, fb] := fixed;\n" +
+    "io.outputLine(dx, dy, ename, epos.x, fa.x, fb.y);\n";
 
 tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
@@ -73,3 +67,9 @@ if ccInfo.available {
 }
 
 test.done("c-backend-records-tuples");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/** Verifies Phase C4 C11 backend support for tuples, nominal records, lists/arrays of structs, destructuring, and 1/2-level field assignment. */

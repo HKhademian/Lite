@@ -1,21 +1,3 @@
-/** Provisional case manifest validation and scenario execution utilities for `.case.json` fixtures. */
-
-fs := import "core/file";
-io := import "core/io";
-proc := import "core/process";
-project := import "./project";
-crypto := import "core/crypto";
-text := import "type/string";
-list := import "type/list";
-path := import "core/path";
-json := import "data/json";
-streams := import "./streams";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 CASE_KIND_TOOL := "tool";
 CASE_KIND_FEATURE := "feature";
 CASE_KIND_REJECT := "reject";
@@ -70,8 +52,8 @@ pub validateCaseFile := fn(rootDir: String, caseFile: String): (ok: Bool, id: St
 
     kindRes := json.readFieldString(textSrc, 0, "kind");
     validKinds: Set<String> = [
-    CASE_KIND_TOOL, CASE_KIND_FEATURE, CASE_KIND_REJECT,
-    CASE_KIND_COMPILE, CASE_KIND_SAMPLE, CASE_KIND_EXAMPLE
+        CASE_KIND_TOOL, CASE_KIND_FEATURE, CASE_KIND_REJECT,
+        CASE_KIND_COMPILE, CASE_KIND_SAMPLE, CASE_KIND_EXAMPLE
     ];
     if not kindRes.found or not kindRes.ok or not validKinds.has(kindRes.value) {
         return (ok = false, id = "", error = caseFile + ": invalid case kind");
@@ -364,9 +346,9 @@ pub readCaseMeta := fn(rootDir: String, caseFile: String): (ok: Bool, id: String
     checked := validateCaseFile(rootDir, absFile);
     if not checked.ok {
         return (
-        ok = false, id = "", kind = "", pending = "", hasPending = false,
-        tool = "", source = "", hasBenchmark = false, warmups = 0, samples = 0,
-        scenarioCount = 0, error = checked.error,
+            ok = false, id = "", kind = "", pending = "", hasPending = false,
+            tool = "", source = "", hasBenchmark = false, warmups = 0, samples = 0,
+            scenarioCount = 0, error = checked.error,
         );
     }
     src := fs.readText(absFile).text;
@@ -384,15 +366,15 @@ pub readCaseMeta := fn(rootDir: String, caseFile: String): (ok: Bool, id: String
     casesField := json.findField(src, 0, "cases");
     scenarios := json.arrayOffsets(src, casesField.valuePos);
     (
-    ok = true, id = checked.id, kind = kind,
-    pending = if pendRes.found { pendRes.value } else { "" },
-    hasPending = pendRes.found,
-    tool = if toolRes.found { toolRes.value } else { "" },
-    source = if srcRes.found { srcRes.value } else { "" },
-    hasBenchmark = benchField.found,
-    warmups = warmups, samples = samples,
-    scenarioCount = scenarios.length,
-    error = "",
+        ok = true, id = checked.id, kind = kind,
+        pending = if pendRes.found { pendRes.value } else { "" },
+        hasPending = pendRes.found,
+        tool = if toolRes.found { toolRes.value } else { "" },
+        source = if srcRes.found { srcRes.value } else { "" },
+        hasBenchmark = benchField.found,
+        warmups = warmups, samples = samples,
+        scenarioCount = scenarios.length,
+        error = "",
     )
 }
 
@@ -512,26 +494,26 @@ pub checkTsArtifactFile := fn(rootDir: String, artifactPath: String, workDir: St
 pub writeTsRunner := fn(runnerPath: String): (ok: Bool, error: String) {
     code :=
     "import { pathToFileURL } from 'node:url';\n" +
-    "import { writeSync } from 'node:fs';\n" +
-    "const mod = await import(pathToFileURL(process.argv[2]!).href);\n" +
-    "process.argv = [process.execPath, process.argv[2]!, ...process.argv.slice(3)];\n" +
-    "const tok = {}; let code = 0; const origExit = process.exit;\n" +
-    "(process as unknown as { exit: (c?: number) => never }).exit = (c?: number): never => { code = c ?? 0; throw tok; };\n" +
-    "try {\n" +
-    "  const out = mod.main((text: string): void => { writeSync(1, text); });\n" +
-    "  if (out === undefined) { process.exitCode = 2; }\n" +
-    "  else if (typeof out !== 'string') { process.stderr.write('artifact main did not return text\\n'); process.exitCode = 1; }\n" +
-    "  else if (out.length > 0) { writeSync(1, out); }\n" +
-    "} catch (e) { if (e === tok) process.exitCode = code; else throw e; }\n" +
-    "finally { process.exit = origExit; }\n";
+        "import { writeSync } from 'node:fs';\n" +
+        "const mod = await import(pathToFileURL(process.argv[2]!).href);\n" +
+        "process.argv = [process.execPath, process.argv[2]!, ...process.argv.slice(3)];\n" +
+        "const tok = {}; let code = 0; const origExit = process.exit;\n" +
+        "(process as unknown as { exit: (c?: number) => never }).exit = (c?: number): never => { code = c ?? 0; throw tok; };\n" +
+        "try {\n" +
+        "  const out = mod.main((text: string): void => { writeSync(1, text); });\n" +
+        "  if (out === undefined) { process.exitCode = 2; }\n" +
+        "  else if (typeof out !== 'string') { process.stderr.write('artifact main did not return text\\n'); process.exitCode = 1; }\n" +
+        "  else if (out.length > 0) { writeSync(1, out); }\n" +
+        "} catch (e) { if (e === tok) process.exitCode = code; else throw e; }\n" +
+        "finally { process.exit = origExit; }\n";
     fs.writeText(runnerPath, code)
 }
 
 runCaseGit := fn(projDir: String, gitArgs: List<String>): (ok: Bool, error: String) {
     mut args: List<String> = [
-    "-c", "user.name=Case fixture", "-c", "user.email=fixture@example.invalid",
-    "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false",
-    "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+        "-c", "user.name=Case fixture", "-c", "user.email=fixture@example.invalid",
+        "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false",
+        "-c", "maintenance.auto=false", "-c", "gc.auto=0",
     ];
     loop gitArgs as gArg {
         mut args.pushBack(gArg);
@@ -829,10 +811,10 @@ pub caseIdentityJson := fn(rootDir: String, caseFile: String): (ok: Bool, jsonTe
         stderrHash := crypto.sha256Bytes(streams.readStreamBytes(caseText, json.findField(caseText, sPos, "stderr").valuePos, caseDir));
 
         mut fields: List<String> = [
-        "\"name\":" + json.quoteString(sName),
-        "\"stdin\":" + json.quoteString(stdinHash),
-        "\"stdout\":" + json.quoteString(stdoutHash),
-        "\"stderr\":" + json.quoteString(stderrHash),
+            "\"name\":" + json.quoteString(sName),
+            "\"stdin\":" + json.quoteString(stdinHash),
+            "\"stdout\":" + json.quoteString(stdoutHash),
+            "\"stderr\":" + json.quoteString(stderrHash),
         ];
         artField := json.findField(caseText, sPos, "artifact");
         if artField.found {
@@ -953,3 +935,21 @@ pub runCaseCli := fn(rootDir: String, rawArgs: List<String>): Int {
     }
     0
 }
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+project := import "./project";
+streams := import "./streams";
+
+/** Provisional case manifest validation and scenario execution utilities for `.case.json` fixtures. */

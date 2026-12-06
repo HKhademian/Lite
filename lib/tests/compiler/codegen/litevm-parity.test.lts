@@ -1,20 +1,3 @@
-/** Step 5 verification: comptime LVM folding, full-program 3-way C11/WASM/LVM parity, and CLI --eval/--run-lvm/--lvm-gas. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-check := import "lite/compiler/check";
-lower := import "lite/compiler/lower";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-litevm := import "lite/compiler/lvm";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -43,35 +26,35 @@ wsDir := wsRes.path;
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
 test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
-"import fs from 'node:fs';",
-"import path from 'node:path';",
-"import { pathToFileURL } from 'node:url';",
-"const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
-"const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
-"fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
-"const rt = await import(pathToFileURL(rtOutPath).href);",
-"const bytes = fs.readFileSync(wasmPath);",
-"if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
-"const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
-"if (!res.ok) { console.error(res.error); process.exit(1); }",
-"process.stdout.write(res.stdout);",
-""
-].join("\n")).ok);
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
 
 /* 1. Comptime LVM constant folding + array size + C11/WASM/LVM 3-way parity */
 ctPath := path.join(wsDir, "comptime_app.lts");
 ctSrc := [
-"io := import \"core/io\";",
-"fib := fn(n: Int): Int {",
-"    if n <= 1 { return n; }",
-"    fib(n - 1) + fib(n - 2)",
-"};",
-"N := comptime { 3 * 2 };",
-"arr: [Int; N] = [5; N];",
-"F10 := comptime { fib(10) };",
-"GREET := comptime { \"hi-\" + \"lvm\" };",
-"io.outputLine(arr.length, F10, GREET);",
-""
+    "io := import \"core/io\";",
+    "fib := fn(n: Int): Int {",
+    "    if n <= 1 { return n; }",
+    "    fib(n - 1) + fib(n - 2)",
+    "};",
+    "N := comptime { 3 * 2 };",
+    "arr: [Int; N] = [5; N];",
+    "F10 := comptime { fib(10) };",
+    "GREET := comptime { \"hi-\" + \"lvm\" };",
+    "io.outputLine(arr.length, F10, GREET);",
+    ""
 ].join("\n");
 test.check("write comptime_app.lts", fs.writeText(ctPath, ctSrc).ok);
 
@@ -114,37 +97,37 @@ test.checkText("comptime parity LVM == WASM", ctWRun.stdout, ctLvmRun.stdout);
 /* 2. Multi-feature 3-way differential parity (records, properties, enums, strings, lists, loops, recursion) */
 parPath := path.join(wsDir, "parity_app.lts");
 parSrc := [
-"io := import \"core/io\";",
-"Pair := record { a: Int; b: Int; };",
-"Pair.sum := property: Int { get := fn(p: Self): Int { p.a + p.b }; };",
-"Mode := enum { Fast; Safe; };",
-"tri := fn(n: Int): Int {",
-"    if n <= 0 { return 0; }",
-"    n + tri(n - 1)",
-"};",
-"var mut p := Pair { a = 12, b = 30 };",
-"p.b = p.b + 3;",
-"m: Mode = .Safe;",
-"mScore := match m { .Fast { 1 } .Safe { 9 } _ { 0 } };",
-"var oddSum := 0;",
-"var k := 0;",
-"loop {",
-"    k += 1;",
-"    if k > 8 { break; }",
-"    if (k % 2) == 0 { continue; }",
-"    oddSum += k;",
-"}",
-"mut nums: List<Int> = [10, 20, 30];",
-"mut nums.pushBack(40);",
-"first := mut nums.popFront();",
-"cleaned := \"  LiteVM  \".trim().toLowerAscii();",
-"parts := cleaned.split(\"-\");",
-"ct := comptime { 20 + 22 };",
-"pw1 := 2 ** 3 ** 2;",
-"pw2 := (-2) ** 3;",
-"pw3 := 2.5 ** 2;",
-"io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length, parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
-""
+    "io := import \"core/io\";",
+    "Pair := record { a: Int; b: Int; };",
+    "Pair.sum := property: Int { get := fn(p: Self): Int { p.a + p.b }; };",
+    "Mode := enum { Fast; Safe; };",
+    "tri := fn(n: Int): Int {",
+    "    if n <= 0 { return 0; }",
+    "    n + tri(n - 1)",
+    "};",
+    "var mut p := Pair { a = 12, b = 30 };",
+    "p.b = p.b + 3;",
+    "m: Mode = .Safe;",
+    "mScore := match m { .Fast { 1 } .Safe { 9 } _ { 0 } };",
+    "var oddSum := 0;",
+    "var k := 0;",
+    "loop {",
+    "    k += 1;",
+    "    if k > 8 { break; }",
+    "    if (k % 2) == 0 { continue; }",
+    "    oddSum += k;",
+    "}",
+    "mut nums: List<Int> = [10, 20, 30];",
+    "mut nums.pushBack(40);",
+    "first := mut nums.popFront();",
+    "cleaned := \"  LiteVM  \".trim().toLowerAscii();",
+    "parts := cleaned.split(\"-\");",
+    "ct := comptime { 20 + 22 };",
+    "pw1 := 2 ** 3 ** 2;",
+    "pw2 := (-2) ** 3;",
+    "pw3 := 2.5 ** 2;",
+    "io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length, parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
+    ""
 ].join("\n");
 test.check("write parity_app.lts", fs.writeText(parPath, parSrc).ok);
 
@@ -182,35 +165,35 @@ test.checkText("3-way parity LVM == WASM", parWRun.stdout, parLvmRun.stdout);
 /* 2b. Closures (AddrOf/IndirectCall), Map/Set collections, String padRight/toCodePoints, SoA + SIMD parity */
 extPath := path.join(wsDir, "ext_parity.lts");
 extSrc := [
-"io := import \"core/io\";",
-"simd := import \"type/simd\";",
-"soa := import \"type/soa\";",
-"{ Map } := import \"type/map\";",
-"{ Set } := import \"type/set\";",
-"Pt := record { x: Float32; y: Float32; w: Int; };",
-"makeAdder := fn(k: Int): fn(Int): Int { fn(v: Int): Int { v + k } };",
-"fAdd := makeAdder(7);",
-"mut counts: Map<String, Int> = [];",
-"mut counts.set(\"alpha\", 3);",
-"mut counts.set(\"beta\", counts.getOr(\"alpha\", 0) + 5);",
-"mut tags: Set<String> = [];",
-"mut tags.add(\"a\");",
-"mut tags.add(\"b\");",
-"mut tags.add(\"a\");",
-"padded := \"hi\".padRight(5);",
-"cps := \"AB\".toCodePoints();",
-"mut pts: soa.SoA<Pt> = soa.SoA.withCapacity(4);",
-"loop 0..4 as idx {",
-"    mut pts.pushBack(Pt { x = cast<Float32>(idx), y = cast<Float32>(idx * 2), w = 10 + idx });",
-"}",
-"v0 := simd.Float32x4.load(pts.x, 0);",
-"v1 := simd.Float32x4.splat(cast<Float32>(2.0));",
-"v2 := simd.Float32x4.splat(cast<Float32>(1.0));",
-"vr := v0.fma(v1, v2);",
-"var xs := mut pts.x;",
-"vr.store(mut xs, 0);",
-"io.outputLine(fAdd(35), counts.size, counts.getOr(\"beta\", 0), tags.size, padded.length, cps.length, pts[3].x, pts[2].w);",
-""
+    "io := import \"core/io\";",
+    "simd := import \"type/simd\";",
+    "soa := import \"type/soa\";",
+    "{ Map } := import \"type/map\";",
+    "{ Set } := import \"type/set\";",
+    "Pt := record { x: Float32; y: Float32; w: Int; };",
+    "makeAdder := fn(k: Int): fn(Int): Int { fn(v: Int): Int { v + k } };",
+    "fAdd := makeAdder(7);",
+    "mut counts: Map<String, Int> = [];",
+    "mut counts.set(\"alpha\", 3);",
+    "mut counts.set(\"beta\", counts.getOr(\"alpha\", 0) + 5);",
+    "mut tags: Set<String> = [];",
+    "mut tags.add(\"a\");",
+    "mut tags.add(\"b\");",
+    "mut tags.add(\"a\");",
+    "padded := \"hi\".padRight(5);",
+    "cps := \"AB\".toCodePoints();",
+    "mut pts: soa.SoA<Pt> = soa.SoA.withCapacity(4);",
+    "loop 0..4 as idx {",
+    "    mut pts.pushBack(Pt { x = cast<Float32>(idx), y = cast<Float32>(idx * 2), w = 10 + idx });",
+    "}",
+    "v0 := simd.Float32x4.load(pts.x, 0);",
+    "v1 := simd.Float32x4.splat(cast<Float32>(2.0));",
+    "v2 := simd.Float32x4.splat(cast<Float32>(1.0));",
+    "vr := v0.fma(v1, v2);",
+    "var xs := mut pts.x;",
+    "vr.store(mut xs, 0);",
+    "io.outputLine(fAdd(35), counts.size, counts.getOr(\"beta\", 0), tags.size, padded.length, cps.length, pts[3].x, pts[2].w);",
+    ""
 ].join("\n");
 test.check("write ext_parity.lts", fs.writeText(extPath, extSrc).ok);
 
@@ -259,3 +242,20 @@ test.check("cli --lvm-gas=10 rejected", gasFail.status =!= 0);
 test.check("cli --lvm-gas=10 error mentions out of gas", gasFail.stderr.contains("out of gas"));
 
 _rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/** Step 5 verification: comptime LVM folding, full-program 3-way C11/WASM/LVM parity, and CLI --eval/--run-lvm/--lvm-gas. */

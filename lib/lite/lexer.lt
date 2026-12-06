@@ -1,5 +1,18 @@
-/* Public lexical scanner barrel re-exporting LiteToken types and helpers for library callers. */
+pub LiteToken := alias Token;
+pub LiteTokenKind := alias TokenKind;
+pub LiteLexResult := alias LexResult;
 
+/** Scans Lite `source` into tokens. */
+pub tokenize := fn(source: String): LexResult {
+    impl.tokenize(source)
+};
+
+/** Formats canonical token list as a string dump. */
+pub dumpTokens := fn(res: LexResult): String {
+    impl.dumpTokens(res)
+};
+
+{ String } := import "type/string";
 impl := import "./compiler/lexer";
 pub {
     TokenId,
@@ -12,17 +25,5 @@ pub {
     CommentKind,
     LexResult
 } := import "./compiler/lexer";
-pub LiteToken := alias Token;
-pub LiteTokenKind := alias TokenKind;
-pub LiteLexResult := alias LexResult;
-{ String } := import "type/string";
 
-/** Scans Lite `source` into tokens. */
-pub tokenize := fn(source: String): LexResult {
-    impl.tokenize(source)
-};
-
-/** Formats canonical token list as a string dump. */
-pub dumpTokens := fn(res: LexResult): String {
-    impl.dumpTokens(res)
-};
+/* Public lexical scanner barrel re-exporting LiteToken types and helpers for library callers. */

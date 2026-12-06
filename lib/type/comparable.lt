@@ -1,3 +1,3 @@
-/* Standard equality, total-ordering, and comparator contracts (re-exported from `type/ops`). */
-
 pub { Ordering, Equatable, Comparable, Comparator } := import "./ops";
+
+/* Standard equality, total-ordering, and comparator contracts (re-exported from `type/ops`). */

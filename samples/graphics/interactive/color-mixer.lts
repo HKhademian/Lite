@@ -1,12 +1,3 @@
-/* Interactive RGBA mixer: click/drag horizontal channel sliders or use Keys 1-4 + Arrows. */
-
-audio := import "media/audio";
-board := import "gfx/board";
-canvas := import "gfx/canvas";
-color := import "gfx/color";
-io := import "core/io";
-math := import "math/scalar";
-
 ctx := canvas.play(width = 320, height = 200, title = "RGBA Color Mixer");
 bg := canvas.rgb(13, 15, 24);
 
@@ -113,3 +104,12 @@ onCanvasKeyDown := fn(key: String): Unit {
 
 render();
 io.outputLine("Canvas:", ctx.title, ctx.width, "x", ctx.height);
+
+io := import "core/io";
+board := import "gfx/board";
+canvas := import "gfx/canvas";
+color := import "gfx/color";
+math := import "math/scalar";
+audio := import "media/audio";
+
+/* Interactive RGBA mixer: click/drag horizontal channel sliders or use Keys 1-4 + Arrows. */

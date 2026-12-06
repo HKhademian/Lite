@@ -1,15 +1,3 @@
-/** Lit 3D polyhedra & material studio with selectable primitives, directional lighting sliders, and render telemetry. */
-
-math := import "math/scalar";
-vec := import "math/vector";
-xform := import "math/transform";
-color := import "gfx/color";
-surf := import "gfx/surface";
-camera := import "gfx/camera";
-scene := import "gfx/scene";
-im := import "ui/im";
-proc := import "core/process";
-
 ShapeKind := enum: Int {
     Torus = 0;
     Cube = 1;
@@ -154,3 +142,15 @@ win.run(fn(inp: surf.FrameInput): Bool {
     true
 });
 win.close();
+
+proc := import "core/process";
+camera := import "gfx/camera";
+color := import "gfx/color";
+scene := import "gfx/scene";
+surf := import "gfx/surface";
+math := import "math/scalar";
+xform := import "math/transform";
+vec := import "math/vector";
+im := import "ui/im";
+
+/** Lit 3D polyhedra & material studio with selectable primitives, directional lighting sliders, and render telemetry. */

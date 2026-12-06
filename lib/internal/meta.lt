@@ -1,10 +1,3 @@
-/* Compiler-trusted read-only layout and enum reflection metadata (`Type.bitSize`, `Type.byteSize`,
-   `Type.byteAlign`, `Enum.name`, `Enum.value`).
-   Restricted to `lib/internal/`; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */
-
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 /** Compiler-known metatype handle carrying compile-time storage layout properties. */
 pub Type := distinct #intrinsic;
 
@@ -35,3 +28,10 @@ pub Enum.name := property: String {
 pub Enum.value := property: Int {
     get := fn(self: Self): Int #intrinsic;
 };
+
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+/* Compiler-trusted read-only layout and enum reflection metadata (`Type.bitSize`, `Type.byteSize`,
+   `Type.byteAlign`, `Enum.name`, `Enum.value`).
+   Restricted to `lib/internal/`; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */

@@ -1,14 +1,3 @@
-/* Builtins, runtime helper panics, I/O, and C backend rejection tests migrated from igniter/test.ts. */
-
-fs := import "core/file";
-path := import "core/path";
-test := import "core/test";
-text := import "type/string";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -22,23 +11,23 @@ cComp := selC.path;
 /* TS runtime helpers preserve checked Int64, text and list semantics */
 rtOkSrc :=
 "io := import \"core/io\";\n" +
-"integer := import \"type/int\";\n" +
-"negSeven := -7;\n" +
-"two := 2;\n" +
-"fortyTwo := 42;\n" +
-"io.outputLine(2 + 3, 2 - 3, -6 * 7, negSeven / two, negSeven % two, -fortyTwo, Int64.MIN);\n" +
-"io.outputLine(\"a🙂\".length, \"a🙂\".at(1), \"a🙂b\".slice(1, 2));\n" +
-"mut src: List<Int> = [1, 2];\n" +
-"mut copy: List<Int> = src;\n" +
-"mut copy.pushBack(3);\n" +
-"io.outputLine(src.length, copy.length);\n";
+    "integer := import \"type/int\";\n" +
+    "negSeven := -7;\n" +
+    "two := 2;\n" +
+    "fortyTwo := 42;\n" +
+    "io.outputLine(2 + 3, 2 - 3, -6 * 7, negSeven / two, negSeven % two, -fortyTwo, Int64.MIN);\n" +
+    "io.outputLine(\"a🙂\".length, \"a🙂\".at(1), \"a🙂b\".slice(1, 2));\n" +
+    "mut src: List<Int> = [1, 2];\n" +
+    "mut copy: List<Int> = src;\n" +
+    "mut copy.pushBack(3);\n" +
+    "io.outputLine(src.length, copy.length);\n";
 host.assertCompileRun(root, tsComp, "runtime helpers ok", rtOkSrc, "5 -1 -42 -3 -1 -42 -9223372036854775808\n2 🙂 🙂\n2 3\n");
 
 rtFaultSrc: List<String> = [
-"integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MAX; io.outputLine(x + 1);",
-"x := 0; io := import \"core/io\"; io.outputLine(1 / x);",
-"integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MIN; io.outputLine(-x);",
-"io := import \"core/io\"; io.outputLine(\"a\".at(9));",
+    "integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MAX; io.outputLine(x + 1);",
+    "x := 0; io := import \"core/io\"; io.outputLine(1 / x);",
+    "integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MIN; io.outputLine(-x);",
+    "io := import \"core/io\"; io.outputLine(\"a\".at(9));",
 ];
 rtFaultPat: List<String> = ["ArithmeticPanic:", "ArithmeticPanic:", "ArithmeticPanic:", "BoundPanic:"];
 var rfi := 0;
@@ -54,16 +43,16 @@ tbSrc := "io := import \"core/io\"; io.outputLine(\"a🙂é\".length, \"a🙂é\
 host.assertCompileRun(root, tsComp, "text builtins", tbSrc, "3 🙂 🙂é\n");
 
 tbBadSrc: List<String> = [
-"io := import \"core/io\"; io.outputLine(\"a\".at(9));\n",
-"io := import \"core/io\"; io.outputLine(\"a\".at(-1));\n",
-"io := import \"core/io\"; io.outputLine(\"abc\".slice(2, 1));\n",
-"io := import \"core/io\"; io.outputLine(\"abc\".slice(0, 4));\n",
+    "io := import \"core/io\"; io.outputLine(\"a\".at(9));\n",
+    "io := import \"core/io\"; io.outputLine(\"a\".at(-1));\n",
+    "io := import \"core/io\"; io.outputLine(\"abc\".slice(2, 1));\n",
+    "io := import \"core/io\"; io.outputLine(\"abc\".slice(0, 4));\n",
 ];
 tbBadPat: List<String> = [
-"BoundPanic: textAt index outside text",
-"BoundPanic: textAt index outside text",
-"BoundPanic: textSlice requires 0 <= start <= end <= textLength(text)",
-"BoundPanic: textSlice requires 0 <= start <= end <= textLength(text)",
+    "BoundPanic: textAt index outside text",
+    "BoundPanic: textAt index outside text",
+    "BoundPanic: textSlice requires 0 <= start <= end <= textLength(text)",
+    "BoundPanic: textSlice requires 0 <= start <= end <= textLength(text)",
 ];
 var tbi := 0;
 loop tbi < 4 {
@@ -93,11 +82,11 @@ host.assertCompileRun(root, tsComp, "unicode cache pressure", uSrc, uExp);
 /* restricted compiler compiles input, diagnostic and exit builtins in value and statement positions */
 argsSource :=
 "io := import \"core/io\";\n" +
-"label := fn (n: Int): String { if n == 0 { \"zero\" } else { \"abc\".at(n) } }\n" +
-"names := io.inputArgs();\n" +
-"loop names as name { io.outputLine(name.length); }\n" +
-"io.outputLine(if \"xy\".length == 2 { \"two\" } else { \"other\" });\n" +
-"io.outputLine(label(1), label(0), names[1]);";
+    "label := fn (n: Int): String { if n == 0 { \"zero\" } else { \"abc\".at(n) } }\n" +
+    "names := io.inputArgs();\n" +
+    "loop names as name { io.outputLine(name.length); }\n" +
+    "io.outputLine(if \"xy\".length == 2 { \"two\" } else { \"other\" });\n" +
+    "io.outputLine(label(1), label(0), names[1]);";
 argList: List<String> = ["ab", "c"];
 argsRes := host.compileCheckRunWithInput(root, tsComp, argsSource, "", "", argList);
 test.checkInt("args status", 0, argsRes.status);
@@ -125,34 +114,34 @@ host.assertCompileRun(root, tsComp, "exit 0", "io := import \"core/io\"; io.outp
 
 /* restricted compiler diagnoses I/O and text builtin arity and argument mismatches */
 ioBadSrc: List<String> = [
-"io := import \"core/io\"; io.outputLine(io.inputArgs(1));\n",
-"io := import \"core/io\"; io.outputLine(io.inputAll(1));\n",
-"io := import \"core/io\"; io.errorLine();\n",
-"io := import \"core/io\"; io.errorLine(1);\n",
-"io := import \"core/io\"; io.errorLine(\"x\", \"y\");\n",
-"io := import \"core/io\"; io.exit(1, 2);\n",
-"io := import \"core/io\"; io.exit(\"x\");\n",
-"io := import \"core/io\"; io.outputLine(String.length());\n",
-"io := import \"core/io\"; io.outputLine(String.length(1));\n",
-"io := import \"core/io\"; io.outputLine(String.at(\"a\"));\n",
-"io := import \"core/io\"; io.outputLine(String.at(\"a\", \"b\"));\n",
-"io := import \"core/io\"; io.outputLine(String.slice(\"a\", 0));\n",
-"io := import \"core/io\"; io.outputLine(io.inputArgs);\n",
+    "io := import \"core/io\"; io.outputLine(io.inputArgs(1));\n",
+    "io := import \"core/io\"; io.outputLine(io.inputAll(1));\n",
+    "io := import \"core/io\"; io.errorLine();\n",
+    "io := import \"core/io\"; io.errorLine(1);\n",
+    "io := import \"core/io\"; io.errorLine(\"x\", \"y\");\n",
+    "io := import \"core/io\"; io.exit(1, 2);\n",
+    "io := import \"core/io\"; io.exit(\"x\");\n",
+    "io := import \"core/io\"; io.outputLine(String.length());\n",
+    "io := import \"core/io\"; io.outputLine(String.length(1));\n",
+    "io := import \"core/io\"; io.outputLine(String.at(\"a\"));\n",
+    "io := import \"core/io\"; io.outputLine(String.at(\"a\", \"b\"));\n",
+    "io := import \"core/io\"; io.outputLine(String.slice(\"a\", 0));\n",
+    "io := import \"core/io\"; io.outputLine(io.inputArgs);\n",
 ];
 ioBadErr: List<String> = [
-"1:39: function io.inputArgs expects 0 arguments, got more\n",
-"1:51: argument 1 of io.inputAll must be String, got Int\n",
-"1:25: function io.errorLine expects 1 argument, got 0\n",
-"1:38: argument 1 of io.errorLine must be String, got Int\n",
-"1:25: function io.errorLine expects 1 argument, got more\n",
-"1:25: function io.exit expects 1 argument, got more\n",
-"1:33: argument 1 of io.exit must be Int, got String\n",
-"1:39: function String.length expects 1 argument, got 0\n",
-"1:53: argument 1 of String.length must be String, got Int\n",
-"1:39: function String.at expects 2 arguments, got 1\n",
-"1:54: argument 2 of String.at must be Int, got String\n",
-"1:39: function String.slice expects 3 arguments, got 2\n",
-"1:39: function io.inputArgs must be called\n",
+    "1:39: function io.inputArgs expects 0 arguments, got more\n",
+    "1:51: argument 1 of io.inputAll must be String, got Int\n",
+    "1:25: function io.errorLine expects 1 argument, got 0\n",
+    "1:38: argument 1 of io.errorLine must be String, got Int\n",
+    "1:25: function io.errorLine expects 1 argument, got more\n",
+    "1:25: function io.exit expects 1 argument, got more\n",
+    "1:33: argument 1 of io.exit must be Int, got String\n",
+    "1:39: function String.length expects 1 argument, got 0\n",
+    "1:53: argument 1 of String.length must be String, got Int\n",
+    "1:39: function String.at expects 2 arguments, got 1\n",
+    "1:54: argument 2 of String.at must be Int, got String\n",
+    "1:39: function String.slice expects 3 arguments, got 2\n",
+    "1:39: function io.inputArgs must be called\n",
 ];
 var ibi := 0;
 loop ibi < 13 {
@@ -195,34 +184,34 @@ if ccTextInfo.available {
 /* C compiler executes io.errorLine, io.exit (flushing stdout), and core/diag.fail natively */
 ccInfo := host.probeCc();
 diagExitCases: List<(label: String, src: String, expectedStatus: Int, expectedOut: String, expectedErr: String)> = [
-(
-label = "C io.errorLine",
-src = "io := import \"core/io\"; io.output(\"ok\"); io.errorLine(\"x\");\n",
-expectedStatus = 0,
-expectedOut = "ok",
-expectedErr = "x\n"
-),
-(
-label = "C io.exit flushes stdout",
-src = "io := import \"core/io\"; io.output(\"before\"); io.exit(7);\n",
-expectedStatus = 7,
-expectedOut = "before",
-expectedErr = ""
-),
-(
-label = "C io.exit in fn return and value if",
-src = "io := import \"core/io\"; pick := fn(flag: Bool): Int { if flag { io.exit(3); } return 42; }; x := if false { io.exit(9) } else { pick(false) }; io.outputLine(x);\n",
-expectedStatus = 0,
-expectedOut = "42\n",
-expectedErr = ""
-),
-(
-label = "C core/diag.fail",
-src = "d := import \"core/diag\"; d.fail(\"p\", \"boom\");\n",
-expectedStatus = 2,
-expectedOut = "",
-expectedErr = "p:boom\n"
-)
+    (
+        label = "C io.errorLine",
+        src = "io := import \"core/io\"; io.output(\"ok\"); io.errorLine(\"x\");\n",
+        expectedStatus = 0,
+        expectedOut = "ok",
+        expectedErr = "x\n"
+    ),
+    (
+        label = "C io.exit flushes stdout",
+        src = "io := import \"core/io\"; io.output(\"before\"); io.exit(7);\n",
+        expectedStatus = 7,
+        expectedOut = "before",
+        expectedErr = ""
+    ),
+    (
+        label = "C io.exit in fn return and value if",
+        src = "io := import \"core/io\"; pick := fn(flag: Bool): Int { if flag { io.exit(3); } return 42; }; x := if false { io.exit(9) } else { pick(false) }; io.outputLine(x);\n",
+        expectedStatus = 0,
+        expectedOut = "42\n",
+        expectedErr = ""
+    ),
+    (
+        label = "C core/diag.fail",
+        src = "d := import \"core/diag\"; d.fail(\"p\", \"boom\");\n",
+        expectedStatus = 2,
+        expectedOut = "",
+        expectedErr = "p:boom\n"
+    )
 ];
 loop diagExitCases as dc {
     cCompiled := host.compileStdin(root, cComp, dc.src, "");
@@ -258,3 +247,14 @@ cFnMap := host.compileStdin(root, cComp, "io := import \"core/io\"; f := fn (): 
 test.checkInt("C fn Map compiles: " + cFnMap.stderr, 0, cFnMap.status);
 cFnVal := host.compileStdin(root, cComp, "f := fn(): fn(): Int { fn(): Int { 1 } };\n", "");
 test.checkInt("C fn value compiles: " + cFnVal.stderr, 0, cFnVal.status);
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+
+/* Builtins, runtime helper panics, I/O, and C backend rejection tests migrated from igniter/test.ts. */

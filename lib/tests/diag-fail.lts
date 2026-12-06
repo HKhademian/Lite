@@ -1,5 +1,5 @@
-diag := import "core/diag";
-io := import "core/io";
-
 diag.fail("name", "message");
 io.outputLine("unreachable");
+
+diag := import "core/diag";
+io := import "core/io";

@@ -1,38 +1,3 @@
-/* Gate O7 verification:
-   - O7.1: Direct .wasm lt_wasm_alloc/lt_wasm_free/cabi_realloc, real WIT (list/option/result/imports), wasm-bindgen .js/.d.ts/.wit round-trip
-   - O7.2: Standalone wasm32-wasi (wasi_snapshot_preview1 only, zero lite_host imports) in node:wasi
-   - O7.3: .lite-cache/ disk persistence + reload + early-cutoff LSP cache + Mode 1 generic .lmir pkg + Mode 2 native .a/.dylib library
-   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + runSync/poll, flow.lt operators, LSP coro hover
-   - O7.5: manifest.lt Serializable/Deserializable round-trip, compile-c without findRepoRoot, project-aware lite-docgen. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-flow := import "core/flow";
-hostIo := import "core/host-io";
-task := import "core/task";
-ser := import "data/serializable";
-cache := import "lite/compiler/cache";
-check := import "lite/compiler/check";
-lower := import "lite/compiler/lower";
-lmir := import "lite/compiler/lmir";
-opt := import "lite/compiler/opt";
-validate := import "lite/compiler/validate";
-emitWasm := import "lite/compiler/emit-wasm";
-pkg := import "lite/compiler/pkg";
-lsp := import "lite/compiler/lsp";
-manifest := import "lite/manifest";
-wasmBindgen := import "lite/wasm-bindgen";
-host := import "lite/test-host";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-{ Resumable } := import "type/resumable";
-
 emptyEnv: List<String> = [];
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -365,7 +330,7 @@ tReq := tg.reqId;
 rsVal := task.runSync<Int>(drv, fn(ev: hostIo.HostEvent): task.PollOut<Int> {
     if ev.kind == .TimerDone and ev.reqId == tReq { return task.PollOut<Int>.done(55); }
     task.PollOut<Int>.pending(tReq)
-}, 32);
+    }, 32);
 mut tg.disarm();
 test.checkInt("O7.4 runSync native poll(2) timer", 55, rsVal);
 task.sleep(drv, 2);
@@ -431,3 +396,38 @@ test.check("O7.5 compile-c.lts has zero findRepoRoot fallback", not ccSrc.contai
 
 _rm := fs.remove(workDir);
 test.done("stage-o7-wasm-wasi-cache-coro-cli");
+
+fs := import "core/file";
+flow := import "core/flow";
+hostIo := import "core/host-io";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+task := import "core/task";
+test := import "core/test";
+ser := import "data/serializable";
+cache := import "lite/compiler/cache";
+check := import "lite/compiler/check";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+opt := import "lite/compiler/opt";
+pkg := import "lite/compiler/pkg";
+validate := import "lite/compiler/validate";
+manifest := import "lite/manifest";
+host := import "lite/test-host";
+wasmBindgen := import "lite/wasm-bindgen";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Resumable } := import "type/resumable";
+{ String } := import "type/string";
+
+/* Gate O7 verification:
+   - O7.1: Direct .wasm lt_wasm_alloc/lt_wasm_free/cabi_realloc, real WIT (list/option/result/imports), wasm-bindgen .js/.d.ts/.wit round-trip
+   - O7.2: Standalone wasm32-wasi (wasi_snapshot_preview1 only, zero lite_host imports) in node:wasi
+   - O7.3: .lite-cache/ disk persistence + reload + early-cutoff LSP cache + Mode 1 generic .lmir pkg + Mode 2 native .a/.dylib library
+   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + runSync/poll, flow.lt operators, LSP coro hover
+   - O7.5: manifest.lt Serializable/Deserializable round-trip, compile-c without findRepoRoot, project-aware lite-docgen. */

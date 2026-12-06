@@ -1,22 +1,3 @@
-/* Direct LMIR -> WebAssembly (.wasm) binary encoder & readable WebAssembly Text (--emit wat) emitter.
-   - Zero external toolchain dependency (no clang, wasm-ld, or wat2wasm).
-   - Baseline WASM feature profile: MVP + sign-ext + mutable-globals + multi-value + bulk-memory + simd128.
-   - Linear memory layout: [0..1024) null guard, [1024..] static data, __stack_pointer (65536 down), __heap_ptr (65536 up + memory.grow), lt_panicking flag.
-   - Tier 1-3 exports: memory, __lite_alloc, __lite_free, all #export functions, #extern imports, and funcref table for indirect calls.
-   - 100% strict ISO C11 and TypeScript compatible. */
-
-tb := import "core/text-builder";
-lmir := import "./lmir";
-wasmRt := import "./emit-wasm-rt";
-wasmColl := import "./emit-wasm-rt-coll";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 /** Result of emitting WebAssembly binary bytes and WebAssembly Text (`wat`) from an `LmirModule`. */
 pub WasmEmitResult := record {
     pub ok: Bool;
@@ -882,8 +863,8 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
             fldNm := if f.externName =!= "" { f.externName } else { f.name };
             isWasiShimmed := isWasiTarget and modNm == "lite_host" and (
                 fldNm == "write_line_str" or fldNm == "write_str" or fldNm == "error_line_str" or
-                fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
-                fldNm == "read_line" or fldNm == "io_arg_count" or fldNm == "io_arg_at"
+                    fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
+                    fldNm == "read_line" or fldNm == "io_arg_count" or fldNm == "io_arg_at"
             );
             if modNm == "lite_host" and (wasmRt.isNativeRtHostFn(fldNm) or wasmColl.isNativeCollHostFn(fldNm)) {
                 mut nativeHostLmirIds.pushBack(fi);
@@ -979,8 +960,8 @@ WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, start
         loop wpi < wf.paramCount { appendValTypes(mut wPTys, valTypesForLmirType(m, m.childIds[wf.paramStart + wpi])); wpi += 1; }
         wTId := mut ctx.internSig(wPTys, valTypesForLmirType(m, wf.retTypeId));
         wTag := if wFldNm == "write_line_str" { 33 } else if wFldNm == "write_str" { 34 } else if wFldNm == "error_line_str" { 35 }
-            else if wFldNm == "io_exit" { 36 } else if wFldNm == "io_panic" { 37 } else if wFldNm == "time_monotonic_ns" { 38 }
-            else if wFldNm == "time_epoch_ns" { 39 } else if wFldNm == "read_line" { 40 } else if wFldNm == "io_arg_count" { 42 } else { 43 };
+        else if wFldNm == "io_exit" { 36 } else if wFldNm == "io_panic" { 37 } else if wFldNm == "time_monotonic_ns" { 38 }
+        else if wFldNm == "time_epoch_ns" { 39 } else if wFldNm == "read_line" { 40 } else if wFldNm == "io_arg_count" { 42 } else { 43 };
         mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = wTag, name = wFldNm, lmirFnId = wLmirId, typeId = wTId, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
         mut ctx.fnWasmIdByName.set(wf.name, nextWasmId); nextWasmId += 1;
         wi += 1;
@@ -4387,7 +4368,7 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
         var k := 0;
         loop k < f.paramCount { pc += valTypesForLmirType(m, m.locals[f.localStart + k].typeId).length; k += 1; }
         pc
-    } else { 0 });
+        } else { 0 });
     mut st.slotIdxByName.set("$__ptr_tmp", st.slots.length);
     mut st.slots.pushBack(WasmLocalSlot {
         name = "$__ptr_tmp", lmirTypeId = 0, baseLocalId = tmpWasmIdx,
@@ -4803,3 +4784,22 @@ pub emitWat := fn(m: lmir.LmirModule): String {
     mut em.prepare(m);
     em.formatWat(m)
 };
+
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+wasmRt := import "./emit-wasm-rt";
+wasmColl := import "./emit-wasm-rt-coll";
+lmir := import "./lmir";
+
+/* Direct LMIR -> WebAssembly (.wasm) binary encoder & readable WebAssembly Text (--emit wat) emitter.
+   - Zero external toolchain dependency (no clang, wasm-ld, or wat2wasm).
+   - Baseline WASM feature profile: MVP + sign-ext + mutable-globals + multi-value + bulk-memory + simd128.
+   - Linear memory layout: [0..1024) null guard, [1024..] static data, __stack_pointer (65536 down), __heap_ptr (65536 up + memory.grow), lt_panicking flag.
+   - Tier 1-3 exports: memory, __lite_alloc, __lite_free, all #export functions, #extern imports, and funcref table for indirect calls.
+   - 100% strict ISO C11 and TypeScript compatible. */

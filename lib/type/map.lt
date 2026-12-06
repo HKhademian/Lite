@@ -1,20 +1,3 @@
-/* Core hash map type (`Map<K, V>`), implemented in 100% pure Lite over `RawPtr<T>`,
-   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
-
-prim := import "internal/primitives";
-{ RawPtr, Never } := import "internal/primitives";
-mem := import "internal/mem";
-alloc := import "internal/alloc";
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Int } := import "./int";
-{ Byte } := import "./uint";
-{ String } := import "./string";
-{ List } := import "./list";
-{ Option } := import "./option";
-{ Copy, Drop, IndexGet, IndexSet, Cloneable, Defaultable } := import "./ops";
-{ Formattable } := import "./formattable";
-
 mapTrap := fn<T: Type>(msg: String): Never {
     _ := msg;
     prim.trap();
@@ -605,3 +588,20 @@ pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
 pub impl<K: Type, V: Type> Map<K, V> as Formattable {
     toText := fn(self: Self): String { self.formatMap() };
 };
+
+alloc := import "internal/alloc";
+mem := import "internal/mem";
+prim := import "internal/primitives";
+{ RawPtr, Never } := import "internal/primitives";
+{ Bool } := import "./bool";
+{ Formattable } := import "./formattable";
+{ Int } := import "./int";
+{ List } := import "./list";
+{ Copy, Drop, IndexGet, IndexSet, Cloneable, Defaultable } := import "./ops";
+{ Option } := import "./option";
+{ String } := import "./string";
+{ Byte } := import "./uint";
+{ Unit } := import "./unit";
+
+/* Core hash map type (`Map<K, V>`), implemented in 100% pure Lite over `RawPtr<T>`,
+   `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */

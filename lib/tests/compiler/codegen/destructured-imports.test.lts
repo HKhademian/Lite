@@ -1,15 +1,3 @@
-/* End-to-end TS, C11, comptime, re-export, and diagnostic tests for destructured module imports (`[pub] { ... } := import "..."`). */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
     xs
@@ -31,37 +19,37 @@ tmpDir := fs.makeTempDir("lite-destr-imp-");
 test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
 
 _wBase := fs.writeText(path.join(tmpDir.path, "base.lt"),
-"pub SCALE := 10;\n" +
-"pub Point := record { x: Int; y: Int; };\n" +
-"pub Pair := alias (first: Int, second: Int);\n" +
-"pub Mode := enum : Int { Fast = 1; Safe = 2; };\n" +
-"pub Labelled := interface { label: fn(self: Self): String; };\n" +
-"pub impl Point as Labelled {\n" +
-"    label := fn(self: Point): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" };\n" +
-"};\n" +
-"pub combine := fn(a: Int, b: Int): Int { (a + b) * SCALE };\n" +
-"pub combine := fn(a: Int): Int { a * SCALE };\n" +
-"pub helper := fn(n: Int): Int { n + 1 };\n" +
-"hidden := fn(): Int { 999 };\n"
+    "pub SCALE := 10;\n" +
+        "pub Point := record { x: Int; y: Int; };\n" +
+        "pub Pair := alias (first: Int, second: Int);\n" +
+        "pub Mode := enum : Int { Fast = 1; Safe = 2; };\n" +
+        "pub Labelled := interface { label: fn(self: Self): String; };\n" +
+        "pub impl Point as Labelled {\n" +
+        "    label := fn(self: Point): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" };\n" +
+        "};\n" +
+        "pub combine := fn(a: Int, b: Int): Int { (a + b) * SCALE };\n" +
+        "pub combine := fn(a: Int): Int { a * SCALE };\n" +
+        "pub helper := fn(n: Int): Int { n + 1 };\n" +
+        "hidden := fn(): Int { 999 };\n"
 );
 
 _wReexp := fs.writeText(path.join(tmpDir.path, "reexport.lt"),
-"pub { Point, =Mode, LocalScale = SCALE, bump = helper } := import \"./base\";\n"
+    "pub { Point, =Mode, LocalScale = SCALE, bump = helper } := import \"./base\";\n"
 );
 
 mainPath := path.join(tmpDir.path, "main.lts");
 _wMain := fs.writeText(mainPath,
-"{ outputLine } := import \"core/io\";\n" +
-"{ combine, =SCALE, plusOne = helper, Point, RunMode = Mode, Coord = Pair, Labelled, } := import \"./base\";\n" +
-"{ LocalScale, bump, Mode } := import \"./reexport\";\n" +
-"reMod := import \"./reexport\";\n" +
-"showLabel := fn<T: Type<Labelled>>(v: T): String { v.label() };\n" +
-"p := Point { x = 2, y = 3 };\n" +
-"c: Coord = (first = 4, second = 5);\n" +
-"m: RunMode = .Safe;\n" +
-"rm: reMod.Point = { x = 7, y = 8 };\n" +
-"ct := comptime { combine(1, 2) + combine(3) + SCALE + plusOne(4) + LocalScale + bump(5) };\n" +
-"outputLine(combine(2, 3), combine(4), SCALE, plusOne(6), showLabel(p), c.first + c.second, m.value, Mode.Fast.value, reMod.bump(9), rm.x, ct);\n"
+    "{ outputLine } := import \"core/io\";\n" +
+        "{ combine, =SCALE, plusOne = helper, Point, RunMode = Mode, Coord = Pair, Labelled, } := import \"./base\";\n" +
+        "{ LocalScale, bump, Mode } := import \"./reexport\";\n" +
+        "reMod := import \"./reexport\";\n" +
+        "showLabel := fn<T: Type<Labelled>>(v: T): String { v.label() };\n" +
+        "p := Point { x = 2, y = 3 };\n" +
+        "c: Coord = (first = 4, second = 5);\n" +
+        "m: RunMode = .Safe;\n" +
+        "rm: reMod.Point = { x = 7, y = 8 };\n" +
+        "ct := comptime { combine(1, 2) + combine(3) + SCALE + plusOne(4) + LocalScale + bump(5) };\n" +
+        "outputLine(combine(2, 3), combine(4), SCALE, plusOne(6), showLabel(p), c.first + c.second, m.value, Mode.Fast.value, reMod.bump(9), rm.x, ct);\n"
 );
 
 expectedOut := "50 40 10 7 (2,3) 9 2 1 10 7 91\n";
@@ -130,18 +118,18 @@ assertMultiFileErr("owner import alone has no extension", "io := import \"core/i
 
 /* A barrel selects extensions through the exported type's resolved owner. */
 canonicalSource := "{ Int } := import \"type/int\";\n" +
-"pub { Counter, Box } := import \"./owner\";\n" +
-"owner := import \"./owner\";\n" +
-"Local := alias owner.Counter;\n" +
-"pub Local.BONUS: Int := 7;\n" +
-"pub Local.addBonus := fn(value: Self): Int { value.count + Local.BONUS };\n" +
-"pub IntBox := alias owner.Box<Int>;\n" +
-"PrivateBox := alias<T: Type> owner.Box<T>;\n" +
-"pub PrivateBox<T>.readItem := fn(value: Self): T { value.item };\n" +
-"pub PrivateBox<Int>.increment := fn(value: Self): Int { value.item + 1 };\n";
+    "pub { Counter, Box } := import \"./owner\";\n" +
+    "owner := import \"./owner\";\n" +
+    "Local := alias owner.Counter;\n" +
+    "pub Local.BONUS: Int := 7;\n" +
+    "pub Local.addBonus := fn(value: Self): Int { value.count + Local.BONUS };\n" +
+    "pub IntBox := alias owner.Box<Int>;\n" +
+    "PrivateBox := alias<T: Type> owner.Box<T>;\n" +
+    "pub PrivateBox<T>.readItem := fn(value: Self): T { value.item };\n" +
+    "pub PrivateBox<Int>.increment := fn(value: Self): Int { value.item + 1 };\n";
 test.check("write canonical owner fixture", fs.writeText(path.join(tmpDir.path, "canonical.lt"), canonicalSource).ok);
 test.check("write public extension namespace fixture", fs.writeText(path.join(tmpDir.path, "namespace.lt"),
-"pub additions := import \"./canonical\";\n").ok);
+    "pub additions := import \"./canonical\";\n").ok);
 
 checkCanonicalReexport := fn(label: String, src: String, expected: String): Unit {
     app := path.join(tmpDir.path, "canonical.lts");
@@ -155,123 +143,123 @@ checkCanonicalReexport := fn(label: String, src: String, expected: String): Unit
 };
 
 checkCanonicalReexport("renamed canonical owner", "{ Int } := import \"type/int\";\n" +
-"{ outputLine } := import \"core/io\";\n" +
-"{ Renamed = Counter, Crate = Box } := import \"./canonical\";\n" +
-"v := Renamed { count = 35 };\n" +
-"box := Crate<Int> { item = 7 };\n" +
-"outputLine(Renamed.BONUS, v.addBonus(), box.readItem(), box.increment());\n", "7 42 7 8\n");
+        "{ outputLine } := import \"core/io\";\n" +
+        "{ Renamed = Counter, Crate = Box } := import \"./canonical\";\n" +
+        "v := Renamed { count = 35 };\n" +
+        "box := Crate<Int> { item = 7 };\n" +
+        "outputLine(Renamed.BONUS, v.addBonus(), box.readItem(), box.increment());\n", "7 42 7 8\n");
 
 checkCanonicalReexport("narrowed canonical owner", "{ outputLine } := import \"core/io\";\n" +
-"{ Crate = IntBox } := import \"./canonical\";\n" +
-"box := Crate { item = 7 };\n" +
-"outputLine(box.readItem(), box.increment());\n", "7 8\n");
+        "{ Crate = IntBox } := import \"./canonical\";\n" +
+        "box := Crate { item = 7 };\n" +
+        "outputLine(box.readItem(), box.increment());\n", "7 8\n");
 
 checkCanonicalReexport("public extension namespace", "{ outputLine } := import \"core/io\";\n" +
-"{ Counter } := import \"./owner\";\n" +
-"facade := import \"./namespace\";\n" +
-"v := Counter { count = 35 };\n" +
-"outputLine(Counter.BONUS, v.addBonus());\n", "7 42\n");
+        "{ Counter } := import \"./owner\";\n" +
+        "facade := import \"./namespace\";\n" +
+        "v := Counter { count = 35 };\n" +
+        "outputLine(Counter.BONUS, v.addBonus());\n", "7 42\n");
 
 assertMultiFileErr("private spelling is not exported", "{ Local } := import \"./canonical\";", "has no public export Local");
 
 /* Ordinary public barrels preserve extension scope and declaration identity. */
 test.check("write barrel-additions.lt", fs.writeText(path.join(tmpDir.path, "barrel-additions.lt"),
-"{ Int } := import \"type/int\";\n{ Float } := import \"type/float\";\npub Int.twice := fn(x: Self): Self { x + x };\npub Int.FORTY: Int := 40;\npub Float.doubleFloat := fn(x: Self): Self { x + x };\n").ok);
+    "{ Int } := import \"type/int\";\n{ Float } := import \"type/float\";\npub Int.twice := fn(x: Self): Self { x + x };\npub Int.FORTY: Int := 40;\npub Float.doubleFloat := fn(x: Self): Self { x + x };\n").ok);
 test.check("write barrel-api.lt", fs.writeText(path.join(tmpDir.path, "barrel-api.lt"),
-"pub import \"type/int\";\npub import \"./barrel-additions\";\n").ok);
+    "pub import \"type/int\";\npub import \"./barrel-additions\";\n").ok);
 test.check("write barrel-base.lt", fs.writeText(path.join(tmpDir.path, "barrel-base.lt"),
-"{ Int } := import \"type/int\";\npub Token := record { id: Int; };\npub Ranked := interface { rating: fn(self: Self): Int; };\npub impl Token as Ranked {\n    rating := fn(self: Token): Int { self.id };\n};\npub SCALE := 2;\npub rank := fn(value: Token): Int { value.id * SCALE };\n").ok);
+    "{ Int } := import \"type/int\";\npub Token := record { id: Int; };\npub Ranked := interface { rating: fn(self: Self): Int; };\npub impl Token as Ranked {\n    rating := fn(self: Token): Int { self.id };\n};\npub SCALE := 2;\npub rank := fn(value: Token): Int { value.id * SCALE };\n").ok);
 test.check("write barrel-extension.lt", fs.writeText(path.join(tmpDir.path, "barrel-extension.lt"),
-"{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub Token.THREE: Int := 3;\npub Token.triple := fn(token: Self): Int { token.id * 3 };\n").ok);
+    "{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub Token.THREE: Int := 3;\npub Token.triple := fn(token: Self): Int { token.id * 3 };\n").ok);
 test.check("write barrel-left.lt", fs.writeText(path.join(tmpDir.path, "barrel-left.lt"),
-"pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub { LeftToken = Token } := import \"./barrel-base\";\n").ok);
+    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub { LeftToken = Token } := import \"./barrel-base\";\n").ok);
 test.check("write barrel-right.lt", fs.writeText(path.join(tmpDir.path, "barrel-right.lt"),
-"pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n").ok);
+    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n").ok);
 test.check("write barrel-rank-text.lt", fs.writeText(path.join(tmpDir.path, "barrel-rank-text.lt"),
-"{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length };\n").ok);
+    "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length };\n").ok);
 test.check("write barrel-diamond.lt", fs.writeText(path.join(tmpDir.path, "barrel-diamond.lt"),
-"pub import \"./barrel-left\";\npub import \"./barrel-right\";\n").ok);
+    "pub import \"./barrel-left\";\npub import \"./barrel-right\";\n").ok);
 test.check("write barrel-other.lt", fs.writeText(path.join(tmpDir.path, "barrel-other.lt"),
-"{ Int } := import \"type/int\";\npub Token := record { id: Int; };\n").ok);
+    "{ Int } := import \"type/int\";\npub Token := record { id: Int; };\n").ok);
 test.check("write barrel-collision.lt", fs.writeText(path.join(tmpDir.path, "barrel-collision.lt"),
-"pub import \"./barrel-base\";\npub import \"./barrel-other\";\n").ok);
+    "pub import \"./barrel-base\";\npub import \"./barrel-other\";\n").ok);
 checkCanonicalReexport("renamed numeric barrel",
-"{ Word = Int } := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: Word = 21;\noutputLine(value.twice(), Word.FORTY);\n", "42 40\n");
+    "{ Word = Int } := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: Word = 21;\noutputLine(value.twice(), Word.FORTY);\n", "42 40\n");
 checkCanonicalReexport("namespace numeric barrel",
-"api := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: api.Int = 21;\noutputLine(value.twice(), api.Int.FORTY);\n", "42 40\n");
+    "api := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: api.Int = 21;\noutputLine(value.twice(), api.Int.FORTY);\n", "42 40\n");
 checkCanonicalReexport("diamond owner and overloads",
-"{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Ticket = Token, LeftToken, RightToken, Ranked, rank, SCALE } := import \"./barrel-diamond\";\ndirect := import \"./barrel-extension\";\nrating := fn<T: Type<Ranked>>(value: T): Int { value.rating() };\ntoken := Ticket { id = 7 };\nleft: LeftToken = token;\nright: RightToken = left;\noutputLine(rank(right), rank(\"text\"), SCALE, Ticket.THREE, token.triple(), rating(token));\n", "14 4 2 3 21 7\n");
+    "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Ticket = Token, LeftToken, RightToken, Ranked, rank, SCALE } := import \"./barrel-diamond\";\ndirect := import \"./barrel-extension\";\nrating := fn<T: Type<Ranked>>(value: T): Int { value.rating() };\ntoken := Ticket { id = 7 };\nleft: LeftToken = token;\nright: RightToken = left;\noutputLine(rank(right), rank(\"text\"), SCALE, Ticket.THREE, token.triple(), rating(token));\n", "14 4 2 3 21 7\n");
 assertMultiFileErr("numeric barrel leaves Float extension out",
-"{ Word = Int } := import \"./barrel-api\";\n{ Float } := import \"type/float\";\nvalue: Float = 2.0;\nbad := value.doubleFloat();\n", "type Float has no operation doubleFloat");
+    "{ Word = Int } := import \"./barrel-api\";\n{ Float } := import \"type/float\";\nvalue: Float = 2.0;\nbad := value.doubleFloat();\n", "type Float has no operation doubleFloat");
 assertMultiFileErr("independent type declarations collide",
-"{ Token } := import \"./barrel-collision\";\n", "barrel-base.lt:2:1 (Token)", "barrel-other.lt:2:1 (Token)");
+    "{ Token } := import \"./barrel-collision\";\n", "barrel-base.lt:2:1 (Token)", "barrel-other.lt:2:1 (Token)");
 
 test.check("write public import cycle left", fs.writeText(path.join(tmpDir.path, "cycle-left.lt"),
-"pub import \"./cycle-right\";\npub Left := 2;\n").ok);
+    "pub import \"./cycle-right\";\npub Left := 2;\n").ok);
 test.check("write public import cycle right", fs.writeText(path.join(tmpDir.path, "cycle-right.lt"),
-"pub import \"./cycle-left\";\npub Right := 3;\n").ok);
+    "pub import \"./cycle-left\";\npub Right := 3;\n").ok);
 checkCanonicalReexport("public import cycle",
-"{ outputLine } := import \"core/io\";\n{ Left, Right } := import \"./cycle-left\";\noutputLine(Left, Right);\n", "2 3\n");
+    "{ outputLine } := import \"core/io\";\n{ Left, Right } := import \"./cycle-left\";\noutputLine(Left, Right);\n", "2 3\n");
 
 test.check("write barrel-owner-clash.lt", fs.writeText(path.join(tmpDir.path, "barrel-owner-clash.lt"),
-"{ Int } := import \"type/int\";\npub Counter := record { count: Int; };\npub Counter.read := fn(value: Self): Int { value.count };\n").ok);
+    "{ Int } := import \"type/int\";\npub Counter := record { count: Int; };\npub Counter.read := fn(value: Self): Int { value.count };\n").ok);
 test.check("write barrel-extension-clash.lt", fs.writeText(path.join(tmpDir.path, "barrel-extension-clash.lt"),
-"{ Int } := import \"type/int\";\n{ Counter } := import \"./barrel-owner-clash\";\npub Counter.read := fn(value: Self): Int { value.count + 1 };\n").ok);
+    "{ Int } := import \"type/int\";\n{ Counter } := import \"./barrel-owner-clash\";\npub Counter.read := fn(value: Self): Int { value.count + 1 };\n").ok);
 test.check("write barrel-fn-clash.lt", fs.writeText(path.join(tmpDir.path, "barrel-fn-clash.lt"),
-"{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub rank := fn(value: Token): Int { value.id + 1 };\n").ok);
+    "{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub rank := fn(value: Token): Int { value.id + 1 };\n").ok);
 test.check("write barrel-genbase.lt", fs.writeText(path.join(tmpDir.path, "barrel-genbase.lt"),
-"pub Holder := record<T: Type> { held: T; };\n").ok);
+    "pub Holder := record<T: Type> { held: T; };\n").ok);
 test.check("write barrel-genprop.lt", fs.writeText(path.join(tmpDir.path, "barrel-genprop.lt"),
-"{ Int } := import \"type/int\";\n{ Holder } := import \"./barrel-genbase\";\npub Holder<T>.SEVEN: Int := comptime { 7 };\n").ok);
+    "{ Int } := import \"type/int\";\n{ Holder } := import \"./barrel-genbase\";\npub Holder<T>.SEVEN: Int := comptime { 7 };\n").ok);
 test.check("write barrel-genapi.lt", fs.writeText(path.join(tmpDir.path, "barrel-genapi.lt"),
-"pub import \"./barrel-genbase\";\npub import \"./barrel-genprop\";\n").ok);
+    "pub import \"./barrel-genbase\";\npub import \"./barrel-genprop\";\n").ok);
 test.check("write barrel-genprivate.lt", fs.writeText(path.join(tmpDir.path, "barrel-genprivate.lt"),
-"pub import \"./barrel-genbase\";\nprivate := import \"./barrel-genprop\";\n").ok);
+    "pub import \"./barrel-genbase\";\nprivate := import \"./barrel-genprop\";\n").ok);
 checkCanonicalReexport("public owner property template", "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Holder } := import \"./barrel-genapi\";\noutputLine(Holder<Int>.SEVEN);\n", "7\n");
 assertMultiFileErr("private owner property template", "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Holder } := import \"./barrel-genprivate\";\noutputLine(Holder<Int>.SEVEN);\n", "has no operation SEVEN");
 assertMultiFileErr("extension collides with inherent operation", "ext := import \"./barrel-extension-clash\";\n", "barrel-extension-clash.lt:3:5", "barrel-owner-clash.lt:3:1");
 assertMultiFileErr("independent identical function signatures collide", "{ rank } := import \"./barrel-base\";\n{ rank } := import \"./barrel-fn-clash\";\n", "barrel-base.lt:8:1 (rank)", "barrel-fn-clash.lt:3:1 (rank)");
 
 test.check("write SIMD extension barrel", fs.writeText(path.join(tmpDir.path, "simd-ext.lt"),
-"{ Int, Int32 } := import \"type/int\";\npub { Native = SimdNative } := import \"type/simd\";\nvectors := import \"type/simd\";\npub NativeWord := alias vectors.SimdNative<Int32>;\npub Native<T>.genericTag := fn(value: Self): Int { 42 };\npub Native<Int32>.wordTag := fn(value: Self): Int { 7 };\n").ok);
+    "{ Int, Int32 } := import \"type/int\";\npub { Native = SimdNative } := import \"type/simd\";\nvectors := import \"type/simd\";\npub NativeWord := alias vectors.SimdNative<Int32>;\npub Native<T>.genericTag := fn(value: Self): Int { 42 };\npub Native<Int32>.wordTag := fn(value: Self): Int { 7 };\n").ok);
 checkCanonicalReexport("SIMD family re-export carries concrete extension",
-"{ Int32 } := import \"type/int\";\n{ Family = Native } := import \"./simd-ext\";\n{ outputLine } := import \"core/io\";\nvalue := Family<Int32>.splat(cast<Int32>(3));\noutputLine(value.genericTag(), value.wordTag());\n", "42 7\n");
+    "{ Int32 } := import \"type/int\";\n{ Family = Native } := import \"./simd-ext\";\n{ outputLine } := import \"core/io\";\nvalue := Family<Int32>.splat(cast<Int32>(3));\noutputLine(value.genericTag(), value.wordTag());\n", "42 7\n");
 checkCanonicalReexport("SIMD narrowed re-export carries generic extension",
-"{ Int32 } := import \"type/int\";\n{ Word = NativeWord } := import \"./simd-ext\";\n{ outputLine } := import \"core/io\";\nvalue := Word.splat(cast<Int32>(3));\noutputLine(value.genericTag(), value.wordTag());\n", "42 7\n");
+    "{ Int32 } := import \"type/int\";\n{ Word = NativeWord } := import \"./simd-ext\";\n{ outputLine } := import \"core/io\";\nvalue := Word.splat(cast<Int32>(3));\noutputLine(value.genericTag(), value.wordTag());\n", "42 7\n");
 
 test.check("write disjoint static owner overloads", fs.writeText(path.join(tmpDir.path, "narrowed-static.lt"),
-"pub Counter := record<N: Int> { count: Int; };\n" +
-"pub Counter<2>.make := fn(value: Int): Self { Self { count = value + 2 } };\n" +
-"pub Counter<3>.make := fn(value: Int): Self { Self { count = value + 3 } };\n").ok);
+    "pub Counter := record<N: Int> { count: Int; };\n" +
+        "pub Counter<2>.make := fn(value: Int): Self { Self { count = value + 2 } };\n" +
+        "pub Counter<3>.make := fn(value: Int): Self { Self { count = value + 3 } };\n").ok);
 test.check("write narrowed static barrel", fs.writeText(path.join(tmpDir.path, "narrowed-barrel.lt"),
-"pub import \"./narrowed-static\";\n").ok);
+    "pub import \"./narrowed-static\";\n").ok);
 checkCanonicalReexport("static overload signatures preserve owner specialization",
-"{ outputLine } := import \"core/io\";\n" +
-"{ Counter } := import \"./narrowed-barrel\";\n" +
-"outputLine(Counter<2>.make(40).count, Counter<3>.make(40).count);\n", "42 43\n");
+    "{ outputLine } := import \"core/io\";\n" +
+        "{ Counter } := import \"./narrowed-barrel\";\n" +
+        "outputLine(Counter<2>.make(40).count, Counter<3>.make(40).count);\n", "42 43\n");
 
 /* Diamond module-namespace re-exports deduplicate identical targets and diagnose colliding ones. */
 test.check("write ns-leaf.lt", fs.writeText(path.join(tmpDir.path, "ns-leaf.lt"),
-"pub ANSWER := 42;\n").ok);
+    "pub ANSWER := 42;\n").ok);
 test.check("write ns-other.lt", fs.writeText(path.join(tmpDir.path, "ns-other.lt"),
-"pub ANSWER := 99;\n").ok);
+    "pub ANSWER := 99;\n").ok);
 test.check("write ns-left.lt", fs.writeText(path.join(tmpDir.path, "ns-left.lt"),
-"pub leaf := import \"./ns-leaf\";\n").ok);
+    "pub leaf := import \"./ns-leaf\";\n").ok);
 test.check("write ns-right.lt", fs.writeText(path.join(tmpDir.path, "ns-right.lt"),
-"pub leaf := import \"./ns-leaf\";\n").ok);
+    "pub leaf := import \"./ns-leaf\";\n").ok);
 test.check("write ns-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-barrel.lt"),
-"pub import \"./ns-left\";\npub import \"./ns-right\";\n").ok);
+    "pub import \"./ns-left\";\npub import \"./ns-right\";\n").ok);
 test.check("write ns-clash.lt", fs.writeText(path.join(tmpDir.path, "ns-clash.lt"),
-"pub leaf := import \"./ns-other\";\n").ok);
+    "pub leaf := import \"./ns-other\";\n").ok);
 test.check("write ns-bad-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-bad-barrel.lt"),
-"pub import \"./ns-left\";\npub import \"./ns-clash\";\n").ok);
+    "pub import \"./ns-left\";\npub import \"./ns-clash\";\n").ok);
 checkCanonicalReexport("diamond module namespace re-export",
-"{ outputLine } := import \"core/io\";\n" +
-"{ leaf } := import \"./ns-barrel\";\n" +
-"ns := import \"./ns-barrel\";\n" +
-"outputLine(leaf.ANSWER, ns.leaf.ANSWER);\n", "42 42\n");
+    "{ outputLine } := import \"core/io\";\n" +
+        "{ leaf } := import \"./ns-barrel\";\n" +
+        "ns := import \"./ns-barrel\";\n" +
+        "outputLine(leaf.ANSWER, ns.leaf.ANSWER);\n", "42 42\n");
 assertMultiFileErr("colliding module namespace re-export",
-"bad := import \"./ns-bad-barrel\";\n", "ns-leaf.lt", "ns-other.lt");
+    "bad := import \"./ns-bad-barrel\";\n", "ns-leaf.lt", "ns-other.lt");
 
 probeselected := path.join(tmpDir.path, "simd-selected.lts");
 test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
@@ -294,10 +282,10 @@ test.checkText("explicit SimdNative C11 output", "42 42\n", host.compileAndRunC(
 preloadOnly := path.join(tmpDir.path, "preload-only");
 test.check("make preload-only package", fs.makeDir(preloadOnly).ok);
 test.check("write preload-only import", fs.writeText(path.join(preloadOnly, "$preload.lt"),
-"pub { Counter } := import \"../owner\";").ok);
+    "pub { Counter } := import \"../owner\";").ok);
 preloadApp := path.join(preloadOnly, "app.lts");
 test.check("write preload-only attachment", fs.writeText(preloadApp,
-"{ Int } := import \"type/int\";\npub Counter.BONUS: Int := 7;").ok);
+    "{ Int } := import \"type/int\";\npub Counter.BONUS: Int := 7;").ok);
 loop [tsComp, cComp] as driver {
     result := host.compileFile(driver, tmpDir.path, [preloadApp]);
     test.checkInt("preload-only attachment rejects", 2, result.status);
@@ -307,20 +295,20 @@ loop [tsComp, cComp] as driver {
 _rm := fs.remove(tmpDir.path);
 
 badSingleSrc: List<String> = [
-"{} := import \"core/io\";",
-"{ _ } := import \"core/io\";",
-"{ a = output, a = outputLine } := import \"core/io\";",
-"var { outputLine } := import \"core/io\";",
-"f := fn(): Unit { { outputLine } := import \"core/io\"; };",
-"import \"core/io\";"
+    "{} := import \"core/io\";",
+    "{ _ } := import \"core/io\";",
+    "{ a = output, a = outputLine } := import \"core/io\";",
+    "var { outputLine } := import \"core/io\";",
+    "f := fn(): Unit { { outputLine } := import \"core/io\"; };",
+    "import \"core/io\";"
 ];
 badSingleErr: List<String> = [
-"requires at least one binding",
-"cannot use wildcard _",
-"duplicate import binding a",
-"import cannot use var",
-"only allowed at top level",
-"import requires a module alias"
+    "requires at least one binding",
+    "cannot use wildcard _",
+    "duplicate import binding a",
+    "import cannot use var",
+    "only allowed at top level",
+    "import requires a module alias"
 ];
 var bi := 0;
 loop bi < 6 {
@@ -329,3 +317,15 @@ loop bi < 6 {
 }
 
 test.done("destructured-imports");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* End-to-end TS, C11, comptime, re-export, and diagnostic tests for destructured module imports (`[pub] { ... } := import "..."`). */

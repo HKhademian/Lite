@@ -1,7 +1,3 @@
-/* Map, filter, and classify collections with loop `.collected` and partial `if`/`match` tails. */
-
-io := import "core/io";
-
 readings := [-4, 3, 0, 12, -1, 7, 25];
 
 /* Transform every element into a new List<Int>. */
@@ -21,3 +17,7 @@ labels := loop readings {
 io.outputLine("all:", doubled.length, doubled);
 io.outputLine("positives:", positives.length, positives.isEmpty, positives);
 io.outputLine("labels:", labels.length, labels);
+
+io := import "core/io";
+
+/* Map, filter, and classify collections with loop `.collected` and partial `if`/`match` tails. */

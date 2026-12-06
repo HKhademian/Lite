@@ -1,10 +1,3 @@
-/** CLI entrypoint generating `/gym/` section pages, payloads, and search entries JSON (`site/gym-pages.ts`). */
-
-io := import "core/io";
-siteGym := import "../../site/src/gym";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-
 run := fn(): Unit {
     stdinRes := io.Reader.stdin().readAllText();
     if not stdinRes.ok {
@@ -20,3 +13,10 @@ run := fn(): Unit {
 };
 
 run();
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+siteGym := import "../../site/src/gym";
+
+/** CLI entrypoint generating `/gym/` section pages, payloads, and search entries JSON (`site/gym-pages.ts`). */

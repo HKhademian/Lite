@@ -1,15 +1,3 @@
-/** Shared component release stream parsing, SemVer validation, and readiness profile helpers. */
-
-fs := import "core/file";
-text := import "type/string";
-list := import "type/list";
-path := import "core/path";
-json := import "data/json";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 isIdentChar := fn(ch: String): Bool {
     ch.isDigit() or ch.isAsciiLetter() or ch == "-"
 };
@@ -77,22 +65,22 @@ pub isValidSemver := fn(version: String): Bool {
     if dot2 < 0 { return false; }
     if corePart.indexOf(".", dot2 + 1) >= 0 { return false; }
     isPlainNumericSegment(corePart.slice(0, dot1)) and
-    isPlainNumericSegment(corePart.slice(dot1 + 1, dot2)) and
-    isPlainNumericSegment(corePart.slice(dot2 + 1, corePart.length))
+        isPlainNumericSegment(corePart.slice(dot1 + 1, dot2)) and
+        isPlainNumericSegment(corePart.slice(dot2 + 1, corePart.length))
 };
 
 /** Returns true when `version` is a plain `MAJOR.MINOR.PATCH` string (required for VS Code extension). */
 pub isPlainMajorMinorPatch := fn(version: String): Bool {
     not version.contains("-") and
-    not version.contains("+") and
-    isValidSemver(version)
+        not version.contains("+") and
+        isValidSemver(version)
 };
 
 allComponents := fn(): List<String> {
     items: List<String> = [
-    "project", "language", "scripting", "compiler", "igniter", "cli",
-    "formatter", "runtime", "stdlib", "builtins", "checker", "tester",
-    "verifier", "benchmark", "release", "docs", "vscode", "linker", "doctor"
+        "project", "language", "scripting", "compiler", "igniter", "cli",
+        "formatter", "runtime", "stdlib", "builtins", "checker", "tester",
+        "verifier", "benchmark", "release", "docs", "vscode", "linker", "doctor"
     ];
     items
 };
@@ -260,7 +248,7 @@ pub PROFILE_LANGUAGE := "language";
 /** Classifies a release into `"tools"`, `"compiler"`, or `"language"` verification profiles. */
 pub releaseProfile := fn(hasTag: Bool, component: String, version: String): String {
     toolComponents: List<String> = [
-    "cli", "checker", "tester", "verifier", "benchmark", "release", "docs", "vscode", "formatter", "linker", "doctor"
+        "cli", "checker", "tester", "verifier", "benchmark", "release", "docs", "vscode", "formatter", "linker", "doctor"
     ];
     if not hasTag or toolComponents.contains(component) {
         return PROFILE_TOOLS;
@@ -286,23 +274,23 @@ profileSummary := fn(profile: String): String {
 
 /** Renders concise Markdown release notes describing component identity, tag summary, verification evidence, and SHA-256 artifacts. */
 pub formatReleaseNotes := fn(
-label: String, commit: String, profile: String,
-hasComponent: Bool, componentName: String, componentVersion: String,
-archive: String, archiveSha256: String, manifestSha256: String,
-hasVsix: Bool, vsixFile: String, vsixSha256: String,
-hasBootstrap: Bool, bootstrapGenerations: Int, bootstrapFixedPoint: Bool,
-hasCorpusCases: Bool, corpusCases: Int, corpusPrograms: Int, corpusRejections: Int, corpusExecutions: Int, corpusMismatches: Int,
-bootstrapSupport: String,
-tagMessage: String
+    label: String, commit: String, profile: String,
+    hasComponent: Bool, componentName: String, componentVersion: String,
+    archive: String, archiveSha256: String, manifestSha256: String,
+    hasVsix: Bool, vsixFile: String, vsixSha256: String,
+    hasBootstrap: Bool, bootstrapGenerations: Int, bootstrapFixedPoint: Bool,
+    hasCorpusCases: Bool, corpusCases: Int, corpusPrograms: Int, corpusRejections: Int, corpusExecutions: Int, corpusMismatches: Int,
+    bootstrapSupport: String,
+    tagMessage: String
 ): String {
     componentText := if not hasComponent { "unpublished snapshot" } else { componentName + " v" + componentVersion };
     mut lines: List<String> = [
-    "# " + label,
-    "",
-    "- **Source commit**: `" + commit + "`",
-    "- **Released component**: " + componentText,
-    "- **Readiness profile**: `" + profile + "` — " + profileSummary(profile),
-    "- **Native C backend**: deferred (`nativeCompiler: false`)"
+        "# " + label,
+        "",
+        "- **Source commit**: `" + commit + "`",
+        "- **Released component**: " + componentText,
+        "- **Readiness profile**: `" + profile + "` — " + profileSummary(profile),
+        "- **Native C backend**: deferred (`nativeCompiler: false`)"
     ];
     if tagMessage =!= "" {
         mut lines.pushBack("");
@@ -321,10 +309,10 @@ tagMessage: String
             "mismatches=" + corpusMismatches.toText()
         } else {
             corpusCases.toText() + " cases (" +
-            corpusPrograms.toText() + " programs, " +
-            corpusRejections.toText() + " rejections, " +
-            corpusExecutions.toText() + " executions), mismatches=" +
-            corpusMismatches.toText()
+                corpusPrograms.toText() + " programs, " +
+                corpusRejections.toText() + " rejections, " +
+                corpusExecutions.toText() + " executions), mismatches=" +
+                corpusMismatches.toText()
         };
         mut lines.pushBack("- Self-hosting fixed-point ladder: " + ladderStatus + " (" + bootstrapGenerations.toText() + " generations)");
         mut lines.pushBack("- Generated corpus parity: " + corpusStats);
@@ -390,3 +378,15 @@ pub formatComponentVersionsJson := fn(rootDir: String, indent: String): (ok: Boo
     }
     (ok = true, jsonText = "{\n" + entries.join(",\n") + "\n" + indent + "}", error = "")
 };
+
+fs := import "core/file";
+path := import "core/path";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";
+
+/** Shared component release stream parsing, SemVer validation, and readiness profile helpers. */

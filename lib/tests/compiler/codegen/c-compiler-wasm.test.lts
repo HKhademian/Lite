@@ -1,17 +1,3 @@
-/* Step 1.3 verification: Self-hosted compiler.wasm compiles the full compiler source graph byte-for-byte identically to native compiler.c under both Node FS and in-memory Virtual FS. */
-
-builder := import "lite/builder";
-crypto := import "core/crypto";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-project := import "lite/test-host";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
     res
@@ -45,18 +31,18 @@ test.check("read compiler1.c", c1Read.ok);
 c1Hash := crypto.sha256Text(c1Read.text);
 
 wasmLinkArgs: List<String> = [
-"--target=wasm32-unknown-unknown",
-"-std=c11",
-"-ffreestanding",
-"-O2",
-"-nostdlib",
-"-B", tc.ldDir,
-"-Wl,--no-entry",
-"-Wl,--gc-sections",
-"-Wl,--export-memory",
-"-Wl,-z,stack-size=4194304",
-compC1,
-"-o", compWasm
+    "--target=wasm32-unknown-unknown",
+    "-std=c11",
+    "-ffreestanding",
+    "-O2",
+    "-nostdlib",
+    "-B", tc.ldDir,
+    "-Wl,--no-entry",
+    "-Wl,--gc-sections",
+    "-Wl,--export-memory",
+    "-Wl,-z,stack-size=4194304",
+    compC1,
+    "-o", compWasm
 ];
 linkRes := proc.run(tc.cc, wasmLinkArgs, root, emptyEnv(), true, "");
 test.check("compile compiler.c -> compiler.wasm: " + linkRes.error + linkRes.stderr, linkRes.error == "" and linkRes.status == 0);
@@ -74,13 +60,13 @@ test.checkText("byte-for-byte SHA-256 identity between compiler1.c and compiler.
 
 /* Also verify Virtual FS (browser worker mode) self-compiles a multi-module project identically to native compiler. */
 sampleMain := [
-"math := import \"./math\";",
-"io := import \"core/io\";",
-"io.outputLine(math.mulAdd(6, 7, 0));"
+    "math := import \"./math\";",
+    "io := import \"core/io\";",
+    "io.outputLine(math.mulAdd(6, 7, 0));"
 ].join("\n");
 sampleMath := [
-"{ Int } := import \"type/int\";",
-"pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };"
+    "{ Int } := import \"type/int\";",
+    "pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };"
 ].join("\n");
 projDir := path.join(workDir, "vproj");
 test.check("mkdir vproj", fs.makeDir(projDir).ok);
@@ -95,37 +81,37 @@ test.check("read native_sample.c", natText.ok);
 
 vfsDriver := path.join(workDir, "verify_vfs.mjs");
 vfsDriverCode := [
-"import assert from 'node:assert/strict';",
-"import fs from 'node:fs';",
-"import path from 'node:path';",
-"import { pathToFileURL } from 'node:url';",
-"const [rootDir, wasmPath, hostPath, nativeCPath, projDir, mainSrc, mathSrc] = process.argv.slice(2);",
-"const { createVirtualFsHost, runCompilerWasm } = await import(pathToFileURL(hostPath).href);",
-"const vfiles = new Map();",
-"const addTree = (dirRel) => {",
-"  const abs = path.join(rootDir, dirRel);",
-"  if (!fs.existsSync(abs)) return;",
-"  for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {",
-"    const rel = dirRel + '/' + ent.name;",
-"    if (ent.isDirectory()) addTree(rel);",
-"    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts') || ent.name.endsWith('.json')) {",
-"      vfiles.set(path.join(rootDir, rel), fs.readFileSync(path.join(rootDir, rel), 'utf8'));",
-"    }",
-"  }",
-"};",
-"vfiles.set(path.join(rootDir, '$preload.lt'), fs.readFileSync(path.join(rootDir, '$preload.lt'), 'utf8'));",
-"addTree('lib');",
-"addTree('builtin');",
-"vfiles.set(path.join(projDir, 'main.lts'), mainSrc);",
-"vfiles.set(path.join(projDir, 'math.lt'), mathSrc);",
-"const outVfs = path.join(projDir, 'vfs_out.c');",
-"const host = createVirtualFsHost({ files: vfiles, cwd: rootDir, args: ['compiler.wasm', '--root', rootDir, path.join(projDir, 'main.lts'), '--out', outVfs] });",
-"const res = await runCompilerWasm(fs.readFileSync(wasmPath), host);",
-"assert.equal(res.exitCode, 0, 'vfs stderr: ' + res.stderr);",
-"const vOut = host.snapshotTextFiles()[outVfs];",
-"const expected = fs.readFileSync(nativeCPath, 'utf8');",
-"assert.equal(vOut, expected, 'virtual FS C output must match native C compiler output byte-for-byte');",
-"console.log('VFS_OK');"
+    "import assert from 'node:assert/strict';",
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, hostPath, nativeCPath, projDir, mainSrc, mathSrc] = process.argv.slice(2);",
+    "const { createVirtualFsHost, runCompilerWasm } = await import(pathToFileURL(hostPath).href);",
+    "const vfiles = new Map();",
+    "const addTree = (dirRel) => {",
+    "  const abs = path.join(rootDir, dirRel);",
+    "  if (!fs.existsSync(abs)) return;",
+    "  for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {",
+    "    const rel = dirRel + '/' + ent.name;",
+    "    if (ent.isDirectory()) addTree(rel);",
+    "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts') || ent.name.endsWith('.json')) {",
+    "      vfiles.set(path.join(rootDir, rel), fs.readFileSync(path.join(rootDir, rel), 'utf8'));",
+    "    }",
+    "  }",
+    "};",
+    "vfiles.set(path.join(rootDir, '$preload.lt'), fs.readFileSync(path.join(rootDir, '$preload.lt'), 'utf8'));",
+    "addTree('lib');",
+    "addTree('builtin');",
+    "vfiles.set(path.join(projDir, 'main.lts'), mainSrc);",
+    "vfiles.set(path.join(projDir, 'math.lt'), mathSrc);",
+    "const outVfs = path.join(projDir, 'vfs_out.c');",
+    "const host = createVirtualFsHost({ files: vfiles, cwd: rootDir, args: ['compiler.wasm', '--root', rootDir, path.join(projDir, 'main.lts'), '--out', outVfs] });",
+    "const res = await runCompilerWasm(fs.readFileSync(wasmPath), host);",
+    "assert.equal(res.exitCode, 0, 'vfs stderr: ' + res.stderr);",
+    "const vOut = host.snapshotTextFiles()[outVfs];",
+    "const expected = fs.readFileSync(nativeCPath, 'utf8');",
+    "assert.equal(vOut, expected, 'virtual FS C output must match native C compiler output byte-for-byte');",
+    "console.log('VFS_OK');"
 ].join("\n");
 test.check("write verify_vfs.mjs", fs.writeText(vfsDriver, vfsDriverCode).ok);
 
@@ -135,3 +121,17 @@ test.check("virtual FS output OK", vfsRun.stdout.contains("VFS_OK"));
 
 _rm := fs.remove(workDir);
 io.outputLine("c-compiler-wasm ok");
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+builder := import "lite/builder";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 1.3 verification: Self-hosted compiler.wasm compiles the full compiler source graph byte-for-byte identically to native compiler.c under both Node FS and in-memory Virtual FS. */

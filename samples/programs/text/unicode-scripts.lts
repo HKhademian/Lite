@@ -1,7 +1,3 @@
-/* Unicode scripts & UTF-8 — real Unicode identifiers across eight approved language scripts. */
-
-io := import "core/io";
-
 show := fn(lang: String, sample: String): Unit {
     utf8Bytes := sample.utf8Encode().length;
     io.outputLine(lang, "|", sample, "| chars:", sample.length, "| utf8:", utf8Bytes, "| first:", sample.at(0));
@@ -26,3 +22,7 @@ show("Greek", λέξη);
 show("Russian", слово);
 show("Armenian", բառ);
 show("Georgian", სიტყვა);
+
+io := import "core/io";
+
+/* Unicode scripts & UTF-8 — real Unicode identifiers across eight approved language scripts. */

@@ -1,22 +1,3 @@
-/** Native Lite v2 tool igniter and CLI dispatcher (`tools/src/ignite.lts`, zero legacy compiler dependencies). */
-
-crypto := import "core/crypto";
-fs := import "core/file";
-io := import "core/io";
-list := import "type/list";
-path := import "core/path";
-proc := import "core/process";
-text := import "type/string";
-pool := import "external/pool";
-json := import "data/json";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 /** Maps a launcher symlink or alias script path to its canonical `tools/src/<name>.lts` tool name, or `""` for direct igniter CLI mode. */
 toolForEntry := fn(rawEntry: String): String {
     if rawEntry == "" { return ""; }
@@ -874,7 +855,7 @@ run := fn(rawArgs: List<String>): Unit {
                 tSha := json.readFieldString(wOut, tPos, "sha256");
                 tRebuilt := json.readFieldBool(wOut, tPos, "rebuilt");
                 if not tTarget.found or not tTarget.ok or not tPath.found or not tPath.ok or
-                not tSha.found or not tSha.ok or not tRebuilt.found or not tRebuilt.ok {
+                    not tSha.found or not tSha.ok or not tRebuilt.found or not tRebuilt.ok {
                     io.errorLine("ignite: parallel worker " + w.toText() + " missing tool fields");
                     io.exit(1);
                 }
@@ -932,3 +913,22 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+pool := import "external/pool";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+text := import "type/string";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Native Lite v2 tool igniter and CLI dispatcher (`tools/src/ignite.lts`, zero legacy compiler dependencies). */

@@ -1,21 +1,3 @@
-/* Bidirectional Submit/Park Host <-> Lite Suspension Contract (`Step C4.3`):
-   - Cleanly separates non-blocking Submit commands (`submitFetch`, `submitTimer`, `cancelOp`)
-     from Park suspension so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap on 1 thread.
-   - `FetchGuard` implements `Drop` so cancelling or dropping any suspended task automatically
-     submits `cancelOp(reqId)` (firing `AbortController.abort()` on JS/WASM or closing FDs on C11).
-   - Supports deterministic virtual-clock stepping (`advanceClock`, `tickFrame`) across C11, Direct `.wasm`, and LiteVM. */
-
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-{ Drop } := import "type/ops";
-deque := import "ds/deque";
-coro := import "./coro";
-
 /** Handle id identifying a `HostDriver` instance (`0` = inert). */
 pub DriverId := alias Int;
 
@@ -373,3 +355,21 @@ pub HostDriver.waitNextTimer := fn(self: Self): Bool {
     _fired := self.advanceClock(delta);
     true
 };
+
+deque := import "ds/deque";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Drop } := import "type/ops";
+{ Option } := import "type/option";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+coro := import "./coro";
+
+/* Bidirectional Submit/Park Host <-> Lite Suspension Contract (`Step C4.3`):
+   - Cleanly separates non-blocking Submit commands (`submitFetch`, `submitTimer`, `cancelOp`)
+     from Park suspension so `join(10 fetches)` and `race(fetch, sleep)` genuinely overlap on 1 thread.
+   - `FetchGuard` implements `Drop` so cancelling or dropping any suspended task automatically
+     submits `cancelOp(reqId)` (firing `AbortController.abort()` on JS/WASM or closing FDs on C11).
+   - Supports deterministic virtual-clock stepping (`advanceClock`, `tickFrame`) across C11, Direct `.wasm`, and LiteVM. */

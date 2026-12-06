@@ -1,15 +1,3 @@
-/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, configurable indent/line width,
-   canonical 3-group import sorting, import/file-doc placement, LF, single-pass idempotent).
-   Zero project/filesystem dependencies so `driver.lt` and `compiler.wasm` can expose `--format` directly. */
-
-{ TextBuilder } := import "core/text-builder";
-lexer := import "./lexer";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Placement policy for top-level import declarations. */
 pub ImportPlacement := enum {
     Preserve;
@@ -254,14 +242,15 @@ isWrappableBinaryOp := fn(tok: lexer.Token, tier: Int): Bool {
 
 canPrecedeBinaryOp := fn(tok: lexer.Token): Bool {
     tok.kind == lexer.TokenKind.Name or tok.kind == lexer.TokenKind.Int or
-    tok.kind == lexer.TokenKind.Float or tok.kind == lexer.TokenKind.String or
-    tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}")
+        tok.kind == lexer.TokenKind.Float or tok.kind == lexer.TokenKind.String or
+        tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}")
 };
 
 /** Recursively wraps a single formatted line exceeding `lineWidth` at call argument lists or top-level binary chains. */
 wrapLongLine := fn(
     line: String,
     baseIndent: String,
+    blockIndent: String,
     indentUnit: String,
     lineWidth: Int,
     isCont: Bool,
@@ -292,7 +281,7 @@ wrapLongLine := fn(
             tk := toks[i];
             if tk.kind == lexer.TokenKind.EOF { break; }
             if isOpenBracket(tk) { depth += 1; }
-            else if isCloseBracket(tk) { depth -= 1; }
+            else if isCloseBracket(tk) and depth > 0 { depth -= 1; }
             else if depth == 0 and i > 0 and isWrappableBinaryOp(tk, tier) and canPrecedeBinaryOp(toks[i - 1]) {
                 rest := line.slice(tk.endOffset, line.length).trim();
                 if rest =!= "" {
@@ -313,8 +302,8 @@ wrapLongLine := fn(
         rightText := line.slice(opTok.endOffset, line.length).trim();
         if leftLine.length < line.length and rightText =!= "" {
             contIndent := if isCont { baseIndent } else { baseIndent + indentUnit };
-            wrapLongLine(leftLine, baseIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
-            wrapLongLine(contIndent + rightText, contIndent, indentUnit, lineWidth, true, budget - 1, mut out);
+            wrapLongLine(leftLine, baseIndent, blockIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
+            wrapLongLine(contIndent + rightText, contIndent, blockIndent, indentUnit, lineWidth, true, budget - 1, mut out);
             return;
         }
     }
@@ -336,7 +325,7 @@ wrapLongLine := fn(
             var k := ti + 1;
             loop k < closeIdx {
                 if isOpenBracket(toks[k]) { depth += 1; }
-                else if isCloseBracket(toks[k]) { depth -= 1; }
+                else if isCloseBracket(toks[k]) and depth > 0 { depth -= 1; }
                 else if depth == 0 and toks[k].isSym(",") { commaCount += 1; }
                 k += 1;
             }
@@ -366,7 +355,7 @@ wrapLongLine := fn(
         closeTok := toks[bestClose];
         prefix := line.slice(0, openTok.endOffset).trimEnd();
         suffix := line.slice(closeTok.offset, line.length).trimEnd();
-        childIndent := baseIndent + indentUnit;
+        childIndent := blockIndent + indentUnit;
 
         mut argStarts: List<Int> = [openTok.endOffset];
         mut argEnds: List<Int> = [];
@@ -374,7 +363,7 @@ wrapLongLine := fn(
         var k := bestOpen + 1;
         loop k < bestClose {
             if isOpenBracket(toks[k]) { depth += 1; }
-            else if isCloseBracket(toks[k]) { depth -= 1; }
+            else if isCloseBracket(toks[k]) and depth > 0 { depth -= 1; }
             else if depth == 0 and toks[k].isSym(",") {
                 mut argEnds.pushBack(toks[k].offset);
                 mut argStarts.pushBack(toks[k].endOffset);
@@ -383,17 +372,18 @@ wrapLongLine := fn(
         }
         mut argEnds.pushBack(closeTok.offset);
 
-        mut out.pushBack(prefix);
+        wrapLongLine(prefix, baseIndent, blockIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
         var ai := 0;
         loop ai < argStarts.length {
             argText := line.slice(argStarts[ai], argEnds[ai]).trim();
             comma := if ai + 1 < argStarts.length { "," } else { "" };
             argLine := childIndent + argText + comma;
-            wrapLongLine(argLine, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+            wrapLongLine(argLine, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
             ai += 1;
         }
-        closeLine := baseIndent + suffix;
-        wrapLongLine(closeLine, baseIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+        closeIndent := blockIndent;
+        closeLine := closeIndent + suffix;
+        wrapLongLine(closeLine, closeIndent, closeIndent, indentUnit, lineWidth, false, budget - 1, mut out);
         return;
     }
 
@@ -469,13 +459,14 @@ formatIndentationAndWrap := fn(source: String, indentWidth: Int, lineWidth: Int)
                 info := formatLineWithTokens(body, bodyStartOff, lineNum, tokens, tCursor, commentSpans, cCursor, mut indentStack);
                 tCursor = info.nextT;
                 cCursor = info.nextC;
-                var lineDepth := depthBefore - info.leadingDedent;
-                if lineDepth < 0 { lineDepth = 0; }
+                var blkDepth := depthBefore - info.leadingDedent;
+                if blkDepth < 0 { blkDepth = 0; }
                 isCont := prevEndedWithBinOp and not info.startsWithCrossClose;
-                if isCont { lineDepth += 1; }
+                lineDepth := if isCont { blkDepth + 1 } else { blkDepth };
+                blockIndent := indentUnit.repeat(blkDepth);
                 baseIndent := indentUnit.repeat(lineDepth);
                 fullLine := baseIndent + info.normalized;
-                wrapLongLine(fullLine, baseIndent, indentUnit, lineWidth, isCont, 8, mut formatted);
+                wrapLongLine(fullLine, baseIndent, blockIndent, indentUnit, lineWidth, isCont, 32, mut formatted);
                 prevEndedWithBinOp = info.endsWithBinOp;
                 blankRun = 0;
             }
@@ -531,18 +522,18 @@ detectHeaderFileDoc := fn(
         if c0.offset >= t0.offset or t0.line <= sp0.endLine {
             return FileDocSpan { found = false, startLine = -1, endLine = -1 };
         }
-        if c0.kind == lexer.CommentKind.Doc and t0.line == sp0.endLine + 1 {
-            /* Immediately adjacent `/** ... */`: file doc only if followed by a non-`pub` top-level import. */
-            var nextIsNonPubImport := false;
-            if not t0.isKw("pub") {
+        if t0.line == sp0.endLine + 1 {
+            /* Immediately adjacent leading comment: file doc only if followed by a top-level import (non-pub for doc comments, any import for block comments). */
+            var nextIsEligibleImport := false;
+            if c0.kind == lexer.CommentKind.Block or not t0.isKw("pub") {
                 loop imports as imp {
                     if imp.startLine == t0.line - 1 {
-                        nextIsNonPubImport = true;
+                        nextIsEligibleImport = true;
                         break;
                     }
                 }
             }
-            if not nextIsNonPubImport {
+            if not nextIsEligibleImport {
                 return FileDocSpan { found = false, startLine = -1, endLine = -1 };
             }
         }
@@ -906,7 +897,7 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
             appendSection(mut res, rest);
             return res;
         }
-        if opts.fileDoc == .Footer and curHdr.found {
+        if opts.fileDoc == .Footer and curHdr.found and not curFtr.found {
             docSec := sliceLineRange(curLines, curHdr.startLine, curHdr.endLine);
             mut skip: List<Bool> = [];
             var i := 0;
@@ -928,7 +919,12 @@ applyLayoutOptions := fn(lines: List<String>, opts: FormatOptions): List<String>
     var docWasHeader := false;
     var docStart := -1;
     var docEnd := -1;
-    if headerDoc.found {
+    if opts.fileDoc == .Footer and footerDoc.found {
+        docFound = true;
+        docWasHeader = false;
+        docStart = footerDoc.startLine;
+        docEnd = footerDoc.endLine;
+    } else if headerDoc.found {
         docFound = true;
         docWasHeader = true;
         docStart = headerDoc.startLine;
@@ -1010,3 +1006,15 @@ pub formatLiteOpts := fn(source: String, opts: FormatOptions): String {
 pub formatLite := fn(source: String): String {
     formatLiteOpts(source, defaultFormatOptions())
 };
+
+{ TextBuilder } := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+lexer := import "./lexer";
+
+/* Pure lexer-guided Lite source formatter (`lib/lite/compiler/format.lt`, configurable indent/line width,
+   canonical 3-group import sorting, import/file-doc placement, LF, single-pass idempotent).
+   Zero project/filesystem dependencies so `driver.lt` and `compiler.wasm` can expose `--format` directly. */

@@ -1,16 +1,3 @@
-/** Compile one script to a temporary artifact, execute it with the selected runtime target, and forward its status. */
-
-io := import "core/io";
-proc := import "core/process";
-toolchain := import "lite/toolchain";
-liteProject := import "lite/project";
-runner := import "lite/runner";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 usageExit := fn(): Unit {
     io.errorLine("Usage: ./bin/lite run [--target c|lvm] [--freestanding] [-O0|-O1|-O2|-O3] [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
     io.exit(2);
@@ -190,3 +177,16 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+io := import "core/io";
+proc := import "core/process";
+liteProject := import "lite/project";
+runner := import "lite/runner";
+toolchain := import "lite/toolchain";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Compile one script to a temporary artifact, execute it with the selected runtime target, and forward its status. */

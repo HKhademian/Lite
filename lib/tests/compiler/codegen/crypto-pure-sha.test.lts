@@ -1,16 +1,3 @@
-/* Pure-Lite SHA-256 and SHA-512 verification using [UnsignedInt32; 64]/[UnsignedInt64; 80] and native bitwise/rotate/wrapping builtins. */
-
-host := import "lite/test-host";
-crypto := import "core/crypto";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -33,37 +20,37 @@ test.checkText("sha512 abc", "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a
 
 /* 2. Compile & run pure-Lite SHA-256 and SHA-512 (--builtin-mode core/crypto=pure) on both TS and C11. */
 paritySrc := [
-"crypto := import \"core/crypto\";",
-"io := import \"core/io\";",
-"a1000 := \"a\".repeat(1000);",
-"rdr := io.Reader.fromText(\"abc\");",
-"rHash := crypto.sha256Reader(rdr);",
-"_ := rdr.close();",
-"io.outputLine(rHash.ok, rHash.hex);",
-"io.outputLine(crypto.sha256Text(\"\"));",
-"io.outputLine(crypto.sha256Text(\"abc\"));",
-"io.outputLine(crypto.sha256Bytes([]));",
-"io.outputLine(crypto.sha256Text(\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"));",
-"io.outputLine(crypto.sha256Text(a1000));",
-"io.outputLine(crypto.sha512Text(\"\"));",
-"io.outputLine(crypto.sha512Text(\"abc\"));",
-"io.outputLine(crypto.sha512Text(\"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu\"));",
-"io.outputLine(crypto.sha512Bytes([0, 255, 170, 85]));",
-"io.outputLine(crypto.hmacSha256Bytes(\"key\".utf8Encode(), \"The quick brown fox jumps over the lazy dog\".utf8Encode()));"
+    "crypto := import \"core/crypto\";",
+    "io := import \"core/io\";",
+    "a1000 := \"a\".repeat(1000);",
+    "rdr := io.Reader.fromText(\"abc\");",
+    "rHash := crypto.sha256Reader(rdr);",
+    "_ := rdr.close();",
+    "io.outputLine(rHash.ok, rHash.hex);",
+    "io.outputLine(crypto.sha256Text(\"\"));",
+    "io.outputLine(crypto.sha256Text(\"abc\"));",
+    "io.outputLine(crypto.sha256Bytes([]));",
+    "io.outputLine(crypto.sha256Text(\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"));",
+    "io.outputLine(crypto.sha256Text(a1000));",
+    "io.outputLine(crypto.sha512Text(\"\"));",
+    "io.outputLine(crypto.sha512Text(\"abc\"));",
+    "io.outputLine(crypto.sha512Text(\"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu\"));",
+    "io.outputLine(crypto.sha512Bytes([0, 255, 170, 85]));",
+    "io.outputLine(crypto.hmacSha256Bytes(\"key\".utf8Encode(), \"The quick brown fox jumps over the lazy dog\".utf8Encode()));"
 ].join("\n");
 
 expectedOut := [
-"true ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
-"41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3",
-"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
-"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
-"8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909",
-"ab41c30af6adf9fb6e6a5f7c5d707fb33f98d2ae74526e9d3cf46fee43ee48a921c64cb5e4aec8b4e5f0fa1464557091864314bbb4e3214d454284d2f5274e00",
-"f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    "true ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+    "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3",
+    "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+    "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+    "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909",
+    "ab41c30af6adf9fb6e6a5f7c5d707fb33f98d2ae74526e9d3cf46fee43ee48a921c64cb5e4aec8b4e5f0fa1464557091864314bbb4e3214d454284d2f5274e00",
+    "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
 ].join("\n") + "\n";
 
 tsCompRes := host.compileStdinWithOpts(root, tsComp, root, paritySrc, path.join(root, "main.lts"), "", ["--builtin-mode", "core/crypto=pure"]);
@@ -92,21 +79,21 @@ benchDirRes := fs.makeTempDir("lite-pure-sha-bench-");
 test.check("temp dir created: " + benchDirRes.error, benchDirRes.ok);
 benchDir := benchDirRes.path;
 benchSrc := [
-"crypto := import \"core/crypto\";",
-"io := import \"core/io\";",
-"time := import \"core/time\";",
-"{ Int } := import \"type/int\";",
-"{ List } := import \"type/list\";",
-"mut buf: List<Int> = [];",
-"var i := 0;",
-"loop i < 1048576 {",
-"    mut buf.pushBack(i % 251);",
-"    i += 1;",
-"}",
-"t0 := time.monotonicNs();",
-"digest := crypto.sha256Bytes(buf);",
-"t1 := time.monotonicNs();",
-"io.outputLine(digest, (t1 - t0) / 1000000);"
+    "crypto := import \"core/crypto\";",
+    "io := import \"core/io\";",
+    "time := import \"core/time\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "mut buf: List<Int> = [];",
+    "var i := 0;",
+    "loop i < 1048576 {",
+    "    mut buf.pushBack(i % 251);",
+    "    i += 1;",
+    "}",
+    "t0 := time.monotonicNs();",
+    "digest := crypto.sha256Bytes(buf);",
+    "t1 := time.monotonicNs();",
+    "io.outputLine(digest, (t1 - t0) / 1000000);"
 ].join("\n");
 benchComp := host.compileStdinWithOpts(root, cComp, root, benchSrc, path.join(root, "bench.lts"), "", ["--builtin-mode", "core/crypto=pure"]);
 test.checkInt("c bench compile status: " + benchComp.stderr, 0, benchComp.status);
@@ -123,3 +110,16 @@ test.check("c bench output has digest", binRes.stdout.contains(" "));
 _rm := fs.remove(benchDir);
 
 test.done("crypto-pure-sha");
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Pure-Lite SHA-256 and SHA-512 verification using [UnsignedInt32; 64]/[UnsignedInt64; 80] and native bitwise/rotate/wrapping builtins. */

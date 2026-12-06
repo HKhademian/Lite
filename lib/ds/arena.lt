@@ -1,16 +1,3 @@
-/* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */
-
-diag := import "core/diag";
-{ Option } := import "type/option";
-{ Int32 } := import "type/int";
-{ Byte, UnsignedInt32 } := import "type/uint";
-{ IndexGet, IndexSet } := import "type/indexable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ List } := import "type/list";
-
 BYTE_MASK := cast<Int>(Byte.MAX);
 INT32_MIN := cast<Int>(Int32.MIN);
 INT32_MAX := cast<Int>(Int32.MAX);
@@ -495,3 +482,16 @@ pub impl<T: Type> TypedArena<T> as IndexSet<Int, T> {
         }
     };
 };
+
+diag := import "core/diag";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ IndexGet, IndexSet } := import "type/indexable";
+{ Int } := import "type/int";
+{ Int32 } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Byte, UnsignedInt32 } := import "type/uint";
+{ Unit } := import "type/unit";
+
+/* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */

@@ -1,13 +1,3 @@
-/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
-
-prim := import "internal/primitives";
-{ decimalDigitChar } := import "internal/format";
-{ Bool } := import "./bool";
-{ Int } := import "./int";
-{ String } := import "./string";
-{ Formattable, Debug } := import "./formattable";
-{ Integer } := import "./ops";
-
 /** 1-bit unsigned integer backed by `IntegerBits<1>` (`0..1`). */
 pub UnsignedInt1 := distinct prim.IntegerBits<1>;
 
@@ -278,3 +268,13 @@ pub impl UnsignedInteger as Formattable {
 pub impl UnsignedInteger as Debug {
     toDebug := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
 };
+
+{ decimalDigitChar } := import "internal/format";
+prim := import "internal/primitives";
+{ Bool } := import "./bool";
+{ Formattable, Debug } := import "./formattable";
+{ Int } := import "./int";
+{ Integer } := import "./ops";
+{ String } := import "./string";
+
+/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */

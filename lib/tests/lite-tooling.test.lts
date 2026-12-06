@@ -1,23 +1,3 @@
-/* Verification for the reusable `lib/lite/` v2 compiler and tooling library modules. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-json := import "data/json";
-builder := import "lite/builder";
-checker := import "lite/checker";
-compiler := import "lite/compiler";
-docgen := import "lite/docgen";
-eval := import "lite/eval";
-formatter := import "lite/formatter";
-lexer := import "lite/lexer";
-parser := import "lite/parser";
-runner := import "lite/runner";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /* 1. v2 lexer, parser, and checker libraries */
 snippet := "answer := 40 + 2;\n";
 lexRes := lexer.tokenize(snippet);
@@ -134,3 +114,23 @@ test.checkText("built binary output", "hello-lib\n", execBuilt.stdout);
 
 _rmTmp := fs.remove(tmpDir);
 test.done("lite-tooling");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+json := import "data/json";
+builder := import "lite/builder";
+checker := import "lite/checker";
+compiler := import "lite/compiler";
+docgen := import "lite/docgen";
+eval := import "lite/eval";
+formatter := import "lite/formatter";
+lexer := import "lite/lexer";
+parser := import "lite/parser";
+runner := import "lite/runner";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Verification for the reusable `lib/lite/` v2 compiler and tooling library modules. */

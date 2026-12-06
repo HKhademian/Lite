@@ -1,24 +1,3 @@
-/* AST + CheckSession -> Typed Structured LMIR declaration lowering and project driver. */
-
-ast := import "./ast";
-check := import "./check";
-lmir := import "./lmir";
-lowerTypes := import "./lower-types";
-opt := import "./opt";
-validate := import "./validate";
-lowerExpr := import "./lower-expr";
-lowerCall := import "./lower-call";
-lowerStmt := import "./lower-stmt";
-lowerCoro := import "./lower-coro";
-pub { TargetProfile, LmirBuilder } := import "./lower-types";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 pub wasm32Profile := fn(): TargetProfile {
     lowerTypes.wasm32Profile()
 };
@@ -188,7 +167,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                     isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
                     hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = propTyI,
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = gpSpan.start, paramCount = gpSpan.count
-                }, "");
+                    }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$get", typeId = gFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
                 mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$get", propTyI);
                 byteOff += ptrB / 8;
@@ -200,7 +179,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                     isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
                     hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = 0,
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = spSpan.start, paramCount = spSpan.count
-                }, "");
+                    }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$set", typeId = sFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
                 mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$set", 0);
                 byteOff += ptrB / 8;
@@ -237,7 +216,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = mRetTy,
             arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = mpSpan.start, paramCount = mpSpan.count
-        }, "");
+            }, "");
         mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = mFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
         mut ctx.fnRetTypes.set(fullName + "." + fld.name, mRetTy);
         byteOff += ctx.target.ptrBits / 8;
@@ -522,17 +501,17 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
 
 /** Lowers one property's getter and/or setter accessors into `<fullBase>.get` / `<fullBase>.set` `LmirFn`s. */
 lowerPropertyAccessors := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-pf: ast.FieldNode,
-fullBase: String,
-ownerName: String,
-oTy: Int,
-pTy: Int,
-pol: lmir.InlinePolicy
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    pf: ast.FieldNode,
+    fullBase: String,
+    ownerName: String,
+    oTy: Int,
+    pTy: Int,
+    pol: lmir.InlinePolicy
 ): Unit {
     prevLocals := ctx.curFnLocals;
     prevCleanups := ctx.cleanupStack;
@@ -1015,14 +994,14 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
 };
 
 emitImplMethodTrampoline := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-wName: String,
-targetTy: Int,
-calleeFnName: String,
-retTy: Int,
-extraParamTys: List<Int>,
-noPanic: Bool,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    wName: String,
+    targetTy: Int,
+    calleeFnName: String,
+    retTy: Int,
+    extraParamTys: List<Int>,
+    noPanic: Bool,
 ): Unit {
     if mod.fnIdxByName.has(wName) { return; }
     envBoxTy := lowerTypes.ensureBoxEnvTypeId(mut mod, targetTy);
@@ -1069,12 +1048,12 @@ noPanic: Bool,
 };
 
 emitImplPropSetterTrampoline := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-wSetNm: String,
-targetTy: Int,
-propBase: String,
-propTyI: Int,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    wSetNm: String,
+    targetTy: Int,
+    propBase: String,
+    propTyI: Int,
 ): Unit {
     if mod.fnIdxByName.has(wSetNm) { return; }
     envBoxTyP := lowerTypes.ensureBoxEnvTypeId(mut mod, targetTy);
@@ -1115,17 +1094,17 @@ propTyI: Int,
 };
 
 bindImplAssocTypes := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-d: ast.DeclNode,
-iMod: ast.ModuleAst,
-iModPath: String,
-iDecl: ast.DeclNode,
-targetName: String,
-canonTarget: String,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    d: ast.DeclNode,
+    iMod: ast.ModuleAst,
+    iModPath: String,
+    iDecl: ast.DeclNode,
+    targetName: String,
+    canonTarget: String,
 ): Unit {
     mut assocHandled: Set<String> = [];
     var ai1 := 0;
@@ -1170,21 +1149,21 @@ canonTarget: String,
 };
 
 lowerImplPropertyField := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-d: ast.DeclNode,
-iMod: ast.ModuleAst,
-iModPath: String,
-iDecl: ast.DeclNode,
-ifi: Int,
-iFld: ast.FieldNode,
-targetTy: Int,
-targetName: String,
-ifaceName: String,
-registerOnly: Bool,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    d: ast.DeclNode,
+    iMod: ast.ModuleAst,
+    iModPath: String,
+    iDecl: ast.DeclNode,
+    ifi: Int,
+    iFld: ast.FieldNode,
+    targetTy: Int,
+    targetName: String,
+    ifaceName: String,
+    registerOnly: Bool,
 ): Unit {
     propTyI := if iFld.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, iMod, iModPath, iFld.typeId) } else { 2 };
     var implPFIdx := -1;
@@ -1254,18 +1233,18 @@ registerOnly: Bool,
 };
 
 lowerImplMethodBody := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-srcMod: ast.ModuleAst,
-srcModPath: String,
-fnE: ast.ExprNode,
-implFnName: String,
-targetTy: Int,
-targetName: String,
-ifaceName: String,
-fieldName: String,
-mRetTy: Int,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    srcMod: ast.ModuleAst,
+    srcModPath: String,
+    fnE: ast.ExprNode,
+    implFnName: String,
+    targetTy: Int,
+    targetName: String,
+    ifaceName: String,
+    fieldName: String,
+    mRetTy: Int,
 ): Unit {
     ctx.curSelfTypeName = targetName;
     ctx.curSelfLmirTy = targetTy;
@@ -1371,17 +1350,17 @@ mRetTy: Int,
 
 /** Unified `0..N`-comptime-param `impl` lowering for one concrete `targetTy` (`0` params = empty `tpMap`/`cpMap`). */
 lowerImplForConcreteTarget := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-m: ast.ModuleAst,
-modPath: String,
-declId: Int,
-targetTy: Int,
-targetName: String,
-tpMap: Map<String, Int>,
-cpMap: Map<String, Int>,
-registerOnly: Bool,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    declId: Int,
+    targetTy: Int,
+    targetName: String,
+    tpMap: Map<String, Int>,
+    cpMap: Map<String, Int>,
+    registerOnly: Bool,
 ): Unit {
     d := m.decls[declId];
     if d.kind =!= .Impl or d.typeId < 0 or d.initExprId < 0 or targetTy < 0 { return; }
@@ -1915,16 +1894,16 @@ GenMemberMatch := record {
 };
 
 findBestGenericTypeMemberMatch := fn(
-mod: lmir.LmirModule,
-ctx: lowerTypes.LowerCtx,
-sess: check.CheckSession,
-ownerModPath: String,
-gRecName: String,
-ownerNames: List<String>,
-methodName: String,
-argVals: List<Int>,
-argIsConst: List<Int>,
-allArgTys: List<Int>,
+    mod: lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    ownerModPath: String,
+    gRecName: String,
+    ownerNames: List<String>,
+    methodName: String,
+    argVals: List<Int>,
+    argIsConst: List<Int>,
+    allArgTys: List<Int>,
 ): GenMemberMatch {
     var curOwnerModPath := ownerModPath;
     var matchedDeclId := -1;
@@ -2435,8 +2414,8 @@ ensureProcEnvResTypeId := fn(mod: mut lmir.LmirModule): Int {
     peKey := "$Tup#found:1;value:4;";
     if mod.typeIdxByKey.has(peKey) { return mod.typeIdxByKey[peKey]; }
     mut flds: List<lmir.LmirField> = [
-    lmir.LmirField { name = "found", typeId = 1, byteOffset = 0, bitOffset = 0 },
-    lmir.LmirField { name = "value", typeId = 4, byteOffset = 8, bitOffset = 64 }
+        lmir.LmirField { name = "found", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "value", typeId = 4, byteOffset = 8, bitOffset = 64 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$ProcEnvRes", bitSize = 192, byteSize = 24, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, peKey)
@@ -2446,9 +2425,9 @@ ensureFsPathResTypeId := fn(mod: mut lmir.LmirModule): Int {
     rtKey := "$Tup#ok:1;path:4;error:4;";
     if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
     mut flds: List<lmir.LmirField> = [
-    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-    lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
-    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
+        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsPathRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
@@ -2458,9 +2437,9 @@ ensureFsReadTextResTypeId := fn(mod: mut lmir.LmirModule): Int {
     rtKey := "$Tup#ok:1;text:4;error:4;";
     if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
     mut flds: List<lmir.LmirField> = [
-    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-    lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
+        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
@@ -3075,7 +3054,7 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
                     isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                     hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-                }, modKey);
+                    }, modKey);
                 mut ctx.modTypeIdMap.set(modKey, tid);
                 mut ctx.typeModByTypeIdKey.set(tid.toText(), mp);
                 if d.ownerType == "" and (mp == normEntryPass1 or not mod.typeIdxByKey.has(fullName)) {
@@ -3363,9 +3342,9 @@ shouldLowerNonEntryDecl := fn(sess: check.CheckSession, m: ast.ModuleAst, mp: St
     isStringCoreFn := isStringMod and (d.kind == .Fn or d.kind == .TypeMember or d.kind == .Impl or d.kind == .Property);
     isMemberKind := d.kind == .TypeMember or (includePropInImported and d.kind == .Property);
     isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText()))
-        or (isMemberKind and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText()))
-        or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText()))
-        or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
+    or (isMemberKind and d.ownerType =!= "" and not mp.contains("/type/") and m.pubIndex.has(d.ownerType) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[d.ownerType].toText()))
+    or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText()))
+    or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
     extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
     isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
     isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
@@ -3731,15 +3710,15 @@ lowerDeferredModuleGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
 };
 
 lowerEntryTopLevelValueDecl := fn(
-mod: mut lmir.LmirModule,
-ctx: mut lowerTypes.LowerCtx,
-sess: check.CheckSession,
-em: ast.ModuleAst,
-normEntry: String,
-d: ast.DeclNode,
-preRegEntryGlobals: Set<String>,
-topFnRefNames: Set<String>,
-topStmts: mut List<lmir.LmirStmt>,
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    em: ast.ModuleAst,
+    normEntry: String,
+    d: ast.DeclNode,
+    preRegEntryGlobals: Set<String>,
+    topFnRefNames: Set<String>,
+    topStmts: mut List<lmir.LmirStmt>,
 ): Unit {
     var gTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, em, normEntry, d.typeId) } else { 6 };
     var gInit := -1;
@@ -4048,3 +4027,24 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     }
     mod
 };
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+check := import "./check";
+lmir := import "./lmir";
+lowerCall := import "./lower-call";
+lowerCoro := import "./lower-coro";
+lowerExpr := import "./lower-expr";
+lowerStmt := import "./lower-stmt";
+lowerTypes := import "./lower-types";
+pub { TargetProfile, LmirBuilder } := import "./lower-types";
+opt := import "./opt";
+validate := import "./validate";
+
+/* AST + CheckSession -> Typed Structured LMIR declaration lowering and project driver. */

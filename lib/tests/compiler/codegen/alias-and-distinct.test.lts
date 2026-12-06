@@ -1,13 +1,3 @@
-/* Dual-target (TS + C11) regression tests for Milestone 3 Stage 3A: `alias`, `distinct`, and `cast<T>` / `cast`. */
-
-test := import "core/test";
-file := import "core/file";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -41,131 +31,131 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 /* 1. `:= alias` across scalars, tuples, records, enums, arrays, lists, maps, sets, fns, forward/chained/block aliases. */
 aliasSrc :=
 "io := import \"core/io\";\n" +
-"\n" +
-"ForwardNum := alias CountAlias;\n" +
-"CountAlias := alias Int;\n" +
-"Pair := alias (left: Int, right: String);\n" +
-"Color := enum { Red; Green; Blue; }\n" +
-"Palette := alias Color;\n" +
-"Pet := record { name: String; age: Int = 2; }\n" +
-"Animal := alias Pet;\n" +
-"Nums := alias [Int; 3];\n" +
-"Bag := alias List<Int>;\n" +
-"Dict := alias Map<String, Int>;\n" +
-"Tags := alias Set<String>;\n" +
-"Transform := alias fn(CountAlias): ForwardNum;\n" +
-"\n" +
-"apply := fn(f: Transform, x: Int): Int { f(x) };\n" +
-"\n" +
-"a: ForwardNum = 10;\n" +
-"b: CountAlias = a;\n" +
-"p: Pair = (left = b, right = \"ok\");\n" +
-"c: Palette = Color.Green;\n" +
-"pet: Animal = Pet { name = \"Rex\" };\n" +
-"arr: Nums = [1, 2, 3];\n" +
-"bag: Bag = [4, 5];\n" +
-"dict: Dict = [\"k\" = 7];\n" +
-"tags: Tags = [\"tag\"];\n" +
-"dbl: Transform = fn(n: Int): Int { n * 2 };\n" +
-"{\n" +
-"    LocalNum := alias Int;\n" +
-"    v: LocalNum = 9;\n" +
-"    io.outputLine(v, apply(dbl, b), p.left, p.right, c == Palette.Green);\n" +
-"}\n" +
-"io.outputLine(pet.name, pet.age, arr[1], bag[0], dict[\"k\"], tags.has(\"tag\"));\n";
+    "\n" +
+    "ForwardNum := alias CountAlias;\n" +
+    "CountAlias := alias Int;\n" +
+    "Pair := alias (left: Int, right: String);\n" +
+    "Color := enum { Red; Green; Blue; }\n" +
+    "Palette := alias Color;\n" +
+    "Pet := record { name: String; age: Int = 2; }\n" +
+    "Animal := alias Pet;\n" +
+    "Nums := alias [Int; 3];\n" +
+    "Bag := alias List<Int>;\n" +
+    "Dict := alias Map<String, Int>;\n" +
+    "Tags := alias Set<String>;\n" +
+    "Transform := alias fn(CountAlias): ForwardNum;\n" +
+    "\n" +
+    "apply := fn(f: Transform, x: Int): Int { f(x) };\n" +
+    "\n" +
+    "a: ForwardNum = 10;\n" +
+    "b: CountAlias = a;\n" +
+    "p: Pair = (left = b, right = \"ok\");\n" +
+    "c: Palette = Color.Green;\n" +
+    "pet: Animal = Pet { name = \"Rex\" };\n" +
+    "arr: Nums = [1, 2, 3];\n" +
+    "bag: Bag = [4, 5];\n" +
+    "dict: Dict = [\"k\" = 7];\n" +
+    "tags: Tags = [\"tag\"];\n" +
+    "dbl: Transform = fn(n: Int): Int { n * 2 };\n" +
+    "{\n" +
+    "    LocalNum := alias Int;\n" +
+    "    v: LocalNum = 9;\n" +
+    "    io.outputLine(v, apply(dbl, b), p.left, p.right, c == Palette.Green);\n" +
+    "}\n" +
+    "io.outputLine(pet.name, pet.age, arr[1], bag[0], dict[\"k\"], tags.has(\"tag\"));\n";
 
 runBoth("alias-types", aliasSrc, "9 20 10 ok true\nRex 2 2 4 7 true\n");
 
 /* 2. `:= distinct` across primitives, enums, records, tuples, arrays, collections, chained distinct, `cast<T>` & inferred `cast`. */
 distinctSrc :=
 "io := import \"core/io\";\n" +
-"\n" +
-"UserId := distinct Int;\n" +
-"OrderId := distinct Int;\n" +
-"Score := distinct Float;\n" +
-"Label := distinct String;\n" +
-"Flag := distinct Bool;\n" +
-"\n" +
-"Status := enum { Ready; Busy; }\n" +
-"WorkerStatus := distinct Status;\n" +
-"\n" +
-"Cat := record { name: String; lives: Int = 9; }\n" +
-"MechaniCat := distinct Cat;\n" +
-"DoctoCat := distinct Cat;\n" +
-"SuperCat := distinct MechaniCat;\n" +
-"\n" +
-"Row := distinct [Int; 3];\n" +
-"Coord := distinct (x: Int, y: Int);\n" +
-"IdList := distinct List<UserId>;\n" +
-"\n" +
-"UserId.next := fn(me: Self): Self { cast(cast<Int>(me) + 1) };\n" +
-"MechaniCat.bump := fn(me: Self): Self {\n" +
-"    c := cast<Cat>(me);\n" +
-"    cast(Cat { name = c.name, lives = c.lives + 1 })\n" +
-"};\n" +
-"MechaniCat.describe := fn(me: Self): String {\n" +
-"    c := cast<Cat>(me);\n" +
-"    c.name + \":\" + c.lives.toText()\n" +
-"};\n" +
-"\n" +
-"takeOrder := fn(o: OrderId): Int { cast(o) };\n" +
-"makeCat := fn(n: String): MechaniCat { cast(Cat { name = n }) };\n" +
-"\n" +
-"var zeroId: UserId;\n" +
-"var zeroScore: Score;\n" +
-"var zeroLabel: Label;\n" +
-"var zeroFlag: Flag;\n" +
-"\n" +
-"u1 := cast<UserId>(42);\n" +
-"u2: UserId = cast(42);\n" +
-"u3 := u1.next();\n" +
-"rawU: Int = cast(u3);\n" +
-"o1: OrderId = cast(100);\n" +
-"\n" +
-"sc := cast<Score>(1.5);\n" +
-"lb: Label = cast(\"alpha\");\n" +
-"fl := cast<Flag>(true);\n" +
-"\n" +
-"ws: WorkerStatus = cast(Status.Busy);\n" +
-"\n" +
-"cat := Cat { name = \"Mittens\" };\n" +
-"var mcat: MechaniCat = cast(cat);\n" +
-"mcat = mcat.bump();\n" +
-"dcat: DoctoCat = cast(cat);\n" +
-"scat: SuperCat = cast(mcat);\n" +
-"backCat: Cat = cast(cast<MechaniCat>(scat));\n" +
-"\n" +
-"row := cast<Row>([10, 20, 30]);\n" +
-"rawRow: [Int; 3] = cast(row);\n" +
-"coord: Coord = cast((x = 3, y = 4));\n" +
-"rawCoord := cast<(x: Int, y: Int)>(coord);\n" +
-"\n" +
-"idList: IdList = cast([u1, u3]);\n" +
-"rawIds: List<UserId> = cast(idList);\n" +
-"\n" +
-"mut names: Map<UserId, String> = [u1 = \"Ada\"];\n" +
-"mut names.set(u3, \"Lin\");\n" +
-"mut seen: Set<UserId> = [u1];\n" +
-"mut seen.add(u2);\n" +
-"\n" +
-"io.outputLine(zeroId, zeroScore, zeroLabel == cast(\"\"), zeroFlag);\n" +
-"io.outputLine(u1 == u2, u1 =!= u3, u1 == u2 =!= u3, rawU, takeOrder(cast(100)), o1 == cast(100));\n" +
-"io.outputLine(sc == cast(1.5), lb == cast(\"alpha\"), fl == cast(true), ws == cast(Status.Busy));\n" +
-"io.outputLine(mcat.describe(), makeCat(\"Bolt\").describe(), cast<Cat>(dcat).name, backCat.lives);\n" +
-"io.outputLine(rawRow[1], rawCoord.x + rawCoord.y, rawIds.length, names[u3], seen.has(u2));\n" +
-"{\n" +
-"    Tag := distinct Int;\n" +
-"    t: Tag = cast(7);\n" +
-"    io.outputLine(t == cast(7));\n" +
-"}\n";
+    "\n" +
+    "UserId := distinct Int;\n" +
+    "OrderId := distinct Int;\n" +
+    "Score := distinct Float;\n" +
+    "Label := distinct String;\n" +
+    "Flag := distinct Bool;\n" +
+    "\n" +
+    "Status := enum { Ready; Busy; }\n" +
+    "WorkerStatus := distinct Status;\n" +
+    "\n" +
+    "Cat := record { name: String; lives: Int = 9; }\n" +
+    "MechaniCat := distinct Cat;\n" +
+    "DoctoCat := distinct Cat;\n" +
+    "SuperCat := distinct MechaniCat;\n" +
+    "\n" +
+    "Row := distinct [Int; 3];\n" +
+    "Coord := distinct (x: Int, y: Int);\n" +
+    "IdList := distinct List<UserId>;\n" +
+    "\n" +
+    "UserId.next := fn(me: Self): Self { cast(cast<Int>(me) + 1) };\n" +
+    "MechaniCat.bump := fn(me: Self): Self {\n" +
+    "    c := cast<Cat>(me);\n" +
+    "    cast(Cat { name = c.name, lives = c.lives + 1 })\n" +
+    "};\n" +
+    "MechaniCat.describe := fn(me: Self): String {\n" +
+    "    c := cast<Cat>(me);\n" +
+    "    c.name + \":\" + c.lives.toText()\n" +
+    "};\n" +
+    "\n" +
+    "takeOrder := fn(o: OrderId): Int { cast(o) };\n" +
+    "makeCat := fn(n: String): MechaniCat { cast(Cat { name = n }) };\n" +
+    "\n" +
+    "var zeroId: UserId;\n" +
+    "var zeroScore: Score;\n" +
+    "var zeroLabel: Label;\n" +
+    "var zeroFlag: Flag;\n" +
+    "\n" +
+    "u1 := cast<UserId>(42);\n" +
+    "u2: UserId = cast(42);\n" +
+    "u3 := u1.next();\n" +
+    "rawU: Int = cast(u3);\n" +
+    "o1: OrderId = cast(100);\n" +
+    "\n" +
+    "sc := cast<Score>(1.5);\n" +
+    "lb: Label = cast(\"alpha\");\n" +
+    "fl := cast<Flag>(true);\n" +
+    "\n" +
+    "ws: WorkerStatus = cast(Status.Busy);\n" +
+    "\n" +
+    "cat := Cat { name = \"Mittens\" };\n" +
+    "var mcat: MechaniCat = cast(cat);\n" +
+    "mcat = mcat.bump();\n" +
+    "dcat: DoctoCat = cast(cat);\n" +
+    "scat: SuperCat = cast(mcat);\n" +
+    "backCat: Cat = cast(cast<MechaniCat>(scat));\n" +
+    "\n" +
+    "row := cast<Row>([10, 20, 30]);\n" +
+    "rawRow: [Int; 3] = cast(row);\n" +
+    "coord: Coord = cast((x = 3, y = 4));\n" +
+    "rawCoord := cast<(x: Int, y: Int)>(coord);\n" +
+    "\n" +
+    "idList: IdList = cast([u1, u3]);\n" +
+    "rawIds: List<UserId> = cast(idList);\n" +
+    "\n" +
+    "mut names: Map<UserId, String> = [u1 = \"Ada\"];\n" +
+    "mut names.set(u3, \"Lin\");\n" +
+    "mut seen: Set<UserId> = [u1];\n" +
+    "mut seen.add(u2);\n" +
+    "\n" +
+    "io.outputLine(zeroId, zeroScore, zeroLabel == cast(\"\"), zeroFlag);\n" +
+    "io.outputLine(u1 == u2, u1 =!= u3, u1 == u2 =!= u3, rawU, takeOrder(cast(100)), o1 == cast(100));\n" +
+    "io.outputLine(sc == cast(1.5), lb == cast(\"alpha\"), fl == cast(true), ws == cast(Status.Busy));\n" +
+    "io.outputLine(mcat.describe(), makeCat(\"Bolt\").describe(), cast<Cat>(dcat).name, backCat.lives);\n" +
+    "io.outputLine(rawRow[1], rawCoord.x + rawCoord.y, rawIds.length, names[u3], seen.has(u2));\n" +
+    "{\n" +
+    "    Tag := distinct Int;\n" +
+    "    t: Tag = cast(7);\n" +
+    "    io.outputLine(t == cast(7));\n" +
+    "}\n";
 
 runBoth("distinct-and-cast", distinctSrc,
-"0 0 true false\n" +
-"true true true 43 100 true\n" +
-"true true true true\n" +
-"Mittens:10 Bolt:9 Mittens 10\n" +
-"20 7 2 Lin true\n" +
-"true\n"
+    "0 0 true false\n" +
+        "true true true 43 100 true\n" +
+        "true true true true\n" +
+        "Mittens:10 Bolt:9 Mittens 10\n" +
+        "20 7 2 Lin true\n" +
+        "true\n"
 );
 
 /* 3. Cross-module `pub alias`, `pub distinct`, and `pub` type-attached op. */
@@ -177,18 +167,18 @@ modMainPath := tmpModDir + "/main.lts";
 
 modHelperSrc :=
 "pub Badge := distinct Int;\n" +
-"pub AliasBadge := alias Badge;\n" +
-"pub Badge.label := fn(me: Self): String {\n" +
-"    \"B#\" + cast<Int>(me).toText()\n" +
-"};\n";
+    "pub AliasBadge := alias Badge;\n" +
+    "pub Badge.label := fn(me: Self): String {\n" +
+    "    \"B#\" + cast<Int>(me).toText()\n" +
+    "};\n";
 
 modMainSrc :=
 "io := import \"core/io\";\n" +
-"ids := import \"./ids\";\n" +
-"\n" +
-"b1 := cast<ids.Badge>(9);\n" +
-"b2: ids.AliasBadge = b1;\n" +
-"io.outputLine(b1.label(), cast<Int>(b2));\n";
+    "ids := import \"./ids\";\n" +
+    "\n" +
+    "b1 := cast<ids.Badge>(9);\n" +
+    "b2: ids.AliasBadge = b1;\n" +
+    "io.outputLine(b1.label(), cast<Int>(b2));\n";
 
 test.check("write ids.lt", file.writeText(modHelperPath, modHelperSrc).ok);
 test.check("write main.lts", file.writeText(modMainPath, modMainSrc).ok);
@@ -233,8 +223,6 @@ expectRejectBoth("legacy-type-top-level-rejected", "N := type Int;", "legacy ':=
 expectRejectBoth("legacy-type-block-rejected", "{ N := type Int; }", "legacy ':= type' was replaced");
 
 /* 5. Static Type.PROP / Alias.PROP, contextual .PROP, and scoped Alias.op (TS + C11 + ASan/UBSan + comptime + scoping isolation) */
-pathMod := import "core/path";
-proc := import "core/process";
 
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];
@@ -243,29 +231,29 @@ emptyBytes := fn(): List<Int> {
 
 staticAndAliasSingle :=
 "io := import \"core/io\";\n" +
-"Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
-"FVec2 := alias Vec<Float, 2>;\n" +
-"FVec3 := alias Vec<Float, 3>;\n" +
-"FVec2.ZERO := FVec2 { data = [0.0, 0.0] };\n" +
-"FVec2.SCALE: Float := 2.5;\n" +
-"FVec2.x := fn(v: Self): Float { v.data[0] };\n" +
-"FVec2.y := fn(v: Self): Float { v.data[1] };\n" +
-"FVec2.unitX := fn(): Self { FVec2 { data = [1.0, 0.0] } };\n" +
-"FVec3.ZERO := { data = [0.0, 0.0, 0.0] };\n" +
-"Marker := record { tag: Int; };\n" +
-"Marker.DEFAULT := { tag = 7 };\n" +
-"MyFloat := alias Float64;\n" +
-"MyFloat.MY_EPS := 0.125;\n" +
-"Pair := alias (a: Int, b: Int);\n" +
-"Pair.ORIGIN := (a = 10, b = 20);\n" +
-"Pair.sum := fn(p: Self): Int { p.a + p.b };\n" +
-"v2 := Vec<Float, 2> { data = [3.0, 4.0] };\n" +
-"z2: FVec2 = .ZERO;\n" +
-"z3: FVec3 = .ZERO;\n" +
-"m0: Marker = .DEFAULT;\n" +
-"u := FVec2.unitX();\n" +
-"ct := comptime { Pair.ORIGIN.sum().toText() + \":\" + FVec2.SCALE.toText() + \":\" + MyFloat.MY_EPS.toText() + \":\" + m0.tag.toText() };\n" +
-"io.outputLine(v2.x(), v2.y(), u.x(), z2.x(), z3.data[2], FVec2.SCALE, Marker.DEFAULT.tag, Pair.ORIGIN.sum(), ct);\n";
+    "Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
+    "FVec2 := alias Vec<Float, 2>;\n" +
+    "FVec3 := alias Vec<Float, 3>;\n" +
+    "FVec2.ZERO := FVec2 { data = [0.0, 0.0] };\n" +
+    "FVec2.SCALE: Float := 2.5;\n" +
+    "FVec2.x := fn(v: Self): Float { v.data[0] };\n" +
+    "FVec2.y := fn(v: Self): Float { v.data[1] };\n" +
+    "FVec2.unitX := fn(): Self { FVec2 { data = [1.0, 0.0] } };\n" +
+    "FVec3.ZERO := { data = [0.0, 0.0, 0.0] };\n" +
+    "Marker := record { tag: Int; };\n" +
+    "Marker.DEFAULT := { tag = 7 };\n" +
+    "MyFloat := alias Float64;\n" +
+    "MyFloat.MY_EPS := 0.125;\n" +
+    "Pair := alias (a: Int, b: Int);\n" +
+    "Pair.ORIGIN := (a = 10, b = 20);\n" +
+    "Pair.sum := fn(p: Self): Int { p.a + p.b };\n" +
+    "v2 := Vec<Float, 2> { data = [3.0, 4.0] };\n" +
+    "z2: FVec2 = .ZERO;\n" +
+    "z3: FVec3 = .ZERO;\n" +
+    "m0: Marker = .DEFAULT;\n" +
+    "u := FVec2.unitX();\n" +
+    "ct := comptime { Pair.ORIGIN.sum().toText() + \":\" + FVec2.SCALE.toText() + \":\" + MyFloat.MY_EPS.toText() + \":\" + m0.tag.toText() };\n" +
+    "io.outputLine(v2.x(), v2.y(), u.x(), z2.x(), z3.data[2], FVec2.SCALE, Marker.DEFAULT.tag, Pair.ORIGIN.sum(), ct);\n";
 runBoth("static-prop-and-scoped-alias-single", staticAndAliasSingle, "3 4 1 0 0 2.5 7 30 30:2.5:0.125:7\n");
 
 /* Multi-module scoped visibility & non-transitive isolation + narrowed generic isolation */
@@ -273,31 +261,31 @@ modDir := file.makeTempDir("lite-alias-scope-");
 test.check("makeTempDir alias scope: " + modDir.error, modDir.ok);
 
 _wVecBase := file.writeText(pathMod.join(modDir.path, "vec_base.lt"),
-"pub Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
-"pub Vec<T, N>.dim := fn(v: Self): Int { _d := v; N };\n"
+    "pub Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
+        "pub Vec<T, N>.dim := fn(v: Self): Int { _d := v; N };\n"
 );
 _wVecExt := file.writeText(pathMod.join(modDir.path, "vec_ext.lt"),
-"pub { Vec } := import \"./vec_base\";\n" +
-"pub FVec2 := alias Vec<Float, 2>;\n" +
-"pub FVec3 := alias Vec<Float, 3>;\n" +
-"pub FVec2.ZERO := FVec2 { data = [0.0, 0.0] };\n" +
-"pub FVec2.x := fn(v: Self): Float { v.data[0] };\n" +
-"pub FVec3.ZERO := FVec3 { data = [0.0, 0.0, 0.0] };\n" +
-"pub FVec3.z := fn(v: Self): Float { v.data[2] };\n"
+    "pub { Vec } := import \"./vec_base\";\n" +
+        "pub FVec2 := alias Vec<Float, 2>;\n" +
+        "pub FVec3 := alias Vec<Float, 3>;\n" +
+        "pub FVec2.ZERO := FVec2 { data = [0.0, 0.0] };\n" +
+        "pub FVec2.x := fn(v: Self): Float { v.data[0] };\n" +
+        "pub FVec3.ZERO := FVec3 { data = [0.0, 0.0, 0.0] };\n" +
+        "pub FVec3.z := fn(v: Self): Float { v.data[2] };\n"
 );
 _wVecMid := file.writeText(pathMod.join(modDir.path, "vec_mid.lt"),
-"{ Vec, FVec2 } := import \"./vec_ext\";\n" +
-"pub makeRaw2 := fn(): Vec<Float, 2> { Vec<Float, 2> { data = [FVec2.x(Vec<Float, 2> { data = [5.0, 6.0] }), 6.0] } };\n"
+    "{ Vec, FVec2 } := import \"./vec_ext\";\n" +
+        "pub makeRaw2 := fn(): Vec<Float, 2> { Vec<Float, 2> { data = [FVec2.x(Vec<Float, 2> { data = [5.0, 6.0] }), 6.0] } };\n"
 );
 
 modOkMain := pathMod.join(modDir.path, "ok_main.lts");
 _wOkMain := file.writeText(modOkMain,
-"io := import \"core/io\";\n" +
-"{ Vec, V2 = FVec2 } := import \"./vec_ext\";\n" +
-"ext := import \"./vec_ext\";\n" +
-"raw2 := Vec<Float, 2> { data = [7.0, 8.0] };\n" +
-"ct := comptime { Vec<Float, 2>.dim(raw2).toText() + \":\" + ext.FVec2.ZERO.x().toText() };\n" +
-"io.outputLine(raw2.x(), raw2.dim(), ext.FVec2.ZERO.x(), V2.ZERO.x(), ct);\n"
+    "io := import \"core/io\";\n" +
+        "{ Vec, V2 = FVec2 } := import \"./vec_ext\";\n" +
+        "ext := import \"./vec_ext\";\n" +
+        "raw2 := Vec<Float, 2> { data = [7.0, 8.0] };\n" +
+        "ct := comptime { Vec<Float, 2>.dim(raw2).toText() + \":\" + ext.FVec2.ZERO.x().toText() };\n" +
+        "io.outputLine(raw2.x(), raw2.dim(), ext.FVec2.ZERO.x(), V2.ZERO.x(), ct);\n"
 );
 
 okTsComp := host.compileFile(tsComp, modDir.path, [modOkMain]);
@@ -339,89 +327,101 @@ assertModErrBoth := fn(label: String, mainSrc: String, expectedErr: String): Uni
 
 /* Importing only base or mid does NOT leak ext's FVec2.x */
 assertModErrBoth("alias-op-not-visible-from-base",
-"{ Vec } := import \"./vec_base\";\nv := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v.x();\n",
-"has no field or operation x");
+    "{ Vec } := import \"./vec_base\";\nv := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v.x();\n",
+    "has no field or operation x");
 assertModErrBoth("alias-op-not-leaked-through-mid",
-"{ makeRaw2 } := import \"./vec_mid\";\nv := makeRaw2();\n_x := v.x();\n",
-"has no field or operation x");
+    "{ makeRaw2 } := import \"./vec_mid\";\nv := makeRaw2();\n_x := v.x();\n",
+    "has no field or operation x");
 /* Selecting the narrowed FVec3 excludes FVec2.x. */
 assertModErrBoth("alias-op-destructured-selective",
-"{ Vec } := import \"./vec_base\";\n{ FVec3 } := import \"./vec_ext\";\nv2 := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v2.x();\n",
-"has no field or operation x");
+    "{ Vec } := import \"./vec_base\";\n{ FVec3 } := import \"./vec_ext\";\nv2 := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v2.x();\n",
+    "has no field or operation x");
 assertModErrBoth("narrowed-generic-alias-op-dim-mismatch",
-"{ Vec, FVec2 } := import \"./vec_ext\";\nv3 := Vec<Float, 3> { data = [1.0, 2.0, 3.0] };\n_x := v3.x();\n",
-"has no field or operation x");
+    "{ Vec, FVec2 } := import \"./vec_ext\";\nv3 := Vec<Float, 3> { data = [1.0, 2.0, 3.0] };\n_x := v3.x();\n",
+    "has no field or operation x");
 /* A namespace import does not introduce an unqualified local owner binding. */
 assertModErrBoth("foreign-type-op-still-rejected",
-"vecs := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
-"cannot attach operation to unknown or foreign type Vec");
+    "vecs := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
+    "cannot attach operation to unknown or foreign type Vec");
 /* Cross-module overload collision between two alias extensions on the same type */
 _wExtA := file.writeText(pathMod.join(modDir.path, "ext_a.lt"),
-"pub A := alias Float;\npub A.bump := fn(x: Self): Float { x + 1.0 };\n"
+    "pub A := alias Float;\npub A.bump := fn(x: Self): Float { x + 1.0 };\n"
 );
 _wExtB := file.writeText(pathMod.join(modDir.path, "ext_b.lt"),
-"pub B := alias Float;\npub B.bump := fn(x: Self): Float { x + 2.0 };\n"
+    "pub B := alias Float;\npub B.bump := fn(x: Self): Float { x + 2.0 };\n"
 );
 assertModErrBoth("cross-module-alias-op-collision",
-"ea := import \"./ext_a\";\neb := import \"./ext_b\";\n",
-"collides with existing");
+    "ea := import \"./ext_a\";\neb := import \"./ext_b\";\n",
+    "collides with existing");
 
 _rmModDir := file.remove(modDir.path);
 
 expectRejectBoth("same-module-alias-op-collision-with-base",
-"Box := record { x: Int; }\nBox.val := fn(b: Self): Int { b.x };\nMyBox := alias Box;\nMyBox.val := fn(b: Self): Int { b.x + 1 };\n",
-"collides with existing operation");
+    "Box := record { x: Int; }\nBox.val := fn(b: Self): Int { b.x };\nMyBox := alias Box;\nMyBox.val := fn(b: Self): Int { b.x + 1 };\n",
+    "collides with existing operation");
 expectRejectBoth("same-module-two-alias-ops-collision",
-"A := alias Float;\nB := alias Float;\nA.tag := fn(x: Self): Int { 1 };\nB.tag := fn(x: Self): Int { 2 };\n",
-"collides with existing alias operation");
+    "A := alias Float;\nB := alias Float;\nA.tag := fn(x: Self): Int { 1 };\nB.tag := fn(x: Self): Int { 2 };\n",
+    "collides with existing alias operation");
 expectRejectBoth("static-prop-enum-case-collision",
-"Status := enum : Int { Ok = 1; };\nStatus.Ok := 2;\n",
-"collides with enum case Ok");
+    "Status := enum : Int { Ok = 1; };\nStatus.Ok := 2;\n",
+    "collides with enum case Ok");
 expectRejectBoth("static-prop-foreign-builtin-rejected",
-"Float64.MY_EPS := 0.001;\n",
-"cannot attach operation to unknown or foreign type Float64");
+    "Float64.MY_EPS := 0.001;\n",
+    "cannot attach operation to unknown or foreign type Float64");
 expectRejectBoth("static-prop-generic-owner-rejected",
-"Vec := record<T: Type, N: Int> { data: [T; N]; }\nVec.LEN_ZERO := 0;\n",
-"requires a concrete type or alias");
+    "Vec := record<T: Type, N: Int> { data: [T; N]; }\nVec.LEN_ZERO := 0;\n",
+    "requires a concrete type or alias");
 expectRejectBoth("static-prop-not-callable",
-"K := record { x: Int; }\nK.VER := 1;\ny := K.VER();\n",
-"is not callable");
+    "K := record { x: Int; }\nK.VER := 1;\ny := K.VER();\n",
+    "is not callable");
 
 runBoth("generic-alias-scoped-op",
-"io := import \"core/io\";\n" +
-"Box := record<T: Type> { value: T; }\n" +
-"AliasBox := alias<T: Type> Box<T>;\n" +
-"AliasBox<T>.get := fn(b: Self): T { b.value };\n" +
-"a := AliasBox<Int> { value = 42 };\n" +
-"b := Box<String> { value = \"hi\" };\n" +
-"io.outputLine(a.get(), b.get());\n",
-"42 hi\n");
+    "io := import \"core/io\";\n" +
+        "Box := record<T: Type> { value: T; }\n" +
+        "AliasBox := alias<T: Type> Box<T>;\n" +
+        "AliasBox<T>.get := fn(b: Self): T { b.value };\n" +
+        "a := AliasBox<Int> { value = 42 };\n" +
+        "b := Box<String> { value = \"hi\" };\n" +
+        "io.outputLine(a.get(), b.get());\n",
+    "42 hi\n");
 
 runBoth("canonical-host-and-alias-builtins",
-"io := import \"core/io\";\n" +
-"f: Float = 2.5;\n" +
-"f64: Float64 = 3.5;\n" +
-"f8: Float8 = 1.5;\n" +
-"f16: Float16 = 4.5;\n" +
-"n: Int = -9;\n" +
-"n64: Int64 = -4;\n" +
-"s64: SignedInt64 = -7;\n" +
-"ctF := comptime { Float.toText(1.5) + \"/\" + Float64.toText(2.5) };\n" +
-"io.outputLine(f.toText(), Float64.toText(f64), Float.toText(f64), f8.toText(), f16.toText());\n" +
-"io.outputLine(n.toText(), Int64.toText(n64), SignedInt64.toText(s64), n.abs(), Int64.clamp(n64, -2, 2), ctF);\n",
-"2.5 3.5 3.5 1.5 4.5\n" +
-"-9 -4 -7 9 -2 1.5/2.5\n");
+    "io := import \"core/io\";\n" +
+        "f: Float = 2.5;\n" +
+        "f64: Float64 = 3.5;\n" +
+        "f8: Float8 = 1.5;\n" +
+        "f16: Float16 = 4.5;\n" +
+        "n: Int = -9;\n" +
+        "n64: Int64 = -4;\n" +
+        "s64: SignedInt64 = -7;\n" +
+        "ctF := comptime { Float.toText(1.5) + \"/\" + Float64.toText(2.5) };\n" +
+        "io.outputLine(f.toText(), Float64.toText(f64), Float.toText(f64), f8.toText(), f16.toText());\n" +
+        "io.outputLine(n.toText(), Int64.toText(n64), SignedInt64.toText(s64), n.abs(), Int64.clamp(n64, -2, 2), ctF);\n",
+    "2.5 3.5 3.5 1.5 4.5\n" +
+        "-9 -4 -7 9 -2 1.5/2.5\n");
 
 runBoth("shadowed-numeric-alias-names",
-"io := import \"core/io\";\n" +
-"Float := record { label: String; };\n" +
-"Float.toText := fn(me: Self): String { \"local-f:\" + me.label };\n" +
-"Int64 := record { v: SignedInt64; };\n" +
-"Int64.toText := fn(me: Self): String { \"local-i64:\" + SignedInt64.toText(me.v) };\n" +
-"lf := Float { label = \"ok\" };\n" +
-"li := Int64 { v = 7 };\n" +
-"rf: Float64 = 1.25;\n" +
-"io.outputLine(lf.toText(), Float.toText(lf), li.toText(), Int64.toText(li), Float64.toText(rf));\n",
-"local-f:ok local-f:ok local-i64:7 local-i64:7 1.25\n");
+    "io := import \"core/io\";\n" +
+        "Float := record { label: String; };\n" +
+        "Float.toText := fn(me: Self): String { \"local-f:\" + me.label };\n" +
+        "Int64 := record { v: SignedInt64; };\n" +
+        "Int64.toText := fn(me: Self): String { \"local-i64:\" + SignedInt64.toText(me.v) };\n" +
+        "lf := Float { label = \"ok\" };\n" +
+        "li := Int64 { v = 7 };\n" +
+        "rf: Float64 = 1.25;\n" +
+        "io.outputLine(lf.toText(), Float.toText(lf), li.toText(), Int64.toText(li), Float64.toText(rf));\n",
+    "local-f:ok local-f:ok local-i64:7 local-i64:7 1.25\n");
 
 test.done("alias-and-distinct");
+
+file := import "core/file";
+pathMod := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Dual-target (TS + C11) regression tests for Milestone 3 Stage 3A: `alias`, `distinct`, and `cast<T>` / `cast`. */

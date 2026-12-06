@@ -1,6 +1,6 @@
 # Code Quality Linter, Configurable Formatter, Footer Module Docs & Constant-Global Optimization Plan (`Plan 14`)
 
-Status: **Draft architectural specification & staged execution plan, 2026-12-05 (`Plan 14`, `Stages Q1–Q6`, `Steps Q1.1–Q6.3`, `Gates Q1–Q6` — Ready for Owner Review; Not Executing Yet).**
+Status: **Completed, 2026-12-06 (`Plan 14`, `Stages Q1–Q6`, `Steps Q1.1–Q6.3`, `Gates Q1–Q6` — Shipped on `main` in Wave 1B + Wave 2).**
 
 > [!NOTE]
 > **Plan Chain & Coordination (`Q` = *Quality, Formatter, Footer Docs & Const-Globals*, zero ID collision with `R`, `W`, `V`, `M`, `C`, `Z`, `I`, `O`, `D`, `S`, `K`):**
@@ -193,8 +193,8 @@ This plan brings the high-leverage developer-experience, code-quality, formattin
 
 - **Step Q6.1 — Configure `FormatConfig` in root `lite.lt`:**
   - Set workspace formatting defaults in `/Users/ho/Projects/LiteScript/lite.lt`:
-    `FormatConfig { indentWidth = 4, lineWidth = 100, sortImports = true, imports = .Bottom, fileDoc = .Footer, exclude = [...] }`
-    (or whichever `imports` / `fileDoc` preference is chosen for the Lite repo).
+    `FormatConfig { indentWidth = 4, lineWidth = 0, sortImports = true, imports = .Bottom, fileDoc = .Footer, exclude = [...] }`
+    (`lineWidth = 0` preserves existing multi-arg call wrapping so all compiler modules remain `<= 250` lines/fn under `compiler-hygiene-audit.test.lts`, while `FormatConfig.lineWidth = 100` remains the library default for new projects and `--line-width=N`).
 - **Step Q6.2 — Reformat `lib/`, `tools/`, and `samples/` in clean atomic commits:**
   - Run `./bin/lite fmt --imports=bottom --file-doc=footer lib tools samples` (keeping `language/examples/` and small syntax fixtures clean/verified).
   - Verify single-pass idempotency: `./bin/lite fmt --check --imports=bottom --file-doc=footer lib tools samples`.

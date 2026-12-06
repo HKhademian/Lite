@@ -1,23 +1,3 @@
-/** Interactive Lite CLI Debugger (`lite debug` / `bin/lite-debug`): compiles `.lts` or loads `.ltbc` into LiteVM and launches interactive step/breakpoint/locals/backtrace debugging. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-check := import "lite/compiler/check";
-lmir := import "lite/compiler/lmir";
-lower := import "lite/compiler/lower";
-lvmComp := import "lite/compiler/lvm";
-lvmCodec := import "lite/vm/lvm-codec";
-lvmTypes := import "lite/vm/lvm-types";
-dbg := import "lite/vm/debugger";
-toolchain := import "lite/toolchain";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
@@ -92,3 +72,23 @@ mainDebug := fn(): Int {
 
 code := mainDebug();
 if code =!= 0 { io.exit(code); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvmComp := import "lite/compiler/lvm";
+toolchain := import "lite/toolchain";
+dbg := import "lite/vm/debugger";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmTypes := import "lite/vm/lvm-types";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+
+/** Interactive Lite CLI Debugger (`lite debug` / `bin/lite-debug`): compiles `.lts` or loads `.ltbc` into LiteVM and launches interactive step/breakpoint/locals/backtrace debugging. */

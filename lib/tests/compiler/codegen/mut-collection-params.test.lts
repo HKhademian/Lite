@@ -1,9 +1,3 @@
-/* Dual-target (TS + C11) tests for user-defined `mut Map<K, V>` and `mut Set<T>` parameters. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -16,38 +10,38 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"\n" +
-"Counts := alias Map<String, Int>;\n" +
-"Tags := alias Set<String>;\n" +
-"\n" +
-"bump := fn(c: mut Counts, key: String, delta: Int): Unit {\n" +
-"    cur := c.getOr(key, 0);\n" +
-"    mut c.set(key, cur + delta);\n" +
-"};\n" +
-"\n" +
-"bumpTwice := fn(c: mut Counts, key: String): Unit {\n" +
-"    bump(mut c, key, 2);\n" +
-"    bump(delta = 3, c = mut c, key = key);\n" +
-"};\n" +
-"\n" +
-"addTag := fn(t: mut Tags, tag: String): Unit {\n" +
-"    mut t.add(tag);\n" +
-"};\n" +
-"\n" +
-"mut c: Counts;\n" +
-"bumpTwice(mut c, \"a\");\n" +
-"bump(mut c, \"b\", 7);\n" +
-"io.outputLine(c.size, c.getOr(\"a\", 0), c.getOr(\"b\", 0));\n" +
-"\n" +
-"mut t: Tags;\n" +
-"addTag(mut t, \"x\");\n" +
-"addTag(mut t, \"y\");\n" +
-"addTag(mut t, \"x\");\n" +
-"io.outputLine(t.size, t.has(\"x\"), t.has(\"z\"));\n";
+    "\n" +
+    "Counts := alias Map<String, Int>;\n" +
+    "Tags := alias Set<String>;\n" +
+    "\n" +
+    "bump := fn(c: mut Counts, key: String, delta: Int): Unit {\n" +
+    "    cur := c.getOr(key, 0);\n" +
+    "    mut c.set(key, cur + delta);\n" +
+    "};\n" +
+    "\n" +
+    "bumpTwice := fn(c: mut Counts, key: String): Unit {\n" +
+    "    bump(mut c, key, 2);\n" +
+    "    bump(delta = 3, c = mut c, key = key);\n" +
+    "};\n" +
+    "\n" +
+    "addTag := fn(t: mut Tags, tag: String): Unit {\n" +
+    "    mut t.add(tag);\n" +
+    "};\n" +
+    "\n" +
+    "mut c: Counts;\n" +
+    "bumpTwice(mut c, \"a\");\n" +
+    "bump(mut c, \"b\", 7);\n" +
+    "io.outputLine(c.size, c.getOr(\"a\", 0), c.getOr(\"b\", 0));\n" +
+    "\n" +
+    "mut t: Tags;\n" +
+    "addTag(mut t, \"x\");\n" +
+    "addTag(mut t, \"y\");\n" +
+    "addTag(mut t, \"x\");\n" +
+    "io.outputLine(t.size, t.has(\"x\"), t.has(\"z\"));\n";
 
 expected :=
 "2 5 7\n" +
-"2 true false\n";
+    "2 true false\n";
 
 tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
@@ -62,3 +56,9 @@ if ccInfo.available {
 }
 
 test.done("mut-collection-params");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* Dual-target (TS + C11) tests for user-defined `mut Map<K, V>` and `mut Set<T>` parameters. */

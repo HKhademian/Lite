@@ -1,9 +1,3 @@
-/* SoA Particle Integrator — comptime constants, SoA<Particle>, Float32x4 SIMD columns, and disjoint Slice splitAt. */
-
-io := import "core/io";
-simd := import "type/simd";
-soa := import "type/soa";
-
 Particle := record {
     x: Float32;
     y: Float32;
@@ -15,11 +9,11 @@ Particle := record {
 STEPS := comptime { 4 };
 
 integrateSimd := fn(
-x: mut Slice<Float32>,
-y: mut Slice<Float32>,
-vx: Slice<Float32>,
-vy: Slice<Float32>,
-dt: Float32,
+    x: mut Slice<Float32>,
+    y: mut Slice<Float32>,
+    vx: Slice<Float32>,
+    vy: Slice<Float32>,
+    dt: Float32,
 ): Unit {
     n := x.length;
     dtv := simd.Float32x4.splat(dt);
@@ -70,3 +64,9 @@ do {
 
 io.outputLine("particles:", swarm.length, "p0:", swarm[0].x, swarm[0].y, swarm[0].energy);
 io.outputLine("p7:", swarm[7].x, swarm[7].y, swarm[7].energy);
+
+io := import "core/io";
+simd := import "type/simd";
+soa := import "type/soa";
+
+/* SoA Particle Integrator — comptime constants, SoA<Particle>, Float32x4 SIMD columns, and disjoint Slice splitAt. */

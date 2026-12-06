@@ -1,30 +1,3 @@
-/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript:
-   - Live incremental diagnostics (`diagnosticsForFile`)
-   - Go-to-definition (`definitionAt`): locals, params, module decls, Type.member, properties, fields, enum cases, cross-module imports
-   - Hover (`hoverAt`): resolved semantic type signatures + attached doc comments
-   - Completion (`completeAt`): contextual `.Case` enum variants, `recv.` members/fields/properties/module exports, identifier prefix
-   - Symbol rename (`renameAt`): scope-aware & project-aware identifier token edits (skipping comments & strings)
-   - Stdio JSON-RPC 2.0 server (`handleLspMessage` / `runStdioServer`). */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-json := import "data/json";
-tb := import "core/text-builder";
-lexer := import "./lexer";
-ast := import "./ast";
-parser := import "./parser";
-cache := import "./cache";
-checker := import "./check";
-format := import "./format";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 /** Live diagnostic entry reported for a checked Lite module. */
 pub LspDiagnostic := record {
     pub file: String;
@@ -1690,8 +1663,8 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
             mut edits.pushBack(LspTextEdit {
                 file = dispFile,
                 span = lexer.makeSourceSpan(
-                lexer.makeSourcePos(tk.offset, tk.line, tk.column),
-                lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length)
+                    lexer.makeSourcePos(tk.offset, tk.line, tk.column),
+                    lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length)
                 ),
                 newText = newName
             });
@@ -1730,8 +1703,8 @@ spanForTokenRange := fn(m: ast.ModuleAst, startTokId: Int, endTokId: Int): lexer
     st := m.tokens[sIdx];
     et := m.tokens[eIdx];
     lexer.makeSourceSpan(
-    lexer.makeSourcePos(st.offset, st.line, st.column),
-    lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length)
+        lexer.makeSourcePos(st.offset, st.line, st.column),
+        lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length)
     )
 };
 
@@ -1957,25 +1930,25 @@ pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String {
 
 pub definitionJson := fn(loc: LspLocation): String {
     json.encodeObject([
-    json.encodeField("found", json.encodeBool(loc.found)),
-    json.encodeField("name", json.quoteString(loc.name)),
-    json.encodeField("kind", json.quoteString(loc.kind)),
-    json.encodeField("detail", json.quoteString(loc.detail)),
-    json.encodeField("file", json.quoteString(loc.file)),
-    json.encodeField("line", json.encodeInt(loc.pos.line)),
-    json.encodeField("column", json.encodeInt(loc.pos.column))
+        json.encodeField("found", json.encodeBool(loc.found)),
+        json.encodeField("name", json.quoteString(loc.name)),
+        json.encodeField("kind", json.quoteString(loc.kind)),
+        json.encodeField("detail", json.quoteString(loc.detail)),
+        json.encodeField("file", json.quoteString(loc.file)),
+        json.encodeField("line", json.encodeInt(loc.pos.line)),
+        json.encodeField("column", json.encodeInt(loc.pos.column))
     ])
 };
 
 pub hoverJson := fn(h: LspHover): String {
     json.encodeObject([
-    json.encodeField("found", json.encodeBool(h.found)),
-    json.encodeField("symbol", json.quoteString(h.symbol)),
-    json.encodeField("typeText", json.quoteString(h.typeText)),
-    json.encodeField("doc", json.quoteString(h.doc)),
-    json.encodeField("file", json.quoteString(h.file)),
-    json.encodeField("line", json.encodeInt(h.pos.line)),
-    json.encodeField("column", json.encodeInt(h.pos.column))
+        json.encodeField("found", json.encodeBool(h.found)),
+        json.encodeField("symbol", json.quoteString(h.symbol)),
+        json.encodeField("typeText", json.quoteString(h.typeText)),
+        json.encodeField("doc", json.quoteString(h.doc)),
+        json.encodeField("file", json.quoteString(h.file)),
+        json.encodeField("line", json.encodeInt(h.pos.line)),
+        json.encodeField("column", json.encodeInt(h.pos.column))
     ])
 };
 
@@ -1983,12 +1956,12 @@ pub completionsJson := fn(items: List<LspCompletion>): String {
     mut encoded: List<String> = [];
     loop items as it {
         mut encoded.pushBack(json.encodeObject([
-        json.encodeField("label", json.quoteString(it.label)),
-        json.encodeField("kind", json.quoteString(it.kind.label())),
-        json.encodeField("detail", json.quoteString(it.detail)),
-        json.encodeField("file", json.quoteString(it.file)),
-        json.encodeField("line", json.encodeInt(it.pos.line)),
-        json.encodeField("column", json.encodeInt(it.pos.column))
+            json.encodeField("label", json.quoteString(it.label)),
+            json.encodeField("kind", json.quoteString(it.kind.label())),
+            json.encodeField("detail", json.quoteString(it.detail)),
+            json.encodeField("file", json.quoteString(it.file)),
+            json.encodeField("line", json.encodeInt(it.pos.line)),
+            json.encodeField("column", json.encodeInt(it.pos.column))
         ]));
     }
     json.encodeArray(encoded)
@@ -1998,22 +1971,22 @@ pub renameJson := fn(res: LspRenameResult): String {
     mut encoded: List<String> = [];
     loop res.edits as ed {
         mut encoded.pushBack(json.encodeObject([
-        json.encodeField("file", json.quoteString(ed.file)),
-        json.encodeField("startOffset", json.encodeInt(ed.span.start.offset)),
-        json.encodeField("endOffset", json.encodeInt(ed.span.end.offset)),
-        json.encodeField("line", json.encodeInt(ed.span.start.line)),
-        json.encodeField("column", json.encodeInt(ed.span.start.column)),
-        json.encodeField("endLine", json.encodeInt(ed.span.end.line)),
-        json.encodeField("endColumn", json.encodeInt(ed.span.end.column)),
-        json.encodeField("newText", json.quoteString(ed.newText))
+            json.encodeField("file", json.quoteString(ed.file)),
+            json.encodeField("startOffset", json.encodeInt(ed.span.start.offset)),
+            json.encodeField("endOffset", json.encodeInt(ed.span.end.offset)),
+            json.encodeField("line", json.encodeInt(ed.span.start.line)),
+            json.encodeField("column", json.encodeInt(ed.span.start.column)),
+            json.encodeField("endLine", json.encodeInt(ed.span.end.line)),
+            json.encodeField("endColumn", json.encodeInt(ed.span.end.column)),
+            json.encodeField("newText", json.quoteString(ed.newText))
         ]));
     }
     json.encodeObject([
-    json.encodeField("ok", json.encodeBool(res.ok)),
-    json.encodeField("oldName", json.quoteString(res.oldName)),
-    json.encodeField("newName", json.quoteString(res.newName)),
-    json.encodeField("edits", json.encodeArray(encoded)),
-    json.encodeField("error", json.quoteString(res.error))
+        json.encodeField("ok", json.encodeBool(res.ok)),
+        json.encodeField("oldName", json.quoteString(res.oldName)),
+        json.encodeField("newName", json.quoteString(res.newName)),
+        json.encodeField("edits", json.encodeArray(encoded)),
+        json.encodeField("error", json.quoteString(res.error))
     ])
 };
 
@@ -2021,13 +1994,13 @@ pub diagnosticsJson := fn(diags: List<LspDiagnostic>): String {
     mut encoded: List<String> = [];
     loop diags as d {
         mut encoded.pushBack(json.encodeObject([
-        json.encodeField("file", json.quoteString(d.file)),
-        json.encodeField("line", json.encodeInt(d.span.start.line)),
-        json.encodeField("column", json.encodeInt(d.span.start.column)),
-        json.encodeField("endLine", json.encodeInt(d.span.end.line)),
-        json.encodeField("endColumn", json.encodeInt(d.span.end.column)),
-        json.encodeField("severity", json.encodeInt(d.severity)),
-        json.encodeField("message", json.quoteString(d.message))
+            json.encodeField("file", json.quoteString(d.file)),
+            json.encodeField("line", json.encodeInt(d.span.start.line)),
+            json.encodeField("column", json.encodeInt(d.span.start.column)),
+            json.encodeField("endLine", json.encodeInt(d.span.end.line)),
+            json.encodeField("endColumn", json.encodeInt(d.span.end.column)),
+            json.encodeField("severity", json.encodeInt(d.severity)),
+            json.encodeField("message", json.quoteString(d.message))
         ]));
     }
     json.encodeArray(encoded)
@@ -2037,14 +2010,14 @@ pub symbolsJson := fn(syms: List<LspSymbol>): String {
     mut encoded: List<String> = [];
     loop syms as s {
         mut encoded.pushBack(json.encodeObject([
-        json.encodeField("name", json.quoteString(s.name)),
-        json.encodeField("detail", json.quoteString(s.detail)),
-        json.encodeField("kind", json.quoteString(s.kind.label())),
-        json.encodeField("containerName", json.quoteString(s.containerName)),
-        json.encodeField("line", json.encodeInt(s.selectionRange.start.line)),
-        json.encodeField("column", json.encodeInt(s.selectionRange.start.column)),
-        json.encodeField("endLine", json.encodeInt(s.range.end.line)),
-        json.encodeField("endColumn", json.encodeInt(s.range.end.column))
+            json.encodeField("name", json.quoteString(s.name)),
+            json.encodeField("detail", json.quoteString(s.detail)),
+            json.encodeField("kind", json.quoteString(s.kind.label())),
+            json.encodeField("containerName", json.quoteString(s.containerName)),
+            json.encodeField("line", json.encodeInt(s.selectionRange.start.line)),
+            json.encodeField("column", json.encodeInt(s.selectionRange.start.column)),
+            json.encodeField("endLine", json.encodeInt(s.range.end.line)),
+            json.encodeField("endColumn", json.encodeInt(s.range.end.column))
         ]));
     }
     json.encodeArray(encoded)
@@ -2471,3 +2444,30 @@ pub runStdioServer := fn(rootDir: String): Unit {
     var mut sess := checker.newCheckSession(rootDir);
     runStdioServerWithSession(mut sess, rootDir);
 };
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+tb := import "core/text-builder";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+cache := import "./cache";
+checker := import "./check";
+format := import "./format";
+lexer := import "./lexer";
+parser := import "./parser";
+
+/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript:
+   - Live incremental diagnostics (`diagnosticsForFile`)
+   - Go-to-definition (`definitionAt`): locals, params, module decls, Type.member, properties, fields, enum cases, cross-module imports
+   - Hover (`hoverAt`): resolved semantic type signatures + attached doc comments
+   - Completion (`completeAt`): contextual `.Case` enum variants, `recv.` members/fields/properties/module exports, identifier prefix
+   - Symbol rename (`renameAt`): scope-aware & project-aware identifier token edits (skipping comments & strings)
+   - Stdio JSON-RPC 2.0 server (`handleLspMessage` / `runStdioServer`). */

@@ -1,10 +1,3 @@
-/* Layer 0 unified operator, comparison, comparator, and indexing contracts. */
-
-{ Unit } := import "./unit";
-{ Bool } := import "./bool";
-{ Float, Floating } := import "./float";
-pub import "./ops/scalar";
-
 /** Binary addition contract (`+`, `+=`). */
 pub Plus := interface<Rhs: Type, Out: Type> {
     add: fn(self: Self, rhs: Rhs): Out;
@@ -137,9 +130,6 @@ pub IndexSet := interface<K: Type, V: Type> {
 pub IndexModify := interface<K: Type, V: Type> {
     modify: fn(self: mut Self, key: K): mut V;
 };
-
-/** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/internal/lifecycle.lt`. */
-pub { Init, Move, Copy, Drop } := import "internal/lifecycle";
 
 /** Explicit value-duplication contract. */
 pub Cloneable := interface {
@@ -280,3 +270,12 @@ pub impl Floating as Comparable {
         else { Ordering.Equal }
     };
 };
+
+/** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/internal/lifecycle.lt`. */
+pub { Init, Move, Copy, Drop } := import "internal/lifecycle";
+{ Bool } := import "./bool";
+{ Float, Floating } := import "./float";
+pub import "./ops/scalar";
+{ Unit } := import "./unit";
+
+/* Layer 0 unified operator, comparison, comparator, and indexing contracts. */

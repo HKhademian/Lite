@@ -1,26 +1,3 @@
-/** Stage 2 / Gate 2 verification:
-    - Step 2.1: Operator/index (`Plus`/`Index`) & small wrapper inlining (`wrappersInlined > 0`)
-    - Step 2.2: Structured definite-init zero-init elision & static `$alive_*` guard elimination
-    - Step 2.3: Generalized last-use Copy+Drop -> Move elision & fixed-point `no-panic` call-graph propagation
-    - Step 2.4: Known-concrete `dyn Interface` devirtualization (`devirtualized > 0`), expanded constant folding, and branch/temp DCE
-    - 4-way differential parity across C11 (-O0 and -O3), Direct .wasm, and LiteVM. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-check := import "lite/compiler/check";
-lmir := import "lite/compiler/lmir";
-lower := import "lite/compiler/lower";
-validate := import "lite/compiler/validate";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-litevm := import "lite/compiler/lvm";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -53,92 +30,92 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
 {
     src :=
     "io := import \"core/io\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ Bool } := import \"type/bool\";\n" +
-    "{ String } := import \"type/string\";\n" +
-    "{ List } := import \"type/list\";\n" +
-    "{ Plus, IndexGet } := import \"type/ops\";\n" +
-    "\n" +
-    "/* 2.1: Operator & Index wrappers */\n" +
-    "Vec2 := record { x: Int; y: Int; };\n" +
-    "impl Vec2 as Plus<Vec2, Vec2> {\n" +
-    "    add := fn(self: Self, rhs: Vec2): Vec2 {\n" +
-    "        Vec2 { x = self.x + rhs.x, y = self.y + rhs.y }\n" +
-    "    };\n" +
-    "}\n" +
-    "PairArr := record { a: Int; b: Int; };\n" +
-    "impl PairArr as IndexGet<Int, Int> {\n" +
-    "    get := fn(self: Self, idx: Int): Int {\n" +
-    "        if idx == 0 { self.a } else { self.b }\n" +
-    "    };\n" +
-    "}\n" +
-    "addFast := fn(a: Int, b: Int): Int { a + b };\n" +
-    "useOps := fn(a: Vec2, b: Vec2): Int {\n" +
-    "    c := a + b;\n" +
-    "    addFast(c.x, c.y)\n" +
-    "};\n" +
-    "\n" +
-    "/* 2.2: Definite-init overwrite-before-read */\n" +
-    "chooseInit := fn(flag: Bool): Int {\n" +
-    "    var out: Int;\n" +
-    "    if flag { out = 100; } else { out = 200; }\n" +
-    "    out + 7\n" +
-    "};\n" +
-    "\n" +
-    "/* 2.3: Deep no-panic chain vs 6-deep nested panicking chain */\n" +
-    "pure0 := fn(x: Int): Int { x + 1 };\n" +
-    "pure1 := fn(x: Int): Int { pure0(x) * 2 };\n" +
-    "pure2 := fn(x: Int): Int { pure1(x) + 3 };\n" +
-    "pure3 := fn(x: Int): Int { pure2(x) - 1 };\n" +
-    "mayDiv := fn(x: Int, d: Int): Int { x / d };\n" +
-    "nest1 := fn(x: Int, d: Int): Int { if x > 0 { mayDiv(x, d) } else { 0 } };\n" +
-    "nest2 := fn(x: Int, d: Int): Int { if x > 0 { nest1(x, d) } else { 0 } };\n" +
-    "nest3 := fn(x: Int, d: Int): Int { if x > 0 { nest2(x, d) } else { 0 } };\n" +
-    "nest4 := fn(x: Int, d: Int): Int { if x > 0 { nest3(x, d) } else { 0 } };\n" +
-    "nest5 := fn(x: Int, d: Int): Int { if x > 0 { nest4(x, d) } else { 0 } };\n" +
-    "\n" +
-    "/* 2.4: Known-concrete dyn devirtualization + polymorphic dynamic dispatch */\n" +
-    "Speaker := interface {\n" +
-    "    speak: fn(self: Self, n: Int): String;\n" +
-    "};\n" +
-    "Dog := record { name: String; };\n" +
-    "impl Dog as Speaker {\n" +
-    "    speak := fn(self: Self, n: Int): String { self.name + \":\" + n.toText() };\n" +
-    "}\n" +
-    "Cat := record { name: String; };\n" +
-    "impl Cat as Speaker {\n" +
-    "    speak := fn(self: Self, n: Int): String { self.name + \"~\" + n.toText() };\n" +
-    "}\n" +
-    "Adder := interface {\n" +
-    "    add: fn(self: Self, x: Int): Int;\n" +
-    "};\n" +
-    "Bias := record { k: Int; };\n" +
-    "impl Bias as Adder {\n" +
-    "    add := fn(self: Self, x: Int): Int { self.k + x };\n" +
-    "}\n" +
-    "callPoly := fn(s: Speaker, n: Int): String { s.speak(n) };\n" +
-    "runKnown := fn(): String {\n" +
-    "    s: Speaker = Dog { name = \"Rex\" };\n" +
-    "    a: Adder = Bias { k = 10 };\n" +
-    "    s.speak(3) + \"/\" + a.add(25).toText()\n" +
-    "};\n" +
-    "\n" +
-    "/* 2.4.2: Expanded constant folding & dead branch elimination */\n" +
-    "foldBranch := fn(x: Int): Int {\n" +
-    "    if not ((2 + 3) * (10 - 4) < 20) and ((2 + 3) * (10 - 4) == 30) {\n" +
-    "        x + (2 + 3) * (10 - 4)\n" +
-    "    } else {\n" +
-    "        1 / 0\n" +
-    "    }\n" +
-    "};\n" +
-    "\n" +
-    "p := PairArr { a = 40, b = 2 };\n" +
-    "io.outputLine(\"ops=\" + useOps(Vec2 { x = 3, y = 4 }, Vec2 { x = 10, y = 20 }).toText() + \",\" + (p[0] + p[1]).toText());\n" +
-    "io.outputLine(\"init=\" + chooseInit(true).toText() + \",\" + chooseInit(false).toText());\n" +
-    "io.outputLine(\"chain=\" + pure3(5).toText() + \",\" + nest5(42, 6).toText());\n" +
-    "io.outputLine(\"known=\" + runKnown());\n" +
-    "io.outputLine(\"poly=\" + callPoly(Dog { name = \"Max\" }, 1) + \"|\" + callPoly(Cat { name = \"Mimi\" }, 2));\n" +
-    "io.outputLine(\"fold=\" + foldBranch(12).toText());\n";
+        "{ Int } := import \"type/int\";\n" +
+        "{ Bool } := import \"type/bool\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "{ List } := import \"type/list\";\n" +
+        "{ Plus, IndexGet } := import \"type/ops\";\n" +
+        "\n" +
+        "/* 2.1: Operator & Index wrappers */\n" +
+        "Vec2 := record { x: Int; y: Int; };\n" +
+        "impl Vec2 as Plus<Vec2, Vec2> {\n" +
+        "    add := fn(self: Self, rhs: Vec2): Vec2 {\n" +
+        "        Vec2 { x = self.x + rhs.x, y = self.y + rhs.y }\n" +
+        "    };\n" +
+        "}\n" +
+        "PairArr := record { a: Int; b: Int; };\n" +
+        "impl PairArr as IndexGet<Int, Int> {\n" +
+        "    get := fn(self: Self, idx: Int): Int {\n" +
+        "        if idx == 0 { self.a } else { self.b }\n" +
+        "    };\n" +
+        "}\n" +
+        "addFast := fn(a: Int, b: Int): Int { a + b };\n" +
+        "useOps := fn(a: Vec2, b: Vec2): Int {\n" +
+        "    c := a + b;\n" +
+        "    addFast(c.x, c.y)\n" +
+        "};\n" +
+        "\n" +
+        "/* 2.2: Definite-init overwrite-before-read */\n" +
+        "chooseInit := fn(flag: Bool): Int {\n" +
+        "    var out: Int;\n" +
+        "    if flag { out = 100; } else { out = 200; }\n" +
+        "    out + 7\n" +
+        "};\n" +
+        "\n" +
+        "/* 2.3: Deep no-panic chain vs 6-deep nested panicking chain */\n" +
+        "pure0 := fn(x: Int): Int { x + 1 };\n" +
+        "pure1 := fn(x: Int): Int { pure0(x) * 2 };\n" +
+        "pure2 := fn(x: Int): Int { pure1(x) + 3 };\n" +
+        "pure3 := fn(x: Int): Int { pure2(x) - 1 };\n" +
+        "mayDiv := fn(x: Int, d: Int): Int { x / d };\n" +
+        "nest1 := fn(x: Int, d: Int): Int { if x > 0 { mayDiv(x, d) } else { 0 } };\n" +
+        "nest2 := fn(x: Int, d: Int): Int { if x > 0 { nest1(x, d) } else { 0 } };\n" +
+        "nest3 := fn(x: Int, d: Int): Int { if x > 0 { nest2(x, d) } else { 0 } };\n" +
+        "nest4 := fn(x: Int, d: Int): Int { if x > 0 { nest3(x, d) } else { 0 } };\n" +
+        "nest5 := fn(x: Int, d: Int): Int { if x > 0 { nest4(x, d) } else { 0 } };\n" +
+        "\n" +
+        "/* 2.4: Known-concrete dyn devirtualization + polymorphic dynamic dispatch */\n" +
+        "Speaker := interface {\n" +
+        "    speak: fn(self: Self, n: Int): String;\n" +
+        "};\n" +
+        "Dog := record { name: String; };\n" +
+        "impl Dog as Speaker {\n" +
+        "    speak := fn(self: Self, n: Int): String { self.name + \":\" + n.toText() };\n" +
+        "}\n" +
+        "Cat := record { name: String; };\n" +
+        "impl Cat as Speaker {\n" +
+        "    speak := fn(self: Self, n: Int): String { self.name + \"~\" + n.toText() };\n" +
+        "}\n" +
+        "Adder := interface {\n" +
+        "    add: fn(self: Self, x: Int): Int;\n" +
+        "};\n" +
+        "Bias := record { k: Int; };\n" +
+        "impl Bias as Adder {\n" +
+        "    add := fn(self: Self, x: Int): Int { self.k + x };\n" +
+        "}\n" +
+        "callPoly := fn(s: Speaker, n: Int): String { s.speak(n) };\n" +
+        "runKnown := fn(): String {\n" +
+        "    s: Speaker = Dog { name = \"Rex\" };\n" +
+        "    a: Adder = Bias { k = 10 };\n" +
+        "    s.speak(3) + \"/\" + a.add(25).toText()\n" +
+        "};\n" +
+        "\n" +
+        "/* 2.4.2: Expanded constant folding & dead branch elimination */\n" +
+        "foldBranch := fn(x: Int): Int {\n" +
+        "    if not ((2 + 3) * (10 - 4) < 20) and ((2 + 3) * (10 - 4) == 30) {\n" +
+        "        x + (2 + 3) * (10 - 4)\n" +
+        "    } else {\n" +
+        "        1 / 0\n" +
+        "    }\n" +
+        "};\n" +
+        "\n" +
+        "p := PairArr { a = 40, b = 2 };\n" +
+        "io.outputLine(\"ops=\" + useOps(Vec2 { x = 3, y = 4 }, Vec2 { x = 10, y = 20 }).toText() + \",\" + (p[0] + p[1]).toText());\n" +
+        "io.outputLine(\"init=\" + chooseInit(true).toText() + \",\" + chooseInit(false).toText());\n" +
+        "io.outputLine(\"chain=\" + pure3(5).toText() + \",\" + nest5(42, 6).toText());\n" +
+        "io.outputLine(\"known=\" + runKnown());\n" +
+        "io.outputLine(\"poly=\" + callPoly(Dog { name = \"Max\" }, 1) + \"|\" + callPoly(Cat { name = \"Mimi\" }, 2));\n" +
+        "io.outputLine(\"fold=\" + foldBranch(12).toText());\n";
 
     var mut sess := check.newCheckSession(root);
     check.setVirtualFile(mut sess, "user/opt_passes.lts", src);
@@ -183,11 +160,11 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
 
     expectedOut :=
     "ops=37,42\n" +
-    "init=107,207\n" +
-    "chain=14,7\n" +
-    "known=Rex:3/35\n" +
-    "poly=Max:1|Mimi~2\n" +
-    "fold=42\n";
+        "init=107,207\n" +
+        "chain=14,7\n" +
+        "known=Rex:3/35\n" +
+        "poly=Max:1|Mimi~2\n" +
+        "fold=42\n";
 
     /* A. LiteVM execution */
     prog := litevm.compileLmirToLvm(lm);
@@ -206,13 +183,13 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     runnerPath := path.join(tmpDir.path, "run-wasm.mjs");
     runnerSrc :=
     "import { readFileSync } from 'node:fs';\n" +
-    "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
-    "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
-    "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
-    "const bytes = readFileSync(process.argv[2]);\n" +
-    "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
-    "const res = await runDirectWasm(bytes);\n" +
-    "process.stdout.write(res.stdout);\n";
+        "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
+        "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
+        "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
+        "const bytes = readFileSync(process.argv[2]);\n" +
+        "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
+        "const res = await runDirectWasm(bytes);\n" +
+        "process.stdout.write(res.stdout);\n";
     test.check("write wasm runner", fs.writeText(runnerPath, runnerSrc).ok);
     wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], root);
     test.check("Direct .wasm exit 0 (stderr=" + wasmRun.stderr + ")", wasmRun.status == 0);
@@ -256,8 +233,8 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     var mut wrapBlk := lmir.makeStmt(.Block); wrapBlk.bodyBlockId = innerBlk;
     bodyBlk := lmir.pushBlock(mut m, [cp, other, wrapBlk], -1);
     locSpan := lmir.pushLocals(mut m, [
-    lmir.LmirLocal { name = "buf", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = true, defInitProven = true },
-    lmir.LmirLocal { name = "k", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "buf", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = true, defInitProven = true },
+        lmir.LmirLocal { name = "k", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ]);
     _fid := lmir.pushFn(mut m, lmir.LmirFn {
         name = "testMove", fnTypeId = -1, retTypeId = 0,
@@ -269,3 +246,26 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     lower.optimizeLmir(mut m);
     test.checkInt("2.3 generalized copy+drop elided across intervening stmt & block", 1, m.optStats.copyDropElided);
 }
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/** Stage 2 / Gate 2 verification:
+    - Step 2.1: Operator/index (`Plus`/`Index`) & small wrapper inlining (`wrappersInlined > 0`)
+    - Step 2.2: Structured definite-init zero-init elision & static `$alive_*` guard elimination
+    - Step 2.3: Generalized last-use Copy+Drop -> Move elision & fixed-point `no-panic` call-graph propagation
+    - Step 2.4: Known-concrete `dyn Interface` devirtualization (`devirtualized > 0`), expanded constant folding, and branch/temp DCE
+    - 4-way differential parity across C11 (-O0 and -O3), Direct .wasm, and LiteVM. */

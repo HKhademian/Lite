@@ -1,14 +1,14 @@
-/** Standalone declarative case test runner (`lite test --cases` / `lite verify FILE.json`). */
-
-io := import "core/io";
-project := import "./internal/project";
-cases := import "./internal/cases";
-{ Unit } := import "type/unit";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 run := fn(rawArgs: List<String>): Unit {
     io.exit(cases.runCaseCli(project.findRepoRoot(), rawArgs));
 };
 
 run(io.inputArgs());
+
+io := import "core/io";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+cases := import "./internal/cases";
+project := import "./internal/project";
+
+/** Standalone declarative case test runner (`lite test --cases` / `lite verify FILE.json`). */

@@ -1,24 +1,3 @@
-/* Direct LMIR -> Flattened LVM Bytecode compiler (`lib/lite/compiler/lvm.lt`).
-   - Compiles structured LMIR into flat `LvmProgram` bytecode (`compileLmirToLvm`, `evalLmir`).
-   - Re-exports runtime & codec types/functions from `lite/vm/{lvm-types,lvm-codec,lvm-rt}` for backward compatibility. */
-
-lmir := import "./lmir";
-lvmTypes := import "lite/vm/lvm-types";
-lvmCodec := import "lite/vm/lvm-codec";
-lvmRt := import "lite/vm/lvm-rt";
-pub {
-    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget, NO_LVM_PC, NO_LVM_FN_ID, NO_LVM_OBJ_ID,
-    LvmValKind, LvmVal, LvmOpKind, LvmOp, LvmFnMeta, LvmProgram, LvmFrame, LvmState, LvmRunResult, LvmHostTable
-} := import "lite/vm/lvm-types";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 pub LTBC_MAGIC_0 := 76;
 pub LTBC_MAGIC_1 := 84;
 pub LTBC_MAGIC_2 := 66;
@@ -1062,3 +1041,24 @@ pub evalLmir := fn(m: lmir.LmirModule, entryFn: String, args: List<LvmVal>): Lvm
     emptyBps: Set<Int> = [];
     runLvm(prog, entryFn, args, 0, emptyBps)
 };
+
+lvmCodec := import "lite/vm/lvm-codec";
+lvmRt := import "lite/vm/lvm-rt";
+lvmTypes := import "lite/vm/lvm-types";
+pub {
+    LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget, NO_LVM_PC, NO_LVM_FN_ID, NO_LVM_OBJ_ID,
+    LvmValKind, LvmVal, LvmOpKind, LvmOp, LvmFnMeta, LvmProgram, LvmFrame, LvmState, LvmRunResult, LvmHostTable
+} := import "lite/vm/lvm-types";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+lmir := import "./lmir";
+
+/* Direct LMIR -> Flattened LVM Bytecode compiler (`lib/lite/compiler/lvm.lt`).
+   - Compiles structured LMIR into flat `LvmProgram` bytecode (`compileLmirToLvm`, `evalLmir`).
+   - Re-exports runtime & codec types/functions from `lite/vm/{lvm-types,lvm-codec,lvm-rt}` for backward compatibility. */

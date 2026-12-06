@@ -1,14 +1,3 @@
-/* Pure self-hosted TOML 1.0 core codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
-
-ser := import "data/serializable";
-{ TextBuilder } := import "core/text-builder";
-{ Error } := import "type/error";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /* --- Mutable builder tree frozen into `ser.DataDoc` --- */
 
 TomlNodeKind := enum {
@@ -725,3 +714,14 @@ pub fromToml := fn<T: Type<ser.Deserializable>>(source: String): T ! Error {
     mut dec := TomlDecoder.create(source);
     T.decode(mut dec)
 };
+
+{ TextBuilder } := import "core/text-builder";
+ser := import "data/serializable";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Pure self-hosted TOML 1.0 core codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */

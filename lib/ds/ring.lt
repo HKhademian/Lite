@@ -1,16 +1,3 @@
-/** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */
-
-diag := import "core/diag";
-{ IndexGet, IndexSet } := import "type/indexable";
-{ Iterable, ListIter } := import "type/iterable";
-{ Number } := import "type/number";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-
 /** Generic fixed-capacity circular ring buffer storing `T` values. */
 pub Ring := record<T: Type> {
     data: List<T>;
@@ -179,3 +166,16 @@ pub impl<T: Type> Ring<T> as Iterable<T, ListIter<T>> {
         ListIter<T>.create(items)
     };
 };
+
+diag := import "core/diag";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ IndexGet, IndexSet } := import "type/indexable";
+{ Int } := import "type/int";
+{ Iterable, ListIter } := import "type/iterable";
+{ List } := import "type/list";
+{ Number } := import "type/number";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+
+/** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */

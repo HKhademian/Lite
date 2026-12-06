@@ -1,15 +1,3 @@
-/** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */
-
-diag := import "core/diag";
-{ IndexGet, IndexSet } := import "type/indexable";
-{ Iterable, ListIter } := import "type/iterable";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Option } := import "type/option";
-
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {
     data: List<T>;
@@ -159,3 +147,15 @@ pub impl<T: Type> Deque<T> as Iterable<T, ListIter<T>> {
         ListIter<T>.create(items)
     };
 };
+
+diag := import "core/diag";
+{ Bool } := import "type/bool";
+{ IndexGet, IndexSet } := import "type/indexable";
+{ Int } := import "type/int";
+{ Iterable, ListIter } := import "type/iterable";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */

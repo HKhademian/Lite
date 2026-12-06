@@ -1,16 +1,3 @@
-/** Caches official sample pages for CSES, AtCoder, and Rosalind challenges. */
-
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-cfetch := import "./internal/challenge-fetch";
-challenges := import "./internal/challenges";
-json := import "data/json";
-project := import "./internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 run := fn(rawArgs: List<String>): Int {
     loop rawArgs as arg {
         if arg == "--help" or arg == "-h" {
@@ -90,3 +77,16 @@ run := fn(rawArgs: List<String>): Int {
 
 status := run(io.inputArgs());
 if status =!= 0 { io.exit(status); }
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+json := import "data/json";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+cfetch := import "./internal/challenge-fetch";
+challenges := import "./internal/challenges";
+project := import "./internal/project";
+
+/** Caches official sample pages for CSES, AtCoder, and Rosalind challenges. */

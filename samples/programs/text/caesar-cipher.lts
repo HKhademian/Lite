@@ -1,7 +1,3 @@
-/* ASCII Caesar cipher encoding and decoding through explicit alphabet lookup. */
-
-io := import "core/io";
-
 upper := "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 lower := "abcdefghijklmnopqrstuvwxyz";
 
@@ -35,3 +31,7 @@ decoded := caesar(encoded, -7);
 io.outputLine("plain:", plain);
 io.outputLine("shift +7:", encoded);
 io.outputLine("decoded:", decoded);
+
+io := import "core/io";
+
+/* ASCII Caesar cipher encoding and decoding through explicit alphabet lookup. */

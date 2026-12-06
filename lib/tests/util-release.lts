@@ -1,9 +1,3 @@
-project := import "../../tools/src/internal/project";
-rel := import "../../tools/src/internal/release";
-test := import "core/test";
-json := import "data/json";
-{ Int } := import "type/int";
-
 test.checkBool("semver valid plain", true, rel.isValidSemver("1.2.3"));
 test.checkBool("semver valid pre", true, rel.isValidSemver("0.2.0-rc.1+build.01"));
 test.checkBool("semver invalid leading zero core", false, rel.isValidSemver("01.2.3"));
@@ -34,3 +28,9 @@ test.checkBool("versionsJson ok", true, vJson.ok);
 test.checkBool("versionsJson has igniter", true, json.readFieldString(vJson.jsonText, 0, "igniter").ok);
 
 test.done("util-release");
+
+test := import "core/test";
+json := import "data/json";
+{ Int } := import "type/int";
+project := import "../../tools/src/internal/project";
+rel := import "../../tools/src/internal/release";

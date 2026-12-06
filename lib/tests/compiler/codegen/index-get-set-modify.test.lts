@@ -1,23 +1,3 @@
-/* Plan 11 Step D0.4b regression suite: unified `IndexGet`, `IndexSet`, and `IndexModify`
-   plus uniform `[idx]` in-place mutation traversal across C11, Direct .wasm, and LiteVM:
-   1. Built-in `[T; N]` (const & runtime index), `List<T>`, nested `List<List<T>>`, `Slice<T>`, `Map<K, V>`:
-      `c[k].field = v`, `c[k].field += v`, `mut c[k].method()`, `edit(mut c[k])`
-   2. User `IndexGet`/`IndexSet`/`IndexModify` combinations (`gsm`, `gs`, `m` with implicit `get`, `sm` with compound assign, multi-key `IndexGet`)
-   3. Negative compile-time rejections:
-      - `IndexGet`+`IndexSet`-only rejects `c[0].x = v`, `mut c[0].shift(...)`, `edit(mut c[0])`
-      - `IndexModify`-only rejects whole-value `c[0] = v`
-      - `IndexSet`-only rejects read `c[0]` and in-place `c[0].x = v`
-      - non-slot `IndexModify.modify` rejected
-      - mutating `IndexModify.modify` without `IndexGet` rejected on immutable receiver */
-
-test := import "core/test";
-fs := import "core/file";
-path := import "core/path";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selC := host.selectCompilerPath(root, "c");
@@ -59,177 +39,197 @@ expectReject := fn(label: String, fileName: String, src: String, expectedMsg: St
 
 /* 1. Built-in [T; N], List<T>, nested List<List<T>>, Slice<T>, Map<K, V> in-place [idx] mutation */
 checkAllBackends("builtin-idx-inplace", "ok_builtin.lts", [
-"io := import \"core/io\";",
-"Point := record { x: Int; y: Int; };",
-"Point.shift := fn(p: mut Self, dx: Int, dy: Int): Unit {",
-"    p.x += dx;",
-"    p.y += dy;",
-"};",
-"doubleX := fn(p: mut Point): Unit { p.x = p.x * 2; };",
-"var arr: [Point; 2] = [Point { x = 1, y = 2 }, Point { x = 3, y = 4 }];",
-"var dynIdx := 1;",
-"arr[0].x = 10;",
-"arr[0].y += 5;",
-"mut arr[0].shift(1, 2);",
-"doubleX(mut arr[0]);",
-"arr[dynIdx].x += 7;",
-"mut arr[dynIdx].shift(2, 3);",
-"doubleX(mut arr[dynIdx]);",
-"mut xs: List<Point> = [Point { x = 2, y = 3 }, Point { x = 4, y = 5 }];",
-"xs[0].x = 20;",
-"xs[0].y += 10;",
-"mut xs[1].shift(3, 4);",
-"doubleX(mut xs[1]);",
-"if true {",
-"    var mut sl := mut xs[0..2];",
-"    sl[0].x += 5;",
-"    mut sl[1].shift(1, 1);",
-"};",
-"row0: List<Point> = [Point { x = 1, y = 2 }];",
-"row1: List<Point> = [Point { x = 6, y = 7 }];",
-"mut grid: List<List<Point>> = [row0, row1];",
-"grid[1][0].x += 100;",
-"mut grid[0][0].shift(4, 5);",
-"mut mp: Map<String, Point> = [\"a\" = Point { x = 3, y = 4 }];",
-"mp[\"a\"].x += 2;",
-"mut mp[\"a\"].shift(1, 6);",
-"doubleX(mut mp[\"a\"]);",
-"io.outputLine(arr[0].x, arr[0].y, arr[1].x, arr[1].y, xs[0].x, xs[0].y, xs[1].x, xs[1].y, grid[0][0].x, grid[1][0].x, mp[\"a\"].x, mp[\"a\"].y);",
-""
-].join("\n"), "22 9 24 7 25 13 15 10 5 106 12 10\n");
+    "io := import \"core/io\";",
+    "Point := record { x: Int; y: Int; };",
+    "Point.shift := fn(p: mut Self, dx: Int, dy: Int): Unit {",
+    "    p.x += dx;",
+    "    p.y += dy;",
+    "};",
+    "doubleX := fn(p: mut Point): Unit { p.x = p.x * 2; };",
+    "var arr: [Point; 2] = [Point { x = 1, y = 2 }, Point { x = 3, y = 4 }];",
+    "var dynIdx := 1;",
+    "arr[0].x = 10;",
+    "arr[0].y += 5;",
+    "mut arr[0].shift(1, 2);",
+    "doubleX(mut arr[0]);",
+    "arr[dynIdx].x += 7;",
+    "mut arr[dynIdx].shift(2, 3);",
+    "doubleX(mut arr[dynIdx]);",
+    "mut xs: List<Point> = [Point { x = 2, y = 3 }, Point { x = 4, y = 5 }];",
+    "xs[0].x = 20;",
+    "xs[0].y += 10;",
+    "mut xs[1].shift(3, 4);",
+    "doubleX(mut xs[1]);",
+    "if true {",
+    "    var mut sl := mut xs[0..2];",
+    "    sl[0].x += 5;",
+    "    mut sl[1].shift(1, 1);",
+    "};",
+    "row0: List<Point> = [Point { x = 1, y = 2 }];",
+    "row1: List<Point> = [Point { x = 6, y = 7 }];",
+    "mut grid: List<List<Point>> = [row0, row1];",
+    "grid[1][0].x += 100;",
+    "mut grid[0][0].shift(4, 5);",
+    "mut mp: Map<String, Point> = [\"a\" = Point { x = 3, y = 4 }];",
+    "mp[\"a\"].x += 2;",
+    "mut mp[\"a\"].shift(1, 6);",
+    "doubleX(mut mp[\"a\"]);",
+    "io.outputLine(arr[0].x, arr[0].y, arr[1].x, arr[1].y, xs[0].x, xs[0].y, xs[1].x, xs[1].y, grid[0][0].x, grid[1][0].x, mp[\"a\"].x, mp[\"a\"].y);",
+    ""
+    ].join("\n"), "22 9 24 7 25 13 15 10 5 106 12 10\n");
 
 /* 2. User IndexGet / IndexSet / IndexModify (gsm, m with implicit get, sm with compound assign, multi-key) */
 checkAllBackends("user-index-gsm", "ok_user_gsm.lts", [
-"io := import \"core/io\";",
-"{ IndexGet, IndexSet, IndexModify } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"Point.bump := fn(p: mut Self, d: Int): Unit { p.x += d; p.y += d; };",
-"doubleY := fn(p: mut Point): Unit { p.y = p.y * 2; };",
-"/* gsm: explicit IndexGet + IndexSet + IndexModify with prelude dirty flag */",
-"GridBox := record { slots: List<Point>; dirty: Bool; };",
-"impl GridBox as IndexGet<Int, Point> {",
-"    get := fn(self: Self, k: Int): Point { self.slots[k] };",
-"};",
-"impl GridBox as IndexSet<Int, Point> {",
-"    set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; };",
-"};",
-"impl GridBox as IndexModify<Int, Point> {",
-"    modify := fn(self: mut Self, k: Int): mut Point { self.dirty = true; mut self.slots[k] };",
-"};",
-"/* m-only: pure IndexModify gives implicit get on both mut and immutable receivers */",
-"ModOnly := record { slots: [Point; 2]; };",
-"impl ModOnly as IndexModify<Int, Point> {",
-"    modify := fn(self: mut Self, k: Int): mut Point { mut self.slots[k] };",
-"};",
-"/* sm: IndexSet + IndexModify supports compound assign via implicit get */",
-"SmInts := record { vals: List<Int>; };",
-"impl SmInts as IndexSet<Int, Int> {",
-"    set := fn(self: mut Self, k: Int, v: Int): Unit { self.vals[k] = v; };",
-"};",
-"impl SmInts as IndexModify<Int, Int> {",
-"    modify := fn(self: mut Self, k: Int): mut Int { mut self.vals[k] };",
-"};",
-"/* multi-key IndexGet */",
-"Multi := record { nums: List<Int>; };",
-"impl Multi as IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.nums[i] }; };",
-"impl Multi as IndexGet<String, Int> { get := fn(self: Self, k: String): Int { if k == \"len\" { self.nums.length } else { 0 } }; };",
-"var mut gb := GridBox { slots = [Point { x = 1, y = 2 }, Point { x = 3, y = 4 }], dirty = false };",
-"gb[0] = Point { x = 10, y = 20 };",
-"gb[0].x += 5;",
-"mut gb[1].bump(7);",
-"doubleY(mut gb[1]);",
-"var mut mo := ModOnly { slots = [Point { x = 2, y = 3 }, Point { x = 4, y = 5 }] };",
-"mo[0].x = 40;",
-"mut mo[1].bump(6);",
-"roMo := ModOnly { slots = [Point { x = 8, y = 9 }, Point { x = 1, y = 2 }] };",
-"roVal := roMo[0].x + roMo[1].y;",
-"var mut sm := SmInts { vals = [10, 20] };",
-"sm[1] += 7;",
-"mu := Multi { nums = [5, 6, 7] };",
-"io.outputLine(gb[0].x, gb[1].x, gb[1].y, gb.dirty, mo[0].x, mo[1].x, roVal, sm[1], mu[2], mu[\"len\"]);",
-""
-].join("\n"), "15 10 22 true 40 10 10 27 7 3\n");
+    "io := import \"core/io\";",
+    "{ IndexGet, IndexSet, IndexModify } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "Point.bump := fn(p: mut Self, d: Int): Unit { p.x += d; p.y += d; };",
+    "doubleY := fn(p: mut Point): Unit { p.y = p.y * 2; };",
+    "/* gsm: explicit IndexGet + IndexSet + IndexModify with prelude dirty flag */",
+    "GridBox := record { slots: List<Point>; dirty: Bool; };",
+    "impl GridBox as IndexGet<Int, Point> {",
+    "    get := fn(self: Self, k: Int): Point { self.slots[k] };",
+    "};",
+    "impl GridBox as IndexSet<Int, Point> {",
+    "    set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; };",
+    "};",
+    "impl GridBox as IndexModify<Int, Point> {",
+    "    modify := fn(self: mut Self, k: Int): mut Point { self.dirty = true; mut self.slots[k] };",
+    "};",
+    "/* m-only: pure IndexModify gives implicit get on both mut and immutable receivers */",
+    "ModOnly := record { slots: [Point; 2]; };",
+    "impl ModOnly as IndexModify<Int, Point> {",
+    "    modify := fn(self: mut Self, k: Int): mut Point { mut self.slots[k] };",
+    "};",
+    "/* sm: IndexSet + IndexModify supports compound assign via implicit get */",
+    "SmInts := record { vals: List<Int>; };",
+    "impl SmInts as IndexSet<Int, Int> {",
+    "    set := fn(self: mut Self, k: Int, v: Int): Unit { self.vals[k] = v; };",
+    "};",
+    "impl SmInts as IndexModify<Int, Int> {",
+    "    modify := fn(self: mut Self, k: Int): mut Int { mut self.vals[k] };",
+    "};",
+    "/* multi-key IndexGet */",
+    "Multi := record { nums: List<Int>; };",
+    "impl Multi as IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.nums[i] }; };",
+    "impl Multi as IndexGet<String, Int> { get := fn(self: Self, k: String): Int { if k == \"len\" { self.nums.length } else { 0 } }; };",
+    "var mut gb := GridBox { slots = [Point { x = 1, y = 2 }, Point { x = 3, y = 4 }], dirty = false };",
+    "gb[0] = Point { x = 10, y = 20 };",
+    "gb[0].x += 5;",
+    "mut gb[1].bump(7);",
+    "doubleY(mut gb[1]);",
+    "var mut mo := ModOnly { slots = [Point { x = 2, y = 3 }, Point { x = 4, y = 5 }] };",
+    "mo[0].x = 40;",
+    "mut mo[1].bump(6);",
+    "roMo := ModOnly { slots = [Point { x = 8, y = 9 }, Point { x = 1, y = 2 }] };",
+    "roVal := roMo[0].x + roMo[1].y;",
+    "var mut sm := SmInts { vals = [10, 20] };",
+    "sm[1] += 7;",
+    "mu := Multi { nums = [5, 6, 7] };",
+    "io.outputLine(gb[0].x, gb[1].x, gb[1].y, gb.dirty, mo[0].x, mo[1].x, roVal, sm[1], mu[2], mu[\"len\"]);",
+    ""
+    ].join("\n"), "15 10 22 true 40 10 10 27 7 3\n");
 
 /* 3. Negative: IndexGet+IndexSet-only rejects in-place field mutation, mut method, and mut arg */
 expectReject("gs-reject-field-mut", "neg_gs_field.lts", [
-"{ IndexGet, IndexSet } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"GsBox := record { slots: List<Point>; };",
-"impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
-"impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
-"var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
-"b[0].x = 9;",
-""
-].join("\n"), "without IndexModify");
+    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "GsBox := record { slots: List<Point>; };",
+    "impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
+    "impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
+    "var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
+    "b[0].x = 9;",
+    ""
+    ].join("\n"), "without IndexModify");
 
 expectReject("gs-reject-mut-method", "neg_gs_method.lts", [
-"{ IndexGet, IndexSet } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"Point.bump := fn(p: mut Self): Unit { p.x += 1; };",
-"GsBox := record { slots: List<Point>; };",
-"impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
-"impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
-"var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
-"mut b[0].bump();",
-""
-].join("\n"), "without IndexModify");
+    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "Point.bump := fn(p: mut Self): Unit { p.x += 1; };",
+    "GsBox := record { slots: List<Point>; };",
+    "impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
+    "impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
+    "var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
+    "mut b[0].bump();",
+    ""
+    ].join("\n"), "without IndexModify");
 
 expectReject("gs-reject-mut-arg", "neg_gs_arg.lts", [
-"{ IndexGet, IndexSet } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"edit := fn(p: mut Point): Unit { p.x += 1; };",
-"GsBox := record { slots: List<Point>; };",
-"impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
-"impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
-"var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
-"edit(mut b[0]);",
-""
-].join("\n"), "without IndexModify");
+    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "edit := fn(p: mut Point): Unit { p.x += 1; };",
+    "GsBox := record { slots: List<Point>; };",
+    "impl GsBox as IndexGet<Int, Point> { get := fn(self: Self, k: Int): Point { self.slots[k] }; };",
+    "impl GsBox as IndexSet<Int, Point> { set := fn(self: mut Self, k: Int, v: Point): Unit { self.slots[k] = v; }; };",
+    "var mut b := GsBox { slots = [Point { x = 1, y = 2 }] };",
+    "edit(mut b[0]);",
+    ""
+    ].join("\n"), "without IndexModify");
 
 /* 4. Negative: IndexModify-only rejects whole-value replacement (=) */
 expectReject("m-reject-whole-set", "neg_m_set.lts", [
-"{ IndexModify } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"ModOnly := record { slots: List<Point>; };",
-"impl ModOnly as IndexModify<Int, Point> { modify := fn(self: mut Self, k: Int): mut Point { mut self.slots[k] }; };",
-"var mut b := ModOnly { slots = [Point { x = 1, y = 2 }] };",
-"b[0] = Point { x = 3, y = 4 };",
-""
-].join("\n"), "does not implement IndexSet");
+    "{ IndexModify } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "ModOnly := record { slots: List<Point>; };",
+    "impl ModOnly as IndexModify<Int, Point> { modify := fn(self: mut Self, k: Int): mut Point { mut self.slots[k] }; };",
+    "var mut b := ModOnly { slots = [Point { x = 1, y = 2 }] };",
+    "b[0] = Point { x = 3, y = 4 };",
+    ""
+    ].join("\n"), "does not implement IndexSet");
 
 /* 5. Negative: IndexSet-only rejects read */
 expectReject("s-reject-read", "neg_s_read.lts", [
-"{ IndexSet } := import \"type/ops\";",
-"SetOnly := record { v: Int; };",
-"impl SetOnly as IndexSet<Int, Int> { set := fn(self: mut Self, k: Int, v: Int): Unit { self.v = v; }; };",
-"b := SetOnly { v = 1 };",
-"x := b[0];",
-""
-].join("\n"), "does not implement IndexGet");
+    "{ IndexSet } := import \"type/ops\";",
+    "SetOnly := record { v: Int; };",
+    "impl SetOnly as IndexSet<Int, Int> { set := fn(self: mut Self, k: Int, v: Int): Unit { self.v = v; }; };",
+    "b := SetOnly { v = 1 };",
+    "x := b[0];",
+    ""
+    ].join("\n"), "does not implement IndexGet");
 
 /* 6. Negative: non-slot IndexModify.modify rejected */
 expectReject("modify-reject-non-slot", "neg_non_slot.lts", [
-"{ IndexModify } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"Bad := record { x: Int; };",
-"impl Bad as IndexModify<Int, Point> {",
-"    modify := fn(self: mut Self, k: Int): mut Point { Point { x = self.x + k, y = 0 } };",
-"};",
-""
-].join("\n"), "direct mutable slot");
+    "{ IndexModify } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "Bad := record { x: Int; };",
+    "impl Bad as IndexModify<Int, Point> {",
+    "    modify := fn(self: mut Self, k: Int): mut Point { Point { x = self.x + k, y = 0 } };",
+    "};",
+    ""
+    ].join("\n"), "direct mutable slot");
 
 /* 7. Negative: mutating IndexModify without IndexGet rejected on immutable receiver read */
 expectReject("mutating-modify-ro-read", "neg_mut_mod_ro.lts", [
-"{ IndexModify } := import \"type/ops\";",
-"Point := record { x: Int; y: Int; };",
-"DirtyBox := record { slots: List<Point>; dirty: Bool; };",
-"impl DirtyBox as IndexModify<Int, Point> {",
-"    modify := fn(self: mut Self, k: Int): mut Point { self.dirty = true; mut self.slots[k] };",
-"};",
-"b := DirtyBox { slots = [Point { x = 1, y = 2 }], dirty = false };",
-"p := b[0];",
-""
-].join("\n"), "via IndexModify that mutates receiver");
+    "{ IndexModify } := import \"type/ops\";",
+    "Point := record { x: Int; y: Int; };",
+    "DirtyBox := record { slots: List<Point>; dirty: Bool; };",
+    "impl DirtyBox as IndexModify<Int, Point> {",
+    "    modify := fn(self: mut Self, k: Int): mut Point { self.dirty = true; mut self.slots[k] };",
+    "};",
+    "b := DirtyBox { slots = [Point { x = 1, y = 2 }], dirty = false };",
+    "p := b[0];",
+    ""
+    ].join("\n"), "via IndexModify that mutates receiver");
 
 _rm := fs.remove(wsDir);
 test.done("index-get-set-modify");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Plan 11 Step D0.4b regression suite: unified `IndexGet`, `IndexSet`, and `IndexModify`
+   plus uniform `[idx]` in-place mutation traversal across C11, Direct .wasm, and LiteVM:
+   1. Built-in `[T; N]` (const & runtime index), `List<T>`, nested `List<List<T>>`, `Slice<T>`, `Map<K, V>`:
+      `c[k].field = v`, `c[k].field += v`, `mut c[k].method()`, `edit(mut c[k])`
+   2. User `IndexGet`/`IndexSet`/`IndexModify` combinations (`gsm`, `gs`, `m` with implicit `get`, `sm` with compound assign, multi-key `IndexGet`)
+   3. Negative compile-time rejections:
+      - `IndexGet`+`IndexSet`-only rejects `c[0].x = v`, `mut c[0].shift(...)`, `edit(mut c[0])`
+      - `IndexModify`-only rejects whole-value `c[0] = v`
+      - `IndexSet`-only rejects read `c[0]` and in-place `c[0].x = v`
+      - non-slot `IndexModify.modify` rejected
+      - mutating `IndexModify.modify` without `IndexGet` rejected on immutable receiver */

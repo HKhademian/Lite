@@ -1,15 +1,3 @@
-/* Format-agnostic serialization contracts (`Encoder`, `Decoder`, `Serializable`, `Deserializable`) with JSON and CSV codecs. */
-
-json := import "data/json";
-csv := import "data/csv";
-{ TextBuilder } := import "core/text-builder";
-{ Error } := import "type/error";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 /** Format-agnostic structured value encoder contract. */
 pub Encoder := interface {
     beginObject: fn(self: mut Self): Unit;
@@ -1015,3 +1003,15 @@ pub impl DataDocDecoder as Decoder {
         out
     };
 };
+
+{ TextBuilder } := import "core/text-builder";
+csv := import "data/csv";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Format-agnostic serialization contracts (`Encoder`, `Decoder`, `Serializable`, `Deserializable`) with JSON and CSV codecs. */

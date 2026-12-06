@@ -1,17 +1,3 @@
-/** Release requirements distinguish usable tools, compiler previews and language conformance. */
-
-crypto := import "core/crypto";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-challenges := import "./src/internal/challenges";
-json := import "data/json";
-project := import "./src/internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -296,3 +282,17 @@ test.check("notes Artifacts", notesText.indexOf("## Artifacts", 0) >= 0);
 test.check("notes Verify and extract", notesText.indexOf("## Verify and extract", 0) >= 0);
 
 _rmWork := fs.remove(work);
+
+crypto := import "core/crypto";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+json := import "data/json";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+challenges := import "./src/internal/challenges";
+project := import "./src/internal/project";
+
+/** Release requirements distinguish usable tools, compiler previews and language conformance. */

@@ -1,12 +1,3 @@
-/* Step 0.1 verification: compiler-only freestanding headers and `lt_*` mem/string helpers eliminate `<string.h>` from non-POSIX C11 output. */
-
-host := import "lite/test-host";
-io := import "core/io";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -20,22 +11,22 @@ cComp := builtC.path;
 ccInfo := host.probeCc();
 
 memProg := [
-"io := import \"core/io\";",
-"_fmt := import \"type/formattable\";",
-"Box := record { label: String; count: Int; };",
-"mut xs: List<Int> = [2, 3, 4];",
-"mut xs.pushFront(1);",
-"first := mut xs.popFront();",
-"mut xs.pushBack(5);",
-"s := \"hello-world-lite-string\";",
-"idx1 := s.indexOf(\"-\", 0);",
-"idxN := s.indexOf(\"lite\", 0);",
-"hasW := s.contains(\"world\");",
-"mut m: Map<String, Int> = [\"alpha-long-key-12345\" = 7];",
-"var b: Box;",
-"if xs.length > 0 { b = Box { label = s + \"!\", count = first }; }",
-"z := 0.0;",
-"io.outputLine(first, xs.length, xs[0], xs[3], idx1, idxN, hasW, m[\"alpha-long-key-12345\"], b.label, b.count, z.toText());"
+    "io := import \"core/io\";",
+    "_fmt := import \"type/formattable\";",
+    "Box := record { label: String; count: Int; };",
+    "mut xs: List<Int> = [2, 3, 4];",
+    "mut xs.pushFront(1);",
+    "first := mut xs.popFront();",
+    "mut xs.pushBack(5);",
+    "s := \"hello-world-lite-string\";",
+    "idx1 := s.indexOf(\"-\", 0);",
+    "idxN := s.indexOf(\"lite\", 0);",
+    "hasW := s.contains(\"world\");",
+    "mut m: Map<String, Int> = [\"alpha-long-key-12345\" = 7];",
+    "var b: Box;",
+    "if xs.length > 0 { b = Box { label = s + \"!\", count = first }; }",
+    "z := 0.0;",
+    "io.outputLine(first, xs.length, xs[0], xs[3], idx1, idxN, hasW, m[\"alpha-long-key-12345\"], b.label, b.count, z.toText());"
 ].join("\n");
 
 tsRun := host.compileCheckRun(root, tsComp, memProg, "");
@@ -74,3 +65,12 @@ if ccInfo.available {
 }
 
 io.outputLine("c-freestanding-mem: ok");
+
+io := import "core/io";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+
+/* Step 0.1 verification: compiler-only freestanding headers and `lt_*` mem/string helpers eliminate `<string.h>` from non-POSIX C11 output. */

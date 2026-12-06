@@ -1,14 +1,3 @@
-/** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */
-
-{ Number } := import "type/number";
-{ IndexGet } := import "type/indexable";
-math := import "math/scalar";
-{ Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ Float } := import "type/float";
-{ Option } := import "type/option";
-
 /** Generic R×C numeric matrix stored row-major as `[Vec<T, C>; R]`. */
 pub Mat := record<T: Type<Number>, R: Int, C: Int> {
     pub rows: [Vec<T, C>; R];
@@ -234,9 +223,9 @@ pub Mat<Float, 2, 2>.rotation := fn(radians: Float): Self {
 pub Mat<Float, 3, 3>.translation := fn(tx: Float, ty: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
-        Vec3.of(1.0, 0.0, tx),
-        Vec3.of(0.0, 1.0, ty),
-        Vec3.of(0.0, 0.0, 1.0)
+            Vec3.of(1.0, 0.0, tx),
+            Vec3.of(0.0, 1.0, ty),
+            Vec3.of(0.0, 0.0, 1.0)
         ]
     }
 };
@@ -245,9 +234,9 @@ pub Mat<Float, 3, 3>.translation := fn(tx: Float, ty: Float): Self {
 pub Mat<Float, 3, 3>.scaling := fn(sx: Float, sy: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
-        Vec3.of(sx, 0.0, 0.0),
-        Vec3.of(0.0, sy, 0.0),
-        Vec3.of(0.0, 0.0, 1.0)
+            Vec3.of(sx, 0.0, 0.0),
+            Vec3.of(0.0, sy, 0.0),
+            Vec3.of(0.0, 0.0, 1.0)
         ]
     }
 };
@@ -258,9 +247,9 @@ pub Mat<Float, 3, 3>.rotation := fn(radians: Float): Self {
     s := math.sin(radians);
     Mat<Float, 3, 3> {
         rows = [
-        Vec3.of(c, -s, 0.0),
-        Vec3.of(s, c, 0.0),
-        Vec3.of(0.0, 0.0, 1.0)
+            Vec3.of(c, -s, 0.0),
+            Vec3.of(s, c, 0.0),
+            Vec3.of(0.0, 0.0, 1.0)
         ]
     }
 };
@@ -275,10 +264,10 @@ pub FMat3.transformPoint2 := fn(m: Self, p: FVec2): FVec2 {
 pub Mat<Float, 4, 4>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(1.0, 0.0, 0.0, tx),
-        Vec4.of(0.0, 1.0, 0.0, ty),
-        Vec4.of(0.0, 0.0, 1.0, tz),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(1.0, 0.0, 0.0, tx),
+            Vec4.of(0.0, 1.0, 0.0, ty),
+            Vec4.of(0.0, 0.0, 1.0, tz),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -287,10 +276,10 @@ pub Mat<Float, 4, 4>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
 pub Mat<Float, 4, 4>.scaling := fn(sx: Float, sy: Float, sz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(sx, 0.0, 0.0, 0.0),
-        Vec4.of(0.0, sy, 0.0, 0.0),
-        Vec4.of(0.0, 0.0, sz, 0.0),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(sx, 0.0, 0.0, 0.0),
+            Vec4.of(0.0, sy, 0.0, 0.0),
+            Vec4.of(0.0, 0.0, sz, 0.0),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -301,10 +290,10 @@ pub Mat<Float, 4, 4>.rotateX := fn(radians: Float): Self {
     s := math.sin(radians);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(1.0, 0.0, 0.0, 0.0),
-        Vec4.of(0.0, c, -s, 0.0),
-        Vec4.of(0.0, s, c, 0.0),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(1.0, 0.0, 0.0, 0.0),
+            Vec4.of(0.0, c, -s, 0.0),
+            Vec4.of(0.0, s, c, 0.0),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -315,10 +304,10 @@ pub Mat<Float, 4, 4>.rotateY := fn(radians: Float): Self {
     s := math.sin(radians);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(c, 0.0, s, 0.0),
-        Vec4.of(0.0, 1.0, 0.0, 0.0),
-        Vec4.of(-s, 0.0, c, 0.0),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(c, 0.0, s, 0.0),
+            Vec4.of(0.0, 1.0, 0.0, 0.0),
+            Vec4.of(-s, 0.0, c, 0.0),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -329,10 +318,10 @@ pub Mat<Float, 4, 4>.rotateZ := fn(radians: Float): Self {
     s := math.sin(radians);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(c, -s, 0.0, 0.0),
-        Vec4.of(s, c, 0.0, 0.0),
-        Vec4.of(0.0, 0.0, 1.0, 0.0),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(c, -s, 0.0, 0.0),
+            Vec4.of(s, c, 0.0, 0.0),
+            Vec4.of(0.0, 0.0, 1.0, 0.0),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -346,10 +335,10 @@ pub Mat<Float, 4, 4>.perspective := fn(fovYRad: Float, aspect: Float, near: Floa
     nf := math.safeDiv(1.0, near - far, -1.0);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(math.safeDiv(f, aspect, f), 0.0, 0.0, 0.0),
-        Vec4.of(0.0, f, 0.0, 0.0),
-        Vec4.of(0.0, 0.0, (far + near) * nf, (2.0 * far * near) * nf),
-        Vec4.of(0.0, 0.0, -1.0, 0.0)
+            Vec4.of(math.safeDiv(f, aspect, f), 0.0, 0.0, 0.0),
+            Vec4.of(0.0, f, 0.0, 0.0),
+            Vec4.of(0.0, 0.0, (far + near) * nf, (2.0 * far * near) * nf),
+            Vec4.of(0.0, 0.0, -1.0, 0.0)
         ]
     }
 };
@@ -367,10 +356,10 @@ pub Mat<Float, 4, 4>.ortho := fn(left: Float, right: Float, bottom: Float, top: 
     tz := math.safeDiv(-(far + near), fnSpan, 0.0);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(sx, 0.0, 0.0, tx),
-        Vec4.of(0.0, sy, 0.0, ty),
-        Vec4.of(0.0, 0.0, sz, tz),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(sx, 0.0, 0.0, tx),
+            Vec4.of(0.0, sy, 0.0, ty),
+            Vec4.of(0.0, 0.0, sz, tz),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -388,10 +377,10 @@ pub Mat<Float, 4, 4>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
     u := right.cross(fwd);
     Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(right.x, right.y, right.z, -right.dot(eye)),
-        Vec4.of(u.x, u.y, u.z, -u.dot(eye)),
-        Vec4.of(-fwd.x, -fwd.y, -fwd.z, fwd.dot(eye)),
-        Vec4.of(0.0, 0.0, 0.0, 1.0)
+            Vec4.of(right.x, right.y, right.z, -right.dot(eye)),
+            Vec4.of(u.x, u.y, u.z, -u.dot(eye)),
+            Vec4.of(-fwd.x, -fwd.y, -fwd.z, fwd.dot(eye)),
+            Vec4.of(0.0, 0.0, 0.0, 1.0)
         ]
     }
 };
@@ -447,10 +436,21 @@ pub FMat4.inverse := fn(m: Self): Option<Self> {
 
     .Some(Mat<Float, 4, 4> {
         rows = [
-        Vec4.of(c00 * invDet, c01 * invDet, c02 * invDet, c03 * invDet),
-        Vec4.of(c10 * invDet, c11 * invDet, c12 * invDet, c13 * invDet),
-        Vec4.of(c20 * invDet, c21 * invDet, c22 * invDet, c23 * invDet),
-        Vec4.of(c30 * invDet, c31 * invDet, c32 * invDet, c33 * invDet)
+            Vec4.of(c00 * invDet, c01 * invDet, c02 * invDet, c03 * invDet),
+            Vec4.of(c10 * invDet, c11 * invDet, c12 * invDet, c13 * invDet),
+            Vec4.of(c20 * invDet, c21 * invDet, c22 * invDet, c23 * invDet),
+            Vec4.of(c30 * invDet, c31 * invDet, c32 * invDet, c33 * invDet)
         ]
     })
 };
+
+math := import "math/scalar";
+{ Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
+{ Float } := import "type/float";
+{ IndexGet } := import "type/indexable";
+{ Int } := import "type/int";
+{ Number } := import "type/number";
+{ Option } := import "type/option";
+{ Unit } := import "type/unit";
+
+/** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */

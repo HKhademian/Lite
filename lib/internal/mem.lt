@@ -1,12 +1,3 @@
-/* Compiler-trusted raw pointer and memory intrinsics.
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
-
-prim := import "./primitives";
-{ IntegerBits, RawPtr } := import "./primitives";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-
 /** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS := prim.TARGET_PTR_BITS;
 
@@ -62,3 +53,12 @@ pub dropInPlace := fn<T: Type>(p: RawPtr<T>): Unit #intrinsic;
 
 /** Produces an owned copy of `v` via `Copy` when `T` implements or contains `Copy` (zero-cost identity for POD `T`). */
 pub copyValue := fn<T: Type>(v: T): T #intrinsic;
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+prim := import "./primitives";
+{ IntegerBits, RawPtr } := import "./primitives";
+
+/* Compiler-trusted raw pointer and memory intrinsics.
+   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */

@@ -1,22 +1,8 @@
-/** Active Lite toolchain inspection and self-update command (`lite-self`). */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-json := import "data/json";
-toolchain := import "lite/toolchain";
-project := import "./internal/project";
-{ Unit } := import "type/unit";
-{ Bool } := import "type/bool";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 usageText := fn(): String {
     "Usage: lite self <status|update> [options]\n\n" +
-    "Subcommands:\n" +
-    "  status [--json]                           Show active Lite toolchain and store status\n" +
-    "  update [--channel NAME] [--from DIR | --url URL]  Update or refresh an installed toolchain in $LITE_HOME"
+        "Subcommands:\n" +
+        "  status [--json]                           Show active Lite toolchain and store status\n" +
+        "  update [--channel NAME] [--from DIR | --url URL]  Update or refresh an installed toolchain in $LITE_HOME"
 };
 
 cmdStatus := fn(args: List<String>): Unit {
@@ -178,3 +164,17 @@ run := fn(rawArgs: List<String>): Unit {
 };
 
 run(io.inputArgs());
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "./internal/project";
+
+/** Active Lite toolchain inspection and self-update command (`lite-self`). */

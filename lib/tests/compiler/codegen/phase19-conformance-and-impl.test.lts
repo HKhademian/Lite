@@ -1,12 +1,3 @@
-/* Phase 19 (Plan Phase 4): Coherent conformance identity, order-independent overlap detection, type-side interface requirements, and target-first impl bridge. */
-
-io := import "core/io";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -42,213 +33,222 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. CONFORMANCE-01: type-side (static/constructor) interface requirements (inline, bodyless, and via generic bound T.fromValue). */
 conformance01Src := [
-"io := import \"core/io\";",
-"Codec := interface<T: Type> {",
-"    fromValue: fn(value: T): Self;",
-"    get: fn(self: Self): T;",
-"};",
-"Box := record { raw: Int; };",
-"impl Box as Codec<Int> {",
-"    fromValue := fn(value: Int): Self { Box { raw = value } };",
-"    get := fn(self: Self): Int { self.raw };",
-"};",
-"Tag := record { n: Int; };",
-"Tag.fromValue := fn(value: Int): Self { Tag { n = value + 100 } };",
-"Tag.get := fn(self: Self): Int { self.n };",
-"impl Tag as Codec<Int>;",
-"roundTrip := fn<C: Type<Codec<Int>>>(v: Int): Int {",
-"    inst: C = C.fromValue(v);",
-"    inst.get()",
-"};",
-"b: Box = Box.fromValue(17);",
-"t: Tag = Tag.fromValue(17);",
-"io.outputLine(b.get(), t.get(), roundTrip<Box>(17), roundTrip<Tag>(17));"
+    "io := import \"core/io\";",
+    "Codec := interface<T: Type> {",
+    "    fromValue: fn(value: T): Self;",
+    "    get: fn(self: Self): T;",
+    "};",
+    "Box := record { raw: Int; };",
+    "impl Box as Codec<Int> {",
+    "    fromValue := fn(value: Int): Self { Box { raw = value } };",
+    "    get := fn(self: Self): Int { self.raw };",
+    "};",
+    "Tag := record { n: Int; };",
+    "Tag.fromValue := fn(value: Int): Self { Tag { n = value + 100 } };",
+    "Tag.get := fn(self: Self): Int { self.n };",
+    "impl Tag as Codec<Int>;",
+    "roundTrip := fn<C: Type<Codec<Int>>>(v: Int): Int {",
+    "    inst: C = C.fromValue(v);",
+    "    inst.get()",
+    "};",
+    "b: Box = Box.fromValue(17);",
+    "t: Tag = Tag.fromValue(17);",
+    "io.outputLine(b.get(), t.get(), roundTrip<Box>(17), roundTrip<Tag>(17));"
 ].join("\n");
 
 runBoth("conformance-01-type-side-requirements", conformance01Src, "17 117 17 117\n");
 
 rejectBoth("conformance-01-reject-instance-impl-of-static-req",
-[
-"Codec := interface<T: Type> {",
-"    fromValue: fn(value: T): Self;",
-"    get: fn(self: Self): T;",
-"};",
-"Box := record { raw: Int; };",
-"impl Box as Codec<Int> {",
-"    fromValue := fn(self: Self, value: Int): Self { Box { raw = value } };",
-"    get := fn(self: Self): Int { self.raw };",
-"};"
-].join("\n"),
-"type-side requirement and cannot take a Self receiver");
+    [
+        "Codec := interface<T: Type> {",
+        "    fromValue: fn(value: T): Self;",
+        "    get: fn(self: Self): T;",
+        "};",
+        "Box := record { raw: Int; };",
+        "impl Box as Codec<Int> {",
+        "    fromValue := fn(self: Self, value: Int): Self { Box { raw = value } };",
+        "    get := fn(self: Self): Int { self.raw };",
+        "};"
+    ].join("\n"),
+    "type-side requirement and cannot take a Self receiver");
 
 rejectBoth("conformance-01-reject-unselected-interface-call",
-[
-"Codec := interface<T: Type> {",
-"    fromValue: fn(value: T): Self;",
-"    get: fn(self: Self): T;",
-"};",
-"x := Codec<Int>.fromValue(17);"
-].join("\n"),
-"without selecting an implementing type");
+    [
+        "Codec := interface<T: Type> {",
+        "    fromValue: fn(value: T): Self;",
+        "    get: fn(self: Self): T;",
+        "};",
+        "x := Codec<Int>.fromValue(17);"
+    ].join("\n"),
+    "without selecting an implementing type");
 
 /* 2. CONFORMANCE-02: coherent interface method identity over conflicting inherent & unrelated interface methods, plus order-independent overlap rejection. */
 conformance02Src := [
-"io := import \"core/io\";",
-"Stage := interface {",
-"    render: fn(self: Self): String;",
-"    wrapped := fn(self: Self): String { \"[\" + self.render() + \"]\" };",
-"};",
-"Other := interface {",
-"    render: fn(self: Self): String;",
-"};",
-"Cat := record { name: String; };",
-"Cat.render := fn(self: Self): String { \"inherent:\" + self.name };",
-"impl Cat as Stage {",
-"    render := fn(self: Self): String { \"stage:\" + self.name };",
-"};",
-"impl Cat as Other {",
-"    render := fn(self: Self): String { \"other:\" + self.name };",
-"};",
-"viaBound := fn<T: Type<Stage>>(s: T): String { s.render() + \"|\" + s.wrapped() };",
-"viaOther := fn<T: Type<Other>>(s: T): String { s.render() };",
-"viaBare := fn(s: Stage): String { s.render() + \"|\" + s.wrapped() };",
-"c := Cat { name = \"Milo\" };",
-"io.outputLine(c.render(), viaBound(c), viaOther(c), viaBare(c));"
+    "io := import \"core/io\";",
+    "Stage := interface {",
+    "    render: fn(self: Self): String;",
+    "    wrapped := fn(self: Self): String { \"[\" + self.render() + \"]\" };",
+    "};",
+    "Other := interface {",
+    "    render: fn(self: Self): String;",
+    "};",
+    "Cat := record { name: String; };",
+    "Cat.render := fn(self: Self): String { \"inherent:\" + self.name };",
+    "impl Cat as Stage {",
+    "    render := fn(self: Self): String { \"stage:\" + self.name };",
+    "};",
+    "impl Cat as Other {",
+    "    render := fn(self: Self): String { \"other:\" + self.name };",
+    "};",
+    "viaBound := fn<T: Type<Stage>>(s: T): String { s.render() + \"|\" + s.wrapped() };",
+    "viaOther := fn<T: Type<Other>>(s: T): String { s.render() };",
+    "viaBare := fn(s: Stage): String { s.render() + \"|\" + s.wrapped() };",
+    "c := Cat { name = \"Milo\" };",
+    "io.outputLine(c.render(), viaBound(c), viaOther(c), viaBare(c));"
 ].join("\n");
 
 runBoth("conformance-02-method-identity", conformance02Src, "inherent:Milo stage:Milo|[stage:Milo] other:Milo stage:Milo|[stage:Milo]\n");
 
 rejectBoth("conformance-02-overlap-generic-then-concrete",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Wrap := record<T: Type> { item: T; };",
-"impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };",
-"impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int\" }; };"
-].join("\n"),
-"overlapping impl");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Wrap := record<T: Type> { item: T; };",
+        "impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };",
+        "impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int\" }; };"
+    ].join("\n"),
+    "overlapping impl");
 
 rejectBoth("conformance-02-overlap-concrete-then-generic",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Wrap := record<T: Type> { item: T; };",
-"impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int\" }; };",
-"impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };"
-].join("\n"),
-"overlapping impl");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Wrap := record<T: Type> { item: T; };",
+        "impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int\" }; };",
+        "impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };"
+    ].join("\n"),
+    "overlapping impl");
 
 /* Disjoint generic specializations remain allowed. */
 runBoth("conformance-02-disjoint-impls-allowed",
-[
-"io := import \"core/io\";",
-"Stage := interface { render: fn(self: Self): String; };",
-"Wrap := record<T: Type> { item: T; };",
-"impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int:\" + self.item.toText() }; };",
-"impl Wrap<String> as Stage { render := fn(self: Self): String { \"str:\" + self.item }; };",
-"run := fn<T: Type<Stage>>(s: T): String { s.render() };",
-"io.outputLine(run(Wrap<Int> { item = 7 }), run(Wrap<String> { item = \"ok\" }));"
-].join("\n"),
-"int:7 str:ok\n");
+    [
+        "io := import \"core/io\";",
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Wrap := record<T: Type> { item: T; };",
+        "impl Wrap<Int> as Stage { render := fn(self: Self): String { \"int:\" + self.item.toText() }; };",
+        "impl Wrap<String> as Stage { render := fn(self: Self): String { \"str:\" + self.item }; };",
+        "run := fn<T: Type<Stage>>(s: T): String { s.render() };",
+        "io.outputLine(run(Wrap<Int> { item = 7 }), run(Wrap<String> { item = \"ok\" }));"
+    ].join("\n"),
+    "int:7 str:ok\n");
 
 /* 3. IMPL-MIGRATION-01: target-first `impl Target as Interface` bridge (inline, bodyless, pub, generic, qualified, [T; N], and mixed-spelling duplicate/overlap rejection). */
 implMigration01Src := [
-"io := import \"core/io\";",
-"idx := import \"type/indexable\";",
-"Codec := interface<T: Type> {",
-"    fromValue: fn(value: T): Self;",
-"    get: fn(self: Self): T;",
-"    label := fn(self: Self): String { \"codec\" };",
-"};",
-"Stage := interface {",
-"    render: fn(self: Self): String;",
-"};",
-"Box := record { raw: Int; };",
-"pub impl Box as Codec<Int> {",
-"    fromValue := fn(value: Int): Self { Box { raw = value } };",
-"    get := fn(self: Self): Int { self.raw };",
-"};",
-"Tag := record { n: Int; };",
-"Tag.fromValue := fn(value: Int): Self { Tag { n = value + 10 } };",
-"Tag.get := fn(self: Self): Int { self.n };",
-"pub impl Tag as Codec<Int>;",
-"Wrap := record<T: Type> { item: T; };",
-"impl<T: Type> Wrap<T> as idx.IndexGet<Int, T> {",
-"    get := fn(self: Self, i: Int): T { self.item };",
-"};",
-"impl [Int; 2] as Stage {",
-"    render := fn(self: Self): String { (self[0] + self[1]).toText() };",
-"};",
-"roundTrip := fn<C: Type<Codec<Int>>>(v: Int): Int {",
-"    inst: C = C.fromValue(v);",
-"    inst.get()",
-"};",
-"renderStage := fn<S: Type<Stage>>(s: S): String { s.render() };",
-"w := Wrap<String> { item = \"hi\" };",
-"pair: [Int; 2] = [4, 5];",
-"io.outputLine(roundTrip<Box>(7), roundTrip<Tag>(7), w[0], renderStage(pair));"
+    "io := import \"core/io\";",
+    "idx := import \"type/indexable\";",
+    "Codec := interface<T: Type> {",
+    "    fromValue: fn(value: T): Self;",
+    "    get: fn(self: Self): T;",
+    "    label := fn(self: Self): String { \"codec\" };",
+    "};",
+    "Stage := interface {",
+    "    render: fn(self: Self): String;",
+    "};",
+    "Box := record { raw: Int; };",
+    "pub impl Box as Codec<Int> {",
+    "    fromValue := fn(value: Int): Self { Box { raw = value } };",
+    "    get := fn(self: Self): Int { self.raw };",
+    "};",
+    "Tag := record { n: Int; };",
+    "Tag.fromValue := fn(value: Int): Self { Tag { n = value + 10 } };",
+    "Tag.get := fn(self: Self): Int { self.n };",
+    "pub impl Tag as Codec<Int>;",
+    "Wrap := record<T: Type> { item: T; };",
+    "impl<T: Type> Wrap<T> as idx.IndexGet<Int, T> {",
+    "    get := fn(self: Self, i: Int): T { self.item };",
+    "};",
+    "impl [Int; 2] as Stage {",
+    "    render := fn(self: Self): String { (self[0] + self[1]).toText() };",
+    "};",
+    "roundTrip := fn<C: Type<Codec<Int>>>(v: Int): Int {",
+    "    inst: C = C.fromValue(v);",
+    "    inst.get()",
+    "};",
+    "renderStage := fn<S: Type<Stage>>(s: S): String { s.render() };",
+    "w := Wrap<String> { item = \"hi\" };",
+    "pair: [Int; 2] = [4, 5];",
+    "io.outputLine(roundTrip<Box>(7), roundTrip<Tag>(7), w[0], renderStage(pair));"
 ].join("\n");
 
 runBoth("impl-migration-01-target-first-forms", implMigration01Src, "7 17 hi 9\n");
 
 /* Target-first generic [T; N] impl. */
 implArrayGenericSrc := [
-"io := import \"core/io\";",
-"First := interface<T: Type> {",
-"    first: fn(self: Self): T;",
-"};",
-"impl<T: Type, N: Int> [T; N] as First<T> {",
-"    first := fn(self: Self): T { self[0] };",
-"};",
-"getFirst := fn<A: Type<First<Int>>>(a: A): Int { a.first() };",
-"arr: [Int; 3] = [11, 22, 33];",
-"io.outputLine(getFirst(arr));"
+    "io := import \"core/io\";",
+    "First := interface<T: Type> {",
+    "    first: fn(self: Self): T;",
+    "};",
+    "impl<T: Type, N: Int> [T; N] as First<T> {",
+    "    first := fn(self: Self): T { self[0] };",
+    "};",
+    "getFirst := fn<A: Type<First<Int>>>(a: A): Int { a.first() };",
+    "arr: [Int; 3] = [11, 22, 33];",
+    "io.outputLine(getFirst(arr));"
 ].join("\n");
 
 runBoth("impl-migration-01-generic-array-target", implArrayGenericSrc, "11\n");
 
 /* Formatter idempotency for target-first impl declarations. */
-fmt := import "lite/formatter";
 fmtSrc := "pub impl<T: Type> Wrap<T> as Stage {\n    render := fn(self: Self): String {\n        \"ok\"\n    };\n};\n";
 test.checkText("impl-migration-01-formatter", fmtSrc, fmt.formatLite(fmtSrc));
 
 /* Post-retirement rejections: legacy interface-first `impl Interface for Target` and `dyn` keyword are rejected. */
 rejectBoth("impl-migration-01-reject-legacy-impl-for",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Cat := record { n: Int; };",
-"impl Stage for Cat { render := fn(self: Self): String { \"b\" }; };"
-].join("\n"),
-"legacy interface-first 'impl Interface for Target' has been retired");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Cat := record { n: Int; };",
+        "impl Stage for Cat { render := fn(self: Self): String { \"b\" }; };"
+    ].join("\n"),
+    "legacy interface-first 'impl Interface for Target' has been retired");
 
 rejectBoth("impl-migration-01-reject-legacy-generic-impl-for",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Wrap := record<T: Type> { item: T; };",
-"impl<T: Type> Stage for Wrap<T> { render := fn(self: Self): String { \"gen\" }; };"
-].join("\n"),
-"legacy interface-first 'impl Interface for Target' has been retired");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Wrap := record<T: Type> { item: T; };",
+        "impl<T: Type> Stage for Wrap<T> { render := fn(self: Self): String { \"gen\" }; };"
+    ].join("\n"),
+    "legacy interface-first 'impl Interface for Target' has been retired");
 
 rejectBoth("dyn-retirement-01-reject-dyn-param",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"run := fn(s: dyn Stage): String { s.render() };"
-].join("\n"),
-"the 'dyn' keyword has been removed");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "run := fn(s: dyn Stage): String { s.render() };"
+    ].join("\n"),
+    "the 'dyn' keyword has been removed");
 
 rejectBoth("dyn-retirement-01-reject-mut-dyn-param",
-[
-"Tick := interface { inc: fn(self: mut Self): Unit; };",
-"step := fn(t: mut dyn Tick): Unit { mut t.inc(); };"
-].join("\n"),
-"the 'dyn' keyword has been removed");
+    [
+        "Tick := interface { inc: fn(self: mut Self): Unit; };",
+        "step := fn(t: mut dyn Tick): Unit { mut t.inc(); };"
+    ].join("\n"),
+    "the 'dyn' keyword has been removed");
 
 /* Duplicate rejection in target-first form. */
 rejectBoth("impl-migration-01-target-first-duplicate",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Cat := record { n: Int; };",
-"impl Cat as Stage { render := fn(self: Self): String { \"a\" }; };",
-"impl Cat as Stage { render := fn(self: Self): String { \"b\" }; };"
-].join("\n"),
-"duplicate impl");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Cat := record { n: Int; };",
+        "impl Cat as Stage { render := fn(self: Self): String { \"a\" }; };",
+        "impl Cat as Stage { render := fn(self: Self): String { \"b\" }; };"
+    ].join("\n"),
+    "duplicate impl");
 
 test.done("phase19-conformance-and-impl");
+
+io := import "core/io";
+test := import "core/test";
+fmt := import "lite/formatter";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 19 (Plan Phase 4): Coherent conformance identity, order-independent overlap detection, type-side interface requirements, and target-first impl bridge. */

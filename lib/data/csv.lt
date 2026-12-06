@@ -1,13 +1,3 @@
-/** Pure RFC-4180 CSV parser and flat table encoder (`data/csv`) across TS and C11. */
-
-text := import "type/string";
-{ TextBuilder } := import "core/text-builder";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Slice } := import "type/slice";
-{ Option } := import "type/option";
-
 /** Flat-backed parsed CSV table supporting variable-width rows across TS and C11. */
 pub CsvTable := record {
     pub fields: List<String>;
@@ -199,3 +189,13 @@ pub CsvTable.encode := fn(table: Self, delimiter: String): String {
     }
     rows.join("\n")
 };
+
+{ TextBuilder } := import "core/text-builder";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+text := import "type/string";
+{ String } := import "type/string";
+
+/** Pure RFC-4180 CSV parser and flat table encoder (`data/csv`) across TS and C11. */

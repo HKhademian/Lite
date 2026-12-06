@@ -1,30 +1,3 @@
-/** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */
-
-lexer := import "./lexer";
-parser := import "./parser";
-format := import "./format";
-check := import "./check";
-lmir := import "./lmir";
-lower := import "./lower";
-opt := import "./opt";
-validate := import "./validate";
-emitWasm := import "./emit-wasm";
-emitC := import "./emit-c";
-pkg := import "./pkg";
-litevm := import "./lvm";
-fs := import "core/file";
-io := import "core/io";
-path := import "core/path";
-proc := import "core/process";
-time := import "core/time";
-{ Bool } := import "type/bool";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-{ Set } := import "type/set";
-
 writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
         wr := fs.writeText(outFile, content);
@@ -640,3 +613,30 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
     emitCompiledModule(lm, emitFmt, emitMode, cfg.libraryFlag, target, cfg.outFile);
 };
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+check := import "./check";
+emitC := import "./emit-c";
+emitWasm := import "./emit-wasm";
+format := import "./format";
+lexer := import "./lexer";
+lmir := import "./lmir";
+lower := import "./lower";
+litevm := import "./lvm";
+opt := import "./opt";
+parser := import "./parser";
+pkg := import "./pkg";
+validate := import "./validate";
+
+/** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */

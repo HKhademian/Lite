@@ -1,12 +1,3 @@
-/* Phase 22 (Plan Phase 7): Interface argument inference (Metric<V>) and single-API bare interface parameters/locals with zero-overhead direct specialization (DISPATCH-01). */
-
-io := import "core/io";
-test := import "core/test";
-host := import "lite/test-host";
-{ Unit } := import "type/unit";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
@@ -42,114 +33,114 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. Conformance argument inference (Section 6.7): Metric<V> single solution (both param orders) & expected-type disambiguation. */
 metricInfSrc := [
-"io := import \"core/io\";",
-"Metric := interface<V: Type> {",
-"    measure: fn(self: Self): V;",
-"};",
-"FilterStage := record { passed: Int; };",
-"impl FilterStage as Metric<Int> {",
-"    measure := fn(self: Self): Int { self.passed };",
-"};",
-"Dual := record { count: Int; tag: String; };",
-"impl Dual as Metric<Int> {",
-"    measure := fn(self: Self): Int { self.count };",
-"};",
-"impl Dual as Metric<String> {",
-"    measure := fn(self: Self): String { self.tag };",
-"};",
-"readMetricA := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
-"readMetricB := fn<M: Type<Metric<V>>, V: Type>(m: M): V { m.measure() };",
-"f := FilterStage { passed = 42 };",
-"d := Dual { count = 9, tag = \"ok\" };",
-"di: Int = readMetricA(d);",
-"ds: String = readMetricB(d);",
-"io.outputLine(readMetricA(f), readMetricB(f), di, ds);"
+    "io := import \"core/io\";",
+    "Metric := interface<V: Type> {",
+    "    measure: fn(self: Self): V;",
+    "};",
+    "FilterStage := record { passed: Int; };",
+    "impl FilterStage as Metric<Int> {",
+    "    measure := fn(self: Self): Int { self.passed };",
+    "};",
+    "Dual := record { count: Int; tag: String; };",
+    "impl Dual as Metric<Int> {",
+    "    measure := fn(self: Self): Int { self.count };",
+    "};",
+    "impl Dual as Metric<String> {",
+    "    measure := fn(self: Self): String { self.tag };",
+    "};",
+    "readMetricA := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
+    "readMetricB := fn<M: Type<Metric<V>>, V: Type>(m: M): V { m.measure() };",
+    "f := FilterStage { passed = 42 };",
+    "d := Dual { count = 9, tag = \"ok\" };",
+    "di: Int = readMetricA(d);",
+    "ds: String = readMetricB(d);",
+    "io.outputLine(readMetricA(f), readMetricB(f), di, ds);"
 ].join("\n");
 
 runBoth("metric-conformance-inference", metricInfSrc, "42 42 9 ok\n");
 
 rejectBoth("metric-inference-unsatisfied",
-[
-"Metric := interface<V: Type> { measure: fn(self: Self): V; };",
-"Plain := record { x: Int; };",
-"readMetric := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
-"v := readMetric(Plain { x = 1 });"
-].join("\n"),
-"does not satisfy constraint");
+    [
+        "Metric := interface<V: Type> { measure: fn(self: Self): V; };",
+        "Plain := record { x: Int; };",
+        "readMetric := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
+        "v := readMetric(Plain { x = 1 });"
+    ].join("\n"),
+    "does not satisfy constraint");
 
 rejectBoth("metric-inference-ambiguous",
-[
-"Metric := interface<V: Type> { measure: fn(self: Self): V; };",
-"Dual := record { count: Int; tag: String; };",
-"impl Dual as Metric<Int> { measure := fn(self: Self): Int { self.count }; };",
-"impl Dual as Metric<String> { measure := fn(self: Self): String { self.tag }; };",
-"readMetric := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
-"v := readMetric(Dual { count = 1, tag = \"a\" });"
-].join("\n"),
-"ambiguous conformance");
+    [
+        "Metric := interface<V: Type> { measure: fn(self: Self): V; };",
+        "Dual := record { count: Int; tag: String; };",
+        "impl Dual as Metric<Int> { measure := fn(self: Self): Int { self.count }; };",
+        "impl Dual as Metric<String> { measure := fn(self: Self): String { self.tag }; };",
+        "readMetric := fn<V: Type, M: Type<Metric<V>>>(m: M): V { m.measure() };",
+        "v := readMetric(Dual { count = 1, tag = \"a\" });"
+    ].join("\n"),
+    "ambiguous conformance");
 
 /* 2. DISPATCH-01: single-API bare interface parameters (`runStage(s: Stage)`, `stepStage(s: mut Stage)`), non-escaping locals (`s: Stage`), contexts, and dyn bridge compatibility. */
 dispatch01Src := [
-"io := import \"core/io\";",
-"Stage := interface {",
-"    render: fn(self: Self): String;",
-"    step: fn(self: mut Self): Unit;",
-"};",
-"Audit := interface {",
-"    recordMsg: fn(self: mut Self, msg: String): Unit;",
-"};",
-"BufAudit := record { out: String; };",
-"impl BufAudit as Audit {",
-"    recordMsg := fn(self: mut Self, msg: String): Unit { self.out = self.out + msg + \";\"; };",
-"};",
-"FilterStage := record { label: String; count: Int; };",
-"FilterStage.render := fn(self: Self): String { \"inherent:\" + self.label };",
-"impl FilterStage as Stage {",
-"    render := fn(self: Self): String { \"stage:\" + self.label + \":\" + self.count.toText() };",
-"    step := fn(self: mut Self): Unit { self.count = self.count + 1; };",
-"};",
-"runStage := fn(s: Stage) context(audit: mut Audit): String {",
-"    r := s.render();",
-"    mut audit.recordMsg(r);",
-"    r",
-"};",
-"stepAndRun := fn(s: mut Stage) context(audit: mut Audit): String {",
-"    mut s.step();",
-"    runStage(s)",
-"};",
-"viaForward := fn(s: Stage) context(audit: mut Audit): String {",
-"    runStage(s)",
-"};",
-"mut log := BufAudit { out = \"\" };",
-"mut f := FilterStage { label = \"f\", count = 1 };",
-"localView: Stage = f;",
-"rInherent := f.render();",
-"rLocal := localView.render();",
-"var rDirect := \"\";",
-"var rMut := \"\";",
-"var rFwd := \"\";",
-"context(audit = mut log) {",
-"    rDirect = runStage(f);",
-"    rMut = stepAndRun(mut f);",
-"    rFwd = viaForward(f);",
-"};",
-"io.outputLine(rInherent, rLocal, rDirect, rMut, rFwd, log.out);"
+    "io := import \"core/io\";",
+    "Stage := interface {",
+    "    render: fn(self: Self): String;",
+    "    step: fn(self: mut Self): Unit;",
+    "};",
+    "Audit := interface {",
+    "    recordMsg: fn(self: mut Self, msg: String): Unit;",
+    "};",
+    "BufAudit := record { out: String; };",
+    "impl BufAudit as Audit {",
+    "    recordMsg := fn(self: mut Self, msg: String): Unit { self.out = self.out + msg + \";\"; };",
+    "};",
+    "FilterStage := record { label: String; count: Int; };",
+    "FilterStage.render := fn(self: Self): String { \"inherent:\" + self.label };",
+    "impl FilterStage as Stage {",
+    "    render := fn(self: Self): String { \"stage:\" + self.label + \":\" + self.count.toText() };",
+    "    step := fn(self: mut Self): Unit { self.count = self.count + 1; };",
+    "};",
+    "runStage := fn(s: Stage) context(audit: mut Audit): String {",
+    "    r := s.render();",
+    "    mut audit.recordMsg(r);",
+    "    r",
+    "};",
+    "stepAndRun := fn(s: mut Stage) context(audit: mut Audit): String {",
+    "    mut s.step();",
+    "    runStage(s)",
+    "};",
+    "viaForward := fn(s: Stage) context(audit: mut Audit): String {",
+    "    runStage(s)",
+    "};",
+    "mut log := BufAudit { out = \"\" };",
+    "mut f := FilterStage { label = \"f\", count = 1 };",
+    "localView: Stage = f;",
+    "rInherent := f.render();",
+    "rLocal := localView.render();",
+    "var rDirect := \"\";",
+    "var rMut := \"\";",
+    "var rFwd := \"\";",
+    "context(audit = mut log) {",
+    "    rDirect = runStage(f);",
+    "    rMut = stepAndRun(mut f);",
+    "    rFwd = viaForward(f);",
+    "};",
+    "io.outputLine(rInherent, rLocal, rDirect, rMut, rFwd, log.out);"
 ].join("\n");
 
 runBoth("dispatch-01-single-api-bare-iface", dispatch01Src, "inherent:f stage:f:1 stage:f:1 stage:f:2 stage:f:2 stage:f:1;stage:f:2;stage:f:2;\n");
 
 /* Verify DISPATCH-01 concrete-only call emits ZERO interface-dispatch overhead (no vtable / dyn wrapper / tag) at -O0 on TS & C11. */
 zeroOverheadSrc := [
-"io := import \"core/io\";",
-"Stage := interface { render: fn(self: Self): String; };",
-"FilterStage := record { label: String; };",
-"FilterStage.render := fn(self: Self): String { \"inherent:\" + self.label };",
-"impl FilterStage as Stage {",
-"    render := fn(self: Self): String { \"stage:\" + self.label };",
-"};",
-"runStage := fn(s: Stage): String { s.render() };",
-"f := FilterStage { label = \"clean\" };",
-"io.outputLine(runStage(f));"
+    "io := import \"core/io\";",
+    "Stage := interface { render: fn(self: Self): String; };",
+    "FilterStage := record { label: String; };",
+    "FilterStage.render := fn(self: Self): String { \"inherent:\" + self.label };",
+    "impl FilterStage as Stage {",
+    "    render := fn(self: Self): String { \"stage:\" + self.label };",
+    "};",
+    "runStage := fn(s: Stage): String { s.render() };",
+    "f := FilterStage { label = \"clean\" };",
+    "io.outputLine(runStage(f));"
 ].join("\n");
 
 runBoth("dispatch-01-concrete-zero-overhead-run", zeroOverheadSrc, "stage:clean\n");
@@ -164,31 +155,40 @@ if ccProbe.available {
 
 /* 3. Escaping/owned bare interface storage remains rejected with clear diagnostics. */
 rejectBoth("dispatch-01-reject-return-bare-iface",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"bad := fn(): Stage { };"
-].join("\n"),
-"cannot be used in function");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "bad := fn(): Stage { };"
+    ].join("\n"),
+    "cannot be used in function");
 
 rejectBoth("dispatch-01-reject-record-field-bare-iface",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"Holder := record { s: Stage; };"
-].join("\n"),
-"cannot be used in record field");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "Holder := record { s: Stage; };"
+    ].join("\n"),
+    "cannot be used in record field");
 
 rejectBoth("dispatch-01-reject-list-bare-iface",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"xs: List<Stage> = [];"
-].join("\n"),
-"cannot be used in");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "xs: List<Stage> = [];"
+    ].join("\n"),
+    "cannot be used in");
 
 rejectBoth("dispatch-01-reject-uninit-bare-iface-local",
-[
-"Stage := interface { render: fn(self: Self): String; };",
-"s: Stage;"
-].join("\n"),
-"requires an initializer");
+    [
+        "Stage := interface { render: fn(self: Self): String; };",
+        "s: Stage;"
+    ].join("\n"),
+    "requires an initializer");
 
 test.done("phase22-inference-and-bare-iface");
+
+io := import "core/io";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+
+/* Phase 22 (Plan Phase 7): Interface argument inference (Metric<V>) and single-API bare interface parameters/locals with zero-overhead direct specialization (DISPATCH-01). */

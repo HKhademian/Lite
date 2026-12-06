@@ -1,13 +1,3 @@
-fs := import "core/file";
-test := import "core/test";
-path := import "core/path";
-json := import "data/json";
-docgen := import "lite/docgen";
-project := import "../../tools/src/internal/project";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 sampleModule := "/* Example universal module. */\n\n/** Hidden private constant doc. */\npriv := 1;\n\n/** Public alias type. */\npub Pair := alias (a: Int, b: Int);\n\n/** Host signature with multiline params. */\npub probe := fn(\n    first: String,\n    second: Int\n): Bool;\n\n/** Normal implemented fn. */\npub add := fn(x: Int, y: Int): Int {\n    x + y\n}\n";
 
 modJson := docgen.extractModuleJson(sampleModule, "core", "sample", "lib/core/sample.lts");
@@ -66,3 +56,13 @@ test.checkBool("includes gfx/canvas", true, allJson.contains("\"id\":\"gfx/canva
 test.checkBool("core/file is cli", true, allJson.contains("\"id\":\"core/file\",\"namespace\":\"core\",\"name\":\"file\",\"file\":\"lib/core/file.lt\",\"environment\":\"cli\""));
 
 test.done("util-docgen");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+json := import "data/json";
+docgen := import "lite/docgen";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+project := import "../../tools/src/internal/project";

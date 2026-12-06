@@ -1,9 +1,3 @@
-/* End-to-end C11 vs TS parity tests for Phase C10a: tagged blocks/conditionals/loops, then, finally (including LIFO unwinding on early return/goto), and break/continue payloads. */
-
-test := import "core/test";
-host := import "lite/test-host";
-{ Int } := import "type/int";
-
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 selTs := host.selectCompilerPath(root, "c");
@@ -16,71 +10,71 @@ ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
-"\n" +
-"/* 1. Tagged block with early return @blk */\n" +
-"absDoubled := fn(x: Int): Int {\n" +
-"    @blk {\n" +
-"        if x < 0 { return @blk 0 - x; }\n" +
-"        x * 2\n" +
-"    }\n" +
-"};\n" +
-"\n" +
-"/* 2. Tagged if + then */\n" +
-"scaled := fn(x: Int): Int {\n" +
-"    @cond if x > 5 { x + 1 } else { x - 1 } then {\n" +
-"        @cond.value * 10\n" +
-"    }\n" +
-"};\n" +
-"\n" +
-"/* 3. Nested tagged loops with continue @outer, break @outer payload, and then */\n" +
-"nestedLoop := fn(): (sum: Int, val: Int) {\n" +
-"    var sum := 0;\n" +
-"    outerVal := @outer loop [1, 2, 3] as a {\n" +
-"        @inner loop [10, 20] as b {\n" +
-"            if a == 2 and b == 10 { continue @outer; }\n" +
-"            if a == 3 and b == 20 { break @outer sum + a; }\n" +
-"            sum += a * b;\n" +
-"        }\n" +
-"        sum\n" +
-"    } then {\n" +
-"        .value\n" +
-"    };\n" +
-"    (sum = sum, val = outerVal)\n" +
-"};\n" +
-"\n" +
-"/* 4. Nested finally with LIFO unwinding on early return */\n" +
-"unwindReturn := fn(early: Bool): Int {\n" +
-"    do {\n" +
-"        do {\n" +
-"            if early { return 42; }\n" +
-"            io.outputLine(\"body-normal\");\n" +
-"            7\n" +
-"        } finally {\n" +
-"            io.outputLine(\"fin-inner\");\n" +
-"        }\n" +
-"    } finally {\n" +
-"        io.outputLine(\"fin-outer\");\n" +
-"    }\n" +
-"};\n" +
-"\n" +
-"io.outputLine(absDoubled(7), absDoubled(-4));\n" +
-"io.outputLine(scaled(7), scaled(-4));\n" +
-"nl := nestedLoop();\n" +
-"io.outputLine(nl.sum, nl.val);\n" +
-"io.outputLine(unwindReturn(true));\n" +
-"io.outputLine(unwindReturn(false));\n";
+    "\n" +
+    "/* 1. Tagged block with early return @blk */\n" +
+    "absDoubled := fn(x: Int): Int {\n" +
+    "    @blk {\n" +
+    "        if x < 0 { return @blk 0 - x; }\n" +
+    "        x * 2\n" +
+    "    }\n" +
+    "};\n" +
+    "\n" +
+    "/* 2. Tagged if + then */\n" +
+    "scaled := fn(x: Int): Int {\n" +
+    "    @cond if x > 5 { x + 1 } else { x - 1 } then {\n" +
+    "        @cond.value * 10\n" +
+    "    }\n" +
+    "};\n" +
+    "\n" +
+    "/* 3. Nested tagged loops with continue @outer, break @outer payload, and then */\n" +
+    "nestedLoop := fn(): (sum: Int, val: Int) {\n" +
+    "    var sum := 0;\n" +
+    "    outerVal := @outer loop [1, 2, 3] as a {\n" +
+    "        @inner loop [10, 20] as b {\n" +
+    "            if a == 2 and b == 10 { continue @outer; }\n" +
+    "            if a == 3 and b == 20 { break @outer sum + a; }\n" +
+    "            sum += a * b;\n" +
+    "        }\n" +
+    "        sum\n" +
+    "    } then {\n" +
+    "        .value\n" +
+    "    };\n" +
+    "    (sum = sum, val = outerVal)\n" +
+    "};\n" +
+    "\n" +
+    "/* 4. Nested finally with LIFO unwinding on early return */\n" +
+    "unwindReturn := fn(early: Bool): Int {\n" +
+    "    do {\n" +
+    "        do {\n" +
+    "            if early { return 42; }\n" +
+    "            io.outputLine(\"body-normal\");\n" +
+    "            7\n" +
+    "        } finally {\n" +
+    "            io.outputLine(\"fin-inner\");\n" +
+    "        }\n" +
+    "    } finally {\n" +
+    "        io.outputLine(\"fin-outer\");\n" +
+    "    }\n" +
+    "};\n" +
+    "\n" +
+    "io.outputLine(absDoubled(7), absDoubled(-4));\n" +
+    "io.outputLine(scaled(7), scaled(-4));\n" +
+    "nl := nestedLoop();\n" +
+    "io.outputLine(nl.sum, nl.val);\n" +
+    "io.outputLine(unwindReturn(true));\n" +
+    "io.outputLine(unwindReturn(false));\n";
 
 expected :=
 "14 4\n" +
-"80 -50\n" +
-"60 63\n" +
-"fin-inner\n" +
-"fin-outer\n" +
-"42\n" +
-"body-normal\n" +
-"fin-inner\n" +
-"fin-outer\n" +
-"7\n";
+    "80 -50\n" +
+    "60 63\n" +
+    "fin-inner\n" +
+    "fin-outer\n" +
+    "42\n" +
+    "body-normal\n" +
+    "fin-inner\n" +
+    "fin-outer\n" +
+    "7\n";
 
 tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
@@ -98,3 +92,9 @@ if ccInfo.available {
 }
 
 test.done("c-backend-control-parity");
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+
+/* End-to-end C11 vs TS parity tests for Phase C10a: tagged blocks/conditionals/loops, then, finally (including LIFO unwinding on early return/goto), and break/continue payloads. */

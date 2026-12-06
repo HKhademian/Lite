@@ -1,9 +1,3 @@
-text := import "type/string";
-test := import "core/test";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-
 test.checkBool("digit 7", true, "7".isDigit());
 test.checkBool("digit a", false, "a".isDigit());
 test.checkInt("digit value", 9, "9".digitValue());
@@ -92,3 +86,9 @@ test.checkBool("lessOrEqual ascii", true, "actual" <= "book");
 test.checkBool("lessOrEqual unicode", true, "é" <= "ü");
 
 test.done("text");
+
+test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+text := import "type/string";
+{ String } := import "type/string";

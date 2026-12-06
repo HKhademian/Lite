@@ -1,7 +1,7 @@
-/* Standard built-in scalar type prelude (`Unit`, `Never`, `Bool`, integers, floats, `String`, and `Scalar`). */
-
-pub import "./unit";
 pub import "./bool";
 pub import "./number";
-pub import "./string";
 pub import "./ops/scalar";
+pub import "./string";
+pub import "./unit";
+
+/* Standard built-in scalar type prelude (`Unit`, `Never`, `Bool`, integers, floats, `String`, and `Scalar`). */

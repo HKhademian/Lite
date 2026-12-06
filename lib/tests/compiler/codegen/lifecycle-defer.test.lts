@@ -1,20 +1,3 @@
-/** Stage R2.2 verification: general #intrinsic #protected rules, move-only Drop-without-Copy, 4-row lifecycle matrix, and interleaved LIFO Drop/defer/finally across C11, Direct WASM, and LiteVM. */
-
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-test := import "core/test";
-project := import "lite/test-host";
-check := import "lite/compiler/check";
-lower := import "lite/compiler/lower";
-emitWasm := import "lite/compiler/emit-wasm";
-emitC := import "lite/compiler/emit-c";
-litevm := import "lite/compiler/lvm";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Set } := import "type/set";
-
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 nodeBin := project.nodeExecPath();
@@ -37,143 +20,143 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
 /* 1. Compile-time rejections: general #intrinsic #protected rules */
 {
     badInit := check.checkSingleSource(root, "user/bad_init.lts",
-    "Foo := record { x: Int; };\n" +
-    "impl Foo as Init {};\n");
+        "Foo := record { x: Int; };\n" +
+            "impl Foo as Init {};\n");
     test.check("reject impl Foo as Init", not badInit.ok and badInit.error.contains("#intrinsic #protected"));
 
     badMove := check.checkSingleSource(root, "user/bad_move.lts",
-    "Foo := record { x: Int; };\n" +
-    "impl Foo as Move {};\n");
+        "Foo := record { x: Int; };\n" +
+            "impl Foo as Move {};\n");
     test.check("reject impl Foo as Move", not badMove.ok and badMove.error.contains("#intrinsic #protected"));
 
     /* General rule: any custom #intrinsic #protected interface/method/fn in lib/internal/ (re-exported via lib/type/) is sealed */
     var mut sCustom := check.newCheckSession(root);
     check.setVirtualFile(mut sCustom, "lib/internal/custom_sealed.lt",
-    "pub SealedIface := interface #intrinsic #protected {};\n" +
-    "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
-    "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
+        "pub SealedIface := interface #intrinsic #protected {};\n" +
+            "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
+            "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustom, "lib/type/custom_sealed.lt",
-    "pub { SealedIface, SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { SealedIface, SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
     check.setVirtualFile(mut sCustom, "user/bad_custom_iface.lts",
-    "{ SealedIface } := import \"type/custom_sealed\";\n" +
-    "Bar := record { x: Int; };\n" +
-    "impl Bar as SealedIface {};\n");
+        "{ SealedIface } := import \"type/custom_sealed\";\n" +
+            "Bar := record { x: Int; };\n" +
+            "impl Bar as SealedIface {};\n");
     rCustomIface := check.checkProject(mut sCustom, "user/bad_custom_iface.lts", .ActiveAll);
     test.check("reject impl on custom #intrinsic #protected interface", not rCustomIface.ok and rCustomIface.error.contains("#intrinsic #protected"));
 
     var mut sCustomM := check.newCheckSession(root);
     check.setVirtualFile(mut sCustomM, "lib/internal/custom_sealed.lt",
-    "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
-    "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
+        "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
+            "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustomM, "lib/type/custom_sealed.lt",
-    "pub { SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
     check.setVirtualFile(mut sCustomM, "user/bad_custom_method.lts",
-    "{ SealedHook } := import \"type/custom_sealed\";\n" +
-    "Bar := record { x: Int; };\n" +
-    "impl Bar as SealedHook { secret := fn(self: Self): Int { self.x }; };\n" +
-    "b := Bar { x = 7 };\n" +
-    "y := b.secret();\n");
+        "{ SealedHook } := import \"type/custom_sealed\";\n" +
+            "Bar := record { x: Int; };\n" +
+            "impl Bar as SealedHook { secret := fn(self: Self): Int { self.x }; };\n" +
+            "b := Bar { x = 7 };\n" +
+            "y := b.secret();\n");
     rCustomMethod := check.checkProject(mut sCustomM, "user/bad_custom_method.lts", .ActiveAll);
     test.check("reject direct call to custom #intrinsic #protected method", not rCustomMethod.ok and rCustomMethod.error.contains("#intrinsic #protected"));
 
     var mut sCustomFn := check.newCheckSession(root);
     check.setVirtualFile(mut sCustomFn, "lib/internal/custom_sealed.lt",
-    "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
+        "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustomFn, "lib/type/custom_sealed.lt",
-    "pub { secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { secretFn } := import \"internal/custom_sealed\";\n");
     check.setVirtualFile(mut sCustomFn, "user/bad_custom_fn.lts",
-    "{ secretFn } := import \"type/custom_sealed\";\n" +
-    "y := secretFn();\n");
+        "{ secretFn } := import \"type/custom_sealed\";\n" +
+            "y := secretFn();\n");
     rCustomFn := check.checkProject(mut sCustomFn, "user/bad_custom_fn.lts", .ActiveAll);
     test.check("reject direct call to custom #intrinsic #protected fn", not rCustomFn.ok and rCustomFn.error.contains("#intrinsic #protected"));
 
     badDropCall := check.checkSingleSource(root, "user/bad_drop_call.lts",
-    "Res := record { id: Int; };\n" +
-    "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "mut r := Res { id = 1 };\n" +
-    "mut r.drop();\n");
+        "Res := record { id: Int; };\n" +
+            "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "mut r := Res { id = 1 };\n" +
+            "mut r.drop();\n");
     test.check("reject direct .drop() call", not badDropCall.ok and badDropCall.error.contains("#intrinsic #protected"));
 
     badCopyCall := check.checkSingleSource(root, "user/bad_copy_call.lts",
-    "Buf := record { id: Int; };\n" +
-    "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
-    "b := Buf { id = 1 };\n" +
-    "c := b.copy();\n");
+        "Buf := record { id: Int; };\n" +
+            "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
+            "b := Buf { id = 1 };\n" +
+            "c := b.copy();\n");
     test.check("reject direct .copy() call", not badCopyCall.ok and badCopyCall.error.contains("#intrinsic #protected"));
 }
 
 /* 2. Compile-time rejections: move-only (Drop without Copy) directly and inside aggregates + Type<Copy> bound */
 {
     badMoveDirect := check.checkSingleSource(root, "user/bad_move_direct.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "f := fn(): Int {\n" +
-    "    a := Handle { id = 1 };\n" +
-    "    b := a;\n" +
-    "    c := a;\n" +
-    "    b.id + c.id\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "f := fn(): Int {\n" +
+            "    a := Handle { id = 1 };\n" +
+            "    b := a;\n" +
+            "    c := a;\n" +
+            "    b.id + c.id\n" +
+            "};\n");
     test.check("reject copying move-only Handle directly", not badMoveDirect.ok and badMoveDirect.error.contains("moved"));
 
     badMoveRecord := check.checkSingleSource(root, "user/bad_move_rec.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "Wrap := record { h: Handle; };\n" +
-    "f := fn(): Int {\n" +
-    "    w := Wrap { h = Handle { id = 1 } };\n" +
-    "    w2 := w;\n" +
-    "    w3 := w;\n" +
-    "    w2.h.id + w3.h.id\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "Wrap := record { h: Handle; };\n" +
+            "f := fn(): Int {\n" +
+            "    w := Wrap { h = Handle { id = 1 } };\n" +
+            "    w2 := w;\n" +
+            "    w3 := w;\n" +
+            "    w2.h.id + w3.h.id\n" +
+            "};\n");
     test.check("reject copying record wrapping move-only Handle", not badMoveRecord.ok and badMoveRecord.error.contains("moved"));
 
     badMoveTuple := check.checkSingleSource(root, "user/bad_move_tup.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "f := fn(): Int {\n" +
-    "    t := (Handle { id = 1 }, 2);\n" +
-    "    t2 := t;\n" +
-    "    t3 := t;\n" +
-    "    t2.1 + t3.1\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "f := fn(): Int {\n" +
+            "    t := (Handle { id = 1 }, 2);\n" +
+            "    t2 := t;\n" +
+            "    t3 := t;\n" +
+            "    t2.1 + t3.1\n" +
+            "};\n");
     test.check("reject copying tuple wrapping move-only Handle", not badMoveTuple.ok and badMoveTuple.error.contains("moved"));
 
     badMoveArray := check.checkSingleSource(root, "user/bad_move_arr.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "f := fn(): Int {\n" +
-    "    arr: [Handle; 2] = [Handle { id = 1 }, Handle { id = 2 }];\n" +
-    "    a2 := arr;\n" +
-    "    a3 := arr;\n" +
-    "    a2[0].id + a3[0].id\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "f := fn(): Int {\n" +
+            "    arr: [Handle; 2] = [Handle { id = 1 }, Handle { id = 2 }];\n" +
+            "    a2 := arr;\n" +
+            "    a3 := arr;\n" +
+            "    a2[0].id + a3[0].id\n" +
+            "};\n");
     test.check("reject copying array wrapping move-only Handle", not badMoveArray.ok and badMoveArray.error.contains("moved"));
 
     badCopyBound := check.checkSingleSource(root, "user/bad_copy_bound.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "dup := fn<T: Type<Copy>>(x: T): Int { _ := x; 1 };\n" +
-    "f := fn(): Int {\n" +
-    "    h := Handle { id = 1 };\n" +
-    "    dup(h)\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "dup := fn<T: Type<Copy>>(x: T): Int { _ := x; 1 };\n" +
+            "f := fn(): Int {\n" +
+            "    h := Handle { id = 1 };\n" +
+            "    dup(h)\n" +
+            "};\n");
     test.check("reject move-only Handle against T: Type<Copy> bound", not badCopyBound.ok and badCopyBound.error.contains("Copy"));
 
     okBounds := check.checkSingleSource(root, "user/ok_bounds.lts",
-    "Handle := record { id: Int; };\n" +
-    "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "Tracked := record { id: Int; };\n" +
-    "impl Tracked as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
-    "impl Tracked as Copy { copy := fn(self: Self): Self { self }; };\n" +
-    "needInit := fn<T: Type<Init>>(x: T): Int { _ := x; 1 };\n" +
-    "needMove := fn<T: Type<Move>>(x: T): Int { _ := x; 1 };\n" +
-    "needCopy := fn<T: Type<Copy>>(x: T): Int { _ := x; 1 };\n" +
-    "needDrop := fn<T: Type<Drop>>(x: T): Int { _ := x; 1 };\n" +
-    "f := fn(): Int {\n" +
-    "    t := Tracked { id = 7 };\n" +
-    "    h := Handle { id = 3 };\n" +
-    "    needInit(42) + needMove(h) + needCopy(t) + needDrop(t)\n" +
-    "};\n");
+        "Handle := record { id: Int; };\n" +
+            "impl Handle as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "Tracked := record { id: Int; };\n" +
+            "impl Tracked as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+            "impl Tracked as Copy { copy := fn(self: Self): Self { self }; };\n" +
+            "needInit := fn<T: Type<Init>>(x: T): Int { _ := x; 1 };\n" +
+            "needMove := fn<T: Type<Move>>(x: T): Int { _ := x; 1 };\n" +
+            "needCopy := fn<T: Type<Copy>>(x: T): Int { _ := x; 1 };\n" +
+            "needDrop := fn<T: Type<Drop>>(x: T): Int { _ := x; 1 };\n" +
+            "f := fn(): Int {\n" +
+            "    t := Tracked { id = 7 };\n" +
+            "    h := Handle { id = 3 };\n" +
+            "    needInit(42) + needMove(h) + needCopy(t) + needDrop(t)\n" +
+            "};\n");
     test.check("valid Type<Init|Move|Copy|Drop> bounds accepted: " + okBounds.error, okBounds.ok);
 }
 
@@ -187,164 +170,164 @@ wsDir := wsRes.path;
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
 test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
-"import fs from 'node:fs';",
-"import path from 'node:path';",
-"import { pathToFileURL } from 'node:url';",
-"const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
-"const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
-"fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
-"const rt = await import(pathToFileURL(rtOutPath).href);",
-"const bytes = fs.readFileSync(wasmPath);",
-"if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
-"const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
-"if (!res.ok) { console.error(res.error); process.exit(1); }",
-"process.stdout.write(res.stdout);",
-""
-].join("\n")).ok);
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
 
 appPath := path.join(wsDir, "life_parity.lts");
 appSrc := [
-"io := import \"core/io\";",
-"var nextCopyId := 100;",
-"mut events: List<String> = [];",
-"recEv := fn(tag: String): Unit { mut events.pushBack(tag); };",
-"",
-"/* Row 1: Plain POD (implicit Copy, implicit Drop) */",
-"Pod := record { x: Int; y: Int; };",
-"",
-"/* Row 2: Move-only (explicit Drop, no Copy) */",
-"Handle := record { name: String; };",
-"impl Handle as Drop {",
-"    drop := fn(self: mut Self): Unit { recEv(\"dropH:\" + self.name); };",
-"};",
-"Pair := record { first: Handle; second: Handle; };",
-"takeHandle := fn(h: Handle): Unit { recEv(\"take:\" + h.name); };",
-"makeHandle := fn(nm: String): Handle {",
-"    h := Handle { name = nm };",
-"    defer { recEv(\"make_defer:\" + nm); };",
-"    return h;",
-"};",
-"",
-"/* Row 3: Explicit Drop + Explicit Copy */",
-"Tracked := record { id: Int; };",
-"impl Tracked as Drop {",
-"    drop := fn(self: mut Self): Unit { recEv(\"dropT:\" + self.id.toText()); };",
-"};",
-"impl Tracked as Copy {",
-"    copy := fn(self: Self): Self {",
-"        nextCopyId += 1;",
-"        cid := nextCopyId;",
-"        recEv(\"copyT:\" + self.id.toText() + \"->\" + cid.toText());",
-"        Tracked { id = cid }",
-"    };",
-"};",
-"",
-"/* Row 4: Implicit Drop + Explicit Copy */",
-"IdGen := record { id: Int; };",
-"impl IdGen as Copy {",
-"    copy := fn(self: Self): Self {",
-"        nextCopyId += 1;",
-"        IdGen { id = nextCopyId }",
-"    };",
-"};",
-"",
-"/* Test A: All 4 rows + reverse-field-order drop + zero double-drop on moves */",
-"runMatrix := fn(): Unit {",
-"    p1 := Pod { x = 1, y = 2 };",
-"    p2 := p1;",
-"    recEv(\"pod:\" + (p1.x + p2.y).toText());",
-"    g1 := IdGen { id = 1 };",
-"    g2 := g1;",
-"    recEv(\"idgen:\" + g1.id.toText() + \",\" + g2.id.toText());",
-"    {",
-"        hA := Handle { name = \"A\" };",
-"        hB := hA;",
-"        takeHandle(hB);",
-"        hRet := makeHandle(\"R\");",
-"        recEv(\"got:\" + hRet.name);",
-"        pair := Pair { first = Handle { name = \"P1\" }, second = Handle { name = \"P2\" } };",
-"        _ := pair.first.name;",
-"    };",
-"    {",
-"        t1 := Tracked { id = 1 };",
-"        t2 := t1;",
-"        recEv(\"t:\" + t1.id.toText() + \",\" + t2.id.toText());",
-"    };",
-"};",
-"",
-"/* Test B: Interleaved LIFO Drop + defer { ... } + defer expr + finally on normal exit & early return */",
-"runLifoNormal := fn(): Int {",
-"    {",
-"        h1 := Handle { name = \"N1\" };",
-"        defer { recEv(\"d1\"); };",
-"        h2 := Handle { name = \"N2\" };",
-"        defer recEv(\"d2\");",
-"        recEv(\"body:\" + h1.name + h2.name);",
-"        77",
-"    } finally {",
-"        recEv(\"fin\");",
-"    }",
-"};",
-"",
-"runEarlyReturn := fn(): Int {",
-"    h1 := Handle { name = \"E1\" };",
-"    defer { recEv(\"ed1\"); };",
-"    if true {",
-"        h2 := Handle { name = \"E2\" };",
-"        defer { recEv(\"ed2\"); };",
-"        recEv(\"ret_body:\" + h1.name + h2.name);",
-"        return 55;",
-"    }",
-"    0",
-"};",
-"",
-"/* Test C: Loop break & continue LIFO cleanups */",
-"runLoopCleanups := fn(): Unit {",
-"    outer := Handle { name = \"LO\" };",
-"    var i := 0;",
-"    loop i < 3 {",
-"        i += 1;",
-"        h := Handle { name = \"L\" + i.toText() };",
-"        defer { recEv(\"ld:\" + i.toText()); };",
-"        if i == 1 { continue; }",
-"        if i == 2 { recEv(\"brk:\" + h.name); break; }",
-"    }",
-"    recEv(\"after_loop:\" + outer.name);",
-"};",
-"",
-"/* Test D: ! error propagation LIFO cleanups */",
-"mayFail := fn(bad: Bool): Int ! String {",
-"    if bad { return .err(\"boom\"); }",
-"    .ok(9)",
-"};",
-"runTryPropagation := fn(): Int ! String {",
-"    h1 := Handle { name = \"T1\" };",
-"    defer { recEv(\"td1\"); };",
-"    v := mayFail(true)!;",
-"    recEv(\"unreachable:\" + h1.name + v.toText());",
-"    .ok(v)",
-"};",
-"",
-"/* Test E: Cooperative panic unwind LIFO cleanups */",
-"panicHelper := fn(d: Int): Int {",
-"    h := Handle { name = \"U1\" };",
-"    defer { recEv(\"ud1\"); };",
-"    _ := h.name;",
-"    10 / d",
-"};",
-"runUnwind := fn(): Int {",
-"    { panicHelper(0) } else { recEv(\"recovered\"); 99 }",
-"};",
-"",
-"runMatrix();",
-"rN := runLifoNormal();",
-"rE := runEarlyReturn();",
-"runLoopCleanups();",
-"_t := runTryPropagation();",
-"rU := runUnwind();",
-"io.outputLine(rN, rE, rU);",
-"io.outputLine(events.join(\"|\"));",
-""
+    "io := import \"core/io\";",
+    "var nextCopyId := 100;",
+    "mut events: List<String> = [];",
+    "recEv := fn(tag: String): Unit { mut events.pushBack(tag); };",
+    "",
+    "/* Row 1: Plain POD (implicit Copy, implicit Drop) */",
+    "Pod := record { x: Int; y: Int; };",
+    "",
+    "/* Row 2: Move-only (explicit Drop, no Copy) */",
+    "Handle := record { name: String; };",
+    "impl Handle as Drop {",
+    "    drop := fn(self: mut Self): Unit { recEv(\"dropH:\" + self.name); };",
+    "};",
+    "Pair := record { first: Handle; second: Handle; };",
+    "takeHandle := fn(h: Handle): Unit { recEv(\"take:\" + h.name); };",
+    "makeHandle := fn(nm: String): Handle {",
+    "    h := Handle { name = nm };",
+    "    defer { recEv(\"make_defer:\" + nm); };",
+    "    return h;",
+    "};",
+    "",
+    "/* Row 3: Explicit Drop + Explicit Copy */",
+    "Tracked := record { id: Int; };",
+    "impl Tracked as Drop {",
+    "    drop := fn(self: mut Self): Unit { recEv(\"dropT:\" + self.id.toText()); };",
+    "};",
+    "impl Tracked as Copy {",
+    "    copy := fn(self: Self): Self {",
+    "        nextCopyId += 1;",
+    "        cid := nextCopyId;",
+    "        recEv(\"copyT:\" + self.id.toText() + \"->\" + cid.toText());",
+    "        Tracked { id = cid }",
+    "    };",
+    "};",
+    "",
+    "/* Row 4: Implicit Drop + Explicit Copy */",
+    "IdGen := record { id: Int; };",
+    "impl IdGen as Copy {",
+    "    copy := fn(self: Self): Self {",
+    "        nextCopyId += 1;",
+    "        IdGen { id = nextCopyId }",
+    "    };",
+    "};",
+    "",
+    "/* Test A: All 4 rows + reverse-field-order drop + zero double-drop on moves */",
+    "runMatrix := fn(): Unit {",
+    "    p1 := Pod { x = 1, y = 2 };",
+    "    p2 := p1;",
+    "    recEv(\"pod:\" + (p1.x + p2.y).toText());",
+    "    g1 := IdGen { id = 1 };",
+    "    g2 := g1;",
+    "    recEv(\"idgen:\" + g1.id.toText() + \",\" + g2.id.toText());",
+    "    {",
+    "        hA := Handle { name = \"A\" };",
+    "        hB := hA;",
+    "        takeHandle(hB);",
+    "        hRet := makeHandle(\"R\");",
+    "        recEv(\"got:\" + hRet.name);",
+    "        pair := Pair { first = Handle { name = \"P1\" }, second = Handle { name = \"P2\" } };",
+    "        _ := pair.first.name;",
+    "    };",
+    "    {",
+    "        t1 := Tracked { id = 1 };",
+    "        t2 := t1;",
+    "        recEv(\"t:\" + t1.id.toText() + \",\" + t2.id.toText());",
+    "    };",
+    "};",
+    "",
+    "/* Test B: Interleaved LIFO Drop + defer { ... } + defer expr + finally on normal exit & early return */",
+    "runLifoNormal := fn(): Int {",
+    "    {",
+    "        h1 := Handle { name = \"N1\" };",
+    "        defer { recEv(\"d1\"); };",
+    "        h2 := Handle { name = \"N2\" };",
+    "        defer recEv(\"d2\");",
+    "        recEv(\"body:\" + h1.name + h2.name);",
+    "        77",
+    "    } finally {",
+    "        recEv(\"fin\");",
+    "    }",
+    "};",
+    "",
+    "runEarlyReturn := fn(): Int {",
+    "    h1 := Handle { name = \"E1\" };",
+    "    defer { recEv(\"ed1\"); };",
+    "    if true {",
+    "        h2 := Handle { name = \"E2\" };",
+    "        defer { recEv(\"ed2\"); };",
+    "        recEv(\"ret_body:\" + h1.name + h2.name);",
+    "        return 55;",
+    "    }",
+    "    0",
+    "};",
+    "",
+    "/* Test C: Loop break & continue LIFO cleanups */",
+    "runLoopCleanups := fn(): Unit {",
+    "    outer := Handle { name = \"LO\" };",
+    "    var i := 0;",
+    "    loop i < 3 {",
+    "        i += 1;",
+    "        h := Handle { name = \"L\" + i.toText() };",
+    "        defer { recEv(\"ld:\" + i.toText()); };",
+    "        if i == 1 { continue; }",
+    "        if i == 2 { recEv(\"brk:\" + h.name); break; }",
+    "    }",
+    "    recEv(\"after_loop:\" + outer.name);",
+    "};",
+    "",
+    "/* Test D: ! error propagation LIFO cleanups */",
+    "mayFail := fn(bad: Bool): Int ! String {",
+    "    if bad { return .err(\"boom\"); }",
+    "    .ok(9)",
+    "};",
+    "runTryPropagation := fn(): Int ! String {",
+    "    h1 := Handle { name = \"T1\" };",
+    "    defer { recEv(\"td1\"); };",
+    "    v := mayFail(true)!;",
+    "    recEv(\"unreachable:\" + h1.name + v.toText());",
+    "    .ok(v)",
+    "};",
+    "",
+    "/* Test E: Cooperative panic unwind LIFO cleanups */",
+    "panicHelper := fn(d: Int): Int {",
+    "    h := Handle { name = \"U1\" };",
+    "    defer { recEv(\"ud1\"); };",
+    "    _ := h.name;",
+    "    10 / d",
+    "};",
+    "runUnwind := fn(): Int {",
+    "    { panicHelper(0) } else { recEv(\"recovered\"); 99 }",
+    "};",
+    "",
+    "runMatrix();",
+    "rN := runLifoNormal();",
+    "rE := runEarlyReturn();",
+    "runLoopCleanups();",
+    "_t := runTryPropagation();",
+    "rU := runUnwind();",
+    "io.outputLine(rN, rE, rU);",
+    "io.outputLine(events.join(\"|\"));",
+    ""
 ].join("\n");
 test.check("write life_parity.lts", fs.writeText(appPath, appSrc).ok);
 
@@ -378,16 +361,33 @@ vmRes := litevm.runLvm(vmProg, "$main", [], 0, emptyBreaks);
 test.check("run life_parity LiteVM ok: " + vmRes.error, vmRes.ok);
 
 expectedLines := "77 55 99\n" +
-"pod:3|idgen:1,101|take:A|dropH:A|make_defer:R|got:R|dropH:P2|dropH:P1|dropH:R|" +
-"copyT:1->102|t:1,102|dropT:102|dropT:1|" +
-"body:N1N2|d2|dropH:N2|d1|dropH:N1|fin|" +
-"ret_body:E1E2|ed2|dropH:E2|ed1|dropH:E1|" +
-"ld:1|dropH:L1|brk:L2|ld:2|dropH:L2|after_loop:LO|dropH:LO|" +
-"td1|dropH:T1|" +
-"ud1|dropH:U1|recovered\n";
+    "pod:3|idgen:1,101|take:A|dropH:A|make_defer:R|got:R|dropH:P2|dropH:P1|dropH:R|" +
+    "copyT:1->102|t:1,102|dropT:102|dropT:1|" +
+    "body:N1N2|d2|dropH:N2|d1|dropH:N1|fin|" +
+    "ret_body:E1E2|ed2|dropH:E2|ed1|dropH:E1|" +
+    "ld:1|dropH:L1|brk:L2|ld:2|dropH:L2|after_loop:LO|dropH:LO|" +
+    "td1|dropH:T1|" +
+    "ud1|dropH:U1|recovered\n";
 
 test.checkText("life_parity C11 exact output", expectedLines, cOut.stdout);
 test.checkText("life_parity Direct WASM == C11", cOut.stdout, wOut.stdout);
 test.checkText("life_parity LiteVM == C11", cOut.stdout, vmRes.stdout);
 
 _rmWs := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/** Stage R2.2 verification: general #intrinsic #protected rules, move-only Drop-without-Copy, 4-row lifecycle matrix, and interleaved LIFO Drop/defer/finally across C11, Direct WASM, and LiteVM. */

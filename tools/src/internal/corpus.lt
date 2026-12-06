@@ -1,24 +1,3 @@
-/** Shared Lite utilities for generated-compiler build, three-generation self-hosting, and corpus parity verification. */
-
-io := import "core/io";
-fs := import "core/file";
-path := import "core/path";
-proc := import "core/process";
-project := import "./project";
-text := import "type/string";
-list := import "type/list";
-crypto := import "core/crypto";
-time := import "core/time";
-json := import "data/json";
-streams := import "./streams";
-cases := import "./cases";
-compilerBuild := import "./compiler-build";
-{ Bool } := import "type/bool";
-{ Int } := import "type/int";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Map } := import "type/map";
-
 /** Reads string items from a JSON array starting at `arrPos`. */
 pub readStringListAt := fn(source: String, arrPos: Int): List<String> {
     mut out: List<String> = [];
@@ -112,7 +91,7 @@ pub repoRevision := fn(rootDir: String): (found: Bool, rev: String) {
 
 /** Builds or selects `target` (`"c"` or `"wasm"`) compiler natively and returns its metadata. */
 pub readCompilerMeta := fn(rootDir: String, target: String): (
-ok: Bool, artifactPath: String, sourceSha256: String, artifactSha256: String, builderSha256: String, rawJson: String, error: String
+    ok: Bool, artifactPath: String, sourceSha256: String, artifactSha256: String, builderSha256: String, rawJson: String, error: String
 ) {
     built := compilerBuild.buildCompiler(rootDir, target);
     if not built.ok {
@@ -146,8 +125,8 @@ pub checkStrictSingle := fn(rootDir: String, artifactPath: String): (ok: Bool, e
 
 /** Resolves selected C11 compiler metadata and optional explicit `--artifact` overrides. */
 pub checkSeedArtifact := fn(rootDir: String, hasArtifact: Bool, optArtifact: String): (
-ok: Bool, chosenPath: String, artifactSha256: String, sourceSha256: String,
-selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: Int, error: String
+    ok: Bool, chosenPath: String, artifactSha256: String, sourceSha256: String,
+    selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: Int, error: String
 ) {
     meta := readCompilerMeta(rootDir, "c");
     if not meta.ok {
@@ -164,42 +143,42 @@ selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: In
         totalBytes = totalBytes + fs.readBytes(path.resolve(rootDir, depRel)).length;
     }
     (
-    ok = true, chosenPath = chosen, artifactSha256 = chosenHash.hex, sourceSha256 = meta.sourceSha256,
-    selectedCompilerSha256 = meta.artifactSha256, selectedBuilderSha256 = meta.builderSha256, totalDepBytes = totalBytes, error = ""
+        ok = true, chosenPath = chosen, artifactSha256 = chosenHash.hex, sourceSha256 = meta.sourceSha256,
+        selectedCompilerSha256 = meta.artifactSha256, selectedBuilderSha256 = meta.builderSha256, totalDepBytes = totalBytes, error = ""
     )
 };
 
 MODULE_IDENTITIES: Map<String, String> = [
-"lib/core/io.lt" = "lite.core.io.v1",
-"lib/type/unit.lt" = "lite.type.unit.v1",
-"lib/type/ops.lt" = "lite.type.ops.v1",
-"lib/type/int.lt" = "lite.type.int.v1",
-"lib/type/uint.lt" = "lite.type.uint.v1",
-"lib/type/float.lt" = "lite.type.float.v1",
-"lib/type/number.lt" = "lite.type.number.v1",
-"lib/type/scalar.lt" = "lite.type.scalar.v1",
-"lib/type/bool.lt" = "lite.type.bool.v1",
-"lib/type/string.lt" = "lite.type.string.v1",
-"lib/type/indexable.lt" = "lite.type.indexable.v1",
-"lib/type/comparable.lt" = "lite.type.comparable.v1",
-"lib/type/list.lt" = "lite.type.list.v1",
-"lib/type/array.lt" = "lite.type.array.v1",
-"lib/type/map.lt" = "lite.type.map.v1",
-"lib/type/set.lt" = "lite.type.set.v1",
-"lib/type/collection.lt" = "lite.type.collection.v1",
-"lib/type/rc.lt" = "lite.type.rc.v1",
-"lib/type/slice.lt" = "lite.type.slice.v1",
-"lib/type/hashable.lt" = "lite.type.hashable.v1",
-"lib/type/iterable.lt" = "lite.type.iterable.v1",
-"lib/type/simd.lt" = "lite.type.simd.v1",
-"lib/type/soa.lt" = "lite.type.soa.v1",
-"lib/type/option.lt" = "lite.type.option.v1",
-"lib/type/error.lt" = "lite.type.error.v1",
-"lib/ds/arena.lt" = "lite.ds.arena.v1",
-"lib/core/file.lt" = "lite.core.file.v1",
-"lib/core/process.lt" = "lite.core.process.v1",
-"lib/core/crypto.lt" = "lite.core.crypto.v1",
-"lib/core/time.lt" = "lite.core.time.v1",
+    "lib/core/io.lt" = "lite.core.io.v1",
+    "lib/type/unit.lt" = "lite.type.unit.v1",
+    "lib/type/ops.lt" = "lite.type.ops.v1",
+    "lib/type/int.lt" = "lite.type.int.v1",
+    "lib/type/uint.lt" = "lite.type.uint.v1",
+    "lib/type/float.lt" = "lite.type.float.v1",
+    "lib/type/number.lt" = "lite.type.number.v1",
+    "lib/type/scalar.lt" = "lite.type.scalar.v1",
+    "lib/type/bool.lt" = "lite.type.bool.v1",
+    "lib/type/string.lt" = "lite.type.string.v1",
+    "lib/type/indexable.lt" = "lite.type.indexable.v1",
+    "lib/type/comparable.lt" = "lite.type.comparable.v1",
+    "lib/type/list.lt" = "lite.type.list.v1",
+    "lib/type/array.lt" = "lite.type.array.v1",
+    "lib/type/map.lt" = "lite.type.map.v1",
+    "lib/type/set.lt" = "lite.type.set.v1",
+    "lib/type/collection.lt" = "lite.type.collection.v1",
+    "lib/type/rc.lt" = "lite.type.rc.v1",
+    "lib/type/slice.lt" = "lite.type.slice.v1",
+    "lib/type/hashable.lt" = "lite.type.hashable.v1",
+    "lib/type/iterable.lt" = "lite.type.iterable.v1",
+    "lib/type/simd.lt" = "lite.type.simd.v1",
+    "lib/type/soa.lt" = "lite.type.soa.v1",
+    "lib/type/option.lt" = "lite.type.option.v1",
+    "lib/type/error.lt" = "lite.type.error.v1",
+    "lib/ds/arena.lt" = "lite.ds.arena.v1",
+    "lib/core/file.lt" = "lite.core.file.v1",
+    "lib/core/process.lt" = "lite.core.process.v1",
+    "lib/core/crypto.lt" = "lite.core.crypto.v1",
+    "lib/core/time.lt" = "lite.core.time.v1",
 ];
 
 /** Identifies source bytes matching a shipped core/compiler host module. */
@@ -400,7 +379,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
     }
 
     toolPaths: List<String> = [
-    "compiler/scripts/self-host.ts", "tools/src/self-host.lts", "tools/src/internal/corpus.lt", "tools/src/internal/compiler-build.lt", "igniter/artifacts.ts"
+        "compiler/scripts/self-host.ts", "tools/src/self-host.lts", "tools/src/internal/corpus.lt", "tools/src/internal/compiler-build.lt", "igniter/artifacts.ts"
     ];
     toolsJsonRes := toolIdentitiesJson(rootDir, toolPaths);
     if not toolsJsonRes.ok {
@@ -504,8 +483,8 @@ pub findRecordedTsHash := fn(refJson: String, artOffsets: List<Int>, slug: Strin
 
 /** Returns whether raw compiler streams/exit satisfy the fixture contract. */
 pub contractMatchesBytes := fn(
-category: String, expExit: Int, expOutBytes: List<Int>, expErrBytes: List<Int>, expectedTsHash: String,
-actStatus: Int, actOutBytes: List<Int>, actErrBytes: List<Int>
+    category: String, expExit: Int, expOutBytes: List<Int>, expErrBytes: List<Int>, expectedTsHash: String,
+    actStatus: Int, actOutBytes: List<Int>, actErrBytes: List<Int>
 ): Bool {
     if category == "rejected" {
         return actStatus == expExit and streams.equalBytes(actOutBytes, expOutBytes) and streams.equalBytes(actErrBytes, expErrBytes);
@@ -515,8 +494,8 @@ actStatus: Int, actOutBytes: List<Int>, actErrBytes: List<Int>
 
 /** Validates compiler artifact `artifactPath` against all recorded corpus contracts cleanly. */
 pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expectedSourceSha: String): (
-ok: Bool, cases: Int, programs: Int, rejections: Int, executions: Int,
-mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
+    ok: Bool, cases: Int, programs: Int, rejections: Int, executions: Int,
+    mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
 ) {
     emptyFail := false;
     _unused := emptyFail;
@@ -783,7 +762,7 @@ pub runCorpusParityCommand := fn(rootDir: String, args: List<String>): Int {
     }
 
     toolPaths: List<String> = [
-    "compiler/scripts/corpus-parity.ts", "tools/src/corpus-parity.lts", "tools/src/internal/corpus.lt", "tools/src/internal/compiler-build.lt", "igniter/artifacts.ts"
+        "compiler/scripts/corpus-parity.ts", "tools/src/corpus-parity.lts", "tools/src/internal/corpus.lt", "tools/src/internal/compiler-build.lt", "igniter/artifacts.ts"
     ];
     toolsJsonRes := toolIdentitiesJson(rootDir, toolPaths);
     if not toolsJsonRes.ok {
@@ -806,3 +785,24 @@ pub runCorpusParityCommand := fn(rootDir: String, args: List<String>): Int {
     io.output(report);
     if validated.mismatchCount == 0 { 0 } else { 1 }
 };
+
+crypto := import "core/crypto";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+list := import "type/list";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+text := import "type/string";
+{ String } := import "type/string";
+cases := import "./cases";
+compilerBuild := import "./compiler-build";
+project := import "./project";
+streams := import "./streams";
+
+/** Shared Lite utilities for generated-compiler build, three-generation self-hosting, and corpus parity verification. */

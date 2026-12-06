@@ -1,11 +1,3 @@
-/** Tactical grid tower defense with 3 typed tower classes, winding path, multi-wave enemies, `ui/im` shop HUD, and audio cues. */
-
-math := import "math/scalar";
-color := import "gfx/color";
-surf := import "gfx/surface";
-im := import "ui/im";
-proc := import "core/process";
-
 TowerKind := enum: Int {
     Laser = 0;
     Cannon = 1;
@@ -394,3 +386,11 @@ win.run(fn(inp: surf.FrameInput): Bool {
     true
 });
 win.close();
+
+proc := import "core/process";
+color := import "gfx/color";
+surf := import "gfx/surface";
+math := import "math/scalar";
+im := import "ui/im";
+
+/** Tactical grid tower defense with 3 typed tower classes, winding path, multi-wave enemies, `ui/im` shop HUD, and audio cues. */
