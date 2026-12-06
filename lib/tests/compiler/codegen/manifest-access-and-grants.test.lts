@@ -16,14 +16,14 @@ root := ".";
     var mut s := check.newCheckSession(root);
     /* lib/type/ and lib/core/ are granted IntrinsicImport by lib/lite.lt */
     check.setVirtualFile(mut s, "lib/type/test_k0_ok.lt",
-        "prim := import \"internal/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
+        "prim := import \"lite/intrinsic/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
     r1 := check.checkProject(mut s, "lib/type/test_k0_ok.lt", .ActiveAll);
     test.check("lib/type/* granted IntrinsicImport by lib/lite.lt: " + r1.error, r1.ok);
 
     /* lib/ds/ is NOT granted IntrinsicImport by lib/lite.lt */
     var mut s2 := check.newCheckSession(root);
     check.setVirtualFile(mut s2, "lib/ds/test_k0_deny.lt",
-        "prim := import \"internal/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
+        "prim := import \"lite/intrinsic/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
     r2 := check.checkProject(mut s2, "lib/ds/test_k0_deny.lt", .ActiveAll);
     test.check("lib/ds/* denied IntrinsicImport by lib/lite.lt", not r2.ok and r2.error.contains("intrinsic_import"));
 
@@ -83,9 +83,9 @@ root := ".";
             "};\n" +
             "pub project := build();\n");
     check.setVirtualFile(mut s, "proj_k0_os/src/alloc/bump.lt",
-        "prim := import \"internal/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
+        "prim := import \"lite/intrinsic/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
     check.setVirtualFile(mut s, "proj_k0_os/src/other/bad_intr.lt",
-        "prim := import \"internal/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
+        "prim := import \"lite/intrinsic/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
     check.setVirtualFile(mut s, "proj_k0_os/src/mmio/port.lt",
         "pub outb := fn(port: Int): Int #extern(\"lite_host\", \"io_port\");\n");
     check.setVirtualFile(mut s, "proj_k0_os/src/other/bad_ffi.lt",
@@ -120,7 +120,7 @@ root := ".";
             "pub project := build();\n");
     check.setVirtualFile(mut s, "dep_evil/secret/key.lt", "pub KEY := 99;\n");
     check.setVirtualFile(mut s, "dep_evil/api.lt",
-        "prim := import \"internal/primitives\";\npub W := prim.TARGET_WORD_BITS;\n");
+        "prim := import \"lite/intrinsic/primitives\";\npub W := prim.TARGET_WORD_BITS;\n");
     check.setVirtualFile(mut s, "root_app/bypass_secret.lts",
         "k := import \"evildep/secret/key\";\nx := k.KEY;\n");
     check.setVirtualFile(mut s, "root_app/use_dep.lts",

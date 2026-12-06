@@ -4,7 +4,7 @@ Status: **Owner-approved architectural specification & staged execution plan, 20
 
 This plan captures the complete, dependency-ordered architecture to establish **true zero-magic compiler separation** in LiteScript:
 
-1. **One and only one compiler-known namespace:** `lib/lite/intrinsic/` (retiring [`lib/internal/`](lite://repo/lib/internal) completely).
+1. **One and only one compiler-known namespace:** `lib/lite/intrinsic/` (retiring [`lib/internal/`](lite://repo/lib/lite/intrinsic) completely).
 2. **First-class `IntrinsicId` + `#intrinsic(IntrinsicId.<Variant>)`:** Eliminates hardcoded filename/symbol tables in the compiler and establishes clean `v0 → vx` bootstrap stage separation and future compiler-plugin extensibility.
 3. **Zero bare-name interface checks anywhere in the compiler:** Every lifecycle hook (`Init`, `Move`, `Copy`, `Drop`), meta category (`Type`, `Enum`, `Record`, `Tuple`, `Union`, `Distinct<Base>`, `Array`, `Function`, `Interface`), and syntax-sugar hook (`Plus`, `Minus`, `IndexGet`, `IndexSet`, `IndexModify`, `Equatable`, `Comparable`, `Iterable`, `Iterator`, `Resumable`, `Awaitable`, `Yieldable`, `Formattable`, `ToError`, `*Literal`) is resolved strictly by canonical `IntrinsicId` — so user types like a water-droplet `Drop` can never collide with compiler behavior.
 4. **Symmetric project-configurable path restrictions & capability grants in `lite.lt`:** Replaces hardcoded `lib/core/` and `lib/type/` allowlists with a general manifest mechanism usable identically by stdlib (`lib/lite.lt`), the Lite compiler itself, and any user project (empty list `[]` = zero allowance), naturally extensible to `#extern` FFI and future compiler plugins.

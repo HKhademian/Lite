@@ -7,7 +7,7 @@ rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
 
 /** True when running on the freestanding runtime (`--freestanding` or `wasm32`/`wasi`). */
 pub isFreestanding := fn(): Bool #inline(always) {
-    target.TARGET_FREESTANDING
+    cast<Bool>(target.TARGET_FREESTANDING)
 };
 
 /** Allocates `byteCount` bytes from the active runtime heap/arena (8-byte aligned). */
@@ -51,17 +51,17 @@ pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(always) {
     rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
 };
 
+{ RawPtr } := import "lite/intrinsic/primitives";
+target := import "lite/intrinsic/target";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
 mem := import "./mem";
-{ RawPtr } := import "./primitives";
-target := import "./target";
 
-/* Compiler-trusted dual-mode allocator (`lib/internal/alloc.lt`).
+/* Pure-Lite dual-mode allocator (`lib/core/internal/alloc.lt`).
    - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
      for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
    - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
      delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
+   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */

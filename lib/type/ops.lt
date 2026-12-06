@@ -271,10 +271,10 @@ pub impl Floating as Comparable {
     };
 };
 
-/** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/internal/lifecycle.lt`. */
-pub { Init, Move, Copy, Drop } := import "internal/lifecycle";
 { Bool } := import "./bool";
 { Float, Floating } := import "./float";
+/** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/type/lifecycle.lt`. */
+pub { Init, Move, Copy, Drop } := import "./lifecycle";
 pub import "./ops/scalar";
 { Unit } := import "./unit";
 

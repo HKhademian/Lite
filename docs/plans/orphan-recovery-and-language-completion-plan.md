@@ -265,7 +265,7 @@ Deliver `record #overlap` (the prerequisite for pure-Lite 16-byte SSO `String`, 
 
 ## Stage O5 — Dual-Mode Hosted/Freestanding Runtime, Pure-Lite SSO `String` & Core Containers
 
-Adopt the proven dual-mode runtime architecture from sibling **MiniLang** (`../MiniLang/libs/compiler/emit-c/freestanding.mini`) while eliminating emitter-baked container magic from [`lib/internal/containers.lt`](lite://repo/lib/internal/containers.lt), `emit-c.lt`, `emit-wasm-rt.lt`, and `emit-wasm-rt-coll.lt`. Native builds **default to hosted native libraries** (max compatibility, ASan/Valgrind/C-FFI allocator compatibility, and SIMD/NEON-tuned OS `libc`/`libm` performance), while **`--freestanding` (`-ffreestanding -DLITE_FREESTANDING`, automatic on `wasm32`)** compiles with zero `libc`/`libm` headers against only the minimal host edge hooks.
+Adopt the proven dual-mode runtime architecture from sibling **MiniLang** (`../MiniLang/libs/compiler/emit-c/freestanding.mini`) while eliminating emitter-baked container magic from [`lib/internal/containers.lt`](lite://repo/lib/lite/intrinsic/containers.lt), `emit-c.lt`, `emit-wasm-rt.lt`, and `emit-wasm-rt-coll.lt`. Native builds **default to hosted native libraries** (max compatibility, ASan/Valgrind/C-FFI allocator compatibility, and SIMD/NEON-tuned OS `libc`/`libm` performance), while **`--freestanding` (`-ffreestanding -DLITE_FREESTANDING`, automatic on `wasm32`)** compiles with zero `libc`/`libm` headers against only the minimal host edge hooks.
 
 ### Step O5.1 — Dual-Mode Hosted (Default) vs. `--freestanding` Runtime Switch & Pure-Lite Allocator (`lib/internal/alloc.lt`)
 - **CLI, Project Config & Comptime Switch:**

@@ -74,7 +74,7 @@ For the shipped LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM e
 
 ## `#intrinsic`, `#protected`, and `#extern` declaration boundaries
 
-Compiler-primitive declarations use `#intrinsic` (and compiler-invoked `#intrinsic #protected` lifecycle/coroutine contracts) strictly inside [`lib/internal/`](lite://repo/lib/internal) — the legacy `#host` attribute has been retired. Public stdlib types in [`lib/type/`](lite://repo/lib/type) wrap or re-export those primitives cleanly, while host/runtime bindings in [`lib/core/`](lite://repo/lib/core), [`lib/ds/`](lite://repo/lib/ds), and [`lib/gfx/`](lite://repo/lib/gfx) use declarative `#extern("lite_host", "...")`.
+Compiler-primitive declarations use `#intrinsic` (and compiler-invoked `#intrinsic #protected` lifecycle/coroutine contracts) strictly inside [`lib/internal/`](lite://repo/lib/lite/intrinsic) — the legacy `#host` attribute has been retired. Public stdlib types in [`lib/type/`](lite://repo/lib/type) wrap or re-export those primitives cleanly, while host/runtime bindings in [`lib/core/`](lite://repo/lib/core), [`lib/ds/`](lite://repo/lib/ds), and [`lib/gfx/`](lite://repo/lib/gfx) use declarative `#extern("lite_host", "...")`.
 
 For the shipped compiler internals, LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM embedding, and verified benchmarks, see
 [LiteMIR & LiteCode](lite://doc/litemir-and-litecode),

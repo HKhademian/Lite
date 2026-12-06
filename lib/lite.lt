@@ -4,12 +4,12 @@ buildProject := fn(): m.ProjectConfig {
     cfg.stdlib = m.stdlibPath(".");
     cfg.restrictPaths = [
         m.restrictPath("core/internal/**", ["core/**", "type/**"]),
-        m.restrictPath("type/internal/**", ["type/**"])
+        m.restrictPath("type/internal/**", ["type/**", "core/runtime.lt"])
     ];
     cfg.grants = [
-        m.grant(.IntrinsicDecl, ["lite/intrinsic/**", "internal/**"]),
-        m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**", "internal/**"]),
-        m.grant(.ExternFfi, ["core/**", "gfx/**", "ds/arena.lt", "external/**", "core/internal/alloc.lt", "internal/alloc.lt", "type/string.lt"])
+        m.grant(.IntrinsicDecl, ["lite/intrinsic/**"]),
+        m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**"]),
+        m.grant(.ExternFfi, ["core/**", "gfx/**", "ds/arena.lt", "external/**", "type/string.lt"])
     ];
     cfg
 };

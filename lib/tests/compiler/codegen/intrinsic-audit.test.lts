@@ -14,14 +14,17 @@ walkCollectFiles := fn(dir: String, out: mut List<String>): Unit {
     }
 };
 
-/* 1. Zero `#intrinsic` anywhere in `lib/` outside `lib/internal/`, `lib/tests/`, `lib/lite/compiler/` */
+/* 1. Legacy `lib/internal/` directory MUST NOT exist */
+test.check("lib/internal/ directory retired completely", fs.kind(path.join(libRoot, "internal")) == fs.FILE_KIND_MISSING);
+
+/* 2. Zero `#intrinsic` anywhere in `lib/` outside `lib/lite/intrinsic/`, `lib/tests/`, `lib/lite/compiler/` */
 mut allFiles: List<String> = [];
 walkCollectFiles(libRoot, mut allFiles);
 test.check("discovered stdlib files under lib/", allFiles.length > 40);
 
 mut violations: List<String> = [];
 loop allFiles as fp {
-    if fp.contains("/lib/internal/") or fp.contains("/lib/tests/") or fp.contains("/lib/lite/compiler/") {
+    if fp.contains("/lib/lite/intrinsic/") or fp.contains("/lib/tests/") or fp.contains("/lib/lite/compiler/") {
         continue;
     }
     rd := fs.readText(fp);
@@ -30,31 +33,38 @@ loop allFiles as fp {
         mut violations.pushBack(fp);
     }
 }
-test.check("zero #intrinsic outside lib/internal/: " + violations.join(", "), violations.length == 0);
+test.check("zero #intrinsic outside lib/lite/intrinsic/: " + violations.join(", "), violations.length == 0);
 
-/* 2. `lib/internal/primitives.lt` has ZERO `import ` statements */
-primRd := fs.readText(path.join(libRoot, "internal/primitives.lt"));
-test.check("read lib/internal/primitives.lt", primRd.ok);
-test.check("lib/internal/primitives.lt has zero imports", not primRd.text.contains("import \""));
+/* 3. `lib/lite/intrinsic/id.lt` has ZERO `import ` statements */
+idRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
+test.check("read lib/lite/intrinsic/id.lt", idRd.ok);
+test.check("lib/lite/intrinsic/id.lt has zero imports", not idRd.text.contains("import \""));
 
-/* 3. `lib/internal/containers.lt` imports ONLY `./primitives` */
-contRd := fs.readText(path.join(libRoot, "internal/containers.lt"));
-test.check("read lib/internal/containers.lt", contRd.ok);
-test.check("lib/internal/containers.lt imports ./primitives", contRd.text.contains("import \"./primitives\""));
-test.check("lib/internal/containers.lt has zero type/ imports", not contRd.text.contains("import \"type/"));
-test.check("lib/internal/containers.lt has zero core/ imports", not contRd.text.contains("import \"core/"));
+/* 4. EVERY file in `lib/lite/intrinsic/` has ZERO imports outside `lib/lite/intrinsic/` (only `./...` sibling imports!) */
+mut intrFiles: List<String> = [];
+walkCollectFiles(path.join(libRoot, "lite/intrinsic"), mut intrFiles);
+test.check("discovered lib/lite/intrinsic/ files", intrFiles.length >= 10);
+mut extImportViolations: List<String> = [];
+loop intrFiles as ifp {
+    rd := fs.readText(ifp);
+    test.check("read " + ifp, rd.ok);
+    lines := rd.text.split("\n");
+    loop lines as ln {
+        tr := ln.trim();
+        if tr.contains("import \"") and not tr.contains("import \"./") {
+            mut extImportViolations.pushBack(ifp + ": " + tr);
+        }
+    }
+}
+test.check("lib/lite/intrinsic/ has zero external imports: " + extImportViolations.join("; "), extImportViolations.length == 0);
 
-/* 4. `lib/internal/mem.lt` does NOT import `type/string` */
-memRd := fs.readText(path.join(libRoot, "internal/mem.lt"));
-test.check("read lib/internal/mem.lt", memRd.ok);
-test.check("lib/internal/mem.lt has no type/string import", not memRd.text.contains("type/string"));
-
-/* 5. `lib/lite/compiler/check.lt` has ZERO `isTrustedIntrinsicDeclPath` or `ds/arena.lt` carve-outs and HAS `isKnownIntrinsicDecl` */
+/* 5. `lib/lite/compiler/check.lt` has ZERO hardcoded `isKnownIntrinsicDecl` or `isTrustedIntrinsicDeclPath` tables */
 chkRd := fs.readText(path.join(libRoot, "lite/compiler/check.lt"));
 test.check("read check.lt", chkRd.ok);
 test.check("check.lt has no isTrustedIntrinsicDeclPath", not chkRd.text.contains("isTrustedIntrinsicDeclPath"));
 test.check("check.lt has no ds/arena.lt carve-out", not chkRd.text.contains("ds/arena.lt"));
-test.check("check.lt enforces isKnownIntrinsicDecl registry", chkRd.text.contains("isKnownIntrinsicDecl"));
+test.check("check.lt deleted hardcoded isKnownIntrinsicDecl string table", not chkRd.text.contains("isKnownIntrinsicDecl"));
+test.check("check.lt enforces validateIntrinsicDeclBinding", chkRd.text.contains("validateIntrinsicDeclBinding"));
 
 fs := import "core/file";
 path := import "core/path";
@@ -63,4 +73,4 @@ project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
 
-/* Permanent repo-wide `#intrinsic` cleanliness & acyclic `lib/internal/` DAG audit guard (Plan 9, Step I7.1). */
+/* Permanent repo-wide `#intrinsic` cleanliness & zero-external-import `lib/lite/intrinsic/` DAG audit guard (Plan 13, Stage K1). */

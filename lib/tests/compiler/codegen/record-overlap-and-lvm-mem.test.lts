@@ -150,13 +150,13 @@ test.check("O4 pos LTBC round-trip ok: " + rtRes.error, rtRes.ok);
 test.checkText("O4 pos LTBC output", expectedPos, rtRes.stdout);
 
 /* 2. RawPtr<T> + memCopy/memMove/memZero/memCmp 3-backend parity via lib/internal virtual module */
-memVirtPath := "lib/internal/test_o4_rawmem.lt";
+memVirtPath := "lib/core/test_o4_rawmem.lt";
 memSrc := [
     "{ outputLine } := import \"core/io\";",
     "{ Int } := import \"type/int\";",
     "{ UnsignedInt64, Byte } := import \"type/uint\";",
-    "{ RawPtr } := import \"./primitives\";",
-    "{ ptrNull, ptrAdd, ptrDiff, ptrCast, addrOf, ptrLoad, ptrStore, memCopy, memMove, memZero, memCmp } := import \"./mem\";",
+    "{ RawPtr } := import \"lite/intrinsic/primitives\";",
+    "{ ptrNull, ptrAdd, ptrDiff, ptrCast, addrOf, ptrLoad, ptrStore, memCopy, memMove, memZero, memCmp } := import \"core/internal/mem\";",
     "",
     "Buf16 := record #overlap {",
     "    bytes: [Byte; 16];",

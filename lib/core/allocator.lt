@@ -19,7 +19,7 @@ pub arenaUsedBytes := fn(): Int {
     alloc.arenaUsedBytes()
 };
 
-alloc := import "internal/alloc";
+alloc := import "core/internal/alloc";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

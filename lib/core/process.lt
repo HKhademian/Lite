@@ -20,12 +20,12 @@ pub entryPath := fn(): String #extern("lite_host", "proc_entry_path");
 
 /** Returns the host operating system identifier (such as `"darwin"` or `"linux"`). */
 pub platform := fn(): String {
-    tgt.TARGET_OS
+    cast<String>(tgt.TARGET_OS)
 };
 
 /** Returns the host CPU architecture identifier (such as `"arm64"` or `"x64"`). */
 pub arch := fn(): String {
-    tgt.TARGET_ARCH
+    cast<String>(tgt.TARGET_ARCH)
 };
 
 /** Returns the host runtime version string. */
@@ -123,11 +123,11 @@ pub runStreams := fn(
 }
 
 file := import "core/file";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
 io := import "core/io";
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-{ RawPtr, IntegerBits } := import "internal/primitives";
-tgt := import "internal/target";
+{ IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
+tgt := import "lite/intrinsic/target";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

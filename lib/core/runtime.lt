@@ -18,9 +18,9 @@ pub PureSoA2 := alias pc.PureSoA2;
 pub PureIntMap := alias pc.PureIntMap;
 pub PureIntSet := alias pc.PureIntSet;
 
-alloc := import "internal/alloc";
-pc := import "internal/pure-containers";
-sso := import "internal/sso-string";
+alloc := import "core/internal/alloc";
+pc := import "type/internal/pure-containers";
+sso := import "type/internal/sso-string";
 
 /* Public stdlib runtime facade exposing pure-Lite dual-mode allocator controls,
    16-byte `record #overlap` SSO string + 256-slot UTF-8 cursor cache, and pure-Lite

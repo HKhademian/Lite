@@ -589,10 +589,10 @@ pub impl<K: Type, V: Type> Map<K, V> as Formattable {
     toText := fn(self: Self): String { self.formatMap() };
 };
 
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-prim := import "internal/primitives";
-{ RawPtr, Never } := import "internal/primitives";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr, Never } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";

@@ -274,7 +274,7 @@ escaping-value or fixed-ABI contract is designed:
 
 Two orthogonal attributes control compiler-only hooks on any declaration (not hardcoded to specific names):
 
-- **`#intrinsic`**: marks a declaration as compiler-owned/provided. Strictly confined to [`lib/internal/`](lite://repo/lib/internal) and validated against `LiteCheck`'s explicit `isKnownIntrinsicDecl` registry (zero `#intrinsic` declarations exist in `lib/type/`, `lib/core/`, or user code).
+- **`#intrinsic`**: marks a declaration as compiler-owned/provided. Strictly confined to [`lib/internal/`](lite://repo/lib/lite/intrinsic) and validated against `LiteCheck`'s explicit `isKnownIntrinsicDecl` registry (zero `#intrinsic` declarations exist in `lib/type/`, `lib/core/`, or user code).
 - **`#protected`**: restricts conformance or direct invocation to the owning boundary (no external `impl` on an `interface`; no external direct call on a method or function).
 
 Combined as **`#intrinsic #protected`**, the compiler enforces two general rules in `LiteCheck`:
@@ -282,7 +282,7 @@ Combined as **`#intrinsic #protected`**, the compiler enforces two general rules
 - On an **`interface #intrinsic #protected`**: user `impl T as I` is rejected; the compiler satisfies the interface directly, while `T: Type<I>` remains valid as a generic constraint.
 - On a **method or function `#intrinsic #protected`**: direct user calls (`x.m(...)` / `f(...)`) are rejected; only compiler lowering may invoke it.
 
-[`lib/internal/lifecycle.lt`](lite://repo/lib/internal/lifecycle.lt) defines four standard lifecycle interfaces using these attributes, publicly re-exported by [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt), [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt), and [`lib/$preload.lt`](lite://repo/lib/$preload.lt):
+[`lib/internal/lifecycle.lt`](lite://repo/lib/lite/intrinsic/lifecycle.lt) defines four standard lifecycle interfaces using these attributes, publicly re-exported by [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt), [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt), and [`lib/$preload.lt`](lite://repo/lib/$preload.lt):
 
 - `Init := interface #intrinsic #protected {};` — compiler-owned zero/default initialization (`T: Type<Init>`).
 - `Move := interface #intrinsic #protected {};` — compiler-owned bitwise relocation (`T: Type<Move>`).

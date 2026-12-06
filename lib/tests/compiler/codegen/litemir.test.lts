@@ -58,22 +58,22 @@ test.check("repo root found", root =!= "");
     test.checkInt("native64 targetPtrBits=64", 64, mNat.targetPtrBits);
 }
 
-/* 2. `lib/internal/` `#intrinsic` security boundary & stdlib pure-Lite lowering. */
+/* 2. `lib/lite/intrinsic/` `#intrinsic` security boundary & stdlib pure-Lite lowering. */
 {
-    /* Allowed: lib/internal/primitives.lt & lib/internal/mem.lt directly */
+    /* Allowed: lib/lite/intrinsic/primitives.lt & lib/lite/intrinsic/mem.lt directly */
     var mut sInt := check.newCheckSession(root);
-    mPrim := lower.lowerProject(mut sInt, "lib/internal/primitives.lt", lower.wasm32Profile(), true);
-    test.check("lib/internal/primitives.lt lowers cleanly: " + mPrim.error, mPrim.ok);
-    mMem := lower.lowerProject(mut sInt, "lib/internal/mem.lt", lower.wasm32Profile(), true);
-    test.check("lib/internal/mem.lt lowers cleanly: " + mMem.error, mMem.ok);
+    mPrim := lower.lowerProject(mut sInt, "lib/lite/intrinsic/primitives.lt", lower.wasm32Profile(), true);
+    test.check("lib/lite/intrinsic/primitives.lt lowers cleanly: " + mPrim.error, mPrim.ok);
+    mMem := lower.lowerProject(mut sInt, "lib/lite/intrinsic/mem.lt", lower.wasm32Profile(), true);
+    test.check("lib/lite/intrinsic/mem.lt lowers cleanly: " + mMem.error, mMem.ok);
 
-    /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + Drop/Copy container */
+    /* Allowed: lib/type/ module importing core/internal/mem + RawPtr<T> + Drop/Copy container */
     var mut sLib := check.newCheckSession(root);
     check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
         "{ Unit } := import \"type/unit\";\n" +
-            "{ RawPtr } := import \"internal/primitives\";\n" +
+            "{ RawPtr } := import \"lite/intrinsic/primitives\";\n" +
             "{ Int } := import \"type/int\";\n" +
-            "mem := import \"internal/mem\";\n" +
+            "mem := import \"core/internal/mem\";\n" +
             "pub RawBuf := record { data: RawPtr<Int>; len: Int; };\n" +
             "pub impl RawBuf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
             "pub impl RawBuf as Copy { copy := fn(self: Self): Self { self }; };\n" +
@@ -85,11 +85,11 @@ test.check("repo root found", root =!= "");
     rbIdx := mLib.typeIdxByKey["RawBuf"];
     test.check("RawBuf marked hasDrop and hasCopy", rbIdx >= 0 and mLib.types[rbIdx].hasDrop and mLib.types[rbIdx].hasCopy);
 
-    /* Rejected: user code importing internal/primitives or internal/mem */
+    /* Rejected: user code importing lite/intrinsic/primitives or lite/intrinsic/mem */
     badImp := check.checkSingleSource(root, "user/bad_imp.lts",
-        "mem := import \"internal/mem\";\n" +
+        "mem := import \"lite/intrinsic/mem\";\n" +
             "x := mem.ptrNull();\n");
-    test.check("user import of internal/* rejected", not badImp.ok and badImp.error.contains("internal/*"));
+    test.check("user import of lite/intrinsic/* rejected", not badImp.ok and badImp.error.contains("intrinsic_import"));
 
     /* Rejected: user code declaring #intrinsic outside trusted stdlib */
     badIntr := check.checkSingleSource(root, "user/bad_intr.lts",
@@ -277,7 +277,7 @@ test.check("repo root found", root =!= "");
 /* 6. Step 0.2: Narrowed primitives, SignedIntPtrSize/UnsignedIntPtrSize, TARGET_WORD_BITS, overflow intrinsics, and trap(): Never DCE. */
 {
     step02Src :=
-    "prim := import \"internal/primitives\";\n" +
+    "prim := import \"lite/intrinsic/primitives\";\n" +
         "io := import \"core/io\";\n" +
         "{ Unit } := import \"type/unit\";\n" +
         "{ Bool } := import \"type/bool\";\n" +

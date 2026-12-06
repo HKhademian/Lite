@@ -450,9 +450,9 @@ pub impl<T: Type> Set<T> as Formattable {
     toText := fn(self: Self): String { self.formatSet() };
 };
 
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-{ RawPtr } := import "internal/primitives";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+{ RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";

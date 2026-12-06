@@ -1,0 +1,217 @@
+/** Open compiler-intrinsic identity token backed by a namespaced string key (e.g. `"lite.op.plus"`, `"gpu.thread_idx_x"`). */
+pub IntrinsicId := distinct #intrinsic;
+
+/* --- Core hardware & runtime types --- */
+pub IntrinsicId.TypeNever := "lite.type.never";
+pub IntrinsicId.TypeCompilerInt := "lite.type.compiler_int";
+pub IntrinsicId.TypeIntegerBits := "lite.type.integer_bits";
+pub IntrinsicId.TypeFloatBits := "lite.type.float_bits";
+pub IntrinsicId.TypeSimdBus := "lite.type.simd_bus";
+pub IntrinsicId.TypeRawPtr := "lite.type.raw_ptr";
+pub IntrinsicId.TypeRawString := "lite.type.raw_string";
+pub IntrinsicId.TypeRawArray := "lite.type.raw_array";
+pub IntrinsicId.TypeRawSoA := "lite.type.raw_soa";
+pub IntrinsicId.TypeCoro := "lite.type.coro";
+pub IntrinsicId.TypeMetaType := "lite.type.meta_type";
+
+/* --- Opaque literal payload types (Stage K5) --- */
+pub IntrinsicId.TypeRawBoolLiteral := "lite.type.raw_bool_literal";
+pub IntrinsicId.TypeRawIntLiteral := "lite.type.raw_int_literal";
+pub IntrinsicId.TypeRawFloatLiteral := "lite.type.raw_float_literal";
+pub IntrinsicId.TypeRawStringBytes := "lite.type.raw_string_bytes";
+
+/* --- Target platform constants --- */
+pub IntrinsicId.ConstTargetWordBits := "lite.const.target_word_bits";
+pub IntrinsicId.ConstTargetSimdBits := "lite.const.target_simd_bits";
+pub IntrinsicId.ConstTargetOs := "lite.const.target_os";
+pub IntrinsicId.ConstTargetArch := "lite.const.target_arch";
+pub IntrinsicId.ConstTargetFreestanding := "lite.const.target_freestanding";
+
+/* --- Integer ALU & overflow-checked ops --- */
+pub IntrinsicId.OpIntAddWrap := "lite.op.int_add_wrap";
+pub IntrinsicId.OpIntSubWrap := "lite.op.int_sub_wrap";
+pub IntrinsicId.OpIntMulWrap := "lite.op.int_mul_wrap";
+pub IntrinsicId.OpIntBitAnd := "lite.op.int_bit_and";
+pub IntrinsicId.OpIntBitOr := "lite.op.int_bit_or";
+pub IntrinsicId.OpIntBitXor := "lite.op.int_bit_xor";
+pub IntrinsicId.OpIntBitNot := "lite.op.int_bit_not";
+pub IntrinsicId.OpIntShiftLeft := "lite.op.int_shift_left";
+pub IntrinsicId.OpIntTruncate := "lite.op.int_truncate";
+pub IntrinsicId.OpIntEq := "lite.op.int_eq";
+pub IntrinsicId.OpSignedIntAddOverflow := "lite.op.signed_int_add_overflow";
+pub IntrinsicId.OpUnsignedIntAddOverflow := "lite.op.unsigned_int_add_overflow";
+pub IntrinsicId.OpSignedIntSubOverflow := "lite.op.signed_int_sub_overflow";
+pub IntrinsicId.OpUnsignedIntSubOverflow := "lite.op.unsigned_int_sub_overflow";
+pub IntrinsicId.OpSignedIntMulOverflow := "lite.op.signed_int_mul_overflow";
+pub IntrinsicId.OpUnsignedIntMulOverflow := "lite.op.unsigned_int_mul_overflow";
+pub IntrinsicId.OpSignedIntDiv := "lite.op.signed_int_div";
+pub IntrinsicId.OpUnsignedIntDiv := "lite.op.unsigned_int_div";
+pub IntrinsicId.OpSignedIntRem := "lite.op.signed_int_rem";
+pub IntrinsicId.OpUnsignedIntRem := "lite.op.unsigned_int_rem";
+pub IntrinsicId.OpSignedIntShiftRight := "lite.op.signed_int_shift_right";
+pub IntrinsicId.OpUnsignedIntShiftRight := "lite.op.unsigned_int_shift_right";
+pub IntrinsicId.OpSignedIntExtend := "lite.op.signed_int_extend";
+pub IntrinsicId.OpUnsignedIntExtend := "lite.op.unsigned_int_extend";
+pub IntrinsicId.OpSignedIntLt := "lite.op.signed_int_lt";
+pub IntrinsicId.OpUnsignedIntLt := "lite.op.unsigned_int_lt";
+
+/* --- Floating-point & conversion ops --- */
+pub IntrinsicId.OpFloatAdd := "lite.op.float_add";
+pub IntrinsicId.OpFloatSub := "lite.op.float_sub";
+pub IntrinsicId.OpFloatMul := "lite.op.float_mul";
+pub IntrinsicId.OpFloatDiv := "lite.op.float_div";
+pub IntrinsicId.OpFloatEq := "lite.op.float_eq";
+pub IntrinsicId.OpFloatLt := "lite.op.float_lt";
+pub IntrinsicId.OpFloatLe := "lite.op.float_le";
+pub IntrinsicId.OpSignedIntToFloat := "lite.op.signed_int_to_float";
+pub IntrinsicId.OpUnsignedIntToFloat := "lite.op.unsigned_int_to_float";
+pub IntrinsicId.OpFloatToSignedInt := "lite.op.float_to_signed_int";
+pub IntrinsicId.OpFloatToUnsignedInt := "lite.op.float_to_unsigned_int";
+pub IntrinsicId.OpBitCast := "lite.op.bit_cast";
+
+/* --- SIMD bus ops --- */
+pub IntrinsicId.OpSimdBitAnd := "lite.op.simd_bit_and";
+pub IntrinsicId.OpSimdBitOr := "lite.op.simd_bit_or";
+pub IntrinsicId.OpSimdBitXor := "lite.op.simd_bit_xor";
+pub IntrinsicId.OpSimdBitNot := "lite.op.simd_bit_not";
+pub IntrinsicId.OpSimdBitSelect := "lite.op.simd_bit_select";
+pub IntrinsicId.OpSimdSplat := "lite.op.simd_splat";
+pub IntrinsicId.OpSimdExtractLane := "lite.op.simd_extract_lane";
+pub IntrinsicId.OpSimdReplaceLane := "lite.op.simd_replace_lane";
+pub IntrinsicId.OpSimdShuffle := "lite.op.simd_shuffle";
+pub IntrinsicId.OpSimdLaneAdd := "lite.op.simd_lane_add";
+pub IntrinsicId.OpSimdLaneSub := "lite.op.simd_lane_sub";
+pub IntrinsicId.OpSimdLaneMul := "lite.op.simd_lane_mul";
+pub IntrinsicId.OpSimdLaneDiv := "lite.op.simd_lane_div";
+pub IntrinsicId.OpSimdLaneMin := "lite.op.simd_lane_min";
+pub IntrinsicId.OpSimdLaneMax := "lite.op.simd_lane_max";
+pub IntrinsicId.OpSimdLaneCmp := "lite.op.simd_lane_cmp";
+pub IntrinsicId.OpSimdLaneSqrt := "lite.op.simd_lane_sqrt";
+pub IntrinsicId.OpSimdLaneFma := "lite.op.simd_lane_fma";
+
+/* --- Control ops --- */
+pub IntrinsicId.OpTrap := "lite.op.trap";
+pub IntrinsicId.OpCompileError := "lite.op.compile_error";
+
+/* --- Raw pointer, memory & value lifecycle ops --- */
+pub IntrinsicId.OpPtrNull := "lite.op.ptr_null";
+pub IntrinsicId.OpPtrAdd := "lite.op.ptr_add";
+pub IntrinsicId.OpPtrDiff := "lite.op.ptr_diff";
+pub IntrinsicId.OpPtrCast := "lite.op.ptr_cast";
+pub IntrinsicId.OpPtrEq := "lite.op.ptr_eq";
+pub IntrinsicId.OpAddrOf := "lite.op.addr_of";
+pub IntrinsicId.OpPtrLoad := "lite.op.ptr_load";
+pub IntrinsicId.OpPtrStore := "lite.op.ptr_store";
+pub IntrinsicId.OpMemCopy := "lite.op.mem_copy";
+pub IntrinsicId.OpMemMove := "lite.op.mem_move";
+pub IntrinsicId.OpMemZero := "lite.op.mem_zero";
+pub IntrinsicId.OpMemCmp := "lite.op.mem_cmp";
+pub IntrinsicId.OpDropInPlace := "lite.op.drop_in_place";
+pub IntrinsicId.OpCopyValue := "lite.op.copy_value";
+
+/* --- Irreducible container, format & coroutine ops --- */
+pub IntrinsicId.OpStrLength := "lite.op.str_length";
+pub IntrinsicId.OpStrAt := "lite.op.str_at";
+pub IntrinsicId.OpStrSlice := "lite.op.str_slice";
+pub IntrinsicId.OpStrConcat := "lite.op.str_concat";
+pub IntrinsicId.OpStrEq := "lite.op.str_eq";
+pub IntrinsicId.OpArrayLength := "lite.op.array_length";
+pub IntrinsicId.OpArrayUncheckedGet := "lite.op.array_unchecked_get";
+pub IntrinsicId.OpArrayUncheckedSet := "lite.op.array_unchecked_set";
+pub IntrinsicId.OpSoaCreate := "lite.op.soa_create";
+pub IntrinsicId.OpSoaWithCapacity := "lite.op.soa_with_capacity";
+pub IntrinsicId.OpSoaLength := "lite.op.soa_length";
+pub IntrinsicId.OpSoaIsEmpty := "lite.op.soa_is_empty";
+pub IntrinsicId.OpSoaReserve := "lite.op.soa_reserve";
+pub IntrinsicId.OpSoaClear := "lite.op.soa_clear";
+pub IntrinsicId.OpSoaPushBack := "lite.op.soa_push_back";
+pub IntrinsicId.OpSoaPopBack := "lite.op.soa_pop_back";
+pub IntrinsicId.OpSoaSwapRemove := "lite.op.soa_swap_remove";
+pub IntrinsicId.OpSoaGet := "lite.op.soa_get";
+pub IntrinsicId.OpSoaSet := "lite.op.soa_set";
+pub IntrinsicId.OpSoaUncheckedGet := "lite.op.soa_unchecked_get";
+pub IntrinsicId.OpSoaUncheckedSet := "lite.op.soa_unchecked_set";
+pub IntrinsicId.OpFloat64ToText := "lite.op.float64_to_text";
+pub IntrinsicId.OpFloat32ToText := "lite.op.float32_to_text";
+pub IntrinsicId.OpCoroResume := "lite.op.coro_resume";
+pub IntrinsicId.ImplCoroDrop := "lite.impl.coro_drop";
+
+/* --- Lifecycle interfaces & hooks --- */
+pub IntrinsicId.LifecycleInit := "lite.lifecycle.init";
+pub IntrinsicId.LifecycleMove := "lite.lifecycle.move";
+pub IntrinsicId.LifecycleCopy := "lite.lifecycle.copy";
+pub IntrinsicId.LifecycleCopyFn := "lite.lifecycle.copy_fn";
+pub IntrinsicId.LifecycleDrop := "lite.lifecycle.drop";
+pub IntrinsicId.LifecycleDropFn := "lite.lifecycle.drop_fn";
+
+/* --- Meta categories & reflection properties --- */
+pub IntrinsicId.MetaEnum := "lite.meta.enum";
+pub IntrinsicId.MetaRecord := "lite.meta.record";
+pub IntrinsicId.MetaTuple := "lite.meta.tuple";
+pub IntrinsicId.MetaUnion := "lite.meta.union";
+pub IntrinsicId.MetaDistinct := "lite.meta.distinct";
+pub IntrinsicId.MetaArray := "lite.meta.array";
+pub IntrinsicId.MetaFunction := "lite.meta.function";
+pub IntrinsicId.MetaInterface := "lite.meta.interface";
+pub IntrinsicId.MetaTypeBitSize := "lite.meta.type_bit_size";
+pub IntrinsicId.MetaTypeByteSize := "lite.meta.type_byte_size";
+pub IntrinsicId.MetaTypeByteAlign := "lite.meta.type_byte_align";
+pub IntrinsicId.MetaTypeName := "lite.meta.type_name";
+pub IntrinsicId.MetaEnumName := "lite.meta.enum_name";
+pub IntrinsicId.MetaEnumValue := "lite.meta.enum_value";
+pub IntrinsicId.MetaEnumVariantCount := "lite.meta.enum_variant_count";
+pub IntrinsicId.MetaRecordFieldCount := "lite.meta.record_field_count";
+pub IntrinsicId.MetaArrayLength := "lite.meta.array_length";
+
+/* --- Syntax-sugar interfaces --- */
+pub IntrinsicId.SugarPlus := "lite.sugar.plus";
+pub IntrinsicId.SugarMinus := "lite.sugar.minus";
+pub IntrinsicId.SugarMul := "lite.sugar.mul";
+pub IntrinsicId.SugarDiv := "lite.sugar.div";
+pub IntrinsicId.SugarFloorDiv := "lite.sugar.floor_div";
+pub IntrinsicId.SugarRem := "lite.sugar.rem";
+pub IntrinsicId.SugarFloorRem := "lite.sugar.floor_rem";
+pub IntrinsicId.SugarPow := "lite.sugar.pow";
+pub IntrinsicId.SugarNeg := "lite.sugar.neg";
+pub IntrinsicId.SugarEquatable := "lite.sugar.equatable";
+pub IntrinsicId.SugarComparable := "lite.sugar.comparable";
+pub IntrinsicId.SugarRawComparable := "lite.sugar.raw_comparable";
+pub IntrinsicId.SugarIndexGet := "lite.sugar.index_get";
+pub IntrinsicId.SugarIndexSet := "lite.sugar.index_set";
+pub IntrinsicId.SugarIndexModify := "lite.sugar.index_modify";
+pub IntrinsicId.SugarIterator := "lite.sugar.iterator";
+pub IntrinsicId.SugarRawIterator := "lite.sugar.raw_iterator";
+pub IntrinsicId.SugarIterable := "lite.sugar.iterable";
+pub IntrinsicId.SugarResumable := "lite.sugar.resumable";
+pub IntrinsicId.SugarRawResumable := "lite.sugar.raw_resumable";
+pub IntrinsicId.SugarAwaitable := "lite.sugar.awaitable";
+pub IntrinsicId.SugarYieldable := "lite.sugar.yieldable";
+pub IntrinsicId.SugarFormattable := "lite.sugar.formattable";
+pub IntrinsicId.SugarToError := "lite.sugar.to_error";
+
+/* --- Raw literal protocols --- */
+pub IntrinsicId.LitFromRawBool := "lite.lit.from_raw_bool";
+pub IntrinsicId.LitFromRawBoolFn := "lite.lit.from_raw_bool_fn";
+pub IntrinsicId.LitFromRawInt := "lite.lit.from_raw_int";
+pub IntrinsicId.LitFromRawIntFn := "lite.lit.from_raw_int_fn";
+pub IntrinsicId.LitFromRawFloat := "lite.lit.from_raw_float";
+pub IntrinsicId.LitFromRawFloatFn := "lite.lit.from_raw_float_fn";
+pub IntrinsicId.LitFromRawString := "lite.lit.from_raw_string";
+pub IntrinsicId.LitFromRawStringFn := "lite.lit.from_raw_string_fn";
+pub IntrinsicId.LitFromRawArray := "lite.lit.from_raw_array";
+pub IntrinsicId.LitFromRawList := "lite.lit.from_raw_list";
+pub IntrinsicId.LitFromRawMap := "lite.lit.from_raw_map";
+pub IntrinsicId.LitFromRawRange := "lite.lit.from_raw_range";
+pub IntrinsicId.LitRecord := "lite.lit.record";
+
+/* --- Type-position syntax sugar contracts --- */
+pub IntrinsicId.SugarArrayType := "lite.sugar.array_type";
+pub IntrinsicId.SugarSliceType := "lite.sugar.slice_type";
+pub IntrinsicId.SugarOptionType := "lite.sugar.option_type";
+pub IntrinsicId.SugarResultType := "lite.sugar.result_type";
+pub IntrinsicId.SugarGenType := "lite.sugar.gen_type";
+pub IntrinsicId.SugarTaskType := "lite.sugar.task_type";
+
+/* Zero-import Layer 0 root defining the open string-keyed `IntrinsicId` token and
+   all canonical compiler-intrinsic identifiers. Extensible via `alias` / `distinct`
+   for future target or plugin intrinsic families. */

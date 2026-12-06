@@ -36,7 +36,7 @@ valRd := fs.readText(path.join(libRoot, "lite/compiler/validate.lt"));
 docRd := fs.readText(path.join(libRoot, "lite/docgen.lt"));
 test.check("lower.lt uses ownerDeclHasTypeParams", lowRd.ok and lowRd.text.contains("ownerDeclHasTypeParams"));
 test.check("validate.lt checks IntrinsicCall arity", valRd.ok and valRd.text.contains("IntrinsicCall \" + e.intrinsicOp.name + \" requires"));
-test.check("docgen.lt follows internal/ public re-exports", docRd.ok and docRd.text.contains("imp.specifier.startsWith(\"internal/\")"));
+test.check("docgen.lt follows lite/intrinsic/ public re-exports", docRd.ok and docRd.text.contains("imp.specifier.startsWith(\"lite/intrinsic/\")"));
 
 /* 4. `opt.lt`: post-inlining dead LMIR function elimination present */
 optRd := fs.readText(path.join(libRoot, "lite/compiler/opt.lt"));
@@ -50,13 +50,13 @@ test.check("resumable.lt defines Gen with default R = Unit", resRd.text.contains
 test.check("resumable.lt defines Flow with default R = Unit", resRd.text.contains("Flow := alias<T: Type, R: Type = Unit>"));
 test.check("resumable.lt has zero #intrinsic", not resRd.text.contains("#intrinsic"));
 
-/* 6. `internal/meta.lt`, `type/meta.lt`, and `$preload.lt`: declared reflection metadata */
-metaIntRd := fs.readText(path.join(libRoot, "internal/meta.lt"));
+/* 6. `lite/intrinsic/meta.lt`, `type/meta.lt`, and `$preload.lt`: declared reflection metadata */
+metaIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/meta.lt"));
 metaPubRd := fs.readText(path.join(libRoot, "type/meta.lt"));
 preRd := fs.readText(path.join(libRoot, "$preload.lt"));
-test.check("internal/meta.lt declares Type.bitSize/byteSize/byteAlign", metaIntRd.ok and metaIntRd.text.contains("Type.bitSize") and metaIntRd.text.contains("Type.byteSize") and metaIntRd.text.contains("Type.byteAlign"));
-test.check("internal/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
-test.check("type/meta.lt re-exports internal/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("internal/meta") and not metaPubRd.text.contains("#intrinsic"));
+test.check("lite/intrinsic/meta.lt declares Type.bitSize/byteSize/byteAlign", metaIntRd.ok and metaIntRd.text.contains("Type.bitSize") and metaIntRd.text.contains("Type.byteSize") and metaIntRd.text.contains("Type.byteAlign"));
+test.check("lite/intrinsic/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
+test.check("type/meta.lt re-exports lite/intrinsic/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("lite/intrinsic/meta") and not metaPubRd.text.contains("#intrinsic"));
 test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
 
 /* 7. Plan 11 (`D6.2`): permanently ban retired demagic shortcuts across all compiler `.lt` modules */

@@ -1,0 +1,30 @@
+/** Portable pointer offset helper accepting signed 64-bit `Int` index across 32-bit Wasm and 64-bit native. */
+pub ptrOffset := fn<T: Type>(p: RawPtr<T>, idx: Int): RawPtr<T> #inline(always) {
+    ptrAdd<T>(p, cast<IntegerBits<TARGET_PTR_BITS>>(idx))
+};
+
+pub {
+    TARGET_PTR_BITS,
+    TARGET_WORD_BITS,
+    TARGET_SIMD_BITS,
+    ptrNull,
+    ptrAdd,
+    ptrDiff,
+    ptrCast,
+    ptrEq,
+    addrOf,
+    ptrLoad,
+    ptrStore,
+    memCopy,
+    memMove,
+    memZero,
+    memCmp,
+    dropInPlace,
+    copyValue,
+} := import "lite/intrinsic/mem";
+{ IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
+{ Int } := import "type/int";
+
+/* Pure-Lite stdlib facade over `lite/intrinsic/mem` (`ptrOffset` with `Int` plus direct
+   transparent re-exports of all raw memory/lifecycle intrinsic operations).
+   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */

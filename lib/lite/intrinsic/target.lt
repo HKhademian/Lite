@@ -8,17 +8,18 @@ pub TARGET_WORD_BITS := prim.TARGET_WORD_BITS;
 pub TARGET_SIMD_BITS := prim.TARGET_SIMD_BITS;
 
 /** Target operating system identifier (`"wasm"`, `"wasi"`, `"macos"`, `"linux"`, `"windows"`). */
-pub TARGET_OS: String #intrinsic;
+pub TARGET_OS: RawString #intrinsic(IntrinsicId.ConstTargetOs);
 
 /** Target CPU architecture identifier (`"wasm32"`, `"arm64"`, `"x86_64"`). */
-pub TARGET_ARCH: String #intrinsic;
+pub TARGET_ARCH: RawString #intrinsic(IntrinsicId.ConstTargetArch);
 
 /** True when compiling in freestanding mode (`--freestanding`, `-DLITE_FREESTANDING`, or `wasm32`/`wasi`). */
-pub TARGET_FREESTANDING: Bool #intrinsic;
+pub TARGET_FREESTANDING: RawBool #intrinsic(IntrinsicId.ConstTargetFreestanding);
 
-{ String } := import "type/string";
+{ RawString } := import "./containers";
+{ IntrinsicId } := import "./id";
 prim := import "./primitives";
+{ RawBool } := import "./primitives";
 
-/* Compiler-trusted target platform & architecture `#intrinsic` constants (`TARGET_OS`, `TARGET_ARCH`,
-   and re-exported bit-width constants from `internal/primitives`).
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
+/* Canonical target platform & architecture `#intrinsic(IntrinsicId.X)` constants.
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

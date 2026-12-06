@@ -168,7 +168,7 @@ pub impl<T: Type, N: Int> [T; N] as Defaultable {
     default := fn(): Self #inline(always) { z: Self; z };
 };
 
-c := import "internal/containers";
+c := import "lite/intrinsic/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";

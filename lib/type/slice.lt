@@ -156,9 +156,9 @@ pub impl<T: Type> Slice<T> as Formattable {
     toText := fn(self: Self): String { self.formatSlice() };
 };
 
-mem := import "internal/mem";
-prim := import "internal/primitives";
-{ RawPtr } := import "internal/primitives";
+mem := import "core/internal/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";

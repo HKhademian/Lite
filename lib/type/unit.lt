@@ -3,9 +3,9 @@ pub Unit := distinct prim.IntegerBits<0>;
 
 pub impl Unit as Scalar {};
 
-prim := import "internal/primitives";
+prim := import "lite/intrinsic/primitives";
 /** Re-exported uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
-pub { Never } := import "internal/primitives";
+pub { Never } := import "lite/intrinsic/primitives";
 { Scalar } := import "./ops/scalar";
 
 /* Built-in unit and bottom types (`Unit`, `Never`). */

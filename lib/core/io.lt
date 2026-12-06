@@ -380,9 +380,9 @@ pub Reader.copyTo := fn(reader: Self, writer: Writer): (ok: Bool, copied: Int, e
     (ok = true, copied = total, error = "")
 };
 
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-{ RawPtr, IntegerBits } := import "internal/primitives";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Int } := import "type/int";

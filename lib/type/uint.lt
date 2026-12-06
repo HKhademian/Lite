@@ -269,8 +269,8 @@ pub impl UnsignedInteger as Debug {
     toDebug := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
 };
 
-{ decimalDigitChar } := import "internal/format";
-prim := import "internal/primitives";
+prim := import "lite/intrinsic/primitives";
+{ decimalDigitChar } := import "type/internal/format";
 { Bool } := import "./bool";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";

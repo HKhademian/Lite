@@ -70,7 +70,7 @@ vfsDriverCode := [
     "    }",
     "  }",
     "};",
-    "for (const ns of ['lite/intrinsic', 'internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) addTree('lib/' + ns);",
+    "for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) addTree('lib/' + ns);",
     "vfiles.set('/project/lib/$preload.lt', fs.readFileSync(path.join(rootDir, 'lib/$preload.lt'), 'utf8'));",
     "vfiles.set('/project/lib/lite.lt', fs.readFileSync(path.join(rootDir, 'lib/lite.lt'), 'utf8'));",
     "vfiles.set('/project/math.lt', 'pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };');",

@@ -684,10 +684,10 @@ pub List<String>.join := fn(values: Self, separator: String): String {
     cur.at(0)
 };
 
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-prim := import "internal/primitives";
-{ RawPtr, IntegerBits } := import "internal/primitives";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";

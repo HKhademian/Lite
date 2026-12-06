@@ -369,10 +369,10 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
     moduleSummary
 };
 
-/** Collects relative (`./...`, `../...`) and package-rooted `lite/intrinsic/...` / `internal/...` public re-export edges from `m.imports`. */
+/** Collects relative (`./...`, `../...`) and package-rooted `lite/intrinsic/...` public re-export edges from `m.imports`. */
 collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     loop m.imports as imp {
-        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("lite/intrinsic/") or imp.specifier.startsWith("internal/")) { continue; }
+        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("lite/intrinsic/")) { continue; }
         if imp.declId < 0 or imp.declId >= m.decls.length { continue; }
         d := m.decls[imp.declId];
         if not d.isPub { continue; }
@@ -462,7 +462,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
         spec := reSpecs[ri];
         origCsv := reOrigCsvs[ri];
         subRel := if spec.endsWith(".lt") or spec.endsWith(".lts") { spec } else { spec + ".lt" };
-        subPath := if spec.startsWith("lite/intrinsic/") or spec.startsWith("internal/") {
+        subPath := if spec.startsWith("lite/intrinsic/") {
             path.resolve(path.parentDir(modDir), subRel)
         } else {
             path.resolve(modDir, subRel)

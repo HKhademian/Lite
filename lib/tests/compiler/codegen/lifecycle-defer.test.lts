@@ -29,14 +29,14 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
             "impl Foo as Move {};\n");
     test.check("reject impl Foo as Move", not badMove.ok and badMove.error.contains("#intrinsic #protected"));
 
-    /* General rule: any custom #intrinsic #protected interface/method/fn in lib/internal/ (re-exported via lib/type/) is sealed */
+    /* General rule: any custom #intrinsic #protected interface/method/fn in lib/lite/intrinsic/ (re-exported via lib/type/) is sealed */
     var mut sCustom := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustom, "lib/internal/custom_sealed.lt",
+    check.setVirtualFile(mut sCustom, "lib/lite/intrinsic/custom_sealed.lt",
         "pub SealedIface := interface #intrinsic #protected {};\n" +
             "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
             "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustom, "lib/type/custom_sealed.lt",
-        "pub { SealedIface, SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { SealedIface, SealedHook, secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
     check.setVirtualFile(mut sCustom, "user/bad_custom_iface.lts",
         "{ SealedIface } := import \"type/custom_sealed\";\n" +
             "Bar := record { x: Int; };\n" +
@@ -45,11 +45,11 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("reject impl on custom #intrinsic #protected interface", not rCustomIface.ok and rCustomIface.error.contains("#intrinsic #protected"));
 
     var mut sCustomM := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustomM, "lib/internal/custom_sealed.lt",
+    check.setVirtualFile(mut sCustomM, "lib/lite/intrinsic/custom_sealed.lt",
         "pub SealedHook := interface { secret: fn(self: Self): Int #intrinsic #protected; };\n" +
             "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustomM, "lib/type/custom_sealed.lt",
-        "pub { SealedHook, secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { SealedHook, secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
     check.setVirtualFile(mut sCustomM, "user/bad_custom_method.lts",
         "{ SealedHook } := import \"type/custom_sealed\";\n" +
             "Bar := record { x: Int; };\n" +
@@ -60,10 +60,10 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("reject direct call to custom #intrinsic #protected method", not rCustomMethod.ok and rCustomMethod.error.contains("#intrinsic #protected"));
 
     var mut sCustomFn := check.newCheckSession(root);
-    check.setVirtualFile(mut sCustomFn, "lib/internal/custom_sealed.lt",
+    check.setVirtualFile(mut sCustomFn, "lib/lite/intrinsic/custom_sealed.lt",
         "pub secretFn := fn(): Int #intrinsic #protected { 42 };\n");
     check.setVirtualFile(mut sCustomFn, "lib/type/custom_sealed.lt",
-        "pub { secretFn } := import \"internal/custom_sealed\";\n");
+        "pub { secretFn } := import \"lite/intrinsic/custom_sealed\";\n");
     check.setVirtualFile(mut sCustomFn, "user/bad_custom_fn.lts",
         "{ secretFn } := import \"type/custom_sealed\";\n" +
             "y := secretFn();\n");

@@ -377,6 +377,9 @@ pub SsoString.cpToByteCached := fn(s: Self, cpIdx: Int, cache: mut Utf8CursorCac
     bi
 };
 
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+{ IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
 { Array } := import "type/array";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -384,11 +387,8 @@ pub SsoString.cpToByteCached := fn(s: Self, cpIdx: Int, cache: mut Utf8CursorCac
 { String } := import "type/string";
 { Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
-alloc := import "./alloc";
-mem := import "./mem";
-{ RawPtr, IntegerBits } := import "./primitives";
 
 /* Pure-Lite 16-byte `record #overlap` SSO String, 64-bit SWAR UTF-8 scanner,
    256-slot 4-way cursor cache, and pure-Lite UTF-8 / UTF-16 scalar codecs.
-   Backed solely by `RawPtr<Byte>`, `internal/mem`, and `internal/alloc` — zero
+   Backed solely by `RawPtr<Byte>`, `core/internal/mem`, and `core/internal/alloc` — zero
    emitter-baked string codegen required. */

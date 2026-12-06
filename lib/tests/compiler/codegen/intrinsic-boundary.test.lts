@@ -6,7 +6,7 @@ root := ".";
     check.setVirtualFile(mut s, "lib/type/bad_type_intr.lt",
         "pub BadType := distinct #intrinsic;\n");
     r := check.checkProject(mut s, "lib/type/bad_type_intr.lt", .ActiveAll);
-    test.check("reject #intrinsic in lib/type/", not r.ok and r.error.contains("lib/internal/"));
+    test.check("reject #intrinsic in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 2. Reject `#intrinsic #protected` in `lib/type/` */
@@ -15,7 +15,7 @@ root := ".";
     check.setVirtualFile(mut s, "lib/type/bad_type_prot.lt",
         "pub BadProt := interface #intrinsic #protected {};\n");
     r := check.checkProject(mut s, "lib/type/bad_type_prot.lt", .ActiveAll);
-    test.check("reject #intrinsic #protected in lib/type/", not r.ok and r.error.contains("lib/internal/"));
+    test.check("reject #intrinsic #protected in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 3. Reject `#intrinsic` interface field in `lib/type/` */
@@ -24,7 +24,7 @@ root := ".";
     check.setVirtualFile(mut s, "lib/type/bad_type_field.lt",
         "pub BadIface := interface { hook: fn(self: Self): Int #intrinsic #protected; };\n");
     r := check.checkProject(mut s, "lib/type/bad_type_field.lt", .ActiveAll);
-    test.check("reject #intrinsic #protected interface field in lib/type/", not r.ok and r.error.contains("lib/internal/"));
+    test.check("reject #intrinsic #protected interface field in lib/type/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 4. Reject `#intrinsic` in `lib/core/` */
@@ -33,63 +33,76 @@ root := ".";
     check.setVirtualFile(mut s, "lib/core/bad_core_intr.lt",
         "pub badCoreFn := fn(): Int #intrinsic;\n");
     r := check.checkProject(mut s, "lib/core/bad_core_intr.lt", .ActiveAll);
-    test.check("reject #intrinsic in lib/core/", not r.ok and r.error.contains("lib/internal/"));
+    test.check("reject #intrinsic in lib/core/", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
 /* 5. Reject `#intrinsic` in user code */
 {
     r := check.checkSingleSource(root, "user/bad_user_intr.lts",
         "badUserFn := fn(): Int #intrinsic;\n");
-    test.check("reject #intrinsic in user code", not r.ok and r.error.contains("lib/internal/"));
+    test.check("reject #intrinsic in user code", not r.ok and r.error.contains("lib/lite/intrinsic/"));
 }
 
-/* 6. Reject unknown `#intrinsic` symbol even inside `lib/internal/` */
+/* 6. Reject bare `#intrinsic` (missing typed `IntrinsicId` arg) inside `lib/lite/intrinsic/` */
 {
     var mut s := check.newCheckSession(root);
-    check.setVirtualFile(mut s, "lib/internal/bogus.lt",
-        "pub totallyFakeIntrinsic := fn(): Int #intrinsic;\n");
-    r := check.checkProject(mut s, "lib/internal/bogus.lt", .ActiveAll);
-    test.check("reject unknown #intrinsic in lib/internal/bogus.lt", not r.ok and r.error.contains("unknown #intrinsic declaration"));
+    check.setVirtualFile(mut s, "lib/lite/intrinsic/bogus.lt",
+        "pub totallyFakeIntrinsic := fn(): RawInt #intrinsic;\n{ RawInt } := import \"./primitives\";\n");
+    r := check.checkProject(mut s, "lib/lite/intrinsic/bogus.lt", .ActiveAll);
+    test.check("reject bare #intrinsic in lib/lite/intrinsic/bogus.lt", not r.ok and r.error.contains("requires a typed IntrinsicId argument"));
 }
 
-/* 7. Reject unknown `#intrinsic` symbol added to an existing `lib/internal/` module */
+/* 7. Reject unsupported/unknown `IntrinsicId` key inside `lib/lite/intrinsic/` */
 {
     var mut s := check.newCheckSession(root);
-    check.setVirtualFile(mut s, "lib/internal/target.lt",
-        "pub TARGET_OS: String #intrinsic;\n" +
-            "pub TARGET_TYPO: String #intrinsic;\n");
-    r := check.checkProject(mut s, "lib/internal/target.lt", .ActiveAll);
-    test.check("reject unknown #intrinsic in lib/internal/target.lt", not r.ok and r.error.contains("unknown #intrinsic declaration"));
+    check.setVirtualFile(mut s, "lib/lite/intrinsic/bogus_id.lt",
+        "pub fakeOp := fn(): RawInt #intrinsic(\"lite.op.does_not_exist\");\n{ RawInt } := import \"./primitives\";\n");
+    r := check.checkProject(mut s, "lib/lite/intrinsic/bogus_id.lt", .ActiveAll);
+    test.check("reject unsupported #intrinsic key", not r.ok and r.error.contains("compiler does not support intrinsic"));
 }
 
-/* 8. Reject user code importing `internal/` directly */
+/* 8. Reject duplicate `#intrinsic(IntrinsicId.X)` binding across declarations */
 {
-    r := check.checkSingleSource(root, "user/bad_import_internal.lts",
-        "prim := import \"internal/primitives\";\n" +
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "lib/lite/intrinsic/dup_id.lt",
+        "pub trapDup1 := fn(): Never #intrinsic(IntrinsicId.OpTrap);\n" +
+            "pub trapDup2 := fn(): Never #intrinsic(IntrinsicId.OpTrap);\n" +
+            "{ IntrinsicId } := import \"./id\";\n" +
+            "{ Never } := import \"./primitives\";\n");
+    r := check.checkProject(mut s, "lib/lite/intrinsic/dup_id.lt", .ActiveAll);
+    test.check("reject duplicate #intrinsic(IntrinsicId.OpTrap) binding", not r.ok and r.error.contains("duplicate #intrinsic binding"));
+}
+
+/* 9. Reject user code importing `lite/intrinsic/` directly */
+{
+    r := check.checkSingleSource(root, "user/bad_import_intrinsic.lts",
+        "prim := import \"lite/intrinsic/primitives\";\n" +
             "x := prim.TARGET_WORD_BITS;\n");
-    test.check("reject user import of internal/primitives", not r.ok and r.error.contains("internal"));
+    test.check("reject user import of lite/intrinsic/primitives", not r.ok and r.error.contains("intrinsic_import"));
 }
 
-/* 9. Allow `lib/type/` and `lib/core/` to import `internal/` and check all real `lib/internal/` modules cleanly */
+/* 10. Check all real `lib/lite/intrinsic/` modules cleanly */
 {
     mods := [
-        "lib/internal/primitives.lt",
-        "lib/internal/target.lt",
-        "lib/internal/mem.lt",
-        "lib/internal/lifecycle.lt",
-        "lib/internal/format.lt",
-        "lib/internal/coro.lt",
-        "lib/internal/meta.lt",
-        "lib/internal/containers.lt"
+        "lib/lite/intrinsic/id.lt",
+        "lib/lite/intrinsic/primitives.lt",
+        "lib/lite/intrinsic/control.lt",
+        "lib/lite/intrinsic/containers.lt",
+        "lib/lite/intrinsic/mem.lt",
+        "lib/lite/intrinsic/target.lt",
+        "lib/lite/intrinsic/lifecycle.lt",
+        "lib/lite/intrinsic/format.lt",
+        "lib/lite/intrinsic/coro.lt",
+        "lib/lite/intrinsic/meta.lt"
     ];
     loop mods as mp {
         var mut s := check.newCheckSession(root);
         r := check.checkProject(mut s, mp, .ActiveAll);
-        test.check("real internal module checks cleanly: " + mp, r.ok);
+        test.check("real intrinsic module checks cleanly: " + mp + " (" + r.error + ")", r.ok);
     }
 }
 
 test := import "core/test";
 check := import "lite/compiler/check";
 
-/* Strict zero-exception `#intrinsic` boundary & explicit registry tests (Plan 9, Stage I4). */
+/* Strict zero-exception `#intrinsic(IntrinsicId.X)` boundary, uniqueness, and known-ID tests (Plan 13, Stage K1). */

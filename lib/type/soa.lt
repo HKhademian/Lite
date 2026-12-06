@@ -81,7 +81,7 @@ pub impl<R: Type> SoA<R> as IndexSet<Int, R> {
     set := fn(self: mut Self, key: Int, value: R): Unit #inline(always) { mut self.set(key, value); };
 };
 
-c := import "internal/containers";
+c := import "lite/intrinsic/containers";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { IndexGet, IndexSet } := import "./ops";

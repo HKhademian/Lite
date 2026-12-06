@@ -21,10 +21,10 @@ wsRes := fs.makeTempDir("lite-simd-parity-ws-");
 test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
 wsDir := wsRes.path;
 
-virtPath := "lib/internal/test_simd_all18_parity.lt";
+virtPath := "lib/core/test_simd_all18_parity.lt";
 simdSrc := [
     "io := import \"core/io\";",
-    "prim := import \"./primitives\";",
+    "prim := import \"lite/intrinsic/primitives\";",
     "{ Int, Int32 } := import \"type/int\";",
     "{ UnsignedInt8 } := import \"type/uint\";",
     "{ Float, Float32 } := import \"type/float\";",

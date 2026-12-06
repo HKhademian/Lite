@@ -19,7 +19,7 @@ pub impl Bool as Debug {
     toDebug := fn(self: Self): String { self.toText() };
 };
 
-prim := import "internal/primitives";
+prim := import "lite/intrinsic/primitives";
 { Formattable, Debug } := import "./formattable";
 { Scalar } := import "./ops/scalar";
 { String } := import "./string";

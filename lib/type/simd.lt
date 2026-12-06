@@ -257,7 +257,7 @@ pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T> {
     };
 };
 
-prim := import "internal/primitives";
+prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Float, Float32 } := import "./float";
 { Int, Int8, Int16, Int32 } := import "./int";

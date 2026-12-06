@@ -263,11 +263,11 @@ _rm := fs.remove(wsDir);
    4. Stage W2: WasmFramePlan (liveness pooling, temp watermark, addrTaken, prologue/epilogue)
    ========================================================================= */
 
-w2VirtPath := "lib/internal/test_wasm_w2_frame.lt";
+w2VirtPath := "lib/core/test_wasm_w2_frame.lt";
 w2Src := [
     "{ Int } := import \"type/int\";",
-    "{ RawPtr } := import \"./primitives\";",
-    "{ addrOf, ptrLoad } := import \"./mem\";",
+    "{ RawPtr } := import \"lite/intrinsic/primitives\";",
+    "{ addrOf, ptrLoad } := import \"core/internal/mem\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
     "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
     "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
@@ -432,12 +432,12 @@ test.check("W2 epilogue restore non-empty", guardEpilogue.length >= 4);
    5. Stage W3: Zero-heap sret hot loops, inline nested layout, aliasing, AddrOf, closures & recover
    ========================================================================= */
 
-w3VirtPath := "lib/internal/test_wasm_w3_sret.lt";
+w3VirtPath := "lib/core/test_wasm_w3_sret.lt";
 w3Src := [
     "{ Int } := import \"type/int\";",
     "{ Bool } := import \"type/bool\";",
     "{ String } := import \"type/string\";",
-    "{ addrOf, ptrLoad, ptrStore } := import \"./mem\";",
+    "{ addrOf, ptrLoad, ptrStore } := import \"core/internal/mem\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
     "pub Pad64 := record { pub p0: Pair; pub p1: Pair; pub p2: Pair; pub p3: Pair; };",
     "pub Pad256 := record { pub q0: Pad64; pub q1: Pad64; pub q2: Pad64; pub q3: Pad64; };",
@@ -560,7 +560,7 @@ _rm3 := fs.remove(wsDir3);
       Stack-Overflow Guard Trap, dyn Trait Composites, Empty Record & 3-Backend Parity
    ========================================================================= */
 
-w7VirtPath := "lib/internal/test_wasm_w7_torture.lt";
+w7VirtPath := "lib/core/test_wasm_w7_torture.lt";
 w7Src := [
     "{ Bool } := import \"type/bool\";",
     "{ Int } := import \"type/int\";",

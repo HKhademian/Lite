@@ -655,7 +655,7 @@ pub lookupModFnWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): St
 };
 
 isStdTypeOrIntrinsicMod := fn(modPath: String): Bool {
-    modPath.contains("/internal/") or modPath.startsWith("lib/internal/") or modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") or modPath.contains("/type/") or modPath.startsWith("lib/type/")
+    modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") or modPath.contains("/type/") or modPath.startsWith("lib/type/")
 };
 
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {

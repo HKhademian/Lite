@@ -116,10 +116,10 @@ pub impl<T: Type> Rc<T> as Drop {
     };
 };
 
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-prim := import "internal/primitives";
-{ RawPtr } := import "internal/primitives";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { Copy, Drop } := import "./ops";

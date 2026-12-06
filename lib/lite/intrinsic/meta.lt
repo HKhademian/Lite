@@ -1,0 +1,37 @@
+/** Compiler-known metatype handle carrying compile-time storage layout properties. */
+pub Type := distinct #intrinsic(IntrinsicId.TypeMetaType);
+
+/** Compiler-known enum reflection interface carrying read-only variant metadata properties. */
+pub Enum := interface #intrinsic(IntrinsicId.MetaEnum) #protected {};
+
+/** Compile-time storage width of a type in bits (`T.bitSize`). */
+pub Type.bitSize := property: RawInt {
+    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeBitSize);
+};
+
+/** Compile-time storage size of a type in bytes (`T.byteSize`). */
+pub Type.byteSize := property: RawInt {
+    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeByteSize);
+};
+
+/** Compile-time minimum alignment requirement of a type in bytes (`T.byteAlign`). */
+pub Type.byteAlign := property: RawInt {
+    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeByteAlign);
+};
+
+/** Read-only source identifier of an enum variant (`e.name`, lazily emitted only when read). */
+pub Enum.name := property: RawString {
+    get := fn(self: Self): RawString #intrinsic(IntrinsicId.MetaEnumName);
+};
+
+/** Read-only underlying discriminant/tag value of an enum variant (`e.value`). */
+pub Enum.value := property: RawInt {
+    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaEnumValue);
+};
+
+{ RawString } := import "./containers";
+{ IntrinsicId } := import "./id";
+{ RawInt } := import "./primitives";
+
+/* Canonical read-only layout and reflection metadata `#intrinsic(IntrinsicId.X)` contracts.
+   Zero-external-import Layer 0 module; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */

@@ -65,7 +65,7 @@ pub FlowStep := alias<T: Type> T | TaskWait;
 /** Pure-Lite cold async stream alias (`Coro<FlowStep<T>, HostIn, R>`; 1-arg `Flow<T>` defaults `R` to `Unit`). */
 pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;
 
-pub { Coro } := import "internal/coro";
+pub { Coro } := import "lite/intrinsic/coro";
 { Int } := import "./int";
 { Iterator } := import "./iterable";
 { Option } := import "./option";
@@ -74,4 +74,4 @@ pub { Step } := import "./step";
 
 /* Core stackless resumable protocol (`Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`,
    `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`) and pure-Lite aliases (`Gen`, `Task`, `Flow`)
-   built on top of the minimal compiler-intrinsic `Coro<Y, In, R>` state-machine family in `lib/internal/coro.lt`. */
+   built on top of the minimal compiler-intrinsic `Coro<Y, In, R>` state-machine family in `lib/lite/intrinsic/coro.lt`. */

@@ -541,10 +541,10 @@ pub hmacSha256Bytes := fn(key: List<Int>, data: List<Int>): String {
 
 diag := import "core/diag";
 file := import "core/file";
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
 io := import "core/io";
-alloc := import "internal/alloc";
-mem := import "internal/mem";
-{ RawPtr, IntegerBits } := import "internal/primitives";
+{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Array } := import "type/array";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

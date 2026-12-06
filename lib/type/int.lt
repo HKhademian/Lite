@@ -244,8 +244,8 @@ pub impl SignedInteger as Debug {
     toDebug := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
 };
 
-{ decimalDigitChar } := import "internal/format";
-prim := import "internal/primitives";
+prim := import "lite/intrinsic/primitives";
+{ decimalDigitChar } := import "type/internal/format";
 { Bool } := import "./bool";
 { Formattable, Debug } := import "./formattable";
 { Integer, SignedNumber } := import "./ops";

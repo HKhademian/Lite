@@ -396,7 +396,7 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
       }
     }
   };
-  for (const ns of ['lite/intrinsic', 'internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui'] as const) {
+  for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui'] as const) {
     collectStdlibDir(ns, join(root, 'lib', ns), ns, `lib/${ns}`);
   }
   const preloadRelPath = 'lib/$preload.lt';

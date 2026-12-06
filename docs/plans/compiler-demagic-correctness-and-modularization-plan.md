@@ -21,7 +21,7 @@ This plan was produced from an empirical performance, correctness, and compiler-
 > **Plan Chain Alignment (`main` = `bd4a22bf`):**
 > - **Completed:** Plans 1–9 (`V0–V5`, `M0–M5`, `C0–C5`, `Z0–Z8` + `I0–I7`) and [`Plan 10`](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) `Stages O0–O7` (with `Stage O8` owner-gated).
 > - **This Plan (`Plan 11`, `Stages D0–D6`):** Executes **BEFORE** [`Plan 12`](lite://repo/docs/plans/type-spreads-and-composition-plan.md) (`Stages S0–S5`, unified `...` spreads & composition) so `Plan 12` builds on bug-free, zero-magic, modular compiler passes (`0` functions > 250 lines) instead of piling onto a 3,331-line `lowerCallExpr` and 2,436-line `checkExpr`.
-> - **Coordination with `Plan 10 Stage O5` (`056158f9`):** `Stage O5` added [`lib/internal/alloc.lt`](lite://repo/lib/internal/alloc.lt), [`lib/internal/sso-string.lt`](lite://repo/lib/internal/sso-string.lt), and [`lib/internal/pure-containers.lt`](lite://repo/lib/internal/pure-containers.lt), but public `lib/type/*.lt` wrappers are still bypassed by `lower-call.lt` (58 `mkHostCall` hits) and `emit-wasm.lt` (16 `list_t_*`/`map_st_*` prefix hits). `Plan 11 Stages D3–D4` finish retiring those bypasses so `lib/type/*.lt` is the true single source of truth.
+> - **Coordination with `Plan 10 Stage O5` (`056158f9`):** `Stage O5` added [`lib/internal/alloc.lt`](lite://repo/lib/core/internal/alloc.lt), [`lib/internal/sso-string.lt`](lite://repo/lib/type/internal/sso-string.lt), and [`lib/internal/pure-containers.lt`](lite://repo/lib/type/internal/pure-containers.lt), but public `lib/type/*.lt` wrappers are still bypassed by `lower-call.lt` (58 `mkHostCall` hits) and `emit-wasm.lt` (16 `list_t_*`/`map_st_*` prefix hits). `Plan 11 Stages D3–D4` finish retiring those bypasses so `lib/type/*.lt` is the true single source of truth.
 
 Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md) and [atomic commits](lite://repo/.agents/rules/atomic-commits.md). Every stage ends with a **3-backend verification gate** (`C11 -std=c11 -O3 -Wall -Wextra -Werror`, **Direct `.wasm`**, **LiteVM**), and `./bin/lite bootstrap promote` always lands in its own dedicated atomic commit.
 
@@ -117,7 +117,7 @@ Apply the confirmed 2026-12-05 rules recorded in [`docs/decisions-and-open-quest
 
 ### Step D1.1 — Delete `.Coro` Interface Short-Circuit in `check.lt`
 - Delete [`lib/lite/compiler/check.lt`](lite://repo/lib/lite/compiler/check.lt) lines 1564–1565 (`ifaceName == "Resumable" / "Awaitable" / "Yieldable" / "Drop"` and `ifaceName == "Iterator"`).
-- Ensure conditional `impl<Y> Coro<Y, Unit, Unit> as Iterator` and all `Coro` impls in [`lib/internal/coro.lt`](lite://repo/lib/internal/coro.lt) / [`lib/type/resumable.lt`](lite://repo/lib/type/resumable.lt) resolve strictly through `implGraphReaches` + generic constraint matching.
+- Ensure conditional `impl<Y> Coro<Y, Unit, Unit> as Iterator` and all `Coro` impls in [`lib/internal/coro.lt`](lite://repo/lib/lite/intrinsic/coro.lt) / [`lib/type/resumable.lt`](lite://repo/lib/type/resumable.lt) resolve strictly through `implGraphReaches` + generic constraint matching.
 
 ### Step D1.2 — Delete Name-Only Compatibility Shortcuts in `check.lt` & `TaskWait` Suffix Scan in `lower-coro.lt`
 - Delete [`lib/lite/compiler/check.lt`](lite://repo/lib/lite/compiler/check.lt) lines 1655–1668 (`eTd.name == "List"/"Set"/"Map"/"Option"/"Slice"/"Step"` and `Enum("TaskWait")` name-only bypasses):
@@ -198,11 +198,11 @@ Build the typed IR, explicit purity metadata, and `AddrOf`-aware `#inline(always
 
 ## Stage D4 — True Pure-Lite Container & String Cutover (End Baked Runtimes & `lower-call.lt` Bypasses)
 
-Make `lib/type/*.lt` the **true single source of truth** compiled through the exact same generic Lite pipeline as any user `record` — finishing the swap that `Plan 10 Stage O5` started in [`lib/internal/alloc.lt`](lite://repo/lib/internal/alloc.lt), [`lib/internal/sso-string.lt`](lite://repo/lib/internal/sso-string.lt), and [`lib/internal/pure-containers.lt`](lite://repo/lib/internal/pure-containers.lt)!
+Make `lib/type/*.lt` the **true single source of truth** compiled through the exact same generic Lite pipeline as any user `record` — finishing the swap that `Plan 10 Stage O5` started in [`lib/internal/alloc.lt`](lite://repo/lib/core/internal/alloc.lt), [`lib/internal/sso-string.lt`](lite://repo/lib/type/internal/sso-string.lt), and [`lib/internal/pure-containers.lt`](lite://repo/lib/type/internal/pure-containers.lt)!
 
 ### Step D4.1 — Swap `lib/type/{string,slice,list,map,set,rc,soa}.lt` onto Pure-Lite `record` Implementations
 - Replace `distinct c.RawString` / `RawSlice` / `RawList` / `RawMap` / `RawSet` / `RawRc` / `RawSoA` wrappers with real pure-Lite `record` implementations over `RawPtr<T>`, `internal/mem`, `internal/alloc`, `record #overlap` (16-byte SSO `String`), and standard `Copy`/`Drop`/`Equatable`/`Hashable`/`IndexGet`/`IndexSet`/`IndexModify`/`Iterable` protocols.
-- Retire `RawString`, `RawSlice`, `RawList`, `RawMap`, `RawSet`, `RawRc`, and `RawSoA` from [`lib/internal/containers.lt`](lite://repo/lib/internal/containers.lt) (leaving only irreducible hardware/machine primitives in `lib/internal/{primitives,mem,alloc,target,lifecycle,meta,coro,format}.lt` plus fixed-size `[T; N]`).
+- Retire `RawString`, `RawSlice`, `RawList`, `RawMap`, `RawSet`, `RawRc`, and `RawSoA` from [`lib/internal/containers.lt`](lite://repo/lib/lite/intrinsic/containers.lt) (leaving only irreducible hardware/machine primitives in `lib/internal/{primitives,mem,alloc,target,lifecycle,meta,coro,format}.lt` plus fixed-size `[T; N]`).
 - Apply **Owner-Confirmed Tier B Property Unification** (`String`/`Array`/`Slice`/`List`/`Map`/`Set`/`SoA` `.length`, `.size`, `.isEmpty` as zero-overhead computed properties) consistently across `lib/type/*` and repo callers.
 
 ### Step D4.2 — Delete All Bypass Switches & All 61 Backend-Baked Container/String Runtimes

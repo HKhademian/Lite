@@ -1,6 +1,6 @@
 # Lite Zero-Exception `lib/internal/`-Only `#intrinsic` Architecture Plan
 
-Status: **Completed (`Plan 9`, `Stages I0–I7`, `Steps I0.1–I7.3`, `Gates I0–I7`)**. This document specifies the complete, dependency-ordered execution plan to establish a **zero-exception `#intrinsic` boundary** across LiteScript: **every `#intrinsic` and `#intrinsic #protected` declaration in the entire repository lives exclusively inside [`lib/internal/`](lite://repo/lib/internal)**, public stdlib surfaces in [`lib/type/`](lite://repo/lib/type) expose them strictly through clean `distinct` wrappers or explicit re-exports, host bindings in [`lib/core/`](lite://repo/lib/core) / [`lib/ds/`](lite://repo/lib/ds) / [`lib/gfx/`](lite://repo/lib/gfx) use `#extern` exclusively, and `LiteCheck` enforces both the strict `lib/internal/*` declaration boundary and explicit `#intrinsic` registry validation.
+Status: **Completed (`Plan 9`, `Stages I0–I7`, `Steps I0.1–I7.3`, `Gates I0–I7`)**. This document specifies the complete, dependency-ordered execution plan to establish a **zero-exception `#intrinsic` boundary** across LiteScript: **every `#intrinsic` and `#intrinsic #protected` declaration in the entire repository lives exclusively inside [`lib/internal/`](lite://repo/lib/lite/intrinsic)**, public stdlib surfaces in [`lib/type/`](lite://repo/lib/type) expose them strictly through clean `distinct` wrappers or explicit re-exports, host bindings in [`lib/core/`](lite://repo/lib/core) / [`lib/ds/`](lite://repo/lib/ds) / [`lib/gfx/`](lite://repo/lib/gfx) use `#extern` exclusively, and `LiteCheck` enforces both the strict `lib/internal/*` declaration boundary and explicit `#intrinsic` registry validation.
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
@@ -30,9 +30,9 @@ Today, `lib/core/` already has **`0`** `#intrinsic` declarations (all OS/host bi
 | Current File | Count | Current `#intrinsic` Declarations | Target Module & Disposition | Stage |
 |---|---:|---|---|---|
 | [`lib/ds/arena.lt`](lite://repo/lib/ds/arena.lt) | 7 | `vmArenaCreate`, `vmArenaWriteByte`, `vmArenaReadByte`, `vmArenaWriteInt32`, `vmArenaReadInt32`, `vmArenaReset`, `vmArenaDestroy` | Convert to `#extern` (already lowered via `mkHostCall("$host_vm_arena_*")`); delete `ds/arena.lt` carve-out in `check.lt:1754-1760` | `I0.1` |
-| [`lib/internal/primitives.lt`](lite://repo/lib/internal/primitives.lt) | 65 | `CompilerInt`, `IntegerBits`, `FloatBits`, `SimdBus`, `RawPtr`, `TARGET_WORD_BITS`, `TARGET_SIMD_BITS`, int/float/simd ops, `trap` | Stays in `lib/internal/primitives.lt`; absorb `Never` so `primitives.lt` has **0 imports** | `I0.2` |
+| [`lib/internal/primitives.lt`](lite://repo/lib/lite/intrinsic/primitives.lt) | 65 | `CompilerInt`, `IntegerBits`, `FloatBits`, `SimdBus`, `RawPtr`, `TARGET_WORD_BITS`, `TARGET_SIMD_BITS`, int/float/simd ops, `trap` | Stays in `lib/internal/primitives.lt`; absorb `Never` so `primitives.lt` has **0 imports** | `I0.2` |
 | [`lib/type/unit.lt`](lite://repo/lib/type/unit.lt) | 1 | `Never := distinct #intrinsic;` | Move to `lib/internal/primitives.lt`; re-export `pub { Never } := import "internal/primitives";` in `lib/type/unit.lt` | `I0.2` |
-| [`lib/internal/mem.lt`](lite://repo/lib/internal/mem.lt) | 13 | `TARGET_OS`, `TARGET_ARCH`, `ptr*`, `addrOf`, `mem*` | Move `TARGET_OS`/`TARGET_ARCH` into `lib/internal/target.lt` so `mem.lt` drops its `type/string` dependency | `I0.2` |
+| [`lib/internal/mem.lt`](lite://repo/lib/lite/intrinsic/mem.lt) | 13 | `TARGET_OS`, `TARGET_ARCH`, `ptr*`, `addrOf`, `mem*` | Move `TARGET_OS`/`TARGET_ARCH` into `lib/internal/target.lt` so `mem.lt` drops its `type/string` dependency | `I0.2` |
 | [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) (lifecycle) | 4 | `Init`, `Move` (`interface #intrinsic #protected`), `Copy.copy`, `Drop.drop` (`#intrinsic #protected`) | Move to `lib/internal/lifecycle.lt`; re-export from both `lib/type/lifecycle.lt` and `lib/type/ops.lt` | `I0.3` |
 | [`lib/type/float.lt`](lite://repo/lib/type/float.lt) | 2 | `Float64.toText`, `Float32.toText` | Move raw `float64ToText`/`float32ToText` to `lib/internal/format.lt`; `#inline(always)` wrappers in `lib/type/float.lt` | `I1.1` |
 | [`lib/type/simd.lt`](lite://repo/lib/type/simd.lt) | 33 | 32 `Simd<T, N>` methods + `impl Simd as Index` (`Simd` type already wraps `prim.SimdBus`) | Implement in pure Lite (`#inline(always)`) over `lib/internal/primitives.lt` `simd*` ops + pure-Lite `Index` `impl` | `I1.2` |
@@ -132,10 +132,10 @@ Clean out the single non-`type/` leak (`ds/arena.lt`), remove the circular `lib/
 - Verify `lib/tests/ds-arena.test.lts` (and any arena tests in `lib/tests/`) across C11, Direct `.wasm`, and LiteVM.
 
 #### Step I0.2 — Break `lib/internal/` ↔ `lib/type/` Circular Imports (`Never` & `target.lt`)
-- Move `pub Never := distinct #intrinsic;` from [`lib/type/unit.lt:10`](lite://repo/lib/type/unit.lt) into [`lib/internal/primitives.lt`](lite://repo/lib/internal/primitives.lt), deleting `{ Never } := import "type/unit";` from [`primitives.lt:4`](lite://repo/lib/internal/primitives.lt) so `lib/internal/primitives.lt` has **zero imports**.
+- Move `pub Never := distinct #intrinsic;` from [`lib/type/unit.lt:10`](lite://repo/lib/type/unit.lt) into [`lib/internal/primitives.lt`](lite://repo/lib/lite/intrinsic/primitives.lt), deleting `{ Never } := import "type/unit";` from [`primitives.lt:4`](lite://repo/lib/lite/intrinsic/primitives.lt) so `lib/internal/primitives.lt` has **zero imports**.
 - In [`lib/type/unit.lt`](lite://repo/lib/type/unit.lt), re-export `pub { Never } := import "internal/primitives";` alongside `pub Unit := distinct prim.IntegerBits<0>;`.
 - Create `lib/internal/target.lt` owning `pub TARGET_OS: String #intrinsic;` and `pub TARGET_ARCH: String #intrinsic;` (plus re-exporting `TARGET_PTR_BITS`, `TARGET_WORD_BITS`, `TARGET_SIMD_BITS` from `./primitives`).
-- Remove `TARGET_OS`, `TARGET_ARCH`, and `{ String } := import "type/string";` from [`lib/internal/mem.lt`](lite://repo/lib/internal/mem.lt), leaving `mem.lt` dependent only on `./primitives` and `type/unit`.
+- Remove `TARGET_OS`, `TARGET_ARCH`, and `{ String } := import "type/string";` from [`lib/internal/mem.lt`](lite://repo/lib/lite/intrinsic/mem.lt), leaving `mem.lt` dependent only on `./primitives` and `type/unit`.
 - Verify `litemir.test.lts` (`lib/internal/primitives.lt`, `lib/internal/mem.lt`, and `lib/internal/target.lt` all lower cleanly) and `TARGET_OS`/`TARGET_ARCH` resolution tests.
 
 #### Step I0.3 — Move `Init`, `Move`, `Copy`, `Drop` to `lib/internal/lifecycle.lt` with Public Re-Exports
@@ -165,13 +165,13 @@ Clean out the single non-`type/` leak (`ds/arena.lt`), remove the circular `lib/
 Eliminate **35** `#intrinsic` declarations in `lib/type/float.lt` (2) and `lib/type/simd.lt` (33) by routing them through `lib/internal/format.lt` and `lib/internal/primitives.lt`.
 
 #### Step I1.1 — Move Float Formatting Hooks to `lib/internal/format.lt`
-- Add `pub float64ToText := fn(value: Float64): String #intrinsic;` and `pub float32ToText := fn(value: Float32): String #intrinsic;` to [`lib/internal/format.lt`](lite://repo/lib/internal/format.lt) (alongside existing `decimalDigitChar`).
+- Add `pub float64ToText := fn(value: Float64): String #intrinsic;` and `pub float32ToText := fn(value: Float32): String #intrinsic;` to [`lib/internal/format.lt`](lite://repo/lib/lite/intrinsic/format.lt) (alongside existing `decimalDigitChar`).
 - Wire `float64ToText` / `float32ToText` lowering in [`lib/lite/compiler/lower-call.lt`](lite://repo/lib/lite/compiler/lower-call.lt) (alongside existing `$host_float_to_text` at line `1552`) so direct calls lower identically across C11, Direct `.wasm`, and LiteVM.
 - Replace the two `#intrinsic` methods in [`lib/type/float.lt:59-62`](lite://repo/lib/type/float.lt) with `#inline(always)` pure-Lite wrappers delegating to `fmt.float64ToText` / `fmt.float32ToText`.
 - Result: **`0` `#intrinsic` declarations in `lib/type/float.lt`**.
 
 #### Step I1.2 — Implement `lib/type/simd.lt` Over `lib/internal/primitives.lt`
-- Audit the 32 `#intrinsic` methods in [`lib/type/simd.lt:44-137`](lite://repo/lib/type/simd.lt) against [`lib/internal/primitives.lt:86-104`](lite://repo/lib/internal/primitives.lt) and `LmirIntrinsicOp` in [`lib/lite/compiler/lmir.lt:350-376`](lite://repo/lib/lite/compiler/lmir.lt):
+- Audit the 32 `#intrinsic` methods in [`lib/type/simd.lt:44-137`](lite://repo/lib/type/simd.lt) against [`lib/internal/primitives.lt:86-104`](lite://repo/lib/lite/intrinsic/primitives.lt) and `LmirIntrinsicOp` in [`lib/lite/compiler/lmir.lt:350-376`](lite://repo/lib/lite/compiler/lmir.lt):
   - Already backed directly by `prim.simd*`: `splat` (`simdSplat`), `get` (`simdExtractLane`), `withLane` (`simdReplaceLane`), `bitAnd`/`bitOr`/`bitXor`/`bitNot`/`select` (`simdBit*`), `add`/`sub`/`mul`/`div`/`min`/`max`/`fma`/`sqrt` (`simdLane*`), `nativeLanes` (`prim.TARGET_SIMD_BITS / T.bitSize`), `lanes` (`N`).
   - Add any missing low-level SIMD primitives strictly to `lib/internal/primitives.lt` + `lmir.lt` (`simdLoad`, `simdStore`, `simdFromArray`, `simdToArray`, `simdWrappingAdd/Sub/Mul`, `simdNeg`, `simdAbs`, `simdReduceAdd/Min/Max` or pure-Lite lane reductions where zero-overhead).
 - Replace all 32 `#intrinsic` method stubs in [`lib/type/simd.lt`](lite://repo/lib/type/simd.lt) with `#inline(always)` pure-Lite wrappers calling `prim.simd*`, and replace `pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> #intrinsic;` (line `139`) with a pure-Lite `impl` delegating to `self.get(index)`.

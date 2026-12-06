@@ -167,10 +167,10 @@ test.checkInt("node wasm exec exit (" + execRes.stderr + ")", 0, execRes.status)
 test.check("node wasm exec output: " + execRes.stdout, execRes.stdout.contains("ALL_WASM_EXEC_PASS"));
 
 /* 4. Bulk-memory + SIMD128 `#intrinsic` WASM validation & execution via `lib/internal/` */
-simdVirtPath := "lib/internal/test_wasm_simd.lt";
+simdVirtPath := "lib/core/test_wasm_simd.lt";
 simdSrc := [
-    "{ Int, RawPtr, Simd, simdSplat, simdLaneAdd, simdExtractLane } := import \"./primitives\";",
-    "{ memCopy, memZero, ptrCast, addrOf } := import \"./mem\";",
+    "{ Int, RawPtr, Simd, simdSplat, simdLaneAdd, simdExtractLane } := import \"lite/intrinsic/primitives\";",
+    "{ memCopy, memZero, ptrCast, addrOf } := import \"core/internal/mem\";",
     "pub simdSum4 := fn(a: Int, b: Int): Int #export(\"simdSum4\") {",
     "    va := simdSplat<Int, 4>(a);",
     "    vb := simdSplat<Int, 4>(b);",

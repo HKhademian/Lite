@@ -1,0 +1,12 @@
+/** Formats one 64-bit IEEE-754 `FloatBits<64>` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub float64ToText := fn(value: prim.FloatBits<64>): RawString #intrinsic(IntrinsicId.OpFloat64ToText);
+
+/** Formats one 32-bit IEEE-754 `FloatBits<32>` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub float32ToText := fn(value: prim.FloatBits<32>): RawString #intrinsic(IntrinsicId.OpFloat32ToText);
+
+{ RawString } := import "./containers";
+{ IntrinsicId } := import "./id";
+prim := import "./primitives";
+
+/* Canonical IEEE-754 float-to-text `#intrinsic(IntrinsicId.X)` operations.
+   Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */

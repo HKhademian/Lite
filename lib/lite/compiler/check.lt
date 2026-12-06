@@ -2217,69 +2217,6 @@ isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type"))
 };
 
-/** Explicit compiler-known `#intrinsic` declaration registry keyed by `lib/internal/<module>.lt` filename and symbol name. */
-isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: String, ownerType: String, isProtected: Bool): Bool {
-    if modPath.endsWith("/internal/primitives.lt") or modPath == "lib/internal/primitives.lt" {
-        return declName == "Never" or declName == "CompilerInt" or declName == "IntegerBits" or declName == "FloatBits"
-        or declName == "SimdBus" or declName == "RawPtr" or declName == "TARGET_WORD_BITS" or declName == "TARGET_SIMD_BITS"
-        or declName == "intAddWrap" or declName == "intSubWrap" or declName == "intMulWrap"
-        or declName == "intBitAnd" or declName == "intBitOr" or declName == "intBitXor" or declName == "intBitNot"
-        or declName == "intShiftLeft" or declName == "intTruncate" or declName == "intEq"
-        or declName == "signedIntAddOverflow" or declName == "unsignedIntAddOverflow"
-        or declName == "signedIntSubOverflow" or declName == "unsignedIntSubOverflow"
-        or declName == "signedIntMulOverflow" or declName == "unsignedIntMulOverflow"
-        or declName == "signedIntDiv" or declName == "unsignedIntDiv"
-        or declName == "signedIntRem" or declName == "unsignedIntRem"
-        or declName == "signedIntShiftRight" or declName == "unsignedIntShiftRight"
-        or declName == "signedIntExtend" or declName == "unsignedIntExtend"
-        or declName == "signedIntLt" or declName == "unsignedIntLt"
-        or declName == "floatAdd" or declName == "floatSub" or declName == "floatMul" or declName == "floatDiv"
-        or declName == "floatEq" or declName == "floatLt" or declName == "floatLe"
-        or declName == "signedIntToFloat" or declName == "unsignedIntToFloat"
-        or declName == "floatToSignedInt" or declName == "floatToUnsignedInt" or declName == "bitCast"
-        or declName == "simdBitAnd" or declName == "simdBitOr" or declName == "simdBitXor" or declName == "simdBitNot" or declName == "simdBitSelect"
-        or declName == "simdSplat" or declName == "simdExtractLane" or declName == "simdReplaceLane" or declName == "simdShuffle"
-        or declName == "simdLaneAdd" or declName == "simdLaneSub" or declName == "simdLaneMul" or declName == "simdLaneDiv"
-        or declName == "simdLaneMin" or declName == "simdLaneMax" or declName == "simdLaneCmp" or declName == "simdLaneSqrt" or declName == "simdLaneFma"
-        or declName == "trap";
-    }
-    if modPath.endsWith("/internal/target.lt") or modPath == "lib/internal/target.lt" {
-        return declName == "TARGET_OS" or declName == "TARGET_ARCH" or declName == "TARGET_FREESTANDING";
-    }
-    if modPath.endsWith("/internal/mem.lt") or modPath == "lib/internal/mem.lt" {
-        return declName == "ptrNull" or declName == "ptrAdd" or declName == "ptrDiff" or declName == "ptrCast"
-        or declName == "addrOf" or declName == "ptrLoad" or declName == "ptrStore"
-        or declName == "memCopy" or declName == "memMove" or declName == "memZero" or declName == "memCmp"
-        or declName == "ptrEq" or declName == "dropInPlace" or declName == "copyValue";
-    }
-    if modPath.endsWith("/internal/lifecycle.lt") or modPath == "lib/internal/lifecycle.lt" {
-        return declName == "Init" or declName == "Move"
-        or (ownerType == "Copy" and declName == "copy")
-        or (ownerType == "Drop" and declName == "drop");
-    }
-    if modPath.endsWith("/internal/format.lt") or modPath == "lib/internal/format.lt" {
-        return declName == "float64ToText" or declName == "float32ToText";
-    }
-    if modPath.endsWith("/internal/coro.lt") or modPath == "lib/internal/coro.lt" {
-        return declName == "Coro" or (ownerType == "Coro" and declName == "resume") or declKind == ast.DeclKind.Impl;
-    }
-    if modPath.endsWith("/internal/meta.lt") or modPath == "lib/internal/meta.lt" {
-        return declName == "Type" or declName == "Enum"
-        or (ownerType == "Type" and (declName == "bitSize" or declName == "byteSize" or declName == "byteAlign"))
-        or (ownerType == "Enum" and (declName == "name" or declName == "value"));
-    }
-    if modPath.endsWith("/internal/containers.lt") or modPath == "lib/internal/containers.lt" {
-        return declName == "RawString" or declName == "strLength" or declName == "strAt" or declName == "strSlice"
-        or declName == "strConcat" or declName == "strEq"
-        or declName == "RawArray" or declName == "arrayLength" or declName == "arrayUncheckedGet" or declName == "arrayUncheckedSet"
-        or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
-        or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
-        or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
-    }
-    /* Allow general `#intrinsic #protected` seal test fixtures under `lib/internal/custom_*` */
-    isProtected and (modPath.contains("/internal/custom_") or modPath.startsWith("lib/internal/custom_"))
-};
-
 /** Lazily loads static `IntrinsicId` string-key constants from `lib/lite/intrinsic/id.lt` and `m` into `sess.intrinsicIdConsts`. */
 ensureIntrinsicIdConstsLoaded := fn(sess: mut CheckSession, m: ast.ModuleAst): Unit {
     intrinsics.collectIntrinsicIdConsts(m, mut sess.intrinsicIdConsts);
@@ -2307,7 +2244,6 @@ validateIntrinsicDeclBinding := fn(
     m: ast.ModuleAst,
     modPath: String,
     declId: Int,
-    declKind: ast.DeclKind,
     declName: String,
     ownerType: String,
     isProtected: Bool,
@@ -2316,7 +2252,7 @@ validateIntrinsicDeclBinding := fn(
 ): Bool {
     capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
     if not capRes.ok {
-        setError(mut sess, modPath, loc.line, loc.column, (if isProtected { "#intrinsic #protected is restricted to granted intrinsic modules (lib/lite/intrinsic/ or legacy lib/internal/): " } else { "#intrinsic is restricted to granted intrinsic modules (lib/lite/intrinsic/ or legacy lib/internal/): " }) + capRes.error);
+        setError(mut sess, modPath, loc.line, loc.column, (if isProtected { "#intrinsic #protected is restricted to granted intrinsic modules (lib/lite/intrinsic/): " } else { "#intrinsic is restricted to granted intrinsic modules (lib/lite/intrinsic/): " }) + capRes.error);
         return false;
     }
     symLabel := if ownerType =!= "" { ownerType + "." + declName } else { declName };
@@ -2345,15 +2281,11 @@ validateIntrinsicDeclBinding := fn(
         mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), "lite.intrinsic.id");
         return true;
     }
-    /* Temporary K1a bootstrap bridge: legacy `lib/internal/` files use bare `#intrinsic` until K1b removes `lib/internal/` */
-    if isKnownIntrinsicDecl(modPath, declKind, declName, ownerType, isProtected) {
+    /* Temporary K1 test hook until Stage K2 retires `#protected` in favor of `#sealed` + non-`pub` */
+    if isProtected and (modPath.contains("/lite/intrinsic/custom_") or modPath.startsWith("lib/lite/intrinsic/custom_")) {
         return true;
     }
-    if modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") {
-        setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' requires a typed IntrinsicId argument, e.g. #intrinsic(IntrinsicId.X)");
-        return false;
-    }
-    setError(mut sess, modPath, loc.line, loc.column, "unknown #intrinsic declaration '" + symLabel + "' in " + modPath);
+    setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' requires a typed IntrinsicId argument, e.g. #intrinsic(IntrinsicId.X)");
     false
 };
 
@@ -5674,7 +5606,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     intrAttr := intrinsics.findIntrinsicAttrInDecl(m, d);
     if intrAttr.found {
         isProtIntr := declHasAttr(m, d, ast.ATTR_PROTECTED);
-        if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.kind, d.name, d.ownerType, isProtIntr, intrAttr.attr, loc) {
+        if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.name, d.ownerType, isProtIntr, intrAttr.attr, loc) {
             return false;
         }
     }
@@ -5814,7 +5746,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         if fldIntr.found {
             fLoc := tokLoc(m, fld.tokenId);
             isProtFld := fieldHasAttr(m, fld, "protected");
-            if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, d.kind, fld.name, d.name, isProtFld, fldIntr.attr, fLoc) {
+            if not validateIntrinsicDeclBinding(mut sess, m, modPath, declId, fld.name, d.name, isProtFld, fldIntr.attr, fLoc) {
                 return TY_ERROR;
             }
         }

@@ -677,7 +677,7 @@ compilePanicOrRecoverToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops
         skipOverRec := ops.length; mut ops.pushBack(makeOp(.Jump));
         recStartPc := ops.length;
         var mut jpOp := ops[skipRecPc]; jpOp.intArg = recStartPc; mut ops.setAt(skipRecPc, jpOp);
-        mut clrU := makeOp(.ClearPanic); clrU.intArg = 1; mut ops.pushBack(clrU);
+        mut ops.pushBack(makeOp(.ClearPanic));
         compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId);
         recEndPc := ops.length;
         var mut jDoneOp := ops[skipOverRec]; jDoneOp.intArg = recEndPc; mut ops.setAt(skipOverRec, jDoneOp);
