@@ -161,6 +161,8 @@ pub IntrinsicId.MetaEnumName := "lite.meta.enum_name";
 pub IntrinsicId.MetaEnumValue := "lite.meta.enum_value";
 pub IntrinsicId.MetaEnumVariantCount := "lite.meta.enum_variant_count";
 pub IntrinsicId.MetaRecordFieldCount := "lite.meta.record_field_count";
+pub IntrinsicId.MetaTupleLength := "lite.meta.tuple_length";
+pub IntrinsicId.MetaUnionVariantCount := "lite.meta.union_variant_count";
 pub IntrinsicId.MetaArrayLength := "lite.meta.array_length";
 
 /* --- Syntax-sugar interfaces --- */

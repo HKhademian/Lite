@@ -549,20 +549,30 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
         if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
         if e.text == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
         if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
-        if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
+        if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length" {
             if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
                 tNm := m.exprs[e.lhsId].text;
                 if tNm == "SignedIntPtrSize" or tNm == "UnsignedIntPtrSize" {
                     if e.text == "bitSize" { return ctx.target.ptrBits; }
-                    return ctx.target.ptrBits / 8;
+                    if e.text == "byteSize" or e.text == "byteAlign" { return ctx.target.ptrBits / 8; }
                 }
-                var lTy := lookupModParamTypeWithParents(ctx, m.path, tNm);
+                var lTy := if ctx.curTypeParamMap.has(tNm) { ctx.curTypeParamMap[tNm] } else { lookupModParamTypeWithParents(ctx, m.path, tNm) };
+                if lTy < 0 { lTy = resolveTypeInMod(ctx, mod, m.path, tNm); }
                 if lTy < 0 { lTy = resolveNamedLmirType(mod, tNm); }
                 if lTy >= 0 and lTy < mod.types.length {
                     td := mod.types[lTy];
                     if e.text == "bitSize" { return td.bitSize; }
                     if e.text == "byteSize" { return td.byteSize; }
-                    return td.byteAlign;
+                    if e.text == "byteAlign" { return td.byteAlign; }
+                    if e.text == "variantCount" {
+                        if td.kind == .Enum { return if td.arrayLen > 0 { td.arrayLen } else { td.fieldCount }; }
+                        if isUnionType(mod, lTy) { return if td.paramCount > 0 { td.paramCount } else { td.fieldCount }; }
+                    }
+                    if e.text == "fieldCount" and td.kind == .Record { return td.fieldCount; }
+                    if e.text == "length" {
+                        if td.kind == .Tuple { return td.fieldCount; }
+                        if td.kind == .Array { return td.arrayLen; }
+                    }
                 }
             } else if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" {
                 gc := m.exprs[e.lhsId];
@@ -2790,7 +2800,7 @@ pub ensureRawPtrTypeId := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, elemTy: In
         }, key)
 };
 
-makeFixedArrayLmirType := fn(mod: mut lmir.LmirModule, elem: Int, n: Int): Int {
+pub makeFixedArrayLmirType := fn(mod: mut lmir.LmirModule, elem: Int, n: Int): Int {
     eTd := mod.types[elem];
     mut fldsA: List<lmir.LmirField> = [];
     var byteOffA := 0;

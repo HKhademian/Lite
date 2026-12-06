@@ -1,0 +1,227 @@
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccProbe := project.probeCc();
+test.check("C11 compiler available", ccProbe.available);
+ccBin := ccProbe.cc;
+
+ProcOut := record {
+    pub status: Int;
+    pub stdout: String;
+    pub stderr: String;
+};
+
+runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
+    emptyEnv: List<String> = [];
+    r := proc.run(cmd, args, cwd, emptyEnv, true, "");
+    ProcOut { status = r.status, stdout = r.stdout, stderr = r.stderr }
+};
+
+/* 1. All 8 meta category bounds accept matching types and reject non-matching types */
+{
+    okAll := check.checkSingleSource(root, "user/meta_cats_ok.lts",
+        "meta := import \"type/meta\";\n" +
+            "Color := enum { Red; Green; Blue; };\n" +
+            "Point := record { pub x: Int; pub y: Int; };\n" +
+            "Pair := alias (Int, String);\n" +
+            "Val := alias Int | String | Bool;\n" +
+            "UserId := distinct Int;\n" +
+            "Arr4 := alias [Int; 4];\n" +
+            "Pred := alias fn(Int): Bool;\n" +
+            "Greeter := interface { pub hi: fn(self: Self): String; };\n" +
+            "needEnum := fn<E: Type<Enum>>(): Int { E.variantCount };\n" +
+            "needRec := fn<R: Type<Record>>(): Int { R.fieldCount };\n" +
+            "needTup := fn<T: Type<Tuple>>(): Int { T.length };\n" +
+            "needUni := fn<U: Type<Union>>(): Int { U.variantCount };\n" +
+            "needArr := fn<A: Type<meta.Array>>(): Int { A.length };\n" +
+            "needFn := fn<F: Type<Function>>(): String { F.name };\n" +
+            "needIface := fn<I: Type<Interface>>(): String { I.name };\n" +
+            "unwrap := fn<B: Type, D: Type<Distinct<B>>>(x: D): B { cast<B>(x) };\n" +
+            "a := needEnum<Color>();\n" +
+            "b := needRec<Point>();\n" +
+            "c := needTup<Pair>();\n" +
+            "d := needUni<Val>();\n" +
+            "e := needArr<Arr4>();\n" +
+            "f := needFn<Pred>();\n" +
+            "g := needIface<Greeter>();\n" +
+            "u := unwrap<Int, UserId>(cast<UserId>(7));\n");
+    test.check("all 8 meta category bounds accept matching types: " + okAll.error, okAll.ok);
+
+    badEnum := check.checkSingleSource(root, "user/meta_bad_enum.lts",
+        "Point := record { pub x: Int; };\n" +
+            "needEnum := fn<E: Type<Enum>>(): Int { E.variantCount };\n" +
+            "x := needEnum<Point>();\n");
+    test.check("Record rejected for Type<Enum>", not badEnum.ok);
+
+    badRec := check.checkSingleSource(root, "user/meta_bad_rec.lts",
+        "Color := enum { Red; Green; };\n" +
+            "needRec := fn<R: Type<Record>>(): Int { R.fieldCount };\n" +
+            "x := needRec<Color>();\n");
+    test.check("Enum rejected for Type<Record>", not badRec.ok);
+
+    badTup := check.checkSingleSource(root, "user/meta_bad_tup.lts",
+        "Point := record { pub x: Int; };\n" +
+            "needTup := fn<T: Type<Tuple>>(): Int { T.length };\n" +
+            "x := needTup<Point>();\n");
+    test.check("Record rejected for Type<Tuple>", not badTup.ok);
+
+    badUni := check.checkSingleSource(root, "user/meta_bad_uni.lts",
+        "needUni := fn<U: Type<Union>>(): Int { U.variantCount };\n" +
+            "x := needUni<Int>();\n");
+    test.check("Int rejected for Type<Union>", not badUni.ok);
+
+    badArr := check.checkSingleSource(root, "user/meta_bad_arr.lts",
+        "meta := import \"type/meta\";\n" +
+            "needArr := fn<A: Type<meta.Array>>(): Int { A.length };\n" +
+            "x := needArr<Int>();\n");
+    test.check("Int rejected for Type<meta.Array>", not badArr.ok);
+
+    badFn := check.checkSingleSource(root, "user/meta_bad_fn.lts",
+        "needFn := fn<F: Type<Function>>(): String { F.name };\n" +
+            "x := needFn<Int>();\n");
+    test.check("Int rejected for Type<Function>", not badFn.ok);
+
+    badIface := check.checkSingleSource(root, "user/meta_bad_iface.lts",
+        "Point := record { pub x: Int; };\n" +
+            "needIface := fn<I: Type<Interface>>(): String { I.name };\n" +
+            "x := needIface<Point>();\n");
+    test.check("Record rejected for Type<Interface>", not badIface.ok);
+}
+
+/* 2. All meta category interfaces are #sealed and reject user impl */
+{
+    badSealRec := check.checkSingleSource(root, "user/meta_seal_rec.lts",
+        "MyRec := record { pub v: Int; };\n" +
+            "impl MyRec as Record {};\n");
+    test.check("impl MyRec as Record rejected (#sealed)", not badSealRec.ok and badSealRec.error.contains("#sealed"));
+
+    badSealDist := check.checkSingleSource(root, "user/meta_seal_dist.lts",
+        "MyRec := record { pub v: Int; };\n" +
+            "impl MyRec as Distinct<Int> {};\n");
+    test.check("impl MyRec as Distinct<Int> rejected (#sealed)", not badSealDist.ok and badSealDist.error.contains("#sealed"));
+}
+
+/* 3. Transitive Distinct<Base> chain (`StudentId -> Id -> String`) */
+{
+    okChain := check.checkSingleSource(root, "user/meta_dist_chain_ok.lts",
+        "Id := distinct String;\n" +
+            "StudentId := distinct Id;\n" +
+            "toBase := fn<B: Type, D: Type<Distinct<B>>>(d: D): B { cast<B>(d) };\n" +
+            "s := cast<StudentId>(cast<Id>(\"s-1\"));\n" +
+            "asId := toBase<Id, StudentId>(s);\n" +
+            "asStr := toBase<String, StudentId>(s);\n");
+    test.check("chained distinct satisfies Distinct<Id> and Distinct<String>: " + okChain.error, okChain.ok);
+
+    badChain := check.checkSingleSource(root, "user/meta_dist_chain_bad.lts",
+        "Id := distinct String;\n" +
+            "StudentId := distinct Id;\n" +
+            "toBase := fn<B: Type, D: Type<Distinct<B>>>(d: D): B { cast<B>(d) };\n" +
+            "s := cast<StudentId>(cast<Id>(\"s-1\"));\n" +
+            "bad := toBase<Int, StudentId>(s);\n");
+    test.check("StudentId rejected for Distinct<Int>", not badChain.ok);
+}
+
+/* 4. 3-backend runtime + comptime parity across C11 -O3 -Werror, Direct WASM, and LiteVM */
+tmpRes := fs.makeTempDir("lite-k3-meta-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
+rtJs := path.join(wsDir, "wasm_rt.mjs");
+test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
+
+appPath := path.join(wsDir, "k3_parity.lts");
+appSrc := [
+    "io := import \"core/io\";",
+    "meta := import \"type/meta\";",
+    "Color := enum { Red; Green; Blue; };",
+    "Point := record { pub x: Int; pub y: Int; pub z: Int; };",
+    "Pair := alias (Int, String);",
+    "Choice := alias Int | String | Bool;",
+    "Arr5 := alias [Int; 5];",
+    "UserId := distinct Int;",
+    "AdminId := distinct UserId;",
+    "enumCount := fn<E: Type<Enum>>(): Int { E.variantCount };",
+    "recFields := fn<R: Type<Record>>(): Int { R.fieldCount };",
+    "tupLen := fn<T: Type<Tuple>>(): Int { T.length };",
+    "unionCount := fn<U: Type<Union>>(): Int { U.variantCount };",
+    "arrLen := fn<A: Type<meta.Array>>(): Int { A.length };",
+    "typeNm := fn<T: Type>(): String { T.name };",
+    "unwrap := fn<B: Type, D: Type<Distinct<B>>>(d: D): B { cast<B>(d) };",
+    "wrap := fn<B: Type, D: Type<Distinct<B>>>(b: B): D { cast<D>(b) };",
+    "fixedBuf: [Int; Point.fieldCount] = [10, 20, 30];",
+    "c := Color.Green;",
+    "aid := wrap<UserId, AdminId>(wrap<Int, UserId>(99));",
+    "raw := unwrap<Int, AdminId>(aid);",
+    "io.outputLine(typeNm<Point>(), c.name, c.value, enumCount<Color>(), recFields<Point>(), tupLen<Pair>(), unionCount<Choice>(), arrLen<Arr5>(), fixedBuf[2], raw);",
+    ""
+].join("\n");
+test.check("write k3_parity.lts", fs.writeText(appPath, appSrc).ok);
+
+var mut sC := check.newCheckSession(root);
+mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
+test.check("k3_parity C11 lower ok: " + mC.error, mC.ok);
+cRes := emitC.emitC(mC, false);
+test.check("k3_parity C11 emit ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "k3_parity.c");
+cBin := path.join(wsDir, "k3_parity_bin");
+test.check("write k3_parity.c", fs.writeText(cPath, cRes.code).ok);
+ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
+test.check("compile k3_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
+cOut := runProc(cBin, [], wsDir);
+test.check("run k3_parity native ok: " + cOut.stderr, cOut.status == 0);
+
+var mut sW := check.newCheckSession(root);
+mW := lower.lowerProject(mut sW, appPath, lower.wasm32Profile(), true);
+test.check("k3_parity WASM lower ok: " + mW.error, mW.ok);
+wRes := emitWasm.emitWasm(mW);
+test.check("k3_parity WASM emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "k3_parity.wasm");
+test.check("write k3_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
+test.check("run k3_parity WASM ok: " + wOut.stderr, wOut.status == 0);
+
+vmProg := litevm.compileLmirToLvm(mC);
+test.check("compileLmirToLvm k3_parity ok: " + vmProg.error, vmProg.ok);
+emptyBreaks: Set<Int> = [];
+vmRes := litevm.runLvm(vmProg, "$main", [], 0, emptyBreaks);
+test.check("run k3_parity LiteVM ok: " + vmRes.error, vmRes.ok);
+
+expected := "Point Green 1 3 3 2 3 5 30 99\n";
+test.checkText("k3_parity C11 output", expected, cOut.stdout);
+test.checkText("k3_parity Direct WASM == C11", cOut.stdout, wOut.stdout);
+test.checkText("k3_parity LiteVM == C11", cOut.stdout, vmRes.stdout);
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/* Plan 13 Stage K3: canonical meta reflection categories (Enum, Record, Tuple, Union, Distinct<Base>,
+   Array, Function, Interface), #sealed rejection, layout/name/count properties, and 3-backend parity. */

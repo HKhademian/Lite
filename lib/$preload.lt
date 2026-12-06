@@ -2,7 +2,7 @@ pub import "type/collection";
 pub import "type/error";
 pub import "type/formattable";
 pub import "type/lifecycle";
-pub import "type/meta";
+pub { Type, Enum, Record, Tuple, Union, Distinct, Function, Interface } := import "type/meta";
 pub import "type/option";
 pub import "type/resumable";
 pub import "type/scalar";

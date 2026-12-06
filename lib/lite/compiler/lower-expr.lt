@@ -3658,30 +3658,105 @@ lowerBinaryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
     lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(e.op), if rTy >= 0 { rTy } else { lTy }, lhs, rhs)
 };
 
-tryLowerFieldLayoutOrBounds := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsNode: ast.ExprNode): Int {
-    if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name and m.exprs[lhsNode.lhsId].text == "RawPtr" {
-        val := if e.text == "bitSize" { ctx.target.ptrBits } else { ctx.target.ptrBits / 8 };
-        mut sz := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
-        sz.strVal = "RawPtr." + e.text;
-        sz.intVal = val;
-        return lmir.pushExpr(mut mod, sz);
+cleanMetaTypeName := fn(raw: String): String {
+    if raw.length >= 3 and raw.startsWith("m") {
+        dPos := raw.indexOf("$", 1);
+        if dPos >= 2 {
+            var allDigits := true;
+            var di := 1;
+            loop di < dPos {
+                ch := raw.at(di);
+                if ch < "0" or ch > "9" { allDigits = false; break; }
+                di += 1;
+            }
+            if allDigits { return raw.slice(dPos + 1, raw.length); }
+        }
     }
-    if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
-        qModL := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
-        tId := if lhsNode.kind == .Name and ctx.curTypeParamMap.has(lhsNode.text) {
-            ctx.curTypeParamMap[lhsNode.text]
-        } else {
-            lowerTypes.resolveTypeInMod(ctx, mod, qModL, lhsNode.text)
-        };
-        if tId >= 0 {
-            td := mod.types[tId];
-            val := if e.text == "bitSize" { td.bitSize } else if e.text == "byteSize" { td.byteSize } else { td.byteAlign };
+    raw
+};
+
+tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsNode: ast.ExprNode): Int {
+    isMetaProp := e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "name" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length";
+    if not isMetaProp { return -1; }
+    var tId := -1;
+    if lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 {
+        gBase := m.exprs[lhsNode.lhsId];
+        if gBase.kind == .Name and gBase.text == "RawPtr" and (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") {
+            val := if e.text == "bitSize" { ctx.target.ptrBits } else { ctx.target.ptrBits / 8 };
             mut sz := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
-            sz.strVal = lhsNode.text + "." + e.text;
+            sz.strVal = "RawPtr." + e.text;
             sz.intVal = val;
             return lmir.pushExpr(mut mod, sz);
         }
+        if gBase.kind == .Name and (gBase.text == "Array" or gBase.text == "RawArray") and lhsNode.childCount >= 2 {
+            elTyA := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
+            lenTn := m.types[m.childIds[lhsNode.childStart + 1]];
+            arrN := if lenTn.kind == .LiteralInt {
+                if lenTn.targetId >= 0 { lowerTypes.evalStaticSizeExpr(m, lenTn.targetId, mod, ctx) } else { lowerTypes.parsePositiveInt(lenTn.name, 0) }
+            } else if lenTn.kind == .Name and ctx.curConstParamMap.has(lenTn.name) {
+                ctx.curConstParamMap[lenTn.name]
+            } else { 0 };
+            tId = lowerTypes.makeFixedArrayLmirType(mut mod, elTyA, if arrN >= 0 { arrN } else { 0 });
+        }
+    } else if lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found {
+        if ctx.curTypeParamMap.has(lhsNode.text) {
+            tId = ctx.curTypeParamMap[lhsNode.text];
+        } else if not ctx.globalVarTypes.has(lhsNode.text) and not ctx.globalVarTypes.has(lowerTypes.mangleSymbolForMod(ctx, modPath, lhsNode.text, false)) {
+            tId = lowerTypes.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
+        }
+    } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "" {
+        qModL := lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId);
+        tId = lowerTypes.resolveTypeInMod(ctx, mod, qModL, lhsNode.text);
     }
+    if tId < 0 or tId >= mod.types.length { return -1; }
+    td := mod.types[tId];
+    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
+        val := if e.text == "bitSize" { td.bitSize } else if e.text == "byteSize" { td.byteSize } else { td.byteAlign };
+        mut sz := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
+        sz.strVal = lhsNode.text + "." + e.text;
+        sz.intVal = val;
+        return lmir.pushExpr(mut mod, sz);
+    }
+    if e.text == "name" {
+        mut sc := lmir.makeExpr(.StringConst, 4);
+        sc.strVal = cleanMetaTypeName(td.name);
+        return lmir.pushExpr(mut mod, sc);
+    }
+    if e.text == "variantCount" {
+        if td.kind == .Enum {
+            mut ic := lmir.makeExpr(.IntConst, 2);
+            ic.intVal = if td.arrayLen > 0 { td.arrayLen } else { td.fieldCount };
+            return lmir.pushExpr(mut mod, ic);
+        }
+        if lowerTypes.isUnionType(mod, tId) {
+            mut ic := lmir.makeExpr(.IntConst, 2);
+            ic.intVal = if td.paramCount > 0 { td.paramCount } else { td.fieldCount };
+            return lmir.pushExpr(mut mod, ic);
+        }
+    }
+    if e.text == "fieldCount" and td.kind == .Record {
+        mut ic := lmir.makeExpr(.IntConst, 2);
+        ic.intVal = td.fieldCount;
+        return lmir.pushExpr(mut mod, ic);
+    }
+    if e.text == "length" {
+        if td.kind == .Tuple {
+            mut ic := lmir.makeExpr(.IntConst, 2);
+            ic.intVal = td.fieldCount;
+            return lmir.pushExpr(mut mod, ic);
+        }
+        if td.kind == .Array {
+            mut ic := lmir.makeExpr(.IntConst, 2);
+            ic.intVal = td.arrayLen;
+            return lmir.pushExpr(mut mod, ic);
+        }
+    }
+    -1
+};
+
+tryLowerFieldLayoutOrBounds := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsNode: ast.ExprNode): Int {
+    metaId := tryLowerMetaTypeProp(mut mod, mut ctx, sess, m, modPath, e, lhsNode);
+    if metaId >= 0 { return metaId; }
     if (e.text == "MAX" or e.text == "MIN") and ((lhsNode.kind == .Name and not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, lhsNode.text)).found) or (lhsNode.kind == .Field and lhsNode.lhsId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) =!= "")) {
         qModM := if lhsNode.kind == .Field { lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsNode.lhsId) } else { modPath };
         var tIdM := if lhsNode.kind == .Name and ctx.curTypeParamMap.has(lhsNode.text) {
@@ -4115,7 +4190,7 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         staticPropBase := lowerDecl.resolveStaticPropertyBase(mut mod, mut ctx, sess, m, modPath, e.lhsId);
         if staticPropBase =!= "" { return emitFnValueRef(mut mod, mut ctx, sess, staticPropBase + "." + e.text); }
     }
-    lbRes := tryLowerFieldLayoutOrBounds(mut mod, mut ctx, m, modPath, e, lhsNode);
+    lbRes := tryLowerFieldLayoutOrBounds(mut mod, mut ctx, sess, m, modPath, e, lhsNode);
     if lbRes >= 0 { return lbRes; }
     gcRes := tryLowerGenericStaticConst(mut mod, mut ctx, sess, m, modPath, e, lhsNode, mut outStmts, depth);
     if gcRes >= 0 { return gcRes; }

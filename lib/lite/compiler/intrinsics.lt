@@ -163,6 +163,8 @@ pub CompilerIntrinsicKind := enum {
     MetaEnumValue;
     MetaEnumVariantCount;
     MetaRecordFieldCount;
+    MetaTupleLength;
+    MetaUnionVariantCount;
     MetaArrayLength;
 
     /* Syntax-sugar interfaces (Stage K2) */
@@ -381,6 +383,8 @@ keyToLifecycleAndMetaKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.meta.enum_value" { .MetaEnumValue }
         key == "lite.meta.enum_variant_count" { .MetaEnumVariantCount }
         key == "lite.meta.record_field_count" { .MetaRecordFieldCount }
+        key == "lite.meta.tuple_length" { .MetaTupleLength }
+        key == "lite.meta.union_variant_count" { .MetaUnionVariantCount }
         key == "lite.meta.array_length" { .MetaArrayLength }
         _ { .None }
     }

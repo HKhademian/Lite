@@ -1795,12 +1795,52 @@ isTypeMoveOnly := fn(sess: CheckSession, tyId: Int): Bool {
     isTypeDescMoveOnly(sess, sess.types[tyId], 0)
 };
 
-/** Checks type compatibility (accepting `Unknown`/`Any`/`TypeParam` for inferred generic/builtin gaps). */
-/** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKind` for compiler lifecycle contracts, never bare names). */
+isMetaCategoryKind := fn(k: intrinsics.CompilerIntrinsicKind): Bool {
+    k == .MetaEnum or k == .MetaRecord or k == .MetaTuple or k == .MetaUnion or k == .MetaDistinct or k == .MetaArray or k == .MetaFunction or k == .MetaInterface
+};
+
+/** Returns `true` if concrete type `aTd` satisfies canonical compiler meta-category `catKind` (with transitive `Distinct<Base>` support). */
+typeSatisfiesMetaCategory := fn(sess: CheckSession, aTd: TyDesc, catKind: intrinsics.CompilerIntrinsicKind, boundBaseTy: Int): Bool {
+    if aTd.kind == .Unknown or aTd.kind == .Any or aTd.kind == .TypeParam { return true; }
+    match catKind {
+        .MetaEnum { return aTd.kind == .Enum; }
+        .MetaRecord { return aTd.kind == .Record; }
+        .MetaTuple { return aTd.kind == .Tuple; }
+        .MetaUnion { return aTd.kind == .Union; }
+        .MetaArray { return aTd.kind == .Array or (aTd.kind == .Distinct and aTd.name == "Array"); }
+        .MetaFunction { return aTd.kind == .Fn; }
+        .MetaInterface { return aTd.kind == .Interface; }
+        .MetaDistinct {
+            if aTd.kind =!= .Distinct { return false; }
+            if boundBaseTy < 0 or boundBaseTy == TY_UNKNOWN or boundBaseTy == TY_ANY { return true; }
+            if boundBaseTy < sess.types.length and sess.types[boundBaseTy].kind == .TypeParam { return true; }
+            var cur := aTd.elemTy;
+            var d := 0;
+            loop d < 16 and cur >= 0 and cur < sess.types.length {
+                if cur == boundBaseTy or typesCompatible(sess, boundBaseTy, cur) { return true; }
+                cTd := sess.types[cur];
+                if cTd.kind == .Distinct and cTd.elemTy >= 0 and cTd.elemTy =!= cur {
+                    cur = cTd.elemTy;
+                } else {
+                    break;
+                }
+                d += 1;
+            }
+            return false;
+        }
+        _ { return false; }
+    }
+};
+
+/** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKind` for compiler lifecycle and meta category contracts, never bare names). */
 typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, eTd: TyDesc): Bool {
     if eTd.intrinsicKind == .LifecycleInit or eTd.intrinsicKind == .LifecycleMove { return true; }
     if eTd.intrinsicKind == .LifecycleCopy { return not isTypeDescMoveOnly(sess, aTd, 0); }
     if eTd.intrinsicKind == .LifecycleDrop { return typeDescHasDrop(sess, aTd, 0); }
+    if isMetaCategoryKind(eTd.intrinsicKind) {
+        boundBase := if eTd.childCount >= 1 { sess.tyChildren[eTd.childStart] } else { TY_UNKNOWN };
+        return typeSatisfiesMetaCategory(sess, aTd, eTd.intrinsicKind, boundBase);
+    }
     if eTd.name == "" { return true; }
     mut startNodes: List<String> = [];
     if aTd.name =!= "" { mut startNodes.pushBack(aTd.name); }
@@ -2613,6 +2653,110 @@ consumeMoveOnlyValue := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
     true
 };
 
+/** Checks whether concrete type `aTy` satisfies AST constraint `ctId` declared in `declMod` (supporting canonical `Meta*` categories, `Distinct<Base>`, and regular interfaces). */
+checkTypeSatisfiesAstConstraint := fn(
+    sess: mut CheckSession,
+    declMod: String,
+    ctId: Int,
+    callMod: String,
+    aTy: Int,
+    loc: (line: Int, column: Int),
+): Bool {
+    if aTy < 0 or aTy >= sess.types.length { return true; }
+    aTd := sess.types[aTy];
+    if aTd.kind == .Unknown or aTd.kind == .Any or aTd.kind == .TypeParam { return true; }
+    if not sess.moduleIdxByPath.has(declMod) { return true; }
+    dm := getModule(sess, declMod);
+    if ctId < 0 or ctId >= dm.types.length { return true; }
+    ct := dm.types[ctId];
+    cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "" };
+    if cNm == "" or cNm == "Any" or cNm == "Type" { return true; }
+    orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
+    if orig.found and isMetaCategoryKind(orig.kind) {
+        var baseTy := TY_UNKNOWN;
+        if orig.kind == .MetaDistinct and ct.kind == .Generic and ct.childCount >= 1 {
+            baseTy = resolveAstTypeIn(mut sess, dm, declMod, dm.childIds[ct.childStart], -1, []);
+        }
+        if not typeSatisfiesMetaCategory(sess, aTd, orig.kind, baseTy) {
+            setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + cNm);
+            return false;
+        }
+        return true;
+    }
+    if not typeImplementsInterfaceInMod(sess, callMod, aTd, cNm) {
+        setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + cNm);
+        return false;
+    }
+    true
+};
+
+/** Validates explicit generic type arguments against `Type<Constraint>` bounds on `declMod#declId`. */
+validateDeclTypeParamBounds := fn(
+    sess: mut CheckSession,
+    declMod: String,
+    declId: Int,
+    callMod: String,
+    argTys: List<Int>,
+    loc: (line: Int, column: Int),
+): Bool {
+    if not sess.moduleIdxByPath.has(declMod) or argTys.length == 0 { return true; }
+    dm := getModule(sess, declMod);
+    if declId < 0 or declId >= dm.decls.length { return true; }
+    d := dm.decls[declId];
+    var tpStart := d.paramStart;
+    var tpCount := d.paramCount;
+    if (d.kind == ast.DeclKind.Fn or d.kind == ast.DeclKind.Value) and d.initExprId >= 0 and d.initExprId < dm.exprs.length {
+        ie := dm.exprs[d.initExprId];
+        if ie.kind == .FnLit and ie.childCount > 0 {
+            tpStart = ie.childStart;
+            tpCount = ie.childCount;
+        }
+    }
+    mut savedNms: List<String> = [];
+    mut savedHad: List<Bool> = [];
+    mut savedVals: List<Int> = [];
+    var tIdx := 0;
+    var pi := 0;
+    loop pi < tpCount and tIdx < argTys.length {
+        tp := dm.params[tpStart + pi];
+        if tp.isTypeParam or d.kind =!= ast.DeclKind.Fn {
+            aTy := argTys[tIdx];
+            if tp.name =!= "" and aTy >= 0 and aTy =!= TY_UNKNOWN {
+                mut savedNms.pushBack(tp.name);
+                mut savedHad.pushBack(sess.localAliasTypes.has(tp.name));
+                mut savedVals.pushBack(sess.localAliasTypes.getOr(tp.name, -1));
+                mut sess.localAliasTypes.set(tp.name, aTy);
+            }
+            if tp.typeId >= 0 and tp.typeId < dm.types.length {
+                ptn := dm.types[tp.typeId];
+                if ptn.kind == .Generic and ptn.targetId >= 0 and dm.types[ptn.targetId].name == "Type" and ptn.childCount > 0 {
+                    var ci := 0;
+                    loop ci < ptn.childCount {
+                        ctId := dm.childIds[ptn.childStart + ci];
+                        if not checkTypeSatisfiesAstConstraint(mut sess, declMod, ctId, callMod, aTy, loc) {
+                            var rbi := savedNms.length - 1;
+                            loop rbi >= 0 {
+                                mut sess.localAliasTypes.set(savedNms[rbi], if savedHad[rbi] { savedVals[rbi] } else { -1 });
+                                rbi -= 1;
+                            }
+                            return false;
+                        }
+                        ci += 1;
+                    }
+                }
+            }
+            tIdx += 1;
+        }
+        pi += 1;
+    }
+    var rbi2 := savedNms.length - 1;
+    loop rbi2 >= 0 {
+        mut sess.localAliasTypes.set(savedNms[rbi2], if savedHad[rbi2] { savedVals[rbi2] } else { -1 });
+        rbi2 -= 1;
+    }
+    true
+};
+
 /** Checks `T: Type<Bound>` constraints on a direct call to a generic function or type member. */
 checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calleeMod: String, calleeDeclId: Int, argTys: List<Int>, isMethodRecv: Bool, loc: (line: Int, column: Int)): Bool {
     if not sess.moduleIdxByPath.has(calleeMod) { return true; }
@@ -2632,7 +2776,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
         }
     }
     mut boundTps: List<String> = [];
-    mut boundIfaces: List<String> = [];
+    mut boundCtIds: List<Int> = [];
     var ti := 0;
     loop ti < tpCount {
         tp := cm.params[tpStart + ti];
@@ -2641,11 +2785,12 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
             if tn.kind == .Generic and tn.targetId >= 0 and cm.types[tn.targetId].name == "Type" and tn.childCount > 0 {
                 var ci := 0;
                 loop ci < tn.childCount {
-                    ct := cm.types[cm.childIds[tn.childStart + ci]];
+                    ctId := cm.childIds[tn.childStart + ci];
+                    ct := cm.types[ctId];
                     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { cm.types[ct.targetId].name } else { "" };
                     if cNm =!= "" and cNm =!= "Any" and cNm =!= "Type" {
                         mut boundTps.pushBack(tp.name);
-                        mut boundIfaces.pushBack(cNm);
+                        mut boundCtIds.pushBack(ctId);
                     }
                     ci = ci + 1;
                 }
@@ -2671,8 +2816,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
                         var bi := 0;
                         loop bi < boundTps.length {
                             if boundTps[bi] == ptn.name {
-                                if not typeImplementsInterfaceInMod(sess, callMod, sess.types[aTy], boundIfaces[bi]) {
-                                    setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + boundIfaces[bi]);
+                                if not checkTypeSatisfiesAstConstraint(mut sess, calleeMod, boundCtIds[bi], callMod, aTy, loc) {
                                     return false;
                                 }
                             }
@@ -3211,8 +3355,8 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Field {
-            if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
-                /* Compute real layout metadata from resolved TyDesc (records, tuples, arrays, enums, scalars, bound params) */
+            if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length" {
+                /* Compute real layout & structural reflection metadata from resolved TyDesc */
                 var resolvedTyId := TY_UNKNOWN;
                 if e.lhsId >= 0 and e.lhsId < m.exprs.length {
                     lhsNode := m.exprs[e.lhsId];
@@ -3252,16 +3396,35 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
                         }
                     }
                 }
-                if resolvedTyId > 0 {
-                    lay := computeTypeLayout(sess, resolvedTyId, 0);
-                    if lay.ok {
-                        if e.text == "bitSize" { return (ok = true, val = lay.bitSize); }
-                        if e.text == "byteAlign" { return (ok = true, val = lay.byteAlign); }
-                        return (ok = true, val = lay.byteSize);
+                if resolvedTyId > 0 and resolvedTyId < sess.types.length {
+                    rTdC := sess.types[resolvedTyId];
+                    if e.text == "variantCount" {
+                        if rTdC.kind == .Enum { return (ok = true, val = rTdC.fieldCount); }
+                        if rTdC.kind == .Union { return (ok = true, val = rTdC.childCount); }
+                    } else if e.text == "fieldCount" {
+                        if rTdC.kind == .Record {
+                            var storedCnt := 0;
+                            var sfi := 0;
+                            loop sfi < rTdC.fieldCount {
+                                if not sess.tyFieldIsProp[rTdC.fieldNamesStart + sfi] { storedCnt += 1; }
+                                sfi += 1;
+                            }
+                            return (ok = true, val = storedCnt);
+                        }
+                    } else if e.text == "length" {
+                        if rTdC.kind == .Tuple { return (ok = true, val = rTdC.fieldCount); }
+                        if rTdC.kind == .Array and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
+                    } else {
+                        lay := computeTypeLayout(sess, resolvedTyId, 0);
+                        if lay.ok {
+                            if e.text == "bitSize" { return (ok = true, val = lay.bitSize); }
+                            if e.text == "byteAlign" { return (ok = true, val = lay.byteAlign); }
+                            return (ok = true, val = lay.byteSize);
+                        }
                     }
                 }
                 if e.text == "bitSize" { return (ok = true, val = 64); }
-                return (ok = true, val = 8);
+                if e.text == "byteSize" or e.text == "byteAlign" { return (ok = true, val = 8); }
             }
             mut mVis: Set<String> = [];
             mBase := resolveModuleExprChain(mut sess, m, modPath, e.lhsId, mut mVis);
@@ -3630,13 +3793,10 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
             if prm.typeId >= 0 and prm.typeId < tm.types.length {
                 ptn := tm.types[prm.typeId];
                 if ptn.kind == .Generic and ptn.targetId >= 0 and tm.types[ptn.targetId].name == "Type" and ptn.childCount > 0 {
-                    argTd := sess.types[argTy];
                     var ci := 0;
                     loop ci < ptn.childCount {
-                        ct := tm.types[tm.childIds[ptn.childStart + ci]];
-                        cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { tm.types[ct.targetId].name } else { "" };
-                        if cNm =!= "" and not typeImplementsInterfaceInMod(sess, callModPath, argTd, cNm) {
-                            setError(mut sess, callModPath, loc.line, loc.column, "type " + formatType(sess, argTy) + " does not satisfy constraint " + cNm + " for module parameter " + prm.name);
+                        ctId := tm.childIds[ptn.childStart + ci];
+                        if not checkTypeSatisfiesAstConstraint(mut sess, templateModPath, ctId, callModPath, argTy, loc) {
                             return (ok = false, instModPath = "", tyId = TY_ERROR);
                         }
                         ci += 1;
@@ -5332,6 +5492,15 @@ instantiateDeclWithTypeArgs := fn(
             mut sess.localAliasTypes.set(prm.name, aTy);
         }
         pi += 1;
+    }
+
+    if not validateDeclTypeParamBounds(mut sess, declMod, declId, callMod, fullArgs, loc) {
+        var rvi := savedAlNames.length - 1;
+        loop rvi >= 0 {
+            mut sess.localAliasTypes.set(savedAlNames[rvi], if savedAlHad[rvi] { savedAlVals[rvi] } else { -1 });
+            rvi -= 1;
+        }
+        return TY_ERROR;
     }
 
     cacheKey := declMod + "#" + declId.toText() + "<" + cacheParts.join(",") + ">";
@@ -8399,7 +8568,13 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
 
     if not checkIfaceMethodProtectedAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
     if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" { return TY_INT; }
+    if e.text == "variantCount" and (rTd.kind == .Enum or rTd.kind == .Union or rTd.kind == .TypeParam) { return TY_INT; }
+    if e.text == "fieldCount" and (rTd.kind == .Record or rTd.kind == .TypeParam) { return TY_INT; }
+    if e.text == "length" and (rTd.kind == .Tuple or rTd.kind == .Array or rTd.kind == .TypeParam) { return TY_INT; }
     if rTd.kind == .Enum and e.text == "name" { return TY_STRING; }
+    if e.text == "name" and (rTd.kind == .TypeParam or (lhsE.kind == .Name and not lookupLocal(locals, lhsE.text).found) or (lhsE.kind == .Cast and lhsE.op == "generic")) {
+        return TY_STRING;
+    }
 
     isGenericTypeRecv := lhsE.kind == .Cast and lhsE.op == "generic";
     if not isGenericTypeRecv and rTd.kind == .Union {
@@ -10376,6 +10551,17 @@ checkCastExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                         gai += 1;
                     }
                     return instantiateDeclWithTypeArgs(mut sess, gDeclMod, gDeclId, gArgs, modPath, loc);
+                } else if gd.kind == ast.DeclKind.Fn or gd.kind == ast.DeclKind.Value {
+                    mut fnGArgs: List<Int> = [];
+                    var fgai := 0;
+                    loop fgai < e.childCount {
+                        mut fnGArgs.pushBack(resolveAstTypeIn(mut sess, m, modPath, m.childIds[e.childStart + fgai], selfTyId, tParams));
+                        if sess.hasError { return TY_ERROR; }
+                        fgai += 1;
+                    }
+                    if not validateDeclTypeParamBounds(mut sess, gDeclMod, gDeclId, modPath, fnGArgs, loc) {
+                        return TY_ERROR;
+                    }
                 }
             }
         } else if lhsE.kind == .Field and lhsE.lhsId >= 0 {
@@ -10396,6 +10582,17 @@ checkCastExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                             gai += 1;
                         }
                         return instantiateDeclWithTypeArgs(mut sess, fExp.ownerMod, fExp.declId, gArgs, modPath, loc);
+                    } else if gd.kind == ast.DeclKind.Fn or gd.kind == ast.DeclKind.Value {
+                        mut fnGArgsF: List<Int> = [];
+                        var fgaiF := 0;
+                        loop fgaiF < e.childCount {
+                            mut fnGArgsF.pushBack(resolveAstTypeIn(mut sess, m, modPath, m.childIds[e.childStart + fgaiF], selfTyId, tParams));
+                            if sess.hasError { return TY_ERROR; }
+                            fgaiF += 1;
+                        }
+                        if not validateDeclTypeParamBounds(mut sess, fExp.ownerMod, fExp.declId, modPath, fnGArgsF, loc) {
+                            return TY_ERROR;
+                        }
                     }
                 }
             } else {
