@@ -264,6 +264,16 @@ Parser.looksLikeImplStart := fn(p: Self, idx: Int, isTopLevel: Bool): Bool {
     true
 };
 
+Parser.looksLikeDefaultStart := fn(p: Self, idx: Int, isTopLevel: Bool): Bool {
+    if not isTopLevel { return false; }
+    tok := p.m.tokens[idx];
+    if not tok.isName("default") { return false; }
+    if idx + 1 >= p.m.tokens.length { return false; }
+    nxt := p.m.tokens[idx + 1];
+    if nxt.isSym(":=") or nxt.isSym(":") or nxt.isSym("=") or nxt.isSym(".") or nxt.isSym("(") or nxt.isSym(";") { return false; }
+    true
+};
+
 Parser.looksLikeContextDecl := fn(p: Self, idx: Int): Bool {
     tok := p.m.tokens[idx];
     if not tok.isName("context") { return false; }
@@ -477,9 +487,14 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
         var isOptional := false;
         var isMut := false;
         var isVar := false;
+        var isComptime := false;
         if p.peek().isSym("...") {
             isRest = true;
             _dots := mut p.advance();
+        }
+        if p.peek().isKw("comptime") or p.peek().isName("comptime") {
+            isComptime = true;
+            _ct := mut p.advance();
         }
         if not inTypeSig and p.peek().isKw("mut") {
             isMut = true;
@@ -497,7 +512,7 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
             _q := mut p.advance();
             _c := mut p.advance();
             tyId := mut p.parseTypeExpr();
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         } else if hasNamedSlot {
             nmTok := mut p.advance();
             if p.peek().isSym("?") {
@@ -517,10 +532,10 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
                 _eq := mut p.advance();
                 defId = mut p.parseExpr(0, true);
             }
-            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = defId, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = defId, tokenId = tokenId });
         } else {
             tyId := mut p.parseTypeExpr();
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         }
         if p.peek().isSym(",") {
             _cm := mut p.advance();
@@ -1084,6 +1099,11 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         mIdx := p.tokenId;
+        var memberIsPub := false;
+        if p.peek().isKw("pub") {
+            memberIsPub = true;
+            _mpub := mut p.advance();
+        }
         if p.peek().isName("type") and p.peekAt(1).isNameOrKw() {
             _t := mut p.advance();
             aTok := mut p.advance();
@@ -1126,7 +1146,7 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
-                pf.isPub = true;
+                pf.isPub = memberIsPub;
                 mut members.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
@@ -1150,7 +1170,7 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 }
                 mut members.pushBack(ast.FieldNode {
                     name = nmTok.text,
-                    isPub = true,
+                    isPub = memberIsPub,
                     isMut = false,
                     isVar = false,
                     isProperty = false,
@@ -1174,13 +1194,13 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             if p.peek().isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
-                pf.isPub = true;
+                pf.isPub = memberIsPub;
                 mut members.pushBack(pf);
             } else {
                 defId := mut p.parseExpr(0, true);
                 mut members.pushBack(ast.FieldNode {
                     name = nmTok.text,
-                    isPub = true,
+                    isPub = memberIsPub,
                     isMut = false,
                     isVar = false,
                     isProperty = false,
@@ -2901,6 +2921,26 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
         d.paramStart = tpSpan.start; d.paramCount = tpSpan.count;
         d.attrStart = aSpan.start; d.attrCount = aSpan.count;
         d.fieldStart = bodySpan.start; d.fieldCount = bodySpan.count;
+        d.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, d);
+    }
+
+    if p.looksLikeDefaultStart(p.tokenId, isTopLevel) {
+        _df := mut p.advance();
+        tpSpan := mut p.parseTypeParamList();
+        targetTy := mut p.parseTypeExpr();
+        var ifaceTy := -1;
+        if p.peek().isName("as") {
+            _as := mut p.advance();
+            ifaceTy = mut p.parseTypeExpr();
+        } else {
+            mut p.failTok(p.peek(), "expected 'as <Interface>' in default binding");
+        }
+        aSpan := mut p.parseAttrs();
+        mut d := makeDecl(.Default, startIdx);
+        d.isPub = isPub; d.typeId = targetTy; d.initExprId = ifaceTy;
+        d.paramStart = tpSpan.start; d.paramCount = tpSpan.count;
+        d.attrStart = aSpan.start; d.attrCount = aSpan.count;
         d.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, d);
     }

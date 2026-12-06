@@ -1343,21 +1343,30 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
         if d.isVar or d.isUninit or (d.kind == ast.DeclKind.Context and d.isMut) { mut sess.declIsVarKeys.add(dkKey); }
         if d.isMut { mut sess.declIsMutKeys.add(dkKey); }
         if d.kind == ast.DeclKind.Interface and d.name =!= "" {
-            if declHasAttr(m, d, ast.ATTR_INTRINSIC) and declHasAttr(m, d, ast.ATTR_PROTECTED) {
+            isSealedOrProt := declHasAttr(m, d, ast.ATTR_SEALED) or declHasAttr(m, d, ast.ATTR_PROTECTED);
+            if declHasAttr(m, d, ast.ATTR_INTRINSIC) and isSealedOrProt {
                 mut sess.intrinsicProtectedIfaces.add(d.name);
-            } else if declHasAttr(m, d, "protected") {
+            } else if isSealedOrProt {
                 mut sess.protectedIfacesOwnerMod.set(d.name, modPath);
+            }
+            var hasExplicitPubMember := false;
+            var piScan := 0;
+            loop piScan < d.fieldCount {
+                if m.fields[d.fieldStart + piScan].isPub { hasExplicitPubMember = true; break; }
+                piScan += 1;
             }
             var ifi := 0;
             loop ifi < d.fieldCount {
                 ifld := m.fields[d.fieldStart + ifi];
                 if ifld.name =!= "" {
                     mKey := d.name + "::" + ifld.name;
-                    if fieldHasAttr(m, ifld, ast.ATTR_INTRINSIC) and fieldHasAttr(m, ifld, ast.ATTR_PROTECTED) {
+                    isFldIntr := fieldHasAttr(m, ifld, ast.ATTR_INTRINSIC);
+                    isFldNonPub := not ifld.isPub;
+                    if isFldIntr and (isFldNonPub or fieldHasAttr(m, ifld, ast.ATTR_PROTECTED)) {
                         if not sess.ifaceIntrinsicProtectedMethods.contains(mKey) {
                             mut sess.ifaceIntrinsicProtectedMethods.pushBack(mKey);
                         }
-                    } else if fieldHasAttr(m, ifld, "protected") {
+                    } else if fieldHasAttr(m, ifld, ast.ATTR_PROTECTED) or (hasExplicitPubMember and isFldNonPub) {
                         pEntry := mKey + "::" + modPath;
                         if not sess.ifaceProtectedMethods.contains(pEntry) {
                             mut sess.ifaceProtectedMethods.pushBack(pEntry);
@@ -6284,6 +6293,8 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
         resultTy = TY_UNIT;
     } else if d.kind == ast.DeclKind.Impl {
         resultTy = resolveImplDecl(mut sess, m, modPath, declId, d, loc);
+    } else if d.kind == ast.DeclKind.Default {
+        resultTy = TY_UNIT;
     } else {
         resultTy = resolveValueOrVarDecl(mut sess, m, modPath, d, key, loc);
     }
@@ -10470,7 +10481,7 @@ checkDuplicateTopLevelDecls := fn(sess: mut CheckSession, modPath: String): Bool
     mut seen: Set<String> = [];
     loop m.topDecls as dId {
         d := m.decls[dId];
-        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.TopStmt { continue; }
+        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or d.kind == ast.DeclKind.TopStmt { continue; }
         if d.name =!= "" and d.kind =!= ast.DeclKind.Fn and d.kind =!= ast.DeclKind.TypeMember {
             var fullKey := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
             if d.ownerType =!= "" and d.ownerParamCount > 0 {

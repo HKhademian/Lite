@@ -1128,15 +1128,17 @@ declOrFieldHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): B
     false
 };
 
-/** Appends a clear compiler-enforcement note to hover docs on `#intrinsic #protected` declarations. */
+/** Appends a clear compiler-enforcement note to hover docs on `#sealed #intrinsic` or non-`pub` `#intrinsic` declarations. */
 enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
-    if not (declOrFieldHasAttr(tm, d, ast.ATTR_INTRINSIC) and declOrFieldHasAttr(tm, d, ast.ATTR_PROTECTED)) {
+    hasIntr := declOrFieldHasAttr(tm, d, ast.ATTR_INTRINSIC);
+    hasSealOrProt := declOrFieldHasAttr(tm, d, ast.ATTR_SEALED) or declOrFieldHasAttr(tm, d, ast.ATTR_PROTECTED);
+    if not (hasIntr and hasSealOrProt) {
         return baseDoc;
     }
     note := if d.name == "Init" or d.name == "Move" or d.name == "Copy" or d.name == "Drop" {
-        "Compiler-managed lifecycle contract (`#intrinsic #protected`)."
+        "Compiler-managed lifecycle contract (`#sealed` / `#intrinsic`)."
     } else {
-        "Compiler-managed protected contract (`#intrinsic #protected`)."
+        "Compiler-managed sealed contract (`#sealed` / `#intrinsic`)."
     };
     if baseDoc == "" { note } else { baseDoc + "\n\n" + note }
 };

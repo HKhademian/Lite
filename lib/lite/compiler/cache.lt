@@ -180,7 +180,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append("|T=");
         appendCanonicalType(mut b, m, d.typeId);
     }
-    if d.kind == ast.DeclKind.Impl and d.initExprId >= 0 {
+    if (d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default) and d.initExprId >= 0 {
         mut b.append("|AS=");
         if d.initExprId >= 0 and d.initExprId < m.types.length {
             appendCanonicalType(mut b, m, d.initExprId);

@@ -301,7 +301,7 @@ lintDeclList := fn(m: ast.ModuleAst, declIds: List<Int>, limits: LintLimits, out
             } else if d.kind == ast.DeclKind.Fn {
                 lintFunctionBody(m, fullName, d.tokenId, d.endTokenId, d.paramStart, d.paramCount, d.initExprId, limits, mut out);
             }
-        } else if d.kind == ast.DeclKind.Impl {
+        } else if d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default {
             var fi := 0;
             loop fi < d.fieldCount {
                 fld := m.fields[d.fieldStart + fi];
@@ -478,7 +478,7 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or
+            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
             d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }

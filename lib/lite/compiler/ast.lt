@@ -19,6 +19,7 @@ pub ATTR_PACKED := "packed";
 pub ATTR_OVERLAP := "overlap";
 pub ATTR_ALIGN := "align";
 pub ATTR_PROTECTED := "protected";
+pub ATTR_SEALED := "sealed";
 pub ATTR_NO_NICHE := "no_niche";
 pub ATTR_INLINE := "inline";
 pub ATTR_PURE := "pure";
@@ -168,6 +169,7 @@ pub DeclKind := enum {
     Alias;
     Distinct;
     Impl;
+    Default;
     Context;
     Import;
     DestructureImport;
@@ -226,6 +228,7 @@ pub ParamNode := record {
     pub isMut: Bool;
     pub isVar: Bool;
     pub isTypeParam: Bool;
+    pub isComptime: Bool = false;
     pub typeId: AstTypeId;
     pub defaultTypeId: AstTypeId;
     pub defaultExprId: AstExprId;
