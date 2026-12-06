@@ -1413,45 +1413,66 @@ Parser.parseBlockExpr := fn(p: mut Self): Int {
     ast.pushExpr(mut p.m, node)
 };
 
-/** Parses scoped guard header `do [mut] binding [: Type] := initExpr { ... } [finally { ... }]`
-    as a block whose first statement is the scoped guard declaration (anonymous `_` gets a
-    synthetic live local so `Drop` still runs at the `do` block exit). */
+/** Parses scoped guard headers `do [mut] name [: T] := expr, expr2, ... { ... } [finally { ... }]`
+    as a block whose leading statements are the scoped guard declarations in left-to-right order
+    (dropped in reverse LIFO order at block exit; anonymous headers get synthetic live locals). */
 Parser.parseDoGuardBlockExpr := fn(p: mut Self, doTokId: Int): Int {
-    guardTokId := p.tokenId;
-    var isMut := false;
-    if p.peek().isKw("mut") {
-        isMut = true;
-        _m := mut p.advance();
+    mut stmtIds: List<Int> = [];
+    loop not p.atEnd() and not p.peek().isSym("{") {
+        guardTokId := p.tokenId;
+        var isMut := false;
+        isNamed := p.peek().isKw("mut") or (
+            p.peek().isAnyName() and (
+                p.peekAt(1).isSym(":=") or
+                    (p.peekAt(1).isSym(":") and not p.peekAt(2).isSym("/") and not p.peekAt(2).isSym("%"))
+            )
+        );
+        var bindName := "$do_guard_" + guardTokId.toText();
+        var tyId := -1;
+        var initId := -1;
+        if isNamed {
+            if p.peek().isKw("mut") {
+                isMut = true;
+                _m := mut p.advance();
+            }
+            bindTok := p.peek();
+            if not bindTok.isAnyName() {
+                mut p.failTok(bindTok, "expected guard binding name after 'mut' in 'do' header");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
+            }
+            _bn := mut p.advance();
+            if bindTok.text =!= "_" { bindName = bindTok.text; }
+            if p.peek().isSym(":") {
+                _col := mut p.advance();
+                tyId = mut p.parseTypeExpr();
+            }
+            if p.peek().isSym(":=") or p.peek().isSym("=") {
+                _op := mut p.advance();
+            } else {
+                mut p.failTok(p.peek(), "expected ':=' in scoped 'do' guard header");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
+            }
+            initId = mut p.parseExpr(0, false);
+        } else {
+            initId = mut p.parseExpr(0, false);
+        }
+        mut d := makeDecl(.Value, guardTokId);
+        d.name = bindName;
+        d.isMut = isMut;
+        d.typeId = tyId;
+        d.initExprId = initId;
+        d.endTokenId = p.tokenId - 1;
+        dId := ast.pushDecl(mut p.m, d);
+        mut ds := makeStmt(.Decl, guardTokId);
+        ds.declId = dId;
+        mut stmtIds.pushBack(ast.pushStmt(mut p.m, ds));
+        if p.peek().isSym(",") {
+            _cm := mut p.advance();
+            continue;
+        }
+        break;
     }
-    bindTok := p.peek();
-    if not bindTok.isAnyName() {
-        mut p.failTok(bindTok, "expected guard binding name or '{' after 'do'");
-        return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
-    }
-    _bn := mut p.advance();
-    var tyId := -1;
-    if p.peek().isSym(":") {
-        _col := mut p.advance();
-        tyId = mut p.parseTypeExpr();
-    }
-    if p.peek().isSym(":=") or p.peek().isSym("=") {
-        _op := mut p.advance();
-    } else {
-        mut p.failTok(p.peek(), "expected ':=' in scoped 'do' guard header");
-        return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
-    }
-    initId := mut p.parseExpr(0, false);
     if not mut p.expectSym("{") { return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId)); }
-    mut d := makeDecl(.Value, guardTokId);
-    d.name = if bindTok.text == "_" { "$do_guard_" + guardTokId.toText() } else { bindTok.text };
-    d.isMut = isMut;
-    d.typeId = tyId;
-    d.initExprId = initId;
-    d.endTokenId = p.tokenId - 1;
-    dId := ast.pushDecl(mut p.m, d);
-    mut ds := makeStmt(.Decl, guardTokId);
-    ds.declId = dId;
-    mut stmtIds: List<Int> = [ast.pushStmt(mut p.m, ds)];
     loop not p.atEnd() and not p.peek().isSym("}") {
         if p.peek().isSym(";") {
             _sc := mut p.advance();
@@ -1615,7 +1636,7 @@ Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
         e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.Comptime or
         e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
-        e.kind == ast.ExprKind.ResumableBlock {
+        e.kind == ast.ExprKind.ResumableBlock or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
         if e.kind == ast.ExprKind.MacroTag and e.rhsId < 0 { return false; }
         return true;
     }
@@ -1804,11 +1825,44 @@ Parser.parseLoopExpr := fn(p: mut Self): Int {
     loopExprId
 };
 
-/** Parses `fn [<T>] [(params)] [context(...)] [: Ret] [#attrs] [{ body }]` function literal/signature. */
+/** Parses an explicit closure capture list `[x, mut acc, var total]`. */
+Parser.parseCaptureList := fn(p: mut Self): (start: Int, count: Int) {
+    _lb := mut p.expectSym("[");
+    mut caps: List<ast.ParamNode> = [];
+    loop not p.atEnd() and not p.peek().isSym("]") {
+        cTokId := p.tokenId;
+        var cVar := false;
+        var cMut := false;
+        if p.peek().isKw("var") { cVar = true; _v := mut p.advance(); }
+        if p.peek().isKw("mut") { cMut = true; _m := mut p.advance(); }
+        if p.peek().isKw("var") { cVar = true; _v2 := mut p.advance(); }
+        nmTok := p.peek();
+        if not nmTok.isNameOrKw() {
+            mut p.failTok(nmTok, "expected captured local name inside '[...]'");
+            break;
+        }
+        _nm := mut p.advance();
+        mut caps.pushBack(ast.ParamNode {
+            name = nmTok.text, isRest = false, isOptional = false, isMut = cMut, isVar = cVar,
+            isTypeParam = false, typeId = -1, defaultTypeId = -1, defaultExprId = -1, tokenId = cTokId
+        });
+        if p.peek().isSym(",") { _cm := mut p.advance(); } else { break; }
+    }
+    _rb := mut p.expectSym("]");
+    ast.pushParams(mut p.m, caps)
+};
+
+/** Parses `fn [<T>] [[caps]] [(params)] [context(...)] [: Ret] [#attrs] [{ body }]` function literal/signature. */
 Parser.parseFnExpr := fn(p: mut Self): Int {
     tokenId := p.tokenId;
     _fnKw := mut p.advance();
     tpSpan := mut p.parseTypeParamList();
+    var capSpan := emptySpan();
+    var hasCaps := false;
+    if p.peek().isSym("[") {
+        hasCaps = true;
+        capSpan = mut p.parseCaptureList();
+    }
     var pSpan := emptySpan();
     if p.peek().isSym("(") {
         pSpan = mut p.parseParamList(false);
@@ -1841,6 +1895,9 @@ Parser.parseFnExpr := fn(p: mut Self): Int {
     node.childCount = tpSpan.count;
     node.armStart = _fnAttrs.start;
     node.armCount = _fnAttrs.count;
+    node.capStart = capSpan.start;
+    node.capCount = capSpan.count;
+    node.hasExplicitCaps = hasCaps;
     node.endTokenId = p.tokenId - 1;
     ast.pushExpr(mut p.m, node)
 };
@@ -2034,13 +2091,9 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
             continue;
         }
         if tok.isSym("?") {
+            mut p.failTok(tok, "postfix '?' panic capture was retired in favor of 'try { ... }' / 'try <expr>'");
             _q := mut p.advance();
-            mut tE := makeExpr(.Try, tokenId);
-            tE.op = "?";
-            tE.lhsId = leftId;
-            tE.endTokenId = tokenId;
-            leftId = ast.pushExpr(mut p.m, tE);
-            continue;
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
         }
         if tok.isSym("!") and minPrec <= 30 {
             _b := mut p.advance();
@@ -2412,11 +2465,44 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     }
     if tok.isKw("comptime") {
         _ctKw := mut p.advance();
-        bId := mut p.parseBlockExpr();
+        var bId := -1;
+        var ctBlockless := false;
+        if p.peek().isSym("{") {
+            bId = mut p.parseBlockExpr();
+        } else {
+            ctBlockless = true;
+            bId = mut p.parseExpr(2, allowBraceLit);
+            if p.peek().isKw("else") {
+                mut p.failTok(p.peek(), "ambiguous 'comptime <expr> else ...'; group explicitly as '(comptime expr) else { ... }' or 'comptime { expr } else { ... }' (or 'comptime (expr else { ... })')");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+            }
+        }
         mut e := makeExpr(.Comptime, tokenId);
         e.rhsId = bId;
+        e.flag = ctBlockless;
         e.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, e);
+    }
+    if tok.isName("try") and not p.peekAt(1).isSym(":=") and not p.peekAt(1).isSym("=") and not p.peekAt(1).isSym(":") and not p.peekAt(1).isSym(",") and not p.peekAt(1).isSym(")") and not p.peekAt(1).isSym("]") and not p.peekAt(1).isSym("}") and not p.peekAt(1).isSym(";") and not p.peekAt(1).isSym(".") {
+        _trKw := mut p.advance();
+        var tBodyId := -1;
+        var tBlockless := false;
+        if p.peek().isSym("{") {
+            tBodyId = mut p.parseBlockExpr();
+        } else {
+            tBlockless = true;
+            tBodyId = mut p.parseExpr(2, allowBraceLit);
+            if p.peek().isKw("else") {
+                mut p.failTok(p.peek(), "ambiguous 'try <expr> else ...'; group explicitly as '(try expr) else { ... }' or 'try { expr } else { ... }' (or 'try (expr else { ... })')");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+            }
+        }
+        mut tNode := makeExpr(.Try, tokenId);
+        tNode.op = if tBlockless { "try_expr" } else { "try_block" };
+        tNode.rhsId = tBodyId;
+        tNode.flag = tBlockless;
+        tNode.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, tNode);
     }
     if tok.isKw("import") {
         _imKw := mut p.advance();
@@ -2463,7 +2549,32 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         }
         return mut p.parseBlockExpr();
     }
-    if tok.isSym("[") { return mut p.parseBracketLitExpr(tokenId); }
+    if tok.isSym("[") {
+        if allowBraceLit and tok.matchTokenId >= 0 and tok.matchTokenId + 1 < p.m.tokens.length and
+            p.m.tokens[tok.matchTokenId + 1].isSym("(") and p.looksLikeLambda(tok.matchTokenId + 1) {
+            capSpan := mut p.parseCaptureList();
+            pSpan := mut p.parseParamList(false);
+            _ctxSpan := mut p.parseFnContextClause();
+            var retId := -1;
+            if p.peek().isSym(":") {
+                _c := mut p.advance();
+                retId = mut p.parseTypeExpr();
+            }
+            _attrs := mut p.parseAttrs();
+            bodyId := mut p.parseBlockExpr();
+            mut ce := makeExpr(.Lambda, tokenId);
+            ce.paramStart = pSpan.start;
+            ce.paramCount = pSpan.count;
+            ce.typeId = retId;
+            ce.rhsId = bodyId;
+            ce.capStart = capSpan.start;
+            ce.capCount = capSpan.count;
+            ce.hasExplicitCaps = true;
+            ce.endTokenId = p.tokenId - 1;
+            return ast.pushExpr(mut p.m, ce);
+        }
+        return mut p.parseBracketLitExpr(tokenId);
+    }
     if tok.isSym("(") { return mut p.parseParenOrLambdaExpr(tokenId, allowBraceLit); }
     if tok.isSym("?") {
         _q := mut p.advance();

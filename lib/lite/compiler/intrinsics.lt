@@ -158,6 +158,7 @@ pub CompilerIntrinsicKind := enum {
     MetaArray;
     MetaFunction;
     MetaInterface;
+    MetaModule;
     MetaTypeBitSize;
     MetaTypeByteSize;
     MetaTypeByteAlign;
@@ -382,6 +383,7 @@ keyToLifecycleAndMetaKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.meta.array" { .MetaArray }
         key == "lite.meta.function" { .MetaFunction }
         key == "lite.meta.interface" { .MetaInterface }
+        key == "lite.meta.module" { .MetaModule }
         key == "lite.meta.type_bit_size" { .MetaTypeBitSize }
         key == "lite.meta.type_byte_size" { .MetaTypeByteSize }
         key == "lite.meta.type_byte_align" { .MetaTypeByteAlign }

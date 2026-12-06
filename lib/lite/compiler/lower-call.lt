@@ -3,11 +3,20 @@
 pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, argIds: List<Int>): String {
     var gfKey := "";
     mut explicitTys: List<Int> = [];
+    mut explicitMods: List<String> = [];
     var tgtNode := calleeNode;
     if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 {
         var ei := 0;
         loop ei < calleeNode.childCount {
-            mut explicitTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + ei]));
+            argTyAstId := m.childIds[calleeNode.childStart + ei];
+            mArgP := lowerTypes.resolveLowerModType(ctx, m, modPath, argTyAstId);
+            if mArgP =!= "" {
+                mut explicitTys.pushBack(2);
+                mut explicitMods.pushBack(mArgP);
+            } else {
+                mut explicitTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, argTyAstId));
+                mut explicitMods.pushBack("");
+            }
             ei += 1;
         }
         tgtNode = m.exprs[calleeNode.lhsId];
@@ -29,6 +38,7 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
         }
     }
     if gfKey =!= "" {
+        ctx.pendingExplicitModArgs = explicitMods;
         return lowerDecl.instantiateGenericFnCall(mut mod, mut ctx, sess, gfKey, argIds, explicitTys);
     }
     ""
@@ -672,6 +682,10 @@ lowerFieldCalleeTarget := fn(
         mRecv := lowerBoxedOrCapMethodRecv(mut mod, ctx, modPath, rawBaseNm, baseNm, calleeNode.text);
         if mRecv.found {
             return (handled = false, exprId = -1, calleeName = mRecv.calleeName, recvArg = mRecv.recvArg);
+        }
+        if ctx.curModParamMap.has(rawBaseNm) {
+            tgtModP := ctx.curModParamMap[rawBaseNm];
+            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(tgtModP + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
         }
         if ctx.modImportAlias.has(modPath + "#" + rawBaseNm) {
             tgtMod := ctx.modImportAlias[modPath + "#" + rawBaseNm];

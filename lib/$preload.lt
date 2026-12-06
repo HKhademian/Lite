@@ -22,7 +22,7 @@ pub import "type/formattable";
 pub import "type/indexable";
 pub import "type/lifecycle";
 pub import "type/literal";
-pub { Type, Enum, Record, Tuple, Union, Distinct, Function, Interface } := import "type/meta";
+pub { Type, Enum, Record, Tuple, Union, Distinct, Function, Interface, Module } := import "type/meta";
 pub import "type/option";
 pub import "type/resumable";
 pub import "type/scalar";

@@ -125,6 +125,9 @@ pub ExprNode := record {
     pub paramCount: Int;
     pub armStart: Int;
     pub armCount: Int;
+    pub capStart: Int = 0;
+    pub capCount: Int = 0;
+    pub hasExplicitCaps: Bool = false;
     pub tokenId: lexer.TokenId;
     pub endTokenId: lexer.TokenId;
 };

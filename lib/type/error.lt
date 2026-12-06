@@ -7,6 +7,11 @@ pub Error := record {
     pub code: Int = 0;
 };
 
+/** Value-semantic runtime panic payload captured by `try { ... }` / `try <expr>`. */
+pub Panic := record {
+    pub message: String = "panic";
+};
+
 /** Constructs an `Error` with `kind`, `message`, and `code = 0`. */
 pub Error.new := fn(kind: String, message: String): Self {
     Error { =kind, =message, code = 0 }
@@ -43,6 +48,14 @@ pub impl Error as Formattable {
 
 pub impl Error as Debug {
     toDebug := fn(self: Self): String { "Error(" + self.format().toDebug() + ")" };
+};
+
+pub impl Panic as Formattable {
+    toText := fn(self: Self): String { self.message };
+};
+
+pub impl Panic as Debug {
+    toDebug := fn(self: Self): String { "Panic(" + self.message.toDebug() + ")" };
 };
 
 { RawString } := import "lite/intrinsic/containers";

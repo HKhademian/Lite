@@ -2128,11 +2128,19 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     fnE := gm.exprs[gd.initExprId];
     if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { return ""; }
 
+    explicitMods := ctx.pendingExplicitModArgs;
+    emptyExpMods: List<String> = [];
+    ctx.pendingExplicitModArgs = emptyExpMods;
+
     var sigParts := "";
     var eti := 0;
     loop eti < explicitTys.length {
         if eti > 0 { sigParts += "_"; }
-        sigParts += "t" + explicitTys[eti].toText();
+        if eti < explicitMods.length and explicitMods[eti] =!= "" {
+            sigParts += "m" + ctx.modIdxByPath.getOr(explicitMods[eti], eti).toText();
+        } else {
+            sigParts += "t" + explicitTys[eti].toText();
+        }
         eti += 1;
     }
     var sai := 0;
@@ -2164,6 +2172,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     prevMayPanic := ctx.fnMayPanic;
     prevTP := ctx.curTypeParamMap;
     prevCP := ctx.curConstParamMap;
+    prevMP := ctx.curModParamMap;
 
     emptyLocs: List<lowerTypes.LowerLocal> = [];
     emptyClns: List<lowerTypes.CleanupEntry> = [];
@@ -2173,6 +2182,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     emptySH: List<Bool> = [];
     mut nextTP: Map<String, Int> = [];
     mut nextCP: Map<String, Int> = [];
+    mut nextMP: Map<String, String> = [];
     mut tpNames: List<String> = [];
     var tpi := 0;
     loop tpi < gd.paramCount {
@@ -2200,7 +2210,11 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     }
     var exIdx := 0;
     loop exIdx < explicitTys.length and exIdx < tpNames.length {
-        mut nextTP.set(tpNames[exIdx], explicitTys[exIdx]);
+        if exIdx < explicitMods.length and explicitMods[exIdx] =!= "" {
+            mut nextMP.set(tpNames[exIdx], explicitMods[exIdx]);
+        } else {
+            mut nextTP.set(tpNames[exIdx], explicitTys[exIdx]);
+        }
         exIdx += 1;
     }
 
@@ -2240,6 +2254,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
 
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
+    ctx.curModParamMap = nextMP;
     ctx.curSelfTypeName = "";
     ctx.curSelfLmirTy = -1;
     ctx.curFnLocals = emptyLocs;
@@ -2335,6 +2350,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.fnMayPanic = prevMayPanic;
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
+    ctx.curModParamMap = prevMP;
     specFnName
 };
 
@@ -3611,6 +3627,8 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             if arg.kind == 0 {
                 lt := lowerTypes.lowerCheckTypeToLmir(mut mod, mut ctx, sess, arg.boundTypeId, 0);
                 mut ctx.modParamTypeId.set(pk, lt);
+            } else if arg.kind == 5 and arg.strVal =!= "" {
+                mut ctx.modImportAlias.set(pk, arg.strVal);
             } else {
                 mut ctx.modParamConstKind.set(pk, arg.kind);
                 mut ctx.modParamConstInt.set(pk, arg.intVal);

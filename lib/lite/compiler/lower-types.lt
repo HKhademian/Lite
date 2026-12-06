@@ -160,6 +160,8 @@ pub LowerCtx := record {
     pub promotedFieldPathsPool: List<String> = [];
     pub promotedFieldPoolStart: Map<String, Int> = [];
     pub promotedFieldPoolCount: Map<String, Int> = [];
+    pub curModParamMap: Map<String, String> = [];
+    pub pendingExplicitModArgs: List<String> = [];
     pub curExpectedPayloadEnumTy: Int;
     pub fnParamTypesPool: List<Int>;
     pub fnParamTypeStartByName: Map<String, Int>;
@@ -2573,17 +2575,25 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     mut nextCP: Map<String, Int> = [];
     mut fullIsConst: List<Bool> = [];
     mut fullVals: List<Int> = [];
+    prevMP := ctx.curModParamMap;
+    inModArgs := ctx.pendingExplicitModArgs;
+    emptyModArgs: List<String> = [];
+    ctx.pendingExplicitModArgs = emptyModArgs;
+    mut nextMP: Map<String, String> = [];
+    mut fullMods: List<String> = [];
     var gpi := 0;
     loop gpi < gd.paramCount {
         gp := gm.params[gd.paramStart + gpi];
         var isC := false;
         var val := 2;
+        var mArg := if gpi < inModArgs.length { inModArgs[gpi] } else { "" };
         if gpi < argVals.length {
             isC = argIsConst[gpi];
             val = argVals[gpi];
         } else if gp.defaultTypeId >= 0 and gp.defaultTypeId < gm.types.length {
             ctx.curTypeParamMap = nextTP;
             ctx.curConstParamMap = nextCP;
+            ctx.curModParamMap = nextMP;
             defT := gm.types[gp.defaultTypeId];
             if defT.kind == .LiteralInt {
                 isC = true;
@@ -2603,8 +2613,11 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         }
         mut fullIsConst.pushBack(isC);
         mut fullVals.pushBack(val);
+        mut fullMods.pushBack(mArg);
         if gp.name =!= "" {
-            if isC {
+            if mArg =!= "" {
+                mut nextMP.set(gp.name, mArg);
+            } else if isC {
                 mut nextCP.set(gp.name, val);
             } else {
                 mut nextTP.set(gp.name, val);
@@ -2617,7 +2630,11 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     var sai := 0;
     loop sai < fullVals.length {
         if sai > 0 { sigParts += ","; constFlags += ","; }
-        sigParts += fullVals[sai].toText();
+        if fullMods[sai] =!= "" {
+            sigParts += "m" + ctx.modIdxByPath.getOr(fullMods[sai], sai).toText();
+        } else {
+            sigParts += fullVals[sai].toText();
+        }
         constFlags += if fullIsConst[sai] { "1" } else { "0" };
         sai += 1;
     }
@@ -2625,14 +2642,17 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     if mod.typeIdxByKey.has(specKey) {
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
         return mod.typeIdxByKey[specKey];
     }
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
+    ctx.curModParamMap = nextMP;
     if gd.kind == .Alias {
         aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
         mut mod.typeIdxByKey.set(specKey, aRes);
         return aRes;
     }
@@ -2640,6 +2660,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
         isStdContWrap2 := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "SoA");
         if isStdContWrap2 {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
@@ -2746,11 +2767,13 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         registerRecordNamedEmbedsLmir(mod, mut ctx, gm, gd, rId);
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
         preRegisterGenericImplsForType(mut mod, mut ctx, sess, rId);
         return rId;
     }
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
+    ctx.curModParamMap = prevMP;
     -1
 };
 
@@ -3017,25 +3040,35 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
 pub instantiateGenericTypeByArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, gKey: String, argStart: Int, argCount: Int): Int {
     mut argIsConst: List<Bool> = [];
     mut argVals: List<Int> = [];
+    mut argMods: List<String> = [];
     var gai := 0;
     loop gai < argCount {
         argTId := m.childIds[argStart + gai];
         argT := m.types[argTId];
-        if argT.kind == .LiteralInt {
+        mArgPath := resolveLowerModType(ctx, m, modPath, argTId);
+        if mArgPath =!= "" {
+            mut argIsConst.pushBack(false);
+            mut argVals.pushBack(2);
+            mut argMods.pushBack(mArgPath);
+        } else if argT.kind == .LiteralInt {
             iv := parsePositiveInt(argT.name, 0);
             mut argIsConst.pushBack(true);
             mut argVals.pushBack(iv);
+            mut argMods.pushBack("");
         } else if argT.kind == .Name and ctx.curConstParamMap.has(argT.name) {
             cv := ctx.curConstParamMap[argT.name];
             mut argIsConst.pushBack(true);
             mut argVals.pushBack(cv);
+            mut argMods.pushBack("");
         } else {
             tv := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, argTId);
             mut argIsConst.pushBack(false);
             mut argVals.pushBack(tv);
+            mut argMods.pushBack("");
         }
         gai += 1;
     }
+    ctx.pendingExplicitModArgs = argMods;
     instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKey, argIsConst, argVals)
 };
 
@@ -3050,6 +3083,7 @@ pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
         }
     }
     if tn.kind == .Name {
+        if ctx.curModParamMap.has(tn.name) { return ctx.curModParamMap[tn.name]; }
         return ctx.modImportAlias.getOr(modPath + "#" + tn.name, "");
     }
     if tn.kind == .Qualified {
@@ -3072,6 +3106,7 @@ pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
         }
     }
     if e.kind == .Name {
+        if ctx.curModParamMap.has(e.text) { return ctx.curModParamMap[e.text]; }
         if findLowerLocal(ctx, resolveLocalName(ctx, e.text)).found { return ""; }
         return ctx.modImportAlias.getOr(modPath + "#" + e.text, "");
     }
@@ -3097,6 +3132,32 @@ pub ensureRawPtrTypeId := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, elemTy: In
         hasDrop = false, hasCopy = false, elemTypeId = el, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
         }, key)
+};
+
+/** Ensures a canonical `$Fallible<okTy, errTy>` LMIR record type exists and returns its TypeId. */
+pub ensureFallibleTypeId := fn(mod: mut lmir.LmirModule, okTy: Int, errTy: Int): Int {
+    okTd := mod.types[okTy];
+    errTd := mod.types[errTy];
+    fk := "$Fallible#" + okTy.toText() + "#" + errTy.toText();
+    if mod.typeIdxByKey.has(fk) { return mod.typeIdxByKey[fk]; }
+    mut flds: List<lmir.LmirField> = [lmir.LmirField { name = "__isOk", typeId = 1, byteOffset = 0, bitOffset = 0 }];
+    okOff := alignUp(1, if okTd.byteAlign > 0 { okTd.byteAlign } else { 1 });
+    mut flds.pushBack(lmir.LmirField { name = "__ok", typeId = okTy, byteOffset = okOff, bitOffset = okOff * 8 });
+    okEnd := okOff + (if okTd.byteSize > 0 { okTd.byteSize } else { 8 });
+    errOff := alignUp(okEnd, if errTd.byteAlign > 0 { errTd.byteAlign } else { 1 });
+    mut flds.pushBack(lmir.LmirField { name = "__err", typeId = errTy, byteOffset = errOff, bitOffset = errOff * 8 });
+    errEnd := errOff + (if errTd.byteSize > 0 { errTd.byteSize } else { 8 });
+    bestAln := if okTd.byteAlign > errTd.byteAlign { okTd.byteAlign } else { errTd.byteAlign };
+    maxAln := if bestAln > 1 { bestAln } else { 1 };
+    bytes := alignUp(errEnd, maxAln);
+    fSpan := lmir.pushFields(mut mod, flds);
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Record, name = "$Fallible<" + okTd.name + "," + errTd.name + ">",
+        bitSize = bytes * 8, byteSize = bytes, byteAlign = maxAln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = okTy, keyTypeId = errTy, retTypeId = -1,
+        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+        }, fk)
 };
 
 pub makeFixedArrayLmirType := fn(mod: mut lmir.LmirModule, elem: Int, n: Int): Int {

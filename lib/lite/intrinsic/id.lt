@@ -157,6 +157,7 @@ pub IntrinsicId.MetaDistinct := "lite.meta.distinct";
 pub IntrinsicId.MetaArray := "lite.meta.array";
 pub IntrinsicId.MetaFunction := "lite.meta.function";
 pub IntrinsicId.MetaInterface := "lite.meta.interface";
+pub IntrinsicId.MetaModule := "lite.meta.module";
 pub IntrinsicId.MetaTypeBitSize := "lite.meta.type_bit_size";
 pub IntrinsicId.MetaTypeByteSize := "lite.meta.type_byte_size";
 pub IntrinsicId.MetaTypeByteAlign := "lite.meta.type_byte_align";

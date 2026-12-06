@@ -1,0 +1,313 @@
+/* Stage S4 verification (Plan 12, Steps S4.1–S4.4):
+   - S4.1: `defer` suspension guard (`yield`/`.await` rejected) & extended `do` headers (anonymous & comma-separated multi-headers, LIFO drop)
+   - S4.2: Unified closure capture contracts (`[x]` movable snapshots vs `[mut acc]`/`[var acc]` strictly non-escaping)
+   - S4.3: 5-rule `try { ... }` / `try <expr>` panic capture onto LiteMIR `RecoverBlock`, flat `T ! (E | Panic)` deduplication, blockless `comptime <expr>`, Law 0 ambiguity rejections, legacy `?` retirement
+   - S4.4: `Module` metatype on `meta.lt`, plain-`interface` `Module<...>` intersections across `fn`, `module`, `record`, `alias` with forward-referenced generic params, and V1 `Self` value-receiver rejection.
+   Verified across C11, LiteVM, and Direct `.wasm` with zero emitter edits. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-s4-ergonomics-meta-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+/* Helper modules for S4.4 Module<...> tests */
+modASrc := [
+    "pub Item := alias Int;",
+    "pub SEED := 10;",
+    "pub hash := fn(v: Int): Int { v * 3 + SEED };",
+    "pub mapVal := fn(x: Int): String { \"A:\" + x.toText() };",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write mod_a.lt", fs.writeText(path.join(wsDir, "mod_a.lt"), modASrc).ok);
+
+modBSrc := [
+    "pub Item := alias String;",
+    "pub SEED := 100;",
+    "pub hash := fn(v: Int): Int { v + SEED };",
+    "pub mapVal := fn(x: Int): String { \"B:\" + x.toText() };",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write mod_b.lt", fs.writeText(path.join(wsDir, "mod_b.lt"), modBSrc).ok);
+
+modBadMissSrc := [
+    "pub SEED := 1;",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write mod_bad_miss.lt", fs.writeText(path.join(wsDir, "mod_bad_miss.lt"), modBadMissSrc).ok);
+
+modBadSigSrc := [
+    "pub hash := fn(v: String): String { v };",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write mod_bad_sig.lt", fs.writeText(path.join(wsDir, "mod_bad_sig.lt"), modBadSigSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. S4.1 + S4.2: Extended `do` headers (anonymous + multi-header LIFO) & unified closure captures */
+s41s42Src := [
+    "var log: String = \"\";",
+    "Guard := record { id: Int; };",
+    "impl Guard as Drop { drop := fn(self: mut Self): Unit { log += \"D\" + self.id.toText() + \";\"; }; };",
+    "makeGuard := fn(id: Int): Guard { Guard { id = id } };",
+    "openG := fn(id: Int): Guard ! String {",
+    "    if id < 0 { return .err(\"bad\"); }",
+    "    .ok(Guard { id = id })",
+    "};",
+    "runDo := fn(): Int ! String {",
+    "    do makeGuard(1) {",
+    "        log += \"A;\";",
+    "    }",
+    "    v := do a := openG(2)!, b := openG(3)!, makeGuard(4) {",
+    "        log += \"B;\";",
+    "        a.id + b.id",
+    "    };",
+    "    .ok(v)",
+    "};",
+    "makeAdder := fn(base: Int): fn(Int): Int {",
+    "    var offset := base;",
+    "    snap := [offset](n: Int): Int { n + offset };",
+    "    offset = 999;",
+    "    snap",
+    "};",
+    "forEach3 := fn(f: fn(Int): Unit): Unit #inline(always) {",
+    "    f(10); f(20); f(30);",
+    "};",
+    "runClosures := fn(): String {",
+    "    add5 := makeAdder(5);",
+    "    var acc := 1;",
+    "    forEach3([mut acc](n: Int): Unit { acc += n; });",
+    "    var total := 0;",
+    "    bump := [var total](n: Int): Unit { total += n; };",
+    "    bump(7); bump(8);",
+    "    add5(4).toText() + \",\" + acc.toText() + \",\" + total.toText()",
+    "};",
+    "dRes := runDo() else { -1 };",
+    "cRes := runClosures();",
+    "io.outputLine(dRes.toText() + \"|\" + log + \"|\" + cRes);",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("s41_s42_do_and_closures", "s41_s42.lts", s41s42Src, "5|A;D1;B;D4;D3;D2;|9,61,15\n");
+
+/* 2. S4.3: 5-rule `try { ... }` / `try <expr>` panic capture, flat `T ! (E | Panic)`, blockless `comptime <expr>` */
+s43Src := [
+    "DomErr := enum { Neg; Zero; };",
+    "safeDiv := fn(a: Int, b: Int): Int { a / b };",
+    "fallibleDiv := fn(a: Int, b: Int): Int ! DomErr {",
+    "    if a < 0 { return .err(.Neg); }",
+    "    .ok(a / b)",
+    "};",
+    "nestedTry := fn(a: Int, b: Int): Int ! Panic {",
+    "    try { try safeDiv(a, b) }",
+    "};",
+    "c1 := comptime 6 * 7;",
+    "c2 := comptime if c1 == 42 { 100 } else { 0 };",
+    "rOk := try { safeDiv(20, 4) } else { -1 };",
+    "rPan := (try safeDiv(20, 0)) else { -9 };",
+    "rBlk := try { safeDiv(10, 0) } else(p) { if p.message.length > 0 { -7 } else { -8 } };",
+    "f1 := try { fallibleDiv(12, 3) };",
+    "f2 := try { fallibleDiv(-5, 2) };",
+    "f3 := try { fallibleDiv(12, 0) };",
+    "tagF := fn(r: Int ! (DomErr | Panic)): String {",
+    "    match r {",
+    "        .ok(v) { \"ok:\" + v.toText() }",
+    "        .err(e) {",
+    "            match e {",
+    "                d: DomErr { \"dom:\" + d.name }",
+    "                p: Panic { \"panic:\" + p.message }",
+    "            }",
+    "        }",
+    "    }",
+    "};",
+    "nOk := nestedTry(15, 3) else { -1 };",
+    "nPan := nestedTry(15, 0) else { -5 };",
+    "io.outputLine(c1.toText() + \",\" + c2.toText() + \",\" + rOk.toText() + \",\" + rPan.toText() + \",\" + rBlk.toText() + \"|\" + tagF(f1) + \",\" + tagF(f2) + \",\" + tagF(f3) + \"|\" + nOk.toText() + \",\" + nPan.toText());",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("s43_try_and_comptime", "s43_try.lts", s43Src, "42,100,5,-9,-7|ok:4,dom:Neg,panic:panic|5,-5\n");
+
+/* 3. S4.4: `Module` metatype & uniform plain-`interface` `Module<...>` across `fn`, `module`, `record`, `alias` with forward-ref params */
+s44Src := [
+    "Hasher := interface {",
+    "    hash: fn(v: Int): Int;",
+    "};",
+    "Mapper := interface<A: Type, B: Type> {",
+    "    mapVal: fn(x: A): B;",
+    "};",
+    "TypeProv := interface {",
+    "    type Item;",
+    "};",
+    "/* Forward-referenced generic param `X` used inside `M: Module<Hasher, Mapper<T, X>>`! */",
+    "runCombo := fn<T: Type, M: Module<Hasher, Mapper<T, X>>, X: Type>(k: Int, v: T): String {",
+    "    M.hash(k).toText() + \"/\" + M.mapVal(v)",
+    "};",
+    "/* Parameterized module taking `Module<...>` intersection + forward-referenced `X` */",
+    "Engine := module<T: Type, M: Module<Hasher, Mapper<T, X>>, X: Type> {",
+    "    pub eval := fn(k: Int, v: T): String { M.hash(k).toText() + \":\" + M.mapVal(v) };",
+    "};",
+    "/* Generic record & alias taking `Module<TypeProv>` */",
+    "Holder := record<M: Module<TypeProv>> {",
+    "    pub val: M.Item;",
+    "};",
+    "ItemOf := alias<M: Module<TypeProv>> M.Item;",
+    "engA := alias Engine<Int, modA, String>;",
+    "engB := alias Engine<Int, modB, String>;",
+    "s1 := runCombo<Int, modA, String>(4, 7);",
+    "s2 := runCombo<Int, modB, String>(4, 7);",
+    "s3 := engA.eval(2, 9);",
+    "s4 := engB.eval(2, 9);",
+    "hA := Holder<modA> { val = 55 };",
+    "hB := Holder<modB> { val = \"hi\" };",
+    "xA: ItemOf<modA> = hA.val;",
+    "xB: ItemOf<modB> = hB.val;",
+    "io.outputLine(s1 + \",\" + s2 + \"|\" + s3 + \",\" + s4 + \"|\" + xA.toText() + \",\" + xB);",
+    "io := import \"core/io\";",
+    "modA := import \"./mod_a.lt\";",
+    "modB := import \"./mod_b.lt\";",
+    ""
+].join("\n");
+checkAllBackends("s44_module_meta_contracts", "s44_mod.lts", s44Src, "22/A:7,104/B:7|16:A:9,102:B:9|55,hi\n");
+
+/* 4. Rejections across S4.1–S4.4 */
+expectReject("s41_yield_in_defer", "rej_yield_defer.lts", [
+    "g := fn(): Gen<Int> {",
+    "    defer { yield 1; };",
+    "    yield 2;",
+    "};",
+    ""
+    ].join("\n"), "cannot suspend with yield inside Drop.drop, defer, or finally block");
+
+expectReject("s41_await_in_defer", "rej_await_defer.lts", [
+    "sub := fn(): Task<Int> { 1 };",
+    "t := fn(): Task<Int> {",
+    "    defer { _ := sub().await; };",
+    "    sub().await",
+    "};",
+    ""
+    ].join("\n"), "cannot suspend with .await inside Drop.drop, defer, or finally block");
+
+expectReject("s42_return_mut_capture_closure", "rej_esc_ret.lts", [
+    "bad := fn(): fn(Int): Unit {",
+    "    var acc := 0;",
+    "    [mut acc](n: Int): Unit { acc += n; }",
+    "};",
+    ""
+    ].join("\n"), "strictly non-escaping");
+
+expectReject("s42_store_mut_capture_in_record", "rej_esc_rec.lts", [
+    "Box := record { cb: fn(Int): Unit; };",
+    "bad := fn(): Unit {",
+    "    var acc := 0;",
+    "    f := [mut acc](n: Int): Unit { acc += n; };",
+    "    _b := Box { cb = f };",
+    "};",
+    ""
+    ].join("\n"), "strictly non-escaping");
+
+expectReject("s42_capture_immutable_as_mut", "rej_cap_immut.lts", [
+    "bad := fn(): Unit {",
+    "    x := 1;",
+    "    _f := [mut x](n: Int): Unit { _ := n; };",
+    "};",
+    ""
+    ].join("\n"), "cannot capture immutable local 'x' as mut/var");
+
+expectReject("s43_law0_ambiguous_try_else", "rej_ambig_try_else.lts", [
+    "op := fn(): Int { 1 };",
+    "x := try op() else { -1 };",
+    ""
+    ].join("\n"), "ambiguous 'try <expr> else");
+
+expectReject("s43_law0_ambiguous_comptime_else", "rej_ambig_ct_else.lts", [
+    "op := fn(): Int ! String { .ok(1) };",
+    "x := comptime op() else { -1 };",
+    ""
+    ].join("\n"), "ambiguous 'comptime <expr> else");
+
+expectReject("s43_retired_postfix_qmark", "rej_old_qmark.lts", [
+    "op := fn(): Int { 1 };",
+    "x := op()?;",
+    ""
+    ].join("\n"), "postfix '?' panic capture was retired");
+
+expectReject("s44_self_receiver_rejected_on_module_contract", "rej_mod_self_recv.lts", [
+    "BadContract := interface {",
+    "    hash: fn(self: Self, v: Int): Int;",
+    "};",
+    "useMod := fn<M: Module<BadContract>>(): Int { 1 };",
+    "_r := useMod<modA>();",
+    "modA := import \"./mod_a.lt\";",
+    ""
+    ].join("\n"), "has a 'Self' value receiver, which is not supported on Module<BadContract> contracts in V1");
+
+expectReject("s44_module_missing_export", "rej_mod_miss_exp.lts", [
+    "Hasher := interface { hash: fn(v: Int): Int; };",
+    "useMod := fn<M: Module<Hasher>>(): Int { M.hash(1) };",
+    "_r := useMod<modBad>();",
+    "modBad := import \"./mod_bad_miss.lt\";",
+    ""
+    ].join("\n"), "missing exported member 'hash'");
+
+expectReject("s44_module_sig_mismatch", "rej_mod_sig_mis.lts", [
+    "Hasher := interface { hash: fn(v: Int): Int; };",
+    "useMod := fn<M: Module<Hasher>>(): Int { M.hash(1) };",
+    "_r := useMod<modBadSig>();",
+    "modBadSig := import \"./mod_bad_sig.lt\";",
+    ""
+    ].join("\n"), "does not satisfy Module<Hasher>");
+
+expectReject("s44_non_module_arg_rejected", "rej_mod_nonmod.lts", [
+    "Hasher := interface { hash: fn(v: Int): Int; };",
+    "useMod := fn<M: Module<Hasher>>(): Int { M.hash(1) };",
+    "_r := useMod<Int>();",
+    ""
+    ].join("\n"), "expects a Module");
+
+test.done("stage-s4-ergonomics-and-module-meta");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
