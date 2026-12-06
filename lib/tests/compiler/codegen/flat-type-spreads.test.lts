@@ -1,0 +1,405 @@
+/* Stage S2 verification (Plan 12, Steps S2.1–S2.3):
+   Flat compile-time type spreads (`...Source;`) across records, tuples, fn parameters,
+   enum payloads, enums, and interfaces — covering generic spreads, transitive spreads,
+   in-place field overrides, O2 cross-module privacy, cycle detection, algebraic rejections,
+   and pure schema copy (zero hidden OOP subtyping) on C11, Direct .wasm, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-s2-flat-spreads-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+vaultModPath := path.join(wsDir, "vault.lt");
+vaultModSrc := [
+    "pub Point := record {",
+    "    pub x: Int = 10;",
+    "    pub y: Int = 20;",
+    "};",
+    "pub Account := record {",
+    "    balance: Int;",
+    "    pub owner: String;",
+    "};",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+test.check("write vault.lt", fs.writeText(vaultModPath, vaultModSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Product flat spreads: record->record, transitive, generic, field override, named tuple->record, cross-module all-pub, zero Drop inheritance */
+prodSpreadSrc := [
+    "var baseDrops := 0;",
+    "Base := record {",
+    "    pub id: Int = 1;",
+    "    pub tag: String = \"base\";",
+    "};",
+    "impl Base as Drop {",
+    "    drop := fn(self: mut Self): Unit { baseDrops += 1; };",
+    "};",
+    "Mid := record {",
+    "    ...Base;",
+    "    pub level: Int = 2;",
+    "};",
+    "Leaf := record {",
+    "    ...Mid;",
+    "    pub tag: Int = 99;",
+    "    pub active: Bool = true;",
+    "};",
+    "Box := record<T> {",
+    "    pub val: T;",
+    "    pub weight: Int = 5;",
+    "};",
+    "IntBox := record {",
+    "    ...Box<Int>;",
+    "    pub extra: Int = 7;",
+    "};",
+    "Outer := record<U> {",
+    "    ...Box<U>;",
+    "    pub code: Int;",
+    "};",
+    "Pt2 := alias (x: Int, y: Int);",
+    "Pos3 := record {",
+    "    ...Pt2;",
+    "    pub z: Int;",
+    "};",
+    "ExtPoint := record {",
+    "    ...vault.Point;",
+    "    pub z: Int = 30;",
+    "};",
+    "run := fn(): Unit {",
+    "    lf := Leaf {};",
+    "    ib := IntBox { val = 42 };",
+    "    og := Outer<String> { val = \"hi\", code = 3 };",
+    "    p3 := Pos3 { x = 1, y = 2, z = 3 };",
+    "    ep := ExtPoint {};",
+    "    io.outputLine(lf.id.toText() + \",\" + lf.level.toText() + \",\" + lf.tag.toText() + \",\" + lf.active.toText());",
+    "    io.outputLine(ib.val.toText() + \",\" + ib.weight.toText() + \",\" + ib.extra.toText());",
+    "    io.outputLine(og.val + \",\" + og.code.toText());",
+    "    io.outputLine(p3.x.toText() + \",\" + p3.y.toText() + \",\" + p3.z.toText());",
+    "    io.outputLine(ep.x.toText() + \",\" + ep.y.toText() + \",\" + ep.z.toText());",
+    "};",
+    "run();",
+    "io.outputLine(\"baseDrops=\" + baseDrops.toText());",
+    "io := import \"core/io\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    "vault := import \"./vault\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "product flat spreads (record, transitive, generic, override, tuple->record, cross-mod, no Drop)",
+    "prod_spread_ok.lts",
+    prodSpreadSrc,
+    "1,2,99,true\n42,5,7\nhi,3\n1,2,3\n10,20,30\nbaseDrops=0\n"
+);
+
+/* 2. Tuple type spreads, fn parameter spreads, & enum payload spreads */
+tupleFnPayloadSrc := [
+    "Point := record {",
+    "    pub x: Int = 3;",
+    "    pub y: Int = 4;",
+    "};",
+    "Color := enum { Red; Blue; };",
+    "Pt3 := alias (...Point, z: Int);",
+    "OverPt := alias (...Point, x: String);",
+    "draw := fn(...Point, color: Color = .Red): Int {",
+    "    c := match color { .Red { 1 } .Blue { 2 } };",
+    "    x * 100 + y * 10 + c",
+    "};",
+    "Event := enum {",
+    "    Click(...Point, button: Int);",
+    "    Quit;",
+    "};",
+    "main := fn(): Unit {",
+    "    t: Pt3 = (x = 5, y = 6, z = 7);",
+    "    ov: OverPt = (x = \"ok\", y = 8);",
+    "    io.outputLine(t.x.toText() + \",\" + t.y.toText() + \",\" + t.z.toText() + \",\" + ov.x + \",\" + ov.y.toText());",
+    "    pt := Point { x = 7, y = 8 };",
+    "    d1 := draw(1, 2, .Blue);",
+    "    d2 := draw(x = 9, color = .Blue);",
+    "    d3 := draw(...pt, color = .Red);",
+    "    d4 := draw();",
+    "    io.outputLine(d1.toText() + \",\" + d2.toText() + \",\" + d3.toText() + \",\" + d4.toText());",
+    "    ev1 := Event.Click(11, 22, 2);",
+    "    ev2 := Event.Click(...pt, button = 3);",
+    "    res1 := match ev1 {",
+    "        .Click(p) { p.x + p.y + p.button }",
+    "        .Quit { 0 }",
+    "    };",
+    "    res2 := match ev2 {",
+    "        .Click(p) { p.x + p.y + p.button }",
+    "        .Quit { 0 }",
+    "    };",
+    "    io.outputLine(res1.toText() + \",\" + res2.toText());",
+    "};",
+    "main();",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "tuple type, fn parameter, and enum payload flat spreads",
+    "tuple_fn_payload_ok.lts",
+    tupleFnPayloadSrc,
+    "5,6,7,ok,8\n122,942,781,341\n35,18\n"
+);
+
+/* 3. Enum -> Enum and Interface -> Interface flat spreads + bodyless nominal refinement */
+enumIfaceSpreadSrc := [
+    "IoErr := enum { Eof; BrokenPipe; };",
+    "ParseErr := enum { BadToken; Unexpected; };",
+    "AppErr := enum {",
+    "    ...IoErr;",
+    "    ...ParseErr;",
+    "    Timeout;",
+    "};",
+    "CodeA := enum: Int { Ok = 200; Created = 201; };",
+    "CodeB := enum: Int { ...CodeA; NotFound = 404; };",
+    "Reader := interface {",
+    "    pub read: fn(self: Self): Int;",
+    "    pub doubleRead := fn(self: Self): Int { self.read() * 2 };",
+    "};",
+    "Writer := interface {",
+    "    pub write: fn(self: Self, v: Int): Int;",
+    "};",
+    "ReadWriter := interface {",
+    "    ...Reader;",
+    "    ...Writer;",
+    "};",
+    "impl ReadWriter as Reader;",
+    "Buf := record { pub v: Int; };",
+    "impl Buf as ReadWriter {",
+    "    read := fn(self: Self): Int { self.v };",
+    "    write := fn(self: Self, n: Int): Int { self.v + n };",
+    "};",
+    "useReader := fn<T: Type<Reader>>(r: T): Int { r.read() + r.doubleRead() };",
+    "main := fn(): Unit {",
+    "    e1: AppErr = .Eof;",
+    "    e2: AppErr = .BadToken;",
+    "    e3: AppErr = .Timeout;",
+    "    s1 := match e1 { .Eof { 1 } .BrokenPipe { 2 } .BadToken { 3 } .Unexpected { 4 } .Timeout { 5 } };",
+    "    s2 := match e2 { .Eof { 10 } .BrokenPipe { 20 } .BadToken { 30 } .Unexpected { 40 } .Timeout { 50 } };",
+    "    s3 := match e3 { .Eof { 100 } .BrokenPipe { 200 } .BadToken { 300 } .Unexpected { 400 } .Timeout { 500 } };",
+    "    s := s1 + s2 + s3;",
+    "    c1: CodeB = .Created;",
+    "    c2: CodeB = .NotFound;",
+    "    b := Buf { v = 7 };",
+    "    io.outputLine(s.toText() + \",\" + c1.value.toText() + \",\" + c2.value.toText());",
+    "    io.outputLine(b.read().toText() + \",\" + b.doubleRead().toText() + \",\" + b.write(5).toText() + \",\" + useReader(b).toText());",
+    "};",
+    "main();",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+checkAllBackends(
+    "enum->enum & interface->interface flat spreads + bodyless refinement",
+    "enum_iface_spread_ok.lts",
+    enumIfaceSpreadSrc,
+    "531,201,404\n7,14,12,21\n"
+);
+
+/* 4. Rejections */
+expectReject(
+    "reject cross-module flat spread of record with private field",
+    "rej_cross_mod_priv.lts",
+    [
+        "Bad := record { ...vault.Account; pub extra: Int; };",
+        "{ Int } := import \"type/int\";",
+        "vault := import \"./vault\";",
+        ""
+    ].join("\n"),
+    "private field"
+);
+
+expectReject(
+    "reject unnamed tuple slot spread into record",
+    "rej_unnamed_tup_rec.lts",
+    [
+        "Pair := alias (Int, Int);",
+        "Bad := record { ...Pair; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "unnamed tuple slot"
+);
+
+expectReject(
+    "reject duplicate explicit field in record with spread",
+    "rej_dup_rec_decl.lts",
+    [
+        "Base := record { pub x: Int; };",
+        "Bad := record { ...Base; pub y: Int; pub y: Int; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "duplicate explicit field"
+);
+
+expectReject(
+    "reject cyclic record spread",
+    "rej_cycle_rec.lts",
+    [
+        "A := record { ...B; pub a: Int; };",
+        "B := record { ...A; pub b: Int; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "cyclic"
+);
+
+expectReject(
+    "reject enum spread into record (sum into product)",
+    "rej_enum_in_rec.lts",
+    [
+        "E := enum { A; B; };",
+        "Bad := record { ...E; };",
+        ""
+    ].join("\n"),
+    "cannot spread enum"
+);
+
+expectReject(
+    "reject record spread into enum (product into sum)",
+    "rej_rec_in_enum.lts",
+    [
+        "R := record { pub x: Int; };",
+        "Bad := enum { ...R; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "cannot spread non-enum"
+);
+
+expectReject(
+    "reject duplicate variant in enum spread",
+    "rej_dup_enum_var.lts",
+    [
+        "A := enum { Eof; Err; };",
+        "B := enum { Eof; Other; };",
+        "Bad := enum { ...A; ...B; };",
+        ""
+    ].join("\n"),
+    "duplicate enum variant"
+);
+
+expectReject(
+    "reject incompatible backing types in enum spread",
+    "rej_bad_enum_back.lts",
+    [
+        "StrE := enum: String { A = \"a\"; };",
+        "IntE := enum: Int { ...StrE; B = 1; };",
+        "{ Int } := import \"type/int\";",
+        "{ String } := import \"type/string\";",
+        ""
+    ].join("\n"),
+    "incompatible backing type"
+);
+
+expectReject(
+    "reject named spread inside interface",
+    "rej_named_iface_spread.lts",
+    [
+        "Reader := interface { pub read: fn(self: Self): Int; };",
+        "Bad := interface { ...reader: Reader; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "not supported inside interface"
+);
+
+expectReject(
+    "reject flat record spread nominal subtyping",
+    "rej_no_rec_subtype.lts",
+    [
+        "Base := record { pub x: Int; };",
+        "Dto := record { ...Base; pub y: Int; };",
+        "takeBase := fn(b: Base): Int { b.x };",
+        "d := Dto { x = 1, y = 2 };",
+        "_r := takeBase(d);",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "argument type mismatch"
+);
+
+expectReject(
+    "reject flat interface spread without explicit impl refinement",
+    "rej_no_iface_subtype.lts",
+    [
+        "Reader := interface { pub read: fn(self: Self): Int; };",
+        "SoloRW := interface { ...Reader; };",
+        "Buf := record { pub v: Int; };",
+        "impl Buf as SoloRW { read := fn(self: Self): Int { self.v }; };",
+        "useReader := fn<T: Type<Reader>>(r: T): Int { r.read() };",
+        "b := Buf { v = 1 };",
+        "_r := useReader(b);",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "does not satisfy constraint Reader"
+);
+
+expectReject(
+    "reject flat enum spread nominal coercion",
+    "rej_no_enum_coerce.lts",
+    [
+        "IoErr := enum { Eof; };",
+        "AppErr := enum { ...IoErr; Other; };",
+        "takeApp := fn(e: AppErr): Int { 1 };",
+        "e: IoErr = .Eof;",
+        "_r := takeApp(e);",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n"),
+    "argument type mismatch"
+);
+
+test.done("flat-type-spreads");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

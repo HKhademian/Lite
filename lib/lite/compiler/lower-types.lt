@@ -1644,6 +1644,85 @@ pub matchOwnerHeaderArgs := fn(mod: lmir.LmirModule, ctx: LowerCtx, gm: ast.Modu
     (ok = true, score = score, tpMap = tryTP, cpMap = tryCP)
 };
 
+/** Collects lowered `(name, typeId)` fields for a record declaration with flat `...Source;` spreads and in-place overrides. */
+pub collectRecordFieldsWithSpreads := fn(
+    mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode,
+    outNames: mut List<String>, outTys: mut List<Int>
+): Unit {
+    mut idxByName: Map<String, Int> = [];
+    declExpKey := modPath + "#" + declId.toText();
+    hasDeclExp := declId >= 0 and sess.expandedFieldStartByDecl.has(declExpKey);
+    var hadUnloweredSpread := false;
+    var fi := 0;
+    loop fi < d.fieldCount {
+        fld := m.fields[d.fieldStart + fi];
+        if fld.isProperty { fi += 1; continue; }
+        if fld.isSpread and fld.name == "" {
+            spTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+            if spTy >= 0 and spTy < mod.types.length and (mod.types[spTy].kind == .Record or mod.types[spTy].kind == .Tuple) and mod.types[spTy].fieldCount > 0 {
+                spTd := mod.types[spTy];
+                var sfi := 0;
+                loop sfi < spTd.fieldCount {
+                    sf := mod.fields[spTd.fieldStart + sfi];
+                    if idxByName.has(sf.name) {
+                        mut outTys.setAt(idxByName[sf.name], sf.typeId);
+                    } else {
+                        mut idxByName.set(sf.name, outNames.length);
+                        mut outNames.pushBack(sf.name);
+                        mut outTys.pushBack(sf.typeId);
+                    }
+                    sfi += 1;
+                }
+            } else {
+                hadUnloweredSpread = true;
+            }
+        } else {
+            rawFTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+            fTy := if rawFTy == 0 { 2 } else { rawFTy };
+            if idxByName.has(fld.name) {
+                mut outTys.setAt(idxByName[fld.name], fTy);
+            } else {
+                mut idxByName.set(fld.name, outNames.length);
+                mut outNames.pushBack(fld.name);
+                mut outTys.pushBack(fTy);
+            }
+        }
+        fi += 1;
+    }
+    if hadUnloweredSpread and hasDeclExp {
+        mut repNames: List<String> = [];
+        mut repTys: List<Int> = [];
+        eSt := sess.expandedFieldStartByDecl[declExpKey];
+        eCn := sess.expandedFieldCountByDecl[declExpKey];
+        var ei := 0;
+        loop ei < eCn {
+            ef := sess.expandedFieldsPool[eSt + ei];
+            if not ef.field.isProperty {
+                var fTyE := 2;
+                if idxByName.has(ef.name) {
+                    fTyE = outTys[idxByName[ef.name]];
+                } else if ef.field.typeId >= 0 and sess.moduleIdxByPath.has(ef.srcMod) {
+                    efM := check.getModule(sess, ef.srcMod);
+                    rawE := lowerTypeNode(mut mod, mut ctx, sess, efM, ef.srcMod, ef.field.typeId);
+                    fTyE = if rawE == 0 { 2 } else { rawE };
+                }
+                mut repNames.pushBack(ef.name);
+                mut repTys.pushBack(fTyE);
+            }
+            ei += 1;
+        }
+        mut outNames.clear();
+        mut outTys.clear();
+        var ri2 := 0;
+        loop ri2 < repNames.length {
+            mut outNames.pushBack(repNames[ri2]);
+            mut outTys.pushBack(repTys[ri2]);
+            ri2 += 1;
+        }
+    }
+};
+
 instantiateOwnedRecordMember := fn(
     mod: mut lmir.LmirModule,
     ctx: mut LowerCtx,
@@ -1679,20 +1758,37 @@ instantiateOwnedRecordMember := fn(
     mut fldsG: List<lmir.LmirField> = [];
     var byteOffG := 0;
     var maxAlnG := if expAlnG > 0 { expAlnG } else { 1 };
-    var gfi := 0;
-    loop gfi < gd.fieldCount {
-        fldG := gm.fields[gd.fieldStart + gfi];
-        if not fldG.isProperty {
-            rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
-            fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
+    if check.declHasFlatSpread(gm, gd) {
+        mut spNmsG: List<String> = [];
+        mut spTysG: List<Int> = [];
+        collectRecordFieldsWithSpreads(mut mod, mut ctx, sess, gm, gModPath, -1, gd, mut spNmsG, mut spTysG);
+        var sgi := 0;
+        loop sgi < spNmsG.length {
+            fTyG := spTysG[sgi];
             fTdG := mod.types[fTyG];
             fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
             if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
             byteOffG = alignUp(byteOffG, fAlnG);
-            mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+            mut fldsG.pushBack(lmir.LmirField { name = spNmsG[sgi], typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
             byteOffG += fTdG.byteSize;
+            sgi += 1;
         }
-        gfi += 1;
+    } else {
+        var gfi := 0;
+        loop gfi < gd.fieldCount {
+            fldG := gm.fields[gd.fieldStart + gfi];
+            if not fldG.isProperty {
+                rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
+                fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
+                fTdG := mod.types[fTyG];
+                fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
+                if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
+                byteOffG = alignUp(byteOffG, fAlnG);
+                mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                byteOffG += fTdG.byteSize;
+            }
+            gfi += 1;
+        }
     }
     totalBytesG := if packedG { byteOffG } else { alignUp(byteOffG, maxAlnG) };
     fSpanG := lmir.pushFields(mut mod, fldsG);
@@ -2435,25 +2531,47 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         var byteOffG := 0;
         var maxSizeG := 0;
         var maxAlnG := if expAlnG > 0 { expAlnG } else { 1 };
-        var gfi := 0;
-        loop gfi < gd.fieldCount {
-            fldG := gm.fields[gd.fieldStart + gfi];
-            if not fldG.isProperty {
-                rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
-                fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
+        if check.declHasFlatSpread(gm, gd) {
+            mut spNmsG2: List<String> = [];
+            mut spTysG2: List<Int> = [];
+            collectRecordFieldsWithSpreads(mut mod, mut ctx, sess, gm, gModPath, -1, gd, mut spNmsG2, mut spTysG2);
+            var sgi2 := 0;
+            loop sgi2 < spNmsG2.length {
+                fTyG := spTysG2[sgi2];
                 fTdG := mod.types[fTyG];
                 fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
                 if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
                 if overlapG {
-                    mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = 0, bitOffset = 0 });
+                    mut fldsG.pushBack(lmir.LmirField { name = spNmsG2[sgi2], typeId = fTyG, byteOffset = 0, bitOffset = 0 });
                     if fTdG.byteSize > maxSizeG { maxSizeG = fTdG.byteSize; }
                 } else {
                     byteOffG = alignUp(byteOffG, fAlnG);
-                    mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                    mut fldsG.pushBack(lmir.LmirField { name = spNmsG2[sgi2], typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
                     byteOffG += fTdG.byteSize;
                 }
+                sgi2 += 1;
             }
-            gfi += 1;
+        } else {
+            var gfi := 0;
+            loop gfi < gd.fieldCount {
+                fldG := gm.fields[gd.fieldStart + gfi];
+                if not fldG.isProperty {
+                    rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
+                    fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
+                    fTdG := mod.types[fTyG];
+                    fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
+                    if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
+                    if overlapG {
+                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = 0, bitOffset = 0 });
+                        if fTdG.byteSize > maxSizeG { maxSizeG = fTdG.byteSize; }
+                    } else {
+                        byteOffG = alignUp(byteOffG, fAlnG);
+                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                        byteOffG += fTdG.byteSize;
+                    }
+                }
+                gfi += 1;
+            }
         }
         rawBytesG := if overlapG { maxSizeG } else { byteOffG };
         totalBytesG := if packedG { rawBytesG } else { alignUp(rawBytesG, maxAlnG) };
@@ -3167,19 +3285,65 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         }
         .RecordInline { return lowerInlineRecordTypeNode(mut mod, mut ctx, sess, m, modPath, typeId, tn); }
         .Tuple {
-            if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" {
+            if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" and not m.fields[tn.fieldStart].isSpread {
                 return lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.fields[tn.fieldStart].typeId);
             }
+            mut tNms: List<String> = [];
+            mut tTys: List<Int> = [];
+            mut tIdxByLbl: Map<String, Int> = [];
+            var i := 0;
+            loop i < tn.fieldCount {
+                fld := m.fields[tn.fieldStart + i];
+                if fld.isSpread and fld.name == "" {
+                    spTyT := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+                    if spTyT >= 0 and spTyT < mod.types.length {
+                        spTdT := mod.types[spTyT];
+                        if spTdT.kind == .Record or spTdT.kind == .Tuple {
+                            var sfi := 0;
+                            loop sfi < spTdT.fieldCount {
+                                sf := mod.fields[spTdT.fieldStart + sfi];
+                                lbl := if spTdT.kind == .Tuple and sf.name.startsWith("_") { "" } else { sf.name };
+                                if lbl =!= "" and tIdxByLbl.has(lbl) {
+                                    mut tTys.setAt(tIdxByLbl[lbl], sf.typeId);
+                                } else {
+                                    if lbl =!= "" { mut tIdxByLbl.set(lbl, tNms.length); }
+                                    mut tNms.pushBack(lbl);
+                                    mut tTys.pushBack(sf.typeId);
+                                }
+                                sfi += 1;
+                            }
+                        } else if spTdT.kind == .Array and spTdT.arrayLen > 0 {
+                            elTyT := if spTdT.elemTypeId >= 0 { spTdT.elemTypeId } else { 2 };
+                            var ari := 0;
+                            loop ari < spTdT.arrayLen {
+                                mut tNms.pushBack("");
+                                mut tTys.pushBack(elTyT);
+                                ari += 1;
+                            }
+                        }
+                    }
+                } else {
+                    fTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+                    if fld.name =!= "" and tIdxByLbl.has(fld.name) {
+                        mut tTys.setAt(tIdxByLbl[fld.name], fTy);
+                    } else {
+                        if fld.name =!= "" { mut tIdxByLbl.set(fld.name, tNms.length); }
+                        mut tNms.pushBack(fld.name);
+                        mut tTys.pushBack(fTy);
+                    }
+                }
+                i = i + 1;
+            }
+            if tTys.length == 0 { return 0; }
             mut flds: List<lmir.LmirField> = [];
             var sigKey := "$Tup#";
             var byteOff := 0;
             var maxAlign := 1;
             var anyDrop := false;
-            var i := 0;
-            loop i < tn.fieldCount {
-                fld := m.fields[tn.fieldStart + i];
-                fldNmT := if fld.name =!= "" { fld.name } else { "_" + i.toText() };
-                fTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+            var fi := 0;
+            loop fi < tTys.length {
+                fldNmT := if tNms[fi] =!= "" { tNms[fi] } else { "_" + fi.toText() };
+                fTy := tTys[fi];
                 sigKey = sigKey + fldNmT + ":" + fTy.toText() + ";";
                 fTd := mod.types[fTy];
                 aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
@@ -3188,7 +3352,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 mut flds.pushBack(lmir.LmirField { name = fldNmT, typeId = fTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
                 byteOff += fTd.byteSize;
                 if fTd.hasDrop { anyDrop = true; }
-                i = i + 1;
+                fi += 1;
             }
             if mod.typeIdxByKey.has(sigKey) { return mod.typeIdxByKey[sigKey]; }
             totalBytes := alignUp(byteOff, maxAlign);

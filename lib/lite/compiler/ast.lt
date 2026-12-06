@@ -243,6 +243,7 @@ pub FieldNode := record {
     pub isMut: Bool;
     pub isVar: Bool;
     pub isProperty: Bool;
+    pub isSpread: Bool = false;
     pub hasGet: Bool;
     pub hasSet: Bool;
     pub hasModify: Bool;

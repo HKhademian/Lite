@@ -681,10 +681,20 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
         mut fields: List<ast.FieldNode> = [];
         var hadLeadingColon := false;
         var hadComma := false;
+        var hadSpread := false;
         loop not p.atEnd() and not p.peek().isSym(")") {
             fTok := p.tokenId;
             var fName := "";
-            if p.peek().isSym(":") {
+            var fSpread := false;
+            if p.peek().isSym("...") {
+                hadSpread = true;
+                fSpread = true;
+                _dots := mut p.advance();
+                if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+                    fName = mut p.advance().text;
+                    _c := mut p.advance();
+                }
+            } else if p.peek().isSym(":") {
                 /* `(:String, :Int)` unnamed tuple slot shorthand */
                 hadLeadingColon = true;
                 _c := mut p.advance();
@@ -703,6 +713,7 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
                 isMut = false,
                 isVar = false,
                 isProperty = false,
+                isSpread = fSpread,
                 hasGet = false,
                 hasSet = false,
                 hasModify = false,
@@ -725,7 +736,7 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
             }
         }
         _rp := mut p.expectSym(")");
-        if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma {
+        if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma and not hadSpread {
             return fields[0].typeId;
         }
         fSpan := ast.pushFields(mut p.m, fields);
@@ -952,6 +963,45 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             fPub = true;
             _pk := mut p.advance();
         }
+        if p.peek().isSym("...") {
+            _dots := mut p.advance();
+            var spName := "";
+            if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+                spName = mut p.advance().text;
+                _c := mut p.advance();
+            }
+            spTyId := mut p.parseTypeExpr();
+            var spDefId := -1;
+            if spName =!= "" and p.peek().isSym("=") {
+                _eq := mut p.advance();
+                spDefId = mut p.parseExpr(0, true);
+            }
+            mut fields.pushBack(ast.FieldNode {
+                name = spName,
+                isPub = fPub,
+                isMut = false,
+                isVar = false,
+                isProperty = false,
+                isSpread = true,
+                hasGet = false,
+                hasSet = false,
+                hasModify = false,
+                typeId = spTyId,
+                defaultExprId = spDefId,
+                getExprId = -1,
+                setExprId = -1,
+                modifyExprId = -1,
+                setExprStart = 0,
+                setExprCount = 0,
+                attrStart = 0,
+                attrCount = 0,
+                tokenId = fTokIdx
+            });
+            if p.peek().isSym(";") or p.peek().isSym(",") {
+                _sep := mut p.advance();
+            }
+            continue;
+        }
         nmTok := p.peek();
         if not nmTok.isNameOrKw() {
             mut p.failTok(nmTok, "expected record field name");
@@ -1045,6 +1095,40 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
             continue;
         }
         vIdx := p.tokenId;
+        if p.peek().isSym("...") {
+            _dots := mut p.advance();
+            var spName := "";
+            if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+                spName = mut p.advance().text;
+                _c := mut p.advance();
+            }
+            spTyId := mut p.parseTypeExpr();
+            mut variants.pushBack(ast.FieldNode {
+                name = spName,
+                isPub = true,
+                isMut = false,
+                isVar = false,
+                isProperty = false,
+                isSpread = true,
+                hasGet = false,
+                hasSet = false,
+                hasModify = false,
+                typeId = spTyId,
+                defaultExprId = -1,
+                getExprId = -1,
+                setExprId = -1,
+                modifyExprId = -1,
+                setExprStart = 0,
+                setExprCount = 0,
+                attrStart = 0,
+                attrCount = 0,
+                tokenId = vIdx
+            });
+            if p.peek().isSym(";") or p.peek().isSym(",") {
+                _sep := mut p.advance();
+            }
+            continue;
+        }
         nmTok := p.peek();
         if not nmTok.isNameOrKw() {
             mut p.failTok(nmTok, "expected enum case name");
@@ -1108,6 +1192,38 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
         if p.peek().isKw("pub") {
             memberIsPub = true;
             _mpub := mut p.advance();
+        }
+        if p.peek().isSym("...") {
+            _dots := mut p.advance();
+            var spName := "";
+            if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+                spName = mut p.advance().text;
+                _c := mut p.advance();
+            }
+            spTyId := mut p.parseTypeExpr();
+            mut members.pushBack(ast.FieldNode {
+                name = spName,
+                isPub = memberIsPub,
+                isMut = false,
+                isVar = false,
+                isProperty = false,
+                isSpread = true,
+                hasGet = false,
+                hasSet = false,
+                hasModify = false,
+                typeId = spTyId,
+                defaultExprId = -1,
+                getExprId = -1,
+                setExprId = -1,
+                modifyExprId = -1,
+                setExprStart = 0,
+                setExprCount = 0,
+                attrStart = 0,
+                attrCount = 0,
+                tokenId = mIdx
+            });
+            if p.peek().isSym(";") { _sc := mut p.advance(); }
+            continue;
         }
         if p.peek().isName("type") and p.peekAt(1).isNameOrKw() {
             _t := mut p.advance();

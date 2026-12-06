@@ -256,17 +256,48 @@ lowerPayloadEnumCaseCtor := fn(
 ): Int {
     payTy := mod.types[peTy].elemTypeId;
     var vExpr := -1;
-    if e.childCount > 1 and payTy >= 0 and payTy < mod.types.length and mod.types[payTy].kind == .Tuple and mod.types[payTy].fieldCount == e.childCount {
+    if payTy >= 0 and payTy < mod.types.length and mod.types[payTy].kind == .Tuple and (callHasSpreadArgs(m, e) or e.childCount > 1) {
+        payTd := mod.types[payTy];
+        expE := expandCallArgsForSpread(mut mod, mut ctx, sess, m, modPath, e, "", 0, mut outStmts, depth);
+        mut slotVals: List<Int> = [];
+        var si := 0;
+        loop si < payTd.fieldCount { mut slotVals.pushBack(-1); si += 1; }
+        var posC := 0;
+        var ei := 0;
+        loop ei < expE.exprs.length {
+            lbl := expE.labels[ei];
+            if lbl =!= "" {
+                var fi := 0;
+                loop fi < payTd.fieldCount {
+                    if mod.fields[payTd.fieldStart + fi].name == lbl {
+                        mut slotVals.setAt(fi, expE.exprs[ei]);
+                        break;
+                    }
+                    fi += 1;
+                }
+            } else {
+                var pk := posC;
+                loop pk < payTd.fieldCount {
+                    if slotVals[pk] < 0 {
+                        mut slotVals.setAt(pk, expE.exprs[ei]);
+                        posC = pk + 1;
+                        break;
+                    }
+                    pk += 1;
+                }
+            }
+            ei += 1;
+        }
         mut tupVals: List<Int> = [];
         var ti := 0;
-        loop ti < e.childCount {
-            fTyT := mod.fields[mod.types[payTy].fieldStart + ti].typeId;
-            aE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ti], mut outStmts, depth);
-            mut tupVals.pushBack(lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, fTyT, aE, mut outStmts, depth));
+        loop ti < payTd.fieldCount {
+            fTyT := mod.fields[payTd.fieldStart + ti].typeId;
+            rawV := if slotVals[ti] >= 0 { slotVals[ti] } else { lowerTypes.zeroExprForLmirType(mut mod, fTyT) };
+            mut tupVals.pushBack(lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, fTyT, rawV, mut outStmts, depth));
             ti += 1;
         }
         tSp := lmir.pushChildren(mut mod, tupVals);
-        mut tInit := lmir.makeExpr(.RecordInit, payTy); tInit.strVal = mod.types[payTy].name; tInit.argStart = tSp.start; tInit.argCount = tSp.count;
+        mut tInit := lmir.makeExpr(.RecordInit, payTy); tInit.strVal = payTd.name; tInit.argStart = tSp.start; tInit.argCount = tSp.count;
         vExpr = lmir.pushExpr(mut mod, tInit);
     } else if e.childCount >= 1 {
         aE0 := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
@@ -604,12 +635,7 @@ lowerFieldCalleeTarget := fn(
         if not locRes.found and ctx.payloadEnumCaseIdx.has(peQKey) and ctx.payloadEnumTypeId.has(peQKey) {
             peTy := ctx.payloadEnumTypeId[peQKey];
             cIdx := ctx.payloadEnumCaseIdx[peQKey];
-            vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, mod.types[peTy].elemTypeId) };
-            mut tc := lmir.makeExpr(.IntConst, 2); tc.intVal = cIdx;
-            pArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, tc), vExpr]);
-            mut pRi := lmir.makeExpr(.RecordInit, peTy);
-            pRi.strVal = mod.types[peTy].name; pRi.argStart = pArgs.start; pRi.argCount = pArgs.count;
-            return (handled = true, exprId = lmir.pushExpr(mut mod, pRi), calleeName = "", recvArg = -1);
+            return (handled = true, exprId = lowerPayloadEnumCaseCtor(mut mod, mut ctx, sess, m, modPath, e, peTy, cIdx, mut outStmts, depth), calleeName = "", recvArg = -1);
         }
         mRecv := lowerBoxedOrCapMethodRecv(mut mod, ctx, modPath, rawBaseNm, baseNm, calleeNode.text);
         if mRecv.found {
@@ -1062,15 +1088,33 @@ lowerCallArgsWithSpreadSlots := fn(
     }
     hasFnDecl := ctx.fnDeclIdByName.has(calleeName) and ctx.fnDeclModByName.has(calleeName);
     mut defAstByVp: List<Int> = [];
+    mut defModByVp: List<String> = [];
     if hasFnDecl {
         fnModPath := ctx.fnDeclModByName[calleeName];
-        fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
-        fnDecl := fnM.decls[ctx.fnDeclIdByName[calleeName]];
-        var dvi := 0;
-        loop dvi < fnDecl.paramCount {
-            dp := fnM.params[fnDecl.paramStart + dvi];
-            if not dp.isTypeParam { mut defAstByVp.pushBack(dp.defaultExprId); }
-            dvi += 1;
+        fnDeclId := ctx.fnDeclIdByName[calleeName];
+        epKey := fnModPath + "#" + fnDeclId.toText();
+        if sess.expandedParamStartByDecl.has(epKey) {
+            epSt := sess.expandedParamStartByDecl[epKey];
+            epCn := sess.expandedParamCountByDecl[epKey];
+            var epi := 0;
+            loop epi < epCn {
+                ep := sess.expandedParamsPool[epSt + epi];
+                mut defAstByVp.pushBack(ep.defaultExprId);
+                mut defModByVp.pushBack(ep.srcMod);
+                epi += 1;
+            }
+        } else {
+            fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
+            fnDecl := fnM.decls[fnDeclId];
+            var dvi := 0;
+            loop dvi < fnDecl.paramCount {
+                dp := fnM.params[fnDecl.paramStart + dvi];
+                if not dp.isTypeParam {
+                    mut defAstByVp.pushBack(dp.defaultExprId);
+                    mut defModByVp.pushBack(fnModPath);
+                }
+                dvi += 1;
+            }
         }
     }
     var oi := recvOff;
@@ -1079,9 +1123,9 @@ lowerCallArgsWithSpreadSlots := fn(
             mut argIds.pushBack(slotExprs[oi]);
             mut argMutFlags.pushBack(slotMuts[oi]);
         } else if hasFnDecl and oi < defAstByVp.length and defAstByVp[oi] >= 0 {
-            fnModPath := ctx.fnDeclModByName[calleeName];
-            fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
-            defE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, fnM, fnModPath, defAstByVp[oi], mut outStmts, depth);
+            defMp := defModByVp[oi];
+            defM := if defMp == modPath { m } else { check.getModule(sess, defMp) };
+            defE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, defM, defMp, defAstByVp[oi], mut outStmts, depth);
             mut argIds.pushBack(defE);
             mut argMutFlags.pushBack(false);
         }
@@ -1165,18 +1209,35 @@ lowerCallArgsWithSlots := fn(
         }
         if hasMissingSlot and ctx.fnDeclIdByName.has(calleeName) and ctx.fnDeclModByName.has(calleeName) {
             fnModPath := ctx.fnDeclModByName[calleeName];
+            fnDeclId := ctx.fnDeclIdByName[calleeName];
             fnM := if fnModPath == modPath { m } else { check.getModule(sess, fnModPath) };
-            fnDecl := fnM.decls[ctx.fnDeclIdByName[calleeName]];
+            fnDecl := fnM.decls[fnDeclId];
             mut defAstByVp: List<Int> = [];
+            mut defModByVp: List<String> = [];
             mut isMutByVp: List<Bool> = [];
-            var dvi := 0;
-            loop dvi < fnDecl.paramCount {
-                dp := fnM.params[fnDecl.paramStart + dvi];
-                if not dp.isTypeParam {
-                    mut defAstByVp.pushBack(dp.defaultExprId);
-                    mut isMutByVp.pushBack(dp.isMut);
+            epKeyC := fnModPath + "#" + fnDeclId.toText();
+            if sess.expandedParamStartByDecl.has(epKeyC) {
+                epStC := sess.expandedParamStartByDecl[epKeyC];
+                epCnC := sess.expandedParamCountByDecl[epKeyC];
+                var epiC := 0;
+                loop epiC < epCnC {
+                    epC := sess.expandedParamsPool[epStC + epiC];
+                    mut defAstByVp.pushBack(epC.defaultExprId);
+                    mut defModByVp.pushBack(epC.srcMod);
+                    mut isMutByVp.pushBack(epC.isMut);
+                    epiC += 1;
                 }
-                dvi += 1;
+            } else {
+                var dvi := 0;
+                loop dvi < fnDecl.paramCount {
+                    dp := fnM.params[fnDecl.paramStart + dvi];
+                    if not dp.isTypeParam {
+                        mut defAstByVp.pushBack(dp.defaultExprId);
+                        mut defModByVp.pushBack(fnModPath);
+                        mut isMutByVp.pushBack(dp.isMut);
+                    }
+                    dvi += 1;
+                }
             }
             mut savedRNames: List<String> = [];
             mut savedRHad: List<Bool> = [];
@@ -1200,7 +1261,9 @@ lowerCallArgsWithSlots := fn(
                 if slotAsts[oi] >= 0 {
                     argVal = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, slotAsts[oi], mut outStmts, depth);
                 } else if oi < defAstByVp.length and defAstByVp[oi] >= 0 {
-                    argVal = lowerExpr.lowerExpr(mut mod, mut ctx, sess, fnM, fnModPath, defAstByVp[oi], mut outStmts, depth);
+                    defMpC := defModByVp[oi];
+                    defMC := if defMpC == modPath { m } else { check.getModule(sess, defMpC) };
+                    argVal = lowerExpr.lowerExpr(mut mod, mut ctx, sess, defMC, defMpC, defAstByVp[oi], mut outStmts, depth);
                 }
                 ctx.curExpectedEnumTy = savedEnC;
                 ctx.curExpectedRecordTy = savedRecC;

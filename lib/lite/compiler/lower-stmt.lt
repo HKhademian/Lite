@@ -414,8 +414,21 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     hasAstRec := ctx.recDeclModByTyKey.has(tyKey) and ctx.recDeclIdByTyKey.has(tyKey);
     recModPath := if hasAstRec { ctx.recDeclModByTyKey[tyKey] } else { "" };
     recDeclId := if hasAstRec { ctx.recDeclIdByTyKey[tyKey] } else { -1 };
+    recExpKey := recModPath + "#" + recDeclId.toText();
+    hasRecExp := hasAstRec and sess.expandedFieldStartByDecl.has(recExpKey);
     var hasAnyAstDefault := false;
-    if hasAstRec and sess.moduleIdxByPath.has(recModPath) {
+    if hasRecExp {
+        eStD := sess.expandedFieldStartByDecl[recExpKey];
+        eCnD := sess.expandedFieldCountByDecl[recExpKey];
+        var edfi := 0;
+        loop edfi < eCnD {
+            if sess.expandedFieldsPool[eStD + edfi].field.defaultExprId >= 0 {
+                hasAnyAstDefault = true;
+                break;
+            }
+            edfi += 1;
+        }
+    } else if hasAstRec and sess.moduleIdxByPath.has(recModPath) {
         recMC := check.getModule(sess, recModPath);
         recDC := recMC.decls[recDeclId];
         var dfi := 0;
@@ -445,16 +458,29 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 fv = lowerTypes.emitRecordCopy(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
             }
         } else if hasAnyAstDefault and sess.moduleIdxByPath.has(recModPath) {
-            recM := check.getModule(sess, recModPath);
-            recD := recM.decls[recDeclId];
+            var defModPath := recModPath;
             var astDefId := -1;
-            var rfi := 0;
-            loop rfi < recD.fieldCount {
-                rf := recM.fields[recD.fieldStart + rfi];
-                if rf.name == fld.name { astDefId = rf.defaultExprId; break; }
-                rfi += 1;
+            if hasRecExp {
+                eStD2 := sess.expandedFieldStartByDecl[recExpKey];
+                eCnD2 := sess.expandedFieldCountByDecl[recExpKey];
+                var rfi2 := 0;
+                loop rfi2 < eCnD2 {
+                    efD := sess.expandedFieldsPool[eStD2 + rfi2];
+                    if efD.name == fld.name { astDefId = efD.field.defaultExprId; defModPath = efD.srcMod; break; }
+                    rfi2 += 1;
+                }
+            } else {
+                recM := check.getModule(sess, recModPath);
+                recD := recM.decls[recDeclId];
+                var rfi := 0;
+                loop rfi < recD.fieldCount {
+                    rf := recM.fields[recD.fieldStart + rfi];
+                    if rf.name == fld.name { astDefId = rf.defaultExprId; break; }
+                    rfi += 1;
+                }
             }
-            if astDefId >= 0 {
+            if astDefId >= 0 and sess.moduleIdxByPath.has(defModPath) {
+                defM := check.getModule(sess, defModPath);
                 savedOptD := ctx.curExpectedOptionTy;
                 savedEnD := ctx.curExpectedEnumTy;
                 savedRecD := ctx.curExpectedRecordTy;
@@ -463,13 +489,13 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, fld.typeId);
                 ctx.curExpectedRecordTy = if fld.typeId >= 0 and fld.typeId < mod.types.length and mod.types[fld.typeId].kind == .Record { fld.typeId } else { -1 };
                 ctx.curExpectedUnionTy = if lowerTypes.isUnionType(mod, fld.typeId) { fld.typeId } else { -1 };
-                fv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, recM, recModPath, astDefId, mut outStmts, depth + 1);
+                fv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, defM, defModPath, astDefId, mut outStmts, depth + 1);
                 ctx.curExpectedOptionTy = savedOptD;
                 ctx.curExpectedEnumTy = savedEnD;
                 ctx.curExpectedRecordTy = savedRecD;
                 ctx.curExpectedUnionTy = savedUnD;
                 if fld.typeId >= 0 and fld.typeId < mod.types.length and mod.types[fld.typeId].kind == .Record {
-                    fv = coerceArrayExprToList(mut mod, mut ctx, sess, recModPath, fld.typeId, fv, mut outStmts, depth);
+                    fv = coerceArrayExprToList(mut mod, mut ctx, sess, defModPath, fld.typeId, fv, mut outStmts, depth);
                 }
             }
         }
