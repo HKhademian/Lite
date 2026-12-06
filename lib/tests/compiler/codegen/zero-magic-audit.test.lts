@@ -90,6 +90,28 @@ test.check("check.lt has no .Coro Resumable short-circuit", not chkRd.text.conta
 test.check("check.lt has no .Coro Awaitable short-circuit", not chkRd.text.contains("eTd.name == \"Awaitable\""));
 test.check("check.lt has no .Coro Yieldable short-circuit", not chkRd.text.contains("eTd.name == \"Yieldable\""));
 
+/* 8. Plan 13 (`K7.1`): permanently enforce retired `#protected`, bare interface-name lifecycle checks, and hardcoded stdlib fallbacks */
+test.check("check.lt has zero bare Init/Move interface-name check", not chkRd.text.contains("ifaceName == \"Init\""));
+test.check("check.lt has zero bare Copy interface-name check", not chkRd.text.contains("ifaceName == \"Copy\""));
+test.check("check.lt has zero bare Drop interface-name check", not chkRd.text.contains("ifaceName == \"Drop\""));
+test.check("check.lt has zero hardcoded type/list.lt fallback", not chkRd.text.contains("endsWith(\"type/list.lt\")"));
+test.check("check.lt has zero hardcoded type/slice.lt fallback", not chkRd.text.contains("endsWith(\"type/slice.lt\")"));
+test.check("check.lt has zero hardcoded type/option.lt fallback", not chkRd.text.contains("endsWith(\"type/option.lt\")"));
+test.check("check.lt has zero hardcoded type/error.lt fallback", not chkRd.text.contains("endsWith(\"type/error.lt\")"));
+test.check("check.lt has zero hardcoded type/step.lt fallback", not chkRd.text.contains("endsWith(\"type/step.lt\")"));
+test.check("check.lt has zero hardcoded type/resumable.lt fallback", not chkRd.text.contains("endsWith(\"type/resumable.lt\")"));
+test.check("check.lt routes defaults through lookupActiveDefaultBinding", chkRd.text.contains("lookupActiveDefaultBinding"));
+
+ltRd := fs.readText(path.join(libRoot, "lite/compiler/lower-types.lt"));
+test.check("lower-types.lt has zero hardcoded type/list.lt lookup", ltRd.ok and not ltRd.text.contains("\"type/list.lt\""));
+test.check("lower-types.lt has zero hardcoded type/slice.lt lookup", not ltRd.text.contains("\"type/slice.lt\""));
+test.check("lower-call.lt has zero hardcoded type/option.lt lookup", not callRd.text.contains("\"type/option.lt\""));
+test.check("lower-call.lt has zero hardcoded type/error.lt lookup", not callRd.text.contains("\"type/error.lt\""));
+test.check("lower-coro.lt has zero hardcoded type/step.lt lookup", not coroRd.text.contains("\"type/step.lt\""));
+astRd := fs.readText(path.join(libRoot, "lite/compiler/ast.lt"));
+test.check("ast.lt retired ATTR_PROTECTED", astRd.ok and not astRd.text.contains("ATTR_PROTECTED"));
+test.check("ast.lt defines ATTR_SEALED", astRd.text.contains("ATTR_SEALED"));
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

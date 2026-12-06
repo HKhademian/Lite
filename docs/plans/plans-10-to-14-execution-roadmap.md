@@ -1,6 +1,6 @@
 # Combined Execution Roadmap: `Plans 10 (O8)` & `11–15` (`Waves 0–5`)
 
-Status: **Active Orchestration Roadmap, 2026-12-06 (`Waves 0–3` completed: `Plan 10 O8`, `Plan 11 D0–D6`, `Plan 16 P1–P3`, `Plan 14 Q1–Q6`, `Plan 15 W0–W7`; `Wave 4` ready: `Plan 13 K0–K7`; `Wave 5` staged: `Plan 12 S0–S5`)**.
+Status: **Active Orchestration Roadmap, 2026-12-06 (`Waves 0–4` completed: `Plan 10 O8`, `Plan 11 D0–D6`, `Plan 16 P1–P3`, `Plan 14 Q1–Q6`, `Plan 15 W0–W7`, `Plan 13 K0–K7`; `Wave 5` ready: `Plan 12 S0–S5`)**.
 
 This roadmap defines the dependency-optimal execution order, safe worktree parallelism, split/no-split boundaries, and owner decision gates uniting all active LiteScript plans:
 
@@ -128,7 +128,7 @@ flowchart TB
 
 ---
 
-### Wave 4 — `Plan 13`: Canonical `lib/lite/intrinsic/`, `IntrinsicId`, Capabilities & Zero-Magic Sugars (`K0–K7`)
+### Wave 4 — `Plan 13`: Canonical `lib/lite/intrinsic/`, `IntrinsicId`, Capabilities & Zero-Magic Sugars (`K0–K7`) *(Completed, 2026-12-06)*
 
 *Goal: Establish true zero-magic compiler separation on top of `Plan 11`'s modular compiler and `Plan 14`'s linter/formatter — creating the exact `IntrinsicId` + `meta.lt` foundation that `Plan 12` builds upon.*
 
@@ -150,7 +150,7 @@ flowchart TB
 | 18 | `K6.1–K6.4` | [`Plan 13`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | Parameterized `pub default Concrete as Interface;` in `$preload.lt` for all literal defaults and type sugars (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`); delete all remaining hardcoded `lib/type/*` fallbacks (**Gate K6**). |
 | 19 | `K7.1–K7.3` | [`Plan 13`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | Upgrade permanent cleanliness audits (`intrinsic-audit`, `zero-magic-audit`, `compiler-hygiene-audit`), sync living docs, and run **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate K7**). |
 
-**Exit Gate W4:** Full **Gate K7** green across C11, Direct `.wasm`, LiteVM, and 3-gen bootstrap fixed point. **`Plan 13` is Completed.**
+**Exit Gate W4 (Passed, 2026-12-06):** Full **Gate K7** green across C11 `-O3 -Werror`, Direct `.wasm`, LiteVM, all permanent audit suites (`intrinsic-audit`, `zero-magic-audit`, `compiler-hygiene-audit`, `wasm-shadow-stack`), `site/features.test.ts` + `site/build.test.ts`, `./bin/lite docs --check`, and 3-generation bootstrap fixed point (`./bin/lite bootstrap verify`). **`Plan 13` is Completed.**
 
 ---
 

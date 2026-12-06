@@ -1,6 +1,6 @@
 # Lite Canonical `lib/lite/intrinsic/` Architecture, First-Class `IntrinsicId`, Capability Grants & Zero-Magic Sugar Protocols Plan (`Plan 13`)
 
-Status: **Owner-approved architectural specification & staged execution plan, 2026-12-05 (`Plan 13`, `Stages K0–K7`, `Steps K0.1–K7.3`, `Gates K0–K7` — Syntax & Design Locked; Queued in Wave 3 after `Plan 11` & `Plan 14` per [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md))**.
+Status: **Completed, 2026-12-06 (`Plan 13`, `Stages K0–K7`, `Steps K0.1–K7.3`, `Gates K0–K7` shipped across C11, Direct `.wasm`, and LiteVM; Wave 4 completed per [`plans-10-to-14-execution-roadmap.md`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md))**.
 
 This plan captures the complete, dependency-ordered architecture to establish **true zero-magic compiler separation** in LiteScript:
 

@@ -1,6 +1,6 @@
 # Packages and preload
 
-Status: **package-local `$preload.lt` isolation and explicit-only owner loading implemented (checkout-root empty [$preload.lt](lite://repo/$preload.lt) governs Lite's own sources with explicit imports, while [lib/$preload.lt](lite://repo/lib/$preload.lt) remains the user/playground default fallback exporting `type/scalar`, `type/collection`, `type/option`, `type/error`, `type/formattable`, `type/lifecycle`, and `type/resumable`)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
+Status: **package-local `$preload.lt` isolation, parameterized `pub default Concrete as Interface;` sugar/literal bindings, and symmetric manifest `restrictPaths`/`grants` access policies implemented (checkout-root [$preload.lt](lite://repo/$preload.lt) declares `pub default` bindings with private imports so Lite's own sources keep explicit type imports, while [lib/$preload.lt](lite://repo/lib/$preload.lt) remains the user/playground default fallback exporting standard types, literal/sugar interfaces, and `pub default` bindings)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
 
 ## Package contents
 
@@ -12,7 +12,31 @@ Implicit arbitrary module initialization and package installation scripts were d
 
 ### Package preload
 
-Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{scalar,collection,option,error,formattable,lifecycle,resumable,meta}";`). All compiler-internal `#intrinsic` and `#intrinsic #protected` backing types live exclusively in [`lib/internal/`](lite://repo/lib/lite/intrinsic) (`primitives`, `target`, `mem`, `lifecycle`, `format`, `coro`, `meta`, `containers`), while public built-in types (`Unit`, `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `Type`/`Enum`) are exposed as 100% pure-Lite `distinct` wrappers or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/internal/`). Removing any name from `$preload.lt` removes its bare resolution in that package and allows user modules to shadow it cleanly under canonical declaration identity. Unannotated integer and float literals default to the active lexical `Int` / `Float` alias in scope (for example, overriding `pub Int := alias Int32;` or `pub Float := alias Float32;` in a package `$preload.lt` narrows unannotated literals in that package while `Int64`/`Float64` remain directly addressable).
+Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{scalar,collection,indexable,option,error,formattable,lifecycle,literal,resumable,sugar}";` + non-colliding `type/meta` exports + 14 `pub default Concrete as Interface;` bindings). All compiler-internal `#intrinsic(IntrinsicId.X)` backing types and hooks live exclusively in the zero-external-import [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) namespace (`lib/internal/` retired), governed symmetrically by `restrictPaths` and `grants` (`IntrinsicDecl`, `IntrinsicImport`, `ExternFfi`, `PluginIntrinsic`) in [`lib/lite.lt`](lite://repo/lib/lite.lt) (the same manifest access-control mechanism available to every user project). Public built-in types (`Unit`, `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `Type`/`Enum`/`Record`/`Tuple`/`Union`/`Distinct`/`Function`/`Interface`) are exposed as 100% pure-Lite wrappers or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/lite/intrinsic/`).
+
+#### Parameterized `default ... as ...` sugar bindings
+
+Unconstrained literals (`"hello"`, `42`, `3.14`, `true`, `[1, 2, 3]`, `["k" = v]`, `0..10`) and type-position sugars (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`) resolve strictly through active `default` bindings in module scope or `$preload.lt` (with optional explicit `<...>` header for parameter defaults/bounds, parameter inference + reordering/currying such as `pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;`, and static conformance checking):
+
+```text
+pub default Bool as BoolLiteral;
+pub default Int as IntegerLiteral;
+pub default Float as FloatingLiteral;
+pub default String as StringLiteral;
+pub default Array<T, N> as ArrayLiteral<T, N>;
+pub default List<T> as ListLiteral<T>;
+pub default Map<K, V> as MapLiteral<K, V>;
+pub default Range as RangeLiteral<Int>;
+
+pub default Array<T, N> as ArraySugar<T, N>;
+pub default Slice<T> as SliceSugar<T>; // overridable to List<T> or custom slice-like types
+pub default Option<T> as OptionSugar<T>;
+pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
+pub default Task<R> as TaskSugar<R>;
+```
+
+Under `--no-preload` (or a custom `$preload.lt` omitting a binding), explicitly annotated/constrained literals (`x: MyStr = "hello"`) continue to work cleanly while unconstrained literals emit a clear diagnostic asking for an explicit type annotation or `default` binding — zero secret stdlib fallback. Module-local `default` overrides apply strictly to their declaring module without leaking across sibling modules.
 
 Host OS/environment bindings in `lib/core/` and `lib/external/` use declarative `#extern("lite_host", "...")` (or `#extern`) rather than `#intrinsic` or bare bodyless `;` (which is reserved for `interface` method signatures).
 
@@ -49,7 +73,7 @@ Receiving modules and scripts then use `text.UNICODE_REPLACEMENT_CHAR`.
 The alias occupies one name in each scope, and the module's public API stays
 under it.
 
-`String` is declared via `pub String := distinct c.RawString;` in [lib/type/string.lt](lite://repo/lib/type/string.lt) (wrapping [`lib/internal/containers.lt`](lite://repo/lib/lite/intrinsic/containers.lt)) and re-exported through [lib/type/scalar.lt](lite://repo/lib/type/scalar.lt) and [lib/$preload.lt](lite://repo/lib/$preload.lt). Callers that want string constants or helpers without polluting bare names can import `text := import "type/string";` alongside destructured `{ String } := import "type/string";`.
+`String` is declared via `pub String := distinct c.RawString;` in [lib/type/string.lt](lite://repo/lib/type/string.lt) (wrapping [`lib/lite/intrinsic/containers.lt`](lite://repo/lib/lite/intrinsic/containers.lt)) and re-exported through [lib/type/scalar.lt](lite://repo/lib/type/scalar.lt) and [lib/$preload.lt](lite://repo/lib/$preload.lt). Callers that want string constants or helpers without polluting bare names can import `text := import "type/string";` alongside destructured `{ String } := import "type/string";`.
 
 A public operation follows its owning type where that type is visible.
 For instance, public operations of `Int` follow `type/int`, and every type, operation, and conformance compiles cleanly without compiler magic when explicitly imported. See

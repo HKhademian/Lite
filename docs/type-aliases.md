@@ -132,12 +132,21 @@ A distinct type shares its underlying representation subject to the target's
 layout and ABI contract. An established `[Int; 5]` value cannot be assigned
 implicitly to `Point4`, and an established `Point4` value cannot be assigned
 implicitly to `[Int; 5]`. Existing rules for contextual fresh literals are a
-separate contract. The earlier design review also specifies default same-type
-equality and compatible hash reuse where the backing type supports them.
-Backing representation alone does not grant mixed-type equality or arithmetic.
-Array indexing and destructuring on distinct types, aggregate literal admission,
-explicit conversion syntax, custom operations, and precise target ABI details
-remain open. See [the core type review](lite://repo/research/investigations/language-review/01-core-types.md#12-identity-and-distinct-types).
+separate contract: in [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt) (`lib/lite/intrinsic/meta.lt`),
+the `#sealed` meta category `Distinct<Base>` matches any `distinct` chain whose
+underlying base reaches `Base` (`Id := distinct String; StudentId := distinct Id;`
+satisfies both `Distinct<Id>` and `Distinct<String>`). Combined with
+[`lib/type/literal.lt`](lite://repo/lib/type/literal.lt)'s literal protocols,
+`distinct` types automatically inherit contextual literal construction from
+their base chain (including compile-time numeric bounds checks on `distinct`
+integer types and ambiguity diagnostics when an unannotated polymorphic literal
+flows into conflicting targets such as `CityId` vs `String`), while keeping
+arbitrary methods and operators isolated unless explicitly implemented (`UserId * UserId`
+is rejected unless `UserId` implements `Mul`). Explicit `cast<T>(expr)` / `cast(expr)`
+converts between a `distinct` type and its base. The earlier design review also
+specifies default same-type equality and compatible hash reuse where the backing
+type supports them. Backing representation alone does not grant mixed-type
+equality or arithmetic. See [the core type review](lite://repo/research/investigations/language-review/01-core-types.md#12-identity-and-distinct-types).
 
 ## Example outcomes
 

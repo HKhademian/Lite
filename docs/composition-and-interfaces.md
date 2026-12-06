@@ -53,6 +53,16 @@ inside an implementation. Their migration or retention is open. Inference
 of an omitted interface argument from a conformance needs a unique solution
 and remains implementation work.
 
+### Interface member visibility (`pub` vs non-`pub`) and `#sealed` interfaces
+
+Interface members follow the same uniform visibility rule as `record` fields (retiring legacy `#protected`):
+
+- **`pub` interface members** (`pub add: fn(self: Self, rhs: Rhs): Out;`): any module that sees the interface can implement it **and** call the member directly.
+- **non-`pub` interface members** (`fromString: fn(comptime raw: String): Self;`, `drop: fn(self: mut Self): Unit`): any module that sees the interface can implement it, while **only the interface's defining module** (and the compiler when also bound via `#intrinsic(IntrinsicId.X)`) may invoke the member directly.
+- **`#sealed` interfaces** (`pub Enum := interface #sealed ...`): any module can use the interface as a generic constraint (`T: Type<Enum>`, `T: Type<Distinct<String>>`), while only the interface's defining module (or the compiler for `#intrinsic` meta categories) can supply implementations.
+
+Literal contracts (`FromBoolLiteral`, `FromIntegerLiteral`, `FromFloatingLiteral`, `FromStringLiteral`, `FromArrayLiteral`, `FromListLiteral`, `FromMapLiteral`, `FromRangeLiteral` in [`lib/type/literal.lt`](lite://repo/lib/type/literal.lt)) use non-`pub` `comptime` hooks so user types can implement compile-time literal construction while callers construct values through ordinary literal syntax rather than calling `.fromString(...)` directly.
+
 ### Instance and type-side requirements
 
 The same interface can describe the instance API and the API of the

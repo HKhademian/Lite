@@ -1946,9 +1946,6 @@ typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: Ty
 /** Returns `true` if `aTd` implements `ifaceName` directly or transitively via visible `impl` edges from `callerMod`. */
 typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, ifaceName: String): Bool {
     if ifaceName == "" { return true; }
-    if ifaceName == "Init" or ifaceName == "Move" { return true; }
-    if ifaceName == "Copy" { return not isTypeDescMoveOnly(sess, aTd, 0); }
-    if ifaceName == "Drop" { return typeDescHasDrop(sess, aTd, 0); }
     mut startNodes: List<String> = [];
     if aTd.name =!= "" { mut startNodes.pushBack(aTd.name); }
     match aTd.kind {
@@ -3111,6 +3108,23 @@ checkTypeSatisfiesAstConstraint := fn(
     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "" };
     if cNm == "" or cNm == "Any" or cNm == "Type" { return true; }
     orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
+    if orig.found and (orig.kind == .LifecycleInit or orig.kind == .LifecycleMove) {
+        return true;
+    }
+    if orig.found and orig.kind == .LifecycleCopy {
+        if isTypeDescMoveOnly(sess, aTd, 0) {
+            setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + cNm);
+            return false;
+        }
+        return true;
+    }
+    if orig.found and orig.kind == .LifecycleDrop {
+        if not typeDescHasDrop(sess, aTd, 0) {
+            setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, aTy) + " does not satisfy constraint " + cNm);
+            return false;
+        }
+        return true;
+    }
     if orig.found and isMetaCategoryKind(orig.kind) {
         var baseTy := TY_UNKNOWN;
         if orig.kind == .MetaDistinct and ct.kind == .Generic and ct.childCount >= 1 {
@@ -6954,7 +6968,7 @@ resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
     retTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, tParams) } else { TY_UNIT };
     loop sess.activeTpNames.length > savedAtpLen { _pn := mut sess.activeTpNames.popBack(); _pb := mut sess.activeTpBoundTys.popBack(); }
     if sess.hasError { return TY_ERROR; }
-    allowBorrowedSliceReturn := isStdTypeOrInternalPath(sess, modPath) and (declHasAttr(m, d, ast.ATTR_INTRINSIC) or modPath.endsWith("type/string.lt") or modPath.endsWith("type/slice.lt"));
+    allowBorrowedSliceReturn := isStdTypeOrInternalPath(sess, modPath);
     if not allowBorrowedSliceReturn and containsBorrowedSliceType(sess, retTy, 0) {
         setError(mut sess, modPath, loc.line, loc.column, "borrowed Slice<T> cannot escape via function return type");
         return TY_ERROR;
