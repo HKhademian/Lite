@@ -1830,45 +1830,17 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     bin.wrapFrame(LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, 0, w.bytes)
 };
 
-/** Decodes and bounds-validates a binary `LMIR` v2 byte stream into an `LmirModule`. */
-pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
-    hdr := bin.unwrapFrame(bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir");
-    if not hdr.ok {
-        return emptyBadLmirModule(hdr.error);
-    }
-    var mut r := hdr.reader;
-    maxItems := bytes.length();
-
-    /* Section 1: String Pool */
-    strPool := bin.readStringPool(mut r);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    if strPool.length() == 0 { return emptyBadLmirModule("lmir: empty string pool"); }
-
-    /* Section 2: Module Header & OptStats */
-    entryPath := bin.readPoolString(mut r, strPool);
-    targetOs := bin.readPoolString(mut r, strPool);
-    targetArch := bin.readPoolString(mut r, strPool);
-    targetPtrBits := bin.readUvarint(mut r);
-    targetWordBits := bin.readUvarint(mut r);
-    targetSimdBits := bin.readUvarint(mut r);
-    constFolded := bin.readUvarint(mut r);
-    copyDropElided := bin.readUvarint(mut r);
-    zeroInitElided := bin.readUvarint(mut r);
-    dceRemoved := bin.readUvarint(mut r);
-    wrappersInlined := bin.readUvarint(mut r);
-    devirtualized := bin.readUvarint(mut r);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-
-    /* Section 3: Types Arena */
-    typeCount := bin.readCheckedCount(mut r, "types count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+/** Decodes the LMIR binary types arena section. */
+decodeLmirTypes := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int): (ok: Bool, error: String, types: List<LmirType>) {
     mut types: List<LmirType> = [];
+    typeCount := bin.readCheckedCount(mut r, "types count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, types = types); }
     var ti := 0;
     loop ti < typeCount {
         kTag := bin.readByte(mut r);
         kRes := tagToLmirTypeKind(kTag);
         if not bin.readerOk(r) or not kRes.ok {
-            return emptyBadLmirModule("lmir: invalid type kind tag " + kTag.toText());
+            return (ok = false, error = "lmir: invalid type kind tag " + kTag.toText(), types = types);
         }
         tName := bin.readPoolString(mut r, strPool);
         bitSize := bin.readSvarint(mut r);
@@ -1885,7 +1857,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         fieldCount := bin.readUvarint(mut r);
         paramStart := bin.readUvarint(mut r);
         paramCount := bin.readUvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, types = types); }
         mut types.pushBack(LmirType {
             kind = kRes.kind, name = tName, bitSize = bitSize, byteSize = byteSize, byteAlign = byteAlign,
             isPacked = tf.bitAnd(1) =!= 0, isOverlap = tf.bitAnd(32) =!= 0, explicitAlign = explicitAlign, noNiche = tf.bitAnd(2) =!= 0,
@@ -1897,76 +1869,39 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         });
         ti += 1;
     }
+    (ok = true, error = "", types = types)
+};
 
-    /* Section 4: Type Key Index */
-    tkCount := bin.readCheckedCount(mut r, "type key count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    mut typeIdxByKey: Map<String, LmirTypeId> = [];
-    var tki := 0;
-    loop tki < tkCount {
-        tk := bin.readPoolString(mut r, strPool);
-        tid := bin.readSvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut typeIdxByKey.set(tk, tid);
-        tki += 1;
-    }
-
-    /* Section 5: Fields Arena */
-    fieldCount := bin.readCheckedCount(mut r, "fields count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    mut fields: List<LmirField> = [];
-    var fi := 0;
-    loop fi < fieldCount {
-        fName := bin.readPoolString(mut r, strPool);
-        fTypeId := bin.readSvarint(mut r);
-        fByteOff := bin.readSvarint(mut r);
-        fBitOff := bin.readSvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut fields.pushBack(LmirField { name = fName, typeId = fTypeId, byteOffset = fByteOff, bitOffset = fBitOff });
-        fi += 1;
-    }
-
-    /* Section 6: Child IDs Arena */
-    childCount := bin.readCheckedCount(mut r, "childIds count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    mut childIds: List<Int> = [];
-    var ci := 0;
-    loop ci < childCount {
-        cid := bin.readSvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut childIds.pushBack(cid);
-        ci += 1;
-    }
-
-    /* Section 7: Expressions Arena */
-    exprCount := bin.readCheckedCount(mut r, "exprs count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+/** Decodes the LMIR binary expressions arena section. */
+decodeLmirExprs := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int): (ok: Bool, error: String, exprs: List<LmirExpr>) {
     mut exprs: List<LmirExpr> = [];
+    exprCount := bin.readCheckedCount(mut r, "exprs count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, exprs = exprs); }
     var ei := 0;
     loop ei < exprCount {
         ekTag := bin.readByte(mut r);
         ekRes := tagToLmirExprKind(ekTag);
         if not bin.readerOk(r) or not ekRes.ok {
-            return emptyBadLmirModule("lmir: invalid expr kind tag " + ekTag.toText());
+            return (ok = false, error = "lmir: invalid expr kind tag " + ekTag.toText(), exprs = exprs);
         }
         intrName := bin.readPoolString(mut r, strPool);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, exprs = exprs); }
         var intrOp := LmirIntrinsicOp.None;
         if intrName =!= "" {
             intrOp = intrinsicOpFromName(intrName);
             if intrOp == .None {
-                return emptyBadLmirModule("lmir: unknown intrinsic op '" + intrName + "'");
+                return (ok = false, error = "lmir: unknown intrinsic op '" + intrName + "'", exprs = exprs);
             }
         }
         bTag := bin.readByte(mut r);
         bRes := tagToLmirBinaryOp(bTag);
         if not bin.readerOk(r) or not bRes.ok {
-            return emptyBadLmirModule("lmir: invalid binary op tag " + bTag.toText());
+            return (ok = false, error = "lmir: invalid binary op tag " + bTag.toText(), exprs = exprs);
         }
         uTag := bin.readByte(mut r);
         uRes := tagToLmirUnaryOp(uTag);
         if not bin.readerOk(r) or not uRes.ok {
-            return emptyBadLmirModule("lmir: invalid unary op tag " + uTag.toText());
+            return (ok = false, error = "lmir: invalid unary op tag " + uTag.toText(), exprs = exprs);
         }
         eTypeId := bin.readSvarint(mut r);
         eOp := bin.readPoolString(mut r, strPool);
@@ -1978,7 +1913,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         eExtra := bin.readSvarint(mut r);
         eArgStart := bin.readUvarint(mut r);
         eArgCount := bin.readUvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, exprs = exprs); }
         mut exprs.pushBack(LmirExpr {
             kind = ekRes.kind, intrinsicOp = intrOp, binaryOp = bRes.op, unaryOp = uRes.op,
             typeId = eTypeId, op = eOp, strVal = eStrVal, intVal = eIntVal, boolVal = eBoolVal,
@@ -1986,17 +1921,20 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         });
         ei += 1;
     }
+    (ok = true, error = "", exprs = exprs)
+};
 
-    /* Section 8: Statements Arena */
-    stmtCount := bin.readCheckedCount(mut r, "stmts count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+/** Decodes the LMIR binary statements arena section. */
+decodeLmirStmts := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int): (ok: Bool, error: String, stmts: List<LmirStmt>) {
     mut stmts: List<LmirStmt> = [];
+    stmtCount := bin.readCheckedCount(mut r, "stmts count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, stmts = stmts); }
     var si := 0;
     loop si < stmtCount {
         skTag := bin.readByte(mut r);
         skRes := tagToLmirStmtKind(skTag);
         if not bin.readerOk(r) or not skRes.ok {
-            return emptyBadLmirModule("lmir: invalid stmt kind tag " + skTag.toText());
+            return (ok = false, error = "lmir: invalid stmt kind tag " + skTag.toText(), stmts = stmts);
         }
         sLabel := bin.readPoolString(mut r, strPool);
         sTarget := bin.readSvarint(mut r);
@@ -2008,7 +1946,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         sClean := bin.readSvarint(mut r);
         sInt := bin.readSvarint(mut r);
         sStr := bin.readPoolString(mut r, strPool);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, stmts = stmts); }
         mut stmts.pushBack(LmirStmt {
             kind = skRes.kind, label = sLabel, targetId = sTarget, exprId = sExpr, condId = sCond,
             thenBlockId = sThen, elseBlockId = sElse, bodyBlockId = sBody, cleanupBlockId = sClean,
@@ -2016,47 +1954,15 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         });
         si += 1;
     }
+    (ok = true, error = "", stmts = stmts)
+};
 
-    /* Section 9: Blocks Arena */
-    blockCount := bin.readCheckedCount(mut r, "blocks count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    mut blocks: List<LmirBlock> = [];
-    var bi := 0;
-    loop bi < blockCount {
-        bStart := bin.readUvarint(mut r);
-        bCount := bin.readUvarint(mut r);
-        bResExpr := bin.readSvarint(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut blocks.pushBack(LmirBlock { stmtStart = bStart, stmtCount = bCount, resultExprId = bResExpr });
-        bi += 1;
-    }
-
-    /* Section 10: Locals Arena */
-    localCount := bin.readCheckedCount(mut r, "locals count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    mut locals: List<LmirLocal> = [];
-    var li := 0;
-    loop li < localCount {
-        lName := bin.readPoolString(mut r, strPool);
-        lType := bin.readSvarint(mut r);
-        lf := bin.readByte(mut r);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut locals.pushBack(LmirLocal {
-            name = lName, typeId = lType,
-            isMut = lf.bitAnd(1) =!= 0,
-            hasInitGuard = lf.bitAnd(2) =!= 0,
-            needsZeroInit = lf.bitAnd(4) =!= 0,
-            needsDrop = lf.bitAnd(8) =!= 0,
-            defInitProven = lf.bitAnd(16) =!= 0
-        });
-        li += 1;
-    }
-
-    /* Section 11: Functions Arena */
-    fnCount := bin.readCheckedCount(mut r, "fns count", maxItems);
-    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+/** Decodes the LMIR binary functions arena section and name index. */
+decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int): (ok: Bool, error: String, fns: List<LmirFn>, fnIdxByName: Map<String, LmirFnId>) {
     mut fns: List<LmirFn> = [];
     mut fnIdxByName: Map<String, LmirFnId> = [];
+    fnCount := bin.readCheckedCount(mut r, "fns count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, fns = fns, fnIdxByName = fnIdxByName); }
     var fni := 0;
     loop fni < fnCount {
         fnName := bin.readPoolString(mut r, strPool);
@@ -2072,18 +1978,18 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         ipTag := bin.readByte(mut r);
         ipRes := tagToInlinePolicy(ipTag);
         if not bin.readerOk(r) or not ipRes.ok {
-            return emptyBadLmirModule("lmir: invalid inline policy tag " + ipTag.toText());
+            return (ok = false, error = "lmir: invalid inline policy tag " + ipTag.toText(), fns = fns, fnIdxByName = fnIdxByName);
         }
         efTag := bin.readByte(mut r);
         efRes := tagToLmirEffect(efTag);
         if not bin.readerOk(r) or not efRes.ok {
-            return emptyBadLmirModule("lmir: invalid effect tag " + efTag.toText());
+            return (ok = false, error = "lmir: invalid effect tag " + efTag.toText(), fns = fns, fnIdxByName = fnIdxByName);
         }
         expName := bin.readPoolString(mut r, strPool);
         extMod := bin.readPoolString(mut r, strPool);
         extName := bin.readPoolString(mut r, strPool);
         intrName := bin.readPoolString(mut r, strPool);
-        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, fns = fns, fnIdxByName = fnIdxByName); }
         mut fnIdxByName.set(fnName, fni);
         mut fns.pushBack(LmirFn {
             name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId,
@@ -2097,8 +2003,114 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         });
         fni += 1;
     }
+    (ok = true, error = "", fns = fns, fnIdxByName = fnIdxByName)
+};
 
-    /* Section 12: Globals Arena */
+/** Decodes and bounds-validates a binary `LMIR` v2 byte stream into an `LmirModule`. */
+pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
+    hdr := bin.unwrapFrame(bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir");
+    if not hdr.ok { return emptyBadLmirModule(hdr.error); }
+    var mut r := hdr.reader;
+    maxItems := bytes.length();
+
+    strPool := bin.readStringPool(mut r);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    if strPool.length() == 0 { return emptyBadLmirModule("lmir: empty string pool"); }
+
+    entryPath := bin.readPoolString(mut r, strPool);
+    targetOs := bin.readPoolString(mut r, strPool);
+    targetArch := bin.readPoolString(mut r, strPool);
+    targetPtrBits := bin.readUvarint(mut r);
+    targetWordBits := bin.readUvarint(mut r);
+    targetSimdBits := bin.readUvarint(mut r);
+    constFolded := bin.readUvarint(mut r);
+    copyDropElided := bin.readUvarint(mut r);
+    zeroInitElided := bin.readUvarint(mut r);
+    dceRemoved := bin.readUvarint(mut r);
+    wrappersInlined := bin.readUvarint(mut r);
+    devirtualized := bin.readUvarint(mut r);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+
+    tyDec := decodeLmirTypes(mut r, strPool, maxItems);
+    if not tyDec.ok { return emptyBadLmirModule(tyDec.error); }
+
+    tkCount := bin.readCheckedCount(mut r, "type key count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut typeIdxByKey: Map<String, LmirTypeId> = [];
+    var tki := 0;
+    loop tki < tkCount {
+        tk := bin.readPoolString(mut r, strPool);
+        tid := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut typeIdxByKey.set(tk, tid);
+        tki += 1;
+    }
+
+    fieldCount := bin.readCheckedCount(mut r, "fields count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut fields: List<LmirField> = [];
+    var fi := 0;
+    loop fi < fieldCount {
+        fName := bin.readPoolString(mut r, strPool);
+        fTypeId := bin.readSvarint(mut r);
+        fByteOff := bin.readSvarint(mut r);
+        fBitOff := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut fields.pushBack(LmirField { name = fName, typeId = fTypeId, byteOffset = fByteOff, bitOffset = fBitOff });
+        fi += 1;
+    }
+
+    childCount := bin.readCheckedCount(mut r, "childIds count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut childIds: List<Int> = [];
+    var ci := 0;
+    loop ci < childCount {
+        cid := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut childIds.pushBack(cid);
+        ci += 1;
+    }
+
+    exDec := decodeLmirExprs(mut r, strPool, maxItems);
+    if not exDec.ok { return emptyBadLmirModule(exDec.error); }
+
+    stDec := decodeLmirStmts(mut r, strPool, maxItems);
+    if not stDec.ok { return emptyBadLmirModule(stDec.error); }
+
+    blockCount := bin.readCheckedCount(mut r, "blocks count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut blocks: List<LmirBlock> = [];
+    var bi := 0;
+    loop bi < blockCount {
+        bStart := bin.readUvarint(mut r);
+        bCount := bin.readUvarint(mut r);
+        bResExpr := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut blocks.pushBack(LmirBlock { stmtStart = bStart, stmtCount = bCount, resultExprId = bResExpr });
+        bi += 1;
+    }
+
+    localCount := bin.readCheckedCount(mut r, "locals count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut locals: List<LmirLocal> = [];
+    var li := 0;
+    loop li < localCount {
+        lName := bin.readPoolString(mut r, strPool);
+        lType := bin.readSvarint(mut r);
+        lf := bin.readByte(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut locals.pushBack(LmirLocal {
+            name = lName, typeId = lType,
+            isMut = lf.bitAnd(1) =!= 0, hasInitGuard = lf.bitAnd(2) =!= 0,
+            needsZeroInit = lf.bitAnd(4) =!= 0, needsDrop = lf.bitAnd(8) =!= 0,
+            defInitProven = lf.bitAnd(16) =!= 0
+        });
+        li += 1;
+    }
+
+    fnDec := decodeLmirFns(mut r, strPool, maxItems);
+    if not fnDec.ok { return emptyBadLmirModule(fnDec.error); }
+
     globalCount := bin.readCheckedCount(mut r, "globals count", maxItems);
     if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
     mut globals: List<LmirGlobal> = [];
@@ -2123,9 +2135,9 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
     LmirModule {
         ok = true, error = "", entryPath = entryPath, targetOs = targetOs, targetArch = targetArch,
         targetPtrBits = targetPtrBits, targetWordBits = targetWordBits, targetSimdBits = targetSimdBits,
-        types = types, typeIdxByKey = typeIdxByKey, fields = fields, childIds = childIds,
-        exprs = exprs, stmts = stmts, blocks = blocks, locals = locals,
-        fns = fns, fnIdxByName = fnIdxByName, globals = globals,
+        types = tyDec.types, typeIdxByKey = typeIdxByKey, fields = fields, childIds = childIds,
+        exprs = exDec.exprs, stmts = stDec.stmts, blocks = blocks, locals = locals,
+        fns = fnDec.fns, fnIdxByName = fnDec.fnIdxByName, globals = globals,
         optStats = LmirOptStats {
             constFolded = constFolded, copyDropElided = copyDropElided, zeroInitElided = zeroInitElided,
             dceRemoved = dceRemoved, wrappersInlined = wrappersInlined, devirtualized = devirtualized
