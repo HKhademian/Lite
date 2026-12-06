@@ -3742,9 +3742,10 @@ lowerBinaryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         ctx.curExpectedRecordTy = -1;
         scLhs := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
         mut rhsStmts: List<lmir.LmirStmt> = [];
+        tdMarkSc := ctx.stmtTempDrops.length;
         scRhs := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut rhsStmts, depth + 1);
         ctx.curExpectedRecordTy = savedRecSc;
-        if rhsStmts.length > 0 {
+        if rhsStmts.length > 0 or ctx.stmtTempDrops.length > tdMarkSc {
             scNm := "$sc_" + ctx.tmpCounter.toText();
             ctx.tmpCounter += 1;
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = scNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
@@ -3752,6 +3753,9 @@ lowerBinaryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
             mut outStmts.pushBack(scDecl);
             mut scSet := lmir.makeStmt(.LocalSet); scSet.strVal = scNm; scSet.exprId = scRhs;
             mut rhsStmts.pushBack(scSet);
+            if ctx.stmtTempDrops.length > tdMarkSc {
+                lowerTypes.flushStmtTempDrops(mut mod, mut ctx, tdMarkSc, mut rhsStmts);
+            }
             mut scGet := lmir.makeExpr(.LocalGet, 1); scGet.strVal = scNm;
             scGetId := lmir.pushExpr(mut mod, scGet);
             scCondId := if e.op == "and" { scGetId } else { lmir.makeUnaryExpr(mut mod, .Not, 1, scGetId) };

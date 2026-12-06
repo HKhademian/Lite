@@ -8635,26 +8635,11 @@ resolveAstInlineRecordType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
     if sess.aliasInstCache.has(inlKey) { return sess.aliasInstCache[inlKey]; }
     inlRecTy := pushTy(mut sess, TyDesc { kind = .Record, name = "$inline_rec_" + typeId.toText(), modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
     mut sess.aliasInstCache.set(inlKey, inlRecTy);
-    mut emptyLocsIR: List<LocalBinding> = [];
-    if tn.attrCount > 0 and
-        not validateAttrSpans(
-        mut sess,
-        m,
-        modPath,
-        inlKey,
-        false,
-        .Record,
-        "inline record",
-        -1,
-        "",
-        "",
-        [(start = tn.attrStart, count = tn.attrCount)],
-        selfTyId,
-        typeParams,
-        mut emptyLocsIR,
-        0
-    ) {
-        return TY_ERROR;
+    if tn.attrCount > 0 {
+        mut emptyLocsIR: List<LocalBinding> = [];
+        if not validateAttrSpans(mut sess, m, modPath, inlKey, false, .Record, "inline record", -1, "", "", [(start = tn.attrStart, count = tn.attrCount)], selfTyId, typeParams, mut emptyLocsIR, 0) {
+            return TY_ERROR;
+        }
     }
     inlOv := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .AttrOverlap);
     inlPk := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .AttrPacked);
@@ -8974,9 +8959,9 @@ instantiateDeclWithTypeArgs := fn(
             fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
         });
         mut sess.aliasInstCache.set(cacheKey, recTyId);
-        mut emptyLocsGR: List<LocalBinding> = [];
-        if d.attrCount > 0 and not validateAttrSpans(mut sess, dm, declMod, declMod + "#" + declId.toText(), true, .Record, d.name, declId, d.name, d.ownerType, [(start = d.attrStart, count = d.attrCount)], recTyId, [], mut emptyLocsGR, 0) {
-            return TY_ERROR;
+        if d.attrCount > 0 {
+            mut emptyLocsGR: List<LocalBinding> = [];
+            if not validateAttrSpans(mut sess, dm, declMod, declMod + "#" + declId.toText(), true, .Record, d.name, declId, d.name, d.ownerType, [(start = d.attrStart, count = d.attrCount)], recTyId, [], mut emptyLocsGR, 0) { return TY_ERROR; }
         }
         gRecOv := declHasIntrinsicAttr(sess, declMod, declId, .AttrOverlap);
         gRecPk := declHasIntrinsicAttr(sess, declMod, declId, .AttrPacked);
@@ -11463,8 +11448,8 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             setError(mut sess, modPath, loc.line, loc.column, "cannot " + opVerb + " uninstantiated parameterized file module \"" + d.specifier + "\"; supply type/comptime arguments <...>");
             return TY_ERROR;
         }
-        if d.kind == ast.DeclKind.PubImport and not validateModuleSpreads(mut sess, modPath, [], []) {
-            return TY_ERROR;
+        if d.kind == ast.DeclKind.PubImport {
+            if not validateModuleSpreads(mut sess, modPath, [], []) { return TY_ERROR; }
         }
         resultTy = if d.kind == ast.DeclKind.Import {
             if isParameterizedFileModule(sess, impRes.modPath) {
