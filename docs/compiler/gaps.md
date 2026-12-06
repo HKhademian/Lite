@@ -1,13 +1,15 @@
 # Compiler status and remaining backlog
 
-The self-hosted Lite v2 compiler (`lib/lite/compiler/`) reaches a 3-generation self-hosting fixed point on **native C11** and **Direct `.wasm`**, with **LiteVM** (`.ltbc`) parity across the core language, inline/parameterized modules (`Plan 6`), stackless resumables & cooperative concurrency (`Plan 7 Stages C0–C5`), and zero-magic `lib/internal/`-only intrinsics (`Plans 8–9`). See [implementation status](lite://doc/implementation-status), [Plan 10](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md), and [memory and performance](lite://doc/memory-and-performance).
+The self-hosted Lite v2 compiler (`lib/lite/compiler/`) reaches a 3-generation self-hosting fixed point on **native C11** and **Direct `.wasm`**, with **LiteVM** (`.ltbc`) parity across the core language, inline/parameterized modules (`Plan 6`), stackless resumables & cooperative concurrency (`Plan 7 Stages C0–C5`), zero-magic `lib/lite/intrinsic/`-only intrinsics (`Plans 8–9`, `Plan 13`), full language/runtime completion (`Plan 10 Stages O0–O8`, `Plan 11`, `Plan 14`), and **unified value/type spreads (`...`), named embeds (`...base: Base;`), explicit `via` delegation, `defer`/`do` multi-headers, unified closure captures, 5-rule `try { ... }` panic capture, and `Module<...>` contracts (`Plan 12 Stages S0–S5`)**. See [implementation status](lite://doc/implementation-status), [Plan 12](lite://repo/docs/plans/type-spreads-and-composition-plan.md), and [memory and performance](lite://doc/memory-and-performance).
 
-## Open tracked items
+## Open tracked items & deferred horizons
 
-- **Active recovery work (`Plan 10 Stages O4–O7`):** `record #overlap` & LiteVM linear memory (`Stage O4`), dual-mode hosted/freestanding runtime & pure-Lite containers (`Stage O5`), REPL / `eval` / debugger (`Stage O6`), and public WASM ABI / WASI / incremental disk cache / Plan 7 gaps (`Stage O7`). (`Stages O0–O3` — type-owned declarations, associated-type projections, general non-type `alias`, borrowed `Slice<T>` enforcement, canonical union ABI & field reads/writes, private-by-default record fields with strict per-module privacy, and complete computed `property` declarations with zero-overhead inlining and Tier A stdlib migration — are shipped across C11, Direct `.wasm`, and LiteVM.)
-- **Deferred language & tooling backlog (`Plan 10 Stage O8.3`):**
+- **Deferred composition & module horizons (`Plan 12` §5):**
+  - `module → module` spreads (`pub ...subMod;` / `...sub: SubMod;`) — deferred pending shadowing, privacy, scoped-extension, and cycle review.
+  - `Self` value receivers on `Module<Interface>` contracts — rejected in V1; `Self`-on-module semantics remain an open design discussion item.
+  - Inherent `Base.op` forwarding on named embeds (`...base: Base;`) — unplanned future possibility only (V1 locks Option 1 shape/fields-only forwarding).
+- **Deferred language & tooling backlog:**
+  - Declarative `machine { ... }` sugar (`Plan 7 Stage C6`, [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md)).
   - Transitive `context(...)` overrides across third-party wrappers ([deferred contexts](lite://doc/deferred-contexts)).
-  - Flat panic capture `({ ... })?` (`LP-0009`, `docs/fallible-types-and-error-composition.md`), while ordinary `T ! E` / `T!` / `!` / `else(err)` is shipped.
-  - Bare interface parameters/locals, interface-level operations, adaptive dispatch, closed-union owner extensions, per-`impl` compile-time facts, and explicit imported extensions (`using`).
-  - General record field-by-field/spread partial initialization (`docs/record-initialization.md`).
+  - Escaping/owning interface values (`fn(...): Stage`, `List<Stage>`) and open dynamic-linking ABI boundaries ([composition and interfaces](lite://doc/composition-and-interfaces)).
   - Supplementary-character diagnostic column alignment (code-point vs. UTF-16 offset edge case) and optional pure-Lite fixed-point decimal numerics.

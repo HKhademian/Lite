@@ -102,6 +102,7 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
     loop j < tn.fieldCount {
         fld := m.fields[tn.fieldStart + j];
         mut b.append(";");
+        if fld.isSpread { mut b.append("..."); }
         mut b.append(fld.name);
         mut b.append(":");
         appendCanonicalType(mut b, m, fld.typeId);
@@ -190,6 +191,10 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         if d.initExprId >= 0 and d.initExprId < m.types.length {
             appendCanonicalType(mut b, m, d.initExprId);
         }
+        if d.viaPath =!= "" {
+            mut b.append("|VIA=");
+            mut b.append(d.viaPath);
+        }
     }
 
     /* Destructured re-export names */
@@ -206,6 +211,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         fld := m.fields[d.fieldStart + fi];
         mut b.append("|F(");
         mut b.append(fld.name);
+        if fld.isSpread { mut b.append(",spread"); }
         if fld.isPub { mut b.append(",pub"); }
         if fld.isProperty {
             mut b.append(",prop");

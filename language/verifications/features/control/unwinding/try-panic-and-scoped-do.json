@@ -1,0 +1,22 @@
+{
+  "id": "feature.control.unwinding.try-panic-and-scoped-do",
+  "kind": "feature",
+  "source": {
+    "file": "try-panic-and-scoped-do.lts",
+    "hash": "sha256:03d3bc160316980ff6360042c343750c3940924085b86aedfd01558867f527d3"
+  },
+  "features": [
+    "feature.control.unwinding.try-panic-and-scoped-do"
+  ],
+  "guideline": "Checks defer LIFO ordering, extended anonymous/multi-header do resource blocks, unified closure value/mut captures, 5-rule try panic capture with flat Result deduplication, and blockless comptime.",
+  "cases": [
+    {
+      "name": "defer-do-captures-and-try",
+      "stdout": {
+        "text": "B;F2;F1;A1;A2;I1;D2;D1; 1 3 12 5 -2 -3 -4 42\n",
+        "hash": "sha256:dd67c7ef120d73735a3eaff467e82e04cb6249e569947f8e34664f427edfa5df"
+      },
+      "exitCode": 0
+    }
+  ]
+}

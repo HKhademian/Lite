@@ -691,6 +691,37 @@
         "docs/properties.md",
         "docs/tour.md"
       ]
+    },
+    {
+      "id": "feature.types.records.spreads-and-embeds",
+      "summary": "Value record spreads, record-to-tuple and call unpacking, flat compile-time type spreads, named record/enum embeds, and explicit impl ... via delegation.",
+      "case": "features/types/records/spreads-and-embeds.json",
+      "status": "verified",
+      "docs": [
+        "docs/records.md",
+        "docs/enums-and-variants.md",
+        "docs/composition-and-interfaces.md"
+      ]
+    },
+    {
+      "id": "feature.control.unwinding.try-panic-and-scoped-do",
+      "summary": "defer LIFO cleanup, anonymous and multi-header do resource blocks, unified closure captures, 5-rule try panic capture, and blockless comptime.",
+      "case": "features/control/unwinding/try-panic-and-scoped-do.json",
+      "status": "verified",
+      "docs": [
+        "docs/deferred-cleanup-and-resources.md",
+        "docs/closures.md"
+      ]
+    },
+    {
+      "id": "feature.modules.core.module-meta-contracts",
+      "summary": "Module metatype and plain-interface Module<...> intersection parameters with forward-referenced generic params and zero-vtable specialization.",
+      "case": "features/modules/core/module-meta-contracts.json",
+      "status": "verified",
+      "docs": [
+        "docs/composition-and-interfaces.md",
+        "docs/modules-and-packages.md"
+      ]
     }
   ]
 }

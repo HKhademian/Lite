@@ -10,9 +10,9 @@ export function escapeHtml(text: string): string {
 }
 
 const liteKeywords = new Set([
-  'alias', 'as', 'and', 'break', 'cast', 'comptime', 'context', 'continue', 'distinct', 'do', 'dyn', 'else', 'enum', 'false', 'finally', 'fn', 'if',
+  'alias', 'as', 'and', 'break', 'cast', 'comptime', 'context', 'continue', 'defer', 'distinct', 'do', 'dyn', 'else', 'enum', 'false', 'finally', 'fn', 'if',
   'impl', 'import', 'interface', 'loop', 'match', 'mut', 'not', 'or', 'property', 'pub', 'raise', 'record', 'return',
-  'self', 'then', 'true', 'type', 'using', 'var', 'while', 'yield',
+  'self', 'then', 'true', 'try', 'type', 'using', 'var', 'via', 'while', 'yield',
 ]);
 
 const liteTypes = new Set([
@@ -24,7 +24,8 @@ const liteTypes = new Set([
   'Float', 'Float8', 'Float16', 'Float32', 'Float64',
   'SignedInteger', 'UnsignedInteger', 'Integer', 'Floating', 'Number', 'Scalar',
   'String', 'Unit', 'Void', 'Never',
-  'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error',
+  'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error', 'Panic',
+  'Type', 'Module', 'Enum', 'Record', 'Tuple', 'Union', 'Distinct', 'Function', 'Interface',
   'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool',
   'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable',
   'CancelScope', 'CancelToken', 'Semaphore', 'Permit', 'Mutex', 'MutexLock', 'MutexGuard',
@@ -215,7 +216,7 @@ function highlightCode(source: string, keywords: ReadonlySet<string>, types: Rea
     // Multi-char operators
     const two = source.slice(i, i + 2);
     const three = source.slice(i, i + 3);
-    if (['===', '!==', '=!=', ':/=', ':%=', '<!=', '>!=', '..='].includes(three)) {
+    if (['===', '!==', '=!=', ':/=', ':%=', '<!=', '>!=', '..=', '...'].includes(three)) {
       out.push(`<span class="tok-op">${escapeHtml(three)}</span>`);
       i += 3;
       continue;

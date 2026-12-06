@@ -1,6 +1,6 @@
 # Lite Unified Type & Value Spreads (`...`), Embedded Composition & Language Polish Plan (`Plan 12`)
 
-Status: **Approved & Active Execution, 2026-12-06 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — owner syntax consent cleared; Wave 5 execution on `main` following Waves 0–4 completion)**.
+Status: **Completed, 2026-12-06 (`Plan 12`, `Stages S0–S5`, `Steps S0.1–S5.3`, `Gates S0–S5` — all stages implemented, verified across C11, Direct `.wasm`, and LiteVM with 0 emitter edits in `S1–S4`, and 3-generation bootstrap seeds promoted)**.
 
 This plan specifies **unified compile-time `...` spreads** across Lite's product, sum, and contract types (`record`, `tuple`, `fn` params, `enum`, `interface`), **value-level record & call spreads** (`Dashboard { ...d, btcPrice = price }`, `draw(...pt)`), **named embedded composition** (`...base: Base;` with explicit `impl T as I via base;` delegation), **`Module` metatype & zero-vtable `Module<Contract>` parameters** (extending `Plan 13 Stage K3`'s canonical `lib/lite/intrinsic/meta.lt`), and focused language-ergonomics polish (`defer`, `do <header> { ... }`, unified closure captures, and `try { ... }` panic capture).
 

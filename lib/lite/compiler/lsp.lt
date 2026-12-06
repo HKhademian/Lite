@@ -616,6 +616,55 @@ findFieldOrVariantLocation := fn(sess: mut checker.CheckSession, typeId: checker
         }
         i = i + 1;
     }
+    /* Fallback 1: flat-spread fields or enum variants expanded into semantic `td` */
+    var sfi := 0;
+    loop sfi < td.fieldCount {
+        if sess.tyFieldNames[td.fieldNamesStart + sfi] == memberName {
+            dTok := m.tokens[d.tokenId];
+            sfKind := if td.kind == .Enum { "enumMember" } else { "field" };
+            sfTyStr := if td.kind == .Enum { td.name + "." + memberName } else { checker.formatType(sess, sess.tyFieldTypes[td.fieldTypesStart + sfi]) };
+            sfVis := if td.kind == .Record { if sess.tyFieldIsPub[td.fieldNamesStart + sfi] { "pub " } else { "private " } } else { "" };
+            return LspLocation {
+                found = true,
+                name = memberName,
+                kind = sfKind,
+                detail = sfVis + td.name + "." + memberName + ": " + sfTyStr + " (via spread)",
+                file = displayModulePath(sess, td.modulePath),
+                pos = lexer.makeSourcePos(dTok.offset, dTok.line, dTok.column)
+            };
+        }
+        sfi = sfi + 1;
+    }
+    /* Fallback 2: promoted field from named embedded spread (`...base: Base;`) */
+    prom := checker.lookupPromotedField(sess, typeId, memberName);
+    if prom.found {
+        pe := prom.entry;
+        pTok := m.tokens[d.tokenId];
+        pVis := if pe.isPub { "pub " } else { "private " };
+        return LspLocation {
+            found = true,
+            name = memberName,
+            kind = "field",
+            detail = pVis + td.name + "." + memberName + ": " + checker.formatType(sess, pe.fieldTy) + " (via " + pe.embedPath + ")",
+            file = displayModulePath(sess, td.modulePath),
+            pos = lexer.makeSourcePos(pTok.offset, pTok.line, pTok.column)
+        };
+    }
+    /* Fallback 3: promoted non-ambiguous enum variant (`...io: IoErr;`) */
+    if td.kind == .Enum {
+        ep := checker.lookupEnumPromotedVariant(sess, typeId, memberName);
+        if ep.found and not ep.entry.ambiguous {
+            eTok := m.tokens[d.tokenId];
+            return LspLocation {
+                found = true,
+                name = memberName,
+                kind = "enumMember",
+                detail = td.name + "." + memberName + " (via " + ep.entry.embedName + ")",
+                file = displayModulePath(sess, td.modulePath),
+                pos = lexer.makeSourcePos(eTok.offset, eTok.line, eTok.column)
+            };
+        }
+    }
     emptyLoc()
 };
 
@@ -884,6 +933,17 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
                     break;
                 }
                 fi += 1;
+            }
+            if nextTy <= 0 {
+                promSeg := checker.lookupPromotedField(sess, curTy, seg);
+                if promSeg.found {
+                    pe := promSeg.entry;
+                    outerOk := checker.isSameDefiningModule(modPath, td.modulePath) or pe.embedIsPub;
+                    innerOk := checker.isSameDefiningModule(modPath, pe.embedModPath) or pe.isPub;
+                    if outerOk and innerOk {
+                        nextTy = pe.fieldTy;
+                    }
+                }
             }
             if nextTy <= 0 {
                 mem := checker.lookupTypeOwnedMember(mut sess, modPath, curTy, seg);
@@ -1327,6 +1387,27 @@ collectEnumCases := fn(sess: checker.CheckSession, typeId: Int, prefix: String, 
         }
         i = i + 1;
     }
+    /* Non-ambiguous promoted enum variants from named embeds (`...io: IoErr;`) */
+    epKey := typeId.toText();
+    if td.kind == .Enum and sess.enumPromotedVarStartByTy.has(epKey) {
+        epSt := sess.enumPromotedVarStartByTy[epKey];
+        epCnt := sess.enumPromotedVarCountByTy[epKey];
+        var epi := 0;
+        loop epi < epCnt {
+            ent := sess.enumPromotedVarsPool[epSt + epi];
+            if not ent.ambiguous and (prefix == "" or ent.variantName.startsWith(prefix)) and not seen.has(ent.variantName) {
+                mut seen.add(ent.variantName);
+                mut out.pushBack(LspCompletion {
+                    label = ent.variantName,
+                    kind = LspCompletionKind.EnumMember,
+                    detail = td.name + "." + ent.variantName + " (via " + ent.embedName + ")",
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
+            epi = epi + 1;
+        }
+    }
 };
 
 /** Appends all `pub` exports of `modPath` (including transitive `pub import` barrels) matching `prefix`, honoring manifest `restrictPaths` and `IntrinsicImport` grants for `callerModPath`. */
@@ -1361,6 +1442,52 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPa
                     pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
                 });
             }
+        }
+    }
+};
+
+/** Appends promoted named-embed fields and non-ambiguous enum variants for `typeId`, honoring O2 field privacy. */
+collectPromotedTypeMemberCompletions := fn(sess: checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, td: checker.TyDesc, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
+    k := typeId.toText();
+    if sess.promotedFieldStartByTy.has(k) {
+        st := sess.promotedFieldStartByTy[k];
+        cnt := sess.promotedFieldCountByTy[k];
+        var pi := 0;
+        loop pi < cnt {
+            pe := sess.promotedFieldsPool[st + pi];
+            outerOk := checker.isSameDefiningModule(currentModulePath, td.modulePath) or pe.embedIsPub;
+            innerOk := checker.isSameDefiningModule(currentModulePath, pe.embedModPath) or pe.isPub;
+            if outerOk and innerOk and (prefix == "" or pe.fieldName.startsWith(prefix)) and not seen.has(pe.fieldName) {
+                mut seen.add(pe.fieldName);
+                pVis := if pe.isPub { "pub " } else { "private " };
+                mut out.pushBack(LspCompletion {
+                    label = pe.fieldName,
+                    kind = LspCompletionKind.Field,
+                    detail = pVis + td.name + "." + pe.fieldName + ": " + checker.formatType(sess, pe.fieldTy) + " (via " + pe.embedPath + ")",
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
+            pi = pi + 1;
+        }
+    }
+    if td.kind == .Enum and sess.enumPromotedVarStartByTy.has(k) {
+        epSt := sess.enumPromotedVarStartByTy[k];
+        epCnt := sess.enumPromotedVarCountByTy[k];
+        var epi := 0;
+        loop epi < epCnt {
+            ent := sess.enumPromotedVarsPool[epSt + epi];
+            if not ent.ambiguous and (prefix == "" or ent.variantName.startsWith(prefix)) and not seen.has(ent.variantName) {
+                mut seen.add(ent.variantName);
+                mut out.pushBack(LspCompletion {
+                    label = ent.variantName,
+                    kind = LspCompletionKind.EnumMember,
+                    detail = td.name + "." + ent.variantName + " (via " + ent.embedName + ")",
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
+            epi = epi + 1;
         }
     }
 };
@@ -1455,6 +1582,7 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
         }
         fi = fi + 1;
     }
+    collectPromotedTypeMemberCompletions(sess, currentModulePath, typeId, td, prefix, mut out, mut seen);
 
     /* 2. Type-owned functions & properties in defining module + current module */
     mut searchMods: List<checker.ModulePath> = [];

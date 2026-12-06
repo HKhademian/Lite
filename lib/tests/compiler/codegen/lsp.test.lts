@@ -301,8 +301,8 @@ pqSrc :=
 "{ Int } := import \"type/int\";\n" +
     "{ String } := import \"type/string\";\n" +
     "{ PriorityQueue, IntPriorityQueue } := import \"ds/heap\";\n" +
-    "a: PriorityQueue<Int, String>.Entry = PriorityQueue<Int, String>.Entry { priority = 1, value = \"a\" };\n" +
-    "b: IntPriorityQueue.Entry = IntPriorityQueue.Entry { priority = 2, value = \"b\" };\n";
+    "a: PriorityQueue<Int, String>.Entry = PriorityQueue<Int, String>.Entry { priority = 1, item = \"a\" };\n" +
+    "b: IntPriorityQueue.Entry = IntPriorityQueue.Entry { priority = 2, item = 1 };\n";
 test.check("write pq_owned.lts", fs.writeText(pqPath, pqSrc).ok);
 defPqEntry := lsp.definitionAt(mut sess, pqPath, pqSrc, 4, 32);
 test.check("def PriorityQueue<Int, String>.Entry found (file=" + defPqEntry.file + ")", defPqEntry.found and defPqEntry.file.endsWith("lib/ds/heap.lt"));
@@ -345,6 +345,93 @@ test.checkText("hover footer module alias decl doc matches header", hovHdrDecl.d
 test.checkText("hover header module alias usage doc", "Shared geometry helpers.", hovHdrUse.doc);
 test.checkText("hover footer module alias usage doc matches header", hovHdrUse.doc, hovFtrUse.doc);
 
+/* 10. Wave 5 Stage S5.1: LSP spreads/embeds, formatter, cache iface hash, and docgen */
+spBasePath := path.join(wsDir, "sp_base.lt");
+spUsePath := path.join(wsDir, "sp_use.lts");
+spBaseSrc := "{ Int } := import \"type/int\";\n" +
+    "pub Pos := record {\n" +
+    "    pub x: Int;\n" +
+    "    secret: Int = 0;\n" +
+    "};\n" +
+    "pub IoErr := enum { NotFound; Eof; };\n" +
+    "pub ParseErr := enum { Syntax; Eof; };\n" +
+    "pub Entity := record {\n" +
+    "    pub ...pos: Pos;\n" +
+    "    pub id: Int;\n" +
+    "};\n" +
+    "pub FlatEntity := record {\n" +
+    "    pub ...Pos;\n" +
+    "    pub tag: Int;\n" +
+    "};\n" +
+    "pub AppErr := enum {\n" +
+    "    ...io: IoErr;\n" +
+    "    ...parse: ParseErr;\n" +
+    "    Custom;\n" +
+    "};\n";
+spUseSrc := "{ Int } := import \"type/int\";\n" +
+    "sb := import \"./sp_base\";\n" +
+    "run := fn(e: sb.Entity, f: sb.FlatEntity, err: sb.AppErr): Int {\n" +
+    "    a := e.x;\n" +
+    "    b := f.x;\n" +
+    "    a + b\n" +
+    "};\n";
+test.check("write sp_base.lt", fs.writeText(spBasePath, spBaseSrc).ok);
+test.check("write sp_use.lts", fs.writeText(spUsePath, spUseSrc).ok);
+spDiags := lsp.diagnosticsForFile(mut sess, spUsePath, spUseSrc);
+test.checkInt("sp_use diagnostics == 0", 0, spDiags.length);
+hovProm := lsp.hoverAt(mut sess, spUsePath, spUseSrc, 4, 12);
+test.check("hover promoted field e.x found: " + hovProm.typeText, hovProm.found and hovProm.typeText.contains("via pos"));
+hovFlat := lsp.hoverAt(mut sess, spUsePath, spUseSrc, 5, 12);
+test.check("hover flat-spread field f.x found: " + hovFlat.typeText, hovFlat.found and hovFlat.typeText.contains("via spread"));
+spCompRecSrc := "{ Int } := import \"type/int\";\n" +
+    "sb := import \"./sp_base\";\n" +
+    "run := fn(e: sb.Entity): Int {\n" +
+    "    e.\n" +
+    "};\n";
+compEnt := lsp.completeAt(mut sess, spUsePath, spCompRecSrc, 4, 7);
+test.check("complete Entity. includes promoted pub field x", hasCompletionLabel(compEnt, "x"));
+test.check("complete Entity. excludes promoted private field secret (O2)", not hasCompletionLabel(compEnt, "secret"));
+spCompEnumSrc := "{ Int } := import \"type/int\";\n" +
+    "sb := import \"./sp_base\";\n" +
+    "mk := fn(): sb.AppErr {\n" +
+    "    sb.AppErr.\n" +
+    "};\n";
+compAppErr := lsp.completeAt(mut sess, spUsePath, spCompEnumSrc, 4, 15);
+test.check("complete AppErr. includes unique promoted variant NotFound", hasCompletionLabel(compAppErr, "NotFound"));
+test.check("complete AppErr. excludes colliding promoted variant Eof (Law 0)", not hasCompletionLabel(compAppErr, "Eof"));
+
+w5FmtSrc := "pub Child := record {\n" +
+    "    ...Base;\n" +
+    "    ...pos: Pos;\n" +
+    "};\n" +
+    "impl Child as Show via pos;\n" +
+    "run := fn(): Int {\n" +
+    "    var acc := 0;\n" +
+    "    add := [mut acc](n: Int) { acc += n; };\n" +
+    "    r := try { 1 };\n" +
+    "    q := try op();\n" +
+    "    c := comptime 1 + 2;\n" +
+    "    d := Child { ...prev, x = 1 };\n" +
+    "    t := (...pt);\n" +
+    "    do a := mk(1), b := mk(2) { add(a + b); }\n" +
+    "    acc\n" +
+    "};\n";
+w5Fmt1 := lsp.formatSource(w5FmtSrc);
+test.checkText("Wave 5 syntax formatSource idempotent", w5Fmt1, lsp.formatSource(w5Fmt1));
+test.check("Wave 5 format keeps ...Base;", w5Fmt1.contains("...Base;"));
+test.check("Wave 5 format keeps impl ... via pos;", w5Fmt1.contains("impl Child as Show via pos;"));
+
+var cs := cache.newCacheSession();
+hSpread := cache.parseCached(mut cs, "/v/a.lt", "pub A := record { pub ...Base; };\n").ifaceHash;
+hNamed := cache.parseCached(mut cs, "/v/b.lt", "pub A := record { pub base: Base; };\n").ifaceHash;
+test.check("cache ifaceHash distinguishes flat spread vs field", hSpread =!= hNamed);
+hVia1 := cache.parseCached(mut cs, "/v/c.lt", "pub impl T as I via a;\n").ifaceHash;
+hVia2 := cache.parseCached(mut cs, "/v/d.lt", "pub impl T as I via b;\n").ifaceHash;
+test.check("cache ifaceHash distinguishes via paths", hVia1 =!= hVia2);
+
+docSpJson := docgen.extractModuleJson("pub Base := record { pub x: Int; };\npub Flat := record { pub ...Base; pub z: Int; };\n", "test", "sp", "sp.lt");
+test.check("docgen omits empty spread name from publicFields", docSpJson.contains("\"publicFields\":[\"z\"]"));
+
 _rmWs := fs.remove(wsDir);
 
 fs := import "core/file";
@@ -353,9 +440,11 @@ proc := import "core/process";
 test := import "core/test";
 time := import "core/time";
 json := import "data/json";
+cache := import "lite/compiler/cache";
 check := import "lite/compiler/check";
 fmtCore := import "lite/compiler/format";
 lsp := import "lite/compiler/lsp";
+docgen := import "lite/docgen";
 project := import "lite/test-host";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

@@ -1,6 +1,41 @@
-# Deferred review: body sections, cleanup, and resources
+# Cleanup, scoped resources (`defer` / `do`), and `try` panic capture
 
-Status: **explicitly deferred by the user, 2026-10-19**. The body-wide special-section concept is supported as a direction. Its syntax and semantics will be investigated together with future defer and scoped resource management. No defer/using keyword, body-section grammar, or execution policy is selected here.
+Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Plan 12 Stage S4.1 & S4.3`)**.
+
+## Scoped cleanup (`defer` and extended `do` headers)
+
+- **`defer` statements (`defer cleanup();` / `defer { ... }`):** Register LIFO cleanup actions executed on normal scope exit, early `return`, `!` error propagation, and panic unwinding. Suspension (`yield` and `.await`) is rejected at compile time inside `defer` blocks (`Plan 7 Stage C2.3`).
+- **Scoped `do` resource headers (`do [binding :=] expr, ... { ... } [finally { ... }]`):**
+  - Supports named bindings (`do a := openA()! { ... }`), bare anonymous expression headers (`do makeGuard(1) { ... }`), and comma-separated multi-headers (`do a := openA()!, b := openB()!, makeGuard(3) { ... }`).
+  - Acquired headers live strictly for the `do` block and run `Drop` in reverse LIFO order on exit.
+
+## Unified 5-rule error & panic capture model (`try`)
+
+Lite's error and panic model uses five uniform rules (superseding `LP-0009`'s legacy postfix `?`/`?!` panic-capture syntax):
+
+1. Fallible functions return `T ! E`.
+2. Postfix `!` propagates errors.
+3. `else` handles Results (`op() else(err) { ... }`).
+4. Panics propagate implicitly by default.
+5. **`try { ... }` (and unambiguous `try <expr>`)** captures panics into a flat Result value using `Panic` ([`lib/type/error.lt`](lite://repo/lib/type/error.lt), re-exported in [`lib/$preload.lt`](lite://repo/lib/$preload.lt)), lowering directly onto LiteMIR's `RecoverBlock`:
+   - `op(): T` ⇒ `try { op() } : T ! Panic`
+   - `op(): T ! E` ⇒ `try { op() } : T ! (E | Panic)` (flattening and deduplicating `Panic` if already present in `E`).
+
+## Uniform blockless sugar and Law 0 (Zero Silent Ambiguity)
+
+`defer <expr>`, `try <expr>`, and `comptime <expr>` desugar cleanly to their braced forms (`defer { <expr> }`, `try { <expr> }`, `comptime { <expr> }`). Under **Law 0 (Zero Silent Ambiguity)**, bare `try op() else { -1 }` and bare `comptime op() else { -1 }` are parse errors requiring explicit grouping:
+
+```lite
+/* Explicit grouping required when combining try/comptime with else: */
+a := (try op()) else { -1 };
+b := try { op() } else { -1 };
+c := try (op() else { -1 });
+d := try { op() else { -1 } };
+```
+
+---
+
+## Historical boundary notes and open lifecycle questions
 
 ## Existing boundaries
 

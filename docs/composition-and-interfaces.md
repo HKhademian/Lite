@@ -129,6 +129,28 @@ unrestricted `impl<T: Type> Box<T> as Stage` overlaps an
 
 Target-first `impl T as I` is the sole supported conformance spelling; legacy interface-first `impl I for T` declarations are rejected by the compiler.
 
+### Flat interface spreads, general bodyless `impl`, and explicit `via` delegation (`Plan 12`)
+
+Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S2–S3`)**.
+
+- **Flat interface spreads (`...Reader;`):** Copies required method signatures, associated types, and default bodies into a target interface (`ReadWriter := interface { ...Reader; ...Writer; }`). This is pure compile-time schema copy and never implies nominal subtyping; add bodyless `impl ReadWriter as Reader; impl ReadWriter as Writer;` when nominal conformance is desired. Named spreads (`...reader: Reader;`) are rejected inside `interface { ... }`.
+- **General bodyless `impl T as I;`:** Any `impl` declaration may terminate with `;` whenever normal `T.op` type extensions and/or interface default methods already satisfy every required member of `I`.
+- **Explicit 1-line interface delegation (`impl Entity as Iface via base;`):** Named embedded spreads (`...base: Base;`) never silently inherit `Base`'s interface conformances. Opt in explicitly with `impl Entity as Iface via base;` (supporting nested paths like `via a.b`, associated types, generics, `dyn Iface`, and optional override blocks `impl Entity as Iface via base { ... }`). Delegating through a missing field or a field whose type does not conform to `Iface` is a compile-time error.
+
+### `Module` metatype and plain-`interface` `Module<...>` parameters (`Plan 12 Stage S4.4`)
+
+[`lib/lite/intrinsic/meta.lt`](lite://repo/lib/lite/intrinsic/meta.lt) (re-exported via [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt) and [`lib/$preload.lt`](lite://repo/lib/$preload.lt)) defines `#sealed #intrinsic(IntrinsicId.MetaModule) Module` alongside `Type`, `Enum`, `Record`, `Tuple`, `Union`, `Distinct`, `Function`, and `Interface`.
+
+- **Plain `interface` contracts:** Any ordinary `interface` declaring module-level static functions, types, or constants can constrain a module parameter via `M: Module<Contract1, Contract2<T, V, X>>` across `fn`, `module`, `record`, `enum`, `interface`, and `alias` generic headers, including forward-referenced generic parameters declared later in the same `<...>` list.
+- **Zero-overhead specialization:** `Module<...>` parameters specialize completely at compile time (0 vtables, 0 heap allocation, full inlining).
+- **V1 `Self` value-receiver boundary (open discussion):** In V1, checking a `Module` against an `interface` that requires `self: Self` value-receiver methods is rejected at compile time; future `Self`-on-module semantics remain an open design discussion item. `module → module` spreads (`...subMod;` / `...sub: SubMod;`) are likewise deferred.
+
+### Standing language principle: Zero Silent Ambiguity (Law 0)
+
+Any ambiguous syntax/grouping, multi-candidate type inference, or spread/composition collision is a compile-time error—never silent precedence guessing or hidden fallback:
+- Bare `try op() else { -1 }` and bare `comptime op() else { -1 }` are parse errors requiring explicit grouping (`(try op()) else { -1 }` / `try { op() } else { -1 }` vs `try (op() else { -1 })` / `try { op() else { -1 } }`).
+- Duplicate explicit fields, colliding named-embed promoted fields, colliding unqualified embedded enum variants, and ambiguous `via` delegation are compile errors.
+
 ### Implementation ownership
 
 **Draft rule.** The module that declares the resolved nominal target owns

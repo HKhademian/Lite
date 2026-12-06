@@ -1,0 +1,24 @@
+Adder := interface<T: Type> {
+    pub add: fn(a: T, b: T): T;
+};
+
+Scale := interface<T: Type> {
+    pub factor: fn(): T;
+};
+
+IntOps := module {
+    pub add := fn(a: Int, b: Int): Int { a + b };
+    pub factor := fn(): Int { 3 };
+};
+
+runMod := fn<M: Module<Adder<T>, Scale<T>>, T: Type>(x: T, y: T): T {
+    M.add(x, y)
+};
+
+scaled := fn<M: Module<Adder<Int>, Scale<Int>>>(a: Int, b: Int): Int {
+    M.add(a, b) * M.factor()
+};
+
+io.outputLine(runMod<IntOps, Int>(4, 5), scaled<IntOps>(2, 3));
+
+io := import "core/io";

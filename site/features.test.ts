@@ -82,6 +82,15 @@ test('highlightLite highlights newer built-in types and operators', () => {
     assert(modernHtml.includes(`<span class="tok-op">${op}</span>`), `missing Phase 5-18 operator highlight: ${op}`);
   }
 
+  const wave5Html = highlightLite('impl Entity as Show via base; fn<M: Module<C>>(d: T): Int ! Panic { defer cleanup(); try { { ...d, x = 1 } } }');
+  for (const kw of ['via', 'defer', 'try']) {
+    assert(wave5Html.includes(`<span class="tok-keyword">${kw}</span>`), `missing Wave 5 keyword highlight: ${kw}`);
+  }
+  for (const ty of ['Module', 'Panic']) {
+    assert(wave5Html.includes(`<span class="tok-type">${ty}</span>`), `missing Wave 5 type highlight: ${ty}`);
+  }
+  assert(wave5Html.includes('<span class="tok-op">...</span>'), 'missing Wave 5 operator highlight: ...');
+
   const programView = formatCodeView([
     'export function main(): string {',
     '    const lite$out: string[] = [];',

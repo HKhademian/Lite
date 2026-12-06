@@ -1,0 +1,65 @@
+Point := record {
+    pub x: Int;
+    pub y: Int;
+};
+
+Show := interface {
+    pub show: fn(self: Self): String;
+};
+
+impl Point as Show {
+    show := fn(self: Self): String { self.x.toText() + "," + self.y.toText() };
+};
+
+Flat3D := record {
+    ...Point;
+    pub z: Int;
+};
+
+Entity := record {
+    pub ...pos: Point;
+    pub id: Int;
+};
+
+impl Entity as Show via pos;
+
+IoErr := enum {
+    NotFound;
+    Eof;
+};
+
+ParseErr := enum {
+    Syntax;
+    Eof;
+};
+
+AppErr := enum {
+    ...io: IoErr;
+    ...parse: ParseErr;
+    Custom;
+};
+
+describeErr := fn(e: AppErr): String {
+    match e {
+        .NotFound { "not-found" }
+        .io(.Eof) { "io-eof" }
+        .Syntax { "syntax" }
+        .parse(.Eof) { "parse-eof" }
+        .Custom { "custom" }
+    }
+};
+
+sumPair := fn(x: Int, y: Int): Int { x + y };
+
+p0 := Point { x = 10, y = 20 };
+p1 := Point { ...p0, y = 99 };
+f3 := Flat3D { ...p1, z = 5 };
+var ent := Entity { pos = p0, id = 7 };
+ent.x = 42;
+pair := (...p1);
+e1: AppErr = .NotFound;
+e2: AppErr = .parse(.Eof);
+
+io.outputLine(p1.show(), f3.x + f3.y + f3.z, ent.show(), ent.id, sumPair(...p1), pair.x, describeErr(e1), describeErr(e2));
+
+io := import "core/io";

@@ -1,0 +1,22 @@
+{
+  "id": "feature.modules.core.module-meta-contracts",
+  "kind": "feature",
+  "source": {
+    "file": "module-meta-contracts.lts",
+    "hash": "sha256:b385cf68290f5a2020c249fc715e122d3fbfbd5a0c96175a4829919266745209"
+  },
+  "features": [
+    "feature.modules.core.module-meta-contracts"
+  ],
+  "guideline": "Checks plain-interface Module<...> intersection parameters with forward-referenced generic params and compile-time specialization.",
+  "cases": [
+    {
+      "name": "module-meta-intersections",
+      "stdout": {
+        "text": "9 15\n",
+        "hash": "sha256:813405789e1574e33f019c0188c424a295a898f35a1185031640367627bcc0ea"
+      },
+      "exitCode": 0
+    }
+  ]
+}

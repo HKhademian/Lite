@@ -200,6 +200,24 @@ direct := Color.Red.name; // folded at compile time to "Red"
 - **Protected & read-only:** Assigning to `e.name` or redefining `EnumType.name` as a user member/property is a compile-time error. For custom display strings (such as camelCase or localized text), define an ordinary method (for example `toReadableText` or `Formattable`).
 - **Zero-cost when unused:** Variant-name lookup tables are emitted lazily in LiteMIR only when `.name` is read dynamically on that enum type (lowering to a static O(1) `const lt_str` table in C11 and compact balanced inline-SSO lookup in Direct `.wasm` and LiteVM). Known variant literals (`Color.Red.name`) fold directly to string constants without emitting any table.
 
+### Enum spreads and named enum embeds (`Plan 12`)
+
+Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S2–S3`)**.
+
+- **Payload spreads:** Payload-bearing variants may spread a product schema directly (`Click(...Point, button: Int)`).
+- **Flat enum spreads (`...IoErr;` — no colon):** Copies all variants (plain or payload-bearing) at compile time into an independent nominal enum (`AppErr := enum { ...IoErr; ...ParseErr; }`). Duplicate variant names and incompatible backing types are compile errors; no implicit coercion exists between `IoErr` and `AppErr`.
+- **Named enum embeds (`...io: IoErr;` — with colon):** Stores intact sub-enum payloads inside the outer enum:
+  ```lite
+  AppErr := enum {
+      ...io: IoErr;
+      ...parse: ParseErr;
+      Custom(String);
+  };
+  ```
+  - **Unique variant promotion:** Non-colliding variants promote directly (`.NotFound` constructs/matches `.io(.NotFound)`).
+  - **Law 0 qualified disambiguation:** Colliding variants across embeds (e.g. `.Eof` in both `IoErr` and `ParseErr`) are never resolved silently; callers must qualify `.io(.Eof)` vs `.parse(.Eof)`.
+  - **Exhaustive matching:** Matching every embedded variant (promoted or qualified) satisfies exhaustiveness without a wildcard arm.
+
 Raw Float/string/integer codes need not determine the physical tag representation. Flags, reflection names, explicit ABI layout, and compile-time constant substitution each require their own justification. TypeScript const enum is primarily an emission facility, not another sum-type category.
 
 Compact native representation is a goal. The enum concept should not mandate a heap object or virtual dispatch for every case. Recursive payloads, explicit references, generic layout, ownership, and ABI constraints still need rules; neither a universal zero-allocation claim nor a C performance claim follows from this proposal.

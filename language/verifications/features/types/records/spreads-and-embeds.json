@@ -1,0 +1,22 @@
+{
+  "id": "feature.types.records.spreads-and-embeds",
+  "kind": "feature",
+  "source": {
+    "file": "spreads-and-embeds.lts",
+    "hash": "sha256:9f3bbc686cf53becca8775fee8e77226e75c8a1f519138a77faf5153a4cca750"
+  },
+  "features": [
+    "feature.types.records.spreads-and-embeds"
+  ],
+  "guideline": "Checks value record spreads, record-to-tuple and call unpacking, flat type spreads, named record/enum embeds, and explicit impl ... via delegation.",
+  "cases": [
+    {
+      "name": "spreads-embeds-and-via",
+      "stdout": {
+        "text": "10,99 114 42,20 7 109 10 not-found parse-eof\n",
+        "hash": "sha256:df7a9dd2dc246c33cf063b028d21ddef5cc3691b1a61dd2426aa2c1c23b7c834"
+      },
+      "exitCode": 0
+    }
+  ]
+}

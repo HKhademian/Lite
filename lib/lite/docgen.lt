@@ -320,6 +320,10 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
             var rfi := 0;
             loop rfi < d.fieldCount {
                 rf := m.fields[d.fieldStart + rfi];
+                if rf.isSpread and rf.name == "" {
+                    rfi += 1;
+                    continue;
+                }
                 if rf.isPub {
                     mut pubFieldJsons.pushBack(json.quoteString(rf.name));
                 } else if not rf.isProperty {

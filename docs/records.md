@@ -1,6 +1,6 @@
 # Records
 
-Status: **implemented across C11, Direct `.wasm`, and LiteVM**: nominal records (`:= record { ... }`), private-by-default fields with explicit `pub` visibility (`Plan 10 Stage O2`), declared and dependent field defaults, `= name` shorthand, destructuring patterns, and distinct identity per declaration.
+Status: **implemented across C11, Direct `.wasm`, and LiteVM**: nominal records (`:= record { ... }`), private-by-default fields with explicit `pub` visibility (`Plan 10 Stage O2`), value record spreads (`Record { ...base, field = val }`, `{ ...base, extra = 1 }`, `(...pt)`, `draw(...pt)`), flat compile-time type spreads (`...Base;`), named embedded spreads (`...base: Base;`), declared and dependent field defaults, `= name` shorthand, destructuring patterns, `record #overlap`, and distinct identity per declaration.
 
 ## Purpose
 
@@ -149,6 +149,37 @@ Records support the composition-first direction: fields can contain other data t
 An ordinary record-valued field contributes its value storage to the containing record. A named type such as User does not implicitly turn that field into a reference. If P has u: Int and Q has u: User, both u fields are copied as part of their containing record values; Q includes the entire inline User and all its nested inline record fields.
 
 Reference-valued fields instead copy their reference representation, retaining targets and existing permissions without cloning separately stored data. The selected mutable-copy declaration mut copy := original follows this shallow value-copy rule. ABI details, padding bytes, copy eligibility for resources, and general transfer/cleanup contracts remain open; see [local shadowing and copies](lite://doc/local-shadowing-and-copies).
+
+## Record spreads and named embedded composition (`Plan 12`)
+
+Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S1–S3`, 0 runtime metadata)**.
+
+Lite uses one uniform `...` operator with a single colon distinction matching [tuple spreads](lite://doc/tuple-spread-and-rest):
+
+### Value-level record spreads and call unpacking
+
+- **Record functional updates (`Record { ...base, field = val }` and inferred `{ ...base, extra = 1 }`):** Evaluates all entries strictly left-to-right once, running `Drop` on any superseded values. Later explicit fields or later spreads replace earlier spread values; duplicate explicit fields remain compile errors.
+- **`Stage O2` privacy preservation:** Same-type functional update (`User { ...u, name = "Ali" }`) preserves private fields intact even from outside the defining module; spreading a foreign record with private fields into a *different* target record type is rejected at compile time.
+- **Record-to-tuple and call unpacking (`(...pt)`, `draw(...pt, color = .Red)`):** Expands a record's visible fields in declaration order as labeled tuple slots or named call arguments.
+
+### Flat compile-time type spreads (`...Base;` — no colon)
+
+- Pure compile-time schema copy of fields and defaults into a `record`, tuple type `(...Point, z: Int)`, function parameter list `fn(...Point, color: Color)`, or enum payload `Click(...Point, button: Int)`.
+- **Zero nominal inheritance:** `UserDto := record { ...Base; name: String; }` is an independent nominal record (not a `Base`); `Drop` and methods are not inherited.
+- **Override & privacy rules:** A later explicit field or later flat spread replaces an earlier spread slot's type/default in place; cross-module flat spread requires every field of the source record to be `pub` (`Stage O2` privacy guard). Named tuples may spread into records (all slots must be named); unnamed tuples, enums, and runtime `List<T>` are rejected.
+
+### Named embedded spreads (`...base: Base;` — with colon)
+
+```lite
+Entity := record {
+    pub ...base: Base;
+    pub label: String;
+};
+```
+
+- Stores an intact inline `base: Base` sub-value preserving `Base`'s memory layout, private fields, invariants, and `impl Base as Drop`.
+- **Option 1 — Shape/fields-only forwarding:** Visible (`pub`/module-local) fields of `Base` are promoted for reads and `mut` writes (`e.id` → `e.base.id`, `mut e.id = 5` → `mut e.base.id = 5`), while `Base`'s private fields remain encapsulated inside `e.base`. Whole sub-value pass-through (`useBase(e.base)`) is zero-copy.
+- **Explicit operations & delegation:** Type extensions always stay explicit (`e.base.baseOp()`), field-name collisions across embeds or with outer fields are compile errors (Law 0), and interface conformance is never inherited silently—opt in with 1-line `impl Entity as Iface via base;` (see [composition and interfaces](lite://doc/composition-and-interfaces)).
 
 ## Overlapping layout records (`record #overlap`)
 
