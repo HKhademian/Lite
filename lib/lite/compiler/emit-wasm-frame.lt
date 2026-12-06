@@ -10,6 +10,7 @@ pub WasmFramePlan := record {
     pub localFrameOffset: Map<String, Int>;
     pub paramSpillKind: Map<String, Int>;
     pub exprTempOffset: Map<Int, Int>;
+    pub indirectClsOffset: Map<Int, Int>;
     pub pooledReuseCount: Int;
     pub maxTempBytes: Int;
 };
@@ -33,6 +34,7 @@ TempPlanAcc := record {
     localsSize: Int;
     maxFrameBytes: Int;
     exprTempOffset: Map<Int, Int>;
+    indirectClsOffset: Map<Int, Int>;
 };
 
 /** Returns `(byteSize, byteAlign)` for storing a value of `typeId` in linear memory. */
@@ -77,7 +79,7 @@ markAddrOfArg := fn(m: lmir.LmirModule, argId: Int, localSet: mut Map<String, Bo
 };
 
 scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
-    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
         if e.lhsId >= 0 { markAddrOfArg(m, e.lhsId, mut localSet, mut globalSet); }
@@ -98,7 +100,7 @@ scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<Strin
 };
 
 scanBlockAddrTaken := fn(m: lmir.LmirModule, blockId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
-    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
     loop si < blk.stmtCount {
@@ -147,7 +149,7 @@ pub collectAddrTakenLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): Map<String
 };
 
 scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map<String, Bool>, written: mut Map<String, Bool>, depth: Int): Unit {
-    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
     loop si < blk.stmtCount {
@@ -210,7 +212,7 @@ touchFrameLive := fn(acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: 
 };
 
 scanFrameExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
-    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet {
         touchFrameLive(mut acc, e.strVal, false, mut touched, mut addedWr);
@@ -247,7 +249,7 @@ undoFrameWritten := fn(acc: mut FrameLiveAcc, keys: List<String>): Unit {
 };
 
 scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
-    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
     loop si < blk.stmtCount {
@@ -416,7 +418,7 @@ exprNeedsOwnTemp := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (need: Bool, size:
 };
 
 planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempPlanAcc, depth: Int): Int {
-    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return curTemp; }
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return curTemp; }
     e := m.exprs[exprId];
     own := exprNeedsOwnTemp(m, e);
     var afterSelf := curTemp;
@@ -427,6 +429,15 @@ planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempP
         if afterSelf > acc.maxFrameBytes { acc.maxFrameBytes = afterSelf; }
     }
     var childCur := afterSelf;
+    if e.kind == .IndirectCall and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        lk := m.exprs[e.lhsId].kind;
+        if lk =!= .LocalGet and lk =!= .GlobalGet {
+            clsOff := wasmTypes.alignUp(childCur, 4);
+            mut acc.indirectClsOffset.set(exprId, clsOff);
+            childCur = clsOff + 4;
+            if childCur > acc.maxFrameBytes { acc.maxFrameBytes = childCur; }
+        }
+    }
     if e.lhsId >= 0 { childCur = planExprTemp(m, e.lhsId, childCur, mut acc, depth + 1); }
     if e.rhsId >= 0 { childCur = planExprTemp(m, e.rhsId, childCur, mut acc, depth + 1); }
     if e.extraId >= 0 { childCur = planExprTemp(m, e.extraId, childCur, mut acc, depth + 1); }
@@ -439,7 +450,7 @@ planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempP
 };
 
 planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, acc: mut TempPlanAcc, depth: Int): Unit {
-    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
     loop si < blk.stmtCount {
@@ -593,7 +604,8 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
     mut tempAcc := TempPlanAcc {
         localsSize = localsSize,
         maxFrameBytes = localsSize,
-        exprTempOffset = []
+        exprTempOffset = [],
+        indirectClsOffset = []
     };
     if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, mut tempAcc, 0); }
     if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, mut tempAcc, 0); }
@@ -610,6 +622,7 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         localFrameOffset = localOff,
         paramSpillKind = paramSpill,
         exprTempOffset = tempAcc.exprTempOffset,
+        indirectClsOffset = tempAcc.indirectClsOffset,
         pooledReuseCount = reuseCount,
         maxTempBytes = maxTemp
     }

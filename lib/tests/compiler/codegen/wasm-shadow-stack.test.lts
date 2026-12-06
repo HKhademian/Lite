@@ -406,6 +406,131 @@ wasmFrame.emitFrameEpilogueRestore(mut guardEpilogue, ntPlan, 2);
 test.check("W2 guarded prologue non-empty", guardPrologue.length > 10);
 test.check("W2 epilogue restore non-empty", guardEpilogue.length >= 4);
 
+/* =========================================================================
+   5. Stage W3: Zero-heap sret hot loops, inline nested layout, aliasing, AddrOf, closures & recover
+   ========================================================================= */
+
+w3VirtPath := "lib/internal/test_wasm_w3_sret.lt";
+w3Src := [
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ addrOf, ptrLoad, ptrStore } := import \"./mem\";",
+    "pub Pair := record { pub a: Int; pub b: Int; };",
+    "pub Outer := record { pub inner: Pair; pub flag: Bool; };",
+    "pub Tagged := record { pub tag: Int; pub msg: String; };",
+    "var mut gVal := 7;",
+    "var mut gCallCount := 0;",
+    "makePair := fn(x: Int): Pair { Pair { a = x, b = x + 1 } };",
+    "swapPair := fn(p: Pair): Pair { Pair { a = p.b, b = p.a } };",
+    "makeTagged := fn(i: Int): Tagged { Tagged { tag = i, msg = \"ok\" } };",
+    "makeOuter := fn(x: Int, y: Int): Outer { Outer { inner = Pair { a = x, b = y }, flag = true } };",
+    "makeClosure := fn(x: Int): fn(Int): Pair {",
+    "    captured := Pair { a = x, b = x * 2 };",
+    "    fn(delta: Int): Pair { Pair { a = captured.a + delta, b = captured.b + delta } }",
+    "};",
+    "getMaker := fn(): fn(Int): Pair {",
+    "    gCallCount = gCallCount + 1;",
+    "    makePair",
+    "};",
+    "pub hotLoopZeroHeap := fn(n: Int): Int #export(\"hotLoopZeroHeap\") {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        p := swapPair(makePair(i));",
+    "        t := makeTagged(i);",
+    "        acc = acc + p.a + p.b + t.tag + t.msg.length;",
+    "        i += 1;",
+    "    }",
+    "    acc",
+    "};",
+    "pub aliasingAndInline := fn(): Int #export(\"aliasingAndInline\") {",
+    "    var mut p := Pair { a = 10, b = 20 };",
+    "    p = swapPair(p);",
+    "    p = Pair { a = p.b + 1, b = p.a + 2 };",
+    "    mut copyP := p;",
+    "    copyP.a = 999;",
+    "    var mut o := makeOuter(3, 4);",
+    "    o.inner.a = 30;",
+    "    o.inner.b = 40;",
+    "    if p.a =!= 11 or p.b =!= 22 { return -1; }",
+    "    if copyP.a =!= 999 or copyP.b =!= 22 { return -2; }",
+    "    if o.inner.a =!= 30 or o.inner.b =!= 40 or not o.flag { return -3; }",
+    "    100",
+    "};",
+    "pub addrOfAll := fn(x: Int): Int #export(\"addrOfAll\") {",
+    "    var mut s := x;",
+    "    pS := addrOf<Int>(mut s);",
+    "    ptrStore<Int>(pS, ptrLoad<Int>(pS) + 5);",
+    "    pG := addrOf<Int>(mut gVal);",
+    "    var mut o := makeOuter(10, 20);",
+    "    pInnerB := addrOf<Int>(mut o.inner.b);",
+    "    ptrStore<Int>(pInnerB, 77);",
+    "    s + ptrLoad<Int>(pG) + o.inner.b",
+    "};",
+    "pub closureAndSingleEval := fn(): Int #export(\"closureAndSingleEval\") {",
+    "    cls := makeClosure(10);",
+    "    r1 := cls(5);",
+    "    gCallCount = 0;",
+    "    r2 := getMaker()(40);",
+    "    if gCallCount =!= 1 { return -10; }",
+    "    r1.a + r1.b + r2.a + r2.b",
+    "};",
+    "pub exportPair := fn(x: Int): Pair #export(\"exportPair\") {",
+    "    Pair { a = x, b = x * 3 }",
+    "};",
+    ""
+].join("\n");
+var mut sess3 := check.newCheckSession(root);
+mut sess3.setVirtualFile(path.join(root, w3VirtPath), w3Src);
+lm3 := lower.lowerProject(mut sess3, path.join(root, w3VirtPath), lower.wasm32Profile(), true);
+test.check("lower w3_sret ok: " + lm3.error, lm3.ok);
+var mut em3 := emitWasm.newWasmEmitter();
+w3Res := mut em3.emit(lm3);
+test.check("emitWasm w3_sret ok: " + w3Res.error, w3Res.ok);
+tmpRes3 := fs.makeTempDir("lite-wasm-w3-");
+test.check("makeTempDir W3: " + tmpRes3.error, tmpRes3.ok);
+wsDir3 := tmpRes3.path;
+w3Wasm := path.join(wsDir3, "w3_sret.wasm");
+test.check("write w3_sret.wasm", fs.writeBytes(w3Wasm, w3Res.bytes).ok);
+w3Js := path.join(wsDir3, "run_w3.mjs");
+w3JsCode := [
+    "import fs from 'node:fs';",
+    "import assert from 'node:assert/strict';",
+    "const bytes = fs.readFileSync(process.argv[2]);",
+    "assert.equal(WebAssembly.validate(bytes), true);",
+    "const { instance } = await WebAssembly.instantiate(bytes, {});",
+    "const ex = instance.exports;",
+    "// Check addrOfAll BEFORE _start() to prove const-initialized .bss globals work immediately",
+    "assert.equal(ex.addrOfAll(10n), 99n);",
+    "ex._start();",
+    "// Check zero-heap hot loop: 100,000 iterations creating Pair + swapPair + Tagged must burn 0 heap bytes!",
+    "const allocBefore = ex.__lite_alloc(16);",
+    "ex.__lite_free(allocBefore);",
+    "const sum = ex.hotLoopZeroHeap(100000n);",
+    "assert.equal(sum, 15000150000n);",
+    "const allocAfter = ex.__lite_alloc(16);",
+    "assert.equal(allocAfter, allocBefore, '100k sret composite loop MUST consume 0 heap bytes');",
+    "ex.__lite_free(allocAfter);",
+    "// Check aliasing, value copy independence, and inline nested fields",
+    "assert.equal(ex.aliasingAndInline(), 100n);",
+    "// Check escaping closure capturing ValueMem inline + single-eval IndirectCall returning ValueMem",
+    "assert.equal(ex.closureAndSingleEval(), 121n);",
+    "// Check #export returning ValueMem via kindTag=12 heap retPtr thunk",
+    "const retPtr = ex.exportPair(14n);",
+    "const dv = new DataView(ex.memory.buffer);",
+    "assert.equal(dv.getBigInt64(retPtr, true), 14n);",
+    "assert.equal(dv.getBigInt64(retPtr + 8, true), 42n);",
+    "ex.__lite_free(retPtr);",
+    "console.log('SS_W3_PASS');",
+    ""
+].join("\n");
+test.check("write run_w3.mjs", fs.writeText(w3Js, w3JsCode).ok);
+runW3 := proc.run(nodeBin, [w3Js, w3Wasm], wsDir3, emptyEnv, true, "");
+test.checkInt("node W3 run exit: " + runW3.stderr, 0, runW3.status);
+test.check("node W3 run pass", runW3.stdout.contains("SS_W3_PASS"));
+_rm3 := fs.remove(wsDir3);
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";

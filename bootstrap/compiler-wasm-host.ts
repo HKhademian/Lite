@@ -615,6 +615,20 @@ export async function runCompilerWasm(wasmSource, host) {
       for (let i = 0; i < n; i++) memU8[base + i] = Math.floor(Math.random() * 256) & 0xff;
     },
     io_exit(code) { throw new WasmExit(Number(code)); },
+    time_monotonic_ns() {
+      return typeof process !== "undefined" && process.hrtime && typeof process.hrtime.bigint === "function"
+        ? process.hrtime.bigint()
+        : BigInt(Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) * 1000000));
+    },
+    time_epoch_ns() { return BigInt(Date.now()) * 1000000n; },
+    time_sleep_ms() {},
+    time_local_date() {
+      const d = new Date();
+      const y = String(d.getFullYear()).padStart(4, "0");
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return allocString(y + "-" + m + "-" + day);
+    },
     proc_cwd() { return allocConstString(host.cwd || "/"); },
     proc_env_get_found(p, l) {
       const k = readStr(p, l);
