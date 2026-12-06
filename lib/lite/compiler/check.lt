@@ -4327,6 +4327,13 @@ formatDeclFileLine := fn(sess: CheckSession, modPath: String, declId: Int): Stri
     origFile + ":1"
 };
 
+/** True when `modPath` defines a parameterized file-level bare `module<...>` template. */
+pub isParameterizedFileModule := fn(sess: CheckSession, modPath: String): Bool {
+    if not hasModule(sess, modPath) { return false; }
+    m := getModule(sess, modPath);
+    m.fileModuleDeclId >= 0 and m.fileModuleDeclId < m.decls.length and m.decls[m.fileModuleDeclId].paramCount > 0
+};
+
 /** Resolves a `DeclKind.ModuleSpread` (or legacy `PubImport`) declaration in `modPath` to its target module path. */
 pub resolveModuleSpreadTarget := fn(sess: mut CheckSession, modPath: String, declId: Int, vis: mut Set<String>): (ok: Bool, targetMod: String, cycle: Bool, errMsg: String) {
     dk := modPath + "#" + declId.toText();
@@ -4352,6 +4359,9 @@ pub resolveModuleSpreadTarget := fn(sess: mut CheckSession, modPath: String, dec
             return (ok = false, targetMod = "", cycle = false, errMsg = sess.errorMsg);
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+        if isParameterizedFileModule(sess, impRes.modPath) {
+            return (ok = false, targetMod = "", cycle = false, errMsg = "cannot spread uninstantiated parameterized file module '" + d.specifier + "'; supply type/comptime arguments <...>");
+        }
         mut sess.resolvedSpreadTargetByDeclKey.set(dk, impRes.modPath);
         return (ok = true, targetMod = impRes.modPath, cycle = false, errMsg = "");
     }
@@ -5431,6 +5441,7 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
         return (ok = false, instModPath = "", tyId = TY_ERROR);
     }
     td := tm.decls[templateDeclId];
+    modDispName := if td.name =!= "" { td.name } else { templateModPath };
     var minModReq := 0;
     var rpi := 0;
     loop rpi < td.paramCount {
@@ -5439,7 +5450,7 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
     }
     if argCount < minModReq or argCount > td.paramCount {
         expStr := if minModReq == td.paramCount { td.paramCount.toText() } else { minModReq.toText() + ".." + td.paramCount.toText() };
-        setError(mut sess, callModPath, loc.line, loc.column, "parameterized module " + td.name + " expects " + expStr + " argument(s), got " + argCount.toText());
+        setError(mut sess, callModPath, loc.line, loc.column, "parameterized module " + modDispName + " expects " + expStr + " argument(s), got " + argCount.toText());
         return (ok = false, instModPath = "", tyId = TY_ERROR);
     }
 
@@ -5552,10 +5563,10 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
 
     /* Concrete parameterized `module<...>`: canonical applicative memoization */
     instModPath := templateModPath + "::" + td.name + "<" + canonParts.join(",") + ">";
-    dispLabel := td.name + "<" + dispParts.join(", ") + ">";
+    dispLabel := modDispName + "<" + dispParts.join(", ") + ">";
 
     if sess.modInstMetaIdx.has(instModPath) {
-        existingTy := canonicalModuleTy(mut sess, instModPath, td.name);
+        existingTy := canonicalModuleTy(mut sess, instModPath, modDispName);
         return (ok = true, instModPath = instModPath, tyId = existingTy);
     }
 
@@ -5596,7 +5607,7 @@ pub instantiateModuleTemplate := fn(sess: mut CheckSession, callModPath: String,
     }
     sess.modInstDepth = sess.modInstDepth - 1;
 
-    modTy := canonicalModuleTy(mut sess, instModPath, td.name);
+    modTy := canonicalModuleTy(mut sess, instModPath, modDispName);
     (ok = true, instModPath = instModPath, tyId = modTy)
 };
 
@@ -5610,8 +5621,21 @@ resolveDeclAsModuleTemplate := fn(sess: mut CheckSession, modPath: String, declI
         return (found = false, templateMod = "", declId = -1, name = "", cycle = false);
     }
     d := m.decls[declId];
-    if d.kind == ast.DeclKind.Module and d.paramCount > 0 and d.name =!= "" {
-        return (found = true, templateMod = modPath, declId = declId, name = d.name, cycle = false);
+    if d.kind == ast.DeclKind.Module and d.paramCount > 0 {
+        tNm := if d.name =!= "" { d.name } else { modPath };
+        return (found = true, templateMod = modPath, declId = declId, name = tNm, cycle = false);
+    }
+    if d.kind == ast.DeclKind.Import {
+        impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
+        if impRes.ok {
+            _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+            if isParameterizedFileModule(sess, impRes.modPath) {
+                impAst := getModule(sess, impRes.modPath);
+                tNm := if d.name =!= "" { d.name } else { d.specifier };
+                return (found = true, templateMod = impRes.modPath, declId = impAst.fileModuleDeclId, name = tNm, cycle = false);
+            }
+        }
+        return (found = false, templateMod = "", declId = -1, name = "", cycle = false);
     }
     if d.kind == ast.DeclKind.Alias and d.typeId >= 0 {
         ck := modPath + "#tmal#" + d.name;
@@ -5722,6 +5746,9 @@ resolveDeclAsModule := fn(sess: mut CheckSession, modPath: String, declId: Int, 
         impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
         if impRes.ok {
             _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+            if isParameterizedFileModule(sess, impRes.modPath) {
+                return (found = false, targetMod = "", cycle = false);
+            }
             return (found = true, targetMod = impRes.modPath, cycle = false);
         }
         return (found = false, targetMod = "", cycle = false);
@@ -5781,6 +5808,12 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
                     return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false);
                 }
                 _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+                if isParameterizedFileModule(sess, impRes.modPath) {
+                    if vis.size == 0 {
+                        _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
+                    }
+                    return (found = true, kind = SymbolKind.Decl, targetMod = modPath, targetDeclId = dId, cycle = false);
+                }
                 if vis.size == 0 {
                     _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
                 }
@@ -10187,8 +10220,9 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
                 }
                 resultTy = canonicalModuleTy(mut sess, vPath, d.name);
             } else { resultTy = TY_UNIT; }
-        } else if d.paramCount > 0 and d.name =!= "" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.paramCount > 0 {
+            tmNm := if d.name =!= "" { d.name } else { modPath };
+            resultTy = pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmNm, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else { resultTy = TY_UNIT; }
     } else if d.kind == ast.DeclKind.ModuleSpread {
         if not validateModuleSpreads(mut sess, modPath, [], []) {
@@ -10206,8 +10240,17 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             return TY_ERROR;
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+        if d.kind == ast.DeclKind.DestructureImport and isParameterizedFileModule(sess, impRes.modPath) {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot destructure uninstantiated parameterized file module \"" + d.specifier + "\"; supply type/comptime arguments <...>");
+            return TY_ERROR;
+        }
         resultTy = if d.kind == ast.DeclKind.Import {
-            canonicalModuleTy(mut sess, impRes.modPath, "")
+            if isParameterizedFileModule(sess, impRes.modPath) {
+                impAst := getModule(sess, impRes.modPath);
+                pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = impRes.modPath, declId = impAst.fileModuleDeclId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+            } else {
+                canonicalModuleTy(mut sess, impRes.modPath, "")
+            }
         } else { TY_UNIT };
     } else if d.kind == ast.DeclKind.TopStmt {
         mut emptyLocals: List<LocalBinding> = [];
@@ -13744,6 +13787,10 @@ registerBlockDestructureImport := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         return false;
     }
     _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+    if isParameterizedFileModule(sess, impRes.modPath) {
+        setError(mut sess, modPath, idLoc.line, idLoc.column, "cannot destructure uninstantiated parameterized file module \"" + idDecl.specifier + "\"; supply type/comptime arguments <...>");
+        return false;
+    }
     var dni := 0;
     loop dni < idDecl.nameCount {
         rawNm := m.namePool[idDecl.nameStart + dni];

@@ -257,7 +257,31 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
     mut b.append("IFACE_V2\n");
 
     loop m.topDecls as dId {
-        appendPubDeclToIface(mut b, m, dId);
+        if dId == m.fileModuleDeclId {
+            /* File-level bare `module` / `module<...>` has `isPub = false` by rule, yet IS the module's exported interface. */
+            fm := m.decls[dId];
+            mut b.append("FILE_MODULE(");
+            var fpi := 0;
+            loop fpi < fm.paramCount {
+                prm := m.params[fm.paramStart + fpi];
+                mut b.append("|P(");
+                if prm.isTypeParam { mut b.append("T:"); }
+                mut b.append(prm.name);
+                mut b.append(":");
+                appendCanonicalType(mut b, m, prm.typeId);
+                mut b.append(")");
+                fpi += 1;
+            }
+            mut b.append("){\n");
+            var fci := 0;
+            loop fci < fm.childCount {
+                appendPubDeclToIface(mut b, m, m.childIds[fm.childStart + fci]);
+                fci += 1;
+            }
+            mut b.append("}\n");
+        } else {
+            appendPubDeclToIface(mut b, m, dId);
+        }
     }
 
     crypto.sha256Text(b.build())

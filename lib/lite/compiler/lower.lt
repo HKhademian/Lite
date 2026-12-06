@@ -3426,7 +3426,7 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
                 }
             } else if d.kind == .Import and d.name =!= "" {
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
-                if impRes.ok {
+                if impRes.ok and not check.isParameterizedFileModule(sess, impRes.modPath) {
                     lowerTypes.aliasSetMod(mut ctx, mp + "#" + d.name, impRes.modPath);
                 }
             } else if d.kind == .DestructureImport {

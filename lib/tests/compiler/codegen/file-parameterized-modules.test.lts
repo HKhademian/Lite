@@ -1,0 +1,312 @@
+/* Stage M2 verification (Topic 010 — File-Level Bare `module` / `module<T, U, V>`):
+   - F2 brace-free file header/footer (`module<T, W>;` at first or last decl; error in middle).
+   - F1 braced file module (`module<T, W> { ... };` and `module { ... };`) with private helpers outside.
+   - Uniform postfix instantiation (`import "p"<A, B>` == `(import "p")<A, B>`) across `alias`,
+     `alias<T>`, and `...` spreads; bare `mod := mod1;` / `mod := import "p"<...>;` rejected.
+   - Applicative memoization by `(canonicalFilePath, canonicalComptimeArgs)` across separate importers.
+   - Comptime rejection of uninstantiated member access, destructuring, spread, `pub module`,
+     multiple file modules, inner bare `module`, and outside-F1 `pub` declarations.
+   Verified across C11 (`-Werror`), Direct `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-m2-file-param-mod-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+/* Shared helper module imported relatively by parameterized file modules */
+scaleModSrc := [
+    "pub SCALE := 10;",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_scale.lt", fs.writeText(path.join(wsDir, "m2_scale.lt"), scaleModSrc).ok);
+
+/* F2 top-of-file parameterized file module */
+solverTopSrc := [
+    "/* Leading comment allowed before F2 header */",
+    "module<T: Type, W: Int>;",
+    "",
+    "pub State := record {",
+    "    pub first: T;",
+    "    pub buf: [T; W];",
+    "};",
+    "pub make := fn(v: T): State {",
+    "    State { first = v, buf = [v; W] }",
+    "};",
+    "pub width := fn(): Int { W + sc.SCALE };",
+    "",
+    "sc := import \"./m2_scale\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_solver_top.lt", fs.writeText(path.join(wsDir, "m2_solver_top.lt"), solverTopSrc).ok);
+
+/* F2 bottom-of-file parameterized file module */
+solverBotSrc := [
+    "pub Tag := record { pub val: T; };",
+    "pub readTag := fn(t: Tag): T { t.val };",
+    "pub span := fn(): Int { W * 2 };",
+    "",
+    "{ Int } := import \"type/int\";",
+    "module<T: Type, W: Int>;",
+    "/* Trailing comment allowed after F2 footer */",
+    ""
+].join("\n");
+test.check("write m2_solver_bot.lt", fs.writeText(path.join(wsDir, "m2_solver_bot.lt"), solverBotSrc).ok);
+
+/* F1 braced parameterized file module with private helper + import outside braces */
+solverBracedSrc := [
+    "privAdd := fn(x: Int): Int { x + sc.SCALE };",
+    "module<T: Type, W: Int> {",
+    "    pub Box := record { pub item: T; };",
+    "    pub score := fn(): Int { privAdd(W) };",
+    "};",
+    "sc := import \"./m2_scale\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_solver_braced.lt", fs.writeText(path.join(wsDir, "m2_solver_braced.lt"), solverBracedSrc).ok);
+
+/* F1 braced non-parameterized file module */
+nonParamBracedSrc := [
+    "privBase := fn(): Int { 30 };",
+    "module {",
+    "    innerSecret := 12;",
+    "    pub answer := fn(): Int { privBase() + innerSecret };",
+    "};",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_plain_braced.lt", fs.writeText(path.join(wsDir, "m2_plain_braced.lt"), nonParamBracedSrc).ok);
+
+/* Second importer instantiating the same `(m2_solver_top, Int, 4)` to verify applicative identity */
+otherImporterSrc := [
+    "pub S := alias import \"./m2_solver_top\"<Int, 4>;",
+    "pub readFirst := fn(st: S.State): Int { st.first + st.buf[3] };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_other.lt", fs.writeText(path.join(wsDir, "m2_other.lt"), otherImporterSrc).ok);
+
+/* Barrel spreading instantiated parameterized file module */
+spreadInstSrc := [
+    "pub ...import \"./m2_solver_bot\"<Int, 5>;",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m2_spread_inst.lt", fs.writeText(path.join(wsDir, "m2_spread_inst.lt"), spreadInstSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectRejectAll := fn(
+    label: String,
+    fileName: String,
+    src: String,
+    expectedSubs: List<String>
+): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    loop expectedSubs as sub {
+        test.check(label + " diag contains '" + sub + "', got: " + res.stderr, res.stderr.contains(sub));
+    }
+};
+
+/* 1. Positive 3-backend test: F2 top/bottom, F1 param/non-param, all alias/spread forms, applicative identity */
+posSrc := [
+    "mod1 := import \"./m2_solver_top\";",
+    "mod2 := alias<W: Int> mod1<Int, W>;",
+    "mod3 := alias mod2<4>;",
+    "mod5 := alias import \"./m2_solver_top\"<Int, 4>;",
+    "mod5p := alias (import \"./m2_solver_top\")<Int, 4>;",
+    "mod6 := alias<W: Int> import \"./m2_solver_top\"<Int, W>;",
+    "mod6_4 := alias mod6<4>;",
+    "braced := alias import \"./m2_solver_braced\"<Int, 7>;",
+    "plain := import \"./m2_plain_braced\";",
+    "other := import \"./m2_other\";",
+    "sp := import \"./m2_spread_inst\";",
+    "/* Applicative memoization: mod3.State == mod5.State == mod5p.State == mod6_4.State == other.S.State */",
+    "s1: mod3.State = mod5.make(9);",
+    "s2: mod5p.State = s1;",
+    "s3: mod6_4.State = s2;",
+    "t1 := sp.Tag { val = 33 };",
+    "bx := braced.Box { item = 8 };",
+    "out := [",
+    "    mod3.width().toText(),",
+    "    other.readFirst(s3).toText(),",
+    "    sp.readTag(t1).toText(),",
+    "    sp.span().toText(),",
+    "    braced.score().toText(),",
+    "    bx.item.toText(),",
+    "    plain.answer().toText()",
+    "].join(\",\");",
+    "io.outputLine(out);",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("m2_file_param_modules_full", "m2_pos.lts", posSrc, "14,18,33,10,17,8,42\n");
+
+/* 2. Negative guards: `pub` forbidden on F1 and F2 */
+expectRejectAll(
+    "reject pub on F2 file module",
+    "m2_bad_pub_f2.lt",
+    "pub module<T: Type>;\npub x := 1;\n",
+    ["cannot be marked 'pub'"],
+);
+
+expectRejectAll(
+    "reject pub on F1 file module",
+    "m2_bad_pub_f1.lt",
+    "pub module<T: Type> { pub x := 1; };\n",
+    ["cannot be marked 'pub'"],
+);
+
+/* 3. Negative guard: F2 in middle of file */
+expectRejectAll(
+    "reject F2 in middle of file",
+    "m2_bad_f2_mid.lt",
+    "pub a := 1;\nmodule<T: Type>;\npub b := 2;\n",
+    ["first or last declaration"],
+);
+
+/* 4. Negative guards: at most one file-level bare module */
+expectRejectAll(
+    "reject two F2 declarations",
+    "m2_bad_dup_f2.lt",
+    "module<T: Type>;\nmodule<U: Type>;\n",
+    ["at most one file-level 'module'"],
+);
+
+expectRejectAll(
+    "reject F1 + F2 in same file",
+    "m2_bad_f1_f2.lt",
+    "module<T: Type>;\nmodule { pub x := 1; };\n",
+    ["at most one file-level 'module'"],
+);
+
+/* 5. Negative guard: anonymous bare `module` inside inner module or function block */
+expectRejectAll(
+    "reject bare module inside inner module",
+    "m2_bad_inner_mod.lts",
+    "Outer := module { module { pub x := 1; }; };\n",
+    ["only allowed at file root"],
+);
+
+expectRejectAll(
+    "reject bare module inside function block",
+    "m2_bad_block_mod.lts",
+    "f := fn(): Unit { module { pub x := 1; }; };\n",
+    ["only allowed at file root"],
+);
+
+/* 6. Negative guard: `pub` declaration outside F1 braces */
+expectRejectAll(
+    "reject pub decl outside F1 braces",
+    "m2_bad_outside_pub.lt",
+    "pub leak := 1;\nmodule { pub ok := 2; };\n",
+    ["not allowed outside file-level"],
+);
+
+/* 7. Negative guards: bare module binding without `alias` */
+expectRejectAll(
+    "reject bare binding of uninstantiated import",
+    "m2_bad_bare_mod1.lts",
+    "mod1 := import \"./m2_solver_top\";\nbad := mod1;\n",
+    ["requires 'alias'"],
+);
+
+expectRejectAll(
+    "reject bare instantiation without alias",
+    "m2_bad_bare_inst.lts",
+    "mod1 := import \"./m2_solver_top\";\nbad := mod1<Int, 4>;\n",
+    ["requires 'alias'"],
+);
+
+expectRejectAll(
+    "reject bare import<...> without alias",
+    "m2_bad_bare_imp_inst.lts",
+    "bad := import \"./m2_solver_top\"<Int, 4>;\n",
+    ["requires 'alias'"],
+);
+
+/* 8. Negative guards: uninstantiated access, destructuring, and spread */
+expectRejectAll(
+    "reject value member access on uninstantiated file module",
+    "m2_bad_uninst_val.lts",
+    "mod1 := import \"./m2_solver_top\";\n_ := mod1.width();\n",
+    ["requires type/comptime arguments"],
+);
+
+expectRejectAll(
+    "reject type member access on uninstantiated file module",
+    "m2_bad_uninst_ty.lts",
+    "mod1 := import \"./m2_solver_top\";\nf := fn(x: mod1.State): Int { 0 };\n",
+    ["requires type/comptime arguments"],
+);
+
+expectRejectAll(
+    "reject destructuring uninstantiated file module",
+    "m2_bad_uninst_destr.lts",
+    "{ width } := import \"./m2_solver_top\";\n",
+    ["cannot destructure uninstantiated parameterized file module"],
+);
+
+expectRejectAll(
+    "reject spreading uninstantiated file module via import",
+    "m2_bad_uninst_spread_imp.lts",
+    "pub ...import \"./m2_solver_top\";\n",
+    ["cannot spread uninstantiated parameterized file module"],
+);
+
+expectRejectAll(
+    "reject spreading uninstantiated file module via binding",
+    "m2_bad_uninst_spread_ref.lts",
+    "mod1 := import \"./m2_solver_top\";\npub ...mod1;\n",
+    ["cannot spread uninstantiated parameterized module"],
+);
+
+/* 9. Negative guard: private helper inside non-parameterized F1 stays hidden */
+expectRejectAll(
+    "reject external access to private F1 inner helper",
+    "m2_bad_f1_priv.lts",
+    "plain := import \"./m2_plain_braced\";\n_ := plain.innerSecret;\n",
+    ["has no exported member innerSecret"],
+);
+
+_rmWs := fs.remove(wsDir);
+io.outputLine("file-parameterized-modules: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

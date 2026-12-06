@@ -12,6 +12,7 @@ pub Parser := record {
     pub errorMsg: String;
     pub errorPos: lexer.SourcePos;
     pub pendingExtraDecls: List<Int> = [];
+    pub moduleBodyDepth: Int = 0;
 };
 
 pub newParser := fn(m: ast.ModuleAst): Parser {
@@ -22,7 +23,8 @@ pub newParser := fn(m: ast.ModuleAst): Parser {
         hasError = false,
         errorMsg = "",
         errorPos = lexer.zeroSourcePos(),
-        pendingExtraDecls = []
+        pendingExtraDecls = [],
+        moduleBodyDepth = 0
     }
 };
 
@@ -605,10 +607,73 @@ Parser.parseFallibleType := fn(p: mut Self): Int {
     ast.pushType(mut p.m, node)
 };
 
+Parser.parseTypePostfix := fn(p: mut Self, startTok: Int, initBase: Int): Int {
+    var baseId := initBase;
+    loop p.peek().isSym(".") or p.peek().isSym("<") {
+        if p.peek().isSym(".") {
+            dotIdx := p.tokenId;
+            _dot := mut p.advance();
+            memTok := p.peek();
+            if not memTok.isNameOrKw() {
+                mut p.failTok(memTok, "expected type member name after '.'");
+                break;
+            }
+            _m := mut p.advance();
+            mut qn := makeType(.Qualified, dotIdx);
+            qn.targetId = baseId;
+            qn.name = memTok.text;
+            baseId = ast.pushType(mut p.m, qn);
+        } else {
+            gSpan := mut p.parseGenericTypeArgList();
+            mut gn := makeType(.Generic, startTok);
+            gn.targetId = baseId;
+            gn.childStart = gSpan.start;
+            gn.childCount = gSpan.count;
+            baseId = ast.pushType(mut p.m, gn);
+        }
+    }
+    baseId
+};
+
+Parser.pushSyntheticImportType := fn(p: mut Self, startTok: Int, spec: String): Int {
+    synNm := "$imp_" + startTok.toText();
+    mut impD := makeDecl(.Import, startTok);
+    impD.name = synNm;
+    impD.isPub = false;
+    impD.specifier = spec;
+    impD.endTokenId = p.tokenId - 1;
+    impId := ast.pushDecl(mut p.m, impD);
+    mut p.m.imports.pushBack(ast.ImportEdge {
+        specifier = spec,
+        bindingName = synNm,
+        isPubBarrel = false,
+        nameStart = 0,
+        nameCount = 0,
+        declId = impId,
+        tokenId = startTok
+    });
+    mut p.pendingExtraDecls.pushBack(impId);
+    mut tn := makeType(.Name, startTok);
+    tn.name = synNm;
+    ast.pushType(mut p.m, tn)
+};
+
 Parser.parsePrimaryType := fn(p: mut Self): Int {
     if p.hasError { return ast.pushType(mut p.m, makeType(.Error, p.tokenId)); }
     tokenId := p.tokenId;
     tok := p.peek();
+
+    if tok.isKw("import") {
+        _im := mut p.advance();
+        spTok := p.peek();
+        if spTok.kind =!= lexer.TokenKind.String {
+            mut p.failTok(spTok, "expected module specifier string after import");
+            return ast.pushType(mut p.m, makeType(.Error, tokenId));
+        }
+        _sp := mut p.advance();
+        baseId := mut p.pushSyntheticImportType(tokenId, spTok.text);
+        return mut p.parseTypePostfix(tokenId, baseId);
+    }
 
     if tok.isKw("mut") {
         _kw := mut p.advance();
@@ -739,7 +804,7 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
         }
         _rp := mut p.expectSym(")");
         if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma and not hadSpread {
-            return fields[0].typeId;
+            return mut p.parseTypePostfix(tokenId, fields[0].typeId);
         }
         fSpan := ast.pushFields(mut p.m, fields);
         mut tn := makeType(.Tuple, tokenId);
@@ -2799,6 +2864,10 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
             return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
         }
         _sp := mut p.advance();
+        if p.peek().isSym("<") {
+            mut p.failTok(p.peek(), "instantiating a parameterized module requires 'alias'; write '" + declName + " := alias import \"" + spTok.text + "\"<...>'");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
+        }
         mut d := makeDecl(.Import, dIdx);
         d.name = declName;
         d.isPub = isPub;
@@ -3134,6 +3203,16 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
         _sp := mut p.advance();
+        if p.peek().isSym("<") or p.peek().isSym(".") {
+            baseTy := mut p.pushSyntheticImportType(startIdx, spTok.text);
+            tgtTy := mut p.parseTypePostfix(startIdx, baseTy);
+            mut d := makeDecl(.ModuleSpread, startIdx);
+            d.isPub = isPub;
+            d.isReexport = isPub;
+            d.typeId = tgtTy;
+            d.endTokenId = p.tokenId - 1;
+            return ast.pushDecl(mut p.m, d);
+        }
         mut d := makeDecl(.ModuleSpread, startIdx);
         d.isPub = isPub;
         d.isReexport = isPub;
@@ -3212,6 +3291,52 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
     ast.pushDecl(mut p.m, sd)
 };
 
+Parser.parseFileModuleDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTopLevel: Bool): Int {
+    if isPub {
+        mut p.failTok(p.m.tokens[startIdx], "file-level 'module' cannot be marked 'pub'");
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+    }
+    if not isTopLevel or p.moduleBodyDepth > 0 {
+        mut p.failTok(p.peek(), "anonymous 'module' is only allowed at file root; bind a name ('Sub := module { ... };') or spread ('...module { ... };')");
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+    }
+    _mkw := mut p.advance();
+    tpSpan := mut p.parseTypeParamList();
+    if p.m.fileModuleDeclId >= 0 {
+        mut p.failTok(p.m.tokens[startIdx], "at most one file-level 'module' declaration is allowed per file");
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+    }
+    if p.peek().isSym("{") {
+        cSpan := mut p.parseModuleBody();
+        mut d := makeDecl(.Module, startIdx);
+        d.name = "";
+        d.isPub = false;
+        d.paramStart = tpSpan.start;
+        d.paramCount = tpSpan.count;
+        d.childStart = cSpan.start;
+        d.childCount = cSpan.count;
+        d.endTokenId = p.tokenId - 1;
+        dId := ast.pushDecl(mut p.m, d);
+        p.m.fileModuleDeclId = dId;
+        p.m.fileModuleIsHeader = false;
+        return dId;
+    }
+    if p.peek().isSym(";") or p.peek().kind == lexer.TokenKind.EOF {
+        mut d := makeDecl(.Module, startIdx);
+        d.name = "";
+        d.isPub = false;
+        d.paramStart = tpSpan.start;
+        d.paramCount = tpSpan.count;
+        d.endTokenId = p.tokenId - 1;
+        dId := ast.pushDecl(mut p.m, d);
+        p.m.fileModuleDeclId = dId;
+        p.m.fileModuleIsHeader = true;
+        return dId;
+    }
+    mut p.failTok(p.peek(), "expected '{' or ';' after file-level 'module'");
+    ast.pushDecl(mut p.m, makeDecl(.Error, startIdx))
+};
+
 Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
     startIdx := p.tokenId;
     var isPub := false;
@@ -3222,6 +3347,10 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
         }
         isPub = true;
         _p := mut p.advance();
+    }
+
+    if p.peek().isName("module") and (p.peekAt(1).isSym("<") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym(";") or p.peekAt(1).kind == lexer.TokenKind.EOF) {
+        return mut p.parseFileModuleDecl(startIdx, isPub, isTopLevel);
     }
 
     if p.peek().isSym("...") {
@@ -3466,6 +3595,7 @@ Parser.parseStmt := fn(p: mut Self): Int {
 /** Parses declaration-only body `{ decl; ... }` of an inline or parameterized `module`. */
 Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
     _lb := mut p.expectSym("{");
+    p.moduleBodyDepth = p.moduleBodyDepth + 1;
     mut declIds: List<Int> = [];
     loop not p.atEnd() and not p.peek().isSym("}") {
         if p.peek().isSym(";") {
@@ -3491,6 +3621,7 @@ Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
         }
         if p.hasError { break; }
     }
+    p.moduleBodyDepth = p.moduleBodyDepth - 1;
     _rb := mut p.expectSym("}");
     ast.pushChildren(mut p.m, declIds)
 };
@@ -3581,6 +3712,84 @@ pub Parser.parseModule := fn(p: mut Self): Unit {
             break;
         }
     }
+    if not p.hasError and p.m.fileModuleDeclId >= 0 {
+        mut p.finalizeFileModule();
+        if p.hasError {
+            p.m.ok = false;
+            p.m.error = p.errorMsg;
+            p.m.errorPos = p.errorPos;
+        }
+    }
+};
+
+Parser.finalizeFileModule := fn(p: mut Self): Unit {
+    fmId := p.m.fileModuleDeclId;
+    var fm := p.m.decls[fmId];
+    if p.m.fileModuleIsHeader {
+        /* F2 (`module[<...>];`): must be first or last top-level declaration in the file */
+        var fmPos := -1;
+        var ti := 0;
+        loop ti < p.m.topDecls.length {
+            if p.m.topDecls[ti] == fmId { fmPos = ti; break; }
+            ti += 1;
+        }
+        /* Ignore synthetic `$imp_*` declarations emitted immediately before a user decl when checking first/last */
+        var firstUser := -1;
+        var lastUser := -1;
+        var ui := 0;
+        loop ui < p.m.topDecls.length {
+            ud := p.m.decls[p.m.topDecls[ui]];
+            if not ud.name.startsWith("$imp_") and not ud.name.startsWith("$spread_mod_") {
+                if firstUser < 0 { firstUser = ui; }
+                lastUser = ui;
+            }
+            ui += 1;
+        }
+        if fmPos =!= firstUser and fmPos =!= lastUser {
+            mut p.failTok(p.m.tokens[fm.tokenId], "file-level 'module<...>;' must appear as the first or last declaration in the file");
+            return;
+        }
+        if fm.paramCount > 0 {
+            mut bodyDecls: List<Int> = [];
+            loop p.m.topDecls as tdId {
+                if tdId =!= fmId { mut bodyDecls.pushBack(tdId); }
+            }
+            bSpan := ast.pushChildren(mut p.m, bodyDecls);
+            fm.childStart = bSpan.start;
+            fm.childCount = bSpan.count;
+            mut p.m.decls.setAt(fmId, fm);
+            p.m.topDecls = [fmId];
+            emptyPubIdx: Map<String, ast.AstDeclId> = [];
+            emptyPubExp: List<ast.PubExport> = [];
+            p.m.pubIndex = emptyPubIdx;
+            p.m.pubExports = emptyPubExp;
+        }
+    } else {
+        /* F1 (`module[<...>] { ... };`): forbid any `pub` declaration outside the braces */
+        loop p.m.topDecls as tdId {
+            if tdId == fmId { continue; }
+            od := p.m.decls[tdId];
+            if od.isPub {
+                mut p.failTok(p.m.tokens[od.tokenId], "top-level 'pub' declaration is not allowed outside file-level 'module { ... };'");
+                return;
+            }
+        }
+        if fm.paramCount == 0 {
+            /* Non-parameterized F1: materialize as `$file_module` and re-export its `pub` surface via synthetic `pub ...$file_module;` */
+            fm.name = "$file_module";
+            mut p.m.decls.setAt(fmId, fm);
+            mut refTy := makeType(.Name, fm.tokenId);
+            refTy.name = "$file_module";
+            refTyId := ast.pushType(mut p.m, refTy);
+            mut spD := makeDecl(.ModuleSpread, fm.tokenId);
+            spD.isPub = true;
+            spD.isReexport = true;
+            spD.typeId = refTyId;
+            spD.endTokenId = fm.endTokenId;
+            spId := ast.pushDecl(mut p.m, spD);
+            mut p.registerTopDecl(spId);
+        }
+    }
 };
 
 /** Parses already-tokenized `lex` in a single pass into `ast.ModuleAst`. */
@@ -3668,6 +3877,7 @@ tb := import "core/text-builder";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 ast := import "./ast";

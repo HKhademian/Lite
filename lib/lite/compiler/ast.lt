@@ -323,6 +323,8 @@ pub ModuleAst := record {
     pub pubIndex: Map<String, AstDeclId>;
     pub pubExports: List<PubExport>;
     pub imports: List<ImportEdge>;
+    pub fileModuleDeclId: Int = -1;
+    pub fileModuleIsHeader: Bool = false;
 };
 
 /** Creates an empty `ModuleAst` ready for single-pass arena appends. */
@@ -362,7 +364,9 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
         topDecls = emptyTop,
         pubIndex = emptyPubIdx,
         pubExports = emptyPubExp,
-        imports = emptyImports
+        imports = emptyImports,
+        fileModuleDeclId = -1,
+        fileModuleIsHeader = false
     }
 };
 
