@@ -25,7 +25,8 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 | 13 | [Canonical `lib/lite/intrinsic/` Architecture, First-Class `IntrinsicId`, Capability Grants & Zero-Magic Sugar Protocols Plan](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | `Stages K0–K7` (`K0.1–K7.3`) | Draft (Queued in Wave 4 after `Plan 15`) |
 | 14 | [Code Quality Linter, Configurable Formatter, Footer Module Docs & Constant-Global Optimization Plan](lite://repo/docs/plans/code-quality-formatter-footer-docs-and-const-globals-plan.md) | `Stages Q1–Q6` (`Q1.1–Q6.3`) | Active (`Q-A` completed in worktree; `Q-B`/`Q-C` running in Wave 2) |
 | 15 | [Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Value Layout Plan](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | `Stages W0–W7` (`W0.1–W7.4`) | Approved (Queued as Serial `Wave 3` after `Plan 14` & before `Plans 13 & 12`) |
-| 10–15 | [Combined Execution Roadmap: `Plans 10 (O8)` & `11–15`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md) | `Waves 0–5` (`O8`, `D4–D6`, `Q1–Q6`, `W0–W7`, `K0–K7`, `S0–S5`) | Active (`Waves 0–1` completed; `Wave 2` running; `Waves 3–5` staged) |
+| 16 | [Lite Pages CI Hardening, WASM Runtime Diagnostics & README CI Badges Plan](lite://repo/docs/plans/pages-ci-hardening-and-badges-plan.md) | `Stages P1–P3` (`P1.1–P3.2`) | Completed (`Wave 1C`: `P1–P3` shipped) |
+| 10–16 | [Combined Execution Roadmap: `Plans 10 (O8)` & `11–16`](lite://repo/docs/plans/plans-10-to-14-execution-roadmap.md) | `Waves 0–5` (`O8`, `D4–D6`, `P1–P3`, `Q1–Q6`, `W0–W7`, `K0–K7`, `S0–S5`) | Active (`Waves 0–1` completed; `Wave 2` running; `Waves 3–5` staged) |
 
 For explicitly deferred future tracks beyond `Plans 11–14`, see the [Permanent Deferred-Horizons Registry](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83).
 
