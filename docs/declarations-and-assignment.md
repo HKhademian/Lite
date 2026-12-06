@@ -179,6 +179,16 @@ a = b = 3;
 
 Neither is a value-producing assignment expression in this design.
 
+## Attributes and declaration metadata (`#expr`)
+
+Selected and shipped in `Wave 8` (`Topic 006`, 2026-12-06): every attribute `#expr` is an ordinary compile-time value expression whose type implements `Attribute<Target>` (defined in [`lib/lite/intrinsic/attrs.lt`](lite://repo/lib/lite/intrinsic/attrs.lt) and preloaded via [`lib/$preload.lt`](lite://repo/lib/$preload.lt)).
+
+- **Single evaluation rule (`P1`):** `#expr` evaluates `expr` at compile time and validates that its value type implements `Attribute<Target>` for the attached construct (`Module`, `Function`, `Record`, `Enum`, `Interface`, `Distinct`, `Field`, `Binding`, `Alias`, `Impl`, `Block`, `Control`, or `AnyTarget`). Bare types (`#Route`), bare uncalled functions (`#inline`, `#makeRoute`), runtime locals, and mutable `var` bindings are rejected at compile time.
+- **Multiplicity:** Attributes are single-use per declaration by default; attaching the same attribute type more than once requires `impl MyAttr as RepeatableAttribute;`.
+- **Built-in compiler attributes:** `#intrinsic(.Op)`, `#inline(.Always | .Hint | .Never)` / `#inline()`, `#packed`, `#overlap`, `#align(N)`, `#extern("sym")` / `#extern("mod", "sym")`, `#export()` / `#export("sym")`, `#sealed`, `#no_niche`, and `#pure` are ordinary preloaded typed records, constants, and constructor functions (so users can alias and reuse them as normal comptime values, e.g. `fast := inline(.Always);`).
+- **Placement & tooling:** Attributes may appear on leading lines before a declaration or inline after its signature/keyword; projects may enforce a single style via `FormatConfig.attributes` and `LintConfig.attributePlacement` (`.Preserve`, `.Leading`, `.Inline`).
+- **Reflection & tags:** Attached attributes can be queried purely at compile time via `.#AttrType`, `.#(mod.AttrType)`, `@tag.#AttrType`, `.getAttr<A>()`, `.tryGetAttr<A>()`, `.hasAttr<A>()`, `.listAttrOf<A>()`, and `.attrs`; see [Universal declaration tags and Scope Meta attribute reflection](lite://doc/tags-and-contexts#universal-declaration-tags-and-scope-meta-attribute-reflection).
+
 ## Related concepts and references
 
 - [Operators](lite://doc/operators)

@@ -107,6 +107,26 @@ Additional fields require documented source capabilities and phase availability.
 
 The intended tag interface is checked statically and can lower to ordinary local state. It does not require dynamic reflection or an allocated tag object. Storing tags, passing them as ordinary values, and escaping a context are not accepted features; ordinary metadata values may be copied or captured subject to ownership rules that remain open.
 
+## Universal declaration tags and Scope Meta attribute reflection
+
+Selected and shipped in `Wave 8` (`Topic 006`, 2026-12-06): prefix `@tag` generalizes beyond control-flow constructs to any declaration—including file-level modules (`@apiMod module<T: Type> #http.version("2.5");`), functions, records, enums, interfaces, fields, variants, and aliases—as well as blocks, loops, conditionals, and `match` expressions (`@blk #blkNote(77) { ... }`). Leading attributes (`#expr`) and a prefix `@tag` may appear in either order on a declaration.
+
+Any tagged or named scope, enclosing scope, or type parameter `T` supports compile-time Scope Meta attribute queries with **zero runtime footprint** (unqueried attributes emit no runtime globals or metadata tables):
+
+```text
+.#Route.path                  /* current enclosing scope: required attribute */
+.#(http.Version).text         /* qualified attribute type in current scope */
+@apiMod.#(http.Tag).level     /* explicit enclosing or declaration tag */
+Api.getUsers.#Route.path      /* external named module, function, or type */
+T.hasAttr<Note>()             /* comptime Bool predicate */
+T.tryGetAttr<Note>()          /* comptime Option<Note> */
+T.getAttr<Note>()             /* comptime Note (compile error if absent) */
+T.listAttrOf<Note>()          /* comptime List<Note> (RepeatableAttribute) */
+Api.getUsers.attrs            /* comptime heterogeneous tuple of all attached attributes */
+```
+
+See [Attributes and declaration metadata](lite://doc/declarations-and-assignment#attributes-and-declaration-metadata-expr) for the `Attribute<Target>` and `RepeatableAttribute` protocol and [`attribute-metadata-and-scope-meta.test.lts`](lite://repo/lib/tests/compiler/codegen/attribute-metadata-and-scope-meta.test.lts) for 3-backend executable evidence.
+
 ## Related concepts and references
 
 - [Control-flow exits](lite://doc/control-flow)

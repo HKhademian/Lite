@@ -1,0 +1,302 @@
+/** Stage A3 (Topic 006): Universal `#expr` attribute metadata, universal `@tag`,
+    Scope Meta `.#AttrType` / `.#(mod.AttrType)` / `.getAttr` / `.tryGetAttr` / `.hasAttr` /
+    `.listAttrOf` / `.attrs`, formatter/linter `AttributePlacement`, and zero runtime footprint
+    across C11 (`-Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+stdPreload := path.join(root, "lib/$preload.lt");
+
+tmpRes := fs.makeTempDir("lite-a3-attrs-meta-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): String {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
+    cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+    cRes.code
+};
+
+runWasm := fn(name: String, projDir: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sessW := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    if not mW.ok { return; }
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs';"
+    + " import { runLiteWasm } from './site/compile.ts';"
+    + " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));"
+    + " if (!r.ok) { console.error(r.error); process.exit(1); }"
+    + " process.stdout.write(r.stdout);";
+    nodeExe := project.nodeExecPath();
+    rW := proc.run(nodeExe, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+};
+
+runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String): String {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + res.error, res.ok);
+    if not res.ok { return ""; }
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    if not mC.ok { return ""; }
+    cCode := runC11(name, mC, wantOut);
+    runWasm(name, projDir, entryPath, wantOut);
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+    cCode
+};
+
+expectRejectAll := fn(name: String, projDir: String, src: String, wants: List<String>): Unit {
+    srcPath := path.join(projDir, name + ".lts");
+    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check(name + " fails (err=" + res.error + ")", not res.ok);
+    loop wants as w {
+        msg := name + " err contains '" + w + "' (got: " + res.error + ")";
+        test.check(msg, res.error.contains(w));
+    }
+};
+
+/* 1. Multi-module Topic 006 end-to-end 3-backend parity:
+      - User-defined record, enum, factory, reusable comptime instance, parenthesized literal
+      - RepeatableAttribute + .listAttrOf<A>()
+      - Tagged parameterized file module (`@apiMod module<T: Type> #version("1.0") #http.tag(.Public);`)
+      - Current-scope `.#Attr`, `.#(mod.Attr)`, `@tag.#Attr`, named entity `fn.#Attr`, `Rec.#Attr`
+      - Generic reflection `T.hasAttr<A>()`, `T.tryGetAttr<A>()`, `T.listAttrOf<A>()`
+      - Tagged/attributed block, loop, if (`@blk #BlkNote { ... }`, `@lp #CtrlNote loop ...`)
+      - `.attrs` heterogeneous compile-time tuple (`.length`, `.0`, `.1`)
+      - Aliased built-in attributes (`fast := inline(.Always); tight := packed;`) */
+httpSrc := [
+    "pub HttpMethod := enum { Get; Post; };",
+    "pub Access := enum { Public; Private; };",
+    "pub Tag := record { pub level: Access; };",
+    "pub impl Tag as Attribute<Module | Function>;",
+    "pub tag := fn(level: Access): Tag { Tag { =level } };",
+    "pub Route := record { pub method: HttpMethod = .Get; pub path: String; };",
+    "pub impl Route as Attribute<Function>;",
+    "pub Route.get := fn(path: String): Self { Route { method = .Get, =path } };",
+    "pub Version := record { pub text: String; };",
+    "pub impl Version as Attribute<Module>;",
+    "pub version := fn(text: String): Version { Version { =text } };",
+    "pub Note := record { pub msg: String; };",
+    "pub impl Note as Attribute<Function | Record>;",
+    "pub impl Note as RepeatableAttribute;",
+    "pub note := fn(msg: String): Note { Note { =msg } };",
+    "pub BlkNote := record { pub id: Int; };",
+    "pub impl BlkNote as Attribute<Block | Control>;",
+    "pub blkNote := fn(id: Int): BlkNote { BlkNote { =id } };"
+].join("\n") + "\n";
+
+apiSrc := [
+    "@apiMod module<T: Type> #http.version(\"2.5\") #http.tag(.Public);",
+    "http := import \"./http\";",
+    "pub modVer := .#(http.Version).text;",
+    "pub modTag := @apiMod.#(http.Tag).level.name;",
+    "pub modAttrCount := @apiMod.attrs.length;",
+    "usersRoute: http.Route = { method = .Get, path = \"/users\" };",
+    "pub getUsers := fn(): String #usersRoute #http.tag(.Public) { .#(http.Route).path };",
+    "pub createUser := fn(): String #(http.Route { method = .Post, path = \"/users\" }) { .#(http.Route).method.name + \":\" + .#(http.Route).path };",
+    "#http.Route.get(\"/ping\")",
+    "pub ping := fn(): String { .#(http.Route).path };",
+    "pub multi := fn(): Int #http.note(\"a\") #http.note(\"b\") #http.note(\"c\") { .listAttrOf<http.Note>().length };"
+].join("\n") + "\n";
+
+mainSrc := [
+    "io := import \"core/io\";",
+    "http := import \"./http\";",
+    "Api := alias import \"./api\"<Int>;",
+    "{ Route, Note, BlkNote, note, blkNote } := import \"./http\";",
+    "fast := inline(.Always);",
+    "tight := packed;",
+    "pureMark := pure;",
+    "@myRec",
+    "TaggedRec := record #tight #note(\"r1\") #note(\"r2\") {",
+    "    pub a: Int;",
+    "};",
+    "PlainRec := record { pub a: Int; };",
+    "addFast := fn(x: Int, y: Int): Int #fast #pureMark { x + y };",
+    "inspectHas := fn<T: Type>(): Bool { T.hasAttr<Note>() };",
+    "inspectTry := fn<T: Type>(): String {",
+    "    match T.tryGetAttr<Note>() {",
+    "        .Some(n) { n.msg }",
+    "        .None { \"none\" }",
+    "    }",
+    "};",
+    "inspectCount := fn<T: Type>(): Int { T.listAttrOf<Note>().length };",
+    "io.outputLine(\"mod=\" + Api.modVer + \":\" + Api.modTag + \":\" + Api.modAttrCount.toText());",
+    "io.outputLine(\"ext=\" + Api.#(http.Version).text + \":\" + Api.getUsers.#Route.path + \":\" + Api.ping.#Route.path);",
+    "io.outputLine(\"fn=\" + Api.getUsers() + \":\" + Api.createUser() + \":\" + Api.ping() + \":\" + Api.multi().toText());",
+    "io.outputLine(\"attrs=\" + Api.getUsers.attrs.length.toText() + \":\" + Api.getUsers.attrs.0.path + \":\" + Api.getUsers.attrs.1.level.name);",
+    "io.outputLine(\"gen=\" + inspectHas<TaggedRec>().toText() + \":\" + inspectHas<PlainRec>().toText() + \":\" + inspectTry<TaggedRec>() + \":\" + inspectTry<PlainRec>() + \":\" + inspectCount<TaggedRec>().toText() + \":\" + inspectCount<PlainRec>().toText());",
+    "io.outputLine(\"tag=\" + @myRec.listAttrOf<Note>().length.toText() + \":\" + addFast(20, 22).toText());",
+    "blkRes := @blk #blkNote(77) { .#BlkNote.id + @blk.#BlkNote.id };",
+    "ifRes := @cond #blkNote(9) if true { @cond.#BlkNote.id } else { 0 };",
+    "var lpAcc := 0;",
+    "@lp #blkNote(5) loop lpAcc < 1 { lpAcc = lpAcc + @lp.#BlkNote.id; }",
+    "io.outputLine(\"ctrl=\" + blkRes.toText() + \":\" + ifRes.toText() + \":\" + lpAcc.toText());"
+].join("\n") + "\n";
+
+test.check("write http.lt", fs.writeText(path.join(wsDir, "http.lt"), httpSrc).ok);
+test.check("write api.lt", fs.writeText(path.join(wsDir, "api.lt"), apiSrc).ok);
+mainPath := path.join(wsDir, "main.lts");
+test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+
+wantMain := [
+    "mod=2.5:Public:2",
+    "ext=2.5:/users:/ping",
+    "fn=/users:Post:/users:/ping:3",
+    "attrs=2:/users:Public",
+    "gen=true:false:r1:none:2:0",
+    "tag=2:42",
+    "ctrl=154:9:5"
+].join("\n") + "\n";
+_mainC := runAll3("topic006_full", wsDir, mainPath, wantMain);
+
+/* 2. Zero runtime footprint check: unqueried attributes emit zero globals/metadata tables in C11. */
+zeroSrc := [
+    "io := import \"core/io\";",
+    "TagMeta := record { pub label: String; };",
+    "impl TagMeta as Attribute<Function>;",
+    "unqueriedTag := TagMeta { label = \"NEVER_IN_RUNTIME_BINARY\" };",
+    "compute := fn(x: Int): Int #unqueriedTag { x * 2 };",
+    "io.outputLine(compute(21).toText());"
+].join("\n") + "\n";
+zeroPath := path.join(wsDir, "zero_footprint.lts");
+test.check("write zero_footprint.lts", fs.writeText(zeroPath, zeroSrc).ok);
+zeroC := runAll3("zero_footprint", wsDir, zeroPath, "42\n");
+test.check("zero runtime footprint: unqueried attribute string absent from C11", not zeroC.contains("NEVER_IN_RUNTIME_BINARY"));
+
+/* 3. Strict P1 & Scope Meta negative diagnostics */
+attrPrelude := [
+    "Route := record { pub path: String; };",
+    "impl Route as Attribute<Function>;",
+    "makeRoute := fn(): Route { Route { path = \"/x\" } };",
+    "Other := record { pub k: Int; };",
+    "impl Other as Attribute<Record>;",
+    "Plain := record { pub v: Int; };"
+].join("\n") + "\n";
+
+expectRejectAll("reject_bare_fn", wsDir,
+    attrPrelude + "f := fn(): Int #makeRoute { 1 };\n",
+    ["does not implement Attribute", "call it explicitly"]);
+
+expectRejectAll("reject_bare_type", wsDir,
+    attrPrelude + "f := fn(): Int #Route { 1 };\n",
+    ["refers to type", "Route"]);
+
+expectRejectAll("reject_non_attribute", wsDir,
+    attrPrelude + "p := Plain { v = 1 };\nf := fn(): Int #p { 1 };\n",
+    ["does not implement Attribute"]);
+
+expectRejectAll("reject_wrong_target", wsDir,
+    attrPrelude + "R := record #makeRoute() { a: Int; };\n",
+    ["cannot be applied to Record"]);
+
+expectRejectAll("reject_duplicate_non_repeatable", wsDir,
+    attrPrelude + "f := fn(): Int #makeRoute() #makeRoute() { 1 };\n",
+    ["duplicate attribute", "RepeatableAttribute"]);
+
+expectRejectAll("reject_runtime_local_in_attr", wsDir,
+    attrPrelude + "Blk := record { pub id: Int; };\nimpl Blk as Attribute<Block>;\nrun := fn(p: Int): Int {\n    @blk #(Blk { id = p }) { 1 }\n};\n",
+    ["runtime local", "comptime"]);
+
+expectRejectAll("reject_mutable_var_in_attr", wsDir,
+    attrPrelude + "var dynPath := \"/dyn\";\nf := fn(): Int #(Route { path = dynPath }) { 1 };\n",
+    ["mutable binding", "comptime"]);
+
+expectRejectAll("reject_runtime_param_in_local_fn_attr", wsDir,
+    attrPrelude + "run := fn(p: String): Int {\n    localFn := fn(): Int #(Route { path = p }) { 1 };\n    localFn()\n};\n",
+    ["unknown value"]);
+
+expectRejectAll("reject_missing_attr_query", wsDir,
+    attrPrelude + "f := fn(): String { .#Route.path };\n",
+    ["not attached"]);
+
+expectRejectAll("reject_unknown_tag_query", wsDir,
+    attrPrelude + "f := fn(): String { @noSuchTag.#Route.path };\n",
+    ["unknown scope tag", "@noSuchTag"]);
+
+/* 4. Formatter & linter `AttributePlacement` (`.Preserve` / `.Leading` / `.Inline`)
+      and non-interference with `.#Attr` / `.#(mod.Attr)` queries. */
+sampleAttrSrc := [
+    "pub ping := fn(): String #Route.get(\"/ping\") {",
+    "    .#Route.path + .#(http.Tag).name",
+    "};"
+].join("\n") + "\n";
+
+leadCfg := fmt.FormatOptions { attributes = .Leading };
+fmtLead := fmt.formatLiteOpts(sampleAttrSrc, leadCfg);
+test.check("fmt .Leading moves declaration attr to leading line", fmtLead.startsWith("#Route.get(\"/ping\")\npub ping := fn(): String {"));
+test.check("fmt .Leading preserves .#Route and .#(http.Tag) queries", fmtLead.contains(".#Route.path + .#(http.Tag).name"));
+
+inlCfg := fmt.FormatOptions { attributes = .Inline };
+fmtInl := fmt.formatLiteOpts(fmtLead, inlCfg);
+test.check("fmt .Inline moves leading attr inline", fmtInl.contains("pub ping := fn(): String #Route.get(\"/ping\") {"));
+test.check("fmt .Inline preserves .#Route and .#(http.Tag) queries", fmtInl.contains(".#Route.path + .#(http.Tag).name"));
+
+presCfg := fmt.FormatOptions { attributes = .Preserve };
+fmtPres := fmt.formatLiteOpts(sampleAttrSrc, presCfg);
+test.check("fmt .Preserve keeps original placement", fmtPres == sampleAttrSrc);
+
+lr := lexer.tokenize(sampleAttrSrc);
+astM := parser.parseTokens("attr_lint_check.lt", "", lr);
+lintLeadCfg := lint.LintLimits { enabled = true, attributes = .Leading };
+diagsLead := lint.lintModule(astM, lintLeadCfg);
+var sawAttrPlacement := false;
+loop diagsLead as dg {
+    if dg.code == "attribute-placement" { sawAttrPlacement = true; }
+}
+test.check("lint attributes = .Leading flags inline attribute", sawAttrPlacement);
+
+_rm := fs.remove(wsDir);
+test.done("attribute-metadata-and-scope-meta");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+fmt := import "lite/compiler/format";
+lexer := import "lite/compiler/lexer";
+lint := import "lite/compiler/lint";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+parser := import "lite/compiler/parser";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+project := import "../../../../tools/src/internal/project";
