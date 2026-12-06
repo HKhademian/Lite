@@ -8,7 +8,7 @@ This folder records every Lite language and toolchain design topic discussed wit
 
 ## Standing Architectural Invariants
 
-The following cross-cutting invariants were reaffirmed across Topics 001, 002, 003, and 007 and apply everywhere in Lite:
+The following cross-cutting invariants were reaffirmed across Topics 001, 002, 003, 007, and 010 and apply everywhere in Lite:
 
 1. **Zero Silent Ambiguity (Law 0 — No Priority Rules):** Whenever two interpretations or bindings collide (union arms, context metadata vs. expected-type `.sym`, module spreads vs. spreads or local declarations), the compiler **never** applies a silent precedence rule or picks a meaning "just because it type-checks." Every ambiguity is a hard compile-time error citing `file:line` for every conflicting candidate or enclosing construct.
 2. **Pure `alias` Transparency:** An `alias` introduces only a lexical name (with its own scope and `pub`/private visibility) resolving identically to its canonical target — zero new type identity, zero new storage, zero new permissions, undetectable at compile time or runtime.
@@ -24,16 +24,16 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **003** | `Self` Semantics on Plain `interface` Used as `Module<Contract>` | **Locked & Reported** | [003-self-semantics-and-module-contracts.md](./003-self-semantics-and-module-contracts.md) |
 | **004** | Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI) | **Locked & Reported** | [004-formatter-and-linter-policy.md](./004-formatter-and-linter-policy.md) |
 | **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Queued** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
-| **006** | Attribute Metadata & Declaration Model | **Queued** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
+| **006** | Attribute Metadata & Declaration Model | **In Discussion** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
 | **008** | Exhaustive `match` | **Queued** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
 | **009** | `SoA` Support for Tuples | **Queued** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
-| **010** | File-Level Bare `module` / `module<T, U, V>` | **In Discussion** | [010-file-level-parameterized-modules.md](./010-file-level-parameterized-modules.md) |
+| **010** | File-Level Bare `module` / `module<T, U, V>` | **Locked & Reported** | [010-file-level-parameterized-modules.md](./010-file-level-parameterized-modules.md) |
 | **011** | Full Compiler Zero-Special-Cases Audit | **Queued** | [011-zero-special-cases-compiler-audit.md](./011-zero-special-cases-compiler-audit.md) |
+| **012** | Generative Module Re-Instantiation (`distinct module`) | **Queued** | [012-distinct-generative-modules.md](./012-distinct-generative-modules.md) |
 
 ## Coordinator Priority Order (Next Up)
 
-1. Finish **010** (File-Level Bare `module` / `module<T, U, V>`) — completes the Wave 7 module cluster alongside **002** & **003**.
-2. **006** (Attribute Metadata & Declaration Model) — aligns with Wave 6 typed `#intrinsic` / `#inline`.
-3. **008** (Exhaustive `match`).
-4. **011** (Full Compiler Zero-Special-Cases Audit), **005**, **009**.
+1. **006** (Attribute Metadata & Declaration Model) — **active now**; aligns with Wave 6 typed `#intrinsic` / `#inline`.
+2. **008** (Exhaustive `match`).
+3. **011** (Full Compiler Zero-Special-Cases Audit), **012** (`distinct module`), **005**, **009**.
