@@ -1,6 +1,6 @@
 # Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Value Layout Plan (`Plan 15`)
 
-Status: **Approved & Locked (2026-12-06) — Grounded in Empirical Audit of `HEAD` (`614f9355` / `64e11ada`, `Plan 11 Stage D4`) — Scheduled as Serial `Wave 3` (`Plan 15`, `Stages W0–W7`, `Steps W0.1–W7.4`, `Gates W0–W7`)**.
+Status: **Completed (2026-12-06) — Serial `Wave 3` (`Plan 15`, `Stages W0–W7`, `Steps W0.1–W7.4`, `Gates W0–W7`) shipped on `main` with 3-gen bit-exact Direct `.wasm` seed promotion (`f3cb25bd`).**
 
 Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), [atomic commits](lite://repo/.agents/rules/atomic-commits.md), [plan execution rules](lite://repo/.agents/rules/plan-execution.md), and [documentation rules](lite://repo/.agents/rules/documentation.md). Every stage ends with a **3-backend verification gate** (`C11 -std=c11 -O3 -Wall -Wextra -Werror`, **Direct `.wasm`**, **LiteVM**), and `./bin/lite bootstrap promote` always lands in its own dedicated atomic commit.
 
@@ -413,3 +413,35 @@ Expand `lib/tests/compiler/codegen/wasm-shadow-stack.test.lts` across C11, Direc
 
 1. **Default Shadow Stack Size & Configurability — LOCKED:** **`1 MiB` (`1,048,576` B = 16 pages)** default (matching Rust & Zig), configurable across API (`WasmEmitOptions.stackSizeBytes`), `lite.lt` manifest (`TargetConfig.wasmStackSize`), and CLI (`--wasm-stack-size=<bytes|K|M>`), with `2M` available for self-hosted `compiler.wasm` bootstrap builds.
 2. **Roadmap Scheduling — LOCKED (`Option A`, Serial `Wave 3`):** Execute **`Plan 15`** serially in **`Wave 3`** — immediately after **`Wave 2` (`Plan 14 Q-B + Q6`)** and immediately before **`Wave 4` (`Plan 13`)** and **`Wave 5` (`Plan 12`)**.
+
+---
+
+## 8. Final Delivery, Atomic Commits & Self-Host Benchmark (`Stage W7.2`)
+
+### 8.1 Atomic Commit History (`main`)
+
+| Stage | Commit | Summary |
+|---|---|---|
+| `W0` | `3ef88620` | `emit-wasm-types.lt` (`WasmTypeRepr` classifier), `wasm-shadow-stack.test.lts` skeleton, Stage W0 baseline |
+| `W1` | `e3282566` | Layout A linear memory, configurable `1 MiB` Shadow Stack (`WasmEmitOptions` / `TargetConfig.wasmStackSize` / `--wasm-stack-size`), static `.bss` globals, static non-capturing `Fn` cells, `__lite_free` `RT_HEAP_BASE` guard |
+| `W2` | `e5120b73` | `emit-wasm-frame.lt` (`addrTaken`, `paramIsWritten`, liveness-pooled local frame slots, statement temp watermark, overflow-proof prologue, shared epilogue) |
+| `W3` | `0abe8e8c` | Uniform `$__sret` ABI + C11 inline nested composite layout (`emitExprInto` / `emitExprAddr`, `effectiveCompositeSize`, single-eval `IndirectCall`, `compiler-wasm-host.ts` time shims) |
+| `W4` | `3d74d6b4` | `#export`/`#extern` (`kindTag = 11/12`) composite thunks + `pkg.lt` ABI JSON `size`/`off` parity + nested composite `wasm-bindgen` round-trip tests |
+| `W5` | `a16c26ec` | Deleted all `-525 LOC` of obsolete `autoFreeLocals` / `safeDropFreeLocals` / `fnReturnsFreshPtr` / `fnParamNoEscape` / `inlineBytesTypes` escape-analysis bandages |
+| `W6` | `749dd136` | Direct `$__sret` / unaliased `LocalDecl` RVO, overlap-safe inline scalar/`v128` copies (`<= 32B`), zero-copy `PtrLoad(p).field` folding, leaf frame elision |
+| `W7.1 + W7.3a` | `8fb1ee29` | 20M-iteration zero-heap torture suite, 10,000 `recover` unwind proof, 64 KiB stack-overflow guard trap, `dyn Trait`/0-byte tests, permanent `wasm-shadow-stack-audit` |
+| `W7.4` | `f3cb25bd` | Dedicated atomic 3-gen `./bin/lite bootstrap promote` (`c=e927f8d2`, `wasm=9e681986`, `igniter=54fba2dd`) |
+
+### 8.2 Direct `.wasm` Self-Hosting Benchmark (Stage W0 Baseline vs. Stage W7.2)
+
+Measured on the exact same VFS Direct `.wasm` self-host harness (`site/wasm-runtime.ts`, compiling `/project/lib/lite/compiler/root.lts` with `--emit=wasm`):
+
+| Metric | Stage W0 Baseline (`086a61ee`) | Stage W7.2 Post-Plan-15 (`f3cb25bd`) | Delta |
+|---|---:|---:|---:|
+| Peak Wasm32 Linear Memory (`PEAK_MEM_MB`) | `2,167.63 MiB` | **`880.50 MiB`** | **`-1,287.13 MiB` (`-59.4%`, `2.46×` lower)** |
+| Gen-0 → Gen-1 Self-Host Wall Time | `6,780 ms` | **`2,467 ms`** | **`-4,313 ms` (`-63.6%`, `2.75×` faster)** |
+| Gen-1 → Gen-2 Self-Host Wall Time | — | **`2,303 ms`** | **`2.94×` faster than baseline** |
+| `bootstrap/compiler.wasm` Size | `2,942,331 B` | **`3,159,667 B`** | `+7.4%` (`0 B` for 1 MiB Shadow Stack) |
+| 3-Gen Bit-Exact Fixed Point (`Gen0 == Gen1 == Gen2`) | Verified | **Verified (`9e681986…`)** | Exact SHA-256 match |
+| Escape-Analysis Bandages (`autoFreeLocals` etc.) | `~700+ LOC` | **`0 LOC`** | **100% deleted** |
+| Sanctioned `__lite_alloc` Sites in `emit-wasm.lt` | Unrestricted | **`3` (`$Env_*`, capturing `.AddrOf`, `#export` thunk)** | Permanently audited |

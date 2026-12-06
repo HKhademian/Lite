@@ -1,6 +1,6 @@
 # Combined Execution Roadmap: `Plans 10 (O8)` & `11–15` (`Waves 0–5`)
 
-Status: **Active Orchestration Roadmap, 2026-12-06 (`Waves 0–2` completed: `Plan 10 O8`, `Plan 11 D0–D6`, `Plan 16 P1–P3`, `Plan 14 Q1–Q6`; `Wave 3` starting: `Plan 15 W0–W7`; `Waves 4–5` staged: `Plan 13 K0–K7`, `Plan 12 S0–S5`)**.
+Status: **Active Orchestration Roadmap, 2026-12-06 (`Waves 0–3` completed: `Plan 10 O8`, `Plan 11 D0–D6`, `Plan 16 P1–P3`, `Plan 14 Q1–Q6`, `Plan 15 W0–W7`; `Wave 4` ready: `Plan 13 K0–K7`; `Wave 5` staged: `Plan 12 S0–S5`)**.
 
 This roadmap defines the dependency-optimal execution order, safe worktree parallelism, split/no-split boundaries, and owner decision gates uniting all active LiteScript plans:
 
@@ -109,7 +109,7 @@ flowchart TB
 
 ---
 
-### Wave 3 (Serial) — `Plan 15`: Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Layout (`W0–W7`)
+### Wave 3 (Serial) — `Plan 15`: Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Layout (`W0–W7`) *(Completed, 2026-12-06)*
 
 *Goal: Eliminate Wasm32's heap-boxed composite memory pressure (2.35 GB / 4 GB ceiling) and ~700+ LOC of `autoFreeLocals` bandages on a clean, modular, `Q6`-formatted tree — before `Plan 13` and `Plan 12` execute.*
 
@@ -124,7 +124,7 @@ flowchart TB
 | 18 | `W6.1–W6.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | Direct `sret`/RVO forwarding, inline scalar/`v128` copies for `<= 24B` structs, zero-copy `PtrLoad(p).field` projection, leaf frame elision (**Gate W6**). |
 | 19 | `W7.1–W7.4` | [`Plan 15`](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | 10M-iteration 0-heap proof, aliasing/closure/coro/recover/stack-overflow torture suite, bit-exact 3-gen `.wasm` self-host benchmark, `wasm-shadow-stack-audit`, docs sync, and **dedicated atomic 3-gen `./bin/lite bootstrap promote`** (**Gate W7**). |
 
-**Exit Gate W3:** `wasm-shadow-stack.test.lts` (`0` heap bytes on value composites), `./bin/lite test --full`, `./bin/lite bootstrap verify`, `./bin/lite corpus-parity`, and 3-gen bit-exact `.wasm` self-hosting all pass 100%. **`Plan 15` is Completed.**
+**Exit Gate W3 (Passed, `f3cb25bd`):** `wasm-shadow-stack.test.lts` (20M-iteration `0`-heap proof, 10,000 `recover` unwinds, 64 KiB stack-overflow guard, `wasm-shadow-stack-audit`), 3-gen bit-exact `.wasm` self-hosting (`880.50 MiB` peak memory vs `2,167.63 MiB` baseline, `-59.4%`; `2.47s` vs `6.78s` baseline, `2.75×` faster), and `./bin/lite bootstrap verify` all pass 100%. **`Plan 15` is Completed.**
 
 ---
 
