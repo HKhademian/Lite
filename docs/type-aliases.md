@@ -113,11 +113,14 @@ pub splat2 := alias<T: Type<Number>> splat<T, 2>;
   `(data: [Int; 2]): Vec<Int, 2>` rather than turning into a positional scalar
   helper `(x: Int, y: Int): IVec2`; targets such as `zeroVec<Int, 2>` and
   `splat<T, 2>` match 1-to-1.
-- **Module aliases & specializations (`Stages M1–M3`, planned):** The exact same
-  `alias` and `alias<...>` syntax extends to re-binding modules (`solver := alias file1.solver`)
+- **Module aliases, specializations, and generative clones:** The exact same
+  `alias` / `alias<...>` syntax extends to re-binding modules (`solver := alias file1.solver`)
   and specializing parameterized modules (`solver4f := alias solverT<4, Float>`,
-  `solverFloat := alias<W: Int> solverT<W, Float>`); bare `:=` module bindings without `alias`
-  are rejected. See [inline and parameterized modules](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports).
+  `solverFloat := alias<W: Int> solverT<W, Float>`), while `distinct` / `distinct<...>`
+  creates fresh generative module instances (`c := distinct import "./counter"`,
+  `Cache := distinct<Domain: Type> import "./cache"`). Bare `:=` module bindings without
+  `alias` or `distinct` are rejected. See [inline and parameterized modules](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports)
+  and [generative module re-instantiation](lite://doc/modules-and-packages#generative-module-re-instantiation-distinct-module).
 
 ## Declare a fresh type
 
@@ -152,6 +155,8 @@ converts between a `distinct` type and its base. The earlier design review also
 specifies default same-type equality and compatible hash reuse where the backing
 type supports them. Backing representation alone does not grant mixed-type
 equality or arithmetic. See [the core type review](lite://repo/research/investigations/language-review/01-core-types.md#12-identity-and-distinct-types).
+
+The same `alias` vs. `distinct` symmetry applies to compile-time modules: `alias M` shares `M`'s identity, static globals, and nominal types, whereas `distinct M` (and `distinct<...> M`) creates a fresh generative module instance with independent static storage and incompatible nominal types (`c1.Handle != c2.Handle`, with no `cast` between instances). See [generative module re-instantiation](lite://doc/modules-and-packages#generative-module-re-instantiation-distinct-module).
 
 ## Example outcomes
 

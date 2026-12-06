@@ -148,6 +148,7 @@ Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S2–S3`)*
   - `Self.Member` (`Self.Handle`, `Self.SubMod.T`, `[Byte; Self.WIDTH]`) resolves strictly against `M`'s exports, and `Self` in a compile-time `Module` slot (`Helper<Self>`) is valid automatically.
   - Associated `Type<Bounds>` and `Module<Bounds>` contract members are checked against `M`'s exported types and submodules via normal bound validation, and valid static interface default method bodies (`pub doubledWidth := fn(): Int { Self.WIDTH * 2 };`) work on `M: Module<Contract>` via `Self -> M`.
   - Lowercase `self` is an ordinary identifier with zero special meaning (`fn(self: Int): Int` is valid anywhere, and `T.op := fn(p: Self, ...)` works with any receiver parameter name).
+- **Generative clones of module parameters (`distinct M`):** Inside a parameterized `module<M: Module<Contract>>` or generic `fn<M: Module<Contract>>`, `local := distinct M;` materializes a fresh compile-time static module clone per `(enclosingSpecialization, declarationSite)` with isolated static globals and nominal types, while preserving `Module<Contract>` conformance with `Self` bound to the clone. See [generative module re-instantiation](lite://doc/modules-and-packages#generative-module-re-instantiation-distinct-module).
 
 ### Standing language principle: Zero Silent Ambiguity (Law 0)
 

@@ -7100,6 +7100,14 @@ pub cloneModuleGenerative := fn(
         mut sess.modInstMetaIdx.set(cloneModPath, mIdx);
     }
     storeModule(mut sess, cloneModPath, vm);
+    preResolveImplIdentities(mut sess);
+    loop vm.topDecls as defId {
+        if vm.decls[defId].kind == ast.DeclKind.Default {
+            if not registerDefaultDecl(mut sess, cloneModPath, defId, false) {
+                return (ok = false, cloneModPath = "", tyId = TY_ERROR);
+            }
+        }
+    }
     sess.modInstDepth = sess.modInstDepth + 1;
     if not validateModuleSpreads(mut sess, cloneModPath, [], []) {
         sess.modInstDepth = sess.modInstDepth - 1;
@@ -7161,9 +7169,17 @@ instantiateDistinctModuleTemplate := fn(
             srcModPath = res.instModPath;
         }
     }
+    if srcModPath == "" and aTn.kind == .Name {
+        loop boundArgs as baM {
+            if baM.kind == 5 and baM.name == aTn.name and baM.strVal =!= "" {
+                srcModPath = baM.strVal;
+                break;
+            }
+        }
+    }
     if srcModPath == "" {
         mut mVis: Set<String> = [];
-        mRes := resolveModuleTargetInType(mut sess, tm, tempPath, td.typeId, mut mVis);
+        mRes := resolveModuleTargetInType(mut sess, tm, templateModPath, td.typeId, mut mVis);
         if mRes.found { srcModPath = mRes.targetMod; }
     }
     if srcModPath == "" {
@@ -7450,6 +7466,17 @@ resolveDeclAsModuleTemplate := fn(sess: mut CheckSession, modPath: String, declI
                 return (found = true, templateMod = modPath, declId = declId, name = d.name, cycle = false);
             }
             if tn.kind =!= .Generic {
+                if tn.kind == .Name {
+                    var dpi := 0;
+                    loop dpi < d.paramCount {
+                        dprm := m.params[d.paramStart + dpi];
+                        if dprm.name == tn.name and isModuleMetaParamType(m, dprm.typeId).isMod {
+                            _rmPm := mut vis.remove(ck);
+                            return (found = true, templateMod = modPath, declId = declId, name = d.name, cycle = false);
+                        }
+                        dpi += 1;
+                    }
+                }
                 resM := resolveModuleTargetInType(mut sess, m, modPath, d.typeId, mut vis);
                 _rmM1 := mut vis.remove(ck);
                 if resM.cycle {
@@ -18705,7 +18732,20 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         };
     }
 
-    /* 3a. Validate all module spreads across loaded modules (cycles, collisions, diamond deduplication) */
+    /* 3a. Pre-resolve canonical IntrinsicId identities & default bindings before spread/clone validation */
+    preResolveImplIdentities(mut sess);
+    if not preResolveDefaultBindings(mut sess, normEntry) {
+        return CheckResult {
+            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+            exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
+            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+        };
+    }
+
+    /* 3b. Validate all module spreads across loaded modules (cycles, collisions, diamond deduplication) */
     var spModIdx := 0;
     loop spModIdx < sess.modulePaths.length {
         spMp := sess.modulePaths[spModIdx];
@@ -18720,19 +18760,6 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             };
         }
         spModIdx += 1;
-    }
-
-    /* 3b. Pre-resolve canonical IntrinsicId identities for all loaded `impl` declarations before typechecking bodies */
-    preResolveImplIdentities(mut sess);
-    if not preResolveDefaultBindings(mut sess, normEntry) {
-        return CheckResult {
-            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-            exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
-            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-        };
     }
 
     /* 4. Check declarations according to CheckMode (ActiveAll checks all entry decls + deferred bodies; stdlib strictly on demand!) */

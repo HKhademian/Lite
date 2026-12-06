@@ -1,0 +1,416 @@
+/* Stage D2 verification (Topic 012 — Generative Module Re-Instantiation: `distinct module`):
+   - Concrete `distinct` clones (`distinct mod`, `distinct import`, `distinct T<A>`, clone-of-clone)
+     with independent persistent static `var`/`mut` globals across C11 (`-Werror`), Direct `.wasm`, LiteVM.
+   - Recursive nested `distinct` and inline submodules inside a `distinct` clone.
+   - Non-transitive external `import`s (shared) vs explicit `distinct import` (isolated).
+   - Strictly incompatible cross-instance nominal types (zero implicit conversion, zero magic `cast`).
+   - Generative parameterized templates & phantom parameters (`distinct<Domain: Type> import "..."`):
+     applicative `alias Cache<Users>` reuse vs `Cache<Orders>` vs one-off `distinct Cache<Users>`.
+   - Generic `distinct M` inside `module<M: Module<C>>` and `fn<M: Module<C>>` (static per-spec storage).
+   - `Module<Contract>` satisfaction (`Self = modB`), named/unnamed spread of `distinct`, default
+     `noSpreadImport` (`.Deny`) lint enforcement, bare/mut rejections, and `restrictPaths` non-leakage. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-d2-distinct-mod-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+writeFixture := fn(name: String, lines: List<String>): Unit {
+    fp := path.join(wsDir, name);
+    test.check("write " + name, fs.writeText(fp, lines.join("\n")).ok);
+};
+
+/* Shared mutable file module (plain `import` remains shared across clones) */
+writeFixture("d_shared.lt", [
+    "var mut hits := 0;",
+    "pub bump := fn(): Int { hits += 1; hits };",
+    "pub read := fn(): Int { hits };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Stateful counter file module with nominal `Handle` type */
+writeFixture("d_counter.lt", [
+    "pub Handle := record { pub id: Int; };",
+    "var mut count := 0;",
+    "pub inc := fn(): Int { count += 1; count };",
+    "pub add := fn(n: Int): Int { count += n; count };",
+    "pub read := fn(): Int { count };",
+    "pub makeHandle := fn(v: Int): Handle { Handle { id = v + count } };",
+    "pub readHandle := fn(h: Handle): Int { h.id };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Parameterized file module with static state and nominal `State` */
+writeFixture("d_solver.lt", [
+    "module<T: Type, W: Int>;",
+    "pub State := record { pub val: T; pub width: Int; };",
+    "var mut runs := 0;",
+    "pub make := fn(v: T): State { runs += 1; State { val = v, width = W + runs } };",
+    "pub runCount := fn(): Int { runs };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Nested `distinct` + plain shared `import` + inline submodule */
+writeFixture("d_nested.lt", [
+    "pub own := distinct import \"./d_counter\";",
+    "pub shared := import \"./d_shared\";",
+    "pub sub := module {",
+    "    var mut acc := 0;",
+    "    pub bump := fn(n: Int): Int { acc += n; acc };",
+    "    pub read := fn(): Int { acc };",
+    "};",
+    "pub bumpOwn := fn(): Int { own.inc() };",
+    "pub readOwn := fn(): Int { own.read() };",
+    "pub bumpShared := fn(): Int { shared.bump() };",
+    "pub readShared := fn(): Int { shared.read() };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Cache module used with phantom-parameterized generative template `distinct<Domain: Type>` */
+writeFixture("d_cache.lt", [
+    "pub Entry := record { pub key: Int; };",
+    "var mut hits := 0;",
+    "pub put := fn(k: Int): Entry { hits += 1; Entry { key = k } };",
+    "pub getHits := fn(): Int { hits };",
+    "pub readEntry := fn(e: Entry): Int { e.key };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Exported generative template + domain types + second importer for applicative reuse */
+writeFixture("d_cache_hub.lt", [
+    "pub Users := record { pub tag: Int; };",
+    "pub Orders := record { pub tag: Int; };",
+    "pub Cache := distinct<Domain: Type> import \"./d_cache\";",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+writeFixture("d_cache_other.lt", [
+    "hub := import \"./d_cache_hub\";",
+    "pub U := alias hub.Cache<hub.Users>;",
+    "pub takeUserEntry := fn(e: U.Entry): Int { U.readEntry(e) + U.getHits() };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Named and unnamed spread of `distinct import` */
+writeFixture("d_spread_distinct.lt", [
+    "pub ...left := distinct import \"./d_counter\";",
+    "pub right := distinct import \"./d_counter\";",
+    "pub bumpBoth := fn(): Int { inc() + right.add(10) };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, sub: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    if sub =!= "" {
+        test.check(label + " diag has '" + sub + "', got: " + res.stderr, res.stderr.contains(sub));
+    }
+};
+
+/* 1a. Concrete clones, clone-of-clone, parameterized clones, block-local distinct */
+runCoreClones := fn(): Unit {
+    src := [
+        "Base := module {",
+        "    var mut n := 0;",
+        "    pub step := fn(d: Int): Int { n += d; n };",
+        "    pub get := fn(): Int { n };",
+        "};",
+        "b1 := distinct Base;",
+        "b2 := distinct b1;",
+        "c1 := distinct import \"./d_counter\";",
+        "c2 := distinct import \"./d_counter\";",
+        "c3 := distinct c1;",
+        "s1 := distinct import \"./d_solver\"<Int, 10>;",
+        "s2 := distinct import \"./d_solver\"<Int, 10>;",
+        "run := fn(): Unit {",
+        "    loc := distinct import \"./d_counter\";",
+        "    _ := Base.step(1); _ := b1.step(2); _ := b1.step(3); _ := b2.step(10);",
+        "    _ := c1.inc(); _ := c1.inc(); _ := c2.add(5); _ := c3.add(9); _ := loc.add(33);",
+        "    h1: c1.Handle = c1.makeHandle(100); h2: c2.Handle = c2.makeHandle(100);",
+        "    st1: s1.State = s1.make(4); st2: s2.State = s2.make(4); _ := s1.make(8);",
+        "    out := [",
+        "        Base.get().toText(), b1.get().toText(), b2.get().toText(),",
+        "        c1.read().toText(), c2.read().toText(), c3.read().toText(), loc.read().toText(),",
+        "        c1.readHandle(h1).toText(), c2.readHandle(h2).toText(),",
+        "        st1.width.toText(), s1.runCount().toText(), st2.width.toText(), s2.runCount().toText()",
+        "    ].join(\",\");",
+        "    io.outputLine(out);",
+        "};",
+        "run();",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    checkAllBackends("d2_core", "d2_core.lts", src, "1,5,10,2,5,9,33,102,105,11,2,11,1\n");
+};
+
+/* 1b. Nested distinct, inline submodule, non-transitive shared import, named distinct spread */
+runNestedAndSpreadClones := fn(): Unit {
+    src := [
+        "n1 := distinct import \"./d_nested\";",
+        "n2 := distinct import \"./d_nested\";",
+        "sp := import \"./d_spread_distinct\";",
+        "run := fn(): Unit {",
+        "    _ := n1.bumpOwn(); _ := n1.bumpOwn(); _ := n2.bumpOwn();",
+        "    _ := n1.sub.bump(7); _ := n2.sub.bump(20);",
+        "    _ := n1.bumpShared(); _ := n2.bumpShared();",
+        "    spSum := sp.bumpBoth();",
+        "    out := [",
+        "        n1.readOwn().toText(), n2.readOwn().toText(),",
+        "        n1.sub.read().toText(), n2.sub.read().toText(),",
+        "        n1.readShared().toText(), n2.readShared().toText(),",
+        "        spSum.toText(), sp.left.read().toText(), sp.right.read().toText()",
+        "    ].join(\",\");",
+        "    io.outputLine(out);",
+        "};",
+        "run();",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    checkAllBackends("d2_nested", "d2_nested.lts", src, "2,1,7,20,2,2,11,1,10\n");
+};
+
+/* 2. Generative phantom templates + applicative alias reuse + one-off distinct clone */
+runTemplatePositives := fn(): Unit {
+    src := [
+        "hub := import \"./d_cache_hub\";",
+        "other := import \"./d_cache_other\";",
+        "u1 := alias hub.Cache<hub.Users>;",
+        "u2 := alias hub.Cache<hub.Users>;",
+        "ord := alias hub.Cache<hub.Orders>;",
+        "tmp := distinct hub.Cache<hub.Users>;",
+        "e1: u1.Entry = u1.put(41);",
+        "e2: u2.Entry = e1;",
+        "e3: other.U.Entry = e2;",
+        "_ := u2.put(42);",
+        "eo: ord.Entry = ord.put(7);",
+        "et: tmp.Entry = tmp.put(99);",
+        "out := [",
+        "    other.takeUserEntry(e3).toText(),",
+        "    u1.getHits().toText(),",
+        "    u2.getHits().toText(),",
+        "    ord.getHits().toText(),",
+        "    ord.readEntry(eo).toText(),",
+        "    tmp.getHits().toText(),",
+        "    tmp.readEntry(et).toText()",
+        "].join(\",\");",
+        "io.outputLine(out);",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    exp := "43,2,2,1,7,1,99\n";
+    checkAllBackends("d2_templates", "d2_templates.lts", src, exp);
+};
+
+/* 3. Generic `distinct M` inside `module<M: Module<C>>` and `fn<M: Module<C>>` + `Self` contract */
+runGenericDistinctPositives := fn(): Unit {
+    src := [
+        "CounterC := interface {",
+        "    pub Handle: Type;",
+        "    pub inc: fn(): Int; pub read: fn(): Int;",
+        "    pub makeHandle: fn(v: Int): Self.Handle;",
+        "    pub readHandle: fn(h: Self.Handle): Int;",
+        "};",
+        "Wrap := distinct<M: Module<CounterC>> M;",
+        "DualCounter := module<M: Module<CounterC>> {",
+        "    left := distinct M; right := distinct M;",
+        "    pub incLeft := fn(): Int { left.inc() };",
+        "    pub incRight := fn(): Int { right.inc() };",
+        "    pub totals := fn(): (Int, Int) { (left.read(), right.read()) };",
+        "    pub checkHandle := fn(v: Int): Int { left.readHandle(left.makeHandle(v)) };",
+        "};",
+        "runIsolated := fn<M: Module<CounterC>>(step: Int): (Int, Int) {",
+        "    a := distinct M; b := distinct M;",
+        "    var i := 0; loop i < step { _ := a.inc(); i += 1; }",
+        "    _ := b.inc(); (a.read(), b.read())",
+        "};",
+        "c1 := distinct import \"./d_counter\"; c2 := distinct import \"./d_counter\";",
+        "w1 := alias Wrap<c1>; dc := alias DualCounter<c1>;",
+        "run := fn(): Unit {",
+        "    _ := c1.add(50); _ := c2.add(80); _ := w1.inc();",
+        "    _ := dc.incLeft(); _ := dc.incLeft(); _ := dc.incRight();",
+        "    dt := dc.totals(); dh := dc.checkHandle(10);",
+        "    r1 := runIsolated<c1>(2); r2 := runIsolated<c1>(3); r3 := runIsolated<c2>(1);",
+        "    out := [",
+        "        c1.read().toText(), c2.read().toText(), w1.read().toText(),",
+        "        dt.0.toText(), dt.1.toText(), dh.toText(),",
+        "        r1.0.toText(), r1.1.toText(), r2.0.toText(), r2.1.toText(),",
+        "        r3.0.toText(), r3.1.toText()",
+        "    ].join(\",\");",
+        "    io.outputLine(out);",
+        "};",
+        "run();",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    checkAllBackends("d2_generics", "d2_generics.lts", src, "50,80,1,2,1,12,2,1,5,2,1,1\n");
+};
+
+/* 4. Negative compile-time checks: nominal incompatibility, no magic cast, bare/mut rejections */
+runNegativeChecks := fn(): Unit {
+    expectReject("cross-instance Handle assign", "d2_bad_handle.lts", [
+        "c1 := distinct import \"./d_counter\";",
+        "c2 := distinct import \"./d_counter\";",
+        "h: c2.Handle = c1.makeHandle(1);",
+        "_ := h;",
+        ""
+        ].join("\n"), "");
+
+    expectReject("cross-instance Handle cast", "d2_bad_cast.lts", [
+        "c1 := distinct import \"./d_counter\";",
+        "c2 := distinct import \"./d_counter\";",
+        "h: c2.Handle = c1.makeHandle(1) as c2.Handle;",
+        "_ := h;",
+        ""
+        ].join("\n"), "");
+
+    expectReject("phantom Cache<Users> != Cache<Orders>", "d2_bad_phantom.lts", [
+        "hub := import \"./d_cache_hub\";",
+        "u := alias hub.Cache<hub.Users>;",
+        "o := alias hub.Cache<hub.Orders>;",
+        "e: o.Entry = u.put(1);",
+        "_ := e;",
+        ""
+        ].join("\n"), "");
+
+    expectReject("distinct Cache<Users> != alias Cache<Users>", "d2_bad_tmp_cache.lts", [
+        "hub := import \"./d_cache_hub\";",
+        "u := alias hub.Cache<hub.Users>;",
+        "t := distinct hub.Cache<hub.Users>;",
+        "e: t.Entry = u.put(1);",
+        "_ := e;",
+        ""
+        ].join("\n"), "");
+
+    expectReject("bare module rebind rejected", "d2_bad_bare.lts", [
+        "c1 := distinct import \"./d_counter\";",
+        "c2 := c1;",
+        "_ := c2.read();",
+        ""
+        ].join("\n"), "alias");
+
+    expectReject("mut distinct module rejected", "d2_bad_mut.lts", [
+        "mut c := distinct import \"./d_counter\";",
+        "_ := c.read();",
+        ""
+        ].join("\n"), "");
+
+    expectReject("var distinct module rejected", "d2_bad_var.lts", [
+        "var c := distinct import \"./d_counter\";",
+        "_ := c.read();",
+        ""
+        ].join("\n"), "");
+};
+
+/* 5. Default `noSpreadImport` (`.Deny`) lint check + `restrictPaths` non-leakage check */
+runPolicyChecks := fn(): Unit {
+    /* Linter rejects `pub ...sub := distinct import` and `...distinct import` under default config */
+    lintSrc := [
+        "pub ...sub := distinct import \"./d_counter\";",
+        "...distinct import \"./d_counter\";",
+        ""
+    ].join("\n");
+    astMod := parser.parseSource("d2_lint_spread.lt", lintSrc);
+    diags := lint.lintModule(astMod, lint.defaultLintLimits());
+    var denyCount := 0;
+    loop diags as d {
+        if d.code == "no-spread-import" and d.severity == .Error {
+            denyCount += 1;
+        }
+    }
+    test.checkInt("default noSpreadImport denies both distinct import spreads", 2, denyCount);
+
+    /* `restrictPaths`: cloning allowed API succeeds, cloning restricted internal fails */
+    var mut s := check.newMultiRootCheckSession("proj_d2", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_d2/lite.lt", [
+        "m := import \"lite/manifest\";",
+        "build := fn(): m.ProjectConfig {",
+        "    var mut cfg := m.defineProject(\"d2-sec\", \"0.1.0\", .App, \"src/app/ok.lts\");",
+        "    cfg.restrictPaths = [m.restrictPath(\"src/internal/**\", [\"src/api/**\"])];",
+        "    cfg",
+        "};",
+        "pub project := build();",
+        ""
+        ].join("\n"));
+    check.setVirtualFile(mut s, "proj_d2/src/internal/raw.lt", "pub SECRET := 77;\n");
+    check.setVirtualFile(mut s, "proj_d2/src/api/ok.lt", [
+        "raw := import \"../internal/raw\";",
+        "var mut n := 0;",
+        "pub bump := fn(): Int { n += raw.SECRET; n };",
+        ""
+        ].join("\n"));
+    check.setVirtualFile(mut s, "proj_d2/src/app/ok.lts", [
+        "a1 := distinct import \"../api/ok\";",
+        "a2 := distinct import \"../api/ok\";",
+        "x := a1.bump() + a2.bump();",
+        ""
+        ].join("\n"));
+    check.setVirtualFile(mut s, "proj_d2/src/app/bad.lts", [
+        "raw := distinct import \"../internal/raw\";",
+        "x := raw.SECRET;",
+        ""
+        ].join("\n"));
+
+    rOk := check.checkProject(mut s, "proj_d2/src/app/ok.lts", .ActiveAll);
+    test.check("distinct clone of allowed api retains origin grant: " + rOk.error, rOk.ok);
+    rBad := check.checkProject(mut s, "proj_d2/src/app/bad.lts", .ActiveAll);
+    test.check("distinct import cannot bypass restrictPaths", not rBad.ok and rBad.error.contains("restrictPaths"));
+};
+
+runCoreClones();
+runNestedAndSpreadClones();
+runTemplatePositives();
+runGenericDistinctPositives();
+runNegativeChecks();
+runPolicyChecks();
+
+_ := fs.remove(wsDir);
+io.outputLine("distinct-generative-modules: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+lint := import "lite/compiler/lint";
+parser := import "lite/compiler/parser";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
