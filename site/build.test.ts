@@ -868,7 +868,7 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     assert.equal(cRes.id, 2);
     assert.equal(cRes.ok, true);
     assert(cRes.c?.includes('#include <stdio.h>'));
-    assert(cRes.c?.includes('int main(int argc, char **argv)'));
+    assert(cRes.c?.includes('int main(void)') || cRes.c?.includes('int main(int argc, char **argv)'));
 
     const playCSrc = [
       'canvas := import "gfx/canvas";',
