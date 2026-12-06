@@ -1508,6 +1508,8 @@ lowerImplForConcreteTarget := fn(
         if canonTarget =!= "" and canonTarget =!= targetName {
             mut ctx.implMethodByTargetMethod.set(canonTarget + "." + iFld.name, implFnName);
         }
+        mut ctx.fnAstModByName.set(implFnName, srcModPath);
+        mut ctx.fnAstExprIdByName.set(implFnName, srcExprId);
         srcMod := if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
         var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
         isCoroImpl := (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 and lowerCoro.isResumableAstType(ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
@@ -3778,6 +3780,7 @@ lowerEntryTopLevelValueDecl := fn(
             needTopListPush = true;
         } else {
             gInit = lowerExpr.lowerExpr(mut mod, mut ctx, sess, em, normEntry, d.initExprId, mut topStmts, 0);
+            gInit = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, normEntry, gTy, gInit, mut topStmts, 0);
         }
     } else if d.initExprId >= 0 and not d.isUninit {
         initTopNode := em.exprs[d.initExprId];
@@ -3793,10 +3796,12 @@ lowerEntryTopLevelValueDecl := fn(
             savedSoaG := ctx.curExpectedSoaTy;
             savedUnG := ctx.curExpectedUnionTy;
             savedRecG := ctx.curExpectedRecordTy;
+            savedLitG := ctx.curExpectedLitTargetTy;
             if gTy >= 0 and gTy < mod.types.length {
                 if mod.types[gTy].kind == .Option { ctx.curExpectedOptionTy = gTy; }
                 if mod.types[gTy].kind == .Record and mod.types[gTy].name.startsWith("$SoA<") { ctx.curExpectedSoaTy = gTy; }
                 if mod.types[gTy].kind == .Record { ctx.curExpectedRecordTy = gTy; }
+                if gTy =!= 6 { ctx.curExpectedLitTargetTy = gTy; }
                 if lowerTypes.isUnionType(mod, gTy) { ctx.curExpectedUnionTy = gTy; }
                 if mod.types[gTy].kind == .Array and mod.types[gTy].elemTypeId >= 0 and mod.types[mod.types[gTy].elemTypeId].kind == .Record {
                     ctx.curExpectedRecordTy = mod.types[gTy].elemTypeId;
@@ -3815,6 +3820,7 @@ lowerEntryTopLevelValueDecl := fn(
             ctx.curExpectedSoaTy = savedSoaG;
             ctx.curExpectedUnionTy = savedUnG;
             ctx.curExpectedRecordTy = savedRecG;
+            ctx.curExpectedLitTargetTy = savedLitG;
             if gTy == 6 and gInit >= 0 and gInit < mod.exprs.length { gTy = mod.exprs[gInit].typeId; }
             if gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind == .Record {
                 gInit = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, normEntry, gTy, gInit, mut topStmts, 0);

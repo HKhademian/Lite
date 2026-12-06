@@ -157,6 +157,8 @@ pub LocalBinding := record {
     pub createdEpoch: Int;
     pub isBorrowView: Bool;
     pub isComptime: Bool = false;
+    pub polyLitKind: Int = 0;
+    pub polyLitBoundTy: CheckTypeId = -1;
     pub depth: Int;
     pub line: Int;
     pub column: Int;
@@ -393,6 +395,7 @@ pub CheckSession := record {
     pub implIfaceModByDeclKey: Map<String, String> = [];
     pub implIfaceIdByDeclKey: Map<String, Int> = [];
     pub inComptimeExpr: Bool = false;
+    pub topPolyLitBoundTy: Map<String, Int> = [];
 };
 
 /* Preallocated builtin TypeIds */
@@ -2832,7 +2835,15 @@ isComptimeEvaluableExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
                     return isComptimeEvaluableExpr(mut sess, m, modPath, m.childIds[e.childStart], locals, depth + 1);
                 }
             }
-            return false;
+            if e.childCount == 0 { return false; }
+            var ciC := 0;
+            loop ciC < e.childCount {
+                rawA := m.childIds[e.childStart + ciC];
+                vA := if rawA >= 0 and rawA < m.exprs.length and m.exprs[rawA].kind == ast.ExprKind.Assign { m.exprs[rawA].rhsId } else { rawA };
+                if not isComptimeEvaluableExpr(mut sess, m, modPath, vA, locals, depth + 1) { return false; }
+                ciC += 1;
+            }
+            return true;
         }
         _ { return false; }
     }
@@ -8161,12 +8172,21 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 initIsMutBorrow := d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.Unary and (m.exprs[d.initExprId].op == "mut" or m.exprs[d.initExprId].op == "var");
                 isSliceVal := isStdSliceRecordTy(sess, valTy).ok;
                 isCtLoc := not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 and isComptimeEvaluableExpr(mut sess, m, modPath, d.initExprId, locals, 0);
+                polyKind := if d.typeId < 0 and not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 {
+                    match m.exprs[d.initExprId].kind {
+                        .StringLit { 1 }
+                        .IntLit { 2 }
+                        .FloatLit { 3 }
+                        .BoolLit { 4 }
+                        _ { 0 }
+                    }
+                } else { 0 };
                 bound := LocalBinding {
                     name = d.name, typeId = valTy, isMut = d.isMut, isVar = d.isVar or d.isUninit,
                     isUninit = d.isUninit, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = fnBodyId,
                     isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
                     createdEpoch = sess.coroSuspendEpoch, isBorrowView = isSliceVal or initIsMutBorrow,
-                    isComptime = isCtLoc,
+                    isComptime = isCtLoc, polyLitKind = polyKind, polyLitBoundTy = -1,
                     depth = depth, line = dLoc.line, column = dLoc.column
                 };
                 if preSlotIdx >= 0 {
@@ -8195,7 +8215,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
 };
 
 /** Checks a `.Name` identifier expression against locals, module params, module symbols, primitives, and block decls. */
-checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), selfTyId: Int, tParams: List<String>, locals: List<LocalBinding>): Int {
+checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>): Int {
     if e.text == "_" { return TY_ANY; }
     locRes := lookupLocal(locals, e.text);
     if locRes.found {
@@ -8208,6 +8228,27 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             return TY_ERROR;
         }
         bTyId := locRes.binding.typeId;
+        if locRes.binding.polyLitKind > 0 and expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY {
+            pk := locRes.binding.polyLitKind;
+            pkOk := if pk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) }
+            else if pk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) }
+            else if pk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) }
+            else if pk == 4 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) }
+            else { false };
+            if pkOk {
+                prevPoly := locRes.binding.polyLitBoundTy;
+                if prevPoly < 0 {
+                    var updB := locRes.binding;
+                    updB.polyLitBoundTy = expectedTy;
+                    mut locals.setAt(locRes.idx, updB);
+                } else if prevPoly =!= expectedTy and not typesCompatible(sess, prevPoly, expectedTy) {
+                    pkLbl := if pk == 1 { "string" } else if pk == 2 { "integer" } else if pk == 3 { "floating" } else { "boolean" };
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot infer unique type for " + pkLbl + " literal '" + e.text + "': used as both " + formatType(sess, prevPoly) + " and " + formatType(sess, expectedTy));
+                    return TY_ERROR;
+                }
+                return expectedTy;
+            }
+        }
         bIsSlice := isStdSliceRecordTy(sess, bTyId).ok;
         if sess.coroActive and locRes.binding.declFnDepth == sess.curFnDepth and sess.coroSuspendEpoch > locRes.binding.createdEpoch and (locRes.binding.isBorrowView or bIsSlice) {
             setError(mut sess, modPath, loc.line, loc.column, "non-escaping borrow/slice " + e.text + " cannot remain live across a suspension point");
@@ -8245,6 +8286,39 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                 if cd.kind == ast.DeclKind.Context and cd.isMut {
                     setError(mut sess, modPath, loc.line, loc.column, "mutable context " + e.text + " cannot remain live across a suspension point");
                     return TY_ERROR;
+                }
+            }
+        }
+        if sym.kind == .Decl and expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY and sess.moduleIdxByPath.has(sym.targetMod) {
+            tpMod := getModule(sess, sym.targetMod);
+            if sym.targetDeclId >= 0 and sym.targetDeclId < tpMod.decls.length {
+                tpD := tpMod.decls[sym.targetDeclId];
+                if tpD.kind == ast.DeclKind.Value and tpD.typeId < 0 and not tpD.isVar and not tpD.isMut and tpD.initExprId >= 0 and tpD.initExprId < tpMod.exprs.length {
+                    tpPk := match tpMod.exprs[tpD.initExprId].kind {
+                        .StringLit { 1 }
+                        .IntLit { 2 }
+                        .FloatLit { 3 }
+                        .BoolLit { 4 }
+                        _ { 0 }
+                    };
+                    if tpPk > 0 {
+                        tpOk := if tpPk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) }
+                        else if tpPk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) }
+                        else if tpPk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) }
+                        else { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) };
+                        if tpOk {
+                            tpKey := sym.targetMod + "#" + tpD.name;
+                            prevTp := sess.topPolyLitBoundTy.getOr(tpKey, -1);
+                            if prevTp < 0 {
+                                mut sess.topPolyLitBoundTy.set(tpKey, expectedTy);
+                            } else if prevTp =!= expectedTy and not typesCompatible(sess, prevTp, expectedTy) {
+                                pkLbl2 := if tpPk == 1 { "string" } else if tpPk == 2 { "integer" } else if tpPk == 3 { "floating" } else { "boolean" };
+                                setError(mut sess, modPath, loc.line, loc.column, "cannot infer unique type for " + pkLbl2 + " literal '" + e.text + "': used as both " + formatType(sess, prevTp) + " and " + formatType(sess, expectedTy));
+                                return TY_ERROR;
+                            }
+                            return expectedTy;
+                        }
+                    }
                 }
             }
         }
@@ -8363,6 +8437,58 @@ checkDotNameExpr := fn(sess: mut CheckSession, modPath: String, e: ast.ExprNode,
     expectedTy
 };
 
+/** Checks whether an integer literal fits within bounded integer type `expectedTy` (including `distinct` over `Byte`/`Int8`/`Int16`/`Int32`/`UInt16`/`UInt32`). */
+checkIntLitBoundsForTy := fn(sess: mut CheckSession, modPath: String, expectedTy: Int, text: String, isNeg: Bool, loc: (line: Int, column: Int)): Bool {
+    if expectedTy <= 0 or expectedTy >= sess.types.length { return true; }
+    baseExp := unwrapBaseTy(sess, expectedTy);
+    if baseExp <= 0 or baseExp >= sess.types.length { return true; }
+    bTd := sess.types[baseExp];
+    if bTd.kind =!= .Int and bTd.kind =!= .UInt { return true; }
+    if bTd.kind == .UInt and isNeg {
+        setError(mut sess, modPath, loc.line, loc.column, "integer literal -" + text + " out of range for " + formatType(sess, expectedTy));
+        return false;
+    }
+    var minV := 0;
+    var maxV := 0;
+    var bounded := false;
+    if bTd.name == "Byte" or bTd.name == "UnsignedInt8" { minV = 0; maxV = 255; bounded = true; }
+    else if bTd.name == "UnsignedInt16" { minV = 0; maxV = 65535; bounded = true; }
+    else if bTd.name == "UnsignedInt32" { minV = 0; maxV = 4294967295; bounded = true; }
+    else if bTd.name == "Int8" or bTd.name == "SignedInt8" { minV = -128; maxV = 127; bounded = true; }
+    else if bTd.name == "Int16" or bTd.name == "SignedInt16" { minV = -32768; maxV = 32767; bounded = true; }
+    else if bTd.name == "Int32" or bTd.name == "SignedInt32" { minV = -2147483648; maxV = 2147483647; bounded = true; }
+    if not bounded { return true; }
+    pv := parseComptimeIntText(if isNeg { "-" + text } else { text });
+    if not pv.ok or pv.val < minV or pv.val > maxV {
+        setError(mut sess, modPath, loc.line, loc.column, "integer literal " + (if isNeg { "-" + text } else { text }) + " out of range for " + formatType(sess, expectedTy));
+        return false;
+    }
+    true
+};
+
+/** Returns `true` if `tyId` satisfies literal protocol `(safeIface / rawKind)` directly or transitively through a `Distinct<Base>` chain. */
+typeSatisfiesLiteralProtocol := fn(sess: CheckSession, callerMod: String, tyId: Int, safeIface: String, rawKind: String, basePrimKind: TyKind): Bool {
+    if tyId <= 0 or tyId >= sess.types.length { return false; }
+    var cur := tyId;
+    var d := 0;
+    loop d < 16 and cur > 0 and cur < sess.types.length {
+        td := sess.types[cur];
+        if td.kind == basePrimKind { return true; }
+        if basePrimKind == .Int and (td.kind == .UInt or td.kind == .Float) { return true; }
+        if td.name =!= "" {
+            if sess.canonicalImplKinds.has(td.name + "#" + rawKind) { return true; }
+            if typeImplementsInterfaceInMod(sess, callerMod, td, safeIface) { return true; }
+        }
+        if td.kind == .Distinct and td.elemTy > 0 and td.elemTy =!= cur {
+            cur = td.elemTy;
+        } else {
+            break;
+        }
+        d += 1;
+    }
+    false
+};
+
 /** Checks a `.Unary` expression (`-`, `not`, `mut`, `var`, etc.). */
 checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if e.op == "-" {
@@ -8372,6 +8498,12 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             if not fitsInt64Decimal(rhsE.text, true) {
                 setError(mut sess, modPath, loc.line, loc.column, "integer literal out of 64-bit Int range");
                 return TY_ERROR;
+            }
+            if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, rhsE.text, true, loc) {
+                return TY_ERROR;
+            }
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) {
+                return expectedTy;
             }
             return TY_INT;
         }
@@ -8449,7 +8581,8 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
     if isNumericInt(sess, lTy) and isNumericInt(sess, rTy) { return lTy; }
     if lTy > 0 and lTy < sess.types.length {
         lTd := sess.types[lTy];
-        if (lTd.kind == .Record or lTd.kind == .Enum) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
+        isUserDistinct := lTd.kind == .Distinct and not lTd.modulePath.endsWith("type/int.lt") and not lTd.modulePath.endsWith("type/uint.lt") and not lTd.modulePath.endsWith("type/float.lt") and not lTd.modulePath.endsWith("type/string.lt") and not lTd.modulePath.endsWith("type/simd.lt") and not lTd.modulePath.endsWith("lite/intrinsic/primitives.lt");
+        if (lTd.kind == .Record or lTd.kind == .Enum or isUserDistinct) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
             opSugar := match {
                 e.op == "+" { "SugarPlus" }
                 e.op == "-" { "SugarMinus" }
@@ -8676,6 +8809,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         }
     }
     if isTypeBaseRef {
+        if not checkIfaceMethodProtectedAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
         if mem.found {
             if mem.kind == .Property {
@@ -10233,6 +10367,7 @@ checkMatchExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             rui += 1;
         }
     }
+    subjIsComptime := e.lhsId >= 0 and isComptimeEvaluableExpr(mut sess, m, modPath, e.lhsId, locals, 0);
     var ai := 0;
     loop ai < e.armCount {
         arm := m.arms[e.armStart + ai];
@@ -10242,6 +10377,15 @@ checkMatchExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         if not patRes.ok {
             restoreLocals(mut locals, armSavedLen);
             return TY_ERROR;
+        }
+        if subjIsComptime {
+            var cli := armSavedLen;
+            loop cli < locals.length {
+                var cb := locals[cli];
+                cb.isComptime = true;
+                mut locals.setAt(cli, cb);
+                cli += 1;
+            }
         }
         if patRes.sawWildcard { hasWildcard = true; }
         if patRes.armBareIsTys.length > 0 and subjVarName =!= "" {
@@ -11038,24 +11182,34 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     setError(mut sess, modPath, loc.line, loc.column, "integer literal out of 64-bit Int range");
                     return TY_ERROR;
                 }
+                if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, e.text, false, loc) { return TY_ERROR; }
                 return expectedTy;
             }
             if not fitsInt64Decimal(e.text, false) {
                 setError(mut sess, modPath, loc.line, loc.column, "integer literal out of 64-bit Int range");
                 return TY_ERROR;
             }
+            if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, e.text, false, loc) { return TY_ERROR; }
             if baseExp > 0 and isNumeric(sess, baseExp) { return expectedTy; }
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) { return expectedTy; }
             return TY_INT;
         }
         .FloatLit {
             baseExp := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
             if baseExp > 0 and isNumericFloat(sess, baseExp) { return expectedTy; }
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) { return expectedTy; }
             return TY_FLOAT;
         }
-        .StringLit { return TY_STRING; }
-        .BoolLit { return TY_BOOL; }
+        .StringLit {
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) { return expectedTy; }
+            return TY_STRING;
+        }
+        .BoolLit {
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) { return expectedTy; }
+            return TY_BOOL;
+        }
         .Uninit { return expectedTy; }
-        .Name { return checkNameExpr(mut sess, m, modPath, e, loc, selfTyId, tParams, locals); }
+        .Name { return checkNameExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals); }
         .DotName { return checkDotNameExpr(mut sess, modPath, e, loc, expectedTy); }
         .Unary { return checkUnaryExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Binary { return checkBinaryExpr(mut sess, m, modPath, e, loc, selfTyId, tParams, mut locals, depth); }

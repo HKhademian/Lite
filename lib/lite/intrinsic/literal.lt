@@ -1,0 +1,76 @@
+/** Opaque non-forgeable compile-time boolean literal payload produced solely from source tokens. */
+pub RawBoolLiteral := distinct #intrinsic(IntrinsicId.TypeRawBoolLiteral);
+
+/** Opaque non-forgeable compile-time integer literal payload produced solely from source tokens. */
+pub RawIntLiteral := distinct #intrinsic(IntrinsicId.TypeRawIntLiteral);
+
+/** Opaque non-forgeable compile-time floating literal payload produced solely from source tokens. */
+pub RawFloatLiteral := distinct #intrinsic(IntrinsicId.TypeRawFloatLiteral);
+
+/** Opaque non-forgeable compile-time UTF-8 string literal payload produced solely from source tokens. */
+pub RawStringBytes := distinct #intrinsic(IntrinsicId.TypeRawStringBytes);
+
+/** Canonical boolean literal protocol (`true`, `false`) with non-`pub` compiler hook. */
+pub FromRawBoolLiteral := interface #intrinsic(IntrinsicId.LitFromRawBool) {
+    fromRawBool: fn(comptime raw: RawBoolLiteral): Self
+    #intrinsic(IntrinsicId.LitFromRawBoolFn);
+};
+
+/** Canonical integer literal protocol (`42`, `0xff`) with non-`pub` compiler hook. */
+pub FromRawIntegerLiteral := interface #intrinsic(IntrinsicId.LitFromRawInt) {
+    fromRawInt: fn(comptime raw: RawIntLiteral): Self
+    #intrinsic(IntrinsicId.LitFromRawIntFn);
+};
+
+/** Canonical floating literal protocol (`3.14`) with non-`pub` compiler hook. */
+pub FromRawFloatingLiteral := interface #intrinsic(IntrinsicId.LitFromRawFloat) {
+    fromRawFloat: fn(comptime raw: RawFloatLiteral): Self
+    #intrinsic(IntrinsicId.LitFromRawFloatFn);
+};
+
+/** Canonical string literal protocol (`"abc"`) with non-`pub` compiler hook. */
+pub FromRawStringLiteral := interface #intrinsic(IntrinsicId.LitFromRawString) {
+    fromRawString: fn(comptime raw: RawStringBytes): Self
+    #intrinsic(IntrinsicId.LitFromRawStringFn);
+};
+
+/** Canonical fixed-size array literal protocol (`[a, b, c]`, `[0; N]`) with non-`pub` compiler hook. */
+pub FromRawArrayLiteral := interface<T: Type, N: RawInt>
+#intrinsic(IntrinsicId.LitFromRawArray)
+{
+    fromRawArray: fn(items: RawArray<T, N>): Self
+    #intrinsic(IntrinsicId.LitFromRawArrayFn);
+};
+
+/** Canonical variable-length list/sequence literal protocol (`[a, b, c]`) with non-`pub` compiler hook. */
+pub FromRawListLiteral := interface<T: Type>
+#intrinsic(IntrinsicId.LitFromRawList)
+{
+    fromRawList: fn(len: RawInt): Self
+    #intrinsic(IntrinsicId.LitFromRawListFn);
+};
+
+/** Canonical map literal protocol (`["k": v]`) with non-`pub` compiler hook. */
+pub FromRawMapLiteral := interface<K: Type, V: Type>
+#intrinsic(IntrinsicId.LitFromRawMap)
+{
+    fromRawMap: fn(len: RawInt): Self
+    #intrinsic(IntrinsicId.LitFromRawMapFn);
+};
+
+/** Canonical range literal protocol (`a..b`) with non-`pub` compiler hook. */
+pub FromRawRangeLiteral := interface<T: Type>
+#intrinsic(IntrinsicId.LitFromRawRange)
+{
+    fromRawRange: fn(start: T, end: T): Self
+    #intrinsic(IntrinsicId.LitFromRawRangeFn);
+};
+
+{ RawArray } := import "./containers";
+{ IntrinsicId } := import "./id";
+{ Type } := import "./meta";
+{ RawInt } := import "./primitives";
+
+/* Opaque non-forgeable raw literal payloads (`RawBoolLiteral`, `RawIntLiteral`, `RawFloatLiteral`,
+   `RawStringBytes`) and compiler-dispatched `FromRaw*Literal` `#intrinsic(IntrinsicId.X)` contracts.
+   Zero-external-import Layer 0 module; safely bridged in `lib/type/literal.lt`. */

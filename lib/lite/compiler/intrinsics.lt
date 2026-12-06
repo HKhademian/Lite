@@ -203,9 +203,13 @@ pub CompilerIntrinsicKind := enum {
     LitFromRawString;
     LitFromRawStringFn;
     LitFromRawArray;
+    LitFromRawArrayFn;
     LitFromRawList;
+    LitFromRawListFn;
     LitFromRawMap;
+    LitFromRawMapFn;
     LitFromRawRange;
+    LitFromRawRangeFn;
     LitRecord;
 
     /* Type-position syntax sugar contracts (Stage K6) */
@@ -425,9 +429,13 @@ keyToSugarAndLiteralKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.lit.from_raw_string" { .LitFromRawString }
         key == "lite.lit.from_raw_string_fn" { .LitFromRawStringFn }
         key == "lite.lit.from_raw_array" { .LitFromRawArray }
+        key == "lite.lit.from_raw_array_fn" { .LitFromRawArrayFn }
         key == "lite.lit.from_raw_list" { .LitFromRawList }
+        key == "lite.lit.from_raw_list_fn" { .LitFromRawListFn }
         key == "lite.lit.from_raw_map" { .LitFromRawMap }
+        key == "lite.lit.from_raw_map_fn" { .LitFromRawMapFn }
         key == "lite.lit.from_raw_range" { .LitFromRawRange }
+        key == "lite.lit.from_raw_range_fn" { .LitFromRawRangeFn }
         key == "lite.lit.record" { .LitRecord }
         key == "lite.sugar.array_type" { .SugarArrayType }
         key == "lite.sugar.slice_type" { .SugarSliceType }

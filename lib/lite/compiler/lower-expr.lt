@@ -5039,20 +5039,30 @@ pub evalCalleeComptimeAtCallSite := fn(
     retTy: Int,
     depth: Int,
 ): (folded: Bool, exprId: Int) {
-    if not ctx.fnDeclModByName.has(calleeName) or not ctx.fnDeclIdByName.has(calleeName) {
-        return (folded = false, exprId = -1);
-    }
     if calleeName == "compileError" or calleeName.endsWith("$compileError") {
         return (folded = false, exprId = -1);
     }
-    cModPath := ctx.fnDeclModByName[calleeName];
-    cDeclId := ctx.fnDeclIdByName[calleeName];
-    if not sess.moduleIdxByPath.has(cModPath) { return (folded = false, exprId = -1); }
+    var cModPath := "";
+    var fnExprId := -1;
+    if ctx.fnAstModByName.has(calleeName) and ctx.fnAstExprIdByName.has(calleeName) {
+        cModPath = ctx.fnAstModByName[calleeName];
+        fnExprId = ctx.fnAstExprIdByName[calleeName];
+    } else if ctx.fnDeclModByName.has(calleeName) and ctx.fnDeclIdByName.has(calleeName) {
+        cModPath = ctx.fnDeclModByName[calleeName];
+        cDeclId := ctx.fnDeclIdByName[calleeName];
+        if sess.moduleIdxByPath.has(cModPath) {
+            cMod0 := check.getModule(sess, cModPath);
+            if cDeclId >= 0 and cDeclId < cMod0.decls.length {
+                fnExprId = cMod0.decls[cDeclId].initExprId;
+            }
+        }
+    }
+    if cModPath == "" or fnExprId < 0 or not sess.moduleIdxByPath.has(cModPath) {
+        return (folded = false, exprId = -1);
+    }
     cMod := check.getModule(sess, cModPath);
-    if cDeclId < 0 or cDeclId >= cMod.decls.length { return (folded = false, exprId = -1); }
-    cDecl := cMod.decls[cDeclId];
-    if cDecl.initExprId < 0 or cDecl.initExprId >= cMod.exprs.length { return (folded = false, exprId = -1); }
-    fnE := cMod.exprs[cDecl.initExprId];
+    if fnExprId >= cMod.exprs.length { return (folded = false, exprId = -1); }
+    fnE := cMod.exprs[fnExprId];
     if fnE.kind =!= .FnLit or fnE.rhsId < 0 { return (folded = false, exprId = -1); }
 
     mut ctParamNames: List<String> = [];
@@ -5072,10 +5082,13 @@ pub evalCalleeComptimeAtCallSite := fn(
     }
     if ctParamNames.length == 0 { return (folded = false, exprId = -1); }
 
+    isLitHook := calleeName.endsWith("$FromStringLiteral.fromString") or calleeName.endsWith("$FromIntegerLiteral.fromInt") or calleeName.endsWith("$FromFloatingLiteral.fromFloat") or calleeName.endsWith("$FromBoolLiteral.fromBool");
     bodyE := cMod.exprs[fnE.rhsId];
     var pureCtExprId := -1;
     mut guardExprIds: List<Int> = [];
-    if bodyE.kind == .Comptime and bodyE.rhsId >= 0 {
+    if isLitHook {
+        pureCtExprId = fnE.rhsId;
+    } else if bodyE.kind == .Comptime and bodyE.rhsId >= 0 {
         pureCtExprId = bodyE.rhsId;
     } else if bodyE.kind == .Block {
         if bodyE.childCount == 1 {
@@ -5102,12 +5115,18 @@ pub evalCalleeComptimeAtCallSite := fn(
     prevCtP := ctx.curFnComptimeParams;
     prevExpRec := ctx.curExpectedRecordTy;
     prevExpEn := ctx.curExpectedEnumTy;
+    prevSelfNmCt := ctx.curSelfTypeName;
+    prevSelfTyCt := ctx.curSelfLmirTy;
     emptyLocsC: List<lowerTypes.LowerLocal> = [];
     emptyLRC: Map<String, String> = [];
     emptyCtPC: Set<String> = [];
     ctx.curFnLocals = emptyLocsC;
     ctx.localRename = emptyLRC;
     ctx.curFnComptimeParams = emptyCtPC;
+    if isLitHook and retTy >= 0 and retTy < mod.types.length {
+        ctx.curSelfLmirTy = retTy;
+        ctx.curSelfTypeName = mod.types[retTy].name;
+    }
     if pureCtExprId >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
         ctx.curExpectedRecordTy = retTy;
     }
@@ -5154,6 +5173,8 @@ pub evalCalleeComptimeAtCallSite := fn(
     ctx.curFnComptimeParams = prevCtP;
     ctx.curExpectedRecordTy = prevExpRec;
     ctx.curExpectedEnumTy = prevExpEn;
+    ctx.curSelfTypeName = prevSelfNmCt;
+    ctx.curSelfLmirTy = prevSelfTyCt;
 
     ctBlk := lmir.pushBlock(mut mod, runStmts, -1);
     ctLocSpan := lmir.pushLocals(mut mod, synthLocs);
@@ -5318,6 +5339,39 @@ lowerIsCheckExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
     lowerTypes.emitPrimitiveCompare(mut mod, tagRefS, "==", lmir.pushExpr(mut mod, icMS))
 };
 
+tryLowerProtocolLiteral := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    rawExpr: Int,
+    ifaceName: String,
+    methodName: String,
+    depth: Int,
+): Int {
+    targetTy := if ctx.curExpectedLitTargetTy >= 0 { ctx.curExpectedLitTargetTy } else { ctx.curExpectedRecordTy };
+    if targetTy < 0 or targetTy >= mod.types.length or targetTy == 6 { return rawExpr; }
+    rawTy := mod.exprs[rawExpr].typeId;
+    if targetTy == rawTy { return rawExpr; }
+    tTd := mod.types[targetTy];
+    hookFn := tTd.name + "$" + ifaceName + "." + methodName;
+    if ctx.fnAstExprIdByName.has(hookFn) or mod.fnIdxByName.has(hookFn) {
+        savedLitP := ctx.curExpectedLitTargetTy;
+        ctx.curExpectedLitTargetTy = -1;
+        res := evalCalleeComptimeAtCallSite(mut mod, mut ctx, sess, hookFn, [rawExpr], targetTy, depth);
+        ctx.curExpectedLitTargetTy = savedLitP;
+        if res.folded { return res.exprId; }
+        hArgs := lmir.pushChildren(mut mod, [rawExpr]);
+        mut hDc := lmir.makeExpr(.DirectCall, targetTy);
+        hDc.strVal = hookFn; hDc.argStart = hArgs.start; hDc.argCount = hArgs.count;
+        return lmir.pushExpr(mut mod, hDc);
+    }
+    if tTd.kind == .SignedBits or tTd.kind == .UnsignedBits or tTd.kind == .FloatBits or tTd.kind == .String or tTd.kind == .Bool {
+        mut cE := lmir.makeExpr(.Cast, targetTy); cE.lhsId = rawExpr;
+        return lmir.pushExpr(mut mod, cE);
+    }
+    rawExpr
+};
+
 pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if exprId < 0 {
         return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
@@ -5332,22 +5386,22 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             mut le := lmir.makeExpr(.IntConst, 2);
             le.intVal = lowerTypes.parseIntLitBits(e.text);
             le.strVal = e.text;
-            return lmir.pushExpr(mut mod, le);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, le), "FromIntegerLiteral", "fromInt", depth);
         }
         .FloatLit {
             mut le := lmir.makeExpr(.FloatConst, 3);
             le.strVal = e.text;
-            return lmir.pushExpr(mut mod, le);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, le), "FromFloatingLiteral", "fromFloat", depth);
         }
         .BoolLit {
             mut le := lmir.makeExpr(.BoolConst, 1);
             le.boolVal = e.flag;
-            return lmir.pushExpr(mut mod, le);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, le), "FromBoolLiteral", "fromBool", depth);
         }
         .StringLit {
             mut le := lmir.makeExpr(.StringConst, 4);
             le.strVal = e.text;
-            return lmir.pushExpr(mut mod, le);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, le), "FromStringLiteral", "fromString", depth);
         }
         .DotName { return lowerDotNameExpr(mut mod, mut ctx, sess, modPath, e); }
         .Name { return lowerNameExpr(mut mod, mut ctx, sess, modPath, e, mut outStmts, depth); }

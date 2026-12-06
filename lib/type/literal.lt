@@ -1,0 +1,197 @@
+/** Public canonical boolean literal protocol alias (for `$preload.lt` `default` bindings). */
+pub BoolLiteral := alias FromRawBoolLiteral;
+
+/** Public canonical integer literal protocol alias (for `$preload.lt` `default` bindings). */
+pub IntegerLiteral := alias FromRawIntegerLiteral;
+
+/** Public canonical floating literal protocol alias (for `$preload.lt` `default` bindings). */
+pub FloatingLiteral := alias FromRawFloatingLiteral;
+
+/** Public canonical string literal protocol alias (for `$preload.lt` `default` bindings). */
+pub StringLiteral := alias FromRawStringLiteral;
+
+/** Public canonical fixed-size array literal protocol alias (for `$preload.lt` `default` bindings). */
+pub ArrayLiteral := alias<T: Type, N: Int> FromRawArrayLiteral<T, N>;
+
+/** Public canonical variable-length list/set/slice literal protocol alias (for `$preload.lt` `default` bindings). */
+pub ListLiteral := alias<T: Type> FromRawListLiteral<T>;
+
+/** Public canonical map literal protocol alias (for `$preload.lt` `default` bindings). */
+pub MapLiteral := alias<K: Type, V: Type> FromRawMapLiteral<K, V>;
+
+/** Public canonical range literal protocol alias (for `$preload.lt` `default` bindings). */
+pub RangeLiteral := alias<T: Type> FromRawRangeLiteral<T>;
+
+/** Safe double-staged boolean literal contract for user types (non-`pub` hook, zero raw payloads). */
+pub FromBoolLiteral := interface {
+    fromBool: fn(comptime raw: Bool): Self;
+};
+
+/** Safe double-staged integer literal contract for user types (non-`pub` hook, zero raw payloads). */
+pub FromIntegerLiteral := interface {
+    fromInt: fn(comptime raw: Int): Self;
+};
+
+/** Safe double-staged floating literal contract for user types (non-`pub` hook, zero raw payloads). */
+pub FromFloatingLiteral := interface {
+    fromFloat: fn(comptime raw: Float): Self;
+};
+
+/** Safe double-staged string literal contract for user types (non-`pub` hook, zero raw payloads). */
+pub FromStringLiteral := interface {
+    fromString: fn(comptime raw: String): Self;
+};
+
+/** Safe double-staged fixed array literal contract for user types (non-`pub` hook). */
+pub FromArrayLiteral := interface<T: Type, N: Int> {
+    fromArray: fn(items: Array<T, N>): Self;
+};
+
+/** Safe double-staged sequence literal contract for user types (non-`pub` hook). */
+pub FromListLiteral := interface<T: Type> {
+    fromList: fn(items: List<T>): Self;
+};
+
+/** Safe double-staged map literal contract for user types (non-`pub` hook). */
+pub FromMapLiteral := interface<K: Type, V: Type> {
+    fromMap: fn(items: Map<K, V>): Self;
+};
+
+/** Safe double-staged range literal contract for user types (non-`pub` hook). */
+pub FromRangeLiteral := interface<T: Type> {
+    fromRange: fn(start: T, end: T): Self;
+};
+
+/* Private interface-to-interface bridges connecting safe `From*Literal` to raw compiler protocols. */
+
+impl FromBoolLiteral as FromRawBoolLiteral {
+    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(always) {
+        val := cast<Bool>(raw);
+        Self.fromBool(val)
+    };
+};
+
+impl FromIntegerLiteral as FromRawIntegerLiteral {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+        val := cast<Int>(raw);
+        Self.fromInt(val)
+    };
+};
+
+impl FromFloatingLiteral as FromRawFloatingLiteral {
+    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(always) {
+        val := cast<Float>(raw);
+        Self.fromFloat(val)
+    };
+};
+
+impl FromStringLiteral as FromRawStringLiteral {
+    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(always) {
+        val := cast<String>(raw);
+        Self.fromString(val)
+    };
+};
+
+/* Private stdlib raw literal conformances so raw payload types never leak into public stdlib APIs. */
+
+impl Bool as FromRawBoolLiteral {
+    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(always) {
+        cast<Bool>(raw)
+    };
+};
+
+impl Integer as FromRawIntegerLiteral {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+        cast<Self>(raw)
+    };
+};
+
+impl Floating as FromRawFloatingLiteral {
+    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(always) {
+        cast<Self>(raw)
+    };
+};
+
+impl Floating as FromRawIntegerLiteral {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+        cast<Self>(raw)
+    };
+};
+
+impl String as FromRawStringLiteral {
+    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(always) {
+        cast<String>(raw)
+    };
+};
+
+impl<T: Type, N: Int> Array<T, N> as FromRawArrayLiteral<T, N> {
+    fromRawArray := fn(items: RawArray<T, N>): Self #inline(always) {
+        cast<Self>(items)
+    };
+};
+
+impl<T: Type> List<T> as FromRawListLiteral<T> {
+    fromRawList := fn(len: RawInt): Self #inline(always) {
+        _ := len;
+        List<T>.create()
+    };
+};
+
+impl<T: Type> Set<T> as FromRawListLiteral<T> {
+    fromRawList := fn(len: RawInt): Self #inline(always) {
+        _ := len;
+        Set<T>.create()
+    };
+};
+
+impl<T: Type> Slice<T> as FromRawListLiteral<T> {
+    fromRawList := fn(len: RawInt): Self #inline(always) {
+        _ := len;
+        Slice<T>.fromListRange(List<T>.create(), 0, 0)
+    };
+};
+
+impl<K: Type, V: Type> Map<K, V> as FromRawMapLiteral<K, V> {
+    fromRawMap := fn(len: RawInt): Self #inline(always) {
+        _ := len;
+        Map<K, V>.create()
+    };
+};
+
+impl Range as FromRawRangeLiteral<Int> {
+    fromRawRange := fn(start: Int, end: Int): Self #inline(always) {
+        Range { start = start, end = end }
+    };
+};
+
+{ RawArray } := import "lite/intrinsic/containers";
+{
+    FromRawArrayLiteral,
+    FromRawBoolLiteral,
+    FromRawFloatingLiteral,
+    FromRawIntegerLiteral,
+    FromRawListLiteral,
+    FromRawMapLiteral,
+    FromRawRangeLiteral,
+    FromRawStringLiteral,
+    RawBoolLiteral,
+    RawFloatLiteral,
+    RawIntLiteral,
+    RawStringBytes
+} := import "lite/intrinsic/literal";
+{ Type } := import "lite/intrinsic/meta";
+{ RawInt } := import "lite/intrinsic/primitives";
+{ Array } := import "./array";
+{ Bool } := import "./bool";
+{ Float, Floating } := import "./float";
+{ Range } := import "./indexable";
+{ Int } := import "./int";
+{ List } := import "./list";
+{ Map } := import "./map";
+{ Integer } := import "./ops";
+{ Set } := import "./set";
+{ Slice } := import "./slice";
+{ String } := import "./string";
+
+/* Double-staged safe literal protocols (`From*Literal`), public `*Literal` aliases for `$preload.lt`,
+   private stdlib `FromRaw*Literal` conformances, and `Distinct<Base>` literal propagation. */

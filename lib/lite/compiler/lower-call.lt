@@ -999,9 +999,11 @@ lowerCallArgsWithSlots := fn(
                 sIsMut := m.exprs[sAstId].kind == .Unary and m.exprs[sAstId].op == "mut";
                 savedEnC2 := ctx.curExpectedEnumTy;
                 savedRecC2 := ctx.curExpectedRecordTy;
+                savedLitC2 := ctx.curExpectedLitTargetTy;
                 pArgTyC2 := if hasPTysC2 and oi < ptCntC2 { ctx.fnParamTypesPool[ptStC2 + oi] } else { -1 };
                 ctx.curExpectedEnumTy = if pArgTyC2 >= 0 { lowerTypes.asEnumTypeId(mod, pArgTyC2) } else { -1 };
                 ctx.curExpectedRecordTy = if pArgTyC2 >= 0 and pArgTyC2 < mod.types.length and mod.types[pArgTyC2].kind == .Record { pArgTyC2 } else { -1 };
+                ctx.curExpectedLitTargetTy = if pArgTyC2 >= 0 and pArgTyC2 =!= 6 { pArgTyC2 } else { -1 };
                 mut subStmts: List<lmir.LmirStmt> = [];
                 prevWBE2 := ctx.enablePlaceWritebacks;
                 if sIsMut { ctx.enablePlaceWritebacks = true; }
@@ -1009,6 +1011,7 @@ lowerCallArgsWithSlots := fn(
                 ctx.enablePlaceWritebacks = prevWBE2;
                 ctx.curExpectedEnumTy = savedEnC2;
                 ctx.curExpectedRecordTy = savedRecC2;
+                ctx.curExpectedLitTargetTy = savedLitC2;
                 if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
                     lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut argIds, argMutFlags, mut outStmts, depth);
                 }

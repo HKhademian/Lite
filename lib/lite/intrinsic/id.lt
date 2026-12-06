@@ -201,9 +201,13 @@ pub IntrinsicId.LitFromRawFloatFn := "lite.lit.from_raw_float_fn";
 pub IntrinsicId.LitFromRawString := "lite.lit.from_raw_string";
 pub IntrinsicId.LitFromRawStringFn := "lite.lit.from_raw_string_fn";
 pub IntrinsicId.LitFromRawArray := "lite.lit.from_raw_array";
+pub IntrinsicId.LitFromRawArrayFn := "lite.lit.from_raw_array_fn";
 pub IntrinsicId.LitFromRawList := "lite.lit.from_raw_list";
+pub IntrinsicId.LitFromRawListFn := "lite.lit.from_raw_list_fn";
 pub IntrinsicId.LitFromRawMap := "lite.lit.from_raw_map";
+pub IntrinsicId.LitFromRawMapFn := "lite.lit.from_raw_map_fn";
 pub IntrinsicId.LitFromRawRange := "lite.lit.from_raw_range";
+pub IntrinsicId.LitFromRawRangeFn := "lite.lit.from_raw_range_fn";
 pub IntrinsicId.LitRecord := "lite.lit.record";
 
 /* --- Type-position syntax sugar contracts --- */

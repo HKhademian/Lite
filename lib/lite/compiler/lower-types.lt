@@ -156,6 +156,9 @@ pub LowerCtx := record {
     pub fnAliasTarget: Map<String, String>;
     pub fnDeclModByName: Map<String, String>;
     pub fnDeclIdByName: Map<String, Int>;
+    pub fnAstModByName: Map<String, String> = [];
+    pub fnAstExprIdByName: Map<String, Int> = [];
+    pub curExpectedLitTargetTy: Int = -1;
     pub localRename: Map<String, String>;
     pub scopeRenameKeys: List<String>;
     pub scopeRenamePrev: List<String>;
@@ -2589,8 +2592,15 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         anyMatched = true;
         ifaceTn := im.types[idcl.initExprId];
         rawIface := if ifaceTn.kind == .Generic and ifaceTn.targetId >= 0 { im.types[ifaceTn.targetId].name } else { ifaceTn.name };
-        ifaceName := lastDotTail(rawIface);
-        canonK := sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "");
+        var ifaceName := lastDotTail(rawIface);
+        dOrigKeyG := impModPath + "#" + impDeclId.toText();
+        hasOrigIfaceG := sess.implIfaceModByDeclKey.has(dOrigKeyG) and sess.implIfaceIdByDeclKey.has(dOrigKeyG);
+        if hasOrigIfaceG {
+            oModG := check.getModule(sess, sess.implIfaceModByDeclKey[dOrigKeyG]);
+            oDeclG := oModG.decls[sess.implIfaceIdByDeclKey[dOrigKeyG]];
+            if oDeclG.name =!= "" { ifaceName = oDeclG.name; }
+        }
+        canonK := sess.canonicalImplDeclKeys.getOr(dOrigKeyG, "");
         mut ctx.implNamesByTarget.set(specName, ifaceName);
         if canonK == "LifecycleDrop" {
             mut ctx.dropTypes.add(specName);
@@ -2613,9 +2623,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         ctx.curTypeParamMap = mRes.tpMap;
         ctx.curConstParamMap = mRes.cpMap;
 
-        dOrigKeyG := impModPath + "#" + impDeclId.toText();
-        hasOrigIfaceG := sess.implIfaceModByDeclKey.has(dOrigKeyG) and sess.implIfaceIdByDeclKey.has(dOrigKeyG);
-        hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
+        hasIfaceDecl := hasOrigIfaceG or ctx.ifaceDeclIdByName.has(ifaceName);
         iModPath := if hasOrigIfaceG { sess.implIfaceModByDeclKey[dOrigKeyG] } else if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { impModPath };
         iMod := if iModPath == impModPath { im } else { check.getModule(sess, iModPath) };
         iDecl := if hasOrigIfaceG { iMod.decls[sess.implIfaceIdByDeclKey[dOrigKeyG]] } else if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { idcl };

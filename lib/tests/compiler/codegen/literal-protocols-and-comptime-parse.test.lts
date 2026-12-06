@@ -1,0 +1,251 @@
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccProbe := project.probeCc();
+test.check("C11 compiler available", ccProbe.available);
+ccBin := ccProbe.cc;
+
+ProcOut := record {
+    pub status: Int;
+    pub stdout: String;
+    pub stderr: String;
+};
+
+runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
+    emptyEnv: List<String> = [];
+    r := proc.run(cmd, args, cwd, emptyEnv, true, "");
+    ProcOut { status = r.status, stdout = r.stdout, stderr = r.stderr }
+};
+
+/* 1. Pure-Lite integer bounds checks on Byte / Int8 */
+{
+    okByte := check.checkSingleSource(root, "user/k5_byte_ok.lts",
+        "b: Byte = 255;\nz: Byte = 0;\ni8: Int8 = -128;\n");
+    test.check("Byte 0..255 and Int8 -128 pass: " + okByte.error, okByte.ok);
+
+    badByte := check.checkSingleSource(root, "user/k5_byte_hi.lts",
+        "bad: Byte = 300;\n");
+    test.check("Byte = 300 rejected out of range", not badByte.ok and badByte.error.contains("out of range"));
+
+    badNegByte := check.checkSingleSource(root, "user/k5_byte_neg.lts",
+        "bad: Byte = -1;\n");
+    test.check("Byte = -1 rejected out of range", not badNegByte.ok and badNegByte.error.contains("out of range"));
+}
+
+/* 2. CityId / String polymorphic literal inference & conflict ambiguity diagnostic */
+{
+    okCity := check.checkSingleSource(root, "user/k5_city_ok.lts",
+        "CityId := distinct String;\n" +
+            "travelToCity := fn(c: CityId): Int { _ := c; 1 };\n" +
+            "name := \"Paris\";\n" +
+            "r := travelToCity(name);\n");
+    test.check("unannotated literal infers to CityId: " + okCity.error, okCity.ok);
+
+    okStr := check.checkSingleSource(root, "user/k5_str_ok.lts",
+        "setGirlsName := fn(s: String): Int { s.length };\n" +
+            "name := \"Paris\";\n" +
+            "r := setGirlsName(name);\n");
+    test.check("unannotated literal infers to String: " + okStr.error, okStr.ok);
+
+    badAmb := check.checkSingleSource(root, "user/k5_city_amb.lts",
+        "CityId := distinct String;\n" +
+            "travelToCity := fn(c: CityId): Int { _ := c; 1 };\n" +
+            "setGirlsName := fn(s: String): Int { s.length };\n" +
+            "name := \"Paris\";\n" +
+            "a := travelToCity(name);\n" +
+            "b := setGirlsName(name);\n");
+    test.check("conflicting uses of unannotated literal rejected with ambiguity diagnostic",
+        not badAmb.ok and badAmb.error.contains("cannot infer unique type"));
+}
+
+/* 3. Chained Distinct<Base> literal propagation + non-pub hook & interpolated string rejection */
+{
+    okChain := check.checkSingleSource(root, "user/k5_chain_ok.lts",
+        "Id := distinct String;\n" +
+            "StudentId := distinct Id;\n" +
+            "UserId := distinct Int;\n" +
+            "sid: StudentId = \"S-1042\";\n" +
+            "uid: UserId = 42;\n");
+    test.check("chained StudentId and UserId construct from literals: " + okChain.error, okChain.ok);
+
+    badUserMul := check.checkSingleSource(root, "user/k5_uid_mul.lts",
+        "UserId := distinct Int;\n" +
+            "a: UserId = 3;\n" +
+            "b: UserId = 4;\n" +
+            "c := a * b;\n");
+    test.check("UserId * UserId stays rejected", not badUserMul.ok);
+
+    badDirectHook := check.checkSingleSource(root, "user/k5_hook_priv.lts",
+        "Email := record { pub raw: String; };\n" +
+            "impl Email as FromStringLiteral {\n" +
+            "    fromString := fn(comptime raw: String): Self { Email { raw = raw } };\n" +
+            "};\n" +
+            "e := Email.fromString(\"a@b.c\");\n");
+    test.check("direct Email.fromString call rejected (non-pub hook)", not badDirectHook.ok and badDirectHook.error.contains("non-pub"));
+
+    badDynStr := check.checkSingleSource(root, "user/k5_dyn_email.lts",
+        "Email := record { pub raw: String; };\n" +
+            "impl Email as FromStringLiteral {\n" +
+            "    fromString := fn(comptime raw: String): Self { Email { raw = raw } };\n" +
+            "};\n" +
+            "mk := fn(dyn: String): Email {\n" +
+            "    e: Email = \"hi \" + dyn;\n" +
+            "    e\n" +
+            "};\n");
+    test.check("runtime string expression rejected for Email FromStringLiteral", not badDynStr.ok);
+}
+
+/* 4. Single-parser Email comptime validation failure via Email.parse */
+{
+    var mut sBadEm := check.newCheckSession(root);
+    check.setVirtualFile(mut sBadEm, "user/k5_bad_email.lts",
+        "Email := record { pub local: String; pub domain: String; pub tld: String; };\n" +
+            "Email.parse := fn(text: String): Email! {\n" +
+            "    at := text.indexOf(\"@\", 0);\n" +
+            "    if at <= 0 { return .err(Error.new(\"EmailError\", \"missing @\")); }\n" +
+            "    host := text.slice(at + 1, text.length);\n" +
+            "    dot := host.indexOf(\".\", 0);\n" +
+            "    if dot <= 0 or dot >= host.length - 1 {\n" +
+            "        return .err(Error.new(\"EmailError\", \"missing tld dot\"));\n" +
+            "    }\n" +
+            "    .ok(Email {\n" +
+            "        local = text.slice(0, at),\n" +
+            "        domain = host.slice(0, dot),\n" +
+            "        tld = host.slice(dot + 1, host.length)\n" +
+            "    })\n" +
+            "};\n" +
+            "impl Email as FromStringLiteral {\n" +
+            "    fromString := fn(comptime raw: String): Self {\n" +
+            "        match Email.parse(raw) {\n" +
+            "            .ok(e) { e }\n" +
+            "            .err(err) { compileError(err.message) }\n" +
+            "        }\n" +
+            "    };\n" +
+            "};\n" +
+            "bad: Email = \"alice@localhost\";\n");
+    mBadEm := lower.lowerProject(mut sBadEm, "user/k5_bad_email.lts", lower.native64Profile(), false);
+    test.check("invalid Email literal fails at compile time with Email.parse error: " + mBadEm.error,
+        not mBadEm.ok and mBadEm.error.contains("missing tld dot"));
+}
+
+/* 5. 3-backend runtime parity: Email comptime parse (0 runtime calls), Set/Array/Slice/List literals, Byte, StudentId */
+tmpRes := fs.makeTempDir("lite-k5-lit-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
+rtJs := path.join(wsDir, "wasm_rt.mjs");
+test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
+
+appPath := path.join(wsDir, "k5_parity.lts");
+appSrc := [
+    "io := import \"core/io\";",
+    "Id := distinct String;",
+    "StudentId := distinct Id;",
+    "Email := record { pub local: String; pub domain: String; pub tld: String; };",
+    "Email.parse := fn(text: String): Email! {",
+    "    at := text.indexOf(\"@\", 0);",
+    "    if at <= 0 { return .err(Error.new(\"EmailError\", \"missing @\")); }",
+    "    host := text.slice(at + 1, text.length);",
+    "    dot := host.indexOf(\".\", 0);",
+    "    if dot <= 0 or dot >= host.length - 1 {",
+    "        return .err(Error.new(\"EmailError\", \"missing tld dot\"));",
+    "    }",
+    "    .ok(Email {",
+    "        local = text.slice(0, at),",
+    "        domain = host.slice(0, dot),",
+    "        tld = host.slice(dot + 1, host.length)",
+    "    })",
+    "};",
+    "impl Email as FromStringLiteral {",
+    "    fromString := fn(comptime raw: String): Self {",
+    "        match Email.parse(raw) {",
+    "            .ok(e) { e }",
+    "            .err(err) { compileError(err.message) }",
+    "        }",
+    "    };",
+    "};",
+    "b: Byte = 255;",
+    "sid: StudentId = \"S-1042\";",
+    "e: Email = \"alice@lite.dev\";",
+    "st: Set<Int> = [1, 2, 3];",
+    "ar: Array<Int, 3> = [1, 2, 3];",
+    "sl: Slice<Int> = [1, 2, 3];",
+    "ls: List<Int> = [1, 2, 3];",
+    "io.outputLine(cast<Int>(b), cast<String>(sid), e.local, e.domain, e.tld, st.size, ar[2], sl.length, ls.length);",
+    ""
+].join("\n");
+test.check("write k5_parity.lts", fs.writeText(appPath, appSrc).ok);
+
+var mut sC := check.newCheckSession(root);
+mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
+test.check("k5_parity C11 lower ok: " + mC.error, mC.ok);
+dumpOpt := litemir.dumpLmir(mC);
+test.check("Email literal pre-parsed at comptime (0 runtime calls to Email.parse or fromString)",
+    not dumpOpt.contains("call Email.parse(") and not dumpOpt.contains("call Email$FromStringLiteral.fromString("));
+cRes := emitC.emitC(mC, false);
+test.check("k5_parity C11 emit ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "k5_parity.c");
+cBin := path.join(wsDir, "k5_parity_bin");
+test.check("write k5_parity.c", fs.writeText(cPath, cRes.code).ok);
+ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
+test.check("compile k5_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
+cOut := runProc(cBin, [], wsDir);
+test.check("run k5_parity native ok: " + cOut.stderr, cOut.status == 0);
+
+var mut sW := check.newCheckSession(root);
+mW := lower.lowerProject(mut sW, appPath, lower.wasm32Profile(), true);
+test.check("k5_parity WASM lower ok: " + mW.error, mW.ok);
+wRes := emitWasm.emitWasm(mW);
+test.check("k5_parity WASM emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "k5_parity.wasm");
+test.check("write k5_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
+test.check("run k5_parity WASM ok: " + wOut.stderr, wOut.status == 0);
+
+vmProg := litevm.compileLmirToLvm(mC);
+test.check("compileLmirToLvm k5_parity ok: " + vmProg.error, vmProg.ok);
+emptyBreaks: Set<Int> = [];
+vmRes := litevm.runLvm(vmProg, "$main", [], 0, emptyBreaks);
+test.check("run k5_parity LiteVM ok: " + vmRes.error, vmRes.ok);
+
+expected := "255 S-1042 alice lite dev 3 3 3 3\n";
+test.checkText("k5_parity C11 output", expected, cOut.stdout);
+test.checkText("k5_parity Direct WASM == C11", cOut.stdout, wOut.stdout);
+test.checkText("k5_parity LiteVM == C11", cOut.stdout, vmRes.stdout);
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+litemir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+
+/* Plan 13 Stage K5: opaque raw literal payloads, double-staged From*Literal protocols, pure-Lite integer
+   bounds, polymorphic literal inference & ambiguity detection, Set/Slice/Array/List literals, and
+   single-parser comptime Email parsing with 3-backend parity. */
