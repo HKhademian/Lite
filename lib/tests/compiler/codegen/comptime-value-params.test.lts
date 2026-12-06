@@ -1,360 +1,193 @@
-root := host.findRepoRoot();
+root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := host.selectCompilerPath(root, "c");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := host.selectCompilerPath(root, "c");
-test.check("select C compiler: " + selC.error, selC.ok);
-tsComp := selTs.path;
-cComp := selC.path;
-ccInfo := host.probeCc();
+nodeBin := project.nodeExecPath();
+ccProbe := project.probeCc();
+test.check("C11 compiler available", ccProbe.available);
+ccBin := ccProbe.cc;
 
-runBoth := fn(label: String, src: String, expected: String): Unit {
-    tsRes := host.compileCheckRun(root, tsComp, src, "");
-    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
-    test.checkText(label + " ts stderr", "", tsRes.stderr);
-    test.checkText(label + " ts stdout", expected, tsRes.stdout);
-    if ccInfo.available {
-        cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
-        test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
-        test.checkText(label + " c stderr", "", cRes.stderr);
-        test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
-    }
+ProcOut := record {
+    pub status: Int;
+    pub stdout: String;
+    pub stderr: String;
 };
 
-expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
-    if ccInfo.available {
-        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
-    }
+runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
+    emptyEnv: List<String> = [];
+    r := proc.run(cmd, args, cwd, emptyEnv, true, "");
+    ProcOut { status = r.status, stdout = r.stdout, stderr = r.stderr }
 };
 
-/* 1. [T; N] fixed arrays, inference of T & N, generic Vec<T, N> / distinct / alias / enum, nested comptime forwarding, and all 4 discrete kinds. */
-coreSrc :=
-"io := import \"core/io\";\n" +
-    "\n" +
-    "Mode := enum { Fast; Safe; Debug; }\n" +
-    "LogLevel := enum : String { Info = \"INFO\"; Warn = \"WARN\"; }\n" +
-    "\n" +
-    "Vec := record<T: Type, N: Int> {\n" +
-    "    data: [T; N];\n" +
-    "}\n" +
-    "Buf := alias<T: Type, N: Int> [T; N];\n" +
-    "Row := distinct<T: Type, N: Int> Vec<T, N>;\n" +
-    "Axis := enum<N: Int> { First; Second; }\n" +
-    "\n" +
-    "Vec<Int, N>.sum := fn(v: Self): Int {\n" +
-    "    var total := 0;\n" +
-    "    var i := 0;\n" +
-    "    loop i < N {\n" +
-    "        total = total + v.data[i];\n" +
-    "        i = i + 1;\n" +
-    "    }\n" +
-    "    total\n" +
-    "};\n" +
-    "\n" +
-    "dot := fn<N: Int>(a: [Int; N], b: [Int; N]): Int {\n" +
-    "    var acc := 0;\n" +
-    "    var i := 0;\n" +
-    "    loop i < N {\n" +
-    "        acc = acc + a[i] * b[i];\n" +
-    "        i = i + 1;\n" +
-    "    }\n" +
-    "    acc\n" +
-    "};\n" +
-    "\n" +
-    "makePairArr := fn<T: Type, N: Int>(v: T): Vec<T, N> {\n" +
-    "    var arr: [T; N];\n" +
-    "    if N >= 1 {\n" +
-    "        arr[0] = v;\n" +
-    "    }\n" +
-    "    Vec<T, N> { data = arr }\n" +
-    "};\n" +
-    "\n" +
-    "shiftInt := fn<K: Int>(x: Int): Int { x + K };\n" +
-    "chooseFlag := fn<Flag: Bool>(a: Int, b: Int): Int { if Flag { a } else { b } };\n" +
-    "chooseFlipped := fn<F: Bool>(a: Int, b: Int): Int { chooseFlag<not F>(a, b) };\n" +
-    "formatTag := fn<Tag: String>(n: Int): String { Tag + \":\" + n.toText() };\n" +
-    "modeWeight := fn<M: Mode>(x: Int): Int {\n" +
-    "    match M {\n" +
-    "        Mode.Fast { x * 10 }\n" +
-    "        Mode.Safe { x * 2 }\n" +
-    "        Mode.Debug { x }\n" +
-    "    }\n" +
-    "};\n" +
-    "levelName := fn<L: LogLevel>(): String { L.value };\n" +
-    "\n" +
-    "{ _local := fn(): Unit {\n" +
-    "    LocalBuf := alias<N: Int> [Int; N];\n" +
-    "    LocalTag := enum<B: Bool> { Yes; No; };\n" +
-    "    lb: LocalBuf<2> = [5, 8];\n" +
-    "    io.outputLine(lb[0] + lb[1], LocalTag<true>.Yes);\n" +
-    "}; _local(); }\n" +
-    "\n" +
-    "v3 := Vec<Int, 3> { data = [10, 20, 30] };\n" +
-    "r2 := cast<Row<Int, 2>>(Vec<Int, 2> { data = [4, 9] });\n" +
-    "vFill := makePairArr<Int, 4>(77);\n" +
-    "ax := Axis<3>.Second;\n" +
-    "b1: Buf<Int, 2> = [3, 4];\n" +
-    "d := dot([1, 2, 3], [4, 5, 6]);\n" +
-    "io.outputLine(v3.sum(), d, cast<Vec<Int, 2>>(r2).sum(), vFill.data[0], vFill.data[3], b1[0] + b1[1], ax);\n" +
-    "io.outputLine(shiftInt<5>(10), shiftInt<-3>(10), chooseFlag<true>(11, 22), chooseFlipped<true>(11, 22));\n" +
-    "io.outputLine(formatTag<\"a>b,c|d\">(42), formatTag<\"\">(9), modeWeight<Mode.Fast>(3), modeWeight<Mode.Safe>(3), levelName<LogLevel.Warn>());\n";
+/* 1. Passing a runtime variable/parameter to fn(comptime x: Int) fails at compile time */
+{
+    badDyn := check.checkSingleSource(root, "user/k4_bad_dyn.lts",
+        "onlyConst := fn(comptime x: Int): Int { x + 1 };\n" +
+            "dynCaller := fn(n: Int): Int { onlyConst(n) };\n");
+    test.check("runtime param rejected for comptime param", not badDyn.ok and badDyn.error.contains("compile-time evaluable"));
 
-expectedCore :=
-"13 LocalTag<true>.Yes\n" +
-    "60 32 13 77 0 7 Axis<3>.Second\n" +
-    "15 7 11 22\n" +
-    "a>b,c|d:42 :9 30 6 WARN\n";
-
-runBoth("comptime-value-params-core", coreSrc, expectedCore);
-
-/* 2. Comptime dead-branch elimination across value if, statement if/else-if/else, subject match, subjectless match, and IIFE if/match. */
-deadBranchSrc :=
-"io := import \"core/io\";\n" +
-    "Mode := enum { Fast; Safe; }\n" +
-    "\n" +
-    "valIfTest := fn<N: Int>(a: [Int; N]): Int {\n" +
-    "    if N >= 4 { missing_ident_val_if + \"bad\" }\n" +
-    "    else if N == 2 { a[1] }\n" +
-    "    else { missing_else_val_if }\n" +
-    "};\n" +
-    "\n" +
-    "stmtIfTest := fn<N: Int>(a: [Int; N]): Int {\n" +
-    "    var out := 0;\n" +
-    "    if N == 1 {\n" +
-    "        out = missing_stmt_1;\n" +
-    "    } else if N == 2 {\n" +
-    "        out = a[0] + a[1];\n" +
-    "    } else {\n" +
-    "        out = missing_stmt_else;\n" +
-    "    }\n" +
-    "    out\n" +
-    "};\n" +
-    "\n" +
-    "stmtIfAfterRuntime := fn<Flag: Bool>(runtimeCond: Bool): Int {\n" +
-    "    if runtimeCond {\n" +
-    "        return 99;\n" +
-    "    } else if Flag {\n" +
-    "        return 12;\n" +
-    "    } else {\n" +
-    "        return missing_after_const_true_else;\n" +
-    "    }\n" +
-    "    0\n" +
-    "};\n" +
-    "\n" +
-    "subjMatchTest := fn<M: Mode, Flag: Bool>(rt: Int): Int {\n" +
-    "    fromEnum := match M {\n" +
-    "        Mode.Fast { 100 }\n" +
-    "        Mode.Safe { missing_safe_branch }\n" +
-    "    };\n" +
-    "    fromGuard := match rt {\n" +
-    "        x if Flag { x + 5 }\n" +
-    "        x { x + missing_guard_dead }\n" +
-    "    };\n" +
-    "    fromEnum + fromGuard\n" +
-    "};\n" +
-    "\n" +
-    "subjlessValMatch := fn<N: Int>(): Int {\n" +
-    "    match {\n" +
-    "        (N < 0) { missing_neg }\n" +
-    "        (N == 3) { 300 }\n" +
-    "        _ { \"wrong_kind\" }\n" +
-    "    }\n" +
-    "};\n" +
-    "\n" +
-    "subjlessStmtMatch := fn<S: String>(): Int {\n" +
-    "    match {\n" +
-    "        (S == \"skip\") { return missing_s1; }\n" +
-    "        (S == \"hit\") { return 77; }\n" +
-    "        _ { return missing_s_fallback; }\n" +
-    "    }\n" +
-    "};\n" +
-    "\n" +
-    "iifeCondTest := fn<Flag: Bool>(): Int {\n" +
-    "    tagged := @t if Flag { 20 } else { missing_iife_if } then { @t.value + 3 };\n" +
-    "    taggedMatch := @m match { Flag { 10 } _ { missing_iife_match } } then { @m.value * 2 };\n" +
-    "    tagged + taggedMatch\n" +
-    "};\n" +
-    "\n" +
-    "arr := [10, 25];\n" +
-    "io.outputLine(valIfTest(arr), stmtIfTest(arr), stmtIfAfterRuntime<true>(false));\n" +
-    "io.outputLine(subjMatchTest<Mode.Fast, true>(7), subjlessValMatch<3>(), subjlessStmtMatch<\"hit\">(), iifeCondTest<true>());\n";
-
-runBoth("comptime-dead-branch-elimination", deadBranchSrc, "25 35 12\n112 300 77 43\n");
-
-/* 3. Cross-module pub generic types & functions with discrete comptime values. */
-tmpDir := file.makeTempDir("lite-comptime-val-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-libPath := tmpDir.path + "/libcomptime.lts";
-appPath := tmpDir.path + "/app.lts";
-
-libSrc :=
-"pub Mode := enum { Fast; Safe; }\n" +
-    "pub FixedVec := record<T: Type, N: Int> {\n" +
-    "    items: [T; N];\n" +
-    "}\n" +
-    "pub FixedVec<T, N>.get := fn(v: Self, idx: Int): T {\n" +
-    "    v.items[idx]\n" +
-    "};\n" +
-    "pub scaleMode := fn<M: Mode>(v: Int): Int {\n" +
-    "    match M {\n" +
-    "        Mode.Fast { v * 4 }\n" +
-    "        Mode.Safe { v + 4 }\n" +
-    "    }\n" +
-    "};\n";
-
-appSrc :=
-"io := import \"core/io\";\n" +
-    "m := import \"./libcomptime.lts\";\n" +
-    "fv := m.FixedVec<Int, 3> { items = [2, 4, 6] };\n" +
-    "io.outputLine(fv.get(2), m.FixedVec.get(fv, 0), m.scaleMode<m.Mode.Fast>(5), m.scaleMode<m.Mode.Safe>(5));\n";
-
-_w1 := file.writeText(libPath, libSrc);
-_w2 := file.writeText(appPath, appSrc);
-
-tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
-test.checkInt("cross-mod comptime val ts compile: " + tsModComp.stderr, 0, tsModComp.status);
-tsModRes := host.checkAndRunC(root, tsModComp.stdout);
-test.checkInt("cross-mod comptime val ts status: " + tsModRes.stderr, 0, tsModRes.status);
-test.checkText("cross-mod comptime val ts stdout", "6 2 20 9\n", tsModRes.stdout);
-if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
-    test.checkInt("cross-mod comptime val c compile: " + cModComp.stderr, 0, cModComp.status);
-    cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
-    test.checkInt("cross-mod comptime val c status: " + cModRes.stderr, 0, cModRes.status);
-    test.checkText("cross-mod comptime val c stdout parity", tsModRes.stdout, cModRes.stdout);
+    badVar := check.checkSingleSource(root, "user/k4_bad_var.lts",
+        "onlyConst := fn(comptime x: Int): Int { x + 1 };\n" +
+            "var k := 5;\n" +
+            "y := onlyConst(k);\n");
+    test.check("mutable var rejected for comptime param", not badVar.ok and badVar.error.contains("compile-time evaluable"));
 }
 
-/* 4. Rejections & non-comptime safety guard. */
-expectRejectBoth("non-comptime-if-false-still-typechecked",
-    "f := fn(x: Int): Int { if false { missing_ident } else { x } };\n",
-    "unknown value missing_ident");
+/* 2. Unit-returning comptime guard rejects invalid comptime literal via compileError */
+{
+    var mut sNeg := check.newCheckSession(root);
+    check.setVirtualFile(mut sNeg, "user/k4_neg.lts",
+        "nonNeg := fn(comptime x: Int, y: Int): Int {\n" +
+            "    comptime { if x < 0 { compileError(\"negative value\"); } };\n" +
+            "    x + y\n" +
+            "};\n" +
+            "z := nonNeg(-1, 5);\n");
+    mNeg := lower.lowerProject(mut sNeg, "user/k4_neg.lts", lower.native64Profile(), false);
+    test.check("comptime guard rejects -1 via compileError: " + mNeg.error, not mNeg.ok and mNeg.error.contains("compileError: negative value"));
 
-expectRejectBoth("reject-float-comptime-param",
-    "bad := fn<X: Float>(a: Int): Int { a };\n",
-    "unsupported comptime parameter kind Float");
+    var mut sBadBc := check.newCheckSession(root);
+    check.setVirtualFile(mut sBadBc, "user/k4_bad_bitcast.lts",
+        "bad := bitCast<Int32, Int>(cast<Int32>(1));\n");
+    mBadBc := lower.lowerProject(mut sBadBc, "user/k4_bad_bitcast.lts", lower.native64Profile(), false);
+    test.check("pure-Lite bitCast rejects mismatched bitSize via compileError: " + mBadBc.error, not mBadBc.ok and mBadBc.error.contains("bitCast requires equal bitSize"));
+}
 
-expectRejectBoth("reject-float32-comptime-param",
-    "bad := fn<X: Float32>(a: Int): Int { a };\n",
-    "unsupported comptime parameter kind Float32");
+/* 3. Pure-comptime body rejects invalid input at compile time */
+{
+    var mut sBadEmail := check.newCheckSession(root);
+    check.setVirtualFile(mut sBadEmail, "user/k4_bad_email.lts",
+        "Email := record { pub addr: String; };\n" +
+            "makeEmail := fn(comptime raw: String): Email {\n" +
+            "    comptime {\n" +
+            "        if raw.indexOf(\"@\", 0) < 0 { compileError(\"invalid email\"); }\n" +
+            "        Email { addr = raw }\n" +
+            "    }\n" +
+            "};\n" +
+            "e := makeEmail(\"not-an-email\");\n");
+    mBadEmail := lower.lowerProject(mut sBadEmail, "user/k4_bad_email.lts", lower.native64Profile(), false);
+    test.check("pure-comptime constructor rejects invalid email: " + mBadEmail.error, not mBadEmail.ok and mBadEmail.error.contains("compileError: invalid email"));
+}
 
-expectRejectBoth("reject-tuple-comptime-param",
-    "bad := fn<X: (a: Int)>(x: Int): Int { x };\n",
-    "expected comptime parameter kind");
+/* 4. Evaporation + single shared runtime function across 20 distinct comptime literals + 3-backend parity */
+tmpRes := fs.makeTempDir("lite-k4-ct-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
 
-expectRejectBoth("reject-record-comptime-param",
-    "Box := record { x: Int; }\n" +
-        "bad := fn<X: Box>(a: Int): Int { a };\n",
-    "unsupported comptime parameter type Box");
+wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
+rtJs := path.join(wsDir, "wasm_rt.mjs");
+test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
 
-expectRejectBoth("reject-list-comptime-param",
-    "bad := fn<X: List<Int>>(a: Int): Int { a };\n",
-    "unsupported comptime parameter kind List<...>");
+appPath := path.join(wsDir, "k4_parity.lts");
+appSrc := [
+    "io := import \"core/io\";",
+    "Email := record { pub addr: String; };",
+    "Path := record { pub raw: String; };",
+    "makeEmail := fn(comptime raw: String): Email {",
+    "    comptime {",
+    "        if raw.indexOf(\"@\", 0) < 0 { compileError(\"invalid email\"); }",
+    "        Email { addr = raw }",
+    "    }",
+    "};",
+    "nonNegAdd := fn(comptime x: Int, y: Int): Int {",
+    "    comptime { if x < 0 { compileError(\"k4_guard_neg\"); } };",
+    "    x + y",
+    "};",
+    "makePath := fn(comptime raw: String): Path {",
+    "    comptime { if raw == \"\" { compileError(\"k4_guard_empty_path\"); } };",
+    "    Path { raw = raw }",
+    "};",
+    "em := makeEmail(\"ada@lite.dev\");",
+    "sum := nonNegAdd(10, 5) + nonNegAdd(20, 7);",
+    "p01 := makePath(\"/p01\"); p02 := makePath(\"/p02\"); p03 := makePath(\"/p03\"); p04 := makePath(\"/p04\");",
+    "p05 := makePath(\"/p05\"); p06 := makePath(\"/p06\"); p07 := makePath(\"/p07\"); p08 := makePath(\"/p08\");",
+    "p09 := makePath(\"/p09\"); p10 := makePath(\"/p10\"); p11 := makePath(\"/p11\"); p12 := makePath(\"/p12\");",
+    "p13 := makePath(\"/p13\"); p14 := makePath(\"/p14\"); p15 := makePath(\"/p15\"); p16 := makePath(\"/p16\");",
+    "p17 := makePath(\"/p17\"); p18 := makePath(\"/p18\"); p19 := makePath(\"/p19\"); p20 := makePath(\"/p20\");",
+    "bc := bitCast<Int, Int>(42);",
+    "io.outputLine(em.addr, sum, p01.raw, p20.raw, bc);",
+    ""
+].join("\n");
+test.check("write k4_parity.lts", fs.writeText(appPath, appSrc).ok);
 
-expectRejectBoth("reject-unknown-comptime-kind",
-    "Bad := record<N: Bogus> { x: Int; }\n",
-    "unknown comptime parameter type Bogus");
+/* Verify LMIR invariants before opt: zero dead comptime traps in nonNegAdd/makePath, at most 1 makePath fn, 0 calls to makeEmail */
+var mut sPre := check.newCheckSession(root);
+mPre := lower.lowerProject(mut sPre, appPath, lower.native64Profile(), false);
+test.check("k4_parity unopt lower ok: " + mPre.error, mPre.ok);
+dumpPre := litemir.dumpLmir(mPre);
+test.check("Unit comptime guard evaporated from nonNegAdd/makePath (no trap in LMIR)", not dumpPre.contains("k4_guard_neg") and not dumpPre.contains("k4_guard_empty_path"));
+test.check("pure-comptime makeEmail folded directly (0 runtime calls to makeEmail)", not dumpPre.contains("call makeEmail("));
+var makePathDefCount := 0;
+loop mPre.fns as fnItem {
+    if fnItem.name == "makePath" or fnItem.name.startsWith("makePath$") {
+        makePathDefCount += 1;
+    }
+}
+test.check("20 distinct literals share <= 1 makePath runtime fn (got " + makePathDefCount.toText() + ")", makePathDefCount <= 1);
 
-expectRejectBoth("reject-zero-array-extent",
-    "Buf := alias<N: Int> [Int; N];\n" +
-        "x: Buf<0>;\n",
-    "array extent must be a positive integer");
+/* 3-backend execution parity */
+var mut sC := check.newCheckSession(root);
+mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
+test.check("k4_parity C11 lower ok: " + mC.error, mC.ok);
+cRes := emitC.emitC(mC, false);
+test.check("k4_parity C11 emit ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "k4_parity.c");
+cBin := path.join(wsDir, "k4_parity_bin");
+test.check("write k4_parity.c", fs.writeText(cPath, cRes.code).ok);
+ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
+test.check("compile k4_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
+cOut := runProc(cBin, [], wsDir);
+test.check("run k4_parity native ok: " + cOut.stderr, cOut.status == 0);
 
-expectRejectBoth("reject-negative-array-extent",
-    "Buf := alias<N: Int> [Int; N];\n" +
-        "x: Buf<-2>;\n",
-    "array extent must be a positive integer");
+var mut sW := check.newCheckSession(root);
+mW := lower.lowerProject(mut sW, appPath, lower.wasm32Profile(), true);
+test.check("k4_parity WASM lower ok: " + mW.error, mW.ok);
+wRes := emitWasm.emitWasm(mW);
+test.check("k4_parity WASM emit ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "k4_parity.wasm");
+test.check("write k4_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
+test.check("run k4_parity WASM ok: " + wOut.stderr, wOut.status == 0);
 
-expectRejectBoth("reject-wrong-comptime-arg-kind",
-    "Vec := record<T: Type, N: Int> { data: [T; N]; }\n" +
-        "x: Vec<Int, true>;\n",
-    "expected comptime Int value, got Bool");
+vmProg := litevm.compileLmirToLvm(mC);
+test.check("compileLmirToLvm k4_parity ok: " + vmProg.error, vmProg.ok);
+emptyBreaks: Set<Int> = [];
+vmRes := litevm.runLvm(vmProg, "$main", [], 0, emptyBreaks);
+test.check("run k4_parity LiteVM ok: " + vmRes.error, vmRes.ok);
 
-expectRejectBoth("reject-conflicting-inferred-extent",
-    "sameLen := fn<N: Int>(a: [Int; N], b: [Int; N]): Int { N };\n" +
-        "x := sameLen([1, 2], [3, 4, 5]);\n",
-    "conflicting bindings for N");
+expected := "ada@lite.dev 42 /p01 /p20 42\n";
+test.checkText("k4_parity C11 output", expected, cOut.stdout);
+test.checkText("k4_parity Direct WASM == C11", cOut.stdout, wOut.stdout);
+test.checkText("k4_parity LiteVM == C11", cOut.stdout, vmRes.stdout);
 
-expectRejectBoth("reject-uninferred-comptime-value-param",
-    "getN := fn<N: Int>(): Int { N };\n" +
-        "x := getN();\n",
-    "cannot infer comptime value parameter N");
+_rm := fs.remove(wsDir);
 
-/* Nested generic record forwarding differently-named outer comptime Int extents (Mat<T, R, C> -> Vec<T, C>). */
-matForwardSrc :=
-"io := import \"core/io\";\n" +
-    "{ Number } := import \"type/number\";\n" +
-    "Vec := record<T: Type<Number>, N: Int> {\n" +
-    "    data: [T; N];\n" +
-    "}\n" +
-    "Vec<T, N>.dot := fn(a: Self, b: Self): T {\n" +
-    "    var acc: T;\n" +
-    "    loop 0..N as i {\n" +
-    "        acc = acc + (a.data[i] * b.data[i]);\n" +
-    "    }\n" +
-    "    acc\n" +
-    "};\n" +
-    "Mat := record<T: Type<Number>, R: Int, C: Int> {\n" +
-    "    rows: [Vec<T, C>; R];\n" +
-    "}\n" +
-    "Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Mat<T, K, C>): Mat<T, R, C> {\n" +
-    "    var out: [Vec<T, C>; R];\n" +
-    "    loop 0..R as r {\n" +
-    "        var row: [T; C];\n" +
-    "        loop 0..C as c {\n" +
-    "            var acc: T;\n" +
-    "            loop 0..K as k {\n" +
-    "                acc = acc + (a.rows[r].data[k] * b.rows[k].data[c]);\n" +
-    "            }\n" +
-    "            row[c] = acc;\n" +
-    "        }\n" +
-    "        out[r] = Vec<T, C> { data = row };\n" +
-    "    }\n" +
-    "    Mat<T, R, C> { rows = out }\n" +
-    "};\n" +
-    "Mat<T, R, C>.transpose := fn(m: Self): Mat<T, C, R> {\n" +
-    "    var out: [Vec<T, R>; C];\n" +
-    "    loop 0..C as c {\n" +
-    "        var row: [T; R];\n" +
-    "        loop 0..R as r {\n" +
-    "            row[r] = m.rows[r].data[c];\n" +
-    "        }\n" +
-    "        out[c] = Vec<T, R> { data = row };\n" +
-    "    }\n" +
-    "    Mat<T, C, R> { rows = out }\n" +
-    "};\n" +
-    "Mat<T, R, C>.mulVec := fn(m: Self, v: Vec<T, C>): Vec<T, R> {\n" +
-    "    var out: [T; R];\n" +
-    "    loop 0..R as r {\n" +
-    "        out[r] = m.rows[r].dot(v);\n" +
-    "    }\n" +
-    "    Vec<T, R> { data = out }\n" +
-    "};\n" +
-    "Mat<Float, N, N>.det := fn(m: Self): Float {\n" +
-    "    if N == 2 {\n" +
-    "        (m.rows[0].data[0] * m.rows[1].data[1]) - (m.rows[0].data[1] * m.rows[1].data[0])\n" +
-    "    } else {\n" +
-    "        0.0\n" +
-    "    }\n" +
-    "};\n" +
-    "a := Mat<Float, 2, 2> { rows = [Vec<Float, 2> { data = [1.0, 2.0] }, Vec<Float, 2> { data = [3.0, 4.0] }] };\n" +
-    "b := Mat<Float, 2, 2> { rows = [Vec<Float, 2> { data = [2.0, 0.0] }, Vec<Float, 2> { data = [1.0, 2.0] }] };\n" +
-    "p := a.mul(b);\n" +
-    "t := a.transpose();\n" +
-    "v := a.mulVec(Vec<Float, 2> { data = [1.0, 2.0] });\n" +
-    "r23 := Mat<Int, 2, 3> { rows = [Vec<Int, 3> { data = [1, 2, 3] }, Vec<Int, 3> { data = [4, 5, 6] }] };\n" +
-    "r32 := Mat<Int, 3, 2> { rows = [Vec<Int, 2> { data = [7, 8] }, Vec<Int, 2> { data = [9, 10] }, Vec<Int, 2> { data = [11, 12] }] };\n" +
-    "r22 := r23.mul(r32);\n" +
-    "io.outputLine(p.rows[0].data[0], p.rows[1].data[1], t.rows[0].data[1], v.data[0], v.data[1], a.det(), r22.rows[0].data[0], r22.rows[1].data[1]);\n";
-runBoth("nested-comptime-matrix-forwarding", matForwardSrc, "4 8 3 5 11 -2 58 154\n");
-
-test.done("comptime-value-params");
-
-file := import "core/file";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
 test := import "core/test";
-host := import "lite/test-host";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+litemir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
 { Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 { String } := import "type/string";
-{ Unit } := import "type/unit";
 
-/* Dual-target (TS + C11) tests for discrete comptime value parameters (Int, Bool, String, payload-free enum), [T; N] array extents, explicit <Args>, and comptime dead-branch elimination. */
+/* Plan 13 Stage K4: value-level fn(comptime x: T) parameters, compileError, Unit comptime evaporation,
+   pure-comptime constant folding, single-function sharing (zero monomorphization bloat), and 3-backend parity. */

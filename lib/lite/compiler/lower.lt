@@ -855,6 +855,18 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         pi = pi + 1;
     }
 
+    prevCtParamsFn := ctx.curFnComptimeParams;
+    mut nextCtParamsFn: Set<String> = [];
+    var cpi0 := 0;
+    loop cpi0 < d.paramCount {
+        cprm0 := m.params[d.paramStart + cpi0];
+        if not cprm0.isTypeParam and cprm0.isComptime and cprm0.name =!= "" {
+            mut nextCtParamsFn.add(cprm0.name);
+        }
+        cpi0 += 1;
+    }
+    ctx.curFnComptimeParams = nextCtParamsFn;
+
     mut bodyStmts: List<lmir.LmirStmt> = [];
     loop ctx.cleanupStack as pc {
         if pc.isDrop and pc.scopeDepth == 0 {
@@ -928,6 +940,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             bodyBlkId = lmir.pushBlock(mut mod, bodyStmts, -1);
         }
     }
+    ctx.curFnComptimeParams = prevCtParamsFn;
 
     mut lmirLocals: List<lmir.LmirLocal> = [];
     loop ctx.curFnLocals as loc {
@@ -2157,6 +2170,18 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     ctx.curFnName = specFnName;
     ctx.curFnRetTy = retTy;
 
+    prevCtParamsG := ctx.curFnComptimeParams;
+    mut nextCtParamsG: Set<String> = [];
+    var cpiG := 0;
+    loop cpiG < gd.paramCount {
+        cprmG := curOm.params[gd.paramStart + cpiG];
+        if not cprmG.isTypeParam and cprmG.isComptime and cprmG.name =!= "" {
+            mut nextCtParamsG.add(cprmG.name);
+        }
+        cpiG += 1;
+    }
+    ctx.curFnComptimeParams = nextCtParamsG;
+
     mut bodyStmts: List<lmir.LmirStmt> = [];
     var bodyBlkId := -1;
     if fnE.rhsId >= 0 {
@@ -2170,6 +2195,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         ctx.curExpectedEnumTy = savedEnFn;
         ctx.curExpectedOptionTy = savedOptFn;
         ctx.curExpectedRecordTy = savedRecFn2;
+        ctx.curFnComptimeParams = prevCtParamsG;
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, curOm, curOwnerModPath, mut bodyStmts, 0, 1, false);
         var hasTerm := false;
         if bodyStmts.length > 0 {
@@ -3405,6 +3431,10 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if not isExternOrIntrDecl and d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
                 mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
                 mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
+                if d.isPub and not ctx.genFnDeclByKey.has(d.name) {
+                    mut ctx.genFnModByKey.set(d.name, mp);
+                    mut ctx.genFnDeclByKey.set(d.name, dId);
+                }
             }
             if not isEntry and not shouldLowerNonEntryDecl(sess, m, mp, dId, d, includeModAll, isDemandedCodecMod, false) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {

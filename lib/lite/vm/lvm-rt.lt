@@ -1362,7 +1362,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Panic {
             vm.panicking = true;
-            if op.strArg =!= "" and (op.strArg =!= "unwind" or vm.error == "") { vm.error = op.strArg; }
+            if op.intArg == 1 {
+                msgV := popStack(mut vm);
+                vm.error = "compileError: " + msgV.strVal;
+            } else if op.strArg =!= "" and (op.strArg =!= "unwind" or vm.error == "") { vm.error = op.strArg; }
             else if vm.error == "" { vm.error = "panic"; }
             vm.pc += 1;
         }

@@ -27,8 +27,13 @@ pub Result := enum<T: Type, E: Type = Error> {
     err(E);
 };
 
-/** Conversion contract allowing domain error types to propagate into `T!` (`T ! Error`). */
+/** Conversion contract allowing domain error types to propagate into fallible `T!` (`T ! Error`). */
 pub ToError := alias intrErr.ToError<Error>;
+
+/** Emits a compile-time diagnostic error with `msg` when evaluated in a `comptime` context. */
+pub compileError := fn(comptime msg: String): Never {
+    intrCtrl.compileError(cast<RawString>(msg))
+};
 
 pub impl Error as Formattable {
     toText := fn(self: Self): String { self.format() };
@@ -38,7 +43,10 @@ pub impl Error as Debug {
     toDebug := fn(self: Self): String { "Error(" + self.format().toDebug() + ")" };
 };
 
+{ RawString } := import "lite/intrinsic/containers";
+intrCtrl := import "lite/intrinsic/control";
 intrErr := import "lite/intrinsic/error";
+{ Never } := import "lite/intrinsic/primitives";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { String } := import "./string";

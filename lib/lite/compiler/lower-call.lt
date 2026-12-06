@@ -17,6 +17,8 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
             gSymM := ctx.modImportSymMod[modPath + "#" + tgtNode.text];
             gOrig := ctx.modImportSymOrig.getOr(modPath + "#" + tgtNode.text, tgtNode.text);
             if ctx.genFnDeclByKey.has(gSymM + "#" + gOrig) { gfKey = gSymM + "#" + gOrig; }
+        } else if ctx.genFnDeclByKey.has(tgtNode.text) {
+            gfKey = tgtNode.text;
         }
     } else if tgtNode.kind == .Field and tgtNode.lhsId >= 0 {
         gModA := lowerTypes.resolveLowerModExpr(ctx, m, modPath, tgtNode.lhsId);
@@ -2118,6 +2120,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Field {
         fldC := m.exprs[calleeNode.lhsId];
         tgtModG := if fldC.lhsId >= 0 { lowerTypes.resolveLowerModExpr(ctx, m, modPath, fldC.lhsId) } else { "" };
+        if fldC.text == "bitCast" and tgtModG.endsWith("lite/intrinsic/primitives.lt") and calleeNode.childCount >= 2 and e.childCount >= 1 {
+            valBC := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
+            toTyBC := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1]);
+            return lmir.makeIntrinsicCall(mut mod, .BitCast, toTyBC, [valBC]);
+        }
         calleeName = if tgtModG =!= "" { ctx.modFnNameMap.getOr(tgtModG + "#" + fldC.text, fldC.text) } else { fldC.text };
     } else if calleeNode.kind == .Field {
         fldRes := lowerFieldCalleeTarget(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
@@ -2249,6 +2256,13 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             }
             mai += 1;
         }
+    }
+    if not isIntr and (calleeName == "compileError" or calleeName.endsWith("$compileError")) and argIds.length >= 1 {
+        return lmir.makeIntrinsicCall(mut mod, .Trap, 5, [argIds[0]]);
+    }
+    if not isIntr and calleeName =!= "" {
+        ctCall := lowerExpr.evalCalleeComptimeAtCallSite(mut mod, mut ctx, sess, calleeName, argIds, retTy, depth);
+        if ctCall.folded { return ctCall.exprId; }
     }
     if not isIntr and calleeName == "" {
         if mod.error == "" { mod.error = "unresolved call target in lowering"; }

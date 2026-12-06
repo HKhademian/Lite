@@ -81,6 +81,7 @@ pub LowerCtx := record {
     pub curSelfLmirTy: Int;
     pub curFnName: String;
     pub curFnRetTy: Int;
+    pub curFnComptimeParams: Set<String> = [];
     pub curFnLocals: List<LowerLocal>;
     pub cleanupStack: List<CleanupEntry>;
     pub stmtTempDrops: List<String>;

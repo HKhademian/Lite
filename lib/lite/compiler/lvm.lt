@@ -204,9 +204,16 @@ emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
 compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Bool {
     match e.intrinsicOp {
         .Trap or .None {
-            mut op := makeOp(.Panic);
-            op.strArg = if e.intrinsicOp == .Trap { "trap" } else { "unknown intrinsic None" };
-            mut ops.pushBack(op);
+            if e.intrinsicOp == .Trap and e.argCount >= 1 {
+                compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
+                mut op := makeOp(.Panic);
+                op.intArg = 1;
+                mut ops.pushBack(op);
+            } else {
+                mut op := makeOp(.Panic);
+                op.strArg = if e.intrinsicOp == .Trap { "trap" } else { "unknown intrinsic None" };
+                mut ops.pushBack(op);
+            }
             mut ops.pushBack(makeOp(.PushUnit));
             return true;
         }
@@ -631,7 +638,12 @@ compileFieldSetToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List
 compilePanicOrRecoverToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut List<LvmOp>, s: lmir.LmirStmt): Unit {
     if s.kind == .PanicTrap {
         if s.bodyBlockId >= 0 { compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId); }
-        mut pOp := makeOp(.Panic); pOp.strArg = s.strVal; mut ops.pushBack(pOp);
+        if s.exprId >= 0 and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .IntrinsicCall and m.exprs[s.exprId].intrinsicOp == .Trap and m.exprs[s.exprId].argCount >= 1 {
+            compileExprToLvm(m, fCtx, mut ops, m.childIds[m.exprs[s.exprId].argStart]);
+            mut pOpD := makeOp(.Panic); pOpD.intArg = 1; mut ops.pushBack(pOpD);
+        } else {
+            mut pOp := makeOp(.Panic); pOp.strArg = s.strVal; mut ops.pushBack(pOp);
+        }
         if fCtx.recoverPatchBaseStack.length > 0 {
             jRec := ops.length; mut ops.pushBack(makeOp(.Jump)); mut fCtx.recoverPatchOpIdxs.pushBack(jRec);
         } else {

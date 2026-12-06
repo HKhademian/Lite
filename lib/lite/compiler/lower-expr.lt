@@ -4942,6 +4942,13 @@ lowerComptimeExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     ctValExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut ctStmts, depth);
     ctTy := if ctValExpr >= 0 and ctValExpr < mod.exprs.length { mod.exprs[ctValExpr].typeId } else { 0 };
 
+    if ctx.curFnComptimeParams.size > 0 and ctTy == 0 {
+        /* Unit-returning comptime guard inside a function with `comptime` value params:
+           evaluated per call site via `evalCalleeComptimeAtCallSite` and evaporated from runtime LMIR! */
+        loop ctx.curFnLocals.length > origFnLocalsLen { _popEv := mut ctx.curFnLocals.popBack(); }
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
+
     mut outerNames: Set<String> = [];
     var oi := 0;
     loop oi < origFnLocalsLen { mut outerNames.add(ctx.curFnLocals[oi].name); oi += 1; }
@@ -4997,6 +5004,10 @@ lowerComptimeExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         _popFn := mut mod.fns.popBack();
 
         if ctRes.ok {
+            if ctTy == 0 {
+                loop ctx.curFnLocals.length > origFnLocalsLen { _popLocU := mut ctx.curFnLocals.popBack(); }
+                return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+            }
             matVal := materializeComptimeLvmVal(mut mod, ctVm, ctRes.value, ctTy, 0);
             if matVal >= 0 {
                 loop ctx.curFnLocals.length > origFnLocalsLen { _popLoc := mut ctx.curFnLocals.popBack(); }
@@ -5005,10 +5016,184 @@ lowerComptimeExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         } else if ctRes.outOfGas {
             mod.ok = false;
             mod.error = "comptime evaluation exceeded gas limit (100000)";
+            loop ctx.curFnLocals.length > origFnLocalsLen { _popLocG := mut ctx.curFnLocals.popBack(); }
+            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+        } else if ctRes.error.startsWith("compileError: ") {
+            mod.ok = false;
+            mod.error = ctRes.error;
+            loop ctx.curFnLocals.length > origFnLocalsLen { _popLocE := mut ctx.curFnLocals.popBack(); }
+            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
     }
     loop ctStmts as csFb { mut outStmts.pushBack(csFb); }
     ctValExpr
+};
+
+/** Evaluates `comptime` guards (or folds a pure `comptime { ... }` body) at a call site passing concrete `comptime` value arguments. */
+pub evalCalleeComptimeAtCallSite := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    calleeName: String,
+    argIds: List<Int>,
+    retTy: Int,
+    depth: Int,
+): (folded: Bool, exprId: Int) {
+    if not ctx.fnDeclModByName.has(calleeName) or not ctx.fnDeclIdByName.has(calleeName) {
+        return (folded = false, exprId = -1);
+    }
+    if calleeName == "compileError" or calleeName.endsWith("$compileError") {
+        return (folded = false, exprId = -1);
+    }
+    cModPath := ctx.fnDeclModByName[calleeName];
+    cDeclId := ctx.fnDeclIdByName[calleeName];
+    if not sess.moduleIdxByPath.has(cModPath) { return (folded = false, exprId = -1); }
+    cMod := check.getModule(sess, cModPath);
+    if cDeclId < 0 or cDeclId >= cMod.decls.length { return (folded = false, exprId = -1); }
+    cDecl := cMod.decls[cDeclId];
+    if cDecl.initExprId < 0 or cDecl.initExprId >= cMod.exprs.length { return (folded = false, exprId = -1); }
+    fnE := cMod.exprs[cDecl.initExprId];
+    if fnE.kind =!= .FnLit or fnE.rhsId < 0 { return (folded = false, exprId = -1); }
+
+    mut ctParamNames: List<String> = [];
+    mut ctArgExprs: List<Int> = [];
+    var argIdx := 0;
+    var pi := 0;
+    loop pi < fnE.paramCount {
+        prm := cMod.params[fnE.paramStart + pi];
+        if not prm.isTypeParam {
+            if prm.isComptime and argIdx < argIds.length and prm.name =!= "" {
+                mut ctParamNames.pushBack(prm.name);
+                mut ctArgExprs.pushBack(argIds[argIdx]);
+            }
+            argIdx += 1;
+        }
+        pi += 1;
+    }
+    if ctParamNames.length == 0 { return (folded = false, exprId = -1); }
+
+    bodyE := cMod.exprs[fnE.rhsId];
+    var pureCtExprId := -1;
+    mut guardExprIds: List<Int> = [];
+    if bodyE.kind == .Comptime and bodyE.rhsId >= 0 {
+        pureCtExprId = bodyE.rhsId;
+    } else if bodyE.kind == .Block {
+        if bodyE.childCount == 1 {
+            s0 := cMod.stmts[cMod.childIds[bodyE.childStart]];
+            if s0.kind == .Expr and s0.rhsId >= 0 and cMod.exprs[s0.rhsId].kind == .Comptime and cMod.exprs[s0.rhsId].rhsId >= 0 and retTy =!= 0 {
+                pureCtExprId = cMod.exprs[s0.rhsId].rhsId;
+            }
+        }
+        if pureCtExprId < 0 {
+            var si := 0;
+            loop si < bodyE.childCount {
+                st := cMod.stmts[cMod.childIds[bodyE.childStart + si]];
+                if st.kind == .Expr and st.rhsId >= 0 and cMod.exprs[st.rhsId].kind == .Comptime and cMod.exprs[st.rhsId].rhsId >= 0 {
+                    mut guardExprIds.pushBack(cMod.exprs[st.rhsId].rhsId);
+                }
+                si += 1;
+            }
+        }
+    }
+    if pureCtExprId < 0 and guardExprIds.length == 0 { return (folded = false, exprId = -1); }
+
+    prevLocs := ctx.curFnLocals;
+    prevLR := ctx.localRename;
+    prevCtP := ctx.curFnComptimeParams;
+    prevExpRec := ctx.curExpectedRecordTy;
+    prevExpEn := ctx.curExpectedEnumTy;
+    emptyLocsC: List<lowerTypes.LowerLocal> = [];
+    emptyLRC: Map<String, String> = [];
+    emptyCtPC: Set<String> = [];
+    ctx.curFnLocals = emptyLocsC;
+    ctx.localRename = emptyLRC;
+    ctx.curFnComptimeParams = emptyCtPC;
+    if pureCtExprId >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+        ctx.curExpectedRecordTy = retTy;
+    }
+    ctx.curExpectedEnumTy = if pureCtExprId >= 0 { lowerTypes.asEnumTypeId(mod, retTy) } else { -1 };
+
+    mut runStmts: List<lmir.LmirStmt> = [];
+    var ci := 0;
+    loop ci < ctParamNames.length {
+        aE := ctArgExprs[ci];
+        aTy := if aE >= 0 and aE < mod.exprs.length { mod.exprs[aE].typeId } else { 2 };
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = ctParamNames[ci], typeId = aTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+        });
+        mut dsC := lmir.makeStmt(.LocalDecl); dsC.strVal = ctParamNames[ci]; dsC.exprId = aE;
+        mut runStmts.pushBack(dsC);
+        ci += 1;
+    }
+
+    var evalRetTy := 0;
+    if pureCtExprId >= 0 {
+        valE := lowerExpr(mut mod, mut ctx, sess, cMod, cModPath, pureCtExprId, mut runStmts, depth + 1);
+        evalRetTy = if retTy > 0 { retTy } else if valE >= 0 and valE < mod.exprs.length { mod.exprs[valE].typeId } else { 0 };
+        mut retStP := lmir.makeStmt(.Return); retStP.exprId = valE;
+        mut runStmts.pushBack(retStP);
+    } else {
+        loop guardExprIds as gId {
+            _gE := lowerExpr(mut mod, mut ctx, sess, cMod, cModPath, gId, mut runStmts, depth + 1);
+        }
+        mut retStG := lmir.makeStmt(.Return); retStG.exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+        mut runStmts.pushBack(retStG);
+    }
+
+    mut synthLocs: List<lmir.LmirLocal> = [];
+    loop ctx.curFnLocals as ll {
+        mut synthLocs.pushBack(lmir.LmirLocal {
+            name = ll.name, typeId = ll.typeId, isMut = ll.isMut,
+            hasInitGuard = ll.hasInitGuard, needsZeroInit = not ll.defInit,
+            needsDrop = ll.needsDrop, defInitProven = ll.defInit
+        });
+    }
+    ctx.curFnLocals = prevLocs;
+    ctx.localRename = prevLR;
+    ctx.curFnComptimeParams = prevCtP;
+    ctx.curExpectedRecordTy = prevExpRec;
+    ctx.curExpectedEnumTy = prevExpEn;
+
+    ctBlk := lmir.pushBlock(mut mod, runStmts, -1);
+    ctLocSpan := lmir.pushLocals(mut mod, synthLocs);
+    ctFnNm := "$ctcall_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    _sFnId := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = ctFnNm, fnTypeId = -1, retTypeId = evalRetTy,
+        paramStart = 0, paramCount = 0, localStart = ctLocSpan.start, localCount = ctLocSpan.count,
+        bodyBlockId = ctBlk, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false,
+        externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    prog := litevm.compileLmirToLvm(mod);
+    emptyBps: Set<Int> = [];
+    ctPair := litevm.runLvmBoundedWithState(prog, ctFnNm, [], 100000, 16777216, emptyBps);
+    ctRes := ctPair.result;
+    ctVm := ctPair.state;
+    _popFn := mut mod.fns.popBack();
+
+    if not ctRes.ok {
+        if ctRes.outOfGas {
+            mod.ok = false;
+            mod.error = "comptime evaluation exceeded gas limit (100000)";
+            return (folded = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
+        }
+        if ctRes.error.startsWith("compileError: ") {
+            mod.ok = false;
+            mod.error = ctRes.error;
+            return (folded = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
+        }
+        return (folded = false, exprId = -1);
+    }
+    if pureCtExprId >= 0 {
+        if evalRetTy == 0 {
+            return (folded = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
+        }
+        matV := materializeComptimeLvmVal(mut mod, ctVm, ctRes.value, evalRetTy, 0);
+        if matV >= 0 { return (folded = true, exprId = matV); }
+    }
+    (folded = false, exprId = -1)
 };
 
 lowerTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {

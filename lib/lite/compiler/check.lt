@@ -156,6 +156,7 @@ pub LocalBinding := record {
     pub representedTyId: CheckTypeId;
     pub createdEpoch: Int;
     pub isBorrowView: Bool;
+    pub isComptime: Bool = false;
     pub depth: Int;
     pub line: Int;
     pub column: Int;
@@ -391,6 +392,7 @@ pub CheckSession := record {
     pub canonicalImplDeclKeys: Map<String, String> = [];
     pub implIfaceModByDeclKey: Map<String, String> = [];
     pub implIfaceIdByDeclKey: Map<String, Int> = [];
+    pub inComptimeExpr: Bool = false;
 };
 
 /* Preallocated builtin TypeIds */
@@ -2753,6 +2755,127 @@ validateDeclTypeParamBounds := fn(
     loop rbi2 >= 0 {
         mut sess.localAliasTypes.set(savedNms[rbi2], if savedHad[rbi2] { savedVals[rbi2] } else { -1 });
         rbi2 -= 1;
+    }
+    true
+};
+
+/** Returns `true` if AST expression `exprId` in `modPath` is compile-time evaluable for a `comptime` value parameter. */
+isComptimeEvaluableExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, locals: List<LocalBinding>, depth: Int): Bool {
+    if sess.inComptimeExpr { return true; }
+    if depth > 16 or exprId < 0 or exprId >= m.exprs.length { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntLit or .FloatLit or .StringLit or .BoolLit or .UnitLit or .DotName or .Comptime { return true; }
+        .Unary {
+            if e.op == "mut" or e.op == "var" { return false; }
+            return isComptimeEvaluableExpr(mut sess, m, modPath, e.rhsId, locals, depth + 1);
+        }
+        .Binary {
+            return isComptimeEvaluableExpr(mut sess, m, modPath, e.lhsId, locals, depth + 1) and
+                isComptimeEvaluableExpr(mut sess, m, modPath, e.rhsId, locals, depth + 1);
+        }
+        .Name {
+            locR := lookupLocal(locals, e.text);
+            if locR.found { return locR.binding.isComptime; }
+            if lookupModParamArg(sess, modPath, e.text).found { return true; }
+            sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
+            if sym.found and sym.kind == .Decl and sess.moduleIdxByPath.has(sym.targetMod) {
+                sm := getModule(sess, sym.targetMod);
+                if sym.targetDeclId >= 0 and sym.targetDeclId < sm.decls.length {
+                    sd := sm.decls[sym.targetDeclId];
+                    if sd.isVar or sd.isMut { return false; }
+                    if sd.kind == ast.DeclKind.Value and sd.initExprId >= 0 {
+                        emptyLocsCt: List<LocalBinding> = [];
+                        return isComptimeEvaluableExpr(mut sess, sm, sym.targetMod, sd.initExprId, emptyLocsCt, depth + 1);
+                    }
+                    if sd.kind == ast.DeclKind.Fn or sd.kind == ast.DeclKind.Enum or sd.kind == ast.DeclKind.Record or sd.kind == ast.DeclKind.Distinct {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        .Field {
+            if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "name" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length" or e.text == "MAX" or e.text == "MIN" {
+                return true;
+            }
+            return isComptimeEvaluableExpr(mut sess, m, modPath, e.lhsId, locals, depth + 1);
+        }
+        .TupleLit or .ListLit {
+            var ci := 0;
+            loop ci < e.childCount {
+                if not isComptimeEvaluableExpr(mut sess, m, modPath, m.childIds[e.childStart + ci], locals, depth + 1) { return false; }
+                ci += 1;
+            }
+            return true;
+        }
+        .RecordLit {
+            var fi := 0;
+            loop fi < e.childCount {
+                cId := m.childIds[e.childStart + fi];
+                vId := if cId >= 0 and cId < m.exprs.length and m.exprs[cId].kind == ast.ExprKind.Assign { m.exprs[cId].rhsId } else { cId };
+                if not isComptimeEvaluableExpr(mut sess, m, modPath, vId, locals, depth + 1) { return false; }
+                fi += 1;
+            }
+            return true;
+        }
+        .If {
+            if not isComptimeEvaluableExpr(mut sess, m, modPath, e.lhsId, locals, depth + 1) { return false; }
+            if e.rhsId >= 0 and not isComptimeEvaluableExpr(mut sess, m, modPath, e.rhsId, locals, depth + 1) { return false; }
+            if e.extraId >= 0 and not isComptimeEvaluableExpr(mut sess, m, modPath, e.extraId, locals, depth + 1) { return false; }
+            return true;
+        }
+        .Call {
+            if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" {
+                gBase := m.exprs[e.lhsId].lhsId;
+                if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" and e.childCount >= 1 {
+                    return isComptimeEvaluableExpr(mut sess, m, modPath, m.childIds[e.childStart], locals, depth + 1);
+                }
+            }
+            return false;
+        }
+        _ { return false; }
+    }
+};
+
+/** Validates that arguments bound to `comptime` value parameters on `calleeMod#calleeDeclId` are compile-time evaluable. */
+checkComptimeCallArgs := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    callMod: String,
+    calleeMod: String,
+    calleeDeclId: Int,
+    e: ast.ExprNode,
+    locals: List<LocalBinding>,
+): Bool {
+    if not sess.moduleIdxByPath.has(calleeMod) { return true; }
+    cm := getModule(sess, calleeMod);
+    if calleeDeclId < 0 or calleeDeclId >= cm.decls.length { return true; }
+    cd := cm.decls[calleeDeclId];
+    var vpStart := cd.paramStart;
+    var vpCount := cd.paramCount;
+    if cd.initExprId >= 0 and cd.initExprId < cm.exprs.length and cm.exprs[cd.initExprId].kind == .FnLit {
+        ie := cm.exprs[cd.initExprId];
+        vpStart = ie.paramStart;
+        vpCount = ie.paramCount;
+    }
+    var argIdx := 0;
+    var pi := 0;
+    loop pi < vpCount {
+        vp := cm.params[vpStart + pi];
+        if not vp.isTypeParam {
+            if vp.isComptime and argIdx < e.childCount {
+                rawArgId := m.childIds[e.childStart + argIdx];
+                valId := if m.exprs[rawArgId].kind == ast.ExprKind.Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
+                if not isComptimeEvaluableExpr(mut sess, m, callMod, valId, locals, 0) {
+                    aLoc := tokLoc(m, m.exprs[valId].tokenId);
+                    setError(mut sess, callMod, aLoc.line, aLoc.column, "argument for comptime parameter '" + vp.name + "' must be compile-time evaluable");
+                    return false;
+                }
+            }
+            argIdx += 1;
+        }
+        pi += 1;
     }
     true
 };
@@ -6340,7 +6463,9 @@ resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
                     if not prm.isTypeParam and prm.name =!= "" {
                         pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTy, tParams) } else { TY_ANY };
                         pLoc := tokLoc(m, prm.tokenId);
-                        mut emptyLocals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column));
+                        var pbLoc := makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, 0, pLoc.line, pLoc.column);
+                        pbLoc.isComptime = prm.isComptime;
+                        mut emptyLocals.pushBack(pbLoc);
                     }
                     bpi += 1;
                 }
@@ -8035,11 +8160,13 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 fnBodyId := if d.initExprId >= 0 and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) { d.initExprId } else { -1 };
                 initIsMutBorrow := d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.Unary and (m.exprs[d.initExprId].op == "mut" or m.exprs[d.initExprId].op == "var");
                 isSliceVal := isStdSliceRecordTy(sess, valTy).ok;
+                isCtLoc := not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 and isComptimeEvaluableExpr(mut sess, m, modPath, d.initExprId, locals, 0);
                 bound := LocalBinding {
                     name = d.name, typeId = valTy, isMut = d.isMut, isVar = d.isVar or d.isUninit,
                     isUninit = d.isUninit, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = fnBodyId,
                     isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
                     createdEpoch = sess.coroSuspendEpoch, isBorrowView = isSliceVal or initIsMutBorrow,
+                    isComptime = isCtLoc,
                     depth = depth, line = dLoc.line, column = dLoc.column
                 };
                 if preSlotIdx >= 0 {
@@ -9047,6 +9174,16 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             if not checkGenericCallConstraints(mut sess, modPath, gSym.targetMod, gSym.targetDeclId, callArgTys, false, loc) {
                 return TY_ERROR;
             }
+            if not checkComptimeCallArgs(mut sess, m, modPath, gSym.targetMod, gSym.targetDeclId, e, locals) {
+                return TY_ERROR;
+            }
+        }
+    } else if lhsE.kind == ast.ExprKind.Cast and lhsE.op == "generic" and lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == ast.ExprKind.Name {
+        gSymC := lookupLocalModuleSymbol(mut sess, modPath, m.exprs[lhsE.lhsId].text);
+        if gSymC.found and gSymC.kind == .Decl {
+            if not checkComptimeCallArgs(mut sess, m, modPath, gSymC.targetMod, gSymC.targetDeclId, e, locals) {
+                return TY_ERROR;
+            }
         }
     } else if lhsE.kind == ast.ExprKind.Field and lhsE.lhsId >= 0 and lhsE.lhsId < m.exprs.length and m.exprs[lhsE.lhsId].kind == ast.ExprKind.Name {
         mSym := lookupLocalModuleSymbol(mut sess, modPath, m.exprs[lhsE.lhsId].text);
@@ -9055,6 +9192,9 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             gExp := lookupExportedDecl(mut sess, mSym.targetMod, lhsE.text, mut gVis);
             if gExp.found {
                 if not checkGenericCallConstraints(mut sess, modPath, gExp.ownerMod, gExp.declId, callArgTys, false, loc) {
+                    return TY_ERROR;
+                }
+                if not checkComptimeCallArgs(mut sess, m, modPath, gExp.ownerMod, gExp.declId, e, locals) {
                     return TY_ERROR;
                 }
             }
@@ -10198,7 +10338,9 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
                 } else {
                     pTy
                 };
-                mut locals.pushBack(makeLocalBinding(prm.name, bodyLocalTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
+                var pLocB := makeLocalBinding(prm.name, bodyLocalTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column);
+                pLocB.isComptime = prm.isComptime;
+                mut locals.pushBack(pLocB);
             }
             valParamIdx = valParamIdx + 1;
         }
@@ -10928,6 +11070,16 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .TupleLit { return checkTupleLitExpr(mut sess, m, modPath, e, selfTyId, tParams, mut locals, depth); }
         .ListLit { return checkListLitExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Cast { return checkCastExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
+        .Comptime {
+            if e.rhsId >= 0 {
+                prevInCt := sess.inComptimeExpr;
+                sess.inComptimeExpr = true;
+                ctResTy := checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
+                sess.inComptimeExpr = prevInCt;
+                return ctResTy;
+            }
+            return TY_UNIT;
+        }
         .MacroTag {
             if e.rhsId >= 0 { return checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth); }
         }
