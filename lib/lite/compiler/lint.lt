@@ -459,6 +459,10 @@ lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     loop m.topDecls as dId {
         if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
+        if d.kind == ast.DeclKind.Import and d.name.startsWith("$imp_") {
+            hasPrev = false;
+            continue;
+        }
         isPubBarrelImp := d.kind == ast.DeclKind.PubImport and d.specifier =!= "";
         isSpreadImport := d.kind == ast.DeclKind.ModuleSpread and d.specifier =!= "";
         if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and not isPubBarrelImp and not isSpreadImport {
@@ -578,7 +582,7 @@ lintModuleHeaderPlacement := fn(m: ast.ModuleAst, placement: format.ModuleHeader
     }
 };
 
-/** True when `d` is a file-import module spread (`[pub] ...import "..."`, `[pub] ...named := [alias] import "..."`).
+/** True when `d` is a file-import module spread (`[pub] ...[distinct] import "..."`, `[pub] ...named := [alias|distinct] import "..."`).
     Export-only `pub import "...";` barrels and in-file spreads (`...module { ... }`, `...Storage`, `...subMod`) return false. */
 isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
     if d.kind =!= ast.DeclKind.ModuleSpread { return false; }
@@ -589,10 +593,21 @@ isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
     if m.tokens[cur].isKw("pub") { cur += 1; }
     if cur >= tLen or not m.tokens[cur].isSym("...") { return false; }
     cur += 1;
-    if cur < tLen and m.tokens[cur].isKw("import") { return true; }
+    if cur < tLen and (m.tokens[cur].isKw("import") or (m.tokens[cur].isSym("(") and cur + 1 < tLen and m.tokens[cur + 1].isKw("import"))) {
+        return true;
+    }
+    if cur < tLen and (m.tokens[cur].isName("distinct") or m.tokens[cur].isKw("distinct")) {
+        cur += 1;
+        if cur < tLen and m.tokens[cur].isSym("(") { cur += 1; }
+        if cur < tLen and m.tokens[cur].isKw("import") { return true; }
+        return false;
+    }
     if cur + 2 < tLen and m.tokens[cur].isNameOrKw() and m.tokens[cur + 1].isSym(":=") {
         cur += 2;
-        if cur < tLen and m.tokens[cur].isKw("alias") { cur += 1; }
+        if cur < tLen and (m.tokens[cur].isName("alias") or m.tokens[cur].isKw("alias") or m.tokens[cur].isName("distinct") or m.tokens[cur].isKw("distinct")) {
+            cur += 1;
+        }
+        if cur < tLen and m.tokens[cur].isSym("(") { cur += 1; }
         if cur < tLen and m.tokens[cur].isKw("import") { return true; }
     }
     false

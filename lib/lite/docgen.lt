@@ -213,9 +213,20 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         var kind := "const";
         if d.kind == ast.DeclKind.Module {
             kind = "module";
+        } else if d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct {
+            if d.typeId >= 0 and d.typeId < m.types.length {
+                tNodeDoc := m.types[d.typeId];
+                baseDocNm := if tNodeDoc.kind == .Generic and tNodeDoc.targetId >= 0 and tNodeDoc.targetId < m.types.length {
+                    m.types[tNodeDoc.targetId].name
+                } else {
+                    tNodeDoc.name
+                };
+                kind = if baseDocNm.startsWith("$imp_") { "module" } else { "type" };
+            } else {
+                kind = "type";
+            }
         } else if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or
-            d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
-            d.kind == ast.DeclKind.Distinct {
+            d.kind == ast.DeclKind.Interface {
             kind = "type";
         } else if d.kind == ast.DeclKind.Fn {
             kind = "fn";

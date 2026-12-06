@@ -343,8 +343,12 @@ completionKindForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId:
         .Enum { return LspCompletionKind.Enum; }
         .Interface { return LspCompletionKind.Interface; }
         .Module { return LspCompletionKind.Module; }
-        .Alias { return LspCompletionKind.Type; }
-        .Distinct { return LspCompletionKind.Type; }
+        .Alias or .Distinct {
+            if typeId >= 0 and typeId < sess.types.length and (sess.types[typeId].kind == .Module or sess.types[typeId].kind == .ModuleTemplate) {
+                return LspCompletionKind.Module;
+            }
+            return LspCompletionKind.Type;
+        }
         .Import { return LspCompletionKind.Module; }
         .DestructureImport { return LspCompletionKind.Type; }
         _ { }
@@ -1630,7 +1634,11 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
                     } else if d.kind == ast.DeclKind.Interface {
                         .Interface
                     } else if d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct {
-                        .Type
+                        if mTy >= 0 and mTy < sess.types.length and (sess.types[mTy].kind == .Module or sess.types[mTy].kind == .ModuleTemplate) {
+                            .Module
+                        } else {
+                            .Type
+                        }
                     } else {
                         .Method
                     };

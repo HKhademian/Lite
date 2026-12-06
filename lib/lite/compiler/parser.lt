@@ -1625,7 +1625,17 @@ Parser.parseBlockExpr := fn(p: mut Self): Int {
             _sc := mut p.advance();
             continue;
         }
+        savedExLenB := p.pendingExtraDecls.length;
         sId := mut p.parseStmt();
+        var exiB := savedExLenB;
+        loop exiB < p.pendingExtraDecls.length {
+            exDeclId := p.pendingExtraDecls[exiB];
+            mut exSt := makeStmt(.Decl, p.m.decls[exDeclId].tokenId);
+            exSt.declId = exDeclId;
+            mut stmtIds.pushBack(ast.pushStmt(mut p.m, exSt));
+            exiB += 1;
+        }
+        loop p.pendingExtraDecls.length > savedExLenB { _popExB := mut p.pendingExtraDecls.popBack(); }
         mut stmtIds.pushBack(sId);
         if p.hasError { break; }
     }
@@ -1711,7 +1721,17 @@ Parser.parseDoGuardBlockExpr := fn(p: mut Self, doTokId: Int): Int {
             _sc := mut p.advance();
             continue;
         }
+        savedExLenB := p.pendingExtraDecls.length;
         sId := mut p.parseStmt();
+        var exiB := savedExLenB;
+        loop exiB < p.pendingExtraDecls.length {
+            exDeclId := p.pendingExtraDecls[exiB];
+            mut exSt := makeStmt(.Decl, p.m.decls[exDeclId].tokenId);
+            exSt.declId = exDeclId;
+            mut stmtIds.pushBack(ast.pushStmt(mut p.m, exSt));
+            exiB += 1;
+        }
+        loop p.pendingExtraDecls.length > savedExLenB { _popExB := mut p.pendingExtraDecls.popBack(); }
         mut stmtIds.pushBack(sId);
         if p.hasError { break; }
     }
@@ -3081,6 +3101,8 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.name = declName;
         d.ownerType = ownerType;
         d.isPub = isPub;
+        d.isVar = isVar;
+        d.isMut = isMut;
         d.typeId = baseId;
         d.paramStart = tpSpan.start;
         d.paramCount = tpSpan.count;
@@ -3113,7 +3135,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         }
         _sp := mut p.advance();
         if p.peek().isSym("<") {
-            mut p.failTok(p.peek(), "instantiating a parameterized module requires 'alias'; write '" + declName + " := alias import \"" + spTok.text + "\"<...>'");
+            mut p.failTok(p.peek(), "instantiating a parameterized module requires 'alias' or 'distinct'; write '" + declName + " := alias import \"" + spTok.text + "\"<...>'");
             return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
         }
         mut d := makeDecl(.Import, dIdx);
@@ -3502,7 +3524,34 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
         sd.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, sd);
     }
-    /* Case 3: Named spread S1 `[pub] ...sub := <alias ... | import ... | module { ... }>` */
+    /* Case 2b: Unnamed generative spread `[pub] ...distinct <mod | import "..." | mod<...>>` */
+    if p.peek().isName("distinct") {
+        _dkw := mut p.advance();
+        dtpSpan := mut p.parseTypeParamList();
+        if dtpSpan.count > 0 {
+            mut p.failTok(p.m.tokens[startIdx], "cannot spread uninstantiated generic distinct module; bind it without '...' and spread an instantiation with <...>");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        dTgtTy := mut p.parseTypeExpr();
+        synDNm := "$spread_distinct_" + startIdx.toText();
+        mut dd := makeDecl(.Distinct, startIdx);
+        dd.name = synDNm;
+        dd.isPub = false;
+        dd.typeId = dTgtTy;
+        dd.endTokenId = p.tokenId - 1;
+        ddId := ast.pushDecl(mut p.m, dd);
+        mut p.pendingExtraDecls.pushBack(ddId);
+        mut refDTyN := makeType(.Name, startIdx);
+        refDTyN.name = synDNm;
+        refDTy := ast.pushType(mut p.m, refDTyN);
+        mut sd := makeDecl(.ModuleSpread, startIdx);
+        sd.isPub = isPub;
+        sd.isReexport = isPub;
+        sd.typeId = refDTy;
+        sd.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, sd);
+    }
+    /* Case 3: Named spread S1 `[pub] ...sub := <alias ... | distinct ... | import ... | module { ... }>` */
     if p.peek().isNameOrKw() and p.peekAt(1).isSym(":=") {
         nmTok := mut p.advance();
         d1Id := mut p.parseDeclAfterColonEq(startIdx, nmTok.text, "", isPub, false, false);
@@ -3516,8 +3565,16 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
             mut p.failTok(nmTok, "cannot spread uninstantiated generic module alias '" + d1.name + "'");
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
-        if d1.kind =!= .Import and d1.kind =!= .Alias and d1.kind =!= .Module {
-            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := ...' requires an import, alias, or module");
+        if d1.kind == .Distinct and d1.paramCount > 0 {
+            mut p.failTok(nmTok, "cannot spread uninstantiated generic distinct module '" + d1.name + "'");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        if d1.kind == .Distinct and d1.typeId < 0 {
+            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := distinct ...' requires a module target");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
+        if d1.kind =!= .Import and d1.kind =!= .Alias and d1.kind =!= .Distinct and d1.kind =!= .Module {
+            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := ...' requires an import, alias, distinct, or module");
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
         mut p.pendingExtraDecls.pushBack(d1Id);
@@ -4082,7 +4139,7 @@ Parser.finalizeFileModule := fn(p: mut Self): Unit {
         var ui := 0;
         loop ui < p.m.topDecls.length {
             ud := p.m.decls[p.m.topDecls[ui]];
-            if not ud.name.startsWith("$imp_") and not ud.name.startsWith("$spread_mod_") {
+            if not ud.name.startsWith("$imp_") and not ud.name.startsWith("$spread_mod_") and not ud.name.startsWith("$spread_distinct_") {
                 if firstUser < 0 { firstUser = ui; }
                 lastUser = ui;
             }
