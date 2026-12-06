@@ -60,7 +60,7 @@ mainDebug := fn(): Int {
         path.join(effRoot, "lib")
     };
     emptyPkgs: Map<String, String> = [];
-    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, "");
+    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, path.join(effStd, "$preload.lt"));
     lm := lower.lowerProject(mut sess, absPath, lower.native64Profile(), false);
     if not lm.ok {
         io.errorLine("lite debug: " + lm.error);

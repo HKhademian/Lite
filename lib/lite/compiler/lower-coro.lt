@@ -139,7 +139,7 @@ pub instantiateStepType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
         stepGKey = "Step";
     } else {
         loop sess.modulePaths as smp {
-            if smp.endsWith("type/step.lt") and ctx.genRecDeclByKey.has(smp + "#Step") {
+            if lowerTypes.isStdlibOrIntrinsicPath(smp) and ctx.genRecDeclByKey.has(smp + "#Step") {
                 stepGKey = smp + "#Step";
                 break;
             }

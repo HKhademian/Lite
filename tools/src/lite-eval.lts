@@ -77,7 +77,8 @@ mainRun := fn(): Int {
     }
 
     emptyPkgs: Map<String, String> = [];
-    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, "");
+    effPre := path.join(effStd, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, effPre);
     target := if evalExpr =!= "" {
         p := path.join(effRoot, "__lite_eval.lts");
         check.setVirtualFile(mut sess, p, wrapEval(evalExpr));

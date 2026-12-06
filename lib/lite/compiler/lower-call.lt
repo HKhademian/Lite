@@ -32,26 +32,46 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
     ""
 };
 
-/** Resolves a variant case (`idx`, `hasPayload`) on a canonical stdlib enum declaration (`type/option.lt#Option` or `type/error.lt#Result`). */
-lookupStdlibEnumCase := fn(sess: check.CheckSession, modSuffix: String, declName: String, caseNm: String): (found: Bool, idx: Int, hasPayload: Bool) {
-    loop sess.modulePaths as mp {
-        if mp.endsWith(modSuffix) {
-            em := check.getModule(sess, mp);
-            if em.pubIndex.has(declName) {
-                dId := em.pubIndex[declName];
-                if dId >= 0 and dId < em.decls.length {
-                    d := em.decls[dId];
-                    var fi := 0;
-                    loop fi < d.fieldCount {
-                        fld := em.fields[d.fieldStart + fi];
-                        if fld.name == caseNm {
-                            return (found = true, idx = fi, hasPayload = fld.typeId >= 0);
-                        }
-                        fi += 1;
+/** Resolves a variant case (`idx`, `hasPayload`) on an enum bound to canonical sugar contract `sugarKind` (`SugarOptionType` / `SugarResultType`). */
+lookupCanonicalSugarEnumCase := fn(sess: check.CheckSession, modPath: String, sugarKind: String, caseNm: String): (found: Bool, idx: Int, hasPayload: Bool) {
+    var tgtMod := "";
+    var tgtDeclId := -1;
+    bIdx := check.lookupActiveDefaultBinding(sess, modPath, sugarKind);
+    if bIdx >= 0 and bIdx < sess.defaultBindings.length {
+        b := sess.defaultBindings[bIdx];
+        if b.targetOriginMod =!= "" and b.targetOriginDeclId >= 0 {
+            tgtMod = b.targetOriginMod;
+            tgtDeclId = b.targetOriginDeclId;
+        }
+    }
+    if tgtMod == "" {
+        loop sess.modulePaths as mp {
+            if lowerTypes.isStdlibOrIntrinsicPath(mp) and sess.moduleIdxByPath.has(mp) {
+                em := check.getModule(sess, mp);
+                candNm := if sugarKind == "SugarOptionType" { "Option" } else { "Result" };
+                if em.pubIndex.has(candNm) {
+                    cdId := em.pubIndex[candNm];
+                    if cdId >= 0 and cdId < em.decls.length and em.decls[cdId].kind == ast.DeclKind.Enum {
+                        tgtMod = mp;
+                        tgtDeclId = cdId;
+                        break;
                     }
                 }
             }
-            break;
+        }
+    }
+    if tgtMod =!= "" and tgtDeclId >= 0 and sess.moduleIdxByPath.has(tgtMod) {
+        em := check.getModule(sess, tgtMod);
+        if tgtDeclId < em.decls.length {
+            d := em.decls[tgtDeclId];
+            var fi := 0;
+            loop fi < d.fieldCount {
+                fld := em.fields[d.fieldStart + fi];
+                if fld.name == caseNm {
+                    return (found = true, idx = fi, hasPayload = fld.typeId >= 0);
+                }
+                fi += 1;
+            }
         }
     }
     (found = false, idx = -1, hasPayload = false)
@@ -74,7 +94,7 @@ pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 optRi.argStart = optSp.start;
                 optRi.argCount = optSp.count;
                 argE = lmir.pushExpr(mut mod, optRi);
-            } else if gotTy =!= expPTy and expPTy >= 0 and expPTy < mod.types.length and (mod.types[expPTy].kind == .Dyn or ctx.ifaceDeclIdByName.has(mod.types[expPTy].name)) {
+            } else if gotTy =!= expPTy and expPTy >= 0 and expPTy < mod.types.length and (mod.types[expPTy].kind == .Dyn or (mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name))) {
                 argE = lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth);
             }
             mut callArgs.pushBack(argE);
@@ -479,7 +499,7 @@ lowerDotNameCallee := fn(
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
     outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
-    optCase := lookupStdlibEnumCase(sess, "type/option.lt", "Option", calleeNode.text);
+    optCase := lookupCanonicalSugarEnumCase(sess, modPath, "SugarOptionType", calleeNode.text);
     if optCase.found and optCase.hasPayload {
         vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)) };
         vTy := mod.exprs[vExpr].typeId;
@@ -492,7 +512,7 @@ lowerDotNameCallee := fn(
         return (handled = true, exprId = lmir.pushExpr(mut mod, sRi), calleeName = "");
     }
     fallTy := if lowerTypes.isFallibleType(mod, ctx.curExpectedRecordTy) { ctx.curExpectedRecordTy } else if lowerTypes.isFallibleType(mod, ctx.curFnRetTy) { ctx.curFnRetTy } else { -1 };
-    resCase := if fallTy >= 0 { lookupStdlibEnumCase(sess, "type/error.lt", "Result", calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
+    resCase := if fallTy >= 0 { lookupCanonicalSugarEnumCase(sess, modPath, "SugarResultType", calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
     if resCase.found and fallTy >= 0 {
         isOkCase := resCase.idx == 0;
         fTd := mod.types[fallTy];
@@ -1722,7 +1742,7 @@ tryLowerStringArrayOptionDynMethod := fn(
             return (handled = true, exprId = lmir.pushExpr(mut mod, lgR), calleeName = calleeName);
         }
     }
-    if rtId >= 0 and rtId < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[rtId].name) {
+    if rtId >= 0 and rtId < mod.types.length and mod.types[rtId].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[rtId].name) {
         iTd := mod.types[rtId];
         fInf := lowerTypes.findFieldTypeAndIdx(mod, rtId, mNm);
         mFnTy := fInf.typeId;
@@ -1901,7 +1921,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                     mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrArr));
                 } else if mod.types[expPTy].kind == .Record and (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
                     mut argIds.setAt(pai, lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth));
-                } else if ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
+                } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
                     mut argIds.setAt(pai, lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
                 } else if lowerTypes.isUnionType(mod, expPTy) {
                     mut argIds.setAt(pai, lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));

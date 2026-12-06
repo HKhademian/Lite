@@ -127,7 +127,7 @@ runRepl := fn(): Int {
                 expr := t0.slice(":type ".length, t0.length).trim();
                 probeSrc := buildSource(history, "$__repl_type_probe := (" + expr + ");");
                 emptyPkgs: Map<String, String> = [];
-                var mut sessT := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+                var mut sessT := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, path.join(roots.stdlib, "$preload.lt"));
                 check.setVirtualFile(mut sessT, virtPath, probeSrc);
                 lmT := lower.lowerProject(mut sessT, virtPath, lower.native64Profile(), false);
                 if not lmT.ok {
@@ -149,7 +149,7 @@ runRepl := fn(): Int {
                 stmt := if isDeclOrStmt(snip) { snip } else { "$__repl_inspect := (" + snip + ");" };
                 src := buildSource(history, stmt);
                 emptyPkgs: Map<String, String> = [];
-                var mut sessI := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+                var mut sessI := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, path.join(roots.stdlib, "$preload.lt"));
                 check.setVirtualFile(mut sessI, virtPath, src);
                 lmI := lower.lowerProject(mut sessI, virtPath, lower.native64Profile(), true);
                 if not lmI.ok {
@@ -183,7 +183,7 @@ runRepl := fn(): Int {
         };
         fullSrc := buildSource(history, candLine);
         emptyPkgs: Map<String, String> = [];
-        var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+        var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, path.join(roots.stdlib, "$preload.lt"));
         check.setVirtualFile(mut sess, virtPath, fullSrc);
         lm := lower.lowerProject(mut sess, virtPath, lower.native64Profile(), true);
         if not lm.ok {

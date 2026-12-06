@@ -3813,7 +3813,7 @@ lowerEntryTopLevelValueDecl := fn(
             } else {
                 gInit = lowerExpr.lowerExpr(mut mod, mut ctx, sess, em, normEntry, d.initExprId, mut topStmts, 0);
             }
-            if gInit >= 0 and gTy >= 0 and gTy < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[gTy].name) and mod.exprs[gInit].typeId =!= gTy {
+            if gInit >= 0 and gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[gTy].name) and mod.exprs[gInit].typeId =!= gTy {
                 gInit = lowerTypes.boxValueToInterface(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
             }
             ctx.curExpectedOptionTy = savedOptG;
@@ -4042,15 +4042,17 @@ recomputeAggregateTypeLayouts := fn(mod: mut lmir.LmirModule): Unit {
 
 /** Checks, lowers, and optionally optimizes `entryPath` into a complete `lmir.LmirModule`. */
 pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool): lmir.LmirModule {
-    res := check.checkProject(mut sess, entryPath, check.CheckMode.ActiveAll);
-    if not res.ok {
-        var mut bad := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
-        bad.ok = false;
-        bad.error = res.errorFile + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error;
-        return bad;
+    normEntryPass1 := check.normalizeVirtualPath(entryPath);
+    if not (sess.checkedModulesSet.has(normEntryPass1) and sess.declEntryIdxByKey.size > 0 and not sess.hasError) {
+        res := check.checkProject(mut sess, entryPath, check.CheckMode.ActiveAll);
+        if not res.ok {
+            var mut bad := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
+            bad.ok = false;
+            bad.error = res.errorFile + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error;
+            return bad;
+        }
     }
 
-    normEntryPass1 := check.normalizeVirtualPath(entryPath);
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
     var mut ctx := makeInitialLowerCtx(sess, entryPath, normEntryPass1, target);

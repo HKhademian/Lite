@@ -246,7 +246,7 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     isSrcArrInit := srcExpr.kind == .ArrayInit;
     isSrcArrTy := srcExpr.typeId >= 0 and srcExpr.typeId < mod.types.length and mod.types[srcExpr.typeId].kind == .Array;
     if not isSrcArrInit and not isSrcArrTy { return srcExprId; }
-    if ctx.genInstBaseByTyKey.getOr(targetRecTy.toText(), "").endsWith("type/slice.lt#Slice") {
+    if lowerTypes.isStdSliceRecordTy(mod, ctx, targetRecTy) {
         slElTy := if mod.types[targetRecTy].elemTypeId >= 0 { mod.types[targetRecTy].elemTypeId } else { 2 };
         slCnt := if isSrcArrInit { srcExpr.argCount } else { mod.types[srcExpr.typeId].fieldCount };
         bkListTy := lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, slElTy);
@@ -726,7 +726,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             } else if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Array {
                 initE = coerceArrayInitElems(mut mod, lTy, initE);
             }
-            if lTy >= 0 and lTy < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
+            if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
                 initE = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
             }
             if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
@@ -870,7 +870,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         } else if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Array {
             valExpr = coerceArrayInitElems(mut mod, lTy, valExpr);
         }
-        if lTy >= 0 and lTy < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
+        if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
             valExpr = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
         } else if lTy >= 0 and lTy < mod.types.length and lowerTypes.isUnionType(mod, lTy) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
             valExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
@@ -1360,7 +1360,7 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         valE = lmir.pushExpr(mut mod, fRi);
     } else if valE >= 0 and ctx.curFnRetTy >= 0 and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
         curRetT := ctx.curFnRetTy;
-        if curRetT < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
+        if curRetT < mod.types.length and mod.types[curRetT].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
             valE = lowerTypes.boxValueToInterface(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
         } else if lowerTypes.isUnionType(mod, curRetT) {
             valE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);

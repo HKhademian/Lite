@@ -1,1 +1,50 @@
-/* Empty package preload for Lite's own sources: first-party modules use explicit imports. */
+pub default Bool as BoolLiteral;
+pub default Int as IntegerLiteral;
+pub default Float as FloatingLiteral;
+pub default String as StringLiteral;
+pub default Array<T, N> as ArrayLiteral<T, N>;
+pub default List<T> as ListLiteral<T>;
+pub default Map<K, V> as MapLiteral<K, V>;
+pub default Range as RangeLiteral<Int>;
+
+pub default Array<T, N> as ArraySugar<T, N>;
+pub default Slice<T> as SliceSugar<T>;
+pub default Option<T> as OptionSugar<T>;
+pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
+pub default Task<R> as TaskSugar<R>;
+
+{ Array } := import "type/array";
+{ Bool } := import "type/bool";
+{ Error, Result } := import "type/error";
+{ Float } := import "type/float";
+{ Range } := import "type/indexable";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{
+    ArrayLiteral,
+    BoolLiteral,
+    FloatingLiteral,
+    IntegerLiteral,
+    ListLiteral,
+    MapLiteral,
+    RangeLiteral,
+    StringLiteral
+} := import "type/literal";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
+{ Gen, Task } := import "type/resumable";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{
+    ArraySugar,
+    GenSugar,
+    OptionSugar,
+    ResultSugar,
+    SliceSugar,
+    TaskSugar
+} := import "type/sugar";
+{ Unit } := import "type/unit";
+
+/* Workspace preload for Lite's own sources: declares default literal/sugar bindings with private imports
+   so first-party modules still require explicit type imports (zero `pub import` symbol injection). */

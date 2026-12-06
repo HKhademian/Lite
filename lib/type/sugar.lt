@@ -1,0 +1,32 @@
+pub impl<T, N: Int> Array<T, N> as ArraySugar<T, N> {};
+
+pub impl<T: Type> Slice<T> as SliceSugar<T> {};
+
+pub impl<T: Type> List<T> as SliceSugar<T> {};
+
+pub impl<T: Type> Option<T> as OptionSugar<T> {};
+
+pub impl<T, E> Result<T, E> as ResultSugar<T, E> {};
+
+pub impl<Y, R> Gen<Y, R> as GenSugar<Y, R> {};
+
+pub impl<R: Type> Task<R> as TaskSugar<R> {};
+
+pub {
+    ArraySugar,
+    GenSugar,
+    OptionSugar,
+    ResultSugar,
+    SliceSugar,
+    TaskSugar
+} := import "lite/intrinsic/sugar";
+{ Array } := import "./array";
+{ Result } := import "./error";
+{ Int } := import "./int";
+{ List } := import "./list";
+{ Type } := import "./meta";
+{ Option } := import "./option";
+{ Gen, Task } := import "./resumable";
+{ Slice } := import "./slice";
+
+/* Public re-exports of canonical type-position syntax-sugar interfaces and stdlib conformances. */

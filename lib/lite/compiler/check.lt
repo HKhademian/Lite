@@ -272,6 +272,21 @@ IndexImplDeclRef := record {
     isPub: Bool;
 };
 
+/** Resolved `default [<...>] Concrete as Interface;` binding stored per `(modPath, intrinsicKind)`. */
+pub DefaultBinding := record {
+    pub modPath: String;
+    pub declId: Int;
+    pub isPub: Bool;
+    pub intrinsicKind: String;
+    pub targetTypeId: Int;
+    pub ifaceTypeId: Int;
+    pub targetBaseName: String;
+    pub targetOriginMod: String;
+    pub targetOriginDeclId: Int;
+    pub paramNames: List<String>;
+    pub paramDefaultTypeIds: List<Int>;
+};
+
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
 pub CheckSession := record {
     pub cacheSess: cache.CacheSession;
@@ -396,6 +411,10 @@ pub CheckSession := record {
     pub implIfaceIdByDeclKey: Map<String, Int> = [];
     pub inComptimeExpr: Bool = false;
     pub topPolyLitBoundTy: Map<String, Int> = [];
+    pub defaultBindings: List<DefaultBinding> = [];
+    pub defaultBindingIdxByKey: Map<String, Int> = [];
+    pub validatedDefaultDeclKeys: Set<String> = [];
+    pub activeDefaultSugarKeys: Set<String> = [];
 };
 
 /* Preallocated builtin TypeIds */
@@ -419,44 +438,88 @@ TY_FLOAT32 := 16;
 TY_FLOAT64 := 17;
 TY_NEVER := 18;
 
-/** Looks up whether a canonical enum declaration in stdlib module `modSuffix` defines variant `caseNm` (loading `modSuffix` on demand if needed). */
-canonicalEnumHasCase := fn(sess: mut CheckSession, modSuffix: String, declName: String, caseNm: String): Bool {
-    var modPath := "";
-    loop sess.modulePaths as mp {
-        if mp.endsWith(modSuffix) {
-            modPath = mp;
-            break;
+/** Checks whether a loaded enum declaration identified by canonical sugar contract `sugarKind` (via active `default` binding or canonical `impl`) defines variant `caseNm`. */
+canonicalSugarEnumHasCase := fn(sess: CheckSession, modPath: String, sugarKind: String, caseNm: String): (found: Bool, enumMod: String, enumDeclId: Int) {
+    var tgtMod := "";
+    var tgtDeclId := -1;
+    bIdx := lookupActiveDefaultBinding(sess, modPath, sugarKind);
+    if bIdx >= 0 and bIdx < sess.defaultBindings.length {
+        b := sess.defaultBindings[bIdx];
+        if b.targetOriginMod =!= "" and b.targetOriginDeclId >= 0 {
+            tgtMod = b.targetOriginMod;
+            tgtDeclId = b.targetOriginDeclId;
         }
     }
-    if modPath == "" and sess.stdlibRoot =!= "" {
-        candPath := normalizeVirtualPath(sess.stdlibRoot + "/" + modSuffix);
-        ldE := ensureModuleLoaded(mut sess, candPath);
-        if ldE.ok {
-            modPath = ldE.modPath;
+    if tgtMod == "" {
+        var ii := 0;
+        loop ii < sess.implDeclList.length {
+            ie := sess.implDeclList[ii];
+            ikKey := ie.modPath + "#" + ie.declId.toText();
+            if sess.canonicalImplDeclKeys.getOr(ikKey, "") == sugarKind and ie.targetName =!= "" {
+                loop sess.modulePaths as mp {
+                    if sess.moduleIdxByPath.has(mp) {
+                        mm := getModule(sess, mp);
+                        if mm.pubIndex.has(ie.targetName) {
+                            cdId := mm.pubIndex[ie.targetName];
+                            if cdId >= 0 and cdId < mm.decls.length and mm.decls[cdId].kind == ast.DeclKind.Enum {
+                                tgtMod = mp;
+                                tgtDeclId = cdId;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if tgtMod =!= "" { break; }
+            }
+            ii += 1;
         }
     }
-    if modPath =!= "" and sess.moduleIdxByPath.has(modPath) {
-        em := getModule(sess, modPath);
-        if em.pubIndex.has(declName) {
-            dId := em.pubIndex[declName];
-            if dId >= 0 and dId < em.decls.length {
-                d := em.decls[dId];
-                var fi := 0;
-                loop fi < d.fieldCount {
-                    if em.fields[d.fieldStart + fi].name == caseNm { return true; }
-                    fi += 1;
+    if tgtMod == "" {
+        locOptNm := if sugarKind == "SugarOptionType" { "Option" } else { "Result" };
+        loop sess.modulePaths as mp {
+            if isStdTypeOrInternalPath(sess, mp) and sess.moduleIdxByPath.has(mp) {
+                mm := getModule(sess, mp);
+                if mm.pubIndex.has(locOptNm) {
+                    cdId := mm.pubIndex[locOptNm];
+                    if cdId >= 0 and cdId < mm.decls.length and mm.decls[cdId].kind == ast.DeclKind.Enum {
+                        tgtMod = mp;
+                        tgtDeclId = cdId;
+                        break;
+                    }
                 }
             }
         }
     }
-    false
+    if tgtMod =!= "" and tgtDeclId >= 0 and sess.moduleIdxByPath.has(tgtMod) {
+        em := getModule(sess, tgtMod);
+        if tgtDeclId < em.decls.length {
+            d := em.decls[tgtDeclId];
+            var fi := 0;
+            loop fi < d.fieldCount {
+                if em.fields[d.fieldStart + fi].name == caseNm {
+                    return (found = true, enumMod = tgtMod, enumDeclId = tgtDeclId);
+                }
+                fi += 1;
+            }
+        }
+    }
+    (found = false, enumMod = "", enumDeclId = -1)
 };
 
-/** Returns `true` when `tyId` is the pure-Lite `TaskWait` enum from `lib/type/resumable.lt`. */
+/** Returns `true` when `tyId` is the canonical `TaskWait` enum from the module defining `Coro`'s `SugarResumable` impl. */
 isTaskWaitTy := fn(sess: CheckSession, tyId: Int): Bool {
     if tyId < 0 or tyId >= sess.types.length { return false; }
     td := sess.types[tyId];
-    td.kind == .Enum and td.name == "TaskWait" and td.modulePath.endsWith("type/resumable.lt")
+    if td.kind =!= .Enum or td.name =!= "TaskWait" { return false; }
+    var ii := 0;
+    loop ii < sess.implDeclList.length {
+        ie := sess.implDeclList[ii];
+        if ie.modPath == td.modulePath and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == "SugarResumable" {
+            return true;
+        }
+        ii += 1;
+    }
+    false
 };
 
 baseTy := fn(k: TyKind, nm: String): TyDesc {
@@ -828,6 +891,8 @@ pub refreshAccessPolicies := fn(sess: mut CheckSession): Unit {
 pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
     norm := normalizeVirtualPath(filePath);
     mut sess.virtualFiles.set(norm, content);
+    emptyChkMods: Set<String> = [];
+    sess.checkedModulesSet = emptyChkMods;
     if norm == "lite.lt" or norm.endsWith("/lite.lt") {
         refreshAccessPolicies(mut sess);
     }
@@ -1006,6 +1071,16 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.canonicalImplDeclKeys = emptyCanonImplDecls;
     sess.implIfaceModByDeclKey = emptyImplIfaceMod;
     sess.implIfaceIdByDeclKey = emptyImplIfaceId;
+    emptyDefBindings: List<DefaultBinding> = [];
+    emptyDefIdx: Map<String, Int> = [];
+    emptyValDefKeys: Set<String> = [];
+    emptyActDefKeys: Set<String> = [];
+    emptyTopPoly: Map<String, Int> = [];
+    sess.defaultBindings = emptyDefBindings;
+    sess.defaultBindingIdxByKey = emptyDefIdx;
+    sess.validatedDefaultDeclKeys = emptyValDefKeys;
+    sess.activeDefaultSugarKeys = emptyActDefKeys;
+    sess.topPolyLitBoundTy = emptyTopPoly;
     sess.modInstDepth = 0;
     sess.coroActive = false;
     sess.coroKind = "";
@@ -1905,7 +1980,7 @@ isStdListRecordTy := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int) 
     if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN); }
     td := sess.types[tyId];
     if td.kind == .List { return (ok = true, elemTy = td.elemTy); }
-    if td.kind == .Record and td.name == "List" and td.modulePath.endsWith("type/list.lt") {
+    if td.kind == .Record and td.name == "List" and isStdTypeOrInternalPath(sess, td.modulePath) {
         el := if td.childCount >= 1 { sess.tyChildren[td.childStart] } else { TY_UNKNOWN };
         return (ok = true, elemTy = el);
     }
@@ -1916,7 +1991,7 @@ isStdSliceRecordTy := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int)
     if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN); }
     td := sess.types[tyId];
     if td.kind == .Slice { return (ok = true, elemTy = td.elemTy); }
-    if td.kind == .Record and td.name == "Slice" and td.modulePath.endsWith("type/slice.lt") {
+    if td.kind == .Record and td.name == "Slice" and isStdTypeOrInternalPath(sess, td.modulePath) {
         el := if td.childCount >= 1 { sess.tyChildren[td.childStart] } else { TY_UNKNOWN };
         return (ok = true, elemTy = el);
     }
@@ -1955,11 +2030,11 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Option and aTd.kind == .Option {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
     }
-    if eTd.kind == .Option and aTd.kind == .Enum and aTd.name == "Option" and aTd.modulePath.endsWith("type/option.lt") {
+    if eTd.kind == .Option and aTd.kind == .Enum and aTd.name == "Option" and isStdTypeOrInternalPath(sess, aTd.modulePath) {
         if aTd.childCount >= 1 { return typesCompatible(sess, eTd.elemTy, sess.tyChildren[aTd.childStart]); }
         return true;
     }
-    if aTd.kind == .Option and eTd.kind == .Enum and eTd.name == "Option" and eTd.modulePath.endsWith("type/option.lt") {
+    if aTd.kind == .Option and eTd.kind == .Enum and eTd.name == "Option" and isStdTypeOrInternalPath(sess, eTd.modulePath) {
         if eTd.childCount >= 1 { return typesCompatible(sess, sess.tyChildren[eTd.childStart], aTd.elemTy); }
         return true;
     }
@@ -2437,6 +2512,365 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
         sess.errorFile = prevErrFile;
         sess.errorPos = prevErrPos;
     }
+};
+
+/** Returns `true` if `kindName` is one of the 14 canonical defaultable literal/type-sugar contracts. */
+isAllowedDefaultKind := fn(kindName: String): Bool {
+    kindName == "LitFromRawBool" or kindName == "LitFromRawInt" or kindName == "LitFromRawFloat" or
+        kindName == "LitFromRawString" or kindName == "LitFromRawArray" or kindName == "LitFromRawList" or
+        kindName == "LitFromRawMap" or kindName == "LitFromRawRange" or kindName == "SugarArrayType" or
+        kindName == "SugarSliceType" or kindName == "SugarOptionType" or kindName == "SugarResultType" or
+        kindName == "SugarGenType" or kindName == "SugarTaskType"
+};
+
+/** Resolves the target interface of a `default` binding to its canonical literal/type-sugar kind name. */
+resolveDefaultIfaceKind := fn(sess: mut CheckSession, modPath: String, ifaceTypeId: Int): (found: Bool, kindName: String, ifaceName: String, orig: IfaceOrigin) {
+    orig := resolveAstIfaceOrigin(mut sess, modPath, ifaceTypeId, 0);
+    if not orig.found {
+        return (found = false, kindName = "", ifaceName = "", orig = orig);
+    }
+    var iName := "";
+    if sess.moduleIdxByPath.has(orig.declMod) {
+        om := getModule(sess, orig.declMod);
+        if orig.declId >= 0 and orig.declId < om.decls.length {
+            iName = om.decls[orig.declId].name;
+        }
+    }
+    if orig.kind =!= .None {
+        return (found = true, kindName = orig.kind.name, ifaceName = iName, orig = orig);
+    }
+    /* Bridge safe double-staged literal interfaces (`From*Literal`) via their canonical `impl` to `LitFromRaw*` */
+    if iName =!= "" {
+        litKinds: List<String> = [
+            "LitFromRawBool", "LitFromRawInt", "LitFromRawFloat", "LitFromRawString",
+            "LitFromRawArray", "LitFromRawList", "LitFromRawMap", "LitFromRawRange"
+        ];
+        loop litKinds as lk {
+            if sess.canonicalImplKinds.has(iName + "#" + lk) {
+                return (found = true, kindName = lk, ifaceName = iName, orig = orig);
+            }
+        }
+    }
+    (found = false, kindName = "", ifaceName = iName, orig = orig)
+};
+
+/** Extracts the base declaration name and origin `(modPath, declId)` of a `default` concrete target type. */
+extractDefaultTargetBase := fn(sess: mut CheckSession, modPath: String, targetTypeId: Int): (baseName: String, origMod: String, origDeclId: Int) {
+    if targetTypeId < 0 or not sess.moduleIdxByPath.has(modPath) {
+        return (baseName = "", origMod = "", origDeclId = -1);
+    }
+    m := getModule(sess, modPath);
+    if targetTypeId >= m.types.length { return (baseName = "", origMod = "", origDeclId = -1); }
+    var curId := targetTypeId;
+    var steps := 0;
+    loop steps < 8 and curId >= 0 and curId < m.types.length and m.types[curId].kind == .Generic {
+        curId = m.types[curId].targetId;
+        steps += 1;
+    }
+    if curId < 0 or curId >= m.types.length { return (baseName = "", origMod = "", origDeclId = -1); }
+    tn := m.types[curId];
+    if tn.kind == .Name and tn.name =!= "" {
+        sym := lookupLocalModuleSymbol(mut sess, modPath, tn.name);
+        if sym.found and sym.kind == .Decl {
+            var canonicalNm := tn.name;
+            if sess.moduleIdxByPath.has(sym.targetMod) {
+                sm := getModule(sess, sym.targetMod);
+                if sym.targetDeclId >= 0 and sym.targetDeclId < sm.decls.length and sm.decls[sym.targetDeclId].name =!= "" {
+                    canonicalNm = sm.decls[sym.targetDeclId].name;
+                }
+            }
+            return (baseName = canonicalNm, origMod = sym.targetMod, origDeclId = sym.targetDeclId);
+        }
+        return (baseName = tn.name, origMod = "", origDeclId = -1);
+    }
+    if tn.kind == .Qualified and tn.targetId >= 0 and tn.name =!= "" {
+        var bId := tn.targetId;
+        if bId < m.types.length and m.types[bId].kind == .Name {
+            mSym := lookupLocalModuleSymbol(mut sess, modPath, m.types[bId].name);
+            if mSym.found and mSym.kind == .Module {
+                mut vis: Set<String> = [];
+                exp := lookupExportedDecl(mut sess, mSym.targetMod, tn.name, mut vis);
+                if exp.found {
+                    return (baseName = tn.name, origMod = exp.ownerMod, origDeclId = exp.declId);
+                }
+            }
+        }
+        return (baseName = tn.name, origMod = "", origDeclId = -1);
+    }
+    (baseName = "", origMod = "", origDeclId = -1)
+};
+
+/** Checks whether a `default` target type satisfies `kindName` directly or transitively via alias, `distinct`, or `impl` edges. */
+targetSatisfiesDefaultKind := fn(
+    sess: mut CheckSession,
+    modPath: String,
+    baseName: String,
+    origMod: String,
+    origDeclId: Int,
+    kindName: String,
+    ifaceName: String
+): Bool {
+    if baseName == "" { return false; }
+    mut queue: List<String> = [baseName];
+    mut visited: Set<String> = [];
+    /* Follow alias / distinct chains on the target declaration (e.g. `Int` -> `SignedInt64`, `CityId` -> `String`). */
+    var curMod := origMod;
+    var curDecl := origDeclId;
+    var hop := 0;
+    loop hop < 8 and curMod =!= "" and curDecl >= 0 and sess.moduleIdxByPath.has(curMod) {
+        cm := getModule(sess, curMod);
+        if curDecl >= cm.decls.length { break; }
+        cd := cm.decls[curDecl];
+        if cd.name =!= "" { mut queue.pushBack(cd.name); }
+        if (cd.kind == ast.DeclKind.Alias or cd.kind == ast.DeclKind.Distinct) and cd.typeId >= 0 {
+            nxt := extractDefaultTargetBase(mut sess, curMod, cd.typeId);
+            if nxt.baseName =!= "" { mut queue.pushBack(nxt.baseName); }
+            curMod = nxt.origMod;
+            curDecl = nxt.origDeclId;
+        } else {
+            break;
+        }
+        hop += 1;
+    }
+    var qi := 0;
+    loop qi < queue.length {
+        cur := queue[qi];
+        qi += 1;
+        if cur == "" or visited.has(cur) { continue; }
+        mut visited.add(cur);
+        if sess.canonicalImplKinds.has(cur + "#" + kindName) { return true; }
+        if ifaceName =!= "" and cur == ifaceName { return true; }
+        var ei := 0;
+        loop ei < sess.implEdgeSources.length {
+            if sess.implEdgeSources[ei] == cur {
+                tgt := sess.implEdgeTargets[ei];
+                if tgt =!= "" and not visited.has(tgt) {
+                    if sess.implEdgeIsPub[ei] or sess.implEdgeModPath[ei] == modPath or isStdTypeOrInternalPath(sess, sess.implEdgeModPath[ei]) {
+                        mut queue.pushBack(tgt);
+                    }
+                }
+            }
+            ei += 1;
+        }
+    }
+    false
+};
+
+/** Returns `true` for standard primitive names that should never be misread as free type parameters in `default` headers. */
+isConcretePrimitiveName := fn(nm: String): Bool {
+    nm == "Int" or nm == "Float" or nm == "Bool" or nm == "String" or nm == "Unit" or nm == "Byte" or nm == "Never" or
+        nm == "Int8" or nm == "Int16" or nm == "Int32" or nm == "Int64" or
+        nm == "UInt8" or nm == "UInt16" or nm == "UInt32" or nm == "UInt64" or
+        nm == "Float32" or nm == "Float64"
+};
+
+/** Registers and optionally validates one `DeclKind.Default` declaration in `modPath`. */
+registerDefaultDecl := fn(sess: mut CheckSession, modPath: String, declId: Int, strictValidate: Bool): Bool {
+    if not sess.moduleIdxByPath.has(modPath) { return true; }
+    dKey := modPath + "#" + declId.toText();
+    if sess.validatedDefaultDeclKeys.has(dKey) { return true; }
+    m := getModule(sess, modPath);
+    if declId < 0 or declId >= m.decls.length { return true; }
+    d := m.decls[declId];
+    if d.kind =!= ast.DeclKind.Default { return true; }
+    loc := tokLoc(m, d.tokenId);
+
+    ifaceRes := resolveDefaultIfaceKind(mut sess, modPath, d.initExprId);
+    if not ifaceRes.found or not isAllowedDefaultKind(ifaceRes.kindName) {
+        if strictValidate {
+            setError(mut sess, modPath, loc.line, loc.column, "default binding target interface must be a canonical literal or type-sugar interface");
+            return false;
+        }
+        return true;
+    }
+
+    mut ifaceArgNames: List<String> = [];
+    if d.initExprId >= 0 and d.initExprId < m.types.length and m.types[d.initExprId].kind == .Generic {
+        ifTn := m.types[d.initExprId];
+        var ai := 0;
+        loop ai < ifTn.childCount {
+            aId := m.childIds[ifTn.childStart + ai];
+            aNm := if aId >= 0 and aId < m.types.length and m.types[aId].kind == .Name { m.types[aId].name } else { "" };
+            mut ifaceArgNames.pushBack(aNm);
+            ai += 1;
+        }
+    }
+
+    mut paramNames: List<String> = [];
+    mut paramDefaultIds: List<Int> = [];
+    if d.paramCount > 0 {
+        mut declDefMap: Map<String, Int> = [];
+        var pi := 0;
+        loop pi < d.paramCount {
+            prm := m.params[d.paramStart + pi];
+            var foundInIface := false;
+            loop ifaceArgNames as ian {
+                if ian == prm.name { foundInIface = true; break; }
+            }
+            if not foundInIface {
+                if strictValidate {
+                    setError(mut sess, modPath, loc.line, loc.column, "default binding parameter '" + prm.name + "' does not appear in target interface type arguments");
+                    return false;
+                }
+                return true;
+            }
+            mut declDefMap.set(prm.name, prm.defaultTypeId);
+            pi += 1;
+        }
+        loop ifaceArgNames as ian {
+            if ian =!= "" and declDefMap.has(ian) {
+                mut paramNames.pushBack(ian);
+                mut paramDefaultIds.pushBack(declDefMap[ian]);
+            } else {
+                mut paramNames.pushBack("");
+                mut paramDefaultIds.pushBack(-1);
+            }
+        }
+    } else {
+        loop ifaceArgNames as ian {
+            if ian =!= "" and not isConcretePrimitiveName(ian) and not lookupLocalModuleSymbol(mut sess, modPath, ian).found {
+                mut paramNames.pushBack(ian);
+                mut paramDefaultIds.pushBack(-1);
+            } else {
+                mut paramNames.pushBack("");
+                mut paramDefaultIds.pushBack(-1);
+            }
+        }
+    }
+
+    baseInfo := extractDefaultTargetBase(mut sess, modPath, d.typeId);
+    if baseInfo.baseName == "" or (baseInfo.origMod == "" and not isConcretePrimitiveName(baseInfo.baseName)) {
+        if strictValidate {
+            setError(mut sess, modPath, loc.line, loc.column, "default binding target type '" + baseInfo.baseName + "' is not in scope");
+            return false;
+        }
+        return true;
+    }
+
+    if not targetSatisfiesDefaultKind(mut sess, modPath, baseInfo.baseName, baseInfo.origMod, baseInfo.origDeclId, ifaceRes.kindName, ifaceRes.ifaceName) {
+        if strictValidate {
+            setError(mut sess, modPath, loc.line, loc.column, "type '" + baseInfo.baseName + "' does not implement default target interface '" + ifaceRes.ifaceName + "'");
+            return false;
+        }
+        return true;
+    }
+
+    bIdx := sess.defaultBindings.length;
+    mut sess.defaultBindings.pushBack(DefaultBinding {
+        modPath = modPath,
+        declId = declId,
+        isPub = d.isPub,
+        intrinsicKind = ifaceRes.kindName,
+        targetTypeId = d.typeId,
+        ifaceTypeId = d.initExprId,
+        targetBaseName = baseInfo.baseName,
+        targetOriginMod = baseInfo.origMod,
+        targetOriginDeclId = baseInfo.origDeclId,
+        paramNames = paramNames,
+        paramDefaultTypeIds = paramDefaultIds
+    });
+    mut sess.defaultBindingIdxByKey.set(modPath + "|" + ifaceRes.kindName, bIdx);
+    if strictValidate {
+        mut sess.validatedDefaultDeclKeys.add(dKey);
+    }
+    true
+};
+
+/** Pre-registers and validates `DeclKind.Default` declarations from `$preload.lt` and loaded modules. */
+preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool {
+    if sess.preloadPath =!= "" and sess.moduleIdxByPath.has(sess.preloadPath) {
+        pm := getModule(sess, sess.preloadPath);
+        loop pm.topDecls as dId {
+            if pm.decls[dId].kind == ast.DeclKind.Default {
+                if not registerDefaultDecl(mut sess, sess.preloadPath, dId, true) { return false; }
+            }
+        }
+    }
+    loop sess.modulePaths as mp {
+        if mp == sess.preloadPath or not sess.moduleIdxByPath.has(mp) { continue; }
+        strictM := mp == normEntry or (sess.projectRoot =!= "" and not isExternalStdlibPath(sess, mp) and isPathUnderRoot(mp, sess.projectRoot));
+        mm := getModule(sess, mp);
+        loop mm.topDecls as dId {
+            if mm.decls[dId].kind == ast.DeclKind.Default {
+                if not registerDefaultDecl(mut sess, mp, dId, strictM) { return false; }
+            }
+        }
+    }
+    true
+};
+
+/** Looks up the active `DefaultBinding` index for `(modPath, kindName)` (module-local overrides `$preload.lt`). */
+pub lookupActiveDefaultBinding := fn(sess: CheckSession, modPath: String, kindName: String): Int {
+    localKey := modPath + "|" + kindName;
+    if sess.defaultBindingIdxByKey.has(localKey) {
+        return sess.defaultBindingIdxByKey[localKey];
+    }
+    if sess.preloadPath =!= "" and not isExternalStdlibPath(sess, modPath) {
+        preKey := sess.preloadPath + "|" + kindName;
+        if sess.defaultBindingIdxByKey.has(preKey) {
+            idx := sess.defaultBindingIdxByKey[preKey];
+            if idx >= 0 and idx < sess.defaultBindings.length and sess.defaultBindings[idx].isPub {
+                return idx;
+            }
+        }
+    }
+    -1
+};
+
+/** Builds a memoized compile-time integer constant `TyId` (`$const#N`) for generic/sugar instantiation. */
+makeConstIntTy := fn(sess: mut CheckSession, n: Int): Int {
+    s := n.toText();
+    cKey := "$const#" + s;
+    if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
+    cTy := pushTy(mut sess, TyDesc {
+        kind = .Int, name = s, modulePath = "$const", declId = -1,
+        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+    });
+    mut sess.aliasInstCache.set(cKey, cTy);
+    cTy
+};
+
+/** Instantiates the concrete target type of `sess.defaultBindings[bIdx]` with interface positional args `argTys`. */
+instantiateDefaultBindingTy := fn(sess: mut CheckSession, bIdx: Int, argTys: List<Int>): Int {
+    if bIdx < 0 or bIdx >= sess.defaultBindings.length { return TY_UNKNOWN; }
+    b := sess.defaultBindings[bIdx];
+    if not sess.moduleIdxByPath.has(b.modPath) { return TY_UNKNOWN; }
+    guardKey := b.modPath + "|" + b.intrinsicKind;
+    if sess.activeDefaultSugarKeys.has(guardKey) { return TY_UNKNOWN; }
+    mut sess.activeDefaultSugarKeys.add(guardKey);
+
+    bm := getModule(sess, b.modPath);
+    mut savedNames: List<String> = [];
+    mut savedHad: List<Bool> = [];
+    mut savedVals: List<Int> = [];
+    var pi := 0;
+    loop pi < b.paramNames.length {
+        pNm := b.paramNames[pi];
+        if pNm =!= "" {
+            var aTy := TY_UNKNOWN;
+            if pi < argTys.length and argTys[pi] >= 0 and argTys[pi] =!= TY_UNKNOWN {
+                aTy = argTys[pi];
+            } else if pi < b.paramDefaultTypeIds.length and b.paramDefaultTypeIds[pi] >= 0 {
+                aTy = resolveAstTypeIn(mut sess, bm, b.modPath, b.paramDefaultTypeIds[pi], -1, []);
+            }
+            if aTy >= 0 and aTy =!= TY_UNKNOWN {
+                mut savedNames.pushBack(pNm);
+                mut savedHad.pushBack(sess.localAliasTypes.has(pNm));
+                mut savedVals.pushBack(sess.localAliasTypes.getOr(pNm, -1));
+                mut sess.localAliasTypes.set(pNm, aTy);
+            }
+        }
+        pi += 1;
+    }
+    resTy := resolveAstTypeIn(mut sess, bm, b.modPath, b.targetTypeId, -1, []);
+    var ri := savedNames.length - 1;
+    loop ri >= 0 {
+        mut sess.localAliasTypes.set(savedNames[ri], if savedHad[ri] { savedVals[ri] } else { -1 });
+        ri -= 1;
+    }
+    _rm := mut sess.activeDefaultSugarKeys.remove(guardKey);
+    resTy
 };
 
 /** Validates manifest `IntrinsicDecl` capability, typed `#intrinsic(IntrinsicId.X)` key resolution, `v0` support, and uniqueness. */
@@ -3468,6 +3902,12 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Name {
+            if sess.localAliasTypes.has(e.text) {
+                alTyC := sess.localAliasTypes[e.text];
+                if alTyC >= 0 and alTyC < sess.types.length and sess.types[alTyC].modulePath == "$const" {
+                    return parseComptimeIntText(sess.types[alTyC].name);
+                }
+            }
             mp := lookupModParamArg(sess, modPath, e.text);
             if mp.found {
                 if mp.arg.kind == 1 { return (ok = true, val = mp.arg.intVal); }
@@ -4335,7 +4775,30 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
             }
         }
     }
-    /* Package-level automatic `$preload.lt` fallback for non-stdlib user modules */
+    /* Package-level automatic `$preload.lt` fallback for non-stdlib user modules (and `$preload.lt`'s own `pub import` re-exports) */
+    isSelfPreload := (sess.preloadPath =!= "" and modPath == sess.preloadPath) or modPath == "$preload.lt" or modPath.endsWith("/$preload.lt");
+    if isSelfPreload and sess.moduleIdxByPath.has(modPath) {
+        pkSelfPre := "selfpreload#" + modPath + "#" + symName;
+        if not vis.has(pkSelfPre) {
+            mut vis.add(pkSelfPre);
+            mut selfEVis: Set<String> = [];
+            selfExp := lookupExportedDecl(mut sess, modPath, symName, mut selfEVis);
+            _rmSP := mut vis.remove(pkSelfPre);
+            if selfExp.found {
+                mSelf := resolveDeclAsModule(mut sess, selfExp.ownerMod, selfExp.declId, mut vis);
+                if mSelf.found {
+                    if vis.size == 0 {
+                        _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, mSelf.targetMod, -1);
+                    }
+                    return (found = true, kind = SymbolKind.Module, targetMod = mSelf.targetMod, targetDeclId = -1, cycle = false);
+                }
+                if vis.size == 0 {
+                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, selfExp.ownerMod, selfExp.declId);
+                }
+                return (found = true, kind = SymbolKind.Decl, targetMod = selfExp.ownerMod, targetDeclId = selfExp.declId, cycle = false);
+            }
+        }
+    }
     if sess.preloadPath =!= "" and modPath =!= sess.preloadPath and not isExternalStdlibPath(sess, modPath) and sess.moduleIdxByPath.has(sess.preloadPath) {
         pkPre := "preload#" + modPath + "#" + symName;
         if not vis.has(pkPre) {
@@ -5332,10 +5795,15 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
     a0 := if tn.childCount >= 1 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
     a1 := if tn.childCount >= 2 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
     if baseName == "Array" or baseName == "RawArray" {
-        return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        var arrN := -1;
+        if a1 >= 0 and a1 < sess.types.length and sess.types[a1].modulePath == "$const" {
+            evN := parseComptimeIntText(sess.types[a1].name);
+            if evN.ok { arrN = evN.val; }
+        }
+        return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = arrN, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
     }
     if baseName == "Option" {
-        return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = genDeclMod, declId = genDeclId, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
     }
     if baseName == "Coro" {
         a2 := if tn.childCount >= 3 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 2], selfTyId, typeParams) } else { TY_UNIT };
@@ -5439,6 +5907,15 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         }
         .Slice {
             elem := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
+            bIdxSl := lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+            if bIdxSl >= 0 {
+                return instantiateDefaultBindingTy(mut sess, bIdxSl, [elem]);
+            }
+            if not isExternalStdlibPath(sess, modPath) {
+                sLoc := tokLoc(m, tn.tokenId);
+                setError(mut sess, modPath, sLoc.line, sLoc.column, "slice type sugar '[T]' requires a 'default ... as SliceSugar<T>' binding");
+                return TY_ERROR;
+            }
             return instantiateStdSliceTy(mut sess, modPath, elem, tokLoc(m, tn.tokenId));
         }
         .Array {
@@ -5447,11 +5924,44 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 ev := evalComptimeIntInMod(mut sess, m, modPath, tn.secondaryId, 0);
                 if ev.ok { ev.val } else { -1 }
             } else { -1 };
+            bIdxAr := lookupActiveDefaultBinding(sess, modPath, "SugarArrayType");
+            if bIdxAr >= 0 {
+                bAr := sess.defaultBindings[bIdxAr];
+                isStdArr := bAr.targetBaseName == "Array" and isStdTypeOrInternalPath(sess, bAr.targetOriginMod);
+                if not isStdArr {
+                    nTy := if arrLen >= 0 { makeConstIntTy(mut sess, arrLen) } else { TY_UNKNOWN };
+                    return instantiateDefaultBindingTy(mut sess, bIdxAr, [elem, nTy]);
+                }
+            } else if not isExternalStdlibPath(sess, modPath) {
+                aLoc := tokLoc(m, tn.tokenId);
+                setError(mut sess, modPath, aLoc.line, aLoc.column, "array type sugar '[T; N]' requires a 'default ... as ArraySugar<T, N>' binding");
+                return TY_ERROR;
+            }
             return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = "", declId = arrLen, elemTy = elem, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         }
         .Fallible {
             okTy := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
-            errTy := if tn.secondaryId >= 0 { resolveAstTypeIn(mut sess, m, modPath, tn.secondaryId, selfTyId, typeParams) } else { TY_ANY };
+            bIdxRs := lookupActiveDefaultBinding(sess, modPath, "SugarResultType");
+            var errTy := TY_ANY;
+            if tn.secondaryId >= 0 {
+                errTy = resolveAstTypeIn(mut sess, m, modPath, tn.secondaryId, selfTyId, typeParams);
+            } else if bIdxRs >= 0 {
+                bRs := sess.defaultBindings[bIdxRs];
+                if bRs.paramDefaultTypeIds.length >= 2 and bRs.paramDefaultTypeIds[1] >= 0 and sess.moduleIdxByPath.has(bRs.modPath) {
+                    errTy = resolveAstTypeIn(mut sess, getModule(sess, bRs.modPath), bRs.modPath, bRs.paramDefaultTypeIds[1], -1, []);
+                }
+            } else if not isExternalStdlibPath(sess, modPath) {
+                fLoc := tokLoc(m, tn.tokenId);
+                setError(mut sess, modPath, fLoc.line, fLoc.column, "fallible type sugar 'T!' requires a 'default ... as ResultSugar<T, E>' binding");
+                return TY_ERROR;
+            }
+            if bIdxRs >= 0 {
+                bRs2 := sess.defaultBindings[bIdxRs];
+                isStdRes := bRs2.targetBaseName == "Result" and isStdTypeOrInternalPath(sess, bRs2.targetOriginMod);
+                if not isStdRes {
+                    return instantiateDefaultBindingTy(mut sess, bIdxRs, [okTy, errTy]);
+                }
+            }
             return pushTy(mut sess, TyDesc { kind = .Fallible, name = "Fallible", modulePath = "", declId = -1, elemTy = okTy, keyTy = TY_UNKNOWN, retTy = errTy, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         }
         .Union {
@@ -5972,33 +6482,25 @@ appendOwnerTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode, tParams: mut List
 
 /** Returns true when `tyId` is or contains a borrowed `Slice<T>` (including `Distinct` wrappers, tuples, options, or fallibles). */
 instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
+    bIdx := lookupActiveDefaultBinding(sess, modPath, "LitFromRawList");
+    if bIdx >= 0 {
+        return instantiateDefaultBindingTy(mut sess, bIdx, [elemTy]);
+    }
     listSym := lookupLocalModuleSymbol(mut sess, modPath, "List");
     if listSym.found and listSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, listSym.targetMod, listSym.targetDeclId, [elemTy], modPath, loc);
-    }
-    loop sess.modulePaths as mp {
-        if mp.endsWith("type/list.lt") {
-            lm := getModule(sess, mp);
-            if lm.pubIndex.has("List") {
-                return instantiateDeclWithTypeArgs(mut sess, mp, lm.pubIndex["List"], [elemTy], modPath, loc);
-            }
-        }
     }
     pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
 };
 
 instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
+    bIdx := lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+    if bIdx >= 0 {
+        return instantiateDefaultBindingTy(mut sess, bIdx, [elemTy]);
+    }
     sliceSym := lookupLocalModuleSymbol(mut sess, modPath, "Slice");
     if sliceSym.found and sliceSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, sliceSym.targetMod, sliceSym.targetDeclId, [elemTy], modPath, loc);
-    }
-    loop sess.modulePaths as mp {
-        if mp.endsWith("type/slice.lt") {
-            sm := getModule(sess, mp);
-            if sm.pubIndex.has("Slice") {
-                return instantiateDeclWithTypeArgs(mut sess, mp, sm.pubIndex["Slice"], [elemTy], modPath, loc);
-            }
-        }
     }
     pushTy(mut sess, TyDesc { kind = .Slice, name = "Slice", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
 };
@@ -6837,6 +7339,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
     } else if d.kind == ast.DeclKind.Impl {
         resultTy = resolveImplDecl(mut sess, m, modPath, declId, d, loc);
     } else if d.kind == ast.DeclKind.Default {
+        if not registerDefaultDecl(mut sess, modPath, declId, true) { return TY_ERROR; }
         resultTy = TY_UNIT;
     } else {
         resultTy = resolveValueOrVarDecl(mut sess, m, modPath, d, key, loc);
@@ -8026,7 +8529,8 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if st.lhsId >= 0 and st.lhsId < m.exprs.length and m.exprs[st.lhsId].kind == .Index {
                 lhsIdxE := m.exprs[st.lhsId];
                 idxR := checkExpr(mut sess, m, modPath, lhsIdxE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
-                idxK := checkExpr(mut sess, m, modPath, lhsIdxE.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                idxKExp := if idxR >= 0 and idxR < sess.types.length and (sess.types[idxR].kind == .Array or sess.types[idxR].kind == .List or sess.types[idxR].kind == .Slice or isStdListRecordTy(sess, idxR).ok or isStdSliceRecordTy(sess, idxR).ok) { TY_INT } else if idxR >= 0 and idxR < sess.types.length and sess.types[idxR].kind == .Map { sess.types[idxR].keyTy } else { TY_UNKNOWN };
+                idxK := checkExpr(mut sess, m, modPath, lhsIdxE.rhsId, idxKExp, selfTyId, tParams, mut locals, depth);
                 if not sess.hasError and idxR >= 0 and idxR < sess.types.length {
                     uIdxR := unwrapBaseTy(sess, idxR);
                     irTd0 := sess.types[uIdxR];
@@ -8037,6 +8541,9 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                         if sr0.found { rhsExpTy = sr0.valTy; }
                     }
                 }
+            } else if st.lhsId >= 0 and st.lhsId < m.exprs.length and m.exprs[st.lhsId].kind == .Name {
+                locA := lookupLocal(locals, m.exprs[st.lhsId].text);
+                if locA.found { rhsExpTy = locA.binding.typeId; }
             }
             rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, rhsExpTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
@@ -8045,7 +8552,12 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return TY_UNIT;
         }
         .CompoundAssign {
-            rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            var caExpTy := TY_UNKNOWN;
+            if st.lhsId >= 0 and st.lhsId < m.exprs.length and m.exprs[st.lhsId].kind == .Name {
+                locCa := lookupLocal(locals, m.exprs[st.lhsId].text);
+                if locCa.found { caExpTy = locCa.binding.typeId; }
+            }
+            rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, caExpTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, st.op, mut locals);
             return TY_UNIT;
@@ -8172,7 +8684,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 initIsMutBorrow := d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.Unary and (m.exprs[d.initExprId].op == "mut" or m.exprs[d.initExprId].op == "var");
                 isSliceVal := isStdSliceRecordTy(sess, valTy).ok;
                 isCtLoc := not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 and isComptimeEvaluableExpr(mut sess, m, modPath, d.initExprId, locals, 0);
-                polyKind := if d.typeId < 0 and not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 {
+                polyKind := if d.typeId < 0 and not d.isMut and not d.isVar and not d.isUninit and d.initExprId >= 0 and (valTy == TY_STRING or valTy == TY_INT or valTy == TY_FLOAT or valTy == TY_BOOL) {
                     match m.exprs[d.initExprId].kind {
                         .StringLit { 1 }
                         .IntLit { 2 }
@@ -8405,7 +8917,7 @@ checkDotNameExpr := fn(sess: mut CheckSession, modPath: String, e: ast.ExprNode,
         return TY_ERROR;
     }
     if expectedTy > 0 and expectedTy < sess.types.length and sess.types[expectedTy].kind == .Option {
-        if canonicalEnumHasCase(mut sess, "type/option.lt", "Option", e.text) { return expectedTy; }
+        if canonicalSugarEnumHasCase(sess, modPath, "SugarOptionType", e.text).found { return expectedTy; }
         memOpt := lookupTypeOwnedMember(mut sess, modPath, expectedTy, e.text);
         if memOpt.found and memOpt.kind == .Member {
             return ensureDeclResolved(mut sess, memOpt.declMod, memOpt.declId, true);
@@ -8414,18 +8926,15 @@ checkDotNameExpr := fn(sess: mut CheckSession, modPath: String, e: ast.ExprNode,
         return TY_ERROR;
     }
     if expectedTy > 0 and expectedTy < sess.types.length and sess.types[expectedTy].kind == .Fallible {
-        if canonicalEnumHasCase(mut sess, "type/error.lt", "Result", e.text) { return expectedTy; }
+        if canonicalSugarEnumHasCase(sess, modPath, "SugarResultType", e.text).found { return expectedTy; }
         setError(mut sess, modPath, loc.line, loc.column, "fallible type has no case ." + e.text);
         return TY_ERROR;
     }
-    if canonicalEnumHasCase(mut sess, "type/option.lt", "Option", e.text) {
-        optSym := lookupLocalModuleSymbol(mut sess, modPath, "Option");
-        if optSym.found and optSym.targetMod.endsWith("type/option.lt") {
-            return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = optSym.targetMod, declId = optSym.targetDeclId, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        }
-        return expectedTy;
+    optDot := canonicalSugarEnumHasCase(sess, modPath, "SugarOptionType", e.text);
+    if optDot.found {
+        return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = optDot.enumMod, declId = optDot.enumDeclId, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
     }
-    if canonicalEnumHasCase(mut sess, "type/error.lt", "Result", e.text) {
+    if canonicalSugarEnumHasCase(sess, modPath, "SugarResultType", e.text).found {
         return if expectedTy > 0 { expectedTy } else { pushTy(mut sess, TyDesc { kind = .Enum, name = "$DotResult", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }) };
     }
     if expectedTy > 0 and expectedTy < sess.types.length {
@@ -8581,7 +9090,7 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
     if isNumericInt(sess, lTy) and isNumericInt(sess, rTy) { return lTy; }
     if lTy > 0 and lTy < sess.types.length {
         lTd := sess.types[lTy];
-        isUserDistinct := lTd.kind == .Distinct and not lTd.modulePath.endsWith("type/int.lt") and not lTd.modulePath.endsWith("type/uint.lt") and not lTd.modulePath.endsWith("type/float.lt") and not lTd.modulePath.endsWith("type/string.lt") and not lTd.modulePath.endsWith("type/simd.lt") and not lTd.modulePath.endsWith("lite/intrinsic/primitives.lt");
+        isUserDistinct := lTd.kind == .Distinct and not isStdTypeOrInternalPath(sess, lTd.modulePath);
         if (lTd.kind == .Record or lTd.kind == .Enum or isUserDistinct) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
             opSugar := match {
                 e.op == "+" { "SugarPlus" }
@@ -8606,19 +9115,19 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
 /** Builds the `.resume` method type for a `.Coro` receiver. */
 buildCoroResumeFnTy := fn(sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, loc: (line: Int, column: Int)): Int {
     var stepTy := TY_UNKNOWN;
-    loop sess.modulePaths as smp {
-        if smp.endsWith("type/step.lt") {
-            smStep := getModule(sess, smp);
-            if smStep.pubIndex.has("Step") {
-                stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
-                break;
-            }
-        }
+    stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
+    if stepSymR.found and stepSymR.kind == .Decl and isStdTypeOrInternalPath(sess, stepSymR.targetMod) {
+        stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
     }
     if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {
-        stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
-        if stepSymR.found and stepSymR.kind == .Decl and stepSymR.targetMod.endsWith("type/step.lt") {
-            stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
+        loop sess.modulePaths as smp {
+            if isStdTypeOrInternalPath(sess, smp) {
+                smStep := getModule(sess, smp);
+                if smStep.pubIndex.has("Step") {
+                    stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
+                    break;
+                }
+            }
         }
     }
     if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {
@@ -9163,7 +9672,17 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             argId := m.childIds[e.childStart + ai];
             var valId := argId;
             if m.exprs[argId].kind == ast.ExprKind.Assign { valId = m.exprs[argId].rhsId; }
-            expArgTy := if isDotFnCall and ai < sess.types[calleeTy].childCount { sess.tyChildren[sess.types[calleeTy].childStart + ai] } else { TY_UNKNOWN };
+            expArgTy := if isDotFnCall and ai < sess.types[calleeTy].childCount {
+                sess.tyChildren[sess.types[calleeTy].childStart + ai]
+            } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Fallible and lhsE.text == "ok" {
+                sess.types[calleeTy].elemTy
+            } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Fallible and lhsE.text == "err" {
+                sess.types[calleeTy].retTy
+            } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Option and lhsE.text == "Some" {
+                sess.types[calleeTy].elemTy
+            } else {
+                TY_UNKNOWN
+            };
             aTy := checkExpr(mut sess, m, modPath, valId, expArgTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             if isDotFnCall and expArgTy =!= TY_UNKNOWN and aTy =!= TY_UNKNOWN and not typesCompatible(sess, expArgTy, aTy) {
@@ -10068,6 +10587,7 @@ checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                         }
                     } else {
                         itemTy = resolveIterableOrIteratorElemTy(mut sess, seqTy);
+                        if itemTy == TY_UNKNOWN and sTd.name == "Range" { itemTy = TY_INT; }
                         if itemTy == TY_UNKNOWN and (sTd.kind == .Record or sTd.kind == .Enum or sTd.kind == .Int or sTd.kind == .Float or sTd.kind == .Bool or sTd.kind == .Unit or sTd.kind == .Tuple or sTd.kind == .Fn) and sTd.name =!= "Range" and sTd.name =!= "Map" and sTd.name =!= "Set" {
                             setError(mut sess, modPath, loc.line, loc.column, "type '" + formatType(sess, seqTy) + "' is not iterable (does not implement canonical Iterable or Iterator)");
                             return TY_ERROR;
@@ -10301,6 +10821,7 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 psTd := sess.types[pSubjTy];
                 if psTd.kind == .Option { argExpTy = psTd.elemTy; }
                 else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "ok" { argExpTy = psTd.elemTy; }
+                else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "err" and psTd.retTy > 0 { argExpTy = psTd.retTy; }
             }
             var k := patE.childCount - 1;
             loop k >= 0 {
@@ -10767,6 +11288,14 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             i = i + 1;
         }
         if hasContainerExp { return expectedTy; }
+        bIdxMap := lookupActiveDefaultBinding(sess, modPath, "LitFromRawMap");
+        if bIdxMap >= 0 {
+            return instantiateDefaultBindingTy(mut sess, bIdxMap, [kTyM, vTyM]);
+        }
+        if not isExternalStdlibPath(sess, modPath) {
+            setError(mut sess, modPath, loc.line, loc.column, "unconstrained map literal requires an explicit type annotation or a 'default ... as MapLiteral<K, V>' binding");
+            return TY_ERROR;
+        }
         mapSym := lookupLocalModuleSymbol(mut sess, modPath, "Map");
         if mapSym.found and mapSym.kind == .Decl {
             return instantiateDeclWithTypeArgs(mut sess, mapSym.targetMod, mapSym.targetDeclId, [kTyM, vTyM], modPath, loc);
@@ -10785,6 +11314,14 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         i = i + 1;
     }
     if hasContainerExp { return expectedTy; }
+    bIdxLs := lookupActiveDefaultBinding(sess, modPath, "LitFromRawList");
+    if bIdxLs >= 0 {
+        return instantiateDefaultBindingTy(mut sess, bIdxLs, [elemTy]);
+    }
+    if not isExternalStdlibPath(sess, modPath) {
+        setError(mut sess, modPath, loc.line, loc.column, "unconstrained list literal requires an explicit type annotation or a 'default ... as ListLiteral<T>' binding");
+        return TY_ERROR;
+    }
     instantiateStdListTy(mut sess, modPath, elemTy, loc)
 };
 
@@ -11006,23 +11543,23 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     var taskWaitTy := TY_UNKNOWN;
     var hostInTy := TY_INT;
     if isTaskBlk and not expIsCoro {
-        twSym := lookupLocalModuleSymbol(mut sess, modPath, "TaskWait");
-        if twSym.found and twSym.kind == .Decl {
-            taskWaitTy = ensureDeclResolved(mut sess, twSym.targetMod, twSym.targetDeclId, true);
-        } else {
-            loop sess.modulePaths as rmp {
-                if rmp.endsWith("type/resumable.lt") {
-                    rm := getModule(sess, rmp);
-                    if rm.pubIndex.has("TaskWait") {
-                        taskWaitTy = ensureDeclResolved(mut sess, rmp, rm.pubIndex["TaskWait"], true);
-                        break;
-                    }
-                }
+        bIdxTask := lookupActiveDefaultBinding(sess, modPath, "SugarTaskType");
+        if bIdxTask >= 0 {
+            taskTy := instantiateDefaultBindingTy(mut sess, bIdxTask, [TY_ANY]);
+            if taskTy >= 0 and taskTy < sess.types.length and sess.types[taskTy].kind == .Coro {
+                taskWaitTy = sess.types[taskTy].elemTy;
+                hostInTy = sess.types[taskTy].keyTy;
             }
         }
-        hiSym := lookupLocalModuleSymbol(mut sess, modPath, "HostIn");
-        if hiSym.found and hiSym.kind == .Decl {
-            hostInTy = ensureDeclResolved(mut sess, hiSym.targetMod, hiSym.targetDeclId, true);
+        if taskWaitTy == TY_UNKNOWN {
+            twSym := lookupLocalModuleSymbol(mut sess, modPath, "TaskWait");
+            if twSym.found and twSym.kind == .Decl {
+                taskWaitTy = ensureDeclResolved(mut sess, twSym.targetMod, twSym.targetDeclId, true);
+            }
+            hiSym := lookupLocalModuleSymbol(mut sess, modPath, "HostIn");
+            if hiSym.found and hiSym.kind == .Decl {
+                hostInTy = ensureDeclResolved(mut sess, hiSym.targetMod, hiSym.targetDeclId, true);
+            }
         }
     }
     blkY := if expIsCoro { sess.types[expectedTy].elemTy } else if isTaskBlk { taskWaitTy } else { TY_UNKNOWN };
@@ -11100,7 +11637,17 @@ checkIndexExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         }
         return expectedTy;
     }
-    keyTy := checkExpr(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+    var idxKeyExp := TY_UNKNOWN;
+    if recvTy >= 0 and recvTy < sess.types.length {
+        uRk := unwrapBaseTy(sess, recvTy);
+        rkTd := sess.types[uRk];
+        if rkTd.kind == .Array or rkTd.kind == .List or rkTd.kind == .Slice or rkTd.kind == .String or isStdListRecordTy(sess, uRk).ok or isStdSliceRecordTy(sess, uRk).ok {
+            idxKeyExp = TY_INT;
+        } else if rkTd.kind == .Map {
+            idxKeyExp = rkTd.keyTy;
+        }
+    }
+    keyTy := checkExpr(mut sess, m, modPath, e.rhsId, idxKeyExp, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     if recvTy >= 0 and recvTy < sess.types.length {
         rTd := sess.types[recvTy];
@@ -11192,21 +11739,78 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, e.text, false, loc) { return TY_ERROR; }
             if baseExp > 0 and isNumeric(sess, baseExp) { return expectedTy; }
             if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) { return expectedTy; }
+            bIdxI := lookupActiveDefaultBinding(sess, modPath, "LitFromRawInt");
+            if bIdxI >= 0 {
+                defI := instantiateDefaultBindingTy(mut sess, bIdxI, []);
+                if defI > 0 and defI =!= TY_UNKNOWN { return defI; }
+            }
+            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained integer literal requires an explicit type annotation or a 'default ... as IntegerLiteral' binding");
+                return TY_ERROR;
+            }
             return TY_INT;
         }
         .FloatLit {
             baseExp := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
             if baseExp > 0 and isNumericFloat(sess, baseExp) { return expectedTy; }
             if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) { return expectedTy; }
+            bIdxF := lookupActiveDefaultBinding(sess, modPath, "LitFromRawFloat");
+            if bIdxF >= 0 {
+                defF := instantiateDefaultBindingTy(mut sess, bIdxF, []);
+                if defF > 0 and defF =!= TY_UNKNOWN { return defF; }
+            }
+            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained floating literal requires an explicit type annotation or a 'default ... as FloatingLiteral' binding");
+                return TY_ERROR;
+            }
             return TY_FLOAT;
         }
         .StringLit {
             if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) { return expectedTy; }
+            bIdxS := lookupActiveDefaultBinding(sess, modPath, "LitFromRawString");
+            if bIdxS >= 0 {
+                defS := instantiateDefaultBindingTy(mut sess, bIdxS, []);
+                if defS > 0 and defS =!= TY_UNKNOWN { return defS; }
+            }
+            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained string literal requires an explicit type annotation or a 'default ... as StringLiteral' binding");
+                return TY_ERROR;
+            }
             return TY_STRING;
         }
         .BoolLit {
             if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) { return expectedTy; }
+            bIdxB := lookupActiveDefaultBinding(sess, modPath, "LitFromRawBool");
+            if bIdxB >= 0 {
+                defB := instantiateDefaultBindingTy(mut sess, bIdxB, []);
+                if defB > 0 and defB =!= TY_UNKNOWN { return defB; }
+            }
+            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained boolean literal requires an explicit type annotation or a 'default ... as BoolLiteral' binding");
+                return TY_ERROR;
+            }
             return TY_BOOL;
+        }
+        .Range {
+            if e.lhsId >= 0 {
+                _ltR := checkExpr(mut sess, m, modPath, e.lhsId, TY_INT, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+            }
+            if e.rhsId >= 0 {
+                _rtR := checkExpr(mut sess, m, modPath, e.rhsId, TY_INT, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+            }
+            if expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY { return expectedTy; }
+            bIdxRg := lookupActiveDefaultBinding(sess, modPath, "LitFromRawRange");
+            if bIdxRg >= 0 {
+                defRg := instantiateDefaultBindingTy(mut sess, bIdxRg, []);
+                if defRg > 0 and defRg =!= TY_UNKNOWN { return defRg; }
+            }
+            if not isExternalStdlibPath(sess, modPath) {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained range literal requires an explicit type annotation or a 'default ... as RangeLiteral<...>' binding");
+                return TY_ERROR;
+            }
+            return expectedTy;
         }
         .Uninit { return expectedTy; }
         .Name { return checkNameExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals); }
@@ -11435,6 +12039,9 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         loop depRes.depSources.keys() as dk {
             mut sess.prevDepSrcFlat.set(normEntry + "|" + dk, depRes.depSources.getOr(dk, ""));
         }
+        mut sess.activeModules.add(normEntry);
+        preResolveImplIdentities(mut sess);
+        _reDef := preResolveDefaultBindings(mut sess, normEntry);
         emptyWarnsC: List<lint.Diagnostic> = [];
         cachedWarns := if cached.ok { runSessionLint(sess, normEntry) } else { emptyWarnsC };
         return CheckResult {
@@ -11472,6 +12079,16 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
 
     /* 3b. Pre-resolve canonical IntrinsicId identities for all loaded `impl` declarations before typechecking bodies */
     preResolveImplIdentities(mut sess);
+    if not preResolveDefaultBindings(mut sess, normEntry) {
+        return CheckResult {
+            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+            exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
+            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+        };
+    }
 
     /* 4. Check declarations according to CheckMode (ActiveAll checks all entry decls + deferred bodies; stdlib strictly on demand!) */
     var skipped := 0;

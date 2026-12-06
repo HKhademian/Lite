@@ -58,6 +58,7 @@ shadowSrc :=
 "io := import \"core/io\";\n" +
     "{ Unit } := import \"type/unit\";\n" +
     "{ Int } := import \"type/int\";\n" +
+    "{ String } := import \"type/string\";\n" +
     "Coro := record<T: Type> { state: T; };\n" +
     "RawPtr := record<T: Type> { addr: T; };\n" +
     "RawList := record<T: Type> { head: T; };\n" +
@@ -74,9 +75,10 @@ shadowSrc :=
     "op: Option<Int> = Option<Int> { present = 1, val = 50 };\n" +
     "st := Step { tag = 7 };\n" +
     "tw: TaskWait = .Fast;\n" +
-    "twVal := match tw { .Fast { 3 } .Slow { 9 } };\n" +
+    "twVal: Int = match tw { .Fast { 3 } .Slow { 9 } };\n" +
     "total := c.state + p.addr + rl.head + ls.first + ls.count + mp.key + mp.val + op.val + op.present + st.tag + twVal;\n" +
-    "io.outputLine(\"shadow\", total.toText());\n";
+    "lbl: String = \"shadow\";\n" +
+    "io.outputLine(lbl, total.toText());\n";
 runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 174\n");
 
 /* 2. Under empty `$preload`, user-declared `distinct RawString := Int` stays a distinct Int (NOT TY_STRING!) */
@@ -124,14 +126,15 @@ canonicalSrc :=
     "{ Option } := import \"type/option\";\n" +
     "{ Gen } := import \"type/resumable\";\n" +
     "counter := fn(n: Int): Gen<Int> {\n" +
-    "    var i := 1;\n" +
+    "    var i: Int = 1;\n" +
     "    loop i <= n { yield i; i += 1; }\n" +
     "};\n" +
     "mut xs: List<Int> = [];\n" +
     "loop counter(3) as v { mut xs.pushBack(v); }\n" +
     "o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Int.byteSize);\n" +
-    "ans := match o { .Some(v) { v } .None { 0 } };\n" +
-    "io.outputLine(\"canon\", ans.toText());\n";
+    "ans: Int = match o { .Some(v) { v } .None { 0 } };\n" +
+    "lbl2: String = \"canon\";\n" +
+    "io.outputLine(lbl2, ans.toText());\n";
 runAll3("canonical_empty_preload", canonicalSrc, "", "canon 14\n");
 
 _rmEnd := fs.remove(wsDir);
@@ -147,6 +150,7 @@ lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { String } := import "type/string";
 
 /* Declaration-keyed `#intrinsic` layout identity & strict empty-`$preload` isolation tests (Z6.1-Z6.2, I6.2). */

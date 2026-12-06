@@ -137,7 +137,8 @@ pub evalWithLimits := fn(source: String, gas: Int, memMaxBytes: Int, rootDir: St
     }
     roots := resolveStdlibRoot(rootDir);
     emptyPkgs: Map<String, String> = [];
-    var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
+    effPre := path.join(roots.stdlib, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, effPre);
     virtPath := path.join(roots.root, "__lite_runtime_eval.lts");
     check.setVirtualFile(mut sess, virtPath, wrapped);
 

@@ -672,6 +672,10 @@ isStdTypeOrIntrinsicMod := fn(modPath: String): Bool {
     modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") or modPath.contains("/type/") or modPath.startsWith("lib/type/")
 };
 
+pub isStdlibOrIntrinsicPath := fn(modPath: String): Bool {
+    isStdTypeOrIntrinsicMod(modPath)
+};
+
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {
     if nm == "Unit" { return 0; }
     if nm == "Bool" { return 1; }
@@ -2282,7 +2286,7 @@ pub resolveTypeExprToLmir := fn(
         if gKey == "" and gBaseNm =!= "" and ctx.genRecDeclByKey.has(gBaseNm) {
             gKey = gBaseNm;
         }
-        if gBaseNm == "Option" and en.childCount >= 1 {
+        if gBaseNm == "Option" and en.childCount >= 1 and not (gKey =!= "" and not isStdlibOrIntrinsicPath(gKey)) {
             elTyO := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
             return ensureOptionTypeId(mut mod, elTyO);
         }
@@ -3101,7 +3105,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Mut or .Var { return lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId); }
         .Dyn {
             inner := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
-            if inner >= 0 and inner < mod.types.length and ctx.ifaceDeclIdByName.has(mod.types[inner].name) { return inner; }
+            if inner >= 0 and inner < mod.types.length and mod.types[inner].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[inner].name) { return inner; }
             ptrB := ctx.target.ptrBits;
             return lmir.pushType(mut mod, lmir.LmirType {
                 kind = .Dyn, name = "dyn(" + mod.types[inner].name + ")",
@@ -3131,10 +3135,27 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             return 6;
         }
         .Generic { return lowerGenericTypeNode(mut mod, mut ctx, sess, m, modPath, tn); }
-        .Slice { return ensureStdSliceRecordTy(mut mod, mut ctx, sess, lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId)); }
+        .Slice {
+            elemSl := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
+            bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+            if bIdxSl >= 0 {
+                bSl := sess.defaultBindings[bIdxSl];
+                if not (bSl.targetBaseName == "Slice" and isStdlibOrIntrinsicPath(bSl.targetOriginMod)) {
+                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSl, [elemSl], [-1]);
+                }
+            }
+            return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSl);
+        }
         .Array {
             elem := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
             cnt := evalStaticSizeExpr(m, tn.secondaryId, mod, ctx);
+            bIdxAr := check.lookupActiveDefaultBinding(sess, modPath, "SugarArrayType");
+            if bIdxAr >= 0 {
+                bAr := sess.defaultBindings[bIdxAr];
+                if not (bAr.targetBaseName == "Array" and isStdlibOrIntrinsicPath(bAr.targetOriginMod)) {
+                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxAr, [elem, -1], [-1, if cnt >= 0 { cnt } else { 0 }]);
+                }
+            }
             return makeFixedArrayLmirType(mut mod, elem, if cnt >= 0 { cnt } else { 0 });
         }
         .RecordInline { return lowerInlineRecordTypeNode(mut mod, mut ctx, sess, m, modPath, typeId, tn); }
@@ -3174,7 +3195,26 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         }
         .Fallible {
             okTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
-            errTy := if tn.secondaryId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.secondaryId) } else { rtErr := resolveNamedLmirType(mod, "Error"); if rtErr >= 0 { rtErr } else { 6 } };
+            bIdxRs := check.lookupActiveDefaultBinding(sess, modPath, "SugarResultType");
+            var errTy := -1;
+            if tn.secondaryId >= 0 {
+                errTy = lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.secondaryId);
+            } else if bIdxRs >= 0 {
+                bRs := sess.defaultBindings[bIdxRs];
+                if bRs.paramDefaultTypeIds.length >= 2 and bRs.paramDefaultTypeIds[1] >= 0 and sess.moduleIdxByPath.has(bRs.modPath) {
+                    errTy = lowerTypeNode(mut mod, mut ctx, sess, check.getModule(sess, bRs.modPath), bRs.modPath, bRs.paramDefaultTypeIds[1]);
+                }
+            }
+            if errTy < 0 {
+                rtErr := resolveNamedLmirType(mod, "Error");
+                errTy = if rtErr >= 0 { rtErr } else { 6 };
+            }
+            if bIdxRs >= 0 {
+                bRs2 := sess.defaultBindings[bIdxRs];
+                if not (bRs2.targetBaseName == "Result" and isStdlibOrIntrinsicPath(bRs2.targetOriginMod)) {
+                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxRs, [okTy, errTy], [-1, -1]);
+                }
+            }
             okTd := mod.types[okTy];
             errTd := mod.types[errTy];
             fk := "$Fallible#" + okTy.toText() + "#" + errTy.toText();
@@ -4192,9 +4232,61 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
     lmir.pushExpr(mut mod, lgRes)
 };
 
-pub findStdGenRecordKey := fn(ctx: LowerCtx, sess: check.CheckSession, suffix: String, name: String): String {
+/** True when `nm` is one of the 4 standard primitive literal defaults (`Bool`, `Int`, `Float`, `String`). */
+pub isStdPrimDefaultName := fn(nm: String): Bool {
+    nm == "Bool" or nm == "Int" or nm == "Float" or nm == "String"
+};
+
+/** Lowers the concrete target type of `sess.defaultBindings[bIdx]` with positional LMIR type/const args. */
+pub lowerDefaultBindingType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    bIdx: Int,
+    typeArgIds: List<Int>,
+    constArgVals: List<Int>
+): Int {
+    if bIdx < 0 or bIdx >= sess.defaultBindings.length { return 6; }
+    b := sess.defaultBindings[bIdx];
+    if not sess.moduleIdxByPath.has(b.modPath) { return 6; }
+    bm := check.getModule(sess, b.modPath);
+    prevTP := ctx.curTypeParamMap;
+    prevCP := ctx.curConstParamMap;
+    mut nextTP: Map<String, Int> = [];
+    mut nextCP: Map<String, Int> = [];
+    var pi := 0;
+    loop pi < b.paramNames.length {
+        pNm := b.paramNames[pi];
+        if pNm =!= "" {
+            if pi < constArgVals.length and constArgVals[pi] >= 0 and (pi >= typeArgIds.length or typeArgIds[pi] < 0) {
+                mut nextCP.set(pNm, constArgVals[pi]);
+            } else if pi < typeArgIds.length and typeArgIds[pi] >= 0 {
+                mut nextTP.set(pNm, typeArgIds[pi]);
+            } else if pi < b.paramDefaultTypeIds.length and b.paramDefaultTypeIds[pi] >= 0 {
+                defL := lowerTypeNode(mut mod, mut ctx, sess, bm, b.modPath, b.paramDefaultTypeIds[pi]);
+                mut nextTP.set(pNm, defL);
+            }
+        }
+        pi += 1;
+    }
+    ctx.curTypeParamMap = nextTP;
+    ctx.curConstParamMap = nextCP;
+    res := lowerTypeNode(mut mod, mut ctx, sess, bm, b.modPath, b.targetTypeId);
+    ctx.curTypeParamMap = prevTP;
+    ctx.curConstParamMap = prevCP;
+    res
+};
+
+/** Resolves a canonical stdlib generic record key by canonical intrinsic sugar/literal kind or stdlib module scan. */
+pub findCanonicalGenRecordKey := fn(ctx: LowerCtx, sess: check.CheckSession, canonKind: String, name: String): String {
+    loop sess.defaultBindings as db {
+        if db.intrinsicKind == canonKind and db.targetOriginMod =!= "" and db.targetBaseName == name {
+            dk := db.targetOriginMod + "#" + name;
+            if ctx.genRecDeclByKey.has(dk) { return dk; }
+        }
+    }
     loop sess.modulePaths as mp {
-        if mp.endsWith(suffix) and ctx.genRecDeclByKey.has(mp + "#" + name) {
+        if isStdlibOrIntrinsicPath(mp) and ctx.genRecDeclByKey.has(mp + "#" + name) {
             return mp + "#" + name;
         }
     }
@@ -4204,7 +4296,7 @@ pub findStdGenRecordKey := fn(ctx: LowerCtx, sess: check.CheckSession, suffix: S
 
 pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findStdGenRecordKey(ctx, sess, "type/list.lt", "List");
+    k := findCanonicalGenRecordKey(ctx, sess, "LitFromRawList", "List");
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
@@ -4213,7 +4305,7 @@ pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
 
 pub ensureStdSliceRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findStdGenRecordKey(ctx, sess, "type/slice.lt", "Slice");
+    k := findCanonicalGenRecordKey(ctx, sess, "SugarSliceType", "Slice");
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
@@ -4223,13 +4315,13 @@ pub ensureStdSliceRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, se
 pub isStdListRecordTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
     base := ctx.genInstBaseByTyKey.getOr(typeId.toText(), "");
-    base.endsWith("type/list.lt#List")
+    base.endsWith("#List") and isStdlibOrIntrinsicPath(base)
 };
 
 pub isStdSliceRecordTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
     base := ctx.genInstBaseByTyKey.getOr(typeId.toText(), "");
-    base.endsWith("type/slice.lt#Slice")
+    base.endsWith("#Slice") and isStdlibOrIntrinsicPath(base)
 };
 
 pub isFallibleType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
