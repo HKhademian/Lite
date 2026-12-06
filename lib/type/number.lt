@@ -1,7 +1,7 @@
 /* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */
 
 /** Reinterprets the raw bit pattern of `v` as `To`, verifying equal `bitSize` at compile time. */
-pub bitCast := fn<From: Type, To: Type>(v: From): To #inline(always) {
+pub bitCast := fn<From: Type, To: Type>(v: From): To #inline(.Always) {
     comptime {
         if From.bitSize =!= To.bitSize {
             compileError("bitCast requires equal bitSize");

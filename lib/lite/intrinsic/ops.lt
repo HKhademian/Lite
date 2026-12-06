@@ -1,65 +1,64 @@
-/* Canonical arithmetic, equality, and ordering `#intrinsic(IntrinsicId.X)` syntax-sugar contracts.
+/* Canonical arithmetic, equality, and ordering `#intrinsic(.X)` syntax-sugar contracts.
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */
 
 /** Binary addition syntax-sugar contract (`+`, `+=`). */
-pub Plus := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarPlus) {
+pub Plus := interface<Rhs: Type, Out: Type> #intrinsic(.SugarPlus) {
     pub add: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary subtraction syntax-sugar contract (`-`, `-=`). */
-pub Minus := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarMinus) {
+pub Minus := interface<Rhs: Type, Out: Type> #intrinsic(.SugarMinus) {
     pub sub: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary multiplication syntax-sugar contract (`*`, `*=`). */
-pub Mul := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarMul) {
+pub Mul := interface<Rhs: Type, Out: Type> #intrinsic(.SugarMul) {
     pub mul: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary division syntax-sugar contract (`/`, `/=`). */
-pub Div := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarDiv) {
+pub Div := interface<Rhs: Type, Out: Type> #intrinsic(.SugarDiv) {
     pub div: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary floor-division syntax-sugar contract (`:/`, `:/=`). */
-pub FloorDiv := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarFloorDiv) {
+pub FloorDiv := interface<Rhs: Type, Out: Type> #intrinsic(.SugarFloorDiv) {
     pub floorDiv: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary remainder syntax-sugar contract (`%`, `%=`). */
-pub Rem := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarRem) {
+pub Rem := interface<Rhs: Type, Out: Type> #intrinsic(.SugarRem) {
     pub rem: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary floor-remainder syntax-sugar contract (`:%`, `:%=`). */
-pub FloorRem := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarFloorRem) {
+pub FloorRem := interface<Rhs: Type, Out: Type> #intrinsic(.SugarFloorRem) {
     pub floorRem: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Binary exponentiation syntax-sugar contract (`**`). */
-pub Pow := interface<Rhs: Type, Out: Type> #intrinsic(IntrinsicId.SugarPow) {
+pub Pow := interface<Rhs: Type, Out: Type> #intrinsic(.SugarPow) {
     pub pow: fn(self: Self, rhs: Rhs): Out;
 };
 
 /** Prefix unary negation syntax-sugar contract (`-x`). */
-pub Neg := interface<Out: Type> #intrinsic(IntrinsicId.SugarNeg) {
+pub Neg := interface<Out: Type> #intrinsic(.SugarNeg) {
     pub neg: fn(self: Self): Out;
 };
 
 /** Structural value equality syntax-sugar contract (`==`, `=!=`), parameterized over bool carrier `B`. */
-pub Equatable := interface<B: Type = RawBool> #intrinsic(IntrinsicId.SugarEquatable) {
+pub Equatable := interface<B: Type = RawBool> #intrinsic(.SugarEquatable) {
     pub eq: fn(self: Self, other: Self): B;
 };
 
 /** Total-ordering comparison syntax-sugar contract (`<`, `<=`, `>`, `>=`), parameterized over ordering carrier `Ord`. */
-pub Comparable := interface<Ord: Type> #intrinsic(IntrinsicId.SugarComparable) {
+pub Comparable := interface<Ord: Type> #intrinsic(.SugarComparable) {
     pub cmp: fn(self: Self, other: Self): Ord;
 };
 
 /** Compiler-dispatched raw ordering hook (`-1` = Less, `0` = Equal, `1` = Greater) bridged privately by `lib/type/ops.lt`. */
-pub RawComparable := interface #intrinsic(IntrinsicId.SugarRawComparable) {
+pub RawComparable := interface #intrinsic(.SugarRawComparable) {
     rawCmp: fn(self: Self, other: Self): RawInt;
 };
 
-{ IntrinsicId } := import "./id";
 { RawBool, RawInt } := import "./primitives";

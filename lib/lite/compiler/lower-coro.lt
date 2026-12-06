@@ -1,5 +1,5 @@
 /* Stackless Resumable / Coroutine LiteMIR Lowering Pass (`Steps C3.1–C3.4`):
-   - Pre-lowering transparent `#inline(always)` HOF expansion (Step C3.1)
+   - Pre-lowering transparent `#inline(.Always)` HOF expansion (Step C3.1)
    - Selective ANF suspension hoisting, frame `Record` synthesis, direct recursion cycle check (Step C3.2)
    - Flat single structured `loop` state-transition lowering with 0-yield `[no-suspend]` fast path,
      inline `.await`/`.yieldAll` child frames + union widening, `!` and early-`return` cleanup (Step C3.3)
@@ -413,7 +413,7 @@ exprContainsSuspend := fn(m: ast.ModuleAst, exprId: Int): Bool {
                 if argId >= 0 and argId < m.exprs.length {
                     ae := m.exprs[argId];
                     if ae.kind == .FnLit or ae.kind == .Lambda {
-                        /* Transparent #inline(always) HOF callback may suspend inside its body! */
+                        /* Transparent #inline(.Always) HOF callback may suspend inside its body! */
                         if exprContainsSuspend(m, ae.rhsId) { return true; }
                     } else if exprContainsSuspend(m, argId) {
                         return true;
@@ -689,7 +689,7 @@ LoopTargetSpec := record {
     scopeDepth: Int;
 };
 
-/** Transparent `#inline(always)` HOF callback substitution context active during lowering. */
+/** Transparent `#inline(.Always)` HOF callback substitution context active during lowering. */
 HofSubst := record {
     active: Bool;
     cbParamName: String;

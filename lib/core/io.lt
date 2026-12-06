@@ -96,31 +96,31 @@ pub inputArgs := fn(): List<String> {
 };
 
 /** Reads all remaining standard input, optionally writing `prompt` first. */
-pub inputAll := fn(prompt: String = ""): String #inline(always) {
+pub inputAll := fn(prompt: String = ""): String #inline(.Always) {
     if prompt =!= "" { hostWriteStr(prompt); }
     hostReadAll()
 };
 
 /** Reads one input line, optionally writing `prompt` first. */
-pub inputLine := fn(prompt: String = ""): String #inline(always) {
+pub inputLine := fn(prompt: String = ""): String #inline(.Always) {
     if prompt =!= "" { hostWriteStr(prompt); }
     hostReadLine()
 };
 
 /** Reads one signed Int token, optionally writing `prompt` first. */
-pub inputInt := fn(prompt: String = ""): Int #inline(always) {
+pub inputInt := fn(prompt: String = ""): Int #inline(.Always) {
     if prompt =!= "" { hostWriteStr(prompt); }
     hostReadInt()
 };
 
 /** Reads one finite Float token, optionally writing `prompt` first. */
-pub inputFloat := fn(prompt: String = ""): Float #inline(always) {
+pub inputFloat := fn(prompt: String = ""): Float #inline(.Always) {
     if prompt =!= "" { hostWriteStr(prompt); }
     hostReadFloat()
 };
 
 /** Reads one Bool token, optionally writing `prompt` first. */
-pub inputBool := fn(prompt: String = ""): Bool #inline(always) {
+pub inputBool := fn(prompt: String = ""): Bool #inline(.Always) {
     if prompt =!= "" { hostWriteStr(prompt); }
     hostReadBool()
 };
@@ -129,27 +129,27 @@ pub inputBool := fn(prompt: String = ""): Bool #inline(always) {
 pub exit := fn(status: Int): Unit #extern("lite_host", "io_exit");
 
 /** Wraps an internal host stream handle as a `Reader`. */
-pub Reader.fromHandle := fn(handle: Int): Self #inline(always) {
+pub Reader.fromHandle := fn(handle: Int): Self #inline(.Always) {
     Self { =handle }
 };
 
 /** Wraps an internal host stream handle as a `Writer`. */
-pub Writer.fromHandle := fn(handle: Int): Self #inline(always) {
+pub Writer.fromHandle := fn(handle: Int): Self #inline(.Always) {
     Self { =handle }
 };
 
 /** Returns the shared synchronous standard-input `Reader`. */
-pub Reader.stdin := fn(): Self #inline(always) {
+pub Reader.stdin := fn(): Self #inline(.Always) {
     Self { handle = 0 }
 };
 
 /** Returns the shared synchronous standard-output `Writer`. */
-pub Writer.stdout := fn(): Self #inline(always) {
+pub Writer.stdout := fn(): Self #inline(.Always) {
     Self { handle = 1 }
 };
 
 /** Returns the shared synchronous standard-error `Writer`. */
-pub Writer.stderr := fn(): Self #inline(always) {
+pub Writer.stderr := fn(): Self #inline(.Always) {
     Self { handle = 2 }
 };
 
@@ -171,12 +171,12 @@ pub Reader.fromBytes := fn(bytes: List<Int>): Self {
 };
 
 /** Creates an in-memory `Reader` backed by UTF-8 bytes of `text`. */
-pub Reader.fromText := fn(text: String): Self #inline(always) {
+pub Reader.fromText := fn(text: String): Self #inline(.Always) {
     Self { handle = hostIoReaderFromText(text) }
 };
 
 /** Creates an in-memory `Writer` accumulating written bytes. */
-pub Writer.buffer := fn(): Self #inline(always) {
+pub Writer.buffer := fn(): Self #inline(.Always) {
     Self { handle = hostIoWriterBuffer() }
 };
 
@@ -197,27 +197,27 @@ pub Writer.bytes := fn(writer: Self): List<Int> {
 };
 
 /** Decodes accumulated bytes in buffer `writer` as strict UTF-8 text. */
-pub Writer.text := fn(writer: Self): (ok: Bool, text: String, error: String) #inline(always) {
+pub Writer.text := fn(writer: Self): (ok: Bool, text: String, error: String) #inline(.Always) {
     (ok = true, text = hostIoWriterText(writer.handle), error = "")
 };
 
 /** Clears accumulated bytes in buffer `writer`. */
-pub Writer.clear := fn(writer: Self): Unit #inline(always) {
+pub Writer.clear := fn(writer: Self): Unit #inline(.Always) {
     hostIoWriterClear(writer.handle);
 };
 
 /** True when `reader` is open and has no recorded error. */
-pub Reader.ok := fn(reader: Self): Bool #inline(always) {
+pub Reader.ok := fn(reader: Self): Bool #inline(.Always) {
     hostIoReaderOk(reader.handle)
 };
 
 /** True when `reader` has reached end-of-stream. */
-pub Reader.atEof := fn(reader: Self): Bool #inline(always) {
+pub Reader.atEof := fn(reader: Self): Bool #inline(.Always) {
     hostIoReaderAtEof(reader.handle)
 };
 
 /** Returns the recorded error message on `reader`, or empty text. */
-pub Reader.error := fn(reader: Self): String #inline(always) {
+pub Reader.error := fn(reader: Self): String #inline(.Always) {
     if hostIoReaderOk(reader.handle) { "" } else { hostIoReaderLastErr() }
 };
 
@@ -285,18 +285,18 @@ pub Reader.readLine := fn(reader: Self): (ok: Bool, line: String, eof: Bool, err
 };
 
 /** Closes `reader` when backed by an owned resource. */
-pub Reader.close := fn(reader: Self): (ok: Bool, error: String) #inline(always) {
+pub Reader.close := fn(reader: Self): (ok: Bool, error: String) #inline(.Always) {
     ok := hostIoReaderClose(reader.handle);
     (ok = ok, error = "")
 };
 
 /** True when `writer` is open and has no recorded error. */
-pub Writer.ok := fn(writer: Self): Bool #inline(always) {
+pub Writer.ok := fn(writer: Self): Bool #inline(.Always) {
     writer.handle >= 0
 };
 
 /** Returns the recorded error message on `writer`, or empty text. */
-pub Writer.error := fn(writer: Self): String #inline(always) {
+pub Writer.error := fn(writer: Self): String #inline(.Always) {
     if writer.handle >= 0 { "" } else { hostIoReaderLastErr() }
 };
 
@@ -319,24 +319,24 @@ pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int,
 };
 
 /** Writes UTF-8 `text` synchronously to `writer`. */
-pub Writer.writeText := fn(writer: Self, text: String): (ok: Bool, error: String) #inline(always) {
+pub Writer.writeText := fn(writer: Self, text: String): (ok: Bool, error: String) #inline(.Always) {
     ok := hostIoWriteStream(writer.handle, text);
     (ok = ok, error = "")
 };
 
 /** Writes UTF-8 `text` followed by `\n` synchronously to `writer`. */
-pub Writer.writeLine := fn(writer: Self, text: String): (ok: Bool, error: String) #inline(always) {
+pub Writer.writeLine := fn(writer: Self, text: String): (ok: Bool, error: String) #inline(.Always) {
     writer.writeText(text + "\n")
 };
 
 /** Flushes buffered output on `writer` if supported. */
-pub Writer.flush := fn(writer: Self): (ok: Bool, error: String) #inline(always) {
+pub Writer.flush := fn(writer: Self): (ok: Bool, error: String) #inline(.Always) {
     ok := hostIoFlushStream(writer.handle);
     (ok = ok, error = "")
 };
 
 /** Closes `writer` when backed by an owned resource. */
-pub Writer.close := fn(writer: Self): (ok: Bool, error: String) #inline(always) {
+pub Writer.close := fn(writer: Self): (ok: Bool, error: String) #inline(.Always) {
     ok := hostIoWriterClose(writer.handle);
     (ok = ok, error = "")
 };

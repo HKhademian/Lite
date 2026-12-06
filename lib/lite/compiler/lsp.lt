@@ -536,8 +536,8 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
         aL := m.attrs[d.attrStart + iaL];
         if aL.name == ast.ATTR_INLINE {
             polTxt := if aL.argCount >= 1 { m.exprs[m.childIds[aL.argStart]].text } else { "" };
-            polL := if polTxt == "Always" or polTxt == "always" { ".Always" }
-            else if polTxt == "Never" or polTxt == "never" { ".Never" }
+            polL := if polTxt == "Always" { ".Always" }
+            else if polTxt == "Never" { ".Never" }
             else { ".Hint" };
             extraMeta = extraMeta + " #inline(" + polL + ")";
             break;

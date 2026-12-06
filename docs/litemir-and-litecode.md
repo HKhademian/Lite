@@ -9,14 +9,14 @@ LiteMIR ([`lmir.lt`](lite://repo/lib/lite/compiler/lmir.lt)) sits between semant
 - **Flat indexable arenas:** Types, fields, locals, expressions, statements, blocks, globals, and functions live in flat `List<T>` arenas indexed by typed integer handles (`LmirTypeId`, `LmirExprId`, `LmirStmtId`, `LmirBlockId`, `LmirFnId`).
 - **Strict structured control flow:** LiteMIR contains only `Block`, `If`, `Loop`, `Break`, `Continue`, `Return`, and `RecoverBlock` — never raw CFG basic blocks or unstructured `goto`. Both [`emit-wasm.lt`](lite://repo/lib/lite/compiler/emit-wasm.lt) and [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) emit optimal structured code in a single linear pass with zero Relooper/Stackifier overhead.
 - **Selective ANF (`lower.lt`):** Pure scalar/local expressions stay inline in expression trees while stateful/effectful subexpressions, multi-use values, and fallible `?`/`!` chains are explicitly sequenced left-to-right before reaching backends.
-- **Explicit `#inline` policy:** Functions carry `LmirInlinePolicy` (`.Default`, `.Hint`, `.Always`, `.Never`), enforced in [`check.lt`](lite://repo/lib/lite/compiler/check.lt) (rejecting direct/mutual `#inline(always)` recursion cycles and bodyless `#extern` declarations), respected in `opt.lt`, and emitted as `LT_ALWAYS_INLINE` / `LT_INLINE` / `LT_NOINLINE` in [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt).
+- **Explicit `#inline` policy:** Functions carry `LmirInlinePolicy` (`.Default`, `.Hint`, `.Always`, `.Never`), enforced in [`check.lt`](lite://repo/lib/lite/compiler/check.lt) (rejecting direct/mutual `#inline(.Always)` recursion cycles and bodyless `#extern` declarations), respected in `opt.lt`, and emitted as `LT_ALWAYS_INLINE` / `LT_INLINE` / `LT_NOINLINE` in [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt).
 
 ### Semantic Optimization Passes (`opt.lt`)
 
 [`opt.lt`](lite://repo/lib/lite/compiler/opt.lt) performs Lite-aware passes directly on LiteMIR before emission:
 
 - **Constant folding & algebraic simplification:** Constant arithmetic, comparisons, boolean short-circuits, and dead branch elimination.
-- **Trivial wrapper & `#inline(always)` inlining:** Eliminates forwarding wrappers, getter/setter shims, and explicit `#inline(always)` callees while honoring `#inline(never)` barriers.
+- **Trivial wrapper & `#inline(.Always)` inlining:** Eliminates forwarding wrappers, getter/setter shims, and explicit `#inline(.Always)` callees while honoring `#inline(.Never)` barriers.
 - **Redundant zero-init & move elision:** Removes dead default initializers immediately overwritten by definite assignment and eliminates redundant temporary copies on owned values.
 - **`no-panic` & `dyn` devirtualization:** Proves non-panicking leaf helpers (omitting unwind checks in C11/WASM) and devirtualizes concrete `dyn` interface receivers when the dynamic type is statically known.
 - **Structural validation (`validate.lt`):** `--validate-lmir` checks arena index bounds, type consistency, `break`/`continue` loop nesting, and return-type compatibility before any backend runs.

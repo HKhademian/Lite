@@ -13,48 +13,48 @@ rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
 rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
 
 /** True when running on the freestanding runtime (`--freestanding` or `wasm32`/`wasi`). */
-pub isFreestanding := fn(): Bool #inline(always) {
+pub isFreestanding := fn(): Bool #inline(.Always) {
     cast<Bool>(target.TARGET_FREESTANDING)
 };
 
 /** Allocates `byteCount` bytes from the active runtime heap/arena (8-byte aligned). */
-pub allocBytes := fn(byteCount: Int): RawPtr<Byte> #inline(always) {
+pub allocBytes := fn(byteCount: Int): RawPtr<Byte> #inline(.Always) {
     rtAllocBytes(byteCount)
 };
 
 /** Allocates `count * elemSize` zero-initialized bytes from the active runtime heap/arena. */
-pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #inline(always) {
+pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #inline(.Always) {
     rtCallocBytes(count, elemSize)
 };
 
 /** Resizes `ptr` from `oldBytes` to `newBytes`, preserving `min(oldBytes, newBytes)` bytes. */
-pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #inline(always) {
+pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #inline(.Always) {
     rtReallocBytes(ptr, oldBytes, newBytes)
 };
 
 /** Releases an allocation previously returned by `allocBytes`/`callocBytes`/`reallocBytes`. */
-pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(always) {
+pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(.Always) {
     rtFreeBytes(ptr);
 };
 
 /** Resets the freestanding bump/arena pool to 0 live bytes (O(1) frame reset for embedded hosts). */
-pub arenaReset := fn(): Unit #inline(always) {
+pub arenaReset := fn(): Unit #inline(.Always) {
     rtArenaReset();
 };
 
 /** Returns currently used bytes in the active arena/heap tracker. */
-pub arenaUsedBytes := fn(): Int #inline(always) {
+pub arenaUsedBytes := fn(): Int #inline(.Always) {
     rtArenaUsedBytes()
 };
 
 /** Allocates `count` zeroed elements of type `T`. */
-pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(always) {
+pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(.Always) {
     n := if count > 0 { count } else { 1 };
     mem.ptrCast<Byte, T>(rtCallocBytes(n, T.byteSize))
 };
 
 /** Releases a typed raw pointer previously allocated with `allocTyped<T>`. */
-pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(always) {
+pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(.Always) {
     rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
 };
 

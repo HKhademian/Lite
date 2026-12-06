@@ -234,7 +234,7 @@ collectDirectCallsBlock := fn(m: lmir.LmirModule, bId: Int, out: mut Set<String>
 
 dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: String, visiting: mut Set<String>, visited: mut Set<String>): String {
     if visiting.has(fnName) {
-        return "cyclic #inline(always) recursion involving " + fnName;
+        return "cyclic #inline(.Always) recursion involving " + fnName;
     }
     if visited.has(fnName) or not fnIdxByName.has(fnName) { return ""; }
     fi := fnIdxByName[fnName];
@@ -254,7 +254,7 @@ dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: 
     ""
 };
 
-/** Rejects direct or mutual recursion cycles among `#inline(always)` functions. */
+/** Rejects direct or mutual recursion cycles among `#inline(.Always)` functions. */
 pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
     mut fnIdxByName: Map<String, Int> = [];
     var hasAlways := false;

@@ -208,7 +208,7 @@ nestedSrc := [
     "    count: Int;",
     "    sum: Int;",
     "};",
-    "pushArena := fn(a: mut Arena, v: Int): Int #inline(never) {",
+    "pushArena := fn(a: mut Arena, v: Int): Int #inline(.Never) {",
     "    mut a.vals.pushBack(v);",
     "    a.count += 1;",
     "    a.sum += v;",

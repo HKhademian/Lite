@@ -15,7 +15,7 @@ pub List := record<T: Type> {
 };
 
 /** Constructs an empty `List<T>` with zero heap allocation. */
-pub List<T>.create := fn(): Self #inline(always) {
+pub List<T>.create := fn(): Self #inline(.Always) {
     Self { rc = mem.ptrNull<Int>(), data = mem.ptrNull<T>(), len = 0, cap = 0 }
 };
 
@@ -111,7 +111,7 @@ pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
 };
 
 /** Returns raw read-only element pointer for slice creation (`null` when empty/unallocated). */
-pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(always) {
+pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(.Always) {
     values.data
 };
 
@@ -175,7 +175,7 @@ pub List<T>.popFront := fn(values: mut Self): T {
 };
 
 /** Number of elements in `values`. */
-pub List<T>.length := property: Int #inline(always) {
+pub List<T>.length := property: Int #inline(.Always) {
     get := (values) { values.len };
 };
 
@@ -252,7 +252,7 @@ pub List<T>.clear := fn(values: mut Self): Unit {
 };
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
+pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Always) {
     mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, index)))
 };
 
@@ -267,7 +267,7 @@ pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit {
 };
 
 /** True when `values` has zero elements. */
-pub List<T>.isEmpty := property: Bool #inline(always) {
+pub List<T>.isEmpty := property: Bool #inline(.Always) {
     get := (values) { values.len == 0 };
 };
 
@@ -604,7 +604,7 @@ pub List<T: Type<Equatable>>.equals := fn(self: Self, other: Self): Bool {
 
 /** CoW retain hook for `List<T>`. */
 pub impl<T: Type> List<T> as Copy {
-    copy := fn(self: Self): Self #inline(always) { self.retain() };
+    copy := fn(self: Self): Self #inline(.Always) { self.retain() };
 };
 
 /** CoW release hook for `List<T>`. */
@@ -632,17 +632,17 @@ pub impl<T: Type> List<T> as Plus<Self, Self> {
 
 /** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(always) { self.at(key) };
+    get := fn(self: Self, key: Int): T #inline(.Always) { self.at(key) };
 };
 
 /** Indexed write conformance for `List<T>` (`fn<C: Type<IndexSet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { mut self.setAt(key, value); };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Always) { mut self.setAt(key, value); };
 };
 
 /** Indexed in-place mutable slot conformance for `List<T>` (`fn<C: Type<IndexModify<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(always) { mut self[key] };
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) { mut self[key] };
 };
 
 /** Elementwise equality conformance for `List<T>`. */
@@ -652,12 +652,12 @@ pub impl<T: Type<Equatable>> List<T> as Equatable {
 
 /** Value-duplication conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Cloneable {
-    clone := fn(self: Self): Self #inline(always) { self.retain() };
+    clone := fn(self: Self): Self #inline(.Always) { self.retain() };
 };
 
 /** Default empty-list conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Defaultable {
-    default := fn(): Self #inline(always) { Self.create() };
+    default := fn(): Self #inline(.Always) { Self.create() };
 };
 
 /** Formatting conformance for `List<T>`. */

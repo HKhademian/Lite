@@ -13,7 +13,7 @@ pub Slice := record<T: Type> {
 };
 
 /** Constructs a `Slice<T>` from raw pointer `ptr` and element count `len`. */
-pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(always) {
+pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Always) {
     n := if len > 0 { len } else { 0 };
     Self { ptr = ptr, len = n }
 };
@@ -40,12 +40,12 @@ pub Slice<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self {
 };
 
 /** Number of elements in borrowed slice `values`. */
-pub Slice<T>.length := property: Int #inline(always) {
+pub Slice<T>.length := property: Int #inline(.Always) {
     get := (values) { values.len };
 };
 
 /** True when borrowed slice `values` has zero elements. */
-pub Slice<T>.isEmpty := property: Bool #inline(always) {
+pub Slice<T>.isEmpty := property: Bool #inline(.Always) {
     get := (values) { values.len == 0 };
 };
 
@@ -68,7 +68,7 @@ pub Slice<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit {
 };
 
 /** Returns the element at zero-based `index` in `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
+pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Always) {
     mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.ptr, index)))
 };
 
@@ -144,15 +144,15 @@ pub Slice<T>.iter := fn(values: Self): SliceIter<T> {
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(always) { self.at(key) };
+    get := fn(self: Self, key: Int): T #inline(.Always) { self.at(key) };
 };
 
 pub impl<T: Type> Slice<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { mut self.setAt(key, value); };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Always) { mut self.setAt(key, value); };
 };
 
 pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(always) { mut self[key] };
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) { mut self[key] };
 };
 
 pub impl<T: Type> Slice<T> as Formattable {

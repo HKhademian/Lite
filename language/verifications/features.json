@@ -664,7 +664,7 @@
     },
     {
       "id": "feature.control.resumables.tasks-await-and-drop",
-      "summary": "Stackless Task<T ! E> with .await!, nested .yieldAll inner-to-outer Drop unrolling, #inline(always) transparent HOF yielding, and scoped do guard cleanup.",
+      "summary": "Stackless Task<T ! E> with .await!, nested .yieldAll inner-to-outer Drop unrolling, #inline(.Always) transparent HOF yielding, and scoped do guard cleanup.",
       "case": "features/control/resumables/tasks-await-and-drop.json",
       "status": "verified",
       "docs": [

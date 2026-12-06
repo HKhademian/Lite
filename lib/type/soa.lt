@@ -4,83 +4,83 @@
 pub SoA := distinct<R: Type> c.RawSoA<R>;
 
 /** Creates an empty `SoA<R>` container with parallel column buffers allocated lazily on demand. */
-pub SoA<R>.create := fn(): Self #inline(always) {
+pub SoA<R>.create := fn(): Self #inline(.Always) {
     cast<Self>(c.soaCreate<R>())
 };
 
 /** Creates an empty `SoA<R>` container with space for at least `cap` rows preallocated across all columns. */
-pub SoA<R>.withCapacity := fn(cap: Int): Self #inline(always) {
+pub SoA<R>.withCapacity := fn(cap: Int): Self #inline(.Always) {
     cast<Self>(c.soaWithCapacity<R>(cast<c.RawInt>(cap)))
 };
 
 /** Number of rows currently stored in `values`. */
-pub SoA<R>.length := property: Int #inline(always) {
+pub SoA<R>.length := property: Int #inline(.Always) {
     get := (values) { cast<Int>(c.soaLength<R>(cast<c.RawSoA<R>>(values))) };
 };
 
 /** True when `values` contains zero rows. */
-pub SoA<R>.isEmpty := property: Bool #inline(always) {
+pub SoA<R>.isEmpty := property: Bool #inline(.Always) {
     get := (values) { values.length == 0 };
 };
 
 /** Ensures capacity for at least `minCap` rows without changing length, faulting if `minCap < 0`. */
-pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit #inline(always) {
+pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaReserve<R>(mut raw, cast<c.RawInt>(minCap));
 };
 
 /** Removes all rows and drops owning field values while retaining allocated column capacity. */
-pub SoA<R>.clear := fn(values: mut Self): Unit #inline(always) {
+pub SoA<R>.clear := fn(values: mut Self): Unit #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaClear<R>(mut raw);
 };
 
 /** Appends one row `row` by distributing its fields across parallel column arrays. */
-pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit #inline(always) {
+pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaPushBack<R>(mut raw, row);
 };
 
 /** Removes and returns the last row, faulting when empty. */
-pub SoA<R>.popBack := fn(values: mut Self): R #inline(always) {
+pub SoA<R>.popBack := fn(values: mut Self): R #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaPopBack<R>(mut raw)
 };
 
 /** Removes row `index` in O(1) time by moving the last row into its slot, faulting when out of bounds. */
-pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R #inline(always) {
+pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaSwapRemove<R>(mut raw, cast<c.RawInt>(index))
 };
 
 /** Materializes and returns row `index` (deep-copying owning fields), faulting when out of bounds. */
-pub SoA<R>.get := fn(values: Self, index: Int): R #inline(always) {
+pub SoA<R>.get := fn(values: Self, index: Int): R #inline(.Always) {
     c.soaGet<R>(cast<c.RawSoA<R>>(values), cast<c.RawInt>(index))
 };
 
 /** Replaces row `index` across all columns (dropping any overwritten owning fields), faulting when out of bounds. */
-pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #inline(always) {
+pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaSet<R>(mut raw, cast<c.RawInt>(index), row);
 };
 
 /** Returns row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #inline(always) {
+pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #inline(.Always) {
     c.soaUncheckedGet<R>(cast<c.RawSoA<R>>(values), cast<c.RawInt>(index))
 };
 
 /** Replaces row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #inline(always) {
+pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #inline(.Always) {
     var mut raw := cast<c.RawSoA<R>>(values);
     c.soaUncheckedSet<R>(mut raw, cast<c.RawInt>(index), row);
 };
 
 pub impl<R: Type> SoA<R> as IndexGet<Int, R> {
-    get := fn(self: Self, key: Int): R #inline(always) { self.get(key) };
+    get := fn(self: Self, key: Int): R #inline(.Always) { self.get(key) };
 };
 
 pub impl<R: Type> SoA<R> as IndexSet<Int, R> {
-    set := fn(self: mut Self, key: Int, value: R): Unit #inline(always) { mut self.set(key, value); };
+    set := fn(self: mut Self, key: Int, value: R): Unit #inline(.Always) { mut self.set(key, value); };
 };
 
 c := import "lite/intrinsic/containers";

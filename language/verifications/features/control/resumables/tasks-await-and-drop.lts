@@ -34,7 +34,7 @@ outerGen := fn(): Gen<Int> {
     yield 99;
 };
 
-forEachThree := fn(body: fn(Int): Unit): Unit #inline(always) {
+forEachThree := fn(body: fn(Int): Unit): Unit #inline(.Always) {
     body(1);
     body(2);
     body(3);
@@ -69,7 +69,7 @@ run := fn(): Unit {
     dropLog = "";
     outputLine("yieldAll_seen=" + seen.toText() + " drops=" + nestedDrops);
 
-    /* 2. #inline(always) HOF yielding transparently */
+    /* 2. #inline(.Always) HOF yielding transparently */
     var hSum := 0;
     hg := hofGen();
     loop hg as x {

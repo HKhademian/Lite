@@ -1,20 +1,19 @@
-/* Canonical iteration (`Iterator`, `Iterable`, `RawIterator`) `#intrinsic(IntrinsicId.X)` contracts.
+/* Canonical iteration (`Iterator`, `Iterable`, `RawIterator`) `#intrinsic(.X)` contracts.
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/iterable.lt`. */
 
 /** Stateful single-pass cursor syntax-sugar contract parameterized over optional carrier `Opt`. */
-pub Iterator := interface<T: Type, Opt: Type> #intrinsic(IntrinsicId.SugarIterator) {
+pub Iterator := interface<T: Type, Opt: Type> #intrinsic(.SugarIterator) {
     pub next: fn(self: mut Self): Opt;
 };
 
 /** Value container or generator capable of producing an `Iterator` cursor `I`, parameterized over `Opt`. */
-pub Iterable := interface<T: Type, I: Type, Opt: Type> #intrinsic(IntrinsicId.SugarIterable) {
+pub Iterable := interface<T: Type, I: Type, Opt: Type> #intrinsic(.SugarIterable) {
     pub iter: fn(self: Self): I;
 };
 
 /** Compiler-dispatched raw iteration hook (`(hasMore, value)`) bridged privately by `lib/type/iterable.lt`. */
-pub RawIterator := interface<T: Type> #intrinsic(IntrinsicId.SugarRawIterator) {
+pub RawIterator := interface<T: Type> #intrinsic(.SugarRawIterator) {
     rawNext: fn(self: mut Self): (hasMore: RawBool, value: T);
 };
 
-{ IntrinsicId } := import "./id";
 { RawBool } := import "./primitives";

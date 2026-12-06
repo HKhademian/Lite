@@ -8,7 +8,7 @@
   "features": [
     "feature.control.resumables.tasks-await-and-drop"
   ],
-  "guideline": "Checks Task<T ! E> with .await!, nested .yieldAll with inner-to-outer Drop unrolling on early scope exit, transparent #inline(always) HOF yielding, and scoped do guard cleanup.",
+  "guideline": "Checks Task<T ! E> with .await!, nested .yieldAll with inner-to-outer Drop unrolling on early scope exit, transparent #inline(.Always) HOF yielding, and scoped do guard cleanup.",
   "cases": [
     {
       "name": "default",

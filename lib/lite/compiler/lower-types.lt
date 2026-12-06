@@ -970,7 +970,7 @@ pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: In
             if attr.argCount >= 1 {
                 e0 := m.exprs[m.childIds[attr.argStart]];
                 var modeNm := e0.text;
-                if e0.kind == .Name and modeNm =!= "Always" and modeNm =!= "Never" and modeNm =!= "Hint" and modeNm =!= "always" and modeNm =!= "never" and modeNm =!= "hint" {
+                if e0.kind == .Name and modeNm =!= "Always" and modeNm =!= "Never" and modeNm =!= "Hint" {
                     loop m.topDecls as tdId {
                         td := m.decls[tdId];
                         if td.name == modeNm and td.initExprId >= 0 and td.initExprId < m.exprs.length {
@@ -979,8 +979,8 @@ pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: In
                         }
                     }
                 }
-                if modeNm == "Always" or modeNm == "always" { return .Always; }
-                if modeNm == "Never" or modeNm == "never" { return .Never; }
+                if modeNm == "Always" { return .Always; }
+                if modeNm == "Never" { return .Never; }
             }
             return .Hint;
         }

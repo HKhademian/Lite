@@ -2568,27 +2568,6 @@ isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type"))
 };
 
-/** Lazily loads static `IntrinsicId` string-key constants from `lib/lite/intrinsic/id.lt` and `m` into `sess.intrinsicIdConsts`. */
-ensureIntrinsicIdConstsLoaded := fn(sess: mut CheckSession, m: ast.ModuleAst): Unit {
-    intrinsics.collectIntrinsicIdConsts(m, mut sess.intrinsicIdConsts);
-    if sess.intrinsicIdConsts.has("TypeNever") { return; }
-    var idPath := "lib/lite/intrinsic/id.lt";
-    if sess.stdlibRoot =!= "" {
-        idPath = normalizeVirtualPath(path.join(sess.stdlibRoot, "lite/intrinsic/id.lt"));
-    }
-    if sess.moduleIdxByPath.has(idPath) {
-        intrinsics.collectIntrinsicIdConsts(getModule(sess, idPath), mut sess.intrinsicIdConsts);
-        return;
-    }
-    rd := readModuleSource(sess, idPath);
-    if rd.ok and rd.text =!= "" {
-        idAst := parser.parseSource(idPath, rd.text);
-        if idAst.ok {
-            intrinsics.collectIntrinsicIdConsts(idAst, mut sess.intrinsicIdConsts);
-        }
-    }
-};
-
 /** Resolves the canonical `CompilerIntrinsicKind` declared on `(declMod, declId)` (returns `.None` if non-intrinsic). */
 resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, declId: Int): intrinsics.CompilerIntrinsicKind {
     dKey := declMod + "#" + declId.toText();
@@ -2601,13 +2580,22 @@ resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, declId: 
     dd := dm.decls[declId];
     ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
     if not ia.found { return .None; }
-    if ia.attr.argCount > 0 {
-        ensureIntrinsicIdConstsLoaded(mut sess, dm);
-        r := intrinsics.resolveIntrinsicAttrArg(dm, ia.attr, sess.intrinsicIdConsts);
-        if r.ok and r.key =!= "" {
-            mut sess.declIntrinsicKeyByKey.set(dKey, r.key);
-            return intrinsics.keyToIntrinsicKind(r.key);
+    if ia.attr.argCount == 1 {
+        argId := dm.childIds[ia.attr.argStart];
+        prevErr := sess.hasError;
+        prevMsg := sess.errorMsg;
+        intrIdTy := resolveCanonicalIntrinsicIdTy(mut sess);
+        mut emptyLocsK: List<LocalBinding> = [];
+        argTy := checkExpr(mut sess, dm, declMod, argId, intrIdTy, -1, [], mut emptyLocsK, 0);
+        if not sess.hasError and intrIdTy > 0 and argTy > 0 and typesCompatible(sess, intrIdTy, argTy) {
+            key := extractIntrinsicKeyFromExpr(mut sess, dm, declMod, argId, 0);
+            if key =!= "" {
+                mut sess.declIntrinsicKeyByKey.set(dKey, key);
+                return intrinsics.keyToIntrinsicKind(key);
+            }
         }
+        sess.hasError = prevErr;
+        sess.errorMsg = prevMsg;
     }
     if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
         mut sess.declIntrinsicKeyByKey.set(dKey, "lite.intrinsic.id");
@@ -3164,7 +3152,7 @@ extractInlineModeVariant := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     ""
 };
 
-/** Validates `#inline` / `#inline(mode: InlineMode = .Hint)` argument (accepting transitional legacy lowercase in U2a). */
+/** Validates typed `#inline` / `#inline(mode: InlineMode = .Hint)` argument. */
 checkInlineAttrArg := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, attr: ast.AttrNode, loc: (line: Int, column: Int)): (ok: Bool, mode: String) {
     if attr.argCount == 0 { return (ok = true, mode = "Hint"); }
     if attr.argCount > 1 {
@@ -3173,21 +3161,6 @@ checkInlineAttrArg := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
     }
     argId := m.childIds[attr.argStart];
     ae := m.exprs[argId];
-    /* Transitional U2a support for legacy lowercase #inline(always|never|hint); deleted in U2b after seed promote. */
-    if ae.kind == .Name or ae.kind == .StringLit {
-        if ae.text == "always" {
-            mut sess.resolvedInlineModeByExpr.set(modPath + "#" + argId.toText(), "Always");
-            return (ok = true, mode = "Always");
-        }
-        if ae.text == "never" {
-            mut sess.resolvedInlineModeByExpr.set(modPath + "#" + argId.toText(), "Never");
-            return (ok = true, mode = "Never");
-        }
-        if ae.text == "hint" {
-            mut sess.resolvedInlineModeByExpr.set(modPath + "#" + argId.toText(), "Hint");
-            return (ok = true, mode = "Hint");
-        }
-    }
     inlineModeTy := resolveCanonicalInlineModeTy(mut sess);
     mut emptyLocs: List<LocalBinding> = [];
     argTy := checkExpr(mut sess, m, modPath, argId, inlineModeTy, -1, [], mut emptyLocs, 0);
@@ -3236,29 +3209,16 @@ validateIntrinsicDeclBinding := fn(
         }
         argId := m.childIds[attr.argStart];
         argE := m.exprs[argId];
-        var key := "";
-        var refName := "";
-        if argE.kind == .StringLit {
-            /* Transitional U2a raw-string fallback; deleted in U2b. */
-            key = argE.text;
-            refName = argE.text;
-        } else {
-            intrIdTy := resolveCanonicalIntrinsicIdTy(mut sess);
-            mut emptyLocs: List<LocalBinding> = [];
-            argTy := checkExpr(mut sess, m, modPath, argId, intrIdTy, -1, [], mut emptyLocs, 0);
-            if sess.hasError { return false; }
-            if intrIdTy > 0 and argTy > 0 and not typesCompatible(sess, intrIdTy, argTy) {
-                setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' expects IntrinsicId, got " + formatType(sess, argTy));
-                return false;
-            }
-            key = extractIntrinsicKeyFromExpr(mut sess, m, modPath, argId, 0);
-            refName = if argE.kind == .DotName { "." + argE.text } else { argE.text };
-            if key == "" {
-                ensureIntrinsicIdConstsLoaded(mut sess, m);
-                res := intrinsics.resolveIntrinsicAttrArg(m, attr, sess.intrinsicIdConsts);
-                if res.ok { key = res.key; refName = res.refName; }
-            }
+        intrIdTy := resolveCanonicalIntrinsicIdTy(mut sess);
+        mut emptyLocs: List<LocalBinding> = [];
+        argTy := checkExpr(mut sess, m, modPath, argId, intrIdTy, -1, [], mut emptyLocs, 0);
+        if sess.hasError { return false; }
+        if intrIdTy > 0 and argTy > 0 and not typesCompatible(sess, intrIdTy, argTy) {
+            setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' expects IntrinsicId, got " + formatType(sess, argTy));
+            return false;
         }
+        key := extractIntrinsicKeyFromExpr(mut sess, m, modPath, argId, 0);
+        refName := if argE.kind == .DotName { "." + argE.text } else { argE.text };
         if key == "" {
             setError(mut sess, modPath, loc.line, loc.column, "unknown IntrinsicId '" + refName + "' in #intrinsic(...) on '" + symLabel + "'");
             return false;
@@ -7579,7 +7539,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
         return false;
     }
     if hasInlineAlways and declHasAttr(m, d, ast.ATTR_EXTERN) and (d.initExprId < 0 or (m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].rhsId < 0)) {
-        setError(mut sess, modPath, loc.line, loc.column, "#inline(always) cannot be applied to bodyless #extern declaration " + d.name);
+        setError(mut sess, modPath, loc.line, loc.column, "#inline(.Always) cannot be applied to bodyless #extern declaration " + d.name);
         return false;
     }
     if pureCount > 1 {
@@ -12190,7 +12150,7 @@ checkCallPropertySet := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
     TY_UNIT
 };
 
-/** Checks uninit capture safety before calling `fnName` and reports whether it is a transparent `#inline(always)` HOF. */
+/** Checks uninit capture safety before calling `fnName` and reports whether it is a transparent `#inline(.Always)` HOF. */
 checkCallUninitAndTransparent := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, fnName: String, loc: (line: Int, column: Int), locals: List<LocalBinding>): Bool {
     mut activeUninit: Set<String> = [];
     if sess.curFnDepth == 0 {
@@ -12244,7 +12204,7 @@ checkCallUninitAndTransparent := fn(sess: mut CheckSession, m: ast.ModuleAst, mo
                 if ha.name == ast.ATTR_INLINE and ha.argCount >= 1 {
                     haArgId := hofMod.childIds[ha.argStart];
                     haTxt := hofMod.exprs[haArgId].text;
-                    if haTxt == "Always" or haTxt == "always" or sess.resolvedInlineModeByExpr.getOr(cHofSym.targetMod + "#" + haArgId.toText(), "") == "Always" {
+                    if haTxt == "Always" or sess.resolvedInlineModeByExpr.getOr(cHofSym.targetMod + "#" + haArgId.toText(), "") == "Always" {
                         calleeIsTransparentHof = true;
                     }
                 }
@@ -12258,7 +12218,7 @@ checkCallUninitAndTransparent := fn(sess: mut CheckSession, m: ast.ModuleAst, mo
                     if ha.name == ast.ATTR_INLINE and ha.argCount >= 1 {
                         haArgId := hofMod.childIds[ha.argStart];
                         haTxt := hofMod.exprs[haArgId].text;
-                        if haTxt == "Always" or haTxt == "always" or sess.resolvedInlineModeByExpr.getOr(cHofSym.targetMod + "#" + haArgId.toText(), "") == "Always" {
+                        if haTxt == "Always" or sess.resolvedInlineModeByExpr.getOr(cHofSym.targetMod + "#" + haArgId.toText(), "") == "Always" {
                             calleeIsTransparentHof = true;
                         }
                     }

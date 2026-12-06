@@ -68,28 +68,28 @@ pub FromRangeLiteral := interface<T: Type> {
 /* Private interface-to-interface bridges connecting safe `From*Literal` to raw compiler protocols. */
 
 impl FromBoolLiteral as FromRawBoolLiteral {
-    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(always) {
+    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(.Always) {
         val := cast<Bool>(raw);
         Self.fromBool(val)
     };
 };
 
 impl FromIntegerLiteral as FromRawIntegerLiteral {
-    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Always) {
         val := cast<Int>(raw);
         Self.fromInt(val)
     };
 };
 
 impl FromFloatingLiteral as FromRawFloatingLiteral {
-    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(always) {
+    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(.Always) {
         val := cast<Float>(raw);
         Self.fromFloat(val)
     };
 };
 
 impl FromStringLiteral as FromRawStringLiteral {
-    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(always) {
+    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(.Always) {
         val := cast<String>(raw);
         Self.fromString(val)
     };
@@ -98,71 +98,71 @@ impl FromStringLiteral as FromRawStringLiteral {
 /* Private stdlib raw literal conformances so raw payload types never leak into public stdlib APIs. */
 
 impl Bool as FromRawBoolLiteral {
-    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(always) {
+    fromRawBool := fn(comptime raw: RawBoolLiteral): Self #inline(.Always) {
         cast<Bool>(raw)
     };
 };
 
 impl Integer as FromRawIntegerLiteral {
-    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Always) {
         cast<Self>(raw)
     };
 };
 
 impl Floating as FromRawFloatingLiteral {
-    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(always) {
+    fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(.Always) {
         cast<Self>(raw)
     };
 };
 
 impl Floating as FromRawIntegerLiteral {
-    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(always) {
+    fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Always) {
         cast<Self>(raw)
     };
 };
 
 impl String as FromRawStringLiteral {
-    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(always) {
+    fromRawString := fn(comptime raw: RawStringBytes): Self #inline(.Always) {
         cast<String>(raw)
     };
 };
 
 impl<T: Type, N: Int> Array<T, N> as FromRawArrayLiteral<T, N> {
-    fromRawArray := fn(items: RawArray<T, N>): Self #inline(always) {
+    fromRawArray := fn(items: RawArray<T, N>): Self #inline(.Always) {
         cast<Self>(items)
     };
 };
 
 impl<T: Type> List<T> as FromRawListLiteral<T> {
-    fromRawList := fn(len: RawInt): Self #inline(always) {
+    fromRawList := fn(len: RawInt): Self #inline(.Always) {
         _ := len;
         List<T>.create()
     };
 };
 
 impl<T: Type> Set<T> as FromRawListLiteral<T> {
-    fromRawList := fn(len: RawInt): Self #inline(always) {
+    fromRawList := fn(len: RawInt): Self #inline(.Always) {
         _ := len;
         Set<T>.create()
     };
 };
 
 impl<T: Type> Slice<T> as FromRawListLiteral<T> {
-    fromRawList := fn(len: RawInt): Self #inline(always) {
+    fromRawList := fn(len: RawInt): Self #inline(.Always) {
         _ := len;
         Slice<T>.fromListRange(List<T>.create(), 0, 0)
     };
 };
 
 impl<K: Type, V: Type> Map<K, V> as FromRawMapLiteral<K, V> {
-    fromRawMap := fn(len: RawInt): Self #inline(always) {
+    fromRawMap := fn(len: RawInt): Self #inline(.Always) {
         _ := len;
         Map<K, V>.create()
     };
 };
 
 impl Range as FromRawRangeLiteral<Int> {
-    fromRawRange := fn(start: Int, end: Int): Self #inline(always) {
+    fromRawRange := fn(start: Int, end: Int): Self #inline(.Always) {
         Range { start = start, end = end }
     };
 };

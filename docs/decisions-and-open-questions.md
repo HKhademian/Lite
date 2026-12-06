@@ -5,6 +5,14 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## `Wave 6` completion: Universal `alias` transparency (`Topic 007`) and generalized optional-scope `[Scope].symbol` + typed `#inline`/`#intrinsic` (`Topic 001`), 2026-12-06
+
+Completed across `LiteCheck`, `LiteMIR`, `emit-c`, `emit-wasm`, `LiteVM`, `lsp`, `format`, and 3-generation bootstrap verification (`Stages U0–U3`):
+
+1. **Universal `alias` transparency (`Topic 007`, `Stage U1`):** Eliminated wrapper-name `TyDesc` leaks across `Coro`/`Task`/`Flow`/`Gen`, `Module`, and `ModuleTemplate` aliases; collapsed split checker/lowerer alias tables into one unified canonical alias layer; unified inherent and external-module scoped extensions (`Alias.op` = `Target.op`) with selective-import canonical-type activation and `file:line` Zero Silent Ambiguity collision diagnostics; preserved private-target re-export and permission non-upgrade while rejecting computed expressions and place aliases (`alias p.x`). Locked in [`alias-transparency-audit.test.lts`](lite://repo/lib/tests/compiler/codegen/alias-transparency-audit.test.lts) and [Type aliases](lite://doc/type-aliases).
+2. **Generalized optional-scope dot syntax `[Scope].symbol` (`Topic 001`, `Stage U2`):** Unified leading-dot resolution across expected-type scope sets (transparent `alias`, nominal `distinct` boundary, flattened unions, no-import-needed when expected type `E` sets scope, strict `pub` visibility on `.sym`) and active enclosing context-metadata scopes (`.fn`, `.value`, `.result`, `.count`, `.index`, `.item`, `.collected`), reporting `file:line` ambiguity diagnostics on every collision and eliminating silent untyped fallthrough.
+3. **Typed `#inline(mode: InlineMode = .Hint)` and `#intrinsic(id: IntrinsicId)` (`Topic 001`, `Stage U2`):** Added `pub InlineMode := enum { Always; Hint; Never; }` in [`lib/lite/intrinsic/meta.lt`](lite://repo/lib/lite/intrinsic/meta.lt) (re-exported via [`lib/$preload.lt`](lite://repo/lib/$preload.lt)); routed both `#inline(...)` and `#intrinsic(...)` arguments through normal typed expression checking (`#inline(.Always/.Never/.Hint)`, `#intrinsic(.X)`), migrated all stdlib/tests/docs, and deleted all legacy `#inline(always|never|hint)` and raw-string `#intrinsic("...")` fallbacks. Locked in [`optional-scope-dot-syntax.test.lts`](lite://repo/lib/tests/compiler/codegen/optional-scope-dot-syntax.test.lts).
+
 ## `Plan 13` completion: Canonical `lib/lite/intrinsic/`, `IntrinsicId`, capability grants, `#sealed` + non-`pub` interface members, `fn(comptime x: T)`, `From*Literal`, and `$preload.lt` `default` bindings, 2026-12-06
 
 Completed across `LiteCheck`, `LiteMIR`, `emit-c`, `emit-wasm`, `LiteVM`, `lsp`, `docgen`, and 3-generation bootstrap verification ([`canonical-intrinsic-architecture-plan.md`](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md), `Stages K0–K7`, `Wave 4`):
@@ -180,7 +188,7 @@ Selected design direction (not yet implemented in the compiler):
    (`mut xs.popBack().length` reads `.length` read-only on the popped element).
 6. **Zero-overhead computed `property` + Tier B property unification (updated Plan 11 Step D4.1e):**
    core Tier B types (`String`, `Array<T, N>`, `Slice<T>`, `List<T>`, `Map<K, V>`,
-   `Set<T>`, `SoA<R>`) expose `.length` / `.size` / `.isEmpty` as `#inline(always)`
+   `Set<T>`, `SoA<R>`) expose `.length` / `.size` / `.isEmpty` as `#inline(.Always)`
    computed `property` declarations (`xs.length`, `m.size`, `s.isEmpty`), alongside
    nominal/generic types and interfaces supporting pure computed `property` declarations
    (`get`/`set`/`modify`, zero-overhead inlining, private backing fields);

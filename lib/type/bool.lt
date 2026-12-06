@@ -6,7 +6,7 @@ pub Bool := distinct prim.IntegerBits<1>;
 pub impl Bool as Scalar {};
 
 /** Returns a 64-bit hash code for `value`. */
-pub Bool.hash64 := fn(value: Self): Int #inline(always) {
+pub Bool.hash64 := fn(value: Self): Int #inline(.Always) {
     if value { 1231 } else { 1237 }
 };
 

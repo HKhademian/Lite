@@ -4,7 +4,7 @@ Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Plan 12 Stage S4.
 
 - **Explicit capture headers:** `[offset](n: Int): Int { n + offset }`, `[mut acc](n: Int) { acc += n }`, `[var total](n: Int) { total += n }`, and `fn [caps](...) { ... }`.
 - **Movable value/handle snapshots (`[x, sem]`):** Capture the binding's current value at closure creation (unboxing `var` slots into an independent snapshot) and are freely movable, storable, and returnable.
-- **Strictly non-escaping live captures (`[mut acc]` / `[var total]`):** Mutate the outer binding's live storage directly and are strictly non-escaping: valid in immediate local calls and `#inline(always)` callbacks, and rejected at compile time if returned, tail-returned, stored in records/tuples/collections, or assigned to a shallower/global `var`.
+- **Strictly non-escaping live captures (`[mut acc]` / `[var total]`):** Mutate the outer binding's live storage directly and are strictly non-escaping: valid in immediate local calls and `#inline(.Always)` callbacks, and rejected at compile time if returned, tail-returned, stored in records/tuples/collections, or assigned to a shallower/global `var`.
 
 The sections below retain the full design rationale and reference-language comparisons.
 

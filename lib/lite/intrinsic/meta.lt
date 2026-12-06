@@ -1,36 +1,36 @@
 /* Canonical read-only layout, structural category (`Enum`, `Record`, `Tuple`, `Union`, `Distinct<Base>`,
-   `Array`, `Function`, `Interface`), and reflection metadata `#intrinsic(IntrinsicId.X)` contracts.
+   `Array`, `Function`, `Interface`), and reflection metadata `#intrinsic(.X)` contracts.
    Zero-external-import Layer 0 module; publicly re-exported by `lib/type/meta.lt` and `lib/$preload.lt`. */
 
 /** Compiler-known metatype handle carrying compile-time storage layout and name properties. */
-pub Type := distinct #intrinsic(IntrinsicId.TypeMetaType);
+pub Type := distinct #intrinsic(.TypeMetaType);
 
 /** Compiler-known enum reflection category interface (`T: Type<Enum>`). */
-pub Enum := interface #sealed #intrinsic(IntrinsicId.MetaEnum) {};
+pub Enum := interface #sealed #intrinsic(.MetaEnum) {};
 
 /** Compiler-known record reflection category interface (`T: Type<Record>`). */
-pub Record := interface #sealed #intrinsic(IntrinsicId.MetaRecord) {};
+pub Record := interface #sealed #intrinsic(.MetaRecord) {};
 
 /** Compiler-known tuple reflection category interface (`T: Type<Tuple>`). */
-pub Tuple := interface #sealed #intrinsic(IntrinsicId.MetaTuple) {};
+pub Tuple := interface #sealed #intrinsic(.MetaTuple) {};
 
 /** Compiler-known union reflection category interface (`T: Type<Union>`). */
-pub Union := interface #sealed #intrinsic(IntrinsicId.MetaUnion) {};
+pub Union := interface #sealed #intrinsic(.MetaUnion) {};
 
 /** Compiler-known nominal distinct category interface parameterized by underlying `Base` (`D: Type<Distinct<Base>>`). */
-pub Distinct := interface<Base: Type> #sealed #intrinsic(IntrinsicId.MetaDistinct) {};
+pub Distinct := interface<Base: Type> #sealed #intrinsic(.MetaDistinct) {};
 
 /** Compiler-known fixed-length array reflection category interface (`T: Type<Array>`). */
-pub Array := interface #sealed #intrinsic(IntrinsicId.MetaArray) {};
+pub Array := interface #sealed #intrinsic(.MetaArray) {};
 
 /** Compiler-known function-type reflection category interface (`T: Type<Function>`). */
-pub Function := interface #sealed #intrinsic(IntrinsicId.MetaFunction) {};
+pub Function := interface #sealed #intrinsic(.MetaFunction) {};
 
 /** Compiler-known interface reflection category interface (`T: Type<Interface>`). */
-pub Interface := interface #sealed #intrinsic(IntrinsicId.MetaInterface) {};
+pub Interface := interface #sealed #intrinsic(.MetaInterface) {};
 
 /** Compiler-known module metatype contract (`M: Module<Contract1, Contract2<...>>`). */
-pub Module := interface #sealed #intrinsic(IntrinsicId.MetaModule) {};
+pub Module := interface #sealed #intrinsic(.MetaModule) {};
 
 /** Compiler inlining policy passed to `#inline(mode: InlineMode = .Hint)`. */
 pub InlineMode := enum {
@@ -41,59 +41,58 @@ pub InlineMode := enum {
 
 /** Compile-time storage width of a type in bits (`T.bitSize`). */
 pub Type.bitSize := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeBitSize);
+    get := fn(self: Self): RawInt #intrinsic(.MetaTypeBitSize);
 };
 
 /** Compile-time storage size of a type in bytes (`T.byteSize`). */
 pub Type.byteSize := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeByteSize);
+    get := fn(self: Self): RawInt #intrinsic(.MetaTypeByteSize);
 };
 
 /** Compile-time minimum alignment requirement of a type in bytes (`T.byteAlign`). */
 pub Type.byteAlign := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeByteAlign);
+    get := fn(self: Self): RawInt #intrinsic(.MetaTypeByteAlign);
 };
 
 /** Compile-time canonical source name of a type (`T.name`). */
 pub Type.name := property: RawString {
-    get := fn(self: Self): RawString #intrinsic(IntrinsicId.MetaTypeName);
+    get := fn(self: Self): RawString #intrinsic(.MetaTypeName);
 };
 
 /** Read-only source identifier of an enum variant (`e.name`, lazily emitted only when read). */
 pub Enum.name := property: RawString {
-    get := fn(self: Self): RawString #intrinsic(IntrinsicId.MetaEnumName);
+    get := fn(self: Self): RawString #intrinsic(.MetaEnumName);
 };
 
 /** Read-only underlying discriminant/tag value of an enum variant (`e.value`). */
 pub Enum.value := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaEnumValue);
+    get := fn(self: Self): RawInt #intrinsic(.MetaEnumValue);
 };
 
 /** Compile-time number of variants declared on an enum type (`E.variantCount`). */
 pub Enum.variantCount := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaEnumVariantCount);
+    get := fn(self: Self): RawInt #intrinsic(.MetaEnumVariantCount);
 };
 
 /** Compile-time number of stored fields declared on a record type (`R.fieldCount`). */
 pub Record.fieldCount := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaRecordFieldCount);
+    get := fn(self: Self): RawInt #intrinsic(.MetaRecordFieldCount);
 };
 
 /** Compile-time number of elements in a tuple type (`Tup.length`). */
 pub Tuple.length := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTupleLength);
+    get := fn(self: Self): RawInt #intrinsic(.MetaTupleLength);
 };
 
 /** Compile-time number of member types in a union type (`U.variantCount`). */
 pub Union.variantCount := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaUnionVariantCount);
+    get := fn(self: Self): RawInt #intrinsic(.MetaUnionVariantCount);
 };
 
 /** Compile-time fixed element count of an array type (`A.length`). */
 pub Array.length := property: RawInt {
-    get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaArrayLength);
+    get := fn(self: Self): RawInt #intrinsic(.MetaArrayLength);
 };
 
 { RawString } := import "./containers";
-{ IntrinsicId } := import "./id";
 { RawInt } := import "./primitives";

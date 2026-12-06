@@ -105,47 +105,47 @@ pub SignedInteger.MIN: Self := comptime {
 };
 
 /** Returns the absolute value of `value`, faulting on signed minimum overflow. */
-pub SignedInt64.abs := fn(value: Self): Self #inline(always) {
+pub SignedInt64.abs := fn(value: Self): Self #inline(.Always) {
     if value < 0 { -value } else { value }
 };
 
 /** Returns the absolute value of `value`, faulting on signed minimum overflow. */
-pub SignedInt32.abs := fn(value: Self): Self #inline(always) {
+pub SignedInt32.abs := fn(value: Self): Self #inline(.Always) {
     z: Self = 0;
     if value < z { -value } else { value }
 };
 
 /** Returns the absolute value of `value`, faulting on signed minimum overflow. */
-pub SignedInt16.abs := fn(value: Self): Self #inline(always) {
+pub SignedInt16.abs := fn(value: Self): Self #inline(.Always) {
     z: Self = 0;
     if value < z { -value } else { value }
 };
 
 /** Returns the absolute value of `value`, faulting on signed minimum overflow. */
-pub SignedInt8.abs := fn(value: Self): Self #inline(always) {
+pub SignedInt8.abs := fn(value: Self): Self #inline(.Always) {
     z: Self = 0;
     if value < z { -value } else { value }
 };
 
 /** Returns a well-distributed 64-bit hash code for `value` (SplitMix64 finalizer). */
-pub SignedInt64.hash64 := fn(value: Self): Int #inline(always) {
+pub SignedInt64.hash64 := fn(value: Self): Int #inline(.Always) {
     h1 := value.bitXor(value.shiftRight(30)).wrappingMul(7046029254386353131);
     h2 := h1.bitXor(h1.shiftRight(27)).wrappingMul(5871781006564002453);
     h2.bitXor(h2.shiftRight(31))
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub SignedInt32.hash64 := fn(value: Self): Int #inline(always) {
+pub SignedInt32.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<SignedInt64>(value).hash64()
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub SignedInt16.hash64 := fn(value: Self): Int #inline(always) {
+pub SignedInt16.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<SignedInt64>(value).hash64()
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub SignedInt8.hash64 := fn(value: Self): Int #inline(always) {
+pub SignedInt8.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<SignedInt64>(value).hash64()
 };
 

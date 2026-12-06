@@ -674,7 +674,7 @@ pub LmirLocal := record {
     pub defInitProven: Bool;
 };
 
-/** Compile-time function inlining policy (`#inline`, `#inline(hint)`, `#inline(always)`, `#inline(never)`). */
+/** Compile-time function inlining policy (`#inline`, `#inline(.Hint)`, `#inline(.Always)`, `#inline(.Never)`). */
 pub InlinePolicy := enum {
     Default;
     Hint;
@@ -1272,8 +1272,8 @@ pub dumpLmir := fn(m: LmirModule): String {
         }
         match f.inlinePolicy {
             .Hint { mut b.append(" #inline"); }
-            .Always { mut b.append(" #inline(always)"); }
-            .Never { mut b.append(" #inline(never)"); }
+            .Always { mut b.append(" #inline(.Always)"); }
+            .Never { mut b.append(" #inline(.Never)"); }
             .Default {}
         }
         if f.isIntrinsic { mut b.append(" #intrinsic("); mut b.append(f.intrinsicName); mut b.append(")"); }

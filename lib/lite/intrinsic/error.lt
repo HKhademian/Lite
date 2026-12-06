@@ -1,9 +1,7 @@
-/* Canonical error-conversion (`ToError<Err>`) `#intrinsic(IntrinsicId.X)` contract.
+/* Canonical error-conversion (`ToError<Err>`) `#intrinsic(.X)` contract.
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/error.lt`. */
 
 /** Conversion syntax-sugar contract allowing domain error types to propagate into fallible `T!`, parameterized over `Err`. */
-pub ToError := interface<Err: Type> #intrinsic(IntrinsicId.SugarToError) {
+pub ToError := interface<Err: Type> #intrinsic(.SugarToError) {
     pub toError: fn(self: Self): Err;
 };
-
-{ IntrinsicId } := import "./id";

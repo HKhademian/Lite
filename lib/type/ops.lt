@@ -8,7 +8,7 @@ pub Comparable := alias IntrComparable<Ordering>;
 
 /** Private Approach B bridge connecting pure-Lite `Ordering` to compiler-dispatched `RawComparable`. */
 impl Comparable as IntrRawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(always) {
+    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) {
         match self.cmp(other) {
             Ordering.Less { cast<prim.RawInt>(-1) }
             Ordering.Equal { cast<prim.RawInt>(0) }
@@ -49,51 +49,51 @@ pub impl SignedNumber as Number {};
 pub impl Number as Scalar {};
 
 pub impl Number as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(always) { self == other };
+    eq := fn(self: Self, other: Self): Bool #inline(.Always) { self == other };
 };
 pub impl Number as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(always) { self + rhs };
+    add := fn(self: Self, rhs: Self): Self #inline(.Always) { self + rhs };
 };
 pub impl Number as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(always) { self - rhs };
+    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { self - rhs };
 };
 pub impl Number as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(always) { self * rhs };
+    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { self * rhs };
 };
 pub impl Number as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(always) { self / rhs };
+    div := fn(self: Self, rhs: Self): Self #inline(.Always) { self / rhs };
 };
 pub impl Number as Pow<Self, Float> {
-    pow := fn(self: Self, rhs: Self): Float #inline(always) { cast<Float>(self ** rhs) };
+    pow := fn(self: Self, rhs: Self): Float #inline(.Always) { cast<Float>(self ** rhs) };
 };
 pub impl Number as Cloneable {
-    clone := fn(self: Self): Self #inline(always) { self };
+    clone := fn(self: Self): Self #inline(.Always) { self };
 };
 pub impl Number as Defaultable {
-    default := fn(): Self #inline(always) { z: Self; z };
+    default := fn(): Self #inline(.Always) { z: Self; z };
 };
 
 pub impl Integer as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering #inline(always) {
+    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) {
         if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal }
     };
 };
 pub impl Integer as FloorDiv<Self, Self> {
-    floorDiv := fn(self: Self, rhs: Self): Self #inline(always) { self :/ rhs };
+    floorDiv := fn(self: Self, rhs: Self): Self #inline(.Always) { self :/ rhs };
 };
 pub impl Integer as Rem<Self, Self> {
-    rem := fn(self: Self, rhs: Self): Self #inline(always) { self % rhs };
+    rem := fn(self: Self, rhs: Self): Self #inline(.Always) { self % rhs };
 };
 pub impl Integer as FloorRem<Self, Self> {
-    floorRem := fn(self: Self, rhs: Self): Self #inline(always) { self :% rhs };
+    floorRem := fn(self: Self, rhs: Self): Self #inline(.Always) { self :% rhs };
 };
 
 pub impl SignedNumber as Neg<Self> {
-    neg := fn(self: Self): Self #inline(always) { -self };
+    neg := fn(self: Self): Self #inline(.Always) { -self };
 };
 
 /** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
-pub SignedNumber.abs := fn(value: Self): Self #inline(always) {
+pub SignedNumber.abs := fn(value: Self): Self #inline(.Always) {
     z: Self;
     if value < z { -value } else { value }
 };
@@ -134,7 +134,7 @@ pub impl Ordering as Comparable {
 };
 
 pub impl Bool as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(always) { self == other };
+    eq := fn(self: Self, other: Self): Bool #inline(.Always) { self == other };
 };
 
 pub impl Bool as Comparable {
@@ -144,10 +144,10 @@ pub impl Bool as Comparable {
 };
 
 pub impl Bool as Cloneable {
-    clone := fn(self: Self): Self #inline(always) { self };
+    clone := fn(self: Self): Self #inline(.Always) { self };
 };
 pub impl Bool as Defaultable {
-    default := fn(): Self #inline(always) { false };
+    default := fn(): Self #inline(.Always) { false };
 };
 
 pub impl Floating as SignedNumber {};

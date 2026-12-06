@@ -185,12 +185,12 @@ pub Set := record<T: Type> {
 };
 
 /** Constructs an empty `Set<T>` with zero heap allocation. */
-pub Set<T>.create := fn(): Self #inline(always) {
+pub Set<T>.create := fn(): Self #inline(.Always) {
     Self { hdr = mem.ptrNull<SetHeader<T>>() }
 };
 
 /** Retains the underlying CoW header when copying a `Set<T>`. */
-pub Set<T>.retain := fn(s: Self): Self #inline(always) {
+pub Set<T>.retain := fn(s: Self): Self #inline(.Always) {
     if not mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
         var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
         h.rc = h.rc + 1;
@@ -347,7 +347,7 @@ pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
 };
 
 /** Number of elements in `s` in O(1). */
-pub Set<T>.size := property: Int #inline(always) {
+pub Set<T>.size := property: Int #inline(.Always) {
     get := (s) {
         if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
             return 0;
@@ -415,7 +415,7 @@ pub Set<T>.iter := fn(s: Self): SetIter<T> {
 };
 
 /** True when `s` contains zero elements. */
-pub Set<T>.isEmpty := property: Bool #inline(always) {
+pub Set<T>.isEmpty := property: Bool #inline(.Always) {
     get := (s) { s.size == 0 };
 };
 
@@ -432,7 +432,7 @@ pub Set<T>.formatSet := fn(s: Self): String {
 };
 
 pub impl<T: Type> Set<T> as Copy {
-    copy := fn(self: Self): Self #inline(always) { self.retain() };
+    copy := fn(self: Self): Self #inline(.Always) { self.retain() };
 };
 
 pub impl<T: Type> Set<T> as Drop {
@@ -440,13 +440,13 @@ pub impl<T: Type> Set<T> as Drop {
 };
 
 pub impl<T: Type> Set<T> as Cloneable {
-    clone := fn(self: Self): Self #inline(always) {
+    clone := fn(self: Self): Self #inline(.Always) {
         self.retain()
     };
 };
 
 pub impl<T: Type> Set<T> as Defaultable {
-    default := fn(): Self #inline(always) { Self.create() };
+    default := fn(): Self #inline(.Always) { Self.create() };
 };
 
 pub impl<T: Type> Set<T> as Formattable {

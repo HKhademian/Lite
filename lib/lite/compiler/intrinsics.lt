@@ -483,25 +483,6 @@ pub extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
     ""
 };
 
-/** Collects static `IntrinsicId` string-key constants declared in `m` into `outMap` (`"Name"` and `"Owner.Name"` -> `"lite.*"`). */
-pub collectIntrinsicIdConsts := fn(m: ast.ModuleAst, outMap: mut Map<String, String>): Unit {
-    loop m.topDecls as dId {
-        if dId < 0 or dId >= m.decls.length { continue; }
-        d := m.decls[dId];
-        if d.name == "" or d.initExprId < 0 { continue; }
-        sVal := extractConstStringExpr(m, d.initExprId);
-        if sVal == "" { continue; }
-        if d.ownerType =!= "" {
-            mut outMap.set(d.ownerType + "." + d.name, sVal);
-            if d.ownerType == "IntrinsicId" {
-                mut outMap.set(d.name, sVal);
-            }
-        } else {
-            mut outMap.set(d.name, sVal);
-        }
-    }
-};
-
 emptyAttrNode := fn(): ast.AttrNode {
     ast.AttrNode { name = "", argStart = 0, argCount = 0, tokenId = 0 }
 };
@@ -564,45 +545,6 @@ pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (found
     (found = false, attr = emptyAttrNode())
 };
 
-/** Resolves the typed `IntrinsicId` argument on `#intrinsic(arg)` using `idConsts` (supports `IntrinsicId.X`, `.X`, `CustomId.X`, or string literal). */
-pub resolveIntrinsicAttrArg := fn(m: ast.ModuleAst, attr: ast.AttrNode, idConsts: Map<String, String>): (
-    hasArg: Bool, ok: Bool, key: String, refName: String
-) {
-    if attr.argCount == 0 {
-        return (hasArg = false, ok = true, key = "", refName = "");
-    }
-    if attr.argCount =!= 1 {
-        return (hasArg = true, ok = false, key = "", refName = "expected single IntrinsicId argument");
-    }
-    argId := m.childIds[attr.argStart];
-    if argId < 0 or argId >= m.exprs.length {
-        return (hasArg = true, ok = false, key = "", refName = "invalid #intrinsic argument");
-    }
-    e := m.exprs[argId];
-    if e.kind == .StringLit {
-        return (hasArg = true, ok = true, key = e.text, refName = e.text);
-    }
-    if e.kind == .DotName {
-        k := idConsts.getOr(e.text, "");
-        return (hasArg = true, ok = k =!= "", key = k, refName = "." + e.text);
-    }
-    if e.kind == .Field and e.lhsId >= 0 and e.lhsId < m.exprs.length {
-        lhs := m.exprs[e.lhsId];
-        owner := if lhs.kind == .Name { lhs.text } else { "" };
-        fullRef := if owner =!= "" { owner + "." + e.text } else { e.text };
-        var k := idConsts.getOr(fullRef, "");
-        if k == "" and owner == "IntrinsicId" {
-            k = idConsts.getOr(e.text, "");
-        }
-        return (hasArg = true, ok = k =!= "", key = k, refName = fullRef);
-    }
-    if e.kind == .Name {
-        k := idConsts.getOr(e.text, "");
-        return (hasArg = true, ok = k =!= "", key = k, refName = e.text);
-    }
-    (hasArg = true, ok = false, key = "", refName = "unsupported #intrinsic argument expression")
-};
-
 /** Validates that a lowered `#intrinsic` function name or canonical key is known to this compiler. */
 pub isKnownIntrinsicDeclName := fn(rawName: String): Bool {
     if rawName == "" { return false; }
@@ -619,7 +561,5 @@ pub isKnownIntrinsicDeclName := fn(rawName: String): Bool {
 
 { Bool } := import "type/bool";
 { Int } := import "type/int";
-{ Map } := import "type/map";
 { String } := import "type/string";
-{ Unit } := import "type/unit";
 ast := import "./ast";

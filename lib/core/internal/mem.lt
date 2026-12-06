@@ -3,7 +3,7 @@
    Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */
 
 /** Portable pointer offset helper accepting signed 64-bit `Int` index across 32-bit Wasm and 64-bit native. */
-pub ptrOffset := fn<T: Type>(p: RawPtr<T>, idx: Int): RawPtr<T> #inline(always) {
+pub ptrOffset := fn<T: Type>(p: RawPtr<T>, idx: Int): RawPtr<T> #inline(.Always) {
     ptrAdd<T>(p, cast<IntegerBits<TARGET_PTR_BITS>>(idx))
 };
 

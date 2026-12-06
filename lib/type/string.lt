@@ -46,17 +46,17 @@ strFromCpTextRaw := fn(point: Int): c.RawString #pure #extern("lite_host", "str_
 strHashRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_hash");
 
 /** Unicode scalar count for one string value. */
-pub String.length := property: Int #inline(always) {
+pub String.length := property: Int #inline(.Always) {
     get := (text) { strScalarLenRaw(cast<c.RawString>(text)) };
 };
 
 /** Returns the Unicode scalar at a zero-based position, faulting outside the string. */
-pub String.at := fn(text: Self, position: Int): Self #inline(always) {
+pub String.at := fn(text: Self, position: Int): Self #inline(.Always) {
     cast<Self>(strAtRaw(cast<c.RawString>(text), position))
 };
 
 /** Returns the half-open Unicode scalar interval `[start, end)`, faulting outside the string. */
-pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(always) {
+pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(.Always) {
     cast<Self>(strSliceRaw(cast<c.RawString>(text), start, end))
 };
 
@@ -139,14 +139,14 @@ pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error
 };
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(always) {
+pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(.Always) {
     mut emptyBuf: List<Byte> = [];
     _ := text;
     emptyBuf[0..0]
 };
 
 /** Returns a 64-bit FNV-1a hash code for `text`. */
-pub String.hash64 := fn(text: Self): Int #inline(always) {
+pub String.hash64 := fn(text: Self): Int #inline(.Always) {
     strHashRaw(cast<c.RawString>(text))
 };
 
@@ -501,12 +501,12 @@ mapAsciiCodePointRange := fn(source: String, lo: Int, hi: Int, delta: Int): Stri
 /* --- Public String text & lexical operations --- */
 
 /** Returns `value` unchanged as a `String`. */
-pub String.toText := fn(value: Self): Self #inline(always) {
+pub String.toText := fn(value: Self): Self #inline(.Always) {
     value
 };
 
 /** True when `source` has zero Unicode scalars. */
-pub String.isEmpty := property: Bool #inline(always) {
+pub String.isEmpty := property: Bool #inline(.Always) {
     get := (source) { source.bytes().length == 0 };
 };
 
@@ -548,7 +548,7 @@ pub String.indexOf := fn(source: Self, needle: Self, start: Int = 0): Int {
 };
 
 /** Returns the smaller non-negative index of `a` and `b`, or `-1` when both are negative. */
-pub earliestIndex := fn(a: Int, b: Int): Int #inline(always) {
+pub earliestIndex := fn(a: Int, b: Int): Int #inline(.Always) {
     if a >= 0 and (b < 0 or a <= b) { a }
     else if b >= 0 { b }
     else { -1 }
@@ -876,7 +876,7 @@ pub String.toUpperAscii := fn(source: Self): Self {
 };
 
 /** Lexicographical Unicode code-point three-way comparison (`-1`, `0`, or `1`). */
-pub String.compare := fn(a: Self, b: Self): Int #inline(always) {
+pub String.compare := fn(a: Self, b: Self): Int #inline(.Always) {
     strCmpRaw(cast<c.RawString>(a), cast<c.RawString>(b))
 };
 
@@ -997,14 +997,14 @@ pub impl String as Scalar {};
 
 /** Concatenation conformance for `String`. */
 pub impl String as Plus<String, String> {
-    add := fn(self: Self, rhs: Self): Self #inline(always) {
+    add := fn(self: Self, rhs: Self): Self #inline(.Always) {
         cast<Self>(strConcatRaw(cast<c.RawString>(self), cast<c.RawString>(rhs)))
     };
 };
 
 /** Structural value equality conformance for `String`. */
 pub impl String as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(always) {
+    eq := fn(self: Self, other: Self): Bool #inline(.Always) {
         strEqRaw(cast<c.RawString>(self), cast<c.RawString>(other))
     };
 };
@@ -1018,11 +1018,11 @@ pub impl String as Comparable {
 };
 
 pub impl String as Cloneable {
-    clone := fn(self: Self): Self #inline(always) { self };
+    clone := fn(self: Self): Self #inline(.Always) { self };
 };
 
 pub impl String as Defaultable {
-    default := fn(): Self #inline(always) { "" };
+    default := fn(): Self #inline(.Always) { "" };
 };
 
 c := import "lite/intrinsic/containers";

@@ -1,8 +1,8 @@
-/** Stage V0 / Step V0.4 verification: 3-mode `#inline`, `#inline(always)`, `#inline(never)` attribute:
+/** Stage V0 / Step V0.4 verification: 3-mode `#inline`, `#inline(.Always)`, `#inline(.Never)` attribute:
     - 3-backend execution parity (`C11 -std=c11 -O2 -Wall -Wextra -Werror`, Direct `.wasm`, `LiteVM`)
-    - LiteMIR `--dump-lmir` verification (`#inline(always)` expands direct calls; `#inline(never)` preserves calls)
+    - LiteMIR `--dump-lmir` verification (`#inline(.Always)` expands direct calls; `#inline(.Never)` preserves calls)
     - Emitted C11 verification (`LT_ALWAYS_INLINE`, `LT_INLINE`, `LT_NOINLINE`)
-    - Compile-time rejections (invalid arg, duplicate `#inline`, bodyless `#extern` with `#inline(always)`, direct & mutual `#inline(always)` recursion cycles). */
+    - Compile-time rejections (invalid arg, duplicate `#inline`, bodyless `#extern` with `#inline(.Always)`, direct & mutual `#inline(.Always)` recursion cycles). */
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -29,10 +29,10 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     "io := import \"core/io\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "\n" +
-        "addAlways := fn(a: Int, b: Int): Int #inline(always) { a + b };\n" +
+        "addAlways := fn(a: Int, b: Int): Int #inline(.Always) { a + b };\n" +
         "mulHint := fn(a: Int, b: Int): Int #inline { a * b };\n" +
-        "subExplicitHint := fn(a: Int, b: Int): Int #inline(hint) { a - b };\n" +
-        "coldAdd := fn(a: Int, b: Int): Int #inline(never) { a + b };\n" +
+        "subExplicitHint := fn(a: Int, b: Int): Int #inline(.Hint) { a - b };\n" +
+        "coldAdd := fn(a: Int, b: Int): Int #inline(.Never) { a + b };\n" +
         "compute := fn(x: Int): Int {\n" +
         "    addAlways(mulHint(x, 3), subExplicitHint(10, 2)) + coldAdd(x, 1)\n" +
         "};\n" +
@@ -48,9 +48,9 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("validate positive inline LMIR", vr.ok);
 
     dump := lmir.dumpLmir(lm);
-    test.check("dump marks addAlways #inline(always)", dump.contains("Fn addAlways") and dump.contains("#inline(always)"));
+    test.check("dump marks addAlways #inline(.Always)", dump.contains("Fn addAlways") and dump.contains("#inline(.Always)"));
     test.check("dump marks mulHint #inline", dump.contains("Fn mulHint") and dump.contains("#inline"));
-    test.check("dump marks coldAdd #inline(never)", dump.contains("Fn coldAdd") and dump.contains("#inline(never)"));
+    test.check("dump marks coldAdd #inline(.Never)", dump.contains("Fn coldAdd") and dump.contains("#inline(.Never)"));
 
     /* In compute, addAlways/mulHint/subExplicitHint are expanded while coldAdd keeps its direct call */
     compIdx := dump.indexOf("Fn compute", 0);
@@ -59,7 +59,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     compBody := if compEnd > compIdx { dump.slice(compIdx, compEnd) } else { dump.slice(compIdx, dump.length) };
     test.check("compute inlines addAlways", not compBody.contains("call addAlways("));
     test.check("compute inlines mulHint", not compBody.contains("call mulHint("));
-    test.check("compute preserves #inline(never) call coldAdd", compBody.contains("call coldAdd("));
+    test.check("compute preserves #inline(.Never) call coldAdd", compBody.contains("call coldAdd("));
 
     /* C11 emission + strict -O2 -Wall -Wextra -Werror compile & run */
     cRes := emitC.emitC(lm, false);
@@ -113,7 +113,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     _rm := fs.remove(tmpRes.path);
 }
 
-/* 2. Compile-time rejections: invalid argument, duplicate #inline, bodyless #extern + #inline(always), direct & mutual cycles. */
+/* 2. Compile-time rejections: invalid argument, duplicate #inline, bodyless #extern + #inline(.Always), direct & mutual cycles. */
 {
     badArg := check.checkSingleSource(root, "user/bad_inline_arg.lts",
         "{ Int } := import \"type/int\";\n" +
@@ -122,36 +122,36 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
 
     dupInline := check.checkSingleSource(root, "user/dup_inline.lts",
         "{ Int } := import \"type/int\";\n" +
-            "f := fn(x: Int): Int #inline #inline(never) { x + 1 };\n");
+            "f := fn(x: Int): Int #inline #inline(.Never) { x + 1 };\n");
     test.check("reject duplicate #inline", not dupInline.ok and dupInline.error.contains("duplicate #inline"));
 
     badExtern := check.checkSingleSource(root, "user/bad_inline_extern.lts",
         "{ Int } := import \"type/int\";\n" +
-            "ext := fn(): Int #extern(\"env\", \"ext\") #inline(always);\n");
-    test.check("reject #inline(always) on bodyless #extern", not badExtern.ok and badExtern.error.contains("#inline(always) cannot be applied to bodyless #extern"));
+            "ext := fn(): Int #extern(\"env\", \"ext\") #inline(.Always);\n");
+    test.check("reject #inline(.Always) on bodyless #extern", not badExtern.ok and badExtern.error.contains("#inline(.Always) cannot be applied to bodyless #extern"));
 
-    /* Direct #inline(always) recursion cycle */
+    /* Direct #inline(.Always) recursion cycle */
     directRecSrc :=
     "{ Int } := import \"type/int\";\n" +
-        "rec := fn(n: Int): Int #inline(always) { if n <= 0 { 0 } else { rec(n - 1) } };\n" +
+        "rec := fn(n: Int): Int #inline(.Always) { if n <= 0 { 0 } else { rec(n - 1) } };\n" +
         "x := rec(3);\n";
     var mut sessD := check.newCheckSession(root);
     virtD := path.join(root, "__test_inline_direct_rec.lts");
     check.setVirtualFile(mut sessD, virtD, directRecSrc);
     lmD := lower.lowerProject(mut sessD, virtD, lower.native64Profile(), true);
-    test.check("reject direct #inline(always) cycle", not lmD.ok and lmD.error.contains("cyclic #inline(always) recursion"));
+    test.check("reject direct #inline(.Always) cycle", not lmD.ok and lmD.error.contains("cyclic #inline(.Always) recursion"));
 
-    /* Mutual #inline(always) recursion cycle */
+    /* Mutual #inline(.Always) recursion cycle */
     mutualRecSrc :=
     "{ Int } := import \"type/int\";\n" +
-        "ping := fn(n: Int): Int #inline(always) { if n <= 0 { 0 } else { pong(n - 1) } };\n" +
-        "pong := fn(n: Int): Int #inline(always) { if n <= 0 { 1 } else { ping(n - 1) } };\n" +
+        "ping := fn(n: Int): Int #inline(.Always) { if n <= 0 { 0 } else { pong(n - 1) } };\n" +
+        "pong := fn(n: Int): Int #inline(.Always) { if n <= 0 { 1 } else { ping(n - 1) } };\n" +
         "x := ping(3);\n";
     var mut sessM := check.newCheckSession(root);
     virtM := path.join(root, "__test_inline_mutual_rec.lts");
     check.setVirtualFile(mut sessM, virtM, mutualRecSrc);
     lmM := lower.lowerProject(mut sessM, virtM, lower.native64Profile(), true);
-    test.check("reject mutual #inline(always) cycle", not lmM.ok and lmM.error.contains("cyclic #inline(always) recursion"));
+    test.check("reject mutual #inline(.Always) cycle", not lmM.ok and lmM.error.contains("cyclic #inline(.Always) recursion"));
 }
 
 /* 3. Plan 11 Step D3.2: Nested `mut` forwarding wrappers (void + value-returning + method) inline to 0 residual calls across all 3 backends. */
@@ -160,12 +160,12 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     "io := import \"core/io\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "Box := record { pub v: Int; };\n" +
-        "innerAdd := fn(b: mut Box, d: Int): Unit #inline(always) { b.v += d; };\n" +
-        "outerAdd := fn(b: mut Box, d: Int): Unit #inline(always) { innerAdd(mut b, d); };\n" +
-        "innerBump := fn(b: mut Box, d: Int): Int #inline(always) { b.v += d; b.v };\n" +
-        "outerBump := fn(b: mut Box, d: Int): Int #inline(always) { innerBump(mut b, d) };\n" +
-        "Box.addWrap := fn(self: mut Self, d: Int): Unit #inline(always) { outerAdd(mut self, d); };\n" +
-        "Box.bumpWrap := fn(self: mut Self, d: Int): Int #inline(always) { outerBump(mut self, d) };\n" +
+        "innerAdd := fn(b: mut Box, d: Int): Unit #inline(.Always) { b.v += d; };\n" +
+        "outerAdd := fn(b: mut Box, d: Int): Unit #inline(.Always) { innerAdd(mut b, d); };\n" +
+        "innerBump := fn(b: mut Box, d: Int): Int #inline(.Always) { b.v += d; b.v };\n" +
+        "outerBump := fn(b: mut Box, d: Int): Int #inline(.Always) { innerBump(mut b, d) };\n" +
+        "Box.addWrap := fn(self: mut Self, d: Int): Unit #inline(.Always) { outerAdd(mut self, d); };\n" +
+        "Box.bumpWrap := fn(self: mut Self, d: Int): Int #inline(.Always) { outerBump(mut self, d) };\n" +
         "var mut bx := Box { v = 10 };\n" +
         "mut bx.addWrap(5);\n" +
         "r := mut bx.bumpWrap(7);\n" +

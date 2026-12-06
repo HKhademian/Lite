@@ -1,21 +1,20 @@
-/* Canonical value lifecycle `#intrinsic(IntrinsicId.X)` contracts (`Init`, `Move`, `Copy`, `Drop<U>`).
+/* Canonical value lifecycle `#intrinsic(.X)` contracts (`Init`, `Move`, `Copy`, `Drop<U>`).
    Zero-external-import Layer 0 module; publicly wrapped in `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */
 
 /** Compiler-owned initialization contract (zero-init and field defaults; compiler-satisfied only). */
-pub Init := interface #sealed #intrinsic(IntrinsicId.LifecycleInit) {};
+pub Init := interface #sealed #intrinsic(.LifecycleInit) {};
 
 /** Compiler-owned bitwise relocation contract (compiler-satisfied only). */
-pub Move := interface #sealed #intrinsic(IntrinsicId.LifecycleMove) {};
+pub Move := interface #sealed #intrinsic(.LifecycleMove) {};
 
 /** Compiler-invoked value-copy hook (user-implementable, compiler-invoked only via non-`pub`). */
-pub Copy := interface #intrinsic(IntrinsicId.LifecycleCopy) {
-    copy: fn(self: Self): Self #intrinsic(IntrinsicId.LifecycleCopyFn);
+pub Copy := interface #intrinsic(.LifecycleCopy) {
+    copy: fn(self: Self): Self #intrinsic(.LifecycleCopyFn);
 };
 
 /** Compiler-invoked scope-exit destruction hook (parameterized over unit carrier `U` for zero external imports). */
-pub Drop := interface<U: Type = RawUnit> #intrinsic(IntrinsicId.LifecycleDrop) {
-    drop: fn(self: mut Self): U #intrinsic(IntrinsicId.LifecycleDropFn);
+pub Drop := interface<U: Type = RawUnit> #intrinsic(.LifecycleDrop) {
+    drop: fn(self: mut Self): U #intrinsic(.LifecycleDropFn);
 };
 
-{ IntrinsicId } := import "./id";
 { RawUnit } := import "./primitives";

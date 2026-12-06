@@ -1,4 +1,4 @@
-/* Canonical core container `#intrinsic(IntrinsicId.X)` types (`RawString`, `RawArray`, `RawSoA`)
+/* Canonical core container `#intrinsic(.X)` types (`RawString`, `RawArray`, `RawSoA`)
    and their irreducible runtime operations.
    Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
 
@@ -9,36 +9,35 @@ pub RawInt := alias prim.RawInt;
 
 /* --- RawString --- */
 
-pub RawString := distinct #intrinsic(IntrinsicId.TypeRawString);
-pub strLength := fn(text: RawString): RawInt #intrinsic(IntrinsicId.OpStrLength);
-pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(IntrinsicId.OpStrAt);
-pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(IntrinsicId.OpStrSlice);
-pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(IntrinsicId.OpStrConcat);
-pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(IntrinsicId.OpStrEq);
+pub RawString := distinct #intrinsic(.TypeRawString);
+pub strLength := fn(text: RawString): RawInt #intrinsic(.OpStrLength);
+pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(.OpStrAt);
+pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(.OpStrSlice);
+pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(.OpStrConcat);
+pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(.OpStrEq);
 
 /* --- RawArray<T, N> --- */
 
-pub RawArray := distinct<T: Type, N: RawInt> #intrinsic(IntrinsicId.TypeRawArray);
-pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic(IntrinsicId.OpArrayLength);
-pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(IntrinsicId.OpArrayUncheckedGet);
-pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(IntrinsicId.OpArrayUncheckedSet);
+pub RawArray := distinct<T: Type, N: RawInt> #intrinsic(.TypeRawArray);
+pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic(.OpArrayLength);
+pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(.OpArrayUncheckedGet);
+pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(.OpArrayUncheckedSet);
 
 /* --- RawSoA<R> --- */
 
-pub RawSoA := distinct<R: Type> #intrinsic(IntrinsicId.TypeRawSoA);
-pub soaCreate := fn<R: Type>(): RawSoA<R> #intrinsic(IntrinsicId.OpSoaCreate);
-pub soaWithCapacity := fn<R: Type>(cap: RawInt): RawSoA<R> #intrinsic(IntrinsicId.OpSoaWithCapacity);
-pub soaLength := fn<R: Type>(values: RawSoA<R>): RawInt #intrinsic(IntrinsicId.OpSoaLength);
-pub soaIsEmpty := fn<R: Type>(values: RawSoA<R>): RawBool #intrinsic(IntrinsicId.OpSoaIsEmpty);
-pub soaReserve := fn<R: Type>(values: mut RawSoA<R>, minCap: RawInt): RawUnit #intrinsic(IntrinsicId.OpSoaReserve);
-pub soaClear := fn<R: Type>(values: mut RawSoA<R>): RawUnit #intrinsic(IntrinsicId.OpSoaClear);
-pub soaPushBack := fn<R: Type>(values: mut RawSoA<R>, row: R): RawUnit #intrinsic(IntrinsicId.OpSoaPushBack);
-pub soaPopBack := fn<R: Type>(values: mut RawSoA<R>): R #intrinsic(IntrinsicId.OpSoaPopBack);
-pub soaSwapRemove := fn<R: Type>(values: mut RawSoA<R>, index: RawInt): R #intrinsic(IntrinsicId.OpSoaSwapRemove);
-pub soaGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic(IntrinsicId.OpSoaGet);
-pub soaSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic(IntrinsicId.OpSoaSet);
-pub soaUncheckedGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic(IntrinsicId.OpSoaUncheckedGet);
-pub soaUncheckedSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic(IntrinsicId.OpSoaUncheckedSet);
+pub RawSoA := distinct<R: Type> #intrinsic(.TypeRawSoA);
+pub soaCreate := fn<R: Type>(): RawSoA<R> #intrinsic(.OpSoaCreate);
+pub soaWithCapacity := fn<R: Type>(cap: RawInt): RawSoA<R> #intrinsic(.OpSoaWithCapacity);
+pub soaLength := fn<R: Type>(values: RawSoA<R>): RawInt #intrinsic(.OpSoaLength);
+pub soaIsEmpty := fn<R: Type>(values: RawSoA<R>): RawBool #intrinsic(.OpSoaIsEmpty);
+pub soaReserve := fn<R: Type>(values: mut RawSoA<R>, minCap: RawInt): RawUnit #intrinsic(.OpSoaReserve);
+pub soaClear := fn<R: Type>(values: mut RawSoA<R>): RawUnit #intrinsic(.OpSoaClear);
+pub soaPushBack := fn<R: Type>(values: mut RawSoA<R>, row: R): RawUnit #intrinsic(.OpSoaPushBack);
+pub soaPopBack := fn<R: Type>(values: mut RawSoA<R>): R #intrinsic(.OpSoaPopBack);
+pub soaSwapRemove := fn<R: Type>(values: mut RawSoA<R>, index: RawInt): R #intrinsic(.OpSoaSwapRemove);
+pub soaGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic(.OpSoaGet);
+pub soaSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic(.OpSoaSet);
+pub soaUncheckedGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic(.OpSoaUncheckedGet);
+pub soaUncheckedSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic(.OpSoaUncheckedSet);
 
-{ IntrinsicId } := import "./id";
 prim := import "./primitives";

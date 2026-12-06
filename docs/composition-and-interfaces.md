@@ -58,7 +58,7 @@ and remains implementation work.
 Interface members follow the same uniform visibility rule as `record` fields (retiring legacy `#protected`):
 
 - **`pub` interface members** (`pub add: fn(self: Self, rhs: Rhs): Out;`): any module that sees the interface can implement it **and** call the member directly.
-- **non-`pub` interface members** (`fromString: fn(comptime raw: String): Self;`, `drop: fn(self: mut Self): Unit`): any module that sees the interface can implement it, while **only the interface's defining module** (and the compiler when also bound via `#intrinsic(IntrinsicId.X)`) may invoke the member directly.
+- **non-`pub` interface members** (`fromString: fn(comptime raw: String): Self;`, `drop: fn(self: mut Self): Unit`): any module that sees the interface can implement it, while **only the interface's defining module** (and the compiler when also bound via `#intrinsic(.X)`) may invoke the member directly.
 - **`#sealed` interfaces** (`pub Enum := interface #sealed ...`): any module can use the interface as a generic constraint (`T: Type<Enum>`, `T: Type<Distinct<String>>`), while only the interface's defining module (or the compiler for `#intrinsic` meta categories) can supply implementations.
 
 Literal contracts (`FromBoolLiteral`, `FromIntegerLiteral`, `FromFloatingLiteral`, `FromStringLiteral`, `FromArrayLiteral`, `FromListLiteral`, `FromMapLiteral`, `FromRangeLiteral` in [`lib/type/literal.lt`](lite://repo/lib/type/literal.lt)) use non-`pub` `comptime` hooks so user types can implement compile-time literal construction while callers construct values through ordinary literal syntax rather than calling `.fromString(...)` directly.
@@ -139,7 +139,7 @@ Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Stages S2–S3`)*
 
 ### `Module` metatype and plain-`interface` `Module<...>` parameters (`Plan 12 Stage S4.4`)
 
-[`lib/lite/intrinsic/meta.lt`](lite://repo/lib/lite/intrinsic/meta.lt) (re-exported via [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt) and [`lib/$preload.lt`](lite://repo/lib/$preload.lt)) defines `#sealed #intrinsic(IntrinsicId.MetaModule) Module` alongside `Type`, `Enum`, `Record`, `Tuple`, `Union`, `Distinct`, `Function`, and `Interface`.
+[`lib/lite/intrinsic/meta.lt`](lite://repo/lib/lite/intrinsic/meta.lt) (re-exported via [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt) and [`lib/$preload.lt`](lite://repo/lib/$preload.lt)) defines `#sealed #intrinsic(.MetaModule) Module` alongside `Type`, `Enum`, `Record`, `Tuple`, `Union`, `Distinct`, `Function`, `Interface`, and `InlineMode`.
 
 - **Plain `interface` contracts:** Any ordinary `interface` declaring module-level static functions, types, or constants can constrain a module parameter via `M: Module<Contract1, Contract2<T, V, X>>` across `fn`, `module`, `record`, `enum`, `interface`, and `alias` generic headers, including forward-referenced generic parameters declared later in the same `<...>` list.
 - **Zero-overhead specialization:** `Module<...>` parameters specialize completely at compile time (0 vtables, 0 heap allocation, full inlining).

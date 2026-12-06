@@ -4,7 +4,7 @@
    - Non-leaf multi-use `self` receiver (`rect.bounds.area`)
    - Small multi-statement getter (`Bucket.clamped`)
    - Generic property read / write / multi-use (`VecN<Float, 3>.x`, `VecN<Float, 3>.lengthSq`)
-   - Explicit `#inline(never)` preserves `.get`/`.set` calls
+   - Explicit `#inline(.Never)` preserves `.get`/`.set` calls
    - Verifies C11 `-O3`, Direct `.wasm`, and LiteVM runtime parity on `benchmark/property-overhead.lts`. */
 
 root := host.findRepoRoot();
@@ -48,7 +48,7 @@ irSrc := [
     "    get := (self) { (self.data[0] * self.data[0]) + (self.data[1] * self.data[1]) + (self.data[2] * self.data[2]) };",
     "};",
     "Cold := record { n: Int; };",
-    "Cold.val := property: Int #inline(never) {",
+    "Cold.val := property: Int #inline(.Never) {",
     "    get := (self) { self.n + 1 };",
     "    set := (self, v) { self.n = v; };",
     "};",
@@ -73,7 +73,7 @@ irSrc := [
 irPath := path.join(wsDir, "inline_check.lts");
 test.check("write inline_check.lts", fs.writeText(irPath, irSrc).ok);
 
-/* 1. Dump post-opt LMIR and assert 0 residual calls for all inlined properties, and preserved calls for #inline(never) */
+/* 1. Dump post-opt LMIR and assert 0 residual calls for all inlined properties, and preserved calls for #inline(.Never) */
 lmirRes := host.compileFile(cComp, wsDir, ["--stdlib", path.join(root, "lib"), "--dump-lmir", irPath]);
 test.checkInt("dump-lmir status: " + lmirRes.stderr, 0, lmirRes.status);
 irText := lmirRes.stdout;
@@ -86,8 +86,8 @@ test.check("0 residual Bucket.clamped.get calls in LMIR", not irText.contains("c
 test.check("0 residual VecN.x.get calls in LMIR", not irText.contains(".x.get("));
 test.check("0 residual VecN.x.set calls in LMIR", not irText.contains(".x.set("));
 test.check("0 residual VecN.lengthSq.get calls in LMIR", not irText.contains(".lengthSq.get("));
-test.check("#inline(never) preserves Cold.val.get call", irText.contains("call Cold.val.get"));
-test.check("#inline(never) preserves Cold.val.set call", irText.contains("call Cold.val.set"));
+test.check("#inline(.Never) preserves Cold.val.get call", irText.contains("call Cold.val.get"));
+test.check("#inline(.Never) preserves Cold.val.set call", irText.contains("call Cold.val.set"));
 
 /* 2. Verify identical runtime output across C11 -O3, Direct .wasm, and LiteVM */
 expOut := "30 42 100 8 80 12\n";

@@ -229,22 +229,22 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub UnsignedInt64.hash64 := fn(value: Self): Int #inline(always) {
+pub UnsignedInt64.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<Int>(value).hash64()
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub UnsignedInt32.hash64 := fn(value: Self): Int #inline(always) {
+pub UnsignedInt32.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<Int>(value).hash64()
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub UnsignedInt16.hash64 := fn(value: Self): Int #inline(always) {
+pub UnsignedInt16.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<Int>(value).hash64()
 };
 
 /** Returns a 64-bit hash code for `value`. */
-pub UnsignedInt8.hash64 := fn(value: Self): Int #inline(always) {
+pub UnsignedInt8.hash64 := fn(value: Self): Int #inline(.Always) {
     cast<Int>(value).hash64()
 };
 

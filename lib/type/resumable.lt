@@ -24,24 +24,24 @@ pub Yieldable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>>
 
 /** Pure-Lite `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
-    resume := fn(self: mut Self, input: In): Step<Y, R> #inline(always) {
+    resume := fn(self: mut Self, input: In): Step<Y, R> #inline(.Always) {
         mut self.resume(input)
     };
 };
 
 /** Pure-Lite `Awaitable` conformance enabling `coro.await` delegation. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<Y, In, R>> {
-    await := fn(self: Self): Self #inline(always) { self };
+    await := fn(self: Self): Self #inline(.Always) { self };
 };
 
 /** Pure-Lite `Yieldable` conformance enabling `coro.yieldAll` delegation. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Yieldable<Y, In, R, Coro<Y, In, R>> {
-    yieldAll := fn(self: Self): Self #inline(always) { self };
+    yieldAll := fn(self: Self): Self #inline(.Always) { self };
 };
 
 /** Conditional `Iterator<Y>` conformance for unit-input/unit-return generators (`Coro<Y, Unit, Unit>`). */
 pub impl<Y: Type> Coro<Y, Unit, Unit> as Iterator<Y> {
-    next := fn(self: mut Self): Option<Y> #inline(always) {
+    next := fn(self: mut Self): Option<Y> #inline(.Always) {
         st := mut self.resume(Unit);
         if st.isDone { .None } else { .Some(st.yielded) }
     };

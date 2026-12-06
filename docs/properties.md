@@ -130,8 +130,8 @@ Computed properties are executable accessors, not addressable storage locations:
 
 ## Zero-Overhead Inlining Guarantees
 
-- Synthesized `Type.prop.get` and `Type.prop.set` accessors default to `#inline(hint)` (and emit `LT_INLINE` in C11).
-- Explicit `#inline(always)` and `#inline(never)` attributes may be placed on a `property` declaration to force or inhibit inlining.
+- Synthesized `Type.prop.get` and `Type.prop.set` accessors default to `#inline(.Hint)` (and emit `LT_INLINE` in C11).
+- Explicit `#inline(.Always)` and `#inline(.Never)` attributes may be placed on a `property` declaration to force or inhibit inlining.
 - LiteMIR optimization (`opt.lt`) performs expression-level getter inlining, statement-level `mut`-receiver setter inlining, multi-use non-leaf receiver hoisting (e.g. `rect.bounds.area`), and small multi-statement getter inlining so small computed properties compile down to **zero residual direct `.get`/`.set` calls** across C11, Direct `.wasm`, and LiteVM.
 
 ## Related Documentation

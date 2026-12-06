@@ -4,7 +4,7 @@
       union widening (`Task.await` inside `Flow`), `.await!`, `loop gen/flow` + `then { .result }`
     - Safety (`C2.3`): move-only frames, no `Slice`/local `mut` borrow/mut `context` across suspension,
       no suspension inside `Drop.drop` or `finally`, safe `gen`/`task` capture rules
-    - Anti-coloring (`C2.4`): color-polymorphic `#inline(always)` HOFs vs non-inline HOFs. */
+    - Anti-coloring (`C2.4`): color-polymorphic `#inline(.Always)` HOFs vs non-inline HOFs. */
 
 root := project.findRepoRoot();
 tmpRes := fs.makeTempDir("lite-c2-frontend-");
@@ -131,8 +131,8 @@ expectAccept("scoped do guard header (named & anonymous _) and Slice strictly be
     "};"
 ]);
 
-expectAccept("color-polymorphic #inline(always) HOF works for both sync and yielding callbacks", [
-    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(always) {",
+expectAccept("color-polymorphic #inline(.Always) HOF works for both sync and yielding callbacks", [
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Always) {",
     "    loop xs as x { f(x); }",
     "};",
     "syncCaller := fn(xs: List<Int>): Int {",
@@ -249,8 +249,8 @@ expectReject("non-inline HOF cannot accept yielding callback", "yield can only b
     "};"
 ]);
 
-expectReject("#inline(always) HOF rejects yielding callback in sync caller", "yield can only be used inside a resumable", [
-    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(always) {",
+expectReject("#inline(.Always) HOF rejects yielding callback in sync caller", "yield can only be used inside a resumable", [
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Always) {",
     "    loop xs as x { f(x); }",
     "};",
     "bad := fn(xs: List<Int>): Unit {",
