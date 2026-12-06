@@ -4144,7 +4144,7 @@ tryLowerModOrEnumField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
         if e.text == "TARGET_OS" { mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.os; return lmir.pushExpr(mut mod, lc); }
         if e.text == "TARGET_ARCH" { mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch; return lmir.pushExpr(mut mod, lc); }
         if e.text == "TARGET_FREESTANDING" { mut lc := lmir.makeExpr(.BoolConst, 1); lc.strVal = "TARGET_FREESTANDING"; lc.boolVal = ctx.target.freestanding; return lmir.pushExpr(mut mod, lc); }
-        constK := chainMod + "#" + e.text;
+        constK := lowerTypes.resolveExportedSymKey(ctx, chainMod, e.text);
         if ctx.modConstGlobalName.has(constK) {
             gName := ctx.modConstGlobalName[constK];
             mut ge := lmir.makeExpr(.GlobalGet, ctx.globalVarTypes.getOr(gName, 6)); ge.strVal = gName;

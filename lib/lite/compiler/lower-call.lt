@@ -33,8 +33,9 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
         }
     } else if tgtNode.kind == .Field and tgtNode.lhsId >= 0 {
         gModA := lowerTypes.resolveLowerModExpr(ctx, m, modPath, tgtNode.lhsId);
-        if gModA =!= "" and ctx.genFnDeclByKey.has(gModA + "#" + tgtNode.text) {
-            gfKey = gModA + "#" + tgtNode.text;
+        if gModA =!= "" {
+            gExpK := lowerTypes.resolveExportedSymKey(ctx, gModA, tgtNode.text);
+            if ctx.genFnDeclByKey.has(gExpK) { gfKey = gExpK; }
         }
     }
     if gfKey =!= "" {
@@ -721,14 +722,14 @@ lowerFieldCalleeTarget := fn(
         }
         if ctx.curModParamMap.has(rawBaseNm) {
             tgtModP := ctx.curModParamMap[rawBaseNm];
-            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(tgtModP + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
+            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtModP, calleeNode.text), calleeNode.text), recvArg = -1);
         }
         if rawBaseNm == "Self" and ctx.curSelfLmirTy < 0 {
             return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(modPath + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
         }
         if lowerTypes.aliasHasMod(ctx, modPath + "#" + rawBaseNm) {
             tgtMod := lowerTypes.aliasGetMod(ctx, modPath + "#" + rawBaseNm);
-            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(tgtMod + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
+            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtMod, calleeNode.text), calleeNode.text), recvArg = -1);
         }
         var glbName := rawBaseNm;
         mGK := modPath + "#" + rawBaseNm;
@@ -758,10 +759,25 @@ lowerFieldCalleeTarget := fn(
     if recvAstId >= 0 and m.exprs[recvAstId].kind == .Field and m.exprs[recvAstId].lhsId >= 0 {
         chainTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, recvAstId);
         if chainTgtMod =!= "" {
-            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(chainTgtMod + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
+            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, chainTgtMod, calleeNode.text), calleeNode.text), recvArg = -1);
         }
         parentTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, m.exprs[recvAstId].lhsId);
         if parentTgtMod =!= "" {
+            constKey := lowerTypes.resolveExportedSymKey(ctx, parentTgtMod, m.exprs[recvAstId].text);
+            if ctx.modConstGlobalName.has(constKey) {
+                gNameP := ctx.modConstGlobalName[constKey];
+                var gTyP := ctx.globalVarTypes.getOr(gNameP, -1);
+                if gTyP < 0 {
+                    loop mod.globals as gg {
+                        if gg.name == gNameP { gTyP = gg.typeId; break; }
+                    }
+                }
+                if gTyP >= 0 {
+                    mut geP := lmir.makeExpr(.GlobalGet, gTyP); geP.strVal = gNameP;
+                    rGP := lmir.pushExpr(mut mod, geP);
+                    return (handled = false, exprId = -1, calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, gTyP, calleeNode.text), recvArg = rGP);
+                }
+            }
             staticM := m.exprs[recvAstId].text + "." + calleeNode.text;
             resS := lowerTypes.resolveStaticMethodInMod(ctx, mod, parentTgtMod, m.exprs[recvAstId].text, calleeNode.text);
             return (handled = false, exprId = -1, calleeName = if resS =!= "" { resS } else { ctx.modFnNameMap.getOr(parentTgtMod + "#" + staticM, staticM) }, recvArg = -1);
@@ -796,7 +812,7 @@ lowerFieldCalleeTarget := fn(
         cBase := m.exprs[castE.lhsId];
         castTgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, recvAstId);
         if castTgtMod =!= "" {
-            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(castTgtMod + "#" + calleeNode.text, calleeNode.text), recvArg = -1);
+            return (handled = false, exprId = -1, calleeName = ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, castTgtMod, calleeNode.text), calleeNode.text), recvArg = -1);
         }
         if cBase.kind == .Name and cBase.text == "Option" and castE.childCount >= 1 and (calleeNode.text == "Some" or calleeNode.text == "None") {
             optElTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[castE.childStart]);
@@ -2527,7 +2543,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             toTyBC := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1]);
             return lmir.makeIntrinsicCall(mut mod, .BitCast, toTyBC, [valBC]);
         }
-        calleeName = if tgtModG =!= "" { ctx.modFnNameMap.getOr(tgtModG + "#" + fldC.text, fldC.text) } else { fldC.text };
+        calleeName = if tgtModG =!= "" { ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtModG, fldC.text), fldC.text) } else { fldC.text };
     } else if calleeNode.kind == .Field {
         fldRes := lowerFieldCalleeTarget(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
         if fldRes.handled { return fldRes.exprId; }

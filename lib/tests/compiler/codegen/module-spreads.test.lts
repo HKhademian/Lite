@@ -227,14 +227,88 @@ expectRejectAll(
     ["unknown value secret"],
 );
 
-/* 8. Bare `pub import` and bare `import` are retired */
+/* 8. Export-only `pub import "path";` & `pub import "path"<...>;` barrels (zero local scope injection!) */
+extOwnerSrc := [
+    "pub Box := record { pub n: Int; };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_ext_owner.lt", fs.writeText(path.join(wsDir, "m1_ext_owner.lt"), extOwnerSrc).ok);
+
+extMethodsSrc := [
+    "pub Box.triple := fn(b: Self): Int { b.n * 3 };",
+    "{ Box } := import \"./m1_ext_owner\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_ext_methods.lt", fs.writeText(path.join(wsDir, "m1_ext_methods.lt"), extMethodsSrc).ok);
+
+paramFileSrc := [
+    "module<K: Int>;",
+    "pub scaled := fn(x: Int): Int { x * K };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_param_file.lt", fs.writeText(path.join(wsDir, "m1_param_file.lt"), paramFileSrc).ok);
+
+exportOnlyBarrelSrc := [
+    "/* Private local helper with same name as upstream `pub coreFn` must NOT collide or hijack downstream! */",
+    "coreFn := fn(v: Int): Int { v + 999 };",
+    "pub useBarrelLocal := fn(): Int { coreFn(1) };",
+    "pub import \"./m1_core\";",
+    "pub import \"./m1_ext_methods\";",
+    "pub import \"./m1_ext_owner\";",
+    "pub import \"./m1_param_file\"<7>;",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write m1_export_only.lt", fs.writeText(path.join(wsDir, "m1_export_only.lt"), exportOnlyBarrelSrc).ok);
+
+exportOnlyPosSrc := [
+    "p := eb.Point { x = 4, y = 5 };",
+    "bx := eb.Box { n = 6 };",
+    "out := [",
+    "    eb.coreFn(5).toText(),",
+    "    coreFn(5).toText(),",
+    "    eb.useBarrelLocal().toText(),",
+    "    eb.CORE_K.toText(),",
+    "    p.sum().toText(),",
+    "    p.show(),",
+    "    bx.triple().toText(),",
+    "    eb.scaled(4).toText()",
+    "].join(\",\");",
+    "io.outputLine(out);",
+    "eb := import \"./m1_export_only\";",
+    "{ coreFn } := import \"./m1_export_only\";",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("m1_export_only_pub_import", "m1_export_only_pos.lts", exportOnlyPosSrc, "105,105,1000,100,9,4:5,18,28\n");
+
+/* 8b. Export-only `pub import` injects ZERO symbols or scoped extensions into local scope */
 expectRejectAll(
-    "reject retired bare pub import",
-    "m1_bad_bare_pub_import.lts",
-    "pub import \"./m1_core\";\n",
-    ["bare 'pub import", "pub ...import"],
+    "reject local symbol use from export-only pub import",
+    "m1_bad_pub_import_local_sym.lts",
+    "pub import \"./m1_core\";\npub bad := fn(): Int { CORE_K };\n{ Int } := import \"type/int\";\n",
+    ["unknown value CORE_K"],
 );
 
+expectRejectAll(
+    "reject local scoped extension use from export-only pub import",
+    "m1_bad_pub_import_local_ext.lts",
+    "pub import \"./m1_ext_methods\";\n{ Box } := import \"./m1_ext_owner\";\n{ Int } := import \"type/int\";\npub bad := fn(): Int { b := Box { n = 2 }; b.triple() };\n",
+    ["triple"],
+);
+
+/* 8c. Export-only `pub import` still catches pub-vs-pub export collisions */
+expectRejectAll(
+    "reject pub local vs pub import export collision",
+    "m1_bad_pub_import_coll.lts",
+    "pub import \"./m1_core\";\npub coreFn := fn(v: Int): Int { v };\n{ Int } := import \"type/int\";\n",
+    ["pub import export collision on 'coreFn'"],
+);
+
+/* 8d. Bare non-`pub` `import` stays rejected */
 expectRejectAll(
     "reject bare non-pub import",
     "m1_bad_bare_import.lts",

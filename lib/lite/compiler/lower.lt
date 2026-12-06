@@ -3438,6 +3438,10 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         modIdxByPath = [],
         modImportSymMod = [],
         modImportSymOrig = [],
+        pubBarrelTargetKey = [],
+        pubBarrelTargetMod = [],
+        pubBarrelTargetOrig = [],
+        pubBarrelSubMod = [],
         virtualParentModPath = sess.virtualParentModPath,
         instModPathBySite = sess.instModPathBySite,
         modParamTypeId = [],
@@ -3717,7 +3721,7 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         modAliasRound += 1;
     }
 
-    /* Register spread symbols (`[pub] ...sub;`, `...import`, `...module`) into `aliasMod` and `modImportSymMod` */
+    /* Register spread & export-only `pub import` barrel symbols into `aliasMod`, `modImportSymMod`, and `pubBarrelTarget*` */
     loop sess.modulePaths as spMp {
         if not sess.spreadExportedStartByMod.has(spMp) { continue; }
         spSt := sess.spreadExportedStartByMod[spMp];
@@ -3729,8 +3733,10 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
             cDecl := sess.spreadExportedSymDeclIds[spSt + si];
             sIsMod := sess.spreadExportedSymIsMod[spSt + si];
             sModTgt := sess.spreadExportedSymModTarget[spSt + si];
+            sIsBarrel := spSt + si < sess.spreadExportedSymIsBarrel.length and sess.spreadExportedSymIsBarrel[spSt + si];
             lKey := spMp + "#" + sNm;
             if sIsMod and sModTgt =!= "" {
+                if sIsBarrel { mut ctx.pubBarrelSubMod.set(lKey, sModTgt); }
                 if not lowerTypes.aliasHasMod(ctx, lKey) {
                     lowerTypes.aliasSetMod(mut ctx, lKey, sModTgt);
                 }
@@ -3738,6 +3744,11 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                 origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
                     check.getModule(sess, cMod).decls[cDecl].name
                 } else { sNm };
+                if sIsBarrel {
+                    mut ctx.pubBarrelTargetKey.set(lKey, cMod + "#" + origNm);
+                    mut ctx.pubBarrelTargetMod.set(lKey, cMod);
+                    mut ctx.pubBarrelTargetOrig.set(lKey, origNm);
+                }
                 if not ctx.modImportSymMod.has(lKey) {
                     mut ctx.modImportSymMod.set(lKey, cMod);
                     mut ctx.modImportSymOrig.set(lKey, origNm);
@@ -3753,6 +3764,16 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         loop ctx.modImportSymMod.keys() as sk {
             tgtM := ctx.modImportSymMod[sk];
             origNm := ctx.modImportSymOrig.getOr(sk, "");
+            if origNm =!= "" and ctx.pubBarrelTargetMod.has(tgtM + "#" + origNm) {
+                nextMB := ctx.pubBarrelTargetMod[tgtM + "#" + origNm];
+                nextOrigB := ctx.pubBarrelTargetOrig.getOr(tgtM + "#" + origNm, origNm);
+                if nextMB =!= "" and (nextMB =!= tgtM or nextOrigB =!= origNm) {
+                    mut ctx.modImportSymMod.set(sk, nextMB);
+                    mut ctx.modImportSymOrig.set(sk, nextOrigB);
+                    symHopChanged = true;
+                    continue;
+                }
+            }
             if origNm =!= "" and ctx.modImportSymMod.has(tgtM + "#" + origNm) {
                 nextM := ctx.modImportSymMod[tgtM + "#" + origNm];
                 nextOrig := ctx.modImportSymOrig.getOr(tgtM + "#" + origNm, origNm);

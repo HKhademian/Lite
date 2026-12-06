@@ -190,6 +190,10 @@ pub LowerCtx := record {
     pub modIdxByPath: Map<String, Int>;
     pub modImportSymMod: Map<String, String>;
     pub modImportSymOrig: Map<String, String>;
+    pub pubBarrelTargetKey: Map<String, String>;
+    pub pubBarrelTargetMod: Map<String, String>;
+    pub pubBarrelTargetOrig: Map<String, String>;
+    pub pubBarrelSubMod: Map<String, String>;
     pub virtualParentModPath: Map<String, String>;
     pub instModPathBySite: Map<String, String>;
     pub modParamTypeId: Map<String, Int>;
@@ -818,6 +822,13 @@ pub resolveNamedLmirType := fn(m: lmir.LmirModule, name: String): Int {
     if name == "Any" or name == "Type" { return 6; }
     if m.typeIdxByKey.has(name) { return m.typeIdxByKey[name]; }
     -1
+};
+
+/** Resolves an external module-member key `tgtMod#symName`, following export-only `pub import` barrels before local symbols. */
+pub resolveExportedSymKey := fn(ctx: LowerCtx, tgtMod: String, symName: String): String {
+    k := tgtMod + "#" + symName;
+    if ctx.pubBarrelTargetKey.has(k) { return ctx.pubBarrelTargetKey[k]; }
+    k
 };
 
 /** Looks up a module constant/global name walking `virtualParentModPath` (parent -> child comptime visibility). */
@@ -3261,6 +3272,9 @@ pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
     if e.kind == .Field {
         baseMod := resolveLowerModExpr(ctx, m, modPath, e.lhsId);
         if baseMod =!= "" {
+            if ctx.pubBarrelSubMod.has(baseMod + "#" + e.text) {
+                return ctx.pubBarrelSubMod[baseMod + "#" + e.text];
+            }
             return aliasGetMod(ctx, baseMod + "#" + e.text);
         }
     }

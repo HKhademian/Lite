@@ -500,7 +500,7 @@ pub diagnosticsWithCacheStats := fn(sess: mut checker.CheckSession, filePath: St
             mut diags.pushBack(LspDiagnostic {
                 file = wFile,
                 span = lexer.makeSourceSpan(lexer.makeSourcePos(0, wLn, wCol), lexer.makeSourcePos(0, wEndLn, wEndCol)),
-                severity = 2,
+                severity = if w.severity == .Error { 1 } else { 2 },
                 message = "[" + w.code + "] " + w.message
             });
         }
@@ -1444,7 +1444,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPa
             if impRes.ok {
                 collectModuleExportCompletions(mut sess, callerModPath, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
-        } else if exp.kind == ast.DeclKind.ModuleSpread {
+        } else if exp.kind == ast.DeclKind.PubImport or exp.kind == ast.DeclKind.ModuleSpread {
             mut rSpVisL: Set<String> = [];
             spTgtL := checker.resolveModuleSpreadTarget(mut sess, modPath, exp.declId, mut rSpVisL);
             if spTgtL.ok and spTgtL.targetMod =!= "" {

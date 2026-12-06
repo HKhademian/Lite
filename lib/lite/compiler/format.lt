@@ -817,10 +817,26 @@ extractTopLevelImports := fn(lines: List<String>, tokens: List<lexer.Token>): Li
                 var spec := "";
                 var endTokIdx := -1;
 
-                /* Form 1: `[pub] ...import "spec";` or legacy `pub import "spec";` */
+                /* Form 1: `[pub] ...import "spec"[<...>];` or export-only `pub import "spec"[<...>];` */
                 if (isSpread or isPub) and cur + 1 < tCount and tokens[cur].isKw("import") and tokens[cur + 1].kind == lexer.TokenKind.String {
                     spec = tokens[cur + 1].text;
                     endTokIdx = cur + 1;
+                    loop endTokIdx + 1 < tCount {
+                        if tokens[endTokIdx + 1].isSym("<") {
+                            var aDepthI := 1;
+                            endTokIdx += 2;
+                            loop endTokIdx < tCount and aDepthI > 0 {
+                                if tokens[endTokIdx].isSym("<") { aDepthI += 1; }
+                                else if tokens[endTokIdx].isSym(">") { aDepthI -= 1; }
+                                else if tokens[endTokIdx].isSym(">>") { aDepthI -= 2; }
+                                if aDepthI > 0 { endTokIdx += 1; }
+                            }
+                        } else if tokens[endTokIdx + 1].isSym(".") and endTokIdx + 2 < tCount and tokens[endTokIdx + 2].isNameOrKw() {
+                            endTokIdx += 2;
+                        } else {
+                            break;
+                        }
+                    }
                     matched = true;
                 } else if cur + 3 < tCount and tokens[cur].kind == lexer.TokenKind.Name and
                     tokens[cur + 1].isSym(":=") and tokens[cur + 2].isKw("import") and

@@ -536,6 +536,7 @@ pub CheckSession := record {
     pub spreadExportedSymDeclIds: List<Int> = [];
     pub spreadExportedSymIsMod: List<Bool> = [];
     pub spreadExportedSymModTarget: List<String> = [];
+    pub spreadExportedSymIsBarrel: List<Bool> = [];
     pub spreadExportedStartByMod: Map<String, Int> = [];
     pub spreadExportedCountByMod: Map<String, Int> = [];
     pub resolvedAttrs: List<ResolvedAttr> = [];
@@ -1380,6 +1381,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptySpDids: List<Int> = [];
     emptySpIsM: List<Bool> = [];
     emptySpMTgt: List<String> = [];
+    emptySpIsB: List<Bool> = [];
     emptySpSt: Map<String, Int> = [];
     emptySpCnt: Map<String, Int> = [];
     sess.resolvedSpreadTargetByDeclKey = emptySpTgt;
@@ -1390,6 +1392,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.spreadExportedSymDeclIds = emptySpDids;
     sess.spreadExportedSymIsMod = emptySpIsM;
     sess.spreadExportedSymModTarget = emptySpMTgt;
+    sess.spreadExportedSymIsBarrel = emptySpIsB;
     sess.spreadExportedStartByMod = emptySpSt;
     sess.spreadExportedCountByMod = emptySpCnt;
     resetResolvedAttrsState(mut sess);
@@ -5392,7 +5395,7 @@ pub lookupExportedDecl := fn(sess: mut CheckSession, modPath: String, symName: S
                     return sub;
                 }
             }
-        } else if exp.kind == ast.DeclKind.ModuleSpread {
+        } else if exp.kind == ast.DeclKind.PubImport or exp.kind == ast.DeclKind.ModuleSpread {
             mut rSpVis: Set<String> = [];
             spTgt := resolveModuleSpreadTarget(mut sess, modPath, exp.declId, mut rSpVis);
             if spTgt.ok and spTgt.targetMod =!= "" {
@@ -5607,9 +5610,11 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
         mut sess.validatedSpreadMods.add(modPath);
         return true;
     }
-    /* Index explicit local declarations in `modPath` for local-vs-spread collision checks */
+    /* Index explicit local declarations in `modPath`: all locals (for `ModuleSpread`) and `pub` locals only (for export-only `PubImport`) */
     mut localKeyByName: Map<String, String> = [];
     mut localLocByName: Map<String, String> = [];
+    mut pubLocalKeyByName: Map<String, String> = [];
+    mut pubLocalLocByName: Map<String, String> = [];
     loop m.topDecls as ldId {
         ld := m.decls[ldId];
         if ld.kind == .Impl or ld.kind == .Default or ld.kind == .TopStmt or ld.kind == .Error or ld.kind == .ModuleSpread or ld.kind == .PubImport or ld.ownerType =!= "" {
@@ -5635,20 +5640,30 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
                             lKeyD = if mrD.found and mrD.targetMod =!= "" { "MOD:" + mrD.targetMod } else { unwD.modPath + "#" + unwD.declId.toText() };
                         }
                     }
+                    locStrD := formatDeclFileLine(sess, modPath, ldId);
                     mut localKeyByName.set(locNm, lKeyD);
-                    mut localLocByName.set(locNm, formatDeclFileLine(sess, modPath, ldId));
+                    mut localLocByName.set(locNm, locStrD);
+                    if ld.isPub {
+                        mut pubLocalKeyByName.set(locNm, lKeyD);
+                        mut pubLocalLocByName.set(locNm, locStrD);
+                    }
                 }
                 dni += 1;
             }
             continue;
         }
-        if ld.name == "" or ld.name.startsWith("$spread_mod_") { continue; }
+        if ld.name == "" or ld.name.startsWith("$spread_mod_") or ld.name.startsWith("$imp_") { continue; }
         unwL := unwrapAliasDeclTarget(mut sess, modPath, ldId);
         mut mvL: Set<String> = [];
         mrL := resolveDeclAsModule(mut sess, modPath, ldId, mut mvL);
         lKey := if mrL.found and mrL.targetMod =!= "" { "MOD:" + mrL.targetMod } else { unwL.modPath + "#" + unwL.declId.toText() };
+        locStrL := formatDeclFileLine(sess, modPath, ldId);
         mut localKeyByName.set(ld.name, lKey);
-        mut localLocByName.set(ld.name, formatDeclFileLine(sess, modPath, ldId));
+        mut localLocByName.set(ld.name, locStrL);
+        if ld.isPub {
+            mut pubLocalKeyByName.set(ld.name, lKey);
+            mut pubLocalLocByName.set(ld.name, locStrL);
+        }
     }
 
     mut nextMods: List<String> = [];
@@ -5664,15 +5679,20 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
     mut spreadKeyByName: Map<String, String> = [];
     mut spreadLocByName: Map<String, String> = [];
     mut spreadSrcByName: Map<String, String> = [];
+    mut pubExpKeyByName: Map<String, String> = [];
+    mut pubExpLocByName: Map<String, String> = [];
+    mut pubExpSrcByName: Map<String, String> = [];
     mut myNames: List<String> = [];
     mut myMods: List<String> = [];
     mut myDecls: List<Int> = [];
     mut myIsMods: List<Bool> = [];
     mut myModTgts: List<String> = [];
+    mut myIsBarrel: List<Bool> = [];
 
     loop m.topDecls as dId {
         d := m.decls[dId];
         if d.kind =!= .ModuleSpread and d.kind =!= .PubImport { continue; }
+        isBarrel := d.kind == .PubImport;
         dLoc := tokLoc(m, d.tokenId);
         spLocStr := formatDeclFileLine(sess, modPath, dId);
         mut rVis: Set<String> = [];
@@ -5721,24 +5741,57 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
             sIsMod := sub.isModFlags[si];
             sModTgt := sub.modTgts[si];
             cKey := if sIsMod and sModTgt =!= "" { "MOD:" + sModTgt } else { cMod + "#" + cDecl.toText() };
-            if localKeyByName.has(sNm) and localKeyByName[sNm] =!= cKey {
-                setError(mut sess, modPath, dLoc.line, dLoc.column, "module spread collision on '" + sNm + "': local declaration at " + localLocByName[sNm] + " conflicts with spread at " + spLocStr + " (source at " + sLoc + ")");
-                return false;
-            }
-            if spreadKeyByName.has(sNm) {
-                if spreadKeyByName[sNm] =!= cKey {
-                    setError(mut sess, modPath, dLoc.line, dLoc.column, "module spread collision on '" + sNm + "': spread at " + spreadLocByName[sNm] + " (source at " + spreadSrcByName[sNm] + ") conflicts with spread at " + spLocStr + " (source at " + sLoc + ")");
+            if isBarrel {
+                if pubLocalKeyByName.has(sNm) and pubLocalKeyByName[sNm] =!= cKey {
+                    setError(mut sess, modPath, dLoc.line, dLoc.column, "pub import export collision on '" + sNm + "': pub declaration at " + pubLocalLocByName[sNm] + " conflicts with pub import at " + spLocStr + " (source at " + sLoc + ")");
                     return false;
                 }
+                if pubExpKeyByName.has(sNm) {
+                    if pubExpKeyByName[sNm] =!= cKey {
+                        setError(mut sess, modPath, dLoc.line, dLoc.column, "pub import export collision on '" + sNm + "': export at " + pubExpLocByName[sNm] + " (source at " + pubExpSrcByName[sNm] + ") conflicts with pub import at " + spLocStr + " (source at " + sLoc + ")");
+                        return false;
+                    }
+                } else {
+                    mut pubExpKeyByName.set(sNm, cKey);
+                    mut pubExpLocByName.set(sNm, spLocStr);
+                    mut pubExpSrcByName.set(sNm, sLoc);
+                    mut myNames.pushBack(sNm);
+                    mut myMods.pushBack(cMod);
+                    mut myDecls.pushBack(cDecl);
+                    mut myIsMods.pushBack(sIsMod);
+                    mut myModTgts.pushBack(sModTgt);
+                    mut myIsBarrel.pushBack(true);
+                }
             } else {
-                mut spreadKeyByName.set(sNm, cKey);
-                mut spreadLocByName.set(sNm, spLocStr);
-                mut spreadSrcByName.set(sNm, sLoc);
-                mut myNames.pushBack(sNm);
-                mut myMods.pushBack(cMod);
-                mut myDecls.pushBack(cDecl);
-                mut myIsMods.pushBack(sIsMod);
-                mut myModTgts.pushBack(sModTgt);
+                if localKeyByName.has(sNm) and localKeyByName[sNm] =!= cKey {
+                    setError(mut sess, modPath, dLoc.line, dLoc.column, "module spread collision on '" + sNm + "': local declaration at " + localLocByName[sNm] + " conflicts with spread at " + spLocStr + " (source at " + sLoc + ")");
+                    return false;
+                }
+                if d.isPub and pubExpKeyByName.has(sNm) and pubExpKeyByName[sNm] =!= cKey {
+                    setError(mut sess, modPath, dLoc.line, dLoc.column, "module spread collision on '" + sNm + "': export at " + pubExpLocByName[sNm] + " (source at " + pubExpSrcByName[sNm] + ") conflicts with spread at " + spLocStr + " (source at " + sLoc + ")");
+                    return false;
+                }
+                if spreadKeyByName.has(sNm) {
+                    if spreadKeyByName[sNm] =!= cKey {
+                        setError(mut sess, modPath, dLoc.line, dLoc.column, "module spread collision on '" + sNm + "': spread at " + spreadLocByName[sNm] + " (source at " + spreadSrcByName[sNm] + ") conflicts with spread at " + spLocStr + " (source at " + sLoc + ")");
+                        return false;
+                    }
+                } else {
+                    mut spreadKeyByName.set(sNm, cKey);
+                    mut spreadLocByName.set(sNm, spLocStr);
+                    mut spreadSrcByName.set(sNm, sLoc);
+                    mut myNames.pushBack(sNm);
+                    mut myMods.pushBack(cMod);
+                    mut myDecls.pushBack(cDecl);
+                    mut myIsMods.pushBack(sIsMod);
+                    mut myModTgts.pushBack(sModTgt);
+                    mut myIsBarrel.pushBack(false);
+                }
+                if d.isPub and not pubExpKeyByName.has(sNm) {
+                    mut pubExpKeyByName.set(sNm, cKey);
+                    mut pubExpLocByName.set(sNm, spLocStr);
+                    mut pubExpSrcByName.set(sNm, sLoc);
+                }
             }
             si += 1;
         }
@@ -5751,6 +5804,7 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
         mut sess.spreadExportedSymDeclIds.pushBack(myDecls[pi]);
         mut sess.spreadExportedSymIsMod.pushBack(myIsMods[pi]);
         mut sess.spreadExportedSymModTarget.pushBack(myModTgts[pi]);
+        mut sess.spreadExportedSymIsBarrel.pushBack(myIsBarrel[pi]);
         pi += 1;
     }
     mut sess.spreadExportedStartByMod.set(modPath, poolSt);
@@ -7448,7 +7502,7 @@ appendNamespaceExtensionMods := fn(sess: mut CheckSession, modPath: String, outM
             if bImp.ok {
                 appendNamespaceExtensionMods(mut sess, bImp.modPath, mut outMods, mut visited);
             }
-        } else if pe.kind == .ModuleSpread {
+        } else if pe.kind == .PubImport or pe.kind == .ModuleSpread {
             mut spVisEx: Set<String> = [];
             spTgtEx := resolveModuleSpreadTarget(mut sess, modPath, pe.declId, mut spVisEx);
             if spTgtEx.ok and spTgtEx.targetMod =!= "" {
@@ -7506,7 +7560,7 @@ collectActiveExtensionMods := fn(sess: mut CheckSession, currentModulePath: Modu
     mut nsVis: Set<String> = [];
     loop cm.topDecls as dId {
         d := cm.decls[dId];
-        if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.PubImport {
+        if d.kind == ast.DeclKind.Import {
             impRes := resolveImportTargetCached(mut sess, currentModulePath, d.specifier);
             if impRes.ok {
                 appendNamespaceExtensionMods(mut sess, impRes.modPath, mut outMods, mut nsVis);
@@ -11388,7 +11442,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             tmNm := if d.name =!= "" { d.name } else { modPath };
             resultTy = pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmNm, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else { resultTy = TY_UNIT; }
-    } else if d.kind == ast.DeclKind.ModuleSpread {
+    } else if d.kind == ast.DeclKind.ModuleSpread or (d.kind == ast.DeclKind.PubImport and d.specifier == "") {
         if not validateModuleSpreads(mut sess, modPath, [], []) {
             return TY_ERROR;
         }
@@ -11404,8 +11458,12 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             return TY_ERROR;
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
-        if d.kind == ast.DeclKind.DestructureImport and isParameterizedFileModule(sess, impRes.modPath) {
-            setError(mut sess, modPath, loc.line, loc.column, "cannot destructure uninstantiated parameterized file module \"" + d.specifier + "\"; supply type/comptime arguments <...>");
+        if (d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport) and isParameterizedFileModule(sess, impRes.modPath) {
+            opVerb := if d.kind == ast.DeclKind.DestructureImport { "destructure" } else { "re-export" };
+            setError(mut sess, modPath, loc.line, loc.column, "cannot " + opVerb + " uninstantiated parameterized file module \"" + d.specifier + "\"; supply type/comptime arguments <...>");
+            return TY_ERROR;
+        }
+        if d.kind == ast.DeclKind.PubImport and not validateModuleSpreads(mut sess, modPath, [], []) {
             return TY_ERROR;
         }
         resultTy = if d.kind == ast.DeclKind.Import {
@@ -17463,7 +17521,7 @@ runSessionLint := fn(sess: CheckSession, normEntry: String): List<lint.Diagnosti
     loop sess.modulePaths as mp {
         if mp =!= normEntry {
             if normPre =!= "" and mp == normPre { continue; }
-            if normStd =!= "" and (mp == normStd or mp.startsWith(normStd + "/")) { continue; }
+            if mp.startsWith("lib/") or (normStd =!= "" and (mp == normStd or mp.startsWith(normStd + "/"))) { continue; }
         }
         if hasModule(sess, mp) {
             loop lint.lintModule(getModule(sess, mp), sess.lintLimits) as d {

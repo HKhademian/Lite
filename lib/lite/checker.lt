@@ -31,6 +31,11 @@ pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
         .Leading { fmtCore.AttributePlacement.Leading }
         .Inline { fmtCore.AttributePlacement.Inline }
     };
+    nsi := match cfg.noSpreadImport {
+        .Off { lintCore.LintLevel.Off }
+        .Warn { lintCore.LintLevel.Warn }
+        .Deny { lintCore.LintLevel.Deny }
+    };
     mut rulesOut: Map<String, lintCore.LintLevel> = [];
     loop cfg.rules.keys() as rk {
         lvl := match cfg.rules[rk] {
@@ -46,6 +51,7 @@ pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
         warnUndocumented = cfg.warnUndocumented,
         warnAllModules = cfg.warnAllModules,
         sortedImports = cfg.sortedImports,
+        noSpreadImport = nsi,
         moduleHeader = mh,
         attributes = ap,
         maxFnLines = cfg.maxFnLines,

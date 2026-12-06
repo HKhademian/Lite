@@ -67,7 +67,19 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
     tn := m.types[typeId];
     mut b.append(tn.kind.name);
     mut b.append("(");
-    if tn.name =!= "" { mut b.append(tn.name); }
+    if tn.name =!= "" {
+        if tn.name.startsWith("$imp_") {
+            loop m.imports as imp {
+                if imp.bindingName == tn.name {
+                    mut b.append("$imp:");
+                    mut b.append(imp.specifier);
+                    break;
+                }
+            }
+        } else {
+            mut b.append(tn.name);
+        }
+    }
     if tn.kind == .LiteralInt {
         if tn.targetId >= 0 and tn.targetId < m.exprs.length {
             mut b.append(":");

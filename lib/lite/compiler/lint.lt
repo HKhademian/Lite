@@ -34,6 +34,7 @@ pub LintLimits := record {
     pub warnUndocumented: Bool = false;
     pub warnAllModules: Bool = false;
     pub sortedImports: Bool = true;
+    pub noSpreadImport: LintLevel = .Deny;
     pub moduleHeader: format.ModuleHeaderPlacement = .Preserve;
     pub attributes: format.AttributePlacement = .Preserve;
     pub maxFnLines: Int = 60;
@@ -57,6 +58,7 @@ pub defaultLintLimits := fn(): LintLimits {
         warnUndocumented = false,
         warnAllModules = false,
         sortedImports = true,
+        noSpreadImport = .Deny,
         moduleHeader = .Preserve,
         attributes = .Preserve,
         maxFnLines = 60,
@@ -457,8 +459,9 @@ lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     loop m.topDecls as dId {
         if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
+        isPubBarrelImp := d.kind == ast.DeclKind.PubImport and d.specifier =!= "";
         isSpreadImport := d.kind == ast.DeclKind.ModuleSpread and d.specifier =!= "";
-        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and d.kind =!= ast.DeclKind.PubImport and not isSpreadImport {
+        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and not isPubBarrelImp and not isSpreadImport {
             hasPrev = false;
             continue;
         }
@@ -575,15 +578,84 @@ lintModuleHeaderPlacement := fn(m: ast.ModuleAst, placement: format.ModuleHeader
     }
 };
 
+/** True when `d` is a file-import module spread (`[pub] ...import "..."`, `[pub] ...named := [alias] import "..."`).
+    Export-only `pub import "...";` barrels and in-file spreads (`...module { ... }`, `...Storage`, `...subMod`) return false. */
+isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
+    if d.kind =!= ast.DeclKind.ModuleSpread { return false; }
+    if d.specifier =!= "" { return true; }
+    tLen := m.tokens.length;
+    var cur := d.tokenId;
+    if cur < 0 or cur >= tLen { return false; }
+    if m.tokens[cur].isKw("pub") { cur += 1; }
+    if cur >= tLen or not m.tokens[cur].isSym("...") { return false; }
+    cur += 1;
+    if cur < tLen and m.tokens[cur].isKw("import") { return true; }
+    if cur + 2 < tLen and m.tokens[cur].isNameOrKw() and m.tokens[cur + 1].isSym(":=") {
+        cur += 2;
+        if cur < tLen and m.tokens[cur].isKw("alias") { cur += 1; }
+        if cur < tLen and m.tokens[cur].isKw("import") { return true; }
+    }
+    false
+};
+
+/** Flags wildcard file-import module spreads (`no-spread-import`) at file root and inside inline/parameterized modules. */
+lintNoSpreadImports := fn(m: ast.ModuleAst, declIds: List<Int>, isDeny: Bool, out: mut List<Diagnostic>): Unit {
+    tLen := m.tokens.length;
+    loop declIds as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        if d.kind == ast.DeclKind.Module and d.childCount > 0 {
+            mut childDecls: List<Int> = [];
+            var ci := 0;
+            loop ci < d.childCount {
+                mut childDecls.pushBack(m.childIds[d.childStart + ci]);
+                ci += 1;
+            }
+            lintNoSpreadImports(m, childDecls, isDeny, mut out);
+            continue;
+        }
+        if not isSpreadImportDecl(m, d) { continue; }
+        if d.tokenId < 0 or d.tokenId >= tLen { continue; }
+        sTok := m.tokens[d.tokenId];
+        eIdx := if d.endTokenId >= d.tokenId and d.endTokenId < tLen { d.endTokenId } else { d.tokenId };
+        eTok := m.tokens[eIdx];
+        el := if eTok.line >= sTok.line { eTok.line } else { sTok.line };
+        ec := if el == sTok.line and eTok.column + eTok.text.length > sTok.column { eTok.column + eTok.text.length } else { sTok.column + 1 };
+        msg := if d.isPub {
+            "wildcard spread import injects all upstream pub symbols into local scope; use export-only 'pub import \"...\";' for re-export barrels and explicit '{ ... } := import \"...\";' for local dependencies (or override 'noSpreadImport' in lite.lt)"
+        } else {
+            "wildcard spread import injects all upstream pub symbols into local scope; use explicit 'name := import \"...\";' or '{ ... } := import \"...\";' (or override 'noSpreadImport' in lite.lt)"
+        };
+        mut out.pushBack(Diagnostic {
+            file = m.path,
+            line = sTok.line,
+            column = sTok.column,
+            endLine = el,
+            endColumn = ec,
+            severity = if isDeny { Severity.Error } else { Severity.Warning },
+            code = "no-spread-import",
+            message = msg
+        });
+    }
+};
+
 /** Applies selective per-rule `limits.rules` severities (`.Off` drops, `.Warn` keeps Warning, `.Deny` upgrades to Error). */
 applyRuleSeverities := fn(raw: List<Diagnostic>, rules: Map<String, LintLevel>): List<Diagnostic> {
     if rules.size == 0 { return raw; }
     mut filtered: List<Diagnostic> = [];
     loop raw as d {
-        lvl := rules.getOr(d.code, LintLevel.Warn);
+        if not rules.has(d.code) {
+            mut filtered.pushBack(d);
+            continue;
+        }
+        lvl := rules[d.code];
         match lvl {
             .Off { }
-            .Warn { mut filtered.pushBack(d); }
+            .Warn {
+                var mut warnD := d;
+                warnD.severity = Severity.Warning;
+                mut filtered.pushBack(warnD);
+            }
             .Deny {
                 var mut errD := d;
                 errD.severity = Severity.Error;
@@ -611,6 +683,14 @@ pub lintModule := fn(mod: ast.ModuleAst, limits: LintLimits): List<Diagnostic> {
     }
     if limits.attributes =!= .Preserve {
         lintAttributePlacement(mod, limits.attributes, mut out);
+    }
+    noSpreadLvl := if limits.rules.has("no-spread-import") {
+        limits.rules["no-spread-import"]
+    } else {
+        limits.noSpreadImport
+    };
+    if noSpreadLvl =!= .Off {
+        lintNoSpreadImports(mod, mod.topDecls, noSpreadLvl == .Deny, mut out);
     }
     applyRuleSeverities(out, limits.rules)
 };

@@ -165,12 +165,133 @@ testLintRulesAndWorkspace := fn(root: String): Unit {
     test.check("root lint warnUndocumented=false", not rootCtx.project.lint.warnUndocumented);
     test.checkInt("root lint maxLineChars=120", 120, rootCtx.project.lint.maxLineChars);
     test.check("root lint sorted-imports=.Deny", rootCtx.project.lint.rules.has("sorted-imports") and rootCtx.project.lint.rules["sorted-imports"] == .Deny);
+    test.check("root lint defaults noSpreadImport=.Deny", rootCtx.project.lint.noSpreadImport == .Deny);
 
     libCtx := liteProject.discoverContext(path.join(root, "lib"), tc);
     test.check("lib manifest discovered: " + libCtx.error, libCtx.ok);
     test.check("lib lint warnUndocumented=true", libCtx.project.lint.warnUndocumented);
     test.checkInt("lib inherits maxLineChars=120", 120, libCtx.project.lint.maxLineChars);
     test.check("lib inherits sorted-imports=.Deny", libCtx.project.lint.rules.has("sorted-imports") and libCtx.project.lint.rules["sorted-imports"] == .Deny);
+    test.check("lib inherits noSpreadImport=.Deny", libCtx.project.lint.noSpreadImport == .Deny);
+};
+
+testNoSpreadImportUnit := fn(): Unit {
+    /* 6b. Default-`.Deny` `noSpreadImport` rule (`no-spread-import`) in `lint.lintModule` */
+    spreadAllSrc := [
+        "...import \"./a\";",
+        "pub ...import \"./b\";",
+        "...c := import \"./c\";",
+        "pub ...d := import \"./d\";",
+        "M := module {",
+        "    ...import \"./e\";",
+        "};",
+        ""
+    ].join("\n");
+    astSpread := parser.parseSource("spread_all.lt", spreadAllSrc);
+    countCode := fn(diags: List<lint.Diagnostic>, sev: lint.Severity, anySev: Bool): Int {
+        var n := 0;
+        loop diags as d {
+            if d.code == "no-spread-import" and (anySev or d.severity == sev) { n += 1; }
+        }
+        n
+    };
+    test.checkInt("default LintLimits denies all 5 spread imports (4 forms + nested)", 5, countCode(lint.lintModule(astSpread, lint.defaultLintLimits()), .Error, false));
+
+    /* Unrelated `rules` map entry must NOT downgrade default-`.Deny` `no-spread-import` */
+    var mut limOtherRule := lint.defaultLintLimits();
+    limOtherRule.rules = ["sorted-imports" = .Deny];
+    test.checkInt("unrelated rules map keeps no-spread-import at .Deny", 5, countCode(lint.lintModule(astSpread, limOtherRule), .Error, false));
+
+    /* Overriding `noSpreadImport = .Warn` downgrades to Warning; `.Off` suppresses */
+    var mut limWarn := lint.defaultLintLimits();
+    limWarn.noSpreadImport = .Warn;
+    test.checkInt("noSpreadImport=.Warn emits 5 warnings", 5, countCode(lint.lintModule(astSpread, limWarn), .Warning, false));
+
+    var mut limOffField := lint.defaultLintLimits();
+    limOffField.noSpreadImport = .Off;
+    test.checkInt("noSpreadImport=.Off suppresses all", 0, countCode(lint.lintModule(astSpread, limOffField), .Error, true));
+
+    var mut limOffMap := lint.defaultLintLimits();
+    limOffMap.rules = ["no-spread-import" = .Off];
+    test.checkInt("rules['no-spread-import']=.Off suppresses all", 0, countCode(lint.lintModule(astSpread, limOffMap), .Error, true));
+
+    /* Export-only `pub import` and all in-file module spreads MUST be allowed by default */
+    allowedSrc := [
+        "pub import \"./a\";",
+        "pub import \"./b\"<Int>;",
+        "pub ...module { pub x := 1; };",
+        "Base := module { pub y := 2; };",
+        "Wrap := module {",
+        "    pub ...Base;",
+        "    pub ...sub := alias Base;",
+        "    pub ...loc := module { pub z := 3; };",
+        "};",
+        "Engine := module<S: Module<C>> { pub ...S; };",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n");
+    astAllowed := parser.parseSource("allowed_spreads.lt", allowedSrc);
+    test.checkInt("pub import barrels and in-file spreads allowed by default", 0, countCode(lint.lintModule(astAllowed, lint.defaultLintLimits()), .Error, true));
+};
+
+testNoSpreadImportCli := fn(liteBin: String): Unit {
+    /* 6c. End-to-end CLI: default `.Deny` vs `.Warn` vs `.Off` in fixture `lite.lt` */
+    tmpRes := fs.makeTempDir("lite-m3-nospread-");
+    test.check("makeTempDir nospread: " + tmpRes.error, tmpRes.ok);
+    wsDir := tmpRes.path;
+    emptyEnv: List<String> = [];
+
+    test.check("write dep.lt", fs.writeText(path.join(wsDir, "dep.lt"), "pub VAL := 42;\n").ok);
+    test.check("write spread_bad.lts", fs.writeText(path.join(wsDir, "spread_bad.lts"), "pub ...import \"./dep\";\n_ := VAL;\n").ok);
+    test.check("write barrel_ok.lt", fs.writeText(path.join(wsDir, "barrel_ok.lt"), "pub import \"./dep\";\n").ok);
+
+    /* Default lite.lt without mentioning noSpreadImport -> .Deny */
+    defManifest := [
+        "buildWorkspace := fn(): m.WorkspaceConfig { m.defineWorkspace(\"nsdef\", []) };",
+        "pub workspace := buildWorkspace();",
+        "m := import \"lite/manifest\";",
+        ""
+    ].join("\n");
+    test.check("write default lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), defManifest).ok);
+    rDeny := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
+    test.checkInt("CLI default denies pub ...import (exit 2): " + rDeny.stderr, 2, rDeny.status);
+    test.check("CLI prints error [no-spread-import]", rDeny.stderr.contains("error [no-spread-import]"));
+    rOk := proc.run(liteBin, ["check", path.join(wsDir, "barrel_ok.lt")], wsDir, emptyEnv, true, "");
+    test.checkInt("CLI default allows pub import barrel (exit 0): " + rOk.stderr, 0, rOk.status);
+
+    /* Override noSpreadImport = .Warn */
+    warnManifest := [
+        "buildWorkspace := fn(): m.WorkspaceConfig {",
+        "    var mut ws := m.defineWorkspace(\"nswarn\", []);",
+        "    ws.lint.noSpreadImport = .Warn;",
+        "    ws",
+        "};",
+        "pub workspace := buildWorkspace();",
+        "m := import \"lite/manifest\";",
+        ""
+    ].join("\n");
+    test.check("write warn lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), warnManifest).ok);
+    rWarn := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
+    test.checkInt("CLI noSpreadImport=.Warn exits 0: " + rWarn.stderr, 0, rWarn.status);
+    test.check("CLI prints warning [no-spread-import]", rWarn.stderr.contains("warning [no-spread-import]"));
+
+    /* Override noSpreadImport = .Off */
+    offManifest := [
+        "buildWorkspace := fn(): m.WorkspaceConfig {",
+        "    var mut ws := m.defineWorkspace(\"nsoff\", []);",
+        "    ws.lint.noSpreadImport = .Off;",
+        "    ws",
+        "};",
+        "pub workspace := buildWorkspace();",
+        "m := import \"lite/manifest\";",
+        ""
+    ].join("\n");
+    test.check("write off lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), offManifest).ok);
+    rOff := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
+    test.checkInt("CLI noSpreadImport=.Off exits 0: " + rOff.stderr, 0, rOff.status);
+    test.check("CLI noSpreadImport=.Off emits no [no-spread-import]", not rOff.stderr.contains("no-spread-import"));
+
+    _rm := fs.remove(wsDir);
 };
 
 testCliEnforcement := fn(liteBin: String): Unit {
@@ -243,6 +364,8 @@ test.check("repo root found", root =!= "");
 testInlineDirectives();
 testModuleHeaderAndExcludes();
 testLintRulesAndWorkspace(root);
+testNoSpreadImportUnit();
+testNoSpreadImportCli(path.join(root, "bin/lite"));
 testCliEnforcement(path.join(root, "bin/lite"));
 io.outputLine("formatter-and-linter-policy: ok");
 

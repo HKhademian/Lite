@@ -3472,6 +3472,38 @@ Parser.parseFileModuleDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTopL
     ast.pushDecl(mut p.m, makeDecl(.Error, startIdx))
 };
 
+/** Parses export-only `pub import "path";` or parameterized `pub import "path"<...>;` barrel re-exports. */
+Parser.parsePubImportDecl := fn(p: mut Self, startIdx: Int): Int {
+    _im := mut p.advance();
+    spTok := p.peek();
+    if spTok.kind =!= lexer.TokenKind.String {
+        mut p.failTok(spTok, "expected module specifier string after pub import");
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+    }
+    _sp := mut p.advance();
+    if p.peek().isSym("<") or p.peek().isSym(".") {
+        baseTy := mut p.pushSyntheticImportType(startIdx, spTok.text);
+        tgtTy := mut p.parseTypePostfix(startIdx, baseTy);
+        mut d := makeDecl(.PubImport, startIdx);
+        d.isPub = true;
+        d.isReexport = true;
+        d.typeId = tgtTy;
+        d.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, d);
+    }
+    mut d := makeDecl(.PubImport, startIdx);
+    d.isPub = true;
+    d.isReexport = true;
+    d.specifier = spTok.text;
+    d.endTokenId = p.tokenId - 1;
+    dId := ast.pushDecl(mut p.m, d);
+    mut p.m.imports.pushBack(ast.ImportEdge {
+        specifier = spTok.text, bindingName = "", isPubBarrel = true,
+        nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx
+    });
+    dId
+};
+
 Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
     leadStartIdx := p.tokenId;
     var leadAttrs := emptySpan();
@@ -3519,10 +3551,9 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
 
     if p.peek().isKw("import") {
         if isPub {
-            mut p.failTok(p.peek(), "bare 'pub import \"...\"' has been retired; use 'pub ...import \"...\"' to spread or bind a name");
-        } else {
-            mut p.failTok(p.peek(), "bare 'import \"...\"' requires a module alias, destructuring, or spread ('...import \"...\"')");
+            return mut p.parsePubImportDecl(startIdx);
         }
+        mut p.failTok(p.peek(), "bare 'import \"...\"' requires a module alias, destructuring, 'pub import \"...\"' barrel, or spread ('...import \"...\"')");
         _im := mut p.advance();
         if p.peek().kind == lexer.TokenKind.String { _sp := mut p.advance(); }
         return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
