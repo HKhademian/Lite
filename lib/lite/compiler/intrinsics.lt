@@ -473,15 +473,12 @@ pub isKnownIntrinsicKey := fn(key: String): Bool {
 };
 
 /** Extracts a string literal inside `exprId` (either direct `"..."` or wrapped in a single-arg call/cast like `cast<IntrinsicId>("...")`). */
-extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
+pub extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
     if exprId < 0 or exprId >= m.exprs.length { return ""; }
     e := m.exprs[exprId];
     if e.kind == .StringLit { return e.text; }
     if e.kind == .Call and e.childCount == 1 {
         return extractConstStringExpr(m, m.childIds[e.childStart]);
-    }
-    if e.kind == .Paren {
-        return extractConstStringExpr(m, e.lhsId);
     }
     ""
 };

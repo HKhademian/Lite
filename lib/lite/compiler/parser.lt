@@ -2031,7 +2031,9 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
             grouped = false;
             continue;
         }
-        allowLoopDot := braceClosed and p.m.exprs[leftId].kind == ast.ExprKind.Loop and tok.isSym(".") and (p.peekAt(1).isName("collected") or p.peekAt(1).isName("count") or p.peekAt(1).isName("value") or p.peekAt(1).isName("result"));
+        leftE := p.m.exprs[leftId];
+        leftIsLoop := leftE.kind == ast.ExprKind.Loop or (leftE.kind == ast.ExprKind.MacroTag and leftE.rhsId >= 0 and p.m.exprs[leftE.rhsId].kind == ast.ExprKind.Loop);
+        allowLoopDot := braceClosed and leftIsLoop and tok.isSym(".") and (p.peekAt(1).isName("collected") or p.peekAt(1).isName("count") or p.peekAt(1).isName("value") or p.peekAt(1).isName("result"));
         allowResumableDot := braceClosed and tok.isSym(".") and (p.peekAt(1).isName("await") or p.peekAt(1).isName("yieldAll"));
         if (not braceClosed and tok.isSym(".")) or allowLoopDot or allowResumableDot {
             _dot := mut p.advance();

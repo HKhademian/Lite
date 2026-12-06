@@ -2109,9 +2109,7 @@ lowerCoroExpr := fn(
                 return lowerTypes.emitPrimitiveCompare(mut mod, lReload, e.op, rhsVal);
             }
             if e.op == "+" and lTy == 4 {
-                cArgs := lmir.pushChildren(mut mod, [lReload, rhsVal]);
-                mut sc := lmir.makeExpr(.IntrinsicCall, 4); sc.intrinsicOp = .StrConcat; sc.strVal = sc.intrinsicOp.canonicalName(); sc.argStart = cArgs.start; sc.argCount = cArgs.count;
-                return lmir.pushExpr(mut mod, sc);
+                return lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [lReload, rhsVal]);
             }
             return lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(e.op), lTy, lReload, rhsVal);
         }

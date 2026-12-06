@@ -32,6 +32,13 @@ pub Interface := interface #sealed #intrinsic(IntrinsicId.MetaInterface) {};
 /** Compiler-known module metatype contract (`M: Module<Contract1, Contract2<...>>`). */
 pub Module := interface #sealed #intrinsic(IntrinsicId.MetaModule) {};
 
+/** Compiler inlining policy passed to `#inline(mode: InlineMode = .Hint)`. */
+pub InlineMode := enum {
+    Always;
+    Hint;
+    Never;
+};
+
 /** Compile-time storage width of a type in bits (`T.bitSize`). */
 pub Type.bitSize := property: RawInt {
     get := fn(self: Self): RawInt #intrinsic(IntrinsicId.MetaTypeBitSize);

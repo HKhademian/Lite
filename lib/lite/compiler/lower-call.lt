@@ -558,11 +558,47 @@ lowerDotNameCallee := fn(
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
     outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
+    dotKey := modPath + "#" + e.lhsId.toText();
+    var dotOwnerLmirTy := -1;
+    if sess.resolvedDotOwnerTyByExpr.has(dotKey) {
+        chkOwn := sess.resolvedDotOwnerTyByExpr[dotKey];
+        lOwnC := lowerTypes.lowerCheckTypeToLmir(mut mod, mut ctx, sess, chkOwn, 0);
+        if lOwnC >= 0 and lOwnC < mod.types.length and lOwnC =!= 6 { dotOwnerLmirTy = lOwnC; }
+    }
+    if sess.resolvedMemberDeclByExpr.has(dotKey) {
+        rmModDC := sess.resolvedMemberModByExpr.getOr(dotKey, "");
+        rmDeclDC := sess.resolvedMemberDeclByExpr[dotKey];
+        rmKeyDC := rmModDC + "#" + rmDeclDC.toText();
+        if ctx.declFnNameByKey.has(rmKeyDC) {
+            return (handled = false, exprId = -1, calleeName = ctx.declFnNameByKey[rmKeyDC]);
+        }
+        stOwnerDC := if dotOwnerLmirTy >= 0 { dotOwnerLmirTy } else { ctx.curExpectedRecordTy };
+        if stOwnerDC >= 0 and ctx.genInstBaseByTyKey.has(stOwnerDC.toText()) {
+            gBaseDC := ctx.genInstBaseByTyKey[stOwnerDC.toText()];
+            hpDC := gBaseDC.indexOf("#", 0);
+            if hpDC > 0 {
+                gModDC := gBaseDC.slice(0, hpDC);
+                gRecDC := gBaseDC.slice(hpDC + 1, gBaseDC.length);
+                mut ownersDC: List<String> = [gRecDC];
+                specDC := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gModDC, gRecDC, ownersDC, calleeNode.text, stOwnerDC);
+                if specDC =!= "" {
+                    return (handled = false, exprId = -1, calleeName = specDC);
+                }
+            }
+        }
+        if stOwnerDC >= 0 and stOwnerDC < mod.types.length {
+            stModDC := ctx.typeModByTypeIdKey.getOr(stOwnerDC.toText(), rmModDC);
+            candDC := lowerTypes.resolveStaticMethodInMod(ctx, mod, stModDC, mod.types[stOwnerDC].name, calleeNode.text);
+            if candDC =!= "" and (mod.fnIdxByName.has(candDC) or ctx.fnRetTypes.has(candDC)) {
+                return (handled = false, exprId = -1, calleeName = candDC);
+            }
+        }
+    }
     optCase := lookupCanonicalSugarEnumCase(sess, modPath, "SugarOptionType", calleeNode.text);
     if optCase.found and optCase.hasPayload {
         vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)) };
         vTy := mod.exprs[vExpr].typeId;
-        optTy := if ctx.curExpectedOptionTy >= 0 and ctx.curExpectedOptionTy < mod.types.length and mod.types[ctx.curExpectedOptionTy].kind == .Option { ctx.curExpectedOptionTy } else { lowerTypes.ensureOptionTypeId(mut mod, vTy) };
+        optTy := if dotOwnerLmirTy >= 0 and mod.types[dotOwnerLmirTy].kind == .Option { dotOwnerLmirTy } else if ctx.curExpectedOptionTy >= 0 and ctx.curExpectedOptionTy < mod.types.length and mod.types[ctx.curExpectedOptionTy].kind == .Option { ctx.curExpectedOptionTy } else { lowerTypes.ensureOptionTypeId(mut mod, vTy) };
         optTd := mod.types[optTy];
         mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
         sArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bT), vExpr]);
@@ -570,7 +606,7 @@ lowerDotNameCallee := fn(
         sRi.strVal = optTd.name; sRi.argStart = sArgs.start; sRi.argCount = sArgs.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, sRi), calleeName = "");
     }
-    fallTy := if lowerTypes.isFallibleType(mod, ctx.curExpectedRecordTy) { ctx.curExpectedRecordTy } else if lowerTypes.isFallibleType(mod, ctx.curFnRetTy) { ctx.curFnRetTy } else { -1 };
+    fallTy := if dotOwnerLmirTy >= 0 and lowerTypes.isFallibleType(mod, dotOwnerLmirTy) { dotOwnerLmirTy } else if lowerTypes.isFallibleType(mod, ctx.curExpectedRecordTy) { ctx.curExpectedRecordTy } else if lowerTypes.isFallibleType(mod, ctx.curFnRetTy) { ctx.curFnRetTy } else { -1 };
     resCase := if fallTy >= 0 { lookupCanonicalSugarEnumCase(sess, modPath, "SugarResultType", calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
     if resCase.found and fallTy >= 0 {
         isOkCase := resCase.idx == 0;
@@ -604,7 +640,7 @@ lowerDotNameCallee := fn(
         fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, fRi), calleeName = "");
     }
-    peTy := if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if ctx.curExpectedRecordTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curExpectedRecordTy.toText()) { ctx.curExpectedRecordTy } else if ctx.payloadEnumTypeId.has("." + calleeNode.text) { ctx.payloadEnumTypeId["." + calleeNode.text] } else if ctx.payloadEnumPromotedByDot.has("." + calleeNode.text) { ctx.payloadEnumPromotedByDot["." + calleeNode.text] } else { -1 };
+    peTy := if dotOwnerLmirTy >= 0 and ctx.payloadEnumNamesCount.has(dotOwnerLmirTy.toText()) { dotOwnerLmirTy } else if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if ctx.curExpectedRecordTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curExpectedRecordTy.toText()) { ctx.curExpectedRecordTy } else if ctx.payloadEnumTypeId.has("." + calleeNode.text) { ctx.payloadEnumTypeId["." + calleeNode.text] } else if ctx.payloadEnumPromotedByDot.has("." + calleeNode.text) { ctx.payloadEnumPromotedByDot["." + calleeNode.text] } else { -1 };
     if peTy >= 0 and peTy < mod.types.length {
         cKey := mod.types[peTy].name + "." + calleeNode.text;
         if ctx.payloadEnumCaseIdx.has(cKey) {

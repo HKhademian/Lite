@@ -3831,7 +3831,7 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     }
                     ctx.curSelfTypeName = prevSelfNmS;
                     ctx.curSelfLmirTy = prevSelfTyS;
-                    if sTy >= 1 and sTy =!= 6 and sTy < mod.types.length and mod.types[sTy].kind =!= .Interface {
+                    if sTy >= 1 and sTy =!= 6 and sTy < mod.types.length and mod.types[sTy].kind =!= .Dyn {
                         rawStNm := if isConcGenStatic and selfTySt >= 0 and selfTySt < mod.types.length { mod.types[selfTySt].name + "." + d.name } else { d.ownerType + "." + d.name };
                         gName := lowerTypes.mangleSymbolForMod(ctx, mp, rawStNm, false);
                         if not ctx.globalVarTypes.has(gName) {

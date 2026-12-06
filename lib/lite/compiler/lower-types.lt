@@ -512,6 +512,30 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
                 }, "Array#" + elem.toText() + "#" + n.toText());
         }
         .Record or .Enum or .Distinct or .Interface {
+            if td.childCount > 0 and td.modulePath =!= "" and td.name =!= "" {
+                mut sigPartsC: List<String> = [];
+                var ciC := 0;
+                loop ciC < td.childCount {
+                    chId := sess.tyChildren[td.childStart + ciC];
+                    if chId >= 0 and chId < sess.types.length and sess.types[chId].modulePath == "$const" {
+                        mut sigPartsC.pushBack(sess.types[chId].name);
+                    } else {
+                        chLmir := lowerCheckTypeToLmir(mut mod, mut ctx, sess, chId, depth + 1);
+                        mut sigPartsC.pushBack(chLmir.toText());
+                    }
+                    ciC += 1;
+                }
+                wantBase := td.modulePath + "#" + td.name;
+                wantSig := sigPartsC.join(",");
+                var mi := 0;
+                loop mi < mod.types.length {
+                    mk := mi.toText();
+                    if ctx.genInstBaseByTyKey.getOr(mk, "") == wantBase and ctx.genInstSigByTyKey.getOr(mk, "") == wantSig {
+                        return mi;
+                    }
+                    mi += 1;
+                }
+            }
             if td.modulePath =!= "" and td.name =!= "" {
                 k := td.modulePath + "#" + td.name;
                 if ctx.modTypeIdMap.has(k) { return ctx.modTypeIdMap[k]; }
@@ -522,6 +546,11 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
                 if r >= 0 { return r; }
             }
             return 6;
+        }
+        .Fallible {
+            okL := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
+            errL := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.retTy, depth + 1);
+            return ensureFallibleTypeId(mut mod, okL, errL);
         }
         _ { return 6; }
     };
@@ -647,7 +676,6 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
     if exprId < 0 or exprId >= m.exprs.length { return -1; }
     e := m.exprs[exprId];
     if e.kind == .IntLit { return parsePositiveInt(e.text, -1); }
-    if e.kind == .Paren { return evalStaticSizeExpr(m, e.lhsId, mod, ctx); }
     if e.kind == .Unary {
         r := evalStaticSizeExpr(m, e.rhsId, mod, ctx);
         if r >= 0 {
@@ -928,7 +956,7 @@ pub hasAttrName := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): (fou
     (found = false, argInt = 0, argStr1 = "", argStr2 = "")
 };
 
-/** Resolves `#inline` / `#inline(hint|always|never)` on an attribute span, falling back to `defaultPol`. */
+/** Resolves `#inline` / `#inline(mode: InlineMode = .Hint)` on an attribute span, falling back to `defaultPol`. */
 pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
     var i := 0;
     loop i < attrCount {
@@ -936,8 +964,18 @@ pub inlinePolicyOfAttrSpan := fn(m: ast.ModuleAst, attrStart: Int, attrCount: In
         if attr.name == ast.ATTR_INLINE {
             if attr.argCount >= 1 {
                 e0 := m.exprs[m.childIds[attr.argStart]];
-                if e0.text == "always" { return .Always; }
-                if e0.text == "never" { return .Never; }
+                var modeNm := e0.text;
+                if e0.kind == .Name and modeNm =!= "Always" and modeNm =!= "Never" and modeNm =!= "Hint" and modeNm =!= "always" and modeNm =!= "never" and modeNm =!= "hint" {
+                    loop m.topDecls as tdId {
+                        td := m.decls[tdId];
+                        if td.name == modeNm and td.initExprId >= 0 and td.initExprId < m.exprs.length {
+                            modeNm = m.exprs[td.initExprId].text;
+                            break;
+                        }
+                    }
+                }
+                if modeNm == "Always" or modeNm == "always" { return .Always; }
+                if modeNm == "Never" or modeNm == "never" { return .Never; }
             }
             return .Hint;
         }
@@ -1219,11 +1257,11 @@ unifyParamAstWithLmirType := fn(
         return;
     }
     if tn.kind == .Generic and tn.childCount > 0 {
-        if (td.kind == .List or td.kind == .Set or td.kind == .Option or td.kind == .Slice) and td.elemTypeId >= 0 {
+        if (td.kind == .Option or td.kind == .Slice or (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL)) and td.elemTypeId >= 0 {
             unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
             return;
         }
-        if td.kind == .Map and tn.childCount >= 2 {
+        if td.kind == .UnsignedBits and td.keyTypeId >= 0 and td.elemTypeId >= 0 and tn.childCount >= 2 {
             if td.keyTypeId >= 0 {
                 unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.keyTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
             }
