@@ -1212,17 +1212,26 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
             mut blkW := lmir.makeStmt(.Block); blkW.bodyBlockId = curElseW; mut outStmts.pushBack(blkW);
         }
     } else {
+        var tgtRecv := recv;
+        var tgtField := lhsNode.text;
+        var tgtFldInf := lowerTypes.findFieldTypeAndIdx(mod, rTy, lhsNode.text);
+        if not tgtFldInf.found {
+            promA := lowerTypes.emitPromotedFieldParent(mut mod, ctx, recv, rTy, lhsNode.text);
+            if promA.found {
+                tgtRecv = promA.parentExpr;
+                tgtField = promA.leafName;
+                tgtFldInf = (found = true, typeId = promA.leafTy, idx = promA.leafIdx);
+            }
+        }
         var valExpr := rhsE;
         if s.kind == .CompoundAssign and s.op.length >= 2 {
-            fldInfo := lowerTypes.findFieldTypeAndIdx(mod, rTy, lhsNode.text);
-            fTy := if fldInfo.found { fldInfo.typeId } else { mod.exprs[rhsE].typeId };
-            mut fg := lmir.makeExpr(.FieldGet, fTy); fg.lhsId = recv; fg.strVal = lhsNode.text;
+            fTy := if tgtFldInf.found { tgtFldInf.typeId } else { mod.exprs[rhsE].typeId };
+            mut fg := lmir.makeExpr(.FieldGet, fTy); fg.lhsId = tgtRecv; fg.strVal = tgtField;
             valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), fTy, lmir.pushExpr(mut mod, fg), rhsE);
-        } else if rTy >= 0 and rTy < mod.types.length {
-            fldInfo := lowerTypes.findFieldTypeAndIdx(mod, rTy, lhsNode.text);
-            if fldInfo.found { valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, fldInfo.typeId, rhsE, mut outStmts, depth); }
+        } else if tgtFldInf.found {
+            valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, tgtFldInf.typeId, rhsE, mut outStmts, depth);
         }
-        mut fs := lmir.makeStmt(.FieldSet); fs.strVal = lhsNode.text; fs.targetId = recv; fs.exprId = valExpr;
+        mut fs := lmir.makeStmt(.FieldSet); fs.strVal = tgtField; fs.targetId = tgtRecv; fs.exprId = valExpr;
         mut outStmts.pushBack(fs);
     }
 };

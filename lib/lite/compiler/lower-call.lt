@@ -254,7 +254,14 @@ lowerPayloadEnumCaseCtor := fn(
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode,
     peTy: Int, cIdx: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Int {
-    payTy := mod.types[peTy].elemTypeId;
+    peTd := mod.types[peTy];
+    var caseNm := "";
+    if ctx.payloadEnumNamesStart.has(peTy.toText()) and cIdx >= 0 and cIdx < ctx.payloadEnumNamesCount.getOr(peTy.toText(), 0) {
+        caseNm = ctx.payloadEnumNamesPool[ctx.payloadEnumNamesStart[peTy.toText()] + cIdx];
+    }
+    payKey := if caseNm =!= "" { peTd.name + "." + caseNm } else { "" };
+    payFldNm := if payKey =!= "" and ctx.payloadEnumCasePayField.has(payKey) { ctx.payloadEnumCasePayField[payKey] } else { "__pay" };
+    payTy := if payKey =!= "" and ctx.payloadEnumCasePayTy.has(payKey) { ctx.payloadEnumCasePayTy[payKey] } else { peTd.elemTypeId };
     var vExpr := -1;
     if payTy >= 0 and payTy < mod.types.length and mod.types[payTy].kind == .Tuple and (callHasSpreadArgs(m, e) or e.childCount > 1) {
         payTd := mod.types[payTy];
@@ -300,16 +307,20 @@ lowerPayloadEnumCaseCtor := fn(
         mut tInit := lmir.makeExpr(.RecordInit, payTy); tInit.strVal = payTd.name; tInit.argStart = tSp.start; tInit.argCount = tSp.count;
         vExpr = lmir.pushExpr(mut mod, tInit);
     } else if e.childCount >= 1 {
+        svExpEn := ctx.curExpectedEnumTy;
+        svExpPe := ctx.curExpectedPayloadEnumTy;
+        if payTy >= 0 and payTy < mod.types.length {
+            if mod.types[payTy].kind == .Enum { ctx.curExpectedEnumTy = payTy; }
+            else if ctx.payloadEnumNamesCount.has(payTy.toText()) { ctx.curExpectedPayloadEnumTy = payTy; }
+        }
         aE0 := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
+        ctx.curExpectedEnumTy = svExpEn;
+        ctx.curExpectedPayloadEnumTy = svExpPe;
         vExpr = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, payTy, aE0, mut outStmts, depth);
     } else {
         vExpr = lowerTypes.zeroExprForLmirType(mut mod, payTy);
     }
-    mut tc := lmir.makeExpr(.IntConst, 2); tc.intVal = cIdx;
-    pArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, tc), vExpr]);
-    mut pRi := lmir.makeExpr(.RecordInit, peTy);
-    pRi.strVal = mod.types[peTy].name; pRi.argStart = pArgs.start; pRi.argCount = pArgs.count;
-    lmir.pushExpr(mut mod, pRi)
+    lowerTypes.buildPayloadEnumRecordInit(mut mod, peTy, cIdx, payFldNm, vExpr)
 };
 
 /** Resolves general non-type callable symbol alias calls (`mkCfg(...)`, `mkBoxV<String>(...)`, etc.). */
@@ -583,11 +594,20 @@ lowerDotNameCallee := fn(
         fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, fRi), calleeName = "");
     }
-    peTy := if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if ctx.payloadEnumTypeId.has("." + calleeNode.text) { ctx.payloadEnumTypeId["." + calleeNode.text] } else { -1 };
+    peTy := if ctx.curExpectedPayloadEnumTy >= 0 { ctx.curExpectedPayloadEnumTy } else if ctx.curExpectedRecordTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curExpectedRecordTy.toText()) { ctx.curExpectedRecordTy } else if ctx.payloadEnumTypeId.has("." + calleeNode.text) { ctx.payloadEnumTypeId["." + calleeNode.text] } else if ctx.payloadEnumPromotedByDot.has("." + calleeNode.text) { ctx.payloadEnumPromotedByDot["." + calleeNode.text] } else { -1 };
     if peTy >= 0 and peTy < mod.types.length {
         cKey := mod.types[peTy].name + "." + calleeNode.text;
         if ctx.payloadEnumCaseIdx.has(cKey) {
             return (handled = true, exprId = lowerPayloadEnumCaseCtor(mut mod, mut ctx, sess, m, modPath, e, peTy, ctx.payloadEnumCaseIdx[cKey], mut outStmts, depth), calleeName = "");
+        }
+        if ctx.payloadEnumPromotedEmbed.has(cKey) {
+            embNmDC := ctx.payloadEnumPromotedEmbed[cKey];
+            embIdxDC := ctx.payloadEnumCaseIdx[mod.types[peTy].name + "." + embNmDC];
+            payFldDC := ctx.payloadEnumCasePayField.getOr(mod.types[peTy].name + "." + embNmDC, "__pay");
+            subTyDC := ctx.payloadEnumPromotedSubTy[cKey];
+            subIdxDC := ctx.payloadEnumPromotedSubIdx[cKey];
+            subCtorE := lowerPayloadEnumCaseCtor(mut mod, mut ctx, sess, m, modPath, e, subTyDC, subIdxDC, mut outStmts, depth);
+            return (handled = true, exprId = lowerTypes.buildPayloadEnumRecordInit(mut mod, peTy, embIdxDC, payFldDC, subCtorE), calleeName = "");
         }
     }
     if ctx.curExpectedRecordTy >= 0 and ctx.curExpectedRecordTy < mod.types.length {
@@ -636,6 +656,18 @@ lowerFieldCalleeTarget := fn(
             peTy := ctx.payloadEnumTypeId[peQKey];
             cIdx := ctx.payloadEnumCaseIdx[peQKey];
             return (handled = true, exprId = lowerPayloadEnumCaseCtor(mut mod, mut ctx, sess, m, modPath, e, peTy, cIdx, mut outStmts, depth), calleeName = "", recvArg = -1);
+        }
+        if not locRes.found and ctx.payloadEnumPromotedEmbed.has(peQKey) {
+            peTyQ := lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm);
+            if peTyQ >= 0 and peTyQ < mod.types.length {
+                embNmQ := ctx.payloadEnumPromotedEmbed[peQKey];
+                embIdxQ := ctx.payloadEnumCaseIdx[mod.types[peTyQ].name + "." + embNmQ];
+                payFldQ := ctx.payloadEnumCasePayField.getOr(mod.types[peTyQ].name + "." + embNmQ, "__pay");
+                subTyQ := ctx.payloadEnumPromotedSubTy[peQKey];
+                subIdxQ := ctx.payloadEnumPromotedSubIdx[peQKey];
+                subCtorQ := lowerPayloadEnumCaseCtor(mut mod, mut ctx, sess, m, modPath, e, subTyQ, subIdxQ, mut outStmts, depth);
+                return (handled = true, exprId = lowerTypes.buildPayloadEnumRecordInit(mut mod, peTyQ, embIdxQ, payFldQ, subCtorQ), calleeName = "", recvArg = -1);
+            }
         }
         mRecv := lowerBoxedOrCapMethodRecv(mut mod, ctx, modPath, rawBaseNm, baseNm, calleeNode.text);
         if mRecv.found {

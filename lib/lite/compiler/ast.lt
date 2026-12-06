@@ -197,6 +197,7 @@ pub DeclNode := record {
     pub isUninit: Bool;
     pub isReexport: Bool;
     pub specifier: String;
+    pub viaPath: String = "";
     pub typeId: AstTypeId;
     pub initExprId: AstExprId;
     pub paramStart: Int;

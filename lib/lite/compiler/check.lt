@@ -318,6 +318,34 @@ pub ExpandedParamEntry := record {
     pub tokenId: Int;
 };
 
+/** One promoted field reachable via a named embedded spread (`...base: Base;` or `(...xy: Point, z: Int)`). */
+pub PromotedFieldEntry := record {
+    pub fieldName: String;
+    pub embedPath: String;
+    pub fieldTy: CheckTypeId;
+    pub isPub: Bool;
+    pub embedIsPub: Bool;
+    pub embedModPath: ModulePath;
+    pub embedRecName: String;
+};
+
+/** One named embedded spread slot recorded on a record or tuple type. */
+pub NamedEmbedEntry := record {
+    pub fieldName: String;
+    pub embedTy: CheckTypeId;
+    pub isPub: Bool;
+};
+
+/** One promoted variant reachable via a named embedded spread on an enum (`...io: IoErr;`). */
+pub EnumPromotedVariantEntry := record {
+    pub variantName: String;
+    pub embedName: String;
+    pub embedTy: CheckTypeId;
+    pub payloadTy: CheckTypeId;
+    pub ambiguous: Bool;
+    pub secondEmbedName: String;
+};
+
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
 pub CheckSession := record {
     pub cacheSess: cache.CacheSession;
@@ -447,6 +475,15 @@ pub CheckSession := record {
     pub expandedParamStartByDecl: Map<String, Int> = [];
     pub expandedParamCountByDecl: Map<String, Int> = [];
     pub expandingSpreads: Set<String> = [];
+    pub promotedFieldsPool: List<PromotedFieldEntry> = [];
+    pub promotedFieldStartByTy: Map<String, Int> = [];
+    pub promotedFieldCountByTy: Map<String, Int> = [];
+    pub namedEmbedsPool: List<NamedEmbedEntry> = [];
+    pub namedEmbedStartByTy: Map<String, Int> = [];
+    pub namedEmbedCountByTy: Map<String, Int> = [];
+    pub enumPromotedVarsPool: List<EnumPromotedVariantEntry> = [];
+    pub enumPromotedVarStartByTy: Map<String, Int> = [];
+    pub enumPromotedVarCountByTy: Map<String, Int> = [];
     pub inComptimeExpr: Bool = false;
     pub topPolyLitBoundTy: Map<String, Int> = [];
     pub defaultBindings: List<DefaultBinding> = [];
@@ -6285,6 +6322,26 @@ instantiateDeclWithTypeArgs := fn(
         upd.fieldTypesStart = fSpan.typesStart;
         upd.fieldCount = fSpan.count;
         mut sess.types.setAt(recTyId, upd);
+        mut gEmbNms: List<String> = []; mut gEmbTys: List<Int> = []; mut gEmbPubs: List<Bool> = []; mut gEmbToks: List<Int> = [];
+        var gei := 0;
+        loop gei < d.fieldCount {
+            gf := dm.fields[d.fieldStart + gei];
+            if gf.isSpread and gf.name =!= "" {
+                var gfTy := TY_UNKNOWN;
+                var gfi := 0;
+                loop gfi < fNms.length {
+                    if fNms[gfi] == gf.name { gfTy = fTys[gfi]; break; }
+                    gfi += 1;
+                }
+                mut gEmbNms.pushBack(gf.name); mut gEmbTys.pushBack(gfTy); mut gEmbPubs.pushBack(gf.isPub); mut gEmbToks.pushBack(gf.tokenId);
+            }
+            gei += 1;
+        }
+        if gEmbNms.length > 0 {
+            if not registerNamedEmbedsForType(mut sess, dm, declMod, recTyId, "record '" + d.name + "'", gEmbNms, gEmbTys, gEmbPubs, gEmbToks) {
+                return TY_ERROR;
+            }
+        }
         outTy = recTyId;
     } else if d.kind == ast.DeclKind.Enum {
         cSpan := pushTyChildren(mut sess, fullArgs);
@@ -6807,7 +6864,34 @@ resolveTupleTypeWithSpreads := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     }
     if fTys.length == 0 { return TY_UNIT; }
     fSpan := pushTyFields(mut sess, fNames, fTys);
-    pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
+    tupTyId := pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
+    mut tupEmbedNames: List<String> = [];
+    mut tupEmbedTys: List<Int> = [];
+    mut tupEmbedPubs: List<Bool> = [];
+    mut tupEmbedToks: List<Int> = [];
+    var tei := 0;
+    loop tei < tn.fieldCount {
+        tf := m.fields[tn.fieldStart + tei];
+        if tf.isSpread and tf.name =!= "" {
+            var tfTy := TY_UNKNOWN;
+            var tfi := 0;
+            loop tfi < fNames.length {
+                if fNames[tfi] == tf.name { tfTy = fTys[tfi]; break; }
+                tfi += 1;
+            }
+            mut tupEmbedNames.pushBack(tf.name);
+            mut tupEmbedTys.pushBack(tfTy);
+            mut tupEmbedPubs.pushBack(true);
+            mut tupEmbedToks.pushBack(tf.tokenId);
+        }
+        tei += 1;
+    }
+    if tupEmbedNames.length > 0 {
+        if not registerNamedEmbedsForType(mut sess, m, modPath, tupTyId, "tuple", tupEmbedNames, tupEmbedTys, tupEmbedPubs, tupEmbedToks) {
+            return TY_ERROR;
+        }
+    }
+    tupTyId
 };
 
 /** Checks whether a `...param` entry is a flat type spread (`...Point`, `...Box<Int>`) vs a variadic rest param (`...rest: T`, `...values`). */
@@ -7025,6 +7109,7 @@ expandRecordBodyEntries := fn(
                             ef := sess.expandedFieldsPool[eSt + ei];
                             if ef.name == sfNm {
                                 srcFldNode = ef.field;
+                                srcFldNode.isSpread = false;
                                 if fld.isPub { srcFldNode.isPub = true; }
                                 srcModPath = ef.srcMod;
                                 break;
@@ -7039,6 +7124,7 @@ expandRecordBodyEntries := fn(
                             rf := smR.fields[sdR.fieldStart + ri];
                             if rf.name == sfNm and not rf.isProperty {
                                 srcFldNode = rf;
+                                srcFldNode.isSpread = false;
                                 if fld.isPub { srcFldNode.isPub = true; }
                                 break;
                             }
@@ -7274,6 +7360,328 @@ expandInterfaceBodyEntries := fn(
     true
 };
 
+/** Looks up a promoted field reachable through a named embedded spread on `tyId`. */
+pub lookupPromotedField := fn(sess: CheckSession, tyId: Int, fieldName: String): (found: Bool, entry: PromotedFieldEntry) {
+    emptyE := PromotedFieldEntry { fieldName = "", embedPath = "", fieldTy = TY_UNKNOWN, isPub = false, embedIsPub = false, embedModPath = "", embedRecName = "" };
+    k := tyId.toText();
+    if not sess.promotedFieldStartByTy.has(k) { return (found = false, entry = emptyE); }
+    st := sess.promotedFieldStartByTy[k];
+    cnt := sess.promotedFieldCountByTy[k];
+    var i := 0;
+    loop i < cnt {
+        ent := sess.promotedFieldsPool[st + i];
+        if ent.fieldName == fieldName { return (found = true, entry = ent); }
+        i += 1;
+    }
+    (found = false, entry = emptyE)
+};
+
+/** Looks up a promoted enum variant reachable through a named embedded spread on `enumTyId`. */
+pub lookupEnumPromotedVariant := fn(sess: CheckSession, enumTyId: Int, varName: String): (found: Bool, entry: EnumPromotedVariantEntry) {
+    emptyE := EnumPromotedVariantEntry { variantName = "", embedName = "", embedTy = TY_UNKNOWN, payloadTy = TY_UNIT, ambiguous = false, secondEmbedName = "" };
+    k := enumTyId.toText();
+    if not sess.enumPromotedVarStartByTy.has(k) { return (found = false, entry = emptyE); }
+    st := sess.enumPromotedVarStartByTy[k];
+    cnt := sess.enumPromotedVarCountByTy[k];
+    var i := 0;
+    loop i < cnt {
+        ent := sess.enumPromotedVarsPool[st + i];
+        if ent.variantName == varName { return (found = true, entry = ent); }
+        i += 1;
+    }
+    (found = false, entry = emptyE)
+};
+
+/** Returns the payload `CheckTypeId` for a direct or promoted variant `caseName` on enum `enumTyId`. */
+enumCasePayloadTy := fn(sess: CheckSession, enumTyId: Int, caseName: String): Int {
+    if enumTyId < 0 or enumTyId >= sess.types.length or sess.types[enumTyId].kind =!= .Enum { return TY_UNKNOWN; }
+    td := sess.types[enumTyId];
+    var i := 0;
+    loop i < td.fieldCount {
+        if sess.tyFieldNames[td.fieldNamesStart + i] == caseName {
+            return sess.tyFieldTypes[td.fieldTypesStart + i];
+        }
+        i += 1;
+    }
+    prom := lookupEnumPromotedVariant(sess, enumTyId, caseName);
+    if prom.found and not prom.entry.ambiguous { return prom.entry.payloadTy; }
+    TY_UNKNOWN
+};
+
+/** Validates and registers named embedded spreads (`...base: Base;`, `...xy: Point`) for record or tuple `outerTyId`. */
+registerNamedEmbedsForType := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, outerTyId: Int, fullName: String,
+    embNames: List<String>, embTys: List<Int>, embPubs: List<Bool>, embToks: List<Int>
+): Bool {
+    if embNames.length == 0 or outerTyId < 0 or outerTyId >= sess.types.length { return true; }
+    outerTd := sess.types[outerTyId];
+    mut directNames: Set<String> = [];
+    var di := 0;
+    loop di < outerTd.fieldCount {
+        dn := sess.tyFieldNames[outerTd.fieldNamesStart + di];
+        if dn =!= "" { mut directNames.add(dn); }
+        di += 1;
+    }
+    mut embeds: List<NamedEmbedEntry> = [];
+    mut promoted: List<PromotedFieldEntry> = [];
+    mut seenPromOwner: Map<String, String> = [];
+    var ei := 0;
+    loop ei < embNames.length {
+        eNm := embNames[ei];
+        eTy := embTys[ei];
+        ePub := embPubs[ei];
+        eLoc := tokLoc(m, embToks[ei]);
+        if eTy < 0 or eTy >= sess.types.length or eTy == TY_UNKNOWN or eTy == TY_ANY {
+            ei += 1;
+            continue;
+        }
+        uEmbTy := unwrapBaseTy(sess, eTy);
+        eTd := sess.types[uEmbTy];
+        if eTd.kind == .TypeParam {
+            mut embeds.pushBack(NamedEmbedEntry { fieldName = eNm, embedTy = uEmbTy, isPub = ePub });
+            ei += 1;
+            continue;
+        }
+        if eTd.kind == .Enum {
+            setError(mut sess, modPath, eLoc.line, eLoc.column, "cannot embed enum '" + eTd.name + "' into " + fullName + " (sum type cannot embed into product type)");
+            return false;
+        }
+        if eTd.kind =!= .Record and eTd.kind =!= .Tuple {
+            setError(mut sess, modPath, eLoc.line, eLoc.column, "cannot embed non-record/tuple type " + formatType(sess, eTy) + " as '..." + eNm + "' in " + fullName);
+            return false;
+        }
+        mut embeds.pushBack(NamedEmbedEntry { fieldName = eNm, embedTy = uEmbTy, isPub = ePub });
+        var sfi := 0;
+        loop sfi < eTd.fieldCount {
+            if eTd.kind == .Record and sess.tyFieldIsProp[eTd.fieldNamesStart + sfi] {
+                sfi += 1;
+                continue;
+            }
+            sfNm := sess.tyFieldNames[eTd.fieldNamesStart + sfi];
+            if sfNm == "" { sfi += 1; continue; }
+            sfTy := sess.tyFieldTypes[eTd.fieldTypesStart + sfi];
+            sfPub := if eTd.kind == .Record { sess.tyFieldIsPub[eTd.fieldNamesStart + sfi] } else { true };
+            if directNames.has(sfNm) {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "named embed '..." + eNm + ": " + formatType(sess, eTy) + "' field '" + sfNm + "' collides with direct field '" + sfNm + "' in " + fullName);
+                return false;
+            }
+            if seenPromOwner.has(sfNm) {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "ambiguous promoted field '" + sfNm + "' in " + fullName + " (present in both '..." + seenPromOwner[sfNm] + "' and '..." + eNm + "')");
+                return false;
+            }
+            mut seenPromOwner.set(sfNm, eNm);
+            mut promoted.pushBack(PromotedFieldEntry {
+                fieldName = sfNm, embedPath = eNm, fieldTy = sfTy, isPub = sfPub,
+                embedIsPub = ePub, embedModPath = eTd.modulePath, embedRecName = eTd.name
+            });
+            sfi += 1;
+        }
+        subK := uEmbTy.toText();
+        if sess.promotedFieldStartByTy.has(subK) {
+            subSt := sess.promotedFieldStartByTy[subK];
+            subCn := sess.promotedFieldCountByTy[subK];
+            var spi := 0;
+            loop spi < subCn {
+                sp := sess.promotedFieldsPool[subSt + spi];
+                if directNames.has(sp.fieldName) {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "named embed '..." + eNm + ": " + formatType(sess, eTy) + "' promoted field '" + sp.fieldName + "' collides with direct field '" + sp.fieldName + "' in " + fullName);
+                    return false;
+                }
+                if seenPromOwner.has(sp.fieldName) {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "ambiguous promoted field '" + sp.fieldName + "' in " + fullName + " (present in both '..." + seenPromOwner[sp.fieldName] + "' and '..." + eNm + "')");
+                    return false;
+                }
+                mut seenPromOwner.set(sp.fieldName, eNm);
+                mut promoted.pushBack(PromotedFieldEntry {
+                    fieldName = sp.fieldName, embedPath = eNm + "." + sp.embedPath, fieldTy = sp.fieldTy,
+                    isPub = sp.isPub, embedIsPub = ePub and sp.embedIsPub,
+                    embedModPath = sp.embedModPath, embedRecName = sp.embedRecName
+                });
+                spi += 1;
+            }
+        }
+        ei += 1;
+    }
+    oKey := outerTyId.toText();
+    embSt := sess.namedEmbedsPool.length;
+    loop embeds as eb { mut sess.namedEmbedsPool.pushBack(eb); }
+    mut sess.namedEmbedStartByTy.set(oKey, embSt);
+    mut sess.namedEmbedCountByTy.set(oKey, embeds.length);
+    promSt := sess.promotedFieldsPool.length;
+    loop promoted as pf { mut sess.promotedFieldsPool.pushBack(pf); }
+    mut sess.promotedFieldStartByTy.set(oKey, promSt);
+    mut sess.promotedFieldCountByTy.set(oKey, promoted.length);
+    true
+};
+
+/** Validates and registers named embedded spreads (`...io: IoErr;`) on enum `enumTyId`. */
+registerEnumNamedEmbeds := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, enumTyId: Int, fullName: String): Bool {
+    enTd := sess.types[enumTyId];
+    mut directVars: Set<String> = [];
+    var di := 0;
+    loop di < enTd.fieldCount {
+        mut directVars.add(sess.tyFieldNames[enTd.fieldNamesStart + di]);
+        di += 1;
+    }
+    mut promoted: List<EnumPromotedVariantEntry> = [];
+    mut idxByVar: Map<String, Int> = [];
+    var hasAnyNamed := false;
+    var fi := 0;
+    loop fi < d.fieldCount {
+        fld := m.fields[d.fieldStart + fi];
+        if fld.isSpread and fld.name =!= "" {
+            hasAnyNamed = true;
+            fLoc := tokLoc(m, fld.tokenId);
+            var embTy := TY_UNKNOWN;
+            var ci := 0;
+            loop ci < enTd.fieldCount {
+                if sess.tyFieldNames[enTd.fieldNamesStart + ci] == fld.name {
+                    embTy = sess.tyFieldTypes[enTd.fieldTypesStart + ci];
+                    break;
+                }
+                ci += 1;
+            }
+            if embTy >= 0 and embTy < sess.types.length and embTy =!= TY_UNKNOWN and embTy =!= TY_ANY {
+                uEmb := unwrapBaseTy(sess, embTy);
+                subTd := sess.types[uEmb];
+                if subTd.kind =!= .Enum {
+                    setError(mut sess, modPath, fLoc.line, fLoc.column, "cannot embed non-enum type " + formatType(sess, embTy) + " as '..." + fld.name + "' in enum '" + fullName + "'");
+                    return false;
+                }
+                var svi := 0;
+                loop svi < subTd.fieldCount {
+                    svNm := sess.tyFieldNames[subTd.fieldNamesStart + svi];
+                    svPay := sess.tyFieldTypes[subTd.fieldTypesStart + svi];
+                    if not directVars.has(svNm) {
+                        if idxByVar.has(svNm) {
+                            pIdx := idxByVar[svNm];
+                            var upd := promoted[pIdx];
+                            upd.ambiguous = true;
+                            if upd.secondEmbedName == "" { upd.secondEmbedName = fld.name; }
+                            mut promoted.setAt(pIdx, upd);
+                        } else {
+                            mut idxByVar.set(svNm, promoted.length);
+                            mut promoted.pushBack(EnumPromotedVariantEntry {
+                                variantName = svNm, embedName = fld.name, embedTy = uEmb,
+                                payloadTy = svPay, ambiguous = false, secondEmbedName = ""
+                            });
+                        }
+                    }
+                    svi += 1;
+                }
+            }
+        }
+        fi += 1;
+    }
+    if hasAnyNamed and promoted.length > 0 {
+        eKey := enumTyId.toText();
+        pSt := sess.enumPromotedVarsPool.length;
+        loop promoted as pv { mut sess.enumPromotedVarsPool.pushBack(pv); }
+        mut sess.enumPromotedVarStartByTy.set(eKey, pSt);
+        mut sess.enumPromotedVarCountByTy.set(eKey, promoted.length);
+    }
+    true
+};
+
+/** Checks whether type `tyId` has an explicit `impl` providing member `memberName`. */
+typeHasImplMember := fn(sess: CheckSession, tyId: Int, memberName: String): Bool {
+    if tyId < 0 or tyId >= sess.types.length { return false; }
+    td := sess.types[tyId];
+    if td.name == "" { return false; }
+    var ii := 0;
+    loop ii < sess.implDeclList.length {
+        ie := sess.implDeclList[ii];
+        if ie.targetName == td.name and sess.moduleIdxByPath.has(ie.modPath) {
+            im := getModule(sess, ie.modPath);
+            id := im.decls[ie.declId];
+            var fi := 0;
+            loop fi < id.fieldCount {
+                if im.fields[id.fieldStart + fi].name == memberName { return true; }
+                fi += 1;
+            }
+            iKey := ie.modPath + "#" + ie.declId.toText();
+            if sess.implIfaceModByDeclKey.has(iKey) and sess.implIfaceIdByDeclKey.has(iKey) {
+                ifM := getModule(sess, sess.implIfaceModByDeclKey[iKey]);
+                ifD := ifM.decls[sess.implIfaceIdByDeclKey[iKey]];
+                ifExpK := sess.implIfaceModByDeclKey[iKey] + "#" + sess.implIfaceIdByDeclKey[iKey].toText();
+                if sess.expandedFieldStartByDecl.has(ifExpK) {
+                    eSt := sess.expandedFieldStartByDecl[ifExpK];
+                    eCn := sess.expandedFieldCountByDecl[ifExpK];
+                    var ei := 0;
+                    loop ei < eCn {
+                        if sess.expandedFieldsPool[eSt + ei].name == memberName { return true; }
+                        ei += 1;
+                    }
+                } else {
+                    var j := 0;
+                    loop j < ifD.fieldCount {
+                        if ifM.fields[ifD.fieldStart + j].name == memberName { return true; }
+                        j += 1;
+                    }
+                }
+            }
+        }
+        ii += 1;
+    }
+    false
+};
+
+/** Option 1 guard: rejects calling an embedded type's operation directly on the outer record/tuple without explicit `.base.op()` or `via`. */
+checkNamedEmbedMethodRejection := fn(sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, memberName: String, loc: (line: Int, column: Int)): Bool {
+    k := recvTy.toText();
+    if not sess.namedEmbedStartByTy.has(k) { return true; }
+    if typeHasImplMember(sess, recvTy, memberName) { return true; }
+    st := sess.namedEmbedStartByTy[k];
+    cnt := sess.namedEmbedCountByTy[k];
+    var i := 0;
+    loop i < cnt {
+        emb := sess.namedEmbedsPool[st + i];
+        eMem := lookupTypeOwnedMember(mut sess, modPath, emb.embedTy, memberName);
+        if eMem.found or typeHasImplMember(sess, emb.embedTy, memberName) {
+            eName := if emb.embedTy >= 0 and emb.embedTy < sess.types.length { sess.types[emb.embedTy].name } else { "Base" };
+            setError(mut sess, modPath, loc.line, loc.column, "named embed '..." + emb.fieldName + ": " + eName + "' forwards fields only; call '." + emb.fieldName + "." + memberName + "(...)' explicitly or delegate via 'impl " + rTd.name + " as <Interface> via " + emb.fieldName + ";'");
+            return false;
+        }
+        i += 1;
+    }
+    true
+};
+
+/** Walks a `via` field path (`base` or `a.b`) on `targetTy`, returning the target field's `CheckTypeId` or `TY_ERROR`. */
+resolveViaFieldPath := fn(sess: mut CheckSession, modPath: String, targetTy: Int, viaPath: String, loc: (line: Int, column: Int), implDesc: String): Int {
+    segs := viaPath.split(".");
+    var curTy := unwrapBaseTy(sess, targetTy);
+    var si := 0;
+    loop si < segs.length {
+        seg := segs[si];
+        if curTy < 0 or curTy >= sess.types.length {
+            setError(mut sess, modPath, loc.line, loc.column, implDesc + ": cannot resolve field '" + seg + "' in via path '" + viaPath + "'");
+            return TY_ERROR;
+        }
+        cTd := sess.types[curTy];
+        var nextTy := -1;
+        var fi := 0;
+        loop fi < cTd.fieldCount {
+            if sess.tyFieldNames[cTd.fieldNamesStart + fi] == seg and (cTd.kind =!= .Record or not sess.tyFieldIsProp[cTd.fieldNamesStart + fi]) {
+                nextTy = sess.tyFieldTypes[cTd.fieldTypesStart + fi];
+                break;
+            }
+            fi += 1;
+        }
+        if nextTy < 0 {
+            prom := lookupPromotedField(sess, curTy, seg);
+            if prom.found { nextTy = prom.entry.fieldTy; }
+        }
+        if nextTy < 0 {
+            setError(mut sess, modPath, loc.line, loc.column, implDesc + ": type " + formatType(sess, curTy) + " has no field '" + seg + "'");
+            return TY_ERROR;
+        }
+        curTy = unwrapBaseTy(sess, nextTy);
+        si += 1;
+    }
+    curTy
+};
+
 resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, key: String, fullDeclName: String, loc: (line: Int, column: Int)): Int {
     layoutKey := modPath + "#" + fullDeclName;
     if sess.resolvingLayouts.has(layoutKey) {
@@ -7380,6 +7788,27 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
     var updated := sess.types[recTyId];
     updated.fieldNamesStart = fSpan.namesStart; updated.fieldTypesStart = fSpan.typesStart; updated.fieldCount = fSpan.count;
     mut sess.types.setAt(recTyId, updated);
+    mut rEmbNms: List<String> = []; mut rEmbTys: List<Int> = []; mut rEmbPubs: List<Bool> = []; mut rEmbToks: List<Int> = [];
+    var rei := 0;
+    loop rei < d.fieldCount {
+        rf := m.fields[d.fieldStart + rei];
+        if rf.isSpread and rf.name =!= "" {
+            var rfTy := TY_UNKNOWN;
+            var rfi := 0;
+            loop rfi < fNames.length {
+                if fNames[rfi] == rf.name { rfTy = fTys[rfi]; break; }
+                rfi += 1;
+            }
+            mut rEmbNms.pushBack(rf.name); mut rEmbTys.pushBack(rfTy); mut rEmbPubs.pushBack(rf.isPub); mut rEmbToks.pushBack(rf.tokenId);
+        }
+        rei += 1;
+    }
+    if rEmbNms.length > 0 {
+        if not registerNamedEmbedsForType(mut sess, m, modPath, recTyId, "record '" + fullDeclName + "'", rEmbNms, rEmbTys, rEmbPubs, rEmbToks) {
+            _remE := mut sess.resolvingLayouts.remove(layoutKey);
+            return TY_ERROR;
+        }
+    }
     _rem := mut sess.resolvingLayouts.remove(layoutKey);
     recTyId
 };
@@ -7415,6 +7844,9 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         fSpan := pushTyFields(mut sess, cNames, cTys);
         var updated := sess.types[enumTyId]; updated.fieldNamesStart = fSpan.namesStart; updated.fieldTypesStart = fSpan.typesStart; updated.fieldCount = fSpan.count;
         mut sess.types.setAt(enumTyId, updated);
+        if not registerEnumNamedEmbeds(mut sess, m, modPath, declId, d, enumTyId, fullDeclName) {
+            return TY_ERROR;
+        }
         return enumTyId;
     }
     ifKindDecl := resolveDeclIntrinsicKind(mut sess, modPath, declId);
@@ -7767,6 +8199,55 @@ collectInferredTypeParamsFromAst := fn(sess: mut CheckSession, m: ast.ModuleAst,
     }
 };
 
+/** Checks `via` delegation target conformance and required methods on bodyless concrete `impl T as I;`. */
+validateImplViaAndMethods := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode,
+    targetTy: Int, ifaceTy: Int, tParams: List<String>, loc: (line: Int, column: Int)
+): Bool {
+    tTd := sess.types[targetTy];
+    ifTd := sess.types[ifaceTy];
+    tNm := tTd.name;
+    if d.viaPath =!= "" {
+        implDesc := "impl " + tNm + " as " + ifTd.name + " via " + d.viaPath;
+        viaTy := resolveViaFieldPath(mut sess, modPath, targetTy, d.viaPath, loc, implDesc);
+        if viaTy == TY_ERROR { return false; }
+        if ifTd.kind == .Interface and viaTy >= 0 and viaTy < sess.types.length and viaTy =!= TY_UNKNOWN and viaTy =!= TY_ANY and sess.types[viaTy].kind =!= .TypeParam {
+            viaTd := sess.types[viaTy];
+            conforms := typesCompatible(sess, ifaceTy, viaTy) or (viaTd.name =!= "" and (sess.implPairs.has(viaTd.name + "::" + ifTd.name) or sess.implDeclIdx.has(viaTd.name + "::" + ifTd.name)));
+            if not conforms {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot delegate '" + implDesc + "': field '" + d.viaPath + "' of type " + formatType(sess, viaTy) + " does not implement " + ifTd.name);
+                return false;
+            }
+        }
+        return true;
+    }
+    if d.fieldCount == 0 and tParams.length == 0 and tTd.kind =!= .Interface and tTd.kind =!= .TypeParam and ifTd.kind == .Interface and ifTd.declId >= 0 and sess.moduleIdxByPath.has(ifTd.modulePath) {
+        ifMod := getModule(sess, ifTd.modulePath);
+        ifDecl := ifMod.decls[ifTd.declId];
+        if declHasAttr(ifMod, ifDecl, ast.ATTR_INTRINSIC) { return true; }
+        ifExpKey := ifTd.modulePath + "#" + ifTd.declId.toText();
+        hasIfExp := sess.expandedFieldStartByDecl.has(ifExpKey);
+        ifExpStart := if hasIfExp { sess.expandedFieldStartByDecl[ifExpKey] } else { 0 };
+        ifMemberCnt := if hasIfExp { sess.expandedFieldCountByDecl[ifExpKey] } else { ifDecl.fieldCount };
+        var mi := 0;
+        loop mi < ifMemberCnt {
+            ifFldMod := if hasIfExp { sess.expandedFieldsPool[ifExpStart + mi].srcMod } else { ifTd.modulePath };
+            ifFldM := if ifFldMod == ifTd.modulePath { ifMod } else { getModule(sess, ifFldMod) };
+            ifFld := if hasIfExp { sess.expandedFieldsPool[ifExpStart + mi].field } else { ifMod.fields[ifDecl.fieldStart + mi] };
+            isAssocM := ifFld.typeId >= 0 and ifFld.typeId < ifFldM.types.length and (ifFldM.types[ifFld.typeId].name == "Type" or (ifFldM.types[ifFld.typeId].kind == .Generic and ifFldM.types[ifFld.typeId].targetId >= 0 and ifFldM.types[ifFldM.types[ifFld.typeId].targetId].name == "Type"));
+            if not isAssocM and not ifFld.isProperty and ifFld.defaultExprId < 0 {
+                tm := lookupTypeOwnedMember(mut sess, modPath, targetTy, ifFld.name);
+                if not tm.found {
+                    setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required method '" + ifFld.name + "' (define '" + tNm + "." + ifFld.name + "', provide an impl body, or use 'via <field>')");
+                    return false;
+                }
+            }
+            mi += 1;
+        }
+    }
+    true
+};
+
 resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, loc: (line: Int, column: Int)): Int {
     mut tParams: List<String> = [];
     var pi := 0;
@@ -7798,6 +8279,7 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         tNm := sess.types[targetTy].name;
         iNm := sess.types[ifaceTy].name;
         if tNm =!= "" and iNm =!= "" { recordImplEdge(mut sess, tNm, iNm, d.isPub, modPath); }
+        if not validateImplViaAndMethods(mut sess, m, modPath, d, targetTy, ifaceTy, tParams, loc) { return TY_ERROR; }
         ifTd := sess.types[ifaceTy];
         dImplKey := modPath + "#" + declId.toText();
         if origIface.found {
@@ -7849,7 +8331,7 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
                             if cf.name == ifFld.name and cf.defaultExprId >= 0 { foundAssocExpr = cf.defaultExprId; break; }
                             ifk += 1;
                         }
-                        if foundAssocExpr < 0 and ifFld.defaultExprId < 0 {
+                        if foundAssocExpr < 0 and ifFld.defaultExprId < 0 and d.viaPath == "" {
                             setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required associated type " + ifFld.name);
                             return TY_ERROR;
                         }
@@ -7903,9 +8385,11 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
                             loop svi < exPI.setValTyCount { mut effSetValTys.pushBack(sess.tyChildren[exPI.setValTyStart + svi]); svi += 1; }
                         }
                     }
-                    if ifFld.hasGet and not effHasGet { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property getter " + ifFld.name); return TY_ERROR; }
-                    if ifFld.hasSet and not effHasSet { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property setter " + ifFld.name); return TY_ERROR; }
-                    if ifFld.hasModify and not effHasModify { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property modify accessor " + ifFld.name); return TY_ERROR; }
+                    if d.viaPath == "" {
+                        if ifFld.hasGet and not effHasGet { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property getter " + ifFld.name); return TY_ERROR; }
+                        if ifFld.hasSet and not effHasSet { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property setter " + ifFld.name); return TY_ERROR; }
+                        if ifFld.hasModify and not effHasModify { setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " is missing required property modify accessor " + ifFld.name); return TY_ERROR; }
+                    }
                     if foundAnyProp and ifPropTy =!= TY_UNKNOWN and effPropTy =!= TY_UNKNOWN and not typesCompatible(sess, ifPropTy, effPropTy) {
                         setError(mut sess, modPath, loc.line, loc.column, "impl " + tNm + " as " + ifTd.name + " property " + ifFld.name + " type mismatch: expected " + formatType(sess, ifPropTy) + ", got " + formatType(sess, effPropTy));
                         return TY_ERROR;
@@ -9106,6 +9590,23 @@ checkAssignFieldTarget := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         }
         fi += 1;
     }
+    promW := lookupPromotedField(sess, unwrapBaseTy(sess, recvTy), e.text);
+    if promW.found {
+        peW := promW.entry;
+        if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not peW.embedIsPub {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot write promoted field '" + e.text + "' through private embed '" + peW.embedPath + "' of record '" + rTd.name + "' outside its defining module");
+            return (ok = false, expectedTy = TY_ERROR);
+        }
+        if peW.embedModPath =!= "" and not canAccessModulePrivate(sess, modPath, peW.embedModPath) and not peW.isPub {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot write private field '" + e.text + "' of embedded record '" + peW.embedRecName + "' outside its defining module");
+            return (ok = false, expectedTy = TY_ERROR);
+        }
+        if not typesCompatible(sess, peW.fieldTy, rhsTy) {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to promoted field " + e.text + " of type " + formatType(sess, peW.fieldTy));
+            return (ok = false, expectedTy = TY_ERROR);
+        }
+        return (ok = true, expectedTy = peW.fieldTy);
+    }
     (ok = true, expectedTy = TY_UNKNOWN)
 };
 
@@ -9661,6 +10162,14 @@ checkDotNameExpr := fn(sess: mut CheckSession, modPath: String, e: ast.ExprNode,
             if sess.tyFieldNames[expTd.fieldNamesStart + i] == e.text { return expectedTy; }
             i = i + 1;
         }
+        promE := lookupEnumPromotedVariant(sess, expectedTy, e.text);
+        if promE.found {
+            if promE.entry.ambiguous {
+                setError(mut sess, modPath, loc.line, loc.column, "ambiguous variant '." + e.text + "' in enum '" + expTd.name + "' (present in both '." + promE.entry.embedName + "' and '." + promE.entry.secondEmbedName + "'); qualify as '." + promE.entry.embedName + "(." + e.text + ")' or '." + promE.entry.secondEmbedName + "(." + e.text + ")'");
+                return TY_ERROR;
+            }
+            return expectedTy;
+        }
         setError(mut sess, modPath, loc.line, loc.column, "enum " + expTd.name + " has no case ." + e.text);
         return TY_ERROR;
     }
@@ -9987,6 +10496,40 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, rTd: 
     true
 };
 
+/** Checks promoted record/tuple fields and promoted enum variants from named embedded spreads. */
+checkPromotedFieldOrEnumAccess := fn(sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, fieldName: String, selfTyId: Int, loc: (line: Int, column: Int)): (handled: Bool, tyId: Int) {
+    uRecv := unwrapBaseTy(sess, recvTy);
+    if rTd.kind == .Record or rTd.kind == .Tuple {
+        prom := lookupPromotedField(sess, uRecv, fieldName);
+        if prom.found {
+            pe := prom.entry;
+            if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not pe.embedIsPub {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot read promoted field '" + fieldName + "' through private embed '" + pe.embedPath + "' of record '" + rTd.name + "' outside its defining module");
+                return (handled = true, tyId = TY_ERROR);
+            }
+            if pe.embedModPath =!= "" and not canAccessModulePrivate(sess, modPath, pe.embedModPath) and not pe.isPub {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot read private field '" + fieldName + "' of embedded record '" + pe.embedRecName + "' outside its defining module");
+                return (handled = true, tyId = TY_ERROR);
+            }
+            return (handled = true, tyId = pe.fieldTy);
+        }
+    } else if rTd.kind == .Enum {
+        promE := lookupEnumPromotedVariant(sess, uRecv, fieldName);
+        if promE.found {
+            if promE.entry.ambiguous {
+                setError(mut sess, modPath, loc.line, loc.column, "ambiguous variant '" + rTd.name + "." + fieldName + "' (present in both '." + promE.entry.embedName + "' and '." + promE.entry.secondEmbedName + "'); qualify as '" + rTd.name + "." + promE.entry.embedName + "(." + fieldName + ")' or '" + rTd.name + "." + promE.entry.secondEmbedName + "(." + fieldName + ")'");
+                return (handled = true, tyId = TY_ERROR);
+            }
+            pTy := promE.entry.payloadTy;
+            if pTy == TY_UNIT or pTy == TY_UNKNOWN { return (handled = true, tyId = recvTy); }
+            vSpan := pushTyChildren(mut sess, [pTy]);
+            fnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return (handled = true, tyId = fnTy);
+        }
+    }
+    (handled = false, tyId = TY_UNKNOWN)
+};
+
 /** Checks a `.Field` member/property/variant access expression. */
 checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if e.lhsId >= 0 and e.lhsId < m.exprs.length {
@@ -10220,6 +10763,11 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, recvTy) + " has no field or operation " + e.text);
             return TY_ERROR;
         }
+    }
+    if not isGenericTypeRecv {
+        promAcc := checkPromotedFieldOrEnumAccess(mut sess, modPath, recvTy, rTd, e.text, selfTyId, loc);
+        if promAcc.handled { return promAcc.tyId; }
+        if not checkNamedEmbedMethodRejection(mut sess, modPath, unwrapBaseTy(sess, recvTy), rTd, e.text, loc) { return TY_ERROR; }
     }
     if not isGenericTypeRecv and rTd.name =!= "" {
         if not checkFieldPrivateImplAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
@@ -10601,6 +11149,8 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                 sess.types[calleeTy].retTy
             } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Option and lhsE.text == "Some" {
                 sess.types[calleeTy].elemTy
+            } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Enum {
+                enumCasePayloadTy(sess, calleeTy, lhsE.text)
             } else {
                 TY_UNKNOWN
             };
@@ -11708,9 +12258,29 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 if pSubjTy == subjTy { armHasWildOrCatchAll = true; }
             } else if pSubjTy == subjTy and e.lhsId >= 0 and subjTy > 0 and subjTy < sess.types.length and sess.types[subjTy].kind == .Enum {
                 if patE.kind == .DotName or patE.kind == .Field {
-                    mut coveredCases.add(patE.text);
+                    promC := lookupEnumPromotedVariant(sess, subjTy, patE.text);
+                    if promC.found and not promC.entry.ambiguous {
+                        mut coveredCases.add(promC.entry.embedName + "#" + patE.text);
+                    } else {
+                        mut coveredCases.add(patE.text);
+                    }
                 } else if patE.kind == .Call and patE.lhsId >= 0 and (m.exprs[patE.lhsId].kind == .DotName or m.exprs[patE.lhsId].kind == .Field) {
-                    mut coveredCases.add(m.exprs[patE.lhsId].text);
+                    cNmP := m.exprs[patE.lhsId].text;
+                    promC2 := lookupEnumPromotedVariant(sess, subjTy, cNmP);
+                    if promC2.found and not promC2.entry.ambiguous {
+                        mut coveredCases.add(promC2.entry.embedName + "#" + cNmP);
+                    } else if patE.childCount == 1 {
+                        a0P := m.exprs[m.childIds[patE.childStart]];
+                        if a0P.kind == .DotName or a0P.kind == .Field {
+                            mut coveredCases.add(cNmP + "#" + a0P.text);
+                        } else if a0P.kind == .Call and a0P.lhsId >= 0 and (m.exprs[a0P.lhsId].kind == .DotName or m.exprs[a0P.lhsId].kind == .Field) {
+                            mut coveredCases.add(cNmP + "#" + m.exprs[a0P.lhsId].text);
+                        } else {
+                            mut coveredCases.add(cNmP);
+                        }
+                    } else {
+                        mut coveredCases.add(cNmP);
+                    }
                 } else if patE.kind == .Name and patE.text =!= "_" {
                     sawWildcard = true;
                 }
@@ -11755,7 +12325,7 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
             if not checkMatchRecordPattern(mut sess, m, modPath, patE, pSubjTy, depth, mut locals) {
                 return MatchArmPatResult { ok = false, sawWildcard = false, armHasWildOrCatchAll = false, armBareIsTys = [], armCoveredIsTys = [] };
             }
-        } else if patE.kind == .DotName {
+        } else if patE.kind == .DotName or patE.kind == .Field {
             _pt := checkExpr(mut sess, m, modPath, patId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
         } else if patE.kind == .Call and (m.exprs[patE.lhsId].kind == ast.ExprKind.DotName or m.exprs[patE.lhsId].kind == ast.ExprKind.Field) {
             if m.exprs[patE.lhsId].kind == ast.ExprKind.DotName {
@@ -11767,6 +12337,10 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 if psTd.kind == .Option { argExpTy = psTd.elemTy; }
                 else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "ok" { argExpTy = psTd.elemTy; }
                 else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "err" and psTd.retTy > 0 { argExpTy = psTd.retTy; }
+                else if psTd.kind == .Enum {
+                    ePay := enumCasePayloadTy(sess, pSubjTy, m.exprs[patE.lhsId].text);
+                    if ePay =!= TY_UNKNOWN and ePay =!= TY_UNIT { argExpTy = ePay; }
+                }
             }
             var k := patE.childCount - 1;
             loop k >= 0 {
@@ -11793,7 +12367,7 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 mut locals.pushBack(makeLocalBinding(subjVarName, resSubTy, false, false, depth + 1, loc.line, loc.column));
             }
         } else if patE.kind == .Name and patE.text =!= "_" {
-            if pSubjTy >= 0 and pSubjTy < sess.types.length and sess.types[pSubjTy].kind == .Enum {
+            if pSubjTy == subjTy and pSubjTy >= 0 and pSubjTy < sess.types.length and sess.types[pSubjTy].kind == .Enum and (lookupLocal(locals, patE.text).found or lookupLocalModuleSymbol(mut sess, modPath, patE.text).found) {
                 _u := checkExpr(mut sess, m, modPath, patId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
             } else {
                 bindSubjTy := if pSubjTy == subjTy and isUnionSubj and remUnionAlts.length > 0 {
@@ -11900,8 +12474,28 @@ checkMatchExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         loop vi < sTd.fieldCount {
             vNm := sess.tyFieldNames[sTd.fieldNamesStart + vi];
             if not coveredCases.has(vNm) {
-                setError(mut sess, modPath, loc.line, loc.column, "non-exhaustive match on enum " + sTd.name + ": missing ." + vNm);
-                return TY_ERROR;
+                vPayTy := sess.tyFieldTypes[sTd.fieldTypesStart + vi];
+                var allSubCov := false;
+                var missingSub := "";
+                if vPayTy > 0 and vPayTy < sess.types.length and sess.types[vPayTy].kind == .Enum and sess.types[vPayTy].fieldCount > 0 {
+                    subETd := sess.types[vPayTy];
+                    allSubCov = true;
+                    var svi := 0;
+                    loop svi < subETd.fieldCount {
+                        subNm := sess.tyFieldNames[subETd.fieldNamesStart + svi];
+                        if not coveredCases.has(vNm + "#" + subNm) {
+                            allSubCov = false;
+                            missingSub = subNm;
+                            break;
+                        }
+                        svi += 1;
+                    }
+                }
+                if not allSubCov {
+                    missLbl := if missingSub =!= "" { "." + vNm + "(." + missingSub + ")" } else { "." + vNm };
+                    setError(mut sess, modPath, loc.line, loc.column, "non-exhaustive match on enum " + sTd.name + ": missing " + missLbl);
+                    return TY_ERROR;
+                }
             }
             vi = vi + 1;
         }

@@ -149,6 +149,17 @@ pub LowerCtx := record {
     pub payloadEnumNamesPool: List<String>;
     pub payloadEnumNamesStart: Map<String, Int>;
     pub payloadEnumNamesCount: Map<String, Int>;
+    pub payloadEnumCasePayField: Map<String, String> = [];
+    pub payloadEnumCasePayTy: Map<String, Int> = [];
+    pub payloadEnumPromotedEmbed: Map<String, String> = [];
+    pub payloadEnumPromotedSubIdx: Map<String, Int> = [];
+    pub payloadEnumPromotedSubTy: Map<String, Int> = [];
+    pub payloadEnumPromotedByDot: Map<String, Int> = [];
+    pub promotedFieldPathByTypeField: Map<String, String> = [];
+    pub promotedFieldNamesPool: List<String> = [];
+    pub promotedFieldPathsPool: List<String> = [];
+    pub promotedFieldPoolStart: Map<String, Int> = [];
+    pub promotedFieldPoolCount: Map<String, Int> = [];
     pub curExpectedPayloadEnumTy: Int;
     pub fnParamTypesPool: List<Int>;
     pub fnParamTypeStartByName: Map<String, Int>;
@@ -1644,6 +1655,154 @@ pub matchOwnerHeaderArgs := fn(mod: lmir.LmirModule, ctx: LowerCtx, gm: ast.Modu
     (ok = true, score = score, tpMap = tryTP, cpMap = tryCP)
 };
 
+/** Registers promoted field paths from embedded LMIR record/tuple `embLmirTy` under slot `embFieldName` onto `outerLmirTy`. */
+pub registerPromotedFieldsForLmirType := fn(mod: lmir.LmirModule, ctx: mut LowerCtx, outerLmirTy: Int, embFieldName: String, embLmirTy: Int): Unit {
+    if outerLmirTy < 0 or outerLmirTy >= mod.types.length or embLmirTy < 0 or embLmirTy >= mod.types.length { return; }
+    embTd := mod.types[embLmirTy];
+    if embTd.kind =!= .Record and embTd.kind =!= .Tuple { return; }
+    oKey := outerLmirTy.toText();
+    mut addNames: List<String> = [];
+    mut addPaths: List<String> = [];
+    if ctx.promotedFieldPoolStart.has(oKey) {
+        oldSt := ctx.promotedFieldPoolStart[oKey];
+        oldCn := ctx.promotedFieldPoolCount[oKey];
+        var oi := 0;
+        loop oi < oldCn {
+            mut addNames.pushBack(ctx.promotedFieldNamesPool[oldSt + oi]);
+            mut addPaths.pushBack(ctx.promotedFieldPathsPool[oldSt + oi]);
+            oi += 1;
+        }
+    }
+    var fi := 0;
+    loop fi < embTd.fieldCount {
+        sf := mod.fields[embTd.fieldStart + fi];
+        if sf.name =!= "" and not (embTd.kind == .Tuple and sf.name.startsWith("_")) {
+            pk := oKey + "." + sf.name;
+            if not ctx.promotedFieldPathByTypeField.has(pk) {
+                mut ctx.promotedFieldPathByTypeField.set(pk, embFieldName);
+                mut addNames.pushBack(sf.name);
+                mut addPaths.pushBack(embFieldName);
+            }
+        }
+        fi += 1;
+    }
+    eKey := embLmirTy.toText();
+    if ctx.promotedFieldPoolStart.has(eKey) {
+        eSt := ctx.promotedFieldPoolStart[eKey];
+        eCn := ctx.promotedFieldPoolCount[eKey];
+        var ei := 0;
+        loop ei < eCn {
+            sNm := ctx.promotedFieldNamesPool[eSt + ei];
+            sPath := embFieldName + "." + ctx.promotedFieldPathsPool[eSt + ei];
+            pk2 := oKey + "." + sNm;
+            if not ctx.promotedFieldPathByTypeField.has(pk2) {
+                mut ctx.promotedFieldPathByTypeField.set(pk2, sPath);
+                mut addNames.pushBack(sNm);
+                mut addPaths.pushBack(sPath);
+            }
+            ei += 1;
+        }
+    }
+    if addNames.length > 0 {
+        newSt := ctx.promotedFieldNamesPool.length;
+        var ai := 0;
+        loop ai < addNames.length {
+            mut ctx.promotedFieldNamesPool.pushBack(addNames[ai]);
+            mut ctx.promotedFieldPathsPool.pushBack(addPaths[ai]);
+            ai += 1;
+        }
+        mut ctx.promotedFieldPoolStart.set(oKey, newSt);
+        mut ctx.promotedFieldPoolCount.set(oKey, addNames.length);
+    }
+};
+
+/** Registers all named embedded spreads (`...base: Base;`) declared on AST record `d` onto lowered LMIR record `recLmirTy`. */
+pub registerRecordNamedEmbedsLmir := fn(mod: lmir.LmirModule, ctx: mut LowerCtx, m: ast.ModuleAst, d: ast.DeclNode, recLmirTy: Int): Unit {
+    if recLmirTy < 0 or recLmirTy >= mod.types.length { return; }
+    var fi := 0;
+    loop fi < d.fieldCount {
+        fld := m.fields[d.fieldStart + fi];
+        if fld.isSpread and fld.name =!= "" {
+            fInf := findFieldTypeAndIdx(mod, recLmirTy, fld.name);
+            if fInf.found {
+                registerPromotedFieldsForLmirType(mod, mut ctx, recLmirTy, fld.name, fInf.typeId);
+            }
+        }
+        fi += 1;
+    }
+};
+
+/** Walks a dot-separated field path from `recvExpr` (handling both direct and promoted fields), returning the final expression and type. */
+pub emitFieldPathExpr := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, recvExpr: Int, recvTy: Int, fieldPath: String): (found: Bool, exprId: Int, typeId: Int) {
+    segs := fieldPath.split(".");
+    var curExpr := recvExpr;
+    var curTy := recvTy;
+    var si := 0;
+    loop si < segs.length {
+        seg := segs[si];
+        fInf := findFieldTypeAndIdx(mod, curTy, seg);
+        if fInf.found {
+            mut fg := lmir.makeExpr(.FieldGet, fInf.typeId);
+            fg.lhsId = curExpr;
+            fg.strVal = mod.fields[mod.types[curTy].fieldStart + fInf.idx].name;
+            fg.intVal = fInf.idx;
+            curExpr = lmir.pushExpr(mut mod, fg);
+            curTy = fInf.typeId;
+        } else {
+            pKey := curTy.toText() + "." + seg;
+            if ctx.promotedFieldPathByTypeField.has(pKey) {
+                subRes := emitFieldPathExpr(mut mod, ctx, curExpr, curTy, ctx.promotedFieldPathByTypeField[pKey] + "." + seg);
+                if not subRes.found { return (found = false, exprId = -1, typeId = 6); }
+                curExpr = subRes.exprId;
+                curTy = subRes.typeId;
+            } else {
+                return (found = false, exprId = -1, typeId = 6);
+            }
+        }
+        si += 1;
+    }
+    (found = true, exprId = curExpr, typeId = curTy)
+};
+
+/** Resolves a promoted field `fieldName` on `rTy`, emitting intermediate `FieldGet`s and returning the parent container and leaf field info. */
+pub emitPromotedFieldParent := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, recvExpr: Int, rTy: Int, fieldName: String): (found: Bool, parentExpr: Int, parentTy: Int, leafTy: Int, leafIdx: Int, leafName: String) {
+    pk := rTy.toText() + "." + fieldName;
+    if not ctx.promotedFieldPathByTypeField.has(pk) {
+        return (found = false, parentExpr = -1, parentTy = -1, leafTy = 6, leafIdx = -1, leafName = fieldName);
+    }
+    pRes := emitFieldPathExpr(mut mod, ctx, recvExpr, rTy, ctx.promotedFieldPathByTypeField[pk]);
+    if not pRes.found {
+        return (found = false, parentExpr = -1, parentTy = -1, leafTy = 6, leafIdx = -1, leafName = fieldName);
+    }
+    lInf := findFieldTypeAndIdx(mod, pRes.typeId, fieldName);
+    if not lInf.found {
+        return (found = false, parentExpr = -1, parentTy = -1, leafTy = 6, leafIdx = -1, leafName = fieldName);
+    }
+    lNm := mod.fields[mod.types[pRes.typeId].fieldStart + lInf.idx].name;
+    (found = true, parentExpr = pRes.exprId, parentTy = pRes.typeId, leafTy = lInf.typeId, leafIdx = lInf.idx, leafName = lNm)
+};
+
+/** Constructs a `RecordInit` for payload enum `peTy`, placing `payValExpr` into `payFldName` (if >= 0) and zero-initializing all other slots. */
+pub buildPayloadEnumRecordInit := fn(mod: mut lmir.LmirModule, peTy: Int, cIdx: Int, payFldName: String, payValExpr: Int): Int {
+    peTd := mod.types[peTy];
+    mut tc := lmir.makeExpr(.IntConst, 2); tc.intVal = cIdx;
+    mut args: List<Int> = [lmir.pushExpr(mut mod, tc)];
+    var fi := 1;
+    loop fi < peTd.fieldCount {
+        f := mod.fields[peTd.fieldStart + fi];
+        if payValExpr >= 0 and f.name == payFldName {
+            mut args.pushBack(payValExpr);
+        } else {
+            mut args.pushBack(zeroExprForLmirType(mut mod, f.typeId));
+        }
+        fi += 1;
+    }
+    pSp := lmir.pushChildren(mut mod, args);
+    mut ri := lmir.makeExpr(.RecordInit, peTy);
+    ri.strVal = peTd.name; ri.argStart = pSp.start; ri.argCount = pSp.count;
+    lmir.pushExpr(mut mod, ri)
+};
+
 /** Collects lowered `(name, typeId)` fields for a record declaration with flat `...Source;` spreads and in-place overrides. */
 pub collectRecordFieldsWithSpreads := fn(
     mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession,
@@ -1799,6 +1958,7 @@ instantiateOwnedRecordMember := fn(
         hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElG, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
     });
+    registerRecordNamedEmbedsLmir(mod, mut ctx, gm, gd, rId);
     rId
 };
 
@@ -2583,6 +2743,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElC, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
         });
+        registerRecordNamedEmbedsLmir(mod, mut ctx, gm, gd, rId);
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
         preRegisterGenericImplsForType(mut mod, mut ctx, sess, rId);
@@ -3354,15 +3515,29 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 if fTd.hasDrop { anyDrop = true; }
                 fi += 1;
             }
-            if mod.typeIdxByKey.has(sigKey) { return mod.typeIdxByKey[sigKey]; }
-            totalBytes := alignUp(byteOff, maxAlign);
-            fSpan := lmir.pushFields(mut mod, flds);
-            return lmir.pushType(mut mod, lmir.LmirType {
-                kind = .Tuple, name = "Tuple", bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
-                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-                arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-                }, sigKey);
+            var tupId := -1;
+            if mod.typeIdxByKey.has(sigKey) {
+                tupId = mod.typeIdxByKey[sigKey];
+            } else {
+                totalBytes := alignUp(byteOff, maxAlign);
+                fSpan := lmir.pushFields(mut mod, flds);
+                tupId = lmir.pushType(mut mod, lmir.LmirType {
+                    kind = .Tuple, name = "Tuple", bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
+                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+                    hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+                    arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+                    }, sigKey);
+            }
+            var tei := 0;
+            loop tei < tn.fieldCount {
+                tf := m.fields[tn.fieldStart + tei];
+                if tf.isSpread and tf.name =!= "" {
+                    tfInf := findFieldTypeAndIdx(mod, tupId, tf.name);
+                    if tfInf.found { registerPromotedFieldsForLmirType(mod, mut ctx, tupId, tf.name, tfInf.typeId); }
+                }
+                tei += 1;
+            }
+            return tupId;
         }
         .Fallible {
             okTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);

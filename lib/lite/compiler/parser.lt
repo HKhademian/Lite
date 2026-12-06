@@ -3035,11 +3035,24 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
         targetTy := mut p.parseTypeExpr();
         var ifaceTy := -1;
         if p.peek().isName("as") { _as := mut p.advance(); ifaceTy = mut p.parseTypeExpr(); }
+        var viaPath := "";
+        if p.peek().isName("via") {
+            _via := mut p.advance();
+            if p.peek().isNameOrKw() {
+                viaPath = mut p.advance().text;
+                loop p.peek().isSym(".") and p.peekAt(1).isNameOrKw() {
+                    _vdot := mut p.advance();
+                    viaPath = viaPath + "." + mut p.advance().text;
+                }
+            } else {
+                mut p.failTok(p.peek(), "expected field path after 'via' in impl declaration");
+            }
+        }
         aSpan := mut p.parseAttrs();
         var bodySpan := emptySpan();
         if p.peek().isSym("{") { bodySpan = mut p.parseInterfaceBody(); }
         mut d := makeDecl(.Impl, startIdx);
-        d.isPub = isPub; d.typeId = targetTy; d.initExprId = ifaceTy;
+        d.isPub = isPub; d.typeId = targetTy; d.initExprId = ifaceTy; d.viaPath = viaPath;
         d.paramStart = tpSpan.start; d.paramCount = tpSpan.count;
         d.attrStart = aSpan.start; d.attrCount = aSpan.count;
         d.fieldStart = bodySpan.start; d.fieldCount = bodySpan.count;

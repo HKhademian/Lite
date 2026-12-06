@@ -1,0 +1,307 @@
+/* Stage S3 verification (Plan 12, Steps S3.1–S3.3):
+   Named embedded spreads (`...base: Base;`, `...xy: Point`, `...io: IoErr;`),
+   general bodyless `impl T as I;`, and explicit 1-line delegation (`impl Entity as Iface via base;`),
+   verified across C11, LiteVM, and Direct `.wasm` with zero emitter edits. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-s3-named-embeds-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+vaultModPath := path.join(wsDir, "vault.lt");
+vaultModSrc := [
+    "pub Base := record {",
+    "    pub id: Int;",
+    "    pub label: String;",
+    "    secret: Int = 99;",
+    "};",
+    "pub Base.baseOp := fn(self: Self): Int { self.id + self.secret };",
+    "pub bumpBase := fn(b: mut Base, delta: Int): Unit { b.id += delta; };",
+    "pub makeBase := fn(id: Int, label: String): Base { Base { id = id, label = label, secret = 42 } };",
+    "pub WrapPriv := record {",
+    "    ...base: Base;",
+    "    pub extra: Int;",
+    "};",
+    "pub WrapPriv.readInnerId := fn(self: Self): Int { self.id + self.extra };",
+    "pub makeWrapPriv := fn(id: Int): WrapPriv { WrapPriv { base = makeBase(id, \"priv\"), extra = 5 } };",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+test.check("write vault.lt", fs.writeText(vaultModPath, vaultModSrc).ok);
+
+checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));
+};
+
+/* 1. Named Record & Tuple Embeds: reads, mut writes, transitive embeds, 0-copy pass-through, Drop, O2 privacy */
+namedRecTupSrc := [
+    "var dropLog: String = \"\";",
+    "Guard := record { tag: Int; };",
+    "impl Guard as Drop { drop := fn(self: mut Self): Unit { dropLog += \"D\" + self.tag.toText() + \";\"; }; };",
+    "Entity := record {",
+    "    pub ...base: vault.Base = vault.makeBase(7, \"def\");",
+    "    ...guard: Guard;",
+    "    score: Int;",
+    "};",
+    "Outer := record {",
+    "    ...ent: Entity;",
+    "    level: Int;",
+    "};",
+    "Pt2 := alias (x: Int, y: Int);",
+    "Pt3 := alias (...xy: Pt2, z: Int);",
+    "RecWithTup := record { ...xy: Pt2; w: Int; };",
+    "runScope := fn(): String {",
+    "    mut e := Entity { base = vault.makeBase(10, \"alpha\"), guard = Guard { tag = 1 }, score = 3 };",
+    "    e.id += 5;",
+    "    e.label = \"beta\";",
+    "    vault.bumpBase(mut e.base, 2);",
+    "    bOp := e.base.baseOp();",
+    "    eDef := Entity { guard = Guard { tag = 2 }, score = 4 };",
+    "    mut o := Outer { ent = Entity { base = vault.makeBase(20, \"out\"), guard = Guard { tag = 3 }, score = 8 }, level = 2 };",
+    "    o.id += 1;",
+    "    mut p: Pt3 = (xy = (x = 3, y = 4), z = 5);",
+    "    p.x += 10;",
+    "    rt := RecWithTup { xy = (x = 6, y = 7), w = 8 };",
+    "    wp := vault.makeWrapPriv(11);",
+    "    e.id.toText() + \",\" + e.label + \",\" + bOp.toText() + \",\" + eDef.id.toText() + \",\" + o.id.toText() + \",\" + p.x.toText() + \",\" + p.y.toText() + \",\" + p.xy.x.toText() + \",\" + p.z.toText() + \",\" + rt.x.toText() + \",\" + rt.y.toText() + \",\" + wp.readInnerId().toText()",
+    "};",
+    "res := runScope();",
+    "io.outputLine(res + \"|\" + dropLog);",
+    "io := import \"core/io\";",
+    "vault := import \"./vault.lt\";",
+    ""
+].join("\n");
+checkAllBackends("named_record_tuple_embeds", "named_rec_tup.lts", namedRecTupSrc, "17,beta,59,7,21,13,4,13,5,6,7,16|D3;D2;D1;\n");
+
+/* 2. Named Enum Embeds: unique promotion, explicit disambiguation, exhaustive match without wildcard */
+namedEnumSrc := [
+    "IoErr := enum { NotFound; Eof; };",
+    "ParseErr := enum { BadSyntax; Eof; };",
+    "NetErr := enum { Http(Int); Reset; };",
+    "AppErr := enum {",
+    "    ...io: IoErr;",
+    "    ...parse: ParseErr;",
+    "    ...net: NetErr;",
+    "    Timeout;",
+    "};",
+    "describe := fn(e: AppErr): String {",
+    "    match e {",
+    "        .NotFound { \"not_found\" }",
+    "        .io(.Eof) { \"io_eof\" }",
+    "        .BadSyntax { \"bad_syntax\" }",
+    "        .parse(.Eof) { \"parse_eof\" }",
+    "        .Http(code) { \"http:\" + code.toText() }",
+    "        .Reset { \"reset\" }",
+    "        .Timeout { \"timeout\" }",
+    "    }",
+    "};",
+    "innerName := fn(e: AppErr): String {",
+    "    match e {",
+    "        .io(x) { \"io:\" + x.name }",
+    "        .parse(y) { \"parse:\" + y.name }",
+    "        _ { \"other\" }",
+    "    }",
+    "};",
+    "a: AppErr = .NotFound;",
+    "b: AppErr = AppErr.io(.Eof);",
+    "c: AppErr = .BadSyntax;",
+    "d: AppErr = .parse(.Eof);",
+    "e: AppErr = .Http(404);",
+    "f: AppErr = AppErr.Reset;",
+    "g: AppErr = .Timeout;",
+    "s1 := describe(a) + \",\" + describe(b) + \",\" + describe(c) + \",\" + describe(d);",
+    "s2 := describe(e) + \",\" + describe(f) + \",\" + describe(g);",
+    "s3 := innerName(a) + \",\" + innerName(b) + \",\" + innerName(c) + \",\" + innerName(d);",
+    "io.outputLine(s1 + \",\" + s2 + \"|\" + s3);",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("named_enum_embeds", "named_enum.lts", namedEnumSrc, "not_found,io_eof,bad_syntax,parse_eof,http:404,reset,timeout|io:NotFound,io:Eof,parse:BadSyntax,parse:Eof\n");
+
+/* 3. General Bodyless `impl T as I;` & Explicit 1-Line `impl Entity as Iface via base;` (+ overrides, mut Self, dyn, generics, nested via) */
+bodylessAndViaSrc := [
+    "Tickable := interface {",
+    "    tick: fn(self: mut Self, step: Int): Int;",
+    "    value: fn(self: Self): Int;",
+    "    doubled := fn(self: Self): Int { self.value() * 2 };",
+    "};",
+    "Named := interface {",
+    "    title: fn(self: Self): String;",
+    "    badge: fn(self: Self): String;",
+    "};",
+    "Meter := record { n: Int; };",
+    "Meter.tick := fn(self: mut Self, step: Int): Int { self.n += step; self.n };",
+    "Meter.value := fn(self: Self): Int { self.n };",
+    "impl Meter as Tickable;",
+    "Tag := record { name: String; code: Int; };",
+    "impl Tag as Named {",
+    "    title := fn(self: Self): String { self.name };",
+    "    badge := fn(self: Self): String { \"#\" + self.code.toText() };",
+    "};",
+    "Entity := record {",
+    "    ...meter: Meter;",
+    "    ...tag: Tag;",
+    "    id: Int;",
+    "};",
+    "impl Entity as Tickable via meter;",
+    "impl Entity as Named via tag {",
+    "    title := fn(self: Self): String { \"E:\" + self.tag.title() };",
+    "};",
+    "Outer := record { ent: Entity; };",
+    "impl Outer as Named via ent.tag;",
+    "bumpGeneric := fn<T: Type<Tickable>>(x: mut T): Int { x.tick(5) + x.doubled() };",
+    "bumpDyn := fn(d: mut dyn Tickable): Int { d.tick(3) + d.value() };",
+    "showNamed := fn(n: dyn Named): String { n.title() + n.badge() };",
+    "mut m := Meter { n = 10 };",
+    "r1 := bumpGeneric(mut m);",
+    "mut dm: dyn Tickable = Meter { n = 2 };",
+    "r2 := bumpDyn(mut dm);",
+    "mut e := Entity { meter = Meter { n = 1 }, tag = Tag { name = \"hero\", code = 7 }, id = 99 };",
+    "r3 := e.tick(4);",
+    "r4 := bumpGeneric(mut e);",
+    "mut de: dyn Tickable = Entity { meter = Meter { n = 10 }, tag = Tag { name = \"d\", code = 1 }, id = 2 };",
+    "r5 := bumpDyn(mut de);",
+    "s1 := e.title() + e.badge();",
+    "s2 := showNamed(e);",
+    "o := Outer { ent = Entity { meter = Meter { n = 0 }, tag = Tag { name = \"nested\", code = 9 }, id = 1 } };",
+    "s3 := o.title() + o.badge();",
+    "io.outputLine(r1.toText() + \",\" + r2.toText() + \",\" + r3.toText() + \",\" + r4.toText() + \",\" + r5.toText() + \"|\" + s1 + \",\" + s2 + \",\" + s3);",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+checkAllBackends("bodyless_impl_and_via", "bodyless_via.lts", bodylessAndViaSrc, "45,10,5,30,26|E:hero#7,E:hero#7,nested#9\n");
+
+/* 4. Rejections */
+expectReject("direct_field_collision", "rej_direct_col.lts", [
+    "Base := record { x: Int; y: Int; };",
+    "Bad := record { ...base: Base; x: Int; };",
+    ""
+    ].join("\n"), "collides with direct field 'x'");
+
+expectReject("cross_embed_collision", "rej_cross_col.lts", [
+    "A := record { x: Int; };",
+    "B := record { x: String; };",
+    "Bad := record { ...a: A; ...b: B; };",
+    ""
+    ].join("\n"), "ambiguous promoted field 'x'");
+
+expectReject("option1_rejects_inherent_method_forwarding", "rej_opt1_method.lts", [
+    "Base := record { id: Int; };",
+    "Base.baseOp := fn(self: Self): Int { self.id };",
+    "Entity := record { ...base: Base; };",
+    "e := Entity { base = Base { id = 1 } };",
+    "_ := e.baseOp();",
+    ""
+    ].join("\n"), "forwards fields only");
+
+expectReject("option1_rejects_implicit_iface_delegation", "rej_opt1_iface.lts", [
+    "Greeter := interface { greet: fn(self: Self): Int; };",
+    "Base := record { id: Int; };",
+    "impl Base as Greeter { greet := fn(self: Self): Int { self.id }; };",
+    "Entity := record { ...base: Base; };",
+    "e := Entity { base = Base { id = 1 } };",
+    "_ := e.greet();",
+    ""
+    ].join("\n"), "forwards fields only");
+
+expectReject("o2_private_field_inside_embed", "rej_o2_priv_inner.lts", [
+    "Entity := record { pub ...base: vault.Base; };",
+    "e := Entity { base = vault.makeBase(1, \"x\") };",
+    "_ := e.secret;",
+    "vault := import \"./vault.lt\";",
+    ""
+    ].join("\n"), "cannot read private field 'secret'");
+
+expectReject("o2_private_embed_slot_hides_promoted", "rej_o2_priv_slot.lts", [
+    "w := vault.makeWrapPriv(1);",
+    "_ := w.id;",
+    "vault := import \"./vault.lt\";",
+    ""
+    ].join("\n"), "private embed");
+
+expectReject("ambiguous_enum_embed_variant", "rej_ambig_enum.lts", [
+    "IoErr := enum { NotFound; Eof; };",
+    "ParseErr := enum { BadSyntax; Eof; };",
+    "AppErr := enum { ...io: IoErr; ...parse: ParseErr; };",
+    "e: AppErr = .Eof;",
+    "_ := e;",
+    ""
+    ].join("\n"), "ambiguous variant '.Eof'");
+
+expectReject("non_exhaustive_enum_embed_match", "rej_non_exh_enum.lts", [
+    "IoErr := enum { NotFound; Eof; };",
+    "ParseErr := enum { BadSyntax; Eof; };",
+    "AppErr := enum { ...io: IoErr; ...parse: ParseErr; };",
+    "f := fn(e: AppErr): Int { match e { .NotFound { 1 } .io(.Eof) { 2 } .BadSyntax { 3 } } };",
+    ""
+    ].join("\n"), "missing .parse(.Eof)");
+
+expectReject("embed_enum_into_record_rejected", "rej_enum_in_rec.lts", [
+    "E := enum { A; B; };",
+    "Bad := record { ...e: E; };",
+    ""
+    ].join("\n"), "cannot embed enum");
+
+expectReject("via_non_conforming_field_rejected", "rej_via_nonconf.lts", [
+    "Greeter := interface { greet: fn(self: Self): Int; };",
+    "Base := record { id: Int; };",
+    "Entity := record { ...base: Base; };",
+    "impl Entity as Greeter via base;",
+    ""
+    ].join("\n"), "does not implement Greeter");
+
+expectReject("via_missing_field_rejected", "rej_via_missing.lts", [
+    "Greeter := interface { greet: fn(self: Self): Int; };",
+    "Entity := record { id: Int; };",
+    "impl Entity as Greeter via missing;",
+    ""
+    ].join("\n"), "has no field 'missing'");
+
+expectReject("bodyless_impl_missing_method_rejected", "rej_bodyless_miss.lts", [
+    "NeedOp := interface { op: fn(self: Self): Int; };",
+    "Bad := record { id: Int; };",
+    "impl Bad as NeedOp;",
+    ""
+    ].join("\n"), "missing required method 'op'");
+
+test.done("named-embeds-and-via");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
