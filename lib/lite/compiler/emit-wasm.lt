@@ -1723,9 +1723,9 @@ emitCopyBytes := fn(st: WasmEmitFnState, code: mut List<Int>, byteSize: Int): Un
         emitSimd(mut code, .V128Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
         return;
     }
-    if byteSize == 24 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_i64") {
-        srcLoc := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
-        dstLoc := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+    if byteSize == 24 and st.slotIdxByName.has("$__copy_dst") and st.slotIdxByName.has("$__copy_src") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_i64") {
+        srcLoc := st.slots[st.slotIdxByName["$__copy_src"]].baseLocalId;
+        dstLoc := st.slots[st.slotIdxByName["$__copy_dst"]].baseLocalId;
         v0 := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
         i0 := st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId;
         emitOp(mut code, .LocalSet); pushU32Leb(mut code, srcLoc);
@@ -1744,9 +1744,9 @@ emitCopyBytes := fn(st: WasmEmitFnState, code: mut List<Int>, byteSize: Int): Un
         emitOp(mut code, .I64Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 16);
         return;
     }
-    if byteSize == 32 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_v128_b") {
-        srcLoc := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
-        dstLoc := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+    if byteSize == 32 and st.slotIdxByName.has("$__copy_dst") and st.slotIdxByName.has("$__copy_src") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_v128_b") {
+        srcLoc := st.slots[st.slotIdxByName["$__copy_src"]].baseLocalId;
+        dstLoc := st.slots[st.slotIdxByName["$__copy_dst"]].baseLocalId;
         v0 := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
         v1 := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
         emitOp(mut code, .LocalSet); pushU32Leb(mut code, srcLoc);
@@ -4587,6 +4587,18 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
         slotCount = 1, valType1 = WasmValType.V128, valType2 = WasmValType.Void
     });
     mut declLocs.pushBack(WasmValType.V128);
+    mut st.slotIdxByName.set("$__copy_dst", st.slots.length);
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__copy_dst", lmirTypeId = 0, baseLocalId = tmpWasmIdx + 11,
+        slotCount = 1, valType1 = WasmValType.I32, valType2 = WasmValType.Void
+    });
+    mut declLocs.pushBack(WasmValType.I32);
+    mut st.slotIdxByName.set("$__copy_src", st.slots.length);
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__copy_src", lmirTypeId = 0, baseLocalId = tmpWasmIdx + 12,
+        slotCount = 1, valType1 = WasmValType.I32, valType2 = WasmValType.Void
+    });
+    mut declLocs.pushBack(WasmValType.I32);
 
     emptyRes: List<WasmValType> = [];
     rTys := if st.sretLocalId >= 0 { emptyRes } else { valTypesForLmirType(m, f.retTypeId) };
