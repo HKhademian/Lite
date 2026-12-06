@@ -11253,14 +11253,16 @@ collectDotContextCandidates := fn(sess: mut CheckSession, modPath: String, sym: 
             label = "enclosing loop '.result'", originFile = sess.curLoopMod, originLine = sess.curLoopLoc.line
         });
     }
-    if sym == "value" and sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN {
+    if sym == "value" and (sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN or sess.curLoopDepth > 0) {
+        valResTy := if sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN { sess.curLoopValTy } else { TY_ANY };
         mut out.pushBack(DotCandidate {
-            resTy = sess.curLoopValTy, ownerTy = -1, declMod = "", declId = -1, isContextMeta = true,
+            resTy = valResTy, ownerTy = -1, declMod = "", declId = -1, isContextMeta = true,
             label = "enclosing loop '.value'", originFile = sess.curLoopMod, originLine = sess.curLoopLoc.line
         });
     }
-    if sym == "collected" and sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN {
-        colTy := instantiateStdListTy(mut sess, modPath, sess.curLoopValTy, loc);
+    if sym == "collected" and (sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN or sess.curLoopDepth > 0) {
+        colElemTy := if sess.curLoopValTy > 0 and sess.curLoopValTy =!= TY_UNKNOWN { sess.curLoopValTy } else { TY_ANY };
+        colTy := instantiateStdListTy(mut sess, modPath, colElemTy, loc);
         mut out.pushBack(DotCandidate {
             resTy = colTy, ownerTy = -1, declMod = "", declId = -1, isContextMeta = true,
             label = "enclosing loop '.collected'", originFile = sess.curLoopMod, originLine = sess.curLoopLoc.line
@@ -11570,6 +11572,8 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
     }
     if isNumericFloat(sess, lTy) or isNumericFloat(sess, rTy) { return TY_FLOAT; }
     if isNumericInt(sess, lTy) and isNumericInt(sess, rTy) { return lTy; }
+    if (lTy == TY_ANY or lTy == TY_UNKNOWN) and isNumericInt(sess, rTy) { return rTy; }
+    if (rTy == TY_ANY or rTy == TY_UNKNOWN) and isNumericInt(sess, lTy) { return lTy; }
     if lTy > 0 and lTy < sess.types.length {
         lTd := sess.types[lTy];
         isUserDistinct := lTd.kind == .Distinct and not isStdTypeOrInternalPath(sess, lTd.modulePath);
@@ -11594,19 +11598,39 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
     if lTy =!= TY_UNKNOWN { lTy } else { rTy }
 };
 
+/** Builds the built-in `Enum.from(raw): Option<Enum>` static function type. */
+buildEnumFromFnTy := fn(sess: mut CheckSession, recvTy: Int, modPath: String): Int {
+    optRetTy := pushTy(mut sess, TyDesc {
+        kind = .Option, name = "Option", modulePath = "", declId = -1,
+        elemTy = recvTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+    });
+    pSpanFrom := pushTyChildren(mut sess, [TY_ANY]);
+    pushTy(mut sess, TyDesc {
+        kind = .Fn, name = "from", modulePath = modPath, declId = -1,
+        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = optRetTy,
+        childStart = pSpanFrom.start, childCount = pSpanFrom.count,
+        fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+    })
+};
+
 /** Builds the `.resume` method type for a `.Coro` receiver. */
 buildCoroResumeFnTy := fn(sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, loc: (line: Int, column: Int)): Int {
     var stepTy := TY_UNKNOWN;
     stepSymR := lookupLocalModuleSymbol(mut sess, modPath, "Step");
     if stepSymR.found and stepSymR.kind == .Decl and isStdTypeOrInternalPath(sess, stepSymR.targetMod) {
-        stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
+        stMod := getModule(sess, stepSymR.targetMod);
+        if stepSymR.targetDeclId >= 0 and stepSymR.targetDeclId < stMod.decls.length and stMod.decls[stepSymR.targetDeclId].kind == .Record {
+            stepTy = instantiateDeclWithTypeArgs(mut sess, stepSymR.targetMod, stepSymR.targetDeclId, [rTd.elemTy, rTd.retTy], modPath, loc);
+        }
     }
     if stepTy == TY_UNKNOWN or stepTy == TY_ERROR {
         loop sess.modulePaths as smp {
             if isStdTypeOrInternalPath(sess, smp) {
-                smStep := getModule(sess, smp);
-                if smStep.pubIndex.has("Step") {
-                    stepTy = instantiateDeclWithTypeArgs(mut sess, smp, smStep.pubIndex["Step"], [rTd.elemTy, rTd.retTy], modPath, loc);
+                mut visStep: Set<String> = [];
+                expStep := lookupExportedDecl(mut sess, smp, "Step", mut visStep);
+                if expStep.found {
+                    stepTy = instantiateDeclWithTypeArgs(mut sess, expStep.ownerMod, expStep.declId, [rTd.elemTy, rTd.retTy], modPath, loc);
                     break;
                 }
             }
@@ -12056,6 +12080,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             rawMemT1 := ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
             return substOwnerMemberTy(mut sess, recvTy, mem.declMod, mem.declId, rawMemT1);
         }
+        if rTd.kind == .Enum and e.text == "from" { return buildEnumFromFnTy(mut sess, recvTy, rTd.modulePath); }
     }
 
     if not checkIfaceMethodProtectedAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
@@ -13348,7 +13373,12 @@ checkIfAssignExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
         if pat.kind == .Call and pat.lhsId >= 0 and m.exprs[pat.lhsId].kind == ast.ExprKind.DotName and pat.childCount >= 1 {
             argE := m.exprs[m.childIds[pat.childStart]];
             if argE.kind == ast.ExprKind.Name and argE.text =!= "_" {
-                bTy := if valTy >= 0 and valTy < sess.types.length and (sess.types[valTy].kind == .Option or sess.types[valTy].name == "Option") and sess.types[valTy].elemTy >= 0 { sess.types[valTy].elemTy } else { TY_ANY };
+                var bTy := TY_ANY;
+                if valTy >= 0 and valTy < sess.types.length {
+                    vTd := sess.types[valTy];
+                    if (vTd.kind == .Option or vTd.name == "Option") and vTd.elemTy > 0 { bTy = vTd.elemTy; }
+                    else if vTd.name == "Option" and vTd.childCount >= 1 { bTy = sess.tyChildren[vTd.childStart]; }
+                }
                 mut locals.pushBack(makeLocalBinding(argE.text, bTy, false, false, depth + 1, loc.line, loc.column));
             }
         }
