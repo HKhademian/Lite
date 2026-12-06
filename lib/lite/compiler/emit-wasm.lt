@@ -1090,7 +1090,7 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
     ctx.heapBase = ctx.stackTop;
 };
 
-WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
+pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     mut ctx.prepareStringsAndGlobals(m);
     imp := mut ctx.registerWasmImports(m);
     var nextWasmId: WasmFnId = mut ctx.registerBuiltinRtDefs(m, imp.nextWasmId, imp.wasiHostLmirIds, imp.wasiHostFldNames, imp.nativeHostLmirIds, imp.nativeHostFldNames);

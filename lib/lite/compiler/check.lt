@@ -5558,6 +5558,17 @@ matchCanonOwnerPattern := fn(sess: CheckSession, patTy: Int, actualTy: Int): (ok
     if pt.kind == .Record or pt.kind == .Enum or pt.kind == .Distinct or pt.kind == .Interface {
         if pt.name =!= at.name or pt.modulePath =!= at.modulePath { return (ok = false, score = 0); }
         if pt.childCount == 0 { return (ok = true, score = 1); }
+        if at.childCount == 0 {
+            var allTp := true;
+            var pi0 := 0;
+            loop pi0 < pt.childCount {
+                pc0 := sess.tyChildren[pt.childStart + pi0];
+                if pc0 < 0 or pc0 >= sess.types.length or sess.types[pc0].kind =!= .TypeParam { allTp = false; break; }
+                pi0 += 1;
+            }
+            if allTp { return (ok = true, score = 1); }
+            return (ok = false, score = 0);
+        }
         if pt.childCount =!= at.childCount { return (ok = false, score = 0); }
         var total := 0;
         var ci := 0;
@@ -5819,6 +5830,12 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
                 if typesExactSame(sess, cm.canonOwnerTy, typeId) {
                     okM = true;
                     scM = 1000;
+                } else {
+                    revPm := matchCanonOwnerPattern(sess, typeId, cm.canonOwnerTy);
+                    if revPm.ok {
+                        okM = true;
+                        scM = revPm.score;
+                    }
                 }
             } else {
                 pm := matchCanonOwnerPattern(sess, cm.canonOwnerTy, typeId);
