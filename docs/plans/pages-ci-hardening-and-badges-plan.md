@@ -1,6 +1,6 @@
 # Lite Pages CI Hardening, WASM Runtime Diagnostics & README CI Badges Plan (`Plan 16`)
 
-Status: **Approved staged execution plan, 2026-12-06 (`Plan 16`, `Stages P1–P3`, `Steps P1.1–P3.2`, `Gates P1–P3` — Owner-Approved; Ready for Coordinator Placement & Isolated Parallel Worktree Execution).**
+Status: **Completed in Wave 1C isolated worktree, 2026-12-06 (`Plan 16`, `Stages P1–P3` implemented & verified on `docs/plan-16-pages-ci-and-badges`; Ready for Wave 1 → Wave 2 merge into `main`).**
 
 > [!NOTE]
 > **Plan Chain & Coordination (`P` = *Pages, CI Hardening & Status Badges*, zero ID collision with `R`, `W`, `V`, `M`, `C`, `Z`, `I`, `O`, `D`, `S`, `K`, `Q`):**
