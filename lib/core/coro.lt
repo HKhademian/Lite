@@ -153,7 +153,7 @@ pub WakeQueue.popReady := fn(q: Self): Option<TaskId> {
 pub WakeQueue.readyCount := property: Int {
     get := (self) {
         if self.hubId <= 0 or self.hubId >= wakeHubs.length { return 0; }
-        wakeHubs[self.hubId].ready.length
+        wakeHubs[self.hubId].ready.length()
     };
 };
 
@@ -251,6 +251,7 @@ pool := import "ds/pool";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Option } := import "type/option";
-pub ...import "type/resumable";
+pub import "type/resumable";
+{ Step } := import "type/resumable";
 { Set } := import "type/set";
 { Unit } := import "type/unit";

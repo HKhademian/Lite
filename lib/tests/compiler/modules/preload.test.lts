@@ -77,9 +77,9 @@ _c2 := fs.writeText(path.join(customPkgDir, "types.lt"), "{ Int } := import \"ty
 _c3 := fs.writeText(path.join(customPkgDir, "mathx.lt"), "{ Int } := import \"type/int\";\npub add2 := fn(x: Int, y: Int): Int { x + y };\n");
 _c4 := fs.writeText(path.join(customPkgDir, "alt.lt"), "pub add2 := fn(x: Int, y: Int): Int { x * 100 + y };\n");
 _c5 := fs.writeText(path.join(customPkgDir, "$preload.lt"), [
-    "pub ...import \"type/scalar\";",
+    "pub import \"type/scalar\";",
     "helper := import \"./helper\";",
-    "pub ...import \"./types\";",
+    "pub import \"./types\";",
     "pub mv := import \"./mathx\";",
     "pub SCALE := helper.BASE * 2;"
     ].join("\n") + "\n");

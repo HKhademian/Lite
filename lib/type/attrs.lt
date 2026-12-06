@@ -2,4 +2,4 @@
    built-in compiler attributes (`packed`, `overlap`, `align`, `extern`, `export`, `sealed`,
    `no_niche`, `inline`, `pure`, `intrinsic`), re-exported from `lib/lite/intrinsic/attrs.lt`. */
 
-pub ...import "lite/intrinsic/attrs";
+pub import "lite/intrinsic/attrs";

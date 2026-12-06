@@ -12,7 +12,7 @@ Implicit arbitrary module initialization and package installation scripts were d
 
 ### Package preload
 
-Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub ...import "type/{scalar,collection,indexable,option,error,formattable,lifecycle,literal,resumable,sugar}";` + non-colliding `type/meta` exports including `InlineMode` + 14 `pub default Concrete as Interface;` bindings). All compiler-internal `#intrinsic(.X)` backing types and hooks live exclusively in the zero-external-import [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) namespace (`lib/internal/` retired), governed symmetrically by `restrictPaths` and `grants` (`IntrinsicDecl`, `IntrinsicImport`, `ExternFfi`, `PluginIntrinsic`) in [`lib/lite.lt`](lite://repo/lib/lite.lt) (the same manifest access-control mechanism available to every user project). Public built-in types (`Unit`, `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `Type`/`Enum`/`Record`/`Tuple`/`Union`/`Distinct`/`Function`/`Interface`/`InlineMode`) are exposed as 100% pure-Lite wrappers or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/lite/intrinsic/`).
+Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{attrs,collection,error,formattable,indexable,lifecycle,literal,option,resumable,scalar,sugar}";` + non-colliding `type/meta` exports including `InlineMode` + 14 `pub default Concrete as Interface;` bindings). All compiler-internal `#intrinsic(.X)` backing types and hooks live exclusively in the zero-external-import [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) namespace (`lib/internal/` retired), governed symmetrically by `restrictPaths` and `grants` (`IntrinsicDecl`, `IntrinsicImport`, `ExternFfi`, `PluginIntrinsic`) in [`lib/lite.lt`](lite://repo/lib/lite.lt) (the same manifest access-control mechanism available to every user project). Public built-in types (`Unit`, `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `Type`/`Enum`/`Record`/`Tuple`/`Union`/`Distinct`/`Function`/`Interface`/`InlineMode`) are exposed as 100% pure-Lite wrappers or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/lite/intrinsic/`).
 
 #### Parameterized `default ... as ...` sugar bindings
 
@@ -52,14 +52,14 @@ Built-in owner modules load strictly on demand through explicit imports (`coreOw
 
 The package file's sole role is to replace the default preload. The selected
 file's public symbols enter the package's source-file root scopes as private
-imports. For example, `pub ...import "type/list";` in the preload exposes the
-module's public names, such as `List`, directly to those root scopes. A private
-`...import "type/list";` in the preload makes the names available to the preload
+imports. For example, `pub import "type/list";` in the preload exposes the
+module's public names, such as `List`, directly to those root scopes without injecting them into the preload file's own local scope. A private
+`list := import "type/list";` or `{ List } := import "type/list";` in the preload makes names available to the preload
 itself without re-exporting them. The application and each dependency compile under their own chosen
 file. Public signatures preserve the types resolved in the declaring package.
 
 Keep the default preload's directly visible surface small. Every public
-name from a module expanded with `pub ...import` enters each default receiving
+name from a module re-exported with `pub import` enters each default receiving
 module or script scope. For instance, expanding `type/string` directly would
 introduce the bare name `UNICODE_REPLACEMENT_CHAR` everywhere that preload
 applies. Prefer a small export surface for modules expanded directly. For a

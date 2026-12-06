@@ -12,7 +12,7 @@ pub bitCast := fn<From: Type, To: Type>(v: From): To #inline(.Always) {
 
 prim := import "lite/intrinsic/primitives";
 { compileError } := import "./error";
-pub ...import "./float";
-pub ...import "./int";
+pub import "./float";
+pub import "./int";
 pub { Integer, SignedNumber, Number } := import "./ops";
-pub ...import "./uint";
+pub import "./uint";

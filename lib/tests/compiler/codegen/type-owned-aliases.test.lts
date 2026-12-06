@@ -174,7 +174,7 @@ _wCore := fs.writeText(path.join(tmpDir.path, "defs.lt"),
 );
 
 _wMidA := fs.writeText(path.join(tmpDir.path, "mida.lt"),
-    "pub ...import \"./defs\";\n"
+    "pub import \"./defs\";\n"
 );
 
 _wMidB := fs.writeText(path.join(tmpDir.path, "midb.lt"),
@@ -182,8 +182,8 @@ _wMidB := fs.writeText(path.join(tmpDir.path, "midb.lt"),
 );
 
 _wDiamond := fs.writeText(path.join(tmpDir.path, "diamond.lt"),
-    "pub ...import \"./mida\";\n" +
-        "pub ...import \"./midb\";\n"
+    "pub import \"./mida\";\n" +
+        "pub import \"./midb\";\n"
 );
 
 _wBarrelNs := fs.writeText(path.join(tmpDir.path, "barrelns.lt"),

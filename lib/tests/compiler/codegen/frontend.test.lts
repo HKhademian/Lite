@@ -180,30 +180,27 @@ test.check("repo root found", root =!= "");
     rConst := check.checkProject(mut sConst, "cc/a.lt", check.CheckMode.ActiveAll);
     test.check("cyclic constant rejected", not rConst.ok and rConst.error.contains("cyclic"));
 
-    /* 4d. `pub ...import` barrel re-exports to importers AND binds locally; private `...import` stays local */
+    /* 4d. Strict export-only `pub import` barrel: re-exports to importers, NO local scope injection inside barrel */
     var mut sBarrel := check.newCheckSession(root);
     check.setVirtualFile(mut sBarrel, "pkg/leaf.lt",
         "{ Int } := import \"type/int\";\n" +
             "pub answer := 42;\n" +
             "pub addOne := fn(x: Int): Int { x + 1 };\n");
     check.setVirtualFile(mut sBarrel, "pkg/barrel.lt",
-        "pub ...import \"./leaf\";\n" +
-            "pub localPlus := fn(): Int { addOne(answer) };\n");
+        "pub import \"./leaf\";\n");
     check.setVirtualFile(mut sBarrel, "pkg/app.lt",
-        "{ answer, addOne, localPlus } := import \"./barrel\";\n" +
-            "res := addOne(answer) + localPlus();\n");
+        "{ answer, addOne } := import \"./barrel\";\n" +
+            "res := addOne(answer);\n");
     rBarrel := check.checkProject(mut sBarrel, "pkg/app.lt", check.CheckMode.ActiveAll);
-    test.check("pub ...import barrel re-exports and binds locally: " + rBarrel.error, rBarrel.ok);
+    test.check("pub import barrel re-exports cleanly: " + rBarrel.error, rBarrel.ok);
 
-    var mut sPrivBarrel := check.newCheckSession(root);
-    check.setVirtualFile(mut sPrivBarrel, "pkg/leaf.lt", "pub answer := 42;\n");
-    check.setVirtualFile(mut sPrivBarrel, "pkg/barrel.lt",
-        "...import \"./leaf\";\n" +
-            "pub localUse := answer;\n");
-    check.setVirtualFile(mut sPrivBarrel, "pkg/app.lt",
-        "{ answer } := import \"./barrel\";\n");
-    rPrivBarrel := check.checkProject(mut sPrivBarrel, "pkg/app.lt", check.CheckMode.ActiveAll);
-    test.check("private ...import does NOT re-export to importers", not rPrivBarrel.ok and rPrivBarrel.error.contains("has no public export answer"));
+    var mut sBadBarrel := check.newCheckSession(root);
+    check.setVirtualFile(mut sBadBarrel, "pkg/leaf.lt", "pub answer := 42;\n");
+    check.setVirtualFile(mut sBadBarrel, "pkg/barrel.lt",
+        "pub import \"./leaf\";\n" +
+            "localUse := answer;\n");
+    rBadBarrel := check.checkProject(mut sBadBarrel, "pkg/barrel.lt", check.CheckMode.ActiveAll);
+    test.check("pub import does NOT inject into barrel local scope", not rBadBarrel.ok and rBadBarrel.error.contains("unknown value answer"));
 }
 
 /* 5. Controlled demand-driven stdlib checking vs ActiveAll checking. */

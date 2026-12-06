@@ -168,7 +168,7 @@ test.check("write mirrored nested provider", fs.writeText(path.join(pkgDir, "bui
 
 test.check("write public facade", fs.writeText(path.join(pkgDir, "pub/flag.lt"), [
     "pub { Flag, Toggleable } := import \"../detail/flag\";",
-    "pub ...import \"../detail/flag\";",
+    "pub import \"../detail/flag\";",
     ].join("\n")).ok);
 
 relocApp := path.join(pkgDir, "main.lts");

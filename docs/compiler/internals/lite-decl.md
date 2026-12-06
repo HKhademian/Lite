@@ -12,15 +12,16 @@ Four flat fields on `ModuleAst` (defined in [`ast.lt`](lite://repo/lib/lite/comp
 |---|---|---|
 | `topDecls` | `List<AstDeclId>` | All top-level declarations in exact source order |
 | `pubIndex` | `Map<String, AstDeclId>` | $O(1)$ lookup from exported symbol name to its `DeclNode` |
-| `pubExports` | `List<PubExport>` | Ordered list of `pub` declarations and `pub ...` module spread re-exports |
-| `imports` | `List<ImportEdge>` | Every `import "..."`, `{ ... } := import "..."`, and `[pub] ...import "..."` edge |
+| `pubExports` | `List<PubExport>` | Ordered list of `pub` declarations, export-only `pub import` barrels, and `pub ...` module spread re-exports |
+| `imports` | `List<ImportEdge>` | Every `import "..."`, `{ ... } := import "..."`, `pub import "..."`, and `[pub] ...import "..."` edge |
 
-## Explicit Import Edges & `pub ...` Barrel Forwarding
+## Explicit Import Edges & `pub import` Barrel Forwarding
 
 Every module import is recorded as a first-class `ImportEdge` (`modulePath`, binding name, selective names slice, and `isPub` flag):
 
-- **Private imports (`m := import "core/io";` / `{ Int } := import "type/int";` / `...import "./sub";`):** Bind names in the importing module's local scope only; never leak into `pubIndex`.
-- **Barrel re-exports (`pub ...import "./sub";` / `pub ...sub := import "./sub";` / `pub { Foo } := import "./sub";`):** Forward selected or public symbols into local scope and downstream importers while enforcing Zero Silent Ambiguity collision and cycle checks.
+- **Private imports (`m := import "core/io";` / `{ Int } := import "type/int";`):** Bind names in the importing module's local scope only; never leak into `pubIndex`.
+- **Export-only barrel re-exports (`pub import "./sub";` / `pub import "./sub"<...>;`):** Forward `"./sub"`'s `pub` symbols, `pub` scoped extensions, and `pub impl`s to downstream importers with **zero local scope injection** inside the barrel file itself (preventing accidental local-helper collisions and keeping local dependencies explicit).
+- **Selective & spread re-exports (`pub { Foo } := import "./sub";` / `pub ...sub;`):** Forward selected or spread public symbols while enforcing Zero Silent Ambiguity collision and cycle checks (wildcard file-import spreads `[pub] ...[named :=] import "..."` are gated by the default-`.Deny` `noSpreadImport` lint rule unless explicitly opted into in `lite.lt`).
 - **No heuristic source scanning:** Dependency discovery walks `m.imports` directly, eliminating fragile regex/text-scan import visitors.
 
 ## Cyclic Imports Without Multi-Pass Parsing
@@ -37,7 +38,7 @@ Because every parsed module already carries its complete `pubIndex` before typec
 
 1. **Layer 1 (AST cache):** `sourceHash -> ModuleAst` (`astList` + `astIdByHash`). Unchanged files skip lexing and parsing entirely.
 2. **Layer 2 (Public Interface Hash):** `computeInterfaceHash(m)` hashes **only** the canonical public surface of `m`:
-   - Every `pub` declaration's kind, name, generic parameters, parameter/return/field `TypeNode` trees (serialized canonically via `appendCanonicalType`), and `pub ...` spread / re-export edges.
+   - Every `pub` declaration's kind, name, generic parameters, parameter/return/field `TypeNode` trees (serialized canonically via `appendCanonicalType`), and `pub import` / `pub ...` re-export edges.
    - Function bodies, local variables, private helpers, and comments are **excluded**.
    - When a developer edits only a function body inside module `B`, `B`'s `sourceHash` changes, but `B`'s `ifaceHash` remains identical—triggering an **early cutoff** (`CacheSession.earlyCutoffHits`) so dependents of `B` do not need re-checking.
 3. **Layer 3 (Module Artifact Key):** `sourceHash + sorted(dep_iface_hashes) -> artifactKey` (`CachedCheckEntry`), cleanly invalidating downstream artifacts if and only if a dependency's public interface actually changed.

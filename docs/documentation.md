@@ -58,8 +58,9 @@ gates formatting across `lite.lt`, `$preload.lt`, `lib`, `tools`, `samples`, and
 (`//` or `/* ... */`). File-level brace-free `module<...>;` headers/footers support
 `moduleHeader` placement (`.Preserve` / `.Top` / `.Bottom`) in both `lite fmt` and `lite check`,
 and `ws.lint.rules` supports selective per-rule `.Off` / `.Warn` / `.Deny` severities (with
-`sorted-imports = .Deny` and advisory defaults in root `lite.lt`, plus advisory
-`warnUndocumented = true` in `lib/lite.lt`).
+`sorted-imports = .Deny`, default-`.Deny` `noSpreadImport` / `no-spread-import` gating wildcard
+file-import spreads while allowing export-only `pub import "...";` barrels and in-file module
+spreads, and advisory defaults in root `lite.lt`, plus advisory `warnUndocumented = true` in `lib/lite.lt`).
 
 The [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip)
 uses one canonical showcase source. Its Handbook fence is registered in

@@ -1,4 +1,4 @@
 /* Public read-only reflection metadata contracts (`Type.bitSize`, `Type.byteSize`, `Type.byteAlign`,
    `Enum.name`, `Enum.value`), re-exported from `lib/lite/intrinsic/meta.lt`. */
 
-pub ...import "lite/intrinsic/meta";
+pub import "lite/intrinsic/meta";
