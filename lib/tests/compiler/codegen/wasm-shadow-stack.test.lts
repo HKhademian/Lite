@@ -264,6 +264,7 @@ _rm := fs.remove(wsDir);
 w2VirtPath := "lib/internal/test_wasm_w2_frame.lt";
 w2Src := [
     "{ Int } := import \"type/int\";",
+    "{ RawPtr } := import \"./primitives\";",
     "{ addrOf, ptrLoad } := import \"./mem\";",
     "pub Pair := record { pub a: Int; pub b: Int; };",
     "var mut gScalar := 7;",
@@ -297,6 +298,14 @@ w2Src := [
     "        i += 1;",
     "    }",
     "    acc",
+    "};",
+    "pub ptrLoadField := fn(p: Pair): Int {",
+    "    var mut localP := p;",
+    "    pp := addrOf<Pair>(mut localP);",
+    "    ptrLoad<Pair>(pp).b",
+    "};",
+    "pub ptrLoadDirect := fn(p: RawPtr<Pair>): Int {",
+    "    ptrLoad<Pair>(p).b",
     "};",
     "pub addrTakenTest := fn(x: Int): Int {",
     "    var mut loc := x;",
@@ -345,7 +354,16 @@ test.checkInt("W2 read-only ValueMem param frameSize == 0", 0, roPlan.frameSize)
 ntPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[ntIdx]);
 test.check("W2 nestedTemps hasStackFrame", ntPlan.hasStackFrame);
 test.check("W2 nestedTemps frameSize 16B aligned", ntPlan.frameSize % 16 == 0 and ntPlan.frameSize >= 48);
-test.check("W2 nestedTemps plans temps for all ValueMem calls", ntPlan.exprTempOffset.size >= 3);
+test.checkInt("W6.1 nestedTemps RVO elides redundant temps for unaliased LocalDecls", 0, ntPlan.maxTempBytes);
+
+/* Stage W6.4: Leaf constructor & PtrLoad(p).field projection frame elision */
+mpIdx := findFnBySuffix(lm2, "makePair");
+pldIdx := findFnBySuffix(lm2, "ptrLoadDirect");
+test.check("W6 found makePair and ptrLoadDirect", mpIdx >= 0 and pldIdx >= 0);
+mpPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[mpIdx]);
+test.check("W6.1/W6.4 makePair direct sret RVO -> frameSize == 0", not mpPlan.hasStackFrame and mpPlan.frameSize == 0);
+pldPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[pldIdx]);
+test.check("W6.3/W6.4 ptrLoad(p).b folded -> frameSize == 0", not pldPlan.hasStackFrame and pldPlan.frameSize == 0);
 
 /* Direct unflattened nested rvalue test: outer(child1(), child2()) must assign 3 strictly disjoint temp slots */
 mut synM := lmir.newLmirModule("syn_w2.lt", "wasm", "wasm32", 32, 128);

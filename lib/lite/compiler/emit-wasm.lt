@@ -1690,11 +1690,79 @@ emitPushDestAddr := fn(code: mut List<Int>, d: WasmDest, extraOff: Int): Unit {
     }
 };
 
-/** Emits an overlap-safe linear-memory copy consuming `[dstPtr, srcPtr]` on the stack. */
-emitCopyBytes := fn(code: mut List<Int>, byteSize: Int): Unit {
+/** Emits an overlap-safe linear-memory copy consuming `[dstPtr, srcPtr]` on the stack.
+    Uses inline scalar / `v128` load/store fast paths for common small composites (`<= 32` B) and `memory.copy` above. */
+emitCopyBytes := fn(st: WasmEmitFnState, code: mut List<Int>, byteSize: Int): Unit {
     if byteSize <= 0 {
         emitOp(mut code, .Drop);
         emitOp(mut code, .Drop);
+        return;
+    }
+    if byteSize == 1 {
+        emitOp(mut code, .I32Load8U); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .I32Store8); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        return;
+    }
+    if byteSize == 2 {
+        emitOp(mut code, .I32Load16U); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .I32Store16); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        return;
+    }
+    if byteSize == 4 {
+        emitOp(mut code, .I32Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .I32Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        return;
+    }
+    if byteSize == 8 {
+        emitOp(mut code, .I64Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .I64Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        return;
+    }
+    if byteSize == 16 {
+        emitSimd(mut code, .V128Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitSimd(mut code, .V128Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        return;
+    }
+    if byteSize == 24 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_i64") {
+        srcLoc := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+        dstLoc := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+        v0 := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+        i0 := st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId;
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, srcLoc);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, srcLoc);
+        emitSimd(mut code, .V128Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, v0);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, srcLoc);
+        emitOp(mut code, .I64Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 16);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, i0);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, v0);
+        emitSimd(mut code, .V128Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, i0);
+        emitOp(mut code, .I64Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 16);
+        return;
+    }
+    if byteSize == 32 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") and st.slotIdxByName.has("$__tmp_v128") and st.slotIdxByName.has("$__tmp_v128_b") {
+        srcLoc := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
+        dstLoc := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
+        v0 := st.slots[st.slotIdxByName["$__tmp_v128"]].baseLocalId;
+        v1 := st.slots[st.slotIdxByName["$__tmp_v128_b"]].baseLocalId;
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, srcLoc);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, srcLoc);
+        emitSimd(mut code, .V128Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, v0);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, srcLoc);
+        emitSimd(mut code, .V128Load); pushU32Leb(mut code, 0); pushU32Leb(mut code, 16);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, v1);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, v0);
+        emitSimd(mut code, .V128Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 0);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, dstLoc);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, v1);
+        emitSimd(mut code, .V128Store); pushU32Leb(mut code, 0); pushU32Leb(mut code, 16);
         return;
     }
     emitI32Const(mut code, byteSize);
@@ -1841,7 +1909,7 @@ emitPrologueParamSpills := fn(m: lmir.LmirModule, st: WasmEmitFnState, code: mut
                 sz := wasmFrame.typeMemSizeAlign(m, loc.typeId).size;
                 emitPushDestAddr(mut code, d, 0);
                 emitOp(mut code, .LocalGet); pushU32Leb(mut code, slot.baseLocalId);
-                emitCopyBytes(mut code, sz);
+                emitCopyBytes(st, mut code, sz);
             } else if slot.slotCount >= 2 {
                 emitPushDestAddr(mut code, d, 0);
                 emitOp(mut code, .LocalGet); pushU32Leb(mut code, slot.baseLocalId);
@@ -2157,7 +2225,7 @@ emitWasmPtrStorePair := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         sz := wasmFrame.typeMemSizeAlign(m, valTy).size;
         emitExpr(ctx, m, mut st, mut code, dstPtrExprId);
         emitExpr(ctx, m, mut st, mut code, valExprId);
-        emitCopyBytes(mut code, sz);
+        emitCopyBytes(st, mut code, sz);
         return;
     }
     vts := valTypesForLmirType(m, valTy);
@@ -2207,7 +2275,7 @@ emitWasmPtrLoadOrStore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
                 d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
                 emitPushDestAddr(mut code, d, 0);
                 emitExpr(ctx, m, mut st, mut code, ptrArg);
-                emitCopyBytes(mut code, sz);
+                emitCopyBytes(st, mut code, sz);
                 emitPushDestAddr(mut code, d, 0);
                 return true;
             }
@@ -3372,7 +3440,7 @@ emitHeapEnvInit := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSt
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpSrc);
             emitPushDestAddr(mut code, destLocalPtr(tmpPtr, fld.byteOffset), 0);
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc);
-            emitCopyBytes(mut code, fldSz);
+            emitCopyBytes(st, mut code, fldSz);
         } else if not wasmTypes.isZeroSizedType(m, fld.typeId) {
             emitStoreValAtPtrLocal(m, st, mut code, tmpPtr, fld.typeId, fld.byteOffset);
         }
@@ -3469,13 +3537,13 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
         .PtrLoad {
             emitPushDestAddr(mut code, dest, 0);
             emitExpr(ctx, m, mut st, mut code, e.lhsId);
-            emitCopyBytes(mut code, sz);
+            emitCopyBytes(st, mut code, sz);
         }
         .IntrinsicCall {
             if e.intrinsicOp == .PtrLoad and e.argCount >= 1 {
                 emitPushDestAddr(mut code, dest, 0);
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                emitCopyBytes(mut code, sz);
+                emitCopyBytes(st, mut code, sz);
             } else if e.intrinsicOp == .SignedIntAddOverflow or e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .SignedIntSubOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or e.intrinsicOp == .SignedIntMulOverflow or e.intrinsicOp == .UnsignedIntMulOverflow {
                 _ok := emitWasmOverflowInto(ctx, m, mut st, mut code, e, dest);
             } else if e.intrinsicOp == .BitCast and e.argCount >= 1 {
@@ -3485,14 +3553,14 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
                     cpSz := if sSz < sz { sSz } else { sz };
                     emitPushDestAddr(mut code, dest, 0);
                     emitExpr(ctx, m, mut st, mut code, a0);
-                    emitCopyBytes(mut code, cpSz);
+                    emitCopyBytes(st, mut code, cpSz);
                 } else {
                     emitScalarOrPairIntoDest(ctx, m, mut st, mut code, a0, m.exprs[a0].typeId, dest, 0);
                 }
             } else {
                 emitPushDestAddr(mut code, dest, 0);
                 emitExpr(ctx, m, mut st, mut code, exprId);
-                emitCopyBytes(mut code, sz);
+                emitCopyBytes(st, mut code, sz);
             }
         }
         .Cast or .BitCast {
@@ -3501,7 +3569,7 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
                 cpSz := if sSz < sz { sSz } else { sz };
                 emitPushDestAddr(mut code, dest, 0);
                 emitExpr(ctx, m, mut st, mut code, e.lhsId);
-                emitCopyBytes(mut code, cpSz);
+                emitCopyBytes(st, mut code, cpSz);
             } else if e.lhsId >= 0 {
                 emitScalarOrPairIntoDest(ctx, m, mut st, mut code, e.lhsId, m.exprs[e.lhsId].typeId, dest, 0);
             }
@@ -3509,18 +3577,13 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
         _ {
             emitPushDestAddr(mut code, dest, 0);
             emitExpr(ctx, m, mut st, mut code, exprId);
-            emitCopyBytes(mut code, sz);
+            emitCopyBytes(st, mut code, sz);
         }
     };
 };
 
 emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
-    emitExpr(ctx, m, mut st, mut code, e.lhsId);
     recvTy := m.exprs[e.lhsId].typeId;
-    if wasmTypes.isZeroSizedType(m, e.typeId) {
-        if not wasmTypes.isZeroSizedType(m, recvTy) { emitOp(mut code, .Drop); }
-        return;
-    }
     var offset := 0;
     var fldTyId := e.typeId;
     if recvTy >= 0 and recvTy < m.types.length {
@@ -3535,6 +3598,28 @@ emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
             }
             fi += 1;
         }
+    }
+    /* Stage W6.3: Fold `FieldGet(PtrLoad(p), scalar/pair)` directly to a load at `p + offset` (0 stack copy) */
+    if not wasmTypes.isZeroSizedType(m, e.typeId) and not wasmTypes.isValueMemType(m, fldTyId) and not wasmTypes.isValueMemType(m, e.typeId) and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        le := m.exprs[e.lhsId];
+        var foldPtrId := -1;
+        if le.kind == .PtrLoad and le.lhsId >= 0 { foldPtrId = le.lhsId; }
+        else if le.kind == .IntrinsicCall and le.intrinsicOp == .PtrLoad and le.argCount >= 1 { foldPtrId = m.childIds[le.argStart]; }
+        if foldPtrId >= 0 {
+            emitExpr(ctx, m, mut st, mut code, foldPtrId);
+            emitMemLoadVal(m, st, mut code, fldTyId, offset);
+            eVtsF := valTypesForLmirType(m, e.typeId);
+            fVtsF := valTypesForLmirType(m, fldTyId);
+            if eVtsF.length == 1 and fVtsF.length == 1 and fVtsF[0] =!= eVtsF[0] {
+                emitWasmCoerceValType(mut code, fVtsF[0], eVtsF[0]);
+            }
+            return;
+        }
+    }
+    emitExpr(ctx, m, mut st, mut code, e.lhsId);
+    if wasmTypes.isZeroSizedType(m, e.typeId) {
+        if not wasmTypes.isZeroSizedType(m, recvTy) { emitOp(mut code, .Drop); }
+        return;
     }
     if wasmTypes.isValueMemType(m, fldTyId) or wasmTypes.isValueMemType(m, e.typeId) {
         /* Uniform C11 inline layout: return interior pointer `base + offset` (0 copy, 0 indirect load) */
@@ -3849,11 +3934,11 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
             emitExprInto(ctx, m, mut st, mut code, s.exprId, tmpD);
             emitPushDestAddr(mut code, dst, 0);
             emitPushDestAddr(mut code, tmpD, 0);
-            emitCopyBytes(mut code, sz);
+            emitCopyBytes(st, mut code, sz);
         } else {
             emitPushDestAddr(mut code, dst, 0);
             emitExpr(ctx, m, mut st, mut code, s.exprId);
-            emitCopyBytes(mut code, sz);
+            emitCopyBytes(st, mut code, sz);
         }
         return;
     }
@@ -3935,7 +4020,7 @@ emitWasmFieldSetStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         emitExpr(ctx, m, mut st, mut code, s.targetId);
         if offset > 0 { emitI32Const(mut code, offset); emitOp(mut code, .I32Add); }
         emitExpr(ctx, m, mut st, mut code, s.exprId);
-        emitCopyBytes(mut code, sz);
+        emitCopyBytes(st, mut code, sz);
         return;
     }
     emitExpr(ctx, m, mut st, mut code, s.targetId);
@@ -4103,7 +4188,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                         emitOp(mut code, .I32Add);
                         if wasmTypes.isValueMemType(m, elTy) {
                             emitExpr(ctx, m, mut st, mut code, s.exprId);
-                            emitCopyBytes(mut code, elSz);
+                            emitCopyBytes(st, mut code, elSz);
                         } else {
                             tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
                             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr);

@@ -417,12 +417,43 @@ exprNeedsOwnTemp := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (need: Bool, size:
     (need = false, size = 0, align = 1)
 };
 
-planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempPlanAcc, depth: Int): Int {
+frameExprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, nm: String, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return false; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet and e.strVal == nm { return true; }
+    if e.lhsId >= 0 and frameExprMentionsLocal(m, e.lhsId, nm, depth + 1) { return true; }
+    if e.rhsId >= 0 and frameExprMentionsLocal(m, e.rhsId, nm, depth + 1) { return true; }
+    if e.extraId >= 0 and frameExprMentionsLocal(m, e.extraId, nm, depth + 1) { return true; }
+    var ai := 0;
+    loop ai < e.argCount {
+        if frameExprMentionsLocal(m, m.childIds[e.argStart + ai], nm, depth + 1) { return true; }
+        ai += 1;
+    }
+    false
+};
+
+isFoldablePtrLoadFieldGet := fn(m: lmir.LmirModule, e: lmir.LmirExpr): Int {
+    if e.kind =!= .FieldGet or e.lhsId < 0 or e.lhsId >= m.exprs.length { return -1; }
+    if wasmTypes.isValueMemType(m, e.typeId) { return -1; }
+    le := m.exprs[e.lhsId];
+    if le.kind == .PtrLoad and le.lhsId >= 0 { return le.lhsId; }
+    if le.kind == .IntrinsicCall and le.intrinsicOp == .PtrLoad and le.argCount >= 1 {
+        return m.childIds[le.argStart];
+    }
+    -1
+};
+
+planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDirectDest: Bool, acc: mut TempPlanAcc, depth: Int): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return curTemp; }
     e := m.exprs[exprId];
+    foldPtrId := isFoldablePtrLoadFieldGet(m, e);
+    if foldPtrId >= 0 {
+        _ := planExprTempWithDest(m, foldPtrId, curTemp, false, mut acc, depth + 1);
+        return curTemp;
+    }
     own := exprNeedsOwnTemp(m, e);
     var afterSelf := curTemp;
-    if own.need {
+    if own.need and not hasDirectDest {
         selfOff := wasmTypes.alignUp(curTemp, own.align);
         mut acc.exprTempOffset.set(exprId, selfOff);
         afterSelf = selfOff + own.size;
@@ -438,18 +469,34 @@ planExprTemp := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, acc: mut TempP
             if childCur > acc.maxFrameBytes { acc.maxFrameBytes = childCur; }
         }
     }
-    if e.lhsId >= 0 { childCur = planExprTemp(m, e.lhsId, childCur, mut acc, depth + 1); }
-    if e.rhsId >= 0 { childCur = planExprTemp(m, e.rhsId, childCur, mut acc, depth + 1); }
-    if e.extraId >= 0 { childCur = planExprTemp(m, e.extraId, childCur, mut acc, depth + 1); }
+    if e.lhsId >= 0 { childCur = planExprTempWithDest(m, e.lhsId, childCur, false, mut acc, depth + 1); }
+    if e.rhsId >= 0 { childCur = planExprTempWithDest(m, e.rhsId, childCur, false, mut acc, depth + 1); }
+    if e.extraId >= 0 { childCur = planExprTempWithDest(m, e.extraId, childCur, false, mut acc, depth + 1); }
+    isDirectRecInit := e.kind == .RecordInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and e.typeId < m.types.length;
+    isDirectArrInit := e.kind == .ArrayInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and e.typeId < m.types.length;
     var ai := 0;
     loop ai < e.argCount {
-        childCur = planExprTemp(m, m.childIds[e.argStart + ai], childCur, mut acc, depth + 1);
+        aId := m.childIds[e.argStart + ai];
+        var childDirect := false;
+        if isDirectRecInit {
+            td := m.types[e.typeId];
+            if td.isOverlap {
+                if e.intVal >= 0 and e.intVal < td.fieldCount {
+                    childDirect = wasmTypes.isValueMemType(m, m.fields[td.fieldStart + e.intVal].typeId);
+                }
+            } else if ai < td.fieldCount {
+                childDirect = wasmTypes.isValueMemType(m, m.fields[td.fieldStart + ai].typeId);
+            }
+        } else if isDirectArrInit {
+            childDirect = wasmTypes.isValueMemType(m, m.types[e.typeId].elemTypeId);
+        }
+        childCur = planExprTempWithDest(m, aId, childCur, childDirect, mut acc, depth + 1);
         ai += 1;
     }
     afterSelf
 };
 
-planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, acc: mut TempPlanAcc, depth: Int): Unit {
+planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff: Map<String, Int>, acc: mut TempPlanAcc, depth: Int): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -457,32 +504,43 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, acc: mut TempPlanAcc, dep
         s := m.stmts[blk.stmtStart + si];
         base := acc.localsSize;
         match s.kind {
+            .Return {
+                if s.exprId >= 0 {
+                    _ := planExprTempWithDest(m, s.exprId, base, fnHasSret, mut acc, 0);
+                }
+            }
+            .LocalDecl {
+                if s.exprId >= 0 {
+                    directDst := localOff.has(s.strVal) and wasmTypes.isValueMemType(m, m.exprs[s.exprId].typeId) and not frameExprMentionsLocal(m, s.exprId, s.strVal, 0);
+                    _ := planExprTempWithDest(m, s.exprId, base, directDst, mut acc, 0);
+                }
+            }
             .FieldSet or .PtrStore {
                 var c := base;
-                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
-                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+                if s.targetId >= 0 { c = planExprTempWithDest(m, s.targetId, c, false, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
             }
             .IndexSet {
                 var c := base;
-                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
-                if s.condId >= 0 { c = planExprTemp(m, s.condId, c, mut acc, 0); }
-                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+                if s.targetId >= 0 { c = planExprTempWithDest(m, s.targetId, c, false, mut acc, 0); }
+                if s.condId >= 0 { c = planExprTempWithDest(m, s.condId, c, false, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
             }
             _ {
                 var c := base;
-                if s.targetId >= 0 { c = planExprTemp(m, s.targetId, c, mut acc, 0); }
-                if s.condId >= 0 { c = planExprTemp(m, s.condId, c, mut acc, 0); }
-                if s.exprId >= 0 { _ := planExprTemp(m, s.exprId, c, mut acc, 0); }
+                if s.targetId >= 0 { c = planExprTempWithDest(m, s.targetId, c, false, mut acc, 0); }
+                if s.condId >= 0 { c = planExprTempWithDest(m, s.condId, c, false, mut acc, 0); }
+                if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
             }
         };
-        if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, mut acc, depth + 1); }
-        if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, mut acc, depth + 1); }
-        if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, mut acc, depth + 1); }
-        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, mut acc, depth + 1); }
+        if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, fnHasSret, localOff, mut acc, depth + 1); }
+        if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, fnHasSret, localOff, mut acc, depth + 1); }
+        if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, fnHasSret, localOff, mut acc, depth + 1); }
+        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, mut acc, depth + 1); }
         si += 1;
     }
     if blk.resultExprId >= 0 {
-        _ := planExprTemp(m, blk.resultExprId, acc.localsSize, mut acc, 0);
+        _ := planExprTempWithDest(m, blk.resultExprId, acc.localsSize, false, mut acc, 0);
     }
 };
 
@@ -607,8 +665,9 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         exprTempOffset = [],
         indirectClsOffset = []
     };
-    if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, mut tempAcc, 0); }
-    if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, mut tempAcc, 0); }
+    hasSret := wasmTypes.fnHasSret(m, f);
+    if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, hasSret, localOff, mut tempAcc, 0); }
+    if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, hasSret, localOff, mut tempAcc, 0); }
 
     maxTemp := if tempAcc.maxFrameBytes > localsSize { tempAcc.maxFrameBytes - localsSize } else { 0 };
     frameSize := if tempAcc.maxFrameBytes > 0 { wasmTypes.alignUp(tempAcc.maxFrameBytes, 16) } else { 0 };
