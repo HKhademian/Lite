@@ -610,6 +610,7 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
     var mut ws := defaultWorkspaceConfig();
     var hasProj := false;
     var mut proj := defaultProjectConfig();
+    var nearestDirPreload := "";
 
     var dir := startDir;
     var step := 0;
@@ -621,6 +622,12 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
                 hasWorkspace = false, workspace = ws, project = proj, isEphemeral = false,
                 resolvedStdlibDir = "", resolvedPreloadPath = "", packageRoots = emptyPkgs
             };
+        }
+        if not foundM.found and not hasProj and nearestDirPreload == "" {
+            dirPreCand := path.join(dir, "$preload.lt");
+            if fs.kind(dirPreCand) == fs.FILE_KIND_FILE {
+                nearestDirPreload = dirPreCand;
+            }
         }
         if foundM.found {
             loaded := loadManifestFile(tc, foundM.manifestPath);
@@ -669,7 +676,11 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
     }
 
     effStdlib := resolveStdlibDirFor(tc, hasWs, ws, proj);
-    effPreload := resolvePreloadPathFor(tc, hasWs, ws, proj, effStdlib);
+    effPreload := if not hasProj and nearestDirPreload =!= "" {
+        nearestDirPreload
+    } else {
+        resolvePreloadPathFor(tc, hasWs, ws, proj, effStdlib)
+    };
 
     mut pkgRoots: Map<String, String> = [];
     loop proj.dependencies as dep {
