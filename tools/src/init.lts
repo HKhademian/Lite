@@ -23,7 +23,7 @@ run := fn(rawArgs: List<String>): Unit {
     var isLib := false;
     var nameOverride := "";
     var dirArg := "";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine("Usage: lite init [--name NAME] [--lt|--json] [--lib] [DIR]");
@@ -35,10 +35,10 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--lib" {
             isLib = true;
         } else if arg == "--name" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             nameOverride = mut args.popFront();
         } else if arg.startsWith("--name=") {
-            nameOverride = arg.slice(7, arg.length());
+            nameOverride = arg.slice(7, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite init: unknown option " + arg);
             usageExit();

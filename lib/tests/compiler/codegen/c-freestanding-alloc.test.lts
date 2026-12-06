@@ -51,7 +51,7 @@ allocProg := [
 "    }",
 "    var largeSum := 0;",
 "    var j := 0;",
-"    loop j < xs.length() { largeSum += xs[j]; j += 100; }",
+"    loop j < xs.length { largeSum += xs[j]; j += 100; }",
 "    mut vm := arenaMod.VmArena.create(65536);",
 "    s1 := ((mut vm).allocAligned(4, 16)).expect(\"vm alloc\");",
 "    _w := (mut vm).writeInt32(s1.offset, 424242);",
@@ -67,7 +67,7 @@ allocProg := [
 "    bytes: List<Int> = [104, 101, 108, 108, 111, 45, 119, 97, 115, 109, 45, 97, 108, 108, 111, 99];",
 "    dec := String.fromUtf8Strict(bytes);",
 "    lossy := String.fromUtf8Lossy([111, 107, 255, 33]);",
-"    io.outputLine(xs.length(), largeSum, v, rwOk, rel, sp.isAlive(h0), sp.isAlive(h1), dec.ok, dec.text, lossy.length());",
+"    io.outputLine(xs.length, largeSum, v, rwOk, rel, sp.isAlive(h0), sp.isAlive(h1), dec.ok, dec.text, lossy.length);",
 "};",
 "runDemo();"
 ].join("\n");

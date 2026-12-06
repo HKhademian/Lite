@@ -23,7 +23,7 @@ simdSoaSrc := [
 "Particle := record { x: Float32; y: Float32; vx: Float32; vy: Float32; };",
 "Entity := record { name: String; tag: opt.Option<Int>; hp: rc.Rc<Int>; nums: List<Int>; };",
 "stepParticles := fn(x: mut Slice<Float32>, y: mut Slice<Float32>, vx: Slice<Float32>, vy: Slice<Float32>, dt: Float32): Unit {",
-"    n := x.length();",
+"    n := x.length;",
 "    var i := 0;",
 "    loop i + 4 <= n {",
 "        px := simd.Float32x4.load(x, i);",
@@ -44,7 +44,7 @@ simdSoaSrc := [
 "    }",
 "};",
 "probeTypes := fn(a: simd.Float32x4, b: simd.Float32x8, c: simd.UnsignedInt8x16, p: soa.SoA<Particle>): Bool {",
-"    a.lanes() == 4 and b.lanes() == 8 and c.lanes() == 16 and p.length() >= 0",
+"    a.lanes() == 4 and b.lanes() == 8 and c.lanes() == 16 and p.length >= 0",
 "};",
 "main := fn(): Unit {",
 "    /* 1. Native lane counts + scalar vs Simd float/int parity */",
@@ -100,7 +100,7 @@ simdSoaSrc := [
 "    p0 := particles[0];",
 "    pU := particles.uncheckedGet(1);",
 "    okProbe := probeTypes(a4, f8, u16, particles);",
-"    io.outputLine(\"podSoa:\", okProbe, particles.length(), p0.x, p0.y, remP.x, popP.y, pU.x);",
+"    io.outputLine(\"podSoa:\", okProbe, particles.length, p0.x, p0.y, remP.x, popP.y, pU.x);",
 "",
 "    /* 3. Owning SoA<Entity> with String + Rc + List + Option + capacity growth + copy + swapRemove + clear */",
 "    shared := rc.Rc.create(77);",
@@ -113,16 +113,16 @@ simdSoaSrc := [
 "        rmEnt := mut ents.swapRemove(2);",
 "        mut entsCopy.uncheckedSet(0, Entity { name = \"updated-0\", tag = .Some(999), hp = shared.share(), nums = [42] });",
 "        g0 := entsCopy[0];",
-"        gLast := ents.get(ents.length() - 1);",
+"        gLast := ents.get(ents.length - 1);",
 "        /* Slice reading over owning column while another column could be distinct */",
 "        {",
 "            names := ents.name;",
-"            io.outputLine(\"ownCols:\", names.length(), names[0], names[2]);",
+"            io.outputLine(\"ownCols:\", names.length, names[0], names[2]);",
 "        }",
-"        io.outputLine(\"ownSoa:\", g0.hp.get(), ents.length(), rmEnt.name, g0.name, g0.nums, gLast.tag.unwrapOr(-1), entsCopy.length());",
+"        io.outputLine(\"ownSoa:\", g0.hp.get(), ents.length, rmEnt.name, g0.name, g0.nums, gLast.tag.unwrapOr(-1), entsCopy.length);",
 "        mut ents.clear();",
 "        mut entsCopy.clear();",
-"        io.outputLine(\"ownAfterClear:\", shared.get(), ents.isEmpty(), entsCopy.length());",
+"        io.outputLine(\"ownAfterClear:\", shared.get(), ents.isEmpty, entsCopy.length);",
 "    }",
 "    io.outputLine(\"afterScopeRc:\", shared.get());",
 "};",
@@ -187,7 +187,7 @@ if ccProbe.available {
     "    _Static_assert(_Alignof(lt_simd_u8_16) == 16, \"UnsignedInt8x16 align 16\");",
     "    _Static_assert(sizeof(*lite_p) > sizeof(float *), \"SoA header holds parallel columns + len/cap\");"
     ].join("\n");
-    patched := cCode.slice(0, probeBody + 3) + "\n" + simdAsserts + "\n" + cCode.slice(probeBody + 3, cCode.length());
+    patched := cCode.slice(0, probeBody + 3) + "\n" + simdAsserts + "\n" + cCode.slice(probeBody + 3, cCode.length);
     saRun := host.compileAndRunC(patched, ccProbe.cc, "");
     test.checkInt("phase8b C _Static_assert compile+run: " + saRun.stderr, 0, saRun.status);
     test.checkText("phase8b C _Static_assert stdout parity", tsRun.stdout, saRun.stdout);
@@ -307,13 +307,13 @@ host.assertCompileErrorContains(root, tsComp, "reject SoA with Slice field",
 "soa := import \"type/soa\";\nBad := record { s: Slice<Int>; };\nx: soa.SoA<Bad>;", "borrowed Slice<T> cannot be stored in owning container or type definition");
 
 host.assertCompileErrorContains(root, tsComp, "reject pushBack while column slice active",
-"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    mut p.pushBack(P { x = cast<Float32>(3.0), y = cast<Float32>(4.0) });\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
+"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    mut p.pushBack(P { x = cast<Float32>(3.0), y = cast<Float32>(4.0) });\n    _u := xs.length;\n};", "cannot mutate p while borrowed by slice xs");
 
 host.assertCompileErrorContains(root, tsComp, "reject reserve while column slice active",
-"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    xs := p.x;\n    mut p.reserve(32);\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
+"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    xs := p.x;\n    mut p.reserve(32);\n    _u := xs.length;\n};", "cannot mutate p while borrowed by slice xs");
 
 host.assertCompileErrorContains(root, tsComp, "reject swapRemove while column slice active",
-"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    _r := mut p.swapRemove(0);\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
+"soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    _r := mut p.swapRemove(0);\n    _u := xs.length;\n};", "cannot mutate p while borrowed by slice xs");
 
 host.assertCompileErrorContains(root, tsComp, "reject same-column mut+mut aliasing in call",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\ng := fn(a: mut Slice<Float32>, b: mut Slice<Float32>): Unit { a[0] = b[0]; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    g(mut p.x, mut p.x);\n};", "cannot pass p multiple times as mut in the same call");

@@ -151,9 +151,9 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
     "pub bumpAndRead := fn(delta: Int, tag: String): String {\n" +
     "    mutSum = mutSum + delta;\n" +
     "    mut tags.pushBack(tag);\n" +
-    "    bucket = [mutSum, tags.length()];\n" +
+    "    bucket = [mutSum, tags.length];\n" +
     "    mut bucket.pushBack(delta);\n" +
-    "    \"mut=\" + mutSum.toText() + \",tags=\" + tags.length().toText() + \",bucket=\" + bucket[2].toText()\n" +
+    "    \"mut=\" + mutSum.toText() + \",tags=\" + tags.length.toText() + \",bucket=\" + bucket[2].toText()\n" +
     "};\n" +
     "pub CFG := Config { width = WIDTH, height = AREA, labels = buildLabels(2), counts = [10, WIDTH, AREA] };\n" +
     "scoresInit: Map<String, Int> = [\"a\" = 7, \"b\" = AREA];\n" +
@@ -185,12 +185,12 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
     "    .rect(w, h) { io.outputLine(\"shape=\" + w.toText() + \"x\" + h.toText()); }\n" +
     "    .empty { io.outputLine(\"empty\"); }\n" +
     "}\n" +
-    "io.outputLine(\"cfg=\" + pm.CFG.width.toText() + \",\" + pm.CFG.height.toText() + \",\" + pm.CFG.labels.length().toText() + \",\" + pm.CFG.counts[2].toText());\n" +
+    "io.outputLine(\"cfg=\" + pm.CFG.width.toText() + \",\" + pm.CFG.height.toText() + \",\" + pm.CFG.labels.length.toText() + \",\" + pm.CFG.counts[2].toText());\n" +
     "io.outputLine(\"map=\" + pm.SCORES.getOr(\"b\", 0).toText() + \",set=\" + pm.FLAGS.has(\"beta\").toText());\n" +
     "uniStr := match pm.UNI { s: String { s } n: Int { n.toText() } };\n" +
     "io.outputLine(\"uni=\" + uniStr + \",half=\" + pm.HALF.toText() + \",bad=\" + pm.BAD.toText());\n" +
-    "io.outputLine(mutStats + \",grid=\" + grid.length().toText() + \":\" + grid[5].toText());\n" +
-    "io.outputLine(\"rt=\" + pm.square(grid.length() + 1).toText());\n";
+    "io.outputLine(mutStats + \",grid=\" + grid.length.toText() + \":\" + grid[5].toText());\n" +
+    "io.outputLine(\"rt=\" + pm.square(grid.length + 1).toText());\n";
 
     test.check("s1 write pure_mod.lt", fs.writeText(path.join(dir, "pure_mod.lt"), pureLt).ok);
     test.check("s1 write main.lts", fs.writeText(path.join(dir, "main.lts"), entryLts).ok);
@@ -226,11 +226,11 @@ runAll("dual-stage-and-speculative",
 "arr := makeArray<b>();\n" +
 "fixedLen := a + 2;\n" +
 "fixed: [Int; fixedLen] = [1, 2, 3, 4, 5, 6];\n" +
-"pair := (w = a, h = fixed.length());\n" +
+"pair := (w = a, h = fixed.length);\n" +
 "pw := pair.w;\n" +
 "doubled: [Int; pw] = [10, 20, 30, 40];\n" +
-"rtArg := arr.length() - 10;\n" +
-"io.outputLine(arr.length().toText() + \",\" + fixed[5].toText() + \",\" + doubled[3].toText() + \",\" + square(rtArg).toText());\n",
+"rtArg := arr.length - 10;\n" +
+"io.outputLine(arr.length.toText() + \",\" + fixed[5].toText() + \",\" + doubled[3].toText() + \",\" + square(rtArg).toText());\n",
 "16,6,40,36\n");
 
 /* 3. Explicit comptime { ... } reading compile-time stdin while runtime program receives empty stdin. */
@@ -279,7 +279,7 @@ runAll("dual-stage-and-speculative",
     "            if t =!= \"\" { mut outLines.pushBack(t); }\n" +
     "        }\n" +
     "    }\n" +
-    "    ParsedCfg { lines = outLines, count = outLines.length() }\n" +
+    "    ParsedCfg { lines = outLines, count = outLines.length }\n" +
     "};\n" +
     "io.outputLine(\"count=\" + cfg.count.toText() + \",first=\" + cfg.lines[0] + \",last=\" + cfg.lines[2]);\n";
     test.check("ct-file write main.lts", fs.writeText(path.join(dir, "main.lts"), src).ok);
@@ -370,11 +370,11 @@ expectRejectBoth("runtime-local-in-comptime",
 "runtime value x");
 
 expectRejectBoth("runtime-local-in-array-extent",
-"io := import \"core/io\";\nn := io.inputInt();\nvar a: [Int; n];\nio.outputLine(a.length().toText());\n",
+"io := import \"core/io\";\nn := io.inputInt();\nvar a: [Int; n];\nio.outputLine(a.length.toText());\n",
 "positive integer");
 
 expectRejectBoth("runtime-local-in-generic-int-arg",
-"io := import \"core/io\";\nmakeArray := fn<N: Int>(): [Int; N] { [0; N] };\nn := io.inputInt();\na := makeArray<n>();\nio.outputLine(a.length().toText());\n",
+"io := import \"core/io\";\nmakeArray := fn<N: Int>(): [Int; N] { [0; N] };\nn := io.inputInt();\na := makeArray<n>();\nio.outputLine(a.length.toText());\n",
 "expected comptime Int value");
 
 expectRejectBoth("non-materializable-writer",
@@ -382,7 +382,7 @@ expectRejectBoth("non-materializable-writer",
 "cannot be materialized");
 
 expectRejectBoth("non-materializable-slice",
-"io := import \"core/io\";\ns := comptime { xs := [1, 2, 3]; xs[0..2] };\nio.outputLine(s.length().toText());\n",
+"io := import \"core/io\";\ns := comptime { xs := [1, 2, 3]; xs[0..2] };\nio.outputLine(s.length.toText());\n",
 "cannot be materialized");
 
 expectRejectBoth("step-limit-panic",
@@ -399,7 +399,7 @@ expectRejectBoth("memory-limit-panic",
 "        mut outer.pushBack(Row { vals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });\n" +
 "        i = i + 1;\n" +
 "    }\n" +
-"    outer.length()\n" +
+"    outer.length\n" +
 "};\n" +
 "io.outputLine(x.toText());\n",
 "memory allocation limit");

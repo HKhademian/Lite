@@ -42,7 +42,7 @@ _wModOv := fs.writeText(modOvPath, [
 "",
 "pub Counter := record { n: Int; };",
 "pub Counter.make := fn(n: Int): Counter { Counter { n = n } };",
-"pub Counter.make := fn(label: String): Counter { Counter { n = label.length() } };",
+"pub Counter.make := fn(label: String): Counter { Counter { n = label.length } };",
 "pub Counter.bump := fn(self: Self, delta: Int): Int { self.n + delta };",
 "pub Counter.bump := fn(self: mut Self, delta: Int): Int {",
 "    self.n = self.n + delta;",
@@ -73,10 +73,10 @@ mainSrc := [
 "byLabel := fn(a: Int): String { \"a=\" + a.toText() };",
 "byLabel := fn(b: Int): String { \"b=\" + b.toText() };",
 "",
-"touch := fn(xs: List<Int>): String { \"ro:\" + xs.length().toText() };",
+"touch := fn(xs: List<Int>): String { \"ro:\" + xs.length.toText() };",
 "touch := fn(xs: mut List<Int>): String {",
 "    mut xs.pushBack(99);",
-"    \"mut:\" + xs.length().toText()",
+"    \"mut:\" + xs.length.toText()",
 "};",
 "",
 "/* Specificity tiers: concrete > multi-bound generic > single-bound generic > dyn > unconstrained generic; List<T> > T; numeric literals */",
@@ -98,7 +98,7 @@ mainSrc := [
 "rankDyn := fn(x: TagA): String { \"gen:\" + x.tagA() };",
 "",
 "describeBox := fn<T>(x: T): String { \"single\" };",
-"describeBox := fn<T>(xs: List<T>): String { \"list:\" + xs.length().toText() };",
+"describeBox := fn<T>(xs: List<T>): String { \"list:\" + xs.length.toText() };",
 "",
 "pickNum := fn(x: Int): String { \"Int:\" + x.toText() };",
 "pickNum := fn(x: Int32): String { \"Int32:\" + cast<Int>(x).toText() };",
@@ -144,7 +144,7 @@ mainSrc := [
 "            loop self.items as v { total = total + v; }",
 "            return total;",
 "        }",
-"        self.items.length()",
+"        self.items.length",
 "    };",
 "};",
 "impl SparseVec as idxMod.IndexGet<idxMod.Range, List<Int>> {",
@@ -210,7 +210,7 @@ mainSrc := [
 "    sv[1] += 5;",
 "    sub := sv[1..3];",
 "    subInc := sv[1..=2];",
-"    io.outputLine(sv[0].toText() + \",\" + sv[1].toText() + \",\" + sv[\"sum\"].toText() + \",sub=\" + sub.length().toText() + \":\" + sub[0].toText() + \":\" + sub[1].toText() + \",inc=\" + subInc.length().toText());",
+"    io.outputLine(sv[0].toText() + \",\" + sv[1].toText() + \",\" + sv[\"sum\"].toText() + \",sub=\" + sub.length.toText() + \":\" + sub[0].toText() + \":\" + sub[1].toText() + \",inc=\" + subInc.length.toText());",
 "",
 "    arr: [Int; 3] = [100, 200, 300];",
 "    io.outputLine(readAt(sv, 2).toText() + \",\" + readAt(nums, 0).toText() + \",\" + readAt(arr, 1).toText());",
@@ -329,15 +329,15 @@ host.assertCompileErrorContains(root, tsComp, "reject ambiguous generic interfac
 "ambiguous call to overloaded pick");
 
 host.assertCompileErrorContains(root, tsComp, "reject no matching overload",
-"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { f(true) };",
+"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length };\nmain := fn(): Int { f(true) };",
 "no matching overload for f");
 
 host.assertCompileErrorContains(root, tsComp, "reject unannotated bare overloaded fn reference",
-"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { g := f; 1 };",
+"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length };\nmain := fn(): Int { g := f; 1 };",
 "ambiguous reference to overloaded function f");
 
 host.assertCompileErrorContains(root, tsComp, "reject mismatched expected type for overloaded fn value",
-"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { g: fn(b: Bool): Int = f; g(true) };",
+"f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length };\nmain := fn(): Int { g: fn(b: Bool): Int = f; g(true) };",
 "no overload of f matches expected type");
 
 host.assertCompileErrorContains(root, tsComp, "reject selection-before-context missing context without fallback",

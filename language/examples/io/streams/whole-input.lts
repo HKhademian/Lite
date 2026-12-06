@@ -1,5 +1,5 @@
 io := import "core/io";
 
 text := io.inputAll("Text (finish with EOF): ");
-io.outputLine("code points:", text.length());
+io.outputLine("code points:", text.length);
 io.outputLine(text);

@@ -6,7 +6,7 @@ inspectChar := fn(label: String, ch: String): Unit {
     cp := ch.codePointAt(0);
     bytes := ch.utf8Encode();
     decoded := String.fromUtf8Strict(bytes);
-    io.outputLine(label, "| char:", ch, "| U+dec:", cp, "| utf8Bytes:", bytes.length(), "| roundtrip:", decoded.ok);
+    io.outputLine(label, "| char:", ch, "| U+dec:", cp, "| utf8Bytes:", bytes.length, "| roundtrip:", decoded.ok);
 };
 
 inspectChar("English", "A");

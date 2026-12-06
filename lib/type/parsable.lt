@@ -18,7 +18,7 @@ pub parseValue := fn<T: Type<Parsable>>(text: String): Option<T> {
 };
 
 parseUnsigned64 := fn(text: String): Option<UnsignedInt64> {
-    size := text.length();
+    size := text.length;
     if size == 0 { return .None; }
     var pos := 0;
     if text.at(0) == "+" {
@@ -43,7 +43,7 @@ parseUnsigned64 := fn(text: String): Option<UnsignedInt64> {
 };
 
 parseFloat64 := fn(text: String): Option<Float64> {
-    size := text.length();
+    size := text.length;
     if size == 0 { return .None; }
     var pos := 0;
     var neg := false;

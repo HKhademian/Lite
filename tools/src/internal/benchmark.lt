@@ -25,7 +25,7 @@ pub parseMsToMicros := fn(source: String, objPos: Int, key: String): (ok: Bool, 
     span := json.valueSpan(source, field.valuePos);
     if not span.ok { return (ok = false, micros = 0); }
     raw := source.slice(span.start, span.end).trim();
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return (ok = false, micros = 0); }
 
     var dot := -1;
@@ -50,7 +50,7 @@ pub parseMsToMicros := fn(source: String, objPos: Int, key: String): (ok: Bool, 
         fracStr := raw.slice(dot + 1, size);
         var place := 100;
         var fi := 0;
-        loop fi < fracStr.length() {
+        loop fi < fracStr.length {
             d := fracStr.at(fi).toInt();
             if not d.ok { return (ok = false, micros = 0); }
             if place >= 1 {
@@ -77,7 +77,7 @@ pub formatMicrosAsMs := fn(micros: Int): String {
 
 /** Computes the integer median across a non-empty `List<Int>`. */
 pub medianInt := fn(values: List<Int>): Int {
-    n := values.length();
+    n := values.length;
     if n == 0 { return 0; }
     sorted := values.sort();
     mid := n / 2;
@@ -204,14 +204,14 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     emptyStrs: List<String> = [];
     filesField := json.findField(manRead.text, 0, "files");
     manFiles := if filesField.found { corpus.readStringListAt(manRead.text, filesField.valuePos) } else { emptyStrs };
-    if manFiles.length() =!= 1 {
+    if manFiles.length =!= 1 {
         io.errorLine("compiler benchmark requires one TS source root");
         return 1;
     }
     rootSourcePath := path.resolve(path.parentDir(manifestPath), manFiles[0]);
     sourceBytes := fs.readBytes(rootSourcePath);
     sourceSha := crypto.sha256Bytes(sourceBytes);
-    sourceLen := sourceBytes.length();
+    sourceLen := sourceBytes.length;
     sourceName := path.relative(rootDir, rootSourcePath);
 
     date := time.localDate();
@@ -232,7 +232,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         io.errorLine(copyCand.error);
         return 1;
     }
-    candBytesLen := fs.readBytes(candArtifactPath).length();
+    candBytesLen := fs.readBytes(candArtifactPath).length;
 
     strictCand := corpus.checkStrictSingle(rootDir, candArtifactPath);
     if not strictCand.ok {
@@ -257,7 +257,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     var workerSeq := 0;
     untimedSelf := runWorkerOnce(rootDir, workDir, workerSeq, candArtifactPath, sourceBytes, timeoutMs, true, sourceName);
     workerSeq = workerSeq + 1;
-    if not untimedSelf.ok or untimedSelf.status =!= 0 or fs.readBytes(untimedSelf.errPath).length() =!= 0 {
+    if not untimedSelf.ok or untimedSelf.status =!= 0 or fs.readBytes(untimedSelf.errPath).length =!= 0 {
         _rm := fs.remove(workDir);
         io.errorLine(if untimedSelf.error =!= "" { untimedSelf.error } else { "untimed self-build failed" });
         return 1;
@@ -339,7 +339,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         _wsyn := fs.writeBytes(sPath, srcBytes);
         mut syntheticFiles.pushBack(sPath);
         mut syntheticShas.pushBack(crypto.sha256Bytes(srcBytes));
-        mut syntheticByteLens.pushBack(srcBytes.length());
+        mut syntheticByteLens.pushBack(srcBytes.length);
     }
 
     workloadNames: List<String> = ["output-1", "output-100", "output-1000", "compiler-corpus", "self-build"];
@@ -372,7 +372,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                     return 1;
                 }
                 errB := fs.readBytes(wRun.errPath);
-                if wRun.status =!= 0 or errB.length() =!= 0 {
+                if wRun.status =!= 0 or errB.length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("benchmark compilation failed: " + wName + ": " + String.fromUtf8Lossy(errB));
                     return 1;
@@ -400,11 +400,11 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                 pass = pass + 1;
             }
         } else if wi == 3 {
-            corpusCount := corpusInputNames.length();
+            corpusCount := corpusInputNames.length;
             var ci := 0;
             loop ci < corpusCount {
                 cBytes := fs.readBytes(corpusInputSrcFiles[ci]);
-                mut inputJsonEntries.pushBack("{\n        \"name\": " + json.quoteString(corpusInputNames[ci]) + ",\n        \"sourceSha256\": " + json.quoteString(crypto.sha256Bytes(cBytes)) + ",\n        \"bytes\": " + cBytes.length().toText() + "\n      }");
+                mut inputJsonEntries.pushBack("{\n        \"name\": " + json.quoteString(corpusInputNames[ci]) + ",\n        \"sourceSha256\": " + json.quoteString(crypto.sha256Bytes(cBytes)) + ",\n        \"bytes\": " + cBytes.length.toText() + "\n      }");
                 ci = ci + 1;
             }
             var pass := 0 - warmups;
@@ -462,7 +462,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                     return 1;
                 }
                 errB := fs.readBytes(wRun.errPath);
-                if wRun.status =!= 0 or errB.length() =!= 0 {
+                if wRun.status =!= 0 or errB.length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("benchmark compilation failed: S: " + String.fromUtf8Lossy(errB));
                     return 1;
@@ -528,7 +528,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         expText := syntheticExpectedText(outputCounts[ri]);
         okSynRun := rRes.error == "" and rRes.status == 0
         and String.fromUtf8Lossy(fs.readBytes(rOut)) == expText
-        and fs.readBytes(rErr).length() == 0;
+        and fs.readBytes(rErr).length == 0;
         if not okSynRun {
             _rm := fs.remove(workDir);
             io.errorLine("synthetic runtime contract mismatch: output-" + outputCounts[ri].toText());
@@ -549,7 +549,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         rElapsedMicros := (time.monotonicNs() - rStartNs) / 1000;
         ok1000 := rRes.error == "" and rRes.status == 0
         and String.fromUtf8Lossy(fs.readBytes(rOut)) == expected1000
-        and fs.readBytes(rErr).length() == 0;
+        and fs.readBytes(rErr).length == 0;
         if not ok1000 {
             _rm := fs.remove(workDir);
             io.errorLine("benchmark runtime contract mismatch");
@@ -698,7 +698,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
 
     beforeBytes := fs.readBytes(beforePath);
     afterBytes := fs.readBytes(afterPath);
-    if beforeBytes.length() == 0 or afterBytes.length() == 0 {
+    if beforeBytes.length == 0 or afterBytes.length == 0 {
         io.errorLine("missing or empty comparison artifact");
         return 1;
     }
@@ -715,14 +715,14 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
 
     manifestPath := path.join(rootDir, "compiler/manifests/ts.json");
     manFiles := corpus.readStringListAt(fs.readText(manifestPath).text, json.findField(fs.readText(manifestPath).text, 0, "files").valuePos);
-    if manFiles.length() =!= 1 {
+    if manFiles.length =!= 1 {
         io.errorLine("text-cache benchmark requires one TS source root");
         return 1;
     }
     rootSourcePath := path.resolve(path.parentDir(manifestPath), manFiles[0]);
     sourceBytes := fs.readBytes(rootSourcePath);
     sourceSha := crypto.sha256Bytes(sourceBytes);
-    sourceLen := sourceBytes.length();
+    sourceLen := sourceBytes.length;
 
     tmpWorkRes := fs.makeTempDir("lite-text-cache-");
     if not tmpWorkRes.ok {
@@ -746,7 +746,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     loop counts as n {
         srcText := syntheticOutputSource(n);
         srcBytes := srcText.utf8Encode();
-        srcByteLen := srcBytes.length();
+        srcByteLen := srcBytes.length;
         rName := "report-" + n.toText();
 
         mut beforeWalls: List<Int> = [];
@@ -769,7 +769,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
                 ver := orderVersions[oi];
                 wRes := runWorkerOnce(rootDir, workDir, workerSeq, orderPaths[oi], srcBytes, 30000, false, "");
                 workerSeq = workerSeq + 1;
-                if not wRes.ok or wRes.status =!= 0 or fs.readBytes(wRes.errPath).length() =!= 0 {
+                if not wRes.ok or wRes.status =!= 0 or fs.readBytes(wRes.errPath).length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("failed " + ver + " " + n.toText());
                     return 1;
@@ -785,7 +785,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
                 + "\"compileMs\":" + formatMicrosAsMs(wRes.compileMicros) + ","
                 + "\"maxRssKiB\":" + wRes.maxRssKiB.toText() + ","
                 + "\"status\":0,"
-                + "\"stdoutBytes\":" + outB.length().toText() + ","
+                + "\"stdoutBytes\":" + outB.length.toText() + ","
                 + "\"stdoutSha256\":" + json.quoteString(outSha) + ","
                 + "\"pass\":" + pass.toText() + "}";
                 mut rowEntries.pushBack(rowJson);
@@ -850,7 +850,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     loop sp < 7 {
         sRun := runWorkerOnce(rootDir, workDir, workerSeq, afterPath, sourceBytes, 30000, true, path.relative(rootDir, rootSourcePath));
         workerSeq = workerSeq + 1;
-        if not sRun.ok or sRun.status =!= 0 or fs.readBytes(sRun.errPath).length() =!= 0 or crypto.sha256Bytes(fs.readBytes(sRun.outPath)) =!= afterArtifactSha {
+        if not sRun.ok or sRun.status =!= 0 or fs.readBytes(sRun.errPath).length =!= 0 or crypto.sha256Bytes(fs.readBytes(sRun.outPath)) =!= afterArtifactSha {
             _rm := fs.remove(workDir);
             io.errorLine("new self-build failed equality");
             return 1;
@@ -871,8 +871,8 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     + "  \"sourceBytes\": " + sourceLen.toText() + ",\n"
     + "  \"sourceSha256\": " + json.quoteString(sourceSha) + ",\n"
     + "  \"artifacts\": {\n"
-    + "    \"before\": { \"sha256\": " + json.quoteString(beforeArtifactSha) + ", \"bytes\": " + beforeBytes.length().toText() + " },\n"
-    + "    \"after\": { \"sha256\": " + json.quoteString(afterArtifactSha) + ", \"bytes\": " + afterBytes.length().toText() + " }\n  },\n"
+    + "    \"before\": { \"sha256\": " + json.quoteString(beforeArtifactSha) + ", \"bytes\": " + beforeBytes.length.toText() + " },\n"
+    + "    \"after\": { \"sha256\": " + json.quoteString(afterArtifactSha) + ", \"bytes\": " + afterBytes.length.toText() + " }\n  },\n"
     + "  \"rows\": [" + rowEntries.join(",") + "],\n"
     + "  \"results\": [\n    " + compEntries.join(",\n    ") + "\n  ],\n"
     + "  \"self\": [" + selfEntries.join(",") + "],\n"

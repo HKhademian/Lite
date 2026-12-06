@@ -120,9 +120,9 @@ functionalSrc :=
 "sgPreCells := sg.cellCount();\n" +
 "mut sg.clear();\n" +
 "spatialOk :=\n" +
-"    qBox.length() == 2 and sumBox == 203\n" +
-"    and qCirc.length() == 1 and qCirc[0] == 103\n" +
-"    and qPt.length() == 1 and qPt[0] == 101\n" +
+"    qBox.length == 2 and sumBox == 203\n" +
+"    and qCirc.length == 1 and qCirc[0] == 103\n" +
+"    and qPt.length == 1 and qPt[0] == 101\n" +
 "    and sgPreCells >= 4\n" +
 "    and sg.count == 0 and sg.cellCount() == 0 and sg.entryCount() == 0;\n" +
 "io.outputLine(\"spatial\", spatialOk);\n" +
@@ -157,8 +157,8 @@ functionalSrc :=
 "    and rName.found and rName.ok and rName.value == \"Ada\\n\\\"Lovelace\\\"\"\n" +
 "    and rScore.found and rScore.ok and rScore.value == -42\n" +
 "    and rActive.found and rActive.ok and rActive.value\n" +
-"    and tagOffs.length() == 2 and tag1.ok and tag1.value == \"logic\"\n" +
-"    and keys.length() == 5 and keys[0] == \"name\"\n" +
+"    and tagOffs.length == 2 and tag1.ok and tag1.value == \"logic\"\n" +
+"    and keys.length == 5 and keys[0] == \"name\"\n" +
 "    and uStr.ok and uStr.value == \"A😀\"\n" +
 "    and json.kindAt(encoded, tagsF.valuePos) == json.JsonKind.Array\n" +
 "    and tagsOptPos == tagsF.valuePos and missOpt and pName == \"Ada\\n\\\"Lovelace\\\"\" and pScore == -42 and pActive and pBadInt;\n" +
@@ -179,7 +179,7 @@ functionalSrc :=
 "    and tbl.cell(1, 1) == \"line1\\nline2\"\n" +
 "    and tbl.cell(2, 1) == \"a\\\"b\\\"\"\n" +
 "    and tbl2.rowCount() == 3 and tbl2.cell(1, 0) == \"Doe, John\" and tbl2.cell(1, 1) == \"line1\\nline2\"\n" +
-"    and row1.length() == 3 and row1[2] == \"a;b\"\n" +
+"    and row1.length == 3 and row1[2] == \"a;b\"\n" +
 "    and tbl.cellOpt(1, 0).unwrapOr(\"\") == \"Doe, John\" and tbl.cellOpt(99, 0).isNone() and encodedSliceRow == \"x,\\\"y,z\\\"\";\n" +
 "io.outputLine(\"csv\", csvOk);\n";
 

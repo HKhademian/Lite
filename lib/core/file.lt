@@ -166,7 +166,7 @@ pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
 
 /** Writes raw `0..255` byte values to `path`, creating or truncating the file. */
 pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
-    n := bytes.length();
+    n := bytes.length;
     if n == 0 {
         ok := fsWriteBytesPtrOk(path, mem.ptrNull<Byte>(), 0);
         return (ok = ok, error = fsLastErr());

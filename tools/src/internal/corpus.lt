@@ -33,14 +33,14 @@ pub readStringListAt := fn(source: String, arrPos: Int): List<String> {
 /** Validates `--key value` pairs against `allowedKeys`, rejecting unknown, missing, duplicate, or flag-like values. */
 pub parseToolOptions := fn(args: List<String>, allowedKeys: List<String>): (ok: Bool, error: String) {
     mut seen: List<String> = [];
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         arg := args[i];
         if not arg.startsWith("--") {
             return (ok = false, error = "invalid or missing option: " + arg);
         }
-        key := arg.slice(2, arg.length());
+        key := arg.slice(2, arg.length);
         if i + 1 >= count {
             return (ok = false, error = "invalid or missing option: " + arg);
         }
@@ -57,7 +57,7 @@ pub parseToolOptions := fn(args: List<String>, allowedKeys: List<String>): (ok: 
 /** Reads the string value for `--<key>` from validated option arguments. */
 pub readToolOption := fn(args: List<String>, key: String): (found: Bool, value: String) {
     flag := "--" + key;
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i + 1 < count {
         if args[i] == flag {
@@ -76,11 +76,11 @@ pub positiveOptionValue := fn(args: List<String>, key: String, fallback: Int, mi
     if raw == "" { return (ok = false, value = 0, error = "invalid --" + key); }
     var start := 0;
     if raw.startsWith("-") {
-        if raw.length() == 1 { return (ok = false, value = 0, error = "invalid --" + key); }
+        if raw.length == 1 { return (ok = false, value = 0, error = "invalid --" + key); }
         start = 1;
     }
     var i := start;
-    loop i < raw.length() {
+    loop i < raw.length {
         if not raw.at(i).isDigit() { return (ok = false, value = 0, error = "invalid --" + key); }
         i = i + 1;
     }
@@ -161,7 +161,7 @@ selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: In
     var totalBytes := 0;
     depsField := json.findField(meta.rawJson, 0, "dependencies");
     loop readStringListAt(meta.rawJson, depsField.valuePos) as depRel {
-        totalBytes = totalBytes + fs.readBytes(path.resolve(rootDir, depRel)).length();
+        totalBytes = totalBytes + fs.readBytes(path.resolve(rootDir, depRel)).length;
     }
     (
     ok = true, chosenPath = chosen, artifactSha256 = chosenHash.hex, sourceSha256 = meta.sourceSha256,
@@ -218,7 +218,7 @@ pub sourceModuleIdentity := fn(rootDir: String, sourceBytes: List<Int>): String 
 indentTwoSpaces := fn(raw: String): String {
     mut lines: List<String> = [];
     var pos := 0;
-    size := raw.length();
+    size := raw.length;
     loop pos <= size {
         nl := raw.indexOf("\n", pos);
         end := if nl < 0 { size } else { nl };
@@ -274,7 +274,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
         return 1;
     }
     manFiles := readStringListAt(manRes.text, filesField.valuePos);
-    if manFiles.length() =!= 1 {
+    if manFiles.length =!= 1 {
         io.errorLine("self-host ladder requires one TS source root");
         return 1;
     }
@@ -345,7 +345,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
             return 1;
         }
         errBytes := fs.readBytes(tmpErr);
-        if compRes.status =!= 0 or errBytes.length() =!= 0 {
+        if compRes.status =!= 0 or errBytes.length =!= 0 {
             _rm := fs.remove(genWork);
             io.errorLine("generation " + gen.toText() + " failed (" + compRes.status.toText() + "):\n" + String.fromUtf8Lossy(errBytes));
             return 1;
@@ -375,7 +375,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
         + "      \"sourceSha256\": " + json.quoteString(sel.sourceSha256) + ",\n"
         + "      \"builderSha256\": " + json.quoteString(builderSha) + ",\n"
         + "      \"artifactSha256\": " + json.quoteString(artSha) + ",\n"
-        + "      \"bytes\": " + outBytes.length().toText() + ",\n"
+        + "      \"bytes\": " + outBytes.length.toText() + ",\n"
         + "      \"compileProcessMs\": " + compileMs.toText() + ",\n"
         + "      \"strictCheckMs\": " + chk.elapsedMs.toText() + ",\n"
         + "      \"path\": " + json.quoteString(genPath) + "\n    }";
@@ -390,7 +390,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
     _rmWork := fs.remove(genWork);
 
     var vi := 0;
-    loop vi < genPaths.length() {
+    loop vi < genPaths.length {
         persisted := crypto.sha256File(genPaths[vi]);
         if not persisted.ok or persisted.hex =!= genHashes[vi] {
             io.errorLine("persisted generation identity mismatch");
@@ -442,14 +442,14 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
 };
 
 hasThreeDigits := fn(part: String): Bool {
-    part.length() == 3
+    part.length == 3
     and part.at(0).isDigit()
     and part.at(1).isDigit()
     and part.at(2).isDigit()
 };
 
 isLowerSlug := fn(slug: String): Bool {
-    size := slug.length();
+    size := slug.length;
     if size == 0 { return false; }
     var prevDash := true;
     var i := 0;
@@ -470,16 +470,16 @@ isLowerSlug := fn(slug: String): Bool {
 
 /** Parses `NNN-MMM-slug.json` compiler fixture names into category and slug. */
 pub parseFixtureFilename := fn(fileName: String): (ok: Bool, category: String, slug: String) {
-    if not fileName.endsWith(".json") or fileName.length() < 14 {
+    if not fileName.endsWith(".json") or fileName.length < 14 {
         return (ok = false, category = "", slug = "");
     }
-    stem := fileName.slice(0, fileName.length() - 5);
+    stem := fileName.slice(0, fileName.length - 5);
     if stem.at(3) =!= "-" or stem.at(7) =!= "-" {
         return (ok = false, category = "", slug = "");
     }
     catCode := stem.slice(0, 3);
     subCode := stem.slice(4, 7);
-    slug := stem.slice(8, stem.length());
+    slug := stem.slice(8, stem.length);
     if not hasThreeDigits(catCode) or not hasThreeDigits(subCode) or not isLowerSlug(slug) {
         return (ok = false, category = "", slug = "");
     }
@@ -510,7 +510,7 @@ actStatus: Int, actOutBytes: List<Int>, actErrBytes: List<Int>
     if category == "rejected" {
         return actStatus == expExit and streams.equalBytes(actOutBytes, expOutBytes) and streams.equalBytes(actErrBytes, expErrBytes);
     }
-    actStatus == 0 and actErrBytes.length() == 0 and ("sha256:" + crypto.sha256Bytes(actOutBytes)) == expectedTsHash
+    actStatus == 0 and actErrBytes.length == 0 and ("sha256:" + crypto.sha256Bytes(actOutBytes)) == expectedTsHash
 };
 
 /** Validates compiler artifact `artifactPath` against all recorded corpus contracts cleanly. */
@@ -539,7 +539,7 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
 
     compDir := path.join(rootDir, "igniter/tests/compiler");
     fixFiles := path.collectFiles(compDir, [compDir], ".json", [], false);
-    if fixFiles.length() == 0 {
+    if fixFiles.length == 0 {
         return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = "no compiler fixtures found");
     }
 
@@ -601,14 +601,14 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
             return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = srcCheck.error);
         }
         srcFileField := json.readFieldString(fixJson, srcField.valuePos, "file");
-        sourceRel := if srcFileField.found { srcFileField.value } else { fileName.slice(0, fileName.length() - 5) + ".lts" };
+        sourceRel := if srcFileField.found { srcFileField.value } else { fileName.slice(0, fileName.length - 5) + ".lts" };
         sourcePath := path.resolve(compDir, sourceRel);
         fixSourceBytes := streams.readStreamBytes(fixJson, srcField.valuePos, compDir);
         cacheKey := sourcePath + "\n" + crypto.sha256Bytes(fixSourceBytes);
 
         var cIdx := -1;
         var ki := 0;
-        loop ki < compiledKeys.length() {
+        loop ki < compiledKeys.length {
             if compiledKeys[ki] == cacheKey {
                 cIdx = ki;
                 break;
@@ -624,7 +624,7 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
                 _rm := fs.remove(workDir);
                 return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = cRes.error);
             }
-            cIdx = compiledKeys.length();
+            cIdx = compiledKeys.length;
             mut compiledKeys.pushBack(cacheKey);
             mut compiledStatus.pushBack(cRes.status);
             mut compiledOutFiles.pushBack(outFile);
@@ -665,7 +665,7 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
             } else {
                 var pIdx := -1;
                 var pi := 0;
-                loop pi < distinctProgTexts.length() {
+                loop pi < distinctProgTexts.length {
                     if distinctProgTexts[pi] == actOutSha {
                         pIdx = pi;
                         break;
@@ -673,7 +673,7 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
                     pi = pi + 1;
                 }
                 if pIdx < 0 {
-                    pIdx = distinctProgTexts.length();
+                    pIdx = distinctProgTexts.length;
                     progTsPath := path.join(workDir, "prog-" + pIdx.toText() + ".ts");
                     _wp := fs.writeBytes(progTsPath, actOutBytes);
                     mut distinctProgTexts.pushBack(actOutSha);
@@ -699,8 +699,8 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
     }
 
     var executions := 0;
-    matchedPrograms := progFixtureFiles.length();
-    if distinctProgFiles.length() > 0 {
+    matchedPrograms := progFixtureFiles.length;
+    if distinctProgFiles.length > 0 {
         chkDir := path.join(workDir, "batch-tsc");
         batchCheck := cases.checkTsArtifactFilesWithStatus(rootDir, distinctProgFiles, chkDir, 60000);
         if not batchCheck.ok {
@@ -732,12 +732,12 @@ mismatchCount: Int, firstMismatch: String, jsonBody: String, error: String
     loop mismatches as mm {
         mut quotedMismatches.pushBack(json.quoteString(mm));
     }
-    mismatchJson := if quotedMismatches.length() == 0 {
+    mismatchJson := if quotedMismatches.length == 0 {
         "[]"
     } else {
         "[\n    " + quotedMismatches.join(",\n    ") + "\n  ]"
     };
-    mmCount := mismatches.length();
+    mmCount := mismatches.length;
     firstMm := if mmCount > 0 { mismatches[0] } else { "" };
 
     body := "{\n"
@@ -800,7 +800,7 @@ pub runCorpusParityCommand := fn(rootDir: String, args: List<String>): Int {
     + "  \"selectedCompilerBuilderSha256\": " + json.quoteString(sel.selectedBuilderSha256) + ",\n"
     + "  \"supplied\": " + (if artOpt.found { "true" } else { "false" }) + ",\n"
     + "  \"toolSources\": " + toolsJsonRes.jsonText + ",\n"
-    + "  " + validated.jsonBody.slice(4, validated.jsonBody.length() - 2)
+    + "  " + validated.jsonBody.slice(4, validated.jsonBody.length - 2)
     + "\n}\n";
 
     io.output(report);

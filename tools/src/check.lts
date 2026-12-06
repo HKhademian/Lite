@@ -53,7 +53,7 @@ checkTestImportHygiene := fn(rootDir: String): Unit {
     mut roots: List<String> = [];
     lTests := path.join(rootDir, "lib/tests");
     if fs.kind(lTests) == fs.FILE_KIND_DIR { mut roots.pushBack(lTests); }
-    if roots.length() == 0 { return; }
+    if roots.length == 0 { return; }
     files := path.collectFiles(rootDir, roots, ".test.lts", ignored, true);
     mut bad: List<String> = [];
     loop files as f {
@@ -67,7 +67,7 @@ checkTestImportHygiene := fn(rootDir: String): Unit {
             mut bad.pushBack(path.relative(rootDir, f) + ": uses relative tooling/lib import instead of package import (use \"lite/test-host\" or \"lite/...\")");
         }
     }
-    if bad.length() > 0 {
+    if bad.length > 0 {
         failDoctor(bad.join("\n"));
     }
 };
@@ -77,11 +77,11 @@ run := fn(rawArgs: List<String>): Unit {
 
     mut args: List<String> = rawArgs;
     var docsOnly := false;
-    if args.length() > 0 and args[0] == "--docs" {
+    if args.length > 0 and args[0] == "--docs" {
         _flag := mut args.popFront();
         docsOnly = true;
     }
-    if args.length() > 0 {
+    if args.length > 0 {
         failDoctor("usage: lite doctor [--docs]");
     }
 
@@ -101,7 +101,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     docFailures := docsUtil.checkDocuments(rootDir);
-    if docFailures.length() > 0 {
+    if docFailures.length > 0 {
         failDoctor(docFailures.join("\n"));
     }
 

@@ -27,7 +27,7 @@ pub newParser := fn(m: ast.ModuleAst): Parser {
     Parser {
         m = m,
         tokenId = 0,
-        tokenCount = m.tokens.length(),
+        tokenCount = m.tokens.length,
         hasError = false,
         errorMsg = "",
         errorPos = lexer.zeroSourcePos()
@@ -35,7 +35,7 @@ pub newParser := fn(m: ast.ModuleAst): Parser {
 };
 
 Parser.eofTok := fn(p: Self): lexer.Token {
-    p.m.tokens[p.m.tokens.length() - 1]
+    p.m.tokens[p.m.tokens.length - 1]
 };
 
 Parser.peekAt := fn(p: Self, offset: Int): lexer.Token {
@@ -196,7 +196,7 @@ compoundAssignOp := fn(tok: lexer.Token): String {
 /** Checks in O(N) whether `<` at `openIdx` in expression position is a generic type-arg list. */
 Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
     if not p.m.tokens[openIdx].isSym("<") { return false; }
-    n := p.m.tokens.length();
+    n := p.m.tokens.length;
     var i := openIdx + 1;
     var angle := 1;
     loop i < n and angle > 0 {
@@ -233,7 +233,7 @@ Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
 
 /** True when `(` at `openIdx` opens a lambda `(params) [: Ret] [attrs] { ... }`. */
 Parser.looksLikeLambda := fn(p: Self, openIdx: Int): Bool {
-    n := p.m.tokens.length();
+    n := p.m.tokens.length;
     if openIdx >= n or not p.m.tokens[openIdx].isSym("(") { return false; }
     closeIdx := p.m.tokens[openIdx].matchTokenId;
     if closeIdx < 0 or closeIdx + 1 >= n { return false; }
@@ -273,7 +273,7 @@ Parser.looksLikeImplStart := fn(p: Self, idx: Int, isTopLevel: Bool): Bool {
     if not isTopLevel { return false; }
     tok := p.m.tokens[idx];
     if not tok.isName("impl") { return false; }
-    if idx + 1 >= p.m.tokens.length() { return false; }
+    if idx + 1 >= p.m.tokens.length { return false; }
     nxt := p.m.tokens[idx + 1];
     if nxt.isSym(":=") or nxt.isSym(":") or nxt.isSym("=") or nxt.isSym(".") { return false; }
     true
@@ -282,14 +282,14 @@ Parser.looksLikeImplStart := fn(p: Self, idx: Int, isTopLevel: Bool): Bool {
 Parser.looksLikeContextDecl := fn(p: Self, idx: Int): Bool {
     tok := p.m.tokens[idx];
     if not tok.isName("context") { return false; }
-    if idx + 1 >= p.m.tokens.length() { return false; }
+    if idx + 1 >= p.m.tokens.length { return false; }
     nxt := p.m.tokens[idx + 1];
     if nxt.kind == lexer.TokenKind.Name {
-        after := if idx + 2 < p.m.tokens.length() { p.m.tokens[idx + 2] } else { p.eofTok() };
+        after := if idx + 2 < p.m.tokens.length { p.m.tokens[idx + 2] } else { p.eofTok() };
         return after.isSym(":=") or after.isSym(":") or after.isSym("=");
     }
     if nxt.isKw("mut") or nxt.isKw("var") {
-        return idx + 2 < p.m.tokens.length() and p.m.tokens[idx + 2].kind == lexer.TokenKind.Name;
+        return idx + 2 < p.m.tokens.length and p.m.tokens[idx + 2].kind == lexer.TokenKind.Name;
     }
     false
 };
@@ -297,9 +297,9 @@ Parser.looksLikeContextDecl := fn(p: Self, idx: Int): Bool {
 Parser.looksLikeScopedContext := fn(p: Self, idx: Int): Bool {
     tok := p.m.tokens[idx];
     if not tok.isName("context") { return false; }
-    if idx + 1 >= p.m.tokens.length() { return false; }
+    if idx + 1 >= p.m.tokens.length { return false; }
     nxt := p.m.tokens[idx + 1];
-    nxt.isSym("(") and nxt.matchTokenId >= 0 and nxt.matchTokenId + 1 < p.m.tokens.length() and p.m.tokens[nxt.matchTokenId + 1].isSym("{")
+    nxt.isSym("(") and nxt.matchTokenId >= 0 and nxt.matchTokenId + 1 < p.m.tokens.length and p.m.tokens[nxt.matchTokenId + 1].isSym("{")
 };
 
 /** Parses zero or more `#name` / `#name(...)` / `#name[...]` attributes. */
@@ -720,7 +720,7 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
             }
         }
         _rp := mut p.expectSym(")");
-        if fields.length() == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma {
+        if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma {
             return fields[0].typeId;
         }
         fSpan := ast.pushFields(mut p.m, fields);
@@ -909,7 +909,7 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         tSpan := mut p.parseAttrs();
         if aSpan.count == 0 { aSpan = tSpan; }
     }
-    setSpan := if setExprs.length() > 0 { ast.pushChildren(mut p.m, setExprs) } else { emptySpan() };
+    setSpan := if setExprs.length > 0 { ast.pushChildren(mut p.m, setExprs) } else { emptySpan() };
     ast.FieldNode {
         name = "",
         isPub = false,
@@ -1150,7 +1150,7 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 if p.peek().isSym("=") {
                     _eq := mut p.advance();
                     defId = mut p.parseExpr(0, true);
-                } else if p.peek().isSym("{") and tyId >= 0 and tyId < p.m.types.length() and p.m.types[tyId].kind == .Fn {
+                } else if p.peek().isSym("{") and tyId >= 0 and tyId < p.m.types.length and p.m.types[tyId].kind == .Fn {
                     /* `method: fn(self: Self): Ret { ... };` default interface method body */
                     blkId := mut p.parseBlockExpr();
                     fnTyNode := p.m.types[tyId];
@@ -1242,7 +1242,7 @@ Parser.consumeSeparatorOrCheck := fn(p: mut Self, endTok: lexer.Token): Bool {
 
 /** True when `{ ... }` starts a structural object literal `{ k = v, =name, "k" = v }` rather than a statement block. */
 Parser.looksLikeObjectLit := fn(p: Self, openIdx: Int): Bool {
-    n := p.m.tokens.length();
+    n := p.m.tokens.length;
     if openIdx + 1 >= n { return false; }
     t1 := p.m.tokens[openIdx + 1];
     if t1.isSym("=") { return true; }
@@ -1480,7 +1480,7 @@ Parser.parseRecordMatchPattern := fn(p: mut Self): Int {
 
 /** True when `e` is an ungrouped block-ended expression where postfix `(`, `[`, `<`, `{` cannot attach directly. */
 Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
-    if exprId < 0 or exprId >= p.m.exprs.length() { return false; }
+    if exprId < 0 or exprId >= p.m.exprs.length { return false; }
     e := p.m.exprs[exprId];
     if e.flag and (e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or e.kind == ast.ExprKind.Loop) {
         return false;
@@ -2156,7 +2156,7 @@ Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bo
         }
     }
     _rp := mut p.expectSym(")");
-    if not isTuple and items.length() == 1 {
+    if not isTuple and items.length == 1 {
         mut innerNode := p.m.exprs[items[0]];
         innerNode.flag = true;
         mut p.m.exprs.setAt(items[0], innerNode);
@@ -2615,7 +2615,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
 Parser.parseTypedDecl := fn(p: mut Self, dIdx: Int, name: String, ownerType: String, isPub: Bool, isVar: Bool, isMut: Bool): Int {
     _c := mut p.expectSym(":");
     tyId := mut p.parseTypeExpr();
-    if tyId >= 0 and tyId < p.m.types.length() and p.m.types[tyId].kind == ast.TypeKind.Mut {
+    if tyId >= 0 and tyId < p.m.types.length and p.m.types[tyId].kind == ast.TypeKind.Mut {
         mut p.failTok(p.m.tokens[p.m.types[tyId].tokenId], "put 'mut' before the declaration name (e.g. 'mut " + name + ": ...'), not on the type");
     }
     var aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
@@ -2657,7 +2657,7 @@ Parser.parseTypedDecl := fn(p: mut Self, dIdx: Int, name: String, ownerType: Str
 
 /** Checks whether `idx` starts a single- or multi-segment type-owned declaration `Seg1[<...>].Seg2[<...>]...Member (:= | :)`. */
 Parser.looksLikeTypeMemberDecl := fn(p: Self, idx: Int): Bool {
-    n := p.m.tokens.length();
+    n := p.m.tokens.length;
     if idx >= n or not p.m.tokens[idx].isNameOrKw() { return false; }
     var cur := idx + 1;
     var dotCount := 0;
@@ -2810,7 +2810,7 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
             }
             _ra := mut p.expectSym(">");
             aSpan := ast.pushChildren(mut p.m, argIds);
-            lastIdx := segArgStarts.length() - 1;
+            lastIdx := segArgStarts.length - 1;
             mut segArgStarts.setAt(lastIdx, aSpan.start);
             mut segArgCounts.setAt(lastIdx, aSpan.count);
         }
@@ -2826,8 +2826,8 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
             break;
         }
     }
-    memName := segNames[segNames.length() - 1];
-    ownerSegCount := segNames.length() - 1;
+    memName := segNames[segNames.length - 1];
+    ownerSegCount := segNames.length - 1;
     var ownerStr := "";
     var ownerTyId := -1;
     var si := 0;
@@ -2861,7 +2861,7 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
     } else {
         mut p.parseDeclAfterColonEq(startIdx, memName, ownerStr, isPub, false, false)
     };
-    if dId >= 0 and dId < p.m.decls.length() {
+    if dId >= 0 and dId < p.m.decls.length {
         mut dn := p.m.decls[dId];
         dn.ownerTypeId = ownerTyId;
         dn.ownerParamStart = opSpan.start;
@@ -3007,7 +3007,7 @@ Parser.parseStmt := fn(p: mut Self): Int {
     dId := mut p.tryParseDecl(false);
     if dId >= 0 {
         endIdx := p.m.decls[dId].endTokenId;
-        endTok := if endIdx >= 0 and endIdx < p.m.tokens.length() { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
+        endTok := if endIdx >= 0 and endIdx < p.m.tokens.length { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
         _sep := mut p.consumeSeparatorOrCheck(endTok);
         mut s := makeStmt(.Decl, tokenId);
         s.declId = dId;
@@ -3105,7 +3105,7 @@ Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
         dId := mut p.tryParseDecl(true);
         if dId >= 0 {
             endIdx := p.m.decls[dId].endTokenId;
-            endTok := if endIdx >= 0 and endIdx < p.m.tokens.length() { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
+            endTok := if endIdx >= 0 and endIdx < p.m.tokens.length { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
             _sep := mut p.consumeSeparatorOrCheck(endTok);
             mut declIds.pushBack(dId);
         } else if not p.hasError {
@@ -3143,7 +3143,7 @@ Parser.registerTopDecl := fn(p: mut Self, dId: Int): Unit {
         loop i < d.nameCount {
             rawNm := p.m.namePool[d.nameStart + i];
             asPos := rawNm.indexOf(" as ", 0);
-            pubNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+            pubNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
             mut p.m.pubIndex.set(pubNm, dId);
             mut p.m.pubExports.pushBack(ast.PubExport {
                 name = pubNm,
@@ -3178,7 +3178,7 @@ pub Parser.parseModule := fn(p: mut Self): Unit {
         dId := mut p.tryParseDecl(true);
         if dId >= 0 {
             endIdx := p.m.decls[dId].endTokenId;
-            endTok := if endIdx >= 0 and endIdx < p.m.tokens.length() { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
+            endTok := if endIdx >= 0 and endIdx < p.m.tokens.length { p.m.tokens[endIdx] } else { p.lastConsumedTok() };
             _sep := mut p.consumeSeparatorOrCheck(endTok);
             mut p.registerTopDecl(dId);
         } else if not p.hasError {
@@ -3237,20 +3237,20 @@ pub dumpAst := fn(m: ast.ModuleAst): String {
     mut b.append("Module ");
     mut b.append(m.path);
     mut b.append(" decls=");
-    mut b.append(m.topDecls.length().toText());
+    mut b.append(m.topDecls.length.toText());
     mut b.append(" pubExports=");
-    mut b.append(m.pubExports.length().toText());
+    mut b.append(m.pubExports.length.toText());
     mut b.append(" imports=");
-    mut b.append(m.imports.length().toText());
+    mut b.append(m.imports.length.toText());
     mut b.append(" tokens=");
-    mut b.append(m.tokens.length().toText());
+    mut b.append(m.tokens.length.toText());
     mut b.append(" comments=");
-    mut b.append(m.comments.length().toText());
+    mut b.append(m.comments.length.toText());
     mut b.append("\n");
 
     loop m.topDecls as dId {
         d := m.decls[dId];
-        tok := if d.tokenId >= 0 and d.tokenId < m.tokens.length() { m.tokens[d.tokenId] } else { m.tokens[0] };
+        tok := if d.tokenId >= 0 and d.tokenId < m.tokens.length { m.tokens[d.tokenId] } else { m.tokens[0] };
         mut b.append("  Decl#");
         mut b.append(dId.toText());
         mut b.append(" ");

@@ -367,84 +367,84 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
 
 /** Appends a `TypeNode` to `m` and returns its arena index. */
 pub pushType := fn(m: mut ModuleAst, node: TypeNode): AstTypeId {
-    id := m.types.length();
+    id := m.types.length;
     mut m.types.pushBack(node);
     id
 };
 
 /** Appends an `ExprNode` to `m` and returns its arena index. */
 pub pushExpr := fn(m: mut ModuleAst, node: ExprNode): AstExprId {
-    id := m.exprs.length();
+    id := m.exprs.length;
     mut m.exprs.pushBack(node);
     id
 };
 
 /** Appends a `StmtNode` to `m` and returns its arena index. */
 pub pushStmt := fn(m: mut ModuleAst, node: StmtNode): AstStmtId {
-    id := m.stmts.length();
+    id := m.stmts.length;
     mut m.stmts.pushBack(node);
     id
 };
 
 /** Appends a `DeclNode` to `m` and returns its arena index. */
 pub pushDecl := fn(m: mut ModuleAst, node: DeclNode): AstDeclId {
-    id := m.decls.length();
+    id := m.decls.length;
     mut m.decls.pushBack(node);
     id
 };
 
 /** Appends an integer span into `m.childIds` and returns `(start, count)`. */
 pub pushChildren := fn(m: mut ModuleAst, ids: List<Int>): (start: Int, count: Int) {
-    start := m.childIds.length();
+    start := m.childIds.length;
     loop ids as id {
         mut m.childIds.pushBack(id);
     }
-    (start = start, count = ids.length())
+    (start = start, count = ids.length)
 };
 
 /** Appends a string span into `m.namePool` and returns `(start, count)`. */
 pub pushNames := fn(m: mut ModuleAst, names: List<String>): (start: Int, count: Int) {
-    start := m.namePool.length();
+    start := m.namePool.length;
     loop names as nm {
         mut m.namePool.pushBack(nm);
     }
-    (start = start, count = names.length())
+    (start = start, count = names.length)
 };
 
 /** Appends an `AttrNode` span into `m.attrs` and returns `(start, count)`. */
 pub pushAttrs := fn(m: mut ModuleAst, items: List<AttrNode>): (start: Int, count: Int) {
-    start := m.attrs.length();
+    start := m.attrs.length;
     loop items as item {
         mut m.attrs.pushBack(item);
     }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Appends a `ParamNode` span into `m.params` and returns `(start, count)`. */
 pub pushParams := fn(m: mut ModuleAst, items: List<ParamNode>): (start: Int, count: Int) {
-    start := m.params.length();
+    start := m.params.length;
     loop items as item {
         mut m.params.pushBack(item);
     }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Appends a `FieldNode` span into `m.fields` and returns `(start, count)`. */
 pub pushFields := fn(m: mut ModuleAst, items: List<FieldNode>): (start: Int, count: Int) {
-    start := m.fields.length();
+    start := m.fields.length;
     loop items as item {
         mut m.fields.pushBack(item);
     }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Appends a `MatchArmNode` span into `m.arms` and returns `(start, count)`. */
 pub pushArms := fn(m: mut ModuleAst, items: List<MatchArmNode>): (start: Int, count: Int) {
-    start := m.arms.length();
+    start := m.arms.length;
     loop items as item {
         mut m.arms.pushBack(item);
     }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Typed arena lookup for `Token` by `TokenId`. */

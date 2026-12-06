@@ -13,7 +13,7 @@ missingTea := prices.getOr("tea", 0);
 /* Mutation requires mut; frozen snapshot stays untouched */
 removed := mut prices.remove("bread");
 io.outputLine("apple:", prices["apple"], "bread:", foundBread.found, foundBread.value, "tea:", missingTea);
-io.outputLine("removed:", removed, "live size:", prices.size(), "frozen size:", frozen.size());
+io.outputLine("removed:", removed, "live size:", prices.size, "frozen size:", frozen.size);
 
 /* Iterate entries in insertion order */
 var total := 0;

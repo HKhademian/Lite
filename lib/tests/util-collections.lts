@@ -19,7 +19,7 @@ order := collections.sortIndicesBy(4, fn(i: Int, j: Int): Bool {
 test.checkText("sortIndicesBy multi-key", "1,3,0,2", order.map(fn(x: Int): String { x.toText() }).join(","));
 
 emptyOrd := collections.sortIndicesBy(0, fn(i: Int, j: Int): Bool { i <= j });
-test.checkInt("sortIndicesBy empty", 0, emptyOrd.length());
+test.checkInt("sortIndicesBy empty", 0, emptyOrd.length);
 
 /* sortIntsBy descending + stability */
 nums: List<Int> = [3, 1, 4, 1, 5, 9, 2];
@@ -29,8 +29,8 @@ test.checkText("sortIntsBy desc", "9,5,4,3,2,1,1", descNums.map(fn(x: Int): Stri
 /* sortTextsBy length then lex */
 words: List<String> = ["pear", "fig", "apple", "kiwi", "ant"];
 byLen := words.sortBy(fn(a: String, b: String): Bool {
-    la := a.length();
-    lb := b.length();
+    la := a.length;
+    lb := b.length;
     if la =!= lb { la < lb } else { a <= b }
 });
 test.checkText("sortTextsBy len+lex", "ant,fig,kiwi,pear,apple", byLen.join(","));

@@ -58,7 +58,7 @@ pub Simd<T, N>.fromArray := fn(values: [T; N]): Self #inline(always) {
 
 /** Loads `N` contiguous lanes starting at `slice[offset..offset + N)`, faulting on out-of-bounds access. */
 pub Simd<T, N>.load := fn(slice: sliceLib.Slice<T>, offset: Int): Self #inline(always) {
-    if offset < 0 or offset + N > slice.length() { prim.trap(); }
+    if offset < 0 or offset + N > slice.length { prim.trap(); }
     var raw := prim.simdSplat<T, N * T.bitSize>(slice[offset]);
     var i := 1;
     loop i < N {
@@ -104,7 +104,7 @@ pub Simd<T, N>.withLane := fn(v: Self, index: Int, value: T): Self #inline(alway
 
 /** Stores all `N` lanes of `v` into `dst[offset..offset + N)`, faulting on out-of-bounds access. */
 pub Simd<T, N>.store := fn(v: Self, dst: mut sliceLib.Slice<T>, offset: Int): Unit #inline(always) {
-    if offset < 0 or offset + N > dst.length() { prim.trap(); }
+    if offset < 0 or offset + N > dst.length { prim.trap(); }
     raw := cast<prim.SimdBus<N * T.bitSize>>(v);
     var i := 0;
     loop i < N {

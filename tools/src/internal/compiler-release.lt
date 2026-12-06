@@ -23,7 +23,7 @@ usageLine := fn(): String {
 };
 
 isLowerHex := fn(s: String, expectedLen: Int): Bool {
-    if s.length() =!= expectedLen { return false; }
+    if s.length =!= expectedLen { return false; }
     var i := 0;
     loop i < expectedLen {
         ch := s.at(i);
@@ -34,14 +34,14 @@ isLowerHex := fn(s: String, expectedLen: Int): Bool {
 };
 
 isSnapshotLabel := fn(label: String): Bool {
-    label.startsWith("snapshot-") and isLowerHex(label.slice(9, label.length()), 12)
+    label.startsWith("snapshot-") and isLowerHex(label.slice(9, label.length), 12)
 };
 
 isValidProgramArchiveName := fn(name: String): Bool {
-    if not name.startsWith("001-") or name.length() <= 4 { return false; }
-    slug := name.slice(4, name.length());
+    if not name.startsWith("001-") or name.length <= 4 { return false; }
+    slug := name.slice(4, name.length);
     var i := 0;
-    loop i < slug.length() {
+    loop i < slug.length {
         ch := slug.at(i);
         okCh := ch == "-" or "abcdefghijklmnopqrstuvwxyz0123456789".contains(ch);
         if not okCh { return false; }
@@ -84,7 +84,7 @@ ensureEmptyOutput := fn(outDir: String): (ok: Bool, error: String) {
     mkRes := fs.makeDir(outDir);
     if not mkRes.ok { return (ok = false, error = mkRes.error); }
     entries := fs.listDir(outDir);
-    if entries.length() =!= 0 {
+    if entries.length =!= 0 {
         return (ok = false, error = "output directory must be empty: " + outDir);
     }
     (ok = true, error = "")
@@ -121,7 +121,7 @@ pub validateReleaseJsonText := fn(filePath: String, rootDir: String): (ok: Bool,
             return (ok = false, text = "", label = "", commit = "", error = filePath + ": releasedComponent mismatch");
         }
         _unused := rootDir;
-    } else if src.slice(compField.valuePos, src.length()).trim().at(0) =!= "n" {
+    } else if src.slice(compField.valuePos, src.length).trim().at(0) =!= "n" {
         return (ok = false, text = "", label = "", commit = "", error = filePath + ": snapshot release must have null releasedComponent");
     }
     com := json.readFieldString(src, 0, "commit");
@@ -232,7 +232,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         manPath := path.join(rootDir, "compiler/manifests/" + t + ".json");
         manText := fs.readText(manPath).text;
         manFiles := corpus.readStringListAt(manText, json.findField(manText, 0, "files").valuePos);
-        if manFiles.length() =!= 1 {
+        if manFiles.length =!= 1 {
             _rm := fs.remove(workDir);
             io.errorLine(t + " source graph has one root");
             return 1;
@@ -269,7 +269,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     loop fixFiles as absFix {
         fName := path.baseName(absFix);
         if fName.startsWith("001-") {
-            progName := fName.slice(0, fName.length() - 5);
+            progName := fName.slice(0, fName.length - 5);
             fixJson := fs.readText(absFix).text;
             srcField := json.findField(fixJson, 0, "source");
             srcChk := streams.validateStream(fixJson, srcField.valuePos, fixturesDir, fName + ".source", false, false, true);
@@ -301,7 +301,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         }
     }
 
-    if progEntries.length() == 0 {
+    if progEntries.length == 0 {
         _rm := fs.remove(workDir);
         io.errorLine("no C programs packaged");
         return 1;
@@ -336,7 +336,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     if not a3.ok { _rm := fs.remove(workDir); io.errorLine(a3.error); return 1; }
 
     _rm := fs.remove(workDir);
-    io.outputLine("Packaged " + label + " at " + commit + ": both compilers rebuilt; " + progEntries.length().toText() + " C programs.");
+    io.outputLine("Packaged " + label + " at " + commit + ": both compilers rebuilt; " + progEntries.length.toText() + " C programs.");
     0
 };
 
@@ -425,7 +425,7 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
         }
         binSha := crypto.sha256File(exePath);
         if not binSha.ok { _rm := fs.remove(workDir); io.errorLine(binSha.error); return 1; }
-        pRep := "{\n      \"name\": " + json.quoteString(pName) + ",\n      \"cSha256\": " + json.quoteString(pCSha) + ",\n      \"binarySha256\": " + json.quoteString(binSha.hex) + ",\n      \"scenarios\": " + caseOffsets.length().toText() + "\n    }";
+        pRep := "{\n      \"name\": " + json.quoteString(pName) + ",\n      \"cSha256\": " + json.quoteString(pCSha) + ",\n      \"binarySha256\": " + json.quoteString(binSha.hex) + ",\n      \"scenarios\": " + caseOffsets.length.toText() + "\n    }";
         mut progReportEntries.pushBack(pRep);
     }
 
@@ -450,7 +450,7 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
     _rm := fs.remove(workDir);
     if not arc.ok { io.errorLine(arc.error); return 1; }
 
-    io.outputLine(target + ": built and verified " + progReportEntries.length().toText() + " C programs.");
+    io.outputLine(target + ": built and verified " + progReportEntries.length.toText() + " C programs.");
     0
 };
 
@@ -485,7 +485,7 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
     }
 
     archives := path.collectFiles(outDir, [outDir], ".tar.gz", [], false);
-    if archives.length() =!= targets.length() + 3 {
+    if archives.length =!= targets.length + 3 {
         io.errorLine("unexpected archive count in " + outDir);
         return 1;
     }
@@ -499,7 +499,7 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
     runEnv := proc.envGet("GITHUB_RUN_ID");
     runJson := if runEnv.found and runEnv.value =!= "" { json.quoteString(runEnv.value) } else { "null" };
     trimmedRel := relInfo.text.trim();
-    manifestJson := trimmedRel.slice(0, trimmedRel.length() - 1)
+    manifestJson := trimmedRel.slice(0, trimmedRel.length - 1)
     + ",\n  \"nativeReports\": [\n    " + natRepEntries.join(",\n    ") + "\n  ],\n"
     + "  \"assets\": [\n    " + assetEntries.join(",\n    ") + "\n  ],\n"
     + "  \"workflowRun\": " + runJson + "\n}\n";
@@ -507,7 +507,7 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
 
     ignVer := json.readFieldString(relInfo.text, 0, "igniterVersion").value;
     progsField := json.findField(relInfo.text, 0, "programs");
-    progCount := json.arrayOffsets(relInfo.text, progsField.valuePos).length();
+    progCount := json.arrayOffsets(relInfo.text, progsField.valuePos).length;
 
     notes := "Igniter snapshot " + relInfo.label + "\n\n"
     + "Source commit: " + relInfo.commit + ". Igniter package: " + ignVer + ".\n\n"
@@ -527,24 +527,24 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
         }
     }
     _ws := fs.writeText(path.join(outDir, "SHA256SUMS"), sumLines.join("\n") + "\n");
-    io.outputLine("Verified " + targets.length().toText() + " native targets and wrote the release manifest/checksums.");
+    io.outputLine("Verified " + targets.length.toText() + " native targets and wrote the release manifest/checksums.");
     0
 };
 
 /** Parses CLI arguments for `compiler/scripts/release.ts` without executing filesystem side-effects. */
 pub parseCompilerReleaseArgs := fn(args: List<String>): (ok: Bool, command: String, outDir: String, sourcesDir: String, error: String) {
-    if args.length() < 2 {
+    if args.length < 2 {
         return (ok = false, command = "", outDir = "", sourcesDir = "", error = usageLine());
     }
     cmd := args[0];
     outDir := path.resolve(proc.cwd(), args[1]);
-    if cmd == "prepare" and args.length() == 2 {
+    if cmd == "prepare" and args.length == 2 {
         return (ok = true, command = cmd, outDir = outDir, sourcesDir = "", error = "");
     }
-    if cmd == "native" and args.length() == 3 {
+    if cmd == "native" and args.length == 3 {
         return (ok = true, command = cmd, outDir = outDir, sourcesDir = args[2], error = "");
     }
-    if cmd == "finalize" and args.length() == 2 {
+    if cmd == "finalize" and args.length == 2 {
         return (ok = true, command = cmd, outDir = outDir, sourcesDir = "", error = "");
     }
     (ok = false, command = "", outDir = "", sourcesDir = "", error = usageLine())

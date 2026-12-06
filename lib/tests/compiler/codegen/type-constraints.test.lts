@@ -255,7 +255,7 @@ runBoth("allow-union-runtime-positions-phase15",
 "    mut m.set(\"a\", 9);\n" +
 "    b := Box<Numeric> { v = 4 };\n" +
 "    io.outputLine(takeNum(h.v));\n" +
-"    io.outputLine(xs.length());\n" +
+"    io.outputLine(xs.length);\n" +
 "    io.outputLine(takeNum(arr[0]));\n" +
 "    io.outputLine(takeNum(m.get(\"a\").value));\n" +
 "    io.outputLine(takeNum(b.v));\n" +

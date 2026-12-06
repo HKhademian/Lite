@@ -17,7 +17,7 @@ pub LmirValidationResult := record {
 };
 
 addError := fn(errors: mut List<String>, msg: String): Unit {
-    if errors.length() < MAX_VALIDATION_ERRORS {
+    if errors.length < MAX_VALIDATION_ERRORS {
         mut errors.pushBack(msg);
     }
 };
@@ -36,7 +36,7 @@ spanValid := fn(start: Int, count: Int, limit: Int): Bool {
 isKnownIntrinsicDeclName := fn(rawName: String): Bool {
     if rawName == "" { return false; }
     dollarPos := rawName.indexOf("$", 0);
-    nm := if dollarPos >= 0 and rawName.startsWith("m") { rawName.slice(dollarPos + 1, rawName.length()) } else { rawName };
+    nm := if dollarPos >= 0 and rawName.startsWith("m") { rawName.slice(dollarPos + 1, rawName.length) } else { rawName };
     if nm == "trap" or nm == "bitCast" or nm == "float64ToText" or nm == "float32ToText" or nm == "Coro.resume" { return true; }
     if nm == "ptrNull" or nm == "ptrAdd" or nm == "ptrDiff" or nm == "ptrCast" or nm == "addrOf" or nm == "ptrLoad" or nm == "ptrStore" or nm == "memCopy" or nm == "memMove" or nm == "memZero" or nm == "memCmp" { return true; }
     if nm.startsWith("int") or nm.startsWith("signedInt") or nm.startsWith("unsignedInt") or nm.startsWith("float") or nm.startsWith("simd") { return true; }
@@ -47,20 +47,20 @@ isKnownIntrinsicDeclName := fn(rawName: String): Bool {
 
 /** Detects any unlowered coroutine suspension (`$state = N > 1` paired with `Return` or raw `$yield`) inside a block. */
 blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
-    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return false; }
     blk := m.blocks[blkId];
     var sawResumeState := false;
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .FieldSet and s.strVal == "$state" and s.exprId >= 0 and s.exprId < m.exprs.length() {
+        if s.kind == .FieldSet and s.strVal == "$state" and s.exprId >= 0 and s.exprId < m.exprs.length {
             ev := m.exprs[s.exprId];
             if ev.kind == .IntConst and ev.intVal > 1 {
                 sawResumeState = true;
             }
         }
         if sawResumeState and s.kind == .Return { return true; }
-        if s.exprId >= 0 and s.exprId < m.exprs.length() {
+        if s.exprId >= 0 and s.exprId < m.exprs.length {
             ee := m.exprs[s.exprId];
             if ee.kind == .DirectCall and (ee.strVal == "$yield" or ee.strVal == "__raw_yield") {
                 return true;
@@ -82,8 +82,8 @@ loopDepth: Int,
 visitedBlocks: mut Set<Int>,
 errors: mut List<String>,
 ): Unit {
-    if errors.length() >= MAX_VALIDATION_ERRORS { return; }
-    if blkId < 0 or blkId >= m.blocks.length() {
+    if errors.length >= MAX_VALIDATION_ERRORS { return; }
+    if blkId < 0 or blkId >= m.blocks.length {
         addError(mut errors, ctxLabel + ": out-of-bounds blockId " + blkId.toText());
         return;
     }
@@ -94,38 +94,38 @@ errors: mut List<String>,
     mut visitedBlocks.add(blkId);
 
     blk := m.blocks[blkId];
-    if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length()) {
+    if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length) {
         addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid stmt span [" + blk.stmtStart.toText() + ", +" + blk.stmtCount.toText() + ")");
         return;
     }
-    if not inOptRange(blk.resultExprId, m.exprs.length()) {
+    if not inOptRange(blk.resultExprId, m.exprs.length) {
         addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid resultExprId " + blk.resultExprId.toText());
     }
 
     var si := 0;
     loop si < blk.stmtCount {
-        if errors.length() >= MAX_VALIDATION_ERRORS { return; }
+        if errors.length >= MAX_VALIDATION_ERRORS { return; }
         s := m.stmts[blk.stmtStart + si];
         stmtLoc := ctxLabel + ":b" + blkId.toText() + "[" + si.toText() + "](" + s.kind.name + ")";
-        if not inOptRange(s.targetId, m.exprs.length()) {
+        if not inOptRange(s.targetId, m.exprs.length) {
             addError(mut errors, stmtLoc + ": invalid targetId " + s.targetId.toText());
         }
-        if not inOptRange(s.exprId, m.exprs.length()) {
+        if not inOptRange(s.exprId, m.exprs.length) {
             addError(mut errors, stmtLoc + ": invalid exprId " + s.exprId.toText());
         }
-        if not inOptRange(s.condId, m.exprs.length()) {
+        if not inOptRange(s.condId, m.exprs.length) {
             addError(mut errors, stmtLoc + ": invalid condId " + s.condId.toText());
         }
-        if not inOptRange(s.thenBlockId, m.blocks.length()) {
+        if not inOptRange(s.thenBlockId, m.blocks.length) {
             addError(mut errors, stmtLoc + ": invalid thenBlockId " + s.thenBlockId.toText());
         }
-        if not inOptRange(s.elseBlockId, m.blocks.length()) {
+        if not inOptRange(s.elseBlockId, m.blocks.length) {
             addError(mut errors, stmtLoc + ": invalid elseBlockId " + s.elseBlockId.toText());
         }
-        if not inOptRange(s.bodyBlockId, m.blocks.length()) {
+        if not inOptRange(s.bodyBlockId, m.blocks.length) {
             addError(mut errors, stmtLoc + ": invalid bodyBlockId " + s.bodyBlockId.toText());
         }
-        if not inOptRange(s.cleanupBlockId, m.blocks.length()) {
+        if not inOptRange(s.cleanupBlockId, m.blocks.length) {
             addError(mut errors, stmtLoc + ": invalid cleanupBlockId " + s.cleanupBlockId.toText());
         }
 
@@ -182,7 +182,7 @@ errors: mut List<String>,
             }
             _ { }
         };
-        if s.exprId >= 0 and s.exprId < m.exprs.length() {
+        if s.exprId >= 0 and s.exprId < m.exprs.length {
             seChk := m.exprs[s.exprId];
             if seChk.kind == .DirectCall and (seChk.strVal == "$yield" or seChk.strVal == "__raw_yield") {
                 addError(mut errors, stmtLoc + ": residual unlowered raw yield operation in LMIR");
@@ -203,15 +203,15 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         return LmirValidationResult { ok = false, errors = errors };
     }
 
-    typeCount := m.types.length();
-    fieldCount := m.fields.length();
-    childCount := m.childIds.length();
-    exprCount := m.exprs.length();
-    localCount := m.locals.length();
-    blockCount := m.blocks.length();
+    typeCount := m.types.length;
+    fieldCount := m.fields.length;
+    childCount := m.childIds.length;
+    exprCount := m.exprs.length;
+    localCount := m.locals.length;
+    blockCount := m.blocks.length;
 
     var ti := 0;
-    loop ti < typeCount and errors.length() < MAX_VALIDATION_ERRORS {
+    loop ti < typeCount and errors.length < MAX_VALIDATION_ERRORS {
         td := m.types[ti];
         if not inOptRange(td.elemTypeId, typeCount) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText());
@@ -253,7 +253,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     }
 
     var ei := 0;
-    loop ei < exprCount and errors.length() < MAX_VALIDATION_ERRORS {
+    loop ei < exprCount and errors.length < MAX_VALIDATION_ERRORS {
         e := m.exprs[ei];
         if not inOptRange(e.typeId, typeCount) {
             addError(mut errors, "expr[" + ei.toText() + "]: invalid typeId " + e.typeId.toText());
@@ -312,7 +312,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     }
 
     var gi := 0;
-    loop gi < m.globals.length() and errors.length() < MAX_VALIDATION_ERRORS {
+    loop gi < m.globals.length and errors.length < MAX_VALIDATION_ERRORS {
         g := m.globals[gi];
         if not inOptRange(g.typeId, typeCount) {
             addError(mut errors, "global[" + gi.toText() + "] " + g.name + ": invalid typeId " + g.typeId.toText());
@@ -325,7 +325,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
 
     mut visitedBlocks: Set<Int> = [];
     var fi := 0;
-    loop fi < m.fns.length() and errors.length() < MAX_VALIDATION_ERRORS {
+    loop fi < m.fns.length and errors.length < MAX_VALIDATION_ERRORS {
         f := m.fns[fi];
         if not inOptRange(f.fnTypeId, typeCount) {
             addError(mut errors, "fn " + f.name + ": invalid fnTypeId " + f.fnTypeId.toText());
@@ -364,7 +364,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
 
     /* Step C3.5: Coroutine frame structural invariants (`$state` field 0 & registered `Drop` impl) */
     var cti := 0;
-    loop cti < m.types.length() and errors.length() < MAX_VALIDATION_ERRORS {
+    loop cti < m.types.length and errors.length < MAX_VALIDATION_ERRORS {
         td := m.types[cti];
         if td.kind == .Record and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
             if td.fieldCount < 1 or m.fields[td.fieldStart].name =!= "$state" {
@@ -382,7 +382,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     }
 
     LmirValidationResult {
-        ok = errors.length() == 0,
+        ok = errors.length == 0,
         errors = errors
     }
 };

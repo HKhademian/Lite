@@ -56,12 +56,12 @@ pub SpatialGrid2D.count := property: Int {
 
 /** Number of occupied hash cells in `g`. */
 pub SpatialGrid2D.cellCount := fn(g: Self): Int {
-    g.heads.size()
+    g.heads.size
 };
 
 /** Total cell-bucket node entries across all occupied cells. */
 pub SpatialGrid2D.entryCount := fn(g: Self): Int {
-    g.nodeIds.length()
+    g.nodeIds.length
 };
 
 /** Inserts entity `id` across every grid cell overlapped by axis-aligned `bounds`. */
@@ -83,7 +83,7 @@ pub SpatialGrid2D.insertRect := fn(g: mut Self, id: Int, bounds: geom.Rect): Uni
             k := cellKey(cx, cy);
             prev := heads.get(k);
             prevHead := if prev.found { prev.value } else { -1 };
-            idx := ids.length();
+            idx := ids.length;
             mut ids.pushBack(id);
             mut nexts.pushBack(prevHead);
             mut heads.set(k, idx);

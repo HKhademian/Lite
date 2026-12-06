@@ -8,4 +8,4 @@ saved: Map<String, Int> = scores;
 mut scores.remove("bob");
 hit := saved.get("bob");
 miss := scores.getOr("bob", 99);
-io.outputLine(scores["alice"], scores.size(), hit.found, hit.value, miss);
+io.outputLine(scores["alice"], scores.size, hit.found, hit.value, miss);

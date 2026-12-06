@@ -52,7 +52,7 @@ toolForEntry := fn(rawEntry: String): String {
         base == "validate.ts" { "challenge-validate" }
         base == "validate_benchmark.ts" { "challenge-validate-benchmark" }
         base == "release.ts" and parent == "scripts" { "compiler-release" }
-        base.startsWith("lite-") and base.length() > 5 { base.slice(5, base.length()) }
+        base.startsWith("lite-") and base.length > 5 { base.slice(5, base.length) }
         _ { "" }
     }
 };
@@ -78,7 +78,7 @@ validRelativePath := fn(relPath: String): Bool {
 
 /** True when `hex` is a 64-character lowercase hexadecimal digest. */
 isSha256Hex := fn(hex: String): Bool {
-    if hex.length() =!= 64 { return false; }
+    if hex.length =!= 64 { return false; }
     var i := 0;
     loop i < 64 {
         ch := hex.at(i);
@@ -96,7 +96,7 @@ toRepoRelPath := fn(canonRoot: String, absPath: String): String {
     canon := if rp.ok { rp.path } else { path.normalize(absPath) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
     if canon.startsWith(prefix) {
-        return canon.slice(prefix.length(), canon.length());
+        return canon.slice(prefix.length, canon.length);
     }
     canon
 };
@@ -230,7 +230,7 @@ listToolNames := fn(rootDir: String): List<String> {
     mut out: List<String> = [];
     loop entries as entry {
         if entry.endsWith(".lts") {
-            mut out.pushBack(entry.slice(0, entry.length() - 4));
+            mut out.pushBack(entry.slice(0, entry.length - 4));
         }
     }
     out
@@ -266,7 +266,7 @@ readValidProvenance := fn(rootDir: String, name: String, compilerArtifactSha: St
     depsField := json.findField(provText, 0, "dependencies");
     if not depsField.found { return (valid = false, path = "", sha256 = ""); }
     depOffsets := json.arrayOffsets(provText, depsField.valuePos);
-    if depOffsets.length() == 0 { return (valid = false, path = "", sha256 = ""); }
+    if depOffsets.length == 0 { return (valid = false, path = "", sha256 = ""); }
 
     var idx := 0;
     loop depOffsets as dPos {
@@ -334,7 +334,7 @@ writeToolProvenanceFromDeps := fn(
 
 /** Parses a decimal positive integer >= 1 for `--jobs`. */
 parsePositiveJobs := fn(raw: String): (ok: Bool, value: Int) {
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return (ok = false, value = 0); }
     var i := 0;
     loop i < size {
@@ -590,10 +590,10 @@ run := fn(rawArgs: List<String>): Unit {
     mut selected: List<String> = [];
 
     mut args: List<String> = rawArgs;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--target" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("ignite: missing target for --target (expected c or auto)");
                 io.exit(2);
             }
@@ -607,7 +607,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
         } else if arg.startsWith("--target=") {
-            req := arg.slice(9, arg.length());
+            req := arg.slice(9, arg.length);
             if req == "ts" {
                 io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
                 io.exit(2);
@@ -640,7 +640,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--json" {
             jsonOutput = true;
         } else if arg == "--jobs" or arg == "-j" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("ignite: missing count after --jobs");
                 io.exit(2);
             }
@@ -651,25 +651,25 @@ run := fn(rawArgs: List<String>): Unit {
             }
             maxJobs = jobsVal.value;
         } else if arg.startsWith("--jobs=") {
-            jobsVal := parsePositiveJobs(arg.slice(7, arg.length()));
+            jobsVal := parsePositiveJobs(arg.slice(7, arg.length));
             if not jobsVal.ok {
                 io.errorLine("ignite: invalid --jobs value (expected positive integer)");
                 io.exit(2);
             }
             maxJobs = jobsVal.value;
         } else if arg == "--ensure" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("ignite: missing tool name for --ensure");
                 io.exit(2);
             }
             ensureName = mut args.popFront();
         } else if arg == "--run" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("ignite: missing tool name for --run");
                 io.exit(2);
             }
             runToolName = mut args.popFront();
-            if args.length() > 0 and args[0] == "--" {
+            if args.length > 0 and args[0] == "--" {
                 _sep := mut args.popFront();
             }
             break;
@@ -736,9 +736,9 @@ run := fn(rawArgs: List<String>): Unit {
         _rmBoot := fs.remove(path.join(rootDir, "dist/bootstrap"));
     }
 
-    targetNames := if selected.length() > 0 { selected } else { listToolNames(rootDir) };
-    totalTools := targetNames.length();
-    litecEnsure := ensureDistLitec(rootDir, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, ccProbe.cc, force and selected.length() == 0);
+    targetNames := if selected.length > 0 { selected } else { listToolNames(rootDir) };
+    totalTools := targetNames.length;
+    litecEnsure := ensureDistLitec(rootDir, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, ccProbe.cc, force and selected.length == 0);
     if not litecEnsure.ok {
         io.errorLine(litecEnsure.error);
         io.exit(1);
@@ -779,8 +779,8 @@ run := fn(rawArgs: List<String>): Unit {
         si = si + 1;
     }
 
-    pendingCount := pendingIndices.length();
-    allowSkipExternal := skipTsOnly or selected.length() == 0;
+    pendingCount := pendingIndices.length;
+    allowSkipExternal := skipTsOnly or selected.length == 0;
     workerBudget := if maxJobs > 0 { maxJobs } else { pool.cpuCount() };
     if pendingCount <= 1 or workerBudget <= 1 or proc.runtimeVersion() =!= "c11" {
         var pi := 0;
@@ -823,7 +823,7 @@ run := fn(rawArgs: List<String>): Unit {
 
         poolRaw := pool.runPoolJson(workerCmds, workerArgsJson, rootDir, workerCount);
         poolOffsets := json.arrayOffsets(poolRaw, 0);
-        if poolOffsets.length() =!= workerCount {
+        if poolOffsets.length =!= workerCount {
             io.errorLine("ignite: parallel worker pool returned malformed result count");
             io.exit(1);
         }
@@ -863,7 +863,7 @@ run := fn(rawArgs: List<String>): Unit {
             var p := w;
             var k := 0;
             loop p < pendingCount {
-                if k >= tOffs.length() {
+                if k >= tOffs.length {
                     io.errorLine("ignite: parallel worker " + w.toText() + " tool count mismatch");
                     io.exit(1);
                 }
@@ -927,7 +927,7 @@ run := fn(rawArgs: List<String>): Unit {
         + "  \"checked\": false\n}";
         io.outputLine(outJson);
     } else {
-        io.outputLine("Ignited " + artifactPaths.length().toText() + " tool(s) into dist/tools (" + rebuiltCount.toText() + " rebuilt, target c).");
+        io.outputLine("Ignited " + artifactPaths.length.toText() + " tool(s) into dist/tools (" + rebuiltCount.toText() + " rebuilt, target c).");
     }
 };
 

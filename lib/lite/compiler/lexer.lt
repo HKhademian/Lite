@@ -133,7 +133,7 @@ pub Lexer := record {
 pub newLexer := fn(source: String): Lexer {
     Lexer {
         source = source,
-        size = source.length(),
+        size = source.length,
         pos = 0,
         line = 1,
         lineStart = 0,
@@ -165,7 +165,7 @@ Lexer.advanceLineSpan := fn(lx: mut Self, startOff: ByteOffset, endOff: ByteOffs
 };
 
 Lexer.emitComment := fn(lx: mut Self, kind: CommentKind, text: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int): Unit {
-    cIdx := lx.comments.length();
+    cIdx := lx.comments.length;
     if lx.pendingCommentCount == 0 { lx.pendingFirstComment = cIdx; }
     lx.pendingCommentCount = lx.pendingCommentCount + 1;
     mut lx.comments.pushBack(Comment {
@@ -175,12 +175,12 @@ Lexer.emitComment := fn(lx: mut Self, kind: CommentKind, text: String, startOff:
         endOffset = endOff,
         line = startLn,
         column = startCol,
-        attachedToken = lx.tokens.length()
+        attachedToken = lx.tokens.length
     });
 };
 
 Lexer.emitToken := fn(lx: mut Self, kind: TokenKind, text: String, rawText: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int, matchTokenId: TokenId): TokenId {
-    id: TokenId = lx.tokens.length();
+    id: TokenId = lx.tokens.length;
     mut lx.tokens.pushBack(Token {
         kind = kind,
         text = text,
@@ -293,7 +293,7 @@ readSymbol := fn(source: String, pos: Int): String {
 
 rawFenceLength := fn(source: String, pos: Int): Int {
     if not source.startsWithAt(pos, "/*") { return 0; }
-    size := source.length();
+    size := source.length;
     var idx := pos + 2;
     var count := 0;
     loop idx < size and source.at(idx) == "#" {
@@ -304,7 +304,7 @@ rawFenceLength := fn(source: String, pos: Int): Int {
 };
 
 skipRawCommentBody := fn(source: String, pos: Int, fence: Int): (ok: Bool, endPos: Int) {
-    size := source.length();
+    size := source.length;
     var cursor := pos + 2 + fence;
     loop cursor < size {
         if source.at(cursor) == "#" {
@@ -325,7 +325,7 @@ skipRawCommentBody := fn(source: String, pos: Int, fence: Int): (ok: Bool, endPo
 };
 
 skipBlockCommentBody := fn(source: String, pos: Int): (ok: Bool, isRaw: Bool, endPos: Int, errorMsg: String) {
-    size := source.length();
+    size := source.length;
     fence := rawFenceLength(source, pos);
     if fence > 0 {
         rawRes := skipRawCommentBody(source, pos, fence);
@@ -363,7 +363,7 @@ skipBlockCommentBody := fn(source: String, pos: Int): (ok: Bool, isRaw: Bool, en
 };
 
 scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, text: String, endPos: Int, errMsg: String, errOff: Int, errLn: Int, errCol: Int) {
-    size := source.length();
+    size := source.length;
     var cursor := pos + 1;
     var curLn := ln;
     var curCol := col + 1;
@@ -467,7 +467,7 @@ stripUnderscores := fn(raw: String): String {
     if not raw.contains("_") { return raw; }
     mut b: tb.TextBuilder;
     var i := 0;
-    n := raw.length();
+    n := raw.length;
     loop i < n {
         ch := raw.at(i);
         if ch =!= "_" { mut b.append(ch); }
@@ -636,13 +636,13 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
             if sym == "" {
                 return lx.fail("unexpected character '" + ch + "'", lx.pos, lx.line, col);
             }
-            tokenId: TokenId = lx.tokens.length();
+            tokenId: TokenId = lx.tokens.length;
             var matchPartner: TokenId = NO_TOKEN_ID;
             if sym == "(" or sym == "{" or sym == "[" {
                 mut lx.bracketStack.pushBack((tokenId = tokenId, opener = sym));
             } else if sym == ")" or sym == "}" or sym == "]" {
-                if lx.bracketStack.length() > 0 {
-                    top := lx.bracketStack[lx.bracketStack.length() - 1];
+                if lx.bracketStack.length > 0 {
+                    top := lx.bracketStack[lx.bracketStack.length - 1];
                     if matchingCloser(top.opener) == sym {
                         _pop := mut lx.bracketStack.popBack();
                         matchPartner = top.tokenId;
@@ -662,7 +662,7 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
                     }
                 }
             }
-            endPos := lx.pos + sym.length();
+            endPos := lx.pos + sym.length;
             _tid := mut lx.emitToken(TokenKind.Symbol, sym, sym, lx.pos, endPos, lx.line, col, matchPartner);
             lx.pos = endPos;
         }
@@ -683,7 +683,7 @@ pub tokenize := fn(source: String): LexResult {
 escapeDumpText := fn(value: String): String {
     mut b: tb.TextBuilder;
     var i := 0;
-    n := value.length();
+    n := value.length;
     loop i < n {
         ch := value.at(i);
         if ch == "\\" { mut b.append("\\\\"); }
@@ -710,7 +710,7 @@ pub dumpTokens := fn(res: LexResult): String {
         return b.build();
     }
     var i := 0;
-    n := res.tokens.length();
+    n := res.tokens.length;
     loop i < n {
         tok := res.tokens[i];
         mut b.append(i.toText());

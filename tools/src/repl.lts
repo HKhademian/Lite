@@ -24,7 +24,7 @@ toolchain := import "lite/toolchain";
 braceBalance := fn(src: String): Int {
     var depth := 0;
     var i := 0;
-    n := src.length();
+    n := src.length;
     var inStr := false;
     var esc := false;
     var inLineComment := false;
@@ -94,7 +94,7 @@ runRepl := fn(): Int {
     mut args := io.inputArgs();
     var quiet := false;
     var gasLimit := 500000;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "--quiet" or a == "-q" { quiet = true; }
         else if a == "-h" or a == "--help" {
@@ -139,14 +139,14 @@ runRepl := fn(): Int {
                 continue;
             }
             if t0.startsWith(":ast ") {
-                snip := t0.slice(5, t0.length()).trim();
+                snip := t0.slice(5, t0.length).trim();
                 astMod := parser.parseSource("<repl>", snip);
                 if not astMod.ok { io.outputLine("error: " + astMod.error); }
                 else { io.output(parser.dumpAst(astMod)); }
                 continue;
             }
             if t0.startsWith(":type ") {
-                expr := t0.slice(6, t0.length()).trim();
+                expr := t0.slice(6, t0.length).trim();
                 probeSrc := buildSource(history, "$__repl_type_probe := (" + expr + ");");
                 emptyPkgs: Map<String, String> = [];
                 var mut sessT := check.newMultiRootCheckSession(roots.root, roots.stdlib, emptyPkgs, "");
@@ -157,7 +157,7 @@ runRepl := fn(): Int {
                 } else {
                     var foundTy := "Unit";
                     loop lmT.globals as g {
-                        if g.name == "$__repl_type_probe" and g.typeId >= 0 and g.typeId < lmT.types.length() {
+                        if g.name == "$__repl_type_probe" and g.typeId >= 0 and g.typeId < lmT.types.length {
                             foundTy = lmT.types[g.typeId].name;
                         }
                     }
@@ -167,7 +167,7 @@ runRepl := fn(): Int {
             }
             if t0.startsWith(":lmir ") or t0.startsWith(":lvm ") {
                 isLvm := t0.startsWith(":lvm ");
-                snip := t0.slice(if isLvm { 5 } else { 6 }, t0.length()).trim();
+                snip := t0.slice(if isLvm { 5 } else { 6 }, t0.length).trim();
                 stmt := if isDeclOrStmt(snip) { snip } else { "$__repl_inspect := (" + snip + ");" };
                 src := buildSource(history, stmt);
                 emptyPkgs: Map<String, String> = [];
@@ -226,16 +226,16 @@ runRepl := fn(): Int {
             continue;
         }
         /* Emit only stdout produced by the newly entered snippet */
-        if res.stdout.length() > prevStdoutLen {
-            delta := res.stdout.slice(prevStdoutLen, res.stdout.length());
+        if res.stdout.length > prevStdoutLen {
+            delta := res.stdout.slice(prevStdoutLen, res.stdout.length);
             io.output(delta);
         }
         if declMode {
             mut history.pushBack(candLine);
-            prevStdoutLen = res.stdout.length();
+            prevStdoutLen = res.stdout.length;
         } else if prog.globalIdxByName.has(resVar) {
             gi := prog.globalIdxByName[resVar];
-            if gi >= 0 and gi < runPair.state.globals.length() {
+            if gi >= 0 and gi < runPair.state.globals.length {
                 v := runPair.state.globals[gi];
                 if v.kind =!= .Unit {
                     io.outputLine("=> " + lvmRt.formatLvmVal(v));

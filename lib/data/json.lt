@@ -85,7 +85,7 @@ hexCharLower := fn(nibble: Int): String {
 };
 
 parseHex4 := fn(source: String, start: Int): (ok: Bool, value: Int) {
-    if start + 3 >= source.length() { return (ok = false, value = 0); }
+    if start + 3 >= source.length { return (ok = false, value = 0); }
     h0 := source.at(start);
     h1 := source.at(start + 1);
     h2 := source.at(start + 2);
@@ -98,7 +98,7 @@ parseHex4 := fn(source: String, start: Int): (ok: Bool, value: Int) {
 };
 
 scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
-    size := source.length();
+    size := source.length;
     if start < 0 or start >= size or source.at(start) =!= "\"" {
         return JsonString { ok = false, value = "", next = start, error = "expected JSON string" };
     }
@@ -109,7 +109,7 @@ scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
         nextQuote := source.indexOf("\"", pos);
         segEnd := if nextQuote < 0 { size } else { nextQuote };
         seg := source.slice(pos, segEnd);
-        segLen := seg.length();
+        segLen := seg.length;
         var segSlash := seg.indexOf("\\", 0);
         var segLf := seg.indexOf("\n", 0);
         var segCr := seg.indexOf("\r", 0);
@@ -228,7 +228,7 @@ scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
 };
 
 scanNumberToken := fn(source: String, start: Int): JsonScan {
-    size := source.length();
+    size := source.length;
     var pos := start;
     if pos < size and source.at(pos) == "-" {
         pos += 1;
@@ -273,7 +273,7 @@ scanNumberToken := fn(source: String, start: Int): JsonScan {
 /** Classifies the JSON value starting at or after `start`. */
 pub kindAt := fn(source: String, start: Int): JsonKind {
     pos := skipSpaces(source, start);
-    size := source.length();
+    size := source.length;
     if pos >= size { return .Invalid; }
     ch := source.at(pos);
     if ch == "\"" { .String }
@@ -287,7 +287,7 @@ pub kindAt := fn(source: String, start: Int): JsonKind {
 
 /** Skips one valid JSON value starting at or after `start`, returning the index immediately after it. */
 pub skipValue := fn(source: String, start: Int): JsonScan {
-    size := source.length();
+    size := source.length;
     mut stack: List<String> = [];
     var stackCount := 0;
     var pos := start;
@@ -411,7 +411,7 @@ pub validate := fn(source: String): (ok: Bool, error: String) {
         return (ok = false, error = skipped.error);
     }
     rest := skipSpaces(source, skipped.next);
-    if rest < source.length() {
+    if rest < source.length {
         return (ok = false, error = "unexpected trailing JSON content");
     }
     (ok = true, error = "")
@@ -432,7 +432,7 @@ pub readStringAt := fn(source: String, start: Int): JsonString {
 
 /** Reads a JSON signed 64-bit integer token at or after `start`. */
 pub readIntAt := fn(source: String, start: Int): JsonInt {
-    size := source.length();
+    size := source.length;
     pos := skipSpaces(source, start);
     var end := pos;
     if end < size and (source.at(end) == "-" or source.at(end) == "+") {
@@ -468,7 +468,7 @@ pub readBoolAt := fn(source: String, start: Int): JsonBool {
 
 /** Finds direct property `key` inside the JSON object at or after `objectStart`. */
 pub findField := fn(source: String, objectStart: Int, key: String): JsonField {
-    size := source.length();
+    size := source.length;
     var pos := skipSpaces(source, objectStart);
     if pos >= size or source.at(pos) =!= "{" {
         return JsonField { found = false, valuePos = -1 };
@@ -552,7 +552,7 @@ pub readFieldBool := fn(source: String, objectStart: Int, key: String): (found: 
 /** Returns starting value offsets of elements inside a JSON array at or after `arrayStart`. */
 pub arrayOffsets := fn(source: String, arrayStart: Int): List<Int> {
     mut offsets: List<Int> = [];
-    size := source.length();
+    size := source.length;
     var pos := skipSpaces(source, arrayStart);
     if pos >= size or source.at(pos) =!= "[" { return offsets; }
     pos = skipSpaces(source, pos + 1);
@@ -574,7 +574,7 @@ pub arrayOffsets := fn(source: String, arrayStart: Int): List<Int> {
 /** Returns decoded property names of a JSON object at or after `objectStart`. */
 pub objectKeys := fn(source: String, objectStart: Int): List<String> {
     mut keys: List<String> = [];
-    size := source.length();
+    size := source.length;
     var pos := skipSpaces(source, objectStart);
     if pos >= size or source.at(pos) =!= "{" { return keys; }
     pos = skipSpaces(source, pos + 1);
@@ -600,7 +600,7 @@ pub objectKeys := fn(source: String, objectStart: Int): List<String> {
 mut rareCtrlChars: List<String> = [];
 
 ensureRareCtrlChars := fn(): List<String> {
-    if rareCtrlChars.length() == 0 {
+    if rareCtrlChars.length == 0 {
         loop 0..32 as cp {
             if cp =!= 9 and cp =!= 10 and cp =!= 13 {
                 mut rareCtrlChars.pushBack(String.fromCodePoint(cp).text);
@@ -612,7 +612,7 @@ ensureRareCtrlChars := fn(): List<String> {
 
 quoteStringWithCodePoints := fn(value: String): String {
     cps := value.toCodePoints();
-    size := cps.length();
+    size := cps.length;
     mut out: TextBuilder;
     mut out.append("\"");
     var runStart := 0;
@@ -656,7 +656,7 @@ pub quoteString := fn(value: String): String {
     if nextQuote < 0 and nextSlash < 0 and nextLf < 0 and nextCr < 0 and nextTab < 0 {
         return "\"" + value + "\"";
     }
-    size := value.length();
+    size := value.length;
     mut out: TextBuilder;
     mut out.append("\"");
     var runStart := 0;

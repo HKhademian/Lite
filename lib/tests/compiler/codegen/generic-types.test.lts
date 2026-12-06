@@ -198,7 +198,7 @@ cleanCoreSrc :=
 "\n" +
 "io.outputLine(bInt.value, bStr.value, bZero.value, slot.value, slot.gen, flat.get());\n" +
 "io.outputLine(pairList.first.get(), pairList.second[1], snap.value, value, Box<Int>.doubled(bInt));\n" +
-"io.outputLine(uid == uid2, cast<Int>(pid), users.getOr(\"u1\", \"\"), idMap.getOr(uid2, \"\"), idSet.has(uid2), idRaw, explicitId, cast<List<Int>>(bk).length());\n" +
+"io.outputLine(uid == uid2, cast<Int>(pid), users.getOr(\"u1\", \"\"), idMap.getOr(uid2, \"\"), idSet.has(uid2), idRaw, explicitId, cast<List<Int>>(bk).length);\n" +
 "io.outputLine(ps.first + ps.second, sw.first, sw.second, tg.tag, tg.value);\n" +
 "io.outputLine(t1, t2, codeVal, mRes, mapped.get(), idxBox[0], Box.get(bInt));\n";
 

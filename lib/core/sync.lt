@@ -46,7 +46,7 @@ ensureSemTable := fn(): Unit {
 };
 
 releaseSemPermitById := fn(semId: SemId): Unit {
-    if semId <= 0 or semId >= semSlots.length() { return; }
+    if semId <= 0 or semId >= semSlots.length { return; }
     var mut st := semSlots[semId];
     if st.available < st.maxPermits {
         st.available = st.available + 1;
@@ -101,7 +101,7 @@ pub Semaphore.create := fn(permits: Int): Self {
     ensureSemTable();
     p := if permits < 1 { 1 } else { permits };
     wCap := if p * 8 < 32 { 32 } else { p * 8 };
-    id := semSlots.length();
+    id := semSlots.length;
     mut semSlots.pushBack(SemState {
         available = p,
         maxPermits = p,
@@ -115,7 +115,7 @@ pub Semaphore.create := fn(permits: Int): Self {
 /** Number of currently available permits. */
 pub Semaphore.available := property: Int {
     get := (self) {
-        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
+        if self.semId <= 0 or self.semId >= semSlots.length { return 0; }
         semSlots[self.semId].available
     };
 };
@@ -123,7 +123,7 @@ pub Semaphore.available := property: Int {
 /** Maximum permit capacity of `s`. */
 pub Semaphore.capacity := property: Int {
     get := (self) {
-        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
+        if self.semId <= 0 or self.semId >= semSlots.length { return 0; }
         semSlots[self.semId].maxPermits
     };
 };
@@ -131,26 +131,26 @@ pub Semaphore.capacity := property: Int {
 /** Number of queued waiters currently waiting on `s`. */
 pub Semaphore.waiterCount := property: Int {
     get := (self) {
-        if self.semId <= 0 or self.semId >= semSlots.length() { return 0; }
-        semSlots[self.semId].waiters.length()
+        if self.semId <= 0 or self.semId >= semSlots.length { return 0; }
+        semSlots[self.semId].waiters.length
     };
 };
 
 /** Total permits acquired since creation. */
 pub Semaphore.acquiredCount := fn(s: Self): Int {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    if s.semId <= 0 or s.semId >= semSlots.length { return 0; }
     semSlots[s.semId].totalAcquired
 };
 
 /** Total permits released since creation. */
 pub Semaphore.releasedCount := fn(s: Self): Int {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return 0; }
+    if s.semId <= 0 or s.semId >= semSlots.length { return 0; }
     semSlots[s.semId].totalReleased
 };
 
 /** Non-blocking permit acquisition; returns `.Some(Permit)` if a permit was available. */
 pub Semaphore.tryAcquire := fn(s: Self): Option<Permit> {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return .None; }
+    if s.semId <= 0 or s.semId >= semSlots.length { return .None; }
     var mut st := semSlots[s.semId];
     if st.available <= 0 { return .None; }
     st.available = st.available - 1;
@@ -161,7 +161,7 @@ pub Semaphore.tryAcquire := fn(s: Self): Option<Permit> {
 
 /** Enqueues `w` in FIFO order to be woken when a permit becomes available (wakes immediately if free). */
 pub Semaphore.registerWaiter := fn(s: Self, w: coro.Waker): Bool {
-    if s.semId <= 0 or s.semId >= semSlots.length() { return false; }
+    if s.semId <= 0 or s.semId >= semSlots.length { return false; }
     var mut st := semSlots[s.semId];
     if st.available > 0 {
         return w.wake();
@@ -198,7 +198,7 @@ ensureMutexTable := fn(): Unit {
 };
 
 unlockMutexById := fn(lockId: MutexId): Unit {
-    if lockId <= 0 or lockId >= mutexSlots.length() { return; }
+    if lockId <= 0 or lockId >= mutexSlots.length { return; }
     var mut st := mutexSlots[lockId];
     if not st.locked { return; }
     st.locked = false;
@@ -245,7 +245,7 @@ pub MutexLock := record {
 /** Allocates a fresh unlocked `MutexLock`. */
 pub MutexLock.create := fn(): Self {
     ensureMutexTable();
-    id := mutexSlots.length();
+    id := mutexSlots.length;
     mut mutexSlots.pushBack(MutexState {
         locked = false,
         waiters = deque.Deque<coro.Waker>.create(32),
@@ -258,14 +258,14 @@ pub MutexLock.create := fn(): Self {
 /** True when `m` is currently locked. */
 pub MutexLock.isLocked := property: Bool {
     get := (self) {
-        if self.lockId <= 0 or self.lockId >= mutexSlots.length() { return false; }
+        if self.lockId <= 0 or self.lockId >= mutexSlots.length { return false; }
         mutexSlots[self.lockId].locked
     };
 };
 
 /** Attempts to acquire `m` without blocking; returns `.Some(MutexGuard)` on success. */
 pub MutexLock.tryLock := fn(m: Self): Option<MutexGuard> {
-    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return .None; }
+    if m.lockId <= 0 or m.lockId >= mutexSlots.length { return .None; }
     var mut st := mutexSlots[m.lockId];
     if st.locked { return .None; }
     st.locked = true;
@@ -276,7 +276,7 @@ pub MutexLock.tryLock := fn(m: Self): Option<MutexGuard> {
 
 /** Enqueues `w` in FIFO order to be woken when `m` unlocks (wakes immediately if unlocked). */
 pub MutexLock.registerWaiter := fn(m: Self, w: coro.Waker): Bool {
-    if m.lockId <= 0 or m.lockId >= mutexSlots.length() { return false; }
+    if m.lockId <= 0 or m.lockId >= mutexSlots.length { return false; }
     var mut st := mutexSlots[m.lockId];
     if not st.locked { return w.wake(); }
     mut q := st.waiters;
@@ -332,26 +332,26 @@ pub AtomicInt := record {
 /** Allocates an `AtomicInt` initialized to `initial`. */
 pub AtomicInt.create := fn(initial: Int): Self {
     ensureAtomicIntTable();
-    id := atomicIntSlots.length();
+    id := atomicIntSlots.length;
     mut atomicIntSlots.pushBack(initial);
     Self { slotId = id }
 };
 
 /** Loads the current integer value (`0` for zero-initialized inert handle). */
 pub AtomicInt.load := fn(a: Self): Int {
-    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length { return 0; }
     atomicIntSlots[a.slotId]
 };
 
 /** Stores `value` atomically. */
 pub AtomicInt.store := fn(a: Self, value: Int): Unit {
-    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return; }
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length { return; }
     mut atomicIntSlots.setAt(a.slotId, value);
 };
 
 /** Replaces the stored value with `nextVal` and returns the previous value. */
 pub AtomicInt.swap := fn(a: Self, nextVal: Int): Int {
-    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length { return 0; }
     prev := atomicIntSlots[a.slotId];
     mut atomicIntSlots.setAt(a.slotId, nextVal);
     prev
@@ -359,7 +359,7 @@ pub AtomicInt.swap := fn(a: Self, nextVal: Int): Int {
 
 /** If current value equals `expected`, stores `desired` and returns `true`; otherwise returns `false`. */
 pub AtomicInt.compareExchange := fn(a: Self, expected: Int, desired: Int): Bool {
-    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return false; }
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length { return false; }
     if atomicIntSlots[a.slotId] =!= expected { return false; }
     mut atomicIntSlots.setAt(a.slotId, desired);
     true
@@ -367,7 +367,7 @@ pub AtomicInt.compareExchange := fn(a: Self, expected: Int, desired: Int): Bool 
 
 /** Adds `delta` and returns the previous value. */
 pub AtomicInt.fetchAdd := fn(a: Self, delta: Int): Int {
-    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length() { return 0; }
+    if a.slotId <= 0 or a.slotId >= atomicIntSlots.length { return 0; }
     prev := atomicIntSlots[a.slotId];
     mut atomicIntSlots.setAt(a.slotId, prev + delta);
     prev

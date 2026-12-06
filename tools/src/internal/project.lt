@@ -54,7 +54,7 @@ relativeToRoot := fn(root: String, targetPath: String): String {
     canonRoot := if rpRoot.ok { rpRoot.path } else { path.normalize(root) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
     if canonTarget.startsWith(prefix) {
-        return canonTarget.slice(prefix.length(), canonTarget.length());
+        return canonTarget.slice(prefix.length, canonTarget.length);
     }
     canonTarget
 };
@@ -78,7 +78,7 @@ classifyArtifactKind := fn(relEntry: String): String {
 /** Abbreviates a hex digest for concise terminal display. */
 shortHash := fn(hex: String): String {
     if hex == "" { return "unknown"; }
-    if hex.length() <= 12 { return hex; }
+    if hex.length <= 12 { return hex; }
     hex.slice(0, 12)
 };
 
@@ -114,11 +114,11 @@ readToolProvenance := fn(root: String, relEntry: String, kind: String): (target:
     if root == "" or (kind =!= "ignited-ts" and kind =!= "ignited-c") {
         return (target = "", artifactSha256 = "", compilerArtifactSha256 = "", compilerSourceSha256 = "", source = "", moduleCount = 0);
     }
-    prefixLen := "dist/tools/".length();
+    prefixLen := "dist/tools/".length;
     toolName := if relEntry.endsWith(".ts") {
-        relEntry.slice(prefixLen, relEntry.length() - 3)
+        relEntry.slice(prefixLen, relEntry.length - 3)
     } else {
-        relEntry.slice(prefixLen, relEntry.length())
+        relEntry.slice(prefixLen, relEntry.length)
     };
     provRead := fs.readText(path.resolve(root, "dist/tools/" + toolName + ".provenance.json"));
     if not provRead.ok or not json.validate(provRead.text).ok {
@@ -134,7 +134,7 @@ readToolProvenance := fn(root: String, relEntry: String, kind: String): (target:
     depsField := json.findField(provText, 0, "dependencies");
     if depsField.found {
         offsets := json.arrayOffsets(provText, depsField.valuePos);
-        depCount = offsets.length();
+        depCount = offsets.length;
         if depCount > 0 {
             firstPath := json.readFieldString(provText, offsets[0], "path");
             if firstPath.found and firstPath.ok { srcPath = firstPath.value; }
@@ -223,7 +223,7 @@ printVersionMeta := fn(label: String, component: String, asJson: Bool): Unit {
         if prov.compilerArtifactSha256 =!= "" {
             mut srcMeta.pushBack("built-by: " + shortHash(prov.compilerArtifactSha256));
         }
-        srcSuffix := if srcMeta.length() > 0 { " (" + srcMeta.join(", ") + ")" } else { "" };
+        srcSuffix := if srcMeta.length > 0 { " (" + srcMeta.join(", ") + ")" } else { "" };
         io.outputLine("source: " + source + srcSuffix);
     }
     io.outputLine("host: " + hostRuntime + " (" + proc.platform() + "/" + proc.arch() + ")");
@@ -231,7 +231,7 @@ printVersionMeta := fn(label: String, component: String, asJson: Bool): Unit {
 
 /** Handles `<label> --version [--json]` cleanly when `--version` is the first CLI argument. */
 pub handleNamedVersionFlag := fn(args: List<String>, component: String, label: String): Unit {
-    argCount := args.length();
+    argCount := args.length;
     if argCount > 0 and args[0] == "--version" {
         if argCount == 1 {
             printVersionMeta(label, component, false);
@@ -254,7 +254,7 @@ pub handleVersionFlag := fn(args: List<String>, component: String, command: Stri
 /** Writes captured process `stderr` chunk without adding a duplicate trailing newline. */
 pub errorText := fn(chunk: String): Unit {
     if chunk == "" { return; }
-    len := chunk.length();
+    len := chunk.length;
     if chunk.at(len - 1) == "\n" {
         io.errorLine(chunk.slice(0, len - 1));
     } else {

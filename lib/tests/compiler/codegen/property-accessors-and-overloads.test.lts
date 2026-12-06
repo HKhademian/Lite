@@ -62,7 +62,7 @@ checkAllBackends("prop-explicit-and-overloads", "pos_prop_ov.lts", [
 "    pub doubled := property: Int {",
 "        get := (m) { m.scaled * 2 };",
 "        set := (m, v) { m.scaled = v / 2; };",
-"        set := (m, s: String) { m.scaled = s.length() * 10; };",
+"        set := (m, s: String) { m.scaled = s.length * 10; };",
 "    };",
 "};",
 "Meter.level := property: Int {",
@@ -83,7 +83,7 @@ checkAllBackends("prop-explicit-and-overloads", "pos_prop_ov.lts", [
 "Sink := record { pub last: Int; };",
 "Sink.put := property: Int {",
 "    set := (s, n: Int) { s.last = n; };",
-"    set := (s, txt: String) { s.last = txt.length(); };",
+"    set := (s, txt: String) { s.last = txt.length; };",
 "};",
 "Box := record<T: Type> { pub val: T; };",
 "Box<T>.inner := property: T {",
@@ -143,7 +143,7 @@ expectReject("dup-prop-set-type", "neg_dup_set.lts", [
 expectReject("bad-get-receiver", "neg_bad_get_recv.lts", [
 "R := record { a: Int; };",
 "R.p := property: Int {",
-"    get := fn(x: String): Int { x.length() };",
+"    get := fn(x: String): Int { x.length };",
 "};",
 ""
 ].join("\n"), "property getter receiver type String does not match owner type R");
@@ -163,7 +163,7 @@ expectReject("unmatched-set-overload", "neg_unmatched_set.lts", [
 "R.p := property: Int {",
 "    get := (r) { r.a };",
 "    set := (r, v: Int) { r.a = v; };",
-"    set := (r, v: String) { r.a = v.length(); };",
+"    set := (r, v: String) { r.a = v.length; };",
 "};",
 "mut r := R { a = 1 };",
 "r.p = true;",

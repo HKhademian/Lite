@@ -95,7 +95,7 @@ checkFault := fn(label: String, src: String, opts: List<String>, needle: String)
 
 findCharLineEnd := fn(text: String, from: Int): Int {
     nl := text.indexOf("\n", from);
-    if nl < 0 { text.length() } else { nl + 1 }
+    if nl < 0 { text.length } else { nl + 1 }
 };
 
 injectStaticAsserts := fn(cCode: String, assertsBlock: String): String {
@@ -113,7 +113,7 @@ injectStaticAsserts := fn(cCode: String, assertsBlock: String): String {
             fnPos = nxt;
         } else {
             lineEnd := findCharLineEnd(cCode, br);
-            return cCode.slice(0, lineEnd) + assertsBlock + "\n" + cCode.slice(lineEnd, cCode.length());
+            return cCode.slice(0, lineEnd) + assertsBlock + "\n" + cCode.slice(lineEnd, cCode.length);
         }
     }
     ""
@@ -292,7 +292,7 @@ if ccInfo.available {
             if ch == " " or ch == "*" { break; }
             s = s - 1;
         }
-        cText.slice(s, at + suffix.length())
+        cText.slice(s, at + suffix.length)
     };
     scaleSym := findCFnName(ffiCEmit.stdout, "scaleByAmb");
     noAmbSym := findCFnName(ffiCEmit.stdout, "noAmbNeed");
@@ -304,7 +304,7 @@ if ccInfo.available {
     /* Test NULL context falling back cleanly to ambient default */
     cWithNullOk := ffiCEmit.stdout.slice(0, findCharLineEnd(ffiCEmit.stdout, mainBrace)) +
     "    if (" + scaleSym + "(4, NULL) != 40) { fprintf(stderr, \"FFI_NULL_MISMATCH\\n\"); return 2; }\n" +
-    ffiCEmit.stdout.slice(findCharLineEnd(ffiCEmit.stdout, mainBrace), ffiCEmit.stdout.length());
+    ffiCEmit.stdout.slice(findCharLineEnd(ffiCEmit.stdout, mainBrace), ffiCEmit.stdout.length);
     rFfiOk := compileAndRunCSanitized(cWithNullOk, ccInfo.cc);
     test.check("FFI NULL context ambient fallback ASan/UBSan ok: " + rFfiOk.stderr, rFfiOk.status == 0);
     test.checkText("FFI NULL context ambient fallback stdout", "30:9\n", rFfiOk.stdout);
@@ -312,7 +312,7 @@ if ccInfo.available {
     /* Test NULL context panicking cleanly when ambient defaults are absent */
     cWithNullPanic := ffiCEmit.stdout.slice(0, findCharLineEnd(ffiCEmit.stdout, mainBrace)) +
     "    (void)" + noAmbSym + "(4, NULL);\n" +
-    ffiCEmit.stdout.slice(findCharLineEnd(ffiCEmit.stdout, mainBrace), ffiCEmit.stdout.length());
+    ffiCEmit.stdout.slice(findCharLineEnd(ffiCEmit.stdout, mainBrace), ffiCEmit.stdout.length);
     rFfiPanic := host.compileAndRunC(cWithNullPanic, ccInfo.cc, "");
     test.check("FFI NULL context without ambient defaults panics cleanly", rFfiPanic.status =!= 0 and rFfiPanic.stderr.contains("ContextPanic"));
 }
@@ -371,7 +371,7 @@ bitSliceSrc := [
 "    };",
 "    roNibs := nibs[1..6];",
 "    ownedNibs := roNibs.toList();",
-"    io.outputLine(\"nibs=\" + lastVal.toText() + \":\" + sumNibs(roNibs).toText() + \":\" + ownedNibs.length().toText() + \":\" + cast<Int>(nibs[0]).toText() + \":\" + cast<Int>(nibs[6]).toText());",
+"    io.outputLine(\"nibs=\" + lastVal.toText() + \":\" + sumNibs(roNibs).toText() + \":\" + ownedNibs.length.toText() + \":\" + cast<Int>(nibs[0]).toText() + \":\" + cast<Int>(nibs[6]).toText());",
 "",
 "    mut bits2: [UnsignedInt2; 9] = [0, 1, 2, 3, 1, 2, 0, 3, 2];",
 "    do {",

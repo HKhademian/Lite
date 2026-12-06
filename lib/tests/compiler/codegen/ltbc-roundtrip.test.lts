@@ -26,9 +26,9 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 bytesEqual := fn(a: List<Int>, b: List<Int>): Bool {
-    if a.length() =!= b.length() { return false; }
+    if a.length =!= b.length { return false; }
     var i := 0;
-    loop i < a.length() {
+    loop i < a.length {
         if a[i] =!= b[i] { return false; }
         i += 1;
     }
@@ -62,13 +62,13 @@ runCmd := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout
 
     var mut r := bin.newReader(w.bytes, 0);
     var si := 0;
-    loop si < sVals.length() {
+    loop si < sVals.length {
         got := bin.readSvarint(mut r);
         test.checkInt("svarint round-trip #" + si.toText(), sVals[si], got);
         si += 1;
     }
     var fi := 0;
-    loop fi < fVals.length() {
+    loop fi < fVals.length {
         gotF := bin.readF64Le(mut r);
         test.checkInt("f64 bits round-trip #" + fi.toText(), bin.f64ToBits(fVals[fi]), bin.f64ToBits(gotF));
         fi += 1;
@@ -120,7 +120,7 @@ test.check("original LMIR valid", v1.ok);
 
 /* 2a. LMIR v2 binary round-trip */
 lmirBytes1 := lmir.encodeLmirBinary(lm1);
-test.check("LMIR magic header", lmirBytes1.length() >= 12 and lmirBytes1[0] == 76 and lmirBytes1[1] == 77 and lmirBytes1[2] == 73 and lmirBytes1[3] == 82);
+test.check("LMIR magic header", lmirBytes1.length >= 12 and lmirBytes1[0] == 76 and lmirBytes1[1] == 77 and lmirBytes1[2] == 73 and lmirBytes1[3] == 82);
 lm2 := lmir.decodeLmirBinary(lmirBytes1);
 test.check("decodeLmirBinary ok: " + lm2.error, lm2.ok);
 v2 := validate.validateLmir(lm2);
@@ -144,7 +144,7 @@ test.check("WASM bytes byte-identical from decoded LMIR", bytesEqual(w1.bytes, w
 prog1 := lvm.compileLmirToLvm(lm1);
 test.check("compileLmirToLvm ok: " + prog1.error, prog1.ok);
 ltbcBytes1 := lvm.encodeLvmBinary(prog1);
-test.check("LTBC magic header", ltbcBytes1.length() >= 12 and ltbcBytes1[0] == 76 and ltbcBytes1[1] == 84 and ltbcBytes1[2] == 66 and ltbcBytes1[3] == 67);
+test.check("LTBC magic header", ltbcBytes1.length >= 12 and ltbcBytes1[0] == 76 and ltbcBytes1[1] == 84 and ltbcBytes1[2] == 66 and ltbcBytes1[3] == 67);
 prog2 := lvm.decodeLvmBinary(ltbcBytes1);
 test.check("decodeLvmBinary ok: " + prog2.error, prog2.ok);
 ltbcBytes2 := lvm.encodeLvmBinary(prog2);
@@ -214,13 +214,13 @@ test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecu
     /* Truncated payload */
     mut truncLtbc: List<Int> = [];
     var ti := 0;
-    loop ti < ltbcBytes1.length() - 5 { mut truncLtbc.pushBack(ltbcBytes1[ti]); ti += 1; }
+    loop ti < ltbcBytes1.length - 5 { mut truncLtbc.pushBack(ltbcBytes1[ti]); ti += 1; }
     test.check("LTBC rejects truncated payload", not lvm.decodeLvmBinary(truncLtbc).ok);
 
     /* Trailing garbage with valid recomputed checksum */
     mut trailPayload: List<Int> = [];
     var pi := 12;
-    loop pi < ltbcBytes1.length() { mut trailPayload.pushBack(ltbcBytes1[pi]); pi += 1; }
+    loop pi < ltbcBytes1.length { mut trailPayload.pushBack(ltbcBytes1[pi]); pi += 1; }
     mut trailPayload.pushBack(0);
     trailFramed := bin.wrapFrame(lvm.LTBC_MAGIC_0, lvm.LTBC_MAGIC_1, lvm.LTBC_MAGIC_2, lvm.LTBC_MAGIC_3, lvm.LTBC_VERSION, 0, trailPayload);
     rTrail := lvm.decodeLvmBinary(trailFramed);

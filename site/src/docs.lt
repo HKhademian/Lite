@@ -34,8 +34,8 @@ pub relativeHref := fn(fromOutPath: String, toOutPath: String): String {
     loop fromPartsRaw as fp { if fp =!= "" and fp =!= "." { mut fromParts.pushBack(fp); } }
     loop toPartsRaw as tp { if tp =!= "" and tp =!= "." { mut toParts.pushBack(tp); } }
 
-    fnLen := fromParts.length();
-    tnLen := toParts.length();
+    fnLen := fromParts.length;
+    tnLen := toParts.length;
     var common := 0;
     loop common < fnLen and common < tnLen and fromParts[common] == toParts[common] {
         common = common + 1;
@@ -78,7 +78,7 @@ claimOutPath := fn(usedOut: mut Set<String>, preferred: String): String {
         return preferred;
     }
     stem := if preferred.endsWith(".html") {
-        preferred.slice(0, preferred.length() - 5)
+        preferred.slice(0, preferred.length - 5)
     } else {
         preferred
     };
@@ -201,7 +201,7 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
 
     verifiedDocs := loadVerifiedDocsSet(rootDir);
     var hi := 0;
-    loop hi < hbSources.length() {
+    loop hi < hbSources.length {
         mut metaSrcs.pushBack(hbSources[hi]);
         mut metaOuts.pushBack("docs/handbook/" + hbSlugs[hi] + ".html");
         mut metaLayers.pushBack("handbook");
@@ -407,7 +407,7 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
     mut mapJson: List<String> = [];
     mut renderedJson: List<String> = [];
     var mi := 0;
-    loop mi < metaSrcs.length() {
+    loop mi < metaSrcs.length {
         src := metaSrcs[mi];
         outPath := metaOuts[mi];
         sumField := if metaSums[mi] =!= "" { ",\"summary\":" + json.quoteString(metaSums[mi]) } else { "" };
@@ -455,7 +455,7 @@ statusPillClass := fn(layer: String, group: String, rawStatus: String): String {
 stripChapterNumPrefix := fn(nav: String): String {
     dotPos := nav.indexOf(". ", 0);
     if dotPos >= 1 and dotPos <= 3 {
-        nav.slice(dotPos + 2, nav.length())
+        nav.slice(dotPos + 2, nav.length)
     } else {
         nav
     }
@@ -471,7 +471,7 @@ handbookPartName := fn(chIdx: Int): String {
 };
 
 estimateReadMinutes := fn(html: String): Int {
-    n := html.length();
+    n := html.length;
     if n < 2600 { 2 }
     else if n < 4600 { 3 }
     else if n < 6800 { 4 }
@@ -483,7 +483,7 @@ injectBeforeFirstH2 := fn(html: String, block: String): String {
     if block == "" { return html; }
     h2Pos := html.indexOf("<h2", 0);
     if h2Pos < 0 { return html + "\n" + block; }
-    html.slice(0, h2Pos) + block + "\n" + html.slice(h2Pos, html.length())
+    html.slice(0, h2Pos) + block + "\n" + html.slice(h2Pos, html.length)
 };
 
 renderChapterRoadmap := fn(
@@ -492,7 +492,7 @@ chIdx: Int, hbSubChIdx: List<Int>, hbSubIds: List<String>, hbSubLabels: List<Str
     mut items: List<String> = [];
     var si := 0;
     var num := 1;
-    totalSubs := hbSubChIdx.length();
+    totalSubs := hbSubChIdx.length;
     loop si < totalSubs {
         if hbSubChIdx[si] == chIdx {
             mut items.pushBack("<li><a href=\"#" + escapeHtml(hbSubIds[si]) + "\">"
@@ -503,11 +503,11 @@ chIdx: Int, hbSubChIdx: List<Int>, hbSubIds: List<String>, hbSubLabels: List<Str
         }
         si = si + 1;
     }
-    if items.length() == 0 { return ""; }
+    if items.length == 0 { return ""; }
     "<nav class=\"hb-roadmap\" aria-label=\"In this chapter\">\n"
     + "      <div class=\"hb-roadmap-head\">\n"
     + "        <span class=\"hb-roadmap-title\">In This Chapter</span>\n"
-    + "        <span class=\"code-card-meta\">" + items.length().toText() + " sections</span>\n"
+    + "        <span class=\"code-card-meta\">" + items.length.toText() + " sections</span>\n"
     + "      </div>\n"
     + "      <ol class=\"hb-roadmap-list\">\n"
     + "        " + items.join("\n        ") + "\n"
@@ -547,9 +547,9 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
     if layer == "handbook" {
         isSinglePage := activeOutPath == "docs/handbook/single-page.html";
         mut treeOut: tb.TextBuilder;
-        totalSubs := hbSubChIdx.length();
+        totalSubs := hbSubChIdx.length;
         var hi := 0;
-        loop hi < hbOuts.length() {
+        loop hi < hbOuts.length {
             if hi > 0 { mut treeOut.append("\n        "); }
             if hi == 0 {
                 mut treeOut.append("<p class=\"hb-part-label\">Start</p>\n        ");
@@ -562,8 +562,8 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
             }
 
             tOut := hbOuts[hi];
-            slug := if hbSlugs.length() > hi and hbSlugs[hi] =!= "" { hbSlugs[hi] } else { siteLib.posixBasename(tOut, ".html") };
-            sumTxt := if hbSums.length() > hi { hbSums[hi] } else { "" };
+            slug := if hbSlugs.length > hi and hbSlugs[hi] =!= "" { hbSlugs[hi] } else { siteLib.posixBasename(tOut, ".html") };
+            sumTxt := if hbSums.length > hi { hbSums[hi] } else { "" };
             isActive := tOut == activeOutPath;
             chHref := if isSinglePage {
                 "#chapter-" + slug
@@ -650,7 +650,7 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
         mut aside.append("      <div class=\"hb-progress-strip\">\n");
         mut aside.append("        <div class=\"hb-progress-head\">\n");
         mut aside.append("          <span id=\"hb-progress-label\" class=\"code-card-meta\">0 / ");
-        mut aside.append(hbOuts.length().toText());
+        mut aside.append(hbOuts.length.toText());
         mut aside.append(" chapters read</span>\n");
         mut aside.append("          <button id=\"hb-toggle-topics\" class=\"hb-compact-btn\" type=\"button\" aria-pressed=\"false\" title=\"Collapse or expand topic trees\">Compact</button>\n");
         mut aside.append("        </div>\n");
@@ -694,7 +694,7 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
         var hasActive := gid == "start";
         var cnt := 0;
         var si := 0;
-        loop si < spOuts.length() {
+        loop si < spOuts.length {
             if spGroups[si] == gid {
                 if cnt > 0 { mut lisOut.append("\n            "); }
                 tOut := spOuts[si];
@@ -702,7 +702,7 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
                 href := if tOut == activeOutPath { siteLib.posixBasename(tOut, "") } else { relativeHref(activeOutPath, tOut) };
                 cls := if tOut == activeOutPath { " class=\"active\"" } else { "" };
                 verStr := if spVerified[si] { "true" } else { "false" };
-                dispLabel := if spTitles.length() > si and spTitles[si] =!= "" { spTitles[si] } else { spNavs[si] };
+                dispLabel := if spTitles.length > si and spTitles[si] =!= "" { spTitles[si] } else { spNavs[si] };
                 mut lisOut.append("<li data-verified=\"");
                 mut lisOut.append(verStr);
                 mut lisOut.append("\"><a href=\"");
@@ -741,7 +741,7 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
 replaceFirst := fn(haystack: String, needle: String, replacement: String): String {
     hit := haystack.indexOf(needle, 0);
     if hit < 0 { return haystack; }
-    haystack.slice(0, hit) + replacement + haystack.slice(hit + needle.length(), haystack.length())
+    haystack.slice(0, hit) + replacement + haystack.slice(hit + needle.length, haystack.length)
 };
 
 buildSpecGroupTemplates := fn(
@@ -756,13 +756,13 @@ dirOutSample: String, spOuts: List<String>, spGroups: List<String>, spNavs: List
         mut lisOut: tb.TextBuilder;
         var cnt := 0;
         var si := 0;
-        loop si < spOuts.length() {
+        loop si < spOuts.length {
             if spGroups[si] == gid {
                 if cnt > 0 { mut lisOut.append("\n            "); }
                 tOut := spOuts[si];
                 href := relativeHref(dirOutSample, tOut);
                 verStr := if spVerified[si] { "true" } else { "false" };
-                dispLabel := if spTitles.length() > si and spTitles[si] =!= "" { spTitles[si] } else { spNavs[si] };
+                dispLabel := if spTitles.length > si and spTitles[si] =!= "" { spTitles[si] } else { spNavs[si] };
                 mut lisOut.append("<li data-verified=\"");
                 mut lisOut.append(verStr);
                 mut lisOut.append("\"><a href=\"");
@@ -831,7 +831,7 @@ activeOutPath: String, activeGroup: String, tmpls: List<String>, baseIdx: Int
 
 rewriteSinglePageChapterHtml := fn(html: String, anchorPrefix: String, hbOutIndex: Map<String, Int>, hbChapterIds: List<String>): String {
     mut withIds: tb.TextBuilder;
-    len := html.length();
+    len := html.length;
     var pos := 0;
     loop pos < len {
         idPos := html.indexOf("id=\"", pos);
@@ -856,10 +856,10 @@ rewriteSinglePageChapterHtml := fn(html: String, anchorPrefix: String, hbOutInde
     step1 := withIds.build();
 
     mut withLinks: tb.TextBuilder;
-    sLen := step1.length();
+    sLen := step1.length;
     pos = 0;
     needle := "href=\"";
-    nLen := needle.length();
+    nLen := needle.length;
     loop pos < sLen {
         aPos := step1.indexOf(needle, pos);
         if aPos < 0 {
@@ -880,19 +880,19 @@ rewriteSinglePageChapterHtml := fn(html: String, anchorPrefix: String, hbOutInde
         }
         mut withLinks.append(step1.slice(pos, valStart));
         rawVal := step1.slice(valStart, qEnd);
-        if rawVal.startsWith("#") and rawVal.length() > 1 {
+        if rawVal.startsWith("#") and rawVal.length > 1 {
             mut withLinks.append("#");
             mut withLinks.append(anchorPrefix);
-            mut withLinks.append(rawVal.slice(1, rawVal.length()));
+            mut withLinks.append(rawVal.slice(1, rawVal.length));
             mut withLinks.append("\"");
-        } else if not rawVal.startsWith("#") and rawVal.length() > 0 {
+        } else if not rawVal.startsWith("#") and rawVal.length > 0 {
             hashPos := rawVal.indexOf("#", 0);
             filePart := if hashPos >= 0 { rawVal.slice(0, hashPos) } else { rawVal };
             resolved := siteLib.posixJoinAndNormalize("docs/handbook", filePart);
             hit := hbOutIndex.getOr(resolved, -1);
             if hit >= 0 {
-                if hashPos >= 0 and hashPos + 1 < rawVal.length() {
-                    fragPart := rawVal.slice(hashPos + 1, rawVal.length());
+                if hashPos >= 0 and hashPos + 1 < rawVal.length {
+                    fragPart := rawVal.slice(hashPos + 1, rawVal.length);
                     mut withLinks.append("#h");
                     mut withLinks.append((hit + 1).toText());
                     mut withLinks.append("-");
@@ -983,7 +983,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         relHtmlR := json.readFieldString(inputJson, ep, "relatedHtml");
         mRel := if relHtmlR.found and relHtmlR.ok { relHtmlR.value } else { "" };
 
-        curHbIdx := hbOuts.length();
+        curHbIdx := hbOuts.length;
         mut tocItemsHtml: List<String> = [];
         mut tocL2Parts: List<String> = [];
         mut referenceTopics: List<String> = [];
@@ -1020,7 +1020,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
                 }
             }
         }
-        tocHtml := if tocItemsHtml.length() > 0 { tocItemsHtml.join("\n      ") } else { "<li><a href=\"#top\">Top of page</a></li>" };
+        tocHtml := if tocItemsHtml.length > 0 { tocItemsHtml.join("\n      ") } else { "<li><a href=\"#top\">Top of page</a></li>" };
 
         if mLayer == "handbook" {
             chapterLink := relativeHref("docs/reference.html", mOut);
@@ -1053,8 +1053,8 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         }
     }
 
-    hbCount := hbOuts.length();
-    spCount := spOuts.length();
+    hbCount := hbOuts.length;
+    spCount := spOuts.length;
 
     mut pagesJson: List<String> = [];
     mut searchEntriesJson: List<String> = [
@@ -1090,7 +1090,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
     mut specHighlights: List<String> = [];
     var si := 0;
     loop si < spCount {
-        if (spGroups[si] == "start" or spSrcs[si] == "docs/compiler/README.md" or spSrcs[si] == "docs/compiler/internals/README.md") and specHighlights.length() < 6 {
+        if (spGroups[si] == "start" or spSrcs[si] == "docs/compiler/README.md" or spSrcs[si] == "docs/compiler/internals/README.md") and specHighlights.length < 6 {
             lbl := statusPillLabel("spec", spGroups[si], spStatuses[si]);
             cls := statusPillClass("spec", spGroups[si], spStatuses[si]);
             href := relativeHref("docs/index.html", spOuts[si]);
@@ -1239,13 +1239,13 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         mNav := hbNavs[hi];
         mSum := hbSums[hi];
         dTitle := hbTitles[hi];
-        chSlug := if hbSlugs.length() > hi and hbSlugs[hi] =!= "" { hbSlugs[hi] } else { siteLib.posixBasename(mOut, ".html") };
+        chSlug := if hbSlugs.length > hi and hbSlugs[hi] =!= "" { hbSlugs[hi] } else { siteLib.posixBasename(mOut, ".html") };
         readMins := estimateReadMinutes(hbHtmls[hi]);
         roadmapHtml := renderChapterRoadmap(hi, hbSubChIdx, hbSubIds, hbSubLabels);
         chapterBodyHtml := injectBeforeFirstH2(hbHtmls[hi], roadmapHtml);
         prevCard := if hi > 0 {
             prevTitle := stripChapterNumPrefix(hbNavs[hi - 1]);
-            prevSum := if hbSums.length() > hi - 1 { hbSums[hi - 1] } else { "" };
+            prevSum := if hbSums.length > hi - 1 { hbSums[hi - 1] } else { "" };
             "<a class=\"docs-pager-card docs-pager-prev\" href=\"" + escapeHtml(relativeHref(mOut, hbOuts[hi - 1])) + "\" data-pager-prev>\n"
             + "          <span class=\"docs-pager-kicker\">&larr; Previous &middot; Chapter " + hi.toText() + "</span>\n"
             + "          <strong>" + escapeHtml(prevTitle) + "</strong>\n"
@@ -1254,7 +1254,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         } else { "<span class=\"docs-pager-spacer\"></span>" };
         nextCard := if hi + 1 < hbCount {
             nextTitle := stripChapterNumPrefix(hbNavs[hi + 1]);
-            nextSum := if hbSums.length() > hi + 1 { hbSums[hi + 1] } else { "" };
+            nextSum := if hbSums.length > hi + 1 { hbSums[hi + 1] } else { "" };
             "<a class=\"docs-pager-card docs-pager-next\" href=\"" + escapeHtml(relativeHref(mOut, hbOuts[hi + 1])) + "\" data-pager-next>\n"
             + "          <span class=\"docs-pager-kicker\">Next &middot; Chapter " + (hi + 2).toText() + " &rarr;</span>\n"
             + "          <strong>" + escapeHtml(nextTitle) + "</strong>\n"
@@ -1441,7 +1441,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
     loop hbTocSearchJson as hse { mut searchEntriesJson.pushBack(hse); }
     loop spTocL2Ids as sse { mut searchEntriesJson.pushBack(sse); }
 
-    docsPageCount := pagesJson.length();
+    docsPageCount := pagesJson.length;
     mut payloadOut: tb.TextBuilder;
     mut payloadOut.append("{\"docsPageCount\":");
     mut payloadOut.append(docsPageCount.toText());

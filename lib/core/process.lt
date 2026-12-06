@@ -70,7 +70,7 @@ stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, er
     procReset();
     loop args as a { procPushArg(a); }
     loop envOverrides as e { procPushEnv(e); }
-    n := stdinBytes.length();
+    n := stdinBytes.length;
     if n == 0 {
         st := procRunBytesExecFlat(command, cwd, timeoutMs, mem.ptrNull<Byte>(), 0, stdoutPath, stderrPath);
         return (status = st, error = procLastErr());

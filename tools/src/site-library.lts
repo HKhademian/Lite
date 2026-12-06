@@ -11,7 +11,7 @@ siteLib := import "../../site/src/library";
 
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
-    root := if args.length() > 0 { args[0] } else { project.findRepoRoot() };
+    root := if args.length > 0 { args[0] } else { project.findRepoRoot() };
     if root == "" {
         io.errorLine("lite site-library: could not locate repository root");
         io.exit(1);

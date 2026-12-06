@@ -16,7 +16,7 @@ parseDecDbg := fn(raw: String): (ok: Bool, val: Int) {
     if s == "" { return (ok = false, val = 0); }
     var acc := 0;
     var i := 0;
-    loop i < s.length() {
+    loop i < s.length {
         ch := s.at(i);
         if ch < "0" or ch > "9" { return (ok = false, val = 0); }
         acc = acc * 10 + ch.digitValue();
@@ -27,7 +27,7 @@ parseDecDbg := fn(raw: String): (ok: Bool, val: Int) {
 
 printStopStatus := fn(prog: lvmTypes.LvmProgram, vm: lvmTypes.LvmState, prevOutCount: Int): Int {
     var i := prevOutCount;
-    loop i < vm.stdoutChunks.length() {
+    loop i < vm.stdoutChunks.length {
         io.output(vm.stdoutChunks[i]);
         i += 1;
     }
@@ -38,16 +38,16 @@ printStopStatus := fn(prog: lvmTypes.LvmProgram, vm: lvmTypes.LvmState, prevOutC
         if vm.error =!= "" {
             io.outputLine("halted error=" + vm.error);
         } else {
-            valTxt := if vm.stack.length() > 0 { lvmRt.formatLvmVal(vm.stack[vm.stack.length() - 1]) } else { "()" };
+            valTxt := if vm.stack.length > 0 { lvmRt.formatLvmVal(vm.stack[vm.stack.length - 1]) } else { "()" };
             io.outputLine("halted steps=" + vm.steps.toText() + " value=" + valTxt);
         }
     } else {
-        argTxt := if vm.pc >= 0 and vm.pc < prog.ops.length() and prog.ops[vm.pc].strArg =!= "" {
+        argTxt := if vm.pc >= 0 and vm.pc < prog.ops.length and prog.ops[vm.pc].strArg =!= "" {
             " (" + prog.ops[vm.pc].strArg + ")"
         } else { "" };
         io.outputLine("paused fn=" + fnNm + " pc=" + vm.pc.toText() + lnPart + argTxt);
     }
-    vm.stdoutChunks.length()
+    vm.stdoutChunks.length
 };
 
 /** Runs an interactive stdin/stdout debugger session over `prog` starting at `entryFn`. */
@@ -69,7 +69,7 @@ pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gas
     mut bps: Set<Int> = [];
     var outCount := 0;
     stdin := io.Reader.stdin();
-    io.outputLine("LiteVM Debugger (entry=" + effFn + ", ops=" + prog.ops.length().toText() + ")");
+    io.outputLine("LiteVM Debugger (entry=" + effFn + ", ops=" + prog.ops.length.toText() + ")");
     outCount = printStopStatus(prog, vm, outCount);
 
     loop true {
@@ -79,7 +79,7 @@ pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gas
         if cmdLine == "" { continue; }
         sp := cmdLine.indexOf(" ", 0);
         cmd := if sp >= 0 { cmdLine.slice(0, sp).trim() } else { cmdLine };
-        arg := if sp >= 0 { cmdLine.slice(sp + 1, cmdLine.length()).trim() } else { "" };
+        arg := if sp >= 0 { cmdLine.slice(sp + 1, cmdLine.length).trim() } else { "" };
 
         if cmd == "quit" or cmd == "q" or cmd == "exit" {
             break;
@@ -141,14 +141,14 @@ pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gas
             }
         } else if cmd == "locals" or cmd == "l" {
             locs := lvmRt.lvmFormatLocals(prog, vm);
-            if locs.length() == 0 {
+            if locs.length == 0 {
                 io.outputLine("(no locals)");
             } else {
                 loop locs as l { io.outputLine("  " + l); }
             }
         } else if cmd == "bt" or cmd == "stack" {
             frames := lvmRt.lvmFormatBacktrace(prog, vm);
-            if frames.length() == 0 {
+            if frames.length == 0 {
                 io.outputLine("(empty stack)");
             } else {
                 loop frames as f { io.outputLine("  " + f); }

@@ -37,13 +37,13 @@ src :=
 "mut c: Counts;\n" +
 "bumpTwice(mut c, \"a\");\n" +
 "bump(mut c, \"b\", 7);\n" +
-"io.outputLine(c.size(), c.getOr(\"a\", 0), c.getOr(\"b\", 0));\n" +
+"io.outputLine(c.size, c.getOr(\"a\", 0), c.getOr(\"b\", 0));\n" +
 "\n" +
 "mut t: Tags;\n" +
 "addTag(mut t, \"x\");\n" +
 "addTag(mut t, \"y\");\n" +
 "addTag(mut t, \"x\");\n" +
-"io.outputLine(t.size(), t.has(\"x\"), t.has(\"z\"));\n";
+"io.outputLine(t.size, t.has(\"x\"), t.has(\"z\"));\n";
 
 expected :=
 "2 5 7\n" +

@@ -26,7 +26,7 @@ basicMapSrc :=
 "scores[\"alice\"] = 15;\n" +
 "io.outputLine(scores[\"alice\"]);\n" +
 "io.outputLine(scores[\"bob\"]);\n" +
-"io.outputLine(scores.size());\n" +
+"io.outputLine(scores.size);\n" +
 "io.outputLine(scores.has(\"alice\"));\n" +
 "io.outputLine(scores.has(\"carol\"));\n" +
 "g1 := scores.get(\"bob\");\n" +
@@ -47,9 +47,9 @@ basicMapSrc :=
 "io.outputLine(vs);\n" +
 "io.outputLine(mut scores.remove(\"alice\"));\n" +
 "io.outputLine(mut scores.remove(\"alice\"));\n" +
-"io.outputLine(scores.size());\n" +
+"io.outputLine(scores.size);\n" +
 "mut scores.clear();\n" +
-"io.outputLine(scores.size());\n" +
+"io.outputLine(scores.size);\n" +
 "mut labels: Map<State, String>;\n" +
 "labels[.Idle] = \"waiting\";\n" +
 "mut labels.set(.Active, \"running\");\n" +
@@ -83,7 +83,7 @@ valueSemSrc :=
 "m1[\"a\"] = 100;\n" +
 "m1[\"c\"] = 3;\n" +
 "io.outputLine(copy[\"a\"]);\n" +
-"io.outputLine(copy.size());\n" +
+"io.outputLine(copy.size);\n" +
 "io.outputLine(sumValues(copy));\n" +
 "io.outputLine(sumValues(m1));\n" +
 "var mut m2 := makeCounts();\n" +

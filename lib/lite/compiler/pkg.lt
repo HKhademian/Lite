@@ -28,7 +28,7 @@ pub PkgBuildResult := record {
 };
 
 ltiTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
-    if typeId < 0 or typeId >= m.types.length() { return "Int"; }
+    if typeId < 0 or typeId >= m.types.length { return "Int"; }
     td := m.types[typeId];
     var res := if td.name =!= "" { td.name } else { "Int" };
     match td.kind {
@@ -58,7 +58,7 @@ ltiTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
 witIdent := fn(raw: String): String {
     mut b: tb.TextBuilder;
     var i := 0;
-    n := raw.length();
+    n := raw.length;
     loop i < n {
         ch := raw.at(i);
         if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") {
@@ -77,7 +77,7 @@ witIdent := fn(raw: String): String {
 };
 
 witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
-    if typeId < 0 or typeId >= m.types.length() { return "s64"; }
+    if typeId < 0 or typeId >= m.types.length { return "s64"; }
     td := m.types[typeId];
     if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
         el := witTypeName(m, td.elemTypeId);
@@ -264,7 +264,7 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
                 var pi := 0;
                 loop pi < fImp.paramCount {
                     if pi > 0 { mut b.append(", "); }
-                    pTyId := if fImp.paramStart + pi < m.childIds.length() { m.childIds[fImp.paramStart + pi] } else { 2 };
+                    pTyId := if fImp.paramStart + pi < m.childIds.length { m.childIds[fImp.paramStart + pi] } else { 2 };
                     mut b.append("p" + pi.toText() + ": ");
                     mut b.append(witTypeName(m, pTyId));
                     pi += 1;
@@ -361,7 +361,7 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
 };
 
 abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
-    if typeId < 0 or typeId >= m.types.length() { return "i64"; }
+    if typeId < 0 or typeId >= m.types.length { return "i64"; }
     td := m.types[typeId];
     match td.kind {
         .Bool { "bool" }
@@ -373,7 +373,7 @@ abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
 };
 
 emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
-    if depth > 8 or typeId < 0 or typeId >= m.types.length() { return "{\"k\":\"unit\"}"; }
+    if depth > 8 or typeId < 0 or typeId >= m.types.length { return "{\"k\":\"unit\"}"; }
     td := m.types[typeId];
     if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
@@ -421,7 +421,7 @@ pub emitWasmAbiJson := fn(m: lmir.LmirModule): String {
             mut ps: List<String> = [];
             var pi := 0;
             loop pi < f.paramCount {
-                pTy := if f.paramStart + pi < m.childIds.length() { m.childIds[f.paramStart + pi] } else { 2 };
+                pTy := if f.paramStart + pi < m.childIds.length { m.childIds[f.paramStart + pi] } else { 2 };
                 mut ps.pushBack("{\"name\":\"p" + pi.toText() + "\",\"type\":" + emitAbiJsonType(m, pTy, 0) + "}");
                 pi += 1;
             }
@@ -506,7 +506,7 @@ pub extractGenericTemplates := fn(filePath: String, sourceText: String): String 
             pi += 1;
         }
         var endTokIdx := d.endTokenId;
-        if d.initExprId >= 0 and d.initExprId < parsed.exprs.length() {
+        if d.initExprId >= 0 and d.initExprId < parsed.exprs.length {
             initE := parsed.exprs[d.initExprId];
             if initE.endTokenId > endTokIdx { endTokIdx = initE.endTokenId; }
             if initE.kind == .FnLit and initE.childCount > 0 {
@@ -522,11 +522,11 @@ pub extractGenericTemplates := fn(filePath: String, sourceText: String): String 
             }
         }
         if not hasTypeParam { continue; }
-        if d.tokenId >= 0 and endTokIdx >= d.tokenId and endTokIdx < parsed.tokens.length() {
+        if d.tokenId >= 0 and endTokIdx >= d.tokenId and endTokIdx < parsed.tokens.length {
             stOff := parsed.tokens[d.tokenId].offset;
             endTok := parsed.tokens[endTokIdx];
-            endOff := endTok.offset + endTok.rawText.length();
-            if stOff >= 0 and endOff > stOff and endOff <= sourceText.length() {
+            endOff := endTok.offset + endTok.rawText.length;
+            if stOff >= 0 and endOff > stOff and endOff <= sourceText.length {
                 if count == 0 {
                     mut b.append("\n/* Generic templates retained for Mode 1 caller monomorphization */\n");
                 }

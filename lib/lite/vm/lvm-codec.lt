@@ -33,7 +33,7 @@ pub dumpLvm := fn(prog: LvmProgram): String {
         mut b.append("\n");
     }
     var pc := 0;
-    loop pc < prog.ops.length() {
+    loop pc < prog.ops.length {
         op := prog.ops[pc];
         mut b.append("  ");
         mut b.append(pc.toText());
@@ -296,9 +296,9 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
         _s := bin.internString(mut strPool, fk);
     }
     var gi := 0;
-    loop gi < prog.globalNames.length() {
+    loop gi < prog.globalNames.length {
         _sn := bin.internString(mut strPool, prog.globalNames[gi]);
-        if gi < prog.globalInits.length() {
+        if gi < prog.globalInits.length {
             gv := prog.globalInits[gi];
             if gv.kind == .String or gv.kind == .Record {
                 _sv := bin.internString(mut strPool, gv.strVal);
@@ -336,11 +336,11 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     bin.writeFloatPool(mut body, fltPool);
 
     /* Section 3: Record field counts & field key map */
-    bin.writeUvarint(mut body, prog.recordFieldCounts.length());
+    bin.writeUvarint(mut body, prog.recordFieldCounts.length);
     loop prog.recordFieldCounts as rc {
         bin.writeUvarint(mut body, rc);
     }
-    bin.writeUvarint(mut body, fieldKeys.length());
+    bin.writeUvarint(mut body, fieldKeys.length);
     loop fieldKeys as fk {
         bin.writeUvarint(mut body, bin.internString(mut strPool, fk));
         fv := prog.fieldIdxByKey.get(fk);
@@ -348,12 +348,12 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     }
 
     /* Section 4: Globals & initializers */
-    gCount := prog.globalNames.length();
+    gCount := prog.globalNames.length;
     bin.writeUvarint(mut body, gCount);
     var gj := 0;
     loop gj < gCount {
         bin.writeUvarint(mut body, bin.internString(mut strPool, prog.globalNames[gj]));
-        gv := if gj < prog.globalInits.length() { prog.globalInits[gj] } else { valUnit() };
+        gv := if gj < prog.globalInits.length { prog.globalInits[gj] } else { valUnit() };
         bin.writeByte(mut body, valKindToTag(gv.kind));
         match gv.kind {
             .Unit { }
@@ -371,7 +371,7 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     }
 
     /* Section 5: Function Table */
-    bin.writeUvarint(mut body, prog.fns.length());
+    bin.writeUvarint(mut body, prog.fns.length);
     loop prog.fns as f {
         bin.writeUvarint(mut body, bin.internString(mut strPool, f.name));
         bin.writeUvarint(mut body, f.entryPc);
@@ -381,7 +381,7 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     }
 
     /* Section 6: Host Extern Table */
-    bin.writeUvarint(mut body, externKeys.length());
+    bin.writeUvarint(mut body, externKeys.length);
     loop externKeys as ek {
         bin.writeUvarint(mut body, bin.internString(mut strPool, ek));
         ev := prog.externNameByFnName.get(ek);
@@ -389,7 +389,7 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     }
 
     /* Section 7: Instruction Stream */
-    bin.writeUvarint(mut body, prog.ops.length());
+    bin.writeUvarint(mut body, prog.ops.length);
     loop prog.ops as op {
         bin.writeByte(mut body, opKindToTag(op.kind));
         hasF := op.kind == .PushFloat or op.floatArg =!= 0.0;
@@ -420,12 +420,12 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     /* Section 1 & 2: Constant pools */
     strPool := bin.readStringPool(mut r);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-    if strPool.length() == 0 { return emptyBadProgram("ltbc: empty string pool"); }
+    if strPool.length == 0 { return emptyBadProgram("ltbc: empty string pool"); }
     fltPool := bin.readFloatPool(mut r);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
 
     /* Section 3: Record layouts */
-    recCount := bin.readCheckedCount(mut r, "record count", bytes.length());
+    recCount := bin.readCheckedCount(mut r, "record count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut recFieldCounts: List<Int> = [];
     var ri := 0;
@@ -436,7 +436,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         mut recFieldCounts.pushBack(fc);
         ri += 1;
     }
-    fkCount := bin.readCheckedCount(mut r, "field map count", bytes.length());
+    fkCount := bin.readCheckedCount(mut r, "field map count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut fieldIdxByKey: Map<String, Int> = [];
     var fi := 0;
@@ -449,7 +449,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     }
 
     /* Section 4: Globals */
-    gCount := bin.readCheckedCount(mut r, "global count", bytes.length());
+    gCount := bin.readCheckedCount(mut r, "global count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut globalNames: List<String> = [];
     mut globalIdxByName: Map<String, Int> = [];
@@ -483,7 +483,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     }
 
     /* Section 5: Functions */
-    fnCount := bin.readCheckedCount(mut r, "function count", bytes.length());
+    fnCount := bin.readCheckedCount(mut r, "function count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut fns: List<LvmFnMeta> = [];
     mut fnIdxByName: Map<String, LvmFnId> = [];
@@ -510,7 +510,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     }
 
     /* Section 6: Host Extern Table */
-    extCount := bin.readCheckedCount(mut r, "extern count", bytes.length());
+    extCount := bin.readCheckedCount(mut r, "extern count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut externNameByFnName: Map<String, String> = [];
     var ei := 0;
@@ -523,7 +523,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     }
 
     /* Section 7: Instruction Stream */
-    opCount := bin.readCheckedCount(mut r, "opcode count", bytes.length());
+    opCount := bin.readCheckedCount(mut r, "opcode count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
     mut ops: List<LvmOp> = [];
     var oi := 0;
@@ -561,7 +561,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
 
     /* Post-decode CFG integrity validation: entry PCs and jump targets */
     var vi := 0;
-    loop vi < fns.length() {
+    loop vi < fns.length {
         f := fns[vi];
         if f.entryPc < 0 or f.entryPc > opCount {
             return emptyBadProgram("ltbc: function '" + f.name + "' entryPc out of range: " + f.entryPc.toText());

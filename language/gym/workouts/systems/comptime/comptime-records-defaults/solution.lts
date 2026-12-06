@@ -7,7 +7,7 @@ makeWin := fn(start = 0, width = 4, end = start + width): (start: Int, end: Int)
 mk := alias makeWin;
 
 wideScore := fn(v: Int | String): Int {
-    if v: Int { v * 2 } else { v.length() }
+    if v: Int { v * 2 } else { v.length }
 };
 intAdapter: fn(Int): (Int | String) = wideScore;
 

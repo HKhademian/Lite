@@ -20,11 +20,11 @@ src :=
 "\n" +
 "io.outputLine(\"hello world\".startsWith(\"hello\"), \"hello\".startsWith(\"world\"), \"\".startsWith(\"\"));\n" +
 "parts := \"a,b,,c\".split(\",\");\n" +
-"io.outputLine(parts.length(), parts.join(\"|\"));\n" +
+"io.outputLine(parts.length, parts.join(\"|\"));\n" +
 "chars := \"abc\".split(\"\");\n" +
-"io.outputLine(chars.length(), chars.join(\"-\"));\n" +
+"io.outputLine(chars.length, chars.join(\"-\"));\n" +
 "lines := \"one\\r\\ntwo\\nthree\\n\".splitLines();\n" +
-"io.outputLine(lines.length(), lines.join(\"/\"));\n" +
+"io.outputLine(lines.length, lines.join(\"/\"));\n" +
 "io.outputLine(\"foo bar foo baz foo\".replaceAll(\"foo\", \"QUX\"));\n" +
 "io.outputLine(\"no match\".replaceAll(\"xyz\", \"123\"));\n" +
 "io.outputLine(\"abcXYZ\".toLowerAscii(), \"abcXYZ\".toUpperAscii());\n" +

@@ -81,7 +81,7 @@ runBoth("attached nominal records with defaults, packed layout, Self, and forwar
 "{ outputLine } := import \"core/io\";\n" +
 "\n" +
 "TTST1 := alias<V: Type> TestType1<V>.SubRec<List<V>>;\n" +
-"sumListRec := fn(r: TTST1<Int>): Int { r.val + r.extra.length() };\n" +
+"sumListRec := fn(r: TTST1<Int>): Int { r.val + r.extra.length };\n" +
 "\n" +
 "Config := record { id: Int; };\n" +
 "Config.Meta := record { label: String; tag: Int = 42; };\n" +
@@ -131,11 +131,11 @@ runBoth("attached nominal enums with backing types, payload, TTST1 equivalence, 
 "ev: TTST1<Int> = TestType1<Int>.SubType1<List<Int>>.Pair(9, [4, 5, 6]);\n" +
 "res := match ev {\n" +
 "    TTST1<Int>.Empty { 0 }\n" +
-"    TestType1<Int>.SubType1<List<Int>>.Pair(a, xs) { a + xs.length() }\n" +
+"    TestType1<Int>.SubType1<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
 "};\n" +
 "resShort := match ev {\n" +
 "    .Empty { 0 }\n" +
-"    .Pair(a, xs) { a + xs.length() + 1 }\n" +
+"    .Pair(a, xs) { a + xs.length + 1 }\n" +
 "};\n" +
 "fastVal: Config.Mode = .Fast;\n" +
 "modeVal := Config.Mode.from(2);\n" +
@@ -172,7 +172,7 @@ runBoth("block-scoped attached nominals inside do blocks and fn bodies without c
 "    v: TTST2<Int> = TestType2<Int>.SubType2<List<Int>>.Item(5, [1, 2]);\n" +
 "    n := match v {\n" +
 "        TestType2<Int>.SubType2<List<Int>>.None { 0 }\n" +
-"        TTST2<Int>.Item(a, xs) { a + xs.length() }\n" +
+"        TTST2<Int>.Item(a, xs) { a + xs.length }\n" +
 "    };\n" +
 "    if n == 7 { \"hi\" } else { \"bad\" }\n" +
 "};\n" +
@@ -210,7 +210,7 @@ runBoth("attached interfaces with Self implementor, outer params, forward impl, 
 "\n" +
 "Acc := record { scale: Int; };\n" +
 "impl Acc as Owner<Int>.Visitor<String> {\n" +
-"    visit := fn(self: Self, item: String): Int { self.scale + item.length() };\n" +
+"    visit := fn(self: Self, item: String): Int { self.scale + item.length };\n" +
 "};\n" +
 "impl Acc as Owner<String>.Show {\n" +
 "    show := fn(self: Self): String { \"acc=\" + self.scale.toText() };\n" +
@@ -300,7 +300,7 @@ mainPath,
 "ev: d.TestType1<Int>.SubEnum<List<Int>> = TTST1<Int>.Pair(3, [1, 2]);\n" +
 "sumE := match ev {\n" +
 "    defsNs.TTST1<Int>.Zero { 0 }\n" +
-"    TestType1<Int>.SubEnum<List<Int>>.Pair(a, xs) { a + xs.length() }\n" +
+"    TestType1<Int>.SubEnum<List<Int>>.Pair(a, xs) { a + xs.length }\n" +
 "};\n" +
 "mTxt := match d.Config.Mode.On {\n" +
 "    Config.Mode.On { \"on\" }\n" +

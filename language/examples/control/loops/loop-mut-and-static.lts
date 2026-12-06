@@ -21,4 +21,4 @@ chosen := do {
     if .Some(s) := candidate and s.end > 10 { s.end } else { 0 }
 };
 
-io.outputLine(nums[0] >= 10, nums.length(), chosen);
+io.outputLine(nums[0] >= 10, nums.length, chosen);

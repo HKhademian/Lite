@@ -118,7 +118,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
         travel := speed * boost * dt;
         var ri := 0;
-        loop ri < ringZs.length() {
+        loop ri < ringZs.length {
             var rz := ringZs[ri] + travel;
             if rz > 3.5 { rz = rz - 42.0; }
             ringZs[ri] = rz;
@@ -126,7 +126,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         }
 
         var oi := 0;
-        loop oi < obstacles.length() {
+        loop oi < obstacles.length {
             var ob := obstacles[oi];
             ob.z = ob.z + travel;
             if not ob.passed and ob.z > 0.25 {
@@ -163,14 +163,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
     mut sc.clear();
     ringMat := scene.Material.matte(color.Color.fromRgb(0.22, 0.56, 0.92));
     var ri2 := 0;
-    loop ri2 < ringZs.length() {
+    loop ri2 < ringZs.length {
         mut sc.add(ringMesh, xform.Transform3D.fromEuler(vec.Vec3.of(0.0, 0.0, ringZs[ri2]), math.HALF_PI, 0.0, elapsed * 0.25, vec.Vec3.of(1.0, 1.0, 1.0)), ringMat);
         ri2 += 1;
     }
 
     blockMat := scene.Material.glossy(color.Color.fromRgb(0.95, 0.30, 0.42));
     var oi2 := 0;
-    loop oi2 < obstacles.length() {
+    loop oi2 < obstacles.length {
         ob := obstacles[oi2];
         mut sc.add(gateMesh, xform.Transform3D.fromEuler(vec.Vec3.of(ob.x, ob.y, ob.z), 0.0, 0.0, elapsed * 0.6 + (oi2 * 0.4), vec.Vec3.of(ob.w, ob.h, 1.0)), blockMat);
         oi2 += 1;

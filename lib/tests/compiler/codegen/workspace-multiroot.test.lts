@@ -117,7 +117,7 @@ extBase := tmpRootRes.path;
     test.checkText("LiteVM stdout", expectedOut, vmRes.stdout);
 
     wr := emitWasm.emitWasm(lmW);
-    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length > 0);
     wasmPath := path.join(appDir, "app.wasm");
     test.check("write app.wasm", fs.writeBytes(wasmPath, wr.bytes).ok);
     runnerPath := path.join(appDir, "run-wasm.mjs");

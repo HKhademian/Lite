@@ -83,7 +83,7 @@ pub defaultRunOptions := fn(scriptPath: String): RunOptions {
 
 escapeLiteString := fn(raw: String): String {
     mut out: TextBuilder;
-    n := raw.length();
+    n := raw.length;
     var runStart := 0;
     loop 0..n as i {
         ch := raw.at(i);
@@ -100,7 +100,7 @@ escapeLiteString := fn(raw: String): String {
 
 splitLines := fn(source: String): List<String> {
     mut out: List<String> = [];
-    n := source.length();
+    n := source.length;
     var pos := 0;
     loop pos <= n {
         nl := source.indexOf("\n", pos);
@@ -123,7 +123,7 @@ pub findModuleAlias := fn(source: String, modulePath: String): String {
         if line.contains(needle) and line.contains("import") and line.contains(":=") {
             var work := line;
             if work.startsWith("pub ") {
-                work = work.slice(4, work.length()).trim();
+                work = work.slice(4, work.length).trim();
             }
             colonIdx := work.indexOf(":=", 0);
             if colonIdx > 0 {
@@ -144,12 +144,12 @@ pub hasTopLevelFn := fn(source: String, fnName: String): Bool {
         line := rawLine.trim();
         var work := line;
         if work.startsWith("pub ") {
-            work = work.slice(4, work.length()).trim();
+            work = work.slice(4, work.length).trim();
         }
         if work.startsWith(fnName) {
-            rest := work.slice(fnName.length(), work.length()).trim();
+            rest := work.slice(fnName.length, work.length).trim();
             if rest.startsWith(":=") {
-                after := rest.slice(2, rest.length()).trim();
+                after := rest.slice(2, rest.length).trim();
                 if after.startsWith("fn") {
                     return true;
                 }
@@ -494,7 +494,7 @@ pub runScript := fn(opts: RunOptions): RunResult {
     }
 
     base := path.baseName(opts.scriptPath);
-    baseNoExt := base.slice(0, base.length() - 4);
+    baseNoExt := base.slice(0, base.length - 4);
     cArtifact := path.join(tempDir.path, baseNoExt + ".c");
     mut compileArgs: List<String> = ["--emit=c"];
     if root =!= "" {

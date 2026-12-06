@@ -26,7 +26,7 @@ pub readNormalizedText := fn(filePath: String): (ok: Bool, text: String, error: 
 
 pub splitJsonLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    size := raw.length();
+    size := raw.length;
     var pos := 0;
     loop pos < size {
         nl := raw.indexOf("\n", pos);
@@ -50,7 +50,7 @@ pub formatSortedCountsJson := fn(values: List<String>): String {
         mut keys.pushBack(entry.key);
         mut counts.pushBack(entry.value);
     }
-    order := collections.sortIndicesBy(keys.length(), fn(a: Int, b: Int): Bool {
+    order := collections.sortIndicesBy(keys.length, fn(a: Int, b: Int): Bool {
         counts[a] >= counts[b]
     });
     mut entries: List<String> = [];
@@ -90,7 +90,7 @@ validateBenchmarkCasesArray := fn(itemId: String, caseFilePath: String, expected
         return (ok = false, actualCount = 0, error = caseFilePath + ": expected JSON array");
     }
     offsets := json.arrayOffsets(src, src.skipSpaces(0));
-    actual := offsets.length();
+    actual := offsets.length;
     if actual =!= expectedCount {
         return (ok = false, actualCount = 0, error = itemId + ": case count mismatch");
     }
@@ -126,7 +126,7 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
     itemsRead := fs.readText(path.join(benchDir, "items.jsonl"));
     if not itemsRead.ok { return (ok = false, summaryText = "", error = itemsRead.error); }
     itemLines := splitJsonLines(itemsRead.text);
-    rowCount := itemLines.length();
+    rowCount := itemLines.length;
 
     mut ids: List<String> = [];
     mut idSet: Set<String>;
@@ -219,7 +219,7 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
             return (ok = false, summaryText = "", error = rowId + ": statement missing or too short");
         }
         stmtRead := readNormalizedText(stmtPath);
-        if not stmtRead.ok or stmtRead.text.trim().length() < 50 {
+        if not stmtRead.ok or stmtRead.text.trim().length < 50 {
             return (ok = false, summaryText = "", error = rowId + ": statement missing or too short");
         }
 
@@ -228,7 +228,7 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
             return (ok = false, summaryText = "", error = rowId + ": missing reference solution metadata");
         }
         refOffsets := json.arrayOffsets(meta, refField.valuePos);
-        if refOffsets.length() == 0 {
+        if refOffsets.length == 0 {
             return (ok = false, summaryText = "", error = rowId + ": missing reference solution metadata");
         }
         loop refOffsets as rPos {
@@ -310,7 +310,7 @@ pub runValidateBenchmarkCommand := fn(rootDir: String): Int {
 /** Returns true if `target` appears in pre-sorted `sortedItems` using binary search. */
 pub sortedContainsText := fn(sortedItems: List<String>, target: String): Bool {
     var lo := 0;
-    var hi := sortedItems.length() - 1;
+    var hi := sortedItems.length - 1;
     loop lo <= hi {
         mid := lo + (hi - lo) / 2;
         cmp := sortedItems[mid].compare(target);
@@ -326,7 +326,7 @@ pub sortedContainsText := fn(sortedItems: List<String>, target: String): Bool {
 
 formatFrequencyLines := fn(values: List<String>, indent: String, nameWidth: Int): String {
     sortedVals := values.sort();
-    n := sortedVals.length();
+    n := sortedVals.length;
     mut keys: List<String> = [];
     mut counts: List<Int> = [];
     var i := 0;
@@ -342,7 +342,7 @@ formatFrequencyLines := fn(values: List<String>, indent: String, nameWidth: Int)
         i = i + cnt;
     }
 
-    order := collections.sortIndicesBy(keys.length(), fn(a: Int, b: Int): Bool {
+    order := collections.sortIndicesBy(keys.length, fn(a: Int, b: Int): Bool {
         counts[a] >= counts[b]
     });
     mut lines: List<String> = [];
@@ -355,7 +355,7 @@ formatFrequencyLines := fn(values: List<String>, indent: String, nameWidth: Int)
 };
 
 pub isLowerSlugText := fn(s: String): Bool {
-    size := s.length();
+    size := s.length;
     if size == 0 { return false; }
     first := s.at(0);
     if not "abcdefghijklmnopqrstuvwxyz0123456789".contains(first) { return false; }
@@ -381,7 +381,7 @@ pub parseScaledDecimal1000 := fn(source: String, objPos: Int, key: String): (ok:
 
 /** Parses decimal text (e.g. `4`, `1.5`, `-2.5`) into thousandths (`Int`). */
 pub parseScaledNumberText := fn(raw: String): (ok: Bool, scaled: Int, isIntLiteral: Bool) {
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return (ok = false, scaled = 0, isIntLiteral = false); }
     var neg := false;
     var start := 0;
@@ -414,7 +414,7 @@ pub parseScaledNumberText := fn(raw: String): (ok: Bool, scaled: Int, isIntLiter
         var place := 100;
         var fi := 0;
         var allZero := true;
-        loop fi < fracStr.length() {
+        loop fi < fracStr.length {
             d := fracStr.at(fi).toInt();
             if not d.ok { return (ok = false, scaled = 0, isIntLiteral = false); }
             if d.value =!= 0 { allZero = false; }
@@ -440,7 +440,7 @@ checkStrictStringArrayField := fn(source: String, objPos: Int, key: String): (ok
         s := json.readStringAt(source, elPos);
         if not s.ok { return (ok = false, itemsEmpty = true); }
     }
-    (ok = true, itemsEmpty = offsets.length() == 0)
+    (ok = true, itemsEmpty = offsets.length == 0)
 };
 
 pub readStringArray := fn(source: String, objPos: Int, key: String): List<String> {
@@ -500,7 +500,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
     strArrKeys: List<String> = ["formats", "languages", "raw_topics", "tags"];
 
     lines := splitJsonLines(chRead.text);
-    recCount := lines.length();
+    recCount := lines.length;
     mut rawIds: List<String> = [];
     mut usedTopics: List<String> = [];
     var lineNo := 0;
@@ -586,7 +586,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         if not normRes.ok or normRes.scaled < 1000 or normRes.scaled > 10000 {
             return (ok = false, summaryText = "", error = cid + ": normalized difficulty out of range");
         }
-        if rTopics.length() == 0 {
+        if rTopics.length == 0 {
             if not isNullField(line, 0, "primary_topic") {
                 return (ok = false, summaryText = "", error = cid + ": primary_topic must be topics[0] or null for empty topics");
             }
@@ -615,7 +615,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         lId := json.readFieldString(lLine, 0, "id").value;
         lCnt := json.readFieldInt(lLine, 0, "count").value;
         cIds := readStringArray(lLine, 0, "challenge_ids");
-        if lCnt =!= cIds.length() {
+        if lCnt =!= cIds.length {
             return (ok = false, summaryText = "", error = "list " + lId + ": count does not match challenge_ids");
         }
         loop cIds as cid {
@@ -645,7 +645,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         tRead := fs.readText(testsPath);
         if not tRead.ok { return (ok = false, summaryText = "", error = tRead.error); }
         tLines := splitJsonLines(tRead.text);
-        testsCount = tLines.length();
+        testsCount = tLines.length;
         mut rawTestIds: List<String> = [];
         var tLineNo := 0;
         loop tLines as tLine {
@@ -660,8 +660,8 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
             emptyInts: List<Int> = [];
             pubOff := if pubF.found and json.kindAt(tLine, pubF.valuePos) == .Array { json.arrayOffsets(tLine, pubF.valuePos) } else { emptyInts };
             hidOff := if hidF.found and json.kindAt(tLine, hidF.valuePos) == .Array { json.arrayOffsets(tLine, hidF.valuePos) } else { emptyInts };
-            pubN := pubOff.length();
-            hidN := hidOff.length();
+            pubN := pubOff.length;
+            hidN := hidOff.length;
             if pubN > 0 { withPub = withPub + 1; }
             if hidN > 0 { withHid = withHid + 1; }
 
@@ -724,7 +724,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
     sortedUsed := usedTopics.sort();
     var usedUnique := 0;
     var ui := 0;
-    loop ui < sortedUsed.length() {
+    loop ui < sortedUsed.length {
         if ui == 0 or sortedUsed[ui] =!= sortedUsed[ui - 1] {
             usedUnique = usedUnique + 1;
         }
@@ -732,8 +732,8 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
     }
 
     var summary := "OK: " + recCount.toText() + " challenges, "
-    + listLines.length().toText() + " lists, "
-    + sortedTopics.length().toText() + " topics, "
+    + listLines.length.toText() + " lists, "
+    + sortedTopics.length.toText() + " topics, "
     + usedUnique.toText() + " used";
     if hasTests {
         summary = summary + "\n    tests: " + withPub.toText() + " with public cases, " + withHid.toText() + " with held-out cases";
@@ -772,7 +772,7 @@ pub formatDifficultyCsv := fn(source: String, scaled1000: Int, rawText: String, 
 
 splitTrimmedCsv := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    size := raw.length();
+    size := raw.length;
     var start := 0;
     var i := 0;
     loop i <= size {
@@ -798,7 +798,7 @@ queryOptionKind := fn(name: String): String {
 
 /** Validates query tool CLI arguments matching `common.ts:options` error semantics. */
 pub checkQueryOptions := fn(args: List<String>): (ok: Bool, error: String) {
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         arg := args[i];
@@ -811,7 +811,7 @@ pub checkQueryOptions := fn(args: List<String>): (ok: Bool, error: String) {
         if kind == "flag" {
             if eq >= 0 { return (ok = false, error = name + " does not accept a value"); }
         } else {
-            val := if eq >= 0 { arg.slice(eq + 1, arg.length()) } else { if i + 1 < count { args[i + 1] } else { "__MISSING__" } };
+            val := if eq >= 0 { arg.slice(eq + 1, arg.length) } else { if i + 1 < count { args[i + 1] } else { "__MISSING__" } };
             if val == "__MISSING__" or val.startsWith("--") {
                 return (ok = false, error = "missing value for " + name);
             }
@@ -823,7 +823,7 @@ pub checkQueryOptions := fn(args: List<String>): (ok: Bool, error: String) {
 };
 
 hasQueryFlag := fn(args: List<String>, target: String): Bool {
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         arg := args[i];
@@ -839,7 +839,7 @@ hasQueryFlag := fn(args: List<String>, target: String): Bool {
 readQueryValue := fn(args: List<String>, target: String): (found: Bool, value: String) {
     var found := false;
     var out := "";
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         arg := args[i];
@@ -848,7 +848,7 @@ readQueryValue := fn(args: List<String>, target: String): (found: Bool, value: S
         if eq >= 0 {
             if name == target {
                 found = true;
-                out = arg.slice(eq + 1, arg.length());
+                out = arg.slice(eq + 1, arg.length);
             }
         } else if queryOptionKind(name) =!= "flag" {
             if i + 1 < count {
@@ -866,14 +866,14 @@ readQueryValue := fn(args: List<String>, target: String): (found: Bool, value: S
 
 readQueryRepeatTopics := fn(args: List<String>): List<String> {
     mut out: List<String> = [];
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         arg := args[i];
         eq := arg.indexOf("=", 0);
         name := if eq < 0 { arg } else { arg.slice(0, eq) };
         if name == "--topic" {
-            raw := if eq >= 0 { arg.slice(eq + 1, arg.length()) } else { args[i + 1] };
+            raw := if eq >= 0 { arg.slice(eq + 1, arg.length) } else { args[i + 1] };
             loop splitTrimmedCsv(raw) as tp {
                 mut out.pushBack(tp);
             }
@@ -888,7 +888,7 @@ pub csvEscapeField := fn(val: String): String {
     needsQuote := val.contains("\"") or val.contains(",") or val.contains("\r") or val.contains("\n");
     if not needsQuote { return val; }
     mut parts: List<String> = ["\""];
-    valLen := val.length();
+    valLen := val.length;
     var i := 0;
     loop i < valLen {
         ch := val.at(i);
@@ -952,7 +952,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
     if not liRead.ok { io.errorLine("FAIL: " + liRead.error); return 1; }
 
     lines := splitJsonLines(chRead.text);
-    nAll := lines.length();
+    nAll := lines.length;
 
     mut allIds: List<String> = [];
     mut allSources: List<String> = [];
@@ -1063,7 +1063,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
             diffHigh = p.scaled;
         } else {
             pL := parseScaledNumberText(diffFilter.value.slice(0, dash));
-            pR := parseScaledNumberText(diffFilter.value.slice(dash + 1, diffFilter.value.length()));
+            pR := parseScaledNumberText(diffFilter.value.slice(dash + 1, diffFilter.value.length));
             if not pL.ok or not pR.ok { io.errorLine("FAIL: invalid difficulty range"); return 1; }
             diffLow = pL.scaled;
             diffHigh = pR.scaled;
@@ -1085,8 +1085,8 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
     var idx := 0;
     loop idx < nAll {
         var keep := true;
-        if srcFilterList.length() > 0 and not srcFilterList.contains(allSources[idx]) { keep = false; }
-        if keep and catFilterList.length() > 0 and not catFilterList.contains(allCats[idx]) { keep = false; }
+        if srcFilterList.length > 0 and not srcFilterList.contains(allSources[idx]) { keep = false; }
+        if keep and catFilterList.length > 0 and not catFilterList.contains(allCats[idx]) { keep = false; }
         if keep and hasDiffRange {
             dv := allDiffs[idx];
             if dv < diffLow or dv > diffHigh { keep = false; }
@@ -1100,7 +1100,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
         if keep and searchNeedle =!= "" {
             if not allTitles[idx].toLowerAscii().contains(searchNeedle) { keep = false; }
         }
-        if keep and topicsFilter.length() > 0 {
+        if keep and topicsFilter.length > 0 {
             recTopics := readStringArray(lines[idx], 0, "topics");
             loop topicsFilter as tf {
                 if not recTopics.contains(tf) {
@@ -1159,10 +1159,10 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
                 mut groupVals.pushBack(allStatuses[fi]);
             }
         }
-        if groupVals.length() > 0 {
+        if groupVals.length > 0 {
             io.outputLine(formatFrequencyLines(groupVals, "", 24));
         }
-        io.outputLine("TOTAL".padRight(24) + " " + filteredIdx.length().toText().padLeft(5));
+        io.outputLine("TOTAL".padRight(24) + " " + filteredIdx.length.toText().padLeft(5));
         return 0;
     }
 
@@ -1174,8 +1174,8 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
         return 1;
     }
     desc := hasQueryFlag(args, "--desc");
-    if not hasSelectedOrder and filteredIdx.length() > 1 {
-        mCount := filteredIdx.length();
+    if not hasSelectedOrder and filteredIdx.length > 1 {
+        mCount := filteredIdx.length;
         var mut cur: List<Int> = filteredIdx;
         var width := 1;
         loop width < mCount {
@@ -1218,7 +1218,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
         filteredIdx = cur;
     }
 
-    totalMatches := filteredIdx.length();
+    totalMatches := filteredIdx.length;
     limitOpt := readQueryValue(args, "--limit");
     var limit := 25;
     if limitOpt.found {
@@ -1265,7 +1265,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
     loop si < shownCount {
         fi := filteredIdx[si];
         tVal := allTitles[fi];
-        tDisp := if tVal.length() <= 52 { tVal } else { tVal.slice(0, 49) + "..." };
+        tDisp := if tVal.length <= 52 { tVal } else { tVal.slice(0, 49) + "..." };
         io.outputLine(allIds[fi].padRight(28) + " " + formatDiffTable(allDiffs[fi]).padLeft(4) + "  " + allSources[fi].padRight(14) + " " + tDisp);
         si = si + 1;
     }
@@ -1275,7 +1275,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
 
 pub findSortedEntity := fn(keys: List<String>, target: String): Int {
     var lo := 0;
-    var hi := keys.length() - 1;
+    var hi := keys.length - 1;
     loop lo <= hi {
         mid := lo + (hi - lo) / 2;
         cmp := keys[mid].compare(target);
@@ -1286,7 +1286,7 @@ pub findSortedEntity := fn(keys: List<String>, target: String): Int {
 };
 
 parseHexOrDecInt := fn(raw: String, isHex: Bool): (ok: Bool, value: Int) {
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return (ok = false, value = 0); }
     var acc := 0;
     var i := 0;
@@ -1327,7 +1327,7 @@ decodeNumericHtmlEntity := fn(n: Int): String {
 pub sortIndexByKeys := fn(keys: List<String>): List<Int> {
     var mut sortedIdx: List<Int> = [];
     var ki := 0;
-    kCount := keys.length();
+    kCount := keys.length;
     loop ki < kCount {
         mut sortedIdx.pushBack(ki);
         ki = ki + 1;
@@ -1368,7 +1368,7 @@ pub sortIndexByKeys := fn(keys: List<String>): List<Int> {
 pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<String>, value: String): String {
     if not value.contains("&") { return value; }
     mut out: List<String> = [];
-    size := value.length();
+    size := value.length;
     var pos := 0;
     loop pos < size {
         amp := value.indexOf("&", pos);
@@ -1421,7 +1421,7 @@ pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<Strin
             }
             candMax := value.slice(amp + 1, end);
             var matched := false;
-            var tryLen := candMax.length();
+            var tryLen := candMax.length;
             loop tryLen >= 2 {
                 cand := candMax.slice(0, tryLen);
                 idx := findSortedEntity(sortedKeys, cand);
@@ -1446,7 +1446,7 @@ pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<Strin
 pub parseSortedStringObjectPairs := fn(jsonText: String): List<String> {
     mut rawKeys: List<String> = [];
     mut rawVals: List<String> = [];
-    jsonLen := jsonText.length();
+    jsonLen := jsonText.length;
     var pos := jsonText.skipSpaces(0);
     if pos < jsonLen and jsonText.at(pos) == "{" {
         pos = jsonText.skipSpaces(pos + 1);
@@ -1482,7 +1482,7 @@ pub unescapeChallengeHtml := fn(entitiesJsonText: String, value: String): String
     mut sortedKeys: List<String> = [];
     mut sortedVals: List<String> = [];
     var pi := 0;
-    pLen := pairs.length();
+    pLen := pairs.length;
     loop pi + 1 < pLen {
         mut sortedKeys.pushBack(pairs[pi]);
         mut sortedVals.pushBack(pairs[pi + 1]);
@@ -1493,7 +1493,7 @@ pub unescapeChallengeHtml := fn(entitiesJsonText: String, value: String): String
 
 replaceHtmlLineBreaksAndParagraphs := fn(raw: String): String {
     mut out: List<String> = [];
-    size := raw.length();
+    size := raw.length;
     var pos := 0;
     loop pos < size {
         lt := raw.indexOf("<", pos);
@@ -1520,7 +1520,7 @@ replaceHtmlLineBreaksAndParagraphs := fn(raw: String): String {
 
 collapseMultiNewlines := fn(raw: String): String {
     mut out: List<String> = [];
-    rawLen := raw.length();
+    rawLen := raw.length;
     var streak := 0;
     var i := 0;
     loop i < rawLen {
@@ -1543,7 +1543,7 @@ encodeUriComponentStrict := fn(seg: String): String {
     mut out: List<String> = [];
     bytes := seg.utf8Encode();
     var i := 0;
-    loop i < bytes.length() {
+    loop i < bytes.length {
         b := bytes[i];
         if b < 128 {
             ch := String.fromCodePoint(b).text;
@@ -1562,7 +1562,7 @@ encodeUriComponentStrict := fn(seg: String): String {
 
 encodeGithubPath := fn(relPath: String): String {
     mut parts: List<String> = [];
-    size := relPath.length();
+    size := relPath.length;
     var start := 0;
     var i := 0;
     loop i <= size {
@@ -1577,7 +1577,7 @@ encodeGithubPath := fn(relPath: String): String {
 };
 
 parseThreeDigitPythonNum := fn(treePath: String): (ok: Bool, num: Int) {
-    if not treePath.startsWith("python/p") or not treePath.endsWith(".py") or treePath.length() =!= 14 {
+    if not treePath.startsWith("python/p") or not treePath.endsWith(".py") or treePath.length =!= 14 {
         return (ok = false, num = 0);
     }
     digits := treePath.slice(8, 11);
@@ -1599,7 +1599,7 @@ parseLeetcodeSolutionNum := fn(treePath: String): (ok: Bool, num: Int) {
     dotPos := treePath.indexOf(".", slashPos + 1);
     if dotPos <= slashPos + 1 { return (ok = false, num = 0); }
     numStr := treePath.slice(slashPos + 1, dotPos);
-    numLen := numStr.length();
+    numLen := numStr.length;
     var i := 0;
     loop i < numLen {
         if not numStr.at(i).isDigit() { return (ok = false, num = 0); }
@@ -1625,7 +1625,7 @@ mergeAndWriteBenchmarkManifest := fn(benchDir: String, replaceSource: String, wr
         mut mergedLines.pushBack(wl);
     }
 
-    n := mergedLines.length();
+    n := mergedLines.length;
     mut sources: List<String> = [];
     mut ids: List<String> = [];
     var mut order: List<Int> = [];
@@ -1705,7 +1705,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
     mut entKeys: List<String> = [];
     mut entVals: List<String> = [];
     var epi := 0;
-    loop epi + 1 < entPairs.length() {
+    loop epi + 1 < entPairs.length {
         mut entKeys.pushBack(entPairs[epi]);
         mut entVals.pushBack(entPairs[epi + 1]);
         epi = epi + 2;
@@ -1718,7 +1718,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
             numR := json.readFieldInt(ln, 0, "number");
             if numR.found and numR.ok {
                 if not eulerByNum.has(numR.value) {
-                    mut eulerByNum.set(numR.value, eulerLines.length());
+                    mut eulerByNum.set(numR.value, eulerLines.length);
                 }
                 (mut eulerLines).pushBack(ln);
             }
@@ -1733,8 +1733,8 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
             if colon > 8 {
                 pn := aln.slice(8, colon).toInt();
                 if pn.ok {
-                    rest := aln.slice(colon + 1, aln.length()).trim();
-                    restLen := rest.length();
+                    rest := aln.slice(colon + 1, aln.length).trim();
+                    restLen := rest.length;
                     var sp := 0;
                     loop sp < restLen {
                         ch := rest.at(sp);
@@ -1744,7 +1744,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
                     ansToken := rest.slice(0, sp);
                     if ansToken =!= "" {
                         if not ansByNum.has(pn.value) {
-                            mut ansByNum.set(pn.value, ansVals.length());
+                            mut ansByNum.set(pn.value, ansVals.length);
                         }
                         (mut ansVals).pushBack(ansToken);
                     }
@@ -1783,7 +1783,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
             bodyStartTag := "<div class=\"problem_content\" role=\"problem\">";
             bStart := page.indexOf(bodyStartTag, 0);
             if bStart >= 0 {
-                afterOpen := bStart + bodyStartTag.length();
+                afterOpen := bStart + bodyStartTag.length;
                 var bEnd := -1;
                 var searchPos := afterOpen;
                 loop true {
@@ -1865,7 +1865,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
 
     merged := mergeAndWriteBenchmarkManifest(benchDir, "project-euler", writtenLines);
     if not merged.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = merged.error); }
-    (ok = true, writtenCount = writtenLines.length(), totalCount = merged.totalRows, error = "")
+    (ok = true, writtenCount = writtenLines.length, totalCount = merged.totalRows, error = "")
 };
 
 splitBeforeExample1 := fn(desc: String): String {
@@ -1881,7 +1881,7 @@ splitBeforeExample1 := fn(desc: String): String {
     }
     var out := lines.join("\n").trim();
     if out.endsWith("Constraints:") {
-        out = out.slice(0, out.length() - 12).trim();
+        out = out.slice(0, out.length - 12).trim();
     }
     out
 };
@@ -1907,7 +1907,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
     loop chLines as cl {
         cid := json.readFieldString(cl, 0, "id").value;
         if not chIdIndex.has(cid) {
-            mut chIdIndex.set(cid, chIds.length());
+            mut chIdIndex.set(cid, chIds.length);
         }
         (mut chIds).pushBack(cid);
     }
@@ -1949,7 +1949,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
             tPath := json.readFieldString(trRead.text, tPos, "path").value;
             pn := parseLeetcodeSolutionNum(tPath);
             if pn.ok and not pathNumIndex.has(pn.num) {
-                mut pathNumIndex.set(pn.num, pathStrs.length());
+                mut pathNumIndex.set(pn.num, pathStrs.length);
                 mut pathStrs.pushBack(tPath);
             }
         }
@@ -1986,7 +1986,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
             if ti >= 0 {
                 pf := json.findField(tsLines[ti], 0, "public");
                 if pf.found and json.kindAt(tsLines[ti], pf.valuePos) == .Array {
-                    hasPub = json.arrayOffsets(tsLines[ti], pf.valuePos).length() > 0;
+                    hasPub = json.arrayOffsets(tsLines[ti], pf.valuePos).length > 0;
                 }
             }
             if not isPrem and cat == "algorithms" and not tps.contains("design")
@@ -2001,7 +2001,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
     mut fillIndices: List<Int> = [];
     mut fillPops: List<Int> = [];
     var ci := 0;
-    chCount := chIds.length();
+    chCount := chIds.length;
     loop ci < chCount {
         cl := chLines[ci];
         cid := chIds[ci];
@@ -2017,7 +2017,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
             if ti >= 0 {
                 pf := json.findField(tsLines[ti], 0, "public");
                 if pf.found and json.kindAt(tsLines[ti], pf.valuePos) == .Array {
-                    hasPub = json.arrayOffsets(tsLines[ti], pf.valuePos).length() > 0;
+                    hasPub = json.arrayOffsets(tsLines[ti], pf.valuePos).length > 0;
                 }
             }
             if not isPrem and cat == "algorithms" and not tps.contains("design")
@@ -2035,7 +2035,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         ci = ci + 1;
     }
 
-    fLen := fillIndices.length();
+    fLen := fillIndices.length;
     fillOrd := collections.sortIndicesBy(fLen, fn(a: Int, b: Int): Bool {
         fillPops[a] >= fillPops[b]
     });
@@ -2048,9 +2048,9 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
     benchDir := path.join(challengesRootDir, "benchmark");
     mut writtenLines: List<String> = [];
     var candI := 0;
-    selCount := selIds.length();
+    selCount := selIds.length;
     loop candI < selCount {
-        if writtenLines.length() >= 298 { break; }
+        if writtenLines.length >= 298 { break; }
         cid := selIds[candI];
         origin := selOrigins[candI];
         cLine := chLines[chIdIndex.getOr(cid, 0)];
@@ -2059,7 +2059,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         qPos := qOffsets[qIdIndex.getOr(natId, 0)];
         descR := json.readFieldString(mRead.text, qPos, "description");
         descText := splitBeforeExample1(if descR.found and descR.ok { descR.value } else { "" });
-        if descText.length() >= 40 {
+        if descText.length >= 40 {
             n := natId.toInt().value;
             rawRel := pathStrs[pathNumIndex.getOr(n, 0)];
             refUrl := "https://github.com/doocs/leetcode/blob/main/" + encodeGithubPath(rawRel);
@@ -2090,8 +2090,8 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
             hidArrayJson := tLine.slice(hidSpan.start, hidSpan.end);
             pubOffsets := json.arrayOffsets(tLine, pubField.valuePos);
             hidOffsets := json.arrayOffsets(tLine, hidField.valuePos);
-            pubCount := pubOffsets.length();
-            hidCount := hidOffsets.length();
+            pubCount := pubOffsets.length;
+            hidCount := hidOffsets.length;
 
             mut exBlocks: List<String> = [];
             loop pubOffsets as pPos {
@@ -2101,7 +2101,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
                 mut exBlocks.pushBack("### " + en + "\n\n```text\nInput: " + ein + "\nOutput: " + eout + "\n```");
             }
 
-            topicsJoined := if topics.length() > 0 { topics.join(", ") } else { "—" };
+            topicsJoined := if topics.length > 0 { topics.join(", ") } else { "—" };
             probMd := "# " + ctitle + "\n\n"
             + "**Source:** [LeetCode #" + n.toText() + "](" + curl + ")  \n"
             + "**Difficulty:** " + diffDisp + "/10 (" + rawDiffDisp + ")  \n"
@@ -2146,7 +2146,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
 
     merged := mergeAndWriteBenchmarkManifest(benchDir, "leetcode", writtenLines);
     if not merged.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = merged.error); }
-    (ok = true, writtenCount = writtenLines.length(), totalCount = merged.totalRows, error = "")
+    (ok = true, writtenCount = writtenLines.length, totalCount = merged.totalRows, error = "")
 };
 
 /** CLI runner for `benchmark/challenges/tools/build_benchmark_euler.ts`. */
@@ -2170,7 +2170,7 @@ pub runBuildBenchmarkLeetcodeCommand := fn(rootDir: String): Int {
 
 trimEdgeNewlines := fn(raw: String): String {
     var s := 0;
-    var e := raw.length();
+    var e := raw.length;
     loop s < e and raw.at(s) == "\n" { s = s + 1; }
     loop e > s and raw.at(e - 1) == "\n" { e = e - 1; }
     raw.slice(s, e)
@@ -2178,7 +2178,7 @@ trimEdgeNewlines := fn(raw: String): String {
 
 cleanSampleHtmlBlock := fn(sortedKeys: List<String>, sortedVals: List<String>, fragment: String): String {
     mut out: List<String> = [];
-    size := fragment.length();
+    size := fragment.length;
     var pos := 0;
     loop pos < size {
         lt := fragment.indexOf("<", pos);
@@ -2203,7 +2203,7 @@ cleanSampleHtmlBlock := fn(sortedKeys: List<String>, sortedVals: List<String>, f
 
 parseLeetcodeExampleCase := fn(rawText: String): (ok: Bool, input: String, output: String, hasExpl: Bool, expl: String) {
     normalized := collapseCrLf(rawText).trim();
-    normLen := normalized.length();
+    normLen := normalized.length;
     inPos := normalized.indexOf("Input:", 0);
     if inPos < 0 { return (ok = false, input = "", output = "", hasExpl = false, expl = ""); }
     var outPos := -1;
@@ -2248,7 +2248,7 @@ pub collapseCrLf := fn(raw: String): String {
     first := raw.indexOf("\r", 0);
     if first < 0 { return raw; }
     mut out: tb.TextBuilder;
-    size := raw.length();
+    size := raw.length;
     var pos := 0;
     var hit := first;
     loop hit >= 0 {
@@ -2264,7 +2264,7 @@ pub collapseCrLf := fn(raw: String): String {
 
 skipHorizontalSpace := fn(raw: String, start: Int): Int {
     var p := start;
-    loop p < raw.length() {
+    loop p < raw.length {
         ch := raw.at(p);
         if ch =!= " " and ch =!= "\t" { break; }
         p = p + 1;
@@ -2319,7 +2319,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
     mut entKeys: List<String> = [];
     mut entVals: List<String> = [];
     var epi := 0;
-    loop epi + 1 < entPairs.length() {
+    loop epi + 1 < entPairs.length {
         mut entKeys.pushBack(entPairs[epi]);
         mut entVals.pushBack(entPairs[epi + 1]);
         epi = epi + 2;
@@ -2406,7 +2406,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
                     }
                 }
             }
-            if rawInputs.length() == 0 {
+            if rawInputs.length == 0 {
                 hasNote = true;
                 noteText = if isPrem { "Premium problem; examples may require a subscription." } else { "No parseable examples in the public metadata mirror." };
             }
@@ -2417,7 +2417,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
                 if source == "cses" {
                     start := page.indexOf("id=\"example\"", 0);
                     if start >= 0 {
-                        sec := page.slice(start, page.length());
+                        sec := page.slice(start, page.length);
                         var pos := 0;
                         loop true {
                             pIn := sec.indexOf("<p>Input:</p>", pos);
@@ -2444,7 +2444,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
                                 pos = preIn.nextPos;
                             }
                         }
-                        if rawInputs.length() == 0 {
+                        if rawInputs.length == 0 {
                             p1 := extractBetweenPre(sec, 0);
                             if p1.found {
                                 p2 := extractBetweenPre(sec, p1.nextPos);
@@ -2543,7 +2543,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
                         }
                     }
                 }
-                if rawInputs.length() == 0 {
+                if rawInputs.length == 0 {
                     hasNote = true;
                     noteText = challengeMissingNote(source, true);
                 }
@@ -2558,7 +2558,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
 
         mut pubJsons: List<String> = [];
         mut hidJsons: List<String> = [];
-        totalC := rawInputs.length();
+        totalC := rawInputs.length;
         var i := 0;
         loop i < totalC {
             cName := if i == 0 { (if fmt == "function" { "example-1" } else { "sample-1" }) } else { "held-out-" + i.toText() };
@@ -2570,8 +2570,8 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
             i = i + 1;
         }
 
-        pubN := pubJsons.length();
-        hidN := hidJsons.length();
+        pubN := pubJsons.length;
+        hidN := hidJsons.length;
         notApp := source == "project-euler" or source == "advent-of-code" or source == "cryptopals" or source == "jane-street";
         st := if pubN > 0 { (if hidN > 0 { "public+hidden" } else { "public-only" }) } else if notApp { "not-applicable" } else { "none" };
         hidPol := if hidN > 0 { "held-out-official-samples" } else { "none" };
@@ -2609,8 +2609,8 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
     }
 
     sortedRecIds := writtenIds.sort();
-    nRec := recLines.length();
-    if nRec =!= chLines.length() {
+    nRec := recLines.length;
+    if nRec =!= chLines.length {
         return (ok = false, summaryText = "", error = "test/challenge id mismatch");
     }
     var di := 1;

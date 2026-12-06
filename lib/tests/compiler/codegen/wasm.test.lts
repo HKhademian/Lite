@@ -128,9 +128,9 @@ test.check("emitWasm ok: " + w1.error, w1.ok);
 test.check("wasm magic byte 0 == 0x00", w1.bytes[0] == 0 and w1.bytes[1] == 97 and w1.bytes[2] == 115 and w1.bytes[3] == 109);
 
 w2 := emitWasm.emitWasm(lm1);
-test.checkInt("deterministic wasm byte count", w1.bytes.length(), w2.bytes.length());
+test.checkInt("deterministic wasm byte count", w1.bytes.length, w2.bytes.length);
 var bi := 0;
-loop bi < w1.bytes.length() {
+loop bi < w1.bytes.length {
     test.checkInt("deterministic byte at " + bi.toText(), w1.bytes[bi], w2.bytes[bi]);
     bi += 1;
 }
@@ -246,6 +246,6 @@ test.checkInt("WasmOpcode.PrefixSimd byte == 253", 253, emitWasm.WasmOpcode.Pref
 var mut we := emitWasm.newWasmEmitter();
 weRes := mut we.emit(lm2);
 test.check("WasmEmitter.emit ok: " + weRes.error, weRes.ok);
-test.checkInt("WasmEmitter.emit matches emitWasm byte length", wSimd.bytes.length(), weRes.bytes.length());
+test.checkInt("WasmEmitter.emit matches emitWasm byte length", wSimd.bytes.length, weRes.bytes.length);
 
 _rm := fs.remove(wsDir);

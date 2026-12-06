@@ -21,10 +21,10 @@ sDefault := mk();
 sCustom := mk(start = 10, count = 6);
 
 measureAny := fn(v: Int | String, bonus: Int = 5): Int {
-    (if v: Int { v } else { v.length() }) + bonus
+    (if v: Int { v } else { v.length }) + bonus
 };
 useInt: fn(n: Int, bonus?: Int): (Int | String) = measureAny;
 adapted := useInt(37);
 adaptedStr := match adapted { n: Int { n.toText() } s: String { s } };
 
-io.outputLine(SIDE, comptimeGrid.length(), entry.label, entry."item count", entry.sum, sDefault.end, sCustom.end, adaptedStr);
+io.outputLine(SIDE, comptimeGrid.length, entry.label, entry."item count", entry.sum, sDefault.end, sCustom.end, adaptedStr);

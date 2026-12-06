@@ -104,7 +104,7 @@ test.check("List<Version>.sort order", sortedVs[0] == v1 and sortedVs[1] == v1 a
 test.checkInt("List<Version>.indexOf", 2, vs.indexOf(v2));
 test.check("List<Version>.contains", vs.contains(v3) and not vs.contains(Version { major = 9, minor = 9 }));
 dedupVs := vs.dedup();
-test.checkInt("List<Version>.dedup length", 3, dedupVs.length());
+test.checkInt("List<Version>.dedup length", 3, dedupVs.length);
 test.check("List<String>.sort directly", ["pear", "apple", "fig"].sort().join(",") == "apple,fig,pear");
 
 arrVs: [Version; 3] = [v3, v1, v2];

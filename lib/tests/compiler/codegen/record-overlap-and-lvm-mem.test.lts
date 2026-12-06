@@ -163,7 +163,7 @@ test.checkText("O4 pos lvm output", expectedPos, lvmRes.stdout);
 prog := lvm.compileLmirToLvm(lmC);
 test.check("O4 pos compileLmirToLvm ok: " + prog.error, prog.ok);
 encBytes := lvmCodec.encodeLvmBinary(prog);
-test.check("O4 pos encodeLvmBinary non-empty", encBytes.length() > 8);
+test.check("O4 pos encodeLvmBinary non-empty", encBytes.length > 8);
 dec := lvmCodec.decodeLvmBinary(encBytes);
 test.check("O4 pos decodeLvmBinary ok: " + dec.error, dec.ok);
 emptyBps: Set<Int> = [];

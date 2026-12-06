@@ -31,8 +31,8 @@ opsJson := docgen.extractModuleJson(opsSource, "math", "vec", "lib/math/vec.lt")
 opsField := json.findField(opsJson, 0, "symbols");
 opsOffsets := json.arrayOffsets(opsJson, opsField.valuePos);
 expectedKinds: List<String> = ["module", "static", "static", "static", "instance", "instance"];
-test.checkInt("function count", expectedKinds.length(), opsOffsets.length());
-loop 0..opsOffsets.length() as i {
+test.checkInt("function count", expectedKinds.length, opsOffsets.length);
+loop 0..opsOffsets.length as i {
     op := opsOffsets[i];
     opName := json.readFieldString(opsJson, op, "name").value;
     test.checkText(opName + " function kind", expectedKinds[i], json.readFieldString(opsJson, op, "functionKind").value);

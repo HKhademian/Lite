@@ -142,7 +142,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     mut grassIdx: List<Int> = [];
     mut rockIdx: List<Int> = [];
     mut snowIdx: List<Int> = [];
-    iCount := terrainMesh.indices.length();
+    iCount := terrainMesh.indices.length;
     var ti := 0;
     loop ti < iCount - 2 {
         ia := terrainMesh.indices[ti];
@@ -162,16 +162,16 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
 
     mut sc.clear();
-    if waterIdx.length() > 0 {
+    if waterIdx.length > 0 {
         mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = waterIdx }, xform.Transform3D.IDENTITY, scene.Material.glossy(colorForElevation(-1.5)).withWireframe(wireframe));
     }
-    if grassIdx.length() > 0 {
+    if grassIdx.length > 0 {
         mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = grassIdx }, xform.Transform3D.IDENTITY, scene.Material.matte(colorForElevation(0.2)).withWireframe(wireframe));
     }
-    if rockIdx.length() > 0 {
+    if rockIdx.length > 0 {
         mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = rockIdx }, xform.Transform3D.IDENTITY, scene.Material.matte(colorForElevation(1.4)).withWireframe(wireframe));
     }
-    if snowIdx.length() > 0 {
+    if snowIdx.length > 0 {
         mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = snowIdx }, xform.Transform3D.IDENTITY, scene.Material.glossy(colorForElevation(2.6)).withWireframe(wireframe));
     }
 

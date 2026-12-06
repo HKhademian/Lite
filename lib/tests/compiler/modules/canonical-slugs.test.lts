@@ -25,7 +25,7 @@ fnBlock := fn(code: String, name: String): String {
     endMarker := "void " + name + ";";
     endPos := code.indexOf(endMarker, start);
     test.check("missing " + endMarker, endPos >= 0);
-    code.slice(start, endPos + endMarker.length())
+    code.slice(start, endPos + endMarker.length)
 };
 
 /* import order invariance and module-addition locality avoid module-index churn */

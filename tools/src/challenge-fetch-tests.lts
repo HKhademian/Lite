@@ -61,22 +61,22 @@ run := fn(rawArgs: List<String>): Int {
         }
     }
 
-    totalCount := csesUrls.length() + atcUrls.length() + rosUrls.length();
+    totalCount := csesUrls.length + atcUrls.length + rosUrls.length;
     io.outputLine("fetching " + totalCount.toText() + " sample pages");
     var failed := 0;
 
-    if csesUrls.length() > 0 {
-        io.outputLine("  cses: " + csesUrls.length().toText() + " page(s), 5 worker(s)");
+    if csesUrls.length > 0 {
+        io.outputLine("  cses: " + csesUrls.length.toText() + " page(s), 5 worker(s)");
         r1 := cfetch.downloadBatch(csesUrls, csesPaths, false, 5, 45000, 0, false, true, 50);
         failed = failed + r1.failures;
     }
-    if atcUrls.length() > 0 {
-        io.outputLine("  atcoder: " + atcUrls.length().toText() + " page(s), 1 worker(s)");
+    if atcUrls.length > 0 {
+        io.outputLine("  atcoder: " + atcUrls.length.toText() + " page(s), 1 worker(s)");
         r2 := cfetch.downloadBatch(atcUrls, atcPaths, false, 5, 45000, 1200, false, true, 50);
         failed = failed + r2.failures;
     }
-    if rosUrls.length() > 0 {
-        io.outputLine("  rosalind: " + rosUrls.length().toText() + " page(s), 5 worker(s)");
+    if rosUrls.length > 0 {
+        io.outputLine("  rosalind: " + rosUrls.length.toText() + " page(s), 5 worker(s)");
         r3 := cfetch.downloadBatch(rosUrls, rosPaths, false, 5, 45000, 0, false, true, 50);
         failed = failed + r3.failures;
     }

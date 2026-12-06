@@ -4,7 +4,7 @@ Build a deterministic text table reporter combining UTF-8 encoding and Unicode s
 
 ## Concepts Demonstrated
 
-- **Scalar count vs UTF-8 byte length**: `s.length()` counts Unicode scalars while `s.utf8Encode().length()` counts UTF-8 bytes—try inputs with accented letters or emoji to see the difference!
+- **Scalar count vs UTF-8 byte length**: `s.length` counts Unicode scalars while `s.utf8Encode().length` counts UTF-8 bytes—try inputs with accented letters or emoji to see the difference!
 - **Column alignment**: `String.padRight` and `String.padLeft` in `type/string` keep ASCII columns aligned cleanly.
 - **Floored modular arithmetic**: Using `:% 4294967296` keeps positive 32-bit digest accumulators cleanly bounded inside 64-bit signed `Int`.
 

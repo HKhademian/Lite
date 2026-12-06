@@ -19,14 +19,14 @@ pub SoA<R>.withCapacity := fn(cap: Int): Self #inline(always) {
     cast<Self>(c.soaWithCapacity<R>(cast<c.RawInt>(cap)))
 };
 
-/** Returns the number of rows currently stored in `values`. */
-pub SoA<R>.length := fn(values: Self): Int #inline(always) {
-    cast<Int>(c.soaLength<R>(cast<c.RawSoA<R>>(values)))
+/** Number of rows currently stored in `values`. */
+pub SoA<R>.length := property: Int #inline(always) {
+    get := (values) { cast<Int>(c.soaLength<R>(cast<c.RawSoA<R>>(values))) };
 };
 
 /** True when `values` contains zero rows. */
-pub SoA<R>.isEmpty := fn(values: Self): Bool #inline(always) {
-    cast<Bool>(c.soaIsEmpty<R>(cast<c.RawSoA<R>>(values)))
+pub SoA<R>.isEmpty := property: Bool #inline(always) {
+    get := (values) { values.length == 0 };
 };
 
 /** Ensures capacity for at least `minCap` rows without changing length, faulting if `minCap < 0`. */

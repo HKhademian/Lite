@@ -75,7 +75,7 @@ pub newCacheSession := fn(): CacheSession {
 
 /** Serializes a `TypeNode` tree canonically for interface hashing. */
 appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int): Unit {
-    if typeId < 0 or typeId >= m.types.length() {
+    if typeId < 0 or typeId >= m.types.length {
         mut b.append("<inferred>");
         return;
     }
@@ -84,7 +84,7 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
     mut b.append("(");
     if tn.name =!= "" { mut b.append(tn.name); }
     if tn.kind == .LiteralInt {
-        if tn.targetId >= 0 and tn.targetId < m.exprs.length() {
+        if tn.targetId >= 0 and tn.targetId < m.exprs.length {
             mut b.append(":");
             le := m.exprs[tn.targetId];
             appendCanonicalExprTokens(mut b, m, le.tokenId, le.endTokenId);
@@ -99,7 +99,7 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
     if tn.secondaryId >= 0 {
         mut b.append(",");
         if tn.kind == .Array {
-            if tn.secondaryId < m.exprs.length() {
+            if tn.secondaryId < m.exprs.length {
                 se := m.exprs[tn.secondaryId];
                 appendCanonicalExprTokens(mut b, m, se.tokenId, se.endTokenId);
             }
@@ -138,7 +138,7 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
 
 /** Serializes shallow expression text (for small untyped constants) without recursing into callable bodies. */
 appendCanonicalExprTokens := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, startTok: Int, endTok: Int): Unit {
-    if startTok < 0 or endTok < startTok or endTok >= m.tokens.length() { return; }
+    if startTok < 0 or endTok < startTok or endTok >= m.tokens.length { return; }
     var i := startTok;
     loop i <= endTok {
         mut b.append(" ");
@@ -186,7 +186,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append(prm.name);
         mut b.append(":");
         appendCanonicalType(mut b, m, prm.typeId);
-        if prm.defaultExprId >= 0 and prm.defaultExprId < m.exprs.length() {
+        if prm.defaultExprId >= 0 and prm.defaultExprId < m.exprs.length {
             mut b.append("=");
             defE := m.exprs[prm.defaultExprId];
             appendCanonicalExprTokens(mut b, m, defE.tokenId, defE.endTokenId);
@@ -202,7 +202,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
     }
     if d.kind == ast.DeclKind.Impl and d.initExprId >= 0 {
         mut b.append("|AS=");
-        if d.initExprId >= 0 and d.initExprId < m.types.length() {
+        if d.initExprId >= 0 and d.initExprId < m.types.length {
             appendCanonicalType(mut b, m, d.initExprId);
         }
     }
@@ -235,7 +235,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
     }
 
     /* For non-callable untyped `pub val := expr`, include initializer expression if it is not a callable/property body. */
-    if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+    if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length {
         initE := m.exprs[d.initExprId];
         if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
             mut b.append("|V=");
@@ -286,7 +286,7 @@ pub parseCached := fn(session: mut CacheSession, filePath: ModulePath, source: S
     session.astMisses += 1;
     parsed := parser.parseSource(filePath, source);
     iface: ContentHash = computeInterfaceHash(parsed);
-    idx := session.astList.length();
+    idx := session.astList.length;
     mut session.astList.pushBack(parsed);
     mut session.astIdByHash.set(srcHash, idx);
     mut session.ifaceByHash.set(srcHash, iface);
@@ -316,7 +316,7 @@ pub storeCheckedEntry := fn(session: mut CacheSession, entry: CachedCheckEntry):
         idx := session.checkedIdByPath[entry.path];
         mut session.checkedList.setAt(idx, entry);
     } else {
-        idx := session.checkedList.length();
+        idx := session.checkedList.length;
         mut session.checkedList.pushBack(entry);
         mut session.checkedIdByPath.set(entry.path, idx);
     }
@@ -327,9 +327,9 @@ pub canReuseCheckedModule := fn(session: CacheSession, modulePath: ModulePath, s
     if not session.checkedIdByPath.has(modulePath) { return false; }
     entry := session.checkedList[session.checkedIdByPath[modulePath]];
     if entry.sourceHash =!= sourceHash { return false; }
-    if entry.depPaths.length() =!= currentDepHashes.size() { return false; }
+    if entry.depPaths.length =!= currentDepHashes.size { return false; }
     var i := 0;
-    loop i < entry.depPaths.length() {
+    loop i < entry.depPaths.length {
         dp := entry.depPaths[i];
         if not currentDepHashes.has(dp) { return false; }
         if currentDepHashes.getOr(dp, "") =!= entry.depIfaceHashes[i] { return false; }
@@ -345,7 +345,7 @@ pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, e
     mut b: tb.TextBuilder;
     mut b.append("{\"version\":1,\"entries\":[");
     var i := 0;
-    loop i < session.checkedList.length() {
+    loop i < session.checkedList.length {
         e := session.checkedList[i];
         if i > 0 { mut b.append(","); }
         mut b.append("{\"path\":"); mut b.append(json.quoteString(e.path));
@@ -360,14 +360,14 @@ pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, e
         mut b.append(",\"checkedDeclCount\":"); mut b.append(e.checkedDeclCount.toText());
         mut b.append(",\"depPaths\":[");
         var di := 0;
-        loop di < e.depPaths.length() {
+        loop di < e.depPaths.length {
             if di > 0 { mut b.append(","); }
             mut b.append(json.quoteString(e.depPaths[di]));
             di += 1;
         }
         mut b.append("],\"depIfaceHashes\":[");
         var hi := 0;
-        loop hi < e.depIfaceHashes.length() {
+        loop hi < e.depIfaceHashes.length {
             if hi > 0 { mut b.append(","); }
             mut b.append(json.quoteString(e.depIfaceHashes[hi]));
             hi += 1;

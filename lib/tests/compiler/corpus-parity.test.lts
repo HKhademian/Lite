@@ -47,7 +47,7 @@ loop requiredCompilerModules as modRel {
 /* 2. Corpus JSON fixtures are well-formed and valid JSON */
 compDir := path.join(root, "igniter/tests/compiler");
 fixFiles := path.collectFiles(compDir, [compDir], ".json", [], false);
-test.check("corpus fixtures present", fixFiles.length() > 0);
+test.check("corpus fixtures present", fixFiles.length > 0);
 loop fixFiles as absFix {
     rd := fs.readText(absFix);
     test.check("read fixture " + absFix, rd.ok);

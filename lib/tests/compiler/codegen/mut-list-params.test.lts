@@ -21,7 +21,7 @@ src :=
 "Buf := alias List<String>;\n" +
 "\n" +
 "pushChunk := fn(b: mut Buf, s: String): Unit {\n" +
-"    if s.length() > 0 {\n" +
+"    if s.length > 0 {\n" +
 "        mut b.pushBack(s);\n" +
 "    }\n" +
 "};\n" +
@@ -35,9 +35,9 @@ src :=
 "pushChunk(mut b, \"hello\");\n" +
 "pushChunk(mut b, \"\");\n" +
 "pushPair(mut b, \" \", \"world\");\n" +
-"io.outputLine(b.length(), b.join(\"\"));\n" +
+"io.outputLine(b.length, b.join(\"\"));\n" +
 "mut b.clear();\n" +
-"io.outputLine(b.length(), b.join(\"\"));\n";
+"io.outputLine(b.length, b.join(\"\"));\n";
 
 expected :=
 "3 hello world\n" +

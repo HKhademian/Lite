@@ -72,5 +72,5 @@ pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, c
         if r.changed { changedCnt += 1; }
         mut results.pushBack(r);
     }
-    (ok = allOk, checked = allFiles.length(), changed = changedCnt, results = results, error = "")
+    (ok = allOk, checked = allFiles.length, changed = changedCnt, results = results, error = "")
 };

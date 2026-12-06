@@ -18,8 +18,8 @@ t0 := time.monotonicNs();
 time.sleepMs(1);
 t1 := time.monotonicNs();
 isoOk := time.utcIsoNow().endsWith("Z");
-dateOk := time.localDate().length() == 10;
-hostOk := path.isDirectory(proc.cwd()) and proc.platform().length() > 0 and proc.arch().length() > 0;
+dateOk := time.localDate().length == 10;
+hostOk := path.isDirectory(proc.cwd()) and proc.platform().length > 0 and proc.arch().length > 0;
 
 io.outputLine("sha256:", sha);
 io.outputLine("hmac:", mac);

@@ -178,14 +178,14 @@ tail: List<Int>, totalBytes: Int
         mut padded.pushBack(b);
     }
     (mut padded).pushBack(128);
-    loop (padded.length() % 64) =!= 56 {
+    loop (padded.length % 64) =!= 56 {
         mut padded.pushBack(0);
     }
     bitLen := cast<UnsignedInt64>(totalBytes).shiftLeft(3);
     loop 0..8 as k {
         mut padded.pushBack(cast<Int>(bitLen.shiftRight(56 - k * 8).bitAnd(BYTE_MASK_U64)));
     }
-    totalPadded := padded.length();
+    totalPadded := padded.length;
     var pos := 0;
     loop pos < totalPadded {
         st := sha256Compress(h0, h1, h2, h3, h4, h5, h6, h7, padded, pos);
@@ -217,19 +217,19 @@ pub sha256Reader := fn(reader: io.Reader): (ok: Bool, hex: String, error: String
         if not reader.ok() {
             return (ok = false, hex = "", error = reader.error());
         }
-        chunkLen := chunk.length();
+        chunkLen := chunk.length;
         if chunkLen == 0 {
             if reader.atEof() { break; }
             continue;
         }
         totalBytes += chunkLen;
         var pos := 0;
-        if tail.length() > 0 {
-            loop tail.length() < 64 and pos < chunkLen {
+        if tail.length > 0 {
+            loop tail.length < 64 and pos < chunkLen {
                 mut tail.pushBack(chunk[pos]);
                 pos += 1;
             }
-            if tail.length() == 64 {
+            if tail.length == 64 {
                 st := sha256Compress(h0, h1, h2, h3, h4, h5, h6, h7, tail, 0);
                 h0 = st.h0; h1 = st.h1; h2 = st.h2; h3 = st.h3;
                 h4 = st.h4; h5 = st.h5; h6 = st.h6; h7 = st.h7;
@@ -253,7 +253,7 @@ pub sha256Reader := fn(reader: io.Reader): (ok: Bool, hex: String, error: String
 /** Returns the lowercase hexadecimal SHA-256 digest of raw `0..255` byte values. */
 pub sha256Bytes := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
-    total := bytes.length();
+    total := bytes.length;
     var h0: UnsignedInt32 = 1779033703;
     var h1: UnsignedInt32 = 3144134277;
     var h2: UnsignedInt32 = 1013904242;
@@ -302,13 +302,13 @@ pub sha256File := fn(path: String): (ok: Bool, hex: String, error: String) {
 /** Returns the lowercase hexadecimal SHA-512 digest of raw `0..255` byte values. */
 pub sha512Bytes := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
-    total := bytes.length();
+    total := bytes.length;
     mut padded: List<Int> = [];
     loop bytes as b {
         mut padded.pushBack(b);
     }
     (mut padded).pushBack(128);
-    loop (padded.length() % 128) =!= 112 {
+    loop (padded.length % 128) =!= 112 {
         mut padded.pushBack(0);
     }
     bitLenHi := cast<UnsignedInt64>(total).shiftRight(61);
@@ -329,7 +329,7 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
     var h6: UnsignedInt64 = 2270897969802886507;
     var h7: UnsignedInt64 = 6620516959819538809;
 
-    totalPadded := padded.length();
+    totalPadded := padded.length;
     var offset := 0;
     var w: [UnsignedInt64; 80];
     loop offset < totalPadded {
@@ -416,7 +416,7 @@ byteXor := fn(left: Int, right: Int): Int {
 
 /** Returns true when `encoded` is valid standard RFC 4648 padded base64 text. */
 pub isValidBase64 := fn(encoded: String): Bool {
-    size := encoded.length();
+    size := encoded.length;
     if size == 0 { return true; }
     if size % 4 =!= 0 { return false; }
     var padding := 0;
@@ -434,7 +434,7 @@ pub isValidBase64 := fn(encoded: String): Bool {
 
 /** Returns true when `encoded` is valid even-length hexadecimal byte text. */
 pub isValidHex := fn(encoded: String): Bool {
-    size := encoded.length();
+    size := encoded.length;
     if size % 2 =!= 0 { return false; }
     loop 0..size as index {
         if not isHexChar(encoded.at(index)) { return false; }
@@ -445,7 +445,7 @@ pub isValidHex := fn(encoded: String): Bool {
 /** Encodes raw `0..255` byte values as standard RFC 4648 base64 text. */
 pub base64Encode := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
-    count := bytes.length();
+    count := bytes.length;
     mut parts: List<String> = [];
     var index := 0;
     loop index < count {
@@ -476,7 +476,7 @@ pub base64Decode := fn(encoded: String): List<Int> {
         diag.fail("", "invalid base64 input");
         return [];
     }
-    size := encoded.length();
+    size := encoded.length;
     var mut out: List<Int> = [];
     var index := 0;
     loop index < size {
@@ -514,7 +514,7 @@ pub hexDecode := fn(encoded: String): List<Int> {
         diag.fail("", "invalid hex input");
         return [];
     }
-    size := encoded.length();
+    size := encoded.length;
     var mut out: List<Int> = [];
     var index := 0;
     loop index < size {
@@ -529,13 +529,13 @@ pub hexDecode := fn(encoded: String): List<Int> {
 /** Returns the lowercase hexadecimal HMAC-SHA256 tag of `data` using secret `key` bytes. */
 pub hmacSha256Bytes := fn(key: List<Int>, data: List<Int>): String {
     checkByteRange(key);
-    keySize := key.length();
+    keySize := key.length;
     normalized := if keySize > 64 { hexDecode(sha256Bytes(key)) } else { key };
     var mut blockKey: List<Int> = [];
     loop normalized as b {
         mut blockKey.pushBack(b);
     }
-    loop blockKey.length() < 64 {
+    loop blockKey.length < 64 {
         mut blockKey.pushBack(0);
     }
     var mut inner: List<Int> = [];

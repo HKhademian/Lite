@@ -359,12 +359,14 @@ pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
     false
 };
 
-/** Returns the number of elements in `s` in O(1). */
-pub Set<T>.size := fn(s: Self): Int #inline(always) {
-    if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
-        return 0;
-    }
-    mem.ptrLoad<SetHeader<T>>(s.hdr).count
+/** Number of elements in `s` in O(1). */
+pub Set<T>.size := property: Int #inline(always) {
+    get := (s) {
+        if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
+            return 0;
+        }
+        mem.ptrLoad<SetHeader<T>>(s.hdr).count
+    };
 };
 
 /** Removes all elements from `s` in O(1) when shared or O(n) when uniquely owned. */
@@ -426,8 +428,8 @@ pub Set<T>.iter := fn(s: Self): SetIter<T> {
 };
 
 /** True when `s` contains zero elements. */
-pub Set<T>.isEmpty := fn(s: Self): Bool #inline(always) {
-    s.size() == 0
+pub Set<T>.isEmpty := property: Bool #inline(always) {
+    get := (s) { s.size == 0 };
 };
 
 /** Formats `s` as `{a, b, ...}` in insertion order. */

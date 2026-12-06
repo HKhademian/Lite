@@ -71,7 +71,7 @@ formatReleaseNotes := fn(inputJson: String): String {
 
 splitLines := fn(source: String): List<String> {
     mut out: List<String> = [];
-    n := source.length();
+    n := source.length;
     var pos := 0;
     loop pos <= n {
         nl := source.indexOf("\n", pos);
@@ -268,14 +268,14 @@ loop outEntries as name {
 expectedFiles := rawExpected.sort();
 
 sumLines := splitLines(sumsText.trimEnd());
-test.checkInt("SHA256SUMS line count", expectedFiles.length(), sumLines.length());
+test.checkInt("SHA256SUMS line count", expectedFiles.length, sumLines.length);
 var sIdx := 0;
-loop sIdx < sumLines.length() {
+loop sIdx < sumLines.length {
     line := sumLines[sIdx];
     sepIdx := line.indexOf("  ", 0);
     test.check("SHA256SUMS line has separator: " + line, sepIdx >= 0);
     digest := line.slice(0, sepIdx);
-    fileName := line.slice(sepIdx + 2, line.length());
+    fileName := line.slice(sepIdx + 2, line.length);
     test.checkText("SHA256SUMS file order", expectedFiles[sIdx], fileName);
     actualDigest := crypto.sha256File(path.join(output, fileName));
     test.check("sha256File ok " + fileName, actualDigest.ok);

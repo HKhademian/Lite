@@ -21,7 +21,7 @@ vx: Slice<Float32>,
 vy: Slice<Float32>,
 dt: Float32,
 ): Unit {
-    n := x.length();
+    n := x.length;
     dtv := simd.Float32x4.splat(dt);
     var i := 0;
     loop i + 4 <= n {
@@ -68,5 +68,5 @@ do {
     boostEnergy(mut right, 20);
 }
 
-io.outputLine("particles:", swarm.length(), "p0:", swarm[0].x, swarm[0].y, swarm[0].energy);
+io.outputLine("particles:", swarm.length, "p0:", swarm[0].x, swarm[0].y, swarm[0].energy);
 io.outputLine("p7:", swarm[7].x, swarm[7].y, swarm[7].energy);

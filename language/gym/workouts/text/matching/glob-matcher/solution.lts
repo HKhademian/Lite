@@ -2,7 +2,7 @@ io := import "core/io";
 
 splitLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    n := raw.length();
+    n := raw.length;
     var pos := 0;
     loop pos <= n {
         nl := raw.indexOf("\n", pos);
@@ -17,8 +17,8 @@ splitLines := fn(raw: String): List<String> {
 };
 
 globMatch := fn(pat: String, src: String): Bool {
-    pn := pat.length();
-    sn := src.length();
+    pn := pat.length;
+    sn := src.length;
     var pi := 0;
     var si := 0;
     var starP := -1;

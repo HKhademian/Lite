@@ -50,32 +50,32 @@ coreOpsSrc :=
 "(mut words2).pushBack(\"hello\");\n" +
 "(((((mut words2))))).pushBack(\"world\");\n" +
 "mut (words2).pushBack(\"!\");\n" +
-"poppedBangLen := (((mut ((words2))))).popBack().length();\n" +
-"poppedWorldLen := ((mut words2).popBack()).length();\n" +
-"poppedWordLen := mut words2.popBack().length();\n" +
-"io.outputLine(xs.length(), xs.isEmpty(), popped, rev[0], big.length(), big[0], words.join(\"-\"), poppedWordLen, poppedWorldLen, poppedBangLen, words2.length());\n" +
+"poppedBangLen := (((mut ((words2))))).popBack().length;\n" +
+"poppedWorldLen := ((mut words2).popBack()).length;\n" +
+"poppedWordLen := mut words2.popBack().length;\n" +
+"io.outputLine(xs.length, xs.isEmpty, popped, rev[0], big.length, big[0], words.join(\"-\"), poppedWordLen, poppedWorldLen, poppedBangLen, words2.length);\n" +
 "\n" +
 "var arr := [3, 6, 9];\n" +
 "arr[1] += 4;\n" +
-"io.outputLine(arr.length(), arr.isEmpty(), arr[0], arr[1], arr[2]);\n" +
+"io.outputLine(arr.length, arr.isEmpty, arr[0], arr[1], arr[2]);\n" +
 "\n" +
 "mut m: Map<String, Int>;\n" +
 "mut m.set(\"a\", 1);\n" +
 "m[\"b\"] = 2;\n" +
 "m[\"b\"] += 5;\n" +
 "g1 := m.get(\"a\");\n" +
-"io.outputLine(m.size(), m.isEmpty(), m.has(\"a\"), g1.found, g1.value, m.getOr(\"z\", 99), m[\"b\"]);\n" +
+"io.outputLine(m.size, m.isEmpty, m.has(\"a\"), g1.found, g1.value, m.getOr(\"z\", 99), m[\"b\"]);\n" +
 "\n" +
 "mut s: Set<String>;\n" +
 "mut s.add(\"x\");\n" +
 "mut s.add(\"y\");\n" +
 "rm := mut s.remove(\"x\");\n" +
-"io.outputLine(s.size(), s.isEmpty(), rm, s.has(\"x\"), s.has(\"y\"));\n" +
+"io.outputLine(s.size, s.isEmpty, rm, s.has(\"x\"), s.has(\"y\"));\n" +
 "\n" +
 "raw := \"  Hello_42  \";\n" +
 "tr := raw.trim();\n" +
 "parsed := \"-123\".toInt();\n" +
-"io.outputLine(\"abc\".length(), \"\".isEmpty(), tr.length(), tr.isEmpty(), tr.toLowerAscii(), tr.startsWith(\"Hel\"), tr.endsWith(\"42\"), tr.contains(\"lo_\"));\n" +
+"io.outputLine(\"abc\".length, \"\".isEmpty, tr.length, tr.isEmpty, tr.toLowerAscii(), tr.startsWith(\"Hel\"), tr.endsWith(\"42\"), tr.contains(\"lo_\"));\n" +
 "io.outputLine(\"ab\".repeat(3), parsed.ok, parsed.value, (42).toText(), (-7).toText());\n";
 
 expectedOut :=
@@ -190,7 +190,7 @@ ioUtf8Src :=
 "io.outputLine(l3.ok, l3.line == \"\", l3.eof, l4.ok, l4.line, l4.eof, l5.ok, l5.line == \"\", l5.eof);\n" +
 "rd2 := io.Reader.fromText(\"hello \\\"Lite\\\"!\\nline2\");\n" +
 "ra := rd2.readAllText();\n" +
-"io.outputLine(ra.ok, ra.text.length(), rd2.readAll().length());\n" +
+"io.outputLine(ra.ok, ra.text.length, rd2.readAll().length);\n" +
 "bw := io.Writer.buffer();\n" +
 "wt1 := bw.writeLine(\"one\");\n" +
 "wt2 := bw.writeText(\"two\");\n" +
@@ -202,7 +202,7 @@ ioUtf8Src :=
 "stBadCont := String.fromUtf8Strict([194, 65]);\n" +
 "stTrunc := String.fromUtf8Strict([226, 130]);\n" +
 "stOob := String.fromUtf8Strict([256]);\n" +
-"io.outputLine(u.length(), stOk.ok, stOk.text, stBadLead.ok, stBadCont.ok, stTrunc.ok, stOob.ok);\n" +
+"io.outputLine(u.length, stOk.ok, stOk.text, stBadLead.ok, stBadCont.ok, stTrunc.ok, stOob.ok);\n" +
 "rep := String.fromCodePoint(65533).text;\n" +
 "io.outputLine(String.fromUtf8Lossy([65, 255, 194, 66, 226, 130, 256]) == (\"A\" + rep + rep + \"B\" + rep + rep));\n";
 

@@ -53,7 +53,7 @@ src := [
     "xs[1] += 7;",
     "pBack := mut xs.popBack();",
     "pFront := mut xs.popFront();",
-    "io.outputLine(\"cow=\" + snap.length().toText() + \":\" + snap[0].toText() + \":\" + xs.length().toText() + \":\" + xs[0].toText() + \":\" + pFront.toText() + \":\" + pBack.toText());",
+    "io.outputLine(\"cow=\" + snap.length.toText() + \":\" + snap[0].toText() + \":\" + xs.length.toText() + \":\" + xs[0].toText() + \":\" + pFront.toText() + \":\" + pBack.toText());",
     "merged := snap + [40, 50];",
     "doubled := snap.map(fn(v: Int): Int { v * 2 });",
     "evens := [1, 2, 3, 4, 5, 6].filter(fn(v: Int): Bool { v % 2 == 0 });",
@@ -68,7 +68,7 @@ src := [
     "matSnap := mat;",
     "mut mat.pushBack([6]);",
     "mut pairs: List<Pair> = [Pair { a = 1, b = 2 }, Pair { a = 3, b = 4 }];",
-    "io.outputLine(\"extra=\" + rev.toText() + \"|\" + sub.toText() + \"|\" + fl.toText() + \"|\" + zr.toText() + \"|\" + matSnap.length().toText() + \":\" + mat.length().toText() + \":\" + mat[1][2].toText() + \":\" + pairs[1].b.toText());",
+    "io.outputLine(\"extra=\" + rev.toText() + \"|\" + sub.toText() + \"|\" + fl.toText() + \"|\" + zr.toText() + \"|\" + matSnap.length.toText() + \":\" + mat.length.toText() + \":\" + mat[1][2].toText() + \":\" + pairs[1].b.toText());",
     "",
     "/* 3. Borrowed Slice<T> from List, mut Slice CoW detach, subslice, splitAt, fixed Array slice */",
     "mut base: List<Int> = [1, 2, 3, 4, 5, 6];",
@@ -89,7 +89,7 @@ src := [
     "rebuilt := String.fromCodePoints(cps);",
     "parts := \"a,b,c\".split(\",\");",
     "rep := \"foo-bar-foo\".replace(\"foo\", \"baz\");",
-    "io.outputLine(\"str=\" + bs.length().toText() + \":\" + cast<Int>(bs[0]).toText() + \":\" + cast<Int>(bs[2]).toText() + \"|\" + rebuilt.text + \"|\" + parts.join(\"|\") + \"|\" + rep);",
+    "io.outputLine(\"str=\" + bs.length.toText() + \":\" + cast<Int>(bs[0]).toText() + \":\" + cast<Int>(bs[2]).toText() + \"|\" + rebuilt.text + \"|\" + parts.join(\"|\") + \"|\" + rep);",
     ""
 ].join("\n");
 
@@ -157,10 +157,10 @@ test.checkText("pure-list-slice LiteVM output", expected, vmRes.stdout);
 /* 4. Out-of-bounds BoundPanic parity (List index & Slice splitAt on C11 & LiteVM) */
 panicCases := [
     (label = "list_oob", src = "io := import \"core/io\"; { Int } := import \"type/int\"; { List } := import \"type/list\"; xs: List<Int> = [1, 2]; io.outputLine(xs[5]);\n", needle = "BoundPanic: list index"),
-    (label = "slice_split_oob", src = "io := import \"core/io\"; { Int } := import \"type/int\"; { List } := import \"type/list\"; xs: List<Int> = [1, 2]; (l, r) := xs[0..2].splitAt(3); io.outputLine(l.length(), r.length());\n", needle = "BoundPanic: slice splitAt")
+    (label = "slice_split_oob", src = "io := import \"core/io\"; { Int } := import \"type/int\"; { List } := import \"type/list\"; xs: List<Int> = [1, 2]; (l, r) := xs[0..2].splitAt(3); io.outputLine(l.length, r.length);\n", needle = "BoundPanic: slice splitAt")
 ];
 var pi := 0;
-loop pi < panicCases.length() {
+loop pi < panicCases.length {
     pc := panicCases[pi];
     var mut sessP := check.newCheckSession(root);
     virtP := path.join(root, "__test_pure_list_panic_" + pc.label + ".lts");

@@ -69,7 +69,7 @@ digitFloat := fn(d: Int): Float {
 
 parseLvmFloat := fn(text: String): Float {
     s := text.trim();
-    n := s.length();
+    n := s.length;
     if n == 0 { return 0.0; }
     var i := 0;
     var neg := false;
@@ -135,7 +135,7 @@ CompileFnCtx := record {
 };
 
 lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: Int, isComposite: Bool, byteSize: Int) {
-    if tyId < 0 or tyId >= m.types.length() { return (width = 8, kindTag = 0, isComposite = false, byteSize = 8); }
+    if tyId < 0 or tyId >= m.types.length { return (width = 8, kindTag = 0, isComposite = false, byteSize = 8); }
     td := m.types[tyId];
     match td.kind {
         .Bool { return (width = 1, kindTag = 4, isComposite = false, byteSize = 1); }
@@ -163,7 +163,7 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
 };
 
 lvmTypeIsPod := fn(m: lmir.LmirModule, tyId: Int, depth: Int): Bool {
-    if depth > 16 or tyId < 0 or tyId >= m.types.length() { return false; }
+    if depth > 16 or tyId < 0 or tyId >= m.types.length { return false; }
     td := m.types[tyId];
     match td.kind {
         .Unit or .Bool or .SignedBits or .UnsignedBits or .FloatBits or .Enum or .RawPtr {
@@ -188,7 +188,7 @@ lvmTypeIsPod := fn(m: lmir.LmirModule, tyId: Int, depth: Int): Bool {
 };
 
 lvmIsInlineBytesType := fn(fCtx: CompileFnCtx, tyId: Int): Bool {
-    tyId >= 0 and tyId < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[tyId]
+    tyId >= 0 and tyId < fCtx.inlineBytesTypes.length and fCtx.inlineBytesTypes[tyId]
 };
 
 emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
@@ -240,9 +240,9 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
                 var elSz := 1;
-                if e.typeId >= 0 and e.typeId < m.types.length() {
+                if e.typeId >= 0 and e.typeId < m.types.length {
                     elTy := m.types[e.typeId].elemTypeId;
-                    if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    if elTy >= 0 and elTy < m.types.length and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
                 }
                 if elSz > 1 {
                     mut szOp := makeOp(.PushInt); szOp.intArg = elSz; mut ops.pushBack(szOp);
@@ -259,10 +259,10 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
                 mut ops.pushBack(makeOp(.Sub));
                 var elSz := 1;
-                a0Ty := if a0Id >= 0 and a0Id < m.exprs.length() { m.exprs[a0Id].typeId } else { -1 };
-                if a0Ty >= 0 and a0Ty < m.types.length() {
+                a0Ty := if a0Id >= 0 and a0Id < m.exprs.length { m.exprs[a0Id].typeId } else { -1 };
+                if a0Ty >= 0 and a0Ty < m.types.length {
                     elTy := m.types[a0Ty].elemTypeId;
-                    if elTy >= 0 and elTy < m.types.length() and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    if elTy >= 0 and elTy < m.types.length and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
                 }
                 if elSz > 1 {
                     mut szOp := makeOp(.PushInt); szOp.intArg = elSz; mut ops.pushBack(szOp);
@@ -280,7 +280,7 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
             if e.argCount >= 1 {
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
                 ml := lvmMemLayoutForType(m, e.typeId);
-                isInline := e.typeId >= 0 and e.typeId < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[e.typeId];
+                isInline := e.typeId >= 0 and e.typeId < fCtx.inlineBytesTypes.length and fCtx.inlineBytesTypes[e.typeId];
                 if not (ml.isComposite and isInline) {
                     mut op := makeOp(.MemLoad); op.intArg = ml.width; op.intArg2 = ml.kindTag; mut ops.pushBack(op);
                 }
@@ -295,7 +295,7 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
                 compileExprToLvm(m, fCtx, mut ops, a0);
                 compileExprToLvm(m, fCtx, mut ops, a1);
                 ml := lvmMemLayoutForType(m, valTy);
-                isInline := valTy >= 0 and valTy < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[valTy];
+                isInline := valTy >= 0 and valTy < fCtx.inlineBytesTypes.length and fCtx.inlineBytesTypes[valTy];
                 if ml.isComposite and isInline {
                     mut szOp := makeOp(.PushInt); szOp.intArg = ml.byteSize; mut ops.pushBack(szOp);
                     mut ops.pushBack(makeOp(.MemCopy));
@@ -452,7 +452,7 @@ compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Li
         mut ldRetI := makeOp(.LoadLocal); ldRetI.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ldRetI);
         return;
     }
-    fCount := if e.typeId >= 0 and e.typeId < m.types.length() { m.types[e.typeId].fieldCount } else { e.argCount };
+    fCount := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId].fieldCount } else { e.argCount };
     var fi := 0;
     loop fi < fCount {
         if fi < e.argCount { compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + fi]); }
@@ -465,7 +465,7 @@ compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Li
 };
 
 compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, exprId: Int): Unit {
-    if exprId < 0 or exprId >= m.exprs.length() { mut ops.pushBack(makeOp(.PushUnit)); return; }
+    if exprId < 0 or exprId >= m.exprs.length { mut ops.pushBack(makeOp(.PushUnit)); return; }
     e := m.exprs[exprId];
     match e.kind {
         .UnitConst { mut ops.pushBack(makeOp(.PushUnit)); }
@@ -511,23 +511,23 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
         .Binary {
             if e.binaryOp == .And {
                 compileExprToLvm(m, fCtx, mut ops, e.lhsId);
-                jFalsePc := ops.length(); mut ops.pushBack(makeOp(.JumpIfFalse));
+                jFalsePc := ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
                 compileExprToLvm(m, fCtx, mut ops, e.rhsId);
-                jEndPc := ops.length(); mut ops.pushBack(makeOp(.Jump));
-                falsePc := ops.length();
+                jEndPc := ops.length; mut ops.pushBack(makeOp(.Jump));
+                falsePc := ops.length;
                 var mut jfOp := ops[jFalsePc]; jfOp.intArg = falsePc; mut ops.setAt(jFalsePc, jfOp);
                 mut pf := makeOp(.PushBool); pf.boolArg = false; mut ops.pushBack(pf);
-                endPc := ops.length();
+                endPc := ops.length;
                 var mut jeOp := ops[jEndPc]; jeOp.intArg = endPc; mut ops.setAt(jEndPc, jeOp);
             } else if e.binaryOp == .Or {
                 compileExprToLvm(m, fCtx, mut ops, e.lhsId);
-                jEvalRhsPc := ops.length(); mut ops.pushBack(makeOp(.JumpIfFalse));
+                jEvalRhsPc := ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
                 mut pt := makeOp(.PushBool); pt.boolArg = true; mut ops.pushBack(pt);
-                jEndPc := ops.length(); mut ops.pushBack(makeOp(.Jump));
-                rhsPc := ops.length();
+                jEndPc := ops.length; mut ops.pushBack(makeOp(.Jump));
+                rhsPc := ops.length;
                 var mut jrOp := ops[jEvalRhsPc]; jrOp.intArg = rhsPc; mut ops.setAt(jEvalRhsPc, jrOp);
                 compileExprToLvm(m, fCtx, mut ops, e.rhsId);
-                endPc := ops.length();
+                endPc := ops.length;
                 var mut jeOp := ops[jEndPc]; jeOp.intArg = endPc; mut ops.setAt(jEndPc, jeOp);
             } else {
                 compileExprToLvm(m, fCtx, mut ops, e.lhsId);
@@ -581,7 +581,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
         }
         .Cast or .BitCast {
             compileExprToLvm(m, fCtx, mut ops, e.lhsId);
-            if e.typeId >= 0 and e.typeId < m.types.length() {
+            if e.typeId >= 0 and e.typeId < m.types.length {
                 dk := m.types[e.typeId].kind;
                 if dk == .FloatBits { mut ops.pushBack(makeOp(.CastToFloat)); }
                 else if dk == .SignedBits or dk == .UnsignedBits { mut ops.pushBack(makeOp(.CastToInt)); }
@@ -598,7 +598,7 @@ patchLvmBreaksForDepth := fn(fCtx: mut CompileFnCtx, ops: mut List<LvmOp>, targe
     mut remIdxs: List<Int> = [];
     mut remDeps: List<Int> = [];
     var bpi := 0;
-    loop bpi < fCtx.breakPatchDepths.length() {
+    loop bpi < fCtx.breakPatchDepths.length {
         if fCtx.breakPatchDepths[bpi] == targetDepth {
             bpOpPc := fCtx.breakPatchOpIdxs[bpi];
             var mut bpOp := ops[bpOpPc];
@@ -653,8 +653,8 @@ compilePanicOrRecoverToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops
     if s.kind == .PanicTrap {
         if s.bodyBlockId >= 0 { compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId); }
         mut pOp := makeOp(.Panic); pOp.strArg = s.strVal; mut ops.pushBack(pOp);
-        if fCtx.recoverPatchBaseStack.length() > 0 {
-            jRec := ops.length(); mut ops.pushBack(makeOp(.Jump)); mut fCtx.recoverPatchOpIdxs.pushBack(jRec);
+        if fCtx.recoverPatchBaseStack.length > 0 {
+            jRec := ops.length; mut ops.pushBack(makeOp(.Jump)); mut fCtx.recoverPatchOpIdxs.pushBack(jRec);
         } else {
             mut rOp := makeOp(.Return); rOp.intArg = 0; mut ops.pushBack(rOp);
         }
@@ -662,51 +662,51 @@ compilePanicOrRecoverToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops
     }
     if s.kind == .UnwindCheck {
         if s.bodyBlockId >= 0 {
-            jpIdx := ops.length(); mut ops.pushBack(makeOp(.JumpIfPanic));
-            skipIdx := ops.length(); mut ops.pushBack(makeOp(.Jump));
-            clnPc := ops.length();
+            jpIdx := ops.length; mut ops.pushBack(makeOp(.JumpIfPanic));
+            skipIdx := ops.length; mut ops.pushBack(makeOp(.Jump));
+            clnPc := ops.length;
             var mut jpOp := ops[jpIdx]; jpOp.intArg = clnPc; mut ops.setAt(jpIdx, jpOp);
             mut clrU := makeOp(.ClearPanic); clrU.intArg = 1; mut ops.pushBack(clrU);
             compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId);
             mut reP := makeOp(.Panic); reP.strArg = "unwind"; mut ops.pushBack(reP);
-            if fCtx.recoverPatchBaseStack.length() > 0 {
-                jRecU := ops.length(); mut ops.pushBack(makeOp(.Jump)); mut fCtx.recoverPatchOpIdxs.pushBack(jRecU);
+            if fCtx.recoverPatchBaseStack.length > 0 {
+                jRecU := ops.length; mut ops.pushBack(makeOp(.Jump)); mut fCtx.recoverPatchOpIdxs.pushBack(jRecU);
             } else {
                 mut rOpU := makeOp(.Return); rOpU.intArg = 0; mut ops.pushBack(rOpU);
             }
-            donePc := ops.length();
+            donePc := ops.length;
             var mut skOp := ops[skipIdx]; skOp.intArg = donePc; mut ops.setAt(skipIdx, skOp);
         } else {
-            jIdx := ops.length(); mut ops.pushBack(makeOp(.JumpIfPanic));
-            if fCtx.recoverPatchBaseStack.length() > 0 { mut fCtx.recoverPatchOpIdxs.pushBack(jIdx); }
+            jIdx := ops.length; mut ops.pushBack(makeOp(.JumpIfPanic));
+            if fCtx.recoverPatchBaseStack.length > 0 { mut fCtx.recoverPatchOpIdxs.pushBack(jIdx); }
             else { mut fCtx.unwindPatchOpIdxs.pushBack(jIdx); }
         }
         return;
     }
     mut ops.pushBack(makeOp(.ClearPanic));
-    recBase := fCtx.recoverPatchOpIdxs.length();
+    recBase := fCtx.recoverPatchOpIdxs.length;
     mut fCtx.recoverPatchBaseStack.pushBack(recBase);
     compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId);
     _popRecBase := mut fCtx.recoverPatchBaseStack.popBack();
-    recCheckPc := ops.length();
-    loop fCtx.recoverPatchOpIdxs.length() > recBase {
+    recCheckPc := ops.length;
+    loop fCtx.recoverPatchOpIdxs.length > recBase {
         pIdx := mut fCtx.recoverPatchOpIdxs.popBack();
         var mut pOp := ops[pIdx]; pOp.intArg = recCheckPc; mut ops.setAt(pIdx, pOp);
     }
     if s.elseBlockId >= 0 {
-        skipRecPc := ops.length(); mut ops.pushBack(makeOp(.JumpIfPanic));
-        skipOverRec := ops.length(); mut ops.pushBack(makeOp(.Jump));
-        recStartPc := ops.length();
+        skipRecPc := ops.length; mut ops.pushBack(makeOp(.JumpIfPanic));
+        skipOverRec := ops.length; mut ops.pushBack(makeOp(.Jump));
+        recStartPc := ops.length;
         var mut jpOp := ops[skipRecPc]; jpOp.intArg = recStartPc; mut ops.setAt(skipRecPc, jpOp);
         mut clrU := makeOp(.ClearPanic); clrU.intArg = 1; mut ops.pushBack(clrU);
         compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId);
-        recEndPc := ops.length();
+        recEndPc := ops.length;
         var mut jDoneOp := ops[skipOverRec]; jDoneOp.intArg = recEndPc; mut ops.setAt(skipOverRec, jDoneOp);
     }
 };
 
 compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut List<LvmOp>, blkId: Int): Unit {
-    if blkId < 0 or blkId >= m.blocks.length() { return; }
+    if blkId < 0 or blkId >= m.blocks.length { return; }
     blk := m.blocks[blkId];
     var i := 0;
     loop i < blk.stmtCount {
@@ -717,7 +717,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 if s.exprId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.exprId);
                     srcEL := m.exprs[s.exprId];
-                    if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() {
+                    if srcEL.typeId >= 0 and srcEL.typeId < m.types.length {
                         srcTdV := m.types[srcEL.typeId];
                         isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet or (srcEL.kind == .DirectCall and srcEL.strVal.endsWith("$Copy.copy"));
                         needValCopyV := isCopySrcV and srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and not srcTdV.name.contains("$Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or (not s.strVal.startsWith("$") and s.strVal =!= "self"));
@@ -750,11 +750,11 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
             }
             .Block {
                 if s.label =!= "" {
-                    blkDepth := fCtx.loopHeadPcs.length();
+                    blkDepth := fCtx.loopHeadPcs.length;
                     mut fCtx.loopHeadPcs.pushBack(-1);
                     mut fCtx.loopLabels.pushBack(s.label);
                     compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId);
-                    patchLvmBreaksForDepth(mut fCtx, mut ops, blkDepth, ops.length());
+                    patchLvmBreaksForDepth(mut fCtx, mut ops, blkDepth, ops.length);
                     _pHeadB := mut fCtx.loopHeadPcs.popBack();
                     _pLblB := mut fCtx.loopLabels.popBack();
                 } else {
@@ -763,33 +763,33 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
             }
             .If {
                 compileExprToLvm(m, fCtx, mut ops, s.condId);
-                jFalsePc := ops.length(); mut ops.pushBack(makeOp(.JumpIfFalse));
+                jFalsePc := ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
                 compileBlockToLvm(m, mut fCtx, mut ops, s.thenBlockId);
                 if s.elseBlockId >= 0 {
-                    jEndPc := ops.length(); mut ops.pushBack(makeOp(.Jump));
-                    elseStart := ops.length();
+                    jEndPc := ops.length; mut ops.pushBack(makeOp(.Jump));
+                    elseStart := ops.length;
                     var mut jfOp := ops[jFalsePc]; jfOp.intArg = elseStart; mut ops.setAt(jFalsePc, jfOp);
                     compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId);
-                    afterElse := ops.length();
+                    afterElse := ops.length;
                     var mut jeOp := ops[jEndPc]; jeOp.intArg = afterElse; mut ops.setAt(jEndPc, jeOp);
                 } else {
-                    afterThen := ops.length();
+                    afterThen := ops.length;
                     var mut jfOp := ops[jFalsePc]; jfOp.intArg = afterThen; mut ops.setAt(jFalsePc, jfOp);
                 }
             }
             .Loop {
-                loopDepth := fCtx.loopHeadPcs.length();
-                headPc := ops.length();
+                loopDepth := fCtx.loopHeadPcs.length;
+                headPc := ops.length;
                 mut fCtx.loopHeadPcs.pushBack(headPc);
                 mut fCtx.loopLabels.pushBack(s.label);
                 var condExitPc := -1;
                 if s.condId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.condId);
-                    condExitPc = ops.length(); mut ops.pushBack(makeOp(.JumpIfFalse));
+                    condExitPc = ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
                 }
                 compileBlockToLvm(m, mut fCtx, mut ops, s.bodyBlockId);
                 mut backJmp := makeOp(.Jump); backJmp.intArg = headPc; mut ops.pushBack(backJmp);
-                endPc := ops.length();
+                endPc := ops.length;
                 if condExitPc >= 0 {
                     var mut ceOp := ops[condExitPc]; ceOp.intArg = endPc; mut ops.setAt(condExitPc, ceOp);
                 }
@@ -798,9 +798,9 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 _pLbl := mut fCtx.loopLabels.popBack();
             }
             .Continue {
-                if fCtx.loopHeadPcs.length() > 0 {
+                if fCtx.loopHeadPcs.length > 0 {
                     var targetIdx := -1;
-                    var si := fCtx.loopHeadPcs.length() - 1;
+                    var si := fCtx.loopHeadPcs.length - 1;
                     loop si >= 0 {
                         if fCtx.loopHeadPcs[si] >= 0 and (s.label == "" or fCtx.loopLabels[si] == s.label) {
                             targetIdx = si; break;
@@ -811,16 +811,16 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 }
             }
             .Break {
-                if fCtx.loopHeadPcs.length() > 0 {
-                    var targetDepth := fCtx.loopHeadPcs.length() - 1;
-                    var si := fCtx.loopHeadPcs.length() - 1;
+                if fCtx.loopHeadPcs.length > 0 {
+                    var targetDepth := fCtx.loopHeadPcs.length - 1;
+                    var si := fCtx.loopHeadPcs.length - 1;
                     loop si >= 0 {
                         if (s.label =!= "" and fCtx.loopLabels[si] == s.label) or (s.label == "" and fCtx.loopHeadPcs[si] >= 0) {
                             targetDepth = si; break;
                         }
                         si -= 1;
                     }
-                    jPc := ops.length(); mut ops.pushBack(makeOp(.Jump));
+                    jPc := ops.length; mut ops.pushBack(makeOp(.Jump));
                     mut fCtx.breakPatchOpIdxs.pushBack(jPc);
                     mut fCtx.breakPatchDepths.pushBack(targetDepth);
                 }
@@ -865,7 +865,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     mut fieldMap := emptyFieldMap;
     mut inlineBytesTypes: List<Bool> = [];
     var ti := 0;
-    loop ti < m.types.length() {
+    loop ti < m.types.length {
         td := m.types[ti];
         mut recCounts.pushBack(td.fieldCount);
         mut inlineBytesTypes.pushBack(td.isOverlap and lvmTypeIsPod(m, ti, 0));
@@ -878,13 +878,13 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         ti += 1;
     }
     var eiAddr := 0;
-    loop eiAddr < m.exprs.length() {
+    loop eiAddr < m.exprs.length {
         ae := m.exprs[eiAddr];
         if ae.kind == .IntrinsicCall and ae.intrinsicOp == .AddrOf and ae.argCount >= 1 {
             subId := m.childIds[ae.argStart];
-            if subId >= 0 and subId < m.exprs.length() {
+            if subId >= 0 and subId < m.exprs.length {
                 subTy := m.exprs[subId].typeId;
-                if subTy >= 0 and subTy < m.types.length() and m.types[subTy].kind == .Array and lvmTypeIsPod(m, subTy, 0) {
+                if subTy >= 0 and subTy < m.types.length and m.types[subTy].kind == .Array and lvmTypeIsPod(m, subTy, 0) {
                     mut inlineBytesTypes.setAt(subTy, true);
                 }
             }
@@ -895,13 +895,13 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     loop changedInl {
         changedInl = false;
         var tiI := 0;
-        loop tiI < m.types.length() {
+        loop tiI < m.types.length {
             if inlineBytesTypes[tiI] {
                 tdI := m.types[tiI];
                 var fiI := 0;
                 loop fiI < tdI.fieldCount {
                     fTyI := m.fields[tdI.fieldStart + fiI].typeId;
-                    if fTyI >= 0 and fTyI < m.types.length() and not inlineBytesTypes[fTyI] {
+                    if fTyI >= 0 and fTyI < m.types.length and not inlineBytesTypes[fTyI] {
                         fkI := m.types[fTyI].kind;
                         if fkI == .Record or fkI == .Array or fkI == .Tuple {
                             mut inlineBytesTypes.setAt(fTyI, true);
@@ -920,11 +920,11 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     mut gInits := emptyGInits;
     loop m.globals as g {
         if not g.isIntrinsic {
-            gIdx := gNames.length();
+            gIdx := gNames.length;
             mut gNames.pushBack(g.name);
             mut gMap.set(g.name, gIdx);
             var gVal := valUnit();
-            if g.initExprId >= 0 and g.initExprId < m.exprs.length() {
+            if g.initExprId >= 0 and g.initExprId < m.exprs.length {
                 ie := m.exprs[g.initExprId];
                 if ie.kind == .IntConst { gVal = valInt(ie.intVal); }
                 else if ie.kind == .BoolConst { gVal = valBool(ie.boolVal); }
@@ -966,7 +966,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     var ci := 0;
     loop m.fns as f {
         if f.isIntrinsic or f.isExtern { continue; }
-        entryPc := ops.length();
+        entryPc := ops.length;
         var mut meta := fnMetaList[ci];
         meta.entryPc = entryPc;
         mut fnMetaList.setAt(ci, meta);
@@ -1006,16 +1006,16 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             compileBlockToLvm(m, mut fCtx, mut ops, f.bodyBlockId);
         }
         /* Unwind exit stub if any UnwindCheck jumps target end of fn */
-        hasEndRet := ops.length() > entryPc and ops[ops.length() - 1].kind == LvmOpKind.Return;
-        if fCtx.unwindPatchOpIdxs.length() > 0 or not hasEndRet {
-            if fCtx.unwindPatchOpIdxs.length() > 0 {
+        hasEndRet := ops.length > entryPc and ops[ops.length - 1].kind == LvmOpKind.Return;
+        if fCtx.unwindPatchOpIdxs.length > 0 or not hasEndRet {
+            if fCtx.unwindPatchOpIdxs.length > 0 {
                 var rFallback := makeOp(.Return);
                 if not hasEndRet {
                     mut fallbackOp := rFallback;
                     fallbackOp.intArg = 0;
                     mut ops.pushBack(fallbackOp);
                 }
-                unwPc := ops.length();
+                unwPc := ops.length;
                 loop fCtx.unwindPatchOpIdxs as uIdx {
                     var mut uOp := ops[uIdx];
                     uOp.intArg = unwPc;
@@ -1035,7 +1035,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
 
     mut opLinesOut: List<Int> = [];
     var oLi := 0;
-    loop oLi < ops.length() {
+    loop oLi < ops.length {
         mut opLinesOut.pushBack(0);
         oLi += 1;
     }

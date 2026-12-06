@@ -5,4 +5,4 @@ mut seen: Set<String>;
 loop raw as item {
     mut seen.add(item);
 }
-io.outputLine(seen.size(), seen.has("docs"), seen.values());
+io.outputLine(seen.size, seen.has("docs"), seen.values());

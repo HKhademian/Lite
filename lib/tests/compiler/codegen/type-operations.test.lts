@@ -493,7 +493,7 @@ staticLocalSrc :=
 "m3 := FMat3.id();\n" +
 "m2 := Mat<Float, 2, 2>.id();\n" +
 "m4 := Mat.id<4>();\n" +
-"io.outputLine(p0.hp, p1.hp, p2.hp, p3.hp, bx.val, m3.rows.length(), m2.rows.length(), m4.rows.length());\n";
+"io.outputLine(p0.hp, p1.hp, p2.hp, p3.hp, bx.val, m3.rows.length, m2.rows.length, m4.rows.length);\n";
 runBoth("static-type-ops-local", staticLocalSrc, "0 42 50 50 99 3 2 4\n");
 
 /* 7. Array<T, N> equivalence with [T; N], concrete/generic aliases, and 1-arg Array<T> rejection. */
@@ -517,7 +517,7 @@ arraySyntaxSrc :=
 "az := Bytes4.zeroed();\n" +
 "rf := Row.filled(8);\n" +
 "rz := Row.zeroed<Float>();\n" +
-"io.outputLine(sum4(a), sum4(b), sum4(c), r[2], bx.items.length(), bx.items[1], e.length(), f1[3], f2[2], z1[1], z2[0], af[2], az[3], rf[1], rz[2]);\n";
+"io.outputLine(sum4(a), sum4(b), sum4(c), r[2], bx.items.length, bx.items[1], e.length, f1[3], f2[2], z1[1], z2[0], af[2], az[3], rf[1], rz[2]);\n";
 runBoth("array-two-arg-type-syntax", arraySyntaxSrc, "10 10 10 3 3 20 0 9 1 0 0 7 0 8 0\n");
 
 expectRejectBoth("reject-one-arg-array-type",

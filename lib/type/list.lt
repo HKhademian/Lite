@@ -186,9 +186,9 @@ pub List<T>.popFront := fn(values: mut Self): T {
     out
 };
 
-/** Returns the number of elements in `values`. */
-pub List<T>.length := fn(values: Self): Int #inline(always) {
-    values.len
+/** Number of elements in `values`. */
+pub List<T>.length := property: Int #inline(always) {
+    get := (values) { values.len };
 };
 
 /** Returns the element at zero-based `index` in `values`, faulting when out of bounds. */
@@ -279,8 +279,8 @@ pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit {
 };
 
 /** True when `values` has zero elements. */
-pub List<T>.isEmpty := fn(values: Self): Bool #inline(always) {
-    values.len == 0
+pub List<T>.isEmpty := property: Bool #inline(always) {
+    get := (values) { values.len == 0 };
 };
 
 /** Creates a `List<T>` of length `count` filled with `value` (empty when `count <= 0`). */
@@ -310,7 +310,7 @@ pub List<T>.zeroed := fn(count: Int): Self {
 
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
 pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> {
-    n := values.length();
+    n := values.length;
     mut out: List<U> = [];
     var i := 0;
     loop i < n {
@@ -502,7 +502,7 @@ pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T)
 
 /** Fills `length` bytes of `dst` starting at `offset` with `value`, faulting when out of bounds. */
 pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit {
-    if offset < 0 or length < 0 or length > dst.length() or offset > dst.length() - length {
+    if offset < 0 or length < 0 or length > dst.length or offset > dst.length - length {
         listTrap<Unit>("BoundPanic: list index outside its extent");
     }
     var i := 0;
@@ -514,7 +514,7 @@ pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: B
 
 /** Copies `length` bytes from `src[srcOffset..]` into `dst[dstOffset..]`, overlap-safe and bounds-checked. */
 pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit {
-    if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length() or dstOffset > dst.length() - length or length > src.length() or srcOffset > src.length() - length {
+    if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length or dstOffset > dst.length - length or length > src.length or srcOffset > src.length - length {
         listTrap<Unit>("BoundPanic: list index outside its extent");
     }
     if length == 0 { return; }
@@ -536,7 +536,7 @@ pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffs
 /** Returns the index of the first occurrence of `needle` at or after `start`, or `-1` when absent. */
 pub List<Byte>.indexOfByte := fn(values: Self, needle: Byte, start: Int): Int {
     startPos := if start < 0 { 0 } else { start };
-    n := values.length();
+    n := values.length;
     var i := startPos;
     loop i < n {
         if values.at(i) == needle { return i; }
@@ -679,12 +679,12 @@ pub impl<T: Type> List<T> as Formattable {
 
 /** Joins string list elements in order with `separator` between adjacent items. */
 pub List<String>.join := fn(values: Self, separator: String): String {
-    n := values.length();
+    n := values.length;
     if n == 0 { return ""; }
     if n == 1 { return values.at(0); }
     var mut cur: Self = values;
-    loop cur.length() > 1 {
-        m := cur.length();
+    loop cur.length > 1 {
+        m := cur.length;
         mut next := Self.withCapacity((m + 1) / 2);
         var i := 0;
         loop i + 1 < m {

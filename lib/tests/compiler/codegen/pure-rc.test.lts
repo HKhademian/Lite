@@ -43,7 +43,7 @@ src := [
     "rList := rc.Rc<List<Int>>.create([1, 2, 3, 4]);",
     "mut rList2 := rList.share();",
     "mut rList2.makeUnique();",
-    "io.outputLine(\"list=\" + rList.get().length().toText() + \":\" + rList2.get().length().toText() + \":\" + rList.strongCount().toText());",
+    "io.outputLine(\"list=\" + rList.get().length.toText() + \":\" + rList2.get().length.toText() + \":\" + rList.strongCount().toText());",
     "rNested := rc.Rc<rc.Rc<String>>.create(rc.Rc<String>.create(\"hello-rc\"));",
     "io.outputLine(\"nested=\" + rNested.get().get());",
     ""

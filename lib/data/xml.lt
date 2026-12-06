@@ -23,14 +23,14 @@ xpFail := fn(p: mut XmlParser, msg: String): Unit {
 };
 
 xpSkipWs := fn(p: mut XmlParser): Unit {
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         ch := p.src.at(p.pos);
         if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p.pos += 1; } else { break; }
     }
 };
 
 xpSkipTrivia := fn(p: mut XmlParser): Unit {
-    loop p.pos < p.src.length() and p.doc.ok {
+    loop p.pos < p.src.length and p.doc.ok {
         xpSkipWs(mut p);
         if p.src.startsWithAt(p.pos, "<!--") {
             endIdx := p.src.indexOf("-->", p.pos + 4);
@@ -53,7 +53,7 @@ isXmlNameChar := fn(ch: String): Bool {
 
 xpReadName := fn(p: mut XmlParser): String {
     start := p.pos;
-    loop p.pos < p.src.length() and isXmlNameChar(p.src.at(p.pos)) {
+    loop p.pos < p.src.length and isXmlNameChar(p.src.at(p.pos)) {
         p.pos += 1;
     }
     if p.pos == start {
@@ -67,7 +67,7 @@ unescapeXmlText := fn(raw: String): String {
     if not raw.contains("&") { return raw; }
     mut out: TextBuilder;
     var i := 0;
-    n := raw.length();
+    n := raw.length;
     loop i < n {
         ch := raw.at(i);
         if ch == "&" {
@@ -93,7 +93,7 @@ unescapeXmlText := fn(raw: String): String {
 escapeXmlText := fn(raw: String): String {
     mut out: TextBuilder;
     var i := 0;
-    loop i < raw.length() {
+    loop i < raw.length {
         ch := raw.at(i);
         if ch == "&" { mut out.append("&amp;"); }
         else if ch == "<" { mut out.append("&lt;"); }
@@ -109,7 +109,7 @@ escapeXmlText := fn(raw: String): String {
 
 xpReadAttrValue := fn(p: mut XmlParser): String {
     xpSkipWs(mut p);
-    if p.pos >= p.src.length() { xpFail(mut p, "expected attribute value"); return ""; }
+    if p.pos >= p.src.length { xpFail(mut p, "expected attribute value"); return ""; }
     q := p.src.at(p.pos);
     if q =!= "\"" and q =!= "'" { xpFail(mut p, "expected quoted attribute value"); return ""; }
     p.pos += 1;
@@ -130,7 +130,7 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
     if depth > 48 { xpFail(mut p, "XML nesting depth exceeded"); return XmlElemParsed { tag = "", nodeId = -1 }; }
     xpSkipTrivia(mut p);
     if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
-    if p.pos >= p.src.length() or p.src.at(p.pos) =!= "<" {
+    if p.pos >= p.src.length or p.src.at(p.pos) =!= "<" {
         xpFail(mut p, "expected '<'");
         return XmlElemParsed { tag = "", nodeId = -1 };
     }
@@ -144,21 +144,21 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
     mut attrVals: List<String> = [];
     var selfClosing := false;
 
-    loop p.pos < p.src.length() and p.doc.ok {
+    loop p.pos < p.src.length and p.doc.ok {
         xpSkipWs(mut p);
         if p.src.startsWithAt(p.pos, "/>") {
             p.pos += 2;
             selfClosing = true;
             break;
         }
-        if p.pos < p.src.length() and p.src.at(p.pos) == ">" {
+        if p.pos < p.src.length and p.src.at(p.pos) == ">" {
             p.pos += 1;
             break;
         }
         ak := xpReadName(mut p);
         if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
         xpSkipWs(mut p);
-        if p.pos >= p.src.length() or p.src.at(p.pos) =!= "=" {
+        if p.pos >= p.src.length or p.src.at(p.pos) =!= "=" {
             xpFail(mut p, "expected '=' after XML attribute '" + ak + "'");
             return XmlElemParsed { tag = "", nodeId = -1 };
         }
@@ -186,7 +186,7 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
             emptyC: List<Int> = [];
             return XmlElemParsed { tag = effTag, nodeId = ser.docPushArray(mut p.doc, emptyC) };
         }
-        if typeHint == "object" or attrKeys.length() > 0 {
+        if typeHint == "object" or attrKeys.length > 0 {
             mut vs: List<Int> = [];
             loop attrVals as av { mut vs.pushBack(ser.docPushString(mut p.doc, av)); }
             return XmlElemParsed { tag = effTag, nodeId = ser.docPushObject(mut p.doc, attrKeys, vs) };
@@ -200,7 +200,7 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
     mut textParts: TextBuilder;
     var hasChildElems := false;
 
-    loop p.pos < p.src.length() and p.doc.ok {
+    loop p.pos < p.src.length and p.doc.ok {
         if p.src.startsWithAt(p.pos, "<!--") {
             endC := p.src.indexOf("-->", p.pos + 4);
             if endC < 0 { xpFail(mut p, "unterminated XML comment"); return XmlElemParsed { tag = "", nodeId = -1 }; }
@@ -212,7 +212,7 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
             closeTag := xpReadName(mut p);
             if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
             xpSkipWs(mut p);
-            if p.pos >= p.src.length() or p.src.at(p.pos) =!= ">" {
+            if p.pos >= p.src.length or p.src.at(p.pos) =!= ">" {
                 xpFail(mut p, "expected '>' closing </" + closeTag + ">");
                 return XmlElemParsed { tag = "", nodeId = -1 };
             }
@@ -250,17 +250,17 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
     if typeHint == "array" {
         return XmlElemParsed { tag = effTag, nodeId = ser.docPushArray(mut p.doc, childIds) };
     }
-    if hasChildElems or typeHint == "object" or attrKeys.length() > 0 {
+    if hasChildElems or typeHint == "object" or attrKeys.length > 0 {
         mut ks: List<String> = [];
         mut vs: List<Int> = [];
         var ai := 0;
-        loop ai < attrKeys.length() {
+        loop ai < attrKeys.length {
             mut ks.pushBack(attrKeys[ai]);
             mut vs.pushBack(ser.docPushString(mut p.doc, attrVals[ai]));
             ai += 1;
         }
         var ci := 0;
-        loop ci < childTags.length() {
+        loop ci < childTags.length {
             mut ks.pushBack(childTags[ci]);
             mut vs.pushBack(childIds[ci]);
             ci += 1;
@@ -293,7 +293,7 @@ pub parseXmlDoc := fn(source: String): ser.DataDoc {
     rootElem := xpParseElement(mut p, 0);
     if not p.doc.ok { return p.doc; }
     xpSkipTrivia(mut p);
-    if p.doc.ok and p.pos < p.src.length() {
+    if p.doc.ok and p.pos < p.src.length {
         xpFail(mut p, "unexpected trailing content after root element");
         return p.doc;
     }
@@ -308,7 +308,7 @@ isSafeXmlTag := fn(name: String): Bool {
     c0 := name.at(0);
     if not ((c0 >= "a" and c0 <= "z") or (c0 >= "A" and c0 <= "Z") or c0 == "_") { return false; }
     var i := 1;
-    loop i < name.length() {
+    loop i < name.length {
         if not isXmlNameChar(name.at(i)) { return false; }
         i += 1;
     }
@@ -321,7 +321,7 @@ xmlIndent := fn(b: mut TextBuilder, spaces: Int): Unit {
 };
 
 formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: mut TextBuilder, depth: Int): Unit {
-    if nid < 0 or nid >= doc.nodes.length() or depth > 48 { return; }
+    if nid < 0 or nid >= doc.nodes.length or depth > 48 { return; }
     nd := doc.nodes[nid];
     safe := isSafeXmlTag(rawKey);
     tag := if safe { rawKey } else { "entry" };
@@ -382,7 +382,7 @@ formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: 
 pub formatXmlDoc := fn(doc: ser.DataDoc): String {
     mut b: TextBuilder;
     mut b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length {
         formatXmlNode(doc, doc.rootId, "lite", 0, mut b, 0);
     }
     b.build()

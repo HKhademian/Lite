@@ -47,7 +47,7 @@ findById := fn(src: String, offs: List<Int>, targetId: String): Int {
 };
 
 lastSlashSegment := fn(s: String): String {
-    n := s.length();
+    n := s.length;
     var i := n - 1;
     loop i >= 0 {
         if s.at(i) == "/" {
@@ -70,13 +70,13 @@ renderSampleCard := fn(src: String, sPos: Int, basePath: String, includeNote: Bo
     output := readOptStr(src, sPos, "output");
 
     mut inputParts: List<String> = [];
-    if args.length() > 0 {
+    if args.length > 0 {
         mut inputParts.pushBack("args: " + args.join(" "));
     }
     if stdin =!= "" {
         mut inputParts.pushBack("stdin: " + json.quoteString(stdin));
     }
-    metaText := if inputParts.length() > 0 { inputParts.join(" · ") } else { file };
+    metaText := if inputParts.length > 0 { inputParts.join(" · ") } else { file };
     noteBlock := if includeNote { "<p class=\"sample-note\">" + escapeHtml(note) + "</p>" } else { "" };
     outputBlock := if showOutput {
         "<div class=\"output-block\">\n"
@@ -288,7 +288,7 @@ renderHomeBody := fn(src: String, renderedOffs: List<Int>): String {
     "<section class=\"section\">",
     "  <div class=\"section-head\">",
     "    <h2>Featured Examples</h2>",
-    "    <a href=\"gallery/\">Explore Gallery (" + renderedOffs.length().toText() + " samples) &rarr;</a>",
+    "    <a href=\"gallery/\">Explore Gallery (" + renderedOffs.length.toText() + " samples) &rarr;</a>",
     "  </div>",
     "  <div class=\"sample-grid\">",
     "    " + featuredCards.join("\n"),
@@ -354,7 +354,7 @@ renderedPlayOffs: List<Int>
                 mut cards.pushBack(renderGalleryCard(src, sPos, "../"));
             }
         }
-        cnt := cards.length().toText();
+        cnt := cards.length.toText();
         mut langJumps.pushBack("<a class=\"gallery-jump\" href=\"#group-" + escapeHtml(gId) + "\">" + escapeHtml(gTitle) + " <span>" + cnt + "</span></a>");
         badge := if gFolder =!= "" { "<span class=\"gallery-badge\">" + escapeHtml(gFolder) + "/</span>" } else { "" };
         sLines: List<String> = [
@@ -385,7 +385,7 @@ renderedPlayOffs: List<Int>
                 mut cards.pushBack(renderGalleryCard(src, sPos, "../"));
             }
         }
-        cnt := cards.length().toText();
+        cnt := cards.length.toText();
         mut playJumps.pushBack("<a class=\"gallery-jump\" href=\"#group-" + escapeHtml(gId) + "\">" + escapeHtml(gTitle) + " <span>" + cnt + "</span></a>");
         sLines: List<String> = [
         "<section class=\"section\" id=\"group-" + escapeHtml(gId) + "\">",
@@ -406,7 +406,7 @@ renderedPlayOffs: List<Int>
     "<section style=\"padding: 2rem 0 1.25rem;\">",
     "  <h1 style=\"margin: 0 0 0.5rem;\">Gallery</h1>",
     "  <p class=\"hero-lead\" style=\"margin: 0 0 1rem;\">",
-    "    All " + renderedOffs.length().toText() + " core &amp; program examples and " + renderedPlayOffs.length().toText() + " folder-grouped canvas, audio, and game showcases below are compiled and executed by the " + proseLite + " compiler during the site build.",
+    "    All " + renderedOffs.length.toText() + " core &amp; program examples and " + renderedPlayOffs.length.toText() + " folder-grouped canvas, audio, and game showcases below are compiled and executed by the " + proseLite + " compiler during the site build.",
     "  </p>",
     "  <section class=\"sample-starters\" id=\"start-with-these\" aria-labelledby=\"sample-starters-title\">",
     "    <h2 id=\"sample-starters-title\">Start with these samples</h2>",

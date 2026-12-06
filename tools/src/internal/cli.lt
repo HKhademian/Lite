@@ -10,7 +10,7 @@ path := import "core/path";
 /** Strips a leading `--` argument separator when present using `list.popFront`. */
 pub stripLeadingSeparator := fn(rawArgs: List<String>): List<String> {
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
     args
@@ -18,7 +18,7 @@ pub stripLeadingSeparator := fn(rawArgs: List<String>): List<String> {
 
 stripSuffix := fn(value: String, suffix: String): String {
     if value.endsWith(suffix) {
-        return value.slice(0, value.length() - suffix.length());
+        return value.slice(0, value.length - suffix.length);
     }
     value
 };
@@ -30,7 +30,7 @@ pub entryCommand := fn(entryPath: String): String {
     name = stripSuffix(name, ".js");
     name = stripSuffix(name, ".exe");
     if name.startsWith("lite-") {
-        name = name.slice(5, name.length());
+        name = name.slice(5, name.length);
     }
     if name == "cli" or name == "lite" { return "lite"; }
     if name == "checker" { return "check"; }
@@ -50,7 +50,7 @@ pub normalizeSubcommand := fn(token: String, commands: List<String>): String {
         return token;
     }
     if token.startsWith("--") {
-        candidate := token.slice(2, token.length());
+        candidate := token.slice(2, token.length);
         if commands.contains(candidate) {
             return candidate;
         }

@@ -35,7 +35,7 @@ ensureStateMetaTable := fn(): Unit {
 
 allocStateMeta := fn(): StateMetaId {
     ensureStateMetaTable();
-    id := stateMetas.length();
+    id := stateMetas.length;
     emptyW: List<coro.Waker> = [];
     mut stateMetas.pushBack(StateMeta {
         version = 1,
@@ -47,7 +47,7 @@ allocStateMeta := fn(): StateMetaId {
 };
 
 notifyStateMeta := fn(metaId: StateMetaId): Unit {
-    if metaId <= 0 or metaId >= stateMetas.length() { return; }
+    if metaId <= 0 or metaId >= stateMetas.length { return; }
     var mut meta := stateMetas[metaId];
     meta.version = meta.version + 1;
     if meta.inTx {
@@ -81,7 +81,7 @@ pub State<T>.get := fn(s: Self): T {
 /** Monotonically increasing change version (`0` for zero-initialized inert state, `>= 1` once created). */
 pub State<T>.version := property: Int {
     get := (self) {
-        if self.metaId <= 0 or self.metaId >= stateMetas.length() { return 0; }
+        if self.metaId <= 0 or self.metaId >= stateMetas.length { return 0; }
         stateMetas[self.metaId].version
     };
 };
@@ -141,7 +141,7 @@ pub State<T>.subscribe := fn(s: mut Self, waker: coro.Waker, replayNow: Bool): I
     if s.metaId <= 0 { s.metaId = allocStateMeta(); }
     var mut meta := stateMetas[s.metaId];
     mut meta.subscribers.pushBack(waker);
-    subCount := meta.subscribers.length();
+    subCount := meta.subscribers.length;
     mut stateMetas.setAt(s.metaId, meta);
     if replayNow {
         _ok := waker.wake();
@@ -152,7 +152,7 @@ pub State<T>.subscribe := fn(s: mut Self, waker: coro.Waker, replayNow: Bool): I
 /** Number of currently registered subscriber wakers on `s`. */
 pub State<T>.subscriberCount := property: Int {
     get := (self) {
-        if self.metaId <= 0 or self.metaId >= stateMetas.length() { return 0; }
-        stateMetas[self.metaId].subscribers.length()
+        if self.metaId <= 0 or self.metaId >= stateMetas.length { return 0; }
+        stateMetas[self.metaId].subscribers.length
     };
 };

@@ -110,7 +110,7 @@ pub drawSpriteScaled := fn(x: Int, y: Int, rows: List<String>, glyph: String, sc
     if scale <= 0 { return; }
     var rowIdx := 0;
     loop rows as line {
-        cols := line.length();
+        cols := line.length;
         loop 0..cols as colIdx {
             if line.at(colIdx) == glyph {
                 canvas.fillRect(x + (colIdx * scale), y + (rowIdx * scale), scale, scale, color);

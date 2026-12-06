@@ -114,7 +114,7 @@ pub Arena.create := fn(capacityBytes: Int): Self {
 
 /** True when `a` has a positive backing capacity. */
 pub Arena.isValid := property: Bool {
-    get := (self) { self.cap > 0 and self.data.length() >= self.cap };
+    get := (self) { self.cap > 0 and self.data.length >= self.cap };
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align`. */
@@ -394,7 +394,7 @@ pub TypedArena<T>.isValid := property: Bool {
 pub TypedArena<T>.alloc := fn(a: mut Self, value: T): Int {
     if a.cap <= 0 or a.len >= a.cap { return -1; }
     slot := a.len;
-    if slot < a.data.length() {
+    if slot < a.data.length {
         mut a.data.setAt(slot, value);
     } else {
         mut a.data.pushBack(value);
@@ -412,7 +412,7 @@ pub TypedArena<T>.allocSpan := fn(a: mut Self, count: Int, fill: T): Option<Span
     start := a.len;
     loop 0..count as i {
         pos := start + i;
-        if pos < a.data.length() {
+        if pos < a.data.length {
             mut a.data.setAt(pos, fill);
         } else {
             mut a.data.pushBack(fill);

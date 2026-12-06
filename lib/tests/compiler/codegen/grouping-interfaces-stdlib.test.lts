@@ -167,7 +167,7 @@ plusConcatSrc := [
 "bWords: List<String> = [\"gamma\"];",
 "words := concatAny(aWords, bWords);",
 "text := concatAny(\"lite\", \"script\");",
-"io.outputLine(nums.length(), nums[3], words.length(), words[0], words[2], text);"
+"io.outputLine(nums.length, nums[3], words.length, words[0], words[2], text);"
 ].join("\n");
 runBothAsan("stage4-list-and-string-plus", plusConcatSrc, "4 4 3 alpha gamma litescript\n");
 
@@ -219,7 +219,7 @@ containersSrc := [
 "defSet := mkDef<Set<Int>>();",
 "mut st: Set<Int> = [4, 5];",
 "stClone := dupVal(st);",
-"io.outputLine(m[\"a\"], mClone[\"a\"], slRead, xs[1], rowRead.k, rowRead.label, lane2, defArr[0], arrClone[2], defOpt.isNone(), optClone.unwrapOr(0), defSet.size(), stClone.size());"
+"io.outputLine(m[\"a\"], mClone[\"a\"], slRead, xs[1], rowRead.k, rowRead.label, lane2, defArr[0], arrClone[2], defOpt.isNone(), optClone.unwrapOr(0), defSet.size, stClone.size);"
 ].join("\n");
 runBothAsan("stage4-host-containers", containersSrc, "42 42 99 99 7 seven 33 0 9 true 8 0 2\n");
 

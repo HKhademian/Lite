@@ -55,8 +55,8 @@ countTextOccurrences := fn(items: List<String>, target: String): Int {
 };
 
 sameTextList := fn(left: List<String>, right: List<String>): Bool {
-    count := left.length();
-    if count =!= right.length() { return false; }
+    count := left.length;
+    if count =!= right.length { return false; }
     loop left as item {
         if countTextOccurrences(left, item) =!= countTextOccurrences(right, item) {
             return false;
@@ -80,7 +80,7 @@ parseExecutedCount := fn(output: String): (ok: Bool, count: Int) {
 
 collectFailureLines := fn(output: String): List<String> {
     mut found: List<String> = [];
-    size := output.length();
+    size := output.length;
     var pos := 0;
     loop pos < size {
         nl := output.indexOf("\n", pos);
@@ -125,7 +125,7 @@ verifyMigration := fn(root: String): Unit {
     if not sameTextList(failures, expectedFailures) {
         failCi("migration failures changed; review new support or regressions");
     }
-    failCount := failures.length();
+    failCount := failures.length;
     expectedStatus := if failCount > 0 { 1 } else { 0 };
     if res.status =!= expectedStatus {
         failCi("migration exit status mismatch");
@@ -318,10 +318,10 @@ runTask := fn(root: String, task: String): Unit {
 
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
-    if args.length() =!= 1 {
+    if args.length =!= 1 {
         failCi("CI task file required");
     }
     taskFile := mut args.popFront();

@@ -2,7 +2,7 @@ io := import "core/io";
 text := import "type/string";
 
 line := io.inputLine();
-n := line.length();
+n := line.length;
 if n == 0 {
     io.outputLine("");
 } else {

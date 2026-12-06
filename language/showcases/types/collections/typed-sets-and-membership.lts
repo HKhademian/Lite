@@ -7,7 +7,7 @@ mut roles: Set<String> = ["reader", "editor", "reader"];
 frozen: Set<String> = roles;
 removed := mut roles.remove("editor");
 io.outputLine("removed:", removed, "live:", roles, "frozen:", frozen);
-io.outputLine("live size:", roles.size(), "has editor in frozen:", frozen.has("editor"));
+io.outputLine("live size:", roles.size, "has editor in frozen:", frozen.has("editor"));
 
 /* Iterate elements in insertion order */
 loop frozen as role {

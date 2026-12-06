@@ -37,7 +37,7 @@ pub TextBuilder.buildJoined := fn(b: Self, separator: String): String {
 
 /** Returns the number of buffered chunks currently stored in `b`. */
 pub TextBuilder.count := property: Int {
-    get := (self) { self.chunks.length() };
+    get := (self) { self.chunks.length };
 };
 
 /** Removes all buffered chunks from `b` so it can be reused. */

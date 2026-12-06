@@ -158,7 +158,7 @@ checkBadUtf8 := fn(prep: host.PreparedBin, badBytes: List<Int>, expectedStdout: 
     expectedPrefix := "input.lts:1:" + column.toText() + ": InputFault: cannot read input: ";
     test.check("bad-utf8 stderr prefix: " + runRes.stderr, runRes.stderr.startsWithAt(0, expectedPrefix));
     test.check("bad-utf8 stderr newline", runRes.stderr.endsWith("\n"));
-    test.check("bad-utf8 stderr non-empty reason", runRes.stderr.length() > expectedPrefix.length() + 1);
+    test.check("bad-utf8 stderr non-empty reason", runRes.stderr.length > expectedPrefix.length + 1);
 };
 
 bad0: List<Int> = [255];

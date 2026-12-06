@@ -24,15 +24,15 @@ run := fn(rawArgs: List<String>): Unit {
     mut positional: List<String> = [];
     var seenTarget := false;
     var hasRoot := false;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
-            loop args.length() > 0 {
+            loop args.length > 0 {
                 mut positional.pushBack(mut args.popFront());
             }
             break;
         } else if arg == "--root" or arg == "--stdlib" or arg == "--project" or arg == "--pkg" or arg == "--preload" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 usageExit();
             }
             if arg == "--root" or arg == "--stdlib" { hasRoot = true; }
@@ -42,7 +42,7 @@ run := fn(rawArgs: List<String>): Unit {
             if arg.startsWith("--root=") or arg.startsWith("--stdlib=") { hasRoot = true; }
             mut forwardArgs.pushBack(arg);
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 usageExit();
             }
             (mut forwardArgs).pushBack(arg);
@@ -50,7 +50,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg.startsWith("--out=") {
             mut forwardArgs.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 usageExit();
             }
             (mut forwardArgs).pushBack(arg);
@@ -60,24 +60,24 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg == "--freestanding" or arg.startsWith("--opt=") or arg.startsWith("-f") {
             mut forwardArgs.pushBack(arg);
         } else if arg == "--opt" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 usageExit();
             }
             (mut forwardArgs).pushBack(arg);
             mut forwardArgs.pushBack(mut args.popFront());
-        } else if not seenTarget and positional.length() == 0 and arg == "--target" {
-            if args.length() == 0 or (mut args).popFront() =!= "c" {
+        } else if not seenTarget and positional.length == 0 and arg == "--target" {
+            if args.length == 0 or (mut args).popFront() =!= "c" {
                 usageExit();
             }
             seenTarget = true;
-        } else if not seenTarget and positional.length() == 0 and arg == "--target=c" {
+        } else if not seenTarget and positional.length == 0 and arg == "--target=c" {
             seenTarget = true;
         } else {
             mut positional.pushBack(arg);
         }
     }
 
-    if positional.length() =!= 1 {
+    if positional.length =!= 1 {
         usageExit();
     }
     source := positional[0];

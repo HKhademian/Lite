@@ -52,7 +52,7 @@ run := fn(): Unit {
     emptyE: List<DoorEff> = [];
     effs := (mut runner.dispatch(DoorEvent.Toggle)) else(_) { emptyE };
     stStr := match runner.state { .Closed { "Closed" } .Open { "Open" } };
-    outputLine("fsm=" + stStr + ":" + runner.ctx.count.toText() + ":" + effs.length().toText());
+    outputLine("fsm=" + stStr + ":" + runner.ctx.count.toText() + ":" + effs.length.toText());
 
     /* 2. Semaphore Permit RAII Drop + CancelScope cascade */
     sem := sync.Semaphore.create(1);
@@ -79,7 +79,7 @@ run := fn(): Unit {
         subDrop := drv.submitFetch("https://lite.local/a");
         _rid := subDrop.reqId;
     }
-    outputLine("flow=" + items.length().toText() + ":" + fSum.toText() + " cancelled=" + drv.cancelledCount().toText());
+    outputLine("flow=" + items.length.toText() + ":" + fSum.toText() + " cancelled=" + drv.cancelledCount().toText());
 };
 
 run();

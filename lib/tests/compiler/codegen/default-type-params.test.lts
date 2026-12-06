@@ -82,7 +82,7 @@ appSrc := [
 "    h1 := MDef.Holder { v = MDef.scaled(4) };",
 "    h2 := MTwo.Holder { v = \"s\" };",
 "    m1 := MOne.scaled(5);",
-"    io.outputLine(\"b1=\" + sumBox(b1).toText() + \" b2=\" + b2.first.toText() + \":\" + b2.second + \" p1=\" + (p1.left + p1.right).toText() + \" p2=\" + p2.left + \":\" + p2.right.toText() + \" dr=\" + dr1.val.toText() + \":\" + dr2.val + \" da=\" + da.length().toText() + \" tg=\" + cast<Int>(tg).toText() + \" cv=\" + d.convert(7).toText() + \" m=\" + h1.v.toText() + \":\" + m1.toText() + \":\" + h2.v);",
+"    io.outputLine(\"b1=\" + sumBox(b1).toText() + \" b2=\" + b2.first.toText() + \":\" + b2.second + \" p1=\" + (p1.left + p1.right).toText() + \" p2=\" + p2.left + \":\" + p2.right.toText() + \" dr=\" + dr1.val.toText() + \":\" + dr2.val + \" da=\" + da.length.toText() + \" tg=\" + cast<Int>(tg).toText() + \" cv=\" + d.convert(7).toText() + \" m=\" + h1.v.toText() + \":\" + m1.toText() + \":\" + h2.v);",
 "};",
 "",
 "run();",

@@ -25,21 +25,21 @@ run := fn(rawArgs: List<String>): Unit {
     var outPath := "";
     var targetDir := "";
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "-h" or a == "--help" {
             io.outputLine(usageText());
             io.exit(0);
         } else if a == "--project" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             projectDir = mut args.popFront();
         } else if a.startsWith("--project=") {
-            projectDir = a.slice(10, a.length());
+            projectDir = a.slice(10, a.length);
         } else if a == "-o" or a == "--out" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             outPath = mut args.popFront();
         } else if a.startsWith("--out=") {
-            outPath = a.slice(6, a.length());
+            outPath = a.slice(6, a.length);
         } else if a == "--json" {
             /* default output format */
         } else if a.startsWith("-") {

@@ -174,11 +174,11 @@ functionalSrc :=
 "ivGen2: vec.Vec2<Int> = vec.Vec2.of(3, 4);\n" +
 "fvGen2: vec.Vec2<Float> = vec.Vec2.of(3.0, 4.0);\n" +
 "arrCheck :=\n" +
-"    arrI.length() == 4 and arrI[0] == 9 and arrI[3] == 9\n" +
+"    arrI.length == 4 and arrI[0] == 9 and arrI[3] == 9\n" +
 "    and arrM[0] == 7 and arrM[2] == 7\n" +
 "    and near(arrF[1], 1.5)\n" +
-"    and arrZ.length() == 4 and arrZ[0] == 0 and arrZ[3] == 0\n" +
-"    and arrZ2.length() == 2 and arrZ2[1] == 0.0\n" +
+"    and arrZ.length == 4 and arrZ[0] == 0 and arrZ[3] == 0\n" +
+"    and arrZ2.length == 2 and arrZ2[1] == 0.0\n" +
 "    and ivZero.x == 0 and ivZero.z == 0\n" +
 "    and ivGen2.x == 3 and ivGen2.y == 4\n" +
 "    and near(fvGen2.cross2(vec.Vec2.of(1.0, 2.0)), 2.0)\n" +

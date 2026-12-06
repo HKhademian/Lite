@@ -19,7 +19,7 @@ lvmRt := import "lite/vm/lvm-rt";
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
-    loop i < raw.length() {
+    loop i < raw.length {
         ch := raw.at(i);
         if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
         i += 1;
@@ -35,20 +35,20 @@ mainRun := fn(): Int {
     var runOpt := false;
     var dumpLmir := false;
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "--opt" {
             runOpt = true;
         } else if a == "--dump-lmir" {
             dumpLmir = true;
-        } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+        } else if (a == "--entry" or a == "--lvm-fn") and args.length > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
-            entryFn = a.slice(8, a.length());
-        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            entryFn = a.slice(8, a.length);
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length > 0 {
             gasLimit = parseDec(mut args.popFront());
         } else if a.startsWith("--gas=") {
-            gasLimit = parseDec(a.slice(6, a.length()));
+            gasLimit = parseDec(a.slice(6, a.length));
         } else if a == "-h" or a == "--help" {
             io.outputLine("Usage: liteir-run [--opt] [--dump-lmir] [--entry FN] [--gas N] FILE.lmir");
             return 0;
@@ -65,7 +65,7 @@ mainRun := fn(): Int {
     cwd := proc.cwd();
     absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
     rawBytes := fs.readBytes(absPath);
-    if rawBytes.length() == 0 {
+    if rawBytes.length == 0 {
         io.errorLine("liteir-run: cannot read or empty .lmir file: " + absPath);
         return 1;
     }

@@ -15,7 +15,7 @@ isIdentChar := fn(ch: String): Bool {
 };
 
 isAllDigits := fn(segment: String): Bool {
-    size := segment.length();
+    size := segment.length;
     if size == 0 { return false; }
     var i := 0;
     loop i < size {
@@ -27,13 +27,13 @@ isAllDigits := fn(segment: String): Bool {
 
 isPlainNumericSegment := fn(segment: String): Bool {
     if not isAllDigits(segment) { return false; }
-    size := segment.length();
+    size := segment.length;
     if size > 1 and segment.at(0) == "0" { return false; }
     true
 };
 
 validDotIdentifiers := fn(part: String, rejectLeadingZeroNumeric: Bool): Bool {
-    size := part.length();
+    size := part.length;
     if size == 0 { return false; }
     var segStart := 0;
     var i := 0;
@@ -42,7 +42,7 @@ validDotIdentifiers := fn(part: String, rejectLeadingZeroNumeric: Bool): Bool {
         isDot := not atEnd and part.at(i) == ".";
         if atEnd or isDot {
             seg := part.slice(segStart, i);
-            if seg.length() == 0 { return false; }
+            if seg.length == 0 { return false; }
             if rejectLeadingZeroNumeric and isAllDigits(seg) and not isPlainNumericSegment(seg) {
                 return false;
             }
@@ -57,7 +57,7 @@ validDotIdentifiers := fn(part: String, rejectLeadingZeroNumeric: Bool): Bool {
 
 /** Validates SemVer (`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`) without leading zeroes on numeric identifiers. */
 pub isValidSemver := fn(version: String): Bool {
-    size := version.length();
+    size := version.length;
     if size == 0 { return false; }
     plusPos := version.indexOf("+", 0);
     beforeBuild := if plusPos >= 0 { version.slice(0, plusPos) } else { version };
@@ -68,7 +68,7 @@ pub isValidSemver := fn(version: String): Bool {
     dashPos := beforeBuild.indexOf("-", 0);
     corePart := if dashPos >= 0 { beforeBuild.slice(0, dashPos) } else { beforeBuild };
     if dashPos >= 0 {
-        prePart := beforeBuild.slice(dashPos + 1, beforeBuild.length());
+        prePart := beforeBuild.slice(dashPos + 1, beforeBuild.length);
         if not validDotIdentifiers(prePart, true) { return false; }
     }
     dot1 := corePart.indexOf(".", 0);
@@ -78,7 +78,7 @@ pub isValidSemver := fn(version: String): Bool {
     if corePart.indexOf(".", dot2 + 1) >= 0 { return false; }
     isPlainNumericSegment(corePart.slice(0, dot1)) and
     isPlainNumericSegment(corePart.slice(dot1 + 1, dot2)) and
-    isPlainNumericSegment(corePart.slice(dot2 + 1, corePart.length()))
+    isPlainNumericSegment(corePart.slice(dot2 + 1, corePart.length))
 };
 
 /** Returns true when `version` is a plain `MAJOR.MINOR.PATCH` string (required for VS Code extension). */
@@ -127,7 +127,7 @@ pub parseComponentTag := fn(tag: String): (ok: Bool, component: String, version:
     loop components as component {
         prefix := componentTagPrefix(component) + "-v";
         if tag.startsWith(prefix) {
-            version := tag.slice(prefix.length(), tag.length());
+            version := tag.slice(prefix.length, tag.length);
             if not isValidSemver(version) {
                 return (ok = false, component = "", version = "", error = "invalid release version: " + tag);
             }

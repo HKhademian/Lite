@@ -20,7 +20,7 @@ lvmRt := import "lite/vm/lvm-rt";
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
-    loop i < raw.length() {
+    loop i < raw.length {
         ch := raw.at(i);
         if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
         i += 1;
@@ -46,28 +46,28 @@ mainRun := fn(): Int {
     var entryFn := lmir.ENTRY_MAIN;
     var gasLimit: lvmTypes.GasBudget = 0;
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
-        if a == "--eval" and args.length() > 0 {
+        if a == "--eval" and args.length > 0 {
             evalExpr = mut args.popFront();
         } else if a.startsWith("--eval=") {
-            evalExpr = a.slice(7, a.length());
-        } else if a == "--root" and args.length() > 0 {
+            evalExpr = a.slice(7, a.length);
+        } else if a == "--root" and args.length > 0 {
             rootDir = mut args.popFront();
         } else if a.startsWith("--root=") {
-            rootDir = a.slice(7, a.length());
-        } else if a == "--stdlib" and args.length() > 0 {
+            rootDir = a.slice(7, a.length);
+        } else if a == "--stdlib" and args.length > 0 {
             stdlibDir = mut args.popFront();
         } else if a.startsWith("--stdlib=") {
-            stdlibDir = a.slice(9, a.length());
-        } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+            stdlibDir = a.slice(9, a.length);
+        } else if (a == "--entry" or a == "--lvm-fn") and args.length > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
-            entryFn = a.slice(8, a.length());
-        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            entryFn = a.slice(8, a.length);
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length > 0 {
             gasLimit = parseDec(mut args.popFront());
         } else if a.startsWith("--gas=") {
-            gasLimit = parseDec(a.slice(6, a.length()));
+            gasLimit = parseDec(a.slice(6, a.length));
         } else if a == "-h" or a == "--help" {
             io.outputLine("Usage: lite-eval [--root DIR] [--stdlib DIR] [--entry FN] [--gas N] [--eval EXPR | FILE.lts]");
             return 0;

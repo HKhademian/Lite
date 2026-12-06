@@ -201,7 +201,7 @@ argsProg := [
 "io := import \"core/io\";",
 "{ Int } := import \"type/int\";",
 "args := io.inputArgs();",
-"io.outputLine(args.length(), args[0], args[1]);"
+"io.outputLine(args.length, args[0], args[1]);"
 ].join("\n");
 argsLts := path.join(workDir, "args.lts");
 argsWasi := path.join(workDir, "args.wasi.wasm");

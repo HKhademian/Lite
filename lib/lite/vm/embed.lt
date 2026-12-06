@@ -40,12 +40,12 @@ setError := fn(msg: String): Unit {
 
 popStrFromBuf := fn(): String {
     dec := String.fromUtf8Strict(gStrBytes);
-    loop gStrBytes.length() > 0 { _p := mut gStrBytes.popBack(); }
+    loop gStrBytes.length > 0 { _p := mut gStrBytes.popBack(); }
     if dec.ok { dec.text } else { "" }
 };
 
 validVm := fn(vmId: Int): Bool {
-    vmId >= 0 and vmId < gAlive.length() and gAlive[vmId]
+    vmId >= 0 and vmId < gAlive.length and gAlive[vmId]
 };
 
 valKindCode := fn(k: lvmTypes.LvmValKind): Int {
@@ -63,7 +63,7 @@ valKindCode := fn(k: lvmTypes.LvmValKind): Int {
 /* ---- Byte / UTF-8 staging buffers (pure scalar C ABI) ---- */
 
 pub vmBufReset := fn(): Unit #export("lite_vm_buf_reset") {
-    loop gFeedBytes.length() > 0 { _p := mut gFeedBytes.popBack(); }
+    loop gFeedBytes.length > 0 { _p := mut gFeedBytes.popBack(); }
 };
 
 pub vmBufPush := fn(byteVal: Int): Unit #export("lite_vm_buf_push") {
@@ -71,7 +71,7 @@ pub vmBufPush := fn(byteVal: Int): Unit #export("lite_vm_buf_push") {
 };
 
 pub vmStrReset := fn(): Unit #export("lite_vm_str_reset") {
-    loop gStrBytes.length() > 0 { _p := mut gStrBytes.popBack(); }
+    loop gStrBytes.length > 0 { _p := mut gStrBytes.popBack(); }
 };
 
 pub vmStrPush := fn(byteVal: Int): Unit #export("lite_vm_str_push") {
@@ -79,11 +79,11 @@ pub vmStrPush := fn(byteVal: Int): Unit #export("lite_vm_str_push") {
 };
 
 pub vmLastErrLen := fn(): Int #export("lite_vm_err_len") {
-    gLastError.length()
+    gLastError.length
 };
 
 pub vmLastErrByte := fn(idx: Int): Int #export("lite_vm_err_byte") {
-    if idx < 0 or idx >= gLastError.length() { return 0; }
+    if idx < 0 or idx >= gLastError.length { return 0; }
     gLastError[idx]
 };
 
@@ -92,7 +92,7 @@ pub vmLastErrByte := fn(idx: Int): Int #export("lite_vm_err_byte") {
 /** Decodes staged `.ltbc` bytes, initializes persistent globals, snapshots persistent heap watermark, and returns VM handle (`>= 0`, or `-1` on error). */
 pub vmLoadFromBuf := fn(): Int #export("lite_vm_load_from_buf") {
     prog := lvmCodec.decodeLvmBinary(gFeedBytes);
-    loop gFeedBytes.length() > 0 { _p := mut gFeedBytes.popBack(); }
+    loop gFeedBytes.length > 0 { _p := mut gFeedBytes.popBack(); }
     if not prog.ok {
         setError(prog.error);
         return -1;
@@ -100,7 +100,7 @@ pub vmLoadFromBuf := fn(): Int #export("lite_vm_load_from_buf") {
 
     emptyArgs: List<lvmTypes.LvmVal> = [];
     var entry := "$main";
-    if not prog.fnIdxByName.has("$main") and prog.fns.length() > 0 {
+    if not prog.fnIdxByName.has("$main") and prog.fns.length > 0 {
         entry = prog.fns[0].name;
     }
     var mut st := lvmRt.initLvmState(prog, entry, emptyArgs);
@@ -119,7 +119,7 @@ pub vmLoadFromBuf := fn(): Int #export("lite_vm_load_from_buf") {
     lvmRt.snapshotPersistentHeap(mut st);
     lvmRt.resetLvmFrame(mut st);
 
-    vmId := gProgs.length();
+    vmId := gProgs.length;
     mut gProgs.pushBack(prog);
     mut gStates.pushBack(st);
     mut gHosts.pushBack(lvmTypes.newHostTable());
@@ -300,34 +300,34 @@ pub vmPendingHostId := fn(vmId: Int): Int #export("lite_vm_pending_host_id") {
 
 pub vmPendingHostArgc := fn(vmId: Int): Int #export("lite_vm_pending_host_argc") {
     if not validVm(vmId) { return 0; }
-    gStates[vmId].pendingHostArgs.length()
+    gStates[vmId].pendingHostArgs.length
 };
 
 pub vmPendingHostArgKind := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_kind") {
     if not validVm(vmId) { return 0; }
     args := gStates[vmId].pendingHostArgs;
-    if idx < 0 or idx >= args.length() { return 0; }
+    if idx < 0 or idx >= args.length { return 0; }
     valKindCode(args[idx].kind)
 };
 
 pub vmPendingHostArgInt := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_int") {
     if not validVm(vmId) { return 0; }
     args := gStates[vmId].pendingHostArgs;
-    if idx < 0 or idx >= args.length() { return 0; }
+    if idx < 0 or idx >= args.length { return 0; }
     args[idx].intVal
 };
 
 pub vmPendingHostArgFloat := fn(vmId: Int, idx: Int): Float #export("lite_vm_pending_host_arg_float") {
     if not validVm(vmId) { return 0.0; }
     args := gStates[vmId].pendingHostArgs;
-    if idx < 0 or idx >= args.length() { return 0.0; }
+    if idx < 0 or idx >= args.length { return 0.0; }
     args[idx].floatVal
 };
 
 pub vmPendingHostArgBool := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_bool") {
     if not validVm(vmId) { return 0; }
     args := gStates[vmId].pendingHostArgs;
-    if idx < 0 or idx >= args.length() { return 0; }
+    if idx < 0 or idx >= args.length { return 0; }
     if args[idx].boolVal { 1 } else { 0 }
 };
 
@@ -377,8 +377,8 @@ pub vmResumeHostStrFromBuf := fn(vmId: Int): Int #export("lite_vm_resume_host_st
 topVal := fn(vmId: Int): lvmTypes.LvmVal {
     if not validVm(vmId) { return lvmTypes.valUnit(); }
     st := gStates[vmId];
-    if st.stack.length() == 0 { return lvmTypes.valUnit(); }
-    st.stack[st.stack.length() - 1]
+    if st.stack.length == 0 { return lvmTypes.valUnit(); }
+    st.stack[st.stack.length - 1]
 };
 
 pub vmResKind := fn(vmId: Int): Int #export("lite_vm_res_kind") {
@@ -399,22 +399,22 @@ pub vmResBool := fn(vmId: Int): Int #export("lite_vm_res_bool") {
 
 pub vmResStrPrepare := fn(vmId: Int): Int #export("lite_vm_res_str_len") {
     gOutStrBytes = topVal(vmId).strVal.utf8Encode();
-    gOutStrBytes.length()
+    gOutStrBytes.length
 };
 
 pub vmResStrByte := fn(idx: Int): Int #export("lite_vm_res_str_byte") {
-    if idx < 0 or idx >= gOutStrBytes.length() { return 0; }
+    if idx < 0 or idx >= gOutStrBytes.length { return 0; }
     gOutStrBytes[idx]
 };
 
 pub vmStdoutPrepare := fn(vmId: Int): Int #export("lite_vm_stdout_len") {
     if not validVm(vmId) { return 0; }
     gStdoutBytes = gStates[vmId].stdoutChunks.join("").utf8Encode();
-    gStdoutBytes.length()
+    gStdoutBytes.length
 };
 
 pub vmStdoutByte := fn(idx: Int): Int #export("lite_vm_stdout_byte") {
-    if idx < 0 or idx >= gStdoutBytes.length() { return 0; }
+    if idx < 0 or idx >= gStdoutBytes.length { return 0; }
     gStdoutBytes[idx]
 };
 

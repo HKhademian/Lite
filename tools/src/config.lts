@@ -25,7 +25,7 @@ run := fn(rawArgs: List<String>): Unit {
     var targetPath := "";
     var outPath := "";
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine(usageText());
@@ -33,20 +33,20 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--validate" {
             validateOnly = true;
         } else if arg == "--export" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             exportFmt = mut args.popFront();
         } else if arg.startsWith("--export=") {
-            exportFmt = arg.slice(9, arg.length());
+            exportFmt = arg.slice(9, arg.length);
         } else if arg == "--file" or arg == "-f" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             targetPath = mut args.popFront();
         } else if arg.startsWith("--file=") {
-            targetPath = arg.slice(7, arg.length());
+            targetPath = arg.slice(7, arg.length);
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length());
+            outPath = arg.slice(6, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite config: unknown option " + arg);
             io.exit(2);

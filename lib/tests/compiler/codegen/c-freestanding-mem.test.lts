@@ -33,9 +33,9 @@ memProg := [
 "hasW := s.contains(\"world\");",
 "mut m: Map<String, Int> = [\"alpha-long-key-12345\" = 7];",
 "var b: Box;",
-"if xs.length() > 0 { b = Box { label = s + \"!\", count = first }; }",
+"if xs.length > 0 { b = Box { label = s + \"!\", count = first }; }",
 "z := 0.0;",
-"io.outputLine(first, xs.length(), xs[0], xs[3], idx1, idxN, hasW, m[\"alpha-long-key-12345\"], b.label, b.count, z.toText());"
+"io.outputLine(first, xs.length, xs[0], xs[3], idx1, idxN, hasW, m[\"alpha-long-key-12345\"], b.label, b.count, z.toText());"
 ].join("\n");
 
 tsRun := host.compileCheckRun(root, tsComp, memProg, "");

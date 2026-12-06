@@ -73,7 +73,7 @@ paritySrc := [
     "u8Lossy := String.fromUtf8Lossy([111, 107, 255, 33]);",
     "u16Ok := String.fromUtf16Strict([72, 105, 55357, 56832]);",
     "u16Bad := String.fromUtf16Strict([55357, 65]);",
-    "outputLine(\"codec=\" + u8Ok.ok.toText() + \":\" + u8Ok.text + \":\" + u8Bad.ok.toText() + \":\" + u8Lossy.length().toText() + \":\" + u16Ok.ok.toText() + \":\" + u16Ok.text + \":\" + u16Bad.ok.toText());",
+    "outputLine(\"codec=\" + u8Ok.ok.toText() + \":\" + u8Ok.text + \":\" + u8Bad.ok.toText() + \":\" + u8Lossy.length.toText() + \":\" + u16Ok.ok.toText() + \":\" + u16Ok.text + \":\" + u16Bad.ok.toText());",
     "",
     "/* C. PureList<Int> (CoW Copy + Drop) & PureSlice<Int> */",
     "runPureContainers := fn(): String {",

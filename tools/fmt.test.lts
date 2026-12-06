@@ -41,7 +41,7 @@ formatLite := fn(source: String): String {
 };
 
 isHex12 := fn(s: String): Bool {
-    if s.length() =!= 12 { return false; }
+    if s.length =!= 12 { return false; }
     var i := 0;
     loop i < 12 {
         ch := s.at(i);
@@ -103,7 +103,7 @@ loop corpusDirs as relDir {
         mut copiedFiles.pushBack(dest);
     }
 }
-test.check("copied corpus files > 0", copiedFiles.length() > 0);
+test.check("copied corpus files > 0", copiedFiles.length > 0);
 firstFmt := runNode([liteBin, "fmt", corpusTmp], "");
 test.checkInt("first corpus fmt: " + firstFmt.stderr, 0, firstFmt.status);
 mut afterFirst: List<String> = [];
@@ -115,7 +115,7 @@ test.checkInt("corpus fmt --check: " + checkCorpus.stdout + checkCorpus.stderr, 
 secondFmt := runNode([liteBin, "fmt", corpusTmp], "");
 test.checkInt("second corpus fmt: " + secondFmt.stderr, 0, secondFmt.status);
 var cfIdx := 0;
-loop cfIdx < copiedFiles.length() {
+loop cfIdx < copiedFiles.length {
     test.checkText("idempotent on " + copiedFiles[cfIdx], afterFirst[cfIdx], fs.readText(copiedFiles[cfIdx]).text);
     cfIdx = cfIdx + 1;
 }
@@ -143,7 +143,7 @@ test.check("fmt --version kind", versionRun.stdout.indexOf(expectedKindLine, 0) 
 artNeedle := if fmtIsC { "artifact: dist/tools/fmt (sha256: " } else { "artifact: dist/tools/fmt.ts (sha256: " };
 artIdx := versionRun.stdout.indexOf(artNeedle, 0);
 test.check("fmt --version artifact line", artIdx >= 0);
-hashStart := artIdx + artNeedle.length();
+hashStart := artIdx + artNeedle.length;
 test.check("fmt --version sha256 hex12", isHex12(versionRun.stdout.slice(hashStart, hashStart + 12)));
 
 helpRun := runNode([liteBin, "fmt", "--help"], "");

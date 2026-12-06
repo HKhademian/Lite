@@ -21,7 +21,7 @@ toolchain := import "lite/toolchain";
 parseDec := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
-    loop i < raw.length() {
+    loop i < raw.length {
         ch := raw.at(i);
         if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
         i += 1;
@@ -35,16 +35,16 @@ mainDebug := fn(): Int {
     var entryFn := lmir.ENTRY_MAIN;
     var gasLimit: lvmTypes.GasBudget = 0;
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
-        if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+        if (a == "--entry" or a == "--lvm-fn") and args.length > 0 {
             entryFn = mut args.popFront();
         } else if a.startsWith("--entry=") {
-            entryFn = a.slice(8, a.length());
-        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            entryFn = a.slice(8, a.length);
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length > 0 {
             gasLimit = parseDec(mut args.popFront());
         } else if a.startsWith("--gas=") {
-            gasLimit = parseDec(a.slice(6, a.length()));
+            gasLimit = parseDec(a.slice(6, a.length));
         } else if a == "-h" or a == "--help" {
             io.outputLine("Usage: lite debug [--entry FN] [--gas N] FILE.lts|FILE.ltbc");
             return 0;
@@ -62,7 +62,7 @@ mainDebug := fn(): Int {
     absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
     if absPath.endsWith(".ltbc") {
         rawBytes := fs.readBytes(absPath);
-        if rawBytes.length() == 0 {
+        if rawBytes.length == 0 {
             io.errorLine("lite debug: cannot read .ltbc file: " + absPath);
             return 1;
         }

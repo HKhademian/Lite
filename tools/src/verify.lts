@@ -18,7 +18,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.errorLine("lite verify: could not locate repository root");
         io.exit(1);
     }
-    if args.length() == 1 and args[0].endsWith(".json") {
+    if args.length == 1 and args[0].endsWith(".json") {
         io.exit(cases.runCaseCli(root, args));
     } else {
         io.exit(verify.runVerification(root, args));

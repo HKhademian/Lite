@@ -37,16 +37,16 @@ var capturePath := "";
 var benchFrames := 0;
 var initTargetFps := 60.0;
 var i := 0;
-loop i < args.length() {
+loop i < args.length {
     arg := args[i];
-    if arg == "--capture" and i + 1 < args.length() {
+    if arg == "--capture" and i + 1 < args.length {
         capturePath = args[i + 1];
         i = i + 2;
-    } else if arg == "--bench" and i + 1 < args.length() {
+    } else if arg == "--bench" and i + 1 < args.length {
         parsed := args[i + 1].toInt();
         if parsed.ok and parsed.value > 0 { benchFrames = parsed.value; }
         i = i + 2;
-    } else if arg == "--fps" and i + 1 < args.length() {
+    } else if arg == "--fps" and i + 1 < args.length {
         parsed := args[i + 1].toInt();
         if parsed.ok { initTargetFps = parsed.value * 1.0; }
         i = i + 2;

@@ -151,7 +151,7 @@ lvmBytesToF64 := fn(bs: List<Int>, off: Int): Float {
 lvmSimdGetBytes := fn(vm: LvmState, v: LvmVal): List<Int> {
     mut out: List<Int> = [];
     id := v.objId;
-    if id >= 0 and id < vm.heapStarts.length() and vm.heapCounts[id] >= 16 {
+    if id >= 0 and id < vm.heapStarts.length and vm.heapCounts[id] >= 16 {
         st := vm.heapStarts[id];
         var k := 0;
         loop k < 16 {
@@ -169,7 +169,7 @@ lvmSimdFromBytes := fn(vm: mut LvmState, bs: List<Int>): LvmVal {
     vec := lvmListNew(mut vm);
     var k := 0;
     loop k < 16 {
-        b := if k < bs.length() { bs[k].bitAnd(255) } else { 0 };
+        b := if k < bs.length { bs[k].bitAnd(255) } else { 0 };
         lvmListPush(mut vm, vec.objId, valInt(b));
         k += 1;
     }
@@ -294,32 +294,32 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
         else { 1 };
     isFlt := effTag == 9 or effTag == 10;
     nLanes := lvmSimdLaneCount(effTag);
-    if nm == "simdBitAnd" and args.length() >= 2 {
+    if nm == "simdBitAnd" and args.length >= 2 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
         mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitAnd(b[k])); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdBitOr" and args.length() >= 2 {
+    if nm == "simdBitOr" and args.length >= 2 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
         mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitOr(b[k])); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdBitXor" and args.length() >= 2 {
+    if nm == "simdBitXor" and args.length >= 2 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
         mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitXor(b[k])); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdBitNot" and args.length() >= 1 {
+    if nm == "simdBitNot" and args.length >= 1 {
         a := lvmSimdGetBytes(vm, args[0]);
         mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitNot().bitAnd(255)); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdBitSelect" and args.length() >= 3 {
+    if nm == "simdBitSelect" and args.length >= 3 {
         msk := lvmSimdGetBytes(vm, args[0]); a := lvmSimdGetBytes(vm, args[1]); b := lvmSimdGetBytes(vm, args[2]);
         mut o: List<Int> = []; var k := 0; loop k < 16 { mut o.pushBack(a[k].bitAnd(msk[k]).bitOr(b[k].bitAnd(msk[k].bitNot().bitAnd(255)))); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdShuffle" and args.length() >= 3 {
+    if nm == "simdShuffle" and args.length >= 3 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]); msk := lvmSimdGetBytes(vm, args[2]);
         mut o: List<Int> = [];
         var k := 0;
@@ -331,7 +331,7 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
         }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if (nm == "simdSplat" or nm == "simdSplatI32" or nm == "simdSplatF32") and args.length() >= 1 {
+    if (nm == "simdSplat" or nm == "simdSplatI32" or nm == "simdSplatF32") and args.length >= 1 {
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0;
         if isFlt {
@@ -343,30 +343,30 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
         }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdMakeF32x4" and args.length() >= 4 {
+    if nm == "simdMakeF32x4" and args.length >= 4 {
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0; loop k < 4 { lvmSimdWriteFloatLane(mut o, 9, k, asNumFloat(args[k])); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdMakeI32x4" and args.length() >= 4 {
+    if nm == "simdMakeI32x4" and args.length >= 4 {
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0; loop k < 4 { lvmSimdWriteIntLane(mut o, 1, k, asNumInt(args[k])); k += 1; }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if (nm == "simdExtractLane" or nm == "simdExtractI32" or nm == "simdExtractF32") and args.length() >= 2 {
+    if (nm == "simdExtractLane" or nm == "simdExtractI32" or nm == "simdExtractF32") and args.length >= 2 {
         a := lvmSimdGetBytes(vm, args[0]);
         laneIdx := asNumInt(args[1]).bitAnd(nLanes - 1);
         if isFlt { return valFloat(lvmSimdReadFloatLane(a, effTag, laneIdx)); }
         return valInt(lvmSimdReadIntLane(a, effTag, laneIdx));
     }
-    if nm == "simdReplaceLane" and args.length() >= 3 {
+    if nm == "simdReplaceLane" and args.length >= 3 {
         mut o := lvmSimdGetBytes(vm, args[0]);
         laneIdx := asNumInt(args[1]).bitAnd(nLanes - 1);
         if isFlt { lvmSimdWriteFloatLane(mut o, effTag, laneIdx, asNumFloat(args[2])); }
         else { lvmSimdWriteIntLane(mut o, effTag, laneIdx, asNumInt(args[2])); }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if (nm == "simdLaneAdd" or nm == "simdAddI32" or nm == "simdLaneSub" or nm == "simdLaneMul" or nm == "simdMulI32" or nm == "simdLaneDiv" or nm == "simdLaneMin" or nm == "simdLaneMax" or nm == "simdLaneCmp") and args.length() >= 2 {
+    if (nm == "simdLaneAdd" or nm == "simdAddI32" or nm == "simdLaneSub" or nm == "simdLaneMul" or nm == "simdMulI32" or nm == "simdLaneDiv" or nm == "simdLaneMin" or nm == "simdLaneMax" or nm == "simdLaneCmp") and args.length >= 2 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]);
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0;
@@ -412,7 +412,7 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
         }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if nm == "simdLaneSqrt" and args.length() >= 1 {
+    if nm == "simdLaneSqrt" and args.length >= 1 {
         a := lvmSimdGetBytes(vm, args[0]);
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0;
@@ -423,7 +423,7 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
         }
         return lvmSimdFromBytes(mut vm, o);
     }
-    if (nm == "simdLaneFma" or nm == "simdFmaF32x4") and args.length() >= 3 {
+    if (nm == "simdLaneFma" or nm == "simdFmaF32x4") and args.length >= 3 {
         a := lvmSimdGetBytes(vm, args[0]); b := lvmSimdGetBytes(vm, args[1]); c := lvmSimdGetBytes(vm, args[2]);
         mut o: List<Int> = []; var z := 0; loop z < 16 { mut o.pushBack(0); z += 1; }
         var k := 0;
@@ -474,7 +474,7 @@ lvmMemEnsureCap := fn(vm: mut LvmState, needEnd: Int): Bool {
         lvmMemFail(mut vm, "lvm: linear memory limit exceeded (" + needEnd.toText() + " > " + vm.memMaxBytes.toText() + ")");
         return false;
     }
-    loop vm.mem.length() < needEnd {
+    loop vm.mem.length < needEnd {
         mut vm.mem.pushBack(0);
     }
     true
@@ -490,8 +490,8 @@ lvmMemCheckRange := fn(vm: mut LvmState, addr: Int, len: Int): Bool {
         lvmMemFail(mut vm, "lvm: null pointer dereference (addr=" + addr.toText() + ")");
         return false;
     }
-    if addr + len > vm.mem.length() {
-        lvmMemFail(mut vm, "lvm: out-of-bounds linear memory access [" + addr.toText() + ".." + (addr + len).toText() + ") >= " + vm.mem.length().toText());
+    if addr + len > vm.mem.length {
+        lvmMemFail(mut vm, "lvm: out-of-bounds linear memory access [" + addr.toText() + ".." + (addr + len).toText() + ") >= " + vm.mem.length.toText());
         return false;
     }
     true
@@ -522,7 +522,7 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
             id = id.bitOr(vm.mem[addr + hi].bitAnd(255).shiftLeft(hi * 8));
             hi += 1;
         }
-        if id > 0 and id <= vm.memVals.length() { return vm.memVals[id - 1]; }
+        if id > 0 and id <= vm.memVals.length { return vm.memVals[id - 1]; }
         return valUnit();
     }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
@@ -567,7 +567,7 @@ lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmV
         hw := if width == 4 { 4 } else { 8 };
         if not lvmMemCheckRange(mut vm, addr, hw) { return; }
         mut vm.memVals.pushBack(v);
-        id := vm.memVals.length();
+        id := vm.memVals.length;
         var hi := 0;
         loop hi < hw {
             mut vm.mem.setAt(addr + hi, id.shiftRight(hi * 8).bitAnd(255));
@@ -683,7 +683,7 @@ pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): L
     mut locs := emptyLocs;
     var i := 0;
     loop i < fnMeta.localCount {
-        if i < args.length() { mut locs.pushBack(args[i]); } else { mut locs.pushBack(valUnit()); }
+        if i < args.length { mut locs.pushBack(args[i]); } else { mut locs.pushBack(valUnit()); }
         i += 1;
     }
     mut frames := emptyFrames;
@@ -719,7 +719,7 @@ pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): L
 };
 
 popStack := fn(vm: mut LvmState): LvmVal {
-    if vm.stack.length() == 0 { return valUnit(); }
+    if vm.stack.length == 0 { return valUnit(); }
     mut vm.stack.popBack()
 };
 
@@ -746,7 +746,7 @@ lvmUtf8ToCodepoints := fn(s: String): List<Int> {
     bs := s.utf8Encode();
     mut out: List<Int> = [];
     var i := 0;
-    n := bs.length();
+    n := bs.length;
     loop i < n {
         c := bs[i];
         if c < 128 {
@@ -773,7 +773,7 @@ lvmUtf8ToCodepoints := fn(s: String): List<Int> {
 };
 
 lvmStrFromCodepoints := fn(vm: LvmState, listId: Int): String {
-    if listId < 0 or listId >= vm.heapCounts.length() { return ""; }
+    if listId < 0 or listId >= vm.heapCounts.length { return ""; }
     cnt := vm.heapCounts[listId];
     st := vm.heapStarts[listId];
     mut b: tb.TextBuilder;
@@ -788,7 +788,7 @@ lvmStrFromCodepoints := fn(vm: LvmState, listId: Int): String {
 };
 
 lvmUtf8ValidateAndDecode := fn(vm: mut LvmState, listId: Int): Bool {
-    if listId < 0 or listId >= vm.heapCounts.length() {
+    if listId < 0 or listId >= vm.heapCounts.length {
         vm.lastStrText = "";
         vm.lastStrErr = "";
         return true;
@@ -856,8 +856,8 @@ lvmUtf8ValidateAndDecode := fn(vm: mut LvmState, listId: Int): Bool {
 };
 
 lvmListNew := fn(vm: mut LvmState): LvmVal {
-    objId := vm.heapStarts.length();
-    startIdx := vm.heapFields.length();
+    objId := vm.heapStarts.length;
+    startIdx := vm.heapFields.length;
     var k := 0;
     loop k < 8 {
         mut vm.heapFields.pushBack(valUnit());
@@ -870,7 +870,7 @@ lvmListNew := fn(vm: mut LvmState): LvmVal {
 };
 
 lvmListPush := fn(vm: mut LvmState, listId: Int, v: LvmVal): Unit {
-    if listId < 0 or listId >= vm.heapStarts.length() { return; }
+    if listId < 0 or listId >= vm.heapStarts.length { return; }
     cnt := vm.heapCounts[listId];
     cap := vm.heapCaps[listId];
     st := vm.heapStarts[listId];
@@ -880,7 +880,7 @@ lvmListPush := fn(vm: mut LvmState, listId: Int, v: LvmVal): Unit {
         return;
     }
     newCap := if cap < 8 { 8 } else { cap * 2 };
-    newStart := vm.heapFields.length();
+    newStart := vm.heapFields.length;
     var i := 0;
     loop i < cnt {
         mut vm.heapFields.pushBack(vm.heapFields[st + i]);
@@ -898,7 +898,7 @@ lvmListPush := fn(vm: mut LvmState, listId: Int, v: LvmVal): Unit {
 };
 
 lvmListPop := fn(vm: mut LvmState, listId: Int): LvmVal {
-    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    if listId < 0 or listId >= vm.heapStarts.length { return valUnit(); }
     cnt := vm.heapCounts[listId];
     if cnt <= 0 { return valUnit(); }
     st := vm.heapStarts[listId];
@@ -908,7 +908,7 @@ lvmListPop := fn(vm: mut LvmState, listId: Int): LvmVal {
 };
 
 lvmListPopFront := fn(vm: mut LvmState, listId: Int): LvmVal {
-    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    if listId < 0 or listId >= vm.heapStarts.length { return valUnit(); }
     cnt := vm.heapCounts[listId];
     if cnt <= 0 { return valUnit(); }
     st := vm.heapStarts[listId];
@@ -923,14 +923,14 @@ lvmListPopFront := fn(vm: mut LvmState, listId: Int): LvmVal {
 };
 
 lvmListGet := fn(vm: LvmState, listId: Int, idx: Int): LvmVal {
-    if listId < 0 or listId >= vm.heapStarts.length() { return valUnit(); }
+    if listId < 0 or listId >= vm.heapStarts.length { return valUnit(); }
     cnt := vm.heapCounts[listId];
     if idx < 0 or idx >= cnt { return valUnit(); }
     vm.heapFields[vm.heapStarts[listId] + idx]
 };
 
 lvmListSet := fn(vm: mut LvmState, listId: Int, idx: Int, v: LvmVal): Unit {
-    if listId < 0 or listId >= vm.heapStarts.length() { return; }
+    if listId < 0 or listId >= vm.heapStarts.length { return; }
     cnt := vm.heapCounts[listId];
     if idx < 0 or idx >= cnt { return; }
     mut vm.heapFields.setAt(vm.heapStarts[listId] + idx, v);
@@ -938,7 +938,7 @@ lvmListSet := fn(vm: mut LvmState, listId: Int, idx: Int, v: LvmVal): Unit {
 
 lvmListClone := fn(vm: mut LvmState, listId: Int): LvmVal {
     res := lvmListNew(mut vm);
-    if listId < 0 or listId >= vm.heapStarts.length() { return res; }
+    if listId < 0 or listId >= vm.heapStarts.length { return res; }
     cnt := vm.heapCounts[listId];
     st := vm.heapStarts[listId];
     var i := 0;
@@ -950,7 +950,7 @@ lvmListClone := fn(vm: mut LvmState, listId: Int): LvmVal {
 };
 
 lvmListContains := fn(vm: LvmState, listId: Int, v: LvmVal): Bool {
-    if listId < 0 or listId >= vm.heapStarts.length() { return false; }
+    if listId < 0 or listId >= vm.heapStarts.length { return false; }
     cnt := vm.heapCounts[listId];
     st := vm.heapStarts[listId];
     var i := 0;
@@ -967,7 +967,7 @@ lvmListContains := fn(vm: LvmState, listId: Int, v: LvmVal): Bool {
 };
 
 lvmListIndexOf := fn(vm: LvmState, listId: Int, v: LvmVal): Int {
-    if listId < 0 or listId >= vm.heapStarts.length() { return -1; }
+    if listId < 0 or listId >= vm.heapStarts.length { return -1; }
     cnt := vm.heapCounts[listId];
     st := vm.heapStarts[listId];
     var i := 0;
@@ -1024,79 +1024,79 @@ lvmFloatPow := fn(a: Float, b: Float): Float {
 };
 
 callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
-    if extNm == "write_line_int" and args.length() >= 1 {
+    if extNm == "write_line_int" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].intVal.toText() + "\n");
         return valUnit();
     }
-    if extNm == "write_int" and args.length() >= 1 {
+    if extNm == "write_int" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].intVal.toText());
         return valUnit();
     }
-    if extNm == "write_line_float" and args.length() >= 1 {
+    if extNm == "write_line_float" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].floatVal.toText() + "\n");
         return valUnit();
     }
-    if extNm == "write_float" and args.length() >= 1 {
+    if extNm == "write_float" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].floatVal.toText());
         return valUnit();
     }
-    if extNm == "write_line_bool" and args.length() >= 1 {
+    if extNm == "write_line_bool" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack((if args[0].boolVal { "true" } else { "false" }) + "\n");
         return valUnit();
     }
-    if extNm == "write_bool" and args.length() >= 1 {
+    if extNm == "write_bool" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(if args[0].boolVal { "true" } else { "false" });
         return valUnit();
     }
-    if extNm == "write_line_str" and args.length() >= 1 {
+    if extNm == "write_line_str" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].strVal + "\n");
         return valUnit();
     }
-    if extNm == "write_str" and args.length() >= 1 {
+    if extNm == "write_str" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].strVal);
         return valUnit();
     }
-    if extNm == "error_line_str" and args.length() >= 1 {
+    if extNm == "error_line_str" and args.length >= 1 {
         return valUnit();
     }
-    if extNm == "int_to_text" and args.length() >= 1 { return valString(args[0].intVal.toText()); }
-    if extNm == "float_to_text" and args.length() >= 1 { return valString(args[0].floatVal.toText()); }
-    if extNm == "bool_to_text" and args.length() >= 1 { return valString(if args[0].boolVal { "true" } else { "false" }); }
-    if extNm == "floor_div" and args.length() >= 2 { return valInt(lvmFloorDiv(args[0].intVal, args[1].intVal)); }
-    if extNm == "floor_rem" and args.length() >= 2 { return valInt(lvmFloorRem(args[0].intVal, args[1].intVal)); }
-    if extNm == "int_pow" and args.length() >= 2 { return valInt(lvmIntPow(args[0].intVal, args[1].intVal)); }
-    if extNm == "float_pow" and args.length() >= 2 { return valFloat(lvmFloatPow(asNumFloat(args[0]), asNumFloat(args[1]))); }
-    if extNm == "str_concat" and args.length() >= 2 { return valString(args[0].strVal + args[1].strVal); }
-    if extNm == "str_eq" and args.length() >= 2 { return valBool(args[0].strVal == args[1].strVal); }
-    if extNm == "str_hash" and args.length() >= 1 {
+    if extNm == "int_to_text" and args.length >= 1 { return valString(args[0].intVal.toText()); }
+    if extNm == "float_to_text" and args.length >= 1 { return valString(args[0].floatVal.toText()); }
+    if extNm == "bool_to_text" and args.length >= 1 { return valString(if args[0].boolVal { "true" } else { "false" }); }
+    if extNm == "floor_div" and args.length >= 2 { return valInt(lvmFloorDiv(args[0].intVal, args[1].intVal)); }
+    if extNm == "floor_rem" and args.length >= 2 { return valInt(lvmFloorRem(args[0].intVal, args[1].intVal)); }
+    if extNm == "int_pow" and args.length >= 2 { return valInt(lvmIntPow(args[0].intVal, args[1].intVal)); }
+    if extNm == "float_pow" and args.length >= 2 { return valFloat(lvmFloatPow(asNumFloat(args[0]), asNumFloat(args[1]))); }
+    if extNm == "str_concat" and args.length >= 2 { return valString(args[0].strVal + args[1].strVal); }
+    if extNm == "str_eq" and args.length >= 2 { return valBool(args[0].strVal == args[1].strVal); }
+    if extNm == "str_hash" and args.length >= 1 {
         bs := args[0].strVal.bytes();
         var h := -3750763034362895579;
         var bi := 0;
-        loop bi < bs.length() {
+        loop bi < bs.length {
             h = h.bitXor(cast<Int>(bs[bi])).wrappingMul(1099511628211);
             bi += 1;
         }
         return valInt(h.bitXor(h.shiftRight(33)));
     }
-    if extNm == "str_cmp" and args.length() >= 2 {
+    if extNm == "str_cmp" and args.length >= 2 {
         return valInt(if args[0].strVal < args[1].strVal { -1 } else if args[0].strVal > args[1].strVal { 1 } else { 0 });
     }
-    if extNm == "str_scalar_len" and args.length() >= 1 { return valInt(args[0].strVal.length()); }
-    if extNm == "str_cp_to_byte" and args.length() >= 2 {
+    if extNm == "str_scalar_len" and args.length >= 1 { return valInt(args[0].strVal.length); }
+    if extNm == "str_cp_to_byte" and args.length >= 2 {
         idx := args[1].intVal;
         if idx <= 0 { return valInt(0); }
         s := args[0].strVal;
         bs := s.bytes();
-        bLen := bs.length();
-        sLen := s.length();
+        bLen := bs.length;
+        sLen := s.length;
         if idx >= sLen { return valInt(bLen); }
         if sLen == bLen { return valInt(idx); }
-        return valInt(s.slice(0, idx).bytes().length());
+        return valInt(s.slice(0, idx).bytes().length);
     }
-    if extNm == "str_utf8_len" and args.length() >= 1 { return valInt(args[0].strVal.utf8Encode().length()); }
-    if extNm == "str_bytes_ptr" and args.length() >= 1 {
+    if extNm == "str_utf8_len" and args.length >= 1 { return valInt(args[0].strVal.utf8Encode().length); }
+    if extNm == "str_bytes_ptr" and args.length >= 1 {
         bs := args[0].strVal.utf8Encode();
-        n := bs.length();
+        n := bs.length;
         addr := lvmMemAlloc(mut vm, if n > 0 { n } else { 1 });
         var bi := 0;
         loop bi < n {
@@ -1105,25 +1105,25 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         }
         return valInt(addr);
     }
-    if extNm == "str_at" and args.length() >= 2 { return valString(args[0].strVal.at(args[1].intVal)); }
-    if extNm == "str_slice" and args.length() >= 3 { return valString(args[0].strVal.slice(args[1].intVal, args[2].intVal)); }
-    if extNm == "str_from_cp_text" and args.length() >= 1 { return valString(String.fromCodePoint(args[0].intVal).text); }
-    if extNm == "io_exit" and args.length() >= 1 {
+    if extNm == "str_at" and args.length >= 2 { return valString(args[0].strVal.at(args[1].intVal)); }
+    if extNm == "str_slice" and args.length >= 3 { return valString(args[0].strVal.slice(args[1].intVal, args[2].intVal)); }
+    if extNm == "str_from_cp_text" and args.length >= 1 { return valString(String.fromCodePoint(args[0].intVal).text); }
+    if extNm == "io_exit" and args.length >= 1 {
         code := args[0].intVal;
         vm.halted = true;
         if code =!= 0 { vm.error = "exit(" + code.toText() + ")"; }
         return valUnit();
     }
-    if extNm == "sha256_text" and args.length() >= 1 {
+    if extNm == "sha256_text" and args.length >= 1 {
         return valString(crypto.sha256Text(args[0].strVal));
     }
-    if extNm == "crypto_random_fill" and args.length() >= 2 {
+    if extNm == "crypto_random_fill" and args.length >= 2 {
         dst := args[0].intVal;
         cnt := args[1].intVal;
         if dst > 0 and cnt > 0 {
             bs := crypto.randomBytes(cnt);
             var i := 0;
-            loop i < cnt and i < bs.length() {
+            loop i < cnt and i < bs.length {
                 lvmMemStore(mut vm, dst + i, 1, 1, valInt(bs[i]));
                 i += 1;
             }
@@ -1135,13 +1135,13 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "host_io_poll_wait" {
         return valInt(0);
     }
-    if extNm == "rt_alloc_bytes" and args.length() >= 1 {
+    if extNm == "rt_alloc_bytes" and args.length >= 1 {
         return valInt(lvmMemAlloc(mut vm, args[0].intVal));
     }
-    if extNm == "rt_calloc_bytes" and args.length() >= 2 {
+    if extNm == "rt_calloc_bytes" and args.length >= 2 {
         return valInt(lvmMemAlloc(mut vm, args[0].intVal * args[1].intVal));
     }
-    if extNm == "rt_realloc_bytes" and args.length() >= 3 {
+    if extNm == "rt_realloc_bytes" and args.length >= 3 {
         oldPtr := args[0].intVal;
         oldN := args[1].intVal;
         newN := args[2].intVal;
@@ -1178,7 +1178,7 @@ isLvmPlainRecordName := fn(nm: String): Bool {
 /** Deep-copies a plain value-record `LvmVal` (skipping internal `$` boxes/closures/lists/slices/dyn handles) to preserve value semantics across struct fields. */
 clonePlainRecordVal := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
     if depth > 16 or v.kind =!= .Record or not isLvmPlainRecordName(v.strVal) { return v; }
-    if v.objId < 0 or v.objId >= vm.heapStarts.length() { return v; }
+    if v.objId < 0 or v.objId >= vm.heapStarts.length { return v; }
     srcStart := vm.heapStarts[v.objId];
     srcCnt := vm.heapCounts[v.objId];
     mut clonedFlds: List<LvmVal> = [];
@@ -1187,8 +1187,8 @@ clonePlainRecordVal := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
         mut clonedFlds.pushBack(clonePlainRecordVal(mut vm, vm.heapFields[srcStart + ci], depth + 1));
         ci += 1;
     }
-    newObjId := vm.heapStarts.length();
-    newStart := vm.heapFields.length();
+    newObjId := vm.heapStarts.length;
+    newStart := vm.heapFields.length;
     loop clonedFlds as cfv { mut vm.heapFields.pushBack(cfv); }
     mut vm.heapStarts.pushBack(newStart);
     mut vm.heapCounts.pushBack(srcCnt);
@@ -1198,14 +1198,14 @@ clonePlainRecordVal := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
 
 pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
     if vm.halted { return false; }
-    if vm.pc < 0 or vm.pc >= prog.ops.length() {
+    if vm.pc < 0 or vm.pc >= prog.ops.length {
         vm.halted = true;
         vm.error = "LVM pc out of bounds: " + vm.pc.toText();
         return false;
     }
     op := prog.ops[vm.pc];
     vm.steps += 1;
-    curFrame := if vm.frames.length() > 0 { vm.frames[vm.frames.length() - 1] } else { LvmFrame { fnId = 0, baseSlot = 0, localCount = 0, returnPc = NO_LVM_PC } };
+    curFrame := if vm.frames.length > 0 { vm.frames[vm.frames.length - 1] } else { LvmFrame { fnId = 0, baseSlot = 0, localCount = 0, returnPc = NO_LVM_PC } };
 
     match op.kind {
         .Nop { vm.pc += 1; }
@@ -1218,26 +1218,26 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         .PushEnum { mut vm.stack.pushBack(valEnum(op.intArg)); vm.pc += 1; }
         .LoadLocal {
             slot := curFrame.baseSlot + op.intArg;
-            v := if slot >= 0 and slot < vm.locals.length() { vm.locals[slot] } else { valUnit() };
+            v := if slot >= 0 and slot < vm.locals.length { vm.locals[slot] } else { valUnit() };
             mut vm.stack.pushBack(v);
             vm.pc += 1;
         }
         .StoreLocal {
             slot := curFrame.baseSlot + op.intArg;
             v := popStack(mut vm);
-            if slot >= 0 and slot < vm.locals.length() {
+            if slot >= 0 and slot < vm.locals.length {
                 mut vm.locals.setAt(slot, v);
             }
             vm.pc += 1;
         }
         .LoadGlobal {
-            v := if op.intArg >= 0 and op.intArg < vm.globals.length() { vm.globals[op.intArg] } else { valUnit() };
+            v := if op.intArg >= 0 and op.intArg < vm.globals.length { vm.globals[op.intArg] } else { valUnit() };
             mut vm.stack.pushBack(v);
             vm.pc += 1;
         }
         .StoreGlobal {
             v := popStack(mut vm);
-            if op.intArg >= 0 and op.intArg < vm.globals.length() {
+            if op.intArg >= 0 and op.intArg < vm.globals.length {
                 mut vm.globals.setAt(op.intArg, v);
             }
             vm.pc += 1;
@@ -1410,8 +1410,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     mut storedVals.pushBack(fv);
                 }
             }
-            objId := vm.heapStarts.length();
-            startIdx := vm.heapFields.length();
+            objId := vm.heapStarts.length;
+            startIdx := vm.heapFields.length;
             loop storedVals as fv2 { mut vm.heapFields.pushBack(fv2); }
             mut vm.heapStarts.pushBack(startIdx);
             mut vm.heapCounts.pushBack(cnt);
@@ -1423,9 +1423,9 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             rec := popStack(mut vm);
             fIdx := op.intArg;
             var res := valUnit();
-            if rec.objId >= 0 and rec.objId < vm.heapStarts.length() {
+            if rec.objId >= 0 and rec.objId < vm.heapStarts.length {
                 stIdx := vm.heapStarts[rec.objId] + fIdx;
-                if stIdx >= 0 and stIdx < vm.heapFields.length() {
+                if stIdx >= 0 and stIdx < vm.heapFields.length {
                     res = vm.heapFields[stIdx];
                 }
             }
@@ -1436,9 +1436,9 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             val := popStack(mut vm);
             rec := popStack(mut vm);
             fIdx := op.intArg;
-            if rec.objId >= 0 and rec.objId < vm.heapStarts.length() {
+            if rec.objId >= 0 and rec.objId < vm.heapStarts.length {
                 stIdx := vm.heapStarts[rec.objId] + fIdx;
-                if stIdx >= 0 and stIdx < vm.heapFields.length() {
+                if stIdx >= 0 and stIdx < vm.heapFields.length {
                     storedVal := if isLvmPlainRecordName(rec.strVal) and val.kind == .Record and isLvmPlainRecordName(val.strVal) {
                         clonePlainRecordVal(mut vm, val, 0)
                     } else {
@@ -1474,7 +1474,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 vm.pc += 1;
                 return true;
             }
-            if fnIdx < 0 or fnIdx >= prog.fns.length() {
+            if fnIdx < 0 or fnIdx >= prog.fns.length {
                 vm.halted = true;
                 vm.error = "unknown LVM call target \"" + op.strArg + "\"";
                 return false;
@@ -1487,7 +1487,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 mut argsRev.pushBack(popStack(mut vm));
                 ai += 1;
             }
-            baseSlot := vm.locals.length();
+            baseSlot := vm.locals.length;
             var li := 0;
             loop li < callee.localCount {
                 if li < nArgs {
@@ -1529,18 +1529,18 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             if fnIdx < 0 and prog.fnIdxByName.has(clsVal.strVal) {
                 fnIdx = prog.fnIdxByName[clsVal.strVal];
             }
-            if fnIdx < 0 or fnIdx >= prog.fns.length() {
+            if fnIdx < 0 or fnIdx >= prog.fns.length {
                 vm.halted = true;
                 vm.error = "unknown LVM indirect closure target \"" + clsVal.strVal + "\"";
                 return false;
             }
-            envVal := if clsVal.objId >= 0 and clsVal.objId < vm.heapStarts.length() and vm.heapCounts[clsVal.objId] >= 1 {
+            envVal := if clsVal.objId >= 0 and clsVal.objId < vm.heapStarts.length and vm.heapCounts[clsVal.objId] >= 1 {
                 vm.heapFields[vm.heapStarts[clsVal.objId]]
             } else {
                 valUnit()
             };
             callee := prog.fns[fnIdx];
-            baseSlot := vm.locals.length();
+            baseSlot := vm.locals.length;
             var li := 0;
             loop li < callee.localCount {
                 if li == 0 {
@@ -1742,8 +1742,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     ovf = q =!= a;
                 }
             }
-            objId := vm.heapStarts.length();
-            startIdx := vm.heapFields.length();
+            objId := vm.heapStarts.length;
+            startIdx := vm.heapFields.length;
             mut vm.heapFields.pushBack(valInt(resVal));
             mut vm.heapFields.pushBack(valBool(ovf));
             mut vm.heapStarts.pushBack(startIdx);
@@ -1814,11 +1814,11 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .MemClone {
             srcV := popStack(mut vm);
-            if srcV.kind == .Record and srcV.objId >= 0 and srcV.objId < vm.heapStarts.length() {
+            if srcV.kind == .Record and srcV.objId >= 0 and srcV.objId < vm.heapStarts.length {
                 cnt := vm.heapCounts[srcV.objId];
                 st := vm.heapStarts[srcV.objId];
-                newObjId := vm.heapStarts.length();
-                newStart := vm.heapFields.length();
+                newObjId := vm.heapStarts.length;
+                newStart := vm.heapFields.length;
                 var ci := 0;
                 loop ci < cnt {
                     mut vm.heapFields.pushBack(vm.heapFields[st + ci]);
@@ -1840,13 +1840,13 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Return {
             retVal := if op.intArg == 1 { popStack(mut vm) } else { valUnit() };
-            if vm.frames.length() == 0 {
+            if vm.frames.length == 0 {
                 mut vm.stack.pushBack(retVal);
                 vm.halted = true;
                 return false;
             }
             fr := mut vm.frames.popBack();
-            loop vm.locals.length() > fr.baseSlot {
+            loop vm.locals.length > fr.baseSlot {
                 _p := mut vm.locals.popBack();
             }
             mut vm.stack.pushBack(retVal);
@@ -1893,7 +1893,7 @@ pub runLvmBoundedWithState := fn(
         _cont := stepLvm(mut vm, prog);
     }
 
-    resVal := if vm.stack.length() > 0 { vm.stack[vm.stack.length() - 1] } else { valUnit() };
+    resVal := if vm.stack.length > 0 { vm.stack[vm.stack.length - 1] } else { valUnit() };
     okNow := vm.error == "" and not vm.panicking and not hitBp and not outGas;
     r1 := LvmRunResult {
         ok = okNow,
@@ -1915,28 +1915,28 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
 
 /** Returns the active function name for `vm` (or `"<halted>"` when no frame is active). */
 pub lvmCurrentFnName := fn(prog: LvmProgram, vm: LvmState): String {
-    if vm.frames.length() == 0 { return "<halted>"; }
-    fid := vm.frames[vm.frames.length() - 1].fnId;
-    if fid >= 0 and fid < prog.fns.length() { prog.fns[fid].name } else { "<unknown>" }
+    if vm.frames.length == 0 { return "<halted>"; }
+    fid := vm.frames[vm.frames.length - 1].fnId;
+    if fid >= 0 and fid < prog.fns.length { prog.fns[fid].name } else { "<unknown>" }
 };
 
 /** Returns source line number mapped to `pc` (`0` when unmapped). */
 pub lvmLineForPc := fn(prog: LvmProgram, pc: LvmPc): Int {
-    if pc >= 0 and pc < prog.opLines.length() { prog.opLines[pc] } else { 0 }
+    if pc >= 0 and pc < prog.opLines.length { prog.opLines[pc] } else { 0 }
 };
 
 /** Formats active frame locals as `name = value` strings for interactive debugging. */
 pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> {
     mut out: List<String> = [];
-    if vm.frames.length() == 0 { return out; }
-    fr := vm.frames[vm.frames.length() - 1];
-    fnMeta := if fr.fnId >= 0 and fr.fnId < prog.fns.length() { prog.fns[fr.fnId] } else {
+    if vm.frames.length == 0 { return out; }
+    fr := vm.frames[vm.frames.length - 1];
+    fnMeta := if fr.fnId >= 0 and fr.fnId < prog.fns.length { prog.fns[fr.fnId] } else {
         LvmFnMeta { name = "", entryPc = 0, paramCount = 0, localCount = 0, retIsVoid = true }
     };
     var i := 0;
     loop i < fr.localCount {
         slotIdx := fr.baseSlot + i;
-        nm := if i < fnMeta.localNames.length() and fnMeta.localNames[i] =!= "" {
+        nm := if i < fnMeta.localNames.length and fnMeta.localNames[i] =!= "" {
             fnMeta.localNames[i]
         } else {
             "$" + i.toText()
@@ -1945,7 +1945,7 @@ pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> {
             i += 1;
             continue;
         }
-        valStr := if slotIdx >= 0 and slotIdx < vm.locals.length() {
+        valStr := if slotIdx >= 0 and slotIdx < vm.locals.length {
             formatLvmVal(vm.locals[slotIdx])
         } else { "()" };
         mut out.pushBack(nm + " = " + valStr);
@@ -1957,11 +1957,11 @@ pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> {
 /** Formats active call-stack backtrace frames top-to-bottom (`#0 fn @ pc`). */
 pub lvmFormatBacktrace := fn(prog: LvmProgram, vm: LvmState): List<String> {
     mut out: List<String> = [];
-    var fi := vm.frames.length() - 1;
+    var fi := vm.frames.length - 1;
     var depth := 0;
     loop fi >= 0 {
         fr := vm.frames[fi];
-        fnNm := if fr.fnId >= 0 and fr.fnId < prog.fns.length() { prog.fns[fr.fnId].name } else { "<unknown>" };
+        fnNm := if fr.fnId >= 0 and fr.fnId < prog.fns.length { prog.fns[fr.fnId].name } else { "<unknown>" };
         pcHere := if depth == 0 { vm.pc } else { vm.frames[fi + 1].returnPc };
         ln := lvmLineForPc(prog, pcHere);
         lnPart := if ln > 0 { " (line " + ln.toText() + ")" } else { "" };
@@ -1975,10 +1975,10 @@ pub lvmFormatBacktrace := fn(prog: LvmProgram, vm: LvmState): List<String> {
 /** Steps over one instruction (stepping through nested calls until returning to `<= startDepth`, hitting `breakpoints`, or exhausting `maxSteps`). */
 pub lvmStepOver := fn(vm: mut LvmState, prog: LvmProgram, breakpoints: Set<Int>, maxSteps: Int): Bool {
     if vm.halted { return false; }
-    startDepth := vm.frames.length();
+    startDepth := vm.frames.length;
     _first := stepLvm(mut vm, prog);
     var count := 1;
-    loop not vm.halted and vm.frames.length() > startDepth {
+    loop not vm.halted and vm.frames.length > startDepth {
         if breakpoints.has(vm.pc) { break; }
         if maxSteps > 0 and count >= maxSteps { break; }
         _st := stepLvm(mut vm, prog);
@@ -1990,7 +1990,7 @@ pub lvmStepOver := fn(vm: mut LvmState, prog: LvmProgram, breakpoints: Set<Int>,
 jsonEscLvm := fn(s: String): String {
     var out := "";
     var i := 0;
-    n := s.length();
+    n := s.length;
     loop i < n {
         ch := s.at(i);
         if ch == "\\" { out += "\\\\"; }
@@ -2025,14 +2025,14 @@ pub lvmDebugStepJson := fn(prog: LvmProgram, entryFn: String, stepBudget: Int, b
     }
     curFn := lvmCurrentFnName(prog, vm);
     curLn := lvmLineForPc(prog, vm.pc);
-    curOp := if vm.pc >= 0 and vm.pc < prog.ops.length() { prog.ops[vm.pc].strArg } else { "" };
+    curOp := if vm.pc >= 0 and vm.pc < prog.ops.length { prog.ops[vm.pc].strArg } else { "" };
     locs := lvmFormatLocals(prog, vm);
     bt := lvmFormatBacktrace(prog, vm);
     mut locJs: List<String> = [];
     loop locs as l { mut locJs.pushBack("\"" + jsonEscLvm(l) + "\""); }
     mut btJs: List<String> = [];
     loop bt as b { mut btJs.pushBack("\"" + jsonEscLvm(b) + "\""); }
-    resVal := if vm.stack.length() > 0 { formatLvmVal(vm.stack[vm.stack.length() - 1]) } else { "()" };
+    resVal := if vm.stack.length > 0 { formatLvmVal(vm.stack[vm.stack.length - 1]) } else { "()" };
     "{\"ok\":" + (if vm.error == "" { "true" } else { "false" }) +
     ",\"halted\":" + (if vm.halted { "true" } else { "false" }) +
     ",\"hitBreakpoint\":" + (if hitBp { "true" } else { "false" }) +
@@ -2041,7 +2041,7 @@ pub lvmDebugStepJson := fn(prog: LvmProgram, entryFn: String, stepBudget: Int, b
     ",\"fn\":\"" + jsonEscLvm(curFn) + "\"" +
     ",\"opArg\":\"" + jsonEscLvm(curOp) + "\"" +
     ",\"steps\":" + vm.steps.toText() +
-    ",\"totalOps\":" + prog.ops.length().toText() +
+    ",\"totalOps\":" + prog.ops.length.toText() +
     ",\"value\":\"" + jsonEscLvm(resVal) + "\"" +
     ",\"stdout\":\"" + jsonEscLvm(vm.stdoutChunks.join("")) + "\"" +
     ",\"error\":\"" + jsonEscLvm(vm.error) + "\"" +
@@ -2052,22 +2052,22 @@ pub lvmDebugStepJson := fn(prog: LvmProgram, entryFn: String, stepBudget: Int, b
 
 /** Marks the current heap watermarks as persistent so `resetLvmFrame` preserves global state while reclaiming per-frame scratch. */
 pub snapshotPersistentHeap := fn(vm: mut LvmState): Unit {
-    vm.persistentHeapMark = vm.heapFields.length();
-    vm.persistentObjMark = vm.heapStarts.length();
+    vm.persistentHeapMark = vm.heapFields.length;
+    vm.persistentObjMark = vm.heapStarts.length;
     vm.persistentMemMark = vm.memTop;
 };
 
 /** Reclaims per-frame transient stack/locals/frames/stdout/scratch-heap while preserving persistent `vm.globals`. */
 pub resetLvmFrame := fn(vm: mut LvmState): Unit {
-    loop vm.stack.length() > 0 { _p := mut vm.stack.popBack(); }
-    loop vm.locals.length() > 0 { _p := mut vm.locals.popBack(); }
-    loop vm.frames.length() > 0 { _p := mut vm.frames.popBack(); }
-    loop vm.stdoutChunks.length() > 0 { _p := mut vm.stdoutChunks.popBack(); }
-    loop vm.pendingHostArgs.length() > 0 { _p := mut vm.pendingHostArgs.popBack(); }
-    loop vm.heapFields.length() > vm.persistentHeapMark { _p := mut vm.heapFields.popBack(); }
-    loop vm.heapStarts.length() > vm.persistentObjMark { _p := mut vm.heapStarts.popBack(); }
-    loop vm.heapCounts.length() > vm.persistentObjMark { _p := mut vm.heapCounts.popBack(); }
-    loop vm.heapCaps.length() > vm.persistentObjMark { _p := mut vm.heapCaps.popBack(); }
+    loop vm.stack.length > 0 { _p := mut vm.stack.popBack(); }
+    loop vm.locals.length > 0 { _p := mut vm.locals.popBack(); }
+    loop vm.frames.length > 0 { _p := mut vm.frames.popBack(); }
+    loop vm.stdoutChunks.length > 0 { _p := mut vm.stdoutChunks.popBack(); }
+    loop vm.pendingHostArgs.length > 0 { _p := mut vm.pendingHostArgs.popBack(); }
+    loop vm.heapFields.length > vm.persistentHeapMark { _p := mut vm.heapFields.popBack(); }
+    loop vm.heapStarts.length > vm.persistentObjMark { _p := mut vm.heapStarts.popBack(); }
+    loop vm.heapCounts.length > vm.persistentObjMark { _p := mut vm.heapCounts.popBack(); }
+    loop vm.heapCaps.length > vm.persistentObjMark { _p := mut vm.heapCaps.popBack(); }
     vm.memTop = if vm.persistentMemMark >= 64 { vm.persistentMemMark } else { 64 };
     vm.panicking = false;
     vm.halted = false;
@@ -2094,7 +2094,7 @@ pub prepareLvmCall := fn(vm: mut LvmState, prog: LvmProgram, entryFn: String, ar
     fnMeta := prog.fns[fnId];
     var li := 0;
     loop li < fnMeta.localCount {
-        if li < args.length() {
+        if li < args.length {
             mut vm.locals.pushBack(args[li]);
         } else {
             mut vm.locals.pushBack(valUnit());
@@ -2111,7 +2111,7 @@ pub resumeLvmHost := fn(vm: mut LvmState, hostResult: LvmVal): Unit {
     if not vm.awaitingHost { return; }
     vm.awaitingHost = false;
     vm.pendingHostName = "";
-    loop vm.pendingHostArgs.length() > 0 { _p := mut vm.pendingHostArgs.popBack(); }
+    loop vm.pendingHostArgs.length > 0 { _p := mut vm.pendingHostArgs.popBack(); }
     mut vm.stack.pushBack(hostResult);
     vm.pc += 1;
 };
@@ -2119,7 +2119,7 @@ pub resumeLvmHost := fn(vm: mut LvmState, hostResult: LvmVal): Unit {
 /** Advances one instruction; if the next call targets a hook registered in `hostTable`, pauses with `vm.awaitingHost = true`. */
 pub stepLvmWithHosts := fn(vm: mut LvmState, prog: LvmProgram, hostTable: LvmHostTable): Bool {
     if vm.halted or vm.awaitingHost { return false; }
-    if vm.pc >= 0 and vm.pc < prog.ops.length() {
+    if vm.pc >= 0 and vm.pc < prog.ops.length {
         op := prog.ops[vm.pc];
         if op.kind == .Call {
             var fnIdx := op.intArg2;

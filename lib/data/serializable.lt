@@ -110,7 +110,7 @@ jsonBeforeValue := fn(enc: mut JsonEncoder): Unit {
         enc.expectFieldValue = false;
         return;
     }
-    depth := enc.needsComma.length();
+    depth := enc.needsComma.length;
     if depth > 0 {
         top := depth - 1;
         if enc.needsComma[top] {
@@ -128,7 +128,7 @@ pub impl JsonEncoder as Encoder {
         mut self.needsComma.pushBack(false);
     };
     endObject := fn(self: mut Self): Unit {
-        if self.needsComma.length() > 0 {
+        if self.needsComma.length > 0 {
             _pop := mut self.needsComma.popBack();
         }
         mut self.buf.append("}");
@@ -139,13 +139,13 @@ pub impl JsonEncoder as Encoder {
         mut self.needsComma.pushBack(false);
     };
     endArray := fn(self: mut Self): Unit {
-        if self.needsComma.length() > 0 {
+        if self.needsComma.length > 0 {
             _pop := mut self.needsComma.popBack();
         }
         mut self.buf.append("]");
     };
     writeFieldName := fn(self: mut Self, name: String): Unit {
-        depth := self.needsComma.length();
+        depth := self.needsComma.length;
         if depth > 0 {
             top := depth - 1;
             if self.needsComma[top] {
@@ -263,7 +263,7 @@ pub impl JsonDecoder as Decoder {
         true
     };
     leaveScope := fn(self: mut Self): Unit {
-        if self.posStack.length() > 0 {
+        if self.posStack.length > 0 {
             self.pos = mut self.posStack.popBack();
         }
     };
@@ -275,7 +275,7 @@ pub impl JsonDecoder as Decoder {
         if json.kindAt(self.source, f.valuePos) =!= .Array {
             return .err(Error.new("DecodeError", "expected JSON array for field: " + name));
         }
-        json.arrayOffsets(self.source, f.valuePos).length()
+        json.arrayOffsets(self.source, f.valuePos).length
     };
     enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
         f := json.findField(self.source, self.pos, name);
@@ -286,7 +286,7 @@ pub impl JsonDecoder as Decoder {
             return .err(Error.new("DecodeError", "expected JSON array for field: " + name));
         }
         offs := json.arrayOffsets(self.source, f.valuePos);
-        if index < 0 or index >= offs.length() {
+        if index < 0 or index >= offs.length {
             return .err(Error.new("DecodeError", "JSON array index out of bounds for field: " + name));
         }
         mut self.posStack.pushBack(self.pos);
@@ -365,7 +365,7 @@ pub CsvRowDecoder.create := fn(line: String, delimiter: String): Self {
 };
 
 csvNextCell := fn(dec: mut CsvRowDecoder): String ! Error {
-    if dec.index >= dec.cells.length() {
+    if dec.index >= dec.cells.length {
         return .err(Error.new("DecodeError", "unexpected end of CSV row"));
     }
     cell := dec.cells[dec.index];
@@ -401,7 +401,7 @@ pub impl CsvRowDecoder as Decoder {
         mut self.readString()
     };
     hasField := fn(self: Self, _name: String): Bool {
-        self.index < self.cells.length()
+        self.index < self.cells.length
     };
     enterObjectField := fn(_self: mut Self, name: String): Bool ! Error {
         .err(Error.new("DecodeError", "CSV row decoder does not support nested object field: " + name))
@@ -499,60 +499,60 @@ pub newDataDoc := fn(): DataDoc {
 
 /** Appends a null node and returns its ID. */
 pub docPushNull := fn(doc: mut DataDoc): Int {
-    id := doc.nodes.length();
+    id := doc.nodes.length;
     mut doc.nodes.pushBack(DataNode { kind = .Null, boolVal = false, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
     id
 };
 
 /** Appends a bool node and returns its ID. */
 pub docPushBool := fn(doc: mut DataDoc, v: Bool): Int {
-    id := doc.nodes.length();
+    id := doc.nodes.length;
     mut doc.nodes.pushBack(DataNode { kind = .Bool, boolVal = v, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
     id
 };
 
 /** Appends an int node and returns its ID. */
 pub docPushInt := fn(doc: mut DataDoc, v: Int): Int {
-    id := doc.nodes.length();
+    id := doc.nodes.length;
     mut doc.nodes.pushBack(DataNode { kind = .Int, boolVal = false, intVal = v, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
     id
 };
 
 /** Appends a string node and returns its ID. */
 pub docPushString := fn(doc: mut DataDoc, v: String): Int {
-    id := doc.nodes.length();
+    id := doc.nodes.length;
     mut doc.nodes.pushBack(DataNode { kind = .String, boolVal = false, intVal = 0, strVal = v, childStart = 0, childCount = 0, keyStart = 0 });
     id
 };
 
 /** Appends an array node with child node IDs `items` and returns its ID. */
 pub docPushArray := fn(doc: mut DataDoc, items: List<Int>): Int {
-    cStart := doc.childIds.length();
+    cStart := doc.childIds.length;
     loop items as it { mut doc.childIds.pushBack(it); }
-    id := doc.nodes.length();
-    mut doc.nodes.pushBack(DataNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = items.length(), keyStart = 0 });
+    id := doc.nodes.length;
+    mut doc.nodes.pushBack(DataNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = items.length, keyStart = 0 });
     id
 };
 
 /** Appends an object node with parallel `keys` and `vals` and returns its ID. */
 pub docPushObject := fn(doc: mut DataDoc, keys: List<String>, vals: List<Int>): Int {
-    cStart := doc.childIds.length();
-    kStart := doc.keyPool.length();
-    n := if keys.length() < vals.length() { keys.length() } else { vals.length() };
+    cStart := doc.childIds.length;
+    kStart := doc.keyPool.length;
+    n := if keys.length < vals.length { keys.length } else { vals.length };
     var i := 0;
     loop i < n {
         mut doc.keyPool.pushBack(keys[i]);
         mut doc.childIds.pushBack(vals[i]);
         i += 1;
     }
-    id := doc.nodes.length();
+    id := doc.nodes.length;
     mut doc.nodes.pushBack(DataNode { kind = .Object, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = n, keyStart = kStart });
     id
 };
 
 /** Finds direct field `key` on object node `objId`; returns `-1` when absent. */
 pub docField := fn(doc: DataDoc, objId: Int, key: String): Int {
-    if objId < 0 or objId >= doc.nodes.length() { return -1; }
+    if objId < 0 or objId >= doc.nodes.length { return -1; }
     nd := doc.nodes[objId];
     if nd.kind =!= .Object { return -1; }
     var i := 0;
@@ -568,7 +568,7 @@ pub docField := fn(doc: DataDoc, objId: Int, key: String): Int {
 /** Reads string field `key` on `objId`, returning `fallback` if absent or non-string. */
 pub docFieldStringOr := fn(doc: DataDoc, objId: Int, key: String, fallback: String): String {
     id := docField(doc, objId, key);
-    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .String {
+    if id >= 0 and id < doc.nodes.length and doc.nodes[id].kind == .String {
         return doc.nodes[id].strVal;
     }
     fallback
@@ -577,7 +577,7 @@ pub docFieldStringOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Stri
 /** Reads int field `key` on `objId`, returning `fallback` if absent or non-int. */
 pub docFieldIntOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Int): Int {
     id := docField(doc, objId, key);
-    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .Int {
+    if id >= 0 and id < doc.nodes.length and doc.nodes[id].kind == .Int {
         return doc.nodes[id].intVal;
     }
     fallback
@@ -586,7 +586,7 @@ pub docFieldIntOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Int): I
 /** Reads bool field `key` on `objId`, returning `fallback` if absent or non-bool. */
 pub docFieldBoolOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Bool): Bool {
     id := docField(doc, objId, key);
-    if id >= 0 and id < doc.nodes.length() and doc.nodes[id].kind == .Bool {
+    if id >= 0 and id < doc.nodes.length and doc.nodes[id].kind == .Bool {
         return doc.nodes[id].boolVal;
     }
     fallback
@@ -596,12 +596,12 @@ pub docFieldBoolOr := fn(doc: DataDoc, objId: Int, key: String, fallback: Bool):
 pub docFieldStringList := fn(doc: DataDoc, objId: Int, key: String): List<String> {
     mut out: List<String> = [];
     id := docField(doc, objId, key);
-    if id < 0 or id >= doc.nodes.length() or doc.nodes[id].kind =!= .Array { return out; }
+    if id < 0 or id >= doc.nodes.length or doc.nodes[id].kind =!= .Array { return out; }
     nd := doc.nodes[id];
     var i := 0;
     loop i < nd.childCount {
         cid := doc.childIds[nd.childStart + i];
-        if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .String {
+        if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .String {
             mut out.pushBack(doc.nodes[cid].strVal);
         }
         i += 1;
@@ -682,7 +682,7 @@ pub parseJsonDoc := fn(source: String): DataDoc {
 };
 
 formatJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, depth: Int): Unit {
-    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+    if nodeId < 0 or nodeId >= doc.nodes.length or depth > 48 {
         mut b.append("null");
         return;
     }
@@ -725,7 +725,7 @@ pub formatJsonDoc := fn(doc: DataDoc): String {
 };
 
 formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, indent: Int, depth: Int): Unit {
-    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+    if nodeId < 0 or nodeId >= doc.nodes.length or depth > 48 {
         mut b.append("null");
         return;
     }
@@ -813,7 +813,7 @@ pub DataDocEncoder.document := fn(self: Self): DataDoc {
 };
 
 docEncAttach := fn(enc: mut DataDocEncoder, nid: Int): Unit {
-    n := enc.frames.length();
+    n := enc.frames.length;
     if n == 0 {
         enc.doc.rootId = nid;
         return;
@@ -836,7 +836,7 @@ pub impl DataDocEncoder as Encoder {
         mut self.frames.pushBack(DocEncFrame { isObject = true, keys = emptyK, vals = emptyV, pendingKey = "" });
     };
     endObject := fn(self: mut Self): Unit {
-        if self.frames.length() == 0 { return; }
+        if self.frames.length == 0 { return; }
         f := mut self.frames.popBack();
         nid := docPushObject(mut self.doc, f.keys, f.vals);
         docEncAttach(mut self, nid);
@@ -847,13 +847,13 @@ pub impl DataDocEncoder as Encoder {
         mut self.frames.pushBack(DocEncFrame { isObject = false, keys = emptyK, vals = emptyV, pendingKey = "" });
     };
     endArray := fn(self: mut Self): Unit {
-        if self.frames.length() == 0 { return; }
+        if self.frames.length == 0 { return; }
         f := mut self.frames.popBack();
         nid := docPushArray(mut self.doc, f.vals);
         docEncAttach(mut self, nid);
     };
     writeFieldName := fn(self: mut Self, name: String): Unit {
-        n := self.frames.length();
+        n := self.frames.length;
         if n == 0 { return; }
         var mut top := self.frames[n - 1];
         top.pendingKey = name;
@@ -896,7 +896,7 @@ pub DataDocDecoder.create := fn(doc: DataDoc): DataDocDecoder {
 pub impl DataDocDecoder as Decoder {
     readBool := fn(self: mut Self): Bool ! Error {
         if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
-        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+        if self.curId < 0 or self.curId >= self.doc.nodes.length {
             return .err(Error.new("DecodeError", "invalid node id"));
         }
         nd := self.doc.nodes[self.curId];
@@ -905,7 +905,7 @@ pub impl DataDocDecoder as Decoder {
     };
     readInt := fn(self: mut Self): Int ! Error {
         if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
-        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+        if self.curId < 0 or self.curId >= self.doc.nodes.length {
             return .err(Error.new("DecodeError", "invalid node id"));
         }
         nd := self.doc.nodes[self.curId];
@@ -914,7 +914,7 @@ pub impl DataDocDecoder as Decoder {
     };
     readString := fn(self: mut Self): String ! Error {
         if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
-        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+        if self.curId < 0 or self.curId >= self.doc.nodes.length {
             return .err(Error.new("DecodeError", "invalid node id"));
         }
         nd := self.doc.nodes[self.curId];
@@ -958,7 +958,7 @@ pub impl DataDocDecoder as Decoder {
         true
     };
     leaveScope := fn(self: mut Self): Unit {
-        if self.idStack.length() > 0 {
+        if self.idStack.length > 0 {
             self.curId = mut self.idStack.popBack();
         }
     };

@@ -44,7 +44,7 @@ pub shrU8 := fn(v: Int): Int {
 pub fnv1a32 := fn(bytes: List<Int>, startOffset: ByteOffset): Checksum32 {
     var h := FNV1A_OFFSET_BASIS;
     var i := startOffset;
-    n := bytes.length();
+    n := bytes.length;
     loop i < n {
         b := bytes[i].bitAnd(255);
         h = h.bitXor(b);
@@ -240,9 +240,9 @@ pub writeF64Le := fn(w: mut BinWriter, f: Float): Unit {
 /** Writes a UTF-8 string prefixed by its byte length (`uvarint`). */
 pub writeUtf8 := fn(w: mut BinWriter, s: String): Unit {
     raw := s.utf8Encode();
-    writeUvarint(mut w, raw.length());
+    writeUvarint(mut w, raw.length);
     var i := 0;
-    n := raw.length();
+    n := raw.length;
     loop i < n {
         mut w.bytes.pushBack(raw[i].bitAnd(255));
         i += 1;
@@ -265,7 +265,7 @@ pub readerOk := fn(r: BinReader): Bool {
 };
 
 pub readerAtEnd := fn(r: BinReader): Bool {
-    r.pos == r.bytes.length()
+    r.pos == r.bytes.length
 };
 
 pub failReader := fn(r: mut BinReader, msg: String): Unit {
@@ -276,7 +276,7 @@ pub failReader := fn(r: mut BinReader, msg: String): Unit {
 
 pub readByte := fn(r: mut BinReader): Int {
     if r.error =!= "" { return 0; }
-    if r.pos < 0 or r.pos >= r.bytes.length() {
+    if r.pos < 0 or r.pos >= r.bytes.length {
         r.error = "unexpected EOF at byte " + r.pos.toText();
         return 0;
     }
@@ -359,7 +359,7 @@ pub readSvarint := fn(r: mut BinReader): Int {
 /** Reads an exact IEEE-754 little-endian 64-bit float (`8` bytes). */
 pub readF64Le := fn(r: mut BinReader): Float {
     if r.error =!= "" { return 0.0; }
-    if r.pos + 8 > r.bytes.length() {
+    if r.pos + 8 > r.bytes.length {
         failReader(mut r, "unexpected EOF reading f64");
         return 0.0;
     }
@@ -376,7 +376,7 @@ pub readF64Le := fn(r: mut BinReader): Float {
 
 /** Reads a length-prefixed strict UTF-8 string. */
 pub readUtf8 := fn(r: mut BinReader): String {
-    remaining := r.bytes.length() - r.pos;
+    remaining := r.bytes.length - r.pos;
     n := readCheckedCount(mut r, "utf8 length", remaining);
     if r.error =!= "" { return ""; }
     if n == 0 { return ""; }
@@ -411,14 +411,14 @@ pub newStringPool := fn(): StringPool {
 pub internString := fn(pool: mut StringPool, s: String): PoolIndex {
     hit := pool.idxByStr.get(s);
     if hit.found { return hit.value; }
-    id := pool.items.length();
+    id := pool.items.length;
     mut pool.items.pushBack(s);
     mut pool.idxByStr.set(s, id);
     id
 };
 
 pub writeStringPool := fn(w: mut BinWriter, pool: StringPool): Unit {
-    n := pool.items.length();
+    n := pool.items.length;
     writeUvarint(mut w, n);
     var i := 0;
     loop i < n {
@@ -428,7 +428,7 @@ pub writeStringPool := fn(w: mut BinWriter, pool: StringPool): Unit {
 };
 
 pub readStringPool := fn(r: mut BinReader): List<String> {
-    n := readCheckedCount(mut r, "string pool size", r.bytes.length());
+    n := readCheckedCount(mut r, "string pool size", r.bytes.length);
     mut out: List<String> = [];
     if r.error =!= "" { return out; }
     var i := 0;
@@ -442,7 +442,7 @@ pub readStringPool := fn(r: mut BinReader): List<String> {
 };
 
 pub readPoolString := fn(r: mut BinReader, pool: List<String>): String {
-    idx := readCheckedCount(mut r, "string pool index", pool.length() - 1);
+    idx := readCheckedCount(mut r, "string pool index", pool.length - 1);
     if r.error =!= "" { return ""; }
     pool[idx]
 };
@@ -464,14 +464,14 @@ pub internFloat := fn(pool: mut FloatPool, f: Float): PoolIndex {
     key := bits.toText();
     hit := pool.idxByBitsKey.get(key);
     if hit.found { return hit.value; }
-    id := pool.items.length();
+    id := pool.items.length;
     mut pool.items.pushBack(f);
     mut pool.idxByBitsKey.set(key, id);
     id
 };
 
 pub writeFloatPool := fn(w: mut BinWriter, pool: FloatPool): Unit {
-    n := pool.items.length();
+    n := pool.items.length;
     writeUvarint(mut w, n);
     var i := 0;
     loop i < n {
@@ -481,7 +481,7 @@ pub writeFloatPool := fn(w: mut BinWriter, pool: FloatPool): Unit {
 };
 
 pub readFloatPool := fn(r: mut BinReader): List<Float> {
-    maxCount := (r.bytes.length() - r.pos) / 8;
+    maxCount := (r.bytes.length - r.pos) / 8;
     n := readCheckedCount(mut r, "float pool size", maxCount);
     mut out: List<Float> = [];
     if r.error =!= "" { return out; }
@@ -496,7 +496,7 @@ pub readFloatPool := fn(r: mut BinReader): List<Float> {
 };
 
 pub readPoolFloat := fn(r: mut BinReader, pool: List<Float>): Float {
-    idx := readCheckedCount(mut r, "float pool index", pool.length() - 1);
+    idx := readCheckedCount(mut r, "float pool index", pool.length - 1);
     if r.error =!= "" { return 0.0; }
     pool[idx]
 };
@@ -513,7 +513,7 @@ pub wrapFrame := fn(m0: Int, m1: Int, m2: Int, m3: Int, version: Int, flags: Int
     csum := fnv1a32(payload, 0);
     writeU32Le(mut w, csum);
     var i := 0;
-    n := payload.length();
+    n := payload.length;
     loop i < n {
         mut w.bytes.pushBack(payload[i].bitAnd(255));
         i += 1;
@@ -525,8 +525,8 @@ pub wrapFrame := fn(m0: Int, m1: Int, m2: Int, m3: Int, version: Int, flags: Int
 pub unwrapFrame := fn(
 bytes: List<Int>, m0: Int, m1: Int, m2: Int, m3: Int, expectedVersion: Int, label: String
 ): (ok: Bool, flags: Int, reader: BinReader, error: String) {
-    if bytes.length() < FRAME_HEADER_BYTES {
-        err := label + ": truncated header (" + bytes.length().toText() + " bytes)";
+    if bytes.length < FRAME_HEADER_BYTES {
+        err := label + ": truncated header (" + bytes.length.toText() + " bytes)";
         return (ok = false, flags = 0, reader = newReader(bytes, 0), error = err);
     }
     if bytes[0].bitAnd(255) =!= m0 or bytes[1].bitAnd(255) =!= m1 or bytes[2].bitAnd(255) =!= m2 or bytes[3].bitAnd(255) =!= m3 {
@@ -553,7 +553,7 @@ bytes: List<Int>, m0: Int, m1: Int, m2: Int, m3: Int, expectedVersion: Int, labe
 pub sortStrings := fn(input: List<String>): List<String> {
     mut out: List<String> = [];
     loop input as s { mut out.pushBack(s); }
-    n := out.length();
+    n := out.length;
     var i := 1;
     loop i < n {
         key := out[i];

@@ -27,14 +27,14 @@ lspSdk := import "lite/lsp";
 
 parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     colon := raw.indexOf(":", 0);
-    if colon <= 0 or colon + 1 >= raw.length() {
+    if colon <= 0 or colon + 1 >= raw.length {
         return (ok = false, line = 0, column = 0);
     }
     lStr := raw.slice(0, colon);
-    cStr := raw.slice(colon + 1, raw.length());
+    cStr := raw.slice(colon + 1, raw.length);
     var lNum := 0;
     var i := 0;
-    loop i < lStr.length() {
+    loop i < lStr.length {
         ch := lStr.at(i);
         if ch < "0" or ch > "9" { return (ok = false, line = 0, column = 0); }
         d := if ch == "0" { 0 } else if ch == "1" { 1 } else if ch == "2" { 2 }
@@ -45,7 +45,7 @@ parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     }
     var cNum := 0;
     i = 0;
-    loop i < cStr.length() {
+    loop i < cStr.length {
         ch := cStr.at(i);
         if ch < "0" or ch > "9" { return (ok = false, line = 0, column = 0); }
         d := if ch == "0" { 0 } else if ch == "1" { 1 } else if ch == "2" { 2 }
@@ -62,10 +62,10 @@ parseRenameSpec := fn(raw: String): (ok: Bool, line: Int, column: Int, newName: 
     c1 := raw.indexOf(":", 0);
     if c1 <= 0 { return (ok = false, line = 0, column = 0, newName = ""); }
     c2 := raw.indexOf(":", c1 + 1);
-    if c2 <= c1 + 1 or c2 + 1 >= raw.length() { return (ok = false, line = 0, column = 0, newName = ""); }
+    if c2 <= c1 + 1 or c2 + 1 >= raw.length { return (ok = false, line = 0, column = 0, newName = ""); }
     lc := parseQueryLineCol(raw.slice(0, c2));
     if not lc.ok { return (ok = false, line = 0, column = 0, newName = ""); }
-    newNm := raw.slice(c2 + 1, raw.length());
+    newNm := raw.slice(c2 + 1, raw.length);
     if newNm == "" { return (ok = false, line = 0, column = 0, newName = ""); }
     (ok = true, line = lc.line, column = lc.column, newName = newNm)
 };
@@ -91,10 +91,10 @@ run := fn(rawArgs: List<String>): Unit {
     var lvmGas := 0;
     var evalExpr := "";
     var targetProfile := "wasm32";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
-            loop args.length() > 0 {
+            loop args.length > 0 {
                 mut positional.pushBack(mut args.popFront());
             }
             break;
@@ -110,72 +110,72 @@ run := fn(rawArgs: List<String>): Unit {
             dumpLmir = true;
         } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
-        } else if arg == "--lvm-fn" and args.length() > 0 {
+        } else if arg == "--lvm-fn" and args.length > 0 {
             lvmFn = mut args.popFront();
         } else if arg.startsWith("--lvm-fn=") {
-            lvmFn = arg.slice(9, arg.length());
-        } else if arg == "--lvm-gas" and args.length() > 0 {
+            lvmFn = arg.slice(9, arg.length);
+        } else if arg == "--lvm-gas" and args.length > 0 {
             gasStr := mut args.popFront();
             var gAcc := 0;
             var gi := 0;
-            loop gi < gasStr.length() {
+            loop gi < gasStr.length {
                 ch := gasStr.at(gi);
                 if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
                 gi += 1;
             }
             lvmGas = gAcc;
         } else if arg.startsWith("--lvm-gas=") {
-            gasStr := arg.slice(10, arg.length());
+            gasStr := arg.slice(10, arg.length);
             var gAcc := 0;
             var gi := 0;
-            loop gi < gasStr.length() {
+            loop gi < gasStr.length {
                 ch := gasStr.at(gi);
                 if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
                 gi += 1;
             }
             lvmGas = gAcc;
         } else if arg.startsWith("--gas=") {
-            gasStr := arg.slice(6, arg.length());
+            gasStr := arg.slice(6, arg.length);
             var gAcc := 0;
             var gi := 0;
-            loop gi < gasStr.length() {
+            loop gi < gasStr.length {
                 ch := gasStr.at(gi);
                 if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
                 gi += 1;
             }
             lvmGas = gAcc;
-        } else if arg == "--eval" and args.length() > 0 {
+        } else if arg == "--eval" and args.length > 0 {
             evalExpr = mut args.popFront();
         } else if arg.startsWith("--eval=") {
-            evalExpr = arg.slice(7, arg.length());
+            evalExpr = arg.slice(7, arg.length);
         } else if arg == "--emit" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
                 io.exit(2);
             }
             emitMode = mut args.popFront();
         } else if arg.startsWith("--emit=") {
-            emitMode = arg.slice(7, arg.length());
+            emitMode = arg.slice(7, arg.length);
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
                 io.exit(2);
             }
             outFile = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outFile = arg.slice(6, arg.length());
+            outFile = arg.slice(6, arg.length);
         } else if arg.startsWith("--target-profile=") {
-            targetProfile = arg.slice(17, arg.length());
+            targetProfile = arg.slice(17, arg.length);
         } else if arg == "--frontend" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v1|v2] [--dump-tokens|--dump-ast] file.lts");
                 io.exit(2);
             }
             frontendMode = mut args.popFront();
         } else if arg.startsWith("--frontend=") {
-            frontendMode = arg.slice(11, arg.length());
+            frontendMode = arg.slice(11, arg.length);
         } else if arg == "--complete" or arg == "--definition" or arg == "--hover" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL|--hover LINE:COL] [--stdin] file.lts");
                 io.exit(2);
             }
@@ -190,7 +190,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg.startsWith("--complete=") or arg.startsWith("--definition=") or arg.startsWith("--hover=") {
             isComp := arg.startsWith("--complete=");
             isHov := arg.startsWith("--hover=");
-            specVal := if isComp { arg.slice(11, arg.length()) } else if isHov { arg.slice(8, arg.length()) } else { arg.slice(13, arg.length()) };
+            specVal := if isComp { arg.slice(11, arg.length) } else if isHov { arg.slice(8, arg.length) } else { arg.slice(13, arg.length) };
             parsedLc := parseQueryLineCol(specVal);
             if not parsedLc.ok {
                 io.errorLine("lite check: invalid LINE:COL in " + arg);
@@ -200,7 +200,7 @@ run := fn(rawArgs: List<String>): Unit {
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
         } else if arg == "--rename" {
-            if args.length() == 0 or args[0] == "--" {
+            if args.length == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check --frontend=v2 --rename LINE:COL:NEWNAME file.lts");
                 io.exit(2);
             }
@@ -214,7 +214,7 @@ run := fn(rawArgs: List<String>): Unit {
             queryCol = rnSpec.column;
             renameNewName = rnSpec.newName;
         } else if arg.startsWith("--rename=") {
-            rnSpec := parseRenameSpec(arg.slice(9, arg.length()));
+            rnSpec := parseRenameSpec(arg.slice(9, arg.length));
             if not rnSpec.ok {
                 io.errorLine("lite check: invalid LINE:COL:NEWNAME in " + arg);
                 io.exit(2);
@@ -239,7 +239,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
     cwd := proc.cwd();
     tc := toolchain.discoverToolchain(cwd, "");
-    if positional.length() == 0 and evalExpr == "" {
+    if positional.length == 0 and evalExpr == "" {
         ctx := liteProject.discoverContext(cwd, tc);
         if ctx.ok and not ctx.isEphemeral and ctx.project.entry =!= "" {
             res := liteChecker.checkContext(ctx, "", check.CheckMode.ActiveAll);
@@ -253,13 +253,13 @@ run := fn(rawArgs: List<String>): Unit {
         io.errorLine("Usage: ./bin/lite check [file.lts]");
         io.exit(2);
     }
-    if positional.length() > 1 and evalExpr == "" {
+    if positional.length > 1 and evalExpr == "" {
         io.errorLine("Usage: ./bin/lite check [file.lts]");
         io.exit(2);
     }
 
     root := project.findRepoRoot();
-    target := if positional.length() == 1 {
+    target := if positional.length == 1 {
         if path.isAbsolute(positional[0]) { path.normalize(positional[0]) } else { path.resolve(cwd, positional[0]) }
     } else if root =!= "" {
         path.join(root, "eval.lts")

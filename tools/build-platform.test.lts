@@ -98,9 +98,9 @@ test.check("html host installer", html.contains("globalThis.__liteSurfaceHost"))
 openScriptTag := "<script type=\"module\">\n";
 sStart := html.indexOf(openScriptTag, 0);
 test.check("html has module script start", sStart >= 0);
-sEnd := html.indexOf("\n</script>", sStart + openScriptTag.length());
+sEnd := html.indexOf("\n</script>", sStart + openScriptTag.length);
 test.check("html has module script end", sEnd > sStart);
-scriptBody := html.slice(sStart + openScriptTag.length(), sEnd);
+scriptBody := html.slice(sStart + openScriptTag.length, sEnd);
 test.check("no unescaped </script in js payload", not scriptBody.toLowerAscii().contains("</script"));
 
 /* 4. Execute the exported browser JS payload against a mock DOM + canvas in Node */

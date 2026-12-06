@@ -21,7 +21,7 @@ nodeBin := project.nodeExecPath();
 
 lspFrame := fn(payload: String): String {
     bytes := payload.utf8Encode();
-    "Content-Length: " + bytes.length().toText() + "\r\n\r\n" + payload
+    "Content-Length: " + bytes.length.toText() + "\r\n\r\n" + payload
 };
 
 hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
@@ -111,15 +111,15 @@ var mut sess := check.newCheckSession(root);
 
 /* 1. Live diagnostics: clean -> broken -> clean */
 diagsClean := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
-test.checkInt("clean file diagnostics == 0", 0, diagsClean.length());
+test.checkInt("clean file diagnostics == 0", 0, diagsClean.length);
 
 brokenSrc := mainSrc + "\nbad: Int = \"oops\";\n";
 diagsBad := lsp.diagnosticsForFile(mut sess, mainPath, brokenSrc);
-test.checkInt("broken file diagnostics == 1", 1, diagsBad.length());
-test.check("diagnostic mentions error", diagsBad[0].message.length() > 0);
+test.checkInt("broken file diagnostics == 1", 1, diagsBad.length);
+test.check("diagnostic mentions error", diagsBad[0].message.length > 0);
 
 diagsFixed := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
-test.checkInt("fixed file diagnostics == 0", 0, diagsFixed.length());
+test.checkInt("fixed file diagnostics == 0", 0, diagsFixed.length);
 
 /* 2. Go-to-Definition: local, param, destructured import, cross-module dotted fn, field, method */
 defLocal := lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 6);
@@ -187,7 +187,7 @@ test.check("comp contextual . includes North", hasCompletionLabel(compEnum, "Nor
 test.check("comp contextual . includes South", hasCompletionLabel(compEnum, "South"));
 test.check("comp contextual . includes East", hasCompletionLabel(compEnum, "East"));
 test.check("comp contextual . includes West", hasCompletionLabel(compEnum, "West"));
-test.check("comp contextual . item has EnumMember kind", compEnum.length() > 0 and compEnum[0].kind == lsp.LspCompletionKind.EnumMember);
+test.check("comp contextual . item has EnumMember kind", compEnum.length > 0 and compEnum[0].kind == lsp.LspCompletionKind.EnumMember);
 test.checkText("LspCompletionKind.EnumMember label", "enumMember", lsp.LspCompletionKind.EnumMember.label());
 test.checkInt("LspCompletionKind.EnumMember lspNum", 20, lsp.LspCompletionKind.EnumMember.lspNum());
 test.checkInt("LspCompletionKind.Function lspNum", 3, lsp.LspCompletionKind.Function.lspNum());
@@ -196,7 +196,7 @@ test.checkInt("LspCompletionKind.Module lspNum", 9, lsp.LspCompletionKind.Module
 /* 5. Symbol rename: renames local `total` on lines 5 & 15, skips comment & string literal */
 ren := lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");
 test.check("rename ok: " + ren.error, ren.ok);
-test.checkInt("rename edits count == 2", 2, ren.edits.length());
+test.checkInt("rename edits count == 2", 2, ren.edits.length);
 test.checkInt("rename edit[0] line", 5, ren.edits[0].span.start.line);
 test.checkInt("rename edit[1] line", 15, ren.edits[1].span.start.line);
 
@@ -235,7 +235,7 @@ editedSrc := mainSrc.replaceAll("scale, 2", "scale, 3");
 t0 := time.monotonicNs();
 diagsWarm := lsp.diagnosticsForFile(mut sess, mainPath, editedSrc);
 elapsedMs := (time.monotonicNs() - t0) / 1000000;
-test.checkInt("warm incremental diagnostics == 0", 0, diagsWarm.length());
+test.checkInt("warm incremental diagnostics == 0", 0, diagsWarm.length);
 test.check("warm incremental reused Layer-1 AST cache for unchanged imports", sess.cacheSess.astHits > hitsBefore);
 test.check("warm incremental diagnostics < 20ms (got " + elapsedMs.toText() + "ms)", elapsedMs < 20);
 _restoreMain := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);

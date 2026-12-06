@@ -74,9 +74,9 @@ test.checkInt("compile Tier 2 -O3: " + r2b.stderr, 0, r2b.status);
 test.checkInt("compile Tier 1 -O3: " + r1b.stderr, 0, r1b.status);
 
 /* Verify strict 3-tier binary size ladder */
-sz3 := fs.readBytes(t3Bin).length();
-sz2 := fs.readBytes(t2Bin).length();
-sz1 := fs.readBytes(t1Bin).length();
+sz3 := fs.readBytes(t3Bin).length;
+sz2 := fs.readBytes(t2Bin).length;
+sz1 := fs.readBytes(t1Bin).length;
 test.check("Tier 3 binary < 512 KB (got " + sz3.toText() + ")", sz3 > 0 and sz3 < 524288);
 test.check("size(Tier 3) < size(Tier 2) (" + sz3.toText() + " < " + sz2.toText() + ")", sz3 < sz2);
 test.check("size(Tier 2) < size(Tier 1) (" + sz2.toText() + " < " + sz1.toText() + ")", sz2 < sz1);

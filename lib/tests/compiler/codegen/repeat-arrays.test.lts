@@ -77,10 +77,10 @@ repeatSrc :=
 "bumpFirst := fn(a: mut [Int; 4]): Unit { a[0] = 8; };\n" +
 "bumpFirst(mut mArr);\n" +
 "\n" +
-"io.outputLine(ints.length(), ints[0], ints[3], floats.length(), floats[2], texts.length(), texts[1]);\n" +
-"io.outputLine(zeroLen.length(), zeroSide.length(), ticksAfterZero, sideArr.length(), sideArr[0], sideArr[3], ticksAfterSide);\n" +
-"io.outputLine(pts[0].x, pts[0].items.length(), pts[1].x, pts[1].items.length(), pts[2].items[1]);\n" +
-"io.outputLine(lst.length(), lst[0], lst[3], gArr.length(), gArr[4], gv.data.length(), gv.data[1], mArr[0], mArr[1]);\n";
+"io.outputLine(ints.length, ints[0], ints[3], floats.length, floats[2], texts.length, texts[1]);\n" +
+"io.outputLine(zeroLen.length, zeroSide.length, ticksAfterZero, sideArr.length, sideArr[0], sideArr[3], ticksAfterSide);\n" +
+"io.outputLine(pts[0].x, pts[0].items.length, pts[1].x, pts[1].items.length, pts[2].items[1]);\n" +
+"io.outputLine(lst.length, lst[0], lst[3], gArr.length, gArr[4], gv.data.length, gv.data[1], mArr[0], mArr[1]);\n";
 
 expectedRepeat :=
 "4 7 7 3 0.5 2 ok\n" +
@@ -90,7 +90,7 @@ expectedRepeat :=
 
 runBoth("repeat-arrays", repeatSrc, expectedRepeat);
 
-expectRejectBoth("repeat non-const fixed-array count", "f := fn(n: Int): Int { x: [Int; 4] = [1; n]; x.length() };\n", "fixed-length array repeat count must be a compile-time Int constant");
+expectRejectBoth("repeat non-const fixed-array count", "f := fn(n: Int): Int { x: [Int; 4] = [1; n]; x.length };\n", "fixed-length array repeat count must be a compile-time Int constant");
 expectRejectBoth("repeat negative count", "x := [1; -1];\n", "repeat array count cannot be negative");
 expectRejectBoth("repeat non-Int count", "x := [1; \"a\"];\n", "repeat literal count must be an Int");
 expectRejectBoth("repeat Set target", "s: Set<Int> = [1; 3];\n", "repeat literal [val; N] is not valid for Set");

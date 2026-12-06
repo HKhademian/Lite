@@ -2,7 +2,7 @@ io := import "core/io";
 
 splitTokens := fn(line: String): List<String> {
     mut tokens: List<String> = [];
-    n := line.length();
+    n := line.length;
     var pos := 0;
     loop pos < n {
         loop pos < n and line.at(pos).isWhitespace() {

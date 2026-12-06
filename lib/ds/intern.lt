@@ -52,12 +52,12 @@ pub Interner.intern := fn(table: mut Self, value: String): SymbolId {
         table.hitCalls = table.hitCalls + 1;
         return cast<SymbolId>(existing.value);
     }
-    eid := table.entries.length();
+    eid := table.entries.length;
     mut table.entries.pushBack(value);
     mut mp: Map<String, Int> = table.lookup;
     mut mp.set(value, eid);
     table.lookup = mp;
-    table.totalChars = table.totalChars + value.length();
+    table.totalChars = table.totalChars + value.length;
     cast<SymbolId>(eid)
 };
 
@@ -75,7 +75,7 @@ pub Interner.has := fn(table: Self, value: String): Bool {
 /** True when `id` currently resolves to a live symbol inside `table`. */
 pub Interner.hasId := fn(table: Self, id: SymbolId): Bool {
     raw := cast<Int>(id);
-    raw >= 0 and raw < table.entries.length()
+    raw >= 0 and raw < table.entries.length
 };
 
 /** Resolves `id` back to its interned `String` in O(1), or `.None` if absent. */
@@ -90,7 +90,7 @@ pub Interner.resolveOr := fn(table: Self, id: SymbolId, fallback: String): Strin
 
 /** Returns the number of unique strings currently stored in `table`. */
 pub Interner.count := property: Int {
-    get := (self) { self.entries.length() };
+    get := (self) { self.entries.length };
 };
 
 /** Returns the total character count of all unique strings currently stored in `table`. */
@@ -101,7 +101,7 @@ pub Interner.charCount := fn(table: Self): Int {
 /** Returns deduplication statistics for `table`. */
 pub Interner.stats := fn(table: Self): Self.Stats {
     Self.Stats {
-        uniqueCount = table.entries.length(),
+        uniqueCount = table.entries.length,
         totalChars = table.totalChars,
         internCalls = table.internCalls,
         hitCalls = table.hitCalls

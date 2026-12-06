@@ -53,7 +53,7 @@ pub stripCodeBlocks := fn(source: String): String {
     if not source.contains("```") and not source.contains("~~~") {
         return source;
     }
-    size := source.length();
+    size := source.length;
     mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
@@ -106,7 +106,7 @@ pub hasUnclosedFence := fn(source: String): Bool {
     if not source.contains("```") and not source.contains("~~~") {
         return false;
     }
-    size := source.length();
+    size := source.length;
     var pos := 0;
     var fence := FenceKind.None;
     var fenceLen := 0;
@@ -145,7 +145,7 @@ pub hasUnclosedFence := fn(source: String): Bool {
 pub extractHeadings := fn(proseText: String): List<String> {
     mut headings: List<String> = [];
     if not proseText.contains("#") { return headings; }
-    size := proseText.length();
+    size := proseText.length;
     var pos := 0;
     loop pos < size {
         lineEnd := findLineEnd(proseText, pos, size);
@@ -184,7 +184,7 @@ pub extractHeadings := fn(proseText: String): List<String> {
 
 /** Strips HTML tags (`<...>`) from `source`. */
 pub stripHtmlTags := fn(source: String): String {
-    size := source.length();
+    size := source.length;
     mut out: TextBuilder;
     var runStart := 0;
     var i := 0;
@@ -216,7 +216,7 @@ isUnicodeNonWordSymbol := fn(ch: String): Bool {
 /** GitHub-style heading slug for fragment matching. */
 pub headingAnchor := fn(heading: String): String {
     cleaned := stripHtmlTags(heading.toLowerAscii());
-    size := cleaned.length();
+    size := cleaned.length;
     mut out: TextBuilder;
     var runStart := 0;
     loop 0..size as i {
@@ -257,7 +257,7 @@ pub collectAnchors := fn(docText: String): List<String> {
     if not docText.contains("id=") and not docText.contains("name=") {
         return found;
     }
-    size := docText.length();
+    size := docText.length;
     var pos := 0;
     loop pos < size {
         eq := docText.indexOf("=", pos);
@@ -294,7 +294,7 @@ pub collectAnchors := fn(docText: String): List<String> {
 }
 
 stripInlineCode := fn(proseText: String): String {
-    size := proseText.length();
+    size := proseText.length;
     mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
@@ -323,7 +323,7 @@ pub extractLinkTargets := fn(proseText: String): List<String> {
     mut links: List<String> = [];
     if not proseText.contains("](") { return links; }
     clean := stripInlineCode(proseText);
-    size := clean.length();
+    size := clean.length;
     var pos := 0;
 
     loop pos < size {
@@ -405,7 +405,7 @@ pub extractLinkTargets := fn(proseText: String): List<String> {
 pub extractBacktickFenceBodies := fn(docText: String): List<String> {
     mut bodies: List<String> = [];
     if not docText.contains("```") { return bodies; }
-    size := docText.length();
+    size := docText.length;
     var pos := 0;
     var inFence := false;
     var bodyStart := 0;

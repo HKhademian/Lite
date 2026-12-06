@@ -18,7 +18,7 @@ usageExit := fn(): Unit {
 };
 
 parsePosInt := fn(raw: String): Int {
-    n := raw.length();
+    n := raw.length;
     if n == 0 { return 0; }
     var acc := 0;
     var i := 0;
@@ -48,13 +48,13 @@ run := fn(rawArgs: List<String>): Unit {
     var playCapture := "";
     var scriptPath := "";
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine("Usage: lite-play [--scale N] [--fps N|--uncap] [--fullscreen] [--debug|--hide-bar] [--capture PNG] [file.lts] [-- argument ...]");
             io.exit(0);
         } else if arg == "--" {
-            if args.length() > 0 and scriptPath == "" {
+            if args.length > 0 and scriptPath == "" {
                 scriptPath = mut args.popFront();
             }
             break;
@@ -67,20 +67,20 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--no-bar" or arg == "--hide-bar" {
             playBar = false;
         } else if arg == "--scale" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             playScale = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--scale=") {
-            playScale = parsePosInt(arg.slice(8, arg.length()));
+            playScale = parsePosInt(arg.slice(8, arg.length));
         } else if arg == "--fps" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             playFps = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--fps=") {
-            playFps = parsePosInt(arg.slice(6, arg.length()));
+            playFps = parsePosInt(arg.slice(6, arg.length));
         } else if arg == "--capture" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             playCapture = mut args.popFront();
         } else if arg.startsWith("--capture=") {
-            playCapture = arg.slice(10, arg.length());
+            playCapture = arg.slice(10, arg.length);
         } else if arg == "--sanitize" {
             sanitize = true;
             mut compileOpts.pushBack(arg);
@@ -107,7 +107,7 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
 

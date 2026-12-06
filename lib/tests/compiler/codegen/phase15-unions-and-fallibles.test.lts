@@ -93,8 +93,8 @@ runAll("union-norm-widening-owned",
 "    match v {\n" +
 "        n: Int { \"int:\" + n.toText() }\n" +
 "        s: String { \"str:\" + s }\n" +
-"        xs: List<Int> { \"list:\" + xs.length().toText() }\n" +
-"        it: Item { \"rec:\" + it.tag + \":\" + it.nums.length().toText() }\n" +
+"        xs: List<Int> { \"list:\" + xs.length.toText() }\n" +
+"        it: Item { \"rec:\" + it.tag + \":\" + it.nums.length.toText() }\n" +
 "    }\n" +
 "};\n" +
 "\n" +
@@ -132,7 +132,7 @@ runAll("union-type-tests-and-narrowing",
 "Val := alias String | Float | Int;\n" +
 "classify := fn(v: Val): String {\n" +
 "    if v: String {\n" +
-"        return \"S:\" + v.length().toText();\n" +
+"        return \"S:\" + v.length.toText();\n" +
 "    } else if v: Float {\n" +
 "        return \"F:\" + v.toText();\n" +
 "    } else {\n" +
@@ -203,7 +203,7 @@ runAll("union-match-and-if-pattern",
 "io.outputLine(guardMatch(20));\n" +
 "io.outputLine(guardMatch(3));\n" +
 "io.outputLine(guardMatch(\"abc\"));\n" +
-"if s: String := mkUnion(true) and s.length() == 6 {\n" +
+"if s: String := mkUnion(true) and s.length == 6 {\n" +
 "    io.outputLine(\"matched:\" + s);\n" +
 "}\n" +
 "if n: Int := mkUnion(false) {\n" +
@@ -278,7 +278,7 @@ runAll("postfix-bang-unwind-closure-and-else",
 "    var finLog := \"clean\";\n" +
 "    res := do {\n" +
 "        u := loadUser(ok)!;\n" +
-"        xs[0] + \":\" + u.name + \":\" + u.tags.length().toText()\n" +
+"        xs[0] + \":\" + u.name + \":\" + u.tags.length.toText()\n" +
 "    } finally {\n" +
 "        finLog = finLog + \"_ran\";\n" +
 "        io.outputLine(finLog);\n" +
@@ -289,12 +289,12 @@ runAll("postfix-bang-unwind-closure-and-else",
 "    if n < 0 { return .err(\"neg\"); }\n" +
 "    n * 10\n" +
 "};\n" +
-"recoverSame := fn(n: Int): Int { stepVal(n) else(e) { 0 - e.length() } };\n" +
+"recoverSame := fn(n: Int): Int { stepVal(n) else(e) { 0 - e.length } };\n" +
 "recoverUnion := fn(n: Int): Int | String { stepVal(n) else(e) { \"err:\" + e } };\n" +
 "recoverExit := fn(n: Int): Int {\n" +
 "    owned := \"exit_\" + \"str\";\n" +
-"    v := stepVal(n) else(e) { return 0 - owned.length(); };\n" +
-"    v + owned.length()\n" +
+"    v := stepVal(n) else(e) { return 0 - owned.length; };\n" +
+"    v + owned.length\n" +
 "};\n" +
 "\n" +
 "io.outputLine(match getFirstTag(true) { .ok(s) { s } .err(e) { e.message } });\n" +
@@ -353,7 +353,7 @@ expectRejectBoth("reject-union-match-nonexhaustive",
 "match requires an exhaustive fallback arm");
 
 expectRejectBoth("reject-union-match-unreachable-after-all-covered",
-"f := fn(x: Int | String): Int { match x { n: Int { n } s: String { s.length() } _ { 0 } } };\n",
+"f := fn(x: Int | String): Int { match x { n: Int { n } s: String { s.length } _ { 0 } } };\n",
 "unreachable match arm");
 
 expectRejectBoth("reject-union-match-disjoint-type",

@@ -21,10 +21,10 @@ runner := import "lite/runner";
 /* 1. v2 lexer, parser, and checker libraries */
 snippet := "answer := 40 + 2;\n";
 lexRes := lexer.tokenize(snippet);
-test.check("lexer returns tokens ending in EOF", lexRes.tokens.length() >= 7 and lexRes.tokens[lexRes.tokens.length() - 1].kind == lexer.TokenKind.EOF);
+test.check("lexer returns tokens ending in EOF", lexRes.tokens.length >= 7 and lexRes.tokens[lexRes.tokens.length - 1].kind == lexer.TokenKind.EOF);
 
 astMod := parser.parseSource("sample.lts", snippet);
-test.check("parser returns decls", astMod.decls.length() > 0);
+test.check("parser returns decls", astMod.decls.length > 0);
 
 chkRes := checker.checkSource(snippet, "sample.lts", proc.cwd());
 test.check("checker accepts snippet: " + chkRes.error, chkRes.ok);
@@ -41,7 +41,7 @@ test.check("compiler c ok: " + cCompiled.error, cCompiled.ok);
 test.check("compiler c output has main", cCompiled.output.contains("int main("));
 
 wCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.Wasm));
-test.check("compiler wasm ok: " + wCompiled.error, wCompiled.ok and wCompiled.bytes.length() > 8);
+test.check("compiler wasm ok: " + wCompiled.error, wCompiled.ok and wCompiled.bytes.length > 8);
 
 watCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.Wat));
 test.check("compiler wat ok: " + watCompiled.error, watCompiled.ok and watCompiled.output.contains("(module"));

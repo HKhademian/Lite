@@ -85,7 +85,7 @@ test.check("dependency graph includes math.lt", deps.modules.join("\n").contains
 
 /* 4. Workspace-aware LSP diagnostics & hover */
 diags := lsp.diagnosticsInContext(ctx, mainPath, mainSrc);
-test.checkInt("LSP zero diagnostics on valid main.lts", 0, diags.length());
+test.checkInt("LSP zero diagnostics on valid main.lts", 0, diags.length);
 hov := lsp.hoverInContext(ctx, mainPath, mainSrc, 3, 27);
 test.check("LSP hover succeeds on m.addOne", hov.found);
 
@@ -120,7 +120,7 @@ test.check("runProject LiteVM ok: " + runRes.error, runRes.ok);
 
 /* 9. Compile to Direct .wasm & WAT in-process via lite/compiler */
 wRes := comp.compileInContext(ctx, "", .Wasm);
-test.check("compileInContext Wasm ok: " + wRes.error, wRes.ok and wRes.bytes.length() > 0);
+test.check("compileInContext Wasm ok: " + wRes.error, wRes.ok and wRes.bytes.length > 0);
 watRes := comp.compileInContext(ctx, "", .Wat);
 test.check("compileInContext Wat ok: " + watRes.error, watRes.ok and watRes.output.contains("(module"));
 

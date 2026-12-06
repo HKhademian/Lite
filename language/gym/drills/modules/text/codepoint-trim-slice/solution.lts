@@ -2,7 +2,7 @@ io := import "core/io";
 
 raw := io.inputLine();
 cleaned := raw.trim();
-len := cleaned.length();
+len := cleaned.length;
 if len == 0 {
     io.outputLine("EMPTY");
 } else {

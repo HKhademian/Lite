@@ -104,7 +104,7 @@ pub WakeQueue.create := fn(capacity: Int): Self {
         mut handleSlots.pushBack(pool.Handle { index = -1, generation = 0 });
         mut aliveSlots.pushBack(false);
     }
-    hubId := wakeHubs.length();
+    hubId := wakeHubs.length;
     mut wakeHubs.pushBack(WakeHubState {
         ready = deque.Deque<TaskId>.create(cap),
         queued = emptyQueued,
@@ -125,7 +125,7 @@ pub WakeQueue.wakerFor := fn(q: Self, taskId: TaskId): Waker {
 
 /** Enqueues `taskId` into `q`'s ready queue in O(1) with deduplication. */
 pub WakeQueue.wakeTask := fn(q: Self, taskId: TaskId): Bool {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() or taskId < 0 { return false; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length or taskId < 0 { return false; }
     var mut st := wakeHubs[q.hubId];
     if st.queued.has(taskId) { return false; }
     mut qd := st.ready;
@@ -147,7 +147,7 @@ pub Waker.wake := fn(w: Self): Bool {
 
 /** Pops the next ready `TaskId` in FIFO order, or `.None` if empty. */
 pub WakeQueue.popReady := fn(q: Self): Option<TaskId> {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() { return .None; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length { return .None; }
     var mut st := wakeHubs[q.hubId];
     mut qd := st.ready;
     popped := mut qd.popFront();
@@ -165,20 +165,20 @@ pub WakeQueue.popReady := fn(q: Self): Option<TaskId> {
 /** Number of currently queued ready tasks in `q`. */
 pub WakeQueue.readyCount := property: Int {
     get := (self) {
-        if self.hubId <= 0 or self.hubId >= wakeHubs.length() { return 0; }
-        wakeHubs[self.hubId].ready.length()
+        if self.hubId <= 0 or self.hubId >= wakeHubs.length { return 0; }
+        wakeHubs[self.hubId].ready.length
     };
 };
 
 /** Total number of wakeups delivered through `q`. */
 pub WakeQueue.wakeCount := fn(q: Self): Int {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() { return 0; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length { return 0; }
     wakeHubs[q.hubId].wakeCount
 };
 
 /** Reserves an O(1) request slot bound to `taskId` and returns its `ReqId`, or `REQ_ID_NONE` if full. */
 pub WakeQueue.registerReq := fn(q: Self, taskId: TaskId): ReqId {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() or taskId < 0 { return REQ_ID_NONE; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length or taskId < 0 { return REQ_ID_NONE; }
     var mut st := wakeHubs[q.hubId];
     mut rp := st.reqPool;
     h := mut rp.acquire();
@@ -193,7 +193,7 @@ pub WakeQueue.registerReq := fn(q: Self, taskId: TaskId): ReqId {
 
 /** Completes pending request `reqId` in O(1), releasing its slot and waking its waiting `TaskId`. */
 pub WakeQueue.completeReq := fn(q: Self, reqId: ReqId): Option<TaskId> {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() or reqId < 0 { return .None; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length or reqId < 0 { return .None; }
     var mut st := wakeHubs[q.hubId];
     if reqId >= st.reqCap or not st.reqAliveBySlot[reqId] { return .None; }
     tid := st.reqTaskBySlot[reqId];
@@ -211,7 +211,7 @@ pub WakeQueue.completeReq := fn(q: Self, reqId: ReqId): Option<TaskId> {
 
 /** Cancels pending request `reqId` in O(1) without waking its task. */
 pub WakeQueue.cancelReq := fn(q: Self, reqId: ReqId): Bool {
-    if q.hubId <= 0 or q.hubId >= wakeHubs.length() or reqId < 0 { return false; }
+    if q.hubId <= 0 or q.hubId >= wakeHubs.length or reqId < 0 { return false; }
     var mut st := wakeHubs[q.hubId];
     if reqId >= st.reqCap or not st.reqAliveBySlot[reqId] { return false; }
     h := st.reqHandleBySlot[reqId];

@@ -11,7 +11,7 @@ json := import "data/json";
 { List } := import "type/list";
 
 isHex64 := fn(value: String): Bool {
-    if value.length() =!= 64 { return false; }
+    if value.length =!= 64 { return false; }
     var i := 0;
     loop i < 64 {
         ch := value.at(i);
@@ -23,7 +23,7 @@ isHex64 := fn(value: String): Bool {
 }
 
 isSiblingFileName := fn(name: String): Bool {
-    size := name.length();
+    size := name.length;
     if size == 0 { return false; }
     first := name.at(0);
     if not (first.isAsciiLetter() or first.isDigit()) { return false; }
@@ -130,7 +130,7 @@ checkHash: Bool
         if hashField.found {
             hStr := json.readStringAt(source, hashField.valuePos);
             if hStr.ok and hStr.value.startsWith("sha256:") {
-                hexPart := hStr.value.slice(7, hStr.value.length());
+                hexPart := hStr.value.slice(7, hStr.value.length);
                 if isHex64(hexPart) {
                     validHash = true;
                     hashValue = hStr.value;
@@ -163,8 +163,8 @@ pub readStreamBytes := fn(source: String, streamPos: Int, directory: String): Li
 
 /** Returns true when `left` and `right` contain identical byte sequences. */
 pub equalBytes := fn(left: List<Int>, right: List<Int>): Bool {
-    n := left.length();
-    if n =!= right.length() { return false; }
+    n := left.length;
+    if n =!= right.length { return false; }
     var i := 0;
     loop i < n {
         if left[i] =!= right[i] { return false; }

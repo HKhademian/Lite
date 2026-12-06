@@ -19,7 +19,7 @@ unitTestUsage := fn(): String {
 };
 
 isPositiveIntText := fn(raw: String): (ok: Bool, value: Int) {
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return (ok = false, value = 0); }
     var i := 0;
     loop i < size {
@@ -141,7 +141,7 @@ heavyJobCap := fn(maxJobs: Int): Int {
 runUnitBatch := fn(
 rootDir: String, compilerPath: String, runnerScript: String, batchRel: List<String>, batchJobs: Int, outputMode: String
 ): (ok: Bool, passed: Int, failed: Int) {
-    count := batchRel.length();
+    count := batchRel.length;
     if count == 0 {
         return (ok = true, passed = 0, failed = 0);
     }
@@ -172,7 +172,7 @@ rootDir: String, compilerPath: String, runnerScript: String, batchRel: List<Stri
     jobs := if batchJobs > 0 { batchJobs } else { pool.cpuCount() };
     rawResults := pool.runPoolJson(commands, argListsJson, rootDir, jobs);
     offsets := json.arrayOffsets(rawResults, 0);
-    if offsets.length() =!= count {
+    if offsets.length =!= count {
         if outputMode =!= "--silence" {
             io.errorLine("unit test pool returned malformed result count");
         }
@@ -215,7 +215,7 @@ rootDir: String, compilerPath: String, runnerScript: String, batchRel: List<Stri
 
 /** Runs an explicit list of repository-relative `.test.lts` files, isolating nested-CLI suites serially after parallel workers. */
 pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: Int, outputMode: String): Int {
-    count := selectedRel.length();
+    count := selectedRel.length;
     if count == 0 {
         if outputMode =!= "--silence" and outputMode =!= "--mute" {
             io.outputLine("Unit tests: 0 passed, 0 failed.");
@@ -261,7 +261,7 @@ pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: 
     passed = passed + parRes.passed;
     failed = failed + parRes.failed;
 
-    if heavyRel.length() > 0 {
+    if heavyRel.length > 0 {
         heavyRes := runUnitBatch(rootDir, selC.path, runnerScript, heavyRel, heavyJobCap(maxJobs), outputMode);
         if not heavyRes.ok { return 1; }
         passed = passed + heavyRes.passed;
@@ -306,7 +306,7 @@ pub runUnitTests := fn(rootDir: String, filter: String, maxJobs: Int, outputMode
         }
     }
 
-    count := selectedRel.length();
+    count := selectedRel.length;
     if count == 0 and filter =!= "" {
         if outputMode =!= "--silence" {
             io.errorLine("No unit test files matched \"" + filter + "\".");
@@ -328,20 +328,20 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
     var filter := "";
     var hasFilter := false;
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
-            if args.length() > 1 or hasFilter {
+            if args.length > 1 or hasFilter {
                 io.errorLine(unitTestUsage());
                 return 2;
             }
-            if args.length() == 1 {
+            if args.length == 1 {
                 filter = mut args.popFront();
                 hasFilter = true;
             }
             break;
         } else if arg == "--jobs" or arg == "-j" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine(unitTestUsage());
                 return 2;
             }
@@ -352,7 +352,7 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
             }
             jobs = parsed.value;
         } else if arg.startsWith("--jobs=") {
-            parsed := isPositiveIntText(arg.slice(7, arg.length()));
+            parsed := isPositiveIntText(arg.slice(7, arg.length));
             if not parsed.ok {
                 io.errorLine(unitTestUsage());
                 return 2;

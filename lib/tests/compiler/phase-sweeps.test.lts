@@ -25,7 +25,7 @@ path.join(root, "lib/core")
 ];
 
 files := path.collectFiles(root, sweepDirs, ".lt", ["node_modules", "dist", "tmp", "build"], true);
-test.check("sweep discovered files", files.length() >= 40);
+test.check("sweep discovered files", files.length >= 40);
 
 var lexOk := 0;
 var parseOk := 0;
@@ -41,6 +41,6 @@ loop files as absPath {
     test.check("no importFlatAll in " + absPath, not rd.text.contains("importFlatAll"));
 }
 
-test.checkInt("all files lexed", files.length(), lexOk);
-test.checkInt("all files parsed", files.length(), parseOk);
+test.checkInt("all files lexed", files.length, lexOk);
+test.checkInt("all files parsed", files.length, parseOk);
 test.done("phase-sweeps");

@@ -91,7 +91,7 @@ if ccProbe.available and not skipHeavy {
     "io := import \"core/io\"; x: Float16 = 65504.0; io.outputLine(x.fma(2.0, 0.0));"
     ];
     var pi := 0;
-    loop pi < panicCases.length() {
+    loop pi < panicCases.length {
         pSrc := panicCases[pi];
         pTs := host.compileCheckRun(root, tsComp, pSrc, "bw-panic-" + pi.toText() + ".lts");
         pC := host.compileCheckRunC(root, cComp, ccProbe.cc, pSrc, "bw-panic-" + pi.toText() + ".lts", "");
@@ -110,7 +110,7 @@ invalidCases: List<(src: String, msg: String)> = [
 (src = "a: Int = 1; b := a.uncheckedTruncate(1.5);\n", msg = "has no operation uncheckedTruncate")
 ];
 var ii := 0;
-loop ii < invalidCases.length() {
+loop ii < invalidCases.length {
     ic := invalidCases[ii];
     rTs := host.compileStdin(root, tsComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");
     rC := host.compileStdin(root, cComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");

@@ -124,7 +124,7 @@ if ccInfo.available {
     test.checkInt("c run status: " + cRun.stderr, 0, cRun.status);
     test.checkText("c stdout", expected, cRun.stdout);
     cPngBytes := fs.readBytes(cPng);
-    test.check("c png exists and has PNG signature", cPngBytes.length() > 32 and
+    test.check("c png exists and has PNG signature", cPngBytes.length > 32 and
     cPngBytes[0] == 137 and cPngBytes[1] == 80 and cPngBytes[2] == 78 and cPngBytes[3] == 71);
 
     /* 3. C11 AddressSanitizer + UBSan + 5,000-frame RSS stability leak gate (with frame-scratch HUD strings, triangles, clipping, and texture blits) */
@@ -233,7 +233,7 @@ rebasedSrc :=
 "    ticks = ticks + 1;\n" +
 "    if ticks < 3 { 0 } else { 1 }\n" +
 "});\n" +
-"io.outputLine(ticks, cv.getOps().length());\n";
+"io.outputLine(ticks, cv.getOps().length);\n";
 
 rebasedExp := "3 0\n";
 if ccInfo.available {

@@ -8,7 +8,7 @@ snapshot: Map<String, Int> = scores;
 mut scores.remove("bob");
 
 io.outputLine("alice:", scores["alice"], "has bob:", scores.has("bob"));
-io.outputLine("fallback:", scores.getOr("bob", 0), "snapshot size:", snapshot.size());
+io.outputLine("fallback:", scores.getOr("bob", 0), "snapshot size:", snapshot.size);
 loop snapshot as entry {
     io.outputLine(entry.key, entry.value);
 }

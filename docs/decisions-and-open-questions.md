@@ -165,11 +165,13 @@ Selected design direction (not yet implemented in the compiler):
    `(mut xs).popBack()`), keeping the mutation indicator consistent with `List.pushBack(mut xs, 42)`.
    Enforced bidirectionally: omitting `mut` on a `mut Self` call or supplying `mut` on a read-only
    `Self` call are both compile-time errors, and the `mut` lease scopes strictly to that single call
-   (`mut xs.popBack().length()` invokes `.length()` read-only on the popped element).
-6. **Explicit collection calls + zero-overhead computed `property` (updated Stage O3):**
-   standard collections keep explicit `fn` calls (`xs.length()`, `m.size()`,
-   `s.isEmpty()`), while nominal/generic types and interfaces support pure computed
-   `property` declarations (`get`/`set`, zero-overhead inlining, private backing fields);
+   (`mut xs.popBack().length` reads `.length` read-only on the popped element).
+6. **Zero-overhead computed `property` + Tier B property unification (updated Plan 11 Step D4.1e):**
+   core Tier B types (`String`, `Array<T, N>`, `Slice<T>`, `List<T>`, `Map<K, V>`,
+   `Set<T>`, `SoA<R>`) expose `.length` / `.size` / `.isEmpty` as `#inline(always)`
+   computed `property` declarations (`xs.length`, `m.size`, `s.isEmpty`), alongside
+   nominal/generic types and interfaces supporting pure computed `property` declarations
+   (`get`/`set`/`modify`, zero-overhead inlining, private backing fields);
    see [Computed properties](lite://doc/properties).
 7. **Provisional bracket-indexing hooks (`$getIndex`, `$setIndex`):** as a
    temporary bridge before final operator/interface syntax, owned nominal types

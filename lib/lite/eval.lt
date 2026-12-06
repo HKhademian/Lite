@@ -190,7 +190,7 @@ pub evalWithLimits := fn(source: String, gas: Int, memMaxBytes: Int, rootDir: St
     var valTxt := lvmRt.formatLvmVal(res.value);
     if valTxt == "()" and prog.globalIdxByName.has("$__eval_res") {
         gi := prog.globalIdxByName["$__eval_res"];
-        if gi >= 0 and gi < runPair.state.globals.length() {
+        if gi >= 0 and gi < runPair.state.globals.length {
             valTxt = lvmRt.formatLvmVal(runPair.state.globals[gi]);
         }
     }

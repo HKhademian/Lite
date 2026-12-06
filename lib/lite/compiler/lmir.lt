@@ -456,7 +456,7 @@ pub LmirSimdLane.suffix := fn(lane: Self): String {
 };
 
 pub simdLaneFromLmirType := fn(mod: LmirModule, typeId: Int): LmirSimdLane {
-    if typeId < 0 or typeId >= mod.types.length() { return .LaneI32; }
+    if typeId < 0 or typeId >= mod.types.length { return .LaneI32; }
     td := mod.types[typeId];
     if td.kind == .FloatBits {
         return if td.bitSize <= 32 { .LaneF32 } else { .LaneF64 };
@@ -486,7 +486,7 @@ pub simdLaneForExpr := fn(mod: LmirModule, e: LmirExpr): LmirSimdLane {
     if e.intVal > 0 {
         return simdLaneFromTag(e.intVal);
     }
-    if e.typeId >= 0 and e.typeId < mod.types.length() {
+    if e.typeId >= 0 and e.typeId < mod.types.length {
         td := mod.types[e.typeId];
         if td.kind == .Simd and td.elemTypeId >= 0 {
             return simdLaneFromLmirType(mod, td.elemTypeId);
@@ -900,7 +900,7 @@ pub pushType := fn(m: mut LmirModule, t: LmirType, key: String): LmirTypeId {
     if key =!= "" and m.typeIdxByKey.has(key) {
         return m.typeIdxByKey[key];
     }
-    id := m.types.length();
+    id := m.types.length;
     mut m.types.pushBack(t);
     if key =!= "" {
         mut m.typeIdxByKey.set(key, id);
@@ -910,21 +910,21 @@ pub pushType := fn(m: mut LmirModule, t: LmirType, key: String): LmirTypeId {
 
 /** Appends field span into `m.fields` and returns `(start, count)`. */
 pub pushFields := fn(m: mut LmirModule, items: List<LmirField>): (start: Int, count: Int) {
-    start := m.fields.length();
+    start := m.fields.length;
     loop items as f { mut m.fields.pushBack(f); }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Appends integer index span into `m.childIds` and returns `(start, count)`. */
 pub pushChildren := fn(m: mut LmirModule, ids: List<Int>): (start: Int, count: Int) {
-    start := m.childIds.length();
+    start := m.childIds.length;
     loop ids as id { mut m.childIds.pushBack(id); }
-    (start = start, count = ids.length())
+    (start = start, count = ids.length)
 };
 
 /** Appends an `LmirExpr` node and returns its `LmirExprId`. */
 pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): LmirExprId {
-    id := m.exprs.length();
+    id := m.exprs.length;
     mut m.exprs.pushBack(e);
     id
 };
@@ -961,23 +961,23 @@ pub makeUnaryExpr := fn(m: mut LmirModule, op: LmirUnaryOp, typeId: LmirTypeId, 
 
 /** Appends an `LmirStmt` list and returns a new `LmirBlockId`. */
 pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: LmirExprId): LmirBlockId {
-    start := m.stmts.length();
+    start := m.stmts.length;
     loop stmts as s { mut m.stmts.pushBack(s); }
-    id := m.blocks.length();
-    mut m.blocks.pushBack(LmirBlock { stmtStart = start, stmtCount = stmts.length(), resultExprId = resultExprId });
+    id := m.blocks.length;
+    mut m.blocks.pushBack(LmirBlock { stmtStart = start, stmtCount = stmts.length, resultExprId = resultExprId });
     id
 };
 
 /** Appends an `LmirLocal` span and returns `(start, count)`. */
 pub pushLocals := fn(m: mut LmirModule, items: List<LmirLocal>): (start: Int, count: Int) {
-    start := m.locals.length();
+    start := m.locals.length;
     loop items as l { mut m.locals.pushBack(l); }
-    (start = start, count = items.length())
+    (start = start, count = items.length)
 };
 
 /** Appends an `LmirFn` and indexes by `f.name`. */
 pub pushFn := fn(m: mut LmirModule, f: LmirFn): LmirFnId {
-    id := m.fns.length();
+    id := m.fns.length;
     mut m.fns.pushBack(f);
     if f.name =!= "" {
         mut m.fnIdxByName.set(f.name, id);
@@ -987,7 +987,7 @@ pub pushFn := fn(m: mut LmirModule, f: LmirFn): LmirFnId {
 
 /** Appends an `LmirGlobal`. */
 pub pushGlobal := fn(m: mut LmirModule, g: LmirGlobal): Int {
-    id := m.globals.length();
+    id := m.globals.length;
     mut m.globals.pushBack(g);
     id
 };
@@ -1004,7 +1004,7 @@ pub typeParamId := fn(m: LmirModule, td: LmirType, index: Int): LmirTypeId { m.c
 
 /** Formats one LMIR expression cleanly for `--dump-lmir`. */
 formatExpr := fn(m: LmirModule, exprId: Int): String {
-    if exprId < 0 or exprId >= m.exprs.length() { return "<none>"; }
+    if exprId < 0 or exprId >= m.exprs.length { return "<none>"; }
     e := m.exprs[exprId];
     out := match e.kind {
         .IntConst { e.intVal.toText() }
@@ -1043,7 +1043,7 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
 
 /** Formats one LMIR block recursively with indentation. */
 appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent: String): Unit {
-    if blockId < 0 or blockId >= m.blocks.length() { return; }
+    if blockId < 0 or blockId >= m.blocks.length { return; }
     blk := m.blocks[blockId];
     var i := 0;
     loop i < blk.stmtCount {
@@ -1207,11 +1207,11 @@ pub dumpLmir := fn(m: LmirModule): String {
     mut b.append(" simdBits=");
     mut b.append(m.targetSimdBits.toText());
     mut b.append(" types=");
-    mut b.append(m.types.length().toText());
+    mut b.append(m.types.length.toText());
     mut b.append(" fns=");
-    mut b.append(m.fns.length().toText());
+    mut b.append(m.fns.length.toText());
     mut b.append(" globals=");
-    mut b.append(m.globals.length().toText());
+    mut b.append(m.globals.length.toText());
     mut b.append("\n");
     mut b.append("Opts: constFold=");
     mut b.append(m.optStats.constFolded.toText());
@@ -1228,7 +1228,7 @@ pub dumpLmir := fn(m: LmirModule): String {
     mut b.append("\n");
 
     var ti := 0;
-    loop ti < m.types.length() {
+    loop ti < m.types.length {
         t := m.types[ti];
         mut b.append("Type#");
         mut b.append(ti.toText());
@@ -1679,7 +1679,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     bin.writeUvarint(mut w, m.optStats.devirtualized);
 
     /* Section 3: Types Arena */
-    bin.writeUvarint(mut w, m.types.length());
+    bin.writeUvarint(mut w, m.types.length);
     loop m.types as td {
         bin.writeByte(mut w, lmirTypeKindToTag(td.kind));
         bin.writeUvarint(mut w, bin.internString(mut sp, td.name));
@@ -1707,7 +1707,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 4: Type Key Index */
-    bin.writeUvarint(mut w, typeKeys.length());
+    bin.writeUvarint(mut w, typeKeys.length);
     loop typeKeys as tk {
         bin.writeUvarint(mut w, bin.internString(mut sp, tk));
         tv := m.typeIdxByKey.get(tk);
@@ -1715,7 +1715,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 5: Fields Arena */
-    bin.writeUvarint(mut w, m.fields.length());
+    bin.writeUvarint(mut w, m.fields.length);
     loop m.fields as fld {
         bin.writeUvarint(mut w, bin.internString(mut sp, fld.name));
         bin.writeSvarint(mut w, fld.typeId);
@@ -1724,13 +1724,13 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 6: Child IDs Arena */
-    bin.writeUvarint(mut w, m.childIds.length());
+    bin.writeUvarint(mut w, m.childIds.length);
     loop m.childIds as cid {
         bin.writeSvarint(mut w, cid);
     }
 
     /* Section 7: Expressions Arena */
-    bin.writeUvarint(mut w, m.exprs.length());
+    bin.writeUvarint(mut w, m.exprs.length);
     loop m.exprs as ex {
         bin.writeByte(mut w, lmirExprKindToTag(ex.kind));
         intrStr := if ex.intrinsicOp == .None { "" } else { ex.intrinsicOp.canonicalName() };
@@ -1750,7 +1750,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 8: Statements Arena */
-    bin.writeUvarint(mut w, m.stmts.length());
+    bin.writeUvarint(mut w, m.stmts.length);
     loop m.stmts as st {
         bin.writeByte(mut w, lmirStmtKindToTag(st.kind));
         bin.writeUvarint(mut w, bin.internString(mut sp, st.label));
@@ -1766,7 +1766,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 9: Blocks Arena */
-    bin.writeUvarint(mut w, m.blocks.length());
+    bin.writeUvarint(mut w, m.blocks.length);
     loop m.blocks as blk {
         bin.writeUvarint(mut w, blk.stmtStart);
         bin.writeUvarint(mut w, blk.stmtCount);
@@ -1774,7 +1774,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 10: Locals Arena */
-    bin.writeUvarint(mut w, m.locals.length());
+    bin.writeUvarint(mut w, m.locals.length);
     loop m.locals as loc {
         bin.writeUvarint(mut w, bin.internString(mut sp, loc.name));
         bin.writeSvarint(mut w, loc.typeId);
@@ -1788,7 +1788,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 11: Functions Arena */
-    bin.writeUvarint(mut w, m.fns.length());
+    bin.writeUvarint(mut w, m.fns.length);
     loop m.fns as f {
         bin.writeUvarint(mut w, bin.internString(mut sp, f.name));
         bin.writeSvarint(mut w, f.fnTypeId);
@@ -1815,7 +1815,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
     }
 
     /* Section 12: Globals Arena */
-    bin.writeUvarint(mut w, m.globals.length());
+    bin.writeUvarint(mut w, m.globals.length);
     loop m.globals as g {
         bin.writeUvarint(mut w, bin.internString(mut sp, g.name));
         bin.writeSvarint(mut w, g.typeId);
@@ -2011,11 +2011,11 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
     hdr := bin.unwrapFrame(bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir");
     if not hdr.ok { return emptyBadLmirModule(hdr.error); }
     var mut r := hdr.reader;
-    maxItems := bytes.length();
+    maxItems := bytes.length;
 
     strPool := bin.readStringPool(mut r);
     if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-    if strPool.length() == 0 { return emptyBadLmirModule("lmir: empty string pool"); }
+    if strPool.length == 0 { return emptyBadLmirModule("lmir: empty string pool"); }
 
     entryPath := bin.readPoolString(mut r, strPool);
     targetOs := bin.readPoolString(mut r, strPool);

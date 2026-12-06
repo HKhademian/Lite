@@ -201,7 +201,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
     effScale := if scale < 1 { 1 } else { scale };
     scaleF := effScale * 1.0;
     var nextDraw := lastDrawCount;
-    pxLen := canvasPixels.length();
+    pxLen := canvasPixels.length;
     if pxLen > 0 and pxLen == canvasWidth * canvasHeight and canvasDrawCount =!= lastDrawCount {
         nextDraw = canvasDrawCount;
         loop 0..canvasHeight as py {
@@ -219,7 +219,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
         }
     }
     ops := takeOps();
-    n := ops.length();
+    n := ops.length;
     var i := 0;
     loop i < n {
         if .Some(op) := CanvasOp.from(ops[i]) {
@@ -247,7 +247,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
     }
     tones := audioLib.drain();
     if not muted {
-        tn := tones.length();
+        tn := tones.length;
         var ti := 0;
         loop ti + 2 < tn {
             win.playTone(tones[ti], tones[ti + 1], tones[ti + 2]);

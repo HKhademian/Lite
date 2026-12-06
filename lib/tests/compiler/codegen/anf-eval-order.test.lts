@@ -53,7 +53,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     dump := lmir.dumpLmir(lm);
     test.check("pure arith emits zero $anf_ locals", not dump.contains("$anf_"));
     wr := emitWasm.emitWasm(lm);
-    test.check("pure arith emits valid wasm: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    test.check("pure arith emits valid wasm: " + wr.error, wr.ok and wr.bytes.length > 0);
 }
 
 /* 2. Cross-backend 4-way parity: C11 -O0 == C11 -O3 == Direct .wasm == LiteVM */

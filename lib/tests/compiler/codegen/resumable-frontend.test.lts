@@ -129,7 +129,7 @@ expectAccept("scoped do guard header (named & anonymous _) and Slice strictly be
 "    sem := sync.Semaphore.create(1);",
 "    do _ := sem.tryAcquire() {",
 "        s: Slice<Int> = xs;",
-"        _n := s.length();",
+"        _n := s.length;",
 "    }",
 "    yield 1;",
 "    do g := sem.tryAcquire() {",
@@ -193,7 +193,7 @@ expectReject("Slice live across yield rejected (no Pin)", "cannot remain live ac
 "bad := fn(xs: List<Int>): Gen<Int> {",
 "    s: Slice<Int> = xs;",
 "    yield 1;",
-"    _n := s.length();",
+"    _n := s.length;",
 "};"
 ]);
 
@@ -243,7 +243,7 @@ expectReject("task block mutating outer stack local rejected", "resumable block 
 expectReject("task block capturing outer Slice rejected", "resumable block cannot capture non-escaping borrow/slice", [
 "bad := fn(xs: List<Int>): Task<Int> {",
 "    s: Slice<Int> = xs;",
-"    t := task { s.length() };",
+"    t := task { s.length };",
 "    t.await",
 "};"
 ]);

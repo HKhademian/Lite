@@ -55,9 +55,9 @@ strCmpRaw := fn(a: c.RawString, b: c.RawString): Int #pure #extern("lite_host", 
 strFromCpTextRaw := fn(point: Int): c.RawString #pure #extern("lite_host", "str_from_cp_text");
 strHashRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_hash");
 
-/** Returns Unicode scalar count for one string value. */
-pub String.length := fn(text: Self): Int #inline(always) {
-    strScalarLenRaw(cast<c.RawString>(text))
+/** Unicode scalar count for one string value. */
+pub String.length := property: Int #inline(always) {
+    get := (text) { strScalarLenRaw(cast<c.RawString>(text)) };
 };
 
 /** Returns the Unicode scalar at a zero-based position, faulting outside the string. */
@@ -71,7 +71,7 @@ pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(always) {
 };
 
 decodeUtf8ScalarAt := fn(bs: sliceLib.Slice<Byte>, i: Int): (cp: Int, width: Int) {
-    n := bs.length();
+    n := bs.length;
     if i < 0 or i >= n { return (cp = -1, width = 0); }
     b0 := cast<Int>(bs.uncheckedGet(i));
     if b0 < 128 { return (cp = b0, width = 1); }
@@ -96,7 +96,7 @@ decodeUtf8ScalarAt := fn(bs: sliceLib.Slice<Byte>, i: Int): (cp: Int, width: Int
 /** Returns the UTF-32 Unicode scalar code point list of `text`. */
 pub String.toCodePoints := fn(text: Self): List<Int> {
     bs := text.bytes();
-    n := bs.length();
+    n := bs.length;
     mut out: List<Int> = [];
     var i := 0;
     loop i < n {
@@ -129,7 +129,7 @@ pub String.toCodePoints := fn(text: Self): List<Int> {
 
 /** Encodes UTF-32 Unicode scalar code points into text, rejecting invalid scalar values or surrogates. */
 pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) {
-    n := points.length();
+    n := points.length;
     var i := 0;
     loop i < n {
         cp := points[i];
@@ -179,7 +179,7 @@ pub String.fromCodePoint := fn(point: Int): (ok: Bool, text: Self, error: String
 pub String.codePointAt := fn(text: Self, position: Int): Int {
     if position < 0 { return -1; }
     bs := text.bytes();
-    bLen := bs.length();
+    bLen := bs.length;
     bi := strCpToByteRaw(cast<c.RawString>(text), position);
     if bi < 0 or bi >= bLen { return -1; }
     decodeUtf8ScalarAt(bs, bi).cp
@@ -237,7 +237,7 @@ formatIntText := fn(value: Int): String {
 
 /** Decodes UTF-16 `0..65535` code units to text, rejecting out-of-range values or unpaired surrogates. */
 pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: Self, error: String) {
-    count := units.length();
+    count := units.length;
     var mut points: List<Int> = [];
     var index := 0;
     loop index < count {
@@ -292,7 +292,7 @@ pub String.utf8Encode := fn(text: Self): List<Int> {
 
 /** Decodes UTF-8 `bytes`, either failing on invalid sequences (`strict`) or substituting U+FFFD. */
 utf8DecodeInternal := fn(bytes: List<Int>, strict: Bool): (ok: Bool, text: String, error: String) {
-    count := bytes.length();
+    count := bytes.length;
     var mut points: List<Int> = [];
     var needed := 0;
     var seen := 0;
@@ -404,7 +404,7 @@ hexNibble := fn(b: Int): Int {
 
 parseHexRanges := fn(encoded: String, out: mut List<Int>): Unit {
     bs := encoded.bytes();
-    size := bs.length();
+    size := bs.length;
     var pos := 0;
     loop pos < size {
         var lo := 0;
@@ -444,7 +444,7 @@ ensureXidTables := fn(): Unit {
 
 inCodePointRanges := fn(ranges: List<Int>, cp: Int): Bool {
     var lo := 0;
-    var hi := (ranges.length() / 2) - 1;
+    var hi := (ranges.length / 2) - 1;
     loop lo <= hi {
         mid := lo + ((hi - lo) / 2);
         idx := mid * 2;
@@ -480,7 +480,7 @@ pub isXidContinue := fn(cp: Int): Bool {
 /** Shifts ASCII code points in `[lo, hi]` by `delta`, returning `source` untouched when no characters match. */
 mapAsciiCodePointRange := fn(source: String, lo: Int, hi: Int, delta: Int): String {
     bs := source.bytes();
-    n := bs.length();
+    n := bs.length;
     var firstHit := -1;
     var i := 0;
     loop i < n {
@@ -495,7 +495,7 @@ mapAsciiCodePointRange := fn(source: String, lo: Int, hi: Int, delta: Int): Stri
     cps := source.toCodePoints();
     mut out: List<Int> = [];
     var k := 0;
-    m := cps.length();
+    m := cps.length;
     loop k < m {
         cp := cps.uncheckedGet(k);
         if cp >= lo and cp <= hi {
@@ -516,8 +516,8 @@ pub String.toText := fn(value: Self): Self #inline(always) {
 };
 
 /** True when `source` has zero Unicode scalars. */
-pub String.isEmpty := fn(source: Self): Bool #inline(always) {
-    source.bytes().length() == 0
+pub String.isEmpty := property: Bool #inline(always) {
+    get := (source) { source.bytes().length == 0 };
 };
 
 /** Returns the first zero-based Unicode scalar index at or after `start` where `needle` occurs, or -1 when absent. */
@@ -525,10 +525,10 @@ pub String.indexOf := fn(source: Self, needle: Self, start: Int = 0): Int {
     if start < 0 { return -1; }
     sb := source.bytes();
     nb := needle.bytes();
-    sBLen := sb.length();
-    nBLen := nb.length();
+    sBLen := sb.length;
+    nBLen := nb.length;
     if nBLen == 0 {
-        return if start <= source.length() { start } else { -1 };
+        return if start <= source.length { start } else { -1 };
     }
     if nBLen > sBLen { return -1; }
     bi0 := strCpToByteRaw(cast<c.RawString>(source), start);
@@ -568,7 +568,7 @@ pub earliestIndex := fn(a: Int, b: Int): Int #inline(always) {
 pub String.indexOfAny := fn(source: Self, needles: List<Self>, start: Int): Int {
     var best := -1;
     var i := 0;
-    n := needles.length();
+    n := needles.length;
     loop i < n {
         best = earliestIndex(best, source.indexOf(needles.uncheckedGet(i), start));
         i += 1;
@@ -579,7 +579,7 @@ pub String.indexOfAny := fn(source: Self, needles: List<Self>, start: Int): Int 
 /** True when `text` is a non-empty sequence of ASCII decimal digits `0`-`9`. */
 pub String.isDigit := fn(text: Self): Bool {
     bs := text.bytes();
-    n := bs.length();
+    n := bs.length;
     if n == 0 { return false; }
     var i := 0;
     loop i < n {
@@ -593,7 +593,7 @@ pub String.isDigit := fn(text: Self): Bool {
 /** Numeric value of one checked ASCII decimal digit. */
 pub String.digitValue := fn(text: Self): Int {
     bs := text.bytes();
-    if bs.length() == 1 {
+    if bs.length == 1 {
         b := cast<Int>(bs.uncheckedGet(0));
         if b >= 48 and b <= 57 { return b - 48; }
     }
@@ -603,7 +603,7 @@ pub String.digitValue := fn(text: Self): Int {
 /** True for one ASCII letter, `a`-`z` or `A`-`Z`. */
 pub String.isAsciiLetter := fn(ch: Self): Bool {
     bs := ch.bytes();
-    if bs.length() =!= 1 { return false; }
+    if bs.length =!= 1 { return false; }
     b := cast<Int>(bs.uncheckedGet(0));
     (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
 };
@@ -611,7 +611,7 @@ pub String.isAsciiLetter := fn(ch: Self): Bool {
 /** True for a valid identifier start (`XID_Start` or `_`) under Unicode 16.0.0. */
 pub String.isNameStart := fn(ch: Self): Bool {
     bs := ch.bytes();
-    n := bs.length();
+    n := bs.length;
     if n == 0 { return false; }
     b0 := cast<Int>(bs.uncheckedGet(0));
     if n == 1 {
@@ -626,7 +626,7 @@ pub String.isNameStart := fn(ch: Self): Bool {
 /** True for a valid identifier continuation character (`XID_Continue` without `Cf`) under Unicode 16.0.0. */
 pub String.isNameContinue := fn(ch: Self): Bool {
     bs := ch.bytes();
-    n := bs.length();
+    n := bs.length;
     if n == 0 { return false; }
     b0 := cast<Int>(bs.uncheckedGet(0));
     if n == 1 {
@@ -641,7 +641,7 @@ pub String.isNameContinue := fn(ch: Self): Bool {
 /** True when `ch` is non-empty Lite ASCII whitespace. */
 pub String.isWhitespace := fn(ch: Self): Bool {
     bs := ch.bytes();
-    n := bs.length();
+    n := bs.length;
     if n == 0 { return false; }
     var i := 0;
     loop i < n {
@@ -656,9 +656,9 @@ pub String.isWhitespace := fn(ch: Self): Bool {
 pub String.skipSpaces := fn(source: Self, start: Int): Int {
     st := if start < 0 { 0 } else { start };
     sb := source.bytes();
-    bLen := sb.length();
+    bLen := sb.length;
     bi0 := strCpToByteRaw(cast<c.RawString>(source), st);
-    if bi0 < 0 or bi0 >= bLen { return source.length(); }
+    if bi0 < 0 or bi0 >= bLen { return source.length; }
     var bi := bi0;
     loop bi < bLen {
         b := cast<Int>(sb.uncheckedGet(bi));
@@ -672,9 +672,9 @@ pub String.skipSpaces := fn(source: Self, start: Int): Int {
 pub String.skipName := fn(source: Self, start: Int): Int {
     st := if start < 0 { 0 } else { start };
     sb := source.bytes();
-    bLen := sb.length();
+    bLen := sb.length;
     bi0 := strCpToByteRaw(cast<c.RawString>(source), st);
-    if bi0 < 0 or bi0 >= bLen { return source.length(); }
+    if bi0 < 0 or bi0 >= bLen { return source.length; }
     var bi := bi0;
     var cp := st;
     loop bi < bLen {
@@ -700,9 +700,9 @@ pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
     if position < 0 { return false; }
     sb := source.bytes();
     pb := text.bytes();
-    sBLen := sb.length();
-    pBLen := pb.length();
-    if pBLen == 0 { return position <= source.length(); }
+    sBLen := sb.length;
+    pBLen := pb.length;
+    if pBLen == 0 { return position <= source.length; }
     bi := strCpToByteRaw(cast<c.RawString>(source), position);
     if bi < 0 or bi + pBLen > sBLen { return false; }
     var j := 0;
@@ -716,14 +716,14 @@ pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
 /** True when the whole identifier `word` occurs at `position`. */
 pub String.wordAt := fn(source: Self, position: Int, word: Self): Bool {
     if not source.startsWithAt(position, word) { return false; }
-    after := position + word.length();
-    after >= source.length() or not source.at(after).isNameContinue()
+    after := position + word.length;
+    after >= source.length or not source.at(after).isNameContinue()
 };
 
 /** Parses optional-sign decimal Int64 text. */
 pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
     bs := text.bytes();
-    size := bs.length();
+    size := bs.length;
     if size == 0 { return (value = 0, ok = false); }
     var position := 0;
     var negative := false;
@@ -755,7 +755,7 @@ pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
 /** Returns `source` with leading Lite ASCII whitespace removed. */
 pub String.trimStart := fn(source: Self): Self {
     bs := source.bytes();
-    bLen := bs.length();
+    bLen := bs.length;
     var i := 0;
     loop i < bLen {
         b := cast<Int>(bs.uncheckedGet(i));
@@ -763,13 +763,13 @@ pub String.trimStart := fn(source: Self): Self {
         i += 1;
     }
     if i == 0 { return source; }
-    source.slice(i, source.length())
+    source.slice(i, source.length)
 };
 
 /** Returns `source` with trailing Lite ASCII whitespace removed. */
 pub String.trimEnd := fn(source: Self): Self {
     bs := source.bytes();
-    bLen := bs.length();
+    bLen := bs.length;
     var j := bLen;
     loop j > 0 {
         b := cast<Int>(bs.uncheckedGet(j - 1));
@@ -777,13 +777,13 @@ pub String.trimEnd := fn(source: Self): Self {
         j -= 1;
     }
     if j == bLen { return source; }
-    source.slice(0, source.length() - (bLen - j))
+    source.slice(0, source.length - (bLen - j))
 };
 
 /** Returns `source` with both leading and trailing Lite ASCII whitespace removed. */
 pub String.trim := fn(source: Self): Self {
     bs := source.bytes();
-    bLen := bs.length();
+    bLen := bs.length;
     var i := 0;
     loop i < bLen {
         b := cast<Int>(bs.uncheckedGet(i));
@@ -798,15 +798,15 @@ pub String.trim := fn(source: Self): Self {
     }
     if i == 0 and j == bLen { return source; }
     if i >= j { return ""; }
-    source.slice(i, source.length() - (bLen - j))
+    source.slice(i, source.length - (bLen - j))
 };
 
 /** True when `source` starts with `prefix`. */
 pub String.startsWith := fn(source: Self, prefix: Self): Bool {
     sb := source.bytes();
     pb := prefix.bytes();
-    pLen := pb.length();
-    if pLen > sb.length() { return false; }
+    pLen := pb.length;
+    if pLen > sb.length { return false; }
     var i := 0;
     loop i < pLen {
         if sb.uncheckedGet(i) =!= pb.uncheckedGet(i) { return false; }
@@ -819,8 +819,8 @@ pub String.startsWith := fn(source: Self, prefix: Self): Bool {
 pub String.endsWith := fn(source: Self, suffix: Self): Bool {
     sb := source.bytes();
     pb := suffix.bytes();
-    sLen := sb.length();
-    pLen := pb.length();
+    sLen := sb.length;
+    pLen := pb.length;
     if pLen > sLen { return false; }
     off := sLen - pLen;
     var i := 0;
@@ -833,7 +833,7 @@ pub String.endsWith := fn(source: Self, suffix: Self): Bool {
 
 /** Returns `value` repeated `count` times, or empty text when `count <= 0`. */
 pub String.repeat := fn(value: Self, count: Int): Self {
-    if count <= 0 or value.isEmpty() { return ""; }
+    if count <= 0 or value.isEmpty { return ""; }
     if count == 1 { return value; }
     var acc := "";
     var base := value;
@@ -850,9 +850,9 @@ pub String.repeat := fn(value: Self, count: Int): Self {
 pub String.contains := fn(source: Self, needle: Self): Bool {
     sb := source.bytes();
     nb := needle.bytes();
-    nLen := nb.length();
+    nLen := nb.length;
     if nLen == 0 { return true; }
-    sLen := sb.length();
+    sLen := sb.length;
     if nLen > sLen { return false; }
     first := nb.uncheckedGet(0);
     limit := sLen - nLen;
@@ -892,24 +892,24 @@ pub String.compare := fn(a: Self, b: Self): Int #inline(always) {
 
 /** Returns `value` left-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
 pub String.padLeftWith := fn(value: Self, width: Int, fill: Self): Self {
-    len := value.length();
-    fillLen := fill.length();
+    len := value.length;
+    fillLen := fill.length;
     if len >= width or fillLen == 0 { return value; }
     need := width - len;
     reps := (need + fillLen - 1) / fillLen;
     pad := fill.repeat(reps);
-    if pad.length() > need { pad.slice(0, need) + value } else { pad + value }
+    if pad.length > need { pad.slice(0, need) + value } else { pad + value }
 };
 
 /** Returns `value` right-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
 pub String.padRightWith := fn(value: Self, width: Int, fill: Self): Self {
-    len := value.length();
-    fillLen := fill.length();
+    len := value.length;
+    fillLen := fill.length;
     if len >= width or fillLen == 0 { return value; }
     need := width - len;
     reps := (need + fillLen - 1) / fillLen;
     pad := fill.repeat(reps);
-    if pad.length() > need { value + pad.slice(0, need) } else { value + pad }
+    if pad.length > need { value + pad.slice(0, need) } else { value + pad }
 };
 
 /** Returns `value` left-padded with spaces up to `width` scalars, or unchanged when already at least `width`. */
@@ -925,8 +925,8 @@ pub String.padRight := fn(value: Self, width: Int): Self {
 /** Splits `source` on every non-overlapping occurrence of `divider`. When `divider` is empty, splits into Unicode scalars. */
 pub String.split := fn(source: Self, divider: Self): List<Self> {
     mut out: List<String> = [];
-    srcLen := source.length();
-    divLen := divider.length();
+    srcLen := source.length;
+    divLen := divider.length;
     if divLen == 0 {
         loop 0..srcLen as i {
             mut out.pushBack(source.at(i));
@@ -949,7 +949,7 @@ pub String.split := fn(source: Self, divider: Self): List<Self> {
 /** Splits `source` into lines on `\\n` (stripping any preceding `\\r`). */
 pub String.splitLines := fn(source: Self): List<Self> {
     mut out: List<String> = [];
-    srcLen := source.length();
+    srcLen := source.length;
     if srcLen == 0 { return out; }
     var pos := 0;
     loop pos <= srcLen {
@@ -966,11 +966,11 @@ pub String.splitLines := fn(source: Self): List<Self> {
 
 /** Replaces every non-overlapping occurrence of non-empty `needle` in `source` with `replacement` in O(n). */
 pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self {
-    needleLen := needle.length();
+    needleLen := needle.length;
     if needleLen == 0 { return source; }
     first := source.indexOf(needle, 0);
     if first < 0 { return source; }
-    srcLen := source.length();
+    srcLen := source.length;
     mut parts: List<String> = [];
     var pos := 0;
     var hit := first;
@@ -982,10 +982,10 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
     }
     if pos < srcLen { mut parts.pushBack(source.slice(pos, srcLen)); }
     var mut cur: List<String> = parts;
-    loop cur.length() > 1 {
+    loop cur.length > 1 {
         mut next: List<String> = [];
         var i := 0;
-        m := cur.length();
+        m := cur.length;
         loop i + 1 < m {
             mut next.pushBack(cur[i] + cur[i + 1]);
             i += 2;
@@ -1037,7 +1037,7 @@ pub impl String as Defaultable {
 
 quoteDebugString := fn(s: String): String {
     var out := "\"";
-    n := s.length();
+    n := s.length;
     loop 0..n as i {
         ch := s.at(i);
         if ch == "\\" {

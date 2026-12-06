@@ -17,7 +17,7 @@ pub escapeSiteHtml := fn(raw: String): String {
     if nextAmp < 0 and nextLt < 0 and nextGt < 0 and nextQuot < 0 and nextApos < 0 {
         return raw;
     }
-    size := raw.length();
+    size := raw.length;
     mut out: tb.TextBuilder;
     var runStart := 0;
     loop true {
@@ -51,7 +51,7 @@ slugifyCommandName := fn(name: String): String {
     mut out: List<String> = [];
     var prevDash := false;
     var i := 0;
-    loop i < lowered.length() {
+    loop i < lowered.length {
         ch := lowered.at(i);
         isAlnum := ch.isAsciiLetter() or ch.isDigit();
         if isAlnum {
@@ -132,7 +132,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     mut navItems: List<String> = [];
     mut searchEntries: List<String> = [];
     var i := 0;
-    n := cmdNames.length();
+    n := cmdNames.length;
     loop i < n {
         cName := cmdNames[i];
         cSyn := cmdSynopses[i];

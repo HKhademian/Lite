@@ -97,7 +97,7 @@ fetchSourceGroup := fn(cacheDir: String, name: String, force: Bool): Bool {
             relPath := "jane-street/archive" + nText + ".html";
             if not fetchOne(cacheDir, "https://www.janestreet.com/puzzles/archive/?page=" + nText, relPath, force) { return false; }
             rawBytes := fs.readBytes(path.join(cacheDir, relPath));
-            if rawBytes.length() < 5000 { break; }
+            if rawBytes.length < 5000 { break; }
             n = n + 1;
         }
         return true;
@@ -119,7 +119,7 @@ run := fn(rawArgs: List<String>): Int {
     var force := false;
     var onlyRaw := "";
     mut args: List<String> = rawArgs;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--help" or arg == "-h" {
             io.outputLine("Usage: node tools/fetch_sources.ts [--force] [--only leetcode,codeforces,cses,aoc,pe,rosalind,cryptopals,jane-street,atcoder,roadmaps]");
@@ -131,13 +131,13 @@ run := fn(rawArgs: List<String>): Int {
             io.errorLine("--force does not accept a value");
             return 2;
         } else if arg == "--only" {
-            if args.length() == 0 or args[0].startsWith("--") {
+            if args.length == 0 or args[0].startsWith("--") {
                 io.errorLine("missing value for --only");
                 return 2;
             }
             onlyRaw = mut args.popFront();
         } else if arg.startsWith("--only=") {
-            onlyRaw = arg.slice(7, arg.length());
+            onlyRaw = arg.slice(7, arg.length);
             if onlyRaw == "" or onlyRaw.startsWith("--") {
                 io.errorLine("missing value for --only");
                 return 2;
@@ -159,7 +159,7 @@ run := fn(rawArgs: List<String>): Int {
         loop allNames as item { mut selected.pushBack(item); }
     } else {
         var pos := 0;
-        size := onlyRaw.length();
+        size := onlyRaw.length;
         loop pos <= size {
             comma := onlyRaw.indexOf(",", pos);
             endPos := if comma < 0 { size } else { comma };

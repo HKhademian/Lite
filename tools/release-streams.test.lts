@@ -35,7 +35,7 @@ overrideVal: String
     ];
     var out := "{\n";
     var i := 0;
-    n := keys.length();
+    n := keys.length;
     loop i < n {
         k := keys[i];
         v := if k == overrideKey { json.quoteString(overrideVal) } else { vals[i] };
@@ -63,7 +63,7 @@ makeReleaseCheckout := fn(versionsText: String, igniterVersion: String): String 
 
 splitLines := fn(source: String): List<String> {
     mut out: List<String> = [];
-    n := source.length();
+    n := source.length;
     var pos := 0;
     loop pos <= n {
         nl := source.indexOf("\n", pos);
@@ -78,7 +78,7 @@ splitLines := fn(source: String): List<String> {
 };
 
 isLowerAlpha := fn(s: String): Bool {
-    n := s.length();
+    n := s.length;
     if n == 0 { return false; }
     var i := 0;
     loop i < n {
@@ -105,7 +105,7 @@ expVers1: List<String> = [
 "0.3.0", "0.1.0-alpha.1", "0.4.0", "0.1.0-alpha.38"
 ];
 var idx1 := 0;
-loop idx1 < tags1.length() {
+loop idx1 < tags1.length {
     sel := rel.selectComponentRelease(dir1, tags1[idx1]);
     test.check("independent ok " + tags1[idx1], sel.ok);
     test.check("independent hasTag " + tags1[idx1], sel.hasTag);
@@ -136,7 +136,7 @@ badExpect2: List<String> = [
 "scripting tag/version mismatch"
 ];
 var idx2 := 0;
-loop idx2 < badTags2.length() {
+loop idx2 < badTags2.length {
     bad := rel.selectComponentRelease(dir2, badTags2[idx2]);
     test.check("mismatch not ok " + badTags2[idx2], not bad.ok);
     test.check("mismatch msg " + badTags2[idx2] + ": " + bad.error, bad.error.indexOf(badExpect2[idx2], 0) >= 0);
@@ -203,7 +203,7 @@ mut rawTriggers: List<String> = [];
 loop wfLines as rawLine {
     line := rawLine.trimEnd();
     if line.startsWithAt(0, "      - '") and line.endsWith("-v*'") {
-        prefix := line.slice(9, line.length() - 4);
+        prefix := line.slice(9, line.length - 4);
         if isLowerAlpha(prefix) {
             mut rawTriggers.pushBack(prefix);
         }
@@ -222,9 +222,9 @@ loop allNames as name {
 }
 expectedPrefixes := rawExpectedPrefixes.sort();
 
-test.checkInt("workflow trigger count", expectedPrefixes.length(), triggers.length());
+test.checkInt("workflow trigger count", expectedPrefixes.length, triggers.length);
 var idx5 := 0;
-loop idx5 < expectedPrefixes.length() {
+loop idx5 < expectedPrefixes.length {
     test.checkText("workflow trigger " + expectedPrefixes[idx5], expectedPrefixes[idx5], triggers[idx5]);
     idx5 = idx5 + 1;
 }
@@ -235,7 +235,7 @@ test.check("repo current release versions ok: " + curRel.error, curRel.ok);
 toolComps: List<String> = ["checker", "tester", "verifier", "benchmark", "release", "docs", "builtins", "vscode", "linker"];
 toolPrefixes: List<String> = ["check", "test", "verify", "bench", "release", "docs", "builtins", "vscode", "linker"];
 var tpIdx := 0;
-loop tpIdx < toolComps.length() {
+loop tpIdx < toolComps.length {
     comp := toolComps[tpIdx];
     pfx := toolPrefixes[tpIdx];
     vJson := buildVersionsJson("0.5.1", "null", "0.1.1", "", comp, "0.2.0");

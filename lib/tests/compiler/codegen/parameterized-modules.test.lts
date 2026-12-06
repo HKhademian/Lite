@@ -168,7 +168,7 @@ appSrc := [
 "bx: s4f.Box<String> = s4f.wrap<String>(11, tOn.label());",
 "{ first, BITS } := sol.solverT<4, Int, sol.Mode.Fast>;",
 "vPart: s4fPart.Vec = vA;",
-"tagLen := bx.tag.length() + tOff.label().length();",
+"tagLen := bx.tag.length + tOff.label().length;",
 "tot := hA + rB + hPart + h3e + p.sum() + bx.val + bx.width + first(vPart) + sol.solverT<4, Int, sol.Mode.Fast>.first(vA) + s4f.modeBonus() + s3e.modeBonus() + BITS + tagLen;",
 "io.outputLine(tot.toText());",
 ""
@@ -189,7 +189,7 @@ test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
    first(vPart) = 7, inline first(vA) = 7
    s4f.modeBonus() = 11, s3e.modeBonus() = 21
    BITS = 16
-   tagLen = "ok!".length() (3) + "no".length() (2) = 5
+   tagLen = "ok!".length (3) + "no".length (2) = 5
    tot = 16 + 39 + 48 + 8 + 5 + 11 + 4 + 7 + 7 + 11 + 21 + 16 + 5 = 198
 */
 emittedC := verifyThreeBackends("param_app", wsDir, appPath, "198\n");

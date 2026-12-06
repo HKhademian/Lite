@@ -38,7 +38,7 @@ loop true {
     }
     mut yielded.pushBack(step.yielded);
 }
-io.outputLine("coro_yielded=" + yielded.length().toText() + " final=" + finalVal.toText());
+io.outputLine("coro_yielded=" + yielded.length.toText() + " final=" + finalVal.toText());
 
 /* 3. Chainable cold Flow pipeline (`of`, `filter`, `map`, `flatMap`, `buffer`, `merge`) */
 seed: List<Int> = [1, 2, 3, 4, 5, 6];
@@ -46,7 +46,7 @@ var mut f1 := flow.ColdFlow<Int>.of(seed);
 var mut f2 := mut f1.filter(fn(x: Int): Bool { x % 2 == 0 });
 var mut f3 := mut f2.map(fn(x: Int): Int { x * 10 });
 var mut f4 := mut f3.buffer(16);
-io.outputLine("flow_items=" + (mut f4.toList()).length().toText());
+io.outputLine("flow_items=" + (mut f4.toList()).length.toText());
 
 /* 4. Native C11 `poll(2)` timer + `task.runSync` */
 drv := hostIo.HostDriver.create(16);

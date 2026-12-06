@@ -71,7 +71,7 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.create := fn(capacity: Int): Self {
 
 /** Inserts `value` into generic heap `h` in O(log n); returns `false` if full. */
 pub Heap<T: Type, C: Type<Comparator<T>>>.push := fn(h: mut Self, value: T): Bool {
-    cnt := h.data.length();
+    cnt := h.data.length;
     if cnt >= h.cap { return false; }
     mut buf: List<T> = h.data;
     mut buf.pushBack(value);
@@ -94,12 +94,12 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.push := fn(h: mut Self, value: T): Boo
 
 /** Removes and returns the root element of `h` in O(log n). */
 pub Heap<T: Type, C: Type<Comparator<T>>>.pop := fn(h: mut Self): Option<T> {
-    cnt := h.data.length();
+    cnt := h.data.length;
     if cnt <= 0 { return .None; }
     mut buf: List<T> = h.data;
     top := buf[0];
     last := mut buf.popBack();
-    nextCnt := buf.length();
+    nextCnt := buf.length;
     if nextCnt > 0 {
         mut buf.setAt(0, last);
         var idx := 0;
@@ -126,20 +126,20 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.pop := fn(h: mut Self): Option<T> {
 
 /** Returns the root element of `h` without removing it in O(1). */
 pub Heap<T: Type, C: Type<Comparator<T>>>.peek := fn(h: Self): Option<T> {
-    if h.data.length() == 0 { .None } else { .Some(h.data[0]) }
+    if h.data.length == 0 { .None } else { .Some(h.data[0]) }
 };
 
 /** Returns the number of elements currently in `h`. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.count := property: Int { get := (self) { self.data.length() }; };
+pub Heap<T: Type, C: Type<Comparator<T>>>.count := property: Int { get := (self) { self.data.length }; };
 
 /** Maximum capacity of `self`. */
 pub Heap<T: Type, C: Type<Comparator<T>>>.capacity := property: Int { get := (self) { self.cap }; };
 
 /** True when `h` contains zero elements. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.isEmpty := fn(h: Self): Bool { h.data.length() == 0 };
+pub Heap<T: Type, C: Type<Comparator<T>>>.isEmpty := fn(h: Self): Bool { h.data.length == 0 };
 
 /** True when `h` has reached capacity. */
-pub Heap<T: Type, C: Type<Comparator<T>>>.isFull := fn(h: Self): Bool { h.data.length() >= h.cap };
+pub Heap<T: Type, C: Type<Comparator<T>>>.isFull := fn(h: Self): Bool { h.data.length >= h.cap };
 
 /** Clears `h` in O(1). */
 pub Heap<T: Type, C: Type<Comparator<T>>>.clear := fn(h: mut Self): Unit {
@@ -159,7 +159,7 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.create := fn(capacity: Int): Sel
 
 /** Enqueues `(priority, item)` into `pq` in O(log n); returns `false` if full. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.push := fn(pq: mut Self, priority: P, item: T): Bool {
-    cnt := pq.prios.length();
+    cnt := pq.prios.length;
     if cnt >= pq.cap { return false; }
     mut ps: List<P> = pq.prios;
     mut vs: List<T> = pq.items;
@@ -187,7 +187,7 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.push := fn(pq: mut Self, priorit
 
 /** Removes and returns the lowest-priority `Self.Entry` in O(log n). */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<Self.Entry> {
-    cnt := pq.prios.length();
+    cnt := pq.prios.length;
     if cnt <= 0 { return .None; }
     topP := pq.prios[0];
     topI := pq.items[0];
@@ -195,7 +195,7 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<
     mut vs: List<T> = pq.items;
     lastP := mut ps.popBack();
     lastI := mut vs.popBack();
-    nextCnt := ps.length();
+    nextCnt := ps.length;
     if nextCnt > 0 {
         mut ps.setAt(0, lastP);
         mut vs.setAt(0, lastI);
@@ -223,7 +223,7 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<
 
 /** Returns the lowest-priority `Self.Entry` without removing it in O(1). */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<Self.Entry> {
-    if pq.prios.length() == 0 {
+    if pq.prios.length == 0 {
         .None
     } else {
         .Some(Self.Entry { priority = pq.prios[0], item = pq.items[0] })
@@ -231,16 +231,16 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<Sel
 };
 
 /** Returns the number of entries in `pq`. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.count := property: Int { get := (self) { self.prios.length() }; };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.count := property: Int { get := (self) { self.prios.length }; };
 
 /** Maximum capacity of `self`. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.capacity := property: Int { get := (self) { self.cap }; };
 
 /** True when `pq` contains zero entries. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.isEmpty := fn(pq: Self): Bool { pq.prios.length() == 0 };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.isEmpty := fn(pq: Self): Bool { pq.prios.length == 0 };
 
 /** True when `pq` has reached capacity. */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.isFull := fn(pq: Self): Bool { pq.prios.length() >= pq.cap };
+pub PriorityQueue<P: Type<Comparable>, T: Type>.isFull := fn(pq: Self): Bool { pq.prios.length >= pq.cap };
 
 /** Clears all entries from `pq` in O(1). */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.clear := fn(pq: mut Self): Unit {

@@ -136,7 +136,7 @@ wasiSrc := [
     "line := io.inputLine(\"\");",
     "args := io.inputArgs();",
     "t1 := time.monotonicNs();",
-    "io.outputLine(\"WASI_O7\", line, args.length(), if args.length() >= 2 { args[0] + \":\" + args[1] } else { \"none\" }, t0 >= 0, t1 >= t0);",
+    "io.outputLine(\"WASI_O7\", line, args.length, if args.length >= 2 { args[0] + \":\" + args[1] } else { \"none\" }, t0 >= 0, t1 >= t0);",
     "io.exit(0);"
 ].join("\n");
 wasiLts := path.join(workDir, "wasi_o7.lts");
@@ -182,14 +182,14 @@ test.check("write app_o7.lts", fs.writeText(appFile, appSrc).ok);
 
 var mut lspSess := check.newCheckSession(root);
 st1 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
-test.checkInt("O7.3 initial LSP diagnostics empty", 0, st1.diagnostics.length());
+test.checkInt("O7.3 initial LSP diagnostics empty", 0, st1.diagnostics.length);
 st2 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
 test.check("O7.3 LSP repeat check hit", st2.checkHits > st1.checkHits);
 
 /* Body-only edit in dep_o7.lt keeps identical pub interface -> early cutoff! */
 test.check("update dep_o7 body", fs.writeText(depFile, depSrc2).ok);
 st3 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
-test.checkInt("O7.3 body-only edit diagnostics empty", 0, st3.diagnostics.length());
+test.checkInt("O7.3 body-only edit diagnostics empty", 0, st3.diagnostics.length);
 test.check("O7.3 early cutoff hit on body-only dep edit", st3.earlyCutoffHits > st2.earlyCutoffHits);
 
 /* Persist cache to disk + reload into brand-new session */
@@ -199,7 +199,7 @@ test.check("O7.3 .lite-cache/index.json exists", fs.kind(path.join(cacheDir, "in
 artSv := cache.saveArtifactBytes(cacheDir, "art_key_1", "lmir", [76, 77, 73, 82]);
 test.check("O7.3 saveArtifactBytes", artSv.ok);
 artLd := cache.loadArtifactBytes(cacheDir, "art_key_1", "lmir");
-test.check("O7.3 loadArtifactBytes hit", artLd.hit and artLd.bytes.length() == 4);
+test.check("O7.3 loadArtifactBytes hit", artLd.hit and artLd.bytes.length == 4);
 
 var mut freshSess := check.newCheckSession(root);
 var mut freshCache := freshSess.cacheSess;
@@ -382,7 +382,7 @@ var mut fl3 := mut fl2.flatMap(fn(x: Int): flow.ColdFlow<Int> {
 });
 var mut fl4 := mut fl3.buffer(8);
 flItems := mut fl4.toList();
-test.checkInt("O7.4 flow chain length", 4, flItems.length());
+test.checkInt("O7.4 flow chain length", 4, flItems.length);
 test.checkInt("O7.4 flow chain [0]", 20, flItems[0]);
 test.checkInt("O7.4 flow chain [3]", 41, flItems[3]);
 
@@ -392,7 +392,7 @@ var mut za := flow.ColdFlow<Int>.of(zSeedA);
 var mut zb := flow.ColdFlow<String>.of(zSeedB);
 var mut zc := flow.zipFlow<Int, String>(mut za, mut zb);
 zItems := mut zc.toList();
-test.checkInt("O7.4 flow zip length", 2, zItems.length());
+test.checkInt("O7.4 flow zip length", 2, zItems.length);
 test.checkText("O7.4 flow zip [1]", "b", zItems[1].second);
 
 mSeedA: List<Int> = [1, 3];
@@ -401,7 +401,7 @@ var mut ma := flow.ColdFlow<Int>.of(mSeedA);
 var mut mb := flow.ColdFlow<Int>.of(mSeedB);
 var mut mc := mut ma.merge(mut mb);
 mItems := mut mc.toList();
-test.checkInt("O7.4 flow merge length", 4, mItems.length());
+test.checkInt("O7.4 flow merge length", 4, mItems.length);
 
 /* =========================================================================
    5. O7.5: manifest.lt Serializable/Deserializable, compile-c purity, lite-docgen
@@ -424,7 +424,7 @@ wCfg.members = wMems;
 wJson := wCfg.encodeJson();
 w2 := manifest.WorkspaceConfig.decodeJson(wJson) else(_e) { manifest.defaultWorkspaceConfig() };
 test.checkText("O7.5 WorkspaceConfig round-trip name", "demo-ws", w2.name);
-test.checkInt("O7.5 WorkspaceConfig round-trip members", 2, w2.members.length());
+test.checkInt("O7.5 WorkspaceConfig round-trip members", 2, w2.members.length);
 
 ccSrc := fs.readText(path.join(root, "tools/src/compile-c.lts")).text;
 test.check("O7.5 compile-c.lts has zero findRepoRoot fallback", not ccSrc.contains("findRepoRoot("));

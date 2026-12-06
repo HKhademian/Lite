@@ -28,7 +28,7 @@ usageText := fn(): String {
 isValidName := fn(name: String): Bool {
     if name == "" or name == "." or name == ".." { return false; }
     var i := 0;
-    loop i < name.length() {
+    loop i < name.length {
         ch := name.at(i);
         ok := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
             or (ch >= "0" and ch <= "9") or ch == "." or ch == "-" or ch == "_";
@@ -65,7 +65,7 @@ cmdList := fn(args: List<String>): Unit {
     }
 
     io.outputLine("Toolchain store: " + store);
-    if installed.length() == 0 {
+    if installed.length == 0 {
         io.outputLine("Installed toolchains: (none)");
     } else {
         io.outputLine("Installed toolchains:");
@@ -93,18 +93,18 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
     var srcDir := "";
     var fromUrl := "";
     var copyMode := false;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "--copy" {
             copyMode = true;
         } else if a == "--link" {
             copyMode = false;
         } else if a == "--url" {
-            if args.length() == 0 { io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]"); io.exit(2); }
+            if args.length == 0 { io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]"); io.exit(2); }
             fromUrl = mut args.popFront();
             copyMode = true;
         } else if a.startsWith("--url=") {
-            fromUrl = a.slice(6, a.length());
+            fromUrl = a.slice(6, a.length);
             copyMode = true;
         } else if a.startsWith("-") {
             io.errorLine("lite toolchain install: unknown option " + a);
@@ -200,7 +200,7 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
 };
 
 cmdUse := fn(args: List<String>): Unit {
-    if args.length() =!= 1 {
+    if args.length =!= 1 {
         io.errorLine("Usage: lite toolchain use <name>");
         io.exit(2);
     }
@@ -223,7 +223,7 @@ cmdUse := fn(args: List<String>): Unit {
 };
 
 cmdRemove := fn(args: List<String>): Unit {
-    if args.length() =!= 1 {
+    if args.length =!= 1 {
         io.errorLine("Usage: lite toolchain remove <name>");
         io.exit(2);
     }
@@ -268,7 +268,7 @@ cmdEnv := fn(args: List<String>): Unit {
             eq := pair.indexOf("=", 0);
             if eq > 0 {
                 k := pair.slice(0, eq);
-                v := pair.slice(eq + 1, pair.length());
+                v := pair.slice(eq + 1, pair.length);
                 io.outputLine("export " + k + "=" + json.quoteString(v));
             }
         } else {
@@ -281,13 +281,13 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     var destDir := "";
     var pinnedName := "";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "--toolchain" {
-            if args.length() == 0 { io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]"); io.exit(2); }
+            if args.length == 0 { io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]"); io.exit(2); }
             pinnedName = mut args.popFront();
         } else if a.startsWith("--toolchain=") {
-            pinnedName = a.slice(12, a.length());
+            pinnedName = a.slice(12, a.length);
         } else if a.startsWith("-") {
             io.errorLine("lite toolchain wrapper: unknown option " + a);
             io.exit(2);
@@ -342,7 +342,7 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "cli", "lite-toolchain");
     mut args: List<String> = rawArgs;
-    if args.length() == 0 {
+    if args.length == 0 {
         io.errorLine(usageText());
         io.exit(2);
     }

@@ -24,7 +24,7 @@ basicSetSrc :=
 "mut tags.add(\"lite\");\n" +
 "mut tags.add(\"fast\");\n" +
 "mut tags.add(\"lite\");\n" +
-"io.outputLine(tags.size());\n" +
+"io.outputLine(tags.size);\n" +
 "io.outputLine(tags.has(\"lite\"));\n" +
 "io.outputLine(tags.has(\"slow\"));\n" +
 "io.outputLine(tags);\n" +
@@ -34,9 +34,9 @@ basicSetSrc :=
 "io.outputLine(tags.values());\n" +
 "io.outputLine(mut tags.remove(\"lite\"));\n" +
 "io.outputLine(mut tags.remove(\"lite\"));\n" +
-"io.outputLine(tags.size());\n" +
+"io.outputLine(tags.size);\n" +
 "mut tags.clear();\n" +
-"io.outputLine(tags.size());\n" +
+"io.outputLine(tags.size);\n" +
 "mut perms: Set<Flag>;\n" +
 "mut perms.add(.Read);\n" +
 "mut perms.add(.Exec);\n" +
@@ -69,7 +69,7 @@ valueSemSrc :=
 "io.outputLine(sumSet(copy), sumSet(s1));\n" +
 "var mut s2 := makeNums();\n" +
 "mut s2.add(5);\n" +
-"io.outputLine(s2.size());\n" +
+"io.outputLine(s2.size);\n" +
 "mut groups: Map<String, Set<Int>>;\n" +
 "groups[\"evens\"] = copy;\n" +
 "io.outputLine(groups[\"evens\"].has(20));\n";

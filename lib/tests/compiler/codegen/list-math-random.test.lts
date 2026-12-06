@@ -29,12 +29,12 @@ prog :=
 "rev := sl.reverse();\n" +
 "sorted := [42, 7, 19, 7, -3].sort();\n" +
 "words := [\"pear\", \"apple\", \"fig\"].sort();\n" +
-"io.outputLine(nums.length(), nums[1], nums[3], fixed[0]);\n" +
-"io.outputLine(rev.length(), rev[0], rev[1]);\n" +
+"io.outputLine(nums.length, nums[1], nums[3], fixed[0]);\n" +
+"io.outputLine(rev.length, rev[0], rev[1]);\n" +
 "io.outputLine(sorted[0], sorted[1], sorted[2], sorted[3], sorted[4]);\n" +
 "io.outputLine(words[0], words[1], words[2]);\n" +
 "mut nums.clear();\n" +
-"io.outputLine(nums.length());\n";
+"io.outputLine(nums.length);\n";
 
 c1 := host.compileStdin(root, tsComp, prog, "");
 test.checkInt("list ops compile: " + c1.stderr, 0, c1.status);

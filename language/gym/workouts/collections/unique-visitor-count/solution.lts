@@ -10,4 +10,4 @@ loop i < n {
     i += 1;
 }
 query := io.inputLine();
-io.outputLine(visitors.size(), visitors.has(query));
+io.outputLine(visitors.size, visitors.has(query));

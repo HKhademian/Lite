@@ -26,7 +26,7 @@ walkCollectFiles := fn(dir: String, out: mut List<String>): Unit {
 /* 1. Zero `#intrinsic` anywhere in `lib/` outside `lib/internal/`, `lib/tests/`, `lib/lite/compiler/` */
 mut allFiles: List<String> = [];
 walkCollectFiles(libRoot, mut allFiles);
-test.check("discovered stdlib files under lib/", allFiles.length() > 40);
+test.check("discovered stdlib files under lib/", allFiles.length > 40);
 
 mut violations: List<String> = [];
 loop allFiles as fp {
@@ -39,7 +39,7 @@ loop allFiles as fp {
         mut violations.pushBack(fp);
     }
 }
-test.check("zero #intrinsic outside lib/internal/: " + violations.join(", "), violations.length() == 0);
+test.check("zero #intrinsic outside lib/internal/: " + violations.join(", "), violations.length == 0);
 
 /* 2. `lib/internal/primitives.lt` has ZERO `import ` statements */
 primRd := fs.readText(path.join(libRoot, "internal/primitives.lt"));

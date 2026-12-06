@@ -21,7 +21,7 @@ fallbackUsage := fn(): String {
 isSafeCommandName := fn(cmd: String): Bool {
     if cmd == "" { return false; }
     var i := 0;
-    loop i < cmd.length() {
+    loop i < cmd.length {
         ch := cmd.at(i);
         ok := (ch >= "a" and ch <= "z")
             or (ch >= "0" and ch <= "9")
@@ -108,7 +108,7 @@ runTask := fn(task: liteProject.TaskConfig, taskRoot: String, binDir: String, ar
         }
         entryPath := path.resolve(taskRoot, task.entry);
         mut runArgs: List<String> = [entryPath];
-        if args.length() > 0 {
+        if args.length > 0 {
             mut runArgs.pushBack("--");
             loop args as a { mut runArgs.pushBack(a); }
         }
@@ -147,7 +147,7 @@ dispatchHelp := fn(binDir: String, args: List<String>, envPairs: List<String>, e
 
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
     project.handleVersionFlag(args, "cli", "cli");
@@ -162,7 +162,7 @@ run := fn(rawArgs: List<String>): Unit {
     effTc := if ctx.ok and ctx.toolchain.ok { ctx.toolchain } else { tc };
     envPairs := buildEnvPairs(effTc, ctx);
 
-    if args.length() == 0 {
+    if args.length == 0 {
         dispatchHelp(effTc.binDir, [], envPairs, 2);
         return;
     }

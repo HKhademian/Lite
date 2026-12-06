@@ -25,14 +25,14 @@ test.checkBool("flag bool", true, flagField.value);
 
 itemsField := json.findField(sample, 0, "items");
 offsets := json.arrayOffsets(sample, itemsField.valuePos);
-test.checkInt("array len", 3, offsets.length());
+test.checkInt("array len", 3, offsets.length);
 second := json.readStringAt(sample, offsets[1]);
 test.checkText("escaped string", "b\n\"c\"", second.value);
 third := json.readStringAt(sample, offsets[2]);
 test.checkText("unicode escape", "<ok>", third.value);
 
 keys := json.objectKeys(sample, 0);
-test.checkInt("object keys count", 4, keys.length());
+test.checkInt("object keys count", 4, keys.length);
 test.checkText("last key", "flag", keys[3]);
 
 test.checkText("quote string", "\"a\\n\\\"b\\\"\\\\c\"", json.quoteString("a\n\"b\"\\c"));

@@ -266,7 +266,7 @@ test.check("repo root found", root =!= "");
         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     badVal := validate.validateLmir(badMod);
-    test.check("validateLmir rejects malformed module", not badVal.ok and badVal.errors.length() >= 2);
+    test.check("validateLmir rejects malformed module", not badVal.ok and badVal.errors.length >= 2);
 
     /* validateLmir rejects .IntrinsicCall with LmirIntrinsicOp.None */
     var mut badIntrMod := litemir.newLmirModule("bad_intr.lt", "wasm", "wasm32", 32, 128);

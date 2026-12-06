@@ -47,7 +47,7 @@ pub defaultArray := fn<T: Type<Defaultable>, N: Int>(): [T; N] {
 
 /** Overwrites every element of fixed-length array `values` with a fresh `item.clone()`. */
 pub fillArrayCloned := fn<T: Type<Cloneable>, N: Int>(values: mut [T; N], item: T): Unit {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         values[i] = item.clone();
     }
 };

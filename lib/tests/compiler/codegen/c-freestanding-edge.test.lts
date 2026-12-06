@@ -95,7 +95,7 @@ var inHostedIf := false;
 var inWasmElseHosted := false;
 var sawUnguardedLibc := false;
 var li := 0;
-loop li < lines.length() {
+loop li < lines.length {
     ln := lines[li];
     if ln.startsWithAt(0, "#if !defined(__wasm__)") and wasmDepth == 0 {
         inHostedIf = true;

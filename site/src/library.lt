@@ -12,7 +12,7 @@ json := import "data/json";
 { Set } := import "type/set";
 
 hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidate: String): String {
-    n := identities.length();
+    n := identities.length;
     loop 0..n as i {
         if candidate == texts[i] {
             return identities[i];
@@ -23,7 +23,7 @@ hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidat
 
 /** Detects whether Lite source requires CLI or Play runtime features beyond universal stdlib. */
 pub detectSourceEnvironment := fn(source: String): String {
-    len := source.length();
+    len := source.length;
     var pos := 0;
     loop pos < len {
         impPos := source.indexOf("import", pos);
@@ -69,7 +69,7 @@ walkFilesWithSuffix := fn(absDir: String, relBase: String, suffix: String): List
 /** Returns directory component of a POSIX path. */
 pub posixDirname := fn(relPath: String): String {
     var lastSlash := -1;
-    loop 0..relPath.length() as i {
+    loop 0..relPath.length as i {
         if relPath.at(i) == "/" { lastSlash = i; }
     }
     if lastSlash < 0 { "." } else if lastSlash == 0 { "/" } else { relPath.slice(0, lastSlash) }
@@ -78,12 +78,12 @@ pub posixDirname := fn(relPath: String): String {
 /** Extracts filename from a POSIX path, optionally stripping a trailing extension. */
 pub posixBasename := fn(relPath: String, ext: String): String {
     var lastSlash := -1;
-    loop 0..relPath.length() as i {
+    loop 0..relPath.length as i {
         if relPath.at(i) == "/" { lastSlash = i; }
     }
-    name := if lastSlash >= 0 { relPath.slice(lastSlash + 1, relPath.length()) } else { relPath };
+    name := if lastSlash >= 0 { relPath.slice(lastSlash + 1, relPath.length) } else { relPath };
     if ext =!= "" and name.endsWith(ext) {
-        name.slice(0, name.length() - ext.length())
+        name.slice(0, name.length - ext.length)
     } else {
         name
     }
@@ -98,7 +98,7 @@ pub posixJoinAndNormalize := fn(dir: String, spec: String): String {
         if part == "" or part == "." {
             continue;
         } else if part == ".." {
-            n := stack.length();
+            n := stack.length;
             if n > 0 and stack[n - 1] =!= ".." {
                 _popped := mut stack.popBack();
             } else {
@@ -108,7 +108,7 @@ pub posixJoinAndNormalize := fn(dir: String, spec: String): String {
             mut stack.pushBack(part);
         }
     }
-    if stack.length() == 0 { "." } else { stack.join("/") }
+    if stack.length == 0 { "." } else { stack.join("/") }
 };
 
 collectRelativeModulesJson := fn(
@@ -121,12 +121,12 @@ rootDir: String, hostIds: List<String>, hostTexts: List<String>, entryRelFile: S
     mut modSpecs: Set<String>;
     mut modJsonEntries: List<String> = [];
     var qi := 0;
-    loop qi < queueFiles.length() {
+    loop qi < queueFiles.length {
         fromFile := queueFiles[qi];
         curText := queueTexts[qi];
         qi = qi + 1;
         curDir := posixDirname(fromFile);
-        tLen := curText.length();
+        tLen := curText.length;
         var pos := 0;
         loop pos < tLen {
             impPos := curText.indexOf("import", pos);
@@ -164,7 +164,7 @@ rootDir: String, hostIds: List<String>, hostTexts: List<String>, entryRelFile: S
             pos = impPos + 6;
         }
     }
-    if modJsonEntries.length() == 0 { "" } else { "{" + modJsonEntries.join(",") + "}" }
+    if modJsonEntries.length == 0 { "" } else { "{" + modJsonEntries.join(",") + "}" }
 };
 
 capitalizeWord := fn(word: String): String {
@@ -174,7 +174,7 @@ capitalizeWord := fn(word: String): String {
     first := word.at(0);
     idx := lower.indexOf(first, 0);
     lead := if idx >= 0 { upper.at(idx) } else { first };
-    lead + word.slice(1, word.length())
+    lead + word.slice(1, word.length)
 };
 
 /** Formats a source path's filename stem as a human-readable title. */
@@ -183,7 +183,7 @@ pub slugToTitle := fn(relPath: String): String {
     mut words: List<String> = [];
     var cur := "";
     var i := 0;
-    loop i < base.length() {
+    loop i < base.length {
         ch := base.at(i);
         if ch == "-" or ch == "_" {
             if cur =!= "" {
@@ -204,7 +204,7 @@ cleanSlugBase := fn(preferred: String): String {
     mut out: List<String> = [];
     var prevDash := true;
     var i := 0;
-    loop i < lowered.length() {
+    loop i < lowered.length {
         ch := lowered.at(i);
         isOk := "abcdefghijklmnopqrstuvwxyz0123456789._-".indexOf(ch, 0) >= 0;
         if isOk {
@@ -218,7 +218,7 @@ cleanSlugBase := fn(preferred: String): String {
     }
     joined := out.join("");
     var s := 0;
-    var e := joined.length();
+    var e := joined.length;
     loop s < e and joined.at(s) == "-" { s = s + 1; }
     loop e > s and joined.at(e - 1) == "-" { e = e - 1; }
     if e <= s { "item" } else { joined.slice(s, e) }
@@ -251,7 +251,7 @@ quoteStringList := fn(items: List<String>): String {
 stripBackticksAndTrim := fn(s: String): String {
     mut out: List<String> = [];
     var i := 0;
-    loop i < s.length() {
+    loop i < s.length {
         ch := s.at(i);
         if ch =!= "`" { mut out.pushBack(ch); }
         i = i + 1;
@@ -260,15 +260,15 @@ stripBackticksAndTrim := fn(s: String): String {
 };
 
 extractHeadingForLine := fn(lines: List<String>, lineIdx: Int, fallback: String): String {
-    var i := if lineIdx < lines.length() { lineIdx } else { lines.length() - 1 };
+    var i := if lineIdx < lines.length { lineIdx } else { lines.length - 1 };
     loop i >= 0 {
         line := lines[i];
         var hashes := 0;
-        loop hashes < line.length() and hashes < 5 and line.at(hashes) == "#" {
+        loop hashes < line.length and hashes < 5 and line.at(hashes) == "#" {
             hashes = hashes + 1;
         }
-        if hashes >= 1 and hashes <= 4 and hashes < line.length() and (line.at(hashes) == " " or line.at(hashes) == "\t") {
-            rest := line.slice(hashes + 1, line.length());
+        if hashes >= 1 and hashes <= 4 and hashes < line.length and (line.at(hashes) == " " or line.at(hashes) == "\t") {
+            rest := line.slice(hashes + 1, line.length);
             if rest.trim() =!= "" {
                 return stripBackticksAndTrim(rest);
             }
@@ -311,7 +311,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
     mut hostIds: List<String> = [];
     mut hostTexts: List<String> = [];
     var hi := 0;
-    loop hi < hostSpecIds.length() {
+    loop hi < hostSpecIds.length {
         hRead := fs.readText(path.join(rootDir, hostSpecPaths[hi]));
         if hRead.ok {
             mut hostIds.pushBack(hostSpecIds[hi]);
@@ -386,7 +386,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         lText := fs.readText(learnPath).text;
         tracksF := json.findField(lText, 0, "tracks");
         tOffsets := json.arrayOffsets(lText, tracksF.valuePos);
-        tCount := tOffsets.length();
+        tCount := tOffsets.length;
         mut tSortKeys: List<String> = [];
         loop 0..tCount as ti {
             ordR := json.readFieldInt(lText, tOffsets[ti], "order");
@@ -434,7 +434,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             };
             var firstStdin := "";
             var firstArgs: List<String> = emptyArgs;
-            if vcOffs.length() > 0 {
+            if vcOffs.length > 0 {
                 fcPos := vcOffs[0];
                 fsR := json.readFieldString(gText, fcPos, "stdin");
                 if fsR.found and fsR.ok { firstStdin = fsR.value; }
@@ -458,7 +458,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         fallbackHeading := slugToTitle(chapterSlug + ".lts");
         var fenceIdx := 0;
         var li := 0;
-        nLines := lines.length();
+        nLines := lines.length;
         loop li < nLines {
             line := lines[li];
             if line == "```lite" or line == "```lts" {

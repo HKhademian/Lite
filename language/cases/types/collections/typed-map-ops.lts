@@ -6,4 +6,4 @@ mut scores.set("b", 9);
 copy := scores;
 mut scores.remove("a");
 g := copy.get("a");
-io.outputLine(g.found, g.value, scores.getOr("a", -1), scores.size(), copy.size());
+io.outputLine(g.found, g.value, scores.getOr("a", -1), scores.size, copy.size);

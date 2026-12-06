@@ -109,9 +109,9 @@ if ccInfo.available {
 }
 
 /* POSIX directory listing emits lt_sort instead of qsort. */
-dirProg := "fs := import \"core/file\"; io := import \"core/io\"; io.outputLine(fs.listDir(\"/nonexistent-dir-check-not-called\").length());";
+dirProg := "fs := import \"core/file\"; io := import \"core/io\"; io.outputLine(fs.listDir(\"/nonexistent-dir-check-not-called\").length);";
 if false { _ := dirProg; }
-dirComp := host.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\"); io.outputLine(xs.length() >= 0);", "");
+dirComp := host.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\"); io.outputLine(xs.length >= 0);", "");
 test.checkInt("c dir list compile ok: " + dirComp.stderr, 0, dirComp.status);
 test.check("POSIX listDir uses lt_sort", dirComp.stdout.contains("lt_sort("));
 test.check("POSIX listDir omits qsort", not dirComp.stdout.contains("qsort("));

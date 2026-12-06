@@ -72,7 +72,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     compIdx := dump.indexOf("Fn compute", 0);
     test.check("dump has Fn compute", compIdx >= 0);
     compEnd := dump.indexOf("Fn $main", compIdx);
-    compBody := if compEnd > compIdx { dump.slice(compIdx, compEnd) } else { dump.slice(compIdx, dump.length()) };
+    compBody := if compEnd > compIdx { dump.slice(compIdx, compEnd) } else { dump.slice(compIdx, dump.length) };
     test.check("compute inlines addAlways", not compBody.contains("call addAlways("));
     test.check("compute inlines mulHint", not compBody.contains("call mulHint("));
     test.check("compute preserves #inline(never) call coldAdd", compBody.contains("call coldAdd("));

@@ -42,7 +42,7 @@ run := fn(rawArgs: List<String>): Unit {
 
     var rawTarget := Target.C.value;
     mut args: List<String> = rawArgs;
-    if args.length() > 0 {
+    if args.length > 0 {
         first := args[0];
         if first == "-h" or first == "--help" {
             io.outputLine("Usage: lite compile [c|wasm|lvm] [--target c|wasm|lvm] [-O0|-O1|-O2|-O3] [-o OUTPUT] file.lts");
@@ -54,11 +54,11 @@ run := fn(rawArgs: List<String>): Unit {
             io.exit(2);
         } else if first == "--target" {
             _flag := mut args.popFront();
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             rawTarget = mut args.popFront();
         } else if first.startsWith("--target=") {
             _flag := mut args.popFront();
-            rawTarget = first.slice(9, first.length());
+            rawTarget = first.slice(9, first.length);
         }
     }
 

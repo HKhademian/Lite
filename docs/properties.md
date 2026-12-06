@@ -126,7 +126,7 @@ Computed properties are executable accessors, not addressable storage locations:
 
 1. **No `mut`/`var` location grants:** Passing a computed property to a `mut` or `var` parameter (`bump(mut t.celsius)` or `swap(var t.celsius, ...)`) is rejected at compile time.
 2. **No `match` / record destructuring:** Pattern matching and destructuring (`match r { { prop } { ... } }`) operate strictly on real storage fields; matching a computed property is rejected at compile time.
-3. **Explicit collection methods retained:** Standard collections keep `.length()`, `.size()`, and `.isEmpty()` as explicit calls; Tier A geometric, numeric, wrapper, and state readouts (such as `Vec.{x, y, z, w, r, g, b, a, dim, lengthSq, length}`, `Rect.{right, bottom, area, center}`, `Mat.{rowsCount, colsCount, det}`, `Camera3D`, `Surface`, `Cooldown`, `Arena`, `Pool`, `Ordering`) use computed properties.
+3. **Explicit collection methods retained:** Standard collections keep `.length`, `.size`, and `.isEmpty` as explicit calls; Tier A geometric, numeric, wrapper, and state readouts (such as `Vec.{x, y, z, w, r, g, b, a, dim, lengthSq, length}`, `Rect.{right, bottom, area, center}`, `Mat.{rowsCount, colsCount, det}`, `Camera3D`, `Surface`, `Cooldown`, `Arena`, `Pool`, `Ordering`) use computed properties.
 
 ## Zero-Overhead Inlining Guarantees
 

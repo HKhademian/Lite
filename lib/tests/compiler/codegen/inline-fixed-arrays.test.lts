@@ -69,7 +69,7 @@ paritySrc := [
 "    empty: [Int; 0] = [];",
 "    bumpFirst(mut a, 5);",
 "    [p, q, r, s] := a;",
-"    io.outputLine(\"basic:\", a, b, z, empty, empty.length(), p, q, r, s, a.2, b.3);",
+"    io.outputLine(\"basic:\", a, b, z, empty, empty.length, p, q, r, s, a.2, b.3);",
 "    var mat: [[Int; 2]; 2] = [[1, 2], [3, 4]];",
 "    mat[1] = [99, 4];",
 "    mut words: [String; 3] = [\"alpha\", \"beta\", \"gamma\"];",

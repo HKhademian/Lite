@@ -41,7 +41,7 @@ tags: Set<String> = ["lite", "typed", "lite"];
 io.outputLine(posDoubled.length, scores.size, tags.size, "hello".length);
 ```
 
-Loops collect committed values with `.collected` (partial `if`/`match` tails skip non-matching items), `Map`/`Set` support bracket initializers and zero-initialization, collections expose explicit `.length()`/`.size()`/`.isEmpty()` methods, and nominal/generic types and interfaces support zero-overhead [computed properties](lite://doc/properties) (`Type.prop := property: T { get { ... }; set(v) { ... }; }`).
+Loops collect committed values with `.collected` (partial `if`/`match` tails skip non-matching items), `Map`/`Set` support bracket initializers and zero-initialization, collections expose explicit `.length`/`.size`/`.isEmpty` methods, and nominal/generic types and interfaces support zero-overhead [computed properties](lite://doc/properties) (`Type.prop := property: T { get { ... }; set(v) { ... }; }`).
 
 ## Borrowed slices, Option, and data layout (Phases 7–8, 18)
 

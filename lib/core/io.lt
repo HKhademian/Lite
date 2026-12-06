@@ -65,7 +65,7 @@ hostIoWriterClose := fn(handle: Int): Bool #extern("lite_host", "io_writer_close
 
 /** Writes display values to the host output stream without adding a newline. */
 pub output := fn(...values): Unit {
-    n := values.length();
+    n := values.length;
     var i := 0;
     loop i < n {
         if i > 0 { hostWriteStr(" "); }
@@ -76,7 +76,7 @@ pub output := fn(...values): Unit {
 
 /** Writes display values to the host output stream followed by one newline. */
 pub outputLine := fn(...values): Unit {
-    n := values.length();
+    n := values.length;
     if n == 0 {
         hostWriteLineStr("");
         return;
@@ -166,7 +166,7 @@ pub Writer.stderr := fn(): Self #inline(always) {
 
 /** Creates an in-memory `Reader` backed by raw `0..255` byte values. */
 pub Reader.fromBytes := fn(bytes: List<Int>): Self {
-    n := bytes.length();
+    n := bytes.length;
     if n == 0 {
         return Self { handle = hostIoReaderFromPtr(mem.ptrNull<Byte>(), 0) };
     }
@@ -263,7 +263,7 @@ pub Reader.readAll := fn(reader: Self): List<Int> {
     loop reader.ok() and not reader.atEof() {
         chunk := reader.read(READ_CHUNK_BYTES);
         if not reader.ok() { return []; }
-        if chunk.length() == 0 { break; }
+        if chunk.length == 0 { break; }
         loop chunk as byte {
             mut out.pushBack(byte);
         }
@@ -313,7 +313,7 @@ pub Writer.error := fn(writer: Self): String #inline(always) {
 
 /** Writes raw `0..255` byte values synchronously to `writer`. */
 pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int, error: String) {
-    n := bytes.length();
+    n := bytes.length;
     if n == 0 {
         ok := hostIoWriterWritePtr(writer.handle, mem.ptrNull<Byte>(), 0);
         return (ok = ok, written = 0, error = "");
@@ -383,7 +383,7 @@ pub Reader.copyTo := fn(reader: Self, writer: Writer): (ok: Bool, copied: Int, e
         if err =!= "" {
             return (ok = false, copied = total, error = err);
         }
-        if chunk.length() == 0 { break; }
+        if chunk.length == 0 { break; }
         wrote := writer.write(chunk);
         if not wrote.ok {
             return (ok = false, copied = total, error = wrote.error);

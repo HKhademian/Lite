@@ -61,11 +61,11 @@ src :=
 "tagRm := mut b.tags.remove(\"t1\");\n" +
 "v2 := mut b.bumpInner(4);\n" +
 "\n" +
-"io.outputLine(snap.chunks.join(\",\"), snap.counts.size(), snap.counts.getOr(\"x\", -1), snap.tags.has(\"t1\"), snap.tags.has(\"t2\"), snap.inner.counter.value, snap.inner.items.join(\",\"));\n" +
-"io.outputLine(b.chunks.join(\",\"), popped, b.counts.size(), b.counts.has(\"x\"), b.counts.getOr(\"y\", -1), removed, b.tags.has(\"t1\"), b.tags.has(\"t2\"), tagRm, v1, v2, b.inner.items.join(\",\"));\n" +
+"io.outputLine(snap.chunks.join(\",\"), snap.counts.size, snap.counts.getOr(\"x\", -1), snap.tags.has(\"t1\"), snap.tags.has(\"t2\"), snap.inner.counter.value, snap.inner.items.join(\",\"));\n" +
+"io.outputLine(b.chunks.join(\",\"), popped, b.counts.size, b.counts.has(\"x\"), b.counts.getOr(\"y\", -1), removed, b.tags.has(\"t1\"), b.tags.has(\"t2\"), tagRm, v1, v2, b.inner.items.join(\",\"));\n" +
 "\n" +
 "mut b.chunks.clear();\n" +
-"io.outputLine(b.chunks.length(), snap.chunks.length());\n";
+"io.outputLine(b.chunks.length, snap.chunks.length);\n";
 
 expected :=
 "a,B 1 10 true false 3 init\n" +
@@ -109,7 +109,7 @@ host.assertCompileErrorContains(root, cComp, "missing mut on field dot call (c)"
 nonMutOpSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "mut b: Box;\n" +
-"_n := mut b.chunks.length();\n";
+"_n := mut b.chunks.length;\n";
 host.assertCompileErrorContains(root, tsComp, "mut on non-mutating field op (ts)", nonMutOpSrc, "does not mutate its receiver; remove mut");
 host.assertCompileErrorContains(root, cComp, "mut on non-mutating field op (c)", nonMutOpSrc, "does not mutate its receiver; remove mut");
 

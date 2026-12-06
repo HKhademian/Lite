@@ -23,9 +23,9 @@ mapProg :=
 "counts[\"y\"] = 2;\n" +
 "emptyM: Map<String, Int> = [];\n" +
 "zeroM: Map<String, Int>;\n" +
-"io.outputLine(keys.size(), keys[\"ArrowUp\"], keys[\"s\"]);\n" +
-"io.outputLine(scores.size(), scores[\"alice\"], scores[\"bob\"]);\n" +
-"io.outputLine(counts.size(), counts[\"x\"], counts[\"y\"], emptyM.size(), zeroM.size());\n";
+"io.outputLine(keys.size, keys[\"ArrowUp\"], keys[\"s\"]);\n" +
+"io.outputLine(scores.size, scores[\"alice\"], scores[\"bob\"]);\n" +
+"io.outputLine(counts.size, counts[\"x\"], counts[\"y\"], emptyM.size, zeroM.size);\n";
 
 cMap := host.compileStdin(root, tsComp, mapProg, "");
 test.checkInt("map literals compile: " + cMap.stderr, 0, cMap.status);
@@ -43,9 +43,9 @@ setProg :=
 "mut bag.add(3);\n" +
 "emptyS: Set<Int> = [];\n" +
 "zeroS: Set<Int>;\n" +
-"io.outputLine(tags.size(), tags.has(\"lite\"), tags.has(\"nope\"));\n" +
-"io.outputLine(dirs.size(), dirs.has(.Up), dirs.has(.Left));\n" +
-"io.outputLine(bag.size(), bag.has(3), emptyS.size(), zeroS.size());\n";
+"io.outputLine(tags.size, tags.has(\"lite\"), tags.has(\"nope\"));\n" +
+"io.outputLine(dirs.size, dirs.has(.Up), dirs.has(.Left));\n" +
+"io.outputLine(bag.size, bag.has(3), emptyS.size, zeroS.size);\n";
 
 cSet := host.compileStdin(root, tsComp, setProg, "");
 test.checkInt("set literals compile: " + cSet.stderr, 0, cSet.status);

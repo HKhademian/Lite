@@ -11,7 +11,7 @@ md := import "data/markdown";
 
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`). */
 pub escapeHtml := fn(raw: String): String {
-    size := raw.length();
+    size := raw.length;
     mut out: TextBuilder;
     var runStart := 0;
     loop 0..size as i {
@@ -47,7 +47,7 @@ findLineEnd := fn(source: String, start: Int, size: Int): Int {
 
 splitLines := fn(source: String): List<String> {
     mut lines: List<String> = [];
-    size := source.length();
+    size := source.length;
     var pos := 0;
     loop pos <= size {
         lineEnd := findLineEnd(source, pos, size);
@@ -72,7 +72,7 @@ isLiteUri := fn(target: String): Bool {
 
 isExternalHref := fn(target: String): Bool {
     if target.startsWith("//") { return true; }
-    size := target.length();
+    size := target.length;
     if size < 2 or not target.at(0).isAsciiLetter() { return false; }
     loop 1..size as i {
         ch := target.at(i);
@@ -87,7 +87,7 @@ isEscapablePunct := fn(ch: String): Bool {
 };
 
 findClosingCodeTicks := fn(line: String, start: Int, tickCount: Int): Int {
-    size := line.length();
+    size := line.length;
     var pos := start;
     loop pos < size {
         if line.at(pos) == "`" {
@@ -102,7 +102,7 @@ findClosingCodeTicks := fn(line: String, start: Int, tickCount: Int): Int {
 };
 
 findMatchingBracketEnd := fn(line: String, openPos: Int): Int {
-    size := line.length();
+    size := line.length;
     var pos := openPos + 1;
     var depth := 1;
     loop pos < size {
@@ -132,7 +132,7 @@ findMatchingBracketEnd := fn(line: String, openPos: Int): Int {
 };
 
 parseLinkDestination := fn(line: String, openParen: Int): (ok: Bool, href: String, title: String, closeParen: Int) {
-    size := line.length();
+    size := line.length;
     var pos := openParen + 1;
     loop pos < size and line.at(pos).isWhitespace() {
         pos += 1;
@@ -187,7 +187,7 @@ parseLinkDestination := fn(line: String, openParen: Int): (ok: Bool, href: Strin
 };
 
 findClosingEmph := fn(line: String, start: Int, doubleStar: Bool): Int {
-    size := line.length();
+    size := line.length;
     var pos := start;
     loop pos < size {
         ch := line.at(pos);
@@ -226,7 +226,7 @@ findClosingEmph := fn(line: String, start: Int, doubleStar: Bool): Int {
 
 /* mode 0 = full HTML, mode 1 = TOC HTML (no nested links), mode 2 = plain text */
 renderInlineWithMode := fn(line: String, mode: Int): String {
-    size := line.length();
+    size := line.length;
     mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
@@ -244,7 +244,7 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
             closeTicks := findClosingCodeTicks(line, pos + ticks, ticks);
             if closeTicks >= 0 {
                 var body := line.slice(pos + ticks, closeTicks);
-                bodyLen := body.length();
+                bodyLen := body.length;
                 if bodyLen >= 2 and body.at(0) == " " and body.at(bodyLen - 1) == " " and body.trim() =!= "" {
                     body = body.slice(1, bodyLen - 1);
                 }
@@ -392,7 +392,7 @@ pub stripInlineMarkdown := fn(line: String): String {
 /** Classifies a Markdown guide's design/implementation status from its header lines. */
 pub detectDocStatus := fn(docText: String): String {
     lines := splitLines(docText);
-    total := lines.length();
+    total := lines.length;
     limit := if total < 20 { total } else { 20 };
     var headerBlock := "";
     loop 0..limit as i {
@@ -416,7 +416,7 @@ pub detectDocStatus := fn(docText: String): String {
 };
 
 parseHeadingLine := fn(line: String): (ok: Bool, level: Int, headingText: String) {
-    size := line.length();
+    size := line.length;
     var lead := 0;
     loop lead < size and lead < 3 and line.at(lead) == " " {
         lead += 1;
@@ -450,7 +450,7 @@ parseHeadingLine := fn(line: String): (ok: Bool, level: Int, headingText: String
 };
 
 parseFenceOpen := fn(line: String): (ok: Bool, ch: String, count: Int, lang: String) {
-    size := line.length();
+    size := line.length;
     var lead := 0;
     loop lead < size and lead < 3 and line.at(lead) == " " {
         lead += 1;
@@ -469,7 +469,7 @@ parseFenceOpen := fn(line: String): (ok: Bool, ch: String, count: Int, lang: Str
         return (ok = false, ch = "", count = 0, lang = "");
     }
     var langEnd := 0;
-    infoLen := info.length();
+    infoLen := info.length;
     loop langEnd < infoLen and not info.at(langEnd).isWhitespace() {
         langEnd += 1;
     }
@@ -478,7 +478,7 @@ parseFenceOpen := fn(line: String): (ok: Bool, ch: String, count: Int, lang: Str
 };
 
 isFenceClose := fn(line: String, fenceChar: String, fenceLen: Int): Bool {
-    size := line.length();
+    size := line.length;
     var lead := 0;
     loop lead < size and lead < 3 and line.at(lead) == " " {
         lead += 1;
@@ -490,7 +490,7 @@ isFenceClose := fn(line: String, fenceChar: String, fenceLen: Int): Bool {
 
 isHorizontalRule := fn(line: String): Bool {
     trimmed := line.trim();
-    size := trimmed.length();
+    size := trimmed.length;
     if size < 3 { return false; }
     first := trimmed.at(0);
     if first =!= "-" and first =!= "*" and first =!= "_" { return false; }
@@ -507,7 +507,7 @@ isHorizontalRule := fn(line: String): Bool {
 };
 
 parseBulletItem := fn(line: String): (ok: Bool, indent: Int, body: String) {
-    size := line.length();
+    size := line.length;
     var indent := 0;
     loop indent < size and line.at(indent) == " " {
         indent += 1;
@@ -524,7 +524,7 @@ parseBulletItem := fn(line: String): (ok: Bool, indent: Int, body: String) {
 };
 
 parseOrderedItem := fn(line: String): (ok: Bool, indent: Int, body: String) {
-    size := line.length();
+    size := line.length;
     var indent := 0;
     loop indent < size and line.at(indent) == " " {
         indent += 1;
@@ -547,7 +547,7 @@ parseOrderedItem := fn(line: String): (ok: Bool, indent: Int, body: String) {
 parseTableRow := fn(line: String): List<String> {
     mut cells: List<String> = [];
     trimmed := line.trim();
-    size := trimmed.length();
+    size := trimmed.length;
     if size == 0 or not trimmed.contains("|") { return cells; }
     var start := 0;
     var end := size;
@@ -584,7 +584,7 @@ parseTableRow := fn(line: String): List<String> {
 
 isTableSeparatorCell := fn(cell: String): Bool {
     trimmed := cell.trim();
-    size := trimmed.length();
+    size := trimmed.length;
     if size == 0 { return false; }
     var i := 0;
     if trimmed.at(i) == ":" { i += 1; }
@@ -606,7 +606,7 @@ alignCodeStyle := fn(code: String): String {
 
 parseTableAligns := fn(line: String, expectedCols: Int): (ok: Bool, packed: String) {
     cells := parseTableRow(line);
-    if cells.length() =!= expectedCols or expectedCols == 0 {
+    if cells.length =!= expectedCols or expectedCols == 0 {
         return (ok = false, packed = "");
     }
     var packed := "";
@@ -632,7 +632,7 @@ parseTableAligns := fn(line: String, expectedCols: Int): (ok: Bool, packed: Stri
 };
 
 renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, html: String, tocJson: String) {
-    total := lines.length();
+    total := lines.length;
     mut blocks: List<String> = [];
     mut seenSlugs: List<String> = [];
     mut tocEntries: List<String> = [];
@@ -658,7 +658,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     (mut bodyLines).pushBack(lines[i]);
                     i += 1;
                 }
-                bodyRaw := if bodyLines.length() == 0 { "" } else { bodyLines.join("\n") + "\n" };
+                bodyRaw := if bodyLines.length == 0 { "" } else { bodyLines.join("\n") + "\n" };
                 langAttr := escapeHtml(fence.lang);
                 mut blocks.pushBack("<pre class=\"md-code\" data-lang=\"" + langAttr + "\" data-fence=\"" + fenceIndex.toText() + "\"><code>" + escapeHtml(bodyRaw) + "</code></pre>");
                 fenceIndex += 1;
@@ -696,14 +696,14 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     loop i < total {
                         qlTrim := lines[i].trimStart();
                         if not qlTrim.startsWith(">") { break; }
-                        afterGt := qlTrim.slice(1, qlTrim.length());
-                        cleaned := if afterGt.startsWith(" ") { afterGt.slice(1, afterGt.length()) } else { afterGt };
+                        afterGt := qlTrim.slice(1, qlTrim.length);
+                        cleaned := if afterGt.startsWith(" ") { afterGt.slice(1, afterGt.length) } else { afterGt };
                         mut quoteLines.pushBack(cleaned);
                         i += 1;
                     }
                     var alertKind := "";
                     var alertLabel := "";
-                    if quoteLines.length() > 0 {
+                    if quoteLines.length > 0 {
                         firstQ := quoteLines[0].trim();
                         if firstQ == "[!NOTE]" { alertKind = "note"; alertLabel = "Note"; }
                         else if firstQ == "[!TIP]" { alertKind = "tip"; alertLabel = "Tip"; }
@@ -713,7 +713,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     }
                     if alertKind =!= "" {
                         mut innerAlertLines: List<String> = [];
-                        qTotal := quoteLines.length();
+                        qTotal := quoteLines.length;
                         loop 1..qTotal as qi {
                             mut innerAlertLines.pushBack(quoteLines[qi]);
                         }
@@ -728,7 +728,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     var renderedTable := false;
                     if hasTable {
                         headCells := parseTableRow(line);
-                        colCount := headCells.length();
+                        colCount := headCells.length;
                         sepRes := parseTableAligns(lines[i + 1], colCount);
                         if sepRes.ok {
                             renderedTable = true;
@@ -745,7 +745,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                 if parseFenceOpen(lines[i]).ok or parseHeadingLine(lines[i]).ok { break; }
                                 rowCells := parseTableRow(lines[i]);
                                 mut tdParts: List<String> = [];
-                                rowLen := rowCells.length();
+                                rowLen := rowCells.length;
                                 loop 0..colCount as rci {
                                     styleAttr := alignCodeStyle(sepRes.packed.at(rci));
                                     cellVal := if rci < rowLen { rowCells[rci] } else { "" };
@@ -754,7 +754,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                 (mut rowParts).pushBack("<tr>" + tdParts.join("") + "</tr>");
                                 i += 1;
                             }
-                            tbodyHtml := if rowParts.length() == 0 { "" } else { "<tbody>" + rowParts.join("") + "</tbody>" };
+                            tbodyHtml := if rowParts.length == 0 { "" } else { "<tbody>" + rowParts.join("") + "</tbody>" };
                             mut blocks.pushBack("<div class=\"md-table-wrap\"><table><thead><tr>" + thParts.join("") + "</tr></thead>" + tbodyHtml + "</table></div>");
                         }
                     }
@@ -814,13 +814,13 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                     pLine := lines[i];
                                     pTrim := pLine.trim();
                                     if pTrim == "" { break; }
-                                    if paraLines.length() > 0 {
+                                    if paraLines.length > 0 {
                                         if parseFenceOpen(pLine).ok or parseHeadingLine(pLine).ok or isHorizontalRule(pLine) or pLine.trimStart().startsWith(">") or parseBulletItem(pLine).ok or parseOrderedItem(pLine).ok {
                                             break;
                                         }
                                         if i + 1 < total and pLine.contains("|") {
                                             pCells := parseTableRow(pLine);
-                                            if parseTableAligns(lines[i + 1], pCells.length()).ok { break; }
+                                            if parseTableAligns(lines[i + 1], pCells.length).ok { break; }
                                         }
                                     }
                                     (mut paraLines).pushBack(pTrim);

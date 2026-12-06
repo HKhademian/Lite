@@ -27,11 +27,11 @@ rtOkSrc :=
 "two := 2;\n" +
 "fortyTwo := 42;\n" +
 "io.outputLine(2 + 3, 2 - 3, -6 * 7, negSeven / two, negSeven % two, -fortyTwo, Int64.MIN);\n" +
-"io.outputLine(\"a🙂\".length(), \"a🙂\".at(1), \"a🙂b\".slice(1, 2));\n" +
+"io.outputLine(\"a🙂\".length, \"a🙂\".at(1), \"a🙂b\".slice(1, 2));\n" +
 "mut src: List<Int> = [1, 2];\n" +
 "mut copy: List<Int> = src;\n" +
 "mut copy.pushBack(3);\n" +
-"io.outputLine(src.length(), copy.length());\n";
+"io.outputLine(src.length, copy.length);\n";
 host.assertCompileRun(root, tsComp, "runtime helpers ok", rtOkSrc, "5 -1 -42 -3 -1 -42 -9223372036854775808\n2 🙂 🙂\n2 3\n");
 
 rtFaultSrc: List<String> = [
@@ -50,7 +50,7 @@ loop rfi < 4 {
 }
 
 /* restricted compiler compiles text builtins with code-point semantics and bounds faults */
-tbSrc := "io := import \"core/io\"; io.outputLine(\"a🙂é\".length(), \"a🙂é\".at(1), \"a🙂é\".slice(1, 3));\n";
+tbSrc := "io := import \"core/io\"; io.outputLine(\"a🙂é\".length, \"a🙂é\".at(1), \"a🙂é\".slice(1, 3));\n";
 host.assertCompileRun(root, tsComp, "text builtins", tbSrc, "3 🙂 🙂é\n");
 
 tbBadSrc: List<String> = [
@@ -75,16 +75,16 @@ loop tbi < 4 {
 
 /* generated text helpers preserve Unicode values after many distinct cached inputs */
 uOriginal := "A🙂éسلام";
-mut probeLines: List<String> = ["io := import \"core/io\";", "original := \"" + uOriginal + "\";", "io.outputLine(original.length(), original.at(1), original.slice(2, 4));"];
+mut probeLines: List<String> = ["io := import \"core/io\";", "original := \"" + uOriginal + "\";", "io.outputLine(original.length, original.at(1), original.slice(2, 4));"];
 mut expLines: List<String> = ["8 🙂 é"];
 var ui := 0;
 loop ui < 32 {
     idxStr := ui.toText();
-    mut probeLines.pushBack("io.outputLine(\"text-" + idxStr + "🙂\".length());");
-    mut expLines.pushBack((6 + idxStr.length()).toText());
+    mut probeLines.pushBack("io.outputLine(\"text-" + idxStr + "🙂\".length);");
+    mut expLines.pushBack((6 + idxStr.length).toText());
     ui = ui + 1;
 }
-(mut probeLines).pushBack("io.outputLine(original.length(), original.at(1), original.slice(2, 4));");
+(mut probeLines).pushBack("io.outputLine(original.length, original.at(1), original.slice(2, 4));");
 mut expLines.pushBack("8 🙂 é");
 uSrc := probeLines.join("\n");
 uExp := expLines.join("\n") + "\n";
@@ -95,8 +95,8 @@ argsSource :=
 "io := import \"core/io\";\n" +
 "label := fn (n: Int): String { if n == 0 { \"zero\" } else { \"abc\".at(n) } }\n" +
 "names := io.inputArgs();\n" +
-"loop names as name { io.outputLine(name.length()); }\n" +
-"io.outputLine(if \"xy\".length() == 2 { \"two\" } else { \"other\" });\n" +
+"loop names as name { io.outputLine(name.length); }\n" +
+"io.outputLine(if \"xy\".length == 2 { \"two\" } else { \"other\" });\n" +
 "io.outputLine(label(1), label(0), names[1]);";
 argList: List<String> = ["ab", "c"];
 argsRes := host.compileCheckRunWithInput(root, tsComp, argsSource, "", "", argList);
@@ -167,7 +167,7 @@ test.checkInt("C compiles inputArgs: " + cArgsCompile.stderr, 0, cArgsCompile.st
 
 /* C compiler executes type/string UTF-8 primitives and String padding natively */
 ccTextInfo := host.probeCc();
-cTextParitySrc := "io := import \"core/io\"; s := \"سلام🙂ab\"; io.outputLine(s.length(), s.at(0), s.at(4), s.slice(1, 5), s.indexOf(\"🙂\", 0), 42.toText().padLeft(4));\n";
+cTextParitySrc := "io := import \"core/io\"; s := \"سلام🙂ab\"; io.outputLine(s.length, s.at(0), s.at(4), s.slice(1, 5), s.indexOf(\"🙂\", 0), 42.toText().padLeft(4));\n";
 tsTextRes := host.compileCheckRun(root, tsComp, cTextParitySrc, "");
 test.checkInt("ts-text status", 0, tsTextRes.status);
 test.checkText("ts-text stdout", "7 س 🙂 لام🙂 4   42\n", tsTextRes.stdout);

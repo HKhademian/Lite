@@ -31,7 +31,7 @@ url: String, destPath: String, force: Bool, retries: Int, timeoutMs: Int, delayM
     }
     if not force and fs.kind(destPath) == fs.FILE_KIND_FILE {
         existing := fs.readBytes(destPath);
-        if existing.length() > 0 {
+        if existing.length > 0 {
             return (ok = true, skipped = false, error = "");
         }
     }
@@ -90,7 +90,7 @@ pub downloadBatch := fn(
 urls: List<String>, paths: List<String>, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int,
 allowMissing: Bool, rateLimit: Bool, progressEvery: Int
 ): (failures: Int, skipped: Int) {
-    total := urls.length();
+    total := urls.length;
     var failures := 0;
     var skipped := 0;
     var done := 0;

@@ -61,7 +61,7 @@ abiProg := [
 "pub sumSlice := fn(xs: Slice<Int32>): Int32 #export {",
 "    var acc: Int32 = 0;",
 "    var i := 0;",
-"    loop i < xs.length() { acc = acc + xs[i]; i = i + 1; }",
+"    loop i < xs.length { acc = acc + xs[i]; i = i + 1; }",
 "    acc",
 "};",
 "pub bumpList := fn(xs: List<Int32>): List<Int32> #export {",

@@ -70,7 +70,7 @@ readRawField := fn(src: String, objPos: Int, key: String, fallback: String): Str
 
 findIdIndex := fn(ids: List<String>, targetId: String): Int {
     var i := 0;
-    n := ids.length();
+    n := ids.length;
     loop i < n {
         if ids[i] == targetId { return i; }
         i = i + 1;
@@ -84,7 +84,7 @@ trackOffs: List<Int>,
 itemOffs: List<Int>,
 itemIds: List<String>
 ): String {
-    totalCount := itemOffs.length();
+    totalCount := itemOffs.length;
     totalStr := totalCount.toText();
 
     var univCount := 0;
@@ -125,7 +125,7 @@ itemIds: List<String>
         trSummary := readOptStr(src, tPos, "summary");
         trLessonIds := readStringList(src, tPos, "lessonIds");
         titleSep := trTitle.indexOf(" — ", 0);
-        shortTitle := if titleSep < 0 { trTitle } else { trTitle.slice(titleSep + 3, trTitle.length()) };
+        shortTitle := if titleSep < 0 { trTitle } else { trTitle.slice(titleSep + 3, trTitle.length) };
         mut trackLinks.pushBack("<li data-track-jump=\"" + escapeHtml(trId) + "\"><a href=\"#track-" + escapeHtml(trId) + "\">" + escapeHtml(shortTitle) + "</a></li>");
 
         mut cards: List<String> = [];
@@ -145,7 +145,7 @@ itemIds: List<String>
             href := trId + "/" + slug + ".html";
             mut tagParts: List<String> = [];
             var ti := 0;
-            var tLim := teaches.length();
+            var tLim := teaches.length;
             if tLim > 4 { tLim = 4; }
             loop ti < tLim {
                 mut tagParts.pushBack("<code>" + escapeHtml(teaches[ti]) + "</code>");
@@ -170,7 +170,7 @@ itemIds: List<String>
             + "</article>";
             mut cards.pushBack(card);
         }
-        trCount := trLessonIds.length().toText();
+        trCount := trLessonIds.length.toText();
         trUnit := if trId == "tutorials" { "projects" } else { "lessons" };
         sec := "<section class=\"section\" id=\"track-" + escapeHtml(trId) + "\" data-learn-track=\"" + escapeHtml(trId) + "\">\n"
         + "  <div class=\"section-head\">\n"
@@ -349,7 +349,7 @@ itemIds: List<String>,
 trackOffs: List<Int>,
 repoUrl: String
 ): String {
-    totalCount := itemOffs.length();
+    totalCount := itemOffs.length;
     iPos := itemOffs[idx];
     itemId := readOptStr(src, iPos, "id");
     itemSlug := readOptStr(src, iPos, "slug");
@@ -404,7 +404,7 @@ repoUrl: String
     }
 
     sourceHref := if repoUrl =!= "" { repoUrl + "/blob/main/" + itemSourceFile } else { "#" };
-    helperList := if itemHelperSpecs.length() > 0 {
+    helperList := if itemHelperSpecs.length > 0 {
         mut hParts: List<String> = [];
         loop itemHelperSpecs as spec {
             mut hParts.pushBack("<code>" + escapeHtml(spec) + "</code>");
@@ -901,7 +901,7 @@ pub buildLearnPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String,
     var lessonCount := 0;
     var tutorialCount := 0;
     var idx := 0;
-    totalItems := itemOffs.length();
+    totalItems := itemOffs.length;
     loop idx < totalItems {
         iPos := itemOffs[idx];
         itId := readOptStr(inputJson, iPos, "id");

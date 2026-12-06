@@ -38,7 +38,7 @@ sliceProg :=
 "io.outputLine(ownedMid, items[1..4]);\n" +
 "io.outputLine(arrMid, arrInc);\n" +
 "io.outputLine(s[1..4], s[..2], s[2..], s[..], s[1..=3]);\n" +
-"io.outputLine(emoji[1..4], emoji[1..4].length());\n" +
+"io.outputLine(emoji[1..4], emoji[1..4].length);\n" +
 "{\n" +
 "    ms := mut items[1..4];\n" +
 "    ms[0] = 888;\n" +

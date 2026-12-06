@@ -88,7 +88,7 @@ runBoth("top-level attached aliases with Self, narrowing, capture-free substitut
 "};\n" +
 "\n" +
 "TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>;\n" +
-"buildFwd := fn(x: TTST1<Int>): Int { x.first + x.rest.length() };\n" +
+"buildFwd := fn(x: TTST1<Int>): Int { x.first + x.rest.length };\n" +
 "\n" +
 "Boxed := record<A: Type, B: Type> { first: A; rest: B; };\n" +
 "TestType1 := record<T: Type> { item: T; };\n" +
@@ -130,7 +130,7 @@ runBoth("block-scoped and fn-body attached aliases without cross-block collision
 "    LocalRec<T>.Entry := alias<U: Type> Wrap<T, U>;\n" +
 "    LR := alias<V: Type> LocalRec<V>.Entry<List<V>>;\n" +
 "    e: LR<String> = Wrap<String, List<String>> { left = \"fn\", right = [\"a\", \"b\"] };\n" +
-"    e.left + \":\" + e.right.length().toText()\n" +
+"    e.left + \":\" + e.right.length.toText()\n" +
 "};\n" +
 "x := do {\n" +
 "    Wrap2 := record<A: Type, B: Type> { head: A; tail: B; };\n" +
@@ -138,7 +138,7 @@ runBoth("block-scoped and fn-body attached aliases without cross-block collision
 "    TestType2<T>.SubType2 := alias<U: Type> Wrap2<T, U>;\n" +
 "    TTST2 := alias<V: Type> TestType2<V>.SubType2<List<V>>;\n" +
 "    item: TTST2<Int> = Wrap2<Int, List<Int>> { head = 5, tail = [1, 2] };\n" +
-"    if item.head + item.tail.length() == 7 { \"hi\" } else { \"bad\" }\n" +
+"    if item.head + item.tail.length == 7 { \"hi\" } else { \"bad\" }\n" +
 "};\n" +
 "y := do {\n" +
 "    TestType2 := record<T: Type> { w: T; };\n" +
@@ -218,7 +218,7 @@ mainPath,
 "c: ScopedInt.Tag = (code = 11, name = \"tag\");\n" +
 "e: d.ScopedPair<Int>.Nested<String> = (pair = PairBox<Int> { a = 1, b = 2 }, extra = \"ex\");\n" +
 "f: ScopedPair<Int>.Nested<String> = (pair = PairBox<Int> { a = 6, b = 7 }, extra = \"ok\");\n" +
-"outputLine(a.first + a2.first, a.rest.length(), b.first, c.name, e.pair.b, f.extra);\n",
+"outputLine(a.first + a2.first, a.rest.length, b.first, c.name, e.pair.b, f.extra);\n",
 "4 2 s tag 2 ok\n");
 
 expectRejectMultiBoth("private attached alias rejected across modules",

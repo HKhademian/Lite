@@ -31,7 +31,7 @@ splitNulBytes := fn(bytes: List<Int>): List<String> {
     var mut cur: List<Int> = [];
     loop bytes as b {
         if b == 0 {
-            if cur.length() > 0 {
+            if cur.length > 0 {
                 dec := String.fromUtf8Strict(cur);
                 test.check("git ls-files utf8 decode", dec.ok);
                 mut out.pushBack(dec.text);
@@ -41,7 +41,7 @@ splitNulBytes := fn(bytes: List<Int>): List<String> {
             mut cur.pushBack(b);
         }
     }
-    if cur.length() > 0 {
+    if cur.length > 0 {
         dec := String.fromUtf8Strict(cur);
         test.check("git ls-files utf8 decode tail", dec.ok);
         mut out.pushBack(dec.text);
@@ -54,7 +54,7 @@ collectArchiveFiles := fn(rootDir: String): List<String> {
     mut stack: List<String> = [""];
     skipAny: List<String> = [".git", ".cache", "node_modules"];
     skipTop: List<String> = ["dist", "tmp", ".agent"];
-    loop stack.length() > 0 {
+    loop stack.length > 0 {
         relDir := mut stack.popBack();
         absDir := if relDir == "" { rootDir } else { path.resolve(rootDir, relDir) };
         entries := fs.listDir(absDir);
@@ -131,7 +131,7 @@ loop files as name {
     if ext == ".sh" and (name == "bootstrap/self-host-c.sh" or name == "bootstrap/build-native-cli.sh") { continue; }
     if ext == ".code-snippets" and name.startsWithAt(0, "editors/vscode/snippets/") { continue; }
     content := fs.readBytes(absPath);
-    hasShebang := content.length() >= 2 and content[0] == 35 and content[1] == 33;
+    hasShebang := content.length >= 2 and content[0] == 35 and content[1] == 33;
     if ext == "" and not hasShebang { continue; }
     (mut violations).pushBack(path.relative(root, absPath));
 }

@@ -200,7 +200,7 @@ appSrc := [
 "    io.outputLine(\"t=\" + tOk.toText()",
 "        + \" cmp=\" + cmpFlags.toText() + \":\" + negS.pts.toText()",
 "        + \" box=\" + bRes.toText() + \":\" + bNeg.toText() + \":\" + (if bEq { \"1\" } else { \"0\" }) + \":\" + (if bLt { \"1\" } else { \"0\" }) + \":\" + boxDrops",
-"        + \" iter=\" + sumFull.toText() + \":\" + sumBrk.toText() + \":\" + col.length().toText() + \":\" + iterDrops",
+"        + \" iter=\" + sumFull.toText() + \":\" + sumBrk.toText() + \":\" + col.length.toText() + \":\" + iterDrops",
 "        + \" li=\" + sumLi.toText()",
 "        + \" coro=\" + sumCoro.toText() + \":\" + firstCoro.toText() + \":\" + coroDrops);",
 "};",

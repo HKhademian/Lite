@@ -134,7 +134,7 @@ userMapSrc := [
     "Map<K, V>.create := fn(): Self {",
     "    Map<K, V> { keys = [], vals = [] }",
     "};",
-    "Map<K, V>.size := fn(self: Self): Int { self.keys.length() };",
+    "Map<K, V>.size := fn(self: Self): Int { self.keys.length };",
     "Map<K, V>.put := fn(self: mut Self, k: K, v: V): Unit {",
     "    mut self.keys.pushBack(k);",
     "    mut self.vals.pushBack(v);",
@@ -151,7 +151,7 @@ userMapSrc := [
     "mine[1] = 25;",
     "mut stdM: stdMap.Map<String, Int> = [\"a\" = 100, \"b\" = 200];",
     "stdM[\"c\"] = 300;",
-    "io.outputLine(mine.size(), mine[0], mine[1], stdM.size(), stdM[\"a\"] + stdM[\"c\"]);"
+    "io.outputLine(mine.size(), mine[0], mine[1], stdM.size, stdM[\"a\"] + stdM[\"c\"]);"
 ].join("\n");
 
 runAllThreeBackends("user-map-parity", path.join(root, "$__d43_user_map.lts"), userMapSrc, "", "", "2 10 25 3 400\n");

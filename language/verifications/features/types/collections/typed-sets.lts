@@ -6,4 +6,4 @@ mut tags.add("fast");
 mut tags.add("lite");
 saved: Set<String> = tags;
 removed := mut tags.remove("lite");
-io.outputLine(removed, tags.size(), saved.has("lite"), saved.size());
+io.outputLine(removed, tags.size, saved.has("lite"), saved.size);

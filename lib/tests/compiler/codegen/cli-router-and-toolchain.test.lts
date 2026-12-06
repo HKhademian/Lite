@@ -23,7 +23,7 @@ assertTrue := fn(name: String, cond: Bool, detail: String): Unit {
 };
 
 lspFrame := fn(body: String): String {
-    "Content-Length: " + body.length().toText() + "\r\n\r\n" + body
+    "Content-Length: " + body.length.toText() + "\r\n\r\n" + body
 };
 
 runTests := fn(): Unit {
@@ -88,7 +88,7 @@ runTests := fn(): Unit {
     assertTrue("lite-compile-wasm --stdlib succeeds", wasmOk.status == 0 and fs.kind(wasmOut) == fs.FILE_KIND_FILE, wasmOk.stderr);
     if fs.kind(wasmOut) == fs.FILE_KIND_FILE {
         wb := fs.readBytes(wasmOut);
-        assertTrue("wasm magic header", wb.length() >= 8 and wb[0] == 0 and wb[1] == 97 and wb[2] == 115 and wb[3] == 109, "len=" + wb.length().toText());
+        assertTrue("wasm magic header", wb.length >= 8 and wb[0] == 0 and wb[1] == 97 and wb[2] == 115 and wb[3] == 109, "len=" + wb.length.toText());
     }
 
     lvmOk := proc.run(lvmLeaf, ["--stdlib", tc.stdlibDir, "--run", demoMain], workDir, isoEnv, true, "");

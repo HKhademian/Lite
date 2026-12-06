@@ -90,8 +90,8 @@ genStandaloneSrc :=
 "flags := mapList(nums, fn(n) { n > 6 });\n" +
 "emptyInts: List<Int> = emptyList();\n" +
 "io.outputLine(a, b, p.a, p.b);\n" +
-"io.outputLine(nums.length(), nums[0], nums[2], words.length(), words[1]);\n" +
-"io.outputLine(doubled[0], doubled[2], flags[0], flags[2], emptyInts.length());\n";
+"io.outputLine(nums.length, nums[0], nums[2], words.length, words[1]);\n" +
+"io.outputLine(doubled[0], doubled[2], flags[0], flags[2], emptyInts.length);\n";
 
 runBoth("standalone-generics", genStandaloneSrc, "42 hello 7 ok\n4 5 9 2 go\n10 18 false true 0\n");
 
@@ -159,7 +159,7 @@ appSrc :=
 "doubled := b.transform(fn(n) { n * 3 });\n" +
 "isPos := b.transform(fn(n) { n > 0 });\n" +
 "evens := g.filterList([1, 2, 3, 4, 5, 6], fn(n) { n % 2 == 0 });\n" +
-"io.outputLine(doubled, isPos, evens.length(), evens[0], evens[2]);\n";
+"io.outputLine(doubled, isPos, evens.length, evens[0], evens[2]);\n";
 
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(midPath, midSrc);

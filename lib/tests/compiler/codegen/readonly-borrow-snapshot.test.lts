@@ -45,26 +45,26 @@ src :=
 "};\n" +
 "\n" +
 "checkGlobalList := fn(xs: List<Int>): Unit {\n" +
-"    before := xs.length();\n" +
+"    before := xs.length;\n" +
 "    b0 := xs[0];\n" +
 "    b1 := xs[1];\n" +
 "    mutateGlobals();\n" +
-"    after := xs.length();\n" +
+"    after := xs.length;\n" +
 "    a0 := xs[0];\n" +
 "    a1 := xs[1];\n" +
-"    io.outputLine(\"globalList\", before, b0, b1, after, a0, a1, Z.length());\n" +
+"    io.outputLine(\"globalList\", before, b0, b1, after, a0, a1, Z.length);\n" +
 "};\n" +
 "\n" +
 "checkGlobalMapSetRec := fn(m: Map<String, Int>, s: Set<String>, h: Holder): Unit {\n" +
 "    mb := m[\"a\"];\n" +
-"    sb := s.size();\n" +
-"    hb := h.xs.length();\n" +
+"    sb := s.size;\n" +
+"    hb := h.xs.length;\n" +
 "    mutateGlobals();\n" +
 "    ma := m[\"a\"];\n" +
 "    mHasB := m.has(\"b\");\n" +
-"    sa := s.size();\n" +
-"    ha := h.xs.length();\n" +
-"    io.outputLine(\"globalMSR\", mb, ma, mHasB, sb, sa, hb, ha, ZM[\"a\"], ZS.size(), ZH.xs.length());\n" +
+"    sa := s.size;\n" +
+"    ha := h.xs.length;\n" +
+"    io.outputLine(\"globalMSR\", mb, ma, mHasB, sb, sa, hb, ha, ZM[\"a\"], ZS.size, ZH.xs.length);\n" +
 "};\n" +
 "\n" +
 "/* 2. mut parameter forwarded to read-only call while caller's global is mutated */\n" +
@@ -77,10 +77,10 @@ src :=
 "    }\n" +
 "};\n" +
 "readZ2 := fn(xs: List<Int>): Unit {\n" +
-"    b := xs.length();\n" +
+"    b := xs.length;\n" +
 "    mutateZ2();\n" +
-"    a := xs.length();\n" +
-"    io.outputLine(\"mutParamFwd\", b, a, xs[0], xs[1], Z2.length());\n" +
+"    a := xs.length;\n" +
+"    io.outputLine(\"mutParamFwd\", b, a, xs[0], xs[1], Z2.length);\n" +
 "};\n" +
 "forwardMut := fn(xs: mut List<Int>): Unit {\n" +
 "    readZ2(xs);\n" +
@@ -89,7 +89,7 @@ src :=
 "/* 3. Same-call read-only + mut aliasing: f(localZ, mut localZ) */\n" +
 "appendAll := fn(src: List<Int>, dst: mut List<Int>): Unit {\n" +
 "    var i := 0;\n" +
-"    loop i < src.length() {\n" +
+"    loop i < src.length {\n" +
 "        mut dst.pushBack(src[i] * 10);\n" +
 "        i += 1;\n" +
 "    }\n" +
@@ -97,9 +97,9 @@ src :=
 "\n" +
 "/* 4. Closure mutating local mut during read-only call */\n" +
 "runWithCallback := fn(xs: List<Int>, cb: fn(): Unit): Unit {\n" +
-"    b := xs.length();\n" +
+"    b := xs.length;\n" +
 "    cb();\n" +
-"    a := xs.length();\n" +
+"    a := xs.length;\n" +
 "    io.outputLine(\"closure\", b, a, xs[0], xs[1]);\n" +
 "};\n" +
 "\n" +
@@ -118,7 +118,7 @@ src :=
 "    s1 := forwardSum(localC);\n" +
 "    snap := idList(localC);\n" +
 "    mut localC.pushBack(40);\n" +
-"    io.outputLine(\"localAndReturn\", s1, snap.length(), localC.length());\n" +
+"    io.outputLine(\"localAndReturn\", s1, snap.length, localC.length);\n" +
 "};\n" +
 "\n" +
 "runAll := fn(): Unit {\n" +
@@ -133,7 +133,7 @@ src :=
 "    mut localA: List<Int> = [1, 2, 3];\n" +
 "    snapA := localA;\n" +
 "    appendAll(snapA, mut localA);\n" +
-"    io.outputLine(\"sameCallAlias\", localA.length(), localA[0], localA[3], localA[5]);\n" +
+"    io.outputLine(\"sameCallAlias\", localA.length, localA[0], localA[3], localA[5]);\n" +
 "\n" +
 "    clAfter := do {\n" +
 "        mut localB: List<Int> = [4, 5];\n" +
@@ -142,7 +142,7 @@ src :=
 "            loop i < 120 { mut localB.pushBack(i); i += 1; }\n" +
 "        };\n" +
 "        runWithCallback(localB, cb);\n" +
-"        localB.length()\n" +
+"        localB.length\n" +
 "    };\n" +
 "    io.outputLine(\"closureAfter\", clAfter);\n" +
 "\n" +

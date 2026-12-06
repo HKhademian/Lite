@@ -22,7 +22,7 @@ lookup: List<Int> = comptime {
     xs
 };
 zeroGrid: [Int; TABLE_LEN] = [0; TABLE_LEN];
-io.outputLine(TABLE_LEN, lookup[7], zeroGrid.length());
+io.outputLine(TABLE_LEN, lookup[7], zeroGrid.length);
 ```
 
 ## Unified `:= alias`, Parameter Defaults & `?:`
@@ -50,7 +50,7 @@ Typed callable variables (`fn(Param): Ret`) check compatibility contravariantly 
 io := import "core/io";
 
 describeAny := fn(v: Int | String, pad: Int = 1): Int {
-    (if v: Int { v } else { v.length() }) + pad
+    (if v: Int { v } else { v.length }) + pad
 };
 
 useInt: fn(n: Int, pad?: Int): (Int | String) = describeAny;

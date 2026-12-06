@@ -958,8 +958,8 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "Leading/trailing spaces or tabs count toward `line.length()` unless trimmed first.",
-        "Call `cleaned := raw.trim();` before reading `cleaned.length()` and `cleaned.at(...)`."
+        "Leading/trailing spaces or tabs count toward `line.length` unless trimmed first.",
+        "Call `cleaned := raw.trim();` before reading `cleaned.length` and `cleaned.at(...)`."
       ],
       "relatedDocs": [
         "lib/type/string.lt",
@@ -1065,7 +1065,7 @@
       "expectedStarterFailure": "wrong-output",
       "hints": [
         "Non-ASCII code points take 2–4 UTF-8 bytes even though they have scalar length 1.",
-        "Compute `s.utf8Encode().length()` directly on `String` (provided by `type/string`)."
+        "Compute `s.utf8Encode().length` directly on `String` (provided by `type/string`)."
       ],
       "relatedDocs": [
         "lib/type/string.lt",
@@ -2955,7 +2955,7 @@
       "expectedStarterFailure": "wrong-output",
       "hints": [
         "Use `loop raw { if .item > 0 { .item * 2 } }.collected` so non-positive items are skipped without appending.",
-        "Read `doubled.length()` and `doubled.isEmpty()` directly on the collected `List<Int>`."
+        "Read `doubled.length` and `doubled.isEmpty` directly on the collected `List<Int>`."
       ],
       "relatedDocs": [
         "language/learn/handbook/control/conditionals-match-and-loops.md",
@@ -3007,8 +3007,8 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "`String` and `List<T>` expose `.length()` and `.isEmpty()`.",
-        "`Set<T>` and `Map<K, V>` expose `.size()` and `.isEmpty()`."
+        "`String` and `List<T>` expose `.length` and `.isEmpty`.",
+        "`Set<T>` and `Map<K, V>` expose `.size` and `.isEmpty`."
       ],
       "relatedDocs": [
         "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",

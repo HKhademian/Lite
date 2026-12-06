@@ -67,7 +67,7 @@ computeCompilerSourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: Strin
             }
         }
     }
-    if compilerNames.length() == 0 {
+    if compilerNames.length == 0 {
         mut emptyDeps: List<String> = [];
         return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "missing lib/lite/compiler sources");
     }
@@ -204,7 +204,7 @@ pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: Stri
         return (ok = false, target = "", jsonText = "", error = manifestPath + ": files must be a nonempty array");
     }
     offsets := json.arrayOffsets(raw, filesField.valuePos);
-    count := offsets.length();
+    count := offsets.length;
     if count == 0 {
         return (ok = false, target = "", jsonText = "", error = manifestPath + ": files must be a nonempty array");
     }
@@ -218,13 +218,13 @@ pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: Stri
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: must be a string");
         }
         entry := sRes.value;
-        if entry.length() == 0 {
+        if entry.length == 0 {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: empty path");
         }
         if entry.startsWith("/") {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: absolute path");
         }
-        if entry.length() >= 2 and entry.at(0).isAsciiLetter() and entry.at(1) == ":" {
+        if entry.length >= 2 and entry.at(0).isAsciiLetter() and entry.at(1) == ":" {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: drive-letter path");
         }
         if entry.contains("\\") {

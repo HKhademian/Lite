@@ -170,7 +170,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         /* Update shots */
         mut nextShots: List<Shot> = [];
         var si := 0;
-        loop si < shots.length() {
+        loop si < shots.length {
             var sh := shots[si];
             sh.x = sh.x + (sh.vx * dt);
             sh.z = sh.z + (sh.vz * dt);
@@ -178,7 +178,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
             var keep := sh.life > 0.0 and math.abs(sh.x) <= 7.8 and math.abs(sh.z) <= 7.8;
             if keep {
                 var di := 0;
-                loop di < drones.length() {
+                loop di < drones.length {
                     var dr := drones[di];
                     dxD := sh.x - dr.x;
                     dzD := sh.z - dr.z;
@@ -202,7 +202,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         /* Update chasing drones */
         mut nextDrones: List<Drone> = [];
         var di2 := 0;
-        loop di2 < drones.length() {
+        loop di2 < drones.length {
             var dr := drones[di2];
             if dr.hp > 0 {
                 toPX := playerX - dr.x;
@@ -227,7 +227,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         }
         mut drones.clear();
         loop nextDrones as nd { mut drones.pushBack(nd); }
-        if drones.length() == 0 and not gameOver {
+        if drones.length == 0 and not gameOver {
             wave += 1;
             hp = math.min(100, hp + 15);
             spawnWave(wave);
@@ -254,14 +254,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     droneMat := scene.Material.glossy(color.Color.fromRgb(0.95, 0.34, 0.42));
     var di3 := 0;
-    loop di3 < drones.length() {
+    loop di3 < drones.length {
         dr := drones[di3];
         mut sc.add(droneMesh, xform.Transform3D.fromEuler(vec.Vec3.of(dr.x, 0.28, dr.z), dr.angle * 0.5, dr.angle, 0.0, vec.Vec3.of(1.0, 1.0, 1.0)), droneMat);
         di3 += 1;
     }
     shotMat := scene.Material.glossy(color.Color.YELLOW);
     var si2 := 0;
-    loop si2 < shots.length() {
+    loop si2 < shots.length {
         sh := shots[si2];
         mut sc.add(shotMesh, xform.Transform3D.fromPosition(vec.Vec3.of(sh.x, 0.36, sh.z)), shotMat);
         si2 += 1;

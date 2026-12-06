@@ -363,7 +363,7 @@ findOnPath := fn(exeName: String): String {
     sep := if proc.platform() == "win32" { ";" } else { ":" };
     dirs := envPath.value.split(sep);
     var i := 0;
-    loop i < dirs.length() {
+    loop i < dirs.length {
         d := dirs[i];
         if d =!= "" {
             cand := path.join(d, exeName);
@@ -457,7 +457,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     }
 
     base := path.baseName(opts.scriptPath);
-    baseNoExt := base.slice(0, base.length() - 4);
+    baseNoExt := base.slice(0, base.length - 4);
     defaultName := if opts.platform == TargetPlatform.Web {
         baseNoExt + ".html"
     } else if isWasmTarget {
@@ -508,7 +508,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         }
         wasmBytes := fs.readBytes(wasmTmp);
         fs.remove(tempDir.path);
-        if wasmBytes.length() == 0 {
+        if wasmBytes.length == 0 {
             return failBuild(1, "lite build: Direct WASM compilation produced empty output", "");
         }
         wasmB64 := crypto.base64Encode(wasmBytes);
@@ -561,7 +561,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
             abiRes := proc.run(litec.path, abiArgs, "", emptyEnv, true, "");
             if abiRes.status == 0 and abiRes.stdout.contains("\"exports\":[{") {
                 abiJson := abiRes.stdout.trim();
-                stemPath := if finalOut.endsWith(".wasm") { finalOut.slice(0, finalOut.length() - 5) } else { finalOut };
+                stemPath := if finalOut.endsWith(".wasm") { finalOut.slice(0, finalOut.length - 5) } else { finalOut };
                 wasmBaseName := path.baseName(finalOut);
                 _wJs := fs.writeText(stemPath + ".js", wasmBindgen.generateJsGlue(abiJson, wasmBaseName));
                 _wDts := fs.writeText(stemPath + ".d.ts", wasmBindgen.generateDts(abiJson));

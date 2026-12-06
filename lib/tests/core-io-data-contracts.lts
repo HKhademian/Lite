@@ -30,7 +30,7 @@ test.check("ByteReader EOF returns .None", l4.isNone());
 seekPos := mut br.seek(SeekFrom.Start(0)) else(_e) { -1 };
 test.checkInt("ByteReader seek start", 0, seekPos);
 allBr := readAllBytes(mut br) else(_e) { [] };
-test.checkInt("ByteReader readAllBytes len", 17, allBr.length());
+test.checkInt("ByteReader readAllBytes len", 17, allBr.length);
 closeResource(mut br);
 test.checkInt("ByteReader remaining after close", 0, br.remaining());
 
@@ -38,7 +38,7 @@ mut ioR := IoReader.wrap(io.Reader.fromText("hello\nworld"));
 ioL1 := (mut ioR.readLine() else(_e) { .None }).unwrapOr("");
 test.checkText("IoReader BufferedReader line 1", "hello", ioL1);
 ioRest := readAllBytes(mut ioR) else(_e) { [] };
-test.checkInt("IoReader readAllBytes rest", 5, ioRest.length());
+test.checkInt("IoReader readAllBytes rest", 5, ioRest.length);
 closeResource(mut ioR);
 
 /* 2. Writer, Flusher, Closer on ByteWriter, IoWriter, and TextBuilder */

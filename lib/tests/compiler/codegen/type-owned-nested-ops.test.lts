@@ -189,7 +189,7 @@ runBoth("owner method signatures referencing Option<Self.Entry> and Self.Visitor
 "};\n" +
 "Imp := record { k: Int; };\n" +
 "impl Imp as Bucket<Int>.Visitor<String> {\n" +
-"    visit := fn(self: Self, u: String): Int { self.k + u.length() };\n" +
+"    visit := fn(self: Self, u: String): Int { self.k + u.length };\n" +
 "};\n" +
 "b := Bucket<Int> { val = 20, hasVal = 1 };\n" +
 "got := match b.firstEntry() {\n" +
@@ -226,7 +226,7 @@ mainPath,
 "{ List } := import \"type/list\";\n" +
 "{ outputLine } := import \"core/io\";\n" +
 "x := defsNs.TestType1<Int>.SubRec<List<Int>>.make(9, [1, 2, 3]);\n" +
-"outputLine(x.first, x.second.length(), x.score(5), TTST1<Int>.score(x, 7));\n",
+"outputLine(x.first, x.second.length, x.score(5), TTST1<Int>.score(x, 7));\n",
 "9 3 5 7\n");
 
 expectRejectMultiBoth("cannot attach operation to foreign attached nominal type",

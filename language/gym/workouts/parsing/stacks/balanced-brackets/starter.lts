@@ -2,7 +2,7 @@ io := import "core/io";
 
 line := io.inputLine();
 var balance := 0;
-n := line.length();
+n := line.length;
 var i := 0;
 var badAt := -1;
 loop i < n {

@@ -120,11 +120,11 @@ fullSrc := [
 "};",
 "dynLogAlloc := fn(alloc: mut allocMod.Allocator, log: mut logMod.Logger): Int {",
 "    buf := mut alloc.alloc(4);",
-"    mut log.log(\"info\", \"n=\" + buf.length().toText());",
+"    mut log.log(\"info\", \"n=\" + buf.length.toText());",
 "    mut alloc.reset();",
 "    buf2 := mut alloc.alloc(2);",
-"    mut log.log(\"dbg\", \"m=\" + buf2.length().toText());",
-"    buf2.length()",
+"    mut log.log(\"dbg\", \"m=\" + buf2.length.toText());",
+"    buf2.length",
 "};",
 "",
 "/* Forward impl declared AFTER first use */",
@@ -176,7 +176,7 @@ fullSrc := [
 "    var mut bump := BumpAlloc { used = 0, cap = 64 };",
 "    var mut logger := MemLogger { entries = [] };",
 "    n2 := dynLogAlloc(mut bump, mut logger);",
-"    io.outputLine(\"allocLog:\", n2, bump.used, logger.entries.length(), logger.entries[0], logger.entries[1]);",
+"    io.outputLine(\"allocLog:\", n2, bump.used, logger.entries.length, logger.entries[0], logger.entries[1]);",
 "",
 "    var mut vec := IntVec { data = [10, 20, 30] };",
 "    v1 := readAt<Int, Int, IntVec>(vec, 1);",
@@ -207,7 +207,7 @@ if ccProbe.available {
     mainPos := cFullCode.indexOf("int main(", 0);
     mainBrace := if mainPos >= 0 { cFullCode.indexOf("{", mainPos) } else { -1 };
     injectedC := if firstDynTag =!= "" and mainBrace > 0 {
-        cFullCode.slice(0, mainBrace + 1) + "\n    _Static_assert(sizeof(" + firstDynTag + ") == 16, \"dyn fat pointer must be 16 bytes\");\n" + cFullCode.slice(mainBrace + 1, cFullCode.length())
+        cFullCode.slice(0, mainBrace + 1) + "\n    _Static_assert(sizeof(" + firstDynTag + ") == 16, \"dyn fat pointer must be 16 bytes\");\n" + cFullCode.slice(mainBrace + 1, cFullCode.length)
     } else { cFullCode };
     cRunFull := host.compileAndRunC(injectedC, ccProbe.cc, "");
     test.checkInt("phase9 full C11 -Werror + sizeof==16 exit 0: " + cRunFull.stderr, 0, cRunFull.status);

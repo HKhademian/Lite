@@ -68,7 +68,7 @@ pub impl ByteWriter as Writer {
         if self.closed {
             return .err(Error.new("IoError", "cannot write to closed ByteWriter"));
         }
-        n := data.length();
+        n := data.length;
         loop 0..n as i {
             mut self.data.pushBack(data[i]);
         }
@@ -112,7 +112,7 @@ pub impl IoWriter as Writer {
             return .err(Error.new("IoError", self.inner.error()));
         }
         mut raw: List<Int> = [];
-        loop 0..data.length() as i {
+        loop 0..data.length as i {
             mut raw.pushBack(cast<Int>(data[i]));
         }
         res := self.inner.write(raw);
@@ -141,7 +141,7 @@ pub impl IoWriter as Closer {
 
 pub impl tb.TextBuilder as Writer {
     write := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
-        n := data.length();
+        n := data.length;
         if n == 0 { return 0; }
         mut raw: List<Int> = [];
         loop 0..n as i {
@@ -164,7 +164,7 @@ pub impl tb.TextBuilder as Flusher {
 
 /** Writes all bytes from `data` to `w`, returning an error on short/zero progress. */
 pub writeAll := fn(w: mut Writer, data: Slice<Byte>): Unit ! Error {
-    total := data.length();
+    total := data.length;
     var written := 0;
     loop written < total {
         pair := data.splitAt(written);

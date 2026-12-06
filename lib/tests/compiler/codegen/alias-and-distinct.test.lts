@@ -152,7 +152,7 @@ distinctSrc :=
 "io.outputLine(u1 == u2, u1 =!= u3, u1 == u2 =!= u3, rawU, takeOrder(cast(100)), o1 == cast(100));\n" +
 "io.outputLine(sc == cast(1.5), lb == cast(\"alpha\"), fl == cast(true), ws == cast(Status.Busy));\n" +
 "io.outputLine(mcat.describe(), makeCat(\"Bolt\").describe(), cast<Cat>(dcat).name, backCat.lives);\n" +
-"io.outputLine(rawRow[1], rawCoord.x + rawCoord.y, rawIds.length(), names[u3], seen.has(u2));\n" +
+"io.outputLine(rawRow[1], rawCoord.x + rawCoord.y, rawIds.length, names[u3], seen.has(u2));\n" +
 "{\n" +
 "    Tag := distinct Int;\n" +
 "    t: Tag = cast(7);\n" +

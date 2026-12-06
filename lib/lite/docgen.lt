@@ -17,7 +17,7 @@ project := import "./project";
 
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {
-    size := rawComment.length();
+    size := rawComment.length;
     var start := 2;
     if start < size and rawComment.at(start) == "*" {
         start += 1;
@@ -27,7 +27,7 @@ cleanDocComment := fn(rawComment: String): String {
         end -= 2;
     }
     inner := rawComment.slice(start, end);
-    innerLen := inner.length();
+    innerLen := inner.length;
     mut cleanedLines: List<String> = [];
     var pos := 0;
     loop pos <= innerLen {
@@ -40,9 +40,9 @@ cleanDocComment := fn(rawComment: String): String {
         trimmed := inner.slice(pos, cleanEnd).trim();
         var lineBody := trimmed;
         if trimmed.startsWith("*") {
-            afterStar := trimmed.slice(1, trimmed.length());
+            afterStar := trimmed.slice(1, trimmed.length);
             lineBody = if afterStar.startsWith(" ") {
-                afterStar.slice(1, afterStar.length())
+                afterStar.slice(1, afterStar.length)
             } else {
                 afterStar.trimStart()
             };
@@ -56,7 +56,7 @@ cleanDocComment := fn(rawComment: String): String {
 
 /** Normalizes internal line breaks and repeated whitespace in an extracted signature string. */
 normalizeSignature := fn(raw: String): String {
-    size := raw.length();
+    size := raw.length;
     mut out: TextBuilder;
     var lastCh := "";
     var pendingSpace := false;
@@ -82,7 +82,7 @@ normalizeSignature := fn(raw: String): String {
 
 /** Formats an alias target type from `m.types[typeId]`, or `""` for non-nominal targets. */
 formatAliasTarget := fn(m: ast.ModuleAst, typeId: Int): String {
-    if typeId < 0 or typeId >= m.types.length() { return ""; }
+    if typeId < 0 or typeId >= m.types.length { return ""; }
     tn := m.types[typeId];
     match tn.kind {
         .Name {
@@ -141,23 +141,23 @@ declHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, name: String): Bool {
 };
 
 firstParamIsSelf := fn(m: ast.ModuleAst, d: ast.DeclNode, tokens: List<lexer.Token>, openParenIdx: Int): Bool {
-    if d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length {
         ex := m.exprs[d.initExprId];
         if (ex.kind == ast.ExprKind.FnLit or ex.kind == ast.ExprKind.Lambda) and ex.paramCount > 0 {
             p0 := m.params[ex.paramStart];
-            if not p0.isTypeParam and p0.typeId >= 0 and p0.typeId < m.types.length() {
+            if not p0.isTypeParam and p0.typeId >= 0 and p0.typeId < m.types.length {
                 pt := m.types[p0.typeId];
                 if pt.kind == ast.TypeKind.SelfType { return true; }
-                if pt.kind == ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length() and m.types[pt.targetId].kind == ast.TypeKind.SelfType {
+                if pt.kind == ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length and m.types[pt.targetId].kind == ast.TypeKind.SelfType {
                     return true;
                 }
             }
         }
     }
     /* Fallback to token inspection inside `(` for unparsed/complex parameter lists */
-    if openParenIdx >= 0 and openParenIdx + 3 < tokens.length() {
+    if openParenIdx >= 0 and openParenIdx + 3 < tokens.length {
         var i := openParenIdx + 1;
-        n := tokens.length();
+        n := tokens.length;
         loop i < n and tokens[i].text =!= ")" and tokens[i].text =!= "," {
             if tokens[i].text == ":" {
                 var j := i + 1;
@@ -172,13 +172,13 @@ firstParamIsSelf := fn(m: ast.ModuleAst, d: ast.DeclNode, tokens: List<lexer.Tok
 };
 
 extractAttachedDoc := fn(m: ast.ModuleAst, tokenId: Int, summaryIdx: Int): String {
-    if tokenId < 0 or tokenId >= m.tokens.length() { return ""; }
+    if tokenId < 0 or tokenId >= m.tokens.length { return ""; }
     tok := m.tokens[tokenId];
     var doc := "";
     var i := 0;
     loop i < tok.commentCount {
         cIdx := tok.firstComment + i;
-        if cIdx =!= summaryIdx and cIdx >= 0 and cIdx < m.comments.length() {
+        if cIdx =!= summaryIdx and cIdx >= 0 and cIdx < m.comments.length {
             c := m.comments[cIdx];
             if c.kind == lexer.CommentKind.Doc {
                 doc = cleanDocComment(c.text);
@@ -209,7 +209,7 @@ originKindLabel := fn(k: DeclOriginKind): String {
 /** Recursively extracts `pub` symbol records from `declIds`, descending into inline/parameterized `module` blocks. */
 extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int>, namePrefix: String, summaryIdx: Int, namesOut: mut List<String>, jsonsOut: mut List<String>): Unit {
     tokens := m.tokens;
-    tCount := tokens.length();
+    tCount := tokens.length;
     loop declIds as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
@@ -236,7 +236,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
             kind = "fn";
         } else if d.kind == ast.DeclKind.Property {
             kind = "property";
-        } else if d.kind == ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        } else if d.kind == ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length {
             ek := m.exprs[d.initExprId].kind;
             if ek == ast.ExprKind.FnLit or ek == ast.ExprKind.Lambda {
                 kind = "fn";
@@ -377,7 +377,7 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
 extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
     var moduleSummary := "";
     var summaryIdx := -1;
-    if m.comments.length() > 0 and m.tokens.length() > 0 {
+    if m.comments.length > 0 and m.tokens.length > 0 {
         c0 := m.comments[0];
         if c0.offset < m.tokens[0].offset {
             if c0.kind == lexer.CommentKind.Block {
@@ -398,7 +398,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
 collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     loop m.imports as imp {
         if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("internal/")) { continue; }
-        if imp.declId < 0 or imp.declId >= m.decls.length() { continue; }
+        if imp.declId < 0 or imp.declId >= m.decls.length { continue; }
         d := m.decls[imp.declId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.DestructureImport {
@@ -411,7 +411,7 @@ collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, 
                 if orig =!= "" { mut origNames.pushBack(orig); }
                 ni += 1;
             }
-            if origNames.length() > 0 {
+            if origNames.length > 0 {
                 mut specsOut.pushBack(imp.specifier);
                 mut origCsvOut.pushBack("," + origNames.join(",") + ",");
             }
@@ -468,7 +468,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
 
     mut seenNames: Set<String>;
     var di := 0;
-    loop di < directNames.length() {
+    loop di < directNames.length {
         dn := directNames[di];
         if not seenNames.has(dn) {
             mut seenNames.add(dn);
@@ -483,7 +483,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
     collectRelativePubReexports(m, mut reSpecs, mut reOrigCsvs);
     modDir := path.parentDir(modFile);
     var ri := 0;
-    loop ri < reSpecs.length() {
+    loop ri < reSpecs.length {
         spec := reSpecs[ri];
         origCsv := reOrigCsvs[ri];
         subRel := if spec.endsWith(".lt") or spec.endsWith(".lts") { spec } else { spec + ".lt" };
@@ -497,7 +497,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
             mut subJsons: List<String> = [];
             _subSum := collectModuleExportedSymbols(subPath, nextAncestors, mut subNames, mut subJsons);
             var si := 0;
-            loop si < subNames.length() {
+            loop si < subNames.length {
                 sn := subNames[si];
                 if reexportMatchesSymbol(origCsv, sn) and not seenNames.has(sn) {
                     mut seenNames.add(sn);
@@ -564,5 +564,5 @@ pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (ok: Bool, js
         relFile := path.relative(rootDir, f);
         mut entries.pushBack(extractModuleFileJson(f, ns, modName, relFile));
     }
-    (ok = true, jsonText = "[" + entries.join(",") + "]", moduleCount = entries.length(), error = "")
+    (ok = true, jsonText = "[" + entries.join(",") + "]", moduleCount = entries.length, error = "")
 };

@@ -47,8 +47,8 @@ customMapSetSrc := [
 "PathKey := record { ns: String; parts: List<Int>; };",
 "impl PathKey as Equatable {",
 "    eq := fn(self: Self, other: Self): Bool {",
-"        if self.ns =!= other.ns or self.parts.length() =!= other.parts.length() { return false; }",
-"        loop 0..self.parts.length() as i {",
+"        if self.ns =!= other.ns or self.parts.length =!= other.parts.length { return false; }",
+"        loop 0..self.parts.length as i {",
 "            if self.parts[i] =!= other.parts[i] { return false; }",
 "        }",
 "        true",
@@ -70,14 +70,14 @@ customMapSetSrc := [
 "mCopy := m;",
 "g1 := m.get(k1Eq);",
 "rmOk := mut m.remove(k2);",
-"io.outputLine(\"map\", m.size(), mCopy.size(), g1.found, g1.value, m.getOr(k3, \"?\"), rmOk, m.has(k2), m.keys().length());",
+"io.outputLine(\"map\", m.size, mCopy.size, g1.found, g1.value, m.getOr(k3, \"?\"), rmOk, m.has(k2), m.keys().length);",
 "mut m.clear();",
-"io.outputLine(\"clear\", m.size(), m.has(k1));",
+"io.outputLine(\"clear\", m.size, m.has(k1));",
 "mut s: Set<PathKey> = [k1, k1Eq, k2];",
 "mut s.add(k3);",
 "sCopy := s;",
 "sRm := mut s.remove(k1Eq);",
-"io.outputLine(\"set\", s.size(), sCopy.size(), sRm, s.has(k1), s.has(k2), s.values().length());"
+"io.outputLine(\"set\", s.size, sCopy.size, sRm, s.has(k1), s.has(k2), s.values().length);"
 ].join("\n");
 
 runBoth("phase13-custom-hashable-map-set", customMapSetSrc,

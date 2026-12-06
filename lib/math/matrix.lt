@@ -71,13 +71,13 @@ pub Mat<Float, N, N>.identity := fn(): Self {
 
 /** Compile-time row count `R` of `self`. */
 pub Mat<T, R, C>.rowsCount := property: Int {
-    get := (self) { self.rows.length() };
+    get := (self) { self.rows.length };
 };
 
 /** Compile-time column count `C` of `self`. */
 pub Mat<T, R, C>.colsCount := property: Int {
     get := (self) {
-        _unused := self.rows.length();
+        _unused := self.rows.length;
         C
     };
 };

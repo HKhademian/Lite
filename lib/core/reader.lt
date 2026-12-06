@@ -3,7 +3,7 @@
  * Error and borrow contract:
  * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
  * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
- *   duration without escaping, writing `0..buf.length()` bytes (`0` indicates EOF).
+ *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
  */
 
 io := import "core/io";
@@ -65,7 +65,7 @@ pub ByteReader.fromText := fn(text: String): Self {
 
 /** Returns the number of unread bytes remaining in `r`. */
 pub ByteReader.remaining := fn(r: Self): Int {
-    if r.closed or r.pos >= r.data.length() { 0 } else { r.data.length() - r.pos }
+    if r.closed or r.pos >= r.data.length { 0 } else { r.data.length - r.pos }
 };
 
 pub impl ByteReader as Reader {
@@ -73,11 +73,11 @@ pub impl ByteReader as Reader {
         if self.closed {
             return .err(Error.new("IoError", "cannot read from closed ByteReader"));
         }
-        avail := self.data.length() - self.pos;
-        if avail <= 0 or buf.length() <= 0 {
+        avail := self.data.length - self.pos;
+        if avail <= 0 or buf.length <= 0 {
             return 0;
         }
-        n := if avail < buf.length() { avail } else { buf.length() };
+        n := if avail < buf.length { avail } else { buf.length };
         loop 0..n as i {
             buf[i] = self.data[self.pos + i];
         }
@@ -91,7 +91,7 @@ pub impl ByteReader as BufferedReader {
         if self.closed {
             return .err(Error.new("IoError", "cannot readLine from closed ByteReader"));
         }
-        total := self.data.length();
+        total := self.data.length;
         if self.pos >= total {
             return Option<String>.None;
         }
@@ -100,7 +100,7 @@ pub impl ByteReader as BufferedReader {
             b := cast<Int>(self.data[self.pos]);
             self.pos = self.pos + 1;
             if b == 10 {
-                if lineBytes.length() > 0 and lineBytes[lineBytes.length() - 1] == 13 {
+                if lineBytes.length > 0 and lineBytes[lineBytes.length - 1] == 13 {
                     _cr := mut lineBytes.popBack();
                 }
                 break;
@@ -120,7 +120,7 @@ pub impl ByteReader as Seeker {
         if self.closed {
             return .err(Error.new("IoError", "cannot seek closed ByteReader"));
         }
-        total := self.data.length();
+        total := self.data.length;
         target := match pos {
             SeekFrom.Start(n) { n }
             SeekFrom.Current(d) { self.pos + d }
@@ -155,7 +155,7 @@ pub impl IoReader as Reader {
         if not self.inner.ok() {
             return .err(Error.new("IoError", self.inner.error()));
         }
-        want := buf.length();
+        want := buf.length;
         if want <= 0 or self.inner.atEof() {
             return 0;
         }
@@ -163,7 +163,7 @@ pub impl IoReader as Reader {
         if not self.inner.ok() {
             return .err(Error.new("IoError", self.inner.error()));
         }
-        n := chunk.length();
+        n := chunk.length;
         loop 0..n as i {
             buf[i] = cast<Byte>(chunk[i]);
         }

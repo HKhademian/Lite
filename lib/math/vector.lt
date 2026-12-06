@@ -118,7 +118,7 @@ pub FVec3.UNIT_Z := Vec3<Float>.of(0.0, 0.0, 1.0);
 
 /** Compile-time component count `N` of `self`. */
 pub Vec<T, N>.dim := property: Int {
-    get := (self) { self.data.length() };
+    get := (self) { self.data.length };
 };
 
 /** Returns component at zero-based `index` (runtime bounds-checked). */

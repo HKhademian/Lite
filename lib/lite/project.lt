@@ -107,7 +107,7 @@ parseStdlibMode := fn(raw: String): StdlibMode {
 
 decodePreloadFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): PreloadConfig {
     fid := ser.docField(doc, objId, fieldName);
-    if fid < 0 or fid >= doc.nodes.length() { return preloadDefault(); }
+    if fid < 0 or fid >= doc.nodes.length { return preloadDefault(); }
     nd := doc.nodes[fid];
     if nd.kind == .String {
         low := nd.strVal.trim().toLowerAscii();
@@ -128,7 +128,7 @@ decodePreloadFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): Pre
 
 decodeStdlibFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): StdlibConfig {
     fid := ser.docField(doc, objId, fieldName);
-    if fid < 0 or fid >= doc.nodes.length() { return stdlibDefault(); }
+    if fid < 0 or fid >= doc.nodes.length { return stdlibDefault(); }
     nd := doc.nodes[fid];
     if nd.kind == .String {
         low := nd.strVal.trim().toLowerAscii();
@@ -149,12 +149,12 @@ decodeStdlibFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): Stdl
 decodeTasksFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<TaskConfig> {
     mut out: List<TaskConfig> = [];
     fid := ser.docField(doc, objId, fieldName);
-    if fid < 0 or fid >= doc.nodes.length() or doc.nodes[fid].kind =!= .Array { return out; }
+    if fid < 0 or fid >= doc.nodes.length or doc.nodes[fid].kind =!= .Array { return out; }
     arr := doc.nodes[fid];
     var i := 0;
     loop i < arr.childCount {
         cid := doc.childIds[arr.childStart + i];
-        if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+        if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
             mut out.pushBack(TaskConfig {
                 name = ser.docFieldStringOr(doc, cid, "name", ""),
                 command = ser.docFieldStringOr(doc, cid, "command", ""),
@@ -181,7 +181,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     cfg.stdlib = decodeStdlibFromDoc(doc, objId, "stdlib");
 
     tId := ser.docField(doc, objId, "target");
-    if tId >= 0 and tId < doc.nodes.length() and doc.nodes[tId].kind == .Object {
+    if tId >= 0 and tId < doc.nodes.length and doc.nodes[tId].kind == .Object {
         cfg.target.platform = ser.docFieldStringOr(doc, tId, "platform", cfg.target.platform);
         cfg.target.optLevel = ser.docFieldStringOr(doc, tId, "optLevel", cfg.target.optLevel);
         cfg.target.outDir = ser.docFieldStringOr(doc, tId, "outDir", cfg.target.outDir);
@@ -189,12 +189,12 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     }
 
     pId := ser.docField(doc, objId, "profiles");
-    if pId >= 0 and pId < doc.nodes.length() and doc.nodes[pId].kind == .Array {
+    if pId >= 0 and pId < doc.nodes.length and doc.nodes[pId].kind == .Array {
         pArr := doc.nodes[pId];
         var pi := 0;
         loop pi < pArr.childCount {
             cid := doc.childIds[pArr.childStart + pi];
-            if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+            if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
                 mut cfg.profiles.pushBack(BuildProfile {
                     name = ser.docFieldStringOr(doc, cid, "name", ""),
                     optLevel = ser.docFieldStringOr(doc, cid, "optLevel", "O1"),
@@ -207,13 +207,13 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     }
 
     dId := ser.docField(doc, objId, "dependencies");
-    if dId >= 0 and dId < doc.nodes.length() {
+    if dId >= 0 and dId < doc.nodes.length {
         dNd := doc.nodes[dId];
         if dNd.kind == .Array {
             var di := 0;
             loop di < dNd.childCount {
                 cid := doc.childIds[dNd.childStart + di];
-                if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+                if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
                     mut cfg.dependencies.pushBack(DependencySpec {
                         name = ser.docFieldStringOr(doc, cid, "name", ""),
                         path = ser.docFieldStringOr(doc, cid, "path", ""),
@@ -227,7 +227,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
             loop di < dNd.childCount {
                 dk := doc.keyPool[dNd.keyStart + di];
                 cid := doc.childIds[dNd.childStart + di];
-                if cid >= 0 and cid < doc.nodes.length() {
+                if cid >= 0 and cid < doc.nodes.length {
                     if doc.nodes[cid].kind == .String {
                         mut cfg.dependencies.pushBack(DependencySpec { name = dk, path = doc.nodes[cid].strVal, version = "" });
                     } else if doc.nodes[cid].kind == .Object {
@@ -244,14 +244,14 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     }
 
     teId := ser.docField(doc, objId, "test");
-    if teId >= 0 and teId < doc.nodes.length() and doc.nodes[teId].kind == .Object {
+    if teId >= 0 and teId < doc.nodes.length and doc.nodes[teId].kind == .Object {
         cfg.test.dir = ser.docFieldStringOr(doc, teId, "dir", cfg.test.dir);
         cfg.test.pattern = ser.docFieldStringOr(doc, teId, "pattern", cfg.test.pattern);
         cfg.test.timeoutMs = ser.docFieldIntOr(doc, teId, "timeoutMs", cfg.test.timeoutMs);
     }
 
     feId := ser.docField(doc, objId, "format");
-    if feId >= 0 and feId < doc.nodes.length() and doc.nodes[feId].kind == .Object {
+    if feId >= 0 and feId < doc.nodes.length and doc.nodes[feId].kind == .Object {
         cfg.format.indentWidth = ser.docFieldIntOr(doc, feId, "indentWidth", cfg.format.indentWidth);
         cfg.format.lineWidth = ser.docFieldIntOr(doc, feId, "lineWidth", cfg.format.lineWidth);
     }
@@ -276,7 +276,7 @@ pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig 
 pub decodeManifestFromDoc := fn(doc: ser.DataDoc, rootDir: String, manifestPath: String): ManifestLoadResult {
     var mut ws := defaultWorkspaceConfig();
     var mut proj := defaultProjectConfig();
-    if not doc.ok or doc.rootId < 0 or doc.rootId >= doc.nodes.length() or doc.nodes[doc.rootId].kind =!= .Object {
+    if not doc.ok or doc.rootId < 0 or doc.rootId >= doc.nodes.length or doc.nodes[doc.rootId].kind =!= .Object {
         return ManifestLoadResult {
             ok = false, error = manifestPath + ": manifest root must be an object (" + doc.error + ")", manifestPath = manifestPath,
             hasWorkspace = false, workspace = ws, hasProject = false, project = proj
@@ -447,10 +447,10 @@ pub findManifestInDir := fn(dir: String): (ok: Bool, found: Bool, manifestPath: 
             mut hits.pushBack(p);
         }
     }
-    if hits.length() == 0 {
+    if hits.length == 0 {
         return (ok = true, found = false, manifestPath = "", error = "");
     }
-    if hits.length() > 1 {
+    if hits.length > 1 {
         return (ok = false, found = true, manifestPath = "", error = "conflicting manifests in " + dir + ": " + hits.join(", "));
     }
     (ok = true, found = true, manifestPath = hits[0], error = "")
@@ -640,12 +640,12 @@ formatStdlibLt := fn(s: StdlibConfig): String {
 };
 
 appendTasksLt := fn(b: mut TextBuilder, targetVar: String, tasks: List<TaskConfig>): Unit {
-    if tasks.length() == 0 { return; }
+    if tasks.length == 0 { return; }
     mut b.append("    " + targetVar + "_tasks: List<m.TaskConfig> = [\n");
     var i := 0;
-    loop i < tasks.length() {
+    loop i < tasks.length {
         t := tasks[i];
-        comma := if i + 1 < tasks.length() { "," } else { "" };
+        comma := if i + 1 < tasks.length { "," } else { "" };
         if t.entry =!= "" {
             mut b.append("        m.taskEntry(" + json.quoteString(t.name) + ", " + json.quoteString(t.entry) + ", " + json.quoteString(t.description) + ")" + comma + "\n");
         } else {
@@ -683,23 +683,23 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + " };\n");
         mut b.append("    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " + json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n");
         mut b.append("    cfg.format = m.FormatConfig { indentWidth = " + proj.format.indentWidth.toText() + ", lineWidth = " + proj.format.lineWidth.toText() + " };\n");
-        if proj.profiles.length() > 0 {
+        if proj.profiles.length > 0 {
             mut b.append("    cfg_profiles: List<m.BuildProfile> = [\n");
             var pi := 0;
-            loop pi < proj.profiles.length() {
+            loop pi < proj.profiles.length {
                 pr := proj.profiles[pi];
-                comma := if pi + 1 < proj.profiles.length() { "," } else { "" };
+                comma := if pi + 1 < proj.profiles.length { "," } else { "" };
                 mut b.append("        m.BuildProfile { name = " + json.quoteString(pr.name) + ", optLevel = " + json.quoteString(pr.optLevel) + ", sanitize = " + (if pr.sanitize { "true" } else { "false" }) + ", emitFormat = " + json.quoteString(pr.emitFormat) + " }" + comma + "\n");
                 pi += 1;
             }
             mut b.append("    ];\n    cfg.profiles = cfg_profiles;\n");
         }
-        if proj.dependencies.length() > 0 {
+        if proj.dependencies.length > 0 {
             mut b.append("    cfg_deps: List<m.DependencySpec> = [\n");
             var di := 0;
-            loop di < proj.dependencies.length() {
+            loop di < proj.dependencies.length {
                 dep := proj.dependencies[di];
-                comma := if di + 1 < proj.dependencies.length() { "," } else { "" };
+                comma := if di + 1 < proj.dependencies.length { "," } else { "" };
                 mut b.append("        m.DependencySpec { name = " + json.quoteString(dep.name) + ", path = " + json.quoteString(dep.path) + ", version = " + json.quoteString(dep.version) + " }" + comma + "\n");
                 di += 1;
             }

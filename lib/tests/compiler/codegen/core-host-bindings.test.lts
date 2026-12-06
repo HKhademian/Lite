@@ -145,7 +145,7 @@ host.assertCompileRunNamed(
 root,
 tsComp,
 "core-text-scalar",
-"io := import \"core/io\"; io.outputLine(\"A🙂\".length(), \"A🙂\".at(1));",
+"io := import \"core/io\"; io.outputLine(\"A🙂\".length, \"A🙂\".at(1));",
 fixtureName,
 "2 🙂\n"
 );
@@ -172,7 +172,7 @@ extCoreSrc := [
 "sha512b := crypto.sha512Bytes([97, 98, 99]);",
 "hmac := crypto.hmacSha256Bytes([107, 101, 121], [97, 98, 99]);",
 "var mut longKey: List<Int> = [];",
-"loop longKey.length() < 80 { mut longKey.pushBack(170); }",
+"loop longKey.length < 80 { mut longKey.pushBack(170); }",
 "hmacLong := crypto.hmacSha256Bytes(longKey, [84, 101, 115, 116]);",
 "rand0 := crypto.randomBytes(0);",
 "rand16 := crypto.randomBytes(16);",
@@ -204,7 +204,7 @@ extCoreSrc := [
 "io.outputLine(b64, b64Ok, b64Dec, not b64Bad1, not b64Bad2);",
 "io.outputLine(hex, hexOk, hexDec, not hexBadOdd, not hexBadChar);",
 "io.outputLine(sha512 == \"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f\", sha512 == sha512b);",
-"io.outputLine(hmac, hmacLong, rand0.length(), rand16.length());",
+"io.outputLine(hmac, hmacLong, rand0.length, rand16.length);",
 "io.outputLine(ms0 > 1700000000000, ns0 >= ms0 * 1000000, mono1 > mono0, ldate, isoNow);",
 "io.outputLine(u8, u8Ok.ok, u8Ok.text == \"A€🙂\", not u8Bad.ok, not u8Overlong.ok, not u8Surrogate.ok, not u8BadVal.ok, u8Lossy, u8LossyEdge);",
 "io.outputLine(String.isValidUtf8(u8), not String.isValidUtf8([255]), \"A🙂\".utf16Length(), u16, u16Ok.ok, u16Ok.text == \"A🙂\");",
@@ -217,7 +217,7 @@ test.checkInt("ext-core status", 0, extRun.status);
 mut extLines: List<String> = [];
 var lineStart := 0;
 var extPos := 0;
-extLen := extRun.stdout.length();
+extLen := extRun.stdout.length;
 loop extPos < extLen {
     if extRun.stdout.at(extPos) == "\n" {
         mut extLines.pushBack(extRun.stdout.slice(lineStart, extPos));
@@ -321,7 +321,7 @@ parentSrc := [
 "errTxt := errW.text();",
 "bigFile := " + json.quoteString(multiBin) + ";",
 "var mut big: List<Int> = [];",
-"loop big.length() < 20000 { mut big.pushBack((big.length() * 13) % 256); }",
+"loop big.length < 20000 { mut big.pushBack((big.length * 13) % 256); }",
 "_wb := file.writeBytes(bigFile, big);",
 "rBig := file.openReader(bigFile);",
 "hStreamFile := crypto.sha256Reader(rBig);",
@@ -387,10 +387,10 @@ extPoolSrc := "io := import \"core/io\"; pool := import \"external/pool\"; procs
 extPoolRun := host.compileCheckRun(root, tsComp, extPoolSrc, fixtureName);
 test.checkInt("ext-pool status", 0, extPoolRun.status);
 test.check("ext-pool prefix", extPoolRun.stdout.startsWithAt(0, "true [] ["));
-poolJsonText := extPoolRun.stdout.slice("true [] ".length(), extPoolRun.stdout.length() - 1);
+poolJsonText := extPoolRun.stdout.slice("true [] ".length, extPoolRun.stdout.length - 1);
 test.check("ext-pool json valid", json.validate(poolJsonText).ok);
 poolElems := json.arrayOffsets(poolJsonText, 0);
-test.checkInt("ext-pool len", 2, poolElems.length());
+test.checkInt("ext-pool len", 2, poolElems.length);
 test.checkInt("ext-pool 0 status", 0, json.readFieldInt(poolJsonText, poolElems[0], "status").value);
 test.checkText("ext-pool 0 stdout", "one", json.readFieldString(poolJsonText, poolElems[0], "stdout").value);
 test.checkText("ext-pool 0 stderr", "", json.readFieldString(poolJsonText, poolElems[0], "stderr").value);
@@ -490,10 +490,10 @@ if ccInfo.available {
     test.checkInt("c-ext-pool status: " + cPoolRun.stderr, 0, cPoolRun.status);
     test.checkText("c-ext-pool stderr", "", cPoolRun.stderr);
     test.check("c-ext-pool prefix", cPoolRun.stdout.startsWithAt(0, "true [] ["));
-    cPoolJsonText := cPoolRun.stdout.slice("true [] ".length(), cPoolRun.stdout.length() - 1);
+    cPoolJsonText := cPoolRun.stdout.slice("true [] ".length, cPoolRun.stdout.length - 1);
     test.check("c-ext-pool json valid", json.validate(cPoolJsonText).ok);
     cPoolElems := json.arrayOffsets(cPoolJsonText, 0);
-    test.checkInt("c-ext-pool len", 2, cPoolElems.length());
+    test.checkInt("c-ext-pool len", 2, cPoolElems.length);
     test.checkInt("c-ext-pool 0 status", 0, json.readFieldInt(cPoolJsonText, cPoolElems[0], "status").value);
     test.checkText("c-ext-pool 0 stdout", "one", json.readFieldString(cPoolJsonText, cPoolElems[0], "stdout").value);
     test.checkText("c-ext-pool 0 stderr", "", json.readFieldString(cPoolJsonText, cPoolElems[0], "stderr").value);
@@ -527,7 +527,7 @@ if ccInfo.available {
     nlIdx := linkRun.stdout.indexOf("\n", 0);
     test.check("c-entry has newline", nlIdx > 0);
     entryOut := linkRun.stdout.slice(0, nlIdx);
-    execOut := linkRun.stdout.slice(nlIdx + 1, linkRun.stdout.length()).trimEnd();
+    execOut := linkRun.stdout.slice(nlIdx + 1, linkRun.stdout.length).trimEnd();
     test.checkText("c-entry preserves symlink basename", "sym-alias", path.baseName(entryOut));
     test.checkText("c-entry execPath resolves real target", "real-bin", path.baseName(execOut));
 

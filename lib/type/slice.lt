@@ -32,7 +32,7 @@ pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(always) {
 
 /** Constructs a bounds-checked read-only `Slice<T>` over `xs[lo..hi)`. */
 pub Slice<T>.fromListRange := fn(xs: List<T>, lo: Int, hi: Int): Self {
-    n := xs.length();
+    n := xs.length;
     if lo < 0 or hi < lo or hi > n {
         sliceTrap<Self>("BoundPanic: slice range outside list extent");
     }
@@ -42,7 +42,7 @@ pub Slice<T>.fromListRange := fn(xs: List<T>, lo: Int, hi: Int): Self {
 
 /** Constructs a bounds-checked mutable `Slice<T>` over `xs[lo..hi)` (detaching CoW storage if shared). */
 pub Slice<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self {
-    n := xs.length();
+    n := xs.length;
     if lo < 0 or hi < lo or hi > n {
         sliceTrap<Self>("BoundPanic: slice range outside list extent");
     }
@@ -51,14 +51,14 @@ pub Slice<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self {
     Self { ptr = p, len = hi - lo }
 };
 
-/** Returns the number of elements in borrowed slice `values`. */
-pub Slice<T>.length := fn(values: Self): Int #inline(always) {
-    values.len
+/** Number of elements in borrowed slice `values`. */
+pub Slice<T>.length := property: Int #inline(always) {
+    get := (values) { values.len };
 };
 
 /** True when borrowed slice `values` has zero elements. */
-pub Slice<T>.isEmpty := fn(values: Self): Bool #inline(always) {
-    values.len == 0
+pub Slice<T>.isEmpty := property: Bool #inline(always) {
+    get := (values) { values.len == 0 };
 };
 
 /** Returns the element at zero-based `index` in `values`, faulting when out of bounds. */

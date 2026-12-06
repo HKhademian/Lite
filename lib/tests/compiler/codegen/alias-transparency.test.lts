@@ -34,7 +34,7 @@ baseModSrc := [
 "    pub tag: String;",
 "};",
 "pub Vault.peek := fn(v: Self): Int { v.secret };",
-"pub impl Vault as Showable { show := fn(v: Self): Int { v.secret + v.tag.length() }; };",
+"pub impl Vault as Showable { show := fn(v: Self): Int { v.secret + v.tag.length }; };",
 "pub Hidden := record { pub n: Int; };",
 "impl Hidden as Showable { show := fn(h: Self): Int { h.n * 10 }; };",
 "var drops := 0;",

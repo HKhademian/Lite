@@ -65,20 +65,20 @@ handleInternalMode := fn(rawArgs: List<String>): Bool {
     if not internalEnv.found or internalEnv.value =!= "1" { return false; }
 
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--profile" {
+    if args.length > 0 and args[0] == "--profile" {
         _flag := mut args.popFront();
-        if args.length() == 0 {
+        if args.length == 0 {
             io.outputLine(rel.releaseProfile(false, "", ""));
             return true;
         }
-        if args.length() == 2 {
+        if args.length == 2 {
             io.outputLine(rel.releaseProfile(true, mut args.popFront(), mut args.popFront()));
             return true;
         }
         failRelease("", "usage: lite release --profile [COMPONENT VERSION]");
     }
 
-    if args.length() > 0 and args[0] == "--format-notes" {
+    if args.length > 0 and args[0] == "--format-notes" {
         payload := io.inputAll("");
         valid := json.validate(payload);
         if not valid.ok { failRelease("", valid.error); }
@@ -129,7 +129,7 @@ handleInternalMode := fn(rawArgs: List<String>): Bool {
                 bootFixed = json.readFieldBool(payload, ladderField.valuePos, "fixedPoint").value;
                 gensField := json.findField(payload, ladderField.valuePos, "generations");
                 if gensField.found {
-                    bootGens = json.arrayOffsets(payload, gensField.valuePos).length();
+                    bootGens = json.arrayOffsets(payload, gensField.valuePos).length;
                 }
             }
             corpusField := json.findField(payload, bootField.valuePos, "corpus");
@@ -142,7 +142,7 @@ handleInternalMode := fn(rawArgs: List<String>): Bool {
                 corpusExecutions = readOptionalJsonInt(payload, corpusField.valuePos, "executions", 0).value;
                 mismatchField := json.findField(payload, corpusField.valuePos, "mismatches");
                 if mismatchField.found {
-                    corpusMismatches = json.arrayOffsets(payload, mismatchField.valuePos).length();
+                    corpusMismatches = json.arrayOffsets(payload, mismatchField.valuePos).length;
                 }
             }
         }
@@ -168,7 +168,7 @@ handleInternalMode := fn(rawArgs: List<String>): Bool {
 prepareRelease := fn(directory: String, output: String, tag: String): Unit {
     statusArgs: List<String> = ["status", "--porcelain"];
     porcelain := runChecked("", "git", statusArgs, directory, "");
-    if porcelain.length() > 0 {
+    if porcelain.length > 0 {
         failRelease("", "release needs a clean committed checkout");
     }
 
@@ -198,7 +198,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
     outKind := fs.kind(output);
     if outKind =!= fs.FILE_KIND_MISSING {
-        if outKind =!= fs.FILE_KIND_DIR or fs.listDir(output).length() > 0 {
+        if outKind =!= fs.FILE_KIND_DIR or fs.listDir(output).length > 0 {
             failRelease("", "release output directory must be empty");
         }
     }
@@ -254,7 +254,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         bootFixed = true;
         gensField := json.findField(ladderRaw, ladderSpan.start, "generations");
         if gensField.found {
-            bootGens = json.arrayOffsets(ladderRaw, gensField.valuePos).length();
+            bootGens = json.arrayOffsets(ladderRaw, gensField.valuePos).length;
         }
 
         gen3 := path.join(ladderDirectory, "generation-3.ts");
@@ -264,7 +264,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         if not corpusSpan.ok { failRelease(work, corpusSpan.error); }
         mismatchField := json.findField(corpusRaw, corpusSpan.start, "mismatches");
         if not mismatchField.found { failRelease(work, "corpus parity output missing mismatches"); }
-        corpusMismatches = json.arrayOffsets(corpusRaw, mismatchField.valuePos).length();
+        corpusMismatches = json.arrayOffsets(corpusRaw, mismatchField.valuePos).length;
         if corpusMismatches =!= 0 { failRelease(work, "generated corpus parity had mismatches"); }
 
         casesOpt := readOptionalJsonInt(corpusRaw, corpusSpan.start, "cases", 0);
@@ -331,12 +331,12 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         if mainIdx < 0 { failRelease(work, "editors/vscode/package.json missing main extension path"); }
         var stagePkg := pkgRead.text.slice(0, mainIdx)
         + "\"./dist/extension.js\""
-        + pkgRead.text.slice(mainIdx + mainNeedle.length(), pkgRead.text.length());
+        + pkgRead.text.slice(mainIdx + mainNeedle.length, pkgRead.text.length);
         prepubNeedle := "    \"vscode:prepublish\": \"npm run build\",\n";
         prepubIdx := stagePkg.indexOf(prepubNeedle, 0);
         if prepubIdx >= 0 {
             stagePkg = stagePkg.slice(0, prepubIdx)
-            + stagePkg.slice(prepubIdx + prepubNeedle.length(), stagePkg.length());
+            + stagePkg.slice(prepubIdx + prepubNeedle.length, stagePkg.length);
         }
         wPkg := fs.writeText(pkgStage, stagePkg);
         if not wPkg.ok { failRelease(work, wPkg.error); }
@@ -466,17 +466,17 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
     if handleInternalMode(args) { return; }
     project.handleVersionFlag(args, "release", "release");
 
-    if args.length() < 1 or args.length() > 2 {
+    if args.length < 1 or args.length > 2 {
         failRelease("", "usage: lite release OUTPUT [TAG]");
     }
     outputArg := mut args.popFront();
-    tag := if args.length() > 0 { mut args.popFront() } else { "" };
+    tag := if args.length > 0 { mut args.popFront() } else { "" };
 
     envRoot := proc.envGet("LITE_RELEASE_ROOT");
     directory := if envRoot.found and envRoot.value =!= "" { envRoot.value } else { project.findRepoRoot() };

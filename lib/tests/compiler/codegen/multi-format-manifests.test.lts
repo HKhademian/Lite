@@ -68,7 +68,7 @@ runGateW5 := fn(): Unit {
     exts: List<String> = ["lite.lt", "lite.json", "lite.toml", "lite.yaml", "lite.xml"];
 
     var i := 0;
-    loop i < fmts.length() {
+    loop i < fmts.length {
         fmt := fmts[i];
         ext := exts[i];
         exp := proj.exportManifest(false, emptyWs, true, refProj, fmt);
@@ -100,7 +100,7 @@ runGateW5 := fn(): Unit {
     emptyProj := proj.defaultProjectConfig();
 
     i = 0;
-    loop i < fmts.length() {
+    loop i < fmts.length {
         fmt := fmts[i];
         ext := exts[i];
         exp := proj.exportManifest(true, refWs, false, emptyProj, fmt);
@@ -121,7 +121,7 @@ runGateW5 := fn(): Unit {
     /* 3. Conflicting manifests in the same directory produce clear diagnostics */
     confPairs: List<String> = ["lite.toml|lite.yaml", "lite.json|lite.xml", "lite.lt|lite.toml"];
     var ci := 0;
-    loop ci < confPairs.length() {
+    loop ci < confPairs.length {
         parts := confPairs[ci].split("|");
         cDir := path.join(work, "conflict-" + ci.toText());
         _mk := fs.makeDir(cDir);

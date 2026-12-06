@@ -87,7 +87,7 @@ pub SlotPool.create := fn(capacity: Int): Self {
 
 /** Acquires one free slot handle in O(1), or `Handle.INVALID` when full. */
 pub SlotPool.acquire := fn(p: mut Self): Handle {
-    if p.freeList.length() == 0 { return Handle { index = -1, generation = 0 }; }
+    if p.freeList.length == 0 { return Handle { index = -1, generation = 0 }; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
     gen := metaGen(p.slotMeta[slotIdx]);
     mut p.slotMeta.setAt(slotIdx, packMeta(gen, true));
@@ -97,7 +97,7 @@ pub SlotPool.acquire := fn(p: mut Self): Handle {
 
 /** Acquires one free slot handle in O(1), returning `.None` when full. */
 pub SlotPool.tryAcquire := fn(p: mut Self): Option<Handle> {
-    if p.freeList.length() == 0 { return .None; }
+    if p.freeList.length == 0 { return .None; }
     .Some(mut p.acquire())
 };
 
@@ -155,9 +155,9 @@ pub Pool<T>.create := fn(capacity: Int): Self {
 
 /** Acquires a slot storing `value` in O(1), or returns `Handle.INVALID` when full. */
 pub Pool<T>.acquire := fn(p: mut Self, value: T): Handle {
-    if p.freeList.length() == 0 { return Handle.INVALID; }
+    if p.freeList.length == 0 { return Handle.INVALID; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
-    loop p.values.length() <= slotIdx {
+    loop p.values.length <= slotIdx {
         mut p.values.pushBack(value);
     }
     mut p.values.setAt(slotIdx, value);
@@ -169,7 +169,7 @@ pub Pool<T>.acquire := fn(p: mut Self, value: T): Handle {
 
 /** Acquires a slot storing `value` in O(1), returning `.None` when full. */
 pub Pool<T>.tryInsert := fn(p: mut Self, value: T): Option<Handle> {
-    if p.freeList.length() == 0 { return .None; }
+    if p.freeList.length == 0 { return .None; }
     .Some(mut p.acquire(value))
 };
 

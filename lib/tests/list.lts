@@ -21,9 +21,9 @@ flags: List<Bool> = [false, true];
 test.checkInt("list index bool", 1, flags.indexOf(true));
 test.checkBool("list contains bool", true, flags.contains(false));
 
-test.checkInt("list count text", 3, texts.length());
-test.checkInt("list count int", 3, ints.length());
-test.checkInt("list count bool", 2, flags.length());
+test.checkInt("list count text", 3, texts.length);
+test.checkInt("list count int", 3, ints.length);
+test.checkInt("list count bool", 2, flags.length);
 
 nums: List<Int> = [4, 1, 4, 2, 1, 3];
 test.checkText("list sort ints", "1,1,2,3,4,4", nums.sort().map(fn(x: Int): String { x.toText() }).join(","));
@@ -49,7 +49,7 @@ miss := nums.find(fn(x: Int): Bool { x == 99 });
 test.checkBool("list find miss", false, miss.found);
 
 test.checkText("array join", "a-b", ["a", "b"].join("-"));
-test.checkInt("array map len", 3, [1, 2, 3].map(fn(x: Int): Int { x * 10 }).length());
+test.checkInt("array map len", 3, [1, 2, 3].map(fn(x: Int): Int { x * 10 }).length);
 test.checkInt("array map elem", 20, [1, 2, 3].map(fn(x: Int): Int { x * 10 })[1]);
 test.checkText("array filter", "2,4", [1, 2, 3, 4].filter(fn(x: Int): Bool { x % 2 == 0 }).map(fn(x: Int): String { x.toText() }).join(","));
 test.checkInt("array fold", 6, [1, 2, 3].fold(0, fn(acc: Int, x: Int): Int { acc + x }));

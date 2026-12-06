@@ -43,7 +43,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
 extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     idx := dump.indexOf(fnHeaderPrefix);
     if idx < 0 { return ""; }
-    rest := dump.slice(idx, dump.length());
+    rest := dump.slice(idx, dump.length);
     endIdx := rest.indexOf("\n}\n");
     if endIdx < 0 { return rest; }
     rest.slice(0, endIdx + 3)
@@ -198,7 +198,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
 
     /* B. Direct .wasm execution + WebAssembly.validate */
     wr := emitWasm.emitWasm(lm);
-    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length > 0);
     tmpDir := fs.makeTempDir("lite-opt2-run-");
     test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
     wasmPath := path.join(tmpDir.path, "opt_passes.wasm");

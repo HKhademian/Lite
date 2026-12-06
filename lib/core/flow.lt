@@ -36,20 +36,20 @@ ensureFlowCancelTable := fn(): Unit {
 
 allocFlowCancelSlot := fn(): FlowCancelId {
     ensureFlowCancelTable();
-    id := flowCancelSlots.length();
+    id := flowCancelSlots.length;
     mut flowCancelSlots.pushBack(FlowCancelSlot { cancelled = false, pulledCount = 0, cancelCount = 0 });
     id
 };
 
 markFlowPulled := fn(cid: FlowCancelId): Unit {
-    if cid <= 0 or cid >= flowCancelSlots.length() { return; }
+    if cid <= 0 or cid >= flowCancelSlots.length { return; }
     var st := flowCancelSlots[cid];
     st.pulledCount = st.pulledCount + 1;
     mut flowCancelSlots.setAt(cid, st);
 };
 
 cancelFlowSlot := fn(cid: FlowCancelId): Unit {
-    if cid <= 0 or cid >= flowCancelSlots.length() { return; }
+    if cid <= 0 or cid >= flowCancelSlots.length { return; }
     var st := flowCancelSlots[cid];
     if not st.cancelled {
         st.cancelled = true;
@@ -155,20 +155,20 @@ pub ColdFlow<T>.take := fn(self: Self, n: Int): Self {
 /** True when upstream cancellation has been triggered for `self`. */
 pub ColdFlow<T>.isCancelled := property: Bool {
     get := (self) {
-        if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return false; }
+        if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length { return false; }
         flowCancelSlots[self.cancelId].cancelled
     };
 };
 
 /** Number of items actually pulled from upstream (proves backpressure & early `.take(n)` cutoff). */
 pub ColdFlow<T>.pulledCount := fn(self: Self): Int {
-    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return 0; }
+    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length { return 0; }
     flowCancelSlots[self.cancelId].pulledCount
 };
 
 /** Number of times upstream cancellation fired (idempotent: at most `1`). */
 pub ColdFlow<T>.cancelCount := fn(self: Self): Int {
-    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length() { return 0; }
+    if self.cancelId <= 0 or self.cancelId >= flowCancelSlots.length { return 0; }
     flowCancelSlots[self.cancelId].cancelCount
 };
 
@@ -186,7 +186,7 @@ pub ColdFlow<T>.next := fn(self: mut Self): Option<T> {
         cancelFlowSlot(self.cancelId);
         return .None;
     }
-    if self.idx >= self.items.length() {
+    if self.idx >= self.items.length {
         self.closed = true;
         return .None;
     }
@@ -237,7 +237,7 @@ pub ColdFlow<T>.filterTake := fn(self: mut Self, pred: fn(T): Bool, takeLimit: I
         mut self.cancel();
         return out;
     }
-    loop out.length() < takeLimit {
+    loop out.length < takeLimit {
         nx := mut self.next();
         match nx {
             .Some(v) {
@@ -246,7 +246,7 @@ pub ColdFlow<T>.filterTake := fn(self: mut Self, pred: fn(T): Bool, takeLimit: I
             .None { break; }
         }
     }
-    if out.length() >= takeLimit {
+    if out.length >= takeLimit {
         mut self.cancel();
     }
     out

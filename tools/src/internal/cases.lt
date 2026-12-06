@@ -27,7 +27,7 @@ WORKSPACE_CLEAN := "clean";
 WORKSPACE_DIRTY := "dirty";
 
 hasDotDotSegment := fn(relPath: String): Bool {
-    size := relPath.length();
+    size := relPath.length;
     var segStart := 0;
     var i := 0;
     loop i <= size {
@@ -120,7 +120,7 @@ pub validateCaseFile := fn(rootDir: String, caseFile: String): (ok: Bool, id: St
     casesField := json.findField(textSrc, 0, "cases");
     if not casesField.found { return (ok = false, id = "", error = caseFile + ": case scenarios required"); }
     scenarios := json.arrayOffsets(textSrc, casesField.valuePos);
-    if scenarios.length() == 0 {
+    if scenarios.length == 0 {
         return (ok = false, id = "", error = caseFile + ": case scenarios required");
     }
 
@@ -255,7 +255,7 @@ pub matchesCaseFilter := fn(candidate: String, filter: String): Bool {
     if not filter.contains("*") {
         return candidate.contains(filter);
     }
-    filterLen := filter.length();
+    filterLen := filter.length;
     startsWild := filter.at(0) == "*";
     endsWild := filter.at(filterLen - 1) == "*";
     mut parts: List<String> = [];
@@ -271,14 +271,14 @@ pub matchesCaseFilter := fn(candidate: String, filter: String): Bool {
         }
         i = i + 1;
     }
-    partCount := parts.length();
+    partCount := parts.length;
     if partCount == 0 { return true; }
-    candLen := candidate.length();
+    candLen := candidate.length;
     var cursor := 0;
     var idx := 0;
     loop idx < partCount {
         part := parts[idx];
-        partLen := part.length();
+        partLen := part.length;
         if idx == 0 and not startsWild {
             if not candidate.startsWith(part) { return false; }
             cursor = partLen;
@@ -313,7 +313,7 @@ matchesCaseEntry := fn(rootDir: String, caseId: String, caseFile: String, filter
 /** Validates all discovered cases, ensures unique IDs, and verifies at least one case matches `filter`. */
 pub validateCaseSet := fn(rootDir: String, filter: String): (ok: Bool, matchCount: Int, error: String) {
     files := discoverAllCaseFiles(rootDir);
-    if files.length() == 0 {
+    if files.length == 0 {
         return (ok = false, matchCount = 0, error = "no cases found");
     }
     mut seenIds: Set<String>;
@@ -391,7 +391,7 @@ pub readCaseMeta := fn(rootDir: String, caseFile: String): (ok: Bool, id: String
     source = if srcRes.found { srcRes.value } else { "" },
     hasBenchmark = benchField.found,
     warmups = warmups, samples = samples,
-    scenarioCount = scenarios.length(),
+    scenarioCount = scenarios.length,
     error = "",
     )
 }
@@ -404,7 +404,7 @@ pub readScenarioName := fn(caseFile: String, scenarioIdx: Int): String {
     casesField := json.findField(readRes.text, 0, "cases");
     if not casesField.found { return ""; }
     scenarios := json.arrayOffsets(readRes.text, casesField.valuePos);
-    if scenarioIdx < 0 or scenarioIdx >= scenarios.length() { return ""; }
+    if scenarioIdx < 0 or scenarioIdx >= scenarios.length { return ""; }
     json.readFieldString(readRes.text, scenarios[scenarioIdx], "name").value
 }
 
@@ -490,7 +490,7 @@ pub checkTsArtifactFilesWithStatus := fn(rootDir: String, files: List<String>, w
     if status =!= 0 {
         errBytes := fs.readBytes(errPath);
         outBytes := fs.readBytes(outPath);
-        msg := if errBytes.length() > 0 { readFileDiagnostic(errPath, errBytes.length()) } else { readFileDiagnostic(outPath, outBytes.length()) };
+        msg := if errBytes.length > 0 { readFileDiagnostic(errPath, errBytes.length) } else { readFileDiagnostic(outPath, outBytes.length) };
         return (ok = false, status = status, error = msg);
     }
     (ok = true, status = 0, error = "")
@@ -601,7 +601,7 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
 
     casesField := json.findField(caseText, 0, "cases");
     scenarios := json.arrayOffsets(caseText, casesField.valuePos);
-    if scenarioIdx < 0 or scenarioIdx >= scenarios.length() {
+    if scenarioIdx < 0 or scenarioIdx >= scenarios.length {
         return (ok = false, artifactSha = "", error = caseId + ": invalid scenario index");
     }
     sPos := scenarios[scenarioIdx];
@@ -698,9 +698,9 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
             actualStderrPath = compErrPath;
         } else {
             if compiled.status =!= 0 {
-                return (ok = false, artifactSha = "", error = readFileDiagnostic(compErrPath, compErrBytes.length()));
+                return (ok = false, artifactSha = "", error = readFileDiagnostic(compErrPath, compErrBytes.length));
             }
-            if compErrBytes.length() > 0 {
+            if compErrBytes.length > 0 {
                 return (ok = false, artifactSha = "", error = "unexpected compiler diagnostics");
             }
             wPkg := fs.writeText(path.join(work, "package.json"), "{\"type\":\"module\"}\n");
@@ -756,7 +756,7 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
     }
 
     if actualStatus =!= expectedExit {
-        diag := readFileDiagnostic(actualStderrPath, actualStderr.length());
+        diag := readFileDiagnostic(actualStderrPath, actualStderr.length);
         return (ok = false, artifactSha = "", error = label + ": exit status; " + diag);
     }
     if not streams.equalBytes(actualStdout, expectedStdout) {
@@ -766,7 +766,7 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
         return (ok = false, artifactSha = "", error = label + ": stderr");
     }
     if kind == CASE_KIND_REJECT {
-        if expectedExit == 0 or actualStdout.length() > 0 {
+        if expectedExit == 0 or actualStdout.length > 0 {
             return (ok = false, artifactSha = "", error = label + ": unexpected reject output");
         }
     }
@@ -878,18 +878,18 @@ pub runCaseCli := fn(rootDir: String, rawArgs: List<String>): Int {
     }
 
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--cases" {
+    if args.length > 0 and args[0] == "--cases" {
         _flag := mut args.popFront();
     }
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
-    if args.length() > 1 {
+    if args.length > 1 {
         io.errorLine("usage: lite test --cases [FILTER|FILE.case.json]");
         return 1;
     }
 
-    selection := if args.length() == 1 { args[0] } else { "" };
+    selection := if args.length == 1 { args[0] } else { "" };
     fileMode := selection =!= "" and selection.endsWith(".json");
 
     var mut caseFiles: List<String> = [];

@@ -40,7 +40,7 @@ test.checkInt("c seq", 0, cSeq.status);
 mainMarkerIdx := ref42C.indexOf("int main(void) {\n", 0);
 cPreamble := ref42C.slice(0, mainMarkerIdx);
 wasmTailIdx := ref42C.indexOf("#if defined(__wasm__) && defined(LITE_WASI)", mainMarkerIdx);
-cWasmFooter := if wasmTailIdx >= 0 { ref42C.slice(wasmTailIdx, ref42C.length()) } else { "" };
+cWasmFooter := if wasmTailIdx >= 0 { ref42C.slice(wasmTailIdx, ref42C.length) } else { "" };
 expCSeq :=
 cPreamble +
 "int main(void) {\n    int status = 0;\n" +

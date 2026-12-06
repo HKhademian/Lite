@@ -72,7 +72,7 @@ copyToolArchive := fn(dstRoot: String): Unit {
     topDirs: List<String> = ["$preload.lt", "package.json", "builtin", "compiler", "igniter", "lib", "benchmark", "tools", "config", "bin"];
     loop topDirs as topDir {
         mut stack: List<String> = [topDir];
-        loop stack.length() > 0 {
+        loop stack.length > 0 {
             rel := mut stack.popBack();
             src := path.join(root, rel);
             if shouldSkipArchivePath(src) { continue; }
@@ -103,7 +103,7 @@ copyToolArchive := fn(dstRoot: String): Unit {
 replaceOnce := fn(source: String, target: String, replacement: String): String {
     idx := source.indexOf(target, 0);
     test.check("replaceOnce anchor found", idx >= 0);
-    source.slice(0, idx) + replacement + source.slice(idx + target.length(), source.length())
+    source.slice(0, idx) + replacement + source.slice(idx + target.length, source.length)
 };
 
 /* 1. generated source graph build records three strictly checked fixed-point generations */
@@ -124,7 +124,7 @@ selSrcSha := json.readFieldString(out1, selField1.valuePos, "currentSourceSha256
 gensField1 := json.findField(out1, 0, "generations");
 test.check("ladder generations found", gensField1.found);
 genOffs1 := json.arrayOffsets(out1, gensField1.valuePos);
-test.checkInt("ladder generation count", 3, genOffs1.length());
+test.checkInt("ladder generation count", 3, genOffs1.length);
 var gIdx := 0;
 loop gIdx < 3 {
     gPos := genOffs1[gIdx];
@@ -199,7 +199,7 @@ conformance := invoke(root, "compiler/scripts/corpus-parity.ts", ["--artifact", 
 test.checkInt("unrelated conformance status", 1, conformance.status);
 confMism := json.findField(conformance.stdout, 0, "mismatches");
 test.check("unrelated mismatches found", confMism.found);
-test.checkInt("unrelated mismatches count", 94, json.arrayOffsets(conformance.stdout, confMism.valuePos).length());
+test.checkInt("unrelated mismatches count", 94, json.arrayOffsets(conformance.stdout, confMism.valuePos).length);
 
 failedOut := path.join(dir2, "failed");
 failedRes := invoke(root, "compiler/scripts/self-host.ts", ["--artifact", broken, "--out", failedOut], 180000);
@@ -216,7 +216,7 @@ test.checkInt("corpus programs", 69, json.readFieldInt(corpusOut, 0, "programs")
 test.checkInt("corpus rejections", 25, json.readFieldInt(corpusOut, 0, "rejections").value);
 test.checkInt("corpus executions", 69, json.readFieldInt(corpusOut, 0, "executions").value);
 corpusMism := json.findField(corpusOut, 0, "mismatches");
-test.checkInt("corpus mismatches empty", 0, json.arrayOffsets(corpusOut, corpusMism.valuePos).length());
+test.checkInt("corpus mismatches empty", 0, json.arrayOffsets(corpusOut, corpusMism.valuePos).length);
 test.checkText("corpus artifactSha256", seedArtifactSha256, json.readFieldString(corpusOut, 0, "artifactSha256").value);
 
 dir3Res := fs.makeTempDir("lite-tools-mismatch-");
@@ -226,7 +226,7 @@ test.check("write wrong.ts", fs.writeText(wrongArt, "export function main(): str
 wrongRes := invoke(root, "compiler/scripts/corpus-parity.ts", ["--artifact", wrongArt], 180000);
 test.checkInt("wrong artifact status", 1, wrongRes.status);
 wrongMism := json.findField(wrongRes.stdout, 0, "mismatches");
-test.checkInt("wrong artifact mismatches", 94, json.arrayOffsets(wrongRes.stdout, wrongMism.valuePos).length());
+test.checkInt("wrong artifact mismatches", 94, json.arrayOffsets(wrongRes.stdout, wrongMism.valuePos).length);
 test.checkInt("wrong artifact executions", 0, json.readFieldInt(wrongRes.stdout, 0, "executions").value);
 _rm3 := fs.remove(dir3Res.path);
 
@@ -248,7 +248,7 @@ corpus4 := summary("archive corpus-parity", invoke(dir4, "compiler/scripts/corpu
 test.checkInt("archive corpus cases", 94, json.readFieldInt(corpus4, 0, "cases").value);
 test.checkInt("archive corpus executions", 69, json.readFieldInt(corpus4, 0, "executions").value);
 corpus4Mism := json.findField(corpus4, 0, "mismatches");
-test.checkInt("archive corpus mismatches", 0, json.arrayOffsets(corpus4, corpus4Mism.valuePos).length());
+test.checkInt("archive corpus mismatches", 0, json.arrayOffsets(corpus4, corpus4Mism.valuePos).length);
 
 prefix4 := path.join(dir4, ".cache/benchmark");
 bench4 := summary("archive benchmark", invoke(dir4, "benchmark/compiler-performance.ts", ["--samples", "1", "--warmups", "0", "--out", prefix4], 300000));
@@ -264,19 +264,19 @@ test.check("bench runtime found", runtimeField.found);
 countsField := json.findField(bench4, runtimeField.valuePos, "checkedSyntheticOutputCounts");
 test.check("bench checkedSyntheticOutputCounts found", countsField.found);
 countOffs := json.arrayOffsets(bench4, countsField.valuePos);
-test.checkInt("bench synthetic counts len", 3, countOffs.length());
+test.checkInt("bench synthetic counts len", 3, countOffs.length);
 test.checkInt("bench synthetic count[0]", 1, json.readIntAt(bench4, countOffs[0]).value);
 test.checkInt("bench synthetic count[1]", 100, json.readIntAt(bench4, countOffs[1]).value);
 test.checkInt("bench synthetic count[2]", 1000, json.readIntAt(bench4, countOffs[2]).value);
 
 resultsField := json.findField(bench4, 0, "results");
-test.checkInt("bench results count", 5, json.arrayOffsets(bench4, resultsField.valuePos).length());
+test.checkInt("bench results count", 5, json.arrayOffsets(bench4, resultsField.valuePos).length);
 
 sbvField := json.findField(bench4, 0, "selfBuildValidation");
 sbvMism := json.findField(bench4, sbvField.valuePos, "mismatches");
-test.checkInt("bench selfBuildValidation mismatches", 0, json.arrayOffsets(bench4, sbvMism.valuePos).length());
+test.checkInt("bench selfBuildValidation mismatches", 0, json.arrayOffsets(bench4, sbvMism.valuePos).length);
 sbSha := json.readFieldString(bench4, 0, "selfBuildArtifactSha256").value;
-test.checkInt("bench selfBuildArtifactSha256 length", 64, sbSha.length());
+test.checkInt("bench selfBuildArtifactSha256 length", 64, sbSha.length);
 sbWorkloadPos := json.arrayOffsets(bench4, resultsField.valuePos)[4];
 test.checkText("bench self-build workload name", "self-build", json.readFieldString(bench4, sbWorkloadPos, "workload").value);
 sbRawField := json.findField(bench4, sbWorkloadPos, "raw");
@@ -287,10 +287,10 @@ test.check("bench .md exists", fs.kind(prefix4 + ".md") == fs.FILE_KIND_FILE);
 persistedText := fs.readText(prefix4 + ".json").text;
 pValField := json.findField(persistedText, 0, "validation");
 pValMism := json.findField(persistedText, pValField.valuePos, "mismatches");
-test.checkInt("persisted validation mismatches", 0, json.arrayOffsets(persistedText, pValMism.valuePos).length());
+test.checkInt("persisted validation mismatches", 0, json.arrayOffsets(persistedText, pValMism.valuePos).length);
 pRtField := json.findField(persistedText, 0, "runtime");
 pRtSamples := json.findField(persistedText, pRtField.valuePos, "samples");
-test.checkInt("persisted runtime samples", 1, json.arrayOffsets(persistedText, pRtSamples.valuePos).length());
+test.checkInt("persisted runtime samples", 1, json.arrayOffsets(persistedText, pRtSamples.valuePos).length);
 
 loop toolCmds as cmd {
     legacy := invoke(dir4, cmd, ["--reference"], 180000);
@@ -321,7 +321,7 @@ test.check("refresh matchesSelectedCompiler false", not json.readFieldBool(res5,
 
 gensField5 := json.findField(res5, 0, "generations");
 genOffs5 := json.arrayOffsets(res5, gensField5.valuePos);
-test.checkInt("refresh generation count", 3, genOffs5.length());
+test.checkInt("refresh generation count", 3, genOffs5.length);
 g0Art := json.readFieldString(res5, genOffs5[0], "artifactSha256").value;
 g1Art := json.readFieldString(res5, genOffs5[1], "artifactSha256").value;
 g2Art := json.readFieldString(res5, genOffs5[2], "artifactSha256").value;

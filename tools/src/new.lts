@@ -52,7 +52,7 @@ run := fn(rawArgs: List<String>): Unit {
     var useLt := false;
     var isLib := false;
     var targetName := "";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine("Usage: lite new <name> [--lt|--json] [--lib]");

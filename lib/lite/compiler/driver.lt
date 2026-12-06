@@ -40,7 +40,7 @@ writeTextOutput := fn(outFile: String, content: String): Unit {
 parseDecInt := fn(raw: String): Int {
     var acc := 0;
     var i := 0;
-    loop i < raw.length() {
+    loop i < raw.length {
         ch := raw.at(i);
         if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
         i += 1;
@@ -59,10 +59,10 @@ wrapEvalSource := fn(exprOrStmts: String): String {
 
 parsePkgMapping := fn(spec: String): (ok: Bool, name: String, dir: String) {
     eq := spec.indexOf("=", 0);
-    if eq <= 0 or eq + 1 >= spec.length() {
+    if eq <= 0 or eq + 1 >= spec.length {
         return (ok = false, name = "", dir = "");
     }
-    (ok = true, name = spec.slice(0, eq).trim(), dir = spec.slice(eq + 1, spec.length()).trim())
+    (ok = true, name = spec.slice(0, eq).trim(), dir = spec.slice(eq + 1, spec.length).trim())
 };
 
 writeBytesOutput := fn(outFile: String, bytes: List<Int>, flagDesc: String): Unit {
@@ -208,7 +208,7 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
     var debugSteps := 0;
     var debugBreakpointsCsv := "";
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--stdin" {
             readStdin = true;
@@ -224,14 +224,14 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
             timingsOnlyFlag = true;
         } else if arg == "--debug-lvm" {
             debugLvmFlag = true;
-        } else if arg == "--debug-steps" and args.length() > 0 {
+        } else if arg == "--debug-steps" and args.length > 0 {
             debugSteps = parseDecInt(mut args.popFront());
         } else if arg.startsWith("--debug-steps=") {
-            debugSteps = parseDecInt(arg.slice(14, arg.length()));
-        } else if arg == "--breakpoints" and args.length() > 0 {
+            debugSteps = parseDecInt(arg.slice(14, arg.length));
+        } else if arg == "--breakpoints" and args.length > 0 {
             debugBreakpointsCsv = mut args.popFront();
         } else if arg.startsWith("--breakpoints=") {
-            debugBreakpointsCsv = arg.slice(14, arg.length());
+            debugBreakpointsCsv = arg.slice(14, arg.length);
         } else if arg == "--dump-tokens" {
             dumpTokensFlag = true;
         } else if arg == "--dump-ast" {
@@ -248,90 +248,90 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
             validateLmirFlag = true;
         } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
-        } else if arg == "--run-ltbc" and args.length() > 0 {
+        } else if arg == "--run-ltbc" and args.length > 0 {
             runLtbcPath = mut args.popFront();
         } else if arg.startsWith("--run-ltbc=") {
-            runLtbcPath = arg.slice(11, arg.length());
-        } else if arg == "--run-lmir" and args.length() > 0 {
+            runLtbcPath = arg.slice(11, arg.length);
+        } else if arg == "--run-lmir" and args.length > 0 {
             runLmirPath = mut args.popFront();
         } else if arg.startsWith("--run-lmir=") {
-            runLmirPath = arg.slice(11, arg.length());
-        } else if (arg == "--lvm-fn" or arg == "--entry") and args.length() > 0 {
+            runLmirPath = arg.slice(11, arg.length);
+        } else if (arg == "--lvm-fn" or arg == "--entry") and args.length > 0 {
             lvmFn = mut args.popFront();
         } else if arg.startsWith("--lvm-fn=") {
-            lvmFn = arg.slice(9, arg.length());
+            lvmFn = arg.slice(9, arg.length);
         } else if arg.startsWith("--entry=") {
-            lvmFn = arg.slice(8, arg.length());
-        } else if (arg == "--lvm-gas" or arg == "--gas") and args.length() > 0 {
+            lvmFn = arg.slice(8, arg.length);
+        } else if (arg == "--lvm-gas" or arg == "--gas") and args.length > 0 {
             lvmGas = parseDecInt(mut args.popFront());
         } else if arg.startsWith("--lvm-gas=") {
-            lvmGas = parseDecInt(arg.slice(10, arg.length()));
+            lvmGas = parseDecInt(arg.slice(10, arg.length));
         } else if arg.startsWith("--gas=") {
-            lvmGas = parseDecInt(arg.slice(6, arg.length()));
-        } else if arg == "--eval" and args.length() > 0 {
+            lvmGas = parseDecInt(arg.slice(6, arg.length));
+        } else if arg == "--eval" and args.length > 0 {
             evalExpr = mut args.popFront();
         } else if arg.startsWith("--eval=") {
-            evalExpr = arg.slice(7, arg.length());
+            evalExpr = arg.slice(7, arg.length);
         } else if arg == "--emit" {
-            if args.length() == 0 { io.errorLine("lite: missing format after --emit"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing format after --emit"); io.exit(2); }
             emitMode = mut args.popFront();
             explicitEmit = true;
         } else if arg.startsWith("--emit=") {
-            emitMode = arg.slice(7, arg.length());
+            emitMode = arg.slice(7, arg.length);
             explicitEmit = true;
         } else if arg == "--deps-out" {
-            if args.length() == 0 { io.errorLine("lite: missing path after --deps-out"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after --deps-out"); io.exit(2); }
             depsOutFile = mut args.popFront();
         } else if arg.startsWith("--deps-out=") {
-            depsOutFile = arg.slice(11, arg.length());
+            depsOutFile = arg.slice(11, arg.length);
         } else if arg == "--name" {
-            if args.length() == 0 { io.errorLine("lite: missing name after --name"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing name after --name"); io.exit(2); }
             nameOverride = mut args.popFront();
         } else if arg.startsWith("--name=") {
-            nameOverride = arg.slice(7, arg.length());
+            nameOverride = arg.slice(7, arg.length);
         } else if arg == "--root" {
-            if args.length() == 0 { io.errorLine("lite: missing path after --root"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after --root"); io.exit(2); }
             rootDir = mut args.popFront();
         } else if arg.startsWith("--root=") {
-            rootDir = arg.slice(7, arg.length());
+            rootDir = arg.slice(7, arg.length);
         } else if arg == "--project" {
-            if args.length() == 0 { io.errorLine("lite: missing path after --project"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after --project"); io.exit(2); }
             projectDir = mut args.popFront();
         } else if arg.startsWith("--project=") {
-            projectDir = arg.slice(10, arg.length());
+            projectDir = arg.slice(10, arg.length);
         } else if arg == "--stdlib" {
-            if args.length() == 0 { io.errorLine("lite: missing path after --stdlib"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after --stdlib"); io.exit(2); }
             stdlibDir = mut args.popFront();
         } else if arg.startsWith("--stdlib=") {
-            stdlibDir = arg.slice(9, arg.length());
+            stdlibDir = arg.slice(9, arg.length);
         } else if arg == "--preload" {
-            if args.length() == 0 { io.errorLine("lite: missing path after --preload"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after --preload"); io.exit(2); }
             preloadFile = mut args.popFront();
             hasPreloadFlag = true;
         } else if arg.startsWith("--preload=") {
-            preloadFile = arg.slice(10, arg.length());
+            preloadFile = arg.slice(10, arg.length);
             hasPreloadFlag = true;
         } else if arg == "--no-preload" {
             preloadFile = "";
             hasPreloadFlag = true;
         } else if arg == "--pkg" {
-            if args.length() == 0 { io.errorLine("lite: missing name=dir after --pkg"); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing name=dir after --pkg"); io.exit(2); }
             pm := parsePkgMapping(mut args.popFront());
             if not pm.ok { io.errorLine("lite: invalid --pkg spec (expected name=dir)"); io.exit(2); }
             mut pkgRoots.set(pm.name, pm.dir);
         } else if arg.startsWith("--pkg=") {
-            pm := parsePkgMapping(arg.slice(6, arg.length()));
+            pm := parsePkgMapping(arg.slice(6, arg.length));
             if not pm.ok { io.errorLine("lite: invalid --pkg spec (expected name=dir)"); io.exit(2); }
             mut pkgRoots.set(pm.name, pm.dir);
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 { io.errorLine("lite: missing path after " + arg); io.exit(2); }
+            if args.length == 0 { io.errorLine("lite: missing path after " + arg); io.exit(2); }
             outFile = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outFile = arg.slice(6, arg.length());
-        } else if arg == "--target" and args.length() > 0 {
+            outFile = arg.slice(6, arg.length);
+        } else if arg == "--target" and args.length > 0 {
             targetProfile = mut args.popFront();
         } else if arg.startsWith("--target=") {
-            targetProfile = arg.slice(9, arg.length());
+            targetProfile = arg.slice(9, arg.length);
         } else if arg.startsWith("-") {
             _ignored := arg;
         } else if entryArg == "" {
@@ -361,7 +361,7 @@ runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
     ltbcAbs := if cfg.runLtbcPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLtbcPath } else { path.join(cwd0, cfg.runLtbcPath) };
     rawBytes := fs.readBytes(ltbcAbs);
-    if rawBytes.length() == 0 {
+    if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .ltbc file: " + ltbcAbs);
         io.exit(1);
     }
@@ -379,7 +379,7 @@ runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
     lmirAbs := if cfg.runLmirPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLmirPath } else { path.join(cwd0, cfg.runLmirPath) };
     rawBytes := fs.readBytes(lmirAbs);
-    if rawBytes.length() == 0 {
+    if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .lmir file: " + lmirAbs);
         io.exit(1);
     }

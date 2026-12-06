@@ -11,7 +11,7 @@ matchingClose := fn(openCh: String): String {
 line := io.inputLine();
 mut stack: List<String> = [];
 var depth := 0;
-n := line.length();
+n := line.length;
 var i := 0;
 var mismatchIdx := -1;
 

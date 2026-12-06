@@ -12,7 +12,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 extractEulerNumber := fn(entryPath: String): (ok: Bool, num: Int) {
-    if not entryPath.startsWith("python/p") or not entryPath.endsWith(".py") or entryPath.length() =!= 14 {
+    if not entryPath.startsWith("python/p") or not entryPath.endsWith(".py") or entryPath.length =!= 14 {
         return (ok = false, num = 0);
     }
     digits := entryPath.slice(8, 11);
@@ -69,7 +69,7 @@ run := fn(rawArgs: List<String>): Int {
         }
     }
     numbers := rawNums.sort();
-    io.outputLine("public Python solutions: " + numbers.length().toText());
+    io.outputLine("public Python solutions: " + numbers.length.toText());
 
     mut urls: List<String> = [];
     mut paths: List<String> = [];

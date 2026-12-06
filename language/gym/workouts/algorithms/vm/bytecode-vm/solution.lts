@@ -2,7 +2,7 @@ io := import "core/io";
 
 splitLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    n := raw.length();
+    n := raw.length;
     var pos := 0;
     loop pos <= n {
         nl := raw.indexOf("\n", pos);
@@ -18,7 +18,7 @@ splitLines := fn(raw: String): List<String> {
 
 splitSpace := fn(line: String): List<String> {
     mut out: List<String> = [];
-    n := line.length();
+    n := line.length;
     var p := 0;
     loop p < n {
         loop p < n and line.at(p).isWhitespace() { p += 1; }
@@ -41,7 +41,7 @@ loop splitLines(io.inputAll()) as rawLine {
     parts := splitSpace(trimmed);
     op := parts[0];
     if op == "PUSH" or op == "JNZ" {
-        if parts.length() < 2 {
+        if parts.length < 2 {
             badParse = true;
             break;
         }

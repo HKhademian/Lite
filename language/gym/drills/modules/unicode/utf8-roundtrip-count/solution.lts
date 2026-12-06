@@ -1,6 +1,6 @@
 io := import "core/io";
 
 s := io.inputLine();
-scalars := s.length();
-byteCount := s.utf8Encode().length();
+scalars := s.length;
+byteCount := s.utf8Encode().length;
 io.outputLine("scalars:" + scalars.toText() + " utf8Bytes:" + byteCount.toText());

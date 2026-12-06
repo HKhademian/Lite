@@ -50,7 +50,7 @@ ensureChanMetaTable := fn(): Unit {
 allocChanMeta := fn(cap: Int): ChanMetaId {
     ensureChanMetaTable();
     wCap := if cap < 8 { 8 } else { cap };
-    id := chanMetas.length();
+    id := chanMetas.length;
     mut chanMetas.pushBack(ChanMeta {
         recvWaiters = deque.Deque<coro.Waker>.create(wCap),
         sendWaiters = deque.Deque<coro.Waker>.create(wCap)
@@ -59,7 +59,7 @@ allocChanMeta := fn(cap: Int): ChanMetaId {
 };
 
 pushRecvWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
-    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    if metaId <= 0 or metaId >= chanMetas.length { return false; }
     var mut m := chanMetas[metaId];
     mut q := m.recvWaiters;
     ok := mut q.pushBack(w);
@@ -69,7 +69,7 @@ pushRecvWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
 };
 
 pushSendWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
-    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    if metaId <= 0 or metaId >= chanMetas.length { return false; }
     var mut m := chanMetas[metaId];
     mut q := m.sendWaiters;
     ok := mut q.pushBack(w);
@@ -79,7 +79,7 @@ pushSendWaiter := fn(metaId: ChanMetaId, w: coro.Waker): Bool {
 };
 
 wakeOneRecvWaiter := fn(metaId: ChanMetaId): Bool {
-    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    if metaId <= 0 or metaId >= chanMetas.length { return false; }
     var mut m := chanMetas[metaId];
     mut q := m.recvWaiters;
     popped := mut q.popFront();
@@ -92,7 +92,7 @@ wakeOneRecvWaiter := fn(metaId: ChanMetaId): Bool {
 };
 
 wakeOneSendWaiter := fn(metaId: ChanMetaId): Bool {
-    if metaId <= 0 or metaId >= chanMetas.length() { return false; }
+    if metaId <= 0 or metaId >= chanMetas.length { return false; }
     var mut m := chanMetas[metaId];
     mut q := m.sendWaiters;
     popped := mut q.popFront();
@@ -105,7 +105,7 @@ wakeOneSendWaiter := fn(metaId: ChanMetaId): Bool {
 };
 
 wakeAllChanWaiters := fn(metaId: ChanMetaId): Unit {
-    if metaId <= 0 or metaId >= chanMetas.length() { return; }
+    if metaId <= 0 or metaId >= chanMetas.length { return; }
     loop true {
         if not wakeOneRecvWaiter(metaId) { break; }
     }
@@ -135,7 +135,7 @@ pub Channel<T>.create := fn(capacity: Int, policy: OverflowPolicy): Self {
 
 /** Current number of buffered items in `ch`. */
 pub Channel<T>.length := fn(ch: Self): Int {
-    ch.buf.length()
+    ch.buf.length
 };
 
 /** Fixed buffer capacity of `ch`. */
@@ -150,7 +150,7 @@ pub Channel<T>.isClosed := property: Bool {
 
 /** Registers a consumer `waker` to be woken when an item arrives or the channel closes. */
 pub Channel<T>.registerRecvWaker := fn(ch: Self, w: coro.Waker): Bool {
-    if ch.buf.length() > 0 or ch.closed {
+    if ch.buf.length > 0 or ch.closed {
         return w.wake();
     }
     pushRecvWaiter(ch.metaId, w)
@@ -232,14 +232,14 @@ ensureBcastMetaTable := fn(): Unit {
 
 allocBcastMeta := fn(): ChanMetaId {
     ensureBcastMetaTable();
-    id := bcastMetas.length();
+    id := bcastMetas.length;
     emptyW: List<coro.Waker> = [];
     mut bcastMetas.pushBack(BcastMeta { waiters = emptyW });
     id
 };
 
 wakeAllBcast := fn(metaId: ChanMetaId): Unit {
-    if metaId <= 0 or metaId >= bcastMetas.length() { return; }
+    if metaId <= 0 or metaId >= bcastMetas.length { return; }
     var mut m := bcastMetas[metaId];
     ws := m.waiters;
     emptyW: List<coro.Waker> = [];
@@ -293,7 +293,7 @@ pub Broadcast<T>.registerWaker := fn(bc: Self, cur: BroadcastCursor, w: coro.Wak
         _ok := w.wake();
         return;
     }
-    if bc.metaId <= 0 or bc.metaId >= bcastMetas.length() { return; }
+    if bc.metaId <= 0 or bc.metaId >= bcastMetas.length { return; }
     var mut m := bcastMetas[bc.metaId];
     mut m.waiters.pushBack(w);
     mut bcastMetas.setAt(bc.metaId, m);

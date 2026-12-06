@@ -40,26 +40,26 @@ run := fn(rawArgs: List<String>): Unit {
     var freestanding := false;
     var scriptPath := "";
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine(usageText());
             io.exit(0);
         } else if arg == "--" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             scriptPath = mut args.popFront();
             break;
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
+            if args.length == 0 or args[0] == "--" { usageExit(); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length());
+            outPath = arg.slice(6, arg.length);
         } else if arg == "--platform" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
+            if args.length == 0 or args[0] == "--" { usageExit(); }
             platformRaw = mut args.popFront();
             platformSet = true;
         } else if arg.startsWith("--platform=") {
-            platformRaw = arg.slice(11, arg.length());
+            platformRaw = arg.slice(11, arg.length);
             platformSet = true;
         } else if arg == "--web" {
             platformRaw = "web";
@@ -71,11 +71,11 @@ run := fn(rawArgs: List<String>): Unit {
             platformRaw = "headless";
             platformSet = true;
         } else if arg == "--cc-opt" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
+            if args.length == 0 or args[0] == "--" { usageExit(); }
             ccOpt = mut args.popFront();
             explicitCcOpt = true;
         } else if arg.startsWith("--cc-opt=") {
-            ccOpt = arg.slice(9, arg.length());
+            ccOpt = arg.slice(9, arg.length);
             explicitCcOpt = true;
         } else if arg == "--sanitize" {
             sanitize = true;
@@ -89,7 +89,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--quiet" or arg == "-q" {
             quiet = true;
         } else if arg == "--emit-format" or arg == "--source-map" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
+            if args.length == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
             mut compileOpts.pushBack(mut args.popFront());
         } else if arg == "-fdebug-info" {
@@ -108,7 +108,7 @@ run := fn(rawArgs: List<String>): Unit {
             debugPreset = arg == "-O0" or arg == "--opt=0";
             (mut compileOpts).pushBack(arg);
         } else if arg == "--opt" {
-            if args.length() == 0 or args[0] == "--" { usageExit(); }
+            if args.length == 0 or args[0] == "--" { usageExit(); }
             hasOpt = true;
             optVal := mut args.popFront();
             sizeOpt = optVal == "s" or optVal == "S";

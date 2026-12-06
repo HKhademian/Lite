@@ -4,7 +4,7 @@ io := import "core/io";
 
 splitLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    n := raw.length();
+    n := raw.length;
     var pos := 0;
     loop pos <= n {
         nl := raw.indexOf("\n", pos);
@@ -22,7 +22,7 @@ splitLines := fn(raw: String): List<String> {
 
 skipSpaces := fn(src: String, start: Int): Int {
     var pos := start;
-    n := src.length();
+    n := src.length;
     loop pos < n and src.at(pos).isWhitespace() {
         pos += 1;
     }
@@ -37,7 +37,7 @@ parseExpr := fn(src: String, pos: Int): ParseRes {
     if not leftInit.ok { return leftInit; }
     var acc := leftInit.value;
     var cursor := skipSpaces(src, leftInit.next);
-    n := src.length();
+    n := src.length;
     loop cursor < n {
         op := src.at(cursor);
         if op =!= "+" and op =!= "-" { break; }
@@ -54,7 +54,7 @@ parseTerm := fn(src: String, pos: Int): ParseRes {
     if not leftInit.ok { return leftInit; }
     var acc := leftInit.value;
     var cursor := skipSpaces(src, leftInit.next);
-    n := src.length();
+    n := src.length;
     loop cursor < n {
         op := src.at(cursor);
         if op =!= "*" and op =!= "/" and op =!= "%" { break; }
@@ -75,7 +75,7 @@ parseTerm := fn(src: String, pos: Int): ParseRes {
 
 parseFactor := fn(src: String, pos: Int): ParseRes {
     p := skipSpaces(src, pos);
-    n := src.length();
+    n := src.length;
     if p >= n {
         return (ok = false, value = 0, next = p, error = "unexpected end of input");
     }
@@ -112,7 +112,7 @@ evalLine := fn(line: String): String {
     res := parseExpr(line, 0);
     if not res.ok { return "ERR: " + res.error; }
     rest := skipSpaces(line, res.next);
-    if rest < line.length() {
+    if rest < line.length {
         return "ERR: trailing '" + line.at(rest) + "'";
     }
     "OK: " + line + " = " + res.value.toText()

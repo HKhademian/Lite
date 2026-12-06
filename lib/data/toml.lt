@@ -43,7 +43,7 @@ newTomlBuilder := fn(): TomlBuilder {
 };
 
 tbPush := fn(tb: mut TomlBuilder, nd: TomlNode): Int {
-    id := tb.nodes.length();
+    id := tb.nodes.length;
     mut tb.nodes.pushBack(nd);
     id
 };
@@ -63,7 +63,7 @@ tbNewArray := fn(tb: mut TomlBuilder): Int {
 tbTableFind := fn(tb: TomlBuilder, tblId: Int, key: String): Int {
     nd := tb.nodes[tblId];
     var i := 0;
-    loop i < nd.keys.length() {
+    loop i < nd.keys.length {
         if nd.keys[i] == key { return nd.children[i]; }
         i += 1;
     }
@@ -73,7 +73,7 @@ tbTableFind := fn(tb: TomlBuilder, tblId: Int, key: String): Int {
 tbTableSet := fn(tb: mut TomlBuilder, tblId: Int, key: String, valId: Int): Bool {
     var mut nd := tb.nodes[tblId];
     var i := 0;
-    loop i < nd.keys.length() {
+    loop i < nd.keys.length {
         if nd.keys[i] == key { return false; }
         i += 1;
     }
@@ -107,14 +107,14 @@ tpFail := fn(p: mut TomlParser, msg: String): Unit {
     }
 };
 
-tpAtEnd := fn(p: TomlParser): Bool { p.pos >= p.src.length() };
+tpAtEnd := fn(p: TomlParser): Bool { p.pos >= p.src.length };
 
 tpPeek := fn(p: TomlParser): String {
-    if p.pos >= p.src.length() { "" } else { p.src.at(p.pos) }
+    if p.pos >= p.src.length { "" } else { p.src.at(p.pos) }
 };
 
 tpAdvance := fn(p: mut TomlParser): String {
-    if p.pos >= p.src.length() { return ""; }
+    if p.pos >= p.src.length { return ""; }
     ch := p.src.at(p.pos);
     p.pos += 1;
     if ch == "\n" { p.line += 1; }
@@ -122,14 +122,14 @@ tpAdvance := fn(p: mut TomlParser): String {
 };
 
 tpSkipWs := fn(p: mut TomlParser): Unit {
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         ch := p.src.at(p.pos);
         if ch == " " or ch == "\t" { p.pos += 1; } else { break; }
     }
 };
 
 tpSkipWsAndComments := fn(p: mut TomlParser): Unit {
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         ch := p.src.at(p.pos);
         if ch == " " or ch == "\t" or ch == "\r" {
             p.pos += 1;
@@ -137,7 +137,7 @@ tpSkipWsAndComments := fn(p: mut TomlParser): Unit {
             p.pos += 1;
             p.line += 1;
         } else if ch == "#" {
-            loop p.pos < p.src.length() and p.src.at(p.pos) =!= "\n" {
+            loop p.pos < p.src.length and p.src.at(p.pos) =!= "\n" {
                 p.pos += 1;
             }
         } else {
@@ -148,16 +148,16 @@ tpSkipWsAndComments := fn(p: mut TomlParser): Unit {
 
 tpSkipLineRest := fn(p: mut TomlParser): Unit {
     tpSkipWs(mut p);
-    if p.pos < p.src.length() and p.src.at(p.pos) == "#" {
-        loop p.pos < p.src.length() and p.src.at(p.pos) =!= "\n" {
+    if p.pos < p.src.length and p.src.at(p.pos) == "#" {
+        loop p.pos < p.src.length and p.src.at(p.pos) =!= "\n" {
             p.pos += 1;
         }
     }
-    if p.pos < p.src.length() and p.src.at(p.pos) == "\r" { p.pos += 1; }
-    if p.pos < p.src.length() and p.src.at(p.pos) == "\n" {
+    if p.pos < p.src.length and p.src.at(p.pos) == "\r" { p.pos += 1; }
+    if p.pos < p.src.length and p.src.at(p.pos) == "\n" {
         p.pos += 1;
         p.line += 1;
-    } else if p.pos < p.src.length() {
+    } else if p.pos < p.src.length {
         tpFail(mut p, "unexpected trailing character '" + p.src.at(p.pos) + "'");
     }
 };
@@ -170,7 +170,7 @@ isBareKeyChar := fn(ch: String): Bool {
 tpReadBasicString := fn(p: mut TomlParser): String {
     _q := tpAdvance(mut p);
     mut out: TextBuilder;
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         ch := tpAdvance(mut p);
         if ch == "\"" {
             return out.build();
@@ -201,7 +201,7 @@ tpReadBasicString := fn(p: mut TomlParser): String {
 tpReadLiteralString := fn(p: mut TomlParser): String {
     _q := tpAdvance(mut p);
     mut out: TextBuilder;
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         ch := tpAdvance(mut p);
         if ch == "'" { return out.build(); }
         if ch == "\n" { tpFail(mut p, "unterminated literal string"); return ""; }
@@ -217,7 +217,7 @@ tpReadKeyPart := fn(p: mut TomlParser): String {
     if ch == "\"" { return tpReadBasicString(mut p); }
     if ch == "'" { return tpReadLiteralString(mut p); }
     start := p.pos;
-    loop p.pos < p.src.length() and isBareKeyChar(p.src.at(p.pos)) {
+    loop p.pos < p.src.length and isBareKeyChar(p.src.at(p.pos)) {
         p.pos += 1;
     }
     if p.pos == start {
@@ -256,8 +256,8 @@ tpEnsureTablePath := fn(p: mut TomlParser, startTbl: Int, parts: List<String>, c
             exNd := p.tb.nodes[existing];
             if exNd.kind == .Table {
                 cur = existing;
-            } else if exNd.kind == .Array and exNd.children.length() > 0 {
-                lastId := exNd.children[exNd.children.length() - 1];
+            } else if exNd.kind == .Array and exNd.children.length > 0 {
+                lastId := exNd.children[exNd.children.length - 1];
                 if p.tb.nodes[lastId].kind == .Table {
                     cur = lastId;
                 } else {
@@ -334,9 +334,9 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
             _eq := tpAdvance(mut p);
             vId := tpParseValue(mut p, depth + 1);
             if not p.ok { return -1; }
-            targetTbl := tpEnsureTablePath(mut p, tblId, kParts, kParts.length() - 1);
+            targetTbl := tpEnsureTablePath(mut p, tblId, kParts, kParts.length - 1);
             if not p.ok { return -1; }
-            lastKey := kParts[kParts.length() - 1];
+            lastKey := kParts[kParts.length - 1];
             if not tbTableSet(mut p.tb, targetTbl, lastKey, vId) {
                 tpFail(mut p, "duplicate key '" + lastKey + "'");
                 return -1;
@@ -356,7 +356,7 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
     }
     /* Bare scalar: true, false, null, or integer */
     start := p.pos;
-    loop p.pos < p.src.length() {
+    loop p.pos < p.src.length {
         c := p.src.at(p.pos);
         if c == " " or c == "\t" or c == "\r" or c == "\n" or c == "," or c == "]" or c == "}" or c == "#" {
             break;
@@ -384,7 +384,7 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
         i = 1;
     }
     var hasDigit := false;
-    loop i < tok.length() {
+    loop i < tok.length {
         c := tok.at(i);
         if c == "_" { i += 1; continue; }
         if c >= "0" and c <= "9" {
@@ -409,7 +409,7 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
 };
 
 freezeTomlNode := fn(tb: TomlBuilder, nid: Int, doc: mut ser.DataDoc, depth: Int): Int {
-    if nid < 0 or nid >= tb.nodes.length() or depth > 48 {
+    if nid < 0 or nid >= tb.nodes.length or depth > 48 {
         return ser.docPushNull(mut doc);
     }
     nd := tb.nodes[nid];
@@ -463,9 +463,9 @@ pub parseTomlDoc := fn(source: String): ser.DataDoc {
             tpSkipLineRest(mut p);
             if not p.ok { break; }
 
-            parentTbl := tpEnsureTablePath(mut p, 0, parts, parts.length() - 1);
+            parentTbl := tpEnsureTablePath(mut p, 0, parts, parts.length - 1);
             if not p.ok { break; }
-            lastKey := parts[parts.length() - 1];
+            lastKey := parts[parts.length - 1];
             if isArrayTbl {
                 ex := tbTableFind(p.tb, parentTbl, lastKey);
                 var arrId := -1;
@@ -498,9 +498,9 @@ pub parseTomlDoc := fn(source: String): ser.DataDoc {
             if not p.ok { break; }
             tpSkipLineRest(mut p);
             if not p.ok { break; }
-            targetTbl := tpEnsureTablePath(mut p, curTbl, parts, parts.length() - 1);
+            targetTbl := tpEnsureTablePath(mut p, curTbl, parts, parts.length - 1);
             if not p.ok { break; }
-            lastKey := parts[parts.length() - 1];
+            lastKey := parts[parts.length - 1];
             if not tbTableSet(mut p.tb, targetTbl, lastKey, valId) {
                 tpFail(mut p, "duplicate key '" + lastKey + "'");
                 break;
@@ -524,7 +524,7 @@ quoteTomlString := fn(s: String): String {
     mut b: TextBuilder;
     mut b.append("\"");
     var i := 0;
-    loop i < s.length() {
+    loop i < s.length {
         ch := s.at(i);
         if ch == "\\" { mut b.append("\\\\"); }
         else if ch == "\"" { mut b.append("\\\""); }
@@ -541,7 +541,7 @@ quoteTomlString := fn(s: String): String {
 formatTomlKey := fn(k: String): String {
     if k == "" { return "\"\""; }
     var i := 0;
-    loop i < k.length() {
+    loop i < k.length {
         if not isBareKeyChar(k.at(i)) { return quoteTomlString(k); }
         i += 1;
     }
@@ -549,7 +549,7 @@ formatTomlKey := fn(k: String): String {
 };
 
 isArrayOfObjects := fn(doc: ser.DataDoc, nodeId: Int): Bool {
-    if nodeId < 0 or nodeId >= doc.nodes.length() { return false; }
+    if nodeId < 0 or nodeId >= doc.nodes.length { return false; }
     nd := doc.nodes[nodeId];
     if nd.kind =!= .Array or nd.childCount == 0 { return false; }
     var i := 0;
@@ -562,7 +562,7 @@ isArrayOfObjects := fn(doc: ser.DataDoc, nodeId: Int): Bool {
 };
 
 formatTomlInline := fn(doc: ser.DataDoc, nodeId: Int, b: mut TextBuilder, depth: Int): Unit {
-    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+    if nodeId < 0 or nodeId >= doc.nodes.length or depth > 48 {
         mut b.append("\"\"");
         return;
     }
@@ -598,7 +598,7 @@ formatTomlInline := fn(doc: ser.DataDoc, nodeId: Int, b: mut TextBuilder, depth:
 };
 
 formatTomlTable := fn(doc: ser.DataDoc, nodeId: Int, prefix: String, b: mut TextBuilder, depth: Int): Unit {
-    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 32 { return; }
+    if nodeId < 0 or nodeId >= doc.nodes.length or depth > 32 { return; }
     nd := doc.nodes[nodeId];
     if nd.kind =!= .Object { return; }
 
@@ -658,7 +658,7 @@ formatTomlTable := fn(doc: ser.DataDoc, nodeId: Int, prefix: String, b: mut Text
 /** Formats `doc` into canonical TOML text. */
 pub formatTomlDoc := fn(doc: ser.DataDoc): String {
     mut b: TextBuilder;
-    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length {
         formatTomlTable(doc, doc.rootId, "", mut b, 0);
     }
     b.build()

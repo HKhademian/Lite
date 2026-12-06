@@ -88,7 +88,7 @@ pub Bitset.test := fn(bs: Self, index: Int): Bool {
 
 /** Returns the number of bits set to `1` (population count). */
 pub Bitset.countOnes := fn(bs: Self): Int {
-    wCount := bs.words.length();
+    wCount := bs.words.length;
     var total := 0;
     loop 0..wCount as i {
         total += wordPopcount(bs.words[i]);
@@ -98,7 +98,7 @@ pub Bitset.countOnes := fn(bs: Self): Int {
 
 /** Returns the lowest index with bit `1`, or `-1` if all bits are `0`. */
 pub Bitset.firstSet := fn(bs: Self): Int {
-    wCount := bs.words.length();
+    wCount := bs.words.length;
     loop 0..wCount as wi {
         w := bs.words[wi];
         if w > 0 {
@@ -114,7 +114,7 @@ pub Bitset.firstSet := fn(bs: Self): Int {
 
 /** Returns the lowest index with bit `0`, or `-1` if all bits are `1`. */
 pub Bitset.firstClear := fn(bs: Self): Int {
-    wCount := bs.words.length();
+    wCount := bs.words.length;
     loop 0..wCount as wi {
         w := bs.words[wi];
         if w < FULL_WORD {
@@ -130,7 +130,7 @@ pub Bitset.firstClear := fn(bs: Self): Int {
 
 /** Sets every valid bit in `bs` to `1`. */
 pub Bitset.setAll := fn(bs: mut Self): Unit {
-    wCount := bs.words.length();
+    wCount := bs.words.length;
     mut ws: List<Int> = bs.words;
     loop 0..wCount as wi {
         rem := bs.bitLen - (wi * WORD_BITS);
@@ -142,7 +142,7 @@ pub Bitset.setAll := fn(bs: mut Self): Unit {
 
 /** Clears every bit in `bs` to `0`. */
 pub Bitset.clearAll := fn(bs: mut Self): Unit {
-    wCount := bs.words.length();
+    wCount := bs.words.length;
     mut ws: List<Int> = bs.words;
     loop 0..wCount as wi {
         mut ws.setAt(wi, 0);
@@ -166,8 +166,8 @@ pub Bitset.orInto := fn(dst: mut Self, src: Self): Unit {
 
 /** Computes `dst &= src` across the overlapping bit length (clears bits past `src`). */
 pub Bitset.andInto := fn(dst: mut Self, src: Self): Unit {
-    dWords := dst.words.length();
-    sWords := src.words.length();
+    dWords := dst.words.length;
+    sWords := src.words.length;
     mut ws: List<Int> = dst.words;
     loop 0..dWords as i {
         val := if i < sWords { ws[i].bitAnd(src.words[i]) } else { 0 };
@@ -193,7 +193,7 @@ pub Bitset.xorInto := fn(dst: mut Self, src: Self): Unit {
 /** True when `a` and `b` have the same bit length and identical bit patterns. */
 pub Bitset.equals := fn(a: Self, b: Self): Bool {
     if a.bitLen =!= b.bitLen { return false; }
-    wCount := a.words.length();
+    wCount := a.words.length;
     loop 0..wCount as i {
         if a.words[i] =!= b.words[i] { return false; }
     }

@@ -462,12 +462,14 @@ pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool {
     false
 };
 
-/** Returns the number of entries in `entries` in O(1). */
-pub Map<K, V>.size := fn(entries: Self): Int #inline(always) {
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        return 0;
-    }
-    mem.ptrLoad<MapHeader<K, V>>(entries.hdr).count
+/** Number of entries in `entries` in O(1). */
+pub Map<K, V>.size := property: Int #inline(always) {
+    get := (entries) {
+        if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+            return 0;
+        }
+        mem.ptrLoad<MapHeader<K, V>>(entries.hdr).count
+    };
 };
 
 /** Removes all entries from `entries` in O(1) when shared or O(n) when uniquely owned. */
@@ -547,8 +549,8 @@ pub Map<K, V>.iter := fn(entries: Self): MapIter<K, V> {
 };
 
 /** True when `entries` contains zero entries. */
-pub Map<K, V>.isEmpty := fn(entries: Self): Bool #inline(always) {
-    entries.size() == 0
+pub Map<K, V>.isEmpty := property: Bool #inline(always) {
+    get := (entries) { entries.size == 0 };
 };
 
 /** Formats `entries` as `{k: v, ...}` in insertion order. */

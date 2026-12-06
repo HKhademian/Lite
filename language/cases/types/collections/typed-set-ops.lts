@@ -6,4 +6,4 @@ mut nums.add(20);
 mut nums.add(10);
 copy := nums;
 removed := mut nums.remove(10);
-io.outputLine(removed, nums.size(), copy.has(10), copy.size());
+io.outputLine(removed, nums.size, copy.has(10), copy.size);

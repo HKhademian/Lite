@@ -4,4 +4,4 @@ x := io.inputInt();
 seen: Set<Int>;
 mut seen.add(10);
 mut seen.add(x);
-io.outputLine(seen.size());
+io.outputLine(seen.size);

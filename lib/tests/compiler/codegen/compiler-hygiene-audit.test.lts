@@ -23,9 +23,9 @@ isIdentChar := fn(ch: String): Bool {
 stripFnModifiers := fn(s: String): String {
     var cur := s;
     loop true {
-        if cur.startsWith("pub ") { cur = cur.slice(4, cur.length()).trimStart(); continue; }
-        if cur.startsWith("pure ") { cur = cur.slice(5, cur.length()).trimStart(); continue; }
-        if cur.startsWith("static ") { cur = cur.slice(7, cur.length()).trimStart(); continue; }
+        if cur.startsWith("pub ") { cur = cur.slice(4, cur.length).trimStart(); continue; }
+        if cur.startsWith("pure ") { cur = cur.slice(5, cur.length).trimStart(); continue; }
+        if cur.startsWith("static ") { cur = cur.slice(7, cur.length).trimStart(); continue; }
         break;
     }
     cur
@@ -38,19 +38,19 @@ parseTopOrMethodFnName := fn(line: String): (ok: Bool, indent: String, name: Str
     } else if line.startsWith(" ") or line.startsWith("\t") {
         return (ok = false, indent = "", name = "");
     }
-    rest := stripFnModifiers(line.slice(ind.length(), line.length()));
+    rest := stripFnModifiers(line.slice(ind.length, line.length));
     assignPos := rest.indexOf(":=", 0);
     if assignPos <= 0 { return (ok = false, indent = "", name = ""); }
     nm := rest.slice(0, assignPos).trim();
     if nm == "" { return (ok = false, indent = "", name = ""); }
     var ci := 0;
-    loop ci < nm.length() {
+    loop ci < nm.length {
         if not isIdentChar(nm.slice(ci, ci + 1)) { return (ok = false, indent = "", name = ""); }
         ci += 1;
     }
-    var rhs := rest.slice(assignPos + 2, rest.length()).trimStart();
-    if rhs.startsWith("pure ") { rhs = rhs.slice(5, rhs.length()).trimStart(); }
-    if rhs.startsWith("gen ") { rhs = rhs.slice(4, rhs.length()).trimStart(); }
+    var rhs := rest.slice(assignPos + 2, rest.length).trimStart();
+    if rhs.startsWith("pure ") { rhs = rhs.slice(5, rhs.length).trimStart(); }
+    if rhs.startsWith("gen ") { rhs = rhs.slice(4, rhs.length).trimStart(); }
     isFn := rhs == "fn" or rhs.startsWith("fn(") or rhs.startsWith("fn<") or rhs.startsWith("fn ");
     if not isFn { return (ok = false, indent = "", name = ""); }
     (ok = true, indent = ind, name = nm)
@@ -59,7 +59,7 @@ parseTopOrMethodFnName := fn(line: String): (ok: Bool, indent: String, name: Str
 /* 1. Max function length <= 250 lines across compiler `.lt` modules */
 compDir := path.join(libRoot, "lite/compiler");
 compList := fs.listDir(compDir);
-test.check("listDir lib/lite/compiler", compList.length() > 0);
+test.check("listDir lib/lite/compiler", compList.length > 0);
 var totalFns := 0;
 var maxSeenLines := 0;
 loop compList as ent {
@@ -68,19 +68,19 @@ loop compList as ent {
     test.check("read compiler/" + ent, rd.ok);
     lines := rd.text.split("\n");
     var i := 0;
-    loop i < lines.length() {
+    loop i < lines.length {
         hdr := parseTopOrMethodFnName(lines[i]);
         if hdr.ok {
             start := i;
             closeA := hdr.indent + "};";
             closeB := hdr.indent + "}";
             var j := i + 1;
-            loop j < lines.length() {
+            loop j < lines.length {
                 trimmedEnd := lines[j].trimEnd();
                 if trimmedEnd == closeA or trimmedEnd == closeB { break; }
                 j += 1;
             }
-            if j < lines.length() {
+            if j < lines.length {
                 fnLen := j - start + 1;
                 totalFns += 1;
                 if fnLen > maxSeenLines { maxSeenLines = fnLen; }

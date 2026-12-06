@@ -41,7 +41,7 @@ resolveCcBin := fn(): String {
 /** Discovers `*.test.lts` files inside `ctx` (honoring `extraPaths` if provided, otherwise `ctx.project.test.dir` or `ctx.project.rootDir`). */
 pub discoverProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<String>): List<String> {
     mut targets: List<String> = [];
-    if extraPaths.length() > 0 {
+    if extraPaths.length > 0 {
         loop extraPaths as ep { mut targets.pushBack(ep); }
     } else if ctx.project.rootDir =!= "" {
         testDir := if ctx.project.test.dir =!= "" {
@@ -55,13 +55,13 @@ pub discoverProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<St
             mut targets.pushBack(ctx.project.rootDir);
         }
     }
-    if targets.length() == 0 {
+    if targets.length == 0 {
         empty: List<String> = [];
         return empty;
     }
     baseDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { proc.cwd() };
     suffix := if ctx.project.test.pattern.startsWith("*") {
-        ctx.project.test.pattern.slice(1, ctx.project.test.pattern.length())
+        ctx.project.test.pattern.slice(1, ctx.project.test.pattern.length)
     } else if ctx.project.test.pattern =!= "" {
         ctx.project.test.pattern
     } else {
@@ -166,7 +166,7 @@ pub runProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<String>
     }
     TestSuiteResult {
         ok = failed == 0,
-        total = files.length(),
+        total = files.length,
         passed = passed,
         failed = failed,
         results = results,

@@ -85,7 +85,7 @@ verifyDataDocDecoder := fn(label: String, doc: ser.DataDoc): Unit {
     assertEq(label + " note escape", "line1\n<tag & \"quote\">", mut dec.readFieldString("note") else(_e) { "" });
     emptyStrs: List<String> = [];
     tags := mut dec.readFieldStringList("tags") else(_e) { emptyStrs };
-    assertTrue(label + " tags", tags.length() == 2 and tags[0] == "alpha" and tags[1] == "beta", "");
+    assertTrue(label + " tags", tags.length == 2 and tags[0] == "alpha" and tags[1] == "beta", "");
     assertTrue(label + " empty len == 0", (dec.readFieldArrayLen("empty") else(_e) { -1 }) == 0, "");
     entT := mut dec.enterObjectField("target") else(_e) { false };
     assertTrue(label + " enter target", entT, "");

@@ -118,7 +118,7 @@ fsmSrc := [
 "    _q2 := mut r.enqueue(.Ping);",
 "    _eDrained := (mut r.drainQueue()) else(_) { emptyE };",
 "    /* Scope exit will automatically Drop `r` and run `onExitConn` on `.Open(8080)`! */",
-"    \"pings=\" + r.ctx.pings.toText() + \" enters=\" + r.ctx.enters.toText() + \" exits=\" + r.ctx.exits.toText() + \" steps=\" + r.stepCount.toText() + \" trans=\" + r.transitionCount.toText() + \" traces=\" + r.traces.length().toText() + \" gLen=\" + guardErr.length().toText()",
+"    \"pings=\" + r.ctx.pings.toText() + \" enters=\" + r.ctx.enters.toText() + \" exits=\" + r.ctx.exits.toText() + \" steps=\" + r.stepCount.toText() + \" trans=\" + r.transitionCount.toText() + \" traces=\" + r.traces.length.toText() + \" gLen=\" + guardErr.length.toText()",
 "};",
 "",
 "summary := runScenario();",

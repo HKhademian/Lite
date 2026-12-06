@@ -9,7 +9,7 @@ isDigit := fn(text: String): Bool {
 
 tokenize := fn(line: String): List<(kind: String, text: String)> {
     mut tokens: List<(kind: String, text: String)> = [];
-    size := line.length();
+    size := line.length;
     var position := 0;
     loop position < size {
         ch := line.at(position);
@@ -57,7 +57,7 @@ digitValue := fn(text: String): Int {
 }
 
 numberValue := fn(text: String): Int {
-    size := text.length();
+    size := text.length;
     var position := 0;
     var value := 0;
     loop position < size {

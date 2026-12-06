@@ -452,8 +452,8 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
 
     loop s.instances as inst {
         mesh := inst.mesh;
-        vCount := mesh.vertices.length();
-        iCount := mesh.indices.length();
+        vCount := mesh.vertices.length;
+        iCount := mesh.indices.length;
         if vCount == 0 or iCount < 3 {
             continue;
         }
@@ -545,7 +545,7 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
         }
     }
 
-    drawn := triDepth.length();
+    drawn := triDepth.length;
     if drawn > 0 {
         order := listMod.sortIndicesBy(drawn, fn(a: Int, b: Int): Bool { triDepth[a] >= triDepth[b] });
         loop 0..drawn as oi {

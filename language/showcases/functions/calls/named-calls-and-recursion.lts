@@ -24,7 +24,7 @@ failZeroDivisor := fn(msg: String): Unit {
 
 args := io.inputArgs();
 var divisor := 4;
-if args.length() > 0 {
+if args.length > 0 {
     parsed := args[0].toInt();
     if parsed.ok {
         divisor = parsed.value;

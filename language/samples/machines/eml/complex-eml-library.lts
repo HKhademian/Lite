@@ -260,7 +260,7 @@ pub runStream := fn(program: String): StreamResult {
     var loose := false;
     var underflows := 0;
     var ops := 0;
-    size := program.length();
+    size := program.length;
     var i := 0;
     loop i < size {
         ch := program.at(i);
@@ -363,7 +363,7 @@ isAlpha := fn(ch: String): Bool {
 
 tokenize := fn(src: String): List<(kind: String, text: String)> {
     mut tokens: List<(kind: String, text: String)> = [];
-    size := src.length();
+    size := src.length;
     var i := 0;
     loop i < size {
         ch := src.at(i);
@@ -401,7 +401,7 @@ tokenize := fn(src: String): List<(kind: String, text: String)> {
 }
 
 parseInt := fn(s: String): Int {
-    size := s.length();
+    size := s.length;
     var i := 0;
     var val := 0;
     loop i < size {

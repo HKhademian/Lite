@@ -4,7 +4,7 @@ EvalRes := alias (ok: Bool, value: Int, next: Int);
 
 skipSp := fn(src: String, start: Int): Int {
     var p := start;
-    n := src.length();
+    n := src.length;
     loop p < n and src.at(p).isWhitespace() { p += 1; }
     p
 };
@@ -22,7 +22,7 @@ intPow := fn(base: Int, exp: Int): (ok: Bool, value: Int) {
 
 splitLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    n := raw.length();
+    n := raw.length;
     var pos := 0;
     loop pos <= n {
         nl := raw.indexOf("\n", pos);
@@ -41,7 +41,7 @@ parseExpr := fn(src: String, pos: Int): EvalRes {
     if not left.ok { return left; }
     var acc := left.value;
     var p := skipSp(src, left.next);
-    n := src.length();
+    n := src.length;
     loop p < n {
         op := src.at(p);
         if op =!= "+" and op =!= "-" { break; }
@@ -58,7 +58,7 @@ parseTerm := fn(src: String, pos: Int): EvalRes {
     if not left.ok { return left; }
     var acc := left.value;
     var p := skipSp(src, left.next);
-    n := src.length();
+    n := src.length;
     loop p < n {
         var op := "";
         var after := p;
@@ -98,7 +98,7 @@ parseTerm := fn(src: String, pos: Int): EvalRes {
 
 parseUnary := fn(src: String, pos: Int): EvalRes {
     p := skipSp(src, pos);
-    n := src.length();
+    n := src.length;
     if p < n and src.at(p) == "-" {
         inner := self(src, p + 1);
         if not inner.ok { return inner; }
@@ -123,7 +123,7 @@ parsePow := fn(src: String, pos: Int): EvalRes {
 
 parsePrimary := fn(src: String, pos: Int): EvalRes {
     p := skipSp(src, pos);
-    n := src.length();
+    n := src.length;
     if p >= n { return (ok = false, value = 0, next = p); }
     ch := src.at(p);
     if ch == "(" {
@@ -151,7 +151,7 @@ loop splitLines(raw) as line {
     if trimmed == "" { continue; }
     res := parseExpr(trimmed, 0);
     rest := skipSp(trimmed, res.next);
-    if not res.ok or rest < trimmed.length() {
+    if not res.ok or rest < trimmed.length {
         io.outputLine("ERR");
     } else {
         io.outputLine(res.value.toText());

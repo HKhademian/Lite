@@ -32,7 +32,7 @@ stripYamlComment := fn(raw: String): String {
     var inDouble := false;
     var inSingle := false;
     var i := 0;
-    n := raw.length();
+    n := raw.length;
     loop i < n {
         ch := raw.at(i);
         if inDouble {
@@ -61,16 +61,16 @@ preprocessYamlLines := fn(source: String): (ok: Bool, error: String, lines: List
     var ln := 0;
     loop rawLines as raw0 {
         ln += 1;
-        raw := if raw0.endsWith("\r") { raw0.slice(0, raw0.length() - 1) } else { raw0 };
+        raw := if raw0.endsWith("\r") { raw0.slice(0, raw0.length - 1) } else { raw0 };
         var ind := 0;
-        loop ind < raw.length() {
+        loop ind < raw.length {
             ch := raw.at(ind);
             if ch == " " { ind += 1; }
             else if ch == "\t" {
                 return (ok = false, error = "YAML line " + ln.toText() + ": tabs are not allowed for indentation", lines = out);
             } else { break; }
         }
-        rest := raw.slice(ind, raw.length());
+        rest := raw.slice(ind, raw.length);
         cleaned := stripYamlComment(rest);
         if cleaned == "" or cleaned == "---" or cleaned == "..." { continue; }
         mut out.pushBack(YamlLine { lineNum = ln, indent = ind, text = cleaned });
@@ -84,7 +84,7 @@ findYamlColon := fn(s: String): Int {
     var braceDepth := 0;
     var bracketDepth := 0;
     var i := 0;
-    n := s.length();
+    n := s.length;
     loop i < n {
         ch := s.at(i);
         if inDouble {
@@ -114,7 +114,7 @@ findYamlColon := fn(s: String): Int {
 };
 
 parseYamlQuotedDouble := fn(raw: String): (ok: Bool, value: String, error: String) {
-    n := raw.length();
+    n := raw.length;
     if n < 2 or not raw.startsWith("\"") or not raw.endsWith("\"") {
         return (ok = false, value = "", error = "unterminated double-quoted string");
     }
@@ -141,7 +141,7 @@ parseYamlQuotedDouble := fn(raw: String): (ok: Bool, value: String, error: Strin
 };
 
 parseYamlQuotedSingle := fn(raw: String): (ok: Bool, value: String, error: String) {
-    n := raw.length();
+    n := raw.length;
     if n < 2 or not raw.startsWith("'") or not raw.endsWith("'") {
         return (ok = false, value = "", error = "unterminated single-quoted string");
     }
@@ -188,7 +188,7 @@ splitFlowItems := fn(inner: String): (ok: Bool, items: List<String>, error: Stri
     var depth := 0;
     var start := 0;
     var i := 0;
-    n := inner.length();
+    n := inner.length;
     loop i < n {
         ch := inner.at(i);
         if inDouble {
@@ -240,7 +240,7 @@ parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth:
     }
     if t.startsWith("[") {
         if not t.endsWith("]") { ypFail(mut p, lineNum, "unterminated flow sequence"); return -1; }
-        sp := splitFlowItems(t.slice(1, t.length() - 1));
+        sp := splitFlowItems(t.slice(1, t.length - 1));
         if not sp.ok { ypFail(mut p, lineNum, sp.error); return -1; }
         mut cids: List<Int> = [];
         loop sp.items as it {
@@ -252,7 +252,7 @@ parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth:
     }
     if t.startsWith("{") {
         if not t.endsWith("}") { ypFail(mut p, lineNum, "unterminated flow mapping"); return -1; }
-        sp := splitFlowItems(t.slice(1, t.length() - 1));
+        sp := splitFlowItems(t.slice(1, t.length - 1));
         if not sp.ok { ypFail(mut p, lineNum, sp.error); return -1; }
         mut ks: List<String> = [];
         mut vs: List<Int> = [];
@@ -261,7 +261,7 @@ parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth:
             if col < 0 { ypFail(mut p, lineNum, "expected ':' in flow mapping entry"); return -1; }
             k := unquoteYamlKey(pair.slice(0, col), lineNum, mut p);
             if not p.doc.ok { return -1; }
-            vStr := pair.slice(col + 1, pair.length()).trim();
+            vStr := pair.slice(col + 1, pair.length).trim();
             vid := parseYamlScalarOrFlow(mut p, vStr, lineNum, depth + 1);
             if not p.doc.ok { return -1; }
             mut ks.pushBack(k);
@@ -273,8 +273,8 @@ parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth:
     var allDigits := true;
     var di := 0;
     if t.startsWith("-") or t.startsWith("+") { di = 1; }
-    if di >= t.length() { allDigits = false; }
-    loop di < t.length() {
+    if di >= t.length { allDigits = false; }
+    loop di < t.length {
         c := t.at(di);
         if c < "0" or c > "9" { allDigits = false; break; }
         di += 1;
@@ -288,12 +288,12 @@ parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth:
 
 parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
     if depth > 48 { ypFail(mut p, 0, "nesting depth exceeded"); return -1; }
-    if p.idx >= p.lines.length() { return ser.docPushNull(mut p.doc); }
+    if p.idx >= p.lines.length { return ser.docPushNull(mut p.doc); }
     first := p.lines[p.idx];
     if first.text == "-" or first.text.startsWith("- ") {
         /* Block sequence */
         mut items: List<Int> = [];
-        loop p.idx < p.lines.length() and p.doc.ok {
+        loop p.idx < p.lines.length and p.doc.ok {
             cur := p.lines[p.idx];
             if cur.indent < baseIndent { break; }
             if cur.indent > baseIndent {
@@ -301,10 +301,10 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
                 return -1;
             }
             if cur.text =!= "-" and not cur.text.startsWith("- ") { break; }
-            rest := if cur.text.length() > 2 { cur.text.slice(2, cur.text.length()).trim() } else { "" };
+            rest := if cur.text.length > 2 { cur.text.slice(2, cur.text.length).trim() } else { "" };
             p.idx += 1;
             if rest == "" {
-                if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+                if p.idx < p.lines.length and p.lines[p.idx].indent > baseIndent {
                     cid := parseYamlBlock(mut p, p.lines[p.idx].indent, depth + 1);
                     if not p.doc.ok { return -1; }
                     mut items.pushBack(cid);
@@ -319,11 +319,11 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
                     mut vs: List<Int> = [];
                     k0 := unquoteYamlKey(rest.slice(0, col), cur.lineNum, mut p);
                     if not p.doc.ok { return -1; }
-                    v0Raw := rest.slice(col + 1, rest.length()).trim();
+                    v0Raw := rest.slice(col + 1, rest.length).trim();
                     var v0Id := -1;
                     if v0Raw =!= "" {
                         v0Id = parseYamlScalarOrFlow(mut p, v0Raw, cur.lineNum, depth + 1);
-                    } else if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent + 2 {
+                    } else if p.idx < p.lines.length and p.lines[p.idx].indent > baseIndent + 2 {
                         v0Id = parseYamlBlock(mut p, p.lines[p.idx].indent, depth + 1);
                     } else {
                         v0Id = ser.docPushNull(mut p.doc);
@@ -333,9 +333,9 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
                     mut vs.pushBack(v0Id);
 
                     /* Continuation keys aligned deeper than `baseIndent` */
-                    if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+                    if p.idx < p.lines.length and p.lines[p.idx].indent > baseIndent {
                         subInd := p.lines[p.idx].indent;
-                        loop p.idx < p.lines.length() and p.doc.ok {
+                        loop p.idx < p.lines.length and p.doc.ok {
                             sl := p.lines[p.idx];
                             if sl.indent < subInd { break; }
                             if sl.indent > subInd {
@@ -346,12 +346,12 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
                             if sc < 0 { ypFail(mut p, sl.lineNum, "expected ':' in mapping entry"); return -1; }
                             sk := unquoteYamlKey(sl.text.slice(0, sc), sl.lineNum, mut p);
                             if not p.doc.ok { return -1; }
-                            svRaw := sl.text.slice(sc + 1, sl.text.length()).trim();
+                            svRaw := sl.text.slice(sc + 1, sl.text.length).trim();
                             p.idx += 1;
                             var svId := -1;
                             if svRaw =!= "" {
                                 svId = parseYamlScalarOrFlow(mut p, svRaw, sl.lineNum, depth + 1);
-                            } else if p.idx < p.lines.length() and p.lines[p.idx].indent > subInd {
+                            } else if p.idx < p.lines.length and p.lines[p.idx].indent > subInd {
                                 svId = parseYamlBlock(mut p, p.lines[p.idx].indent, depth + 1);
                             } else {
                                 svId = ser.docPushNull(mut p.doc);
@@ -375,7 +375,7 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
     /* Block mapping */
     mut ks: List<String> = [];
     mut vs: List<Int> = [];
-    loop p.idx < p.lines.length() and p.doc.ok {
+    loop p.idx < p.lines.length and p.doc.ok {
         cur := p.lines[p.idx];
         if cur.indent < baseIndent { break; }
         if cur.indent > baseIndent {
@@ -384,7 +384,7 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
         }
         col := findYamlColon(cur.text);
         if col < 0 {
-            if ks.length() == 0 {
+            if ks.length == 0 {
                 p.idx += 1;
                 return parseYamlScalarOrFlow(mut p, cur.text, cur.lineNum, depth + 1);
             }
@@ -393,14 +393,14 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
         }
         k := unquoteYamlKey(cur.text.slice(0, col), cur.lineNum, mut p);
         if not p.doc.ok { return -1; }
-        vRaw := cur.text.slice(col + 1, cur.text.length()).trim();
+        vRaw := cur.text.slice(col + 1, cur.text.length).trim();
         p.idx += 1;
         var vid := -1;
         if vRaw =!= "" {
             vid = parseYamlScalarOrFlow(mut p, vRaw, cur.lineNum, depth + 1);
-        } else if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+        } else if p.idx < p.lines.length and p.lines[p.idx].indent > baseIndent {
             vid = parseYamlBlock(mut p, p.lines[p.idx].indent, depth + 1);
-        } else if p.idx < p.lines.length() and p.lines[p.idx].indent == baseIndent and (p.lines[p.idx].text == "-" or p.lines[p.idx].text.startsWith("- ")) {
+        } else if p.idx < p.lines.length and p.lines[p.idx].indent == baseIndent and (p.lines[p.idx].text == "-" or p.lines[p.idx].text.startsWith("- ")) {
             /* YAML allows sequence items flush with parent mapping key */
             vid = parseYamlBlock(mut p, baseIndent, depth + 1);
         } else {
@@ -422,7 +422,7 @@ pub parseYamlDoc := fn(source: String): ser.DataDoc {
         bad.error = prep.error;
         return bad;
     }
-    if prep.lines.length() == 0 {
+    if prep.lines.length == 0 {
         var mut emptyDoc := ser.newDataDoc();
         emptyK: List<String> = [];
         emptyV: List<Int> = [];
@@ -431,7 +431,7 @@ pub parseYamlDoc := fn(source: String): ser.DataDoc {
     }
     var mut p := YamlParser { lines = prep.lines, idx = 0, doc = ser.newDataDoc() };
     p.doc.rootId = parseYamlBlock(mut p, prep.lines[0].indent, 0);
-    if p.doc.ok and p.idx < p.lines.length() {
+    if p.doc.ok and p.idx < p.lines.length {
         ypFail(mut p, p.lines[p.idx].lineNum, "unexpected trailing content");
     }
     p.doc
@@ -448,7 +448,7 @@ yamlNeedsQuote := fn(s: String): Bool {
     }
     if s.toInt().ok { return true; }
     var i := 0;
-    loop i < s.length() {
+    loop i < s.length {
         ch := s.at(i);
         if ch == ":" or ch == "#" or ch == "[" or ch == "]" or ch == "{" or ch == "}" or ch == ","
            or ch == "\"" or ch == "'" or ch == "\\" or ch == "\n" or ch == "\r" or ch == "\t"
@@ -465,7 +465,7 @@ formatYamlString := fn(s: String): String {
     mut b: TextBuilder;
     mut b.append("\"");
     var i := 0;
-    loop i < s.length() {
+    loop i < s.length {
         ch := s.at(i);
         if ch == "\\" { mut b.append("\\\\"); }
         else if ch == "\"" { mut b.append("\\\""); }
@@ -485,7 +485,7 @@ appendIndent := fn(b: mut TextBuilder, spaces: Int): Unit {
 };
 
 formatYamlNode := fn(doc: ser.DataDoc, nid: Int, indent: Int, b: mut TextBuilder, depth: Int): Unit {
-    if nid < 0 or nid >= doc.nodes.length() or depth > 48 {
+    if nid < 0 or nid >= doc.nodes.length or depth > 48 {
         mut b.append("null\n");
         return;
     }
@@ -572,7 +572,7 @@ formatYamlNode := fn(doc: ser.DataDoc, nid: Int, indent: Int, b: mut TextBuilder
 /** Formats `doc` into canonical 2-space indented YAML text. */
 pub formatYamlDoc := fn(doc: ser.DataDoc): String {
     mut b: TextBuilder;
-    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length {
         formatYamlNode(doc, doc.rootId, 0, mut b, 0);
     }
     b.build()

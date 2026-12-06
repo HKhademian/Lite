@@ -57,10 +57,10 @@ repeatSrc := [
 "empty0 := [\"leak-\" + \"check\"; zeroN];",
 "emptyNeg := [[\"nested-\" + \"drop\"]; negN];",
 "fixedArr := [7; 4];",
-"io.outputLine(\"ints\", ints.length(), ints[0], ints[2]);",
-"io.outputLine(\"strs\", strs.length(), strs[0], strs[1]);",
-"io.outputLine(\"bags\", mutBags[0].xs.length(), bags[1].xs.length());",
-"io.outputLine(\"empty\", empty0.length(), emptyNeg.length(), fixedArr.length(), fixedArr[3]);"
+"io.outputLine(\"ints\", ints.length, ints[0], ints[2]);",
+"io.outputLine(\"strs\", strs.length, strs[0], strs[1]);",
+"io.outputLine(\"bags\", mutBags[0].xs.length, bags[1].xs.length);",
+"io.outputLine(\"empty\", empty0.length, emptyNeg.length, fixedArr.length, fixedArr[3]);"
 ].join("\n");
 
 runBoth("phase29-runtime-repeat", repeatSrc,
@@ -103,14 +103,14 @@ filledZeroedParitySrc := [
 "    mut r0 := repLst[0];",
 "    r0.count = 9;",
 "    repLst[0] = r0;",
-"    fInt.length().toText() + \":\" + fInt[2].toText() + \"|\" +",
-"    fStr.length().toText() + \":\" + fStr[1] + \"|\" +",
-"    fBag[0].count.toText() + \":\" + fBag[0].xs.length().toText() + \":\" + fBag[1].count.toText() + \":\" + fBag[1].xs.length().toText() + \"|\" +",
-"    fEmpty.length().toText() + \"|\" +",
+"    fInt.length.toText() + \":\" + fInt[2].toText() + \"|\" +",
+"    fStr.length.toText() + \":\" + fStr[1] + \"|\" +",
+"    fBag[0].count.toText() + \":\" + fBag[0].xs.length.toText() + \":\" + fBag[1].count.toText() + \":\" + fBag[1].xs.length.toText() + \"|\" +",
+"    fEmpty.length.toText() + \"|\" +",
 "    zInt[0].toText() + \":\" + zInt[1].toText() + \":\" + (zStr[1] == \"\").toText() + \"|\" +",
-"    zBag.length().toText() + \":\" + zBag[1].count.toText() + \":\" + zBag[1].flag.toText() + \":\" + (zBag[1].label == \"\").toText() + \":\" + zBag[1].xs.length().toText() + \"|\" +",
-"    zZero.length().toText() + \":\" + zNeg.length().toText() + \"|\" +",
-"    repArr.length().toText() + \":\" + repArr[2].toText() + \":\" + repLst.length().toText() + \":\" + repLst[0].count.toText() + \":\" + repLst[2].count.toText()",
+"    zBag.length.toText() + \":\" + zBag[1].count.toText() + \":\" + zBag[1].flag.toText() + \":\" + (zBag[1].label == \"\").toText() + \":\" + zBag[1].xs.length.toText() + \"|\" +",
+"    zZero.length.toText() + \":\" + zNeg.length.toText() + \"|\" +",
+"    repArr.length.toText() + \":\" + repArr[2].toText() + \":\" + repLst.length.toText() + \":\" + repLst[0].count.toText() + \":\" + repLst[2].count.toText()",
 "};",
 "rtOut := runCheck();",
 "ctOut := comptime { runCheck() };",
@@ -209,7 +209,7 @@ contractDispatchSrc := [
 "writeStrAt(mut sList, 1, \"B\" + \"!\");",
 "b0 := (5).eq(5);",
 "b1 := (5).cmp(9) == Ordering.Less;",
-"io.outputLine(\"contracts\", dInt, dStr == \"\", dList.length(), cList.length(), v0, xs.get(1), b0, b1);",
+"io.outputLine(\"contracts\", dInt, dStr == \"\", dList.length, cList.length, v0, xs.get(1), b0, b1);",
 "io.outputLine(\"dyn\", eqSame(\"hi\", \"hi\"), cmpSelf(12, 12), cloneDyn(xs), readAt(xs, 0), readAt(arr, 2), readStrAt(sList, 1));"
 ].join("\n");
 
@@ -261,7 +261,7 @@ rejectBoth("phase29-reject-zeroed-count-type", [
 ].join("\n"), "Int");
 
 rejectBoth("phase29-reject-comptime-neg-array", [
-"x := comptime { a := [1; -1]; a.length() };"
+"x := comptime { a := [1; -1]; a.length };"
 ].join("\n"), "negative");
 
 test.done("phase29-host-union-impls-and-list-repeat");

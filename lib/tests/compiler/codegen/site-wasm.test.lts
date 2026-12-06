@@ -167,7 +167,7 @@ test.check("write run-gym-wasm.mjs", fs.writeText(gymRunnerPath, gymRunnerJs).ok
 rtCacheJs := path.join(wsDir, "wasm-runtime-gym.mjs");
 
 var gi := 0;
-loop gi < gymCases.length() {
+loop gi < gymCases.length {
     gc := gymCases[gi];
     gymWasm := path.join(wsDir, "gym-" + gi.toText() + ".wasm");
     gymSrc := path.join(root, gc.sol);

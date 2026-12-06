@@ -65,7 +65,7 @@ explains why the saved value stays independent.
 
 ## Typed Maps `Map<K, V>`
 
-Store typed key-value entries with `Map<K, V>` (scalar or nominal `enum` keys, any value type). Maps support `[k = v, ...]` / `[]` literals and zero-initialization (`Map<K, V>;`), require `mut Map<K, V>` for indexed writes (`scores["alice"] += 1;`) or mutating [type/map](lite://module/type/map) operations, expose `.size()` and `.isEmpty()`, copy independently on assignment, and iterate `(key, value)` pairs in insertion order:
+Store typed key-value entries with `Map<K, V>` (scalar or nominal `enum` keys, any value type). Maps support `[k = v, ...]` / `[]` literals and zero-initialization (`Map<K, V>;`), require `mut Map<K, V>` for indexed writes (`scores["alice"] += 1;`) or mutating [type/map](lite://module/type/map) operations, expose `.size` and `.isEmpty`, copy independently on assignment, and iterate `(key, value)` pairs in insertion order:
 
 ```lite
 io := import "core/io";
@@ -73,7 +73,7 @@ io := import "core/io";
 mut scores: Map<String, Int> = ["alice" = 10];
 scores["alice"] += 8;
 mut scores.set("bob", 25);
-io.outputLine(scores["alice"], scores.getOr("carol", 0), scores.size(), scores.isEmpty());
+io.outputLine(scores["alice"], scores.getOr("carol", 0), scores.size, scores.isEmpty);
 ```
 
 ## Nominal Plain & Value Enums
@@ -127,7 +127,7 @@ mut tags: Set<String>;
 mut tags.add("lite");
 mut tags.add("typed");
 mut tags.add("lite");
-io.outputLine(tags, tags.size(), tags.has("lite"));
+io.outputLine(tags, tags.size, tags.has("lite"));
 ```
 
 See [Tuples & Patterns](lite://doc/tuples-and-patterns), [Records](lite://doc/records), [Enums & Variants](lite://doc/enums-and-variants), [Aggregate Patterns](lite://doc/aggregate-patterns), [Arrays](lite://doc/arrays), [Lists](lite://doc/lists), [Typed Maps](lite://doc/maps), [Typed Sets](lite://doc/sets), and [Type Aliases](lite://doc/type-aliases).

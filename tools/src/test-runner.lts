@@ -83,23 +83,23 @@ runPostTestGate := fn(nodeExe: String, args: List<String>, root: String, emptyEn
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "tester", "test");
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--unit-worker" {
+    if args.length > 0 and args[0] == "--unit-worker" {
         _flag := mut args.popFront();
-        if args.length() =!= 1 {
+        if args.length =!= 1 {
             io.errorLine("Usage: ./bin/lite test --unit-worker TASK_JSON");
             io.exit(2);
         }
         io.exit(unitTests.runUnitWorker(args[0]));
     }
-    if args.length() > 0 and args[0] == "--cases" {
+    if args.length > 0 and args[0] == "--cases" {
         _flag := mut args.popFront();
         io.exit(cases.runCaseCli(project.findRepoRoot(), args));
     }
-    if args.length() > 0 and args[0] == "--unit" {
+    if args.length > 0 and args[0] == "--unit" {
         _flag := mut args.popFront();
         io.exit(unitTests.runUnitCli(project.findRepoRoot(), args));
     }
-    if args.length() > 0 and args[0] == "--pedantic" {
+    if args.length > 0 and args[0] == "--pedantic" {
         io.exit(verify.runVerification(project.findRepoRoot(), args));
     }
 
@@ -109,7 +109,7 @@ run := fn(rawArgs: List<String>): Unit {
     mut extraTestPaths: List<String> = [];
     var allProjectFlags := true;
     var pi := 0;
-    loop pi < args.length() {
+    loop pi < args.length {
         pa := args[pi];
         if pa == "--project" {
             wantsProject = true;
@@ -125,7 +125,7 @@ run := fn(rawArgs: List<String>): Unit {
         }
         pi += 1;
     }
-    if allProjectFlags and (args.length() == 0 or wantsProject) {
+    if allProjectFlags and (args.length == 0 or wantsProject) {
         cwd := proc.cwd();
         tc := toolchain.discoverToolchain(cwd, "");
         ctx := liteProject.discoverContext(cwd, tc);
@@ -150,7 +150,7 @@ run := fn(rawArgs: List<String>): Unit {
 
     var mode := "";
     var outputMode := "";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--smoke" or arg == "--fast" or arg == "--full" {
             if mode =!= "" {

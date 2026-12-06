@@ -10,7 +10,7 @@ siteTools := import "../../site/src/tools";
 
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
-    repoUrl := if args.length() > 0 { args[0] } else { "" };
+    repoUrl := if args.length > 0 { args[0] } else { "" };
     io.output(siteTools.buildToolsPayloadJson(repoUrl));
 };
 

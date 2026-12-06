@@ -42,7 +42,7 @@ cmdStatus := fn(args: List<String>): Unit {
             + "  \"compilerWasmPath\": " + json.quoteString(tc.compilerWasmPath) + ",\n"
             + "  \"store\": " + json.quoteString(store) + ",\n"
             + "  \"defaultToolchain\": " + json.quoteString(defName) + ",\n"
-            + "  \"installedCount\": " + installed.length().toText() + "\n"
+            + "  \"installedCount\": " + installed.length.toText() + "\n"
             + "}");
         return;
     }
@@ -58,7 +58,7 @@ cmdStatus := fn(args: List<String>): Unit {
     if tc.defaultPreloadPath =!= "" {
         io.outputLine("  preload:   " + tc.defaultPreloadPath);
     }
-    io.outputLine("  store:     " + store + " (" + installed.length().toText() + " installed" + (if defName =!= "" { ", default: " + defName } else { "" }) + ")");
+    io.outputLine("  store:     " + store + " (" + installed.length.toText() + " installed" + (if defName =!= "" { ", default: " + defName } else { "" }) + ")");
 };
 
 cmdUpdate := fn(rawArgs: List<String>): Unit {
@@ -66,23 +66,23 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
     var channel := "";
     var fromDir := "";
     var fromUrl := "";
-    loop args.length() > 0 {
+    loop args.length > 0 {
         a := mut args.popFront();
         if a == "--channel" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             channel = mut args.popFront();
         } else if a.startsWith("--channel=") {
-            channel = a.slice(10, a.length());
+            channel = a.slice(10, a.length);
         } else if a == "--from" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             fromDir = mut args.popFront();
         } else if a.startsWith("--from=") {
-            fromDir = a.slice(7, a.length());
+            fromDir = a.slice(7, a.length);
         } else if a == "--url" {
-            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
             fromUrl = mut args.popFront();
         } else if a.startsWith("--url=") {
-            fromUrl = a.slice(6, a.length());
+            fromUrl = a.slice(6, a.length);
         } else {
             io.errorLine("lite self update: unknown option " + a);
             io.exit(2);
@@ -158,7 +158,7 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "cli", "lite-self");
     mut args: List<String> = rawArgs;
-    if args.length() == 0 {
+    if args.length == 0 {
         io.errorLine(usageText());
         io.exit(2);
     }

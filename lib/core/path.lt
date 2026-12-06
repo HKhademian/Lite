@@ -31,7 +31,7 @@ pub isSep := fn(ch: String): Bool {
 
 /** True when `target` is an absolute path on the active platform. */
 pub isAbsolute := fn(target: String): Bool {
-    size := target.length();
+    size := target.length;
     if size == 0 { return false; }
     win := isWin32();
     if isSepWith(target.at(0), win) { return true; }
@@ -40,7 +40,7 @@ pub isAbsolute := fn(target: String): Bool {
 
 /** Normalizes `.` and `..` segments and repeated separators in `raw`. */
 pub normalize := fn(raw: String): String {
-    size := raw.length();
+    size := raw.length;
     if size == 0 { return "."; }
     win := isWin32();
     separator := if win { "\\" } else { "/" };
@@ -134,7 +134,7 @@ pub parentDir := fn(target: String): String {
 
 /** Returns the final path segment of `target` without any trailing extension stripping. */
 pub baseName := fn(target: String): String {
-    var end := target.length();
+    var end := target.length;
     loop end > 0 and isSep(target.at(end - 1)) {
         end = end - 1;
     }
@@ -150,7 +150,7 @@ pub baseName := fn(target: String): String {
 pub extName := fn(target: String): String {
     base := baseName(target);
     if base == "" or base == "." or base == ".." { return ""; }
-    size := base.length();
+    size := base.length;
     var i := size - 1;
     loop i > 0 {
         if base.at(i) == "." {
@@ -166,21 +166,21 @@ pub stem := fn(target: String): String {
     base := baseName(target);
     ext := extName(target);
     if ext == "" { return base; }
-    base.slice(0, base.length() - ext.length())
+    base.slice(0, base.length - ext.length)
 }
 
 /** Returns `target` with its file extension replaced by `ext` (or stripped when `ext == ""`). */
 pub withExt := fn(target: String, ext: String): String {
     base := baseName(target);
     if base == "" or base == "." or base == ".." { return target; }
-    var end := target.length();
+    var end := target.length;
     loop end > 0 and isSep(target.at(end - 1)) {
         end = end - 1;
     }
     oldExt := extName(target);
-    stemEnd := end - oldExt.length();
+    stemEnd := end - oldExt.length;
     prefix := target.slice(0, stemEnd);
-    suffix := target.slice(end, target.length());
+    suffix := target.slice(end, target.length);
     if ext == "" { return prefix + suffix; }
     normalizedExt := if ext.startsWith(".") { ext } else { "." + ext };
     prefix + normalizedExt + suffix
@@ -189,7 +189,7 @@ pub withExt := fn(target: String, ext: String): String {
 /** Splits a separator-normalized path (after its root prefix) into non-empty components. */
 splitSegments := fn(normalized: String): List<String> {
     mut parts: List<String> = [];
-    size := normalized.length();
+    size := normalized.length;
     var start := 0;
     if isWin32() and size >= 2 and normalized.at(0).isAsciiLetter() and normalized.at(1) == ":" {
         if size >= 3 and isSep(normalized.at(2)) { start = 3; } else { start = 2; }
@@ -217,8 +217,8 @@ pub relative := fn(fromDir: String, toPath: String): String {
     if fromAbs == toAbs { return ""; }
     fromSegs := splitSegments(fromAbs);
     toSegs := splitSegments(toAbs);
-    fromLen := fromSegs.length();
-    toLen := toSegs.length();
+    fromLen := fromSegs.length;
+    toLen := toSegs.length;
     var common := 0;
     loop common < fromLen and common < toLen and fromSegs[common] == toSegs[common] {
         common = common + 1;
@@ -230,7 +230,7 @@ pub relative := fn(fromDir: String, toPath: String): String {
     loop common..toLen as down {
         mut out.pushBack(toSegs[down]);
     }
-    if out.length() == 0 { return ""; }
+    if out.length == 0 { return ""; }
     out.join(sep())
 }
 
@@ -260,7 +260,7 @@ pub collectFiles := fn(baseDir: String, targets: List<String>, extension: String
     mut files: List<String> = [];
     mut stack: List<String> = [];
     var stackCount := 0;
-    var targetIdx := targets.length() - 1;
+    var targetIdx := targets.length - 1;
     loop targetIdx >= 0 {
         mut stack.pushBack(resolve(baseDir, targets[targetIdx]));
         stackCount = stackCount + 1;
@@ -277,7 +277,7 @@ pub collectFiles := fn(baseDir: String, targets: List<String>, extension: String
         }
         if entryKind == file.FILE_KIND_DIR {
             entries := file.listDir(resolved);
-            var entryIdx := entries.length() - 1;
+            var entryIdx := entries.length - 1;
             loop entryIdx >= 0 {
                 entry := entries[entryIdx];
                 isDot := skipDotEntries and entry.startsWith(".");

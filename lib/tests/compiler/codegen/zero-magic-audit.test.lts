@@ -70,7 +70,7 @@ test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("ty
 /* 7. Plan 11 (`D6.2`): permanently ban retired demagic shortcuts across all compiler `.lt` modules */
 compDir := path.join(libRoot, "lite/compiler");
 compEntries := fs.listDir(compDir);
-test.check("listDir lib/lite/compiler", compEntries.length() > 0);
+test.check("listDir lib/lite/compiler", compEntries.length > 0);
 bannedTokens: List<String> = [
     "#Vec",
     "#Mat",

@@ -70,7 +70,7 @@ ctSrc := [
 "arr: [Int; N] = [5; N];",
 "F10 := comptime { fib(10) };",
 "GREET := comptime { \"hi-\" + \"lvm\" };",
-"io.outputLine(arr.length(), F10, GREET);",
+"io.outputLine(arr.length, F10, GREET);",
 ""
 ].join("\n");
 test.check("write comptime_app.lts", fs.writeText(ctPath, ctSrc).ok);
@@ -143,7 +143,7 @@ parSrc := [
 "pw1 := 2 ** 3 ** 2;",
 "pw2 := (-2) ** 3;",
 "pw3 := 2.5 ** 2;",
-"io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length(), parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
+"io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length, parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
 ""
 ].join("\n");
 test.check("write parity_app.lts", fs.writeText(parPath, parSrc).ok);
@@ -209,7 +209,7 @@ extSrc := [
 "vr := v0.fma(v1, v2);",
 "var xs := mut pts.x;",
 "vr.store(mut xs, 0);",
-"io.outputLine(fAdd(35), counts.size(), counts.getOr(\"beta\", 0), tags.size(), padded.length(), cps.length(), pts[3].x, pts[2].w);",
+"io.outputLine(fAdd(35), counts.size, counts.getOr(\"beta\", 0), tags.size, padded.length, cps.length, pts[3].x, pts[2].w);",
 ""
 ].join("\n");
 test.check("write ext_parity.lts", fs.writeText(extPath, extSrc).ok);

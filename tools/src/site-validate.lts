@@ -10,7 +10,7 @@ siteValidate := import "../../site/src/validate";
 
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);
-    if args.length() =!= 1 {
+    if args.length =!= 1 {
         io.errorLine("Usage: site-validate <site-dir>");
         io.exit(2);
     }

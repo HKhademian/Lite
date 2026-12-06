@@ -46,8 +46,8 @@ loop libNames as name {
 jobs := pool.cpuCount();
 compRaw := pool.runPoolJson(compCmds, compArgs, root, jobs);
 compOffsets := json.arrayOffsets(compRaw, 0);
-count := libNames.length();
-test.checkInt("compile pool result count", count, compOffsets.length());
+count := libNames.length;
+test.checkInt("compile pool result count", count, compOffsets.length);
 
 mut ccCmds: List<String> = [];
 mut ccArgs: List<String> = [];
@@ -68,7 +68,7 @@ loop ci < count {
 
 ccRaw := pool.runPoolJson(ccCmds, ccArgs, workDir, jobs);
 ccOffsets := json.arrayOffsets(ccRaw, 0);
-test.checkInt("cc pool result count", count, ccOffsets.length());
+test.checkInt("cc pool result count", count, ccOffsets.length);
 
 mut runCmds: List<String> = [];
 mut runArgs: List<String> = [];
@@ -87,7 +87,7 @@ loop bi < count {
 
 runRaw := pool.runPoolJson(runCmds, runArgs, root, jobs);
 runOffsets := json.arrayOffsets(runRaw, 0);
-test.checkInt("run pool result count", count, runOffsets.length());
+test.checkInt("run pool result count", count, runOffsets.length);
 
 var ri := 0;
 loop ri < count {

@@ -67,7 +67,7 @@ readStringArrayField := fn(source: String, objPos: Int, key: String): List<Strin
 parsePositiveInt := fn(raw: String): (ok: Bool, value: Int) {
     if raw == "" { return (ok = false, value = 0); }
     var i := 0;
-    size := raw.length();
+    size := raw.length;
     loop i < size {
         if not raw.at(i).isDigit() { return (ok = false, value = 0); }
         i = i + 1;
@@ -82,7 +82,7 @@ parseShardSpec := fn(raw: String): (ok: Bool, index: Int, count: Int) {
     if slash <= 0 { return (ok = false, index = 0, count = 0); }
     if raw.indexOf("/", slash + 1) >= 0 { return (ok = false, index = 0, count = 0); }
     left := parsePositiveInt(raw.slice(0, slash));
-    right := parsePositiveInt(raw.slice(slash + 1, raw.length()));
+    right := parsePositiveInt(raw.slice(slash + 1, raw.length));
     if not left.ok or not right.ok { return (ok = false, index = 0, count = 0); }
     (ok = true, index = left.value, count = right.value)
 };
@@ -106,7 +106,7 @@ jobs: Int, hasFilter: Bool, filter: String, hasShard: Bool, shardIndex: Int, sha
     var shardCount := 0;
     var shardResult := "";
 
-    count := args.length();
+    count := args.length;
     var i := 0;
     loop i < count {
         flag := args[i];
@@ -406,7 +406,7 @@ sourceHashField: String, hasAppend: Bool, appendText: String, text: String, erro
         return failManifestText(if featCheck.error =!= "" { featCheck.error } else { label + ".features: expected an array of strings" });
     }
     featItems := readStringArrayField(src, 0, "features");
-    if featItems.length() == 0 {
+    if featItems.length == 0 {
         return failManifestText(label + ".features: at least one feature is required");
     }
     loop featItems as featName {
@@ -422,7 +422,7 @@ sourceHashField: String, hasAppend: Bool, appendText: String, text: String, erro
     if targetsCheck.found {
         if not targetsCheck.ok { return failManifestText(targetsCheck.error); }
         targetItems := readStringArrayField(src, 0, "targets");
-        if targetItems.length() == 0 {
+        if targetItems.length == 0 {
             return failManifestText(label + ".targets: expected unique target names");
         }
         mut seenTargets: List<String> = [];
@@ -466,7 +466,7 @@ sourceHashField: String, hasAppend: Bool, appendText: String, text: String, erro
         return failManifestText(label + ".cases: at least one case is required");
     }
     caseOffsets := json.arrayOffsets(src, casesField.valuePos);
-    if caseOffsets.length() == 0 {
+    if caseOffsets.length == 0 {
         return failManifestText(label + ".cases: at least one case is required");
     }
 
@@ -572,7 +572,7 @@ countSourcesIn := fn(rootDir: String, relDir: String): Int {
     target := path.join(rootDir, relDir);
     if fs.kind(target) =!= fs.FILE_KIND_DIR { return 0; }
     ignored: List<String> = ["helpers"];
-    path.collectFiles(target, [target], ".lts", ignored, false).length()
+    path.collectFiles(target, [target], ".lts", ignored, false).length
 };
 
 readManifestSourceName := fn(file: String): String {
@@ -588,10 +588,10 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
     sampleFiles := collectKindManifests(rootDir, KIND_SAMPLE);
     showcaseFiles := collectKindManifests(rootDir, KIND_SHOWCASE);
 
-    featureCount := featureFiles.length();
-    exampleCount := exampleFiles.length();
-    sampleCount := sampleFiles.length();
-    showcaseCount := showcaseFiles.length();
+    featureCount := featureFiles.length;
+    exampleCount := exampleFiles.length;
+    sampleCount := sampleFiles.length;
+    showcaseCount := showcaseFiles.length;
 
     mut coveredExamples: List<String> = [];
     loop exampleFiles as ef {
@@ -602,7 +602,7 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
         mut coveredSamples.pushBack(readManifestSourceName(sf));
     }
 
-    regTotal := featureIds.length();
+    regTotal := featureIds.length;
     exTotal := countSourcesIn(rootDir, "language/examples");
     smTotal := countSourcesIn(rootDir, "language/samples");
     shTotal := countSourcesIn(rootDir, "language/showcases");
@@ -611,8 +611,8 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
     io.outputLine("examples: " + exampleCount.toText() + "/" + exTotal.toText() + " manifests");
     io.outputLine("samples: " + sampleCount.toText() + "/" + smTotal.toText() + " manifests");
     io.outputLine("showcases: " + showcaseCount.toText() + "/" + shTotal.toText() + " manifests");
-    exJoined := if coveredExamples.length() > 0 { coveredExamples.join(", ") } else { "(none)" };
-    smJoined := if coveredSamples.length() > 0 { coveredSamples.join(", ") } else { "(none)" };
+    exJoined := if coveredExamples.length > 0 { coveredExamples.join(", ") } else { "(none)" };
+    smJoined := if coveredSamples.length > 0 { coveredSamples.join(", ") } else { "(none)" };
     io.outputLine("covered examples: " + exJoined);
     io.outputLine("covered samples: " + smJoined);
 
@@ -713,7 +713,7 @@ saveVerifyCache := fn(cacheFile: String, passedKeys: Set<String>): Unit {
 };
 
 quotedListJson := fn(items: List<String>): String {
-    if items.length() == 0 { return "[]"; }
+    if items.length == 0 { return "[]"; }
     mut parts: List<String> = [];
     loop items as item {
         mut parts.pushBack(json.quoteString(item));
@@ -826,7 +826,7 @@ passedKeysIn: Set<String>
 
     poolRaw := pool.runPoolJson(workerCmds, workerArgsJson, rootDir, workerCount);
     poolOffsets := json.arrayOffsets(poolRaw, 0);
-    if poolOffsets.length() =!= workerCount {
+    if poolOffsets.length =!= workerCount {
         _rmErr := fs.remove(shardTmp.path);
         io.errorLine("lite verify: parallel worker pool returned malformed result count");
         return 1;
@@ -938,20 +938,20 @@ lastIndexOfText := fn(haystack: String, needle: String): Int {
 
 parseGitStatusPaths := fn(stdout: String): List<String> {
     mut paths: List<String> = [];
-    size := stdout.length();
+    size := stdout.length;
     var pos := 0;
     loop pos < size {
         nl := stdout.indexOf("\n", pos);
         end := if nl < 0 { size } else { nl };
         line := stdout.slice(pos, end);
-        if line.trim() =!= "" and line.length() > 3 {
-            var p := line.slice(3, line.length()).trim();
+        if line.trim() =!= "" and line.length > 3 {
+            var p := line.slice(3, line.length).trim();
             arrow := lastIndexOfText(p, " -> ");
             if arrow >= 0 {
-                p = p.slice(arrow + 4, p.length());
+                p = p.slice(arrow + 4, p.length);
             }
-            if p.length() >= 2 and p.startsWith("\"") and p.endsWith("\"") {
-                p = p.slice(1, p.length() - 1);
+            if p.length >= 2 and p.startsWith("\"") and p.endsWith("\"") {
+                p = p.slice(1, p.length - 1);
             }
             (mut paths).pushBack(p);
         }
@@ -1029,7 +1029,7 @@ caseCacheKey := fn(runtimeHash: String, manifestId: String, kind: String, source
 };
 
 formatStringArrayJson := fn(items: List<String>, indent: String): String {
-    if items.length() == 0 { return "[]"; }
+    if items.length == 0 { return "[]"; }
     mut quoted: List<String> = [];
     loop items as item {
         mut quoted.pushBack(indent + "  " + json.quoteString(item));
@@ -1038,7 +1038,7 @@ formatStringArrayJson := fn(items: List<String>, indent: String): String {
 };
 
 formatBytesArrayJson := fn(bytes: List<Int>, indent: String): String {
-    if bytes.length() == 0 { return "[]"; }
+    if bytes.length == 0 { return "[]"; }
     mut parts: List<String> = [];
     loop bytes as b {
         mut parts.pushBack(indent + "  " + b.toText());
@@ -1098,12 +1098,12 @@ actualStdout: List<Int>, actualStderr: List<Int>, actualExit: Int
         mut fields.pushBack("      \"stdin\": " + formatStreamJson(srcText, stdinField.valuePos, baseDir, "      ", false, emptyBytes, true));
     }
     stdoutField := json.findField(srcText, sPos, "stdout");
-    if stdoutField.found or actualStdout.length() > 0 {
+    if stdoutField.found or actualStdout.length > 0 {
         outPos := if stdoutField.found { stdoutField.valuePos } else { -1 };
         mut fields.pushBack("      \"stdout\": " + formatStreamJson(srcText, outPos, baseDir, "      ", true, actualStdout, false));
     }
     stderrField := json.findField(srcText, sPos, "stderr");
-    if stderrField.found or actualStderr.length() > 0 {
+    if stderrField.found or actualStderr.length > 0 {
         errPos := if stderrField.found { stderrField.valuePos } else { -1 };
         mut fields.pushBack("      \"stderr\": " + formatStreamJson(srcText, errPos, baseDir, "      ", true, actualStderr, false));
     }
@@ -1181,7 +1181,7 @@ sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
         diag := if errRead.ok { errRead.text.trim() } else { "compilation error" };
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = 0, error = "compiler -O" + lvText + " exited " + compiled.status.toText() + ": " + diag);
     }
-    emittedBytes := fs.readBytes(outCPath).length();
+    emittedBytes := fs.readBytes(outCPath).length;
     outBinPath := path.join(workDir, "program-O" + lvText);
     ccOutPath := path.join(workDir, "cc-O" + lvText + ".stdout");
     ccErrPath := path.join(workDir, "cc-O" + lvText + ".stderr");
@@ -1465,7 +1465,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                 }
                 casesField := json.findField(mText, 0, "cases");
                 allScenarios := json.arrayOffsets(mText, casesField.valuePos);
-                if allScenarios.length() == 0 { continue; }
+                if allScenarios.length == 0 { continue; }
                 if not opts.cache {
                     uncachedManifests = uncachedManifests + 1;
                 } else {
@@ -1527,7 +1527,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                     }
                 }
 
-                if selectedOffsets.length() > 0 {
+                if selectedOffsets.length > 0 {
                     failuresBefore := failures;
                     sourceField := json.findField(mText, 0, "source");
                     sourceBytes := if meta.hasSourceFile {

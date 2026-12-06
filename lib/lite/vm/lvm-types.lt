@@ -225,7 +225,7 @@ pub newHostTable := fn(): LvmHostTable {
 pub registerHostName := fn(tbl: mut LvmHostTable, name: String): Int {
     hit := tbl.idxByName.get(name);
     if hit.found { return hit.value; }
-    id := tbl.names.length();
+    id := tbl.names.length;
     mut tbl.names.pushBack(name);
     mut tbl.idxByName.set(name, id);
     id

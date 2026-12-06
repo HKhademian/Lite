@@ -261,7 +261,7 @@ stdinText: String
 ): (found: Bool, status: Int, stdout: String, stderr: String) {
     srcHash := crypto.sha256Text(sourceText);
     quotedHash := json.quoteString(srcHash);
-    needleLen := quotedHash.length();
+    needleLen := quotedHash.length;
     stdinB64 := crypto.base64Encode(stdinText.utf8Encode());
 
     casesField := json.findField(contractsJson, 0, "cases");
@@ -280,7 +280,7 @@ stdinText: String
                     if sVal.ok and sVal.value == srcHash {
                         inVal := json.readFieldString(contractsJson, back, "stdin");
                         argsField := json.findField(contractsJson, back, "args");
-                        isEmptyArgs := argsField.found and json.arrayOffsets(contractsJson, argsField.valuePos).length() == 0;
+                        isEmptyArgs := argsField.found and json.arrayOffsets(contractsJson, argsField.valuePos).length == 0;
                         var nameMatched := false;
                         if logicalName == "" {
                             nameField := json.findField(contractsJson, back, "name");

@@ -1,7 +1,7 @@
 io := import "core/io";
 
 line := io.inputLine();
-len := line.length();
+len := line.length;
 if len == 0 {
     io.outputLine("EMPTY");
 } else {

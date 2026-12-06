@@ -212,7 +212,7 @@ callRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "f := fn(a: Int, b: Int): Int { a + b }; f(\"superseded\", a = \"bad\", 2);", m1 = "must be Int, got String", m2 = ""),
 (bad = "io := import \"core/io\"; io.inputInt(prompt = \"n: \");", m1 = "named arguments are not supported for host function io.inputInt", m2 = ""),
 (bad = "io := import \"core/io\"; text := \"hi\"; io.errorLine(=text);", m1 = "named arguments are not supported for host function io.errorLine", m2 = ""),
-(bad = "String.length(text = \"hi\");", m1 = "named arguments are not supported for host function String.length", m2 = ""),
+(bad = "String.length(text = \"hi\");", m1 = "is not callable", m2 = "named arguments are not supported for host function String.length"),
 (bad = "String.trim(s = \"hi\");", m1 = "unknown parameter s in call to String.trim", m2 = ""),
 (bad = "io := import \"core/io\"; var x := 0; io.outputLine(x = 1);", m1 = "expected )", m2 = "")
 ];

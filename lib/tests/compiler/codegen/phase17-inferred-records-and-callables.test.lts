@@ -125,7 +125,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "takeEmpty := fn(e: {}): Bool { true };",
     "samePair: List<{ a: Int, b: Int }> = [r1, r2];",
     "cm := comptime { c := { \"a\" = 3, \"b space\" = 4 }; c.\"a\" + c.\"b space\" };",
-    "io.outputLine(takeEmpty(empty), r1.a == r2.a and r1.b == r2.b, samePair.length(), log, scores.\"alice\", cast<Int>(scores.\"bob\"), scores.\"carl\", scores.\"hello world\");",
+    "io.outputLine(takeEmpty(empty), r1.a == r2.a and r1.b == r2.b, samePair.length, log, scores.\"alice\", cast<Int>(scores.\"bob\"), scores.\"carl\", scores.\"hello world\");",
     "io.outputLine(mr.\"score\", mr.sub.\"tag\", gRec.\"k\", gRec.x, takeStruct({ \"p\" = 8, q = \"v\" }), nom.a, nom.b, cm);"
     ].join("\n");
     runAll("inferred structural records", recSrc, "true true 2 b,a, 10 25 test 42\n15 done 99 true v:8 7 ok 7\n");
@@ -183,7 +183,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "};",
     "p: Pair = points.Point { x = 3, y = 4 };",
     "fwdRes := fwdRun();",
-    "io.outputLine(acc, xs.length(), origAlias, points.norm1(p), iv([4, 5]), ivPtr([6, 7]), s3(5), s3Float(2), fAdd(9), fAdd(4, 6), fwdRes, blkOut);"
+    "io.outputLine(acc, xs.length, origAlias, points.norm1(p), iv([4, 5]), ivPtr([6, 7]), s3(5), s3Float(2), fAdd(9), fAdd(4, 6), fwdRes, blkOut);"
     ].join("\n");
     test.check("write point_lib.lt", fs.writeText(path.join(dir, "point_lib.lt"), pointLibLt).ok);
     test.check("write main.lts", fs.writeText(path.join(dir, "main.lts"), entryLts).ok);
@@ -228,7 +228,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "    if early { return prefix + \"EARLY\"; }",
     "    prefix + body",
     "};",
-    "ownedCls := fn(s: String = \"cls_def\" + \"!\"): Int { s.length() };",
+    "ownedCls := fn(s: String = \"cls_def\" + \"!\"): Int { s.length };",
     "ownedUnit := fn(acc: mut List<Int>, xs: List<Int> = [1, 2, 3]): Unit {",
     "    loop xs as v { (mut acc).pushBack(v); }",
     "};",
@@ -246,7 +246,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "ownedUnit(mut mutL, [9]);",
     "io.outputLine(rA.start, rA.count, rA.end, rB.start, rB.count, rB.end, evalLog, fwdCalled);",
     "io.outputLine(ov(5), ov(5, 2), genDef(\"hi\"), applyOpt(oneOpt), applyReq(ov), cls(), cls(3));",
-    "io.outputLine(ownedStr(), ownedStr(\"{\", \"x}\"), ownedStr(early = true), ownedCls(), ownedCls(\"ab\"), mutL.length());",
+    "io.outputLine(ownedStr(), ownedStr(\"{\", \"x}\"), ownedStr(early = true), ownedCls(), ownedCls(\"ab\"), mutL.length);",
     "io.outputLine(zeroOptRes, liveOptRes, zeroCnt);"
     ].join("\n");
     runAll("parameter defaults and optional callables", defSrc, "0 3 3 10 5 15 c,s, 17\n105 7 2 31 105 30 9\n[item] {x} [EARLY 8 2 4\n0 99 11\n");
@@ -265,7 +265,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "    fn(v: Int | String, extra: Int = 10): Int {",
     "        match v {",
     "            n: Int { n + extra }",
-    "            s: String { s.length() + extra }",
+    "            s: String { s.length + extra }",
     "        }",
     "    }",
     "};",
@@ -283,7 +283,7 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
     "};",
     "widenRet: fn(Int): (Int | String) = fn(x: Int): Int { x + 1 };",
     "wRes := widenRet(9);",
-    "mutList := fn(xs: mut List<Int>): Int { xs.length() };",
+    "mutList := fn(xs: mut List<Int>): Int { xs.length };",
     "mutCov: fn(mut List<Int>): (Int | String) = mutList;",
     "mut ls: List<Int> = [1, 2, 3];",
     "mLen := mutCov(mut ls);",

@@ -146,7 +146,7 @@ pub SsoString.byteLen := fn(s: Self): Int {
 
 /** Constructs an `SsoString` by copying `bytes` (inline when `<= 14` bytes, heap-allocated via `internal/alloc` when `> 14`). */
 pub SsoString.fromByteList := fn(bytes: List<Int>): SsoString {
-    n := bytes.length();
+    n := bytes.length;
     if n <= 0 { return SsoString.empty(); }
     if n <= SSO_MAX_INLINE {
         var mut buf: Array<Byte, 14> = [

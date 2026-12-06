@@ -46,14 +46,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
     clicked := inp.pointerDown and not wasDown;
     wasDown = inp.pointerDown;
-    if clicked or (frame % 36 == 0 and ripples.length() < 10) {
+    if clicked or (frame % 36 == 0 and ripples.length < 10) {
         sx := if clicked { inp.pointerX } else { 70.0 + ((frame * 53) % 220) * 1.0 };
         sy := if clicked { inp.pointerY } else { 55.0 + ((frame * 37) % 110) * 1.0 };
         mut ripples.pushBack(Ripple {
             x = sx,
             y = sy,
             radius = 8.0,
-            hue = wrapDeg(baseHue + (ripples.length() * 24) * 1.0),
+            hue = wrapDeg(baseHue + (ripples.length * 24) * 1.0),
             alpha = 0.95
         });
     }

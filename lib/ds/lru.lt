@@ -107,7 +107,7 @@ pub Lru<K, V>.put := fn(c: mut Self, key: K, value: V): LruEviction<K, V> {
 
     var ev := LruEviction<K, V> {};
     var slot := -1;
-    if c.freeSlots.length() > 0 {
+    if c.freeSlots.length > 0 {
         mut fl: List<Int> = c.freeSlots;
         slot = mut fl.popBack();
         c.freeSlots = fl;
@@ -219,7 +219,7 @@ pub Lru<K, V>.oldestKey := fn(c: Self): Option<K> {
 
 /** Number of entries currently stored in `c`. */
 pub Lru<K, V>.count := property: Int {
-    get := (self) { self.index.size() };
+    get := (self) { self.index.size };
 };
 
 /** Maximum entry capacity of `c`. */
@@ -230,7 +230,7 @@ pub Lru<K, V>.capacity := property: Int {
 /** Returns an `LruStats` snapshot for `c`. */
 pub Lru<K, V>.stats := fn(c: Self): LruStats {
     LruStats {
-        count = c.index.size(),
+        count = c.index.size,
         capacity = c.cap,
         hits = c.hits,
         misses = c.misses,

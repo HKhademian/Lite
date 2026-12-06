@@ -2,8 +2,8 @@ io := import "core/io";
 list := import "type/list";
 
 textLessThan := fn(a: String, b: String): Bool {
-    la := a.length();
-    lb := b.length();
+    la := a.length;
+    lb := b.length;
     order := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
     minLen := if la < lb { la } else { lb };
     var i := 0;
@@ -22,7 +22,7 @@ textLessThan := fn(a: String, b: String): Bool {
 
 withTextAt := fn(xs: List<String>, idx: Int, val: String): List<String> {
     mut out: List<String> = [];
-    len := xs.length();
+    len := xs.length;
     var k := 0;
     loop k < len {
         mut out.pushBack(if k == idx { val } else { xs[k] });
@@ -33,7 +33,7 @@ withTextAt := fn(xs: List<String>, idx: Int, val: String): List<String> {
 
 withIntAt := fn(xs: List<Int>, idx: Int, val: Int): List<Int> {
     mut out: List<Int> = [];
-    len := xs.length();
+    len := xs.length;
     var k := 0;
     loop k < len {
         mut out.pushBack(if k == idx { val } else { xs[k] });
@@ -43,7 +43,7 @@ withIntAt := fn(xs: List<Int>, idx: Int, val: Int): List<Int> {
 };
 
 raw := io.inputAll();
-n := raw.length();
+n := raw.length;
 emptyTexts: List<String> = [];
 emptyInts: List<Int> = [];
 var mut words := emptyTexts;

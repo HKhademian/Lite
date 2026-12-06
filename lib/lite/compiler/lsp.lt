@@ -206,7 +206,7 @@ emptyHover := fn(): LspHover {
 
 /** Converts 1-based `(line, column)` to a 0-based character/byte offset inside `source`. */
 pub lineColToOffset := fn(source: String, line: Int, column: Int): Int {
-    size := source.length();
+    size := source.length;
     var curLine := 1;
     var curCol := 1;
     var pos := 0;
@@ -227,7 +227,7 @@ pub lineColToOffset := fn(source: String, line: Int, column: Int): Int {
 /** Converts a 0-based offset inside `source` to 1-based `(line, column)`. */
 pub offsetToLineCol := fn(source: String, offset: Int): (line: Int, column: Int) {
     if offset <= 0 { return (line = 1, column = 1); }
-    limit := if offset > source.length() { source.length() } else { offset };
+    limit := if offset > source.length { source.length } else { offset };
     var line := 1;
     var col := 1;
     var i := 0;
@@ -245,13 +245,13 @@ pub offsetToLineCol := fn(source: String, offset: Int): (line: Int, column: Int)
 
 /** Finds token index under `(line, column)` (inclusive of immediate trailing boundary), or `-1`. */
 findTokIdxAt := fn(tokens: List<lexer.Token>, line: Int, column: Int, allowTrailing: Bool): Int {
-    n := tokens.length();
+    n := tokens.length;
     var i := 0;
     loop i < n {
         tok := tokens[i];
         if tok.kind == lexer.TokenKind.EOF { break; }
         if tok.line == line {
-            tokLen := tok.rawText.length();
+            tokLen := tok.rawText.length;
             endCol := tok.column + tokLen;
             if column >= tok.column and column < endCol {
                 return i;
@@ -269,7 +269,7 @@ findTokIdxAt := fn(tokens: List<lexer.Token>, line: Int, column: Int, allowTrail
 findPrevTokIdxByOffset := fn(tokens: List<lexer.Token>, offset: Int): Int {
     var best := -1;
     var i := 0;
-    n := tokens.length();
+    n := tokens.length;
     loop i < n {
         tok := tokens[i];
         if tok.kind == lexer.TokenKind.EOF { break; }
@@ -286,33 +286,33 @@ findPrevTokIdxByOffset := fn(tokens: List<lexer.Token>, offset: Int): Int {
 /** Strips delimiters and leading `*` from a raw block/doc comment string. */
 cleanCommentBody := fn(raw: String, kind: lexer.CommentKind): String {
     if kind == .Line {
-        if raw.startsWith("//") { return raw.slice(2, raw.length()).trim(); }
+        if raw.startsWith("//") { return raw.slice(2, raw.length).trim(); }
         return raw.trim();
     }
     if kind == .Raw {
-        if raw.length() >= 6 and raw.startsWith("/*#") and raw.endsWith("#*/") {
-            return raw.slice(3, raw.length() - 3).trim();
+        if raw.length >= 6 and raw.startsWith("/*#") and raw.endsWith("#*/") {
+            return raw.slice(3, raw.length - 3).trim();
         }
         return raw.trim();
     }
     var start := 2;
-    if raw.length() >= 3 and raw.at(2) == "*" and (raw.length() < 4 or raw.at(3) =!= "/") {
+    if raw.length >= 3 and raw.at(2) == "*" and (raw.length < 4 or raw.at(3) =!= "/") {
         start = 3;
     }
-    var end := raw.length();
+    var end := raw.length;
     if end - 2 >= start and raw.slice(end - 2, end) == "*/" {
         end = end - 2;
     }
     inner := raw.slice(start, end);
     mut out: List<String> = [];
     var pos := 0;
-    n := inner.length();
+    n := inner.length;
     loop pos <= n {
         nl := inner.indexOf("\n", pos);
         lineEnd := if nl < 0 { n } else { nl };
         var clean := inner.slice(pos, lineEnd).trim();
         if clean.startsWith("*") {
-            clean = clean.slice(1, clean.length()).trimStart();
+            clean = clean.slice(1, clean.length).trimStart();
         }
         mut out.pushBack(clean);
         if nl < 0 { break; }
@@ -323,14 +323,14 @@ cleanCommentBody := fn(raw: String, kind: lexer.CommentKind): String {
 
 /** Extracts cleaned doc comment attached to `tokenId` inside `m`. */
 extractDocForToken := fn(m: ast.ModuleAst, tokenId: Int): String {
-    if tokenId < 0 or tokenId >= m.tokens.length() { return ""; }
+    if tokenId < 0 or tokenId >= m.tokens.length { return ""; }
     tok := m.tokens[tokenId];
     if tok.firstComment < 0 or tok.commentCount <= 0 { return ""; }
     var doc := "";
     var i := 0;
     loop i < tok.commentCount {
         cIdx := tok.firstComment + i;
-        if cIdx >= 0 and cIdx < m.comments.length() {
+        if cIdx >= 0 and cIdx < m.comments.length {
             c := m.comments[cIdx];
             if c.kind == lexer.CommentKind.Doc or c.kind == lexer.CommentKind.Block {
                 body := cleanCommentBody(c.text, c.kind);
@@ -360,7 +360,7 @@ completionKindForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId:
         .DestructureImport { return LspCompletionKind.Type; }
         _ { }
     };
-    if typeId >= 0 and typeId < sess.types.length() {
+    if typeId >= 0 and typeId < sess.types.length {
         td := sess.types[typeId];
         match td.kind {
             .Fn { return LspCompletionKind.Function; }
@@ -395,7 +395,7 @@ displayModulePath := fn(sess: checker.CheckSession, modPath: String): String {
 
 /** Masks range `[fromOff .. toOff)` with spaces (preserving `\n`) so incomplete edits parse cleanly. */
 maskSpanWithSpaces := fn(src: String, fromOff: Int, toOff: Int): String {
-    n := src.length();
+    n := src.length;
     if fromOff < 0 or toOff <= fromOff or fromOff >= n { return src; }
     endClamp := if toOff > n { n } else { toOff };
     mut b: tb.TextBuilder;
@@ -451,9 +451,9 @@ prepareSessionForFile := fn(sess: mut checker.CheckSession, filePath: String, so
         }
         if dotIdx >= 0 {
             prevTokText := if dotIdx >= 1 { lr.tokens[dotIdx - 1].text } else { "" };
-            afterTokText := if afterDotTokIdx >= 0 and afterDotTokIdx < lr.tokens.length() { lr.tokens[afterDotTokIdx].text } else { "" };
+            afterTokText := if afterDotTokIdx >= 0 and afterDotTokIdx < lr.tokens.length { lr.tokens[afterDotTokIdx].text } else { "" };
             pre := sourceText.slice(0, lr.tokens[dotIdx].offset);
-            post := if maskEnd < sourceText.length() { sourceText.slice(maskEnd, sourceText.length()) } else { "" };
+            post := if maskEnd < sourceText.length { sourceText.slice(maskEnd, sourceText.length) } else { "" };
             sanitized := if prevTokText == "{" or prevTokText == "}" {
                 pre + (if afterTokText == "{" { "_" } else { "_ {}" }) + post
             } else if prevTokText == "=" {
@@ -513,9 +513,9 @@ pub diagnosticsForFile := fn(sess: mut checker.CheckSession, filePath: String, s
 /** Resolves identifier type for an AST decl id cleanly inside `modPath`. */
 declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId: ast.AstDeclId): LspLocation {
     m := checker.getModule(sess, modPath);
-    if declId < 0 or declId >= m.decls.length() { return emptyLoc(); }
+    if declId < 0 or declId >= m.decls.length { return emptyLoc(); }
     d := m.decls[declId];
-    tok := if d.tokenId >= 0 and d.tokenId < m.tokens.length() { m.tokens[d.tokenId] } else { m.tokens[0] };
+    tok := if d.tokenId >= 0 and d.tokenId < m.tokens.length { m.tokens[d.tokenId] } else { m.tokens[0] };
     var typeId := checker.getDeclTypeId(sess, modPath, declId);
     if typeId <= 0 {
         typeId = checker.ensureDeclResolved(mut sess, modPath, declId, true);
@@ -543,7 +543,7 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
     if tyStr.contains("Resumable<") or tyStr.contains("Generator<") or tyStr.contains("Task<") or tyStr.contains("Coro<") or tyStr.contains("Gen<") {
         var hasSusp := false;
         var estSlots := 0;
-        if d.tokenId >= 0 and d.endTokenId >= d.tokenId and d.endTokenId < m.tokens.length() {
+        if d.tokenId >= 0 and d.endTokenId >= d.tokenId and d.endTokenId < m.tokens.length {
             var ti := d.tokenId;
             loop ti <= d.endTokenId {
                 tt := m.tokens[ti].text;
@@ -574,12 +574,12 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
 
 /** Resolves a field or enum variant name on semantic `typeId` back to its declaration token location. */
 findFieldOrVariantLocation := fn(sess: mut checker.CheckSession, typeId: checker.CheckTypeId, memberName: String): LspLocation {
-    if typeId < 0 or typeId >= sess.types.length() { return emptyLoc(); }
+    if typeId < 0 or typeId >= sess.types.length { return emptyLoc(); }
     td := sess.types[typeId];
     if td.modulePath == "" or td.declId < 0 { return emptyLoc(); }
     _ld := checker.ensureModuleLoaded(mut sess, td.modulePath);
     m := checker.getModule(sess, td.modulePath);
-    if td.declId >= m.decls.length() { return emptyLoc(); }
+    if td.declId >= m.decls.length { return emptyLoc(); }
     d := m.decls[td.declId];
     var i := 0;
     loop i < d.fieldCount {
@@ -621,7 +621,7 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
     d := m.decls[declId];
     dTy := checker.ensureDeclResolved(mut sess, modPath, declId, true);
     var sTy := -1;
-    if d.ownerType =!= "" and d.ownerType.length() > 0 {
+    if d.ownerType =!= "" and d.ownerType.length > 0 {
         /* Try resolving ownerType */
         sym := checker.lookupLocalModuleSymbol(mut sess, modPath, d.ownerType);
         if sym.found and sym.kind == .Decl {
@@ -629,14 +629,14 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
         }
     }
 
-    if d.initExprId < 0 or d.initExprId >= m.exprs.length() {
+    if d.initExprId < 0 or d.initExprId >= m.exprs.length {
         return (found = false, expectedRetTy = 0, selfTyId = sTy, fnRangeStart = -1, fnRangeEnd = -1);
     }
 
     rootExpr := m.exprs[d.initExprId];
     if rootExpr.kind == ast.ExprKind.FnLit or rootExpr.kind == ast.ExprKind.Lambda {
         startOff := m.tokens[rootExpr.tokenId].offset;
-        endOff := if rootExpr.endTokenId >= 0 and rootExpr.endTokenId < m.tokens.length() { m.tokens[rootExpr.endTokenId].endOffset } else { m.tokens[m.tokens.length() - 1].offset };
+        endOff := if rootExpr.endTokenId >= 0 and rootExpr.endTokenId < m.tokens.length { m.tokens[rootExpr.endTokenId].endOffset } else { m.tokens[m.tokens.length - 1].offset };
         if targetOffset >= startOff and targetOffset <= endOff {
             mut tParams: List<String> = [];
             var pi := 0;
@@ -675,14 +675,14 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
             }
             retTy := if rootExpr.typeId >= 0 { checker.resolveAstType(mut sess, modPath, rootExpr.typeId, sTy, tParams) } else { 0 };
             /* Collect block-local comptime imports/aliases in parallel (supporting bottom-of-block imports!) */
-            if rootExpr.rhsId >= 0 and rootExpr.rhsId < m.exprs.length() {
+            if rootExpr.rhsId >= 0 and rootExpr.rhsId < m.exprs.length {
                 blk := m.exprs[rootExpr.rhsId];
                 var psi := 0;
                 loop psi < blk.childCount {
                     pStmtId := m.childIds[blk.childStart + psi];
-                    if pStmtId >= 0 and pStmtId < m.stmts.length() {
+                    if pStmtId >= 0 and pStmtId < m.stmts.length {
                         pst := m.stmts[pStmtId];
-                        if pst.kind == ast.StmtKind.Decl and pst.declId >= 0 and pst.declId < m.decls.length() {
+                        if pst.kind == ast.StmtKind.Decl and pst.declId >= 0 and pst.declId < m.decls.length {
                             pd := m.decls[pst.declId];
                             pdTok := m.tokens[pd.tokenId];
                             if pd.kind == ast.DeclKind.Import and pd.name =!= "" {
@@ -703,13 +703,13 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                                         rawNm := m.namePool[pd.nameStart + dni];
                                         asPos := rawNm.indexOf(" as ", 0);
                                         origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-                                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
                                         if localNm =!= "" {
                                             mut vis: Set<String> = [];
                                             exp := checker.lookupExportedDecl(mut sess, impRes.modPath, origNm, mut vis);
                                             if exp.found {
                                                 eTy := checker.ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
-                                                isM := eTy >= 0 and eTy < sess.types.length() and sess.types[eTy].kind == .Module;
+                                                isM := eTy >= 0 and eTy < sess.types.length and sess.types[eTy].kind == .Module;
                                                 mP := if isM { sess.types[eTy].modulePath } else { "" };
                                                 mut localsOut.pushBack(checker.LocalBinding {
                                                     name = localNm, typeId = eTy, isMut = false, isVar = false,
@@ -730,10 +730,10 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                 var si := 0;
                 loop si < blk.childCount {
                     stmtId := m.childIds[blk.childStart + si];
-                    if stmtId >= 0 and stmtId < m.stmts.length() {
+                    if stmtId >= 0 and stmtId < m.stmts.length {
                         st := m.stmts[stmtId];
                         if m.tokens[st.tokenId].offset > targetOffset { break; }
-                        if st.kind == ast.StmtKind.Decl and st.declId >= 0 and st.declId < m.decls.length() {
+                        if st.kind == ast.StmtKind.Decl and st.declId >= 0 and st.declId < m.decls.length {
                             ld := m.decls[st.declId];
                             if ld.kind == ast.DeclKind.Import or ld.kind == ast.DeclKind.DestructureImport {
                                 si = si + 1;
@@ -746,7 +746,7 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                             }
                             var isMod := false;
                             var mPath := "";
-                            if ld.initExprId >= 0 and ld.initExprId < m.exprs.length() and m.exprs[ld.initExprId].kind == ast.ExprKind.Import {
+                            if ld.initExprId >= 0 and ld.initExprId < m.exprs.length and m.exprs[ld.initExprId].kind == ast.ExprKind.Import {
                                 impRes := checker.resolveImportTarget(sess, modPath, m.exprs[ld.initExprId].text);
                                 if impRes.ok {
                                     isMod = true;
@@ -776,7 +776,7 @@ findScopeAtOffset := fn(sess: mut checker.CheckSession, modPath: String, targetO
     m := checker.getModule(sess, modPath);
     loop m.topDecls as dId {
         d := m.decls[dId];
-        if d.kind == ast.DeclKind.TopStmt and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        if d.kind == ast.DeclKind.TopStmt and d.initExprId >= 0 and d.initExprId < m.exprs.length {
             /* Top-level statement or declaration wrapped in TopStmt */
             continue;
         }
@@ -791,7 +791,7 @@ findScopeAtOffset := fn(sess: mut checker.CheckSession, modPath: String, targetO
 /** Infers the semantic `TyId` of an identifier or simple receiver chain preceding a dot. */
 inferNameOrChainType := fn(sess: mut checker.CheckSession, modPath: String, name: String, locals: List<checker.LocalBinding>): (found: Bool, isModule: Bool, targetMod: String, typeId: Int, declMod: String, declId: Int, localIdx: Int) {
     /* 1. Local bindings (innermost first) */
-    var li := locals.length() - 1;
+    var li := locals.length - 1;
     loop li >= 0 {
         b := locals[li];
         if b.name == name {
@@ -839,17 +839,17 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
             break;
         }
     }
-    if segs.length() == 0 {
+    if segs.length == 0 {
         return (found = false, isModule = false, targetMod = "", typeId = 0);
     }
-    rootInfo := inferNameOrChainType(mut sess, modPath, segs[segs.length() - 1], locals);
+    rootInfo := inferNameOrChainType(mut sess, modPath, segs[segs.length - 1], locals);
     if not rootInfo.found {
         return (found = false, isModule = false, targetMod = "", typeId = 0);
     }
     var isMod := rootInfo.isModule;
     var curMod := rootInfo.targetMod;
     var curTy := rootInfo.typeId;
-    var si := segs.length() - 2;
+    var si := segs.length - 2;
     loop si >= 0 {
         seg := segs[si];
         if isMod {
@@ -859,7 +859,7 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
                 return (found = false, isModule = false, targetMod = "", typeId = 0);
             }
             expTy := checker.ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
-            if expTy >= 0 and expTy < sess.types.length() and sess.types[expTy].kind == .Module {
+            if expTy >= 0 and expTy < sess.types.length and sess.types[expTy].kind == .Module {
                 isMod = true;
                 curMod = sess.types[expTy].modulePath;
                 curTy = expTy;
@@ -868,7 +868,7 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
                 curMod = "";
                 curTy = expTy;
             }
-        } else if curTy > 0 and curTy < sess.types.length() {
+        } else if curTy > 0 and curTy < sess.types.length {
             var nextTy := 0;
             td := sess.types[curTy];
             var fi := 0;
@@ -902,16 +902,16 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
 
 /** Resolves an inline parameterized module receiver ending at `>` token `closeIdx` (e.g. `solverT<4, Float>.`). */
 resolveGenericModRecvAtCloseAngle := fn(sess: mut checker.CheckSession, modPath: String, sourceText: String, tokens: List<lexer.Token>, closeIdx: Int, locals: List<checker.LocalBinding>): (found: Bool, targetMod: String) {
-    if closeIdx < 0 or closeIdx >= tokens.length() or not sess.moduleIdxByPath.has(modPath) {
+    if closeIdx < 0 or closeIdx >= tokens.length or not sess.moduleIdxByPath.has(modPath) {
         return (found = false, targetMod = "");
     }
     closeOff := tokens[closeIdx].offset;
     m := checker.getModule(sess, modPath);
     /* 1. Fast path: check already-instantiated expr/type site recorded during typecheck */
     var ei := 0;
-    loop ei < m.exprs.length() {
+    loop ei < m.exprs.length {
         e := m.exprs[ei];
-        if e.kind == .Cast and e.op == "generic" and e.endTokenId >= 0 and e.endTokenId < m.tokens.length() {
+        if e.kind == .Cast and e.op == "generic" and e.endTokenId >= 0 and e.endTokenId < m.tokens.length {
             if m.tokens[e.endTokenId].offset == closeOff {
                 sk := "E:" + modPath + "#" + ei.toText();
                 if sess.instModPathBySite.has(sk) {
@@ -922,7 +922,7 @@ resolveGenericModRecvAtCloseAngle := fn(sess: mut checker.CheckSession, modPath:
         ei += 1;
     }
     var ti := 0;
-    loop ti < m.types.length() {
+    loop ti < m.types.length {
         tn := m.types[ti];
         if tn.kind == .Generic {
             sk := "T:" + modPath + "#" + ti.toText();
@@ -949,14 +949,14 @@ resolveGenericModRecvAtCloseAngle := fn(sess: mut checker.CheckSession, modPath:
     }
     if openIdx >= 1 and tokens[openIdx - 1].kind == lexer.TokenKind.Name {
         rInfo := resolveDottedRecvChain(mut sess, modPath, tokens, openIdx - 1, locals);
-        if rInfo.found and not rInfo.isModule and rInfo.typeId >= 0 and rInfo.typeId < sess.types.length() {
+        if rInfo.found and not rInfo.isModule and rInfo.typeId >= 0 and rInfo.typeId < sess.types.length {
             td := sess.types[rInfo.typeId];
             if td.kind == .ModuleTemplate {
                 argSlice := sourceText.slice(tokens[openIdx].offset, tokens[closeIdx].endOffset);
                 tmpAst := parser.parseSource(modPath, "_lsp_m := alias _T" + argSlice + ";\n");
-                if tmpAst.ok and tmpAst.topDecls.length() > 0 {
+                if tmpAst.ok and tmpAst.topDecls.length > 0 {
                     tmpD := tmpAst.decls[tmpAst.topDecls[0]];
-                    if tmpD.typeId >= 0 and tmpD.typeId < tmpAst.types.length() {
+                    if tmpD.typeId >= 0 and tmpD.typeId < tmpAst.types.length {
                         gTn := tmpAst.types[tmpD.typeId];
                         if gTn.kind == .Generic {
                             inst := checker.instantiateModuleTemplate(mut sess, modPath, tmpAst, td.modulePath, td.declId, gTn.childStart, gTn.childCount, (line = tokens[closeIdx].line, column = tokens[closeIdx].column));
@@ -1035,7 +1035,7 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     }
 
     /* Case B: In-scope local binding or function parameter */
-    var li := locals.length() - 1;
+    var li := locals.length - 1;
     loop li >= 0 {
         b := locals[li];
         if b.name == symName {
@@ -1061,9 +1061,9 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
         if sym.kind == .Module {
             if sym.targetDeclId >= 0 and sess.moduleIdxByPath.has(norm) {
                 pm := checker.getModule(sess, norm);
-                if sym.targetDeclId < pm.decls.length() {
+                if sym.targetDeclId < pm.decls.length {
                     md := pm.decls[sym.targetDeclId];
-                    if md.kind == ast.DeclKind.Module and md.tokenId >= 0 and md.tokenId < pm.tokens.length() {
+                    if md.kind == ast.DeclKind.Module and md.tokenId >= 0 and md.tokenId < pm.tokens.length {
                         mtok := pm.tokens[md.tokenId];
                         return LspLocation {
                             found = true,
@@ -1081,9 +1081,9 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
                 var mPos := lexer.makeSourcePos(0, 1, 1);
                 if sess.moduleIdxByPath.has(meta.templateModPath) {
                     tm := checker.getModule(sess, meta.templateModPath);
-                    if meta.templateDeclId >= 0 and meta.templateDeclId < tm.decls.length() {
+                    if meta.templateDeclId >= 0 and meta.templateDeclId < tm.decls.length {
                         td := tm.decls[meta.templateDeclId];
-                        if td.tokenId >= 0 and td.tokenId < tm.tokens.length() {
+                        if td.tokenId >= 0 and td.tokenId < tm.tokens.length {
                             tt := tm.tokens[td.tokenId];
                             mPos = lexer.makeSourcePos(tt.offset, tt.line, tt.column);
                         }
@@ -1203,7 +1203,7 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
             docMod := if sym.kind == .Module { declMod } else { sym.targetMod };
             if sess.moduleIdxByPath.has(docMod) {
                 tm := checker.getModule(sess, docMod);
-                if sym.targetDeclId < tm.decls.length() {
+                if sym.targetDeclId < tm.decls.length {
                     tdDecl := tm.decls[sym.targetDeclId];
                     docText = enrichProtectedHoverDoc(tm, tdDecl, extractDocForToken(tm, tdDecl.tokenId));
                 }
@@ -1280,7 +1280,7 @@ inferExpectedEnumAtDot := fn(sess: mut checker.CheckSession, modPath: String, lr
 
 /** Appends enum variants of `typeId` matching `prefix` into `out`. */
 collectEnumCases := fn(sess: checker.CheckSession, typeId: Int, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
-    if typeId <= 0 or typeId >= sess.types.length() { return; }
+    if typeId <= 0 or typeId >= sess.types.length { return; }
     td := sess.types[typeId];
     if td.kind =!= .Enum and td.kind =!= .Option { return; }
     var i := 0;
@@ -1334,7 +1334,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
 
 /** Appends record fields, enum cases, and type-owned members/properties on `typeId`. */
 collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
-    if typeId <= 0 or typeId >= sess.types.length() { return; }
+    if typeId <= 0 or typeId >= sess.types.length { return; }
     td := sess.types[typeId];
     /* 0. Stackless resumable / Awaitable / Yieldable / Resumable interface completions */
     if td.kind == .Coro {
@@ -1529,7 +1529,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
     }
 
     /* Identifier prefix completion: in-scope locals + top-level module declarations + builtins */
-    var li := locals.length() - 1;
+    var li := locals.length - 1;
     loop li >= 0 {
         b := locals[li];
         if (prefix == "" or b.name.startsWith(prefix)) and not seen.has(b.name) {
@@ -1569,7 +1569,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
                 loop ni < d.nameCount {
                     rawNm := m.namePool[d.nameStart + ni];
                     asPos := rawNm.indexOf(" as ", 0);
-                    localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                    localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
                     if (prefix == "" or localNm.startsWith(prefix)) and not seen.has(localNm) {
                         mut seen.add(localNm);
                         tok := m.tokens[d.tokenId];
@@ -1595,12 +1595,12 @@ isValidIdentName := fn(s: String): Bool {
     ch0 := s.at(0);
     if not ch0.isNameStart() and ch0 =!= "$" { return false; }
     var i := 1;
-    loop i < s.length() {
+    loop i < s.length {
         if not s.at(i).isNameContinue() { return false; }
         i = i + 1;
     }
     lr := lexer.tokenize(s);
-    if not lr.ok or lr.tokens.length() < 2 { return false; }
+    if not lr.ok or lr.tokens.length < 2 { return false; }
     lr.tokens[0].kind == lexer.TokenKind.Name
 };
 
@@ -1631,14 +1631,14 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
     mut edits: List<LspTextEdit> = [];
     dispFile := displayModulePath(sess, norm);
     var startTok := 0;
-    var endTok := lr.tokens.length() - 1;
+    var endTok := lr.tokens.length - 1;
     if isLocal and sc.inFn and sc.fnStartTok >= 0 and sc.fnEndTok >= sc.fnStartTok {
         startTok = sc.fnStartTok;
         endTok = sc.fnEndTok;
     }
 
     var ti := startTok;
-    loop ti <= endTok and ti < lr.tokens.length() {
+    loop ti <= endTok and ti < lr.tokens.length {
         tk := lr.tokens[ti];
         if tk.kind == lexer.TokenKind.EOF { break; }
         /* Do not rename `other.oldName` field access when renaming a local variable */
@@ -1648,7 +1648,7 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
                 file = dispFile,
                 span = lexer.makeSourceSpan(
                 lexer.makeSourcePos(tk.offset, tk.line, tk.column),
-                lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length())
+                lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length)
                 ),
                 newText = newName
             });
@@ -1677,7 +1677,7 @@ symbolKindForDecl := fn(d: ast.DeclNode): LspSymbolKind {
 };
 
 spanForTokenRange := fn(m: ast.ModuleAst, startTokId: Int, endTokId: Int): lexer.SourceSpan {
-    n := m.tokens.length();
+    n := m.tokens.length;
     if n == 0 {
         z := lexer.zeroSourcePos();
         return lexer.makeSourceSpan(z, z);
@@ -1688,7 +1688,7 @@ spanForTokenRange := fn(m: ast.ModuleAst, startTokId: Int, endTokId: Int): lexer
     et := m.tokens[eIdx];
     lexer.makeSourceSpan(
     lexer.makeSourcePos(st.offset, st.line, st.column),
-    lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length())
+    lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length)
     )
 };
 
@@ -1705,7 +1705,7 @@ pub documentSymbolsForFile := fn(sess: mut checker.CheckSession, filePath: Strin
     }
     mut out: List<LspSymbol> = [];
     loop m.topDecls as dId {
-        if dId < 0 or dId >= m.decls.length() { continue; }
+        if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
         if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport {
             continue;
@@ -1779,27 +1779,27 @@ pub resolveLiteUriToFileUri := fn(rawUri: String, rootDir: String): String {
     if rootDir == "" { return ""; }
     var rest := "";
     if rawUri.startsWith("lite://") {
-        rest = rawUri.slice(7, rawUri.length());
+        rest = rawUri.slice(7, rawUri.length);
     } else if rawUri.startsWith("lite:/") {
-        rest = rawUri.slice(6, rawUri.length());
+        rest = rawUri.slice(6, rawUri.length);
     } else {
         return "";
     }
 
     hashPos := rest.indexOf("#", 0);
     bodyRaw := if hashPos >= 0 { rest.slice(0, hashPos) } else { rest };
-    frag := if hashPos >= 0 { rest.slice(hashPos, rest.length()) } else { "" };
+    frag := if hashPos >= 0 { rest.slice(hashPos, rest.length) } else { "" };
 
     var body := bodyRaw;
-    loop body.startsWith("/") { body = body.slice(1, body.length()); }
-    loop body.endsWith("/") { body = body.slice(0, body.length() - 1); }
+    loop body.startsWith("/") { body = body.slice(1, body.length); }
+    loop body.endsWith("/") { body = body.slice(0, body.length - 1); }
     if body == "" { return ""; }
 
     slashPos := body.indexOf("/", 0);
     ns := (if slashPos >= 0 { body.slice(0, slashPos) } else { body }).toLowerAscii();
-    var target := if slashPos >= 0 { body.slice(slashPos + 1, body.length()) } else { "" };
-    loop target.startsWith("/") { target = target.slice(1, target.length()); }
-    loop target.endsWith("/") { target = target.slice(0, target.length() - 1); }
+    var target := if slashPos >= 0 { body.slice(slashPos + 1, body.length) } else { "" };
+    loop target.startsWith("/") { target = target.slice(1, target.length); }
+    loop target.endsWith("/") { target = target.slice(0, target.length - 1); }
 
     mut cands: List<String> = [];
     if ns == "repo" {
@@ -1851,7 +1851,7 @@ pub resolveLiteUriToFileUri := fn(rawUri: String, rootDir: String): String {
 /** Rewrites canonical `lite://...` Markdown link targets inside hover text to clickable workspace `file://...` URIs. */
 pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String {
     if rootDir == "" or not md.contains("lite:/") { return md; }
-    n := md.length();
+    n := md.length;
     mut out: tb.TextBuilder;
     var i := 0;
     var inFence := false;
@@ -2004,7 +2004,7 @@ pub symbolsJson := fn(syms: List<LspSymbol>): String {
 
 uriToFilePath := fn(uri: String): String {
     if uri.startsWith("file://") {
-        return uri.slice(7, uri.length());
+        return uri.slice(7, uri.length);
     }
     uri
 };
@@ -2160,8 +2160,8 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
                 u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
                 fp := uriToFilePath(u);
                 offs := json.arrayOffsets(rawJson, chf.valuePos);
-                if offs.length() > 0 {
-                    tx := json.readFieldString(rawJson, offs[offs.length() - 1], "text").value;
+                if offs.length > 0 {
+                    tx := json.readFieldString(rawJson, offs[offs.length - 1], "text").value;
                     diags := diagnosticsForFile(mut sess, fp, tx);
                     return (hasReply = true, replyJson = makePublishDiagnosticsNotification(u, diags), shouldExit = false);
                 }
@@ -2241,7 +2241,7 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
         if formatted == srcText {
             return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
         }
-        endPos := offsetToLineCol(srcText, srcText.length());
+        endPos := offsetToLineCol(srcText, srcText.length);
         rng := makeLspRangeJson(1, 1, endPos.line, endPos.column);
         editJson := "[{\"range\":" + rng + ",\"newText\":" + json.quoteString(formatted) + "}]";
         return (hasReply = true, replyJson = makeRpcResponse(idJson, editJson), shouldExit = false);
@@ -2257,7 +2257,7 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
         if not loc.found {
             return (hasReply = true, replyJson = makeRpcResponse(idJson, "null"), shouldExit = false);
         }
-        rng := makeLspRangeJson(loc.pos.line, loc.pos.column, loc.pos.line, loc.pos.column + loc.name.length());
+        rng := makeLspRangeJson(loc.pos.line, loc.pos.column, loc.pos.line, loc.pos.column + loc.name.length);
         resJson := "{\"uri\":" + json.quoteString(filePathToUri(loc.file)) + ",\"range\":" + rng + "}";
         return (hasReply = true, replyJson = makeRpcResponse(idJson, resJson), shouldExit = false);
     }
@@ -2327,7 +2327,7 @@ parsePositiveDecimal := fn(raw: String): Int {
     if trimmed == "" { return -1; }
     var acc := 0;
     var i := 0;
-    loop i < trimmed.length() {
+    loop i < trimmed.length {
         ch := trimmed.at(i);
         if ch < "0" or ch > "9" { return -1; }
         acc = (acc * 10) + ch.digitValue();
@@ -2338,7 +2338,7 @@ parsePositiveDecimal := fn(raw: String): Int {
 
 writeLspFrame := fn(w: io.Writer, payload: String): Unit {
     bytes := payload.utf8Encode();
-    header := "Content-Length: " + bytes.length().toText() + "\r\n\r\n";
+    header := "Content-Length: " + bytes.length.toText() + "\r\n\r\n";
     _wr := w.writeText(header + payload);
     _fl := w.flush();
 };
@@ -2364,7 +2364,7 @@ pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: Str
             if colon > 0 {
                 key := hdr.slice(0, colon).toLowerAscii().trim();
                 if key == "content-length" {
-                    contentLen = parsePositiveDecimal(hdr.slice(colon + 1, hdr.length()));
+                    contentLen = parsePositiveDecimal(hdr.slice(colon + 1, hdr.length));
                 }
             }
         }
@@ -2376,13 +2376,13 @@ pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: Str
         var rem := contentLen;
         loop rem > 0 and reader.ok() and not reader.atEof() {
             chunk := reader.read(rem);
-            if chunk.length() == 0 { break; }
+            if chunk.length == 0 { break; }
             loop chunk as b {
                 mut bodyBytes.pushBack(b);
             }
-            rem = contentLen - bodyBytes.length();
+            rem = contentLen - bodyBytes.length;
         }
-        if bodyBytes.length() < contentLen { break; }
+        if bodyBytes.length < contentLen { break; }
         decoded := String.fromUtf8Strict(bodyBytes);
         if not decoded.ok { continue; }
 

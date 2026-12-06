@@ -20,7 +20,7 @@ test.checkInt("defaultValue Int", 0, defaultValue<Int>());
 test.check("defaultValue Bool", not defaultValue<Bool>());
 test.checkText("defaultValue String", "", defaultValue<String>());
 test.check("defaultValue Option", defaultValue<Option<Int>>().isNone());
-test.checkInt("defaultValue List", 0, defaultValue<List<Int>>().length());
+test.checkInt("defaultValue List", 0, defaultValue<List<Int>>().length);
 test.checkInt("cloneValue Int", 77, cloneValue(77));
 test.checkText("cloneValue String", "hi", cloneValue("hi"));
 
@@ -42,12 +42,12 @@ impl Config as Defaultable {
 };
 
 cfgs := repeatDefault<Config>(2);
-test.checkInt("repeatDefault length", 2, cfgs.length());
+test.checkInt("repeatDefault length", 2, cfgs.length);
 test.checkText("repeatDefault item name", "default", cfgs[0].name);
 test.checkInt("repeatDefault item retries", 3, cfgs[1].retries);
 
 clonedList := repeatCloned(Config { name = "custom", retries = 5 }, 3);
-test.checkInt("repeatCloned length", 3, clonedList.length());
+test.checkInt("repeatCloned length", 3, clonedList.length);
 test.checkInt("repeatCloned item retries", 5, clonedList[2].retries);
 
 mut arr := defaultArray<Config, 2>();

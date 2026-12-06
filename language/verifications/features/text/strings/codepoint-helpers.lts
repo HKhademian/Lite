@@ -1,6 +1,6 @@
 io := import "core/io";
 
 text := "abc";
-io.outputLine(text.length());
+io.outputLine(text.length);
 io.outputLine(text.at(1));
 io.outputLine(text.slice(1, 3));

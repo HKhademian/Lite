@@ -16,7 +16,7 @@ project := import "./internal/project";
 
 splitNonEmptyLines := fn(raw: String): List<String> {
     mut lines: List<String> = [];
-    size := raw.length();
+    size := raw.length;
     var pos := 0;
     loop pos <= size {
         nl := raw.indexOf("\n", pos);
@@ -43,7 +43,7 @@ renderSelectedJson := fn(rootDir: String, targets: List<String>): String {
         relPath := path.relative(rootDir, fullFile);
         mut entries.pushBack(mdHtml.renderMarkdownJson(readRes.text, relPath));
     }
-    if entries.length() == 0 { return "[]"; }
+    if entries.length == 0 { return "[]"; }
     "[\n  " + entries.join(",\n  ") + "\n]"
 };
 
@@ -54,9 +54,9 @@ run := fn(rawArgs: List<String>): Unit {
     envRoot := proc.envGet("LITE_DOCS_ROOT");
     rootDir := if envRoot.found and envRoot.value =!= "" { envRoot.value } else { project.findRepoRoot() };
 
-    if args.length() == 1 and args[0] == "--check" {
+    if args.length == 1 and args[0] == "--check" {
         failures := docsUtil.checkDocuments(rootDir);
-        if failures.length() > 0 {
+        if failures.length > 0 {
             io.errorLine(failures.join("\n"));
             io.exit(1);
         }
@@ -64,19 +64,19 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(0);
     }
 
-    if args.length() == 1 and args[0] == "--modules-json" {
+    if args.length == 1 and args[0] == "--modules-json" {
         io.outputLine(docgen.extractAllModulesJson(rootDir));
         io.exit(0);
     }
 
-    if args.length() > 0 and args[0] == "--render-json" {
+    if args.length > 0 and args[0] == "--render-json" {
         _flag := mut args.popFront();
-        if args.length() > 0 {
+        if args.length > 0 {
             io.outputLine(renderSelectedJson(rootDir, args));
             io.exit(0);
         }
         stdinPaths := splitNonEmptyLines(io.inputAll(""));
-        if stdinPaths.length() > 0 {
+        if stdinPaths.length > 0 {
             io.outputLine(renderSelectedJson(rootDir, stdinPaths));
             io.exit(0);
         }
@@ -90,7 +90,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     var isJson := false;
-    if args.length() > 0 and args[0] == "--json" {
+    if args.length > 0 and args[0] == "--json" {
         _flag := mut args.popFront();
         isJson = true;
     }

@@ -11,9 +11,9 @@ c := import "internal/containers";
 /** Inline fixed-length value array `[T; N]` / `Array<T, N>` backed by `RawArray<T, N>`. */
 pub Array := distinct<T: Type, N: Int> c.RawArray<T, N>;
 
-/** Returns the compile-time element count of fixed-length array `values`. */
-pub Array<T, N>.length := fn(values: Self): Int #inline(always) {
-    cast<Int>(c.arrayLength<T, N>(cast<c.RawArray<T, N>>(values)))
+/** Compile-time element count of fixed-length array `values`. */
+pub Array<T, N>.length := property: Int #inline(always) {
+    get := (values) { _ := values; N };
 };
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
@@ -28,8 +28,8 @@ pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit
 };
 
 /** True when fixed-length array `values` has zero elements. */
-pub Array<T, N>.isEmpty := fn(values: Self): Bool {
-    values.length() == 0
+pub Array<T, N>.isEmpty := property: Bool #inline(always) {
+    get := (values) { _ := values; N == 0 };
 };
 
 /** Constructs a fixed-length array `Array<T, N>` with every element initialized to `val`. */
@@ -45,7 +45,7 @@ pub Array<T, N>.zeroed := fn(): Self #inline(always) {
 
 /** Overwrites every element of fixed-length array `values` with `val` in-place. */
 pub Array<T, N>.fill := fn(values: mut Self, val: T): Unit {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         values[i] = val;
     }
 };
@@ -53,7 +53,7 @@ pub Array<T, N>.fill := fn(values: mut Self, val: T): Unit {
 /** Converts fixed-length array `values` into a dynamic `List<T>`. */
 pub Array<T, N>.toList := fn(values: Self): List<T> {
     mut out: List<T> = [];
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         mut out.pushBack(values[i]);
     }
     out
@@ -66,7 +66,7 @@ pub Array<String, N>.join := fn(values: Self, separator: String): String {
 
 /** Returns the zero-based index of `target` in `values`, or -1 when absent. */
 pub Array<T: Type<Equatable>, N>.indexOf := fn(values: Self, target: T): Int {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         if values[i] == target { return i; }
     }
     -1
@@ -80,7 +80,7 @@ pub Array<T: Type<Equatable>, N>.contains := fn(values: Self, target: T): Bool {
 /** Folds `values` left-to-right starting from `initial` using `step(acc, item)`. */
 pub Array<T, N>.fold := fn<U: Type>(values: Self, initial: U, step: fn(U, T): U): U {
     var acc := initial;
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         acc = step(acc, values[i]);
     }
     acc
@@ -88,7 +88,7 @@ pub Array<T, N>.fold := fn<U: Type>(values: Self, initial: U, step: fn(U, T): U)
 
 /** True when any element of `values` satisfies `pred`. */
 pub Array<T, N>.any := fn(values: Self, pred: fn(T): Bool): Bool {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         if pred(values[i]) { return true; }
     }
     false
@@ -96,7 +96,7 @@ pub Array<T, N>.any := fn(values: Self, pred: fn(T): Bool): Bool {
 
 /** True when every element of `values` satisfies `pred`. */
 pub Array<T, N>.all := fn(values: Self, pred: fn(T): Bool): Bool {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         if not pred(values[i]) { return false; }
     }
     true
@@ -104,7 +104,7 @@ pub Array<T, N>.all := fn(values: Self, pred: fn(T): Bool): Bool {
 
 /** Returns the zero-based index of the first element satisfying `pred`, or -1 when absent. */
 pub Array<T, N>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         if pred(values[i]) { return i; }
     }
     -1
@@ -113,7 +113,7 @@ pub Array<T, N>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
 /** Returns `(found = true, value = item)` for the first element satisfying `pred`, or `(found = false, value = zero)`. */
 pub Array<T, N>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T) {
     z: T;
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         if pred(values[i]) { return (found = true, value = values[i]); }
     }
     (found = false, value = z)
@@ -122,7 +122,7 @@ pub Array<T, N>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value
 /** Returns a new fixed-length array `Array<U, N>` obtained by applying `transform` to every element of `values`. */
 pub Array<T, N>.map := fn<U: Type>(values: Self, transform: fn(T): U): Self<U, N> {
     mut out: Self<U, N>;
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         out[i] = transform(values[i]);
     }
     out
@@ -131,7 +131,7 @@ pub Array<T, N>.map := fn<U: Type>(values: Self, transform: fn(T): U): Self<U, N
 /** Returns a new `List<T>` containing the elements of `values` satisfying `pred`. */
 pub Array<T, N>.filter := fn(values: Self, pred: fn(T): Bool): List<T> {
     mut out: List<T> = [];
-    loop 0..values.length() as i {
+    loop 0..values.length as i {
         item := values[i];
         if pred(item) { mut out.pushBack(item); }
     }

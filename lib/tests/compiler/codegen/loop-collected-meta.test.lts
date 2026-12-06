@@ -31,13 +31,13 @@ basicProg :=
 "cnt := loop [10, 20, 30] { .item + 1 }.count;\n" +
 "lastVal := loop [10, 20, 30] { .item + 1 }.value;\n" +
 "dirs: List<Direction> = loop [0, 1] as x { if x == 0 { .Up } else { .Down } }.collected;\n" +
-"io.outputLine(doubled.length(), doubled[0], doubled[3]);\n" +
-"io.outputLine(odds.length(), odds[0], odds[1], odds[2]);\n" +
-"io.outputLine(mixed.length(), mixed[0], mixed[1], mixed[2]);\n" +
-"io.outputLine(stopBare.length(), stopBare[0], stopBare[1]);\n" +
-"io.outputLine(stopPay.length(), stopPay[0], stopPay[1], stopPay[2]);\n" +
-"io.outputLine(emptyOut.length(), allSkip.length(), zeros.length(), zeros[0], zeros[1]);\n" +
-"io.outputLine(cnt, lastVal, dirs.length(), dirs[0], dirs[1]);\n";
+"io.outputLine(doubled.length, doubled[0], doubled[3]);\n" +
+"io.outputLine(odds.length, odds[0], odds[1], odds[2]);\n" +
+"io.outputLine(mixed.length, mixed[0], mixed[1], mixed[2]);\n" +
+"io.outputLine(stopBare.length, stopBare[0], stopBare[1]);\n" +
+"io.outputLine(stopPay.length, stopPay[0], stopPay[1], stopPay[2]);\n" +
+"io.outputLine(emptyOut.length, allSkip.length, zeros.length, zeros[0], zeros[1]);\n" +
+"io.outputLine(cnt, lastVal, dirs.length, dirs[0], dirs[1]);\n";
 
 cBasic := host.compileStdin(root, tsComp, basicProg, "");
 test.checkInt("loop .collected basic compile: " + cBasic.stderr, 0, cBasic.status);
@@ -56,18 +56,18 @@ thenProg :=
 "} then {\n" +
 "    Summary { last = .value, n = .count, items = .collected }\n" +
 "};\n" +
-"io.outputLine(summary.last, summary.n, summary.items.length(), summary.items[1]);\n" +
+"io.outputLine(summary.last, summary.n, summary.items.length, summary.items[1]);\n" +
 "tagged := @outer loop [1, 2, 3] {\n" +
 "    if @outer.item == 2 { continue; }\n" +
 "    .item + 10\n" +
 "} then {\n" +
 "    @outer.collected\n" +
 "};\n" +
-"io.outputLine(tagged.length(), tagged[0], tagged[1]);\n" +
+"io.outputLine(tagged.length, tagged[0], tagged[1]);\n" +
 "matrix := loop [[1, 2], [3, 4]] as row {\n" +
 "    loop row { .item * 10 }.collected\n" +
 "}.collected;\n" +
-"io.outputLine(matrix.length(), matrix[0][1], matrix[1][0]);\n";
+"io.outputLine(matrix.length, matrix[0][1], matrix[1][0]);\n";
 
 cThen := host.compileStdin(root, tsComp, thenProg, "");
 test.checkInt("loop .collected then/nested compile: " + cThen.stderr, 0, cThen.status);
@@ -107,11 +107,11 @@ partialProg :=
 "matchedCond := loop xs { match { (.item > 10) { .item * 3 } (.item > 0) { .item * 2 } } }.collected;\n" +
 "lastPos := loop [-1, 2, -3, 4, -5] { if .item > 0 { .item * 2 } };\n" +
 "nonePos := loop [-1, -2] { if .item > 0 { .item * 2 } };\n" +
-"io.outputLine(posDoubled.length(), posDoubled[0], posDoubled[1], posDoubled[2]);\n" +
-"io.outputLine(tiered.length(), tiered[0], tiered[1], tiered[2]);\n" +
-"io.outputLine(nested.length(), nested[0], nested[1]);\n" +
-"io.outputLine(matchedSubj.length(), matchedSubj[0], matchedSubj[1], matchedSubj[2]);\n" +
-"io.outputLine(matchedCond.length(), matchedCond[0], matchedCond[1], matchedCond[2]);\n" +
+"io.outputLine(posDoubled.length, posDoubled[0], posDoubled[1], posDoubled[2]);\n" +
+"io.outputLine(tiered.length, tiered[0], tiered[1], tiered[2]);\n" +
+"io.outputLine(nested.length, nested[0], nested[1]);\n" +
+"io.outputLine(matchedSubj.length, matchedSubj[0], matchedSubj[1], matchedSubj[2]);\n" +
+"io.outputLine(matchedCond.length, matchedCond[0], matchedCond[1], matchedCond[2]);\n" +
 "io.outputLine(lastPos, nonePos);\n";
 
 loop optFlags as flag {

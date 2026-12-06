@@ -223,7 +223,7 @@ loop litevm.stepLvm(mut dbgVm, prog) {
 }
 test.check("single-stepped VM halted cleanly", dbgVm.halted and dbgVm.error == "");
 test.check("single-step count > 0", stepCount > 0);
-test.checkText("single-step result == 42", "42", litevm.formatLvmVal(dbgVm.stack[dbgVm.stack.length() - 1]));
+test.checkText("single-step result == 42", "42", litevm.formatLvmVal(dbgVm.stack[dbgVm.stack.length - 1]));
 
 /* 6. .ltbc serialization & CLI `--emit=lvm` + `--run-lvm` */
 ltbc := litevm.serializeLvm(prog);

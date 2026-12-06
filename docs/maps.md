@@ -17,7 +17,7 @@ mut scores: Map<String, Int> = ["alice" = 10];
 mut scores.set("bob", 25);
 scores["alice"] += 8;
 
-io.outputLine(scores["alice"], scores.getOr("carol", 0), defaults.size(), defaults.isEmpty());
+io.outputLine(scores["alice"], scores.getOr("carol", 0), defaults.size, defaults.isEmpty);
 ```
 
 Run the interactive [typed maps example](lite://play/example/typed-maps), follow the [typed maps lesson](lite://learn/types/typed-maps), or inspect the [type/map module API](lite://module/type/map).
@@ -39,7 +39,7 @@ The current [type/map](lite://module/type/map) operations use dot calls:
 - `m.getOr(key, fallback)` — returns the stored value or `fallback`
 - `m.has(key)` — returns `Bool` membership
 - `mut m.remove(key)` — removes `key` and returns whether it existed (`Bool`)
-- `m.size()` — returns entry count (`Int`), and `m.isEmpty()` returns `Bool`
+- `m.size` — returns entry count (`Int`), and `m.isEmpty` returns `Bool`
 - `mut m.clear()` — removes all entries (`Unit`)
 - `m.keys()` — returns `List<K>` in insertion order
 - `m.values()` — returns `List<V>` in insertion order

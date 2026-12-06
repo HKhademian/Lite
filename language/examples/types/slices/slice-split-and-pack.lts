@@ -31,6 +31,6 @@ do {
 raw := "Hi!";
 mut bs: List<Int> = [];
 loop raw.bytes() as b { mut bs.pushBack(cast<Int>(b)); }
-byteSum := sumInts(bs[0..bs.length()]);
+byteSum := sumInts(bs[0..bs.length]);
 
-io.outputLine(sumInts(nums[0..nums.length()]), nums, flags[0], flags[4], raw.bytes().length(), byteSum);
+io.outputLine(sumInts(nums[0..nums.length]), nums, flags[0], flags[4], raw.bytes().length, byteSum);

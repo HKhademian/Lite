@@ -26,7 +26,7 @@ envMetaPillClass := fn(env: String): String {
 
 formatInlineDoc := fn(docText: String): String {
     mut out: List<String> = [];
-    len := docText.length();
+    len := docText.length;
     var pos := 0;
     loop pos < len {
         bt := docText.indexOf("`", pos);
@@ -104,11 +104,11 @@ modIds: List<String>, modNss: List<String>, modNames: List<String>, modSymCounts
     ];
     mut grpBlocks: List<String> = [];
     var gi := 0;
-    loop gi < grpNss.length() {
+    loop gi < grpNss.length {
         ns := grpNss[gi];
         mut items: List<String> = [];
         var mi := 0;
-        loop mi < modIds.length() {
+        loop mi < modIds.length {
             if modNss[mi] == ns {
                 href := prefix + modNss[mi] + "/" + modNames[mi] + ".html";
                 cls := if modIds[mi] == activeId { " class=\"active\"" } else { "" };
@@ -125,7 +125,7 @@ modIds: List<String>, modNss: List<String>, modNames: List<String>, modSymCounts
         gi = gi + 1;
     }
     "<aside class=\"portal-sidebar\" aria-label=\"Modules navigation\">\n"
-    + "      <p class=\"portal-sidebar-title\">Modules (" + modIds.length().toText() + ")</p>\n"
+    + "      <p class=\"portal-sidebar-title\">Modules (" + modIds.length.toText() + ")</p>\n"
     + "      " + grpBlocks.join("\n      ") + "\n"
     + "    </aside>"
 };
@@ -140,7 +140,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
 
     modsF := json.findField(inputJson, 0, "modules");
     modOffs := json.arrayOffsets(inputJson, modsF.valuePos);
-    modCount := modOffs.length();
+    modCount := modOffs.length;
 
     mut modIds: List<String> = [];
     mut modNss: List<String> = [];
@@ -162,7 +162,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         impR := json.readFieldString(inputJson, mp, "importHtml");
         mut modImportHtmls.pushBack(if impR.found and impR.ok { impR.value } else { "" });
         symsF := json.findField(inputJson, mp, "symbols");
-        mut modSymCounts.pushBack(json.arrayOffsets(inputJson, symsF.valuePos).length());
+        mut modSymCounts.pushBack(json.arrayOffsets(inputJson, symsF.valuePos).length);
     }
 
     sampF := json.findField(inputJson, 0, "samples");
@@ -192,7 +192,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         mIdx = mIdx + 1;
     }
     mut modUsageCounts: Map<Int, Int>;
-    sCount := sampIds.length();
+    sCount := sampIds.length;
     loop si < sCount {
         sPath := path.join(rootDir, sampFiles[si]);
         sRead := fs.readText(sPath);
@@ -200,7 +200,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             src := sRead.text;
             mut seenModsInSample: Set<Int>;
             var pos := 0;
-            slen := src.length();
+            slen := src.length;
             loop pos < slen {
                 impPos := src.indexOf("import", pos);
                 if impPos < 0 { break; }
@@ -228,7 +228,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         si = si + 1;
     }
 
-    edgeTotal := edgeModIdx.length();
+    edgeTotal := edgeModIdx.length;
     edgeOrder := collections.sortIndicesBy(edgeTotal, fn(a: Int, b: Int): Bool { edgeModIdx[a] <= edgeModIdx[b] });
     mut edgeModStart: Map<Int, Int>;
     var eoIdx := 0;
@@ -546,41 +546,41 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
 
         mut secHtml: List<String> = [];
         mut tocItems: List<String> = ["<li><a href=\"#overview\">Overview</a></li>"];
-        if typeCards.length() > 0 {
-            mut secHtml.pushBack("<section class=\"section\" id=\"types\">\n      <div class=\"section-head\">\n        <h2>Types</h2>\n        <span class=\"code-card-meta\">" + typeCards.length().toText() + "</span>\n      </div>\n      <div class=\"module-symbol-list\">\n        " + typeCards.join("\n") + "\n      </div>\n    </section>");
+        if typeCards.length > 0 {
+            mut secHtml.pushBack("<section class=\"section\" id=\"types\">\n      <div class=\"section-head\">\n        <h2>Types</h2>\n        <span class=\"code-card-meta\">" + typeCards.length.toText() + "</span>\n      </div>\n      <div class=\"module-symbol-list\">\n        " + typeCards.join("\n") + "\n      </div>\n    </section>");
             mut tocItems.pushBack("<li><a href=\"#types\">Types</a></li>");
             loop typeToc as tl { mut tocItems.pushBack(tl); }
         }
-        if constCards.length() > 0 {
-            mut secHtml.pushBack("<section class=\"section\" id=\"constants\">\n      <div class=\"section-head\">\n        <h2>Constants</h2>\n        <span class=\"code-card-meta\">" + constCards.length().toText() + "</span>\n      </div>\n      <div class=\"module-symbol-list\">\n        " + constCards.join("\n") + "\n      </div>\n    </section>");
+        if constCards.length > 0 {
+            mut secHtml.pushBack("<section class=\"section\" id=\"constants\">\n      <div class=\"section-head\">\n        <h2>Constants</h2>\n        <span class=\"code-card-meta\">" + constCards.length.toText() + "</span>\n      </div>\n      <div class=\"module-symbol-list\">\n        " + constCards.join("\n") + "\n      </div>\n    </section>");
             mut tocItems.pushBack("<li><a href=\"#constants\">Constants</a></li>");
             loop constToc as tl { mut tocItems.pushBack(tl); }
         }
-        if fnCards.length() > 0 {
+        if fnCards.length > 0 {
             mut tocItems.pushBack("<li><a href=\"#functions\">Functions</a></li>");
             mut sections: List<String> = [];
             groupTitles: List<String> = ["Module functions", "Static type functions", "Instance type functions", "Properties"];
-            loop 0..groupTitles.length() as gi {
+            loop 0..groupTitles.length as gi {
                 mut cards: List<String> = [];
-                loop 0..fnCards.length() as fi {
+                loop 0..fnCards.length as fi {
                     if fnGroups[fi] == gi {
                         mut cards.pushBack(fnCards[fi]);
                         mut tocItems.pushBack(fnToc[fi]);
                     }
                 }
-                if cards.length() > 0 {
+                if cards.length > 0 {
                     mut sections.pushBack("<h3>" + groupTitles[gi] + "</h3><div class=\"module-symbol-list\">" + cards.join("\n") + "</div>");
                 }
             }
             mut secHtml.pushBack("<section class=\"section\" id=\"functions\"><h2>Functions</h2>" + sections.join("\n") + "</section>");
         }
 
-        usagesSection := if usageCards.length() > 0 {
+        usagesSection := if usageCards.length > 0 {
             mut tocItems.pushBack("<li><a href=\"#used-in-samples\">Used in Samples</a></li>");
             "<section class=\"section\" id=\"used-in-samples\">\n"
             + "      <div class=\"section-head\">\n"
             + "        <h2>Used in Showcases &amp; Gallery</h2>\n"
-            + "        <span class=\"code-card-meta\">" + usageCards.length().toText() + "</span>\n"
+            + "        <span class=\"code-card-meta\">" + usageCards.length.toText() + "</span>\n"
             + "      </div>\n"
             + "      <div class=\"portal-grid-2\">\n"
             + "        " + usageCards.join("\n") + "\n"

@@ -115,7 +115,7 @@ test.check("write selective fixture " + "owner.lt", fs.writeText(path.join(tmpDi
 test.check("write selective fixture " + "private.lt", fs.writeText(path.join(tmpDir.path, "private.lt"), "{ Int } := import \"type/int\";\n{ Counter, Box } := import \"./owner\";\npub Counter.BONUS: Int := 7;\npub Counter.addBonus := fn(value: Self): Int { value.count + 7 };\npub Box<T>.readItem := fn(value: Self): T { value.item };\npub Box<Int>.increment := fn(value: Self): Int { value.item + 1 };\n").ok);
 test.check("write selective fixture " + "renamed.lt", fs.writeText(path.join(tmpDir.path, "renamed.lt"), "{ Int } := import \"type/int\";\npub { Renamed = Counter } := import \"./owner\";\npub Renamed.EXTRA: Int := 5;\npub Renamed.addExtra := fn(value: Self): Int { value.count + 5 };\n").ok);
 test.check("write selective fixture " + "builtin.lt", fs.writeText(path.join(tmpDir.path, "builtin.lt"), "{ Word = Int } := import \"type/int\";\npub Word.double := fn(value: Self): Self { value + value };\n").ok);
-test.check("write selective fixture " + "list-ext.lt", fs.writeText(path.join(tmpDir.path, "list-ext.lt"), "{ Items = List } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length() };\n").ok);
+test.check("write selective fixture " + "list-ext.lt", fs.writeText(path.join(tmpDir.path, "list-ext.lt"), "{ Items = List } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length };\n").ok);
 test.check("write selective fixture " + "direct.lts", fs.writeText(path.join(tmpDir.path, "direct.lts"), "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nio := import \"core/io\";\n{ Counter, Box } := import \"./owner\";\nextra := import \"./private\";\n{ Renamed } := import \"./renamed\";\nnumber := import \"./builtin\";\nlists := import \"./list-ext\";\nvalue := Counter { count = 35 };\nbox := Box<Int> { item = 7 };\nio.outputLine(Counter.BONUS, value.addBonus(), box.readItem(), box.increment());\nio.outputLine(Renamed.EXTRA, value.addExtra(), 21.double());\nitems: List<Int> = [1, 2, 3];\nio.outputLine(items.extensionCount());\n").ok);
 selectedPath := path.join(tmpDir.path, "direct.lts");
 selectedTs := host.compileFile(tsComp, tmpDir.path, [selectedPath]);
@@ -188,7 +188,7 @@ test.check("write barrel-left.lt", fs.writeText(path.join(tmpDir.path, "barrel-l
 test.check("write barrel-right.lt", fs.writeText(path.join(tmpDir.path, "barrel-right.lt"),
 "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n").ok);
 test.check("write barrel-rank-text.lt", fs.writeText(path.join(tmpDir.path, "barrel-rank-text.lt"),
-"{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length() };\n").ok);
+"{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length };\n").ok);
 test.check("write barrel-diamond.lt", fs.writeText(path.join(tmpDir.path, "barrel-diamond.lt"),
 "pub import \"./barrel-left\";\npub import \"./barrel-right\";\n").ok);
 test.check("write barrel-other.lt", fs.writeText(path.join(tmpDir.path, "barrel-other.lt"),

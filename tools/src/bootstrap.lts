@@ -85,7 +85,7 @@ computeCompilerSourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, e
             }
         }
     }
-    if names.length() == 0 {
+    if names.length == 0 {
         return (ok = false, sha256 = "", error = "bootstrap: missing lib/lite/compiler sources");
     }
     sortedNames := names.sort();
@@ -518,13 +518,13 @@ run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "cli", "lite-bootstrap");
 
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
     var subcommand := "";
     var ccBin := "";
     var jsonOut := false;
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "help" or arg == "--help" or arg == "-h" {
             io.outputLine(usageText());
@@ -532,14 +532,14 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--json" {
             jsonOut = true;
         } else if arg == "--cc" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("bootstrap: missing compiler path after --cc");
                 io.errorLine(usageText());
                 io.exit(2);
             }
             ccBin = mut args.popFront();
         } else if arg.startsWith("--cc=") {
-            ccBin = arg.slice(5, arg.length());
+            ccBin = arg.slice(5, arg.length);
             if ccBin == "" {
                 io.errorLine("bootstrap: missing compiler path after --cc=");
                 io.errorLine(usageText());

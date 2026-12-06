@@ -262,7 +262,7 @@ if not skipHeavy {
     loop vecTokens as tok {
         mut vecProgLines.pushBack("io.outputLine(" + tok + ");");
         outTok := if tok == "-0.0" or tok == "0.0" { "0" }
-        else if tok.endsWith(".0") and not tok.contains("e") and not tok.contains("E") { tok.slice(0, tok.length() - 2) }
+        else if tok.endsWith(".0") and not tok.contains("e") and not tok.contains("E") { tok.slice(0, tok.length - 2) }
         else { tok };
         mut vecOutLines.pushBack(outTok);
     }

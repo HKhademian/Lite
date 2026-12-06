@@ -104,7 +104,7 @@ mut creeps: List<Creep> = [];
 
 findTowerAt := fn(c: Int, r: Int): Int {
     var i := 0;
-    loop i < towers.length() {
+    loop i < towers.length {
         if towers[i].gx == c and towers[i].gy == r { return i; }
         i += 1;
     }
@@ -156,7 +156,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
                 hpMax := 24.0 + (wave * 11.0);
                 mut creeps.pushBack(Creep { wpIdx = 0, progress = 0.0, x = p0.x, y = p0.y, hp = hpMax, maxHp = hpMax, speed = 34.0 + (wave * 2.5), slowTimer = 0.0, reward = 12 });
             }
-        } else if creeps.length() == 0 {
+        } else if creeps.length == 0 {
             wavePause = wavePause + dt;
             if wavePause >= 1.5 {
                 wavePause = 0.0;
@@ -170,20 +170,20 @@ win.run(fn(inp: surf.FrameInput): Bool {
         /* Advance creeps */
         mut nextCreeps: List<Creep> = [];
         var ci := 0;
-        loop ci < creeps.length() {
+        loop ci < creeps.length {
             var cr := creeps[ci];
             if cr.slowTimer > 0.0 { cr.slowTimer = math.max(0.0, cr.slowTimer - dt); }
             effSpeed := if cr.slowTimer > 0.0 { cr.speed * 0.5 } else { cr.speed };
-            if cr.wpIdx + 1 < wpCol.length() {
+            if cr.wpIdx + 1 < wpCol.length {
                 a := tileCenter(wpCol[cr.wpIdx], wpRow[cr.wpIdx]);
                 b := tileCenter(wpCol[cr.wpIdx + 1], wpRow[cr.wpIdx + 1]);
                 segLen := math.max(1.0, math.abs(b.x - a.x) + math.abs(b.y - a.y));
                 cr.progress = cr.progress + ((effSpeed * dt) / segLen);
-                loop cr.progress >= 1.0 and cr.wpIdx + 1 < wpCol.length() {
+                loop cr.progress >= 1.0 and cr.wpIdx + 1 < wpCol.length {
                     cr.progress = cr.progress - 1.0;
                     cr.wpIdx += 1;
                 }
-                if cr.wpIdx + 1 >= wpCol.length() {
+                if cr.wpIdx + 1 >= wpCol.length {
                     lives -= 1;
                     win.playTone(155, 90, 28);
                     if lives <= 0 {
@@ -208,17 +208,17 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
         /* Tower targeting & firing */
         var ti := 0;
-        loop ti < towers.length() {
+        loop ti < towers.length {
             var tw := towers[ti];
             if tw.cooldown > 0.0 { tw.cooldown = math.max(0.0, tw.cooldown - dt); }
             if tw.beamTimer > 0.0 { tw.beamTimer = math.max(0.0, tw.beamTimer - dt); }
             tc := tileCenter(tw.gx, tw.gy);
             rng := towerRange(tw.kind);
-            if tw.cooldown <= 0.0 and creeps.length() > 0 {
+            if tw.cooldown <= 0.0 and creeps.length > 0 {
                 var bestIdx := -1;
                 var bestScore := -1.0;
                 var ci2 := 0;
-                loop ci2 < creeps.length() {
+                loop ci2 < creeps.length {
                     cr := creeps[ci2];
                     dx := cr.x - tc.x;
                     dy := cr.y - tc.y;
@@ -246,7 +246,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
                         .Cannon {
                             tw.cooldown = 1.05;
                             var ci3 := 0;
-                            loop ci3 < creeps.length() {
+                            loop ci3 < creeps.length {
                                 var splash := creeps[ci3];
                                 sdx := splash.x - target.x;
                                 sdy := splash.y - target.y;
@@ -275,7 +275,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         /* Collect defeated creeps */
         mut survivors: List<Creep> = [];
         var ci4 := 0;
-        loop ci4 < creeps.length() {
+        loop ci4 < creeps.length {
             cr := creeps[ci4];
             if cr.hp <= 0.0 {
                 gold += cr.reward;
@@ -311,7 +311,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     /* Towers & beams */
     var ti2 := 0;
-    loop ti2 < towers.length() {
+    loop ti2 < towers.length {
         tw := towers[ti2];
         tc := tileCenter(tw.gx, tw.gy);
         tCol := towerColor(tw.kind);
@@ -325,7 +325,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     /* Creeps & HP bars */
     var ci5 := 0;
-    loop ci5 < creeps.length() {
+    loop ci5 < creeps.length {
         cr := creeps[ci5];
         bodyCol := if cr.slowTimer > 0.0 { color.Color.fromRgb(0.42, 0.84, 1.0) } else { color.Color.fromRgb(0.95, 0.28, 0.38) };
         win.fillCircle(surf.Point.of(cr.x, cr.y), 7.5, bodyCol);

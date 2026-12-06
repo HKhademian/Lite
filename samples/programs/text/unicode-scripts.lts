@@ -3,8 +3,8 @@
 io := import "core/io";
 
 show := fn(lang: String, sample: String): Unit {
-    utf8Bytes := sample.utf8Encode().length();
-    io.outputLine(lang, "|", sample, "| chars:", sample.length(), "| utf8:", utf8Bytes, "| first:", sample.at(0));
+    utf8Bytes := sample.utf8Encode().length;
+    io.outputLine(lang, "|", sample, "| chars:", sample.length, "| utf8:", utf8Bytes, "| first:", sample.at(0));
 };
 
 word := "hello";

@@ -39,7 +39,7 @@ runDocs := fn(args: List<String>, directory: String, stdinInput: String): (statu
 
 splitLines := fn(source: String): List<String> {
     mut out: List<String> = [];
-    n := source.length();
+    n := source.length;
     var pos := 0;
     loop pos <= n {
         nl := source.indexOf("\n", pos);
@@ -98,14 +98,14 @@ test.checkText("clean docs check", "", chk1Ok.join("\n"));
 docsJson1 := runDocs(["--json"], dir1, "");
 test.checkInt("docs --json status", 0, docsJson1.status);
 docOffsets1 := json.arrayOffsets(docsJson1.stdout, 0);
-test.checkInt("docs --json count", 2, docOffsets1.length());
+test.checkInt("docs --json count", 2, docOffsets1.length);
 
 test.check(
 "write broken README.md",
 fs.writeText(path.join(dir1, "README.md"), "# Index\n\n[bad](topic.md#missing)\n[absent](absent.md)\n```text\nunclosed\n").ok
 );
 failures1 := checkDocuments(dir1);
-test.checkInt("broken docs count", 3, failures1.length());
+test.checkInt("broken docs count", 3, failures1.length);
 test.check("missing fragment reported", anyContains(failures1, "missing fragment"));
 test.check("missing link reported", anyContains(failures1, "missing link"));
 test.check("unclosed code fence reported", anyContains(failures1, "unclosed code fence"));
@@ -145,7 +145,7 @@ cErrPath := path.join(cTmpRes.path, "c.err");
 compiledDocs := proc.runBytes(cComp.path, ["--emit=c", "--root", root, "-O1", docsSrcPath, "-o", tmpDocsC], root, emptyEnv3, 60000, emptyBytes3, cOutPath, cErrPath);
 test.check("compile tools/src/docs.lts process error: " + compiledDocs.error, compiledDocs.error == "");
 test.checkInt("compile tools/src/docs.lts: " + fs.readText(cErrPath).text, 0, compiledDocs.status);
-test.check("docs.c emitted", fs.kind(tmpDocsC) == fs.FILE_KIND_FILE and fs.readText(tmpDocsC).text.length() > 1000);
+test.check("docs.c emitted", fs.kind(tmpDocsC) == fs.FILE_KIND_FILE and fs.readText(tmpDocsC).text.length > 1000);
 _rmC := fs.remove(cTmpRes.path);
 
 hasIgnitedDocsC := fs.kind(path.join(root, "dist/tools/docs")) == fs.FILE_KIND_FILE;
@@ -155,7 +155,7 @@ test.check("ignited docs artifact exists", hasIgnitedDocsC);
 renderRes := runDocs(["--render-json"], root, "docs/start-here.md\ndocs/tour.md\n");
 test.checkInt("docs --render-json status: " + renderRes.stderr, 0, renderRes.status);
 renderOffsets := json.arrayOffsets(renderRes.stdout, 0);
-test.checkInt("rendered count", 2, renderOffsets.length());
+test.checkInt("rendered count", 2, renderOffsets.length);
 r0 := renderOffsets[0];
 r1 := renderOffsets[1];
 test.checkText("rendered[0].path", "docs/start-here.md", json.readFieldString(renderRes.stdout, r0, "path").value);
@@ -163,7 +163,7 @@ test.checkText("rendered[0].title", "Start with LiteLang", json.readFieldString(
 test.checkText("rendered[0].status", "guide", json.readFieldString(renderRes.stdout, r0, "status").value);
 tocPos := json.findField(renderRes.stdout, r0, "toc");
 test.check("rendered[0].toc found", tocPos.found);
-test.check("rendered[0].toc >= 3", json.arrayOffsets(renderRes.stdout, tocPos.valuePos).length() >= 3);
+test.check("rendered[0].toc >= 3", json.arrayOffsets(renderRes.stdout, tocPos.valuePos).length >= 3);
 html0 := json.readFieldString(renderRes.stdout, r0, "html").value;
 test.check("rendered[0].html has h1", html0.indexOf("<h1 id=\"start-with-litelang\">Start with LiteLang</h1>", 0) >= 0);
 html1 := json.readFieldString(renderRes.stdout, r1, "html").value;
@@ -172,7 +172,7 @@ test.check("rendered[1].html has data-fence", html1.indexOf("data-fence=\"0\"", 
 modRes := runDocs(["--modules-json"], root, "");
 test.checkInt("docs --modules-json status: " + modRes.stderr, 0, modRes.status);
 modOffsets := json.arrayOffsets(modRes.stdout, 0);
-test.check("modules count >= 100", modOffsets.length() >= 100);
+test.check("modules count >= 100", modOffsets.length >= 100);
 
 var foundIo := false;
 var foundCanvas := false;
@@ -299,7 +299,7 @@ badHubLines: List<String> = [
 ];
 test.check("write bad README.md", fs.writeText(path.join(dir5, "README.md"), badHubLines.join("\n") + "\n").ok);
 failures5 := checkDocuments(dir5);
-test.checkInt("bad lite:// URI failure count: " + failures5.join("\n"), 10, failures5.length());
+test.checkInt("bad lite:// URI failure count: " + failures5.join("\n"), 10, failures5.length);
 test.check("unknown lite URI namespace", anyContains(failures5, "unknown lite URI namespace"));
 test.check("handbook missing fragment", anyContainsBoth(failures5, "missing fragment", "overview-and-setup#missing"));
 test.check("missing lite://brand", anyContains(failures5, "missing lite://brand"));

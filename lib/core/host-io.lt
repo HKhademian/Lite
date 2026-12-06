@@ -91,9 +91,9 @@ ensureHostDriverTable := fn(): Unit {
 };
 
 cancelOpByDriverAndReq := fn(driverId: DriverId, reqId: coro.ReqId): Bool {
-    if driverId <= 0 or driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    if driverId <= 0 or driverId >= hostDrivers.length or reqId < 0 { return false; }
     var mut st := hostDrivers[driverId];
-    if reqId >= st.ops.length() { return false; }
+    if reqId >= st.ops.length { return false; }
     var op := st.ops[reqId];
     if not op.alive or op.done or op.cancelled { return false; }
     op.alive = false;
@@ -150,7 +150,7 @@ pub HostDriver.create := fn(capacity: Int): Self {
     ensureHostDriverTable();
     cap := if capacity < 16 { 16 } else { capacity };
     emptyOps: List<HostOpSlot> = [];
-    id := hostDrivers.length();
+    id := hostDrivers.length;
     mut hostDrivers.pushBack(HostDriverState {
         nowMs = 0,
         ops = emptyOps,
@@ -166,11 +166,11 @@ pub HostDriver.create := fn(capacity: Int): Self {
 
 /** Non-blocking Submit of an HTTP/resource fetch; returns a `Drop`-cancellable `FetchGuard` carrying `reqId`. */
 pub HostDriver.submitFetch := fn(self: Self, url: String): FetchGuard {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length {
         return FetchGuard { driverId = 0, reqId = coro.REQ_ID_NONE };
     }
     var mut st := hostDrivers[self.driverId];
-    reqId := st.ops.length();
+    reqId := st.ops.length;
     mut st.ops.pushBack(HostOpSlot {
         alive = true,
         kind = .Fetch,
@@ -188,11 +188,11 @@ pub HostDriver.submitFetch := fn(self: Self, url: String): FetchGuard {
 
 /** Non-blocking Submit of a timer firing at `nowMs + delayMs`; returns a `Drop`-cancellable `FetchGuard` carrying `reqId`. */
 pub HostDriver.submitTimer := fn(self: Self, delayMs: Int): FetchGuard {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() {
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length {
         return FetchGuard { driverId = 0, reqId = coro.REQ_ID_NONE };
     }
     var mut st := hostDrivers[self.driverId];
-    reqId := st.ops.length();
+    reqId := st.ops.length;
     dly := if delayMs < 0 { 0 } else { delayMs };
     mut st.ops.pushBack(HostOpSlot {
         alive = true,
@@ -216,9 +216,9 @@ pub HostDriver.cancelOp := fn(self: Self, reqId: coro.ReqId): Bool {
 
 /** Delivers a successful fetch response for `reqId` into the host event queue. */
 pub HostDriver.completeFetch := fn(self: Self, reqId: coro.ReqId, body: String): Bool {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length or reqId < 0 { return false; }
     var mut st := hostDrivers[self.driverId];
-    if reqId >= st.ops.length() { return false; }
+    if reqId >= st.ops.length { return false; }
     var op := st.ops[reqId];
     if not op.alive or op.done or op.cancelled { return false; }
     op.alive = false;
@@ -235,9 +235,9 @@ pub HostDriver.completeFetch := fn(self: Self, reqId: coro.ReqId, body: String):
 
 /** Delivers a failed fetch error for `reqId` into the host event queue. */
 pub HostDriver.failFetch := fn(self: Self, reqId: coro.ReqId, errMsg: String): Bool {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() or reqId < 0 { return false; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length or reqId < 0 { return false; }
     var mut st := hostDrivers[self.driverId];
-    if reqId >= st.ops.length() { return false; }
+    if reqId >= st.ops.length { return false; }
     var op := st.ops[reqId];
     if not op.alive or op.done or op.cancelled { return false; }
     op.alive = false;
@@ -254,14 +254,14 @@ pub HostDriver.failFetch := fn(self: Self, reqId: coro.ReqId, errMsg: String): B
 
 /** Advances the deterministic virtual clock by `dtMs` and fires all due live timers. */
 pub HostDriver.advanceClock := fn(self: Self, dtMs: Int): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
     var mut st := hostDrivers[self.driverId];
     step := if dtMs < 0 { 0 } else { dtMs };
     st.nowMs = st.nowMs + step;
     var fired := 0;
     mut evq := st.events;
     var i := 0;
-    loop i < st.ops.length() {
+    loop i < st.ops.length {
         var op := st.ops[i];
         if op.alive and not op.done and not op.cancelled and op.kind == .Timer and op.dueMs <= st.nowMs {
             op.alive = false;
@@ -282,7 +282,7 @@ pub HostDriver.advanceClock := fn(self: Self, dtMs: Int): Int {
 /** Enqueues a Host -> Lite frame tick (`dtMs`) for game / UI main loops. */
 pub HostDriver.tickFrame := fn(self: Self, dtMs: Float): HostEvent {
     ev := HostEvent { kind = .FrameTick, reqId = coro.REQ_ID_NONE, dtMs = dtMs, payload = "" };
-    if self.driverId > 0 and self.driverId < hostDrivers.length() {
+    if self.driverId > 0 and self.driverId < hostDrivers.length {
         var mut st := hostDrivers[self.driverId];
         mut evq := st.events;
         _p := mut evq.pushBack(ev);
@@ -294,7 +294,7 @@ pub HostDriver.tickFrame := fn(self: Self, dtMs: Float): HostEvent {
 
 /** Pops the next queued `HostEvent`, or `.None` if no events are ready. */
 pub HostDriver.popEvent := fn(self: Self): Option<HostEvent> {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return .None; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return .None; }
     var mut st := hostDrivers[self.driverId];
     mut evq := st.events;
     res := mut evq.popFront();
@@ -311,7 +311,7 @@ pub HostDriver.empty := fn(): Self {
 
 pub HostDriver.nowMs := property: Int {
     get := (self) {
-        if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+        if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
         hostDrivers[self.driverId].nowMs
     };
 };
@@ -319,32 +319,32 @@ pub HostDriver.nowMs := property: Int {
 /** Currently active in-flight host operations. */
 pub HostDriver.inFlightCount := property: Int {
     get := (self) {
-        if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+        if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
         hostDrivers[self.driverId].inFlight
     };
 };
 
 /** Peak simultaneously in-flight host operations observed on `self`. */
 pub HostDriver.peakInFlight := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
     hostDrivers[self.driverId].peakInFlight
 };
 
 /** Total host operations cancelled (including via `FetchGuard` `Drop`). */
 pub HostDriver.cancelledCount := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
     hostDrivers[self.driverId].cancelled
 };
 
 /** Total host operations completed normally. */
 pub HostDriver.completedCount := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
     hostDrivers[self.driverId].completed
 };
 
 /** Total host operations submitted. */
 pub HostDriver.submittedCount := fn(self: Self): Int {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return 0; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return 0; }
     hostDrivers[self.driverId].submitted
 };
 
@@ -353,7 +353,7 @@ pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int #extern("lite_host
 
 /** Blocks on the OS `poll(2)` loop until the earliest active timer is due, then advances the driver clock and fires it. */
 pub HostDriver.waitNextTimer := fn(self: Self): Bool {
-    if self.driverId <= 0 or self.driverId >= hostDrivers.length() { return false; }
+    if self.driverId <= 0 or self.driverId >= hostDrivers.length { return false; }
     st := hostDrivers[self.driverId];
     var found := false;
     var minDue := 0;

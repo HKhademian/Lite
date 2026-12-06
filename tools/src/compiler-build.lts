@@ -16,23 +16,23 @@ run := fn(rawArgs: List<String>): Int {
     var hasTarget := false;
     var hasManifest := false;
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--root" {
-            if args.length() == 0 {
+            if args.length == 0 {
                 io.errorLine("Usage: compiler-build [--root DIR] [--target ts|c | --manifest FILE]");
                 return 2;
             }
             root = mut args.popFront();
         } else if arg == "--target" {
-            if args.length() == 0 or hasManifest {
+            if args.length == 0 or hasManifest {
                 io.errorLine("Usage: compiler-build [--root DIR] [--target ts|c | --manifest FILE]");
                 return 2;
             }
             target = mut args.popFront();
             hasTarget = true;
         } else if arg == "--manifest" {
-            if args.length() == 0 or hasTarget {
+            if args.length == 0 or hasTarget {
                 io.errorLine("Usage: compiler-build [--root DIR] [--target ts|c | --manifest FILE]");
                 return 2;
             }

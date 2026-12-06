@@ -192,7 +192,7 @@ pkgDir := path.join(wsDir, "dist-pkg");
 m1 := pkg.buildLmirPackage(lmW, pkgDir, "apppkg");
 test.check("buildLmirPackage ok: " + m1.error, m1.ok);
 lmirBytes := fs.readBytes(m1.lmirPath);
-test.check("lmir binary header written", fs.kind(m1.lmirPath) == fs.FILE_KIND_FILE and lmirBytes.length() >= 12 and lmirBytes[0] == 76 and lmirBytes[1] == 77 and lmirBytes[2] == 73 and lmirBytes[3] == 82);
+test.check("lmir binary header written", fs.kind(m1.lmirPath) == fs.FILE_KIND_FILE and lmirBytes.length >= 12 and lmirBytes[0] == 76 and lmirBytes[1] == 77 and lmirBytes[2] == 73 and lmirBytes[3] == 82);
 lmDecoded := lmir.decodeLmirBinary(lmirBytes);
 test.check("lmir binary round-trip ok: " + lmDecoded.error, lmDecoded.ok);
 test.checkText("lmir round-trip dump parity", lmir.dumpLmir(lmW), lmir.dumpLmir(lmDecoded));
@@ -242,7 +242,7 @@ nestedSrc := [
 "    c1 := mut r.add(42);",
 "    c2 := mut r.add(99);",
 "    out := r.m;",
-"    c1 * 100000 + c2 * 10000 + out.vals.length() * 1000 + out.count * 100 + out.sum",
+"    c1 * 100000 + c2 * 10000 + out.vals.length * 1000 + out.count * 100 + out.sum",
 "};",
 ""
 ].join("\n");

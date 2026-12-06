@@ -199,7 +199,7 @@ if not skipHeavy {
     ];
     loop adjBoth as src { checkTsAndC("adj-str-both", src, "", "line\n", 0); }
     loop adjTsOnly as src { checkTsOnly("adj-str-ts", src, "", "line\n", 0, false); }
-    host.assertCompileRun(root, tsComp, "adj-str-ts String dot ops", "io := import \"core/io\"; io.outputLine((\"ab\" \"cd\").length(), (\"ab\" \"cd\").at(2), (\"ab\" \"cd\").slice(1, 3));", "4 c bc\n");
+    host.assertCompileRun(root, tsComp, "adj-str-ts String dot ops", "io := import \"core/io\"; io.outputLine((\"ab\" \"cd\").length, (\"ab\" \"cd\").at(2), (\"ab\" \"cd\").slice(1, 3));", "4 c bc\n");
     adjInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(\"ok\");\nio.outputLine(\"a\" \"\\q\");",
     "io := import \"core/io\"; io.outputLine(\"a\" \"unterminated",
@@ -247,7 +247,7 @@ if not skipHeavy {
         st := if src.contains("io.exit(3,") { 3 } else { 0 };
         checkTsOnly("comma-ts", src, "", inStr, st, false);
     }
-    host.assertCompileRun(root, tsComp, "comma-ts String dot ops", "io := import \"core/io\"; io.outputLine(String.length(\"ab\",), \"ab\".at(1,), \"abcd\".slice(1, 3,),);", "2 b bc\n");
+    host.assertCompileRun(root, tsComp, "comma-ts String dot ops", "io := import \"core/io\"; io.outputLine(String.length.get(\"ab\",), \"ab\".at(1,), \"abcd\".slice(1, 3,),);", "2 b bc\n");
     host.assertCompileRun(root, tsComp, "comma-ts List dot ops", "io := import \"core/io\"; mut values: List<Int> = [1]; mut values.pushBack(2,); io.outputLine(List.popBack(mut values,), List.popBack(mut values,),);", "2 1\n");
     commaInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(,);",

@@ -132,7 +132,7 @@ checkAllBackends("user-index-gsm", "ok_user_gsm.lts", [
 "/* multi-key IndexGet */",
 "Multi := record { nums: List<Int>; };",
 "impl Multi as IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.nums[i] }; };",
-"impl Multi as IndexGet<String, Int> { get := fn(self: Self, k: String): Int { if k == \"len\" { self.nums.length() } else { 0 } }; };",
+"impl Multi as IndexGet<String, Int> { get := fn(self: Self, k: String): Int { if k == \"len\" { self.nums.length } else { 0 } }; };",
 "var mut gb := GridBox { slots = [Point { x = 1, y = 2 }, Point { x = 3, y = 4 }], dirty = false };",
 "gb[0] = Point { x = 10, y = 20 };",
 "gb[0].x += 5;",

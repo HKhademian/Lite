@@ -156,7 +156,7 @@ corrSrc := [
 "        if item > 10 { break item; } else { ? }",
 "    } then { if @lp.value > 0 { @lp.value } else { -1 } };",
 "    blk := do {",
-"        f := xs.length() > 1;",
+"        f := xs.length > 1;",
 "        r := if f { found } else { ? };",
 "        if not f { r = 0; }",
 "        r",
@@ -228,9 +228,9 @@ ownedSrc := [
 "    if flag and n == 2 {",
 "        /* early exit while owned maybe-init locals in nested do are only partially set */",
 "        inner: List<Int> = if dynFlag(n - 10) { [999] };",
-"        return xs.length() + ms.size();",
+"        return xs.length + ms.size;",
 "    }",
-"    xs[0] + ms.getOr(\"b\", 0) + ms.size()",
+"    xs[0] + ms.getOr(\"b\", 0) + ms.size",
 "};",
 "",
 "checkVarOverwriteAndRecord := fn(n: Int): Int {",
@@ -268,7 +268,7 @@ ownedSrc := [
 "        mut ys := if flag { makePairList() };",
 "        if not flag { ys = [33]; }",
 "        mut ys.pushBack(44);",
-"        ys.length() + ys[0]",
+"        ys.length + ys[0]",
 "    }",
 "};",
 "",
@@ -300,7 +300,7 @@ if ccProbe.available {
     test.check("C11 emits uint8_t lt_init_ for maybe-initialized owned locals", cOwnedCode.contains("uint8_t lt_init_"));
     noGuardIdx := cOwnedCode.indexOf("noGuardHelper", 0);
     test.check("C11 contains noGuardHelper", noGuardIdx >= 0);
-    tailAfterHelper := cOwnedCode.slice(noGuardIdx, cOwnedCode.length());
+    tailAfterHelper := cOwnedCode.slice(noGuardIdx, cOwnedCode.length);
     nextFnSemi := tailAfterHelper.indexOf("static int64_t", 14);
     helperBody := if nextFnSemi >= 0 { tailAfterHelper.slice(0, nextFnSemi) } else { tailAfterHelper };
     test.check("C11 omits lt_init_ for total owned locals and scalar partial locals: " + helperBody, not helperBody.contains("lt_init_"));

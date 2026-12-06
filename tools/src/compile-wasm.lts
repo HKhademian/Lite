@@ -36,46 +36,46 @@ run := fn(rawArgs: List<String>): Unit {
     mut pkgRoots: Map<String, String> = [];
     mut positional: List<String> = [];
 
-    loop args.length() > 0 {
+    loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "-h" or arg == "--help" {
             io.outputLine("Usage: lite-compile-wasm --stdlib DIR [--project DIR] [--pkg NAME=DIR]... [--preload FILE|--no-preload] [--wat] [-o OUTPUT] file.lts");
             io.exit(0);
         } else if arg == "--" {
-            loop args.length() > 0 { mut positional.pushBack(mut args.popFront()); }
+            loop args.length > 0 { mut positional.pushBack(mut args.popFront()); }
             break;
         } else if arg == "--stdlib" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             stdlibDir = mut args.popFront();
         } else if arg.startsWith("--stdlib=") {
-            stdlibDir = arg.slice(9, arg.length());
+            stdlibDir = arg.slice(9, arg.length);
         } else if arg == "--project" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             projectRoot = mut args.popFront();
         } else if arg.startsWith("--project=") {
-            projectRoot = arg.slice(10, arg.length());
+            projectRoot = arg.slice(10, arg.length);
         } else if arg == "--pkg" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             spec := mut args.popFront();
             eq := spec.indexOf("=", 0);
-            if eq <= 0 or eq + 1 >= spec.length() {
+            if eq <= 0 or eq + 1 >= spec.length {
                 io.errorLine("lite-compile-wasm: invalid --pkg spec (expected NAME=DIR): " + spec);
                 io.exit(2);
             }
-            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length())));
+            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length)));
         } else if arg.startsWith("--pkg=") {
-            spec := arg.slice(6, arg.length());
+            spec := arg.slice(6, arg.length);
             eq := spec.indexOf("=", 0);
-            if eq <= 0 or eq + 1 >= spec.length() {
+            if eq <= 0 or eq + 1 >= spec.length {
                 io.errorLine("lite-compile-wasm: invalid --pkg spec (expected NAME=DIR): " + spec);
                 io.exit(2);
             }
-            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length())));
+            mut pkgRoots.set(spec.slice(0, eq), path.normalize(spec.slice(eq + 1, spec.length)));
         } else if arg == "--preload" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             preloadPath = mut args.popFront();
         } else if arg.startsWith("--preload=") {
-            preloadPath = arg.slice(10, arg.length());
+            preloadPath = arg.slice(10, arg.length);
         } else if arg == "--no-preload" {
             noPreload = true;
         } else if arg == "--wat" {
@@ -83,7 +83,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--target=wasi" or arg == "--wasi" {
             isWasi = true;
         } else if arg == "--target" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             tgt := mut args.popFront();
             if tgt == "wasi" { isWasi = true; }
         } else if arg == "-O0" or arg == "--opt=0" {
@@ -91,10 +91,10 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
             optRun = true;
         } else if arg == "-o" or arg == "--out" {
-            if args.length() == 0 { usageExit(); }
+            if args.length == 0 { usageExit(); }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
-            outPath = arg.slice(6, arg.length());
+            outPath = arg.slice(6, arg.length);
         } else if arg.startsWith("-") {
             io.errorLine("lite-compile-wasm: unknown option " + arg);
             usageExit();
@@ -103,7 +103,7 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if positional.length() =!= 1 { usageExit(); }
+    if positional.length =!= 1 { usageExit(); }
     source := positional[0];
     if fs.kind(source) =!= fs.FILE_KIND_FILE {
         io.errorLine("lite-compile-wasm: cannot read " + source);

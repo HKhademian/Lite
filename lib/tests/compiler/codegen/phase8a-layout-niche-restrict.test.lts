@@ -60,21 +60,21 @@ layoutSrc := [
 "};",
 "var globalTick := 10;",
 "pureDisjointHalves := fn(a: mut Slice<Int>, b: mut Slice<Int>): Unit {",
-"    if not a.isEmpty() and not b.isEmpty() {",
+"    if not a.isEmpty and not b.isEmpty {",
 "        tmp := a[0];",
-"        a[0] = b[b.length() - 1];",
-"        b[b.length() - 1] = tmp;",
+"        a[0] = b[b.length - 1];",
+"        b[b.length - 1] = tmp;",
 "    }",
 "};",
 "pureCopySlice := fn(dst: mut Slice<Int>, src: Slice<Int>): Unit {",
 "    var s := 0;",
 "    loop src as v { s += v; }",
-"    if not dst.isEmpty() { dst[0] += s; }",
+"    if not dst.isEmpty { dst[0] += s; }",
 "};",
 "overlapReadSum := fn(a: Slice<Int>, b: Slice<Int>): Int {",
 "    var acc := 0;",
 "    var i := 0;",
-"    loop i < a.length() and i < b.length() {",
+"    loop i < a.length and i < b.length {",
 "        acc += a[i] + b[i];",
 "        i += 1;",
 "    }",
@@ -82,7 +82,7 @@ layoutSrc := [
 "};",
 "mutGlobalSliceBump := fn(s: mut Slice<Int>): Unit {",
 "    globalTick += 1;",
-"    if not s.isEmpty() { s[0] += globalTick; }",
+"    if not s.isEmpty { s[0] += globalTick; }",
 "};",
 "purePushFromSrc := fn(dst: mut List<Int>, src: List<Int>): Unit {",
 "    loop src as x { mut dst.pushBack(x); }",
@@ -121,7 +121,7 @@ layoutSrc := [
 "    io.outputLine(\"optBool:\", p_opt_bool.isSome(), bSome.unwrapOr(false), opt.Option<Bool>.None.isNone(), probeOk);",
 "    io.outputLine(\"optSmall:\", p_opt_i4.isNone(), p_opt_u4.unwrapOr(0), p_opt_se.unwrapOr(.Red), p_opt_pe.unwrapOr(.Alpha));",
 "    io.outputLine(\"optOwn:\", p_opt_str.expect(\"str\"), p_opt_str2.isSome(), zStr.isNone(), p_opt_rc.expect(\"rc\").get(), zRc.isNone());",
-"    io.outputLine(\"optList:\", p_opt_list.unwrapOr([]), emptyListOpt.unwrapOr([1]).length(), zList.isNone());",
+"    io.outputLine(\"optList:\", p_opt_list.unwrapOr([]), emptyListOpt.unwrapOr([1]).length, zList.isNone());",
 "    io.outputLine(\"optRec:\", p_opt_rec.expect(\"rec\"), p_opt_subrec.expect(\"sub\"));",
 "    io.outputLine(\"optTag:\", p_opt_int.expect(\"int\"), p_opt_flt.expect(\"flt\"), p_opt_f32.expect(\"f32\"), p_opt_e256.expect(\"e256\"), p_opt_nn_enum.expect(\"nn\"), p_opt_nn_opt);",
 "    io.outputLine(\"attrs:\", p_packed.kind, p_packed.size, p_align16.tag, p_align16.count, p_align64);",
@@ -236,7 +236,7 @@ if ccProbe.available {
         bodyPos := if defPos >= 0 { srcC.indexOf(") {", defPos) } else { -1 };
         if bodyPos < 0 { return ""; }
         insertAt := bodyPos + 3;
-        srcC.slice(0, insertAt) + "\n" + assertions + "\n" + srcC.slice(insertAt, srcC.length())
+        srcC.slice(0, insertAt) + "\n" + assertions + "\n" + srcC.slice(insertAt, srcC.length)
     };
 
     align16Tag := extractParamCTag(cCode, "lite_p_align16");

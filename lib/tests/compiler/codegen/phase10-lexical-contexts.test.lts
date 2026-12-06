@@ -165,7 +165,7 @@ mainPkgSrc := [
 "        emitDyn(\"first\");",
 "        emitDyn(\"second\");",
 "    }",
-"    io.outputLine(\"dyn:\" + ml.entries.length().toText() + \":\" + ml.entries.join(\",\"));",
+"    io.outputLine(\"dyn:\" + ml.entries.length.toText() + \":\" + ml.entries.join(\",\"));",
 "    io.outputLine(\"plain:\" + plainHelper(4).toText() + \",\" + keepKeywordCompat(8).toText());",
 "};",
 "main();"
@@ -246,7 +246,7 @@ staticCtxSrc := [
 "main := fn(): Unit {",
 "    var mut b := BufLog { lines = [] };",
 "    context (mut log = b) { writeBoth(\"hi\"); }",
-"    io.outputLine(b.lines.length().toText() + \":\" + b.lines.join(\",\"));",
+"    io.outputLine(b.lines.length.toText() + \":\" + b.lines.join(\",\"));",
 "};",
 "main();"
 ].join("\n");

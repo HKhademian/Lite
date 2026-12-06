@@ -31,7 +31,7 @@ decodePercent := fn(raw: String, plusAsSpace: Bool): (ok: Bool, value: String) {
     if not raw.contains("%") and (not plusAsSpace or not raw.contains("+")) {
         return (ok = true, value = raw);
     }
-    n := raw.length();
+    n := raw.length;
     mut bytes: List<Int> = [];
     var i := 0;
     loop i < n {
@@ -82,7 +82,7 @@ stripScriptAndStyleBlocks := fn(html: String): String {
     if not scan.contains("<script") and not scan.contains("<style") {
         return html;
     }
-    n := html.length();
+    n := html.length;
     mut out: List<String> = [];
     var pos := 0;
     loop pos < n {
@@ -124,7 +124,7 @@ stripScriptAndStyleBlocks := fn(html: String): String {
         if nextIdx > pos {
             mut out.pushBack(html.slice(pos, nextIdx));
         }
-        pos = closeIdx + closeTag.length();
+        pos = closeIdx + closeTag.length;
     }
     out.join("")
 };
@@ -132,7 +132,7 @@ stripScriptAndStyleBlocks := fn(html: String): String {
 /** Collects all `\bid="([^"]+)"` values in `html` into a `\n`-delimited lookup blob. */
 collectHtmlIdBlob := fn(html: String): String {
     mut out: List<String> = [];
-    n := html.length();
+    n := html.length;
     var pos := 0;
     loop pos < n {
         idx := html.indexOf("id=\"", pos);
@@ -148,14 +148,14 @@ collectHtmlIdBlob := fn(html: String): String {
         }
         pos = idx + 4;
     }
-    if out.length() == 0 { return ""; }
+    if out.length == 0 { return ""; }
     "\n" + out.join("\n") + "\n"
 };
 
 /** Fast relative POSIX path resolution within site root (returns `(escaped: Bool, relPath: String)`). */
 resolveRelInSite := fn(fromRelDir: String, noQuery: String): (escaped: Bool, relPath: String) {
     raw := if noQuery.startsWith("/") {
-        noQuery.slice(1, noQuery.length())
+        noQuery.slice(1, noQuery.length)
     } else if fromRelDir == "" {
         noQuery
     } else {
@@ -171,7 +171,7 @@ resolveRelInSite := fn(fromRelDir: String, noQuery: String): (escaped: Bool, rel
         return (escaped = false, relPath = rawWithIndex);
     }
     mut segs: List<String> = [];
-    rLen := rawWithIndex.length();
+    rLen := rawWithIndex.length;
     var p := 0;
     loop p <= rLen {
         sl := rawWithIndex.indexOf("/", p);
@@ -180,7 +180,7 @@ resolveRelInSite := fn(fromRelDir: String, noQuery: String): (escaped: Bool, rel
         if seg == "" or seg == "." {
             /* skip */
         } else if seg == ".." {
-            if segs.length() == 0 {
+            if segs.length == 0 {
                 return (escaped = true, relPath = "");
             }
             _pop := mut segs.popBack();
@@ -194,7 +194,7 @@ resolveRelInSite := fn(fromRelDir: String, noQuery: String): (escaped: Bool, rel
 };
 
 parentRelDir := fn(relFile: String): String {
-    n := relFile.length();
+    n := relFile.length;
     var i := n - 1;
     loop i >= 0 {
         if relFile.at(i) == "/" {
@@ -207,7 +207,7 @@ parentRelDir := fn(relFile: String): String {
 
 findSortedTextIndex := fn(sortedItems: List<String>, target: String): Int {
     var lo := 0;
-    var hi := sortedItems.length() - 1;
+    var hi := sortedItems.length - 1;
     loop lo <= hi {
         mid := lo + (hi - lo) :/ 2;
         item := sortedItems[mid];
@@ -219,7 +219,7 @@ findSortedTextIndex := fn(sortedItems: List<String>, target: String): Int {
 
 /** Extracts query parameter `key` (first occurrence) using URLSearchParams rules. */
 getQueryParam := fn(queryStr: String, key: String): (found: Bool, value: String) {
-    n := queryStr.length();
+    n := queryStr.length;
     var pos := 0;
     loop pos <= n {
         amp := queryStr.indexOf("&", pos);
@@ -228,7 +228,7 @@ getQueryParam := fn(queryStr: String, key: String): (found: Bool, value: String)
             seg := queryStr.slice(pos, segEnd);
             eq := seg.indexOf("=", 0);
             rawK := if eq < 0 { seg } else { seg.slice(0, eq) };
-            rawV := if eq < 0 { "" } else { seg.slice(eq + 1, seg.length()) };
+            rawV := if eq < 0 { "" } else { seg.slice(eq + 1, seg.length) };
             decK := decodePercent(rawK, true);
             if decK.ok and decK.value == key {
                 decV := decodePercent(rawV, true);
@@ -249,7 +249,7 @@ collectAllSiteFiles := fn(absSiteDir: String): List<String> {
     mut out: List<String> = [];
     if fs.kind(absSiteDir) =!= fs.FILE_KIND_DIR { return out; }
     mut stack: List<String> = [""];
-    loop stack.length() > 0 {
+    loop stack.length > 0 {
         relDir := mut stack.popBack();
         absDir := if relDir == "" { absSiteDir } else { path.join(absSiteDir, relDir) };
         entries := fs.listDir(absDir);
@@ -273,7 +273,7 @@ readOptStr := fn(src: String, objPos: Int, key: String): String {
 
 findSortedKeyIndex := fn(keys: List<String>, order: List<Int>, target: String): Int {
     var lo := 0;
-    var hi := order.length() - 1;
+    var hi := order.length - 1;
     loop lo <= hi {
         mid := lo + (hi - lo) :/ 2;
         cmp := keys[order[mid]].compare(target);
@@ -380,7 +380,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
 
         hashIdx := decoded.indexOf("#", 0);
         pathAndQuery := if hashIdx >= 0 { decoded.slice(0, hashIdx) } else { decoded };
-        rawFrag := if hashIdx >= 0 { decoded.slice(hashIdx + 1, decoded.length()) } else { "" };
+        rawFrag := if hashIdx >= 0 { decoded.slice(hashIdx + 1, decoded.length) } else { "" };
         if pathAndQuery.contains("playground?") {
             mut violations.pushBack(violationJson(source, rawTarget, "bad-playground-href"));
         }
@@ -414,7 +414,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
         }
 
         if relToSite == "playground/index.html" and qIdx >= 0 {
-            queryStr := pathAndQuery.slice(qIdx + 1, pathAndQuery.length());
+            queryStr := pathAndQuery.slice(qIdx + 1, pathAndQuery.length);
             sampleParam := getQueryParam(queryStr, "sample");
             if sampleParam.found and sampleParam.value =!= "" {
                 sampleJsonOk := hasSampleFilesDir and siteFileTable.has("playground/samples/" + sampleParam.value + ".json");
@@ -446,7 +446,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     };
 
     /* 1. Scan all HTML files for unresolved attributes, href="...", and data-play-href="...". */
-    htmlCount := htmlFiles.length();
+    htmlCount := htmlFiles.length;
     var hIdx := 0;
     loop hIdx < htmlCount {
         relSource := htmlFiles[hIdx];
@@ -460,7 +460,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
             mut violations.pushBack(violationJson(relSource, "data-lite-uri", "unresolved-lite-uri"));
         }
 
-        sLen := stripped.length();
+        sLen := stripped.length;
         var pos := 0;
         loop pos < sLen {
             idx := stripped.indexOf("href=\"", pos);

@@ -100,7 +100,7 @@ relRun := host.checkAndRunC(root, relComp.stdout);
 test.checkInt("relative import run", 0, relRun.status);
 test.checkText("relative import out", "42\n", relRun.stdout);
 
-baseStem := basePath.slice(0, basePath.length() - 3);
+baseStem := basePath.slice(0, basePath.length - 3);
 absSrc := "math := import " + json.quoteString(baseStem) + "; io := import \"core/io\"; io.outputLine(math.twice(10));";
 absComp := host.compileStdinWithOpts(root, tsComp, pathDir, absSrc, appPath, appPath, emptyArgs());
 test.checkInt("absolute import compile", 0, absComp.status);
@@ -116,7 +116,7 @@ elsewhere := tmpCwdRes.path;
 outsideCwd := tmpOutCwdRes.path;
 _mkElse := fs.makeDir(path.join(elsewhere, "nested"));
 _we1 := fs.writeText(path.join(elsewhere, "base.lt"), "pub twice := fn(v: Int): Int { v * 2 };\n");
-_we2 := fs.writeText(path.join(elsewhere, "nested/math.lt"), "base := import \"../base\"; pub answer := fn(): Int { base.twice([\"a\", \"b\"].join(\"\").length()) };\n");
+_we2 := fs.writeText(path.join(elsewhere, "nested/math.lt"), "base := import \"../base\"; pub answer := fn(): Int { base.twice([\"a\", \"b\"].join(\"\").length) };\n");
 mainFile := path.join(elsewhere, "nested/main.lts");
 _we3 := fs.writeText(mainFile, "math := import \"./math\"; io := import \"core/io\"; io.outputLine(math.answer());\n");
 cwdComp := host.compileFile(tsComp, outsideCwd, [mainFile]);

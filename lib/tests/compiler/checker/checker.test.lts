@@ -298,7 +298,7 @@ floatLitBad: List<String> = [
 ];
 test.checkInt("float lit good 0", 0, host.runDriver(checkerDriver, floatLitGood[0]).status);
 var fi := 1;
-loop fi < floatLitGood.length() {
+loop fi < floatLitGood.length {
     src := floatLitGood[fi];
     host.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit good: " + src, src, 0);
     fi = fi + 1;

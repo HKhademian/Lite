@@ -78,7 +78,7 @@ readRawField := fn(src: String, objPos: Int, key: String, fallback: String): Str
 arrayCountField := fn(src: String, objPos: Int, key: String): Int {
     fld := json.findField(src, objPos, key);
     if not fld.found { return 0; }
-    json.arrayOffsets(src, fld.valuePos).length()
+    json.arrayOffsets(src, fld.valuePos).length
 };
 
 inListText := fn(items: List<String>, needle: String): Bool {
@@ -91,7 +91,7 @@ inListText := fn(items: List<String>, needle: String): Bool {
 /* Relative href from `gym/index.html` to `gym/<folder>/<slug>.html` is `<folder>/<slug>.html`. */
 indexHrefForOutPath := fn(outPath: String): String {
     if outPath.startsWith("gym/") {
-        return outPath.slice(4, outPath.length());
+        return outPath.slice(4, outPath.length);
     }
     outPath
 };
@@ -106,7 +106,7 @@ exerciseRelHref := fn(fromOutPath: String, toOutPath: String): String {
         fromDir := fromRel.slice(0, fromSlash);
         toDir := toRel.slice(0, toSlash);
         if fromDir == toDir {
-            return toRel.slice(toSlash + 1, toRel.length());
+            return toRel.slice(toSlash + 1, toRel.length);
         }
         return "../" + toRel;
     }
@@ -138,7 +138,7 @@ renderExerciseList := fn(src: String, subsetOffs: List<Int>): String {
 };
 
 renderGymIndexBody := fn(src: String, itemOffs: List<Int>): String {
-    totalCount := itemOffs.length();
+    totalCount := itemOffs.length;
     totalStr := totalCount.toText();
 
     mut drillOffs: List<Int> = [];
@@ -211,8 +211,8 @@ renderGymIndexBody := fn(src: String, itemOffs: List<Int>): String {
     } else {
         "drills/immutable-vs-var.html"
     };
-    drillCountStr := drillOffs.length().toText();
-    workoutCountStr := workoutOffs.length().toText();
+    drillCountStr := drillOffs.length.toText();
+    workoutCountStr := workoutOffs.length.toText();
     orderedMetaJson := "[" + orderedMetaObjs.join(",") + "]";
 
     lines: List<String> = [
@@ -521,7 +521,7 @@ curOutPath: String
     openAttr := if hasCur { " open" } else { "" };
     grpLines: List<String> = [
     "<details class=\"portal-nav-group\"" + openAttr + ">",
-    "        <summary>" + escapeHtml(label) + " (" + subsetOffs.length().toText() + ")</summary>",
+    "        <summary>" + escapeHtml(label) + " (" + subsetOffs.length.toText() + ")</summary>",
     "        <ul class=\"portal-nav-list\">",
     "          " + liParts.join("\n          "),
     "        </ul>",
@@ -537,7 +537,7 @@ itemOffs: List<Int>,
 drillOffs: List<Int>,
 workoutOffs: List<Int>
 ): String {
-    totalItems := itemOffs.length();
+    totalItems := itemOffs.length;
     iPos := itemOffs[idx];
     exId := readOptStr(src, iPos, "id");
     exSlug := readOptStr(src, iPos, "slug");
@@ -567,7 +567,7 @@ workoutOffs: List<Int>
         emptyV: List<Int> = [];
         emptyV
     };
-    visCount := visOffs.length();
+    visCount := visOffs.length;
     hidCount := arrayCountField(src, iPos, "hiddenCases");
     totalCases := visCount + hidCount;
 
@@ -577,7 +577,7 @@ workoutOffs: List<Int>
         vcStdin := readOptStr(src, vcPos, "stdin");
         vcExpOut := readOptStr(src, vcPos, "expectedStdout");
         vcArgs := readStringList(src, vcPos, "args");
-        argsNote := if vcArgs.length() > 0 {
+        argsNote := if vcArgs.length > 0 {
             "<div class=\"gym-case-meta\">Args: <code>" + escapeHtml(vcArgs.join(" ")) + "</code></div>"
         } else {
             ""
@@ -1230,7 +1230,7 @@ pub buildGymPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, e
     }
 
     itemOffs := json.arrayOffsets(inputJson, itemsField.valuePos);
-    totalCount := itemOffs.length();
+    totalCount := itemOffs.length;
 
     mut drillOffs: List<Int> = [];
     mut workoutOffs: List<Int> = [];

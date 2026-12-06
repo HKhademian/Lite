@@ -22,13 +22,13 @@ Color := enum : String { Red = "red", Green = "grün", Rocket = "🚀" };
 /* 1. Default zero-initialized record String fields and empty strings. */
 var h: Holder;
 assert(h.label == "", "default record String equals empty");
-assert(h.label.length() == 0, "default record String length is 0");
+assert(h.label.length == 0, "default record String length is 0");
 assert(h.label + "ok" == "ok", "concat with default empty left");
 assert("ok" + h.tag == "ok", "concat with default empty right");
 
 /* 2. ASCII fast paths: length, at, slice, indexOfText, startsWithAt, endsWith, trim, repeat, lower, join. */
 ascii := "Hello, LiteScript!";
-assert(ascii.length() == 18, "ascii length");
+assert(ascii.length == 18, "ascii length");
 assert(ascii.at(0) == "H", "ascii at 0");
 assert(ascii.at(17) == "!", "ascii at 17");
 assert(ascii.slice(7, 17) == "LiteScript", "ascii slice");
@@ -46,7 +46,7 @@ assert(parts.join("-") == "a-bb-ccc", "ascii joinTexts");
 
 /* 3. Multi-byte UTF-8 (2-byte accented, 3-byte em-dash, 4-byte emoji). */
 utf8 := "café—🚀!";
-assert(utf8.length() == 7, "utf8 cp length");
+assert(utf8.length == 7, "utf8 cp length");
 assert(utf8.at(3) == "é", "utf8 at 3");
 assert(utf8.at(4) == "—", "utf8 at 4");
 assert(utf8.at(5) == "🚀", "utf8 at 5");
@@ -57,15 +57,15 @@ assert(utf8.indexOf("!", 4) == 6, "utf8 indexOfText after multibyte");
 assert(utf8.startsWithAt(4, "—🚀"), "utf8 startsWithAt");
 assert(utf8.endsWith("🚀!"), "utf8 endsWith");
 assert("  café🚀 \n".trim() == "café🚀", "utf8 trim");
-assert("  café🚀 \n".trim().length() == 5, "utf8 trim cp length");
-assert(("a" + "🚀" + "é").length() == 3, "utf8 concat cp length");
-assert("🚀".repeat(3).length() == 3, "utf8 repeat cp length");
+assert("  café🚀 \n".trim().length == 5, "utf8 trim cp length");
+assert(("a" + "🚀" + "é").length == 3, "utf8 concat cp length");
+assert("🚀".repeat(3).length == 3, "utf8 repeat cp length");
 
 /* 4. Unicode round-trip. */
 cps := utf8.toCodePoints();
-assert(cps.length() == 7, "unicode toCodePoints length");
+assert(cps.length == 7, "unicode toCodePoints length");
 rt := String.fromCodePoints(cps);
-assert(rt.ok and rt.text == utf8 and rt.text.length() == 7, "unicode fromCodePoints roundtrip");
+assert(rt.ok and rt.text == utf8 and rt.text.length == 7, "unicode fromCodePoints roundtrip");
 
 /* 5. Map<String, Int> and Set<String> (including long keys > 8 bytes and UTF-8 keys). */
 mut m: Map<String, Int>;
@@ -93,10 +93,10 @@ assert(s.has(h.label), "set default-empty key");
 /* 6. String-backed enums (constant and dynamic lookup). */
 assert(Color.Red.value == "red", "const enum string value");
 assert(Color.Rocket.value == "🚀", "const enum utf8 string value");
-assert(Color.Rocket.value.length() == 1, "const enum utf8 cp length");
+assert(Color.Rocket.value.length == 1, "const enum utf8 cp length");
 var dynColor := Color.Green;
-if ascii.length() > 100 { dynColor = Color.Red; }
+if ascii.length > 100 { dynColor = Color.Red; }
 assert(dynColor.value == "grün", "dynamic enum utf8 string value");
-assert(dynColor.value.length() == 4, "dynamic enum utf8 cp length");
+assert(dynColor.value.length == 4, "dynamic enum utf8 cp length");
 
 io.outputLine("c-backend-strings: ok");

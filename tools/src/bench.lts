@@ -84,16 +84,16 @@ readCompilerJson := fn(rootDir: String): (ok: Bool, jsonText: String, error: Str
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "benchmark", "bench");
     mut args: List<String> = rawArgs;
-    if args.length() > 0 and args[0] == "--" {
+    if args.length > 0 and args[0] == "--" {
         _sep := mut args.popFront();
     }
-    if args.length() < 1 or args.length() > 2 {
+    if args.length < 1 or args.length > 2 {
         io.errorLine("usage: lite bench OUTPUT [FILTER]");
         io.exit(1);
     }
 
     output := path.resolve(proc.cwd(), mut args.popFront());
-    filter := if args.length() > 0 { mut args.popFront() } else { "" };
+    filter := if args.length > 0 { mut args.popFront() } else { "" };
     if fs.kind(output) =!= fs.FILE_KIND_MISSING {
         io.errorLine("benchmark output already exists; choose a new report path");
         io.exit(1);
@@ -155,7 +155,7 @@ run := fn(rawArgs: List<String>): Unit {
                     s = s + 1;
                 }
                 sorted := samplesNs.sort();
-                medianNs := sorted[sorted.length() / 2];
+                medianNs := sorted[sorted.length / 2];
 
                 mut msFields: List<String> = [];
                 loop samplesNs as sampleNs {
@@ -177,7 +177,7 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    resultCount := resultsJson.length();
+    resultCount := resultsJson.length;
     if resultCount == 0 {
         io.errorLine("no benchmark cases selected");
         io.exit(1);
@@ -202,7 +202,7 @@ run := fn(rawArgs: List<String>): Unit {
             io.errorLine("git status failed: " + statRes.stdout + statRes.stderr + statRes.error);
             io.exit(1);
         }
-        dirtyJson = if statRes.stdout.length() > 0 { "true" } else { "false" };
+        dirtyJson = if statRes.stdout.length > 0 { "true" } else { "false" };
     }
 
     verRes := release.versionsJson(root);

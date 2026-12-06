@@ -5,7 +5,7 @@ Strings in Lite store valid Unicode text and separate scalar character indexing 
 ## Walkthrough
 
 1. Double-quoted strings interpret `\t`, `\"`, and Unicode literals like emoji (`🚀`).
-2. `cleaned.length()` and `cleaned.at(i)` index **Unicode code points**, so multi-byte characters count as 1 scalar; `cleaned.isEmpty()` checks for `""`.
+2. `cleaned.length` and `cleaned.at(i)` index **Unicode code points**, so multi-byte characters count as 1 scalar; `cleaned.isEmpty` checks for `""`.
 3. `phrase.toCodePoints()` returns the scalar integer list, and `phrase.utf8Encode()` / `String.fromUtf8Strict(...)` convert cleanly to and from UTF-8 bytes.
 
 > [!NOTE]

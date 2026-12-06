@@ -3,7 +3,7 @@ list := import "type/list";
 
 splitLines := fn(raw: String): List<String> {
     mut out: List<String> = [];
-    n := raw.length();
+    n := raw.length;
     var pos := 0;
     loop pos <= n {
         nl := raw.indexOf("\n", pos);
@@ -21,7 +21,7 @@ splitLines := fn(raw: String): List<String> {
 
 withTextAt := fn(xs: List<String>, idx: Int, val: String): List<String> {
     mut out: List<String> = [];
-    len := xs.length();
+    len := xs.length;
     var k := 0;
     loop k < len {
         mut out.pushBack(if k == idx { val } else { xs[k] });
@@ -39,7 +39,7 @@ var section := "";
 
 loop lines as line {
     trimmed := line.trim();
-    n := trimmed.length();
+    n := trimmed.length;
     if n == 0 { continue; }
     first := trimmed.at(0);
     if first == ";" or first == "#" { continue; }

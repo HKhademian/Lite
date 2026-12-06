@@ -32,7 +32,7 @@ isSchemeChar := fn(ch: String): Bool {
 
 isExternalUri := fn(target: String): Bool {
     if target.startsWith("//") { return true; }
-    size := target.length();
+    size := target.length;
     if size < 2 or not target.at(0).isAsciiLetter() { return false; }
     var i := 1;
     loop i < size {
@@ -70,7 +70,7 @@ asciiChar := fn(code: Int): String {
 }
 
 decodePercentUri := fn(target: String): (ok: Bool, value: String) {
-    size := target.length();
+    size := target.length;
     mut out: tb.TextBuilder;
     var runStart := 0;
     var i := 0;
@@ -105,7 +105,7 @@ decodePercentUri := fn(target: String): (ok: Bool, value: String) {
 
 dropFirstLines := fn(source: String, skipLines: Int): String {
     if skipLines <= 0 { return source; }
-    size := source.length();
+    size := source.length;
     var pos := 0;
     var skipped := 0;
     loop pos < size and skipped < skipLines {
@@ -119,7 +119,7 @@ dropFirstLines := fn(source: String, skipLines: Int): String {
 }
 
 packAnchors := fn(anchors: List<String>): String {
-    if anchors.length() == 0 { return "\n"; }
+    if anchors.length == 0 { return "\n"; }
     "\n" + anchors.join("\n") + "\n"
 }
 
@@ -129,7 +129,7 @@ isLiteUri := fn(target: String): Bool {
 
 stripSuffix := fn(value: String, suffix: String): String {
     if value.endsWith(suffix) {
-        value.slice(0, value.length() - suffix.length())
+        value.slice(0, value.length - suffix.length)
     } else {
         value
     }
@@ -137,7 +137,7 @@ stripSuffix := fn(value: String, suffix: String): String {
 
 trimSlashes := fn(raw: String): String {
     var start := 0;
-    var end := raw.length();
+    var end := raw.length;
     loop start < end and raw.at(start) == "/" { start = start + 1; }
     loop end > start and raw.at(end - 1) == "/" { end = end - 1; }
     raw.slice(start, end)
@@ -145,20 +145,20 @@ trimSlashes := fn(raw: String): String {
 
 parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fragment: String, error: String) {
     rest0 := if rawTarget.startsWith("lite://") {
-        rawTarget.slice(7, rawTarget.length())
+        rawTarget.slice(7, rawTarget.length)
     } else {
-        rawTarget.slice(6, rawTarget.length())
+        rawTarget.slice(6, rawTarget.length)
     };
     hashPos := rest0.indexOf("#", 0);
     bodyRaw := if hashPos < 0 { rest0 } else { rest0.slice(0, hashPos) };
-    fragment := if hashPos < 0 { "" } else { rest0.slice(hashPos + 1, rest0.length()) };
+    fragment := if hashPos < 0 { "" } else { rest0.slice(hashPos + 1, rest0.length) };
     body := trimSlashes(bodyRaw);
     if body == "" {
         return (ok = false, ns = "", target = "", fragment = fragment, error = "empty lite URI " + rawTarget);
     }
     slashPos := body.indexOf("/", 0);
     rawNs := (if slashPos < 0 { body } else { body.slice(0, slashPos) }).toLowerAscii();
-    var target := if slashPos < 0 { "" } else { trimSlashes(body.slice(slashPos + 1, body.length())) };
+    var target := if slashPos < 0 { "" } else { trimSlashes(body.slice(slashPos + 1, body.length)) };
     var ns := "";
     if rawNs == "handbook" {
         ns = "handbook";
@@ -170,13 +170,13 @@ parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fr
             target = "";
         } else if target.startsWith("handbook/") {
             ns = "handbook";
-            target = target.slice(9, target.length());
+            target = target.slice(9, target.length);
         } else if target == "brand" {
             ns = "brand";
             target = "";
         } else if target.startsWith("brand/") {
             ns = "brand";
-            target = target.slice(6, target.length());
+            target = target.slice(6, target.length);
         } else {
             ns = "doc";
         }
@@ -287,13 +287,13 @@ resolveLiteDocSource := fn(directory: String, rawTarget: String): (found: Bool, 
     else if clean == "compiler/bootstrap-readme" or clean == "compiler/bootstrap/README" or clean == "bootstrap/README" { mut candidates.pushBack("bootstrap/README.md"); }
     else if clean == "compiler/igniter-tests" or clean == "igniter/tests/README" or clean == "compiler/igniter/tests/README" { mut candidates.pushBack("igniter/tests/README.md"); }
     else if clean == "compiler/contributing" { mut candidates.pushBack("CONTRIBUTING.md"); }
-    else if clean.startsWith("spec/") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
-    else if clean.startsWith("spec-") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
-    else if clean.startsWith("research/") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
-    else if clean.startsWith("research-") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
-    else if clean.startsWith("proposals/") { mut candidates.pushBack("docs/proposals/" + clean.slice(10, clean.length()) + ".md"); }
+    else if clean.startsWith("spec/") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length) + ".md"); }
+    else if clean.startsWith("spec-") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length) + ".md"); }
+    else if clean.startsWith("research/") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length) + ".md"); }
+    else if clean.startsWith("research-") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length) + ".md"); }
+    else if clean.startsWith("proposals/") { mut candidates.pushBack("docs/proposals/" + clean.slice(10, clean.length) + ".md"); }
     else if clean.startsWith("compiler/") {
-        rest := clean.slice(9, clean.length());
+        rest := clean.slice(9, clean.length);
         mut candidates.pushBack("docs/compiler/" + rest + ".md");
         mut candidates.pushBack("docs/plans/" + rest + ".md");
         mut candidates.pushBack(clean + ".md");
@@ -351,16 +351,16 @@ catalogHasGymTarget := fn(directory: String, rawTarget: String): Bool {
     var expectedMode := "";
     if clean.startsWith("drills/") {
         expectedMode = "drill";
-        clean = clean.slice(7, clean.length());
+        clean = clean.slice(7, clean.length);
     } else if clean.startsWith("drill/") {
         expectedMode = "drill";
-        clean = clean.slice(6, clean.length());
+        clean = clean.slice(6, clean.length);
     } else if clean.startsWith("workouts/") {
         expectedMode = "kata";
-        clean = clean.slice(9, clean.length());
+        clean = clean.slice(9, clean.length);
     } else if clean.startsWith("workout/") {
         expectedMode = "kata";
-        clean = clean.slice(8, clean.length());
+        clean = clean.slice(8, clean.length);
     }
     catPath := path.resolve(directory, "language/gym/catalog.json");
     if fs.kind(catPath) =!= fs.FILE_KIND_FILE { return false; }
@@ -425,7 +425,7 @@ hasPathTraversal := fn(target: String): Bool {
 };
 
 isAllAsciiDigits := fn(value: String): Bool {
-    n := value.length();
+    n := value.length;
     if n == 0 { return false; }
     var i := 0;
     loop i < n {
@@ -436,7 +436,7 @@ isAllAsciiDigits := fn(value: String): Bool {
 };
 
 hasHandbookPieceSlug := fn(directory: String, pieceSlug: String): Bool {
-    n := pieceSlug.length();
+    n := pieceSlug.length;
     var lastDash := -1;
     var i := 0;
     loop i < n {
@@ -454,27 +454,27 @@ hasHandbookPieceSlug := fn(directory: String, pieceSlug: String): Bool {
 checkPlayTarget := fn(directory: String, rawTarget: String): Bool {
     if rawTarget == "" { return true; }
     if rawTarget.startsWith("sample/") {
-        return siteSamplesContainId(directory, rawTarget.slice(7, rawTarget.length()));
+        return siteSamplesContainId(directory, rawTarget.slice(7, rawTarget.length));
     }
     if rawTarget.startsWith("example/") {
-        exSlug := rawTarget.slice(8, rawTarget.length());
+        exSlug := rawTarget.slice(8, rawTarget.length);
         if hasLtsSlugInDirs(directory, ["language/examples", "language/showcases"], exSlug) {
             return true;
         }
         if exSlug.startsWith("showcase-") {
-            return hasLtsSlugInDirs(directory, ["language/showcases"], exSlug.slice(9, exSlug.length()));
+            return hasLtsSlugInDirs(directory, ["language/showcases"], exSlug.slice(9, exSlug.length));
         }
         return false;
     }
     if rawTarget.startsWith("case/") {
-        return hasLtsSlugInDirs(directory, ["language/cases"], rawTarget.slice(5, rawTarget.length()));
+        return hasLtsSlugInDirs(directory, ["language/cases"], rawTarget.slice(5, rawTarget.length));
     }
     if rawTarget.startsWith("piece/") {
-        pieceSlug := rawTarget.slice(6, rawTarget.length());
+        pieceSlug := rawTarget.slice(6, rawTarget.length);
         if hasLtsSlugInDirs(directory, ["language/showcases", "language/samples", "samples"], pieceSlug) {
             return true;
         }
-        if pieceSlug.startsWith("gym-") and catalogHasGymTarget(directory, pieceSlug.slice(4, pieceSlug.length())) {
+        if pieceSlug.startsWith("gym-") and catalogHasGymTarget(directory, pieceSlug.slice(4, pieceSlug.length)) {
             return true;
         }
         if catalogHasLearnTarget(directory, pieceSlug) {
@@ -497,7 +497,7 @@ resolveLiteBrandSource := fn(directory: String, rawTarget: String): String {
     } else if clean == "investigation" or clean == "investigation/README" or clean == "investigation/README.md" or clean == "brand/investigation/README.md" {
         mut candidates.pushBack("brand/investigation/README.md");
     } else {
-        bare := if rawTarget.startsWith("brand/") { rawTarget.slice(6, rawTarget.length()) } else { rawTarget };
+        bare := if rawTarget.startsWith("brand/") { rawTarget.slice(6, rawTarget.length) } else { rawTarget };
         mut candidates.pushBack("brand/" + bare);
         mdClean := stripSuffix(stripSuffix(bare, ".html"), ".md");
         mut candidates.pushBack("brand/" + mdClean + ".md");
@@ -622,9 +622,9 @@ anchorCache: mut Map<String, String>
     if ns == "gallery" {
         if target == "" { return ""; }
         cleanGal := if target.startsWith("sample-") {
-            target.slice(7, target.length())
+            target.slice(7, target.length)
         } else if target.startsWith("group-") {
-            target.slice(6, target.length())
+            target.slice(6, target.length)
         } else {
             target
         };
@@ -667,7 +667,7 @@ pub checkDocuments := fn(directory: String): List<String> {
                         target := decodedRes.value;
                         hashPos := target.indexOf("#", 0);
                         namePart := if hashPos < 0 { target } else { target.slice(0, hashPos) };
-                        fragment := if hashPos < 0 { "" } else { target.slice(hashPos + 1, target.length()) };
+                        fragment := if hashPos < 0 { "" } else { target.slice(hashPos + 1, target.length) };
                         destination := if namePart == "" { fullFile } else { path.resolve(path.parentDir(fullFile), namePart) };
                         destKind := fs.kind(destination);
                         if destKind == fs.FILE_KIND_MISSING {
@@ -747,7 +747,7 @@ pub checkDocuments := fn(directory: String): List<String> {
                         skipCount := if skipRes.found and skipRes.ok { skipRes.value } else { 0 };
                         expected := dropFirstLines(srcRead.text, skipCount);
                         fenceIdx := if fenceRes.found and fenceRes.ok { fenceRes.value } else { -1 };
-                        if fenceIdx < 0 or fenceIdx >= fences.length() or fences[fenceIdx] =!= expected {
+                        if fenceIdx < 0 or fenceIdx >= fences.length or fences[fenceIdx] =!= expected {
                             mut failures.pushBack(docRel + ": code fence " + fenceIdx.toText() + " differs from " + srcRel);
                         }
                     }
@@ -807,7 +807,7 @@ pub searchDocsText := fn(directory: String, query: String): (count: Int, text: S
         readRes := fs.readText(fullFile);
         docText := if readRes.ok { readRes.text } else { "" };
         headings := md.extractHeadings(md.stripCodeBlocks(docText));
-        title := if headings.length() > 0 { headings[0] } else { path.baseName(fullFile) };
+        title := if headings.length > 0 { headings[0] } else { path.baseName(fullFile) };
         if docMatchesQuery(relPath, title, headings, queryLower) {
             mut lines.pushBack(title + "\n  " + relPath);
             count = count + 1;
@@ -827,9 +827,9 @@ pub docsJson := fn(directory: String, query: String): String {
         readRes := fs.readText(fullFile);
         docText := if readRes.ok { readRes.text } else { "" };
         headings := md.extractHeadings(md.stripCodeBlocks(docText));
-        title := if headings.length() > 0 { headings[0] } else { path.baseName(fullFile) };
+        title := if headings.length > 0 { headings[0] } else { path.baseName(fullFile) };
         if docMatchesQuery(relPath, title, headings, queryLower) {
-            hCount := headings.length();
+            hCount := headings.length;
             var headingsJson := "[]";
             if hCount > 0 {
                 mut hLines: List<String> = [];
@@ -842,6 +842,6 @@ pub docsJson := fn(directory: String, query: String): String {
             mut entries.pushBack(entry);
         }
     }
-    if entries.length() == 0 { return "[]"; }
+    if entries.length == 0 { return "[]"; }
     "[\n" + entries.join(",\n") + "\n]"
 }

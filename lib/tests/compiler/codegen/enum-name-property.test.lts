@@ -89,7 +89,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
 
     /* B. Direct .wasm */
     wr := emitWasm.emitWasm(lm);
-    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length > 0);
     tmpDir := fs.makeTempDir("lite-ename-run-");
     test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
     wasmPath := path.join(tmpDir.path, "enum_name.wasm");

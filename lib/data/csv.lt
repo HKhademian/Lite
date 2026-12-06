@@ -25,11 +25,11 @@ pub CsvTable.parse := fn(source: String, delimiter: String): Self {
     mut fields: List<String> = [];
     mut rowStarts: List<Int> = [];
     mut rowLens: List<Int> = [];
-    size := source.length();
+    size := source.length;
     var pos := 0;
 
     loop pos < size {
-        rowStart := fields.length();
+        rowStart := fields.length;
         var rowLen := 0;
         var inRow := true;
         loop inRow {
@@ -112,24 +112,24 @@ pub CsvTable.parseRow := fn(line: String, delimiter: String): List<String> {
 
 /** Number of parsed rows in `t`. */
 pub CsvTable.rowCount := fn(t: Self): Int {
-    t.rowStarts.length()
+    t.rowStarts.length
 };
 
 /** Number of columns in zero-based `row`, or `0` if out of bounds. */
 pub CsvTable.colCount := fn(t: Self, row: Int): Int {
-    if row < 0 or row >= t.rowLens.length() { 0 } else { t.rowLens[row] }
+    if row < 0 or row >= t.rowLens.length { 0 } else { t.rowLens[row] }
 };
 
 /** Returns decoded cell at `(row, col)`, or `""` when out of bounds. */
 pub CsvTable.cell := fn(t: Self, row: Int, col: Int): String {
-    if row < 0 or row >= t.rowStarts.length() { return ""; }
+    if row < 0 or row >= t.rowStarts.length { return ""; }
     if col < 0 or col >= t.rowLens[row] { return ""; }
     t.fields[t.rowStarts[row] + col]
 };
 
 /** Returns `.Some(cell)` at `(row, col)`, or `.None` when out of bounds. */
 pub CsvTable.cellOpt := fn(t: Self, row: Int, col: Int): Option<String> {
-    if row < 0 or row >= t.rowStarts.length() { return .None; }
+    if row < 0 or row >= t.rowStarts.length { return .None; }
     if col < 0 or col >= t.rowLens[row] { return .None; }
     .Some(t.fields[t.rowStarts[row] + col])
 };
@@ -138,7 +138,7 @@ pub CsvTable.cellOpt := fn(t: Self, row: Int, col: Int): Option<String> {
 pub CsvTable.encodeRowSlice := fn(fields: Slice<String>, delimiter: String): String {
     delim := effectiveDelim(delimiter);
     mut out: TextBuilder;
-    n := fields.length();
+    n := fields.length;
     loop 0..n as i {
         if i > 0 { mut out.append(delim); }
         mut out.append(Self.encodeField(fields[i], delim));
@@ -149,7 +149,7 @@ pub CsvTable.encodeRowSlice := fn(fields: Slice<String>, delimiter: String): Str
 /** Returns a fresh `List<String>` containing all fields in `row`. */
 pub CsvTable.row := fn(t: Self, row: Int): List<String> {
     mut out: List<String> = [];
-    if row < 0 or row >= t.rowStarts.length() { return out; }
+    if row < 0 or row >= t.rowStarts.length { return out; }
     start := t.rowStarts[row];
     cnt := t.rowLens[row];
     loop 0..cnt as i {
@@ -165,7 +165,7 @@ pub CsvTable.encodeField := fn(value: String, delimiter: String): String {
     if not needsQuote { return value; }
     mut out: TextBuilder;
     mut out.append("\"");
-    size := value.length();
+    size := value.length;
     var segStart := 0;
     loop 0..size as i {
         if value.at(i) == "\"" {

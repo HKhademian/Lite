@@ -30,8 +30,8 @@ listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String>
     if binDir == "" or fs.kind(binDir) =!= fs.FILE_KIND_DIR { return out; }
     entries := fs.listDir(binDir);
     loop entries as entry {
-        if not entry.startsWith("lite-") or entry.length() <= 5 { continue; }
-        cmd := entry.slice(5, entry.length());
+        if not entry.startsWith("lite-") or entry.length <= 5 { continue; }
+        cmd := entry.slice(5, entry.length);
         if isCoreCmd(cmd) or isHiddenCmd(cmd) { continue; }
         var inTasks := false;
         loop taskNames as tn {
@@ -76,8 +76,8 @@ run := fn(rawArgs: List<String>): Unit {
 
     mut taskNames: List<String> = [];
     if ctx.ok {
-        hasProjTasks := not ctx.isEphemeral and ctx.project.tasks.length() > 0;
-        hasWsTasks := ctx.hasWorkspace and ctx.workspace.tasks.length() > 0;
+        hasProjTasks := not ctx.isEphemeral and ctx.project.tasks.length > 0;
+        hasWsTasks := ctx.hasWorkspace and ctx.workspace.tasks.length > 0;
         if hasProjTasks or hasWsTasks {
             io.outputLine("");
             io.outputLine("Workspace & project tasks:");
@@ -103,7 +103,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     extras := listInstalledExtras(effTc.binDir, taskNames);
-    if extras.length() > 0 {
+    if extras.length > 0 {
         io.outputLine("");
         io.outputLine("Installed tools (" + effTc.binDir + "): " + extras.join(", "));
     }

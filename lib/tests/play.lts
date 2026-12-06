@@ -58,7 +58,7 @@ test.checkText("resize preserves title", "Bounce", resized.title);
 test.checkBool("resize preserves play mode", true, canvas.isPlaying());
 
 grid := board.fillGrid(canvas.rgb(10, 20, 30));
-test.checkInt("fillGrid matches latest canvas size", 16 * 14, grid.length());
+test.checkInt("fillGrid matches latest canvas size", 16 * 14, grid.length);
 canvas.draw(grid);
 test.checkInt("drawn buffer length", 16 * 14, countList(canvas.getPixels()));
 
