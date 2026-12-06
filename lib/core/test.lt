@@ -8,6 +8,12 @@ io := import "core/io";
 { Equatable } := import "type/comparable";
 { Debug } := import "type/formattable";
 
+/** Reports `FAIL message` and exits 2 unconditionally. */
+pub fail := fn(message: String): Unit {
+    io.errorLine("FAIL " + message);
+    io.exit(2);
+}
+
 /** Reports `FAIL name` and exits 2 unless `condition` is true. */
 pub check := fn(name: String, condition: Bool): Unit {
     if not condition {
@@ -20,6 +26,38 @@ pub check := fn(name: String, condition: Bool): Unit {
 pub checkEq := fn<T: Type<Equatable, Debug>>(name: String, expected: T, actual: T): Unit {
     if not expected.eq(actual) {
         io.errorLine("FAIL " + name + ": expected " + expected.toDebug() + ", got " + actual.toDebug());
+        io.exit(2);
+    } else { }
+}
+
+/** Checks that `actual` is not equal to `unexpected`, reporting debug output on failure. */
+pub checkNotEq := fn<T: Type<Equatable, Debug>>(name: String, unexpected: T, actual: T): Unit {
+    if unexpected.eq(actual) {
+        io.errorLine("FAIL " + name + ": expected value != " + unexpected.toDebug() + ", got " + actual.toDebug());
+        io.exit(2);
+    } else { }
+}
+
+/** Checks that `haystack` contains `needle` as a substring. */
+pub checkContains := fn(name: String, haystack: String, needle: String): Unit {
+    if not haystack.contains(needle) {
+        io.errorLine("FAIL " + name + ": expected " + haystack.toDebug() + " to contain " + needle.toDebug());
+        io.exit(2);
+    } else { }
+}
+
+/** Checks that `text` begins with `prefix`. */
+pub checkStartsWith := fn(name: String, text: String, prefix: String): Unit {
+    if not text.startsWith(prefix) {
+        io.errorLine("FAIL " + name + ": expected " + text.toDebug() + " to start with " + prefix.toDebug());
+        io.exit(2);
+    } else { }
+}
+
+/** Checks that `text` ends with `suffix`. */
+pub checkEndsWith := fn(name: String, text: String, suffix: String): Unit {
+    if not text.endsWith(suffix) {
+        io.errorLine("FAIL " + name + ": expected " + text.toDebug() + " to end with " + suffix.toDebug());
         io.exit(2);
     } else { }
 }

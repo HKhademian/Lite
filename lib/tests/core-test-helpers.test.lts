@@ -1,0 +1,54 @@
+/* Focused unit tests for `lib/core/test.lt` assertion helpers (`fail`, `checkNotEq`, `checkContains`, `checkStartsWith`, `checkEndsWith`). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/* 1. Passing assertions across Int, String, Bool, and boundary inputs */
+test.checkNotEq("int not eq", 1, 2);
+test.checkNotEq("string not eq", "alpha", "beta");
+test.checkNotEq("bool not eq", true, false);
+
+test.checkContains("contains middle", "hello lite world", "lite");
+test.checkContains("contains start", "hello lite", "hello");
+test.checkContains("contains end", "hello lite", "lite");
+test.checkContains("contains empty needle", "abc", "");
+test.checkContains("contains empty in empty", "", "");
+
+test.checkStartsWith("startsWith prefix", "lib/core/test.lt", "lib/core/");
+test.checkStartsWith("startsWith exact", "lite", "lite");
+test.checkStartsWith("startsWith empty", "lite", "");
+
+test.checkEndsWith("endsWith suffix", "lib/core/test.lt", ".lt");
+test.checkEndsWith("endsWith exact", "lite", "lite");
+test.checkEndsWith("endsWith empty", "lite", "");
+
+/* 2. Failing assertions exit 2 with descriptive FAIL diagnostics */
+cwd := proc.cwd();
+runBin := path.join(cwd, "dist/tools/run");
+tmpRes := fs.makeTempDir("lite-core-test-helpers-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpDir := tmpRes.path;
+emptyEnv: List<String> = [];
+
+expectFail := fn(label: String, body: String, expectedSnippet: String): Unit {
+    fp := path.join(tmpDir, label + ".lts");
+    src := "test := import \"core/test\";\n" + body + "\n";
+    test.check("write " + label, fs.writeText(fp, src).ok);
+    res := proc.run(runBin, [fp], cwd, emptyEnv, true, "");
+    test.checkInt(label + " exit code", 2, res.status);
+    test.checkContains(label + " stderr", res.stderr, expectedSnippet);
+};
+
+expectFail("fail_unconditional", "test.fail(\"boom reason\");", "FAIL boom reason");
+expectFail("check_not_eq_fail", "test.checkNotEq(\"same-int\", 42, 42);", "FAIL same-int: expected value != 42, got 42");
+expectFail("check_contains_fail", "test.checkContains(\"missing-sub\", \"hello\", \"xyz\");", "FAIL missing-sub:");
+expectFail("check_starts_with_fail", "test.checkStartsWith(\"bad-pre\", \"hello\", \"world\");", "FAIL bad-pre:");
+expectFail("check_ends_with_fail", "test.checkEndsWith(\"bad-suf\", \"hello\", \"world\");", "FAIL bad-suf:");
+
+_rm := fs.remove(tmpDir);
+test.done("core-test-helpers");
