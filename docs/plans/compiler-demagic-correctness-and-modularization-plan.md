@@ -1,6 +1,6 @@
 # Lite Compiler Correctness, Zero-Dark-Magic Lowering, Typed LMIR Effects & Mega-Function Modularization Plan (`Plan 11`)
 
-Status: **Re-evaluated against `main` (`bd4a22bf`, post-Plan 10 `Stages O0–O7`) — Ready for Owner Confirmation (`Plan 11`, `Stages D0–D6`, `Steps D0.1–D6.4`, `Gates D0–D6`)**.
+Status: **Completed (`Plan 11`, `Stages D0–D6`, `Steps D0.1–D6.4` + `D4.1e` Tier B Property Unification, `Gates D0–D6`)**.
 
 This plan was produced from an empirical performance, correctness, and compiler-hygiene audit after [Plans 8 & 9](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md) and **re-evaluated empirically against `main` (`bd4a22bf`)** after [Plan 10](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) (`Stages O0–O7`) completed.
 

@@ -10,7 +10,7 @@ Every backend consumes the exact same validated, optimized `LmirModule` from [Li
 [`emit-wasm.lt`](lite://repo/lib/lite/compiler/emit-wasm.lt) encodes standard WebAssembly 1.0 + SIMD binary modules directly from LiteMIR with zero external toolchains (`wasm-ld` or Emscripten are not required):
 
 - **Structured single-pass emission:** Because LiteMIR is strictly structured, `Block`, `If`, `Loop`, `Break`, and `Continue` emit native WASM structured opcodes directly.
-- **Demand-driven freestanding WASM runtime:** [`emit-wasm-rt.lt`](lite://repo/lib/lite/compiler/emit-wasm-rt.lt) and [`emit-wasm-rt-coll.lt`](lite://repo/lib/lite/compiler/emit-wasm-rt-coll.lt) emit only the allocator, SSO/UTF-8 string, `List`, `Map`, and `Set` helpers actually referenced by the module.
+- **Demand-driven freestanding WASM runtime:** [`emit-wasm-rt.lt`](lite://repo/lib/lite/compiler/emit-wasm-rt.lt) emits only the allocator and SSO/UTF-8 string helpers actually referenced by the module (`List`, `Slice`, `Map`, `Set`, and `Rc` are 100% pure-Lite stdlib records with zero baked backend collection runtimes; [`emit-wasm-rt-coll.lt`](lite://repo/lib/lite/compiler/emit-wasm-rt-coll.lt) is a retired empty stub).
 - **Readable WAT (`--emit wat`):** Emits human-readable WebAssembly Text matching the binary section layout for inspection and playground views.
 - **Default target profile:** `wasm32` (`TARGET_PTR_BITS = 32`, 64-bit `Int`/`Float` arithmetic, 128-bit SIMD) for 100% browser and WASI portability; the self-hosted compiler itself compiles cleanly to `compiler/bootstrap/compiler.wasm`.
 
@@ -18,7 +18,7 @@ Every backend consumes the exact same validated, optimized `LmirModule` from [Li
 
 [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) emits standalone, warning-free C11 compiled with `-std=c11 -Wall -Wextra -Werror` and **zero `-lm` dependency**:
 
-- **Self-contained freestanding runtime:** Includes compact `lt_alloc`/`lt_free` arena-backed memory management, 16-byte immutable SSO/external/jumbo UTF-8 `lt_str_t` strings with generation-guarded UTF-8 scalar caches, copy-on-write `List`/`Map`/`Set` containers, pure C11 float formatting/parsing and math helpers, and cooperative `lt_panicking` unwinding.
+- **Demand-emitted freestanding runtime:** Emits only referenced helper sections (shrinking minimal hello-world `.c` by >60%), covering compact `lt_alloc`/`lt_free` arena-backed memory management, 16-byte immutable SSO/external/jumbo UTF-8 `lt_str_t` strings with generation-guarded UTF-8 scalar caches, pure C11 float formatting/parsing and math helpers, and cooperative `lt_panicking` unwinding (`List`/`Slice`/`Map`/`Set`/`Rc` compile directly from pure-Lite stdlib `record` sources in `lib/type/`).
 - **Zero-copy ABI conventions:** Composite records are passed by `const T *` (or `T *` for `mut` parameters) while scalars and `$Env_*` closure boxes stay in registers; definite-init elision removes synthetic zero-initializations and static `$alive_*` drop guards before `cc -O3`/`-Os` runs.
 - **Native self-hosting:** `compiler/bootstrap/compiler.c` builds with any C11 compiler (`clang`, `gcc`) with zero runtime libraries beyond libc.
 
