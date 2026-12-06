@@ -11809,6 +11809,26 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         var nt := td; nt.keyTy = nk; nt.elemTy = ne;
         return pushTy(mut sess, nt);
     }
+    if (td.kind == .Record or td.kind == .Enum or td.kind == .Distinct) and td.childCount > 0 {
+        mut newCs: List<Int> = [];
+        var cChanged := false;
+        var ci := 0;
+        loop ci < td.childCount {
+            oc := sess.tyChildren[td.childStart + ci];
+            nc := substTypeParamsInTy(mut sess, oc, pNames, pVals, selfTy, depth + 1);
+            if nc =!= oc { cChanged = true; }
+            mut newCs.pushBack(nc);
+            ci += 1;
+        }
+        neR := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
+        if not cChanged and neR == td.elemTy { return tyId; }
+        cSp := pushTyChildren(mut sess, newCs);
+        var nt := td;
+        nt.elemTy = neR;
+        nt.childStart = cSp.start;
+        nt.childCount = cSp.count;
+        return pushTy(mut sess, nt);
+    }
     if td.kind == .Fn {
         nr := substTypeParamsInTy(mut sess, td.retTy, pNames, pVals, selfTy, depth + 1);
         var changed := nr =!= td.retTy;
