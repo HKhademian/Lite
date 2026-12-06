@@ -98,6 +98,7 @@ pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: Stri
         logical
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    project.applyContextAccessPolicies(mut sess, ctx);
     check.setVirtualFile(mut sess, targetPath, source);
     compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
 };
@@ -121,6 +122,7 @@ pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, targ
         rawEntry
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    project.applyContextAccessPolicies(mut sess, ctx);
     compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
 };
 
@@ -132,6 +134,7 @@ pub inspectDependencies := fn(ctx: project.ResolvedContext, entryPath: String): 
     if rawEntry == "" { return (ok = false, modules = emptyMods, error = "no entry file specified"); }
     absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    project.applyContextAccessPolicies(mut sess, ctx);
     res := check.checkProject(mut sess, absEntry, .ActiveAll);
     (ok = res.ok, modules = sess.modulePaths, error = res.error)
 };

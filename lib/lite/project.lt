@@ -37,6 +37,11 @@ pub defaultFormatConfig := fn(): FormatConfig { manifestMod.defaultFormatConfig(
 pub defaultLintConfig := fn(): LintConfig { manifestMod.defaultLintConfig() };
 pub taskCommand := fn(name: String, command: String, description: String): TaskConfig { manifestMod.taskCommand(name, command, description) };
 pub taskEntry := fn(name: String, entry: String, description: String): TaskConfig { manifestMod.taskEntry(name, entry, description) };
+pub capabilityToKey := fn(cap: Capability): String { manifestMod.capabilityToKey(cap) };
+pub parseCapabilityKey := fn(raw: String): Capability { manifestMod.parseCapabilityKey(raw) };
+pub restrictPath := fn(targetPath: String, allowedFrom: List<String>): PathRestriction { manifestMod.restrictPath(targetPath, allowedFrom) };
+pub grant := fn(cap: Capability, allowedPaths: List<String>): CapabilityGrant { manifestMod.grant(cap, allowedPaths) };
+pub allowDepCapabilities := fn(dependency: String, capabilities: List<Capability>): DependencyCapabilityAllow { manifestMod.allowDepCapabilities(dependency, capabilities) };
 pub defaultProjectConfig := fn(): ProjectConfig { manifestMod.defaultProjectConfig() };
 pub defineProject := fn(name: String, version: String, kind: ProjectKind, entry: String): ProjectConfig { manifestMod.defineProject(name, version, kind, entry) };
 pub defaultWorkspaceConfig := fn(): WorkspaceConfig { manifestMod.defaultWorkspaceConfig() };
@@ -226,6 +231,80 @@ decodeTasksFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<
     out
 };
 
+decodeRestrictPathsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<PathRestriction> {
+    mut out: List<PathRestriction> = [];
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length or doc.nodes[fid].kind =!= .Array { return out; }
+    arr := doc.nodes[fid];
+    var i := 0;
+    loop i < arr.childCount {
+        cid := doc.childIds[arr.childStart + i];
+        if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
+            var mut allowed: List<String> = [];
+            if ser.docField(doc, cid, "allowedFrom") >= 0 {
+                allowed = ser.docFieldStringList(doc, cid, "allowedFrom");
+            }
+            mut out.pushBack(PathRestriction {
+                path = ser.docFieldStringOr(doc, cid, "path", ""),
+                allowedFrom = allowed
+            });
+        }
+        i += 1;
+    }
+    out
+};
+
+decodeGrantsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<CapabilityGrant> {
+    mut out: List<CapabilityGrant> = [];
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length or doc.nodes[fid].kind =!= .Array { return out; }
+    arr := doc.nodes[fid];
+    var i := 0;
+    loop i < arr.childCount {
+        cid := doc.childIds[arr.childStart + i];
+        if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
+            capRaw := ser.docFieldStringOr(doc, cid, "capability", "");
+            var mut paths: List<String> = [];
+            if ser.docField(doc, cid, "allowedPaths") >= 0 {
+                paths = ser.docFieldStringList(doc, cid, "allowedPaths");
+            }
+            if capRaw =!= "" {
+                mut out.pushBack(CapabilityGrant {
+                    capability = parseCapabilityKey(capRaw),
+                    allowedPaths = paths
+                });
+            }
+        }
+        i += 1;
+    }
+    out
+};
+
+decodeDepCapAllowsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<DependencyCapabilityAllow> {
+    mut out: List<DependencyCapabilityAllow> = [];
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length or doc.nodes[fid].kind =!= .Array { return out; }
+    arr := doc.nodes[fid];
+    var i := 0;
+    loop i < arr.childCount {
+        cid := doc.childIds[arr.childStart + i];
+        if cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
+            depNm := ser.docFieldStringOr(doc, cid, "dependency", "");
+            mut caps: List<Capability> = [];
+            if ser.docField(doc, cid, "capabilities") >= 0 {
+                loop ser.docFieldStringList(doc, cid, "capabilities") as rawCap {
+                    if rawCap =!= "" { mut caps.pushBack(parseCapabilityKey(rawCap)); }
+                }
+            }
+            if depNm =!= "" {
+                mut out.pushBack(DependencyCapabilityAllow { dependency = depNm, capabilities = caps });
+            }
+        }
+        i += 1;
+    }
+    out
+};
+
 /** Decodes a `ProjectConfig` from object node `objId` inside `doc`. */
 pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     var mut cfg := defaultProjectConfig();
@@ -314,6 +393,9 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     cfg.lint = decodeLintFromDoc(doc, objId, "lint");
 
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
+    cfg.restrictPaths = decodeRestrictPathsFromDoc(doc, objId, "restrictPaths");
+    cfg.grants = decodeGrantsFromDoc(doc, objId, "grants");
+    cfg.allowDependencyCapabilities = decodeDepCapAllowsFromDoc(doc, objId, "allowDependencyCapabilities");
     cfg
 };
 
@@ -328,6 +410,7 @@ pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig 
     cfg.format = decodeFormatFromDoc(doc, objId, "format");
     cfg.lint = decodeLintFromDoc(doc, objId, "lint");
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
+    cfg.allowDependencyCapabilities = decodeDepCapAllowsFromDoc(doc, objId, "allowDependencyCapabilities");
     cfg
 };
 
@@ -703,6 +786,72 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
     }
 };
 
+/** Converts one `ProjectConfig` (plus optional workspace `allowDependencyCapabilities`) into a `check` `PackageAccessPolicy`. */
+pub policyFromProjectConfig := fn(
+    proj: ProjectConfig,
+    isRootProject: Bool,
+    isStdlib: Bool,
+    extraDepAllows: List<DependencyCapabilityAllow>
+): access.PackageAccessPolicy {
+    var mut pol := access.emptyPackagePolicy(proj.name, proj.rootDir, isRootProject, isStdlib);
+    loop proj.restrictPaths as r {
+        mut pol.restrictPaths.pushBack(access.PathRestrictionRule { path = r.path, allowedFrom = r.allowedFrom });
+    }
+    loop proj.grants as g {
+        ck := capabilityToKey(g.capability);
+        mut pol.grants.pushBack(access.CapabilityGrantRule { capability = ck, allowedPaths = g.allowedPaths });
+        if ck == access.CAP_EXTERN_FFI { pol.enforceExternFfi = true; }
+    }
+    loop proj.allowDependencyCapabilities as a {
+        mut cs: List<String> = [];
+        loop a.capabilities as c { mut cs.pushBack(capabilityToKey(c)); }
+        mut pol.allowDepCapabilities.pushBack(access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs });
+    }
+    loop extraDepAllows as a {
+        mut cs: List<String> = [];
+        loop a.capabilities as c { mut cs.pushBack(capabilityToKey(c)); }
+        mut pol.allowDepCapabilities.pushBack(access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs });
+    }
+    pol
+};
+
+/** Builds the primary `PackageAccessPolicy` for `ctx.project` (merging workspace `allowDependencyCapabilities`). */
+pub policyFromContext := fn(ctx: ResolvedContext): access.PackageAccessPolicy {
+    extraAllows: List<DependencyCapabilityAllow> = if ctx.hasWorkspace { ctx.workspace.allowDependencyCapabilities } else { [] };
+    isStd := ctx.resolvedStdlibDir =!= "" and access.normalizeRootDir(ctx.project.rootDir) == access.normalizeRootDir(ctx.resolvedStdlibDir);
+    policyFromProjectConfig(ctx.project, true, isStd, extraAllows)
+};
+
+/** Applies resolved manifest access policies (project, workspace, stdlib, and path dependencies across all 5 manifest formats) to `sess`. */
+pub applyContextAccessPolicies := fn(sess: mut check.CheckSession, ctx: ResolvedContext): Unit {
+    if not ctx.ok { return; }
+    emptyAllows: List<DependencyCapabilityAllow> = [];
+    if ctx.resolvedStdlibDir =!= "" {
+        stdM := findManifestInDir(ctx.resolvedStdlibDir);
+        if stdM.ok and stdM.found {
+            stdLoaded := loadManifestFile(ctx.toolchain, stdM.manifestPath);
+            if stdLoaded.ok and stdLoaded.hasProject {
+                check.setPackageAccessPolicy(mut sess, policyFromProjectConfig(stdLoaded.project, false, true, emptyAllows));
+            }
+        }
+    }
+    check.setPackageAccessPolicy(mut sess, policyFromContext(ctx));
+    loop ctx.packageRoots.keys() as depNm {
+        depDir := ctx.packageRoots.getOr(depNm, "");
+        if depDir =!= "" {
+            depM := findManifestInDir(depDir);
+            if depM.ok and depM.found {
+                depLoaded := loadManifestFile(ctx.toolchain, depM.manifestPath);
+                if depLoaded.ok and depLoaded.hasProject {
+                    var mut depProj := depLoaded.project;
+                    if depProj.name == "" { depProj.name = depNm; }
+                    check.setPackageAccessPolicy(mut sess, policyFromProjectConfig(depProj, false, false, emptyAllows));
+                }
+            }
+        }
+    }
+};
+
 /* --- Multi-format manifest export (`lt`, `json`, `toml`, `yaml`, `xml`) --- */
 
 formatPreloadLt := fn(p: PreloadConfig): String {
@@ -796,6 +945,59 @@ appendTasksLt := fn(b: mut TextBuilder, targetVar: String, tasks: List<TaskConfi
     mut b.append("    ];\n    " + targetVar + ".tasks = " + targetVar + "_tasks;\n");
 };
 
+formatCapabilityLt := fn(cap: Capability): String {
+    match cap {
+        .IntrinsicImport { ".IntrinsicImport" }
+        .IntrinsicDecl { ".IntrinsicDecl" }
+        .ExternFfi { ".ExternFfi" }
+        .PluginIntrinsic(nm) { ".PluginIntrinsic(" + json.quoteString(nm) + ")" }
+    }
+};
+
+formatStringListLt := fn(xs: List<String>): String {
+    mut out: List<String> = [];
+    loop xs as s { mut out.pushBack(json.quoteString(s)); }
+    "[" + out.join(", ") + "]"
+};
+
+appendAccessRulesLt := fn(b: mut TextBuilder, targetVar: String, restricts: List<PathRestriction>, grants: List<CapabilityGrant>, depAllows: List<DependencyCapabilityAllow>): Unit {
+    if restricts.length > 0 {
+        mut b.append("    " + targetVar + "_restricts: List<m.PathRestriction> = [\n");
+        var i := 0;
+        loop i < restricts.length {
+            r := restricts[i];
+            comma := if i + 1 < restricts.length { "," } else { "" };
+            mut b.append("        m.restrictPath(" + json.quoteString(r.path) + ", " + formatStringListLt(r.allowedFrom) + ")" + comma + "\n");
+            i += 1;
+        }
+        mut b.append("    ];\n    " + targetVar + ".restrictPaths = " + targetVar + "_restricts;\n");
+    }
+    if grants.length > 0 {
+        mut b.append("    " + targetVar + "_grants: List<m.CapabilityGrant> = [\n");
+        var i := 0;
+        loop i < grants.length {
+            g := grants[i];
+            comma := if i + 1 < grants.length { "," } else { "" };
+            mut b.append("        m.grant(" + formatCapabilityLt(g.capability) + ", " + formatStringListLt(g.allowedPaths) + ")" + comma + "\n");
+            i += 1;
+        }
+        mut b.append("    ];\n    " + targetVar + ".grants = " + targetVar + "_grants;\n");
+    }
+    if depAllows.length > 0 {
+        mut b.append("    " + targetVar + "_depCaps: List<m.DependencyCapabilityAllow> = [\n");
+        var i := 0;
+        loop i < depAllows.length {
+            a := depAllows[i];
+            comma := if i + 1 < depAllows.length { "," } else { "" };
+            mut cLits: List<String> = [];
+            loop a.capabilities as c { mut cLits.pushBack(formatCapabilityLt(c)); }
+            mut b.append("        m.allowDepCapabilities(" + json.quoteString(a.dependency) + ", [" + cLits.join(", ") + "])" + comma + "\n");
+            i += 1;
+        }
+        mut b.append("    ];\n    " + targetVar + ".allowDependencyCapabilities = " + targetVar + "_depCaps;\n");
+    }
+};
+
 /** Formats workspace and/or project configuration as a valid native `lite.lt` manifest. */
 pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj: ProjectConfig): String {
     mut b: TextBuilder;
@@ -811,6 +1013,9 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         if not isDefaultFormatConfig(ws.format) { mut b.append("    ws.format = " + formatFormatLt(ws.format) + ";\n"); }
         if not isDefaultLintConfig(ws.lint) { mut b.append("    ws.lint = " + formatLintLt(ws.lint) + ";\n"); }
         appendTasksLt(mut b, "ws", ws.tasks);
+        emptyR: List<PathRestriction> = [];
+        emptyG: List<CapabilityGrant> = [];
+        appendAccessRulesLt(mut b, "ws", emptyR, emptyG, ws.allowDependencyCapabilities);
         mut b.append("    ws\n};\n\npub workspace := buildWorkspace();\n");
         if hasProj { mut b.append("\n"); }
     }
@@ -850,6 +1055,7 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
             mut b.append("    ];\n    cfg.dependencies = cfg_deps;\n");
         }
         appendTasksLt(mut b, "cfg", proj.tasks);
+        appendAccessRulesLt(mut b, "cfg", proj.restrictPaths, proj.grants, proj.allowDependencyCapabilities);
         mut b.append("    cfg\n};\n\npub project := buildProject();\n");
     }
     b.build()
@@ -902,6 +1108,7 @@ yaml := import "data/yaml";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
+access := import "./compiler/access";
 check := import "./compiler/check";
 lower := import "./compiler/lower";
 litevm := import "./compiler/lvm";
@@ -922,6 +1129,10 @@ pub {
     FormatConfig,
     LintConfig,
     TaskConfig,
+    PathRestriction,
+    Capability,
+    CapabilityGrant,
+    DependencyCapabilityAllow,
     ProjectConfig,
     WorkspaceConfig
 } := import "./manifest";

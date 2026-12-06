@@ -41,6 +41,7 @@ pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
 pub newSessionForContext := fn(ctx: project.ResolvedContext): CheckSession {
     var mut sess := impl.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     sess.lintLimits = lintLimitsFromConfig(ctx.project.lint);
+    project.applyContextAccessPolicies(mut sess, ctx);
     sess
 };
 

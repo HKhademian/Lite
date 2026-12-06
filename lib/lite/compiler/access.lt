@@ -1,0 +1,453 @@
+/** Canonical capability key for importing intrinsic modules (`lite/intrinsic/` and legacy `internal/` pre-K1). */
+pub CAP_INTRINSIC_IMPORT := "intrinsic_import";
+
+/** Canonical capability key for declaring `#intrinsic(...)` items. */
+pub CAP_INTRINSIC_DECL := "intrinsic_decl";
+
+/** Canonical capability key for declaring `#extern(...)` host/FFI bindings. */
+pub CAP_EXTERN_FFI := "extern_ffi";
+
+/** Canonical capability prefix for future compiler-plugin intrinsic providers. */
+pub CAP_PLUGIN_PREFIX := "plugin_intrinsic:";
+
+/** Package-internal path restriction rule (`allowedFrom = []` denies all importers). */
+pub PathRestrictionRule := record {
+    pub path: String;
+    pub allowedFrom: List<String>;
+};
+
+/** Path-scoped capability grant (`allowedPaths = []` grants zero allowance). */
+pub CapabilityGrantRule := record {
+    pub capability: String;
+    pub allowedPaths: List<String>;
+};
+
+/** Root-workspace trust rule approving specific capabilities for a named dependency. */
+pub DepCapabilityAllowRule := record {
+    pub dependency: String;
+    pub capabilities: List<String>;
+};
+
+/** Resolved access-control and capability policy for one package root. */
+pub PackageAccessPolicy := record {
+    pub pkgName: String;
+    pub rootDir: String;
+    pub isRootProject: Bool;
+    pub isStdlib: Bool;
+    pub enforceExternFfi: Bool;
+    pub restrictPaths: List<PathRestrictionRule>;
+    pub grants: List<CapabilityGrantRule>;
+    pub allowDepCapabilities: List<DepCapabilityAllowRule>;
+};
+
+/** Creates an empty default-deny `PackageAccessPolicy` (zero grants, zero restrictions). */
+pub emptyPackagePolicy := fn(pkgName: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): PackageAccessPolicy {
+    emptyR: List<PathRestrictionRule> = [];
+    emptyG: List<CapabilityGrantRule> = [];
+    emptyA: List<DepCapabilityAllowRule> = [];
+    PackageAccessPolicy {
+        pkgName = pkgName,
+        rootDir = normalizeRootDir(rootDir),
+        isRootProject = isRootProject,
+        isStdlib = isStdlib,
+        enforceExternFfi = false,
+        restrictPaths = emptyR,
+        grants = emptyG,
+        allowDepCapabilities = emptyA
+    }
+};
+
+/** Normalizes slashes and removes trailing `/` from a package root directory. */
+pub normalizeRootDir := fn(raw: String): String {
+    if raw == "" { return ""; }
+    var s := raw.replace("\\", "/");
+    loop s.contains("//") { s = s.replace("//", "/"); }
+    if s.length > 1 and s.endsWith("/") {
+        s = s.slice(0, s.length - 1);
+    }
+    if s == "." { return "."; }
+    if s.startsWith("./") { s = s.slice(2, s.length); }
+    s
+};
+
+/** Normalizes a package-relative path or glob pattern across POSIX and Windows separators. */
+pub normalizeRelPath := fn(raw: String): String {
+    var s := raw.trim().replace("\\", "/");
+    loop s.contains("//") { s = s.replace("//", "/"); }
+    loop s.startsWith("./") { s = s.slice(2, s.length); }
+    loop s.startsWith("/") { s = s.slice(1, s.length); }
+    loop s.length > 0 and s.endsWith("/") { s = s.slice(0, s.length - 1); }
+    s
+};
+
+/** Strips any synthetic inline-module suffix (`::name`) from a module path. */
+stripInlineModSuffix := fn(modPath: String): String {
+    sep := modPath.indexOf("::", 0);
+    if sep >= 0 { modPath.slice(0, sep) } else { modPath }
+};
+
+/** Matches a single path segment against a segment pattern supporting `*` wildcards. */
+matchGlobSegment := fn(pat: String, seg: String): Bool {
+    if pat == "*" or pat == seg { return true; }
+    if not pat.contains("*") { return pat == seg; }
+    parts := pat.split("*");
+    var pos := 0;
+    var i := 0;
+    loop i < parts.length {
+        part := parts[i];
+        if i == 0 {
+            if part =!= "" and not seg.startsWith(part) { return false; }
+            pos = part.length;
+        } else if i == parts.length - 1 {
+            if part =!= "" {
+                if seg.length < pos + part.length { return false; }
+                if not seg.endsWith(part) { return false; }
+            }
+        } else if part =!= "" {
+            found := seg.indexOf(part, pos);
+            if found < 0 { return false; }
+            pos = found + part.length;
+        }
+        i += 1;
+    }
+    true
+};
+
+/** Recursive segment-level glob matcher supporting `*` (1 segment) and `**` (0..N segments). */
+matchGlobSegsRec := fn(pats: List<String>, pi: Int, segs: List<String>, si: Int): Bool {
+    if pi >= pats.length { return si >= segs.length; }
+    p := pats[pi];
+    if p == "**" {
+        if matchGlobSegsRec(pats, pi + 1, segs, si) { return true; }
+        if si < segs.length {
+            return matchGlobSegsRec(pats, pi, segs, si + 1);
+        }
+        return false;
+    }
+    if si >= segs.length { return false; }
+    if not matchGlobSegment(p, segs[si]) { return false; }
+    matchGlobSegsRec(pats, pi + 1, segs, si + 1)
+};
+
+/** Deterministic glob matcher (`*`, `**`, exact paths) normalized across POSIX and Windows separators. */
+pub matchAccessGlob := fn(pattern: String, relPath: String): Bool {
+    normPat := normalizeRelPath(pattern);
+    normRel := normalizeRelPath(relPath);
+    if normPat == "" or normRel == "" { return false; }
+    if normPat == "**" { return true; }
+    if not normPat.contains("*") { return normPat == normRel; }
+    pats := normPat.split("/");
+    segs := normRel.split("/");
+    matchGlobSegsRec(pats, 0, segs, 0)
+};
+
+/** Normalizes a capability key string (e.g. `.IntrinsicImport` -> `"intrinsic_import"`). */
+pub normalizeCapabilityKey := fn(raw: String): String {
+    tr := raw.trim();
+    low := tr.toLowerAscii();
+    if low == "intrinsic_import" or low == "intrinsicimport" { return CAP_INTRINSIC_IMPORT; }
+    if low == "intrinsic_decl" or low == "intrinsicdecl" { return CAP_INTRINSIC_DECL; }
+    if low == "extern_ffi" or low == "externffi" { return CAP_EXTERN_FFI; }
+    if low.startsWith(CAP_PLUGIN_PREFIX) {
+        return CAP_PLUGIN_PREFIX + tr.slice(CAP_PLUGIN_PREFIX.length, tr.length);
+    }
+    tr
+};
+
+/** Extracts a string literal value from AST expression `exprId`, returning `""` if not a literal. */
+astStringLit := fn(m: ast.ModuleAst, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length { return ""; }
+    e := m.exprs[exprId];
+    if e.kind == .StringLit { return e.text; }
+    ""
+};
+
+/** Extracts a `List<String>` literal from AST expression `exprId`. */
+astStringListLit := fn(m: ast.ModuleAst, exprId: Int): List<String> {
+    mut out: List<String> = [];
+    if exprId < 0 or exprId >= m.exprs.length { return out; }
+    e := m.exprs[exprId];
+    if e.kind =!= .ListLit { return out; }
+    var i := 0;
+    loop i < e.childCount {
+        cid := m.childIds[e.childStart + i];
+        s := astStringLit(m, cid);
+        if s =!= "" { mut out.pushBack(s); }
+        i += 1;
+    }
+    out
+};
+
+/** Extracts a canonical capability key from an AST expression (`.IntrinsicImport`, `Capability.ExternFfi`, `.PluginIntrinsic("gpu")`, or string). */
+astCapabilityKey := fn(m: ast.ModuleAst, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length { return ""; }
+    e := m.exprs[exprId];
+    if e.kind == .StringLit { return normalizeCapabilityKey(e.text); }
+    if e.kind == .DotName or e.kind == .Field { return normalizeCapabilityKey(e.text); }
+    if e.kind == .Call and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        cal := m.exprs[e.lhsId];
+        if (cal.kind == .DotName or cal.kind == .Field) and cal.text == "PluginIntrinsic" and e.childCount == 1 {
+            argId := m.childIds[e.childStart];
+            return CAP_PLUGIN_PREFIX + astStringLit(m, argId);
+        }
+    }
+    ""
+};
+
+/** Extracts a list of canonical capability keys from an AST list literal. */
+astCapabilityList := fn(m: ast.ModuleAst, exprId: Int): List<String> {
+    mut out: List<String> = [];
+    if exprId < 0 or exprId >= m.exprs.length { return out; }
+    e := m.exprs[exprId];
+    if e.kind =!= .ListLit { return out; }
+    var i := 0;
+    loop i < e.childCount {
+        cid := m.childIds[e.childStart + i];
+        ck := astCapabilityKey(m, cid);
+        if ck =!= "" { mut out.pushBack(ck); }
+        i += 1;
+    }
+    out
+};
+
+/** Returns the leaf callee name of a call target (`m.grant` -> `"grant"`, `grant` -> `"grant"`). */
+astCalleeLeaf := fn(m: ast.ModuleAst, lhsId: Int): String {
+    if lhsId < 0 or lhsId >= m.exprs.length { return ""; }
+    e := m.exprs[lhsId];
+    if e.kind == .Field or e.kind == .Name { return e.text; }
+    ""
+};
+
+/** Extracts `restrictPath`, `grant`, and `allowDepCapabilities` calls statically from a `lite.lt` AST (zero LiteVM recursion). */
+extractAccessFromLiteAst := fn(m: ast.ModuleAst, pol: mut PackageAccessPolicy): Unit {
+    var i := 0;
+    loop i < m.exprs.length {
+        e := m.exprs[i];
+        if e.kind == .Call and e.childCount == 2 {
+            leaf := astCalleeLeaf(m, e.lhsId);
+            a0 := m.childIds[e.childStart];
+            a1 := m.childIds[e.childStart + 1];
+            if leaf == "restrictPath" {
+                p := astStringLit(m, a0);
+                if p =!= "" {
+                    mut pol.restrictPaths.pushBack(PathRestrictionRule {
+                        path = p,
+                        allowedFrom = astStringListLit(m, a1)
+                    });
+                }
+            } else if leaf == "grant" {
+                ck := astCapabilityKey(m, a0);
+                if ck =!= "" {
+                    mut pol.grants.pushBack(CapabilityGrantRule {
+                        capability = ck,
+                        allowedPaths = astStringListLit(m, a1)
+                    });
+                    if ck == CAP_EXTERN_FFI { pol.enforceExternFfi = true; }
+                }
+            } else if leaf == "allowDepCapabilities" {
+                depNm := astStringLit(m, a0);
+                if depNm =!= "" {
+                    mut pol.allowDepCapabilities.pushBack(DepCapabilityAllowRule {
+                        dependency = depNm,
+                        capabilities = astCapabilityList(m, a1)
+                    });
+                }
+            }
+        }
+        i += 1;
+    }
+};
+
+/** Reads manifest text from `vfs` first (checking normalized and raw paths), then disk via `fs.readText`. */
+readManifestText := fn(vfs: Map<String, String>, fullPath: String): (ok: Bool, text: String) {
+    norm := path.normalize(fullPath);
+    if vfs.has(norm) { return (ok = true, text = vfs[norm]); }
+    if vfs.has(fullPath) { return (ok = true, text = vfs[fullPath]); }
+    rel := normalizeRelPath(norm);
+    if rel =!= "" and vfs.has(rel) { return (ok = true, text = vfs[rel]); }
+    rd := fs.readText(fullPath);
+    if rd.ok { return (ok = true, text = rd.text); }
+    (ok = false, text = "")
+};
+
+/** Statically loads a `PackageAccessPolicy` from `<rootDir>/lite.lt` without invoking LiteVM. */
+pub loadPolicyFromManifestDir := fn(rootDir: String, pkgName: String, isRootProject: Bool, isStdlib: Bool, vfs: Map<String, String>): PackageAccessPolicy {
+    var mut pol := emptyPackagePolicy(pkgName, rootDir, isRootProject, isStdlib);
+    if rootDir == "" { return pol; }
+    ltPath := path.join(rootDir, "lite.lt");
+    rd := readManifestText(vfs, ltPath);
+    if rd.ok and rd.text =!= "" {
+        mAst := parser.parseSource(ltPath, rd.text);
+        if mAst.ok {
+            extractAccessFromLiteAst(mAst, mut pol);
+        }
+    }
+    pol
+};
+
+/** Computes `modPath` relative to `rootDir`, returning `(matched = false, relPath = "")` if outside `rootDir`. */
+relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): (matched: Bool, relPath: String, matchLen: Int) {
+    cleanMod := stripInlineModSuffix(modPath).replace("\\", "/");
+    normMod := if cleanMod.startsWith("./") { cleanMod.slice(2, cleanMod.length) } else { cleanMod };
+    normRoot := normalizeRootDir(rootDir);
+    if normRoot == "" { return (matched = false, relPath = "", matchLen = 0); }
+    if normRoot == "." {
+        if not normMod.startsWith("/") {
+            return (matched = true, relPath = normalizeRelPath(normMod), matchLen = 1);
+        }
+        return (matched = false, relPath = "", matchLen = 0);
+    }
+    pref := normRoot + "/";
+    if normMod.startsWith(pref) {
+        return (matched = true, relPath = normalizeRelPath(normMod.slice(pref.length, normMod.length)), matchLen = normRoot.length + 1);
+    }
+    if isStdlib and normMod.startsWith("lib/") and (normRoot == "lib" or normRoot.endsWith("/lib")) {
+        return (matched = true, relPath = normalizeRelPath(normMod.slice(4, normMod.length)), matchLen = normRoot.length + 1);
+    }
+    if isRootProject and not normMod.startsWith("/") {
+        return (matched = true, relPath = normalizeRelPath(normMod), matchLen = 1);
+    }
+    (matched = false, relPath = "", matchLen = 0)
+};
+
+/** Finds the owning `PackageAccessPolicy` with the deepest matching root for `modPath`. */
+pub resolveOwnerPackage := fn(policies: List<PackageAccessPolicy>, modPath: String): (found: Bool, idx: Int, relPath: String) {
+    var bestIdx := -1;
+    var bestLen := -1;
+    var bestRel := "";
+    var i := 0;
+    loop i < policies.length {
+        p := policies[i];
+        r := relPathUnderPolicyRoot(modPath, p.rootDir, p.isRootProject, p.isStdlib);
+        if r.matched and r.matchLen > bestLen {
+            bestIdx = i;
+            bestLen = r.matchLen;
+            bestRel = r.relPath;
+        }
+        i += 1;
+    }
+    if bestIdx >= 0 {
+        return (found = true, idx = bestIdx, relPath = bestRel);
+    }
+    (found = false, idx = -1, relPath = normalizeRelPath(stripInlineModSuffix(modPath)))
+};
+
+/** True when `pol` grants `capKey` to `relPath` (`allowedPaths = []` means zero allowance). */
+pub hasCapabilityGrant := fn(pol: PackageAccessPolicy, capKey: String, relPath: String): Bool {
+    loop pol.grants as g {
+        if g.capability == capKey {
+            loop g.allowedPaths as pat {
+                if matchAccessGlob(pat, relPath) { return true; }
+            }
+        }
+    }
+    false
+};
+
+/** True when any root project/workspace policy explicitly allows `depName` to exercise `capKey`. */
+pub rootAllowsDepCapability := fn(policies: List<PackageAccessPolicy>, depName: String, capKey: String): Bool {
+    loop policies as p {
+        if p.isRootProject {
+            loop p.allowDepCapabilities as a {
+                if a.dependency == depName {
+                    loop a.capabilities as c {
+                        if c == capKey { return true; }
+                    }
+                }
+            }
+        }
+    }
+    false
+};
+
+/** Validates whether `modPath` holds capability `capKey` under its owning package policy (plus root dep approval if third-party). */
+pub checkDeclCapability := fn(policies: List<PackageAccessPolicy>, modPath: String, capKey: String): (ok: Bool, error: String) {
+    own := resolveOwnerPackage(policies, modPath);
+    if not own.found {
+        return (ok = false, error = "capability '" + capKey + "' is not granted for " + modPath + " (default allowance is empty [])");
+    }
+    pol := policies[own.idx];
+    if not hasCapabilityGrant(pol, capKey, own.relPath) {
+        return (ok = false, error = "capability '" + capKey + "' is not granted for \"" + own.relPath + "\" in package \"" + pol.pkgName + "\"");
+    }
+    if not pol.isRootProject and not pol.isStdlib {
+        if not rootAllowsDepCapability(policies, pol.pkgName, capKey) {
+            return (ok = false, error = "dependency \"" + pol.pkgName + "\" requires root allowDependencyCapabilities approval for '" + capKey + "'");
+        }
+    }
+    (ok = true, error = "")
+};
+
+/** True when `modPath`'s owning package explicitly enforces `Capability.ExternFfi`. */
+pub isExternFfiEnforcedFor := fn(policies: List<PackageAccessPolicy>, modPath: String): Bool {
+    own := resolveOwnerPackage(policies, modPath);
+    if not own.found { return false; }
+    policies[own.idx].enforceExternFfi
+};
+
+/** Validates whether `callerModPath` is permitted to import `targetModPath` under manifest `restrictPaths` and `IntrinsicImport` grants. */
+pub checkImportAccess := fn(policies: List<PackageAccessPolicy>, callerModPath: String, targetModPath: String, isIntrinsicTarget: Bool): (ok: Bool, error: String) {
+    tOwn := resolveOwnerPackage(policies, targetModPath);
+    cOwn := resolveOwnerPackage(policies, callerModPath);
+
+    if tOwn.found {
+        tPol := policies[tOwn.idx];
+        loop tPol.restrictPaths as rule {
+            if matchAccessGlob(rule.path, tOwn.relPath) {
+                if not cOwn.found or cOwn.idx =!= tOwn.idx {
+                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted by package \"" + tPol.pkgName + "\" restrictPaths");
+                }
+                if rule.allowedFrom.length == 0 {
+                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted with empty allowedFrom [] (zero allowance)");
+                }
+                var allowed := false;
+                loop rule.allowedFrom as callerPat {
+                    if matchAccessGlob(callerPat, cOwn.relPath) {
+                        allowed = true;
+                        break;
+                    }
+                }
+                if not allowed {
+                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted by restrictPaths and may not be imported by \"" + cOwn.relPath + "\"");
+                }
+            }
+        }
+    }
+
+    if isIntrinsicTarget {
+        capRes := checkDeclCapability(policies, callerModPath, CAP_INTRINSIC_IMPORT);
+        if not capRes.ok {
+            return (ok = false, error = "internal/intrinsic module \"" + targetModPath + "\" cannot be imported: " + capRes.error);
+        }
+    }
+    (ok = true, error = "")
+};
+
+/** True when `targetModPath` is denied to `callerModPath` (used by LSP completions). */
+pub isImportBlocked := fn(policies: List<PackageAccessPolicy>, callerModPath: String, targetModPath: String, isIntrinsicTarget: Bool): Bool {
+    not checkImportAccess(policies, callerModPath, targetModPath, isIntrinsicTarget).ok
+};
+
+/** True when `targetModPath` is restricted or intrinsic-decl-scoped in its owning package (used by docgen). */
+pub isRestrictedModule := fn(policies: List<PackageAccessPolicy>, targetModPath: String): Bool {
+    tOwn := resolveOwnerPackage(policies, targetModPath);
+    if not tOwn.found { return false; }
+    tPol := policies[tOwn.idx];
+    loop tPol.restrictPaths as rule {
+        if matchAccessGlob(rule.path, tOwn.relPath) { return true; }
+    }
+    hasCapabilityGrant(tPol, CAP_INTRINSIC_DECL, tOwn.relPath)
+};
+
+fs := import "core/file";
+path := import "core/path";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+ast := import "./ast";
+parser := import "./parser";
+
+/* Manifest-driven path encapsulation (`restrictPaths`) and capability grant (`grants`) engine for `LiteCheck`, `lite-lsp`, and `docgen`. */

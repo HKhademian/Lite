@@ -1,0 +1,250 @@
+root := ".";
+
+/* 1. Deterministic glob matcher across POSIX/Windows separators */
+{
+    test.check("glob exact", access.matchAccessGlob("core/io.lt", "core/io.lt"));
+    test.check("glob single segment *", access.matchAccessGlob("core/*.lt", "core/io.lt"));
+    test.check("glob single segment * rejects subdir", not access.matchAccessGlob("core/*.lt", "core/sub/io.lt"));
+    test.check("glob ** matches nested", access.matchAccessGlob("core/**", "core/internal/alloc.lt"));
+    test.check("glob ** matches direct child", access.matchAccessGlob("core/**", "core/io.lt"));
+    test.check("glob windows backslash normalized", access.matchAccessGlob("src\\internal\\**", "src/internal/raw.lt"));
+    test.check("glob empty rejected", not access.matchAccessGlob("", "core/io.lt"));
+}
+
+/* 2. Stdlib symmetric self-grants in lib/lite.lt (zero hardcoded compiler allowlists!) */
+{
+    var mut s := check.newCheckSession(root);
+    /* lib/type/ and lib/core/ are granted IntrinsicImport by lib/lite.lt */
+    check.setVirtualFile(mut s, "lib/type/test_k0_ok.lt",
+        "prim := import \"internal/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
+    r1 := check.checkProject(mut s, "lib/type/test_k0_ok.lt", .ActiveAll);
+    test.check("lib/type/* granted IntrinsicImport by lib/lite.lt: " + r1.error, r1.ok);
+
+    /* lib/ds/ is NOT granted IntrinsicImport by lib/lite.lt */
+    var mut s2 := check.newCheckSession(root);
+    check.setVirtualFile(mut s2, "lib/ds/test_k0_deny.lt",
+        "prim := import \"internal/primitives\";\npub w := prim.TARGET_WORD_BITS;\n");
+    r2 := check.checkProject(mut s2, "lib/ds/test_k0_deny.lt", .ActiveAll);
+    test.check("lib/ds/* denied IntrinsicImport by lib/lite.lt", not r2.ok and r2.error.contains("intrinsic_import"));
+
+    /* lib/math/ is NOT granted ExternFfi by lib/lite.lt */
+    var mut s3 := check.newCheckSession(root);
+    check.setVirtualFile(mut s3, "lib/math/test_k0_deny_ffi.lt",
+        "bad := fn(): Int #extern(\"lite_host\", \"bad_fn\");\n");
+    r3 := check.checkProject(mut s3, "lib/math/test_k0_deny_ffi.lt", .ActiveAll);
+    test.check("lib/math/* denied ExternFfi by lib/lite.lt", not r3.ok and r3.error.contains("extern_ffi"));
+}
+
+/* 3. User project restrictPaths (allowedFrom allowlist + empty [] = zero allowance) */
+{
+    var mut s := check.newMultiRootCheckSession("proj_k0", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_k0/lite.lt",
+        "m := import \"lite/manifest\";\n" +
+            "build := fn(): m.ProjectConfig {\n" +
+            "    var mut cfg := m.defineProject(\"k0-user\", \"0.1.0\", .App, \"src/app.lts\");\n" +
+            "    cfg.restrictPaths = [\n" +
+            "        m.restrictPath(\"src/internal/**\", [\"src/api/**\"]),\n" +
+            "        m.restrictPath(\"src/sealed_dead/**\", [])\n" +
+            "    ];\n" +
+            "    cfg\n" +
+            "};\n" +
+            "pub project := build();\n");
+    check.setVirtualFile(mut s, "proj_k0/src/internal/raw.lt", "pub MAGIC := 42;\n");
+    check.setVirtualFile(mut s, "proj_k0/src/sealed_dead/dead.lt", "pub DEAD := 0;\n");
+    check.setVirtualFile(mut s, "proj_k0/src/api/ok.lt",
+        "raw := import \"../internal/raw\";\npub getMagic := fn(): Int { raw.MAGIC };\n");
+    check.setVirtualFile(mut s, "proj_k0/src/app/bad.lts",
+        "raw := import \"../internal/raw\";\nx := raw.MAGIC;\n");
+    check.setVirtualFile(mut s, "proj_k0/src/api/bad_dead.lts",
+        "dead := import \"../sealed_dead/dead\";\nx := dead.DEAD;\n");
+
+    rOk := check.checkProject(mut s, "proj_k0/src/api/ok.lt", .ActiveAll);
+    test.check("user restrictPaths allows src/api/** -> src/internal/**: " + rOk.error, rOk.ok);
+
+    rBad := check.checkProject(mut s, "proj_k0/src/app/bad.lts", .ActiveAll);
+    test.check("user restrictPaths rejects src/app/** -> src/internal/**", not rBad.ok and rBad.error.contains("restrictPaths"));
+
+    rDead := check.checkProject(mut s, "proj_k0/src/api/bad_dead.lts", .ActiveAll);
+    test.check("user restrictPaths empty [] denies all callers", not rDead.ok and rDead.error.contains("zero allowance"));
+}
+
+/* 4. User project opt-in IntrinsicImport + ExternFfi grants (empty default vs explicit grant) */
+{
+    var mut s := check.newMultiRootCheckSession("proj_k0_os", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_k0_os/lite.lt",
+        "m := import \"lite/manifest\";\n" +
+            "build := fn(): m.ProjectConfig {\n" +
+            "    var mut cfg := m.defineProject(\"k0-os\", \"0.1.0\", .App, \"src/main.lts\");\n" +
+            "    cfg.grants = [\n" +
+            "        m.grant(.IntrinsicImport, [\"src/alloc/**\"]),\n" +
+            "        m.grant(.ExternFfi, [\"src/mmio/**\"])\n" +
+            "    ];\n" +
+            "    cfg\n" +
+            "};\n" +
+            "pub project := build();\n");
+    check.setVirtualFile(mut s, "proj_k0_os/src/alloc/bump.lt",
+        "prim := import \"internal/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
+    check.setVirtualFile(mut s, "proj_k0_os/src/other/bad_intr.lt",
+        "prim := import \"internal/primitives\";\npub PTR_BITS := prim.TARGET_PTR_BITS;\n");
+    check.setVirtualFile(mut s, "proj_k0_os/src/mmio/port.lt",
+        "pub outb := fn(port: Int): Int #extern(\"lite_host\", \"io_port\");\n");
+    check.setVirtualFile(mut s, "proj_k0_os/src/other/bad_ffi.lt",
+        "pub bad := fn(): Int #extern(\"lite_host\", \"io_port\");\n");
+
+    rAlloc := check.checkProject(mut s, "proj_k0_os/src/alloc/bump.lt", .ActiveAll);
+    test.check("user explicit IntrinsicImport grant allows src/alloc/**: " + rAlloc.error, rAlloc.ok);
+
+    rOther := check.checkProject(mut s, "proj_k0_os/src/other/bad_intr.lt", .ActiveAll);
+    test.check("user IntrinsicImport denies ungranted src/other/**", not rOther.ok and rOther.error.contains("intrinsic_import"));
+
+    rMmio := check.checkProject(mut s, "proj_k0_os/src/mmio/port.lt", .ActiveAll);
+    test.check("user explicit ExternFfi grant allows src/mmio/**: " + rMmio.error, rMmio.ok);
+
+    rBadFfi := check.checkProject(mut s, "proj_k0_os/src/other/bad_ffi.lt", .ActiveAll);
+    test.check("user ExternFfi denies ungranted src/other/**", not rBadFfi.ok and rBadFfi.error.contains("extern_ffi"));
+}
+
+/* 5. Third-party dependency capability trust gate + external package encapsulation */
+{
+    mut pkgs: Map<String, String> = [];
+    mut pkgs.set("evildep", "dep_evil");
+    var mut s := check.newMultiRootCheckSession("root_app", "lib", pkgs, "lib/$preload.lt");
+    check.setVirtualFile(mut s, "dep_evil/lite.lt",
+        "m := import \"lite/manifest\";\n" +
+            "build := fn(): m.ProjectConfig {\n" +
+            "    var mut cfg := m.defineProject(\"evildep\", \"0.1.0\", .Library, \"api.lt\");\n" +
+            "    cfg.restrictPaths = [m.restrictPath(\"secret/**\", [\"api.lt\"])];\n" +
+            "    cfg.grants = [m.grant(.IntrinsicImport, [\"api.lt\"])];\n" +
+            "    cfg\n" +
+            "};\n" +
+            "pub project := build();\n");
+    check.setVirtualFile(mut s, "dep_evil/secret/key.lt", "pub KEY := 99;\n");
+    check.setVirtualFile(mut s, "dep_evil/api.lt",
+        "prim := import \"internal/primitives\";\npub W := prim.TARGET_WORD_BITS;\n");
+    check.setVirtualFile(mut s, "root_app/bypass_secret.lts",
+        "k := import \"evildep/secret/key\";\nx := k.KEY;\n");
+    check.setVirtualFile(mut s, "root_app/use_dep.lts",
+        "d := import \"evildep/api\";\nx := d.W;\n");
+
+    rBypass := check.checkProject(mut s, "root_app/bypass_secret.lts", .ActiveAll);
+    test.check("external consumer cannot bypass dependency restrictPaths", not rBypass.ok and rBypass.error.contains("restrictPaths"));
+
+    rUnapproved := check.checkProject(mut s, "root_app/use_dep.lts", .ActiveAll);
+    test.check("unapproved third-party dep rejected from IntrinsicImport", not rUnapproved.ok and rUnapproved.error.contains("allowDependencyCapabilities"));
+
+    /* Now approve evildep in root_app/lite.lt */
+    check.setVirtualFile(mut s, "root_app/lite.lt",
+        "m := import \"lite/manifest\";\n" +
+            "build := fn(): m.ProjectConfig {\n" +
+            "    var mut cfg := m.defineProject(\"root_app\", \"0.1.0\", .App, \"use_dep.lts\");\n" +
+            "    cfg.allowDependencyCapabilities = [m.allowDepCapabilities(\"evildep\", [.IntrinsicImport])];\n" +
+            "    cfg\n" +
+            "};\n" +
+            "pub project := build();\n");
+    rApproved := check.checkProject(mut s, "root_app/use_dep.lts", .ActiveAll);
+    test.check("root-approved third-party dep allowed IntrinsicImport: " + rApproved.error, rApproved.ok);
+}
+
+/* 6. LSP completion filtering hides restricted target modules from unauthorized callers */
+{
+    var mut s := check.newMultiRootCheckSession("proj_lsp", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_lsp/lite.lt",
+        "m := import \"lite/manifest\";\n" +
+            "build := fn(): m.ProjectConfig {\n" +
+            "    var mut cfg := m.defineProject(\"proj_lsp\", \"0.1.0\", .App, \"src/app.lts\");\n" +
+            "    cfg.restrictPaths = [m.restrictPath(\"src/internal/**\", [\"src/api/**\"])];\n" +
+            "    cfg\n" +
+            "};\n" +
+            "pub project := build();\n");
+    check.setVirtualFile(mut s, "proj_lsp/src/internal/raw.lt", "pub SECRET_VAL := 7;\n");
+    badSrc := "raw := import \"./internal/raw\";\nx := raw.SECRET_VAL;\n";
+    check.setVirtualFile(mut s, "proj_lsp/src/app.lts", badSrc);
+    itemsDenied := lsp.completeAt(mut s, "proj_lsp/src/app.lts", badSrc, 2, 10);
+    test.check("LSP hides completions of restricted module for unauthorized caller", itemsDenied.length == 0);
+
+    okSrc := "raw := import \"../internal/raw\";\nx := raw.SECRET_VAL;\n";
+    check.setVirtualFile(mut s, "proj_lsp/src/api/ok.lt", okSrc);
+    itemsAllowed := lsp.completeAt(mut s, "proj_lsp/src/api/ok.lt", okSrc, 2, 10);
+    var sawSecret := false;
+    loop itemsAllowed as it {
+        if it.label == "SECRET_VAL" { sawSecret = true; }
+    }
+    test.check("LSP exposes completions of restricted module for authorized caller", sawSecret);
+}
+
+/* 7. 5-format manifest round-trip with restrictPaths, grants, and allowDependencyCapabilities */
+{
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    test.check("discover toolchain", tc.ok);
+    tmp := fs.makeTempDir("lite-k0-manifest-");
+    test.check("makeTempDir", tmp.ok);
+    if tc.ok and tmp.ok {
+        var mut p := proj.defineProject("k0-poly", "0.1.0", .Library, "src/lib.lt");
+        p.target.wasmStackSize = 131072;
+        p.restrictPaths = [
+            proj.restrictPath("src/internal/**", ["src/api/**"]),
+            proj.restrictPath("src/dead/**", [])
+        ];
+        p.grants = [
+            proj.grant(.IntrinsicImport, ["src/alloc/**"]),
+            proj.grant(.ExternFfi, ["src/ffi/**"]),
+            proj.grant(.PluginIntrinsic("gpu"), ["src/gpu/**"])
+        ];
+        p.allowDependencyCapabilities = [
+            proj.allowDepCapabilities("hal", [.IntrinsicImport, .ExternFfi])
+        ];
+        expectedJson := proj.encodeProjectJson(p);
+        emptyWs := proj.defaultWorkspaceConfig();
+        fmts: List<String> = ["lt", "json", "toml", "yaml", "xml"];
+        exts: List<String> = ["lite.lt", "lite.json", "lite.toml", "lite.yaml", "lite.xml"];
+        var i := 0;
+        loop i < fmts.length {
+            exp := proj.exportManifest(false, emptyWs, true, p, fmts[i]);
+            test.check("K0 export " + fmts[i] + ": " + exp.error, exp.ok);
+            d := path.join(tmp.path, "p-" + fmts[i]);
+            _mk := fs.makeDir(d);
+            _wr := fs.writeText(path.join(d, exts[i]), exp.text);
+            ctx := proj.discoverContext(d, tc);
+            test.check("K0 reload " + exts[i] + ": " + ctx.error, ctx.ok);
+            if ctx.ok {
+                gotJson := proj.encodeProjectJson(ctx.project);
+                test.check("K0 5-format parity (" + exts[i] + ")", gotJson == expectedJson);
+                test.check("K0 wasmStackSize preserved (" + exts[i] + ")", ctx.project.target.wasmStackSize == 131072);
+            }
+            i += 1;
+        }
+        /* Docgen skips restricted modules */
+        docDir := path.join(tmp.path, "doc-proj");
+        _mk1 := fs.makeDir(docDir);
+        _mk2 := fs.makeDir(path.join(docDir, "src"));
+        _mk3 := fs.makeDir(path.join(docDir, "src/internal"));
+        _wrM := fs.writeText(path.join(docDir, "lite.json"),
+            "{\"name\":\"docproj\",\"version\":\"0.1.0\",\"kind\":\"library\",\"entry\":\"src/pub.lt\",\"srcDir\":\"src\",\"restrictPaths\":[{\"path\":\"src/internal/**\",\"allowedFrom\":[\"src/pub.lt\"]}]}");
+        _wrP := fs.writeText(path.join(docDir, "src/pub.lt"), "pub greet := fn(): Int { 1 };\n");
+        _wrI := fs.writeText(path.join(docDir, "src/internal/secret.lt"), "pub hidden := fn(): Int { 2 };\n");
+        docCtx := proj.discoverContext(docDir, tc);
+        test.check("docCtx ok: " + docCtx.error, docCtx.ok);
+        if docCtx.ok {
+            docRes := docgen.extractProjectModulesJson(docCtx);
+            test.check("docgen excludes restricted modules", docRes.ok and docRes.moduleCount == 1 and not docRes.jsonText.contains("hidden") and docRes.jsonText.contains("greet"));
+        }
+        _rm := fs.remove(tmp.path);
+    }
+}
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+access := import "lite/compiler/access";
+check := import "lite/compiler/check";
+lsp := import "lite/compiler/lsp";
+docgen := import "lite/docgen";
+proj := import "lite/project";
+toolchain := import "lite/toolchain";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+
+/* Plan 13 Stage K0: manifest restrictPaths, symmetric capability grants (empty [] = deny), dependency trust gate, LSP & docgen filtering, and 5-format round-trip parity. */

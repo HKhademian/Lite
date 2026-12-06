@@ -532,9 +532,12 @@ pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (ok: Bool, js
     };
     ignored := path.defaultIgnoredDirs();
     files := path.collectFiles(rootDir, [srcRoot], ".lt", ignored, true);
+    pol := project.policyFromContext(ctx);
+    pols: List<access.PackageAccessPolicy> = [pol];
     ns := if ctx.project.name =!= "" { ctx.project.name } else { "project" };
     mut entries: List<String> = [];
     loop files as f {
+        if access.isRestrictedModule(pols, f) { continue; }
         modName := path.stem(f);
         relFile := path.relative(rootDir, f);
         mut entries.pushBack(extractModuleFileJson(f, ns, modName, relFile));
@@ -552,6 +555,7 @@ json := import "data/json";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+access := import "./compiler/access";
 ast := import "./compiler/ast";
 fmtCore := import "./compiler/format";
 lexer := import "./compiler/lexer";

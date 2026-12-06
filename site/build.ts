@@ -406,6 +406,13 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
     identity: coreModuleIdentity(preloadRelPath),
     text: readFileSync(join(root, preloadRelPath), 'utf8')
   };
+  const stdlibManifestRelPath = 'lib/lite.lt';
+  stdlib['$manifest'] = {
+    path: stdlibManifestRelPath,
+    display: stdlibManifestRelPath,
+    identity: coreModuleIdentity(stdlibManifestRelPath),
+    text: readFileSync(join(root, stdlibManifestRelPath), 'utf8')
+  };
   const stdlibJson = JSON.stringify(stdlib);
 
   for (const targetDir of [join(outputDir, 'runtime'), join(outputDir, 'playground')]) {

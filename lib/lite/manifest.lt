@@ -111,6 +111,32 @@ pub TaskConfig := record {
     pub description: String;
 };
 
+/** Package-internal path encapsulation rule (`allowedFrom = []` denies all outside callers). */
+pub PathRestriction := record {
+    pub path: String;
+    pub allowedFrom: List<String>;
+};
+
+/** Privileged compiler/toolchain capability kinds (default `[]` = zero allowance everywhere). */
+pub Capability := enum {
+    IntrinsicImport;
+    IntrinsicDecl;
+    ExternFfi;
+    PluginIntrinsic(String);
+};
+
+/** Explicit path-scoped capability grant declared in `lite.lt`. */
+pub CapabilityGrant := record {
+    pub capability: Capability;
+    pub allowedPaths: List<String>;
+};
+
+/** Root-workspace trust entry allowing a named dependency to exercise specific capabilities. */
+pub DependencyCapabilityAllow := record {
+    pub dependency: String;
+    pub capabilities: List<Capability>;
+};
+
 /** Canonical typed configuration for one Lite project. */
 pub ProjectConfig := record {
     pub ok: Bool;
@@ -132,6 +158,9 @@ pub ProjectConfig := record {
     pub format: FormatConfig;
     pub lint: LintConfig;
     pub tasks: List<TaskConfig>;
+    pub restrictPaths: List<PathRestriction> = [];
+    pub grants: List<CapabilityGrant> = [];
+    pub allowDependencyCapabilities: List<DependencyCapabilityAllow> = [];
 };
 
 /** Canonical typed configuration for a multi-project Lite workspace. */
@@ -148,6 +177,7 @@ pub WorkspaceConfig := record {
     pub format: FormatConfig;
     pub lint: LintConfig;
     pub tasks: List<TaskConfig>;
+    pub allowDependencyCapabilities: List<DependencyCapabilityAllow> = [];
 };
 
 /* --- Default constructors & ergonomic builders --- */
@@ -206,10 +236,50 @@ pub taskEntry := fn(name: String, entry: String, description: String): TaskConfi
     TaskConfig { name = name, command = "", entry = entry, description = description }
 };
 
+/** Converts a `Capability` enum value to its canonical manifest string key. */
+pub capabilityToKey := fn(cap: Capability): String {
+    match cap {
+        .IntrinsicImport { "intrinsic_import" }
+        .IntrinsicDecl { "intrinsic_decl" }
+        .ExternFfi { "extern_ffi" }
+        .PluginIntrinsic(nm) { "plugin_intrinsic:" + nm }
+    }
+};
+
+/** Parses a canonical manifest capability key back into a `Capability` enum value. */
+pub parseCapabilityKey := fn(raw: String): Capability {
+    low := raw.trim().toLowerAscii();
+    if low == "intrinsic_import" or low == "intrinsicimport" { return .IntrinsicImport; }
+    if low == "intrinsic_decl" or low == "intrinsicdecl" { return .IntrinsicDecl; }
+    if low == "extern_ffi" or low == "externffi" { return .ExternFfi; }
+    if low.startsWith("plugin_intrinsic:") {
+        return .PluginIntrinsic(raw.trim().slice(17, raw.trim().length));
+    }
+    .PluginIntrinsic(raw.trim())
+};
+
+/** Builds a package-internal `PathRestriction` (`allowedFrom = []` denies all outside callers). */
+pub restrictPath := fn(targetPath: String, allowedFrom: List<String>): PathRestriction {
+    PathRestriction { path = targetPath, allowedFrom = allowedFrom }
+};
+
+/** Builds a path-scoped `CapabilityGrant` (`allowedPaths = []` grants zero allowance). */
+pub grant := fn(cap: Capability, allowedPaths: List<String>): CapabilityGrant {
+    CapabilityGrant { capability = cap, allowedPaths = allowedPaths }
+};
+
+/** Builds a root-workspace `DependencyCapabilityAllow` entry for a named dependency. */
+pub allowDepCapabilities := fn(dependency: String, capabilities: List<Capability>): DependencyCapabilityAllow {
+    DependencyCapabilityAllow { dependency = dependency, capabilities = capabilities }
+};
+
 pub defaultProjectConfig := fn(): ProjectConfig {
     emptyProfs: List<BuildProfile> = [];
     emptyDeps: List<DependencySpec> = [];
     emptyTasks: List<TaskConfig> = [];
+    emptyRestricts: List<PathRestriction> = [];
+    emptyGrants: List<CapabilityGrant> = [];
+    emptyDepCaps: List<DependencyCapabilityAllow> = [];
     ProjectConfig {
         ok = true,
         error = "",
@@ -229,7 +299,10 @@ pub defaultProjectConfig := fn(): ProjectConfig {
         test = defaultTestConfig(),
         format = defaultFormatConfig(),
         lint = defaultLintConfig(),
-        tasks = emptyTasks
+        tasks = emptyTasks,
+        restrictPaths = emptyRestricts,
+        grants = emptyGrants,
+        allowDependencyCapabilities = emptyDepCaps
     }
 };
 
@@ -245,6 +318,7 @@ pub defineProject := fn(name: String, version: String, kind: ProjectKind, entry:
 pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
     emptyMembers: List<String> = [];
     emptyTasks: List<TaskConfig> = [];
+    emptyDepCaps: List<DependencyCapabilityAllow> = [];
     WorkspaceConfig {
         ok = true,
         error = "",
@@ -257,7 +331,8 @@ pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
         members = emptyMembers,
         format = defaultFormatConfig(),
         lint = defaultLintConfig(),
-        tasks = emptyTasks
+        tasks = emptyTasks,
+        allowDependencyCapabilities = emptyDepCaps
     }
 };
 
@@ -339,6 +414,45 @@ encodeTasksToDoc := fn(doc: mut ser.DataDoc, tasks: List<TaskConfig>): Int {
     ser.docPushArray(mut doc, items)
 };
 
+encodeRestrictPathsToDoc := fn(doc: mut ser.DataDoc, rules: List<PathRestriction>): Int {
+    mut items: List<Int> = [];
+    loop rules as r {
+        mut allowedItems: List<Int> = [];
+        loop r.allowedFrom as a { mut allowedItems.pushBack(ser.docPushString(mut doc, a)); }
+        mut items.pushBack(ser.docPushObject(mut doc, ["path", "allowedFrom"], [
+            ser.docPushString(mut doc, r.path),
+            ser.docPushArray(mut doc, allowedItems)
+        ]));
+    }
+    ser.docPushArray(mut doc, items)
+};
+
+encodeGrantsToDoc := fn(doc: mut ser.DataDoc, grants: List<CapabilityGrant>): Int {
+    mut items: List<Int> = [];
+    loop grants as g {
+        mut pathItems: List<Int> = [];
+        loop g.allowedPaths as p { mut pathItems.pushBack(ser.docPushString(mut doc, p)); }
+        mut items.pushBack(ser.docPushObject(mut doc, ["capability", "allowedPaths"], [
+            ser.docPushString(mut doc, capabilityToKey(g.capability)),
+            ser.docPushArray(mut doc, pathItems)
+        ]));
+    }
+    ser.docPushArray(mut doc, items)
+};
+
+encodeDepCapAllowsToDoc := fn(doc: mut ser.DataDoc, allows: List<DependencyCapabilityAllow>): Int {
+    mut items: List<Int> = [];
+    loop allows as a {
+        mut capItems: List<Int> = [];
+        loop a.capabilities as c { mut capItems.pushBack(ser.docPushString(mut doc, capabilityToKey(c))); }
+        mut items.pushBack(ser.docPushObject(mut doc, ["dependency", "capabilities"], [
+            ser.docPushString(mut doc, a.dependency),
+            ser.docPushArray(mut doc, capItems)
+        ]));
+    }
+    ser.docPushArray(mut doc, items)
+};
+
 /** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
 pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks: List<String> = ["name", "version", "kind", "entry", "srcDir"];
@@ -407,6 +521,18 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
 
     mut ks.pushBack("tasks");
     mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
+    if cfg.restrictPaths.length > 0 {
+        mut ks.pushBack("restrictPaths");
+        mut vs.pushBack(encodeRestrictPathsToDoc(mut doc, cfg.restrictPaths));
+    }
+    if cfg.grants.length > 0 {
+        mut ks.pushBack("grants");
+        mut vs.pushBack(encodeGrantsToDoc(mut doc, cfg.grants));
+    }
+    if cfg.allowDependencyCapabilities.length > 0 {
+        mut ks.pushBack("allowDependencyCapabilities");
+        mut vs.pushBack(encodeDepCapAllowsToDoc(mut doc, cfg.allowDependencyCapabilities));
+    }
     ser.docPushObject(mut doc, ks, vs)
 };
 
@@ -432,6 +558,10 @@ pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int 
     mut vs.pushBack(encodeLintToDoc(mut doc, cfg.lint));
     mut ks.pushBack("tasks");
     mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
+    if cfg.allowDependencyCapabilities.length > 0 {
+        mut ks.pushBack("allowDependencyCapabilities");
+        mut vs.pushBack(encodeDepCapAllowsToDoc(mut doc, cfg.allowDependencyCapabilities));
+    }
     ser.docPushObject(mut doc, ks, vs)
 };
 

@@ -71,6 +71,7 @@ pub evalSourceInContext := fn(ctx: project.ResolvedContext, source: String, gasL
         };
     }
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    project.applyContextAccessPolicies(mut sess, ctx);
     virt := if ctx.project.rootDir == "" { "eval.lts" } else { path.join(ctx.project.rootDir, "$eval.lts") };
     check.setVirtualFile(mut sess, virt, source);
     evalWithSession(mut sess, virt, gasLimit)
@@ -99,6 +100,7 @@ pub evalFileInContext := fn(ctx: project.ResolvedContext, filePath: String, gasL
         };
     }
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    project.applyContextAccessPolicies(mut sess, ctx);
     evalWithSession(mut sess, absEntry, gasLimit)
 };
 

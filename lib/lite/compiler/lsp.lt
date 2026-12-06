@@ -1142,8 +1142,11 @@ enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: Strin
 };
 
 /** True when `symName` is an internal raw container/primitive backing symbol hidden from user completions. */
-isHiddenInternalCompletionSym := fn(modPath: String, symName: String): Bool {
-    if modPath.contains("/internal/") or modPath.startsWith("lib/internal/") { return true; }
+/** True when `symName` is an internal compiler-intrinsic symbol that should not leak into ordinary user completions. */
+isHiddenInternalCompletionSym := fn(sess: checker.CheckSession, callerModPath: String, symName: String): Bool {
+    if callerModPath =!= "" and access.checkDeclCapability(sess.accessPolicies, callerModPath, access.CAP_INTRINSIC_IMPORT).ok {
+        return false;
+    }
     symName == "RawString" or symName == "RawArray" or symName == "RawSoA"
     or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
 };
@@ -1316,10 +1319,14 @@ collectEnumCases := fn(sess: checker.CheckSession, typeId: Int, prefix: String, 
     }
 };
 
-/** Appends all `pub` exports of `modPath` (including transitive `pub import` barrels) matching `prefix`. */
-collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: String, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>, visitedMods: mut Set<String>): Unit {
+/** Appends all `pub` exports of `modPath` (including transitive `pub import` barrels) matching `prefix`, honoring manifest `restrictPaths` and `IntrinsicImport` grants for `callerModPath`. */
+collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPath: String, modPath: String, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>, visitedMods: mut Set<String>): Unit {
     if visitedMods.has(modPath) { return; }
     mut visitedMods.add(modPath);
+    isIntr := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL).ok;
+    if callerModPath =!= "" and access.isImportBlocked(sess.accessPolicies, callerModPath, modPath, isIntr) {
+        return;
+    }
     _ld := checker.ensureModuleLoaded(mut sess, modPath);
     if not sess.moduleIdxByPath.has(modPath) { return; }
     m := checker.getModule(sess, modPath);
@@ -1327,10 +1334,10 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
         if exp.kind == ast.DeclKind.PubImport and exp.sourceModule =!= "" {
             impRes := checker.resolveImportTarget(sess, modPath, exp.sourceModule);
             if impRes.ok {
-                collectModuleExportCompletions(mut sess, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
+                collectModuleExportCompletions(mut sess, callerModPath, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
         } else if exp.name =!= "" and exp.ownerType == "" {
-            if isHiddenInternalCompletionSym(modPath, exp.name) { continue; }
+            if isHiddenInternalCompletionSym(sess, callerModPath, exp.name) { continue; }
             if (prefix == "" or exp.name.startsWith(prefix)) and not seen.has(exp.name) {
                 mut seen.add(exp.name);
                 typeId := checker.ensureDeclResolved(mut sess, modPath, exp.declId, true);
@@ -1517,7 +1524,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
             gMod := resolveGenericModRecvAtCloseAngle(mut sess, norm, sourceText, lr.tokens, dotIdx - 1, locals);
             if gMod.found {
                 mut visMods: Set<String> = [];
-                collectModuleExportCompletions(mut sess, gMod.targetMod, prefix, mut out, mut seen, mut visMods);
+                collectModuleExportCompletions(mut sess, norm, gMod.targetMod, prefix, mut out, mut seen, mut visMods);
                 return out;
             }
         }
@@ -1526,7 +1533,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
             if rInfo.found {
                 if rInfo.isModule {
                     mut visMods: Set<String> = [];
-                    collectModuleExportCompletions(mut sess, rInfo.targetMod, prefix, mut out, mut seen, mut visMods);
+                    collectModuleExportCompletions(mut sess, norm, rInfo.targetMod, prefix, mut out, mut seen, mut visMods);
                     return out;
                 }
                 if rInfo.typeId > 0 {
@@ -2457,6 +2464,7 @@ json := import "data/json";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+access := import "./access";
 ast := import "./ast";
 cache := import "./cache";
 checker := import "./check";

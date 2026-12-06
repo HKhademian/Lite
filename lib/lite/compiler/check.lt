@@ -382,6 +382,7 @@ pub CheckSession := record {
     pub errorFile: ModulePath;
     pub errorPos: lexer.SourcePos;
     pub lintLimits: lint.LintLimits = lint.disabledLintLimits();
+    pub accessPolicies: List<access.PackageAccessPolicy> = [];
 };
 
 /* Preallocated builtin TypeIds */
@@ -459,6 +460,31 @@ stripTrailingSlash := fn(p: String): String {
         return p.slice(0, p.length - 1);
     }
     p
+};
+
+/** Builds initial manifest-driven access policies for `projectRoot`, `stdlibRoot`, and each configured package root. */
+buildInitialAccessPolicies := fn(projectRoot: String, stdlibRoot: String, packageRoots: Map<String, String>, vfs: Map<String, String>): List<access.PackageAccessPolicy> {
+    mut out: List<access.PackageAccessPolicy> = [];
+    normProj := access.normalizeRootDir(projectRoot);
+    normStd := access.normalizeRootDir(stdlibRoot);
+    if normStd =!= "" and normStd == normProj {
+        mut out.pushBack(access.loadPolicyFromManifestDir(normStd, "lite-stdlib", true, true, vfs));
+    } else {
+        if normStd =!= "" {
+            mut out.pushBack(access.loadPolicyFromManifestDir(normStd, "lite-stdlib", false, true, vfs));
+        }
+        if normProj =!= "" {
+            projNm := if normProj == "." { "project" } else { path.baseName(normProj) };
+            mut out.pushBack(access.loadPolicyFromManifestDir(normProj, projNm, true, false, vfs));
+        }
+    }
+    loop packageRoots.keys() as depNm {
+        depDir := access.normalizeRootDir(packageRoots.getOr(depNm, ""));
+        if depDir =!= "" and depDir =!= normStd and depDir =!= normProj {
+            mut out.pushBack(access.loadPolicyFromManifestDir(depDir, depNm, false, false, vfs));
+        }
+    }
+    out
 };
 
 /** Creates a fresh multi-root `CheckSession` with explicit `projectRoot`, `stdlibRoot`, `packageRoots`, and `preloadPath`. */
@@ -671,7 +697,8 @@ pub newMultiRootCheckSession := fn(
         hasError = false,
         errorMsg = "",
         errorFile = "",
-        errorPos = lexer.zeroSourcePos()
+        errorPos = lexer.zeroSourcePos(),
+        accessPolicies = buildInitialAccessPolicies(normProj, normStd, packageRoots, emptyVfs)
     }
 };
 
@@ -754,10 +781,45 @@ pub CheckSession.checkProject := fn(sess: mut Self, entryPath: String, mode: Che
     checkProject(mut sess, entryPath, mode)
 };
 
+/** Invalidates cached typecheck outcomes after manifest access policies change (AST cache stays intact). */
+invalidateCheckedCache := fn(sess: mut CheckSession): Unit {
+    emptyChecked: List<cache.CachedCheckEntry> = [];
+    emptyCheckedIds: Map<ModulePath, Int> = [];
+    var mut cs := sess.cacheSess;
+    cs.checkedList = emptyChecked;
+    cs.checkedIdByPath = emptyCheckedIds;
+    sess.cacheSess = cs;
+};
+
+/** Replaces or appends a resolved `PackageAccessPolicy` (e.g., from evaluated `lite.lt`/`lite.json`/`lite.toml`/`lite.yaml`/`lite.xml`). */
+pub setPackageAccessPolicy := fn(sess: mut CheckSession, pol: access.PackageAccessPolicy): Unit {
+    invalidateCheckedCache(mut sess);
+    var mut next := pol;
+    next.rootDir = access.normalizeRootDir(pol.rootDir);
+    var i := 0;
+    loop i < sess.accessPolicies.length {
+        if sess.accessPolicies[i].rootDir == next.rootDir {
+            mut sess.accessPolicies.setAt(i, next);
+            return;
+        }
+        i += 1;
+    }
+    mut sess.accessPolicies.pushBack(next);
+};
+
+/** Reloads manifest-driven `accessPolicies` from `sess.virtualFiles` and disk. */
+pub refreshAccessPolicies := fn(sess: mut CheckSession): Unit {
+    invalidateCheckedCache(mut sess);
+    sess.accessPolicies = buildInitialAccessPolicies(sess.projectRoot, sess.stdlibRoot, sess.packageRoots, sess.virtualFiles);
+};
+
 /** Registers or updates an in-memory source file in `sess` (for tests and incremental LSP). */
 pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
     norm := normalizeVirtualPath(filePath);
     mut sess.virtualFiles.set(norm, content);
+    if norm == "lite.lt" or norm.endsWith("/lite.lt") {
+        refreshAccessPolicies(mut sess);
+    }
 };
 
 /** Removes an in-memory virtual buffer from `sess` (e.g. on LSP `textDocument/didClose`). */
@@ -2026,24 +2088,31 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
     pkgRest := if slashIdx >= 0 { spec.slice(slashIdx + 1, spec.length) } else { "" };
     if sess.packageRoots.has(pkgName) {
         pkgDir := sess.packageRoots[pkgName];
-        if not sess.hasVirtualOnly and pkgDir =!= "" {
-            mut pCands: List<String> = [];
+        if pkgDir =!= "" {
+            mut pRels: List<String> = [];
             if pkgRest =!= "" {
                 cleanRest := if pkgRest.endsWith(".lmir") { pkgRest.slice(0, pkgRest.length - 5) } else { pkgRest };
-                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lts"));
-                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + ".lti"));
-                mut pCands.pushBack(path.resolve(pkgDir, cleanRest + "/$preload.lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, cleanRest));
+                mut pRels.pushBack(cleanRest + ".lt");
+                mut pRels.pushBack(cleanRest + ".lts");
+                mut pRels.pushBack(cleanRest + ".lti");
+                mut pRels.pushBack(cleanRest + "/$preload.lt");
+                mut pRels.pushBack(cleanRest);
             } else {
-                mut pCands.pushBack(path.resolve(pkgDir, "$preload.lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, "index.lt"));
-                mut pCands.pushBack(path.resolve(pkgDir, pkgName + ".lti"));
-                mut pCands.pushBack(path.resolve(pkgDir, "index.lti"));
+                mut pRels.pushBack("$preload.lt");
+                mut pRels.pushBack("index.lt");
+                mut pRels.pushBack(pkgName + ".lti");
+                mut pRels.pushBack("index.lti");
             }
-            loop pCands as absP {
-                if path.isFile(absP) {
-                    return (ok = true, modPath = normalizeVirtualPath(absP), isStdlib = false);
+            loop pRels as relP {
+                vNorm := normalizeVirtualPath(path.join(pkgDir, relP));
+                if sess.virtualFiles.has(vNorm) {
+                    return (ok = true, modPath = vNorm, isStdlib = false);
+                }
+                if not sess.hasVirtualOnly {
+                    absP := path.resolve(pkgDir, relP);
+                    if path.isFile(absP) {
+                        return (ok = true, modPath = normalizeVirtualPath(absP), isStdlib = false);
+                    }
                 }
             }
         }
@@ -2128,13 +2197,12 @@ isExternalStdlibPath := fn(sess: CheckSession, modPath: String): Bool {
     isPathUnderRoot(modPath, sess.stdlibRoot)
 };
 
-/** True when `modPath` lives inside the compiler-trusted stdlib `internal/` directory. */
+/** True when `modPath` is granted `Capability.IntrinsicDecl` by its owning package manifest. */
 isInternalModulePath := fn(sess: CheckSession, modPath: String): Bool {
-    if modPath.startsWith("lib/internal/") { return true; }
-    sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "internal"))
+    access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL).ok
 };
 
-/** True when `modPath` is a canonical stdlib `lib/internal/` or `lib/type/` module. */
+/** True when `modPath` is a canonical stdlib intrinsic or `lib/type/` module. */
 isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
     if isInternalModulePath(sess, modPath) or modPath.startsWith("lib/type/") { return true; }
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type"))
@@ -2203,16 +2271,14 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
     isProtected and (modPath.contains("/internal/custom_") or modPath.startsWith("lib/internal/custom_"))
 };
 
-/** True when `modPath` is permitted to import stdlib `internal/` `#intrinsic` modules. */
-isTrustedStdlibCaller := fn(sess: CheckSession, modPath: String): Bool {
-    if modPath.startsWith("lib/type/") or modPath.startsWith("lib/core/") { return true; }
-    if sess.stdlibRoot =!= "" {
-        if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
-            isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
-            return true;
-        }
+/** Enforces manifest `restrictPaths` and `Capability.IntrinsicImport` grants on an import edge. */
+checkModuleImportAllowed := fn(sess: mut CheckSession, callerModPath: String, targetModPath: String, loc: (line: Int, column: Int)): Bool {
+    res := access.checkImportAccess(sess.accessPolicies, callerModPath, targetModPath, isInternalModulePath(sess, targetModPath));
+    if not res.ok {
+        setError(mut sess, callerModPath, loc.line, loc.column, res.error);
+        return false;
     }
-    isInternalModulePath(sess, modPath)
+    true
 };
 
 /** True when declaration `d` carries attribute `#attrName` (checks decl attrs and FnLit attrs only, never inside `{ ... }` bodies). */
@@ -3643,6 +3709,9 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
             spec := m.decls[dId].specifier;
             impRes := resolveImportTargetCached(mut sess, modPath, spec);
             if impRes.ok {
+                if not checkModuleImportAllowed(mut sess, modPath, impRes.modPath, tokLoc(m, m.decls[dId].tokenId)) {
+                    return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false);
+                }
                 _ld := ensureModuleLoaded(mut sess, impRes.modPath);
                 if vis.size == 0 {
                     _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
@@ -3724,6 +3793,9 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
         if entry.localName == symName {
             impRes := resolveImportTargetCached(mut sess, modPath, entry.specifier);
             if impRes.ok {
+                if not checkModuleImportAllowed(mut sess, modPath, impRes.modPath, (line = 1, column = 1)) {
+                    return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false);
+                }
                 mut evis: Set<String> = [];
                 exp := lookupExportedDecl(mut sess, impRes.modPath, entry.origName, mut evis);
                 if exp.found {
@@ -5502,13 +5574,21 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     }
     if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
         isProtIntr := declHasAttr(m, d, ast.ATTR_PROTECTED);
-        if not isInternalModulePath(sess, modPath) {
-            setError(mut sess, modPath, loc.line, loc.column, if isProtIntr { "#intrinsic #protected is restricted to lib/internal/ stdlib modules" } else { "#intrinsic is restricted to lib/internal/ stdlib modules" });
+        capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
+        if not capRes.ok {
+            setError(mut sess, modPath, loc.line, loc.column, (if isProtIntr { "#intrinsic #protected is restricted to lib/internal/ granted modules: " } else { "#intrinsic is restricted to lib/internal/ granted modules: " }) + capRes.error);
             return false;
         }
         if not isKnownIntrinsicDecl(modPath, d.kind, d.name, d.ownerType, isProtIntr) {
             symLabel := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
             setError(mut sess, modPath, loc.line, loc.column, "unknown #intrinsic declaration '" + symLabel + "' in " + modPath);
+            return false;
+        }
+    }
+    if declHasAttr(m, d, ast.ATTR_EXTERN) and access.isExternFfiEnforcedFor(sess.accessPolicies, modPath) {
+        ffiRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_EXTERN_FFI);
+        if not ffiRes.ok {
+            setError(mut sess, modPath, loc.line, loc.column, "#extern FFI declaration denied: " + ffiRes.error);
             return false;
         }
     }
@@ -5640,8 +5720,9 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         if fieldHasAttr(m, fld, "intrinsic") {
             fLoc := tokLoc(m, fld.tokenId);
             isProtFld := fieldHasAttr(m, fld, "protected");
-            if not isInternalModulePath(sess, modPath) {
-                setError(mut sess, modPath, fLoc.line, fLoc.column, if isProtFld { "#intrinsic #protected is restricted to lib/internal/ stdlib modules" } else { "#intrinsic is restricted to lib/internal/ stdlib modules" });
+            capRes := access.checkDeclCapability(sess.accessPolicies, modPath, access.CAP_INTRINSIC_DECL);
+            if not capRes.ok {
+                setError(mut sess, modPath, fLoc.line, fLoc.column, (if isProtFld { "#intrinsic #protected is restricted to lib/internal/ granted modules: " } else { "#intrinsic is restricted to lib/internal/ granted modules: " }) + capRes.error);
                 return TY_ERROR;
             }
             if not isKnownIntrinsicDecl(modPath, d.kind, fld.name, d.name, isProtFld) {
@@ -6166,8 +6247,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
         }
         impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
         if not impRes.ok { setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\""); return TY_ERROR; }
-        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
-            setError(mut sess, modPath, loc.line, loc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+        if not checkModuleImportAllowed(mut sess, modPath, impRes.modPath, loc) {
             return TY_ERROR;
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
@@ -8588,8 +8668,7 @@ registerBlockImportOrInlineMod := fn(sess: mut CheckSession, m: ast.ModuleAst, m
             setError(mut sess, modPath, idLoc.line, idLoc.column, "cannot find imported module \"" + idDecl.specifier + "\"");
             return false;
         }
-        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
-            setError(mut sess, modPath, idLoc.line, idLoc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+        if not checkModuleImportAllowed(mut sess, modPath, impRes.modPath, idLoc) {
             return false;
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
@@ -8675,8 +8754,7 @@ registerBlockDestructureImport := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         setError(mut sess, modPath, idLoc.line, idLoc.column, "cannot find imported module \"" + idDecl.specifier + "\"");
         return false;
     }
-    if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
-        setError(mut sess, modPath, idLoc.line, idLoc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+    if not checkModuleImportAllowed(mut sess, modPath, impRes.modPath, idLoc) {
         return false;
     }
     _ld := ensureModuleLoaded(mut sess, impRes.modPath);
@@ -10723,6 +10801,7 @@ tb := import "core/text-builder";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+access := import "./access";
 ast := import "./ast";
 cache := import "./cache";
 lexer := import "./lexer";
