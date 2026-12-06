@@ -26,11 +26,11 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Queued** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
 | **006** | Attribute Metadata & Declaration Model | **Locked & Reported** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
-| **008** | Exhaustive `match` | **In Discussion** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
-| **009** | `SoA` Support for Tuples | **Queued** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
+| **008** | Exhaustive `match` | **Paused** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
+| **009** | `SoA` Support for Tuples | **In Discussion** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
 | **010** | File-Level Bare `module` / `module<T, U, V>` | **Locked & Reported** | [010-file-level-parameterized-modules.md](./010-file-level-parameterized-modules.md) |
 | **011** | Full Compiler Zero-Special-Cases Audit | **Queued** | [011-zero-special-cases-compiler-audit.md](./011-zero-special-cases-compiler-audit.md) |
-| **012** | Generative Module Re-Instantiation (`distinct module`) | **Queued** | [012-distinct-generative-modules.md](./012-distinct-generative-modules.md) |
+| **012** | Generative Module Re-Instantiation (`distinct module`) | **Locked & Reported** | [012-distinct-generative-modules.md](./012-distinct-generative-modules.md) |
 | **013** | Attribute Alterations, Decorators & Runtime Effects | **Queued** | [013-attribute-alterations-decorators-and-effects.md](./013-attribute-alterations-decorators-and-effects.md) |
 | **014** | Type-Level vs. Instance-Level Interface Contracts | **Queued** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
@@ -38,5 +38,5 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 
 ## Coordinator Priority Order (Next Up)
 
-1. **008** (Exhaustive `match`) — **active now**.
-2. **011** (Full Compiler Zero-Special-Cases Audit), **012** (`distinct module`), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **005**, **009**.
+1. **009** (`SoA` Support for Tuples) — **active now**.
+2. **008** (Exhaustive `match`, paused), **011** (Full Compiler Zero-Special-Cases Audit), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **016** (Export-only visibility & `alias` destructuring), **005** (`machine` sugar).
