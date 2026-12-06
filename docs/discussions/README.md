@@ -35,6 +35,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **014** | Type-Level vs. Instance-Level Interface Contracts | **Queued** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
 | **016** | Export-Only Visibility & `alias` Destructuring | **Queued** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
+| **017** | `comptime if` Returning Modules (`Plan 6 V2+`) | **Queued** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
 
 ## Coordinator Priority Order (Next Up)
 
