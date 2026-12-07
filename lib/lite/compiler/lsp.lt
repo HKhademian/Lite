@@ -797,7 +797,12 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                             }
                             var isMod := false;
                             var mPath := "";
-                            if ld.initExprId >= 0 and ld.initExprId < m.exprs.length and m.exprs[ld.initExprId].kind == ast.ExprKind.Import {
+                            if (ld.kind == ast.DeclKind.Alias or ld.kind == ast.DeclKind.Distinct) and (ld.initExprId >= 0 or ld.contractTypeId >= 0) {
+                                isMod = true;
+                                if ld.initExprId >= 0 {
+                                    mPath = sess.resolvedComptimeModByExpr.getOr(modPath + "#" + ld.initExprId.toText(), "");
+                                }
+                            } else if ld.initExprId >= 0 and ld.initExprId < m.exprs.length and m.exprs[ld.initExprId].kind == ast.ExprKind.Import {
                                 impRes := checker.resolveImportTarget(sess, modPath, m.exprs[ld.initExprId].text);
                                 if impRes.ok {
                                     isMod = true;
@@ -807,6 +812,7 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                             mut localsOut.pushBack(checker.LocalBinding {
                                 name = ld.name, typeId = lTy, isMut = ld.isMut, isVar = ld.isVar,
                                 isModule = isMod, modulePath = mPath, isType = false, representedTyId = 0,
+                                localDeclId = st.declId,
                                 depth = 2, line = ldTok.line, column = ldTok.column
                             });
                             mut locTokOut.pushBack(ld.tokenId);
@@ -822,13 +828,52 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
     (found = false, expectedRetTy = 0, selfTyId = sTy, fnRangeStart = -1, fnRangeEnd = -1)
 };
 
-/** Walks top-level declarations in `m` to gather local scope around `targetOffset`. */
-findScopeAtOffset := fn(sess: mut checker.CheckSession, modPath: String, targetOffset: Int, localsOut: mut List<checker.LocalBinding>, locTokOut: mut List<Int>): (inFn: Bool, expectedRetTy: Int, selfTyId: Int, fnStartTok: Int, fnEndTok: Int) {
-    m := checker.getModule(sess, modPath);
-    loop m.topDecls as dId {
+/** Recursively searches declarations inside `declIds` (including `DeclKind.Module` bodies) for scope at `targetOffset`. */
+findScopeInDeclList := fn(
+    sess: mut checker.CheckSession,
+    modPath: String,
+    m: ast.ModuleAst,
+    declIds: List<Int>,
+    targetOffset: Int,
+    localsOut: mut List<checker.LocalBinding>,
+    locTokOut: mut List<Int>
+): (inFn: Bool, expectedRetTy: Int, selfTyId: Int, fnStartTok: Int, fnEndTok: Int) {
+    loop declIds as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
         if d.kind == ast.DeclKind.TopStmt and d.initExprId >= 0 and d.initExprId < m.exprs.length {
-            /* Top-level statement or declaration wrapped in TopStmt */
+            continue;
+        }
+        if d.kind == ast.DeclKind.Module and d.childCount > 0 {
+            stOff := if d.tokenId >= 0 and d.tokenId < m.tokens.length { m.tokens[d.tokenId].offset } else { 0 };
+            endOff := if d.endTokenId >= 0 and d.endTokenId < m.tokens.length { m.tokens[d.endTokenId].endOffset } else { stOff };
+            if targetOffset >= stOff and targetOffset <= endOff {
+                mut childIds: List<Int> = [];
+                var ci := 0;
+                loop ci < d.childCount {
+                    cdId := m.childIds[d.childStart + ci];
+                    mut childIds.pushBack(cdId);
+                    if cdId >= 0 and cdId < m.decls.length {
+                        cd := m.decls[cdId];
+                        if cd.name =!= "" and cd.ownerType == "" {
+                            isModChild := cd.kind == ast.DeclKind.Import or cd.kind == ast.DeclKind.Module or
+                                ((cd.kind == ast.DeclKind.Alias or cd.kind == ast.DeclKind.Distinct) and (cd.initExprId >= 0 or cd.contractTypeId >= 0));
+                            cTok := m.tokens[cd.tokenId];
+                            mut localsOut.pushBack(checker.LocalBinding {
+                                name = cd.name, typeId = 0, isMut = cd.isMut, isVar = cd.isVar,
+                                isModule = isModChild, modulePath = "", isType = false, representedTyId = 0,
+                                localDeclId = cdId,
+                                depth = 1, line = cTok.line, column = cTok.column
+                            });
+                            mut locTokOut.pushBack(cd.tokenId);
+                        }
+                    }
+                    ci += 1;
+                }
+                subRes := findScopeInDeclList(mut sess, modPath, m, childIds, targetOffset, mut localsOut, mut locTokOut);
+                if subRes.inFn { return subRes; }
+                return (inFn = false, expectedRetTy = 0, selfTyId = -1, fnStartTok = d.tokenId, fnEndTok = d.endTokenId);
+            }
             continue;
         }
         info := collectLocalsInDecl(mut sess, modPath, m, dId, targetOffset, mut localsOut, mut locTokOut);
@@ -837,6 +882,430 @@ findScopeAtOffset := fn(sess: mut checker.CheckSession, modPath: String, targetO
         }
     }
     (inFn = false, expectedRetTy = 0, selfTyId = -1, fnStartTok = -1, fnEndTok = -1)
+};
+
+/** Walks top-level declarations in `m` (including inline/parameterized `module` bodies) to gather local scope around `targetOffset`. */
+findScopeAtOffset := fn(sess: mut checker.CheckSession, modPath: String, targetOffset: Int, localsOut: mut List<checker.LocalBinding>, locTokOut: mut List<Int>): (inFn: Bool, expectedRetTy: Int, selfTyId: Int, fnStartTok: Int, fnEndTok: Int) {
+    m := checker.getModule(sess, modPath);
+    findScopeInDeclList(mut sess, modPath, m, m.topDecls, targetOffset, mut localsOut, mut locTokOut)
+};
+
+/** One syntactic non-`compileError` branch target of a `comptime` module expression. */
+LspComptimeBranch := record {
+    pub label: String;
+    pub isOpaque: Bool;
+    pub modPath: String;
+    pub modLitDeclId: Int;
+};
+
+/** Collects all syntactic non-`compileError` branches of a `comptime` module expression. */
+collectComptimeModBranches := fn(
+    sess: mut checker.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    out: mut List<LspComptimeBranch>,
+    depth: Int
+): Unit {
+    if depth > 32 or exprId < 0 or exprId >= m.exprs.length { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .Comptime or .DistinctExpr {
+            collectComptimeModBranches(mut sess, m, modPath, e.rhsId, mut out, depth + 1);
+        }
+        .Block {
+            if e.childCount > 0 {
+                lastSt := m.stmts[m.childIds[e.childStart + e.childCount - 1]];
+                if lastSt.kind == ast.StmtKind.Expr and lastSt.rhsId >= 0 {
+                    collectComptimeModBranches(mut sess, m, modPath, lastSt.rhsId, mut out, depth + 1);
+                }
+            }
+        }
+        .If {
+            collectComptimeModBranches(mut sess, m, modPath, e.rhsId, mut out, depth + 1);
+            if e.extraId >= 0 {
+                collectComptimeModBranches(mut sess, m, modPath, e.extraId, mut out, depth + 1);
+            }
+        }
+        .Match {
+            var ai := 0;
+            loop ai < e.armCount {
+                collectComptimeModBranches(mut sess, m, modPath, m.arms[e.armStart + ai].bodyExprId, mut out, depth + 1);
+                ai += 1;
+            }
+            if e.extraId >= 0 {
+                collectComptimeModBranches(mut sess, m, modPath, e.extraId, mut out, depth + 1);
+            }
+        }
+        .Call {
+            /* Ignore diverging `compileError(...)` fallback arms in LSP intersection */
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == ast.ExprKind.Name and m.exprs[e.lhsId].text == "compileError" {
+                return;
+            }
+            mut out.pushBack(LspComptimeBranch { label = "expr", isOpaque = true, modPath = "", modLitDeclId = -1 });
+        }
+        .Import {
+            if e.rhsId < 0 and e.text =!= "" {
+                impRes := checker.resolveImportTarget(sess, modPath, e.text);
+                if impRes.ok {
+                    _ld := checker.ensureModuleLoaded(mut sess, impRes.modPath);
+                    mut out.pushBack(LspComptimeBranch { label = e.text, isOpaque = false, modPath = impRes.modPath, modLitDeclId = -1 });
+                    return;
+                }
+            }
+            mut out.pushBack(LspComptimeBranch { label = "import", isOpaque = true, modPath = "", modLitDeclId = -1 });
+        }
+        .ModuleLit {
+            mut out.pushBack(LspComptimeBranch { label = "module", isOpaque = false, modPath = modPath, modLitDeclId = e.extraId });
+        }
+        .Name {
+            sym := checker.lookupLocalModuleSymbol(mut sess, modPath, e.text);
+            if sym.found and sym.kind == .Module and sym.targetMod =!= "" {
+                mut out.pushBack(LspComptimeBranch { label = e.text, isOpaque = false, modPath = sym.targetMod, modLitDeclId = -1 });
+            } else {
+                mut out.pushBack(LspComptimeBranch { label = e.text, isOpaque = true, modPath = "", modLitDeclId = -1 });
+            }
+        }
+        .Cast {
+            if e.op == "generic" {
+                ctM := sess.resolvedComptimeModByExpr.getOr(modPath + "#" + exprId.toText(), "");
+                if ctM =!= "" {
+                    mut out.pushBack(LspComptimeBranch { label = "generic", isOpaque = false, modPath = ctM, modLitDeclId = -1 });
+                    return;
+                }
+            }
+            mut out.pushBack(LspComptimeBranch { label = "expr", isOpaque = true, modPath = "", modLitDeclId = -1 });
+        }
+        _ {
+            mut out.pushBack(LspComptimeBranch { label = "expr", isOpaque = true, modPath = "", modLitDeclId = -1 });
+        }
+    }
+};
+
+/** Collects `pub` export member names of one `LspComptimeBranch` in deterministic order. */
+collectBranchPubExportNames := fn(sess: mut checker.CheckSession, br: LspComptimeBranch): (names: Set<String>, ordered: List<String>) {
+    mut names: Set<String> = [];
+    mut ordered: List<String> = [];
+    if br.isOpaque or br.modPath == "" { return (names = names, ordered = ordered); }
+    if br.modLitDeclId >= 0 {
+        if not sess.moduleIdxByPath.has(br.modPath) { return (names = names, ordered = ordered); }
+        pm := checker.getModule(sess, br.modPath);
+        if br.modLitDeclId >= pm.decls.length { return (names = names, ordered = ordered); }
+        md := pm.decls[br.modLitDeclId];
+        var ci := 0;
+        loop ci < md.childCount {
+            cd := pm.decls[pm.childIds[md.childStart + ci]];
+            if cd.isPub and cd.name =!= "" and cd.ownerType == "" and not names.has(cd.name) {
+                mut names.add(cd.name);
+                mut ordered.pushBack(cd.name);
+            }
+            ci += 1;
+        }
+        return (names = names, ordered = ordered);
+    }
+    _ld := checker.ensureModuleLoaded(mut sess, br.modPath);
+    if not sess.moduleIdxByPath.has(br.modPath) { return (names = names, ordered = ordered); }
+    bm := checker.getModule(sess, br.modPath);
+    loop bm.pubExports as exp {
+        if exp.name =!= "" and exp.ownerType == "" and not names.has(exp.name) {
+            mut names.add(exp.name);
+            mut ordered.pushBack(exp.name);
+        }
+    }
+    (names = names, ordered = ordered)
+};
+
+/** Collects the narrowed `pub` member names & interface metadata for a `: Module<Contract>` declaration. */
+collectContractSurfaceForDecl := fn(
+    sess: mut checker.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    contractTypeId: Int
+): (hasContract: Bool, names: Set<String>, ifaceMods: List<String>, ifaceDecls: List<Int>, contractLabel: String) {
+    mut names: Set<String> = [];
+    mut iMods: List<String> = [];
+    mut iDecls: List<Int> = [];
+    if contractTypeId < 0 or contractTypeId >= m.types.length {
+        return (hasContract = false, names = names, ifaceMods = iMods, ifaceDecls = iDecls, contractLabel = "");
+    }
+    tn := m.types[contractTypeId];
+    if tn.kind =!= ast.TypeKind.Generic or tn.targetId < 0 or tn.childCount == 0 {
+        return (hasContract = false, names = names, ifaceMods = iMods, ifaceDecls = iDecls, contractLabel = "");
+    }
+    bt := m.types[tn.targetId];
+    if bt.name =!= "Module" {
+        return (hasContract = false, names = names, ifaceMods = iMods, ifaceDecls = iDecls, contractLabel = "");
+    }
+    mut cLbls: List<String> = [];
+    var ci := 0;
+    loop ci < tn.childCount {
+        ctId := m.childIds[tn.childStart + ci];
+        ct := m.types[ctId];
+        cNm := if ct.kind == ast.TypeKind.Generic and ct.targetId >= 0 { m.types[ct.targetId].name } else { ct.name };
+        if cNm =!= "" {
+            sym := checker.lookupLocalModuleSymbol(mut sess, modPath, cNm);
+            if sym.found and sym.kind == .Decl and sess.moduleIdxByPath.has(sym.targetMod) {
+                im := checker.getModule(sess, sym.targetMod);
+                id := im.decls[sym.targetDeclId];
+                if id.kind == ast.DeclKind.Interface {
+                    mut cLbls.pushBack(id.name);
+                    mut iMods.pushBack(sym.targetMod);
+                    mut iDecls.pushBack(sym.targetDeclId);
+                    var fi := 0;
+                    loop fi < id.fieldCount {
+                        fld := im.fields[id.fieldStart + fi];
+                        if fld.name =!= "" { mut names.add(fld.name); }
+                        fi += 1;
+                    }
+                }
+            }
+        }
+        ci += 1;
+    }
+    (hasContract = iDecls.length > 0, names = names, ifaceMods = iMods, ifaceDecls = iDecls, contractLabel = "Module<" + cLbls.join(", ") + ">")
+};
+
+/** Finds a comptime-evaluated or contract-annotated module declaration matching `name` in local or top-level scope. */
+findComptimeOrContractModDecl := fn(
+    sess: mut checker.CheckSession,
+    modPath: String,
+    name: String,
+    locals: List<checker.LocalBinding>
+): (found: Bool, declId: Int, activeMod: String) {
+    if not sess.moduleIdxByPath.has(modPath) { return (found = false, declId = -1, activeMod = ""); }
+    m := checker.getModule(sess, modPath);
+    var li := locals.length - 1;
+    loop li >= 0 {
+        b := locals[li];
+        if b.name == name and b.localDeclId >= 0 and b.localDeclId < m.decls.length {
+            d := m.decls[b.localDeclId];
+            if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct) and (d.initExprId >= 0 or d.contractTypeId >= 0) {
+                act := if b.modulePath =!= "" { b.modulePath } else if d.initExprId >= 0 { sess.resolvedComptimeModByExpr.getOr(modPath + "#" + d.initExprId.toText(), "") } else { "" };
+                return (found = true, declId = b.localDeclId, activeMod = act);
+            }
+            return (found = false, declId = -1, activeMod = "");
+        }
+        li -= 1;
+    }
+    loop m.topDecls as dId {
+        d := m.decls[dId];
+        if d.name == name and d.ownerType == "" and (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct) and (d.initExprId >= 0 or d.contractTypeId >= 0) {
+            var act := "";
+            if d.initExprId >= 0 {
+                act = sess.resolvedComptimeModByExpr.getOr(modPath + "#" + d.initExprId.toText(), "");
+            }
+            if act == "" {
+                sym := checker.lookupLocalModuleSymbol(mut sess, modPath, name);
+                if sym.found and sym.kind == .Module { act = sym.targetMod; }
+            }
+            return (found = true, declId = dId, activeMod = act);
+        }
+    }
+    (found = false, declId = -1, activeMod = "")
+};
+
+/** Computes branch-aware / contract-narrowed completions for `modName.` on a comptime or `: Module<Contract>` binding. */
+completeComptimeModMembers := fn(
+    sess: mut checker.CheckSession,
+    modPath: String,
+    declId: Int,
+    activeMod: String,
+    prefix: String,
+    out: mut List<LspCompletion>,
+    seen: mut Set<String>
+): Unit {
+    m := checker.getModule(sess, modPath);
+    d := m.decls[declId];
+    cs := collectContractSurfaceForDecl(mut sess, m, modPath, d.contractTypeId);
+    if cs.hasContract {
+        var ci := 0;
+        loop ci < cs.ifaceDecls.length {
+            im := checker.getModule(sess, cs.ifaceMods[ci]);
+            id := im.decls[cs.ifaceDecls[ci]];
+            var fi := 0;
+            loop fi < id.fieldCount {
+                fld := im.fields[id.fieldStart + fi];
+                if fld.name =!= "" and (prefix == "" or fld.name.startsWith(prefix)) and not seen.has(fld.name) {
+                    mut seen.add(fld.name);
+                    tok := im.tokens[fld.tokenId];
+                    mut out.pushBack(LspCompletion {
+                        label = fld.name,
+                        kind = LspCompletionKind.Function,
+                        detail = fld.name + " (" + cs.contractLabel + ")",
+                        file = displayModulePath(sess, cs.ifaceMods[ci]),
+                        pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
+                    });
+                }
+                fi += 1;
+            }
+            ci += 1;
+        }
+        return;
+    }
+    mut branches: List<LspComptimeBranch> = [];
+    if d.initExprId >= 0 {
+        collectComptimeModBranches(mut sess, m, modPath, d.initExprId, mut branches, 0);
+    }
+    mut branchSets: List<Set<String>> = [];
+    var mut firstOrdered: List<String> = [];
+    var hasOpaque := false;
+    var activeLabel := "";
+    var bIdx := 0;
+    loop branches as br {
+        if br.isOpaque { hasOpaque = true; }
+        bEx := collectBranchPubExportNames(mut sess, br);
+        mut branchSets.pushBack(bEx.names);
+        if bIdx == 0 { firstOrdered = bEx.ordered; }
+        if activeMod =!= "" and br.modPath == activeMod and activeLabel == "" {
+            activeLabel = br.label;
+        }
+        bIdx += 1;
+    }
+    mut inter: Set<String> = [];
+    mut interOrdered: List<String> = [];
+    if not hasOpaque and branchSets.length > 0 {
+        loop firstOrdered as nm {
+            var inAll := true;
+            var bi := 1;
+            loop bi < branchSets.length {
+                if not branchSets[bi].has(nm) { inAll = false; break; }
+                bi += 1;
+            }
+            if inAll {
+                mut inter.add(nm);
+                mut interOrdered.pushBack(nm);
+            }
+        }
+    }
+    if activeMod == "" {
+        /* Uninstantiated generic `module<P>`: strictly `M1 ∩ M2 ∩ ...` (empty if opaque) */
+        if hasOpaque or branches.length == 0 { return; }
+        firstBr := branches[0];
+        loop interOrdered as nm {
+            if (prefix == "" or nm.startsWith(prefix)) and not seen.has(nm) {
+                mut seen.add(nm);
+                mut out.pushBack(LspCompletion {
+                    label = nm,
+                    kind = LspCompletionKind.Function,
+                    detail = nm + " (portable across branches)",
+                    file = displayModulePath(sess, firstBr.modPath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
+        }
+        return;
+    }
+    /* Concrete active branch: portable intersection first, then active-branch-only extras with badge */
+    mut rawActive: List<LspCompletion> = [];
+    mut rawSeen: Set<String> = [];
+    mut visM: Set<String> = [];
+    collectModuleExportCompletions(mut sess, modPath, activeMod, prefix, mut rawActive, mut rawSeen, mut visM);
+    badgeLbl := if activeLabel =!= "" { activeLabel } else { displayModulePath(sess, activeMod) };
+    canBadge := not hasOpaque and branches.length >= 2;
+    loop rawActive as c {
+        if not canBadge or inter.has(c.label) {
+            if not seen.has(c.label) {
+                mut seen.add(c.label);
+                mut out.pushBack(c);
+            }
+        }
+    }
+    if canBadge {
+        loop rawActive as c {
+            if not inter.has(c.label) and not seen.has(c.label) {
+                mut seen.add(c.label);
+                var mut badged := c;
+                badged.detail = c.detail + " (only in " + badgeLbl + ")";
+                mut out.pushBack(badged);
+            }
+        }
+    }
+};
+
+/** Resolves go-to-definition / hover info for `modName.symName` on a comptime or `: Module<Contract>` binding. */
+lookupComptimeModMemberDef := fn(
+    sess: mut checker.CheckSession,
+    modPath: String,
+    declId: Int,
+    activeMod: String,
+    symName: String
+): (handled: Bool, loc: LspLocation, badge: String) {
+    m := checker.getModule(sess, modPath);
+    d := m.decls[declId];
+    cs := collectContractSurfaceForDecl(mut sess, m, modPath, d.contractTypeId);
+    if cs.hasContract {
+        if not cs.names.has(symName) {
+            return (handled = true, loc = emptyLoc(), badge = "");
+        }
+        if activeMod =!= "" {
+            mut visA: Set<String> = [];
+            expA := checker.lookupExportedDecl(mut sess, activeMod, symName, mut visA);
+            if expA.found {
+                return (handled = true, loc = declLocFromModule(mut sess, expA.ownerMod, expA.declId), badge = "");
+            }
+        }
+        var ci := 0;
+        loop ci < cs.ifaceDecls.length {
+            im := checker.getModule(sess, cs.ifaceMods[ci]);
+            id := im.decls[cs.ifaceDecls[ci]];
+            var fi := 0;
+            loop fi < id.fieldCount {
+                fld := im.fields[id.fieldStart + fi];
+                if fld.name == symName {
+                    tok := im.tokens[fld.tokenId];
+                    return (handled = true, loc = LspLocation {
+                        found = true, name = symName, kind = "member",
+                        detail = symName + " (" + cs.contractLabel + ")",
+                        file = displayModulePath(sess, cs.ifaceMods[ci]),
+                        pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
+                        }, badge = "");
+                }
+                fi += 1;
+            }
+            ci += 1;
+        }
+        return (handled = true, loc = emptyLoc(), badge = "");
+    }
+    mut branches: List<LspComptimeBranch> = [];
+    if d.initExprId >= 0 {
+        collectComptimeModBranches(mut sess, m, modPath, d.initExprId, mut branches, 0);
+    }
+    var hasOpaque := false;
+    var activeLabel := "";
+    var inAll := branches.length > 0;
+    loop branches as br {
+        if br.isOpaque { hasOpaque = true; inAll = false; }
+        else {
+            bSet := collectBranchPubExportNames(mut sess, br);
+            if not bSet.names.has(symName) { inAll = false; }
+        }
+        if activeMod =!= "" and br.modPath == activeMod and activeLabel == "" {
+            activeLabel = br.label;
+        }
+    }
+    if activeMod == "" {
+        if hasOpaque or not inAll or branches.length == 0 {
+            return (handled = true, loc = emptyLoc(), badge = "");
+        }
+        br0 := branches[0];
+        if br0.modLitDeclId < 0 and br0.modPath =!= "" {
+            mut vis0: Set<String> = [];
+            exp0 := checker.lookupExportedDecl(mut sess, br0.modPath, symName, mut vis0);
+            if exp0.found {
+                return (handled = true, loc = declLocFromModule(mut sess, exp0.ownerMod, exp0.declId), badge = "");
+            }
+        }
+        return (handled = true, loc = emptyLoc(), badge = "");
+    }
+    mut visC: Set<String> = [];
+    expC := checker.lookupExportedDecl(mut sess, activeMod, symName, mut visC);
+    if expC.found {
+        bStr := if not hasOpaque and branches.length >= 2 and not inAll {
+            " (only in " + (if activeLabel =!= "" { activeLabel } else { displayModulePath(sess, activeMod) }) + ")"
+        } else { "" };
+        return (handled = true, loc = declLocFromModule(mut sess, expC.ownerMod, expC.declId), badge = bStr);
+    }
+    (handled = false, loc = emptyLoc(), badge = "")
 };
 
 /** Infers the semantic `TyId` of an identifier or simple receiver chain preceding a dot. */
@@ -1060,6 +1529,13 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
                 if exp.found {
                     return declLocFromModule(mut sess, exp.ownerMod, exp.declId);
                 }
+            }
+        }
+        if recvTok.kind == lexer.TokenKind.Name {
+            ctDecl := findComptimeOrContractModDecl(mut sess, norm, recvTok.text, locals);
+            if ctDecl.found {
+                ctDef := lookupComptimeModMemberDef(mut sess, norm, ctDecl.declId, ctDecl.activeMod, symName);
+                if ctDef.handled { return ctDef.loc; }
             }
         }
         if recvTok.kind == lexer.TokenKind.Name or (recvTok.kind == lexer.TokenKind.Symbol and recvTok.text == ">") {
@@ -1321,10 +1797,18 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
         }
     }
 
+    var hoverBadge := "";
+    if tokenId >= 2 and lr.tokens[tokenId - 1].kind == lexer.TokenKind.Symbol and lr.tokens[tokenId - 1].text == "." and lr.tokens[tokenId - 2].kind == lexer.TokenKind.Name {
+        ctDeclH := findComptimeOrContractModDecl(mut sess, norm, lr.tokens[tokenId - 2].text, locals);
+        if ctDeclH.found {
+            ctDefH := lookupComptimeModMemberDef(mut sess, norm, ctDeclH.declId, ctDeclH.activeMod, symName);
+            if ctDefH.handled { hoverBadge = ctDefH.badge; }
+        }
+    }
     LspHover {
         found = true,
         symbol = loc.name,
-        typeText = loc.detail,
+        typeText = loc.detail + hoverBadge,
         doc = docText,
         file = loc.file,
         pos = loc.pos
@@ -1694,6 +2178,13 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
             if gMod.found {
                 mut visMods: Set<String> = [];
                 collectModuleExportCompletions(mut sess, norm, gMod.targetMod, prefix, mut out, mut seen, mut visMods);
+                return out;
+            }
+        }
+        if hasRecv and lr.tokens[dotIdx - 1].kind == lexer.TokenKind.Name {
+            ctDeclC := findComptimeOrContractModDecl(mut sess, norm, lr.tokens[dotIdx - 1].text, locals);
+            if ctDeclC.found {
+                completeComptimeModMembers(mut sess, norm, ctDeclC.declId, ctDeclC.activeMod, prefix, mut out, mut seen);
                 return out;
             }
         }
