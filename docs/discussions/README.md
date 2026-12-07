@@ -37,7 +37,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Locked & Reported** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
 | **016** | Export-Only Visibility | **Canceled** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
 | **017** | `comptime` Expressions Returning Modules (`Plan 6 V2+`) | **Implemented (`e1238468`)** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
-| **018** | Standard Abstract IO Operations | **Locked & Reported** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
+| **018** | Standard Abstract IO Operations | **Locked & Amended** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
 | **019** | GitHub Pages Failures, Link Policy & Frequent Publishing | **Implemented (`fc7c93cc`)** | [019-github-pages-failures-and-publishing.md](./019-github-pages-failures-and-publishing.md) |
 | **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
 | **021** | `comptime fn` & Compile-Time Functor Programming | **Queued** | [021-comptime-fn-and-functor-programming.md](./021-comptime-fn-and-functor-programming.md) |

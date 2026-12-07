@@ -1,6 +1,6 @@
 # Topic 018 — Standard Abstract IO Operations
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Locked & Amended (2026-12-07)**.
 
 ## Origin & Motivation
 
@@ -23,7 +23,7 @@ Core Abstract Stream Contracts (0 Host FFI, 100% pure Lite)
   SyncReader · SyncWriter · SyncFlusher · SyncBufferedReader · SyncReadWriter
   AsyncReader · AsyncWriter · AsyncFlusher · AsyncBufferedReader · AsyncReadWriter
   Seeker · Closer (with blanket `pub impl Closer as Drop`)
-  + 0-cost `[no-suspend]` blanket bridges: `Sync*` -> `Async*`
+  + Explicit non-blocking 0-byte `[no-suspend]` `Async*` impls on memory streams (NO universal blocking `Sync* -> Async*` blanket bridge)
   + Universal formatting/parsing helpers (`Formattable` -> writer, reader -> `Parsable`)
   + Pure-Lite ByteReader, ByteWriter, TextBuilder, BufReader, BufWriter, copy, copyAsync, readAll, writeAll
         ▲                  ▲                  ▲                  ▲
@@ -37,39 +37,45 @@ Core Abstract Stream Contracts (0 Host FFI, 100% pure Lite)
            (POSIX / Win32 / WASI / Browser-Host / Freestanding-Stub)
 ```
 
-### 2. Explicit `Sync*` + `Async*` Contracts with Zero-Cost `[no-suspend]` Blanket Bridges
+### 2. Explicit `Sync*` + `Async*` Contracts (Zero Hidden Waits, Zero Hidden Blocking)
 
-Both sync and async interfaces are **explicitly named** (neither hides the other, zero ABI trap on `dyn`, zero hidden yields around locks), connected by zero-cost `[no-suspend]` blanket bridges so **every sync stream automatically works in any async pipeline**:
+Both sync and async interfaces are **explicitly named** (neither hides the other, zero ABI trap, zero hidden yields around locks, and zero hidden blocking syscalls inside async executors):
 
-- **Explicit Sync Contracts (`T ! Error`, 0-alloc plain fn-ptr `dyn` ABI):**
+- **Explicit Sync Contracts (`T ! Error`, 0-alloc plain fn-ptr ABI):**
   - `SyncReader`: `pub readSync: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;`
   - `SyncWriter`: `pub writeSync: fn(self: mut Self, data: Slice<Byte>): Int ! Error;`
   - `SyncFlusher`: `pub flushSync: fn(self: mut Self): Unit ! Error;`
   - `SyncBufferedReader`: `pub readLineSync: fn(self: mut Self): Option<String> ! Error;`
   - `SyncReadWriter`: `...SyncReader; ...SyncWriter;`
-- **Explicit Async Contracts (`Task<T ! Error>`, explicit `.await`, clean `dyn` Task ABI):**
+- **Explicit Async Contracts (`Task<T ! Error>`, explicit `.await`, adaptive dispatch + `$DynCoro`):**
   - `AsyncReader`: `pub readAsync: fn(self: mut Self, buf: mut Slice<Byte>): Task<Int ! Error>;`
   - `AsyncWriter`: `pub writeAsync: fn(self: mut Self, data: Slice<Byte>): Task<Int ! Error>;`
   - `AsyncFlusher`: `pub flushAsync: fn(self: mut Self): Task<Unit ! Error>;`
   - `AsyncBufferedReader`: `pub readLineAsync: fn(self: mut Self): Task<Option<String> ! Error>;`
   - `AsyncReadWriter`: `...AsyncReader; ...AsyncWriter;`
-- **Explicit `*Sync` / `*Async` Method Names (Zero Collisions, Zero Hidden Waits):** `readSync`/`readAsync`, `writeSync`/`writeAsync`, `flushSync`/`flushAsync`, `readLineSync`/`readLineAsync` (and loop helpers `copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`) make the programmer's sync vs. async choice explicit at every call site — zero hidden waits and zero collision when a sync type implements both interfaces via the blanket bridge.
-- **Zero-Cost `[no-suspend]` Blanket Bridges:**
-  - `pub impl SyncReader as AsyncReader { readAsync := fn(self: mut Self, buf: mut Slice<Byte>): Task<Int ! Error> #inline(.Always) { task { mut self.readSync(buf) } }; };`
-  - `pub impl SyncWriter as AsyncWriter` (and `SyncFlusher as AsyncFlusher`, `SyncBufferedReader as AsyncBufferedReader`).
-  - Lite's `[no-suspend]` pass strips the coroutine frame to 0 bytes for sync implementations.
+- **Explicit `*Sync` / `*Async` Method Names (Zero Collisions, Zero Hidden Waits):** `readSync`/`readAsync`, `writeSync`/`writeAsync`, `flushSync`/`flushAsync`, `readLineSync`/`readLineAsync` (and loop helpers `copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`) make the programmer's sync vs. async choice explicit at every call site — zero hidden waits and zero collision when a type implements both interfaces.
+- **No Universal Blanket `Sync* -> Async*` Bridge (Zero Hidden Executor Stalls):**
+  - Arbitrary blocking `SyncReader`/`SyncWriter` implementations are **not** silently blanket-bridged into `Async*` (preventing blocking OS syscalls from freezing async executor threads).
+  - **In-memory non-blocking types** (`ByteReader`, `ByteWriter`, `TextBuilder`) explicitly implement **both** `Sync*` and `Async*` directly (with `#inline(.Always)` + 0-byte `[no-suspend]` coroutine frames).
+  - **OS / network handles** (`File`, `TcpStream`, `Stdio`) implement **true non-blocking `Async*`** (via Submit/Park) alongside `Sync*`.
+  - Any arbitrary blocking `SyncReader`/`SyncWriter` intentionally used inside an async pipeline wraps through an explicit adapter (e.g., `BlockingReader`/`BlockingWriter` / thread-pool offload).
+- **Adaptive Async Dispatch (`Monomorphic` + Hidden `$DynCoro`):**
+  - Monomorphic generics (`fn<R: Type<AsyncReader>>(src: mut R)`) and bare-interface calls where concrete `R` is statically known specialize directly (inline state machine, 0-byte `[no-suspend]` frames, 0 heap allocation, 0 vtable).
+  - When concrete `R` is unknown at compile time (open runtime-selected bare `AsyncReader`/`AsyncWriter`), the compiler boxes/erases the returned `Task` behind a hidden `$DynCoro` fat handle (`{ state_ptr, step_fn, drop_fn }`).
 - **Minimal Combinator Surface:**
   - `Formattable`, `Parsable`, `ByteReader`, `ByteWriter`, `TextBuilder`, `Seeker`, `Closer`, `Path`, and all codecs (JSON/TOML/YAML/XML) stay **100% single-version pure/sync** (zero duplication).
-  - One `copyAsync(dst: mut AsyncWriter, src: mut AsyncReader)` handles all 4 combinations (sync→sync, sync→async, async→sync, async→async); only the tiny stream-pumping loop helpers (`copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`, `BufReader`, `BufWriter`) carry explicit sync + async variants.
+  - One `copyAsync(dst: mut AsyncWriter, src: mut AsyncReader)` handles all non-blocking/async combinations; only the tiny stream-pumping loop helpers (`copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`, `BufReader`, `BufWriter`) carry explicit sync + async variants.
 
 ### 3. Capability Injection & Configurable Ambient Default IO `context`
 
 - **Libraries:** Always take explicit abstract capabilities (`SyncReader`, `SyncWriter`, `AsyncReader`, `AsyncWriter`, `FileSystem`, `Net`).
 - **Platform host backend:** Selected at zero runtime cost via `comptime` (`Module<HostIoBackend>` — POSIX, Win32, WASI, Browser, Freestanding, leveraging Topic 017).
-- **Configurable ambient default-IO `context`:**
-  - Default ambient I/O context is typed over abstract **`SyncReader` / `SyncWriter` / `SyncReadWriter`** (e.g., `defaultIo`, NOT hardcoded POSIX `stdout`!).
+- **Configurable ambient default-IO `context` & canonical override syntax:**
+  - Default ambient I/O context slots (`defaultIn: mut SyncReader`, `defaultOut: mut SyncWriter`, `defaultErr: mut SyncWriter`, `defaultFs: mut FileSystem`) are exposed via `$context.lt` / `lib/$preload.lt` so existing `io.outputLine(...)` calls require zero `context(...)` boilerplate while remaining overridable anywhere.
+  - **Canonical scoped mutable override syntax:** `context (defaultOut = mut buf) { ... }` (`name = mut expr`, matching Lite call-site `mut` borrow placement; retiring legacy `context (mut dynLog = ml)` in `phase10-lexical-contexts.test.lts` and `docs/mut-qualifier-placement.md`).
   - Top-level convenience functions whose names clearly communicate what they do (`output`, `outputLine`, `errorLine`, `inputLine`, `inputAll`, `inputInt`, `inputFloat`, `inputBool`) read from that configurable ambient `context` and format/parse purely via `Formattable` and `Parsable` (retiring compiler magic variadic stringify).
-  - Tests and sandboxes redirect or capture default I/O cleanly via `context (...) { ... }` without global mutable state.
+  - **`core/file` top-level wrappers (obsolete compatibility shims only):** Thin top-level `file.{readText, writeText, readBytes, writeBytes, listDir, makeDir, remove, copy, symlink, realPath, makeTempDir, kindOf}` wrappers are retained strictly as **obsolete/deprecated compatibility shims** purely forwarding to ambient `defaultFs: FileSystem` over `T ! Error` and `Slice<Byte>`/`List<Byte>` (retiring all `(ok, error)` tuples and `List<Int>` byte lists completely); all new code and docs use `FileSystem` directly.
+  - Tests and sandboxes redirect or capture default I/O cleanly via `context (defaultOut = mut buf) { ... }` without global mutable state.
 
 ### 4. Minimal Reentrant Host Boundary & Resource Lifecycle (`Closer` → `Drop`)
 
@@ -77,6 +83,7 @@ Both sync and async interfaces are **explicitly named** (neither hides the other
   - Retire duplicate `io.Reader` / `io.Writer` handle records, `IoReader` / `IoWriter` double-copying adapters, all global mutable side-channels (`io_reader_last_err`, `io_reader_last_line`, `fsLastErr`, `fsLastText`), host-side `ByteBuffer` / `read_int` / `read_float` / `read_bool` / `read_line`, legacy `(ok: Bool, error: String)` tuples, and `List<Int>` byte APIs.
   - All I/O operations standardize on `Slice<Byte>` and `T ! Error`.
   - Shrink the target host module to a minimal, reentrant, byte-level / Submit-Park primitive layer (e.g., `fdRead`, `fdWrite`, `fdFlush`, `fdSeek`, `fdClose`, minimal fs/net syscalls or host Submit/Park hooks).
+  - **Error normalization & WASM split:** Normalize OS error codes into a target-independent `IoErrorKind` enum inside `Error`, with `TARGET_OS == "wasi"` importing `wasi_snapshot_preview1` directly (`wasi.lt`) and `TARGET_OS == "wasm"` (Browser/Playground) using minimal `sys_*` JS imports in `site/wasm-runtime.ts` (`browser.lt`).
 - **Fallible `Closer` with Blanket `Drop`:**
   - Upgrade `Closer` (`lib/core/closer.lt`) to fallible `pub close: fn(self: mut Self): Unit ! Error;` (idempotent when called more than once).
   - Provide one universal blanket lifecycle bridge:
@@ -101,7 +108,7 @@ writeGreeting := fn<W: Type<SyncWriter>>(w: mut W, name: String): Unit ! Error {
     writeLine(mut w, "Hello", name)!;
 };
 
-// 2. Sync ByteWriter plugs straight into async copy / join at 0 cost via blanket `SyncWriter as AsyncWriter`
+// 2. Non-blocking ByteWriter plugs straight into async copy at 0 cost via explicit `[no-suspend]` AsyncWriter impl
 streamToMemory := fn(src: mut AsyncReader): Task<List<Byte> ! Error> {
     task {
         mut sink := ByteWriter.create();
