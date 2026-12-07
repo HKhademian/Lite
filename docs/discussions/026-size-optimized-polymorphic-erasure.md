@@ -101,11 +101,22 @@ pub OptConfig := record {
 | **`-Os`** | Size-balanced fast binaries (installed native toolchain / Playground) | `.AlwaysOnly` *(or `.RequiredOnly`)* | `.AbiShare` | `true` | `.Terse` | `false` | `true` |
 | **`-Oz`** | Ultra-compact minimum binary size (distributed bootstrap seed / tiny WASM) | `.RequiredOnly` | `.StackErased` | `true` | `.Terse` *(0 indent, short IDs)* | `false` | `true` |
 
-#### 2.1.1 Toolchain & Distribution Preset Strategy
-- **Distributed bootstrap seed (`bootstrap/compiler.wasm`, `bootstrap/compiler.c`):** compiled with **`-Oz`** (maximum compactness — its lifespan is a one-time bootstrap step whose sole job is compiling the fast native compiler!).
-- **Installed native compiler binary (produced by the seed):** compiled with **`-Os` / `-O2`** for maximum everyday compilation throughput.
-- **Browser Playground `.wasm`:** compiled with **`-Os` / `-Oz`** for minimal page download size.
-- **Development, debugging & `lite test`:** **`-Odev` / `-O0`** (1-to-1 source reasoning, preserved names, zero heuristic inlining, fastest iteration loop).
+#### 2.1.1 Custom Project / Workspace Presets & Toolchain Distribution Strategy
+- **User / project / workspace presets in `lite.lt`:** Any project or workspace can define custom named presets — either **inheriting/overriding** any Lite built-in preset (`OptConfig.O1`, `OptConfig.Oz`, etc.) or another user preset, **or** defining a preset from scratch with no parent default (`lite build -O myPreset`):
+  ```lite
+  // Example in `lite.lt` (all built-in `-O*` presets are ordinary `OptConfig` values too):
+  pub optPresets := {
+      wasmFast = { ...OptConfig.O1, generics = .AbiShare, wasmLocalCoalesce = true },
+      tinySeed = { ...OptConfig.Oz, inline = .RequiredOnly, generics = .StackErased },
+      custom   = OptConfig { /* explicit fields from scratch, no default parent */ ... },
+  };
+  ```
+- **Every `GenericStrategy` mode (`.Mono` | `.AbiShare` | `.StackErased` | extensible `.BoxedErased`) is configurable in any built-in/custom preset or via CLI `--generics=...`.**
+- **Toolchain & distribution defaults:**
+  - **Distributed bootstrap seed (`bootstrap/compiler.wasm`, `bootstrap/compiler.c`):** compiled with **`-Oz`** (maximum compactness — one-time seed whose sole job is compiling the fast native toolchain!).
+  - **Installed native compiler binary (produced by the seed):** compiled with **`-Os` / `-O2`** for maximum everyday compilation throughput.
+  - **Browser Playground `.wasm`:** compiled with **`-O1` / `-O2`** for snappy in-browser execution (with `-Os` / `-Oz` selectable in preset/UI).
+  - **Development, debugging & `lite test`:** **`-Odev` / `-O0`** (1-to-1 source reasoning, preserved names, `.RequiredOnly` inlining, fastest iteration loop).
 
 **CLI overrides (composable on top of ANY `-O*` preset or custom `lite.lt` profile):**
 - `--inline=required-only|always-only|small|full`
@@ -150,8 +161,9 @@ Instead of heap-boxing every `Int` or `Record`:
 
 ---
 
-## Remaining Confirmation Before Locking
+## Status Before Final Owner Lock
 
-1. **Confirmed:** Track 1 (immediate universal C11/WASM/iteration wins) + Track 2 (`OptConfig` overwritable presets + `-Oz` erasure) packaged together as a high-priority staged track; distributed bootstrap seed uses **`-Oz`** to build the fast **`-Os`/`-O2`** native toolchain; **`-Odev` / `-O0`** provides maximum dev/debug/analysis ergonomics.
-2. **Last check (`--generics=erased`):** Confirm **hybrid stack-unboxed `TypeDesc`** (word-passed `<= 8B` trivial types, stack-pointer-passed larger structs, 0 heap boxing) — or whether to also include a heap-boxed `tagged-box` mode.
-3. **Final lock sign-off:** Explicit owner approval to lock Topic 026 and hand it to Planner to draft the stage-by-stage technical implementation plan for owner review.
+All design points are aligned in this draft:
+- **Track 1 (High-Priority Immediate Relief):** Clean C11 emission (`else if`, capped indent, drop `110K` `(void)` lines & empty `{}`), LiteMIR `StmtKind.Switch` (`switch` / `br_table`), real bounds-checked `[T; N]` indexed load/store, pure-Lite non-generic `rawList`/`rawMap`/`rawSet` cores + non-generic `listTrap`, automatic unused-generic-axis pruning / polymorphization (Section 1.4.5), `#inline(.Required)` + `505`-site audit, fanout-capped inlining, and Identical-Code Folding (`ICF`).
+- **Track 2 (Pure Overwritable `OptConfig` Presets & Erasure):** Built-in (`-Odev`/`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) + custom project/workspace presets in `lite.lt` (inheriting any preset or defined from scratch), selectable `GenericStrategy` (`.Mono` / `.AbiShare` / `.StackErased` + extensible `.BoxedErased`), `-Oz` distributed bootstrap seed → `-Os`/`-O2` native toolchain, `-O1`/`-O2` Playground `.wasm`, `-Odev`/`-O0` dev/test loop.
+- **Awaiting explicit owner acceptance** to lock Topic 026 and hand it to Planner for stage-by-stage technical planning (cross-checked against this spec before owner sign-off).
