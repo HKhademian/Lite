@@ -37,7 +37,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
 | **016** | Export-Only Visibility | **Canceled** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
 | **017** | `comptime` Expressions Returning Modules (`Plan 6 V2+`) | **Locked & Reported** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
-| **018** | Standard Abstract IO Operations | **Queued** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
+| **018** | Standard Abstract IO Operations | **Locked & Reported** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
 | **019** | GitHub Pages Failures, Link Policy & Frequent Publishing | **Queued** | [019-github-pages-failures-and-publishing.md](./019-github-pages-failures-and-publishing.md) |
 | **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
 | **021** | `comptime fn` & Compile-Time Functor Programming | **Queued** | [021-comptime-fn-and-functor-programming.md](./021-comptime-fn-and-functor-programming.md) |
@@ -45,4 +45,4 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 
 ## Coordinator Priority Order (Next Up)
 
-1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **018** (Standard Abstract IO Operations), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **021** (`comptime fn` & functors), **022** (`comptime module` blocks), **005** (`machine` sugar).
+1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **021** (`comptime fn` & functors), **022** (`comptime module` blocks), **005** (`machine` sugar).
