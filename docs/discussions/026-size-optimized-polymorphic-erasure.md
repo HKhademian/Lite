@@ -1,6 +1,6 @@
 # Topic 026 — Ultra-Compact Optimization Mode (`-O0`..`-Oz`, Codegen Size/Speed Fixes & Polymorphic Erasure)
 
-Status: **In Discussion (Draft — NOT locked; awaiting owner final evaluation)**.
+Status: **Locked & Reported (2026-12-08)**.
 
 ## Measured Repo Ground Truth (2026-12-07)
 
@@ -18,7 +18,7 @@ Profiling the live bootstrap artifacts (`bootstrap/compiler.c` = **`33.52 MB`**,
 
 ---
 
-## Draft Specification (Two-Track Architecture)
+## Locked Specification (Two-Track Architecture)
 
 ### Track 1 — Immediate Universal Size & Iteration-Speed Fixes *(Benefits ALL Profiles `-O0`..`-Oz`)*
 
@@ -79,7 +79,7 @@ pub OptConfig := record {
     pub inline: InlineLevel = .Small;          // .RequiredOnly | .AlwaysOnly | .Small | .Full
     pub inlineFanoutCap: Int = 8;
     pub inlineMaxCallerStmts: Int = 200;
-    pub generics: GenericStrategy = .Mono;     // .Mono | .AbiShare | .StackErased | .BoxedErased (extensible)
+    pub generics: GenericStrategy = .Mono;     // .Mono | .AbiShare | .StackErased | .BoxedErased
     pub switchLowering: Bool = true;           // LiteMIR Switch -> C switch / WASM br_table
     pub indexedArrays: Bool = true;            // [T; N] direct indexed load/store
     pub icf: Bool = true;                      // Identical-Code Folding
@@ -111,7 +111,7 @@ pub OptConfig := record {
       custom   = OptConfig { /* explicit fields from scratch, no default parent */ ... },
   };
   ```
-- **Every `GenericStrategy` mode (`.Mono` | `.AbiShare` | `.StackErased` | extensible `.BoxedErased`) is configurable in any built-in/custom preset or via CLI `--generics=...`.**
+- **Every `GenericStrategy` mode (`.Mono` | `.AbiShare` | `.StackErased` | `.BoxedErased`) is configurable in any built-in/custom preset or via CLI `--generics=...`.**
 - **Toolchain & distribution defaults:**
   - **Distributed bootstrap seed (`bootstrap/compiler.wasm`, `bootstrap/compiler.c`):** compiled with **`-Oz`** (maximum compactness — one-time seed whose sole job is compiling the fast native toolchain!).
   - **Installed native compiler binary (produced by the seed):** compiled with **`-Os` / `-O2`** for maximum everyday compilation throughput.
@@ -120,14 +120,14 @@ pub OptConfig := record {
 
 **CLI overrides (composable on top of ANY `-O*` preset or custom `lite.lt` profile):**
 - `--inline=required-only|always-only|small|full`
-- `--generics=mono|abi-share|stack-erased` *(extensible to `boxed-erased`)*
+- `--generics=mono|abi-share|stack-erased|boxed-erased`
 - `--icf=on|off`, `--switch=on|off`, `--compact-c=readable|clean|terse`, `--wasm-coalesce=on|off`
 
-#### 2.2 Selectable `GenericStrategy` Tiers (`.Mono` / `.AbiShare` / `.StackErased` + Extensible `.BoxedErased`)
+#### 2.2 Selectable `GenericStrategy` Tiers (`.Mono` / `.AbiShare` / `.StackErased` / `.BoxedErased`)
 - **`.Mono`** *(default in `-Odev`/`-O0`, `-O1`, `-O2`)*: Unboxed specialization per distinct used type (with Track 1 unused-axis pruning + `rawList`/`rawMap` cores!).
 - **`.AbiShare`** *(default in `-Os`)*: Unboxed specialization per `(byteSize, byteAlign, copyKind, dropKind)` layout class (`Int`/`UInt`/`Float8`/pointers share 1 body; 0 heap, 0 indirection!).
 - **`.StackErased`** *(default in `-Oz`)*: Hybrid stack-unboxed `TypeDesc` erasure (1 shared body for all `T`; 0 heap boxing — details below).
-- **`.BoxedErased`** *(extensible future research/exploration tier)*: Uniform 1-word tagged/heap-boxed erasure (reserved in `GenericStrategy` for future research/dynamic/VM profiles without penalizing `-Oz` with heap allocs).
+- **`.BoxedErased`** *(selectable tier for research, benchmarking & extreme uniform-word erasure)*: Uniform 1-word tagged/heap-boxed erasure (`LtBox { desc, payload }`, inline small scalars in tag bits, heap-alloc larger structs), selectable in any `OptConfig` preset or via `--generics=boxed-erased` without penalizing `-Oz`'s `.StackErased` default.
 
 #### 2.3 `-Oz` / `--generics=stack-erased`: Hybrid Stack-Unboxed `TypeDesc` Polymorphic Erasure
 Instead of heap-boxing every `Int` or `Record`:
@@ -161,9 +161,17 @@ Instead of heap-boxing every `Int` or `Record`:
 
 ---
 
-## Status Before Final Owner Lock
+## Locked Decisions Summary (Owner Accepted 2026-12-08)
 
-All design points are aligned in this draft:
-- **Track 1 (High-Priority Immediate Relief):** Clean C11 emission (`else if`, capped indent, drop `110K` `(void)` lines & empty `{}`), LiteMIR `StmtKind.Switch` (`switch` / `br_table`), real bounds-checked `[T; N]` indexed load/store, pure-Lite non-generic `rawList`/`rawMap`/`rawSet` cores + non-generic `listTrap`, automatic unused-generic-axis pruning / polymorphization (Section 1.4.5), `#inline(.Required)` + `505`-site audit, fanout-capped inlining, and Identical-Code Folding (`ICF`).
-- **Track 2 (Pure Overwritable `OptConfig` Presets & Erasure):** Built-in (`-Odev`/`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) + custom project/workspace presets in `lite.lt` (inheriting any preset or defined from scratch), selectable `GenericStrategy` (`.Mono` / `.AbiShare` / `.StackErased` + extensible `.BoxedErased`), `-Oz` distributed bootstrap seed → `-Os`/`-O2` native toolchain, `-O1`/`-O2` Playground `.wasm`, `-Odev`/`-O0` dev/test loop.
-- **Awaiting explicit owner acceptance** to lock Topic 026 and hand it to Planner for stage-by-stage technical planning (cross-checked against this spec before owner sign-off).
+- **Track 1 (High-Priority Immediate Relief — prioritize ASAP):**
+  1. Clean C11 emission (`else if`, capped/compact indent, drop `110K` redundant `(void)` lines & empty `{}`).
+  2. Real LiteMIR `StmtKind.Switch` (`C11 switch`, `WASM br_table`, `LiteVM` jump table).
+  3. Real bounds-checked `[T; N]` indexed load/store (zero safety lost — 1 unsigned bounds check + indexed access).
+  4. Pure-Lite non-generic byte-level cores (`rawList`/`rawMap`/`rawSet`, flat unboxed elements — zero `Box`, plus non-generic `listTrap`).
+  5. Automatic unused-generic-axis pruning / polymorphization (Section 1.4.5).
+  6. `#inline(.Required)` tier + `505`-site `#inline` audit (including Wave 13 `OvfTuple` checked-op downgrade, range elimination & cold trap outlining), **required** inliner fanout cap, and **required** Identical-Code Folding (`ICF`).
+- **Track 2 (Pure Overwritable `OptConfig` Presets & Polymorphic Erasure):**
+  1. All `-O*` ladders (`-Odev`/`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) are pure overwritable `OptConfig` presets; projects/workspaces define custom named presets in `lite.lt` (inheriting any preset or defined from scratch) and CLI flags override any individual knob.
+  2. 4-tier selectable `GenericStrategy` (`.Mono` | `.AbiShare` | `.StackErased` | `.BoxedErased`), defaulting `-Oz` to `.StackErased` (0 heap boxing) with `.BoxedErased` selectable for research/benchmarking/extreme dynamic erasure.
+  3. Toolchain distribution defaults: distributed bootstrap seed (`bootstrap/compiler.wasm`/`.c`) compiled at **`-Oz`** → compiles the installed native toolchain at **`-Os`/`-O2`**; Playground `.wasm` defaults to **`-O1`/`-O2`**; dev/test/debug defaults to **`-Odev`/`-O0`**.
+- **Handed to Planner** to draft the full stage-by-stage technical implementation plan for owner review & sign-off before execution.
