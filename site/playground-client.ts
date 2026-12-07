@@ -2526,7 +2526,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     },
     play: {
       title: "Play Loop",
-      code: 'canvas := import "gfx/canvas";\\n\\nvar x := 10;\\n_ctx := canvas.play(width = 160, height = 96, title = "Moving Block");\\nonCanvasUpdate := fn(dt: Float): Int {\\n  _dt := dt;\\n  x = (x + 2) % 140;\\n  canvas.clear(canvas.rgb(20, 18, 16));\\n  canvas.fillRect(x, 36, 20, 20, canvas.rgb(240, 180, 90));\\n  0\\n};\\ncanvas.clear(canvas.rgb(20, 18, 16));\\ncanvas.fillRect(x, 36, 20, 20, canvas.rgb(240, 180, 90));\\n',
+      code: 'canvas := import "gfx/canvas";\\n\\nvar x := 10;\\n_ctx := canvas.play(width = 160, height = 96, title = "Moving Block");\\nonCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {\\n  _dt := dt;\\n  x = (x + 2) % 140;\\n  canvas.clear(canvas.rgb(20, 18, 16));\\n  canvas.fillRect(x, 36, 20, 20, canvas.rgb(240, 180, 90));\\n  0\\n};\\ncanvas.clear(canvas.rgb(20, 18, 16));\\ncanvas.fillRect(x, 36, 20, 20, canvas.rgb(240, 180, 90));\\n',
       stdin: "",
       args: "",
     },

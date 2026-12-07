@@ -45,11 +45,11 @@ playChord := fn(idx: Int): Unit {
     audio.Note.of(fifths[idx], 280, 13).play();
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 }
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     voidBtn := button;
     if row >= 22 and row <= 160 {
         var idx := 0;
@@ -64,7 +64,7 @@ onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
     }
 }
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == "1" { playChord(0); }
     else if key == "2" { playChord(1); }
     else if key == "3" { playChord(2); }

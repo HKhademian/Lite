@@ -80,11 +80,11 @@ render := fn(): Unit {
     board.fillCircle(state.ball.x, state.ball.y, 5, canvas.rgb(248, 250, 252));
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     state.acc += dt;
     if state.acc < 0.02 { return 0; }
     state.acc = 0.0;
@@ -126,7 +126,7 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == "ArrowUp" or key == "w" {
         state.leftY = clampPad(state.leftY - 14);
         render();
@@ -141,7 +141,7 @@ onCanvasKeyDown := fn(key: String): Unit {
     }
 };
 
-onCanvasPointerMove := fn(col: Int, row: Int): Unit {
+onCanvasPointerMove := fn(col: Int, row: Int): Unit #export("__lite_play_onCanvasPointerMove") {
     _unusedCol := col;
     state.leftY = clampPad(row - (padH / 2));
 };

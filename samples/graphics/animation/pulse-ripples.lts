@@ -28,11 +28,11 @@ render := fn(): Unit {
     board.drawRect(0, 0, ctx.width, ctx.height, canvas.rgba(255, 255, 255, 28));
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 }
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     acc = acc + dt;
     if acc >= 0.03 {
         acc = 0.0;

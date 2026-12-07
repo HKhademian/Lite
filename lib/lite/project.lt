@@ -728,7 +728,7 @@ resolveStdlibDirFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: Workspac
     tc.stdlibDir
 };
 
-resolvePreloadPathFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: WorkspaceConfig, proj: ProjectConfig, resolvedStdlib: String): String {
+resolvePreloadPathFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: WorkspaceConfig, proj: ProjectConfig, resolvedStdlib: String, isEph: Bool): String {
     if proj.preload.mode == .None { return ""; }
     if proj.preload.mode == .Path and proj.preload.path =!= "" {
         return path.resolve(proj.rootDir, proj.preload.path);
@@ -737,9 +737,12 @@ resolvePreloadPathFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: Worksp
     if hasWs and ws.preload.mode == .Path and ws.preload.path =!= "" {
         return path.resolve(ws.rootDir, ws.preload.path);
     }
+    cand := if resolvedStdlib =!= "" { path.join(resolvedStdlib, "$preload.lt") } else { "" };
+    if isEph and cand =!= "" and fs.kind(cand) == fs.FILE_KIND_FILE {
+        return cand;
+    }
     if tc.defaultPreloadPath =!= "" { return tc.defaultPreloadPath; }
-    cand := path.join(resolvedStdlib, "$preload.lt");
-    if fs.kind(cand) == fs.FILE_KIND_FILE { cand } else { "" }
+    if cand =!= "" and fs.kind(cand) == fs.FILE_KIND_FILE { cand } else { "" }
 };
 
 /** Discovers the enclosing `Project` and optional parent `Workspace` walking upward from `startPath`,
@@ -825,7 +828,7 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
     effPreload := if not hasProj and nearestDirPreload =!= "" {
         nearestDirPreload
     } else {
-        resolvePreloadPathFor(tc, hasWs, ws, proj, effStdlib)
+        resolvePreloadPathFor(tc, hasWs, ws, proj, effStdlib, isEph)
     };
 
     mut pkgRoots: Map<String, String> = [];

@@ -106,11 +106,11 @@ tryMove := fn(dir: Direction): Unit {
     render();
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " {
         player = Player { col = 1, row = 1, won = false };
         render();

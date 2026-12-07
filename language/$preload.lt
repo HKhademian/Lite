@@ -1,6 +1,45 @@
 /* Shipped user-default package preload for language verification fixtures. */
-pub import "type/scalar";
+
+pub default Bool as BoolLiteral;
+pub default Int as IntegerLiteral;
+pub default Float as FloatingLiteral;
+pub default String as StringLiteral;
+pub default Array<T, N> as ArrayLiteral<T, N>;
+pub default List<T> as ListLiteral<T>;
+pub default Map<K, V> as MapLiteral<K, V>;
+pub default Range as RangeLiteral<Int>;
+
+pub default Array<T, N> as ArraySugar<T, N>;
+pub default Slice<T> as SliceSugar<T>;
+pub default Option<T> as OptionSugar<T>;
+pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
+pub default Task<R> as TaskSugar<R>;
+
+pub import "type/attrs";
 pub import "type/collection";
-pub import "type/option";
 pub import "type/error";
 pub import "type/formattable";
+pub import "type/indexable";
+pub import "type/lifecycle";
+pub import "type/literal";
+pub {
+    Distinct,
+    Enum,
+    FieldOf,
+    FieldType,
+    Function,
+    InlineMode,
+    Interface,
+    MapFields,
+    Module,
+    Record,
+    Tuple,
+    Type,
+    Union,
+    fieldOffset,
+} := import "type/meta";
+pub import "type/option";
+pub import "type/resumable";
+pub import "type/scalar";
+pub import "type/sugar";

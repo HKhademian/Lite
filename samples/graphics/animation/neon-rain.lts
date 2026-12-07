@@ -28,11 +28,11 @@ render := fn(): Unit {
     }
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 }
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     acc += dt;
     if acc >= 0.025 {
         acc = 0.0;

@@ -37,11 +37,11 @@ playNoteIdx := fn(idx: Int): Unit {
     audio.tone(frequency = freqs[idx], durationMs = 200, volume = 18);
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     _unusedBtn := button;
     if row >= 72 and row <= 168 {
         var i := 0;
@@ -56,7 +56,7 @@ onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
     }
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     hit := keyToNote.get(key);
     if hit.found { playNoteIdx(hit.value); }
     else if key == "ArrowRight" { playNoteIdx((activeKey + 1) % 8); }

@@ -145,16 +145,16 @@ pub draw := fn(pixels: List<Color>): Unit {
 };
 
 /** Returns the latest canvas width in pixels. */
-pub getWidth := fn(): Int { canvasWidth };
+pub getWidth := fn(): Int #export("__lite_play_canvas_width") { canvasWidth };
 
 /** Returns the latest canvas height in pixels. */
-pub getHeight := fn(): Int { canvasHeight };
+pub getHeight := fn(): Int #export("__lite_play_canvas_height") { canvasHeight };
 
 /** Returns the latest canvas title. */
-pub getTitle := fn(): String { canvasTitle };
+pub getTitle := fn(): String #export("__lite_play_canvas_title") { canvasTitle };
 
 /** True when interactive Play mode was started with `play(...)`. */
-pub isPlaying := fn(): Bool { canvasPlaying };
+pub isPlaying := fn(): Bool #export("__lite_play_canvas_is_playing") { canvasPlaying };
 
 /** Returns a snapshot of the most recently drawn packed ARGB pixel buffer. */
 pub getPixels := fn(): List<Int> { canvasPixels };
@@ -175,10 +175,10 @@ pub litePlayCanvasSnapshot := fn(): Snapshot {
 };
 
 /** Host bridge: returns current packed pixel buffer for the browser Play stage. */
-pub litePlayCanvasPixels := fn(): List<Int> { canvasPixels };
+pub litePlayCanvasPixels := fn(): List<Int> #export("__lite_play_canvas_pixels") { canvasPixels };
 
 /** Host bridge: drains queued packed draw ops for the browser Play stage. */
-pub litePlayCanvasTakeOps := fn(): List<Int> { takeOps() };
+pub litePlayCanvasTakeOps := fn(): List<Int> #export("__lite_play_canvas_take_ops") { takeOps() };
 
 defaultScale := fn(width: Int): Int {
     if width <= 240 { 3 } else if width <= 480 { 2 } else { 1 }

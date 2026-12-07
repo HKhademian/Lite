@@ -37,12 +37,12 @@ resetCanvas := fn(): Unit {
     drawPaletteBar();
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     resetCanvas();
     board.fillCircle(ctx.width / 2, barTop / 2, 5, palette[st.colorIdx]);
 }
 
-onCanvasPointerMove := fn(col: Int, row: Int): Unit {
+onCanvasPointerMove := fn(col: Int, row: Int): Unit #export("__lite_play_onCanvasPointerMove") {
     if row >= barTop - 4 { return; }
     if st.brushDown {
         board.fillCircle(col, row, 4, palette[st.colorIdx]);
@@ -51,7 +51,7 @@ onCanvasPointerMove := fn(col: Int, row: Int): Unit {
     }
 }
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     if row >= barTop {
         loop palette {
             sx := 12 + (.index * 34);
@@ -73,14 +73,14 @@ onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
     audio.tone(frequency = 330 + (st.colorIdx * 110), durationMs = 60, volume = 16);
 }
 
-onCanvasPointerUp := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerUp := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerUp") {
     voidCol := col;
     voidRow := row;
     voidBtn := button;
     st.brushDown = false;
 }
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " or key == "c" {
         resetCanvas();
         audio.tone(frequency = 220, durationMs = 80, volume = 15);

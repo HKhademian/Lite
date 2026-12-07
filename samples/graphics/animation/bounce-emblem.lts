@@ -60,11 +60,11 @@ render := fn(): Unit {
     board.drawSpriteScaled(st.x, st.y, sprite, "#", scale, palette[st.colorIdx]);
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 }
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     st.acc += dt;
     if st.acc >= 0.016 {
         st.acc = 0.0;

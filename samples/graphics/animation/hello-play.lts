@@ -17,11 +17,11 @@ render := fn(): Unit {
     canvas.fillRect(x, 70, 40, 40, fill);
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     acc += dt;
     if acc < 0.016 { return 0; }
     acc = 0.0;
@@ -37,7 +37,7 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " {
         dx = -dx;
         flash = 10;
@@ -46,7 +46,7 @@ onCanvasKeyDown := fn(key: String): Unit {
     }
 };
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     _row := row;
     _btn := button;
     target := col - 20;

@@ -36,17 +36,17 @@ toggle := fn(): Unit {
     }
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 }
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " or key == "Enter" {
         toggle();
     }
 }
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     voidCol := col;
     voidRow := row;
     voidBtn := button;

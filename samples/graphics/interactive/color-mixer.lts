@@ -54,11 +54,11 @@ render := fn(): Unit {
     board.drawRect(208, 32, 84, 122, canvas.rgba(255, 255, 255, 90));
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     _unusedBtn := button;
     if col >= 20 and col <= 194 {
         if row >= 26 and row <= 50 { mixer.activeChannel = 0; }
@@ -72,7 +72,7 @@ onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
     }
 };
 
-onCanvasPointerMove := fn(col: Int, row: Int): Unit {
+onCanvasPointerMove := fn(col: Int, row: Int): Unit #export("__lite_play_onCanvasPointerMove") {
     _unusedRow := row;
     if mixer.dragging {
         setChannelFromX(mixer.activeChannel, col);
@@ -80,14 +80,14 @@ onCanvasPointerMove := fn(col: Int, row: Int): Unit {
     }
 };
 
-onCanvasPointerUp := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerUp := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerUp") {
     _unusedCol := col;
     _unusedRow := row;
     _unusedBtn := button;
     mixer.dragging = false;
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     hit := channelKeys.get(key);
     if hit.found {
         mixer.activeChannel = hit.value;

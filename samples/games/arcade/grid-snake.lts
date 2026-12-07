@@ -116,11 +116,11 @@ endGame := fn(): Unit {
     render();
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     if state.status == .GameOver { return 0; }
     state.acc += dt;
     if state.acc < 0.14 { return 0; }
@@ -156,7 +156,7 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " {
         resetGame();
         render();

@@ -98,14 +98,14 @@ render := fn(): Unit {
     }
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     if active.count == 0 {
         spawnBurst(ctx.width / 2, ctx.height - 28, 36, false);
     }
     render();
 };
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     acc += dt;
     if acc < 0.016 { return 0; }
     acc = 0.0;
@@ -147,13 +147,13 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 };
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     _btn := button;
     spawnBurst(col, row, 18, true);
     render();
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " {
         spawnBurst(ctx.width / 2, ctx.height / 2, 28, true);
         render();

@@ -53,11 +53,11 @@ triggerStep := fn(): Unit {
     drawPads();
 }
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     drawPads();
 }
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     if playing {
         elapsed = elapsed + dt;
         if elapsed >= 0.28 {
@@ -69,7 +69,7 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 }
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " and not spaceHeld {
         spaceHeld = true;
         playing = not playing;
@@ -84,11 +84,11 @@ onCanvasKeyDown := fn(key: String): Unit {
     }
 }
 
-onCanvasKeyUp := fn(key: String): Unit {
+onCanvasKeyUp := fn(key: String): Unit #export("__lite_play_onCanvasKeyUp") {
     if key == " " { spaceHeld = false; }
 }
 
-onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit {
+onCanvasPointerDown := fn(col: Int, row: Int, button: Int): Unit #export("__lite_play_onCanvasPointerDown") {
     voidBtn := button;
     if row >= 42 and row <= 156 {
         var idx := 0;

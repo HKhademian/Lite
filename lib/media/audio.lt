@@ -36,7 +36,7 @@ pub drain := fn(): List<Int> {
 }
 
 /** Host bridge: drains queued tone triples for the browser Play stage. */
-pub litePlayAudioDrain := fn(): List<Int> { drain() }
+pub litePlayAudioDrain := fn(): List<Int> #export("__lite_play_audio_drain") { drain() }
 
 /* Optional Web Audio tone queue for Lite Play programs. */
 

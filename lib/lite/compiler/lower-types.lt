@@ -265,6 +265,7 @@ pub LowerCtx := record {
     pub curLoopResultTy: Int;
     pub coroBlockCounter: Int;
     pub tmpCounter: Int;
+    pub inDeferredGlobalInit: Bool = false;
 };
 
 /** Idiomatic pass-owned alias for `LowerCtx` (LMIR lowering builder). */
@@ -5811,8 +5812,8 @@ pub findLowerLocal := fn(ctx: LowerCtx, name: String): (found: Bool, idx: Int, l
 
 pub declareScopedLocal := fn(ctx: mut LowerCtx, rawName: String, typeId: Int, isMut: Bool, hasInitGuard: Bool, needsDrop: Bool, defInit: Bool, depth: Int): String {
     var actualName := rawName;
-    if findLowerLocal(ctx, rawName).found {
-        actualName = rawName + "$s" + ctx.tmpCounter.toText();
+    if ctx.inDeferredGlobalInit or findLowerLocal(ctx, rawName).found {
+        actualName = if ctx.inDeferredGlobalInit { "$dg_" + rawName + "$s" + ctx.tmpCounter.toText() } else { rawName + "$s" + ctx.tmpCounter.toText() };
         ctx.tmpCounter += 1;
         mut ctx.scopeRenameKeys.pushBack(rawName);
         mut ctx.scopeRenameHad.pushBack(ctx.localRename.has(rawName));
