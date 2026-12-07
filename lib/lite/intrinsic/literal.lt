@@ -14,6 +14,35 @@ pub RawFloatLiteral := distinct #intrinsic(.Type.RawFloatLiteral);
 /** Opaque non-forgeable compile-time UTF-8 string literal payload produced solely from source tokens. */
 pub RawStringBytes := distinct #intrinsic(.Type.RawStringBytes);
 
+/* --- Compile-time raw literal payload extractors --- */
+
+/** Extracts the `RawBool` value from a compile-time `RawBoolLiteral`. */
+pub rawBoolValue := fn(comptime raw: RawBoolLiteral): RawBool #intrinsic(.Op.RawBoolValue);
+
+/** Extracts a signed `Bits`-bit integer from `raw`, reporting whether the literal fits without overflow. */
+pub rawIntAsSigned := fn<Bits: RawInt>(comptime raw: RawIntLiteral): (value: IntegerBits<Bits>, fits: RawBool) #intrinsic(.Op.RawIntAsSigned);
+
+/** Extracts an unsigned `Bits`-bit integer from `raw`, reporting whether the literal is non-negative and fits. */
+pub rawIntAsUnsigned := fn<Bits: RawInt>(comptime raw: RawIntLiteral): (value: IntegerBits<Bits>, fits: RawBool) #intrinsic(.Op.RawIntAsUnsigned);
+
+/** Converts an arbitrary-precision compile-time integer literal into a `Bits`-bit IEEE-754 float. */
+pub rawIntAsFloat := fn<Bits: RawInt>(comptime raw: RawIntLiteral): FloatBits<Bits> #intrinsic(.Op.RawIntAsFloat);
+
+/** True when a compile-time integer literal is strictly negative (`< 0`). */
+pub rawIntIsNegative := fn(comptime raw: RawIntLiteral): RawBool #intrinsic(.Op.RawIntIsNegative);
+
+/** Extracts a `Bits`-bit IEEE-754 float from a compile-time `RawFloatLiteral`. */
+pub rawFloatAsBits := fn<Bits: RawInt>(comptime raw: RawFloatLiteral): FloatBits<Bits> #intrinsic(.Op.RawFloatAsBits);
+
+/** Extracts a `RawString` from a compile-time `RawStringBytes` payload. */
+pub rawStringValue := fn(comptime raw: RawStringBytes): RawString #intrinsic(.Op.RawStringValue);
+
+/** Returns the UTF-8 byte length of a compile-time `RawStringBytes` payload. */
+pub rawStringByteLen := fn(comptime raw: RawStringBytes): RawInt #intrinsic(.Op.RawStringByteLen);
+
+/** Returns the UTF-8 byte at zero-based `index` in a compile-time `RawStringBytes` payload. */
+pub rawStringByteAt := fn(comptime raw: RawStringBytes, index: RawInt): RawByte #intrinsic(.Op.RawStringByteAt);
+
 /** Canonical boolean literal protocol (`true`, `false`) with non-`pub` compiler hook. */
 pub FromRawBoolLiteral := interface #intrinsic(.Lit.FromRawBool) {
     fromRawBool: fn(comptime raw: RawBoolLiteral): Self
@@ -70,6 +99,44 @@ pub FromRawRangeLiteral := interface<T: Type>
     #intrinsic(.Lit.FromRawRangeFn);
 };
 
-{ RawArray } := import "./containers";
+/** Canonical inclusive range literal protocol (`a..=b`) with non-`pub` compiler hook. */
+pub FromRawInclusiveRangeLiteral := interface<T: Type>
+#intrinsic(.Lit.FromRawInclusiveRange)
+{
+    fromRawInclusiveRange: fn(start: T, end: T): Self
+    #intrinsic(.Lit.FromRawInclusiveRangeFn);
+};
+
+/** Canonical lower-bounded open range literal protocol (`a..`) with non-`pub` compiler hook. */
+pub FromRawRangeFromLiteral := interface<T: Type>
+#intrinsic(.Lit.FromRawRangeFrom)
+{
+    fromRawRangeFrom: fn(start: T): Self
+    #intrinsic(.Lit.FromRawRangeFromFn);
+};
+
+/** Canonical upper-bounded half-open range literal protocol (`..b`) with non-`pub` compiler hook. */
+pub FromRawRangeToLiteral := interface<T: Type>
+#intrinsic(.Lit.FromRawRangeTo)
+{
+    fromRawRangeTo: fn(end: T): Self
+    #intrinsic(.Lit.FromRawRangeToFn);
+};
+
+/** Canonical upper-bounded inclusive range literal protocol (`..=b`) with non-`pub` compiler hook. */
+pub FromRawRangeToInclusiveLiteral := interface<T: Type>
+#intrinsic(.Lit.FromRawRangeToInclusive)
+{
+    fromRawRangeToInclusive: fn(end: T): Self
+    #intrinsic(.Lit.FromRawRangeToInclusiveFn);
+};
+
+/** Canonical full unbounded range literal protocol (`..`) with non-`pub` compiler hook. */
+pub FromRawRangeFullLiteral := interface #intrinsic(.Lit.FromRawRangeFull) {
+    fromRawRangeFull: fn(): Self
+    #intrinsic(.Lit.FromRawRangeFullFn);
+};
+
+{ RawArray, RawString } := import "./containers";
 { Type } := import "./meta";
-{ RawInt } := import "./primitives";
+{ FloatBits, IntegerBits, RawBool, RawByte, RawInt } := import "./primitives";

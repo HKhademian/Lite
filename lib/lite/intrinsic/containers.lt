@@ -15,6 +15,14 @@ pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(.Op.Str
 pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(.Op.StrSlice);
 pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(.Op.StrConcat);
 pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(.Op.StrEq);
+/** Returns a raw pointer to the UTF-8 byte buffer of `text` (inline SSO slot or external buffer). */
+pub strBytesPtr := fn(text: RawString): RawPtr<RawByte> #intrinsic(.Op.StrBytesPtr);
+/** Returns the UTF-8 byte length of `text` in O(1). */
+pub strByteLen := fn(text: RawString): RawInt #intrinsic(.Op.StrByteLen);
+/** Constructs a `RawString` by copying `len` UTF-8 bytes from `ptr` (packs inline SSO when `len <= 14`). */
+pub strFromBytes := fn(ptr: RawPtr<RawByte>, len: RawInt): RawString #intrinsic(.Op.StrFromBytes);
+/** Returns a zero-copy byte-range substring view `[byteStart, byteEnd)` of `text` (packs SSO when `<= 14` bytes). */
+pub strSubView := fn(text: RawString, byteStart: RawInt, byteEnd: RawInt): RawString #intrinsic(.Op.StrSubView);
 
 /* --- RawArray<T, N> --- */
 
@@ -22,5 +30,10 @@ pub RawArray := distinct<T: Type, N: RawInt> #intrinsic(.Type.RawArray);
 pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic(.Op.ArrayLength);
 pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(.Op.ArrayUncheckedGet);
 pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(.Op.ArrayUncheckedSet);
+/** Returns a raw read-only element pointer to the contiguous storage of `values`. */
+pub arrayDataPtr := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawPtr<T> #intrinsic(.Op.ArrayDataPtr);
+/** Returns a raw mutable element pointer to the contiguous storage of `values`. */
+pub arrayDataPtrMut := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>): RawPtr<T> #intrinsic(.Op.ArrayDataPtrMut);
 
 prim := import "./primitives";
+{ RawPtr } := import "./primitives";

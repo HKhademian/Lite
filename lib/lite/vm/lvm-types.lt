@@ -122,6 +122,12 @@ pub LvmOpKind := enum {
     MemGrow;
     MemClone;
     BitCast;
+    StrBytesPtr;
+    StrByteLen;
+    StrFromBytes;
+    StrSubView;
+    Float64ToText;
+    Float32ToText;
     Nop;
     Halt;
 };

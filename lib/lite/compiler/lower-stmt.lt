@@ -1096,7 +1096,7 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         var lCur := recv;
         loop lCur >= 0 and lCur < mod.exprs.length {
             lk := mod.exprs[lCur].kind;
-            if lk == .LocalGet or lk == .GlobalGet {
+            if lk == .LocalGet or lk == .GlobalGet or lk == .PtrDerefMut {
                 recvIsPureLval = true;
                 break;
             }
@@ -1342,6 +1342,21 @@ lowerStmtAssign := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         lowerAssignToIndex(mut mod, mut ctx, sess, m, modPath, s, lhsNode, preIdxRecv, preIdxKey, rhsE, mut outStmts, depth);
     } else if lhsNode.kind == .Field {
         lowerAssignToField(mut mod, mut ctx, sess, m, modPath, s, lhsNode, preFieldRecv, rhsE, mut outStmts, depth);
+    } else if lhsNode.kind == .Call {
+        lhsE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.lhsId, mut outStmts, depth);
+        if lhsE >= 0 and lhsE < mod.exprs.length and mod.exprs[lhsE].kind == .PtrDerefMut {
+            ptrExpr := mod.exprs[lhsE].lhsId;
+            if s.kind == .CompoundAssign and s.op.length >= 2 {
+                ptrTmp := lowerTypes.hoistAnfTemp(mut mod, mut ctx, ptrExpr, mut outStmts, depth);
+                oldVal := lmir.makeIntrinsicCall(mut mod, .PtrLoad, mod.exprs[lhsE].typeId, [ptrTmp]);
+                valExpr := lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), oldVal, rhsE, mut outStmts, depth);
+                mut ps := lmir.makeStmt(.PtrStore); ps.targetId = ptrTmp; ps.exprId = valExpr;
+                mut outStmts.pushBack(ps);
+            } else {
+                mut ps := lmir.makeStmt(.PtrStore); ps.targetId = ptrExpr; ps.exprId = rhsE;
+                mut outStmts.pushBack(ps);
+            }
+        }
     }
     if ctx.placeWritebacks.length > wbMarkAssign {
         lowerTypes.flushPlaceWritebacks(mut mod, mut ctx, wbMarkAssign, mut outStmts, depth);
@@ -1375,11 +1390,13 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
     ctx.curExpectedEnumTy = savedEnRet;
     ctx.curExpectedOptionTy = savedOptRet;
     ctx.curExpectedRecordTy = savedRecRet;
-    if valE >= 0 and ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and mod.types[ctx.curFnRetTy].kind == .Record {
+    if ctx.curFnRetIsMut {
+        valE = lowerTypes.wrapMutReturnExpr(mut mod, ctx, valE, ctx.curFnRetTy);
+    } else if valE >= 0 and ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and mod.types[ctx.curFnRetTy].kind == .Record {
         curRetTyC := ctx.curFnRetTy;
         valE = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, curRetTyC, valE, mut outStmts, depth);
     }
-    if valE >= 0 and lowerTypes.isFallibleType(mod, ctx.curFnRetTy) and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
+    if not ctx.curFnRetIsMut and valE >= 0 and lowerTypes.isFallibleType(mod, ctx.curFnRetTy) and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
         fTd := mod.types[ctx.curFnRetTy];
         valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, fTd.elemTypeId, valE, mut outStmts, depth);
         mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = true;
@@ -1387,7 +1404,7 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         mut fRi := lmir.makeExpr(.RecordInit, ctx.curFnRetTy);
         fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
         valE = lmir.pushExpr(mut mod, fRi);
-    } else if valE >= 0 and ctx.curFnRetTy >= 0 and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
+    } else if not ctx.curFnRetIsMut and valE >= 0 and ctx.curFnRetTy >= 0 and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
         curRetT := ctx.curFnRetTy;
         if curRetT < mod.types.length and mod.types[curRetT].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valE].typeId, mod.types[curRetT].name);
@@ -1398,7 +1415,7 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
             valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
         }
     }
-    if valE >= 0 and mod.exprs[valE].typeId =!= 0 and mod.exprs[valE].kind =!= .UnitConst {
+    if not ctx.curFnRetIsMut and valE >= 0 and mod.exprs[valE].typeId =!= 0 and mod.exprs[valE].kind =!= .UnitConst {
         retValTy := mod.exprs[valE].typeId;
         if not lowerTypes.isLmirTypeMoveOnly(mod, ctx, retValTy, 0) and lowerTypes.typeHasCustomCopy(mod, ctx, retValTy, 0) {
             valE = lowerTypes.emitRecordCopy(mut mod, mut ctx, retValTy, valE, mut outStmts, depth);

@@ -41,7 +41,8 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
-                op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero or
+                op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or op == .StrFromBytes or op == .StrSubView or op == .Float64ToText or op == .Float32ToText {
                 return false;
             }
             var i := 0;
@@ -88,7 +89,7 @@ analyzeInlineExpr := fn(
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
             sub := analyzeInlineExpr(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
@@ -166,7 +167,7 @@ cloneSubstExpr := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
@@ -447,7 +448,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allow
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             checkInlineBodyExpr(m, fnName, uSub, allowTrap, depth + 1)
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
             checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1)
         }
         .AddrOf {
@@ -575,7 +576,7 @@ cloneSubstExprWithRename := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
@@ -787,7 +788,7 @@ hoistGetterCallsInExpr := fn(
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, uSub, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
-        .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .Binary {
@@ -1304,7 +1305,7 @@ collectExprReads := fn(m: lmir.LmirModule, exprId: Int, depth: Int, knownInit: S
                 mut readBeforeWrite.add(e.strVal);
             }
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
             collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
             if e.rhsId >= 0 { collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
         }
@@ -1612,7 +1613,7 @@ exprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, localName: String, dept
     match e.kind {
         .LocalGet { e.strVal == localName }
         .AddrOf { e.strVal == localName or (e.lhsId >= 0 and exprMentionsLocal(m, e.lhsId, localName, depth + 1)) }
-        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
             exprMentionsLocal(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and exprMentionsLocal(m, e.rhsId, localName, depth + 1))
         }
         .Binary or .IndexGet {
@@ -1694,7 +1695,7 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .Binary {
             exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
             exprMayPanic(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and exprMayPanic(m, e.rhsId, depth + 1))
         }
         .IndexGet {
@@ -1880,7 +1881,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .SizeOf or .AlignOf or .TargetConst { 0 }
         .GlobalGet { 1 }
-        .PtrLoad {
+        .PtrLoad or .PtrDerefMut {
             sr := exprEffectRank(m, e.lhsId, depth + 1);
             if sr > 1 { sr } else { 1 }
         }
@@ -1911,7 +1912,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
             op := e.intrinsicOp;
             var best := if op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
                 2
-            } else if op == .PtrLoad {
+            } else if op == .PtrLoad or op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or op == .StrByteLen or op == .StrFromBytes or op == .StrSubView or op == .Float64ToText or op == .Float32ToText {
                 1
             } else {
                 0

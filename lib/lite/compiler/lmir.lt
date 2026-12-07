@@ -118,6 +118,7 @@ pub LmirExprKind := enum {
     BitCast;
     AddrOf;
     PtrLoad;
+    PtrDerefMut;
     SizeOf;
     AlignOf;
     TargetConst;
@@ -178,6 +179,14 @@ pub LmirIntrinsicOp := enum {
     MemMove;
     MemZero;
     MemCmp;
+    ArrayDataPtr;
+    ArrayDataPtrMut;
+    StrBytesPtr;
+    StrByteLen;
+    StrFromBytes;
+    StrSubView;
+    Float64ToText;
+    Float32ToText;
     SimdBitAnd;
     SimdBitOr;
     SimdBitXor;
@@ -264,6 +273,14 @@ pub LmirIntrinsicOp.canonicalName := fn(op: Self): String {
         .MemMove { "memMove" }
         .MemZero { "memZero" }
         .MemCmp { "memCmp" }
+        .ArrayDataPtr { "arrayDataPtr" }
+        .ArrayDataPtrMut { "arrayDataPtrMut" }
+        .StrBytesPtr { "strBytesPtr" }
+        .StrByteLen { "strByteLen" }
+        .StrFromBytes { "strFromBytes" }
+        .StrSubView { "strSubView" }
+        .Float64ToText { "float64ToText" }
+        .Float32ToText { "float32ToText" }
         .SimdBitAnd { "simdBitAnd" }
         .SimdBitOr { "simdBitOr" }
         .SimdBitXor { "simdBitXor" }
@@ -349,6 +366,14 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
     if name == "memMove" { return .MemMove; }
     if name == "memZero" { return .MemZero; }
     if name == "memCmp" { return .MemCmp; }
+    if name == "arrayDataPtr" { return .ArrayDataPtr; }
+    if name == "arrayDataPtrMut" { return .ArrayDataPtrMut; }
+    if name == "strBytesPtr" { return .StrBytesPtr; }
+    if name == "strByteLen" { return .StrByteLen; }
+    if name == "strFromBytes" { return .StrFromBytes; }
+    if name == "strSubView" { return .StrSubView; }
+    if name == "float64ToText" { return .Float64ToText; }
+    if name == "float32ToText" { return .Float32ToText; }
     if name == "simdBitAnd" { return .SimdBitAnd; }
     if name == "simdBitOr" { return .SimdBitOr; }
     if name == "simdBitXor" { return .SimdBitXor; }
@@ -636,6 +661,7 @@ pub LmirFn := record {
     pub name: String;
     pub fnTypeId: LmirTypeId;
     pub retTypeId: LmirTypeId;
+    pub retIsMut: Bool = false;
     pub paramStart: Int;
     pub paramCount: Int;
     pub localStart: Int;
@@ -960,6 +986,7 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
             tag + fnNm + "(" + args.join(", ") + ")"
         }
         .FieldGet { formatExpr(m, e.lhsId) + "." + e.strVal }
+        .PtrDerefMut { "*mut(" + formatExpr(m, e.lhsId) + ")" }
         .IndexGet { formatExpr(m, e.lhsId) + "[" + formatExpr(m, e.rhsId) + "]" }
         .RecordInit { e.strVal + " { ... }" }
         .TupleInit { "(tuple)" }
@@ -1397,6 +1424,7 @@ lmirExprKindToTag := fn(k: LmirExprKind): Int {
         .SizeOf { 26 }
         .AlignOf { 27 }
         .TargetConst { 28 }
+        .PtrDerefMut { 29 }
     }
 };
 
@@ -1430,6 +1458,7 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
     if tag == 26 { return TagLmirExprKind { ok = true, kind = .SizeOf }; }
     if tag == 27 { return TagLmirExprKind { ok = true, kind = .AlignOf }; }
     if tag == 28 { return TagLmirExprKind { ok = true, kind = .TargetConst }; }
+    if tag == 29 { return TagLmirExprKind { ok = true, kind = .PtrDerefMut }; }
     TagLmirExprKind { ok = false, kind = .UnitConst }
 };
 
@@ -1749,6 +1778,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if f.isExtern { ff = ff.bitOr(4); }
         if f.isIntrinsic { ff = ff.bitOr(8); }
         if f.noSuspend { ff = ff.bitOr(16); }
+        if f.retIsMut { ff = ff.bitOr(32); }
         bin.writeByte(mut w, ff);
         bin.writeByte(mut w, inlinePolicyToTag(f.inlinePolicy));
         bin.writeByte(mut w, lmirEffectToTag(f.effect));
@@ -1936,7 +1966,7 @@ decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int):
         if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, fns = fns, fnIdxByName = fnIdxByName); }
         mut fnIdxByName.set(fnName, fni);
         mut fns.pushBack(LmirFn {
-            name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId,
+            name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId, retIsMut = ff.bitAnd(32) =!= 0,
             paramStart = pStart, paramCount = pCount, localStart = lStart, localCount = lCount,
             bodyBlockId = bodyBlk, cleanupBlockId = cleanBlk,
             noPanic = ff.bitAnd(1) =!= 0, noSuspend = ff.bitAnd(16) =!= 0, inlinePolicy = ipRes.policy,

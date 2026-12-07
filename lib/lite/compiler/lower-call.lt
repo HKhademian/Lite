@@ -1130,9 +1130,7 @@ expandCallArgsForSpread := fn(
                             lmir.pushExpr(mut mod, fgA)
                         } else {
                             mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ari;
-                            mut ig := lmir.makeExpr(.IndexGet, elTyA);
-                            ig.lhsId = sp.srcRef; ig.rhsId = lmir.pushExpr(mut mod, ic);
-                            lmir.pushExpr(mut mod, ig)
+                            lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, sp.srcRef, elTyA, lmir.pushExpr(mut mod, ic))
                         };
                         mut labels.pushBack("");
                         mut exprs.pushBack(elExpr);
@@ -1949,6 +1947,220 @@ resolveCalleeOverloadAndCoerceArgs := fn(
     calleeName
 };
 
+/** Lowers comptime `Op.Raw*` literal extractor intrinsics to constant LMIR expressions. */
+tryLowerRawLiteralExtractor := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, m: ast.ModuleAst,
+    calleeNode: ast.ExprNode, cIntrKey: String, argIds: List<Int>,
+): (handled: Bool, exprId: Int) {
+    if cIntrKey == intrinsics.KEY_OP_RAW_BOOL_VALUE and argIds.length >= 1 {
+        a0 := mod.exprs[argIds[0]];
+        if a0.kind == .BoolConst {
+            mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = a0.boolVal;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, bc));
+        }
+        return (handled = true, exprId = argIds[0]);
+    }
+    if cIntrKey == intrinsics.KEY_OP_RAW_INT_IS_NEGATIVE and argIds.length >= 1 {
+        a0 := mod.exprs[argIds[0]];
+        ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true);
+        mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.isNeg;
+        return (handled = true, exprId = lmir.pushExpr(mut mod, bc));
+    }
+    if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED or cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_UNSIGNED) and argIds.length >= 1 {
+        isSigned := cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED;
+        bits := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+        } else { 64 };
+        a0 := mod.exprs[argIds[0]];
+        ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, bits, isSigned);
+        valTy := lowerTypes.lowerTypeNodeFromBits(mut mod, if isSigned { .SignedBits } else { .UnsignedBits }, "IntegerBits<" + bits.toText() + ">", bits);
+        tupTy := lowerTypes.ensureFitsTupleType(mut mod, valTy);
+        mut ic := lmir.makeExpr(.IntConst, valTy); ic.intVal = ev.valInt; ic.strVal = ev.decText;
+        mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.fits;
+        fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, ic), lmir.pushExpr(mut mod, bc)]);
+        mut ri := lmir.makeExpr(.RecordInit, tupTy); ri.strVal = mod.types[tupTy].name; ri.argStart = fArgs.start; ri.argCount = fArgs.count;
+        return (handled = true, exprId = lmir.pushExpr(mut mod, ri));
+    }
+    if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT or cIntrKey == intrinsics.KEY_OP_RAW_FLOAT_AS_BITS) and argIds.length >= 1 {
+        bitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+        } else { 64 };
+        fTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "FloatBits<" + bitsF.toText() + ">", bitsF);
+        a0 := mod.exprs[argIds[0]];
+        fStr := if cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT {
+            lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true).decText
+        } else if a0.strVal =!= "" { a0.strVal } else { "0.0" };
+        mut fc := lmir.makeExpr(.FloatConst, fTy); fc.strVal = fStr;
+        return (handled = true, exprId = lmir.pushExpr(mut mod, fc));
+    }
+    if cIntrKey == intrinsics.KEY_OP_RAW_STRING_VALUE and argIds.length >= 1 {
+        return (handled = true, exprId = argIds[0]);
+    }
+    if cIntrKey == intrinsics.KEY_OP_RAW_STRING_BYTE_LEN and argIds.length >= 1 {
+        a0 := mod.exprs[argIds[0]];
+        if a0.kind == .StringConst {
+            mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = a0.strVal.utf8Encode().length;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, ic));
+        }
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .StrByteLen, 2, [argIds[0]]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_RAW_STRING_BYTE_AT and argIds.length >= 2 {
+        byteTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8);
+        a0 := mod.exprs[argIds[0]];
+        a1 := mod.exprs[argIds[1]];
+        if a0.kind == .StringConst and a1.kind == .IntConst {
+            bs := a0.strVal.utf8Encode();
+            bv := if a1.intVal >= 0 and a1.intVal < bs.length { bs[a1.intVal] } else { 0 };
+            mut ic := lmir.makeExpr(.IntConst, byteTy); ic.intVal = bv;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, ic));
+        }
+        bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, byteTy);
+        bp := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bytePtrTy, [argIds[0]]);
+        ep := lmir.makeIntrinsicCall(mut mod, .PtrAdd, bytePtrTy, [bp, argIds[1]]);
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .PtrLoad, byteTy, [ep]));
+    }
+    (handled = false, exprId = -1)
+};
+
+/** Lowers Stage 11C atomic intrinsics (`PtrDerefMut`, `DistinctUnwrapMut`, `Array*`, `Str*`, `Float*ToText`, `Raw*`). */
+tryLowerStage11cIntrinsics := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, cIntrKey: String,
+    argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int,
+): (handled: Bool, exprId: Int) {
+    if cIntrKey == "" { return (handled = false, exprId = -1); }
+    rawLit := tryLowerRawLiteralExtractor(mut mod, mut ctx, m, calleeNode, cIntrKey, argIds);
+    if rawLit.handled { return rawLit; }
+    if cIntrKey == intrinsics.KEY_OP_PTR_DEREF_MUT and argIds.length >= 1 {
+        p0Ty := mod.exprs[argIds[0]].typeId;
+        elTy := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+        } else if p0Ty >= 0 and p0Ty < mod.types.length and mod.types[p0Ty].kind == .RawPtr and mod.types[p0Ty].elemTypeId >= 0 {
+            mod.types[p0Ty].elemTypeId
+        } else { 2 };
+        mut pdm := lmir.makeExpr(.PtrDerefMut, elTy); pdm.lhsId = argIds[0];
+        return (handled = true, exprId = lmir.pushExpr(mut mod, pdm));
+    }
+    if cIntrKey == intrinsics.KEY_OP_DISTINCT_UNWRAP_MUT and argIds.length >= 1 {
+        a0Id := argIds[0];
+        innerTy := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1])
+        } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+        } else { mod.exprs[a0Id].typeId };
+        ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, innerTy);
+        rawPtr := if mod.exprs[a0Id].kind == .PtrDerefMut and mod.exprs[a0Id].lhsId >= 0 {
+            mod.exprs[a0Id].lhsId
+        } else {
+            lmir.makeIntrinsicCall(mut mod, .AddrOf, ptrTy, [a0Id])
+        };
+        castPtr := if mod.exprs[rawPtr].typeId == ptrTy { rawPtr } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, ptrTy, [rawPtr]) };
+        mut pdm := lmir.makeExpr(.PtrDerefMut, innerTy); pdm.lhsId = castPtr;
+        return (handled = true, exprId = lmir.pushExpr(mut mod, pdm));
+    }
+    if cIntrKey == intrinsics.KEY_OP_ARRAY_LENGTH and argIds.length >= 1 {
+        aTy := mod.exprs[argIds[0]].typeId;
+        n := if aTy >= 0 and aTy < mod.types.length and mod.types[aTy].kind == .Array { mod.types[aTy].arrayLen } else { 0 };
+        mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = n;
+        return (handled = true, exprId = lmir.pushExpr(mut mod, ic));
+    }
+    if (cIntrKey == intrinsics.KEY_OP_ARRAY_DATA_PTR or cIntrKey == intrinsics.KEY_OP_ARRAY_DATA_PTR_MUT) and argIds.length >= 1 {
+        a0Id := argIds[0];
+        aTy := mod.exprs[a0Id].typeId;
+        elTy := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+        } else if aTy >= 0 and aTy < mod.types.length and mod.types[aTy].elemTypeId >= 0 {
+            mod.types[aTy].elemTypeId
+        } else { 2 };
+        aK := mod.exprs[a0Id].kind;
+        arrRef := if aK == .LocalGet or aK == .GlobalGet or aK == .FieldGet or aK == .PtrDerefMut {
+            a0Id
+        } else {
+            lowerTypes.hoistAnfTemp(mut mod, mut ctx, a0Id, mut outStmts, depth)
+        };
+        ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elTy);
+        opA := if cIntrKey == intrinsics.KEY_OP_ARRAY_DATA_PTR_MUT { lmir.LmirIntrinsicOp.ArrayDataPtrMut } else { lmir.LmirIntrinsicOp.ArrayDataPtr };
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, opA, ptrTy, [arrRef]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_ARRAY_UNCHECKED_GET and argIds.length >= 2 {
+        a0Id := argIds[0];
+        idxId := argIds[1];
+        aTy := mod.exprs[a0Id].typeId;
+        elTy := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+        } else if aTy >= 0 and aTy < mod.types.length and mod.types[aTy].elemTypeId >= 0 {
+            mod.types[aTy].elemTypeId
+        } else { 2 };
+        if aTy >= 0 and aTy < mod.types.length and mod.exprs[idxId].kind == .IntConst and mod.exprs[idxId].intVal >= 0 and mod.exprs[idxId].intVal < mod.types[aTy].fieldCount {
+            mut fg := lmir.makeExpr(.FieldGet, elTy); fg.lhsId = a0Id; fg.strVal = "_" + mod.exprs[idxId].intVal.toText(); fg.intVal = mod.exprs[idxId].intVal;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, fg));
+        }
+        aK := mod.exprs[a0Id].kind;
+        arrRef := if aK == .LocalGet or aK == .GlobalGet or aK == .FieldGet or aK == .PtrDerefMut {
+            a0Id
+        } else {
+            lowerTypes.hoistAnfTemp(mut mod, mut ctx, a0Id, mut outStmts, depth)
+        };
+        return (handled = true, exprId = lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, arrRef, elTy, idxId));
+    }
+    if cIntrKey == intrinsics.KEY_OP_ARRAY_UNCHECKED_SET and argIds.length >= 3 {
+        a0Id := argIds[0];
+        idxId := argIds[1];
+        valId := argIds[2];
+        aTy := mod.exprs[a0Id].typeId;
+        elTy := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+        } else if aTy >= 0 and aTy < mod.types.length and mod.types[aTy].elemTypeId >= 0 {
+            mod.types[aTy].elemTypeId
+        } else { mod.exprs[valId].typeId };
+        ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elTy);
+        baseP := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtrMut, ptrTy, [a0Id]);
+        elP := lmir.makeIntrinsicCall(mut mod, .PtrAdd, ptrTy, [baseP, idxId]);
+        mut ps := lmir.makeStmt(.PtrStore); ps.targetId = elP; ps.exprId = valId;
+        mut outStmts.pushBack(ps);
+        return (handled = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
+    }
+    if cIntrKey == intrinsics.KEY_OP_STR_BYTES_PTR and argIds.length >= 1 {
+        s0 := argIds[0];
+        sK := mod.exprs[s0].kind;
+        sRef := if sK == .LocalGet or sK == .GlobalGet or sK == .FieldGet or sK == .PtrDerefMut {
+            s0
+        } else {
+            lowerTypes.hoistAnfTemp(mut mod, mut ctx, s0, mut outStmts, depth)
+        };
+        byteTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8);
+        bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, byteTy);
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bytePtrTy, [sRef]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_STR_BYTE_LEN and argIds.length >= 1 {
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .StrByteLen, 2, [argIds[0]]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_STR_FROM_BYTES and argIds.length >= 2 {
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .StrFromBytes, 4, [argIds[0], argIds[1]]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_STR_SUB_VIEW and argIds.length >= 3 {
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .StrSubView, 4, [argIds[0], argIds[1], argIds[2]]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_FLOAT64_TO_TEXT and argIds.length >= 1 {
+        var fArg := argIds[0];
+        if mod.exprs[fArg].typeId =!= 3 {
+            mut cf := lmir.makeExpr(.Cast, 3); cf.lhsId = fArg;
+            fArg = lmir.pushExpr(mut mod, cf);
+        }
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .Float64ToText, 4, [fArg]));
+    }
+    if cIntrKey == intrinsics.KEY_OP_FLOAT32_TO_TEXT and argIds.length >= 1 {
+        f32Ty := lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32);
+        var fArg := argIds[0];
+        if mod.exprs[fArg].typeId =!= f32Ty {
+            mut cf := lmir.makeExpr(.Cast, f32Ty); cf.lhsId = fArg;
+            fArg = lmir.pushExpr(mut mod, cf);
+        }
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .Float32ToText, 4, [fArg]));
+    }
+    (handled = false, exprId = -1)
+};
+
 /** Lowers lifecycle/pointer builtins (`ptrEq`, `copyValue`, `dropInPlace`). */
 tryLowerLifecycleBuiltinCall := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
@@ -2321,7 +2533,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     if recvArg >= 0 {
         mut argIds.pushBack(recvArg);
         recvIsMut := (calleeNode.kind == .Field and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Unary and m.exprs[calleeNode.lhsId].op == "mut")
-        or ((mod.exprs[recvArg].kind == .LocalGet or mod.exprs[recvArg].kind == .GlobalGet or mod.exprs[recvArg].kind == .FieldGet) and not lowerTypes.isScalarValueType(mod, mod.exprs[recvArg].typeId));
+        or ((mod.exprs[recvArg].kind == .LocalGet or mod.exprs[recvArg].kind == .GlobalGet or mod.exprs[recvArg].kind == .FieldGet or mod.exprs[recvArg].kind == .PtrDerefMut) and not lowerTypes.isScalarValueType(mod, mod.exprs[recvArg].typeId));
         mut argMutFlags.pushBack(recvIsMut);
     }
     lowerCallArgsWithSlots(mut mod, mut ctx, sess, m, modPath, e, calleeName, recvArg, instRes.hasPreLoweredArgs, preArgIds, preArgMutFlags, mut argIds, mut argMutFlags, mut outStmts, depth);
@@ -2344,14 +2556,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     tailIntr := lowerTypes.lastDotTail(calleeName);
     if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
         cIntrKey := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, e.lhsId);
-        if (cIntrKey == intrinsics.KEY_OP_FLOAT64_TO_TEXT or cIntrKey == intrinsics.KEY_OP_FLOAT32_TO_TEXT) and argIds.length >= 1 {
-            var fArg := argIds[0];
-            if mod.exprs[fArg].typeId =!= 3 {
-                mut cf := lmir.makeExpr(.Cast, 3); cf.lhsId = fArg;
-                fArg = lmir.pushExpr(mut mod, cf);
-            }
-            return lowerTypes.mkHostCall(mut mod, "$host_float_to_text", "float_to_text", [3], 4, [fArg]);
-        }
+        s11cRes := tryLowerStage11cIntrinsics(mut mod, mut ctx, sess, m, modPath, calleeNode, cIntrKey, argIds, mut outStmts, depth);
+        if s11cRes.handled { return s11cRes.exprId; }
         lcRes := tryLowerLifecycleBuiltinCall(mut mod, mut ctx, sess, m, modPath, calleeNode, tailIntr, argIds, mut outStmts, depth);
         if lcRes.handled { return lcRes.exprId; }
     }
@@ -2432,7 +2638,15 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     ce.argStart = aSpan.start;
     ce.argCount = aSpan.count;
     callId := lmir.pushExpr(mut mod, ce);
-    emitCallUnwindAndWritebacks(mut mod, mut ctx, sess, m, modPath, calleeName, isIntr, intrOp, callId, retTy, wbMarkCall, mut outStmts, depth)
+    finCallId := emitCallUnwindAndWritebacks(mut mod, mut ctx, sess, m, modPath, calleeName, isIntr, intrOp, callId, retTy, wbMarkCall, mut outStmts, depth);
+    if not isIntr and (ctx.fnRetIsMut.has(calleeName) or (mod.fnIdxByName.has(calleeName) and mod.fns[mod.fnIdxByName[calleeName]].retIsMut)) {
+        valTyM := if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .RawPtr and mod.types[retTy].elemTypeId >= 0 {
+            mod.types[retTy].elemTypeId
+        } else { retTy };
+        mut pdmCall := lmir.makeExpr(.PtrDerefMut, valTyM); pdmCall.lhsId = finCallId;
+        return lmir.pushExpr(mut mod, pdmCall);
+    }
+    finCallId
 };
 
 { Bool } := import "type/bool";

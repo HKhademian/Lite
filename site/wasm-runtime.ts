@@ -504,7 +504,17 @@ function createLiteHost(opts) {
     io_exit(code) { if (onExit) onExit(Number(code)); },
     proc_cwd() { return allocConstString(getCwd ? getCwd() : '/'); },
     sha256_text(p, l) { return allocString(sha256Bytes(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)))); },
-    float_to_text(v) { return allocString(String(v)); },
+    float_to_text(v) { return allocString(v === 0 ? '0' : String(v)); },
+    float32_to_text(v) {
+      if (v === 0) return allocString('0');
+      if (!Number.isFinite(v)) return allocString(String(v));
+      const f = Math.fround(v);
+      for (let p = 1; p <= 9; p += 1) {
+        const d = Number(f.toPrecision(p));
+        if (Math.fround(d) === f) return allocString(String(d));
+      }
+      return allocString(String(f));
+    },
     bool_to_text(v) { return allocConstString(v ? 'true' : 'false'); },
     floor_div(a, b) {
       const ba = BigInt(a);

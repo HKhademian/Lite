@@ -83,10 +83,14 @@ markAddrOfArg := fn(m: lmir.LmirModule, argId: Int, localSet: mut Map<String, Bo
     }
 };
 
+isAddrTakingIntrinsicOp := fn(op: lmir.LmirIntrinsicOp): Bool {
+    op == .AddrOf or op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr
+};
+
 scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
-    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+    if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
         if e.lhsId >= 0 { markAddrOfArg(m, e.lhsId, mut localSet, mut globalSet); }
         var ai := 0;
         loop ai < e.argCount {
@@ -131,7 +135,7 @@ pub collectModuleAddrTakenGlobals := fn(m: lmir.LmirModule): Map<String, Bool> {
     var ei := 0;
     loop ei < m.exprs.length {
         e := m.exprs[ei];
-        if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+        if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
             if e.lhsId >= 0 { markAddrOfArg(m, e.lhsId, mut dummyLocals, mut globalSet); }
             var ai := 0;
             loop ai < e.argCount {
@@ -319,7 +323,7 @@ scanFrameExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut FrameLiveAcc, 
         touchFrameLive(mut acc, e.strVal, false, mut touched, mut addedWr);
         return;
     }
-    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+    if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
         if e.lhsId >= 0 {
             rId := unwrapLvalueRoot(m, e.lhsId);
             if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet {
@@ -503,18 +507,18 @@ isDirectMemLvalue := fn(m: lmir.LmirModule, exprId: Int): Bool {
     rootId := unwrapLvalueRoot(m, exprId);
     if rootId < 0 or rootId >= m.exprs.length { return false; }
     k := m.exprs[rootId].kind;
-    k == .LocalGet or k == .GlobalGet or k == .PtrLoad
+    k == .LocalGet or k == .GlobalGet or k == .PtrLoad or k == .PtrDerefMut
 };
 
 exprNeedsOwnTemp := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (need: Bool, size: Int, align: Int) {
     if wasmTypes.isValueMemType(m, e.typeId) {
-        if e.kind == .LocalGet or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .IndexGet {
+        if e.kind == .LocalGet or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .PtrDerefMut {
             return (need = false, size = 0, align = 1);
         }
         sa := typeMemSizeAlign(m, e.typeId);
         return (need = sa.size > 0, size = sa.size, align = sa.align);
     }
-    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf {
+    if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
         argId := if e.lhsId >= 0 { e.lhsId } else if e.argCount >= 1 { m.childIds[e.argStart] } else { -1 };
         if argId >= 0 and argId < m.exprs.length and not isDirectMemLvalue(m, argId) {
             sa := typeMemSizeAlign(m, m.exprs[argId].typeId);
@@ -543,7 +547,7 @@ isFoldablePtrLoadFieldGet := fn(m: lmir.LmirModule, e: lmir.LmirExpr): Int {
     if e.kind =!= .FieldGet or e.lhsId < 0 or e.lhsId >= m.exprs.length { return -1; }
     if wasmTypes.isValueMemType(m, e.typeId) { return -1; }
     le := m.exprs[e.lhsId];
-    if le.kind == .PtrLoad and le.lhsId >= 0 { return le.lhsId; }
+    if (le.kind == .PtrLoad or le.kind == .PtrDerefMut) and le.lhsId >= 0 { return le.lhsId; }
     if le.kind == .IntrinsicCall and le.intrinsicOp == .PtrLoad and le.argCount >= 1 {
         return m.childIds[le.argStart];
     }

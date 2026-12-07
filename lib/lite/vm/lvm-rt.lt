@@ -617,7 +617,7 @@ lvmMemAlloc := fn(vm: mut LvmState, byteSize: Int): Int {
 };
 
 lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal {
-    if kindTag == 5 {
+    if kindTag == 5 or kindTag == 6 {
         hw := if width == 4 { 4 } else { 8 };
         if not lvmMemCheckRange(mut vm, addr, hw) { return valUnit(); }
         var id := 0;
@@ -628,7 +628,7 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
         }
         if id > 0 and id <= vm.memVals.length {
             lv := vm.memVals[id - 1];
-            return if lv.kind == .Record and isLvmPlainRecordName(lv.strVal) {
+            return if kindTag == 5 and lv.kind == .Record and isLvmPlainRecordName(lv.strVal) {
                 clonePlainRecordVal(mut vm, lv, 0)
             } else {
                 lv
@@ -1997,6 +1997,73 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mut vm.stack.pushBack(valInt(oldTop));
             vm.pc += 1;
         }
+        .StrBytesPtr {
+            sV := popStack(mut vm);
+            bs := sV.strVal.utf8Encode();
+            n := bs.length;
+            addr := lvmMemAlloc(mut vm, if n > 0 { n } else { 1 });
+            var bi := 0;
+            loop bi < n {
+                lvmMemStore(mut vm, addr + bi, 1, 0, valInt(bs[bi]));
+                bi += 1;
+            }
+            mut vm.stack.pushBack(valInt(addr));
+            vm.pc += 1;
+        }
+        .StrByteLen {
+            sV := popStack(mut vm);
+            mut vm.stack.pushBack(valInt(sV.strVal.utf8Encode().length));
+            vm.pc += 1;
+        }
+        .StrFromBytes {
+            lenV := popStack(mut vm);
+            ptrV := popStack(mut vm);
+            n := lenV.intVal;
+            if n <= 0 or ptrV.intVal <= 0 {
+                mut vm.stack.pushBack(valString(""));
+            } else {
+                mut bs: List<Int> = [];
+                var bi := 0;
+                loop bi < n {
+                    bv := lvmMemLoad(mut vm, ptrV.intVal + bi, 1, 0);
+                    mut bs.pushBack(bv.intVal.bitAnd(255));
+                    bi += 1;
+                }
+                mut vm.stack.pushBack(valString(String.fromUtf8Lossy(bs)));
+            }
+            vm.pc += 1;
+        }
+        .StrSubView {
+            endV := popStack(mut vm);
+            startV := popStack(mut vm);
+            sV := popStack(mut vm);
+            bs := sV.strVal.utf8Encode();
+            slen := bs.length;
+            st := if startV.intVal < 0 { 0 } else if startV.intVal > slen { slen } else { startV.intVal };
+            en := if endV.intVal < 0 { 0 } else if endV.intVal > slen { slen } else { endV.intVal };
+            if en <= st {
+                mut vm.stack.pushBack(valString(""));
+            } else {
+                mut sub: List<Int> = [];
+                var bi := st;
+                loop bi < en {
+                    mut sub.pushBack(bs[bi]);
+                    bi += 1;
+                }
+                mut vm.stack.pushBack(valString(String.fromUtf8Lossy(sub)));
+            }
+            vm.pc += 1;
+        }
+        .Float64ToText {
+            fv := popStack(mut vm);
+            mut vm.stack.pushBack(valString(fv.floatVal.toText()));
+            vm.pc += 1;
+        }
+        .Float32ToText {
+            fv := popStack(mut vm);
+            mut vm.stack.pushBack(valString(cast<Float32>(fv.floatVal).toText()));
+            vm.pc += 1;
+        }
         .MemClone {
             srcV := popStack(mut vm);
             if srcV.kind == .Record and srcV.objId >= 0 and srcV.objId < vm.heapStarts.length {
@@ -2341,7 +2408,7 @@ pub stepLvmWithHosts := fn(vm: mut LvmState, prog: LvmProgram, hostTable: LvmHos
 
 crypto := import "core/crypto";
 { Bool } := import "type/bool";
-{ Float } := import "type/float";
+{ Float, Float32 } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";

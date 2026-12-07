@@ -159,6 +159,12 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .MemGrow { 62 }
         .MemClone { 63 }
         .BitCast { 64 }
+        .StrBytesPtr { 65 }
+        .StrByteLen { 66 }
+        .StrFromBytes { 67 }
+        .StrSubView { 68 }
+        .Float64ToText { 69 }
+        .Float32ToText { 70 }
     }
 };
 
@@ -228,6 +234,12 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 62 { return TagOpKind { ok = true, kind = .MemGrow }; }
     if tag == 63 { return TagOpKind { ok = true, kind = .MemClone }; }
     if tag == 64 { return TagOpKind { ok = true, kind = .BitCast }; }
+    if tag == 65 { return TagOpKind { ok = true, kind = .StrBytesPtr }; }
+    if tag == 66 { return TagOpKind { ok = true, kind = .StrByteLen }; }
+    if tag == 67 { return TagOpKind { ok = true, kind = .StrFromBytes }; }
+    if tag == 68 { return TagOpKind { ok = true, kind = .StrSubView }; }
+    if tag == 69 { return TagOpKind { ok = true, kind = .Float64ToText }; }
+    if tag == 70 { return TagOpKind { ok = true, kind = .Float32ToText }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 

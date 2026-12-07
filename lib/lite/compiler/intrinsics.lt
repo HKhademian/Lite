@@ -74,6 +74,26 @@ pub KEY_META_FIELD_SET: String := idKey(id.IntrinsicId.Meta.FieldSet);
 pub KEY_META_ZERO_INIT: String := idKey(id.IntrinsicId.Meta.ZeroInit);
 pub KEY_OP_FLOAT64_TO_TEXT: String := idKey(id.IntrinsicId.Op.Float64ToText);
 pub KEY_OP_FLOAT32_TO_TEXT: String := idKey(id.IntrinsicId.Op.Float32ToText);
+pub KEY_OP_PTR_DEREF_MUT: String := idKey(id.IntrinsicId.Op.PtrDerefMut);
+pub KEY_OP_DISTINCT_UNWRAP_MUT: String := idKey(id.IntrinsicId.Op.DistinctUnwrapMut);
+pub KEY_OP_ARRAY_LENGTH: String := idKey(id.IntrinsicId.Op.ArrayLength);
+pub KEY_OP_ARRAY_UNCHECKED_GET: String := idKey(id.IntrinsicId.Op.ArrayUncheckedGet);
+pub KEY_OP_ARRAY_UNCHECKED_SET: String := idKey(id.IntrinsicId.Op.ArrayUncheckedSet);
+pub KEY_OP_ARRAY_DATA_PTR: String := idKey(id.IntrinsicId.Op.ArrayDataPtr);
+pub KEY_OP_ARRAY_DATA_PTR_MUT: String := idKey(id.IntrinsicId.Op.ArrayDataPtrMut);
+pub KEY_OP_STR_BYTES_PTR: String := idKey(id.IntrinsicId.Op.StrBytesPtr);
+pub KEY_OP_STR_BYTE_LEN: String := idKey(id.IntrinsicId.Op.StrByteLen);
+pub KEY_OP_STR_FROM_BYTES: String := idKey(id.IntrinsicId.Op.StrFromBytes);
+pub KEY_OP_STR_SUB_VIEW: String := idKey(id.IntrinsicId.Op.StrSubView);
+pub KEY_OP_RAW_BOOL_VALUE: String := idKey(id.IntrinsicId.Op.RawBoolValue);
+pub KEY_OP_RAW_INT_AS_SIGNED: String := idKey(id.IntrinsicId.Op.RawIntAsSigned);
+pub KEY_OP_RAW_INT_AS_UNSIGNED: String := idKey(id.IntrinsicId.Op.RawIntAsUnsigned);
+pub KEY_OP_RAW_INT_AS_FLOAT: String := idKey(id.IntrinsicId.Op.RawIntAsFloat);
+pub KEY_OP_RAW_INT_IS_NEGATIVE: String := idKey(id.IntrinsicId.Op.RawIntIsNegative);
+pub KEY_OP_RAW_FLOAT_AS_BITS: String := idKey(id.IntrinsicId.Op.RawFloatAsBits);
+pub KEY_OP_RAW_STRING_VALUE: String := idKey(id.IntrinsicId.Op.RawStringValue);
+pub KEY_OP_RAW_STRING_BYTE_LEN: String := idKey(id.IntrinsicId.Op.RawStringByteLen);
+pub KEY_OP_RAW_STRING_BYTE_AT: String := idKey(id.IntrinsicId.Op.RawStringByteAt);
 pub KEY_SUGAR_INDEX_GET: String := idKey(id.IntrinsicId.Sugar.IndexGet);
 pub KEY_SUGAR_INDEX_SET: String := idKey(id.IntrinsicId.Sugar.IndexSet);
 pub KEY_SUGAR_INDEX_MODIFY: String := idKey(id.IntrinsicId.Sugar.IndexModify);
@@ -92,6 +112,11 @@ pub KEY_LIT_FROM_RAW_ARRAY: String := idKey(id.IntrinsicId.Lit.FromRawArray);
 pub KEY_LIT_FROM_RAW_LIST: String := idKey(id.IntrinsicId.Lit.FromRawList);
 pub KEY_LIT_FROM_RAW_MAP: String := idKey(id.IntrinsicId.Lit.FromRawMap);
 pub KEY_LIT_FROM_RAW_RANGE: String := idKey(id.IntrinsicId.Lit.FromRawRange);
+pub KEY_LIT_FROM_RAW_INCLUSIVE_RANGE: String := idKey(id.IntrinsicId.Lit.FromRawInclusiveRange);
+pub KEY_LIT_FROM_RAW_RANGE_FROM: String := idKey(id.IntrinsicId.Lit.FromRawRangeFrom);
+pub KEY_LIT_FROM_RAW_RANGE_TO: String := idKey(id.IntrinsicId.Lit.FromRawRangeTo);
+pub KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE: String := idKey(id.IntrinsicId.Lit.FromRawRangeToInclusive);
+pub KEY_LIT_FROM_RAW_RANGE_FULL: String := idKey(id.IntrinsicId.Lit.FromRawRangeFull);
 pub KEY_SUGAR_PLUS: String := idKey(id.IntrinsicId.Sugar.Plus);
 pub KEY_SUGAR_MINUS: String := idKey(id.IntrinsicId.Sugar.Minus);
 pub KEY_SUGAR_MUL: String := idKey(id.IntrinsicId.Sugar.Mul);
@@ -208,16 +233,33 @@ addCoreAndOpKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Op.MemCmp,
         id.IntrinsicId.Op.DropInPlace,
         id.IntrinsicId.Op.CopyValue,
+        id.IntrinsicId.Op.PtrDerefMut,
+        id.IntrinsicId.Op.DistinctUnwrapMut,
         id.IntrinsicId.Op.StrLength,
         id.IntrinsicId.Op.StrAt,
         id.IntrinsicId.Op.StrSlice,
         id.IntrinsicId.Op.StrConcat,
         id.IntrinsicId.Op.StrEq,
+        id.IntrinsicId.Op.StrBytesPtr,
+        id.IntrinsicId.Op.StrByteLen,
+        id.IntrinsicId.Op.StrFromBytes,
+        id.IntrinsicId.Op.StrSubView,
         id.IntrinsicId.Op.ArrayLength,
         id.IntrinsicId.Op.ArrayUncheckedGet,
         id.IntrinsicId.Op.ArrayUncheckedSet,
+        id.IntrinsicId.Op.ArrayDataPtr,
+        id.IntrinsicId.Op.ArrayDataPtrMut,
         id.IntrinsicId.Op.Float64ToText,
         id.IntrinsicId.Op.Float32ToText,
+        id.IntrinsicId.Op.RawBoolValue,
+        id.IntrinsicId.Op.RawIntAsSigned,
+        id.IntrinsicId.Op.RawIntAsUnsigned,
+        id.IntrinsicId.Op.RawIntAsFloat,
+        id.IntrinsicId.Op.RawIntIsNegative,
+        id.IntrinsicId.Op.RawFloatAsBits,
+        id.IntrinsicId.Op.RawStringValue,
+        id.IntrinsicId.Op.RawStringByteLen,
+        id.IntrinsicId.Op.RawStringByteAt,
         id.IntrinsicId.Op.CoroResume,
         id.IntrinsicId.Impl.CoroDrop
     ];
@@ -324,6 +366,16 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Lit.FromRawMapFn,
         id.IntrinsicId.Lit.FromRawRange,
         id.IntrinsicId.Lit.FromRawRangeFn,
+        id.IntrinsicId.Lit.FromRawInclusiveRange,
+        id.IntrinsicId.Lit.FromRawInclusiveRangeFn,
+        id.IntrinsicId.Lit.FromRawRangeFrom,
+        id.IntrinsicId.Lit.FromRawRangeFromFn,
+        id.IntrinsicId.Lit.FromRawRangeTo,
+        id.IntrinsicId.Lit.FromRawRangeToFn,
+        id.IntrinsicId.Lit.FromRawRangeToInclusive,
+        id.IntrinsicId.Lit.FromRawRangeToInclusiveFn,
+        id.IntrinsicId.Lit.FromRawRangeFull,
+        id.IntrinsicId.Lit.FromRawRangeFullFn,
         id.IntrinsicId.Lit.Record
     ];
     loop toks as t { mut out.add(idKey(t)); }
@@ -393,6 +445,11 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Lit.FromRawList,
         id.IntrinsicId.Lit.FromRawMap,
         id.IntrinsicId.Lit.FromRawRange,
+        id.IntrinsicId.Lit.FromRawInclusiveRange,
+        id.IntrinsicId.Lit.FromRawRangeFrom,
+        id.IntrinsicId.Lit.FromRawRangeTo,
+        id.IntrinsicId.Lit.FromRawRangeToInclusive,
+        id.IntrinsicId.Lit.FromRawRangeFull,
         id.IntrinsicId.Sugar.ArrayType,
         id.IntrinsicId.Sugar.SliceType,
         id.IntrinsicId.Sugar.OptionType,
@@ -445,7 +502,12 @@ pub RAW_LITERAL_KEYS: List<String> := [
     KEY_LIT_FROM_RAW_ARRAY,
     KEY_LIT_FROM_RAW_LIST,
     KEY_LIT_FROM_RAW_MAP,
-    KEY_LIT_FROM_RAW_RANGE
+    KEY_LIT_FROM_RAW_RANGE,
+    KEY_LIT_FROM_RAW_INCLUSIVE_RANGE,
+    KEY_LIT_FROM_RAW_RANGE_FROM,
+    KEY_LIT_FROM_RAW_RANGE_TO,
+    KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE,
+    KEY_LIT_FROM_RAW_RANGE_FULL
 ];
 
 /** Set of internal compiler-intrinsic backing types hidden from ordinary user LSP completions. */

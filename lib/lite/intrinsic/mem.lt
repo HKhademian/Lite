@@ -52,5 +52,11 @@ pub dropInPlace := fn<T: Type>(p: RawPtr<T>): RawUnit #intrinsic(.Op.DropInPlace
 /** Produces an owned copy of `v` via `Copy` when `T` implements or contains `Copy` (zero-cost identity for POD `T`). */
 pub copyValue := fn<T: Type>(v: T): T #intrinsic(.Op.CopyValue);
 
+/** Projects a raw pointer `p` into a live mutable slot (`mut T`) for in-place mutation (`IndexModify`). */
+pub ptrDerefMut := fn<T: Type>(p: RawPtr<T>): mut T #intrinsic(.Op.PtrDerefMut);
+
+/** Projects a mutable `distinct` value into a live mutable reference to its backing storage `Inner` without copying. */
+pub distinctUnwrapMut := fn<D: Type, Inner: Type>(v: mut D): mut Inner #intrinsic(.Op.DistinctUnwrapMut);
+
 prim := import "./primitives";
 { IntegerBits, RawBool, RawPtr, RawUnit } := import "./primitives";

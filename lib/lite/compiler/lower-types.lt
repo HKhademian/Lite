@@ -88,6 +88,7 @@ pub LowerCtx := record {
     pub curSelfLmirTy: Int;
     pub curFnName: String;
     pub curFnRetTy: Int;
+    pub curFnRetIsMut: Bool = false;
     pub curFnComptimeParams: Set<String> = [];
     pub curFnLocals: List<LowerLocal>;
     pub cleanupStack: List<CleanupEntry>;
@@ -113,6 +114,7 @@ pub LowerCtx := record {
     pub placeWritebacks: List<PlaceWriteback>;
     pub paramNameToAstTy: Map<String, Int>;
     pub fnRetTypes: Map<String, Int>;
+    pub fnRetIsMut: Set<String> = [];
     pub fnParamNamesPool: List<String>;
     pub fnParamStartByName: Map<String, Int>;
     pub fnParamCountByName: Map<String, Int>;
@@ -3911,6 +3913,9 @@ pub resolveLowerTypeIntrinsicKey := fn(sess: check.CheckSession, ctx: LowerCtx, 
 pub resolveLowerExprIntrinsicKey := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): String {
     if exprId < 0 or exprId >= m.exprs.length { return ""; }
     ex := m.exprs[exprId];
+    if ex.kind == .Cast and ex.op == "generic" and ex.lhsId >= 0 {
+        return resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, ex.lhsId);
+    }
     if ex.kind == .Name {
         sd := resolveLowerSymbolDecl(sess, ctx, modPath, ex.text);
         if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
@@ -4791,10 +4796,8 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
             loop ei >= 0 {
                 mut lgS := lmir.makeExpr(.LocalGet, tyId); lgS.strVal = "$recv";
                 mut idxC := lmir.makeExpr(.IntConst, 2); idxC.intVal = ei;
-                mut igE := lmir.makeExpr(.IndexGet, td.elemTypeId);
-                igE.lhsId = lmir.pushExpr(mut mod, lgS);
-                igE.rhsId = lmir.pushExpr(mut mod, idxC);
-                eArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, igE)]);
+                elRead := emitArrayElemPtrLoad(mut mod, ctx, lmir.pushExpr(mut mod, lgS), td.elemTypeId, lmir.pushExpr(mut mod, idxC));
+                eArgs := lmir.pushChildren(mut mod, [elRead]);
                 mut dcE := lmir.makeExpr(.DirectCall, 0);
                 dcE.strVal = eDropFn; dcE.argStart = eArgs.start; dcE.argCount = eArgs.count;
                 mut dsE := lmir.makeStmt(.DropCall);
@@ -4947,9 +4950,8 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
         var ei := 0;
         loop ei < tTd.arrayLen {
             mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ei;
-            mut ig := lmir.makeExpr(.IndexGet, tTd.elemTypeId);
-            ig.lhsId = srcRefA; ig.rhsId = lmir.pushExpr(mut mod, ic);
-            copiedEl := emitRecordCopyOpt(mut mod, mut ctx, tTd.elemTypeId, lmir.pushExpr(mut mod, ig), mut outStmts, depth, isMutDest);
+            elRd := emitArrayElemPtrLoad(mut mod, ctx, srcRefA, tTd.elemTypeId, lmir.pushExpr(mut mod, ic));
+            copiedEl := emitRecordCopyOpt(mut mod, mut ctx, tTd.elemTypeId, elRd, mut outStmts, depth, isMutDest);
             mut elArgs.pushBack(copiedEl);
             ei += 1;
         }
@@ -6893,11 +6895,12 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
             }
             true
         }
-        .IndirectCall or .DynCall or .IndexGet or .PtrLoad { true }
+        .IndirectCall or .DynCall or .IndexGet or .PtrLoad or .PtrDerefMut { true }
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
-                op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero or
+                op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or op == .StrFromBytes or op == .StrSubView or op == .Float64ToText or op == .Float32ToText {
                 return true;
             }
             var i := 0;
@@ -6982,6 +6985,117 @@ pub hoistAnfExprList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprs: m
         }
         i += 1;
     }
+};
+
+/** Ensures canonical `(value: IntegerBits<Bits>, fits: Bool)` tuple type for `rawIntAsSigned` / `rawIntAsUnsigned`. */
+pub ensureFitsTupleType := fn(mod: mut lmir.LmirModule, valTy: Int): Int {
+    safeValTy := if valTy >= 0 and valTy < mod.types.length { valTy } else { 2 };
+    tKey := "FitsTuple#" + safeValTy.toText();
+    if mod.typeIdxByKey.has(tKey) { return mod.typeIdxByKey[tKey]; }
+    vTd := mod.types[safeValTy];
+    vSz := if vTd.byteSize > 0 { vTd.byteSize } else { 8 };
+    vAln := if vTd.byteAlign > 0 { vTd.byteAlign } else { 8 };
+    f0 := lmir.LmirField { name = "value", typeId = safeValTy, byteOffset = 0, bitOffset = 0 };
+    f1 := lmir.LmirField { name = "fits", typeId = 1, byteOffset = vSz, bitOffset = vSz * 8 };
+    fSpan := lmir.pushFields(mut mod, [f0, f1]);
+    totBytes := alignUp(vSz + 1, vAln);
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Tuple, name = "(value: " + vTd.name + ", fits: Bool)",
+        bitSize = totBytes * 8, byteSize = totBytes, byteAlign = vAln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+        }, tKey)
+};
+
+/** Parses a raw integer literal lexeme into exact `(isNeg, valInt, fits)` for signed or unsigned `bits` (1..64). */
+pub evalRawIntForBits := fn(rawText: String, fallbackVal: Int, bits: Int, isSigned: Bool): (valInt: Int, fits: Bool, isNeg: Bool, decText: String) {
+    var s := rawText.trim();
+    if s == "" { s = fallbackVal.toText(); }
+    var isNeg := false;
+    var i := 0;
+    if s.startsWith("-") {
+        isNeg = true;
+        i = 1;
+    } else if s.startsWith("+") {
+        i = 1;
+    }
+    var base := 10;
+    if i + 2 <= s.length {
+        p2 := s.slice(i, i + 2);
+        if p2 == "0x" or p2 == "0X" {
+            base = 16;
+            i += 2;
+        }
+        else if p2 == "0b" or p2 == "0B" {
+            base = 2;
+            i += 2;
+        }
+        else if p2 == "0o" or p2 == "0O" {
+            base = 8;
+            i += 2;
+        }
+    }
+    u64Max: UnsignedInt64 = 18446744073709551615;
+    baseU: UnsignedInt64 = cast<UnsignedInt64>(base);
+    var acc: UnsignedInt64 = 0;
+    var overflow64 := false;
+    loop i < s.length {
+        ch := s.at(i);
+        if ch == "_" {
+            i += 1;
+            continue;
+        }
+        var d := -1;
+        if ch >= "0" and ch <= "9" { d = ch.codePointAt(0) - 48; }
+        else if base == 16 and ch >= "a" and ch <= "f" { d = 10 + (ch.codePointAt(0) - 97); }
+        else if base == 16 and ch >= "A" and ch <= "F" { d = 10 + (ch.codePointAt(0) - 65); }
+        else { break; }
+        if d < 0 or d >= base { break; }
+        dU: UnsignedInt64 = cast<UnsignedInt64>(d);
+        if acc > (u64Max - dU) / baseU { overflow64 = true; }
+        acc = acc.wrappingMul(baseU).wrappingAdd(dU);
+        i += 1;
+    }
+    effNeg := isNeg and acc > 0;
+    decText := if effNeg { "-" + acc.toText() } else { acc.toText() };
+    if isSigned {
+        maxPos: UnsignedInt64 = if bits >= 64 { 9223372036854775807 } else if bits <= 1 { 0 } else { cast<UnsignedInt64>(1).shiftLeft(bits - 1) - 1 };
+        maxNeg: UnsignedInt64 = if bits >= 64 { 9223372036854775808 } else if bits <= 1 { 1 } else { cast<UnsignedInt64>(1).shiftLeft(bits - 1) };
+        fitsS := (not overflow64) and (if effNeg { acc <= maxNeg } else { acc <= maxPos });
+        valS := if effNeg { cast<Int>(cast<UnsignedInt64>(0).wrappingSub(acc)) } else { cast<Int>(acc) };
+        return (valInt = valS, fits = fitsS, isNeg = effNeg, decText = decText);
+    }
+    maxU: UnsignedInt64 = if bits >= 64 { 18446744073709551615 } else if bits <= 0 { 0 } else { cast<UnsignedInt64>(1).shiftLeft(bits) - 1 };
+    fitsU := (not overflow64) and (not effNeg) and (acc <= maxU);
+    (valInt = cast<Int>(acc), fits = fitsU, isNeg = effNeg, decText = decText)
+};
+
+pub astTypeIsMut := fn(m: ast.ModuleAst, tyId: Int): Bool {
+    tyId >= 0 and tyId < m.types.length and m.types[tyId].kind == .Mut
+};
+
+/** Converts a returned mutable slot expression into its `RawPtr<T>` ABI pointer inside a `fn(...): mut T`. */
+pub wrapMutReturnExpr := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, valExprId: Int, abiRetPtrTy: Int): Int {
+    if valExprId < 0 or valExprId >= mod.exprs.length {
+        return lmir.makeIntrinsicCall(mut mod, .PtrNull, abiRetPtrTy, []);
+    }
+    e := mod.exprs[valExprId];
+    if e.kind == .PtrDerefMut and e.lhsId >= 0 {
+        pId := e.lhsId;
+        if mod.exprs[pId].typeId == abiRetPtrTy { return pId; }
+        return lmir.makeIntrinsicCall(mut mod, .PtrCast, abiRetPtrTy, [pId]);
+    }
+    if e.typeId == abiRetPtrTy { return valExprId; }
+    lmir.makeIntrinsicCall(mut mod, .AddrOf, abiRetPtrTy, [valExprId])
+};
+
+/** Emits a pointer-based fixed-array element load (`PtrLoad(PtrAdd(ArrayDataPtr(arr), idx))`). */
+pub emitArrayElemPtrLoad := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, arrExprId: Int, elemTy: Int, idxExprId: Int): Int {
+    ptrTy := ensureRawPtrTypeId(mut mod, ctx, elemTy);
+    baseP := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtr, ptrTy, [arrExprId]);
+    elP := lmir.makeIntrinsicCall(mut mod, .PtrAdd, ptrTy, [baseP, idxExprId]);
+    lmir.makeIntrinsicCall(mut mod, .PtrLoad, elemTy, [elP])
 };
 
 { Bool } := import "type/bool";

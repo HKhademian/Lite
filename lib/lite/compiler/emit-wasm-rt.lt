@@ -372,6 +372,12 @@ pub WasmRtIds := record {
     pub strToSliceFn: Int;
     pub strToSlotFn: Int;
     pub strFromSliceFn: Int;
+    pub strBytesPtrFn: Int = -1;
+    pub strByteLenFn: Int = -1;
+    pub strFromBytesFn: Int = -1;
+    pub strSubViewFn: Int = -1;
+    pub float64ToTextFn: Int = -1;
+    pub float32ToTextFn: Int = -1;
     pub cpToByteFn: Int;
     pub byteToCpFn: Int;
     pub scalarLenFn: Int;
@@ -837,6 +843,67 @@ pub encodeRtStrFromSlice := fn(): List<Int> {
     wOp(mut b, WasmOpcode.I64Or);
     wI64(mut b, EXT_UNKNOWN_CP);
     finishBody(1, 3, b)
+};
+
+/** `__rt_str_bytes_ptr(p: i32) -> i32`: returns pointer to UTF-8 bytes of 16-byte SSO/external String at `p`. */
+pub encodeRtStrBytesPtr := fn(): List<Int> {
+    encodeStrBytesPtr()
+};
+
+/** `__rt_str_byte_len(w0: i64, w1: i64) -> i64`: returns UTF-8 byte length of String `(w0, w1)`. */
+pub encodeRtStrByteLen := fn(): List<Int> {
+    encodeStrUtf8Len()
+};
+
+/** `__rt_str_from_bytes(ptr: i32, len: i64) -> (w0: i64, w1: i64)`: copies bytes (SSO for <=14B, else alloc). */
+pub encodeRtStrFromBytes := fn(ids: WasmRtIds): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: 0=ptr(i32), 1=len(i64). Locals (i32): 2=n, 3=dst */
+    wLGet(mut b, 1); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LeS);
+    wIf(mut b, WasmValType.Void); wI64(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32WrapI64); wLSet(mut b, 2);
+    wLGet(mut b, 2); wI32(mut b, 14); wOp(mut b, WasmOpcode.I32LeS);
+    wIf(mut b, WasmValType.Void);
+    wLGet(mut b, 0); wLGet(mut b, 2); wCall(mut b, ids.strFromSliceFn); wOp(mut b, WasmOpcode.Return);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wCall(mut b, ids.allocFn); wLSet(mut b, 3);
+    wLGet(mut b, 3); wLGet(mut b, 0); wLGet(mut b, 2); wMemCopy(mut b);
+    wLGet(mut b, 3); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32Add); wI32(mut b, 0); wStore8(mut b, 0);
+    wLGet(mut b, 3); wLGet(mut b, 2); wCall(mut b, ids.strFromSliceFn);
+    finishBody(2, 0, b)
+};
+
+/** `__rt_str_sub_view(w0: i64, w1: i64, bstart: i64, bend: i64) -> (w0: i64, w1: i64)`: zero-copy byte-range view. */
+pub encodeRtStrSubView := fn(ids: WasmRtIds): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: 0=w0(i64), 1=w1(i64), 2=bstart(i64), 3=bend(i64). Locals (i32): 4=ptr, 5=slen, 6=st, 7=en */
+    emitUnpackStr(mut b, ids, 0, 1, RT_SCRATCH_0, 4, 5);
+    /* st = clamp(bstart, 0, slen) */
+    wLGet(mut b, 2); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
+    wIf(mut b, WasmValType.I32); wI32(mut b, 0);
+    wOp(mut b, WasmOpcode.Else);
+    wLGet(mut b, 2); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I64ExtendI32U); wOp(mut b, WasmOpcode.I64GtS);
+    wIf(mut b, WasmValType.I32); wLGet(mut b, 5);
+    wOp(mut b, WasmOpcode.Else); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32WrapI64);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
+    wLSet(mut b, 6);
+    /* en = clamp(bend, 0, slen) */
+    wLGet(mut b, 3); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
+    wIf(mut b, WasmValType.I32); wI32(mut b, 0);
+    wOp(mut b, WasmOpcode.Else);
+    wLGet(mut b, 3); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I64ExtendI32U); wOp(mut b, WasmOpcode.I64GtS);
+    wIf(mut b, WasmValType.I32); wLGet(mut b, 5);
+    wOp(mut b, WasmOpcode.Else); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32WrapI64);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
+    wLSet(mut b, 7);
+    wLGet(mut b, 7); wLGet(mut b, 6); wOp(mut b, WasmOpcode.I32LeS);
+    wIf(mut b, WasmValType.Void); wI64(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 4); wLGet(mut b, 6); wOp(mut b, WasmOpcode.I32Add);
+    wLGet(mut b, 7); wLGet(mut b, 6); wOp(mut b, WasmOpcode.I32Sub);
+    wCall(mut b, ids.strFromSliceFn);
+    finishBody(4, 0, b)
 };
 
 /** `__rt_mem_eq(p1: i32, p2: i32, len: i32) -> i32`: 8-byte word compare + tail byte loop. */
