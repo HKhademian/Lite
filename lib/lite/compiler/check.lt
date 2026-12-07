@@ -15550,7 +15550,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     }
 
     if not checkIfaceMethodProtectedAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
-    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or (rTd.kind == .Enum and e.text == "value") { return TY_INT; }
+    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or (rTd.intrinsicKind == .MetaFieldOf and e.text == "value") { return TY_INT; }
     if e.text == "variantCount" and (rTd.kind == .Enum or rTd.kind == .Union or rTd.kind == .TypeParam) { return TY_INT; }
     if e.text == "fieldCount" and (rTd.kind == .Record or rTd.kind == .TypeParam) { return TY_INT; }
     if e.text == "length" and (rTd.kind == .Tuple or rTd.kind == .Array or rTd.kind == .TypeParam) { return TY_INT; }
