@@ -1,6 +1,6 @@
 # Topic 014 — Type-Level vs. Instance-Level Interface Contracts
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Locked & Amended (2026-12-07)**.
 
 ## Origin & Motivation
 
@@ -28,7 +28,7 @@ We are **not** adding a special feature for `Type<T>` — we are **deleting** th
 
 - **0-byte singleton value type (zero hardcoded rules):** `Type<T>` (`pub Type := record<T: Type> #intrinsic(.TypeMetaType) {};` / 0-byte singleton whose sole inhabitant is `T`, with `Type<Type<T>>.byteSize == 0`) follows the exact same rules as `Unit` / `record {}`:
   - `tt: Type<T>;` (zero-init) is a valid **0-byte singleton** holding `T` (compiles away to zero runtime bytes — unlocking zero-cost phantom fields `Phantom := record<T: Type> { marker: Type<T>; };` and type-inferred value args `sizeOf := fn<T: Type>(_: Type<T>): Int { Type<T>.byteSize }; sizeOf(Int)`).
-  - Bare **`t: Type;`** (unparameterized) is rejected at runtime by the **exact same existing rule** that rejects bare `x: List;` or `x: Option;` (missing generic type argument `<T>`) — zero hardcoded `Type` exception and zero hidden runtime RTTI.
+  - Bare **`t: Type;`** (unparameterized) is rejected at runtime by the **exact same existing rule** that rejects bare `x: List;` or `x: Option;` (uniformly rejecting omitted required generic type arguments across `Record` / `Enum` / `Distinct` / `Alias` — even if `Any`/`Unknown` is ever added, omitted type arguments require an explicit declaration-site default like `<T, E = Error>`). Zero hardcoded `Type` exception and zero hidden runtime RTTI.
   - *(If any type ever needs to forbid runtime instantiation later, that belongs on a general attribute such as `#comptimeOnly`, never a hardcoded `Type` check.)*
 - **Strict isolation via existing generic `impl` rules (zero special cases):** Just as `impl Vec<Int, 2> as InterfaceZ` and `Vec<Int, 2>.opW := ...` attach strictly to `Vec<Int, 2>` and never leak onto `Int`, **nothing attached to `Type<T>` ever leaks onto `T` or instances `x: T`**:
   - `pub impl T as I` attaches strictly to **`T`** (`Self = T`). Accessible via `T.m` (and `x.m` when sugarable). Satisfies `T: Type<I>` and bare interface values `v: I`.
@@ -45,24 +45,32 @@ We are **not** adding a special feature for `Type<T>` — we are **deleting** th
 All type-level metadata reflection — including `Enum.from` — moves strictly onto **`Type<T>`** (matching `FieldOf<T>`, `FieldType<T, F>`, `fieldOffset<T, F>()`, `MapFields<R, W>` already in `meta.lt`), leaving every user type `T`'s namespace 100% collision-free (even if a record has `name`/`byteSize`/`fieldCount` or an enum has a variant named `from`!):
 
 ```lite
+// Backing-value type helper (Layer-0 pure, works for value-backed enums, future record-backed class-enums, and unbacked plain enums -> RawInt):
+pub EnumValue := distinct<E: Type<Enum>> #intrinsic(.Meta.EnumValueType);
+
 // Type-level reflection — strictly on Type<T> (0 leak onto T, no Self param):
 pub Type<T: Type>.bitSize             := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaTypeBitSize); };
 pub Type<T: Type>.byteSize            := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaTypeByteSize); };
 pub Type<T: Type>.byteAlign           := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaTypeByteAlign); };
 pub Type<T: Type>.name                := property: RawString { get := fn(): RawString #intrinsic(.MetaTypeName); };
 pub Type<E: Type<Enum>>.variantCount  := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaEnumVariantCount); };
-pub Type<E: Type<Enum>>.from          := fn(raw: RawInt): Option<E> #intrinsic(.MetaEnumFrom);
+pub Type<E: Type<Enum>>.from          := fn(raw: EnumValue<E>): E? #intrinsic(.MetaEnumFrom);
 pub Type<R: Type<Record>>.fieldCount  := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaRecordFieldCount); };
 pub Type<T: Type<Tuple>>.length       := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaTupleLength); };
 pub Type<U: Type<Union>>.variantCount := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaUnionVariantCount); };
 pub Type<A: Type<Array>>.length       := property: RawInt    { get := fn(): RawInt    #intrinsic(.MetaArrayLength); };
 
 // Instance-level enum reflection — takes `e: Self`, accessed strictly on enum values (`e.name`, `e.value`):
-pub Enum.name  := property: RawString { get := fn(e: Self): RawString #intrinsic(.MetaEnumName); };
-pub Enum.value := property: RawInt    { get := fn(e: Self): RawInt    #intrinsic(.MetaEnumValue); };
+pub Enum.name  := property: RawString       { get := fn(e: Self): RawString       #intrinsic(.MetaEnumName); };
+pub Enum.value := property: EnumValue<Self> { get := fn(e: Self): EnumValue<Self> #intrinsic(.MetaEnumValue); };
 ```
 
-- Legacy direct `T.bitSize`, `T.byteSize`, `T.byteAlign`, `T.name`, `E.variantCount`, `E.from(raw)`, `R.fieldCount`, `Tup.length`, `U.variantCount`, `A.length` are retired and migrated to `Type<T>.*` across `lib/`, tests, and docs.
+- **Enum kinds for `EnumValue<E>` and `Type<E>.from`:**
+  - Value-backed enums (`enum : Int4` / `Int8` / `String` / `Float32` / `Bool`) and future record-backed "class-enums" (`enum : PlanetInfo`): `EnumValue<E>` resolves to the **exact** declared backing type (never silently widened — e.g. `Int4` for `enum : Int4`).
+  - Unbacked plain enums (`enum { Red; Green; }`): `EnumValue<E>` resolves to `RawInt` (ordinal tag), allowing `Type<Color>.from(0)` (retiring the legacy plain-enum restriction in `value-enums.test.lts:180`).
+  - Payload / ADT enums (`enum { Click(Int, Int); Quit; }`): `Type<Event>.variantCount` and `e.name` work, while `Type<Event>.from(...)` is a **compile-time error** (cannot synthesize missing payload fields from a tag alone).
+- **External attribute reflection lives on `Type<T>` (1-to-1 with `@tag` Scope Meta, zero namespace pollution on `T`):** External queries use **`Type<Foo>.#A`**, `Type<Foo>.#(Type<MyMarker>)`, `Type<Foo>.hasAttr<A>()`, `Type<Foo>.getAttr<A>()`, `Type<Foo>.tryGetAttr<A>()`, `Type<Foo>.listAttrOf<A>()`, and `Type<Foo>.attrs` — exact 1-to-1 equivalent of `@myRec.#A` / `@myRec.hasAttr<A>()` / `.#A` / `.hasAttr<A>()` on Scope Meta (never `Foo.hasAttr<...>()` or `Foo.#A`).
+- Legacy direct `T.bitSize`, `T.byteSize`, `T.byteAlign`, `T.name`, `E.variantCount`, `E.from(raw)`, `R.fieldCount`, `Tup.length`, `U.variantCount`, `A.length` are retired and migrated to `Type<T>.*`.
 
 ## Examples
 

@@ -1,6 +1,6 @@
 # Topic 015 — Bare `Type` Attributes (Post-Topic-014)
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Locked & Amended (2026-12-07)**.
 
 ## Origin & Motivation
 
@@ -19,8 +19,14 @@ Spawned during [Topic 006](./006-attribute-metadata-and-declarations.md) after l
 3. **Parameterized attributes (`#Align { bytes = 16 }`, `#Inline { mode = .Always }`, etc.) use `impl Attr as Attribute<Target>`:**
    - Declaring `pub impl Align as Attribute<Record>;` makes instances (`#Align { bytes = 16 }`, or helper values like `#align(16)`) valid `Attribute<Record>` values.
    - Because `Type<Align>` does **not** implement `Attribute<Record>`, bare `#Align` (forgetting required parameters) is automatically rejected at compile time.
-4. **Canonical builtin attribute migration:**
-   - Zero-argument marker attributes in `lib/lite/intrinsic/attributes.lt` (and `lib/type/attributes.lt`) may declare `pub impl Type<Attr> as Attribute<Target>;` so both bare `#Packed` (type-singleton marker) and `#packed` (comptime alias/value if exported) operate through one uniform mechanism with zero hardcoded parser or checker special cases.
+4. **Two-step builtin marker attribute migration (`#packed` → `#Packed`):**
+   - **Step 1 (Wave 15):** Declare `pub impl Type<Packed> as Attribute<Record>;` (and similarly for `Overlap`, `Sealed`, `NoNiche`, `Pure`) in `lib/lite/intrinsic/attrs.lt`, and keep lowercase comptime bindings (`pub packed: Type<Packed> = Packed;`) alongside `#Packed` while migrating canonical docs and stdlib to `#Packed` / `#Overlap` / `#Sealed` / `#NoNiche` / `#Pure`.
+   - **Step 2 (optional follow-up):** Retire the lowercase marker bindings once migration is complete if desired.
+5. **Exact value-type attribute queries (zero special cases, 1-to-1 `Type<Foo>` ↔ `@myRec`):**
+   - Because `#MyMarker` evaluates to a value of type `Type<MyMarker>`, attribute reflection queries match exact value types:
+     - External type reflection: **`Type<Foo>.#(Type<MyMarker>)`** / **`Type<Foo>.hasAttr<Type<MyMarker>>()`** / **`Type<Foo>.getAttr<Type<MyMarker>>()`** (1-to-1 equivalent of `@myRec.#(Type<MyMarker>)`; never `Foo.hasAttr<...>()` or `Foo.#...`).
+     - Scope Meta (implicit or `@tag`): `.#(Type<MyMarker>)` / `@tag.#(Type<MyMarker>)` / `.hasAttr<Type<MyMarker>>()` / `@tag.hasAttr<Type<MyMarker>>()`.
+   - Parameterized attributes (`impl Align as Attribute<Record>`) continue matching `Align` directly (`Type<Foo>.#Align.bytes`, `Type<Foo>.hasAttr<Align>()`, `@myRec.#Align.bytes`, `.#Align.bytes`).
 
 ## Examples
 
