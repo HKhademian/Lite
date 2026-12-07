@@ -231,9 +231,9 @@ to compile-time `Module` values via `comptime if`, `comptime match`, and
 - **Lazy evaluation & `--exhaustive-comptime`:** Normal builds evaluate only the
   taken branch and omit untaken conditional `import` targets from codegen and
   dependency output. `lite check --exhaustive-comptime` checks all conditional
-  branches across call sites, and `--target <profile>` selects target predicates
-  (`TARGET_OS`, `TARGET_ARCH`, `TARGET_POINTER_BITS`, `TARGET_IS_WASM`,
-  `TARGET_CACHE_LINE_BYTES`, `TARGET_SIMD_BITS`).
+  branches across call sites, and `--target <profile>` selects `core/target`
+  predicates (`target.OS`, `target.ARCH`, `target.PTR_BITS`, `target.WORD_BITS`,
+  `target.SIMD_BITS`, `target.FREESTANDING`).
 - **Semi-static computed `import`:** Inside `comptime`, `import expr` accepts a
   compile-time-known `String` expression while still enforcing manifest
   `restrictPaths` and package grants. Runtime `String` paths are rejected.

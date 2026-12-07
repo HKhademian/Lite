@@ -1,0 +1,24 @@
+/* Public target platform & architecture compile-time constants. */
+
+/** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
+pub PTR_BITS: Int := cast<Int>(tgt.TARGET_PTR_BITS);
+
+/** Target native scalar data-word bit-width (`8`, `16`, `32`, or `64`). */
+pub WORD_BITS: Int := cast<Int>(tgt.TARGET_WORD_BITS);
+
+/** Target hardware SIMD width in bits (`0`, `128`, `256`, or `512`). */
+pub SIMD_BITS: Int := cast<Int>(tgt.TARGET_SIMD_BITS);
+
+/** Target operating system identifier (`"wasm"`, `"wasi"`, `"macos"`, `"linux"`, `"windows"`). */
+pub OS: String := cast<String>(tgt.TARGET_OS);
+
+/** Target CPU architecture identifier (`"wasm32"`, `"arm64"`, `"x86_64"`). */
+pub ARCH: String := cast<String>(tgt.TARGET_ARCH);
+
+/** True when compiling in freestanding mode (`--freestanding`, `-DLITE_FREESTANDING`, or `wasm32`/`wasi`). */
+pub FREESTANDING: Bool := cast<Bool>(tgt.TARGET_FREESTANDING);
+
+tgt := import "lite/intrinsic/target";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";

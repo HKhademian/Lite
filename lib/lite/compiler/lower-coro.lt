@@ -880,7 +880,7 @@ emitSeqChildFieldSet := fn(mod: mut lmir.LmirModule, cb: CoroStateBuilder, field
 };
 
 emitSelfFieldGet := fn(mod: mut lmir.LmirModule, frameTyId: Int, fieldName: String, fieldTyId: Int): Int {
-    mut lg := lmir.makeExpr(.LocalGet, frameTyId); lg.strVal = "self";
+    mut lg := lmir.makeExpr(.LocalGet, frameTyId); lg.strVal = "$coro_frame";
     mut fg := lmir.makeExpr(.FieldGet, fieldTyId);
     fg.lhsId = lmir.pushExpr(mut mod, lg);
     fg.strVal = fieldName;
@@ -888,7 +888,7 @@ emitSelfFieldGet := fn(mod: mut lmir.LmirModule, frameTyId: Int, fieldName: Stri
 };
 
 emitSelfFieldSet := fn(mod: mut lmir.LmirModule, frameTyId: Int, fieldName: String, valExprId: Int): lmir.LmirStmt {
-    mut lg := lmir.makeExpr(.LocalGet, frameTyId); lg.strVal = "self";
+    mut lg := lmir.makeExpr(.LocalGet, frameTyId); lg.strVal = "$coro_frame";
     mut fs := lmir.makeStmt(.FieldSet);
     fs.targetId = lmir.pushExpr(mut mod, lg);
     fs.strVal = fieldName;
@@ -2326,14 +2326,14 @@ finalizeCoroFrameAndFns := fn(
     });
     mut ctx.dropTypes.add(cb.frameName);
 
-    /* 2. Build flat structured state-transition loop for `resume(self: mut Frame, $input: In)` */
+    /* 2. Build flat structured state-transition loop for `resume($coro_frame: mut Frame, $input: In)` */
     inStore := storageTyId(cb.inTy);
     mut resumeLocals: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "$coro_frame", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
         lmir.LmirLocal { name = "$input", typeId = inStore, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     loop ctx.curFnLocals as fl {
-        if fl.name =!= "self" and fl.name =!= "$input" {
+        if fl.name =!= "$coro_frame" and fl.name =!= "$input" {
             mut resumeLocals.pushBack(lmir.LmirLocal {
                 name = fl.name, typeId = fl.typeId, isMut = true,
                 hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
@@ -2464,7 +2464,7 @@ finalizeCoroFrameAndFns := fn(
     mut dropStmts.pushBack(emitStateSet(mut mod, cb.frameTyId, 0));
 
     mut dropLmirLocs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "self", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "$coro_frame", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     loop ctx.curFnLocals as dl {
         mut dropLmirLocs.pushBack(lmir.LmirLocal {
@@ -2619,10 +2619,7 @@ pub lowerResumableFnDecl := fn(
                 ctx.curSelfLmirTy
             } else { 2 };
             pStore := storageTyId(pTy);
-            pNm := if prm.name == "self" { "$self" } else if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
-            if prm.name == "self" {
-                mut ctx.localRename.set("self", "$self");
-            }
+            pNm := if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
             mut ctorParamNames.pushBack(pNm);
             mut ctorParamTys.pushBack(pStore);
             _pf := cbAddField(mut cb, mod, ctx, pNm, pStore, true, 0);

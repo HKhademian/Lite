@@ -17,6 +17,7 @@ test.check("repo root found", root =!= "");
         "{ Int } := import \"type/int\";\n" +
         "{ UnsignedInt8, UnsignedInt32 } := import \"type/uint\";\n" +
         "{ Option } := import \"type/option\";\n" +
+        "target := import \"core/target\";\n" +
         "PackedRec := record #packed { a: UnsignedInt8; b: UnsignedInt32; };\n" +
         "AlignedRec := record #align(16) { a: UnsignedInt8; b: Int; };\n" +
         "Mode := enum { A; B; };\n" +
@@ -24,7 +25,7 @@ test.check("repo root found", root =!= "");
         "inspect := fn(): Int {\n" +
         "    pBits := PackedRec.byteSize;\n" +
         "    aAln := AlignedRec.byteAlign;\n" +
-        "    tPtr := TARGET_PTR_BITS;\n" +
+        "    tPtr := target.PTR_BITS;\n" +
         "    ob: Option<Bool> = .Some(true);\n" +
         "    _u := ob;\n" +
         "    pBits + aAln + tPtr\n" +

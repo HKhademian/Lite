@@ -7447,6 +7447,128 @@ tryResolveMetaGenericDecl := fn(
     (handled = false, tyId = TY_UNKNOWN)
 };
 
+/** Evaluates a `.Field` comptime integer expression (type layout/meta or module constant). */
+evalComptimeIntFieldInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, depth: Int): (ok: Bool, val: Int) {
+    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length" {
+        var resolvedTyId := TY_UNKNOWN;
+        if e.lhsId >= 0 and e.lhsId < m.exprs.length {
+            lhsNode := m.exprs[e.lhsId];
+            if lhsNode.kind == .Name {
+                nm := lhsNode.text;
+                mp := lookupModParamArg(sess, modPath, nm);
+                if mp.found and mp.arg.kind == 0 {
+                    resolvedTyId = mp.arg.boundTypeId;
+                } else if nm == "Int8" or nm == "SignedInt8" { resolvedTyId = TY_INT8; }
+                else if nm == "Int16" or nm == "SignedInt16" { resolvedTyId = TY_INT16; }
+                else if nm == "Int32" or nm == "SignedInt32" { resolvedTyId = TY_INT32; }
+                else if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { resolvedTyId = TY_INT; }
+                else if nm == "Byte" or nm == "UnsignedInt8" { resolvedTyId = TY_UINT8; }
+                else if nm == "UnsignedInt16" { resolvedTyId = TY_UINT16; }
+                else if nm == "UnsignedInt32" { resolvedTyId = TY_UINT32; }
+                else if nm == "UnsignedInt64" { resolvedTyId = TY_UINT64; }
+                else if nm == "Float32" { resolvedTyId = TY_FLOAT32; }
+                else if nm == "Float" or nm == "Float64" { resolvedTyId = TY_FLOAT; }
+                else if nm == "Bool" { resolvedTyId = TY_BOOL; }
+                else if nm == "Unit" { resolvedTyId = TY_UNIT; }
+                else if nm == "String" { resolvedTyId = TY_STRING; }
+                else {
+                    tSym := lookupLocalModuleSymbol(mut sess, modPath, nm);
+                    if tSym.found and tSym.kind == .Decl {
+                        resolvedTyId = ensureDeclResolved(mut sess, tSym.targetMod, tSym.targetDeclId, true);
+                    }
+                }
+            } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 {
+                mut tmVisL: Set<String> = [];
+                mBaseL := resolveModuleExprChain(mut sess, m, modPath, lhsNode.lhsId, mut tmVisL);
+                if mBaseL.found {
+                    mut evisL: Set<String> = [];
+                    expL := lookupExportedDecl(mut sess, mBaseL.targetMod, lhsNode.text, mut evisL);
+                    if expL.found {
+                        resolvedTyId = ensureDeclResolved(mut sess, expL.ownerMod, expL.declId, true);
+                    }
+                }
+            } else if lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 {
+                gBaseE := m.exprs[lhsNode.lhsId];
+                var gDm := "";
+                var gDi := -1;
+                if gBaseE.kind == .Name {
+                    gS := lookupLocalModuleSymbol(mut sess, modPath, gBaseE.text);
+                    if gS.found and gS.kind == .Decl { gDm = gS.targetMod; gDi = gS.targetDeclId; }
+                } else if gBaseE.kind == .Field and gBaseE.lhsId >= 0 {
+                    mut gVisM: Set<String> = [];
+                    gMb := resolveModuleExprChain(mut sess, m, modPath, gBaseE.lhsId, mut gVisM);
+                    if gMb.found {
+                        mut gEvM: Set<String> = [];
+                        gExpM := lookupExportedDecl(mut sess, gMb.targetMod, gBaseE.text, mut gEvM);
+                        if gExpM.found { gDm = gExpM.ownerMod; gDi = gExpM.declId; }
+                    }
+                }
+                if gDi >= 0 {
+                    gIk := resolveDeclIntrinsicKind(mut sess, gDm, gDi);
+                    if gIk == .TypeRawPtr {
+                        if e.text == "bitSize" { return (ok = true, val = sess.targetPtrBits); }
+                        if e.text == "byteSize" or e.text == "byteAlign" { return (ok = true, val = sess.targetPtrBits :/ 8); }
+                    }
+                    mgRes := tryResolveMetaGenericDecl(mut sess, m, modPath, gDm, gDi, lhsNode.childStart, lhsNode.childCount, -1, [], tokLoc(m, lhsNode.tokenId));
+                    if mgRes.handled and not sess.hasError { resolvedTyId = mgRes.tyId; }
+                }
+            }
+        }
+        if resolvedTyId > 0 and resolvedTyId < sess.types.length {
+            rTdC := sess.types[resolvedTyId];
+            if e.text == "variantCount" {
+                if rTdC.intrinsicKind == .MetaFieldOf and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
+                if rTdC.kind == .Enum { return (ok = true, val = rTdC.fieldCount); }
+                if rTdC.kind == .Union { return (ok = true, val = rTdC.childCount); }
+            } else if e.text == "fieldCount" {
+                if rTdC.kind == .Record {
+                    var storedCnt := 0;
+                    var sfi := 0;
+                    loop sfi < rTdC.fieldCount {
+                        if not sess.tyFieldIsProp[rTdC.fieldNamesStart + sfi] { storedCnt += 1; }
+                        sfi += 1;
+                    }
+                    return (ok = true, val = storedCnt);
+                }
+            } else if e.text == "length" {
+                if rTdC.kind == .Tuple { return (ok = true, val = rTdC.fieldCount); }
+                if rTdC.kind == .Array and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
+            } else {
+                lay := computeTypeLayout(sess, resolvedTyId, 0);
+                if lay.ok {
+                    if e.text == "bitSize" { return (ok = true, val = lay.bitSize); }
+                    if e.text == "byteAlign" { return (ok = true, val = lay.byteAlign); }
+                    return (ok = true, val = lay.byteSize);
+                }
+            }
+        }
+        if e.text == "bitSize" { return (ok = true, val = 64); }
+        if e.text == "byteSize" or e.text == "byteAlign" { return (ok = true, val = 8); }
+    }
+    mut mVis: Set<String> = [];
+    mBase := resolveModuleExprChain(mut sess, m, modPath, e.lhsId, mut mVis);
+    if mBase.found {
+        mut evis: Set<String> = [];
+        exp := lookupExportedDecl(mut sess, mBase.targetMod, e.text, mut evis);
+        if exp.found and hasModule(sess, exp.ownerMod) {
+            ikF := resolveDeclIntrinsicKind(mut sess, exp.ownerMod, exp.declId);
+            if ikF == .ConstTargetWordBits { return (ok = true, val = sess.targetWordBits); }
+            if ikF == .ConstTargetSimdBits { return (ok = true, val = sess.targetSimdBits); }
+            ck := declKey(exp.ownerMod, exp.declId);
+            if hasDeclEntry(sess, ck) {
+                de := getDeclEntry(sess, ck);
+                if de.hasConstInt { return (ok = true, val = de.constInt); }
+            }
+            tm := getModule(sess, exp.ownerMod);
+            td := tm.decls[exp.declId];
+            if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
+                return evalComptimeIntInMod(mut sess, tm, exp.ownerMod, td.initExprId, depth + 1);
+            }
+        }
+    }
+    (ok = false, val = 0)
+};
+
 /** Evaluates a compile-time integer expression inside `modPath` (for `[T; N]`, `module<W: Int>`, `BITS := 2 ** W`). */
 evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, depth: Int): (ok: Bool, val: Int) {
     if depth > 32 or exprId < 0 or exprId >= m.exprs.length {
@@ -7465,9 +7587,6 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Name {
-            if e.text == "TARGET_PTR_BITS" { return (ok = true, val = sess.targetPtrBits); }
-            if e.text == "TARGET_WORD_BITS" { return (ok = true, val = sess.targetWordBits); }
-            if e.text == "TARGET_SIMD_BITS" { return (ok = true, val = sess.targetSimdBits); }
             if hasLocalAliasType(sess, e.text) {
                 alTyC := getLocalAliasType(sess, e.text);
                 if alTyC >= 0 and alTyC < sess.types.length and sess.types[alTyC].modulePath == "$const" {
@@ -7481,6 +7600,9 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             }
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
             if sym.found and sym.kind == .Decl and hasModule(sess, sym.targetMod) {
+                ikN := resolveDeclIntrinsicKind(mut sess, sym.targetMod, sym.targetDeclId);
+                if ikN == .ConstTargetWordBits { return (ok = true, val = sess.targetWordBits); }
+                if ikN == .ConstTargetSimdBits { return (ok = true, val = sess.targetSimdBits); }
                 ck := declKey(sym.targetMod, sym.targetDeclId);
                 if hasDeclEntry(sess, ck) {
                     de := getDeclEntry(sess, ck);
@@ -7495,114 +7617,19 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Field {
-            if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or e.text == "variantCount" or e.text == "fieldCount" or e.text == "length" {
-                /* Compute real layout & structural reflection metadata from resolved TyDesc */
-                var resolvedTyId := TY_UNKNOWN;
-                if e.lhsId >= 0 and e.lhsId < m.exprs.length {
-                    lhsNode := m.exprs[e.lhsId];
-                    if lhsNode.kind == .Name {
-                        nm := lhsNode.text;
-                        mp := lookupModParamArg(sess, modPath, nm);
-                        if mp.found and mp.arg.kind == 0 {
-                            resolvedTyId = mp.arg.boundTypeId;
-                        } else if nm == "Int8" or nm == "SignedInt8" { resolvedTyId = TY_INT8; }
-                        else if nm == "Int16" or nm == "SignedInt16" { resolvedTyId = TY_INT16; }
-                        else if nm == "Int32" or nm == "SignedInt32" { resolvedTyId = TY_INT32; }
-                        else if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { resolvedTyId = TY_INT; }
-                        else if nm == "Byte" or nm == "UnsignedInt8" { resolvedTyId = TY_UINT8; }
-                        else if nm == "UnsignedInt16" { resolvedTyId = TY_UINT16; }
-                        else if nm == "UnsignedInt32" { resolvedTyId = TY_UINT32; }
-                        else if nm == "UnsignedInt64" { resolvedTyId = TY_UINT64; }
-                        else if nm == "Float32" { resolvedTyId = TY_FLOAT32; }
-                        else if nm == "Float" or nm == "Float64" { resolvedTyId = TY_FLOAT; }
-                        else if nm == "Bool" { resolvedTyId = TY_BOOL; }
-                        else if nm == "Unit" { resolvedTyId = TY_UNIT; }
-                        else if nm == "String" { resolvedTyId = TY_STRING; }
-                        else {
-                            tSym := lookupLocalModuleSymbol(mut sess, modPath, nm);
-                            if tSym.found and tSym.kind == .Decl {
-                                resolvedTyId = ensureDeclResolved(mut sess, tSym.targetMod, tSym.targetDeclId, true);
-                            }
-                        }
-                    } else if lhsNode.kind == .Field and lhsNode.lhsId >= 0 {
-                        mut tmVisL: Set<String> = [];
-                        mBaseL := resolveModuleExprChain(mut sess, m, modPath, lhsNode.lhsId, mut tmVisL);
-                        if mBaseL.found {
-                            mut evisL: Set<String> = [];
-                            expL := lookupExportedDecl(mut sess, mBaseL.targetMod, lhsNode.text, mut evisL);
-                            if expL.found {
-                                resolvedTyId = ensureDeclResolved(mut sess, expL.ownerMod, expL.declId, true);
-                            }
-                        }
-                    } else if lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 {
-                        gBaseE := m.exprs[lhsNode.lhsId];
-                        var gDm := "";
-                        var gDi := -1;
-                        if gBaseE.kind == .Name {
-                            gS := lookupLocalModuleSymbol(mut sess, modPath, gBaseE.text);
-                            if gS.found and gS.kind == .Decl { gDm = gS.targetMod; gDi = gS.targetDeclId; }
-                        } else if gBaseE.kind == .Field and gBaseE.lhsId >= 0 {
-                            mut gVisM: Set<String> = [];
-                            gMb := resolveModuleExprChain(mut sess, m, modPath, gBaseE.lhsId, mut gVisM);
-                            if gMb.found {
-                                mut gEvM: Set<String> = [];
-                                gExpM := lookupExportedDecl(mut sess, gMb.targetMod, gBaseE.text, mut gEvM);
-                                if gExpM.found { gDm = gExpM.ownerMod; gDi = gExpM.declId; }
-                            }
-                        }
-                        if gDi >= 0 {
-                            mgRes := tryResolveMetaGenericDecl(mut sess, m, modPath, gDm, gDi, lhsNode.childStart, lhsNode.childCount, -1, [], tokLoc(m, lhsNode.tokenId));
-                            if mgRes.handled and not sess.hasError { resolvedTyId = mgRes.tyId; }
-                        }
-                    }
-                }
-                if resolvedTyId > 0 and resolvedTyId < sess.types.length {
-                    rTdC := sess.types[resolvedTyId];
-                    if e.text == "variantCount" {
-                        if rTdC.intrinsicKind == .MetaFieldOf and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
-                        if rTdC.kind == .Enum { return (ok = true, val = rTdC.fieldCount); }
-                        if rTdC.kind == .Union { return (ok = true, val = rTdC.childCount); }
-                    } else if e.text == "fieldCount" {
-                        if rTdC.kind == .Record {
-                            var storedCnt := 0;
-                            var sfi := 0;
-                            loop sfi < rTdC.fieldCount {
-                                if not sess.tyFieldIsProp[rTdC.fieldNamesStart + sfi] { storedCnt += 1; }
-                                sfi += 1;
-                            }
-                            return (ok = true, val = storedCnt);
-                        }
-                    } else if e.text == "length" {
-                        if rTdC.kind == .Tuple { return (ok = true, val = rTdC.fieldCount); }
-                        if rTdC.kind == .Array and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
-                    } else {
-                        lay := computeTypeLayout(sess, resolvedTyId, 0);
-                        if lay.ok {
-                            if e.text == "bitSize" { return (ok = true, val = lay.bitSize); }
-                            if e.text == "byteAlign" { return (ok = true, val = lay.byteAlign); }
-                            return (ok = true, val = lay.byteSize);
-                        }
-                    }
-                }
-                if e.text == "bitSize" { return (ok = true, val = 64); }
-                if e.text == "byteSize" or e.text == "byteAlign" { return (ok = true, val = 8); }
+            return evalComptimeIntFieldInMod(mut sess, m, modPath, e, depth);
+        }
+        .Cast {
+            if e.op == "" or e.op == "cast" {
+                return evalComptimeIntInMod(mut sess, m, modPath, e.lhsId, depth + 1);
             }
-            mut mVis: Set<String> = [];
-            mBase := resolveModuleExprChain(mut sess, m, modPath, e.lhsId, mut mVis);
-            if mBase.found {
-                mut evis: Set<String> = [];
-                exp := lookupExportedDecl(mut sess, mBase.targetMod, e.text, mut evis);
-                if exp.found and hasModule(sess, exp.ownerMod) {
-                    ck := declKey(exp.ownerMod, exp.declId);
-                    if hasDeclEntry(sess, ck) {
-                        de := getDeclEntry(sess, ck);
-                        if de.hasConstInt { return (ok = true, val = de.constInt); }
-                    }
-                    tm := getModule(sess, exp.ownerMod);
-                    td := tm.decls[exp.declId];
-                    if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
-                        return evalComptimeIntInMod(mut sess, tm, exp.ownerMod, td.initExprId, depth + 1);
-                    }
+            return (ok = false, val = 0);
+        }
+        .Call {
+            if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" and e.childCount >= 1 {
+                gBase := m.exprs[e.lhsId].lhsId;
+                if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" {
+                    return evalComptimeIntInMod(mut sess, m, modPath, m.childIds[e.childStart], depth + 1);
                 }
             }
             return (ok = false, val = 0);
@@ -8219,7 +8246,18 @@ comptimeMatchArmMatches := fn(
     true
 };
 
-/** Evaluates a comptime scalar/enum expression (literals, `TARGET_*`, module params, constants, ops, `if`/`match`/`block`). */
+/** Evaluates a target intrinsic constant (`ConstTarget*`) against `sess` TargetProfile. */
+evalTargetIntrinsicComptimeVal := fn(sess: mut CheckSession, declMod: String, declId: Int): ComptimeVal {
+    ik := resolveDeclIntrinsicKind(mut sess, declMod, declId);
+    if ik == .ConstTargetWordBits { return ComptimeVal { kind = .Int, intVal = sess.targetWordBits }; }
+    if ik == .ConstTargetSimdBits { return ComptimeVal { kind = .Int, intVal = sess.targetSimdBits }; }
+    if ik == .ConstTargetOs { return ComptimeVal { kind = .String, strVal = sess.targetOs }; }
+    if ik == .ConstTargetArch { return ComptimeVal { kind = .String, strVal = sess.targetArch }; }
+    if ik == .ConstTargetFreestanding { return ComptimeVal { kind = .Bool, boolVal = sess.targetFreestanding }; }
+    emptyComptimeVal()
+};
+
+/** Evaluates a comptime scalar/enum expression (literals, target intrinsics, module params, constants, ops, `if`/`match`/`block`). */
 evalComptimeValInMod := fn(
     sess: mut CheckSession,
     m: ast.ModuleAst,
@@ -8242,18 +8280,27 @@ evalComptimeValInMod := fn(
         .StringLit { return ComptimeVal { kind = .String, strVal = e.text }; }
         .DotName { return ComptimeVal { kind = .Enum, variantName = e.text }; }
         .Comptime { return evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1); }
+        .Cast {
+            if e.op == "" or e.op == "cast" {
+                return evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1);
+            }
+            return emptyComptimeVal();
+        }
+        .Call {
+            if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" and e.childCount >= 1 {
+                gBase := m.exprs[e.lhsId].lhsId;
+                if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" {
+                    return evalComptimeValInMod(mut sess, m, modPath, m.childIds[e.childStart], env, depth + 1);
+                }
+            }
+            return emptyComptimeVal();
+        }
         .Name {
             var ei := env.names.length - 1;
             loop ei >= 0 {
                 if env.names[ei] == e.text { return env.vals[ei]; }
                 ei -= 1;
             }
-            if e.text == "TARGET_OS" { return ComptimeVal { kind = .String, strVal = sess.targetOs }; }
-            if e.text == "TARGET_ARCH" { return ComptimeVal { kind = .String, strVal = sess.targetArch }; }
-            if e.text == "TARGET_PTR_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetPtrBits }; }
-            if e.text == "TARGET_WORD_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetWordBits }; }
-            if e.text == "TARGET_SIMD_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetSimdBits }; }
-            if e.text == "TARGET_FREESTANDING" { return ComptimeVal { kind = .Bool, boolVal = sess.targetFreestanding }; }
             mp := lookupModParamArg(sess, modPath, e.text);
             if mp.found {
                 if mp.arg.kind == 1 { return ComptimeVal { kind = .Int, intVal = mp.arg.intVal }; }
@@ -8264,6 +8311,8 @@ evalComptimeValInMod := fn(
             }
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
             if sym.found and sym.kind == .Decl and hasModule(sess, sym.targetMod) {
+                tvN := evalTargetIntrinsicComptimeVal(mut sess, sym.targetMod, sym.targetDeclId);
+                if tvN.kind =!= .None { return tvN; }
                 tm := getModule(sess, sym.targetMod);
                 td := tm.decls[sym.targetDeclId];
                 if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
@@ -8280,6 +8329,8 @@ evalComptimeValInMod := fn(
                     mut eVis: Set<String> = [];
                     exp := lookupExportedDecl(mut sess, mBase.targetMod, e.text, mut eVis);
                     if exp.found and hasModule(sess, exp.ownerMod) {
+                        tvF := evalTargetIntrinsicComptimeVal(mut sess, exp.ownerMod, exp.declId);
+                        if tvF.kind =!= .None { return tvF; }
                         tm := getModule(sess, exp.ownerMod);
                         td := tm.decls[exp.declId];
                         if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
@@ -11077,7 +11128,20 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
     tn := m.types[typeId];
 
     match tn.kind {
-        .SelfType { return if selfTyId >= 0 { selfTyId } else { TY_ANY }; }
+        .SelfType {
+            if selfTyId >= 0 { return selfTyId; }
+            if hasLocalAliasType(sess, "Self") {
+                atS := getLocalAliasType(sess, "Self");
+                if atS >= 0 { return atS; }
+            }
+            if hasLocalAliasMod(sess, "Self") {
+                lmS := getLocalAliasMod(sess, "Self");
+                if lmS =!= "" { return canonicalModuleTy(mut sess, lmS, ""); }
+            }
+            sLoc := tokLoc(m, tn.tokenId);
+            setError(mut sess, modPath, sLoc.line, sLoc.column, "Self is not bound in this scope");
+            return TY_ERROR;
+        }
         .Mut or .Var { return resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams); }
         .Dyn {
             innerD := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
@@ -11162,7 +11226,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             mut pTys: List<Int> = [];
             mut pNames: List<String> = [];
             mut pEntries: List<ExpandedParamEntry> = [];
-            if not expandFnParamList(mut sess, m, modPath, tn.paramStart, tn.paramCount, false, selfTyId, typeParams, mut pNames, mut pTys, mut pEntries) {
+            if not expandFnParamList(mut sess, m, modPath, tn.paramStart, tn.paramCount, selfTyId, typeParams, mut pNames, mut pTys, mut pEntries) {
                 return TY_ERROR;
             }
             pSpan := pushTyChildren(mut sess, pTys);
@@ -12086,13 +12150,13 @@ resolveTupleTypeWithSpreads := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     tupTyId
 };
 
-/** Checks whether a `...param` entry is a flat type spread (`...Point`, `...Box<Int>`) vs a variadic rest param (`...rest: T`, `...values`). */
-resolveFlatSpreadParamTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, prm: ast.ParamNode, isHostFn: Bool, selfTy: Int, typeParams: List<String>): (isSpread: Bool, tyId: Int) {
+/** Checks whether a `...param` entry is a flat type spread (`...Point`, `...Box<Int>`) vs a variadic rest param (`...rest: T`). */
+resolveFlatSpreadParamTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, prm: ast.ParamNode, selfTy: Int, typeParams: List<String>): (isSpread: Bool, tyId: Int) {
     if not prm.isRest { return (isSpread = false, tyId = TY_UNKNOWN); }
     if prm.name == "" and prm.typeId >= 0 {
         return (isSpread = true, tyId = resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTy, typeParams));
     }
-    if not isHostFn and prm.name =!= "" and prm.typeId < 0 {
+    if prm.name =!= "" and prm.typeId < 0 {
         sym := lookupLocalModuleSymbol(mut sess, modPath, prm.name);
         if sym.found and sym.kind == .Decl {
             sm := getModule(sess, sym.targetMod);
@@ -12108,7 +12172,7 @@ resolveFlatSpreadParamTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
 /** Expands a parameter list (including flat `...Record` / `...Tuple` parameter spreads) into concrete names, types, and default origins. */
 expandFnParamList := fn(
     sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
-    paramStart: Int, paramCount: Int, isHostFn: Bool,
+    paramStart: Int, paramCount: Int,
     selfTy: Int, typeParams: List<String>,
     outNames: mut List<String>, outTys: mut List<Int>, outEntries: mut List<ExpandedParamEntry>
 ): Bool {
@@ -12119,7 +12183,7 @@ expandFnParamList := fn(
         prm := m.params[paramStart + pi];
         if prm.isTypeParam { pi += 1; continue; }
         pLoc := tokLoc(m, prm.tokenId);
-        spInfo := resolveFlatSpreadParamTy(mut sess, m, modPath, prm, isHostFn, selfTy, typeParams);
+        spInfo := resolveFlatSpreadParamTy(mut sess, m, modPath, prm, selfTy, typeParams);
         if sess.hasError { return false; }
         if spInfo.isSpread {
             spTy := spInfo.tyId;
@@ -13537,7 +13601,6 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
             fti += 1;
         }
     }
-    isHostDecl := modPath.endsWith("core/io.lt");
     mut pTys: List<Int> = []; mut pNames: List<String> = [];
     var hasParamSpread := false;
     var pi := 0;
@@ -13559,14 +13622,14 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
                     }
                 }
             }
-        } else if prm.isRest and not isHostDecl and (prm.name == "" or prm.typeId < 0) {
+        } else if prm.isRest and (prm.name == "" or (prm.typeId < 0 and resolveFlatSpreadParamTy(mut sess, m, modPath, prm, selfTy, tParams).isSpread)) {
             hasParamSpread = true;
         }
         pi += 1;
     }
     if hasParamSpread {
         mut expPrms: List<ExpandedParamEntry> = [];
-        if not expandFnParamList(mut sess, m, modPath, d.paramStart, d.paramCount, isHostDecl, selfTy, tParams, mut pNames, mut pTys, mut expPrms) {
+        if not expandFnParamList(mut sess, m, modPath, d.paramStart, d.paramCount, selfTy, tParams, mut pNames, mut pTys, mut expPrms) {
             loop sess.activeTpNames.length > savedAtpLen { _pn := mut sess.activeTpNames.popBack(); _pb := mut sess.activeTpBoundTys.popBack(); }
             return TY_ERROR;
         }
@@ -15765,10 +15828,19 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
     if e.text == "Bool" or e.text == "CompilerBool" { return TY_BOOL; }
     if e.text == "Unit" { return TY_UNIT; }
     if e.text == "Never" { return TY_NEVER; }
-    if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_WORD_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
-    if e.text == "TARGET_OS" or e.text == "TARGET_ARCH" { return TY_STRING; }
-    if e.text == "TARGET_FREESTANDING" { return TY_BOOL; }
-    if e.text == "Self" { return if selfTyId >= 0 { selfTyId } else { TY_ANY }; }
+    if e.text == "Self" {
+        if selfTyId >= 0 { return selfTyId; }
+        if hasLocalAliasType(sess, "Self") {
+            atSv := getLocalAliasType(sess, "Self");
+            if atSv >= 0 { return atSv; }
+        }
+        if hasLocalAliasMod(sess, "Self") {
+            lmSv := getLocalAliasMod(sess, "Self");
+            if lmSv =!= "" { return canonicalModuleTy(mut sess, lmSv, ""); }
+        }
+        setError(mut sess, modPath, loc.line, loc.column, "Self is not bound in this scope");
+        return TY_ERROR;
+    }
     if e.text == "true" or e.text == "false" { return TY_BOOL; }
     if sess.forbiddenCaptureLocals.has(e.text) {
         setError(mut sess, modPath, loc.line, loc.column, "cannot capture runtime local \"" + e.text + "\" inside comptime module \"" + modPath + "\"");
@@ -18174,19 +18246,6 @@ checkBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
                 restoreBlockComptimeState(mut sess, snap);
                 return TY_ERROR;
             }
-            if attrSpanSyntacticName(m, tbd.attrStart, tbd.attrCount, "host") and
-                (tbd.kind == ast.DeclKind.Record or tbd.kind == ast.DeclKind.Enum or tbd.kind == ast.DeclKind.Distinct) {
-                setError(
-                    mut sess,
-                    modPath,
-                    tbLoc.line,
-                    tbLoc.column,
-                    "#host type declarations are only allowed at top level"
-                );
-                restoreLocals(mut locals, savedLen);
-                restoreBlockComptimeState(mut sess, snap);
-                return TY_ERROR;
-            }
             if tbd.name =!= "" and (tbd.kind == ast.DeclKind.Alias or tbd.kind == ast.DeclKind.Record or tbd.kind == ast.DeclKind.Enum or tbd.kind == ast.DeclKind.Distinct) {
                 blkKey := if tbd.ownerType =!= "" { tbd.ownerType + "." + tbd.name } else { tbd.name };
                 mut sess.localBlockDeclKeys.pushBack(blkKey);
@@ -19120,22 +19179,20 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     mut pTys: List<Int> = [];
     mut pNames: List<String> = [];
     var valParamIdx := 0;
-    isHostFnLit0 := modPath.endsWith("core/io.lt");
     var hasFnSpreadParam := false;
     var spChk := 0;
     loop spChk < e.paramCount {
         prmS := m.params[e.paramStart + spChk];
         if prmS.isTypeParam {
             if prmS.name =!= "" { mut fnTParams.pushBack(prmS.name); }
-        } else if prmS.isRest and not isHostFnLit0 and (prmS.name == "" or prmS.typeId < 0) {
+        } else if prmS.isRest and (prmS.name == "" or (prmS.typeId < 0 and resolveFlatSpreadParamTy(mut sess, m, modPath, prmS, selfTyId, fnTParams).isSpread)) {
             hasFnSpreadParam = true;
         }
         spChk += 1;
     }
     if hasFnSpreadParam {
         mut expFPs: List<ExpandedParamEntry> = [];
-        isHostFnLit := modPath.endsWith("core/io.lt");
-        if not expandFnParamList(mut sess, m, modPath, e.paramStart, e.paramCount, isHostFnLit, selfTyId, fnTParams, mut pNames, mut pTys, mut expFPs) {
+        if not expandFnParamList(mut sess, m, modPath, e.paramStart, e.paramCount, selfTyId, fnTParams, mut pNames, mut pTys, mut expFPs) {
             restoreLocals(mut locals, savedLen);
             return TY_ERROR;
         }
@@ -19144,9 +19201,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             ep := expFPs[epi];
             if ep.name =!= "" {
                 pLoc := tokLoc(m, ep.tokenId);
-                isOrigRest := ep.srcMod == modPath and ep.typeId < 0 and isHostFnLit;
-                bodyLocalTy := if isOrigRest { instantiateStdListTy(mut sess, modPath, TY_STRING, pLoc) } else { ep.resolvedTy };
-                var pLocB := makeLocalBinding(ep.name, bodyLocalTy, ep.isMut, ep.isVar, depth + 1, pLoc.line, pLoc.column);
+                var pLocB := makeLocalBinding(ep.name, ep.resolvedTy, ep.isMut, ep.isVar, depth + 1, pLoc.line, pLoc.column);
                 pLocB.isComptime = ep.isComptime;
                 mut locals.pushBack(pLocB);
             }

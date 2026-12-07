@@ -4484,16 +4484,16 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     fnName := "__lt_drop_ty_" + tyId.toText();
     if mod.fnIdxByName.has(fnName) { return fnName; }
     mut fnLocs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "self", typeId = tyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "$recv", typeId = tyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     mut dStmts: List<lmir.LmirStmt> = [];
     if hasSelfDrop {
-        mut lgSelf := lmir.makeExpr(.LocalGet, tyId); lgSelf.strVal = "self";
+        mut lgSelf := lmir.makeExpr(.LocalGet, tyId); lgSelf.strVal = "$recv";
         sArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgSelf)]);
         mut dcSelf := lmir.makeExpr(.DirectCall, 0);
         dcSelf.strVal = td.name + "$Drop.drop"; dcSelf.argStart = sArgs.start; dcSelf.argCount = sArgs.count;
         mut dsSelf := lmir.makeStmt(.DropCall);
-        dsSelf.strVal = "self";
+        dsSelf.strVal = "$recv";
         dsSelf.exprId = lmir.pushExpr(mut mod, dcSelf);
         mut dStmts.pushBack(dsSelf);
     }
@@ -4504,13 +4504,13 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
             if typeHasDrop(mod, ctx, fld.typeId, 0) {
                 fDropFn := ensureDropFnForType(mut mod, mut ctx, fld.typeId);
                 if fDropFn =!= "" {
-                    mut lgS := lmir.makeExpr(.LocalGet, tyId); lgS.strVal = "self";
+                    mut lgS := lmir.makeExpr(.LocalGet, tyId); lgS.strVal = "$recv";
                     mut fgF := lmir.makeExpr(.FieldGet, fld.typeId); fgF.lhsId = lmir.pushExpr(mut mod, lgS); fgF.strVal = fld.name;
                     fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, fgF)]);
                     mut dcF := lmir.makeExpr(.DirectCall, 0);
                     dcF.strVal = fDropFn; dcF.argStart = fArgs.start; dcF.argCount = fArgs.count;
                     mut dsF := lmir.makeStmt(.DropCall);
-                    dsF.strVal = "self." + fld.name;
+                    dsF.strVal = "$recv." + fld.name;
                     dsF.exprId = lmir.pushExpr(mut mod, dcF);
                     mut dStmts.pushBack(dsF);
                 }
@@ -4522,7 +4522,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         if eDropFn =!= "" {
             var ei := td.arrayLen - 1;
             loop ei >= 0 {
-                mut lgS := lmir.makeExpr(.LocalGet, tyId); lgS.strVal = "self";
+                mut lgS := lmir.makeExpr(.LocalGet, tyId); lgS.strVal = "$recv";
                 mut idxC := lmir.makeExpr(.IntConst, 2); idxC.intVal = ei;
                 mut igE := lmir.makeExpr(.IndexGet, td.elemTypeId);
                 igE.lhsId = lmir.pushExpr(mut mod, lgS);
@@ -4531,7 +4531,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
                 mut dcE := lmir.makeExpr(.DirectCall, 0);
                 dcE.strVal = eDropFn; dcE.argStart = eArgs.start; dcE.argCount = eArgs.count;
                 mut dsE := lmir.makeStmt(.DropCall);
-                dsE.strVal = "self[" + ei.toText() + "]";
+                dsE.strVal = "$recv[" + ei.toText() + "]";
                 dsE.exprId = lmir.pushExpr(mut mod, dcE);
                 mut dStmts.pushBack(dsE);
                 ei -= 1;
@@ -4544,9 +4544,9 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
                 name = "__opt_val", typeId = td.elemTypeId, isMut = true,
                 hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
             });
-            mut lgS1 := lmir.makeExpr(.LocalGet, tyId); lgS1.strVal = "self";
+            mut lgS1 := lmir.makeExpr(.LocalGet, tyId); lgS1.strVal = "$recv";
             mut fgSome := lmir.makeExpr(.FieldGet, 1); fgSome.lhsId = lmir.pushExpr(mut mod, lgS1); fgSome.strVal = "__some";
-            mut lgS2 := lmir.makeExpr(.LocalGet, tyId); lgS2.strVal = "self";
+            mut lgS2 := lmir.makeExpr(.LocalGet, tyId); lgS2.strVal = "$recv";
             mut fgVal := lmir.makeExpr(.FieldGet, td.elemTypeId); fgVal.lhsId = lmir.pushExpr(mut mod, lgS2); fgVal.strVal = "__val";
             mut setOptVal := lmir.makeStmt(.LocalSet);
             setOptVal.strVal = "__opt_val";
@@ -6273,7 +6273,7 @@ pub ensureBoxEnvTypeId := fn(mod: mut lmir.LmirModule, innerTy: Int): Int {
     aln := if tTd.byteAlign > 0 { tTd.byteAlign } else { 8 };
     sz := alignUp(if tTd.byteSize > 0 { tTd.byteSize } else { 8 }, aln);
     mut flds: List<lmir.LmirField> = [];
-    mut flds.pushBack(lmir.LmirField { name = "self", typeId = innerTy, byteOffset = 0, bitOffset = 0 });
+    mut flds.pushBack(lmir.LmirField { name = "$recv", typeId = innerTy, byteOffset = 0, bitOffset = 0 });
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType {
         kind = .Record, name = "$Env_Box_" + innerTy.toText(),
@@ -6374,7 +6374,7 @@ ensureBuiltinFmtWrapperFn := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, wNa
         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
     });
     mut lgE := lmir.makeExpr(.LocalGet, envBoxTy); lgE.strVal = "__env";
-    mut fgS := lmir.makeExpr(.FieldGet, gotATy); fgS.lhsId = lmir.pushExpr(mut mod, lgE); fgS.strVal = "self";
+    mut fgS := lmir.makeExpr(.FieldGet, gotATy); fgS.lhsId = lmir.pushExpr(mut mod, lgE); fgS.strVal = "$recv";
     selfExpr := lmir.pushExpr(mut mod, fgS);
     mut wStmts: List<lmir.LmirStmt> = [];
     gotTd := mod.types[gotATy];

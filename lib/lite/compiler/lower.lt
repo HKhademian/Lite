@@ -877,7 +877,7 @@ lowerPropertyAccessors := fn(
             ctx.curFnRetTy = pTy;
 
             mut pIds: List<Int> = [oTy];
-            var selfNm := "self";
+            var selfNm := "$recv";
             var bodyExprId := pf.getExprId;
             var getPol := pol;
             if bodyExprId >= 0 and (m.exprs[bodyExprId].kind == .FnLit or m.exprs[bodyExprId].kind == .Lambda) {
@@ -958,7 +958,7 @@ lowerPropertyAccessors := fn(
         loop si < setExprList.length {
             curSetExprId := setExprList[si];
             var curValTy := pTy;
-            var selfNm := "self";
+            var selfNm := "$recv";
             var valNm := "value";
             var bodyExprId := curSetExprId;
             if bodyExprId >= 0 and (m.exprs[bodyExprId].kind == .FnLit or m.exprs[bodyExprId].kind == .Lambda) {
@@ -1108,12 +1108,11 @@ collectLowerFnParams := fn(
     mut idxByName: Map<String, Int> = [];
     epKey := modPath + "#" + declId.toText();
     hasExpP := sess.expandedParamStartByDecl.has(epKey);
-    isHostF := modPath.endsWith("core/io.lt");
     var pi := 0;
     loop pi < d.paramCount {
         prm := m.params[d.paramStart + pi];
         if prm.isTypeParam { pi += 1; continue; }
-        isSpreadP := prm.isRest and not isHostF and (prm.name == "" or (prm.typeId < 0 and hasExpP));
+        isSpreadP := prm.isRest and (prm.name == "" or (prm.typeId < 0 and hasExpP));
         if isSpreadP {
             var spLmirTy := -1;
             if prm.typeId >= 0 {
@@ -1144,7 +1143,8 @@ collectLowerFnParams := fn(
             continue;
         }
         pTy := if prm.isRest {
-            restElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 4 };
+            rawRestElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 4 };
+            restElTy := if rawRestElTy == 6 { 4 } else { rawRestElTy };
             lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, restElTy)
         } else if prm.typeId >= 0 {
             lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId)
@@ -1214,7 +1214,8 @@ registerLowerFnParamLocals := fn(
         prm := m.params[d.paramStart + pi];
         if not prm.isTypeParam {
             pTy := if prm.isRest {
-                restElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 4 };
+                rawRestElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 4 };
+                restElTy := if rawRestElTy == 6 { 4 } else { rawRestElTy };
                 lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, restElTy)
             } else if prm.typeId >= 0 {
                 lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId)
@@ -1486,14 +1487,14 @@ emitImplMethodTrampoline := fn(
     mut callArgs: List<Int> = [];
     if calleeMutRecv {
         mut lgE0 := lmir.makeExpr(.LocalGet, envBoxTy); lgE0.strVal = "__env";
-        mut fgS0 := lmir.makeExpr(.FieldGet, targetTy); fgS0.lhsId = lmir.pushExpr(mut mod, lgE0); fgS0.strVal = "self";
+        mut fgS0 := lmir.makeExpr(.FieldGet, targetTy); fgS0.lhsId = lmir.pushExpr(mut mod, lgE0); fgS0.strVal = "$recv";
         mut dsS0 := lmir.makeStmt(.LocalDecl); dsS0.strVal = "__s"; dsS0.exprId = lmir.pushExpr(mut mod, fgS0);
         mut wStmts.pushBack(dsS0);
         mut lgS0 := lmir.makeExpr(.LocalGet, targetTy); lgS0.strVal = "__s";
         mut callArgs.pushBack(lmir.pushExpr(mut mod, lgS0));
     } else {
         mut lgE := lmir.makeExpr(.LocalGet, envBoxTy); lgE.strVal = "__env";
-        mut fgS := lmir.makeExpr(.FieldGet, targetTy); fgS.lhsId = lmir.pushExpr(mut mod, lgE); fgS.strVal = "self";
+        mut fgS := lmir.makeExpr(.FieldGet, targetTy); fgS.lhsId = lmir.pushExpr(mut mod, lgE); fgS.strVal = "$recv";
         mut callArgs.pushBack(lmir.pushExpr(mut mod, fgS));
     }
     var rpi := 0;
@@ -1526,7 +1527,7 @@ emitImplMethodTrampoline := fn(
         }
         mut lgEWB := lmir.makeExpr(.LocalGet, envBoxTy); lgEWB.strVal = "__env";
         mut lgSWB := lmir.makeExpr(.LocalGet, targetTy); lgSWB.strVal = "__s";
-        mut fsWB := lmir.makeStmt(.FieldSet); fsWB.targetId = lmir.pushExpr(mut mod, lgEWB); fsWB.strVal = "self"; fsWB.exprId = lmir.pushExpr(mut mod, lgSWB);
+        mut fsWB := lmir.makeStmt(.FieldSet); fsWB.targetId = lmir.pushExpr(mut mod, lgEWB); fsWB.strVal = "$recv"; fsWB.exprId = lmir.pushExpr(mut mod, lgSWB);
         mut wStmts.pushBack(fsWB);
         if retTy =!= 0 {
             mut lgRet := lmir.makeExpr(.LocalGet, retTy); lgRet.strVal = "__ret";
@@ -1570,7 +1571,7 @@ emitImplPropSetterTrampoline := fn(
         lmir.LmirLocal { name = "__s", typeId = targetTy, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     mut lgES1 := lmir.makeExpr(.LocalGet, envBoxTyP); lgES1.strVal = "__env";
-    mut fgSS := lmir.makeExpr(.FieldGet, targetTy); fgSS.lhsId = lmir.pushExpr(mut mod, lgES1); fgSS.strVal = "self";
+    mut fgSS := lmir.makeExpr(.FieldGet, targetTy); fgSS.lhsId = lmir.pushExpr(mut mod, lgES1); fgSS.strVal = "$recv";
     mut dsS := lmir.makeStmt(.LocalDecl); dsS.strVal = "__s"; dsS.exprId = lmir.pushExpr(mut mod, fgSS);
     mut lgS := lmir.makeExpr(.LocalGet, targetTy); lgS.strVal = "__s";
     mut lgV := lmir.makeExpr(.LocalGet, propTyI); lgV.strVal = "v";
@@ -1583,7 +1584,7 @@ emitImplPropSetterTrampoline := fn(
     mut lgS2 := lmir.makeExpr(.LocalGet, targetTy); lgS2.strVal = "__s";
     mut fsWB := lmir.makeStmt(.FieldSet);
     fsWB.targetId = lmir.pushExpr(mut mod, lgES2);
-    fsWB.strVal = "self";
+    fsWB.strVal = "$recv";
     fsWB.exprId = lmir.pushExpr(mut mod, lgS2);
     mut wSSts: List<lmir.LmirStmt> = [dsS, evS, fsWB];
     wSBlk := lmir.pushBlock(mut mod, wSSts, -1);
@@ -1995,9 +1996,9 @@ emitViaDelegationMethod := fn(
 
     mut paramIds: List<Int> = [targetTy];
     mut lmirLocals: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "self", typeId = targetTy, isMut = selfIsMut, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal { name = "$recv", typeId = targetTy, isMut = selfIsMut, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
-    mut lgSelf := lmir.makeExpr(.LocalGet, targetTy); lgSelf.strVal = "self";
+    mut lgSelf := lmir.makeExpr(.LocalGet, targetTy); lgSelf.strVal = "$recv";
     viaPathRes := lowerTypes.emitFieldPathExpr(mut mod, ctx, lmir.pushExpr(mut mod, lgSelf), targetTy, viaPath);
     mut callArgs: List<Int> = [if viaPathRes.found { viaPathRes.exprId } else { lowerTypes.zeroExprForLmirType(mut mod, viaFieldTy) }];
     var epi := 0;
@@ -4588,7 +4589,8 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                             mut ctx.fnParamNamesPool.pushBack(prm.name);
                             var pTy := 2;
                             if prm.isRest {
-                                restElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId) } else { 4 };
+                                rawRestElTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId) } else { 4 };
+                                restElTy := if rawRestElTy == 6 { 4 } else { rawRestElTy };
                                 pTy = lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, restElTy);
                                 mut ctx.variadicRestIdxByFn.set(fnName, pCnt);
                                 mut ctx.variadicElemTyByFn.set(fnName, restElTy);

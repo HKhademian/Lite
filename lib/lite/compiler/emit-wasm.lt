@@ -867,7 +867,7 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
                     fldNm == "io_exit" or fldNm == "io_panic" or fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns" or
                     fldNm == "read_line" or fldNm == "io_arg_count" or fldNm == "io_arg_at"
             );
-            if modNm == "lite_host" and (wasmRt.isNativeRtHostFn(fldNm) or wasmColl.isNativeCollHostFn(fldNm)) {
+            if modNm == "lite_host" and wasmRt.isNativeRtHostFn(fldNm) {
                 mut nativeHostLmirIds.pushBack(fi);
                 mut nativeHostFldNames.pushBack(fldNm);
                 mut ctx.fnLmirIdByName.set(f.name, fi);
@@ -4494,8 +4494,7 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 8 { return wasmRt.encodeRtByteToCp(); }
     if def.kindTag == 9 { return wasmRt.encodeNativeRtHostBody("str_scalar_len", ctx.rtIds); }
     if def.kindTag == 10 {
-        if wasmRt.isNativeRtHostFn(def.name) { return wasmRt.encodeNativeRtHostBody(def.name, ctx.rtIds); }
-        return wasmColl.encodeNativeCollHostBody(def.name, ctx.rtIds);
+        return wasmRt.encodeNativeRtHostBody(def.name, ctx.rtIds);
     }
     if def.kindTag == 11 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, false); }
     if def.kindTag == 12 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, true); }
@@ -5066,6 +5065,5 @@ tb := import "core/text-builder";
 { Unit } := import "type/unit";
 wasmFrame := import "./emit-wasm-frame";
 wasmRt := import "./emit-wasm-rt";
-wasmColl := import "./emit-wasm-rt-coll";
 wasmTypes := import "./emit-wasm-types";
 lmir := import "./lmir";

@@ -75,12 +75,13 @@ writeFix("t17_pal_modern.lt", [
 
 /* Module with `pub ...comptime if` conditional spread and `pub { open, close } := comptime` */
 writeFix("t17_barrel.lt", [
-    "pub ...comptime if TARGET_OS == \"wasm\" {",
+    "target := import \"core/target\";",
+    "pub ...comptime if target.OS == \"wasm\" {",
     "    module { pub tag := fn(): String { \"wasm-spread\" }; }",
     "} else {",
     "    module { pub tag := fn(): String { \"native-spread\" }; }",
     "};",
-    "pub { open, close } := comptime if TARGET_OS == \"wasm\" {",
+    "pub { open, close } := comptime if target.OS == \"wasm\" {",
     "    import \"./t17_wasm\"",
     "} else {",
     "    import \"./t17_native\"",
@@ -126,13 +127,14 @@ runTargetAndContractTests := fn(): Unit {
         "    pub open: fn(v: Int): Self.Handle;",
         "    pub close: fn(h: Self.Handle): Int;",
         "};",
-        "fs: Module<FsContract> = alias comptime match TARGET_OS {",
+        "target := import \"core/target\";",
+        "fs: Module<FsContract> = alias comptime match target.OS {",
         "    \"wasm\"            { import \"./t17_wasm\" }",
         "    \"linux\" | \"macos\" { import \"./t17_native\" }",
         "    \"windows\"         { import \"./does_not_exist_win32\" }",
-        "    _                 { compileError(\"unsupported OS: \" + TARGET_OS) }",
+        "    _                 { compileError(\"unsupported OS: \" + target.OS) }",
         "};",
-        "store: Module<FsContract> = distinct comptime if TARGET_OS == \"wasm\" {",
+        "store: Module<FsContract> = distinct comptime if target.OS == \"wasm\" {",
         "    import \"./t17_wasm\"",
         "} else {",
         "    import \"./t17_native\"",
@@ -369,7 +371,8 @@ runExhaustiveTests := fn(): Unit {
     check.setVirtualFile(mut s, "proj_t17_exh/m1.lt", "pub shared := fn(): Int { 1 };\n");
     check.setVirtualFile(mut s, "proj_t17_exh/bad_m2.lt", "pub other := fn(): Int { 3 };\n");
     exhSrc := [
-        "cm := alias comptime if TARGET_OS == \"wasm\" {",
+        "target := import \"core/target\";",
+        "cm := alias comptime if target.OS == \"wasm\" {",
         "    import \"./bad_m2\"",
         "} else {",
         "    import \"./m1\"",

@@ -2075,7 +2075,7 @@ tryDevirtualizeIndirectCall := fn(
     if wf.isExtern or wf.paramCount =!= e.argCount + 1 or wf.retTypeId =!= e.typeId { return false; }
     if m.locals[wf.localStart].typeId =!= envE.typeId { return false; }
 
-    /* Case 1: Unwrap `$_ifw_<Target>_<Iface>_<method>` trampoline directly to `DirectCall(implFnName, [FieldGet(env, "self"), args...])`. */
+    /* Case 1: Unwrap `$_ifw_<Target>_<Iface>_<method>` trampoline directly to `DirectCall(implFnName, [FieldGet(env, "$recv"), args...])`. */
     if wName.startsWith("$_ifw_") and wf.bodyBlockId >= 0 {
         wBlk := m.blocks[wf.bodyBlockId];
         var callExprId := -1;
@@ -2100,7 +2100,7 @@ tryDevirtualizeIndirectCall := fn(
                 arg0Id := m.childIds[dc.argStart];
                 if not implFn.isExtern and implFn.paramCount == dc.argCount and arg0Id >= 0 and arg0Id < m.exprs.length {
                     a0 := m.exprs[arg0Id];
-                    if a0.kind == .FieldGet and a0.strVal == "self" and a0.lhsId >= 0 and m.exprs[a0.lhsId].kind == .LocalGet and m.exprs[a0.lhsId].strVal == "__env" {
+                    if a0.kind == .FieldGet and a0.strVal == "$recv" and a0.lhsId >= 0 and m.exprs[a0.lhsId].kind == .LocalGet and m.exprs[a0.lhsId].strVal == "__env" {
                         var argsMatch := m.locals[implFn.localStart].typeId == a0.typeId;
                         var ai := 0;
                         loop argsMatch and ai < e.argCount {
@@ -2120,7 +2120,7 @@ tryDevirtualizeIndirectCall := fn(
                         if argsMatch {
                             mut fgSelf := lmir.makeExpr(.FieldGet, a0.typeId);
                             fgSelf.lhsId = envExprId;
-                            fgSelf.strVal = "self";
+                            fgSelf.strVal = "$recv";
                             fgSelfId := lmir.pushExpr(mut m, fgSelf);
                             mut newArgs: List<Int> = [fgSelfId];
                             var nai := 0;
