@@ -24,7 +24,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **002** | Named & Unnamed `module` Spreads | **Locked & Amended** | [002-module-spreads.md](./002-module-spreads.md) |
 | **003** | `Self` Semantics on Plain `interface` Used as `Module<Contract>` | **Locked & Reported** | [003-self-semantics-and-module-contracts.md](./003-self-semantics-and-module-contracts.md) |
 | **004** | Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI) | **Locked & Amended** | [004-formatter-and-linter-policy.md](./004-formatter-and-linter-policy.md) |
-| **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Locked & Reported** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
+| **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **In Discussion (Draft)** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
 | **006** | Attribute Metadata & Declaration Model | **Locked & Reported** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
 | **008** | Exhaustive `match` | **Paused** | [008-exhaustive-match.md](./008-exhaustive-match.md) |

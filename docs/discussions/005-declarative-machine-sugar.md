@@ -1,16 +1,16 @@
 # Topic 005 — Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`)
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **In Discussion (Draft — NOT locked; pending owner review)**.
 
 ## Origin & Motivation
 
 Deferred from Plan 7 (`docs/plans/state-machines-and-resumables-plan.md:375-397`, `Stage C6`). While `lib/core/machine.lt` already ships the Sans-I/O `Machine<S, Ctx, Ev, Eff, Err>` interface and `MachineRunner`, hand-written FSMs still repeat state/payload enums, `onEnter`/`onExit` lifecycle switches, and teardown cleanup.
 
-Following a cross-language & library survey (**Microsoft P**, **XState/SCXML**, **Erlang `gen_statem`**, **Rust `statig`/`smlang`/`rust-fsm`**, **Go `looplab/fsm`**, **Zig `labeled switch`**, **Odin**, **V**, **C3**), the owner locked a **zero-overhead, first-class, State-First (`Style A+`)** `machine` construct that lowers 100% in the frontend/LiteMIR to ordinary Lite `record` + payload `enum` + exhaustive `match` + `Gen`/`Flow` + direct `impl M as Drop` (**zero emitter changes, zero runtime overhead, zero global exit-slot table**).
+Following a cross-language & library survey (**Microsoft P**, **XState/SCXML**, **Erlang `gen_statem`**, **Rust `statig`/`smlang`/`rust-fsm`**, **Go `looplab/fsm`**, **Zig `labeled switch`**, **Odin**, **V**, **C3**), this draft white paper proposes a **zero-overhead, first-class, State-First (`Style A+`)** `machine` construct for owner review and iteration (**not yet locked as final**).
 
 ---
 
-## Locked Specification
+## Draft Specification (For Owner Review)
 
 ### 1. First-Class Nominal Type Citizenship (`pub`, Generics, Multiple Instances, Attributes)
 
