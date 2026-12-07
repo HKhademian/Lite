@@ -8,9 +8,9 @@ export const seed = {
   "note": "Checked-in Lite v2 C11 (compiler.c) and Direct WASM (compiler.wasm) bootstrap compilers with lean Node igniter (igniter.ts); both reach 3-generation byte-identical fixed points and byte-identical cross-bootstrap C11 parity.",
   "igniterSha256": "54fba2ddcc768aadaf582eb1c714f6fa6c870941ac191e6aef26a83c8d4fa73a",
   "sourceSha256": "0d28c3462934404907ebe28cef0b4e6356fa0cdf9f2a4e8a7eacfe71c8c1ff9f",
-  "artifactSha256": "4a1dfedcb094199013dab4fb01a14ea313f0a917d3e85b43434848ab78eeeac0",
+  "artifactSha256": "7fb060ecb39c2228af14a7d12a2c21b1861db816249a94679752a4c75a73ec8a",
   "cArtifact": "compiler.c",
-  "cArtifactSha256": "4a1dfedcb094199013dab4fb01a14ea313f0a917d3e85b43434848ab78eeeac0",
+  "cArtifactSha256": "7fb060ecb39c2228af14a7d12a2c21b1861db816249a94679752a4c75a73ec8a",
   "wasmArtifact": "compiler.wasm",
-  "wasmArtifactSha256": "ba03e3dd681c369dc6c5e1af9dbd1cca468b611e2ce4553959f7d659839a164b",
+  "wasmArtifactSha256": "f9735475a494deaaa0fdbf8f3a6d3e67d2c06bd9dce12a4d5452723a210489b7",
 } as const;
