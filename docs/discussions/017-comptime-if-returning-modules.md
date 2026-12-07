@@ -1,6 +1,6 @@
 # Topic 017 — `comptime` Expressions Returning Modules (`Plan 6 V2+`)
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Implemented (2026-12-07 — Wave 11, `e1238468`)**.
 
 ## Origin & Motivation
 

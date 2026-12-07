@@ -1,6 +1,6 @@
 # Topic 009 — `SoA<R>` Support for Records, Tuples & Fixed Arrays `[T; N]`
 
-Status: **Locked & Reported to Coordinator (2026-12-07)**.
+Status: **Implemented (2026-12-07 — Wave 10, `26ab83be`)**.
 
 ## Origin & Motivation
 
