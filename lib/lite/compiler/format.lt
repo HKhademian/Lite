@@ -268,7 +268,108 @@ canPrecedeBinaryOp := fn(tok: lexer.Token): Bool {
         tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}")
 };
 
-/** Recursively wraps a single formatted line exceeding `lineWidth` at call argument lists or top-level binary chains. */
+/** Returns true when a `{ ... }` token span at depth 0 is a record literal or destructuring pattern rather than a statement block. */
+isNonBlockBraceSpan := fn(toks: List<lexer.Token>, openIdx: Int, closeIdx: Int, semiCount: Int): Bool {
+    if closeIdx <= openIdx + 1 { return true; }
+    tCount := toks.length;
+    if closeIdx + 1 < tCount {
+        after := toks[closeIdx + 1];
+        if after.isSym(":=") or after.isSym("=") or after.isSym(":") { return true; }
+    }
+    if openIdx == 0 { return true; }
+    if openIdx == 1 and (toks[0].isKw("pub") or toks[0].isKw("mut") or toks[0].isKw("var")) { return true; }
+    if semiCount > 0 { return false; }
+    if toks[openIdx + 1].isSym("...") { return true; }
+    var d := 0;
+    var k := openIdx + 1;
+    loop k < closeIdx {
+        tk := toks[k];
+        if isOpenBracket(tk) { d += 1; }
+        else if isCloseBracket(tk) and d > 0 { d -= 1; }
+        else if d == 0 and (tk.isSym(",") or tk.isSym("=")) { return true; }
+        k += 1;
+    }
+    false
+};
+
+/** Expands a single-line `{ ... }` block when it contains multiple statements (always) or exceeds `lineWidth` (when `lineWidth > 0`). */
+tryExpandBraceBlock := fn(
+    line: String,
+    toks: List<lexer.Token>,
+    baseIndent: String,
+    blockIndent: String,
+    indentUnit: String,
+    lineWidth: Int,
+    isCont: Bool,
+    budget: Int,
+    out: mut List<String>
+): Bool {
+    tCount := toks.length;
+    var scanDepth := 0;
+    var ti := 0;
+    loop ti < tCount {
+        tk := toks[ti];
+        if tk.kind == lexer.TokenKind.EOF { break; }
+        if scanDepth == 0 and tk.isSym("{") and tk.matchTokenId > ti and tk.matchTokenId < tCount {
+            closeIdx := tk.matchTokenId;
+            mut stmtStarts: List<Int> = [tk.endOffset];
+            mut stmtEnds: List<Int> = [];
+            var semiCount := 0;
+            var lastSemiIdx := -1;
+            var d := 0;
+            var k := ti + 1;
+            loop k < closeIdx {
+                inner := toks[k];
+                if isOpenBracket(inner) { d += 1; }
+                else if isCloseBracket(inner) and d > 0 { d -= 1; }
+                else if d == 0 and inner.isSym(";") {
+                    semiCount += 1;
+                    lastSemiIdx = k;
+                    mut stmtEnds.pushBack(inner.endOffset);
+                    mut stmtStarts.pushBack(inner.endOffset);
+                }
+                k += 1;
+            }
+            if not isNonBlockBraceSpan(toks, ti, closeIdx, semiCount) {
+                hasTailExpr := if lastSemiIdx >= 0 { lastSemiIdx + 1 < closeIdx } else { ti + 1 < closeIdx };
+                isMultiStmt := semiCount >= 2 or (semiCount == 1 and hasTailExpr);
+                afterOk := closeIdx + 1 >= tCount or
+                    toks[closeIdx + 1].kind == lexer.TokenKind.EOF or
+                    toks[closeIdx + 1].isSym(";") or
+                    toks[closeIdx + 1].isKw("else") or
+                    toks[closeIdx + 1].isKw("then") or
+                    toks[closeIdx + 1].isKw("finally");
+                isOverWidthBlock := lineWidth > 0 and line.length > lineWidth and afterOk;
+                if isMultiStmt or isOverWidthBlock {
+                    closeTok := toks[closeIdx];
+                    mut stmtEnds.pushBack(closeTok.offset);
+                    prefix := line.slice(0, tk.endOffset).trimEnd();
+                    suffix := line.slice(closeTok.offset, line.length).trimEnd();
+                    childIndent := blockIndent + indentUnit;
+                    wrapLongLine(prefix, baseIndent, blockIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
+                    var si := 0;
+                    loop si < stmtStarts.length and si < stmtEnds.length {
+                        stText := line.slice(stmtStarts[si], stmtEnds[si]).trim();
+                        if stText =!= "" {
+                            wrapLongLine(childIndent + stText, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+                        }
+                        si += 1;
+                    }
+                    wrapLongLine(blockIndent + suffix, blockIndent, blockIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+                    return true;
+                }
+            }
+            ti = closeIdx + 1;
+            continue;
+        }
+        if isOpenBracket(tk) { scanDepth += 1; }
+        else if isCloseBracket(tk) and scanDepth > 0 { scanDepth -= 1; }
+        ti += 1;
+    }
+    false
+};
+
+/** Recursively wraps/expands a formatted line: multi-statement/over-width `{ ... }` blocks, binary chains, and call argument lists. */
 wrapLongLine := fn(
     line: String,
     baseIndent: String,
@@ -279,7 +380,13 @@ wrapLongLine := fn(
     budget: Int,
     out: mut List<String>
 ): Unit {
-    if lineWidth <= 0 or line.length <= lineWidth or budget <= 0 {
+    if budget <= 0 {
+        mut out.pushBack(line);
+        return;
+    }
+    hasBraces := line.indexOf("{", 0) >= 0 and line.indexOf("}", 0) >= 0;
+    overWidth := lineWidth > 0 and line.length > lineWidth;
+    if not hasBraces and not overWidth {
         mut out.pushBack(line);
         return;
     }
@@ -290,6 +397,15 @@ wrapLongLine := fn(
     }
     toks := lexRes.tokens;
     tCount := toks.length;
+
+    /* 0. Expand multi-statement `{ ... }` blocks (always) and over-width single-statement `{ ... }` blocks (when lineWidth > 0) */
+    if hasBraces and tryExpandBraceBlock(line, toks, baseIndent, blockIndent, indentUnit, lineWidth, isCont, budget, mut out) {
+        return;
+    }
+    if not overWidth {
+        mut out.pushBack(line);
+        return;
+    }
 
     /* 1. Try top-level binary chain (`and`/`or` first, then `+`) before splitting calls inside operands */
     var splitIdx := -1;
@@ -806,12 +922,18 @@ extractTopLevelImports := fn(lines: List<String>, tokens: List<lexer.Token>): Li
             if not prevSameLine {
                 var cur := i;
                 var isPub := false;
-                if cur < tCount and tokens[cur].isKw("pub") { isPub = true; cur += 1; }
+                if cur < tCount and tokens[cur].isKw("pub") {
+                    isPub = true;
+                    cur += 1;
+                }
                 if cur < tCount and tokens[cur].isKw("var") { cur += 1; }
                 if cur < tCount and tokens[cur].isKw("mut") { cur += 1; }
 
                 var isSpread := false;
-                if cur < tCount and tokens[cur].isSym("...") { isSpread = true; cur += 1; }
+                if cur < tCount and tokens[cur].isSym("...") {
+                    isSpread = true;
+                    cur += 1;
+                }
 
                 var matched := false;
                 var spec := "";
@@ -1137,7 +1259,10 @@ filterVerbatimImports := fn(imports: List<ImportBlock>, verbatimMask: List<Bool>
         var blocked := false;
         var li := imp.startLine;
         loop li <= imp.endLine and li < verbatimMask.length {
-            if li >= 0 and verbatimMask[li] { blocked = true; break; }
+            if li >= 0 and verbatimMask[li] {
+                blocked = true;
+                break;
+            }
             li += 1;
         }
         if not blocked { mut out.pushBack(imp); }
@@ -1302,7 +1427,10 @@ scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
         var dp := 0;
         loop i < n {
             if tokens[i].isSym("(") { dp += 1; }
-            else if tokens[i].isSym(")") { dp -= 1; if dp == 0 { return i + 1; } }
+            else if tokens[i].isSym(")") {
+                dp -= 1;
+                if dp == 0 { return i + 1; }
+            }
             i += 1;
         }
         return i;
@@ -1320,7 +1448,13 @@ scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
             var dp := 0;
             loop i < n {
                 if tokens[i].isSym(openS) { dp += 1; }
-                else if tokens[i].isSym(closeS) { dp -= 1; if dp == 0 { i += 1; break; } }
+                else if tokens[i].isSym(closeS) {
+                    dp -= 1;
+                    if dp == 0 {
+                        i += 1;
+                        break;
+                    }
+                }
                 i += 1;
             }
         } else {
@@ -1358,7 +1492,10 @@ findDeclAttrInsertOffset := fn(line: String): Int {
         if t.kind == .EOF { break; }
         if t.isSym("(") or t.isSym("[") { depth += 1; }
         else if t.isSym(")") or t.isSym("]") { if depth > 0 { depth -= 1; } }
-        else if depth == 0 and t.isSym("{") { braceOff = t.offset; break; }
+        else if depth == 0 and t.isSym("{") {
+            braceOff = t.offset;
+            break;
+        }
         else if depth == 0 and t.isSym(";") { semiOff = t.offset; }
     }
     if braceOff >= 0 { return braceOff; }
@@ -1378,7 +1515,10 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
                 continue;
             }
             lr := lexer.tokenize(ln);
-            if not lr.ok { mut out.pushBack(ln); continue; }
+            if not lr.ok {
+                mut out.pushBack(ln);
+                continue;
+            }
             /* Find contiguous `#...` attributes immediately preceding `{` or `;` at paren depth 0 */
             mut attrTexts: List<String> = [];
             var firstAttrOff := -1;
@@ -1388,8 +1528,15 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
             n := lr.tokens.length;
             loop i < n and lr.tokens[i].kind =!= .EOF {
                 t := lr.tokens[i];
-                if t.isSym("(") or t.isSym("[") { pDepth += 1; i += 1; continue; }
-                if t.isSym(")") or t.isSym("]") { if pDepth > 0 { pDepth -= 1; } i += 1; continue; }
+                if t.isSym("(") or t.isSym("[") {
+                    pDepth += 1;
+                    i += 1;
+                    continue;
+                }
+                if t.isSym(")") or t.isSym("]") {
+                    if pDepth > 0 { pDepth -= 1; } i += 1;
+                    continue;
+                }
                 if pDepth == 0 and t.isSym("{") { break; }
                 if pDepth == 0 and t.isSym("#") and not (i > 0 and lr.tokens[i - 1].isSym(".")) {
                     endIdx := scanLineAttrEnd(lr.tokens, i);
@@ -1446,7 +1593,10 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
                     continue;
                 }
             }
-            loop li < j { mut outI.pushBack(lines[li]); li += 1; }
+            loop li < j {
+                mut outI.pushBack(lines[li]);
+                li += 1;
+            }
             continue;
         }
         mut outI.pushBack(lines[li]);

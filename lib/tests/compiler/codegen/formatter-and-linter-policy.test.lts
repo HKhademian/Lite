@@ -359,10 +359,43 @@ testCliEnforcement := fn(liteBin: String): Unit {
     _rmWs := fs.remove(wsDir);
 };
 
+testBlockExpansionIdempotence := fn(): Unit {
+    /* 7. Multi-statement and over-width `{ ... }` block expansion in `fmtCore.formatSourceWithOptions` */
+    var mut opts := fmtCore.defaultFormatOptions();
+    opts.lineWidth = 80;
+    src := [
+        "pub f := fn(a: Int): Int { x := a + 1; x * 2 };",
+        "pub g := fn(a: Int): Int { return veryLongHelperCall(alphaValue, betaValue, gammaValue); };",
+        "pub shortOk := fn(a: Int): Int { a };",
+        "pub emptyOk := fn(): Unit {};",
+        "pub recLit := Point { x = 1, y = 2 };",
+        "pub strLit := \"keep { a(); b(); } intact\";",
+        "{ Int } := import \"type/int\";",
+        ""
+    ].join("\n");
+    out1 := fmtCore.formatLiteOpts(src, opts);
+    out2 := fmtCore.formatLiteOpts(out1, opts);
+    test.checkText("block expansion single-pass idempotent", out1, out2);
+    test.check("multi-stmt fn body expanded", out1.contains("pub f := fn(a: Int): Int {\n    x := a + 1;\n    x * 2\n};"));
+    test.check("over-width single-stmt fn body expanded", out1.contains("pub g := fn(a: Int): Int {\n    return veryLongHelperCall("));
+    test.check("short single-stmt preserved", out1.contains("pub shortOk := fn(a: Int): Int { a };"));
+    test.check("empty block preserved", out1.contains("pub emptyOk := fn(): Unit {};"));
+    test.check("record literal preserved", out1.contains("pub recLit := Point { x = 1, y = 2 };"));
+    test.check("string braces preserved", out1.contains("pub strLit := \"keep { a(); b(); } intact\";"));
+    test.check("destructure import preserved", out1.contains("{ Int } := import \"type/int\";"));
+
+    /* Multi-stmt expands even with lineWidth == 0 */
+    var mut opts0 := fmtCore.defaultFormatOptions();
+    opts0.lineWidth = 0;
+    out0 := fmtCore.formatLiteOpts("if ok { a(); b(); }\n", opts0);
+    test.checkText("multi-stmt expands with lineWidth=0", "if ok {\n    a();\n    b();\n}\n", out0);
+};
+
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 testInlineDirectives();
 testModuleHeaderAndExcludes();
+testBlockExpansionIdempotence();
 testLintRulesAndWorkspace(root);
 testNoSpreadImportUnit();
 testNoSpreadImportCli(path.join(root, "bin/lite"));

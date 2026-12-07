@@ -416,6 +416,61 @@ chk14Excl := runNode([liteBin, "fmt", "--check", "--exclude", "extra_skip", t14D
 test.checkInt("fmt --exclude skips CLI-excluded dir: " + chk14Excl.stdout + chk14Excl.stderr, 0, chk14Excl.status);
 _rm14 := fs.remove(t14Dir);
 
+/* 15. Multi-statement and over-width `{ ... }` block expansion, preservation rules, and idempotence */
+blockExpandIn := [
+    "f := fn(x: Int): Int {",
+    "    if x > 0 { a(); b(); }",
+    "    if x < 0 { return 0; }",
+    "    if x == 1 { return someVeryLongFunctionName(firstArgValue, secondArgValue, thirdArgValue, fourthArgValue); }",
+    "    p := Point { x = 1, y = 2 };",
+    "    s := \"literal { a(); b(); } text\";",
+    "    if x == 2 { a(); b(); } /* inline comment */",
+    "    g := fn(): Int { r := 1; r + 1 };",
+    "    0",
+    "};",
+    "",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+bExp1 := runNode([liteBin, "fmt", "--line-width=100", "-"], blockExpandIn);
+test.checkInt("fmt block expansion status: " + bExp1.stderr, 0, bExp1.status);
+expectedBlockExpand := [
+    "f := fn(x: Int): Int {",
+    "    if x > 0 {",
+    "        a();",
+    "        b();",
+    "    }",
+    "    if x < 0 { return 0; }",
+    "    if x == 1 {",
+    "        return someVeryLongFunctionName(",
+    "            firstArgValue,",
+    "            secondArgValue,",
+    "            thirdArgValue,",
+    "            fourthArgValue",
+    "        );",
+    "    }",
+    "    p := Point { x = 1, y = 2 };",
+    "    s := \"literal { a(); b(); } text\";",
+    "    if x == 2 { a(); b(); } /* inline comment */",
+    "    g := fn(): Int {",
+    "        r := 1;",
+    "        r + 1",
+    "    };",
+    "    0",
+    "};",
+    "",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.checkText("fmt block expansion output", expectedBlockExpand, bExp1.stdout);
+bExp2 := runNode([liteBin, "fmt", "--line-width=100", "-"], bExp1.stdout);
+test.checkInt("fmt block expansion second pass status: " + bExp2.stderr, 0, bExp2.status);
+test.checkText("fmt block expansion single-pass idempotent", bExp1.stdout, bExp2.stdout);
+/* Multi-statement blocks also expand when lineWidth == 0 */
+bZero := runNode([liteBin, "fmt", "--line-width=0", "-"], "if ok { a(); b(); }\nif ok { return 0; }\n");
+test.checkInt("fmt block expansion lineWidth=0 status: " + bZero.stderr, 0, bZero.status);
+test.checkText("fmt block expansion lineWidth=0 output", "if ok {\n    a();\n    b();\n}\nif ok { return 0; }\n", bZero.stdout);
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
