@@ -27,7 +27,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **006** | Attribute Metadata & Declaration Model | **Locked & Reported** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
 | **008** | Exhaustive `match` | **Paused** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
-| **009** | `SoA` Support for Tuples | **In Discussion** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
+| **009** | `SoA` Support for Tuples | **Locked & Reported** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
 | **010** | File-Level Bare `module` / `module<T, U, V>` | **Locked & Reported** | [010-file-level-parameterized-modules.md](./010-file-level-parameterized-modules.md) |
 | **011** | Full Compiler Zero-Special-Cases Audit | **In Discussion** | [011-zero-special-cases-compiler-audit.md](./011-zero-special-cases-compiler-audit.md) |
 | **012** | Generative Module Re-Instantiation (`distinct module`) | **Locked & Reported** | [012-distinct-generative-modules.md](./012-distinct-generative-modules.md) |
@@ -39,5 +39,5 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 
 ## Coordinator Priority Order (Next Up)
 
-1. **009** (`SoA` Support for Tuples) & **011** (Full Compiler Zero-Special-Cases Audit — Sub-Waves 11A–11C) — **active now**.
+1. **011** (Full Compiler Zero-Special-Cases Audit — Sub-Waves 11A–11C) — **active now**.
 2. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **016** (Export-only visibility & `alias` destructuring), **017** (`comptime if` returning modules), **005** (`machine` sugar).
