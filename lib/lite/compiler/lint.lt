@@ -600,7 +600,7 @@ comptimeExprHasFileImportBranch := fn(m: ast.ModuleAst, exprId: Int, depth: Int)
         if lastStId < 0 or lastStId >= m.stmts.length { return false; }
         st := m.stmts[lastStId];
         if st.kind == ast.StmtKind.Expr {
-            return comptimeExprHasFileImportBranch(m, st.lhsId, depth + 1);
+            return comptimeExprHasFileImportBranch(m, st.rhsId, depth + 1);
         }
         return false;
     }

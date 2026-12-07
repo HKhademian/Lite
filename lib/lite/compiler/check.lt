@@ -171,6 +171,7 @@ pub LocalBinding := record {
     pub polyLitKind: Int = 0;
     pub polyLitBoundTy: CheckTypeId = -1;
     pub localDeclId: Int = -1;
+    pub modContractIdx: Int = -1;
     pub depth: Int;
     pub line: Int;
     pub column: Int;
@@ -562,6 +563,75 @@ pub CheckSession := record {
     pub metaQueryGenericAttrKeyByExpr: Map<String, String> = [];
     pub metaQueryGenericAttrNameByExpr: Map<String, String> = [];
     pub fnDistinctModByKey: Map<String, String> = [];
+    pub targetOs: String = "macos";
+    pub targetArch: String = "arm64";
+    pub targetPtrBits: Int = 64;
+    pub targetWordBits: Int = 64;
+    pub targetSimdBits: Int = 128;
+    pub targetFreestanding: Bool = false;
+    pub exhaustiveComptime: Bool = false;
+    pub resolvedComptimeModByExpr: Map<String, String> = [];
+    pub resolvedComptimeBranchByExpr: Map<String, Int> = [];
+    pub modNarrowedContracts: List<ModContractSet> = [];
+    pub modContractIdxByTy: Map<Int, Int> = [];
+    pub modContractIdxByDeclKey: Map<String, Int> = [];
+    pub lazyLoadedDepHashes: Map<String, String> = [];
+    pub lazyLoadedDepSources: Map<String, String> = [];
+    pub exhaustiveOnlyModules: Set<String> = [];
+    pub modLitDeclIdByPath: Map<String, Int> = [];
+};
+
+/** Narrowed `Module<Contract1, ...>` member surface attached to a module type or declaration. */
+pub ModContractSet := record {
+    pub contractNames: List<String>;
+    pub ifaceModPaths: List<String>;
+    pub ifaceDeclIds: List<Int>;
+    pub allowedMembers: Set<String>;
+    pub allowedTypes: Set<String>;
+    pub allowedSubMods: Set<String>;
+    pub displayText: String;
+};
+
+/** Sets the active target profile on `sess` and invalidates Layer 3 check cache if changed. */
+pub setTargetProfile := fn(
+    sess: mut CheckSession,
+    os: String,
+    arch: String,
+    ptrBits: Int,
+    wordBits: Int,
+    simdBits: Int,
+    freestanding: Bool
+): Unit {
+    changed := sess.targetOs =!= os or sess.targetArch =!= arch or
+        sess.targetPtrBits =!= ptrBits or sess.targetWordBits =!= wordBits or
+        sess.targetSimdBits =!= simdBits or sess.targetFreestanding =!= freestanding;
+    sess.targetOs = os;
+    sess.targetArch = arch;
+    sess.targetPtrBits = ptrBits;
+    sess.targetWordBits = wordBits;
+    sess.targetSimdBits = simdBits;
+    sess.targetFreestanding = freestanding;
+    if changed {
+        var mut cs := sess.cacheSess;
+        emptyChkList: List<cache.CachedCheckEntry> = [];
+        emptyChkIdx: Map<String, Int> = [];
+        cs.checkedList = emptyChkList;
+        cs.checkedIdByPath = emptyChkIdx;
+        sess.cacheSess = cs;
+    }
+};
+
+/** Enables or disables `--exhaustive-comptime` verification mode on `sess`. */
+pub setExhaustiveComptime := fn(sess: mut CheckSession, enabled: Bool): Unit {
+    if sess.exhaustiveComptime =!= enabled {
+        sess.exhaustiveComptime = enabled;
+        var mut cs := sess.cacheSess;
+        emptyChkList: List<cache.CachedCheckEntry> = [];
+        emptyChkIdx: Map<String, Int> = [];
+        cs.checkedList = emptyChkList;
+        cs.checkedIdByPath = emptyChkIdx;
+        sess.cacheSess = cs;
+    }
 };
 
 /** Compile-time target kind of an attached `#expr` attribute (`Attribute<Target>`). */
@@ -1477,6 +1547,29 @@ resetResolvedAttrsState := fn(sess: mut CheckSession): Unit {
     sess.metaQueryGenericTargetNameByExpr = emptyMqGenTgt;
     sess.metaQueryGenericAttrKeyByExpr = emptyMqGenKey;
     sess.metaQueryGenericAttrNameByExpr = emptyMqGenNm;
+    resetComptimeModState(mut sess);
+};
+
+/** Resets transient Topic 017 comptime-module tables before a fresh check pass. */
+resetComptimeModState := fn(sess: mut CheckSession): Unit {
+    emptyCtMod: Map<String, String> = [];
+    emptyCtBr: Map<String, Int> = [];
+    emptyContracts: List<ModContractSet> = [];
+    emptyCTy: Map<Int, Int> = [];
+    emptyCDecl: Map<String, Int> = [];
+    emptyLazyH: Map<String, String> = [];
+    emptyLazyS: Map<String, String> = [];
+    emptyExhM: Set<String> = [];
+    emptyMlD: Map<String, Int> = [];
+    sess.resolvedComptimeModByExpr = emptyCtMod;
+    sess.resolvedComptimeBranchByExpr = emptyCtBr;
+    sess.modNarrowedContracts = emptyContracts;
+    sess.modContractIdxByTy = emptyCTy;
+    sess.modContractIdxByDeclKey = emptyCDecl;
+    sess.lazyLoadedDepHashes = emptyLazyH;
+    sess.lazyLoadedDepSources = emptyLazyS;
+    sess.exhaustiveOnlyModules = emptyExhM;
+    sess.modLitDeclIdByPath = emptyMlD;
 };
 
 hasModule := fn(sess: CheckSession, modPath: String): Bool {
@@ -1753,7 +1846,7 @@ pub materializeInlineModule := fn(sess: mut CheckSession, parentModPath: String,
                     name = expNm, declId = cdId, ownerType = cd.ownerType,
                     kind = cd.kind, isReexport = cd.isReexport, sourceModule = cd.specifier
                 });
-            } else if cd.kind == ast.DeclKind.DestructureImport {
+            } else if cd.kind == ast.DeclKind.DestructureImport or (cd.kind == ast.DeclKind.Destructure and cd.specifier == "{") {
                 var dni := 0;
                 loop dni < cd.nameCount {
                     rawNm := parentAst.namePool[cd.nameStart + dni];
@@ -5848,6 +5941,7 @@ collectDepGraph := fn(sess: mut CheckSession, rootPath: String): (ok: Bool, depH
             mut depSources.set(loaded.modPath, m.sourceHash);
         }
         loop m.imports as imp {
+            if imp.isConditional { continue; }
             res := resolveImportTargetCached(mut sess, loaded.modPath, imp.specifier);
             if res.ok {
                 if not visited.has(res.modPath) {
@@ -5857,6 +5951,61 @@ collectDepGraph := fn(sess: mut CheckSession, rootPath: String): (ok: Bool, depH
         }
     }
     (ok = true, depHashes = depHashes, depSources = depSources)
+};
+
+/** Lazily loads a module (and its unconditional transitive subgraph) reached from a taken `comptime` branch,
+    enforcing the exact same `restrictPaths` & capability-grant access policy as static imports. */
+loadLazyImportedSubgraph := fn(
+    sess: mut CheckSession,
+    fromModPath: String,
+    spec: String,
+    loc: (line: Int, column: Int)
+): (ok: Bool, modPath: String) {
+    impRes := resolveImportTargetCached(mut sess, fromModPath, spec);
+    if not impRes.ok {
+        setError(mut sess, fromModPath, loc.line, loc.column, "cannot find imported module \"" + spec + "\"");
+        return (ok = false, modPath = "");
+    }
+    if not checkModuleImportAllowed(mut sess, fromModPath, impRes.modPath, loc) {
+        return (ok = false, modPath = "");
+    }
+    prevModCount := sess.modulePaths.length;
+    subDep := collectDepGraph(mut sess, impRes.modPath);
+    if not subDep.ok {
+        if not sess.hasError {
+            setError(mut sess, fromModPath, loc.line, loc.column, "cannot read imported module \"" + spec + "\"");
+        }
+        return (ok = false, modPath = "");
+    }
+    if hasModule(sess, impRes.modPath) {
+        tm := getModule(sess, impRes.modPath);
+        mut sess.lazyLoadedDepHashes.set(impRes.modPath, cache.computeInterfaceHash(tm));
+        mut sess.lazyLoadedDepSources.set(impRes.modPath, tm.sourceHash);
+    }
+    loop subDep.depHashes.keys() as dk {
+        mut sess.lazyLoadedDepHashes.set(dk, subDep.depHashes[dk]);
+        mut sess.lazyLoadedDepSources.set(dk, subDep.depSources.getOr(dk, ""));
+    }
+    preResolveImplIdentities(mut sess);
+    var mi := prevModCount;
+    loop mi < sess.modulePaths.length {
+        nmp := sess.modulePaths[mi];
+        if hasModule(sess, nmp) {
+            nm := getModule(sess, nmp);
+            loop nm.topDecls as dId {
+                if nm.decls[dId].kind == ast.DeclKind.Default {
+                    if not registerDefaultDecl(mut sess, nmp, dId, false) {
+                        return (ok = false, modPath = "");
+                    }
+                }
+            }
+            if not validateModuleSpreads(mut sess, nmp, [], []) {
+                return (ok = false, modPath = "");
+            }
+        }
+        mi += 1;
+    }
+    (ok = true, modPath = impRes.modPath)
 };
 
 storeExpDeclCache := fn(sess: mut CheckSession, expKey: String, found: Bool, ownerMod: String, declId: Int): Unit {
@@ -7114,6 +7263,9 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Name {
+            if e.text == "TARGET_PTR_BITS" { return (ok = true, val = sess.targetPtrBits); }
+            if e.text == "TARGET_WORD_BITS" { return (ok = true, val = sess.targetWordBits); }
+            if e.text == "TARGET_SIMD_BITS" { return (ok = true, val = sess.targetSimdBits); }
             if hasLocalAliasType(sess, e.text) {
                 alTyC := getLocalAliasType(sess, e.text);
                 if alTyC >= 0 and alTyC < sess.types.length and sess.types[alTyC].modulePath == "$const" {
@@ -7707,6 +7859,663 @@ instantiateDistinctModuleTemplate := fn(
     }
     cl := cloneModuleGenerative(mut sess, srcModPath, genInstPath, dispLabel, loc, callModPath);
     (ok = cl.ok, instModPath = cl.cloneModPath, tyId = cl.tyId)
+};
+
+/** Discriminator for values evaluated by the general compile-time evaluator (`evalComptimeValInMod`). */
+ComptimeValKind := enum {
+    None;
+    Int;
+    Bool;
+    String;
+    Enum;
+    Type;
+};
+
+/** One compile-time scalar, enum, or type value evaluated inside an active `comptime` expression. */
+ComptimeVal := record {
+    pub kind: ComptimeValKind;
+    pub intVal: Int = 0;
+    pub boolVal: Bool = false;
+    pub strVal: String = "";
+    pub enumName: String = "";
+    pub variantName: String = "";
+    pub tyId: Int = -1;
+};
+
+/** Lexical environment of comptime-local values and modules inside a `comptime { ... }` block. */
+ComptimeEnv := record {
+    pub names: List<String>;
+    pub vals: List<ComptimeVal>;
+    pub modNames: List<String>;
+    pub modPaths: List<String>;
+};
+
+emptyComptimeVal := fn(): ComptimeVal {
+    ComptimeVal { kind = .None }
+};
+
+emptyComptimeEnv := fn(): ComptimeEnv {
+    ComptimeEnv { names = [], vals = [], modNames = [], modPaths = [] }
+};
+
+ctValEquals := fn(l: ComptimeVal, r: ComptimeVal): Bool {
+    if l.kind == .Int and r.kind == .Int { return l.intVal == r.intVal; }
+    if l.kind == .Bool and r.kind == .Bool { return l.boolVal == r.boolVal; }
+    if l.kind == .String and r.kind == .String { return l.strVal == r.strVal; }
+    if l.kind == .Enum and r.kind == .Enum { return l.variantName == r.variantName; }
+    false
+};
+
+evalComptimeBinOp := fn(op: String, l: ComptimeVal, r: ComptimeVal): ComptimeVal {
+    if l.kind == .Int and r.kind == .Int {
+        if op == "+" { return ComptimeVal { kind = .Int, intVal = l.intVal + r.intVal }; }
+        if op == "-" { return ComptimeVal { kind = .Int, intVal = l.intVal - r.intVal }; }
+        if op == "*" { return ComptimeVal { kind = .Int, intVal = l.intVal * r.intVal }; }
+        if (op == "/" or op == ":/") and r.intVal =!= 0 { return ComptimeVal { kind = .Int, intVal = l.intVal :/ r.intVal }; }
+        if (op == "%" or op == ":%") and r.intVal =!= 0 { return ComptimeVal { kind = .Int, intVal = l.intVal :% r.intVal }; }
+        if op == "**" and r.intVal >= 0 and r.intVal <= 62 {
+            var acc := 1;
+            var bi := 0;
+            loop bi < r.intVal { acc = acc * l.intVal; bi += 1; }
+            return ComptimeVal { kind = .Int, intVal = acc };
+        }
+        if op == "<<" and r.intVal >= 0 and r.intVal < 63 {
+            var p := l.intVal;
+            var k := 0;
+            loop k < r.intVal { p = p * 2; k += 1; }
+            return ComptimeVal { kind = .Int, intVal = p };
+        }
+        if op == ">>" and r.intVal >= 0 and r.intVal < 63 {
+            var p := l.intVal;
+            var k := 0;
+            loop k < r.intVal { p = p :/ 2; k += 1; }
+            return ComptimeVal { kind = .Int, intVal = p };
+        }
+        if op == "&" { return ComptimeVal { kind = .Int, intVal = l.intVal.bitAnd(r.intVal) }; }
+        if op == "|" { return ComptimeVal { kind = .Int, intVal = l.intVal.bitOr(r.intVal) }; }
+        if op == "^" { return ComptimeVal { kind = .Int, intVal = l.intVal.bitXor(r.intVal) }; }
+        if op == "==" { return ComptimeVal { kind = .Bool, boolVal = l.intVal == r.intVal }; }
+        if op == "=!=" or op == "!=" { return ComptimeVal { kind = .Bool, boolVal = l.intVal =!= r.intVal }; }
+        if op == "<" { return ComptimeVal { kind = .Bool, boolVal = l.intVal < r.intVal }; }
+        if op == "<=" { return ComptimeVal { kind = .Bool, boolVal = l.intVal <= r.intVal }; }
+        if op == ">" { return ComptimeVal { kind = .Bool, boolVal = l.intVal > r.intVal }; }
+        if op == ">=" { return ComptimeVal { kind = .Bool, boolVal = l.intVal >= r.intVal }; }
+    }
+    if l.kind == .String and r.kind == .String {
+        if op == "+" { return ComptimeVal { kind = .String, strVal = l.strVal + r.strVal }; }
+        if op == "==" { return ComptimeVal { kind = .Bool, boolVal = l.strVal == r.strVal }; }
+        if op == "=!=" or op == "!=" { return ComptimeVal { kind = .Bool, boolVal = l.strVal =!= r.strVal }; }
+        if op == "<" { return ComptimeVal { kind = .Bool, boolVal = l.strVal < r.strVal }; }
+        if op == "<=" { return ComptimeVal { kind = .Bool, boolVal = l.strVal <= r.strVal }; }
+        if op == ">" { return ComptimeVal { kind = .Bool, boolVal = l.strVal > r.strVal }; }
+        if op == ">=" { return ComptimeVal { kind = .Bool, boolVal = l.strVal >= r.strVal }; }
+    }
+    if l.kind == .Bool and r.kind == .Bool {
+        if op == "==" { return ComptimeVal { kind = .Bool, boolVal = l.boolVal == r.boolVal }; }
+        if op == "=!=" or op == "!=" { return ComptimeVal { kind = .Bool, boolVal = l.boolVal =!= r.boolVal }; }
+        if op == "and" or op == "&&" { return ComptimeVal { kind = .Bool, boolVal = l.boolVal and r.boolVal }; }
+        if op == "or" or op == "||" { return ComptimeVal { kind = .Bool, boolVal = l.boolVal or r.boolVal }; }
+    }
+    if l.kind == .Enum and r.kind == .Enum {
+        if op == "==" { return ComptimeVal { kind = .Bool, boolVal = l.variantName == r.variantName }; }
+        if op == "=!=" or op == "!=" { return ComptimeVal { kind = .Bool, boolVal = l.variantName =!= r.variantName }; }
+    }
+    emptyComptimeVal()
+};
+
+/** Evaluates a pattern node against `subj` (or as a boolean predicate when `not hasSubj`). */
+comptimeMatchPatMatches := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    subj: ComptimeVal,
+    hasSubj: Bool,
+    patId: Int,
+    env: ComptimeEnv,
+    depth: Int
+): Bool {
+    if depth > 32 or patId < 0 or patId >= m.exprs.length { return false; }
+    pe := m.exprs[patId];
+    if pe.kind == .Name and pe.text == "_" { return true; }
+    if pe.kind == .Binary and pe.op == "|" {
+        return comptimeMatchPatMatches(mut sess, m, modPath, subj, hasSubj, pe.lhsId, env, depth + 1) or
+            comptimeMatchPatMatches(mut sess, m, modPath, subj, hasSubj, pe.rhsId, env, depth + 1);
+    }
+    pv := evalComptimeValInMod(mut sess, m, modPath, patId, env, depth + 1);
+    if not hasSubj {
+        return pv.kind == .Bool and pv.boolVal;
+    }
+    ctValEquals(subj, pv)
+};
+
+/** True when match arm `arm` matches `subj` and its optional `if` guard evaluates to `true`. */
+comptimeMatchArmMatches := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    subj: ComptimeVal,
+    hasSubj: Bool,
+    arm: ast.MatchArmNode,
+    env: ComptimeEnv,
+    depth: Int
+): Bool {
+    var matched := false;
+    var pi := 0;
+    loop pi < arm.patCount {
+        patId := m.childIds[arm.patStart + pi];
+        if comptimeMatchPatMatches(mut sess, m, modPath, subj, hasSubj, patId, env, depth + 1) {
+            matched = true;
+            break;
+        }
+        pi += 1;
+    }
+    if not matched { return false; }
+    if arm.guardExprId >= 0 {
+        gv := evalComptimeValInMod(mut sess, m, modPath, arm.guardExprId, env, depth + 1);
+        return gv.kind == .Bool and gv.boolVal;
+    }
+    true
+};
+
+/** Evaluates a comptime scalar/enum expression (literals, `TARGET_*`, module params, constants, ops, `if`/`match`/`block`). */
+evalComptimeValInMod := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    env: ComptimeEnv,
+    depth: Int
+): ComptimeVal {
+    if depth > 48 or exprId < 0 or exprId >= m.exprs.length {
+        return emptyComptimeVal();
+    }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntLit {
+            pi := parseComptimeIntText(e.text);
+            if pi.ok { return ComptimeVal { kind = .Int, intVal = pi.val }; }
+            return emptyComptimeVal();
+        }
+        .BoolLit { return ComptimeVal { kind = .Bool, boolVal = e.flag }; }
+        .StringLit { return ComptimeVal { kind = .String, strVal = e.text }; }
+        .DotName { return ComptimeVal { kind = .Enum, variantName = e.text }; }
+        .Comptime { return evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1); }
+        .Name {
+            var ei := env.names.length - 1;
+            loop ei >= 0 {
+                if env.names[ei] == e.text { return env.vals[ei]; }
+                ei -= 1;
+            }
+            if e.text == "TARGET_OS" { return ComptimeVal { kind = .String, strVal = sess.targetOs }; }
+            if e.text == "TARGET_ARCH" { return ComptimeVal { kind = .String, strVal = sess.targetArch }; }
+            if e.text == "TARGET_PTR_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetPtrBits }; }
+            if e.text == "TARGET_WORD_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetWordBits }; }
+            if e.text == "TARGET_SIMD_BITS" { return ComptimeVal { kind = .Int, intVal = sess.targetSimdBits }; }
+            if e.text == "TARGET_FREESTANDING" { return ComptimeVal { kind = .Bool, boolVal = sess.targetFreestanding }; }
+            mp := lookupModParamArg(sess, modPath, e.text);
+            if mp.found {
+                if mp.arg.kind == 1 { return ComptimeVal { kind = .Int, intVal = mp.arg.intVal }; }
+                if mp.arg.kind == 2 { return ComptimeVal { kind = .Bool, boolVal = mp.arg.boolVal }; }
+                if mp.arg.kind == 3 { return ComptimeVal { kind = .String, strVal = mp.arg.strVal }; }
+                if mp.arg.kind == 4 { return ComptimeVal { kind = .Enum, variantName = mp.arg.strVal }; }
+                if mp.arg.kind == 0 { return ComptimeVal { kind = .Type, tyId = mp.arg.boundTypeId }; }
+            }
+            sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
+            if sym.found and sym.kind == .Decl and hasModule(sess, sym.targetMod) {
+                tm := getModule(sess, sym.targetMod);
+                td := tm.decls[sym.targetDeclId];
+                if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
+                    return evalComptimeValInMod(mut sess, tm, sym.targetMod, td.initExprId, emptyComptimeEnv(), depth + 1);
+                }
+            }
+            return emptyComptimeVal();
+        }
+        .Field {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length {
+                mut mVis: Set<String> = [];
+                mBase := resolveModuleExprChain(mut sess, m, modPath, e.lhsId, mut mVis);
+                if mBase.found {
+                    mut eVis: Set<String> = [];
+                    exp := lookupExportedDecl(mut sess, mBase.targetMod, e.text, mut eVis);
+                    if exp.found and hasModule(sess, exp.ownerMod) {
+                        tm := getModule(sess, exp.ownerMod);
+                        td := tm.decls[exp.declId];
+                        if td.kind == ast.DeclKind.Value and not td.isVar and not td.isMut and td.initExprId >= 0 {
+                            return evalComptimeValInMod(mut sess, tm, exp.ownerMod, td.initExprId, emptyComptimeEnv(), depth + 1);
+                        }
+                    }
+                }
+                lhsN := m.exprs[e.lhsId];
+                if lhsN.kind == .Name {
+                    symE := lookupLocalModuleSymbol(mut sess, modPath, lhsN.text);
+                    if symE.found and symE.kind == .Decl and hasModule(sess, symE.targetMod) {
+                        em := getModule(sess, symE.targetMod);
+                        if em.decls[symE.targetDeclId].kind == ast.DeclKind.Enum {
+                            return ComptimeVal { kind = .Enum, enumName = lhsN.text, variantName = e.text };
+                        }
+                    }
+                }
+                lv := evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1);
+                if lv.kind == .String and e.text == "length" {
+                    return ComptimeVal { kind = .Int, intVal = lv.strVal.length };
+                }
+            }
+            iv := evalComptimeIntInMod(mut sess, m, modPath, exprId, depth + 1);
+            if iv.ok { return ComptimeVal { kind = .Int, intVal = iv.val }; }
+            return emptyComptimeVal();
+        }
+        .Unary {
+            rv := evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1);
+            if e.op == "-" and rv.kind == .Int { return ComptimeVal { kind = .Int, intVal = 0 - rv.intVal }; }
+            if e.op == "+" and rv.kind == .Int { return rv; }
+            if (e.op == "not" or e.op == "!") and rv.kind == .Bool { return ComptimeVal { kind = .Bool, boolVal = not rv.boolVal }; }
+            if e.op == "~" and rv.kind == .Int { return ComptimeVal { kind = .Int, intVal = 0 - 1 - rv.intVal }; }
+            return emptyComptimeVal();
+        }
+        .Binary {
+            lv := evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1);
+            if lv.kind == .Bool and (e.op == "and" or e.op == "&&") and not lv.boolVal { return lv; }
+            if lv.kind == .Bool and (e.op == "or" or e.op == "||") and lv.boolVal { return lv; }
+            rv := evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1);
+            return evalComptimeBinOp(e.op, lv, rv);
+        }
+        .Block {
+            mut subEnv := env;
+            var lastVal := emptyComptimeVal();
+            var si := 0;
+            loop si < e.childCount {
+                st := m.stmts[m.childIds[e.childStart + si]];
+                if st.kind == .Decl and st.declId >= 0 and st.declId < m.decls.length {
+                    sd := m.decls[st.declId];
+                    if (sd.kind == ast.DeclKind.Value or sd.kind == ast.DeclKind.Var) and sd.initExprId >= 0 {
+                        dv := evalComptimeValInMod(mut sess, m, modPath, sd.initExprId, subEnv, depth + 1);
+                        mut subEnv.names.pushBack(sd.name);
+                        mut subEnv.vals.pushBack(dv);
+                    }
+                } else if st.kind == .Expr and st.rhsId >= 0 {
+                    lastVal = evalComptimeValInMod(mut sess, m, modPath, st.rhsId, subEnv, depth + 1);
+                }
+                si += 1;
+            }
+            return lastVal;
+        }
+        .If {
+            cv := evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1);
+            if cv.kind =!= .Bool { return emptyComptimeVal(); }
+            if cv.boolVal { return evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1); }
+            if e.extraId >= 0 { return evalComptimeValInMod(mut sess, m, modPath, e.extraId, env, depth + 1); }
+            return emptyComptimeVal();
+        }
+        .Match {
+            hasSubj := e.lhsId >= 0;
+            subj := if hasSubj { evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1) } else { emptyComptimeVal() };
+            if hasSubj and subj.kind == .None { return emptyComptimeVal(); }
+            var ai := 0;
+            loop ai < e.armCount {
+                arm := m.arms[e.armStart + ai];
+                if comptimeMatchArmMatches(mut sess, m, modPath, subj, hasSubj, arm, env, depth + 1) {
+                    return evalComptimeValInMod(mut sess, m, modPath, arm.bodyExprId, env, depth + 1);
+                }
+                ai += 1;
+            }
+            if e.extraId >= 0 { return evalComptimeValInMod(mut sess, m, modPath, e.extraId, env, depth + 1); }
+            return emptyComptimeVal();
+        }
+        _ { return emptyComptimeVal(); }
+    }
+};
+
+/** Evaluates a generic module instantiation expression (`solverT<lanes, Float64>` or `import "./solver"<Int, 4>`) inside `comptime`. */
+evalComptimeGenericModExpr := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    ge: ast.ExprNode,
+    env: ComptimeEnv,
+    loc: (line: Int, column: Int),
+    depth: Int
+): (ok: Bool, modPath: String, isCompileError: Bool, errMsg: String) {
+    var tmplMod := "";
+    var tmplDeclId := -1;
+    if ge.lhsId >= 0 and ge.lhsId < m.exprs.length {
+        lhsE := m.exprs[ge.lhsId];
+        if lhsE.kind == .Import {
+            var spec := lhsE.text;
+            if lhsE.rhsId >= 0 {
+                sv := evalComptimeValInMod(mut sess, m, modPath, lhsE.rhsId, env, depth + 1);
+                if sv.kind =!= .String {
+                    setError(mut sess, modPath, loc.line, loc.column, "import path inside 'comptime' must evaluate to a compile-time String");
+                    return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                }
+                spec = sv.strVal;
+            }
+            ld := loadLazyImportedSubgraph(mut sess, modPath, spec, loc);
+            if not ld.ok { return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg); }
+            if isParameterizedFileModule(sess, ld.modPath) {
+                tmplMod = ld.modPath;
+                tmplDeclId = getModule(sess, ld.modPath).fileModuleDeclId;
+            }
+        } else if lhsE.kind == .Name {
+            sym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
+            if sym.found and sym.kind == .Decl {
+                mut tVis: Set<String> = [];
+                tRes := resolveDeclAsModuleTemplate(mut sess, sym.targetMod, sym.targetDeclId, mut tVis);
+                if tRes.found {
+                    tmplMod = tRes.templateMod;
+                    tmplDeclId = tRes.declId;
+                }
+            }
+        } else if lhsE.kind == .Field {
+            baseR := evalComptimeModuleExpr(mut sess, m, modPath, lhsE.lhsId, env, loc, depth + 1);
+            if baseR.ok {
+                mut eVis: Set<String> = [];
+                exp := lookupExportedDecl(mut sess, baseR.modPath, lhsE.text, mut eVis);
+                if exp.found {
+                    mut tVis: Set<String> = [];
+                    tRes := resolveDeclAsModuleTemplate(mut sess, exp.ownerMod, exp.declId, mut tVis);
+                    if tRes.found {
+                        tmplMod = tRes.templateMod;
+                        tmplDeclId = tRes.declId;
+                    }
+                }
+            }
+        }
+    }
+    if tmplMod == "" or tmplDeclId < 0 {
+        setError(mut sess, modPath, loc.line, loc.column, "target of generic module instantiation in 'comptime' is not a parameterized module");
+        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+    }
+    var evalCallMod := modPath;
+    if env.names.length > 0 or env.modNames.length > 0 {
+        evalCallMod = modPath + "::#ctenv#" + ge.tokenId.toText() + "#" + sess.modConstArgPool.length.toText();
+        mut sess.virtualParentModPath.set(evalCallMod, modPath);
+        mut sess.virtualModOriginPath.set(evalCallMod, sess.virtualModOriginPath.getOr(modPath, modPath));
+        var ei := 0;
+        loop ei < env.names.length {
+            v := env.vals[ei];
+            var mca := ModConstArg { name = env.names[ei], typeId = TY_UNKNOWN, kind = 0, boundTypeId = TY_UNKNOWN, intVal = 0, boolVal = false, strVal = "" };
+            if v.kind == .Int { mca.kind = 1; mca.typeId = TY_INT; mca.intVal = v.intVal; }
+            else if v.kind == .Bool { mca.kind = 2; mca.typeId = TY_BOOL; mca.boolVal = v.boolVal; }
+            else if v.kind == .String { mca.kind = 3; mca.typeId = TY_STRING; mca.strVal = v.strVal; }
+            else if v.kind == .Enum { mca.kind = 4; mca.strVal = v.variantName; }
+            else if v.kind == .Type { mca.kind = 0; mca.boundTypeId = v.tyId; }
+            pIdx := sess.modConstArgPool.length;
+            mut sess.modConstArgPool.pushBack(mca);
+            mut sess.modParamLookup.set(evalCallMod + "#" + env.names[ei], pIdx);
+            ei += 1;
+        }
+        var mi := 0;
+        loop mi < env.modNames.length {
+            mTy := canonicalModuleTy(mut sess, env.modPaths[mi], env.modNames[mi]);
+            pIdx := sess.modConstArgPool.length;
+            mut sess.modConstArgPool.pushBack(ModConstArg { name = env.modNames[mi], typeId = mTy, kind = 5, boundTypeId = mTy, intVal = 0, boolVal = false, strVal = env.modPaths[mi] });
+            mut sess.modParamLookup.set(evalCallMod + "#" + env.modNames[mi], pIdx);
+            mi += 1;
+        }
+    }
+    inst := instantiateModuleTemplate(mut sess, evalCallMod, m, tmplMod, tmplDeclId, ge.childStart, ge.childCount, loc);
+    if not inst.ok {
+        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+    }
+    (ok = true, modPath = inst.instModPath, isCompileError = false, errMsg = "")
+};
+
+/** Evaluates a `comptime` block returning a `Module` (supporting comptime value locals and local module imports/aliases/distincts). */
+evalComptimeModuleBlock := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    e: ast.ExprNode,
+    env: ComptimeEnv,
+    loc: (line: Int, column: Int),
+    depth: Int
+): (ok: Bool, modPath: String, isCompileError: Bool, errMsg: String) {
+    mut subEnv := env;
+    var tailExprId := -1;
+    var si := 0;
+    loop si < e.childCount {
+        st := m.stmts[m.childIds[e.childStart + si]];
+        if st.kind == .Decl and st.declId >= 0 and st.declId < m.decls.length {
+            sd := m.decls[st.declId];
+            if (sd.kind == ast.DeclKind.Value or sd.kind == ast.DeclKind.Var) and sd.initExprId >= 0 {
+                dv := evalComptimeValInMod(mut sess, m, modPath, sd.initExprId, subEnv, depth + 1);
+                mut subEnv.names.pushBack(sd.name);
+                mut subEnv.vals.pushBack(dv);
+            } else if sd.kind == ast.DeclKind.Import {
+                var spec := sd.specifier;
+                if spec == "" and sd.initExprId >= 0 {
+                    imE := m.exprs[sd.initExprId];
+                    pathExpr := if imE.kind == .Import and imE.rhsId >= 0 { imE.rhsId } else { sd.initExprId };
+                    sv := evalComptimeValInMod(mut sess, m, modPath, pathExpr, subEnv, depth + 1);
+                    if sv.kind =!= .String {
+                        setError(mut sess, modPath, loc.line, loc.column, "import path inside 'comptime' must evaluate to a compile-time String");
+                        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                    }
+                    spec = sv.strVal;
+                }
+                ld := loadLazyImportedSubgraph(mut sess, modPath, spec, tokLoc(m, sd.tokenId));
+                if not ld.ok { return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg); }
+                mut subEnv.modNames.pushBack(sd.name);
+                mut subEnv.modPaths.pushBack(ld.modPath);
+            } else if (sd.kind == ast.DeclKind.Alias or sd.kind == ast.DeclKind.Distinct) and sd.initExprId >= 0 {
+                mr := evalComptimeModuleExpr(mut sess, m, modPath, sd.initExprId, subEnv, tokLoc(m, sd.tokenId), depth + 1);
+                if not mr.ok { return mr; }
+                var mPath := mr.modPath;
+                if sd.kind == ast.DeclKind.Distinct {
+                    clPath := modPath + "::#ctbdist#" + st.declId.toText() + "#" + sd.name;
+                    cl := cloneModuleGenerative(mut sess, mPath, clPath, sd.name, tokLoc(m, sd.tokenId), modPath);
+                    if not cl.ok { return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg); }
+                    mPath = cl.cloneModPath;
+                }
+                mut subEnv.modNames.pushBack(sd.name);
+                mut subEnv.modPaths.pushBack(mPath);
+            }
+        } else if st.kind == .Expr and st.rhsId >= 0 {
+            tailExprId = st.rhsId;
+        }
+        si += 1;
+    }
+    if tailExprId < 0 {
+        setError(mut sess, modPath, loc.line, loc.column, "comptime module block must end with a module expression");
+        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+    }
+    evalComptimeModuleExpr(mut sess, m, modPath, tailExprId, subEnv, loc, depth + 1)
+};
+
+/** Lazily evaluates a `comptime` expression that produces a compile-time `Module`, evaluating ONLY taken branches. */
+pub evalComptimeModuleExpr := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    env: ComptimeEnv,
+    loc: (line: Int, column: Int),
+    depth: Int
+): (ok: Bool, modPath: String, isCompileError: Bool, errMsg: String) {
+    if depth > 48 or exprId < 0 or exprId >= m.exprs.length {
+        setError(mut sess, modPath, loc.line, loc.column, "comptime module evaluation recursion depth exceeded");
+        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+    }
+    eKey := modPath + "#" + exprId.toText();
+    if env.names.length == 0 and env.modNames.length == 0 and sess.resolvedComptimeModByExpr.has(eKey) {
+        return (ok = true, modPath = sess.resolvedComptimeModByExpr[eKey], isCompileError = false, errMsg = "");
+    }
+    e := m.exprs[exprId];
+    eLoc := tokLoc(m, e.tokenId);
+    var res := (ok = false, modPath = "", isCompileError = false, errMsg = "");
+    match e.kind {
+        .Comptime {
+            res = evalComptimeModuleExpr(mut sess, m, modPath, e.rhsId, env, eLoc, depth + 1);
+        }
+        .Block {
+            res = evalComptimeModuleBlock(mut sess, m, modPath, e, env, eLoc, depth + 1);
+        }
+        .If {
+            cv := evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1);
+            if cv.kind =!= .Bool {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "comptime 'if' condition must evaluate to a compile-time Bool");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+            if cv.boolVal {
+                mut sess.resolvedComptimeBranchByExpr.set(eKey, 1);
+                res = evalComptimeModuleExpr(mut sess, m, modPath, e.rhsId, env, eLoc, depth + 1);
+            } else {
+                if e.extraId < 0 {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "comptime 'if' returning a Module requires an 'else' branch");
+                    return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                }
+                mut sess.resolvedComptimeBranchByExpr.set(eKey, 0);
+                res = evalComptimeModuleExpr(mut sess, m, modPath, e.extraId, env, eLoc, depth + 1);
+            }
+        }
+        .Match {
+            hasSubj := e.lhsId >= 0;
+            subj := if hasSubj { evalComptimeValInMod(mut sess, m, modPath, e.lhsId, env, depth + 1) } else { emptyComptimeVal() };
+            if hasSubj and subj.kind == .None {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "comptime 'match' subject must be a compile-time known value");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+            var matchedArm := -1;
+            var ai := 0;
+            loop ai < e.armCount {
+                arm := m.arms[e.armStart + ai];
+                if comptimeMatchArmMatches(mut sess, m, modPath, subj, hasSubj, arm, env, depth + 1) {
+                    matchedArm = ai;
+                    break;
+                }
+                ai += 1;
+            }
+            if matchedArm >= 0 {
+                mut sess.resolvedComptimeBranchByExpr.set(eKey, matchedArm);
+                res = evalComptimeModuleExpr(mut sess, m, modPath, m.arms[e.armStart + matchedArm].bodyExprId, env, eLoc, depth + 1);
+            } else if e.extraId >= 0 {
+                mut sess.resolvedComptimeBranchByExpr.set(eKey, -1);
+                res = evalComptimeModuleExpr(mut sess, m, modPath, e.extraId, env, eLoc, depth + 1);
+            } else {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "no matching arm in comptime 'match' returning a Module");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+        }
+        .Call {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .Name and m.exprs[e.lhsId].text == "compileError" {
+                var msg := "compileError triggered in comptime expression";
+                if e.childCount >= 1 {
+                    mv := evalComptimeValInMod(mut sess, m, modPath, m.childIds[e.childStart], env, depth + 1);
+                    if mv.kind == .String { msg = mv.strVal; }
+                }
+                setError(mut sess, modPath, eLoc.line, eLoc.column, msg);
+                return (ok = false, modPath = "", isCompileError = true, errMsg = msg);
+            }
+            setError(mut sess, modPath, eLoc.line, eLoc.column, "call expression does not evaluate to a compile-time Module");
+            return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+        }
+        .Import {
+            var spec := e.text;
+            if e.rhsId >= 0 {
+                sv := evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1);
+                if sv.kind =!= .String {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "import path must be a string literal or active comptime String");
+                    return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                }
+                spec = sv.strVal;
+            }
+            ld := loadLazyImportedSubgraph(mut sess, modPath, spec, eLoc);
+            if not ld.ok { return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg); }
+            res = (ok = true, modPath = ld.modPath, isCompileError = false, errMsg = "");
+        }
+        .ModuleLit {
+            mdId := e.extraId;
+            if mdId < 0 or mdId >= m.decls.length {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "invalid inline module expression");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+            md := m.decls[mdId];
+            vPath := modPath + "::" + md.name;
+            if not hasModule(sess, vPath) {
+                materializeInlineModule(mut sess, modPath, m, md, vPath);
+                mut sess.modLitDeclIdByPath.set(vPath, mdId);
+                preResolveImplIdentities(mut sess);
+                vm := getModule(sess, vPath);
+                loop vm.topDecls as vdId {
+                    if vm.decls[vdId].kind == ast.DeclKind.Default {
+                        if not registerDefaultDecl(mut sess, vPath, vdId, false) {
+                            return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                        }
+                    }
+                }
+                if not validateModuleSpreads(mut sess, vPath, [], []) {
+                    return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                }
+            }
+            res = (ok = true, modPath = vPath, isCompileError = false, errMsg = "");
+        }
+        .DistinctExpr {
+            inner := evalComptimeModuleExpr(mut sess, m, modPath, e.rhsId, env, eLoc, depth + 1);
+            if not inner.ok { return inner; }
+            clPath := modPath + "::#ctdist#" + exprId.toText();
+            cl := cloneModuleGenerative(mut sess, inner.modPath, clPath, "distinct", eLoc, modPath);
+            if not cl.ok { return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg); }
+            res = (ok = true, modPath = cl.cloneModPath, isCompileError = false, errMsg = "");
+        }
+        .Name {
+            var foundEnv := "";
+            var mi := env.modNames.length - 1;
+            loop mi >= 0 {
+                if env.modNames[mi] == e.text { foundEnv = env.modPaths[mi]; break; }
+                mi -= 1;
+            }
+            if foundEnv =!= "" {
+                res = (ok = true, modPath = foundEnv, isCompileError = false, errMsg = "");
+            } else {
+                mpArg := lookupModParamArg(sess, modPath, e.text);
+                if mpArg.found and mpArg.arg.kind == 5 and mpArg.arg.strVal =!= "" {
+                    res = (ok = true, modPath = mpArg.arg.strVal, isCompileError = false, errMsg = "");
+                } else {
+                    mut mVis: Set<String> = [];
+                    mr := resolveModuleExprChain(mut sess, m, modPath, exprId, mut mVis);
+                    if mr.found and mr.targetMod =!= "" {
+                        res = (ok = true, modPath = mr.targetMod, isCompileError = false, errMsg = "");
+                    } else {
+                        setError(mut sess, modPath, eLoc.line, eLoc.column, "'" + e.text + "' does not resolve to a compile-time Module");
+                        return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                    }
+                }
+            }
+        }
+        .Field {
+            baseR := evalComptimeModuleExpr(mut sess, m, modPath, e.lhsId, env, eLoc, depth + 1);
+            if not baseR.ok { return baseR; }
+            mut eVis: Set<String> = [];
+            exp := lookupExportedDecl(mut sess, baseR.modPath, e.text, mut eVis);
+            if exp.found {
+                mut rVis: Set<String> = [];
+                mr := resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut rVis);
+                if mr.found and mr.targetMod =!= "" {
+                    res = (ok = true, modPath = mr.targetMod, isCompileError = false, errMsg = "");
+                }
+            }
+            if not res.ok {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "module member '" + e.text + "' does not resolve to a Module");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+        }
+        .Cast {
+            if e.op == "generic" {
+                res = evalComptimeGenericModExpr(mut sess, m, modPath, e, env, eLoc, depth + 1);
+            } else {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "expression does not evaluate to a compile-time Module");
+                return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+            }
+        }
+        _ {
+            setError(mut sess, modPath, eLoc.line, eLoc.column, "expression does not evaluate to a compile-time Module");
+            return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+        }
+    }
+    if res.ok {
+        mut sess.resolvedComptimeModByExpr.set(eKey, res.modPath);
+    }
+    res
 };
 
 /** Instantiates a parameterized `module<...>`, partial `alias<...>`, or generative `distinct<...>` template. */
@@ -19398,6 +20207,40 @@ runSessionLint := fn(sess: CheckSession, normEntry: String): List<lint.Diagnosti
     out
 };
 
+/** Checks all active project dependency modules (both static and lazily loaded comptime branches). */
+checkActiveDepModules := fn(sess: mut CheckSession, normEntry: String, depHashes: Map<String, String>): Unit {
+    if sess.hasError or sess.projectRoot == "" { return; }
+    loop depHashes.keys() as depMod {
+        if depMod == normEntry or not hasModule(sess, depMod) { continue; }
+        if not isExternalStdlibPath(sess, depMod) and isPathUnderRoot(depMod, sess.projectRoot) {
+            mut sess.activeModules.add(depMod);
+            depAst := getModule(sess, depMod);
+            loop depAst.topDecls as ddId {
+                _dty := ensureDeclResolved(mut sess, depMod, ddId, true);
+                if sess.hasError { return; }
+            }
+        }
+    }
+    var lazyChecked: Set<String> = [];
+    loop true {
+        var didAny := false;
+        loop sess.lazyLoadedDepHashes.keys() as lMod {
+            if lazyChecked.has(lMod) or lMod == normEntry or not hasModule(sess, lMod) { continue; }
+            mut lazyChecked.add(lMod);
+            if not isExternalStdlibPath(sess, lMod) and isPathUnderRoot(lMod, sess.projectRoot) {
+                didAny = true;
+                mut sess.activeModules.add(lMod);
+                lAst := getModule(sess, lMod);
+                loop lAst.topDecls as ldId {
+                    _lty := ensureDeclResolved(mut sess, lMod, ldId, true);
+                    if sess.hasError { return; }
+                }
+            }
+        }
+        if sess.hasError or not didAny { break; }
+    }
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -19436,10 +20279,16 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
 
     entryAst := getModule(sess, normEntry);
     entryIface := cache.computeInterfaceHash(entryAst);
-    artKey := cache.computeModuleArtifactKey(entryAst.sourceHash, depRes.depHashes);
+    targetCacheVal := sess.targetOs + "|" + sess.targetArch + "|" + sess.targetPtrBits.toText() + "|" +
+        sess.targetWordBits.toText() + "|" + sess.targetSimdBits.toText() + "|" +
+        (if sess.targetFreestanding { "1" } else { "0" }) + "|" +
+        (if sess.exhaustiveComptime { "1" } else { "0" });
+    mut effDepHashes := depRes.depHashes;
+    mut effDepHashes.set("$target", targetCacheVal);
+    artKey := cache.computeModuleArtifactKey(entryAst.sourceHash, effDepHashes);
 
     /* 2. Check Layer 2 early cutoff / Layer 3 cached check reuse! */
-    if cache.canReuseCheckedModule(sess.cacheSess, normEntry, entryAst.sourceHash, depRes.depHashes) {
+    if cache.canReuseCheckedModule(sess.cacheSess, normEntry, entryAst.sourceHash, effDepHashes) {
         cached := sess.cacheSess.checkedList[sess.cacheSess.checkedIdByPath[normEntry]];
         var anyDepSourceChanged := false;
         if sess.prevSeenRoots.has(normEntry) {
@@ -19538,20 +20387,7 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             _ty := ensureDeclResolved(mut sess, normEntry, dId, true);
             if sess.hasError { break; }
         }
-        if not sess.hasError and sess.projectRoot =!= "" {
-            loop depRes.depHashes.keys() as depMod {
-                if depMod == normEntry or not hasModule(sess, depMod) { continue; }
-                if not isExternalStdlibPath(sess, depMod) and isPathUnderRoot(depMod, sess.projectRoot) {
-                    mut sess.activeModules.add(depMod);
-                    depAst := getModule(sess, depMod);
-                    loop depAst.topDecls as ddId {
-                        _dty := ensureDeclResolved(mut sess, depMod, ddId, true);
-                        if sess.hasError { break; }
-                    }
-                    if sess.hasError { break; }
-                }
-            }
-        }
+        checkActiveDepModules(mut sess, normEntry, depRes.depHashes);
     } else {
         /* DemandOnly: evaluate executable top-level statements + `main` / `#export` entrypoints only */
         loop entryAst.topDecls as dId {
@@ -19576,10 +20412,15 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
     }
 
     okNow := not sess.hasError;
-    /* Record into Layer 3 checkedByPath cache */
-    dKeys := depRes.depHashes.keys();
+    /* Record into Layer 3 checkedByPath cache (including $target + any lazily-loaded comptime deps) */
+    loop sess.lazyLoadedDepHashes.keys() as ldk {
+        if not effDepHashes.has(ldk) {
+            mut effDepHashes.set(ldk, sess.lazyLoadedDepHashes[ldk]);
+        }
+    }
+    dKeys := effDepHashes.keys();
     mut dVals: List<String> = [];
-    loop dKeys as dk { mut dVals.pushBack(depRes.depHashes[dk]); }
+    loop dKeys as dk { mut dVals.pushBack(effDepHashes[dk]); }
     var mut csSave := sess.cacheSess;
     cache.storeCheckedEntry(mut csSave, cache.CachedCheckEntry {
         path = normEntry,

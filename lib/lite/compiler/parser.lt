@@ -4207,7 +4207,7 @@ Parser.registerTopDecl := fn(p: mut Self, dId: Int): Unit {
             isReexport = d.isReexport,
             sourceModule = d.specifier
         });
-    } else if d.kind == ast.DeclKind.DestructureImport {
+    } else if d.kind == ast.DeclKind.DestructureImport or (d.kind == ast.DeclKind.Destructure and d.specifier == "{") {
         var i := 0;
         loop i < d.nameCount {
             rawNm := p.m.namePool[d.nameStart + i];
