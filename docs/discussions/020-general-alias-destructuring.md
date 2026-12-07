@@ -1,8 +1,126 @@
-# Topic 020 — General `alias` Destructuring
+# Topic 020 — General `alias` Destructuring, Place Aliasing & Unified `as` Destructuring
 
-Status: **Queued (not yet opened — awaiting owner pick)**.
+Status: **Locked & Reported (2026-12-07)**.
 
-## Initial Queue Scope
-- Split out from Topic 016 so export-only visibility and `alias` destructuring are tracked independently.
-- Explore uniform compile-time `alias` destructuring (`[pub] { A, B as C } := alias <target>;`) across module expressions (`import "./f"`, `import "./f"<Int>`, local `m`, `M: Module<Contract>`, `m.sub`, inline `module { ... }`) — and whether it should also apply to static type/enum scopes (`{ Red, Green } := alias Color;`).
-- Awaiting owner pick to open and design.
+## Origin & Motivation
+
+Split out from [Topic 016](./016-export-only-visibility-and-alias-destructuring.md) and expanded during owner design review to uphold the **First Rule of Thermo-Lite-Dynamics** (one unified destructuring grammar & parser path across the entire language — zero per-feature copy-paste code):
+
+1. **Fragmented destructuring support:** Previously, `{ A, B } := ...` worked only on `import "..."` and Wave 11's `comptime if/match` returning a module ([Topic 017](./017-comptime-if-returning-modules.md)), excluding local module bindings, submodules (`m.sub`), parameterized module instantiations (`solver<Float, 4>`), `M: Module<Contract>`, enums (`Color`), static type/metatype scopes (`Int`, `Type<Int>`), and runtime value/place aliasing (`{ addAddress, name, age } := alias u;`).
+2. **Duplicate / inconsistent rename syntax (`{ Local = Orig }` vs. `{ Orig as Local }`):** Imports accepted both `{ Local = Orig }` and `{ Orig as Local }`, while record copy-destructuring and `match` patterns used destination-first `{ Local = Orig }` (`docs/aggregate-patterns.md`). Purging destination-first `=` from all destructuring makes `=` exclusively record *construction* (`User { age = 18 }`) and **`as` exclusively destructuring/extraction** (`{ age as years }`) everywhere in Lite.
+
+---
+
+## Locked Specification
+
+### 1. One Unified `{ ... }` Destructuring Grammar Everywhere (`target as local` & `target { ... }`)
+
+Every `{ ... }` destructuring construct in Lite — **`import`**, **compile-time `alias`**, **runtime value/place `alias`**, **value-copy record destructuring**, and **`match` record patterns** — shares **one** uniform grammar and compiler parser/resolution pipeline:
+
+- **Same-name binding:** `field` *(shorthand for `field as field`)*
+- **Rename / pattern extraction (`source as target`):**
+  - Imports & `alias`: `Orig as Local` (`{ Resumable as IntrResumable }`, `{ age as userAge }`)
+  - Copy destructuring & `match` patterns: `field as pattern` (`{ age as years }`, `{ age as years: Int }`, `{ age as _ }`, `{ owner as .Some(user) }`, `{ position as (x, y) }`, `{ verified as true }`)
+  - Existing `{ age: Int }` (typed same-name shorthand) and `{ age == expected }` (equality shorthand) remain valid; `:` is never used for nesting.
+- **Nested destructuring (`member { ... }`):**
+  - `member { ... }` *(shorthand for `member as { ... }`; no colon `:` so it never collides with type tests)*:
+    - `{ sub { A, B as C } } := alias myMod;` / `{ sub { A } } := import "./mod";`
+    - `{ profile { name, email as mail } } := alias u;`
+    - `{ contact { email, verified as true } } := value;`
+- **Purge legacy destination-first `{ Local = Orig }` everywhere:**
+  - Retire `{ Local = Orig }`, `{ =Orig }`, and `{ pattern = field }` across imports, record destructuring, and `match` patterns, migrating all stdlib, tests, and docs (`docs/aggregate-patterns.md`, `destructured-imports.test.lts`, etc.) cleanly to `target as local` / `member { ... }`.
+  - `{ field = expr }` now means **record construction only** — zero visual or parser confusion with destructuring.
+
+### 2. Universal Symbol & Place Aliasing (`alias <Target>` & `[pub] { ... } := alias <Target>;`)
+
+Building directly on [Topic 007 (Universal `alias` Transparency)](./007-universal-alias-transparency.md), `alias` destructuring is **pure 1-to-1 symbol/place-level lexical aliasing** with zero special cases:
+
+```lite
+[pub] { A, B as C, sub { D, E as F } } := alias <Target>;
+// ≡
+[pub] A := alias <Target>.A;
+[pub] C := alias <Target>.B;
+[pub] D := alias <Target>.sub.D;
+[pub] F := alias <Target>.sub.E;
+```
+
+- **Zero-use / exact-use law ("no use, no consequence"):**
+  - An unused alias evaluates nothing, borrows nothing, and has zero runtime cost.
+  - Every use of an aliased name behaves **100% identically to writing the full canonical target expression directly at that use site**.
+  - In particular, aliasing an indexed place (`u := alias users[1000];` or `{ name, age } := alias users[1000];`) evaluates `users[1000]` at each use site — exact same cost & semantics as writing `users[1000].name` / `users[1000].age` directly, with **zero hidden copies and zero dangling pointers even if `users` reallocates between uses**!
+- **Allowed `<Target>` forms (both single `x := alias <Target>;` and destructured `[pub] { ... } := alias <Target>;`):**
+  1. **Any compile-time namespace** addressable via `<Target>.Member`:
+     - Modules: local `myMod`, submodules `m.sub`, parameterized instantiations `solver<Float, 4>`, module parameters `M: Module<Contract>`, `import "./path"`, `import "./path"<Args>`, `comptime if/match/{ ... }` returning a module, inline `module { ... }`.
+     - Types & metatypes: enums (`{ Red, Green as G } := alias Color;`), static type ops/constants (`{ parse, MAX as INT_MAX } := alias Int;`), and `Type<T>` reflection (`{ bitSize, byteSize } := alias Type<Int>;`).
+     - Valid at **both** module top-level (with optional `pub` re-export per Topic 007 §3) and inside local function/block scopes!
+  2. **Any runtime addressable place path** (fields, properties, sugarable methods, and indexed places):
+     - Named bindings & nested paths: `u`, `u.profile`, `self.cfg`, `users[1000]`, `users[i]`, `matrix[r][c]`.
+     - Single place aliases work via the exact same rule: `userAge := alias u.age;`, `addAddr := alias u.addAddress;`, `slot := alias users[1000];`.
+     - **Member kinds on runtime places:** fields (`name = "Alice"`, `age += 1`), properties (`len` ≡ `u.len`), and sugarable methods (`mut addAddress(addr)` ≡ `mut u.addAddress(addr)`, `getName()` ≡ `u.getName()`).
+     - **Permissions & NLL safety (zero upgrades):** Inherits exact permissions of `<Target>` (immutable `u` rejects `age += 1` and `mut addAddress(...)`; disjoint borrows `swap(mut name, mut age)` pass while overlapping borrows `swap(mut name, mut u)` are caught automatically by existing NLL via lexical expansion).
+- **Explicit `alias` vs. value-copy distinction:**
+  - `{ name, age } := u;` → **value-copy** destructuring (copies field values out of `u`).
+  - `{ addAddress, name, age } := alias u;` → **zero-copy lexical aliasing** directly to `u`'s members.
+  - Existing `{ A, B as C } := import "..."` and `{ A, B as C } := comptime ...` continue working with or without `alias` (and also accept `alias`: `{ A } := alias import "./solver"<Float, 4>;`).
+- **Rejected targets (Topic 007 §4 preserved):**
+  - Pure non-place computed rvalue expressions (`alias (a + b)`, `alias getUser()`) remain compile-time errors.
+  - Duplicate bindings in the same scope remain Law 0 compile-time errors.
+  - External module/type destructuring exposes `pub` members only (`{ hidden } := alias otherMod;` → compile error).
+
+---
+
+## Examples
+
+### Valid
+
+```lite
+// 1. Compile-time namespaces (module, generic module, enum, static type, Type<T>)
+pub { Resumable as IntrResumable, sub { A, B as C } } := alias myMod;
+{ solve, step as nextStep } := alias import "./solver"<Float, 4>;
+{ Red, Green as G } := alias Color;
+{ bitSize, byteSize } := alias Type<Int>;
+
+// 2. Runtime value/place destructuring alias (fields, properties, sugarable methods, nested!)
+mut u: User;
+{ addAddress, age as userAge, profile { name, email as mail } } := alias u;
+
+mut addAddress(addr);        // ≡ mut u.addAddress(addr)
+name = "Alice";              // ≡ u.profile.name = "Alice"
+mail = "a@b.c";              // ≡ u.profile.email = "a@b.c"
+userAge += 1;                // ≡ u.age += 1
+
+// 3. Indexed place alias (zero dangling pointers, zero unused evaluation!)
+{ name as topName, age as topAge } := alias users[1000];
+mut users.pushBack(newUser); // reallocates `users` safely!
+topAge += 1;                 // ≡ users[1000].age += 1 (re-indexes cleanly, no UB!)
+
+// 4. Unified `as` & `member { ... }` in value-copy destructuring & `match` patterns
+{ name, age as years, contact { email, verified as true } } := student;
+match res {
+    Student { name, owner as .Some(user), position as (x, y) } { ... }
+    _ { ... }
+}
+```
+
+### Compile-Time Errors
+
+```lite
+_ := fn(u: User) {                    // immutable u
+    { age, addAddress } := alias u;
+    age += 1;                         // ERROR: cannot mutate immutable `u.age`
+    mut addAddress(addr);             // ERROR: `u` is not mutable
+};
+{ x } := alias (a + b);              // ERROR: cannot alias computed rvalue expression
+{ hidden } := alias otherMod;        // ERROR: `otherMod` has no public export `hidden`
+{ years = age } := student;          // ERROR: legacy `local = field` syntax retired (use `{ age as years }`)
+{ Local = Orig } := import "./m";    // ERROR: legacy `local = orig` syntax retired (use `{ Orig as Local }`)
+```
+
+## Verification Gate
+
+- Single shared `{ ... }` destructuring grammar (`field`, `field as target/pattern`, `field { ... }`) in `parser.lt`, `formatter.lt`, `docgen.lt`, and `lsp.lt` across `import`, `alias`, value-copy destructuring, and `match` patterns.
+- Zero remaining `{ Local = Orig }` / `{ pattern = field }` destructuring syntax in `lib/`, `tools/`, `samples/`, `tests/`, or public `docs/` (with targeted migration diagnostic pointing to `as`).
+- End-to-end 3-backend tests (C11, Direct `.wasm`, LiteVM) covering:
+  - Module, submodule, `M: Module<C>`, `import "..."<Args>`, `comptime if`, enum, static type, and `Type<T>` `alias` destructuring (top-level `pub` + local block scope).
+  - Single & nested runtime place aliases (`u`, `u.profile`, `users[1000]` across `List.pushBack` reallocation), unused alias zero-evaluation, field/property/sugarable-method calls (`mut addAddress(...)`), NLL borrow checks (`swap(mut name, mut age)` OK vs `swap(mut name, mut u)` rejected), and permission preservation.
+  - Standing Topic 025 gate: small-step runnable example in `language/examples/` + progressive doc/tour update.
