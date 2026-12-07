@@ -1,246 +1,329 @@
 # Topic 005 — Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`)
 
-Status: **In Discussion (Draft — NOT locked; pending owner review)**.
+Status: **In Discussion (Draft v2 — updated for final owner evaluation; NOT locked)**.
 
 ## Origin & Motivation
 
-Deferred from Plan 7 (`docs/plans/state-machines-and-resumables-plan.md:375-397`, `Stage C6`). While `lib/core/machine.lt` already ships the Sans-I/O `Machine<S, Ctx, Ev, Eff, Err>` interface and `MachineRunner`, hand-written FSMs still repeat state/payload enums, `onEnter`/`onExit` lifecycle switches, and teardown cleanup.
+Deferred from Plan 7 (`docs/plans/state-machines-and-resumables-plan.md:375-397`, `Stage C6`). While `lib/core/machine.lt` ships the V1 Sans-I/O `Machine<S, Ctx, Ev, Eff, Err>` interface and `MachineRunner`, hand-written FSMs still repeat state/payload enums, `onEnter`/`onExit` lifecycle switches, and teardown cleanup (and V1 `MachineRunner` relies on a module-global `exitSlots` table).
 
-Following a cross-language & library survey (**Microsoft P**, **XState/SCXML**, **Erlang `gen_statem`**, **Rust `statig`/`smlang`/`rust-fsm`**, **Go `looplab/fsm`**, **Zig `labeled switch`**, **Odin**, **V**, **C3**), this draft white paper proposes a **zero-overhead, first-class, State-First (`Style A+`)** `machine` construct for owner review and iteration (**not yet locked as final**).
-
----
-
-## Draft Specification (For Owner Review)
-
-### 1. First-Class Nominal Type Citizenship (`pub`, Generics, Multiple Instances, Attributes)
-
-- `machine` is a **first-class nominal type declaration** with the exact same type/module powers as `record` and `enum`:
-  - Exportable from libraries (`pub Conn := machine<T: Type, MAX_RETRIES: Int = 3> #MyAttr { ... };`).
-  - Generic over types, `comptime` values, and `Module<Contract>` headers (identical to `record<...>`).
-  - Supports unlimited independent value-semantic instances (`mut c1 := Conn<Int>.create(payload = 1);`, stored on stack, in records, or in `List<Conn<Int>>`, zero global state).
-  - Exposes generated type-owned nominals `Conn.State` (payload `enum`), `Conn.Event`, `Conn.Effect` (when declared), and `Conn.Error` (when declared), and conforms to `core/machine.Machine` + `Drop`.
-  - `#sealed` reflection category `Machine` (`T: Type<Machine>`) with external reflection strictly on `Type<Conn>` (`Type<Conn>.stateCount`, `Type<Conn>.#MyAttr` per [Topic 014](./014-type-vs-instance-interface-contracts.md)).
-
-### 2. Uniform Recursive Structure: Root `machine` & Nested `state` (3-Block Style A+)
-
-Root `machine { ... }` and nested `[final] state Name[(params...)] { ... }` share the **exact same recursive grammar** — zero alien keywords (`ctx`, `->`, custom guard syntax, or `emit`):
-
-- **Fields (same rules as `record`):**
-  - Machine-level fields (`pub retries: Int = 0;`, `payload: T;`) live for the entire lifetime of the machine instance; mutability comes strictly from `mut Self` on `send`/`start`/`stop` (never per-field `mut`, matching `docs/mut-qualifier-placement.md:84`).
-  - State-level `(params...)` (`state Active(host: String)`) are required transition arguments passed on entry; state-level defaulted fields declared inside `state Name { ... }` live only while inside that state, reset on entry, and drop automatically on exit (zero `Option<T>` hacks!).
-- **Header bindings (`:=`):**
-  - `event := enum { ... };` or `event := alias ExternalEvent;` *(required)*
-  - `effect := enum { ... };` or `effect := alias ExternalEffect;` *(optional; omitted = pure `Unit`/no generator overhead)*
-  - `error := enum { ... };` or `error := alias ExternalError;` *(optional; omitted = infallible)*
-  - `initial := .Disconnected;` *(or payload initial state `initial := .Connecting("localhost");`; also used inside hierarchical superstates to pick the default child sub-state!)*
-- **The 3 contextual blocks inside `machine` and `state`:**
-  1. **`state` block:** `[final] state Name[(payload...)] { ... };`
-     - Supports **hierarchical superstates** (nested `state` blocks with shared payload, shared `on` handlers, and outer `at .Enter` / `at .Exit` — lowers to a flat tagged `enum` at 0 runtime cost!).
-     - Entering a superstate enters outer → inner `initial` (`at .Enter` runs outer-to-inner). Leaving a superstate (or `Drop`) runs `at .Exit` **inner-to-outer**. Moving between sibling sub-states inside the same superstate runs child `at .Exit` → child `at .Enter` without exiting the parent.
-  2. **`at` block (lifecycle hooks):** `at .Enter { ... }` and `at .Exit { ... }` (PascalCase lifecycle enum variants).
-  3. **`on` block (event handlers):** `on <match-pattern> { ... }`
-     - Reuses Lite's ordinary `match` pattern grammar (including `.Timeout | .Close`, payload destructuring via [Topic 020](./020-general-alias-destructuring.md) `as`, and wildcard `_`) and ordinary Lite `if`/`match` inside the body (zero custom `->` or guard mini-language!).
-     - Tail value is the **single transition target**: `.NextState[(args...)]` (external transition: fires `at .Exit` → state swap → `at .Enter`, including external self-transition `.Connecting`), `stay` (internal transition: skips `at .Exit`/`at .Enter`), or `err(...)` (when `error := ...` is declared).
-     - **Hierarchy resolution:** Inner state `on .Ev` overrides enclosing superstate/machine `on .Ev`; duplicate handlers for the same event in the **same** scope remain Law 0 compile-time errors.
-
-### 3. Zero-Alloc `yield` Effects, `Gen`/`Flow` Drivers & `Iterator`/`AsyncIterator`
-
-- **Two distinct operations inside `machine`:** `yield eff;` (0, 1, or N times inside `at .Enter`, `at .Exit`, and `on`) is distinct from the single tail transition target (`.NextState` / `stay` / `err(...)`), enabling both multi-effect transitions and static transition-graph extraction.
-- **Zero-alloc `Gen<Conn.Effect, Conn.State>` return (no heap `List<Effect>`!):**
-  - When `effect := ...` is declared:
-    - `mut conn.send(ev)` returns **`Gen<Conn.Effect, Conn.State>`** (or `Gen<Conn.Effect, Conn.State ! Conn.Error>`), yielding all effects in exact causal order (`exit` → `on` → `enter`) and returning the resulting state via `loop ... then { .result }`!
-    - `mut conn.start()` yields `initial` state's `at .Enter` effects (`Gen<Conn.Effect, Conn.State>`).
-    - `mut conn.stop()` yields final `at .Exit` effects (`Gen<Conn.Effect, Unit>`, idempotent; subsequent `Drop` is a no-op).
-  - When no `effect := ...` is declared, `send(ev)` / `start()` / `stop()` run eagerly and return plain `Conn.State` / `Unit` (plus `! Conn.Error` if fallible).
-- **Checking current state:** Read-only `pub state: Conn.State` and `pub isFinal: Bool` — inspected via ordinary `match` (both leaf `.Active.Connecting(host)` and superstate `.Active(host)`), `is`, and `==`.
-- **Common event-source contracts & explicit `driveSync` / `driveAsync` (Law 0 — zero ambiguity!):**
-  - **Sync sources:** existing **`Iterator<Ev>`** (`next: fn(self: mut Self): Ev?`) — implemented by `Gen<Ev>`, `List<Ev>`, `Slice<Ev>`, etc. → driven via **`mut conn.driveSync(src: mut Iterator<Conn.Event>): Gen<Conn.Effect, Conn.State>`**.
-  - **Async sources:** **`AsyncIterator<Ev>`** (`nextAsync: async fn(self: mut Self): Ev?`) — implemented by `Flow<Ev>`, `Channel<Ev>`, `Broadcast<Ev>`, and custom async event streams → driven via **`mut conn.driveAsync(src: mut AsyncIterator<Conn.Event>): Flow<Conn.Effect, Conn.State>`**.
-  - Because `driveSync` and `driveAsync` are explicitly named (matching [Topic 018](./018-standard-abstract-io.md)'s `*Sync` / `*Async` law), a source implementing **both** `Iterator<Ev>` and `AsyncIterator<Ev>` never creates silent ambiguity or hidden waits!
-
-### 4. `@tag` & Scope Meta Across `machine` / `state` / `on` / `at`
-
-- `@tag` prefixes the construct (never between `pub` and the name): `pub Conn := @connMachine machine<...> #MyAttr { ... };`, `@active state Active(host: String) #StateTag { ... }`, `@onTimeout on .Timeout #Trace { ... }`, `@onEnter at .Enter { ... }`.
-- Uniform Scope Meta (Topics 001, 006, 014, with Law 0 collision checks against expected-type `.Case` shorthands):
-  - **Machine (`@m` / external `Type<Conn>`):** `.name`, `.stateCount`, `.#Attr` / `.hasAttr<A>()`.
-  - **State (`@s`):** `.name`, `.isFinal`, `.parent`, `.#Attr`.
-  - **`on` (`@h`):** `.event`, `.from`, `.#Attr`.
-  - **`at` (`@a`):** `.hook` (`.Enter` / `.Exit`), `.state`, `.#Attr`.
-
-### 5. Compile-Time Graph Verification & Visual Export (`Stage C6.2–C6.3`)
-
-- **Strict `(State, Event)` exhaustiveness:** Every non-`final` state must handle every `Event` variant directly, via an enclosing superstate/machine handler, or via an explicit fallback (`on _ { stay }` / `on _ { err(...) }`).
-- **Static graph errors:** Unreachable states (not reachable from `initial`), unintended non-`final` dead-end sinks (0 outgoing external transitions), and same-scope duplicate/unreachable `on` arms are **compile-time errors**.
-- **Visual export & Playground integration:** `--dump-fsm=mermaid|dot` exports the static statechart directly from the AST (states, superstate nesting, payloads, events, `final` states, `stay` self-loops, `Enter`/`Exit` hooks), wired into the Lite Playground Pipeline Inspector tab.
+Following a cross-language survey (**Microsoft P**, **XState/SCXML**, **Erlang `gen_statem`**, **Rust `statig`/`smlang`/`rust-fsm`**, **Go `looplab/fsm`**, **Zig `labeled switch`**, **Odin**, **V**, **C3**) and architectural exploration with the owner, this draft specifies a **pure, zero-overhead, stack-only 1-to-1 stepper `machine { ... }`** sitting cleanly at **Layer 0** — with **zero dependency on `Coro`, `Gen`, `Task`, `Flow`, or `Channel`** — lowering 100% in the frontend to ordinary Lite `record` + flat `enum` + `match` + `fn` + `property` + `Drop` + `Step<Y, R>` payload `enum` (**0 backend emitter changes, 0 runtime micro-ops, 0 heap allocations, 0 global exit-slot table**).
 
 ---
 
-## Formal White-Paper Specification (Grammar, Semantics, Lowering & Diagnostics)
+## Architecture: Pure Bottom-Up Stack (Layer 0 + Layer 1)
 
-### A. Concrete Grammar (EBNF — Zero New Global Keywords)
-
-`machine`, `state`, `final`, `at`, `on`, `stay`, `initial`, `event`, `effect`, `error` are strictly **contextual** inside `machine` / `state` declarations (zero breakage to existing identifiers):
-
-```ebnf
-MachineExpr     := [ '@' Ident ] 'machine' [ GenericHeader ] Attr* '{' MachineMember* '}' ;
-MachineMember   := FieldDecl
-                 | 'event'   ':=' ( EnumExpr | 'alias' TypeExpr ) ';'
-                 | 'effect'  ':=' ( EnumExpr | 'alias' TypeExpr ) ';'
-                 | 'error'   ':=' ( EnumExpr | 'alias' TypeExpr ) ';'
-                 | 'initial' ':=' StateTargetExpr ';'
-                 | StateDecl
-                 | AtBlock
-                 | OnBlock ;
-
-StateDecl       := [ '@' Ident ] [ 'final' ] 'state' Ident [ '(' ParamList ')' ] Attr* '{' StateMember* '}' ';' ;
-StateMember     := FieldDecl
-                 | 'initial' ':=' StateTargetExpr ';'
-                 | StateDecl
-                 | AtBlock
-                 | OnBlock ;
-
-AtBlock         := [ '@' Ident ] 'at' ( '.Enter' | '.Exit' ) Attr* BlockExpr ;
-OnBlock         := [ '@' Ident ] 'on' Pattern Attr* BlockExpr ;
+```text
+                Step<Y, R> (payload enum)  +  Resumable<Y, In, R>  +  Drop
+                              (100% pure Lite base contract)
+                             ╱                              ╲
+     Explicit: `machine { ... }`                   Implicit: `Coro<Y, In, R>`
+     (AST desugars to stack `record`               (CPS/ANF pass `lower-coro.lt` slices
+      + flat `State` enum + `match`                 imperative `yield`/`.await`/`loop`
+      + `Drop` + `impl as Resumable`)               into stack `record` + `$state` switch + `Drop`)
+             │                                               │
+     Layer 1 (Pure-Lite Stdlib on top):            1-line pure-Lite `alias`es:
+     ├── Iterator / Iterable (Input == Unit)       ├── Pausable<R> = Coro<Unit, Unit, R>
+     ├── drive / pipe (transducer pipelines)       ├── Gen<Y, R>   = Coro<Y, Unit, R>
+     ├── Buffered<M> (split send + next)           ├── Task<R>     = Coro<TaskWait, HostIn, R>
+     ├── Actor<M> / MachineChannel (Topic 027)     └── Flow<T, R>  = Coro<T | TaskWait, HostIn, R>
+     └── Traced<M> (replay / snapshot)
 ```
 
-- **State target expressions** inside `on` blocks:
-  - `.StateName[(args...)]` or `.Super.Sub[(args...)]` → external transition (`.Next`)
-  - `stay` → internal transition (`.Stay`, skips `at .Exit` / `at .Enter`)
-  - `err(expr)` → fail transition with `Conn.Error` (valid only when `error := ...` is declared; `?` / `!` propagation works naturally inside `on` blocks too)
-- **Implicit field & payload scope inside `at`/`on` blocks:**
-  - Machine-level fields, all enclosing superstate `(params...)` and defaulted state fields, and the active state's `(params...)` and defaulted state fields are directly addressable in scope (Law 0 error if a nested state param/field shadows an enclosing machine/superstate field!).
+- **`machine` stays pure at Layer 0:** Zero `Gen`/`Flow`/`Task`/`Coro`/`Channel` dependency. Any reactive, buffered, async, or tracing capability is delivered beside/above it in pure Lite stdlib.
+- **`Coro` (`Pausable` / `Gen` / `Task` / `Flow`) stays on `lower-coro.lt`:** No need to force imperative CPS coroutines through `machine`'s surface AST; both frontends share the exact same `Step<Y, R>` + `Resumable<Y, In, R>` + `Drop` contract and interoperate seamlessly (`loop`, `Iterator`, `.await`, `.yieldAll`).
+- **Zero runtime micro-ops:** Giving execution back and forth is strictly an ordinary function call (`step`/`resume`) + `switch`/`br_table` + ordinary `return Step`.
 
-### B. Exact Hierarchical Lifecycle & Least Common Ancestor (LCA) Transition Algorithm
+---
 
-Every state tree has a root (`machine`) and leaf states. When transitioning from leaf `S_from` to target `T`:
+## Draft Specification (For Final Owner Evaluation)
 
-1. **Resolve target leaf `S_to`:**
-   - If `T` names a superstate `Active(host)`, descend recursively through `initial := ...` declarations until a leaf state (`Active.Connecting(host)`) is reached. (Superstates without `initial := ...` are a compile-time error.)
-2. **External self-transition (`S_from == S_to` written as `.Connecting`, NOT `stay`):**
-   - Run `S_from`'s `at .Exit`, re-initialize `S_from`'s state-local defaulted fields, then run `S_from`'s `at .Enter` (parent superstates are NOT exited).
-3. **Cross-state transition (`S_from != S_to`):**
-   - Let `L = LCA(S_from, S_to)` be the deepest shared ancestor superstate (or root `machine`).
-   - **Exit phase (inner-to-outer):** For each state along `S_from -> ... -> child(L)`, run its `at .Exit` block (yielding effects in order) and drop its state-local fields/payload.
-   - **Transition body (`on`):** Effects yielded by `on` execute *between* `S_from`'s exit chain and `S_to`'s entry chain (or wait — note exact causal order: `on` computes `S_to` first so any guard/error fails *before* running `at .Exit` and leaving the machine in a torn state! Specifically:
-     1. Evaluate `on` body: if `err(...)` or `!` returns an error → **abort with zero state change and zero `at .Exit`/`at .Enter`!**
-     2. If `stay` → yield `on` effects only; state unchanged.
-     3. If `.Next(S_to)` → run `S_from -> child(L)` `at .Exit` chain (inner-to-outer), swap state tag/payload & initialize `S_to` defaulted fields, run `child(L) -> S_to` `at .Enter` chain (outer-to-inner)!)
-   - **Zero torn-state guarantee:** Because `on` validates/computes `S_to` (or `err`) before swapping state, a failed transition never leaves the machine half-exited!
-4. **`start()`, `stop()`, and `Drop`:**
-   - `Conn.create(...)`: constructs `Conn` with machine fields initialized and `$entered = false`, state set to `initial` leaf.
-   - `mut conn.start()`: idempotent; if not yet entered, runs root-to-`initial` `at .Enter` chain (outer-to-inner) and sets `$entered = true`. Calling `mut conn.send(ev)` before `start()` automatically runs `start()`'s entry chain first if `$entered == false` (so callers never hit unentered states!).
-   - `mut conn.stop()`: idempotent; if `$entered == true`, runs active leaf-to-root `at .Exit` chain (inner-to-outer) and sets `$entered = false`.
-   - `impl Conn as Drop`: calls `mut self.stop()` (discarding unconsumed exit effects on drop — identical to `Closer` → `Drop` in [Topic 018](./018-standard-abstract-io.md)).
+### 1. First-Class Nominal Type (`pub`, Generics, `var`/`mut`, Attributes, `@tag` + Meta)
 
-### C. Zero-Overhead Desugaring (Frontend/LiteMIR — 0 Backend Emitter Changes)
+- `pub M := [@tag] machine<T: Type, N: Int = 3> #MyAttr { ... };` is a first-class nominal type declaration (same `pub`, generic type/comptime/`Module<Contract>`, and value-semantic powers as `record` and `enum`).
+- **Explicit field mutability (ordinary Lite rules):**
+  - Unqualified fields (`maxTries: Int = 3;`, `host: String;`) are **immutable** config (compile error if mutated inside `on`/`at`).
+  - `var tries: Int = 0;` is reassignable (`tries += 1;`).
+  - `mut buf: List<Byte> = [];` grants writable value access (`mut buf.pushBack(b);`).
+  - `var mut buf: List<Byte> = [];` grants both.
+  - State-level `(params...)` are entry arguments; state-local defaulted fields live only while inside that state, reset on entry, and drop automatically on exit.
+- **Generated type-owned nominals on `M`:**
+  - `M.Input` *(full Lite `enum`, `alias`, or any type; omitted → `Unit`)*
+  - `M.Output` *(full Lite `enum`, `alias`, or any type; omitted → `Unit`)*
+  - `M.Error` *(optional; omitted → no typed `! Error`; note: panics are separate, future topic)*
+  - `M.State` *(flat tagged payload `enum` covering all leaf states)*
+  - `M.Final` *(terminal return type `R`: `Never` when `final` omitted, narrow `enum` for multiple finals; see Open Item #2 for single final)*
+- **Read-only instance properties:** `m.state: M.State` and `m.isFinal: Bool`.
+- **Uniform `@tag` & Scope Meta (Topics 001, 006, 014):**
+  - `@tag` always prefixes the construct (`pub M := @m machine { ... };`, `@s state Active { ... };`, `@h on .Ev { ... }`, `@a at .Enter { ... }`).
+  - `#sealed` reflection/attribute target markers: `Machine` (external reflection strictly on `Type<M>`: `Type<M>.stateCount`, `Type<M>.#Attr`), `MachineState` (for `state`), `MachineHandler` (for `on`/`at`).
+  - Scope meta: `@m` (`.name`, `.stateCount`, `.state`, `.#Attr`), `@s` (`.name`, `.isFinal`, `.parent`, `.#Attr`), `@h` (`.input`, `.from`, `.#Attr`), `@a` (`.hook`, `.state`, `.#Attr`).
 
-`pub Conn := machine<...> { ... };` lowers strictly into standard Lite AST/LiteMIR declarations:
-1. **`pub Conn.State := enum { Disconnected; Active_Connecting(host: String, ...); Active_Connected(host: String, ...); Failed(reason: String); };`** (flat tagged payload enum; `.Active(host)` patterns desugar to `Active_Connecting(host, _) | Active_Connected(host, _)` and `.Active.Connecting(host)` maps directly to `Active_Connecting(host, _)`!).
-2. **`pub Conn.Event`**, **`pub Conn.Effect`** (optional), **`pub Conn.Error`** (optional).
-3. **`pub Conn := record<...> { pub retries: Int = 0; $state: Conn.State; $entered: Bool; };`** (read-only `pub Conn.state := property: Conn.State { get := fn(c: Self): Conn.State { c.$state }; };`, `pub Conn.isFinal := property: Bool { ... };`).
-4. **Generated methods (`#inline` where small):**
-   - `pub Conn.create(...)`
-   - `pub Conn.start(self: mut Self): Gen<Conn.Effect, Conn.State>` *(or `Conn.State` when no `effect`)*
-   - `pub Conn.send(self: mut Self, ev: Conn.Event): Gen<Conn.Effect, Conn.State [! Conn.Error]>` *(or `Conn.State [! Conn.Error]` when no `effect`)*
-   - `pub Conn.stop(self: mut Self): Gen<Conn.Effect, Unit>` *(or `Unit` when no `effect`)*
-   - `pub Conn.driveSync(self: mut Self, src: mut Iterator<Conn.Event>): Gen<Conn.Effect, Conn.State [! Conn.Error]>`
-   - `pub Conn.driveAsync(self: mut Self, src: mut AsyncIterator<Conn.Event>): Flow<Conn.Effect, Conn.State [! Conn.Error]>`
-   - `pub impl Conn as Drop` + `pub impl Conn as core/machine.Machine<...>` + `pub impl Type<Conn>` `#sealed` `Machine` category conformance.
+### 2. Symmetric Header Slots & 3 Contextual Blocks (Zero New Global Keywords)
 
-### D. Compile-Time Graph Verification & Error Matrix
+`machine`, `state`, `at`, `on`, `stay`, `initial`, `final`, `Input`, `Output`, `Error` are strictly contextual inside `machine` / `state` declarations (zero breakage to existing identifiers; Law 0 forbids declaring a field/param/local named `stay` inside a `machine` scope).
 
-| Check | Algorithm | Diagnostic Level |
-|---|---|---|
-| Missing `event := ...` or `initial := ...` | AST check on root `machine` & every superstate with sub-states | **Compile error** |
-| Duplicate `on` handler in same state | Pattern overlap check within same `state` / `machine` scope (Law 0) | **Compile error** |
-| Missing `(State, Event)` coverage | For every non-`final` leaf state, union `on` patterns from leaf → ancestors → root; verify exhaustive over `Conn.Event` | **Compile error** citing exact `(State, Event)` pair |
-| Unreachable state | BFS/DFS over static target state edges starting from `initial` | **Compile error** citing unreachable state |
-| Non-`final` dead-end sink | Any non-`final` leaf state with 0 outgoing transitions to a different state | **Compile error** suggesting `final state` or adding a transition |
-| Transitions out of a `final state` | Any `on` handler inside a `final state` returning `.Next(...)` | **Compile error** (`final` states are terminal) |
-| Shadowed state/machine field | Field/param name collision across machine → superstate → child state (Law 0) | **Compile error** |
-| `yield` without `effect := ...` or `err(...)` without `error := ...` | Sema check | **Compile error** |
-| Unused `Gen` return from `send`/`start`/`stop` | `#[must_use]` / unused-resumable check so transitions are never silently skipped | **Compile error / warning** |
+- **Header slots (PascalCase for types, lowercase for state selectors):**
+  - `Input   := enum { ... };` or `Input   := alias ExternalType;` *(optional; defaults to `Unit`)*
+  - `Output  := enum { ... };` or `Output  := alias ExternalType;` *(optional; defaults to `Unit`)*
+  - `Error   := enum { ... };` or `Error   := alias ExternalType;` *(optional; omitted = no `! Error`)*
+  - `initial := .StateName[(args...)];` *(required on root `machine` — 1 concrete state; payload allowed using literals or machine config fields; required on a superstate if targeted directly without naming a child leaf)*
+  - `final   := .LeafA | .LeafB;` *(optional; omitted → infinite machine / `M.Final = Never`; strictly **leaf states** — multiple allowed, each optionally carrying its own payload; **no** `final` superstate special case)*
 
-### E. Static Diagram Export (`--dump-fsm=mermaid|dot`) & Playground Tab
+- **Block 1 — `state Name[(params...)] { ... };` (Flat & Hierarchical Superstates):**
+  - Nested `state` blocks share superstate params/fields, `on` handlers, and `at` hooks.
+  - **Zero runtime cost:** Nested states flatten at compile time into contiguous leaf enum tags (`Unlocked_Closed`, `Unlocked_Opened`), so superstate matching (`m.state is .Unlocked`) compiles to **1 range comparison** (`tag >= FIRST && tag <= LAST`), and `LCA(from, to)` is solved 100% at compile time!
+  - **Flat dot-path external matching (NO `m.state.state`!):**
+    - Exact leaf: `match door.state { .Locked { ... } .Unlocked.Closed { ... } .Unlocked.Opened { ... } }`
+    - Whole superstate: `if conn.state is .Active(host) { ... }`
+    - Leaf + superstate payloads together: `if conn.state is .Active(host).Connecting(attempt) { ... }`
+    - *(Shares the exact flat-tag hierarchy model planned for [Topic 028 — Sealed Enum Classes](./028-sealed-enum-classes-and-hierarchical-adts.md).)*
+  - **Inner ↔ outer targeting & Law 0 conflict resolution:**
+    - Unambiguous sibling (`.Opened`) or top-level (`.Locked`) works directly; cross-superstate uses root path (`.Maintenance.Closed`).
+    - If a bare `.Name` collides between sibling and root/ancestor, Law 0 emits a **compile error** — disambiguate via root path (`.Unlocked.Idle` / `Self.State.Idle`) or `@tag` (`@unlocked.Idle` / `@door.Idle`).
 
-- **`./bin/lite check --dump-fsm=mermaid <file>`** (and `dot`): emits deterministic `stateDiagram-v2` (Mermaid) or `digraph` (DOT) directly from the typechecked `machine` AST:
-  - `[*] --> Disconnected` for `initial`
-  - Nested `state Active { ... }` blocks for hierarchical superstates
-  - `Failed --> [*]` for `final` states
-  - Labeled edges `Connecting --> Connected : Ack` (with branch condition hints from `if`/`match` guards and `stay` self-loop notation)
-- **Playground Pipeline Inspector (`site/src/pages.lt` + `site/playground-client.ts`):** adds an **FSM** tab automatically enabled whenever the buffer declares a `machine { ... }`, rendering the live Mermaid statechart alongside Tokens / AST / LiteMIR / C11 / WAT.
+- **Block 2 — `on <match-pattern> { ... }` (Atomic Tail-Transfer Event Handlers):**
+  - Reuses Lite's ordinary `match` patterns (`as` per [Topic 020](./020-general-alias-destructuring.md), `|`, wildcards `_`) and ordinary `if`/`match` bodies.
+  - Inner state `on` overrides enclosing superstate/machine `on`; duplicate/overlapping `on` arms in the **same** scope are Law 0 compile errors.
+  - **State transition is strictly a tail transfer** (no mid-block `s+y`, `s+y+s`, or `y+s+y` — leaving a state exits its scope!). Every path in an `on` body ends with one of **4 valid outcomes**:
+    1. `yield out;` — emit `out` and **stay** internally (no `at .Exit` / `at .Enter`).
+    2. `.Target[(args...)]` or `stay` — pure state transition (or internal stay) with **0** outputs emitted. *(External self-transition `.SameState` runs `at .Exit` → re-init state fields → `at .Enter`.)*
+    3. `yield out; .Target[(args...)]` — emit `out` **and** transition to `.Target` in **1 atomic step**. *(Compile error if `.Target` is a `final` state, since `Step.Done` cannot also carry `out`.)*
+    4. `err(e)` / `!` — abort immediately with **zero** state change and **zero** `at .Exit`/`at .Enter` (zero torn state!).
 
-## Examples
+- **Block 3 — `at` Hooks (Pure Lifecycle Hooks — NO `yield` Inside `at`):**
+  - `at` hooks perform setup, teardown, logging, or `var`/`mut` updates — **never `yield`**, guaranteeing zero multi-yield collision and **100% lossless `Drop`**.
+  - **Allowed in `machine`:** `at .Enter`, `at .Exit`, `at .Cancel`, and `at .Transition(from, to)` *(machine-level observer — 0 bytes / 0 instructions when unused)*.
+  - **Allowed in `state`:** `at .Enter[(from)]`, `at .Exit[(to)]`, and `at .Cancel` *(runs only on early `Drop` while in a non-`final` state; `at .Transition` is NOT in `state` because `from` is already fixed)*.
+  - **Exact causal order on external transition `A -> B` with shared ancestor `L = LCA(A, B)`:**
+    1. Evaluate `on` body (if `err`/`!`, abort cleanly with zero state change).
+    2. Run `at .Exit` **inner-to-outer** (`A -> ... -> child(L)`) & drop exited state-local fields.
+    3. Swap state tag/payload & initialize entered state-local fields.
+    4. Run `at .Enter` **outer-to-inner** (`child(L) -> ... -> B`).
+    5. Run machine-level `at .Transition(from, to)` (if declared).
+    6. Return `Step.Yielded(out)` or `Step.Done(finalVal)`.
+
+### 3. Unified `Step<Y, R>` Payload Enum, `Drop` & `Iterator`/`Iterable`
+
+- **Upgrade `lib/type/step.lt` to a true payload `enum`:**
+  ```lite
+  pub Step := enum<Y: Type, R: Type> {
+      Yielded(Y);
+      Done(R);
+  };
+  ```
+  Shared uniformly across `Machine`, `Resumable`, `Pausable`, `Gen`, `Coro`, `Task`, and `Flow` — 1 flat `match` depth everywhere!
+- **Automatic `Drop` & `Copy`:**
+  - Tag `0` (`$Stopped`) is the zero-init / dropped sentinel (universal zero-init invariant matching `Coro`).
+  - `impl M as Drop`: if `$state != $Stopped`, runs active `at .Cancel` (if non-`final`) + `at .Exit` inner-to-outer, drops fields, and sets `$state = $Stopped` (idempotent; elided to 0 instructions if empty).
+  - Move-only if `M` has `at .Exit`/`at .Cancel` or any non-`Copy` field; `Copy`-eligible if purely value data (free snapshotting/backtracking!).
+- **`Iterator` / `Iterable` & Layer 1 Stdlib Extensions (zero compiler magic!):**
+  - When `Input == Unit`: conforms directly to `Iterator<M.Output>` (`loop mut counter as n { ... }`), and also `Iterable<M.Output, M>` when `Copy` (`loop counter as n { ... }`).
+  - When `Input != Unit`: pure-Lite stdlib wrappers extend any `machine`:
+    - `drive(mut m, mut inputIter)` → `Iterator<M.Output>` (skips pure state changes so the consumer loop body ONLY executes on real yielded outputs!)
+    - `pipe(m1, m2)` → zero-alloc streaming transducer pipelines
+    - `Buffered<M>` → split `send(in)` + `next()` over a `Ring<Output>`
+    - `Actor<M>` / `MachineChannel<M>` ([Topic 027](./027-abstract-channel-architecture-and-variants.md)) → async decoupled producer (`send`) + consumer (`loop mut actor.outputs as out`)
+    - `Traced<M>` → deterministic event trace & replay.
+
+---
+
+## Formal Grammar & Lowering Summary
+
+### A. Concrete EBNF (Zero New Global Keywords)
+
+```ebnf
+MachineExpr   := [ '@' Ident ] 'machine' [ GenericHeader ] Attr* '{' MachineMember* '}' ;
+MachineMember := FieldDecl                                         /* [pub] [var] [mut] name[: Type] [= expr]; */
+               | ( 'Input' | 'Output' | 'Error' ) ':=' TypeOrEnumExpr ';'
+               | 'initial' ':=' StateTargetExpr ';'
+               | 'final'   ':=' StateRef ( '|' StateRef )* ';'
+               | StateDecl
+               | MachineAtBlock
+               | OnBlock ;
+
+StateDecl     := [ '@' Ident ] 'state' Ident [ '(' ParamList ')' ] Attr* '{' StateMember* '}' ';' ;
+StateMember   := FieldDecl
+               | 'initial' ':=' StateTargetExpr ';'
+               | StateDecl
+               | StateAtBlock
+               | OnBlock ;
+
+MachineAtBlock := [ '@' Ident ] 'at' ( '.Enter' | '.Exit' | '.Cancel' | '.Transition' '(' Pattern ',' Pattern ')' ) Attr* BlockExpr ;
+StateAtBlock   := [ '@' Ident ] 'at' ( '.Enter' [ '(' Pattern ')' ] | '.Exit' [ '(' Pattern ')' ] | '.Cancel' ) Attr* BlockExpr ;
+OnBlock        := [ '@' Ident ] 'on' Pattern Attr* BlockExpr ;
+```
+
+### B. Exact Hidden-AST Pure-Lite Desugaring (Concrete Example)
+
+`pub Door := machine { ... };` lowers strictly into ordinary Lite AST declarations (zero `Coro`/`Gen`/`Task`/`Flow`):
 
 ```lite
-pub Conn := @connMachine machine<MAX_RETRIES: Int = 3> #MyAttr {
-    pub retries: Int = 0;
+// Source:
+pub Door := machine {
+    maxTries: Int = 3;
+    var tries: Int = 0;
 
-    event   := enum { Connect(String); Ack; Timeout; Ping; Close; Abort; };
-    effect  := enum { OpenSocket(String); CloseSocket; CancelTimer; Retry(String); Pong; };
-    initial := .Disconnected;
+    Input   := enum { Unlock(String); Lock; Open; Close; Jam; };
+    Output  := enum { Beep; Buzz; };
+    Error   := enum { BadPin; };
+    initial := .Locked;
+    final   := .Jammed | .Retired;
 
-    @disc state Disconnected {
-        on .Connect(host) {
-            yield .OpenSocket(host);
-            .Connecting(host)
+    at .Transition(from, to) { log(from, to); }
+
+    state Locked {
+        on .Unlock(pin) {
+            if pin == "1234" { tries = 0; yield .Beep; .Unlocked }
+            else {
+                tries += 1;
+                if tries >= maxTries { .Jammed("too many tries") } else { err(.BadPin) }
+            }
         }
     };
 
-    state Active(host: String) {
-        initial := .Connecting;
-        at .Exit  { yield .CloseSocket; }
-        on .Abort { .Disconnected }
+    state Unlocked {
+        initial := .Closed;
+        at .Exit   { clearAlarm(); }
+        at .Cancel { emergencyLock(); }
+        on .Jam    { .Jammed("forced") }
 
-        state Connecting {
-            at .Enter { retries += 1; }
-            at .Exit  { yield .CancelTimer; }
-
-            on .Ack { .Connected }
-            on .Timeout {
-                if retries < MAX_RETRIES {
-                    yield .Retry(host);
-                    .Connecting
-                } else {
-                    .Failed("timeout")
-                }
-            }
+        state Closed {
+            on .Open { .Opened }
+            on .Lock { .Locked }
         };
-
-        state Connected {
-            on .Ping {
-                yield .Pong;
-                stay
-            }
-            on .Close { .Disconnected }
+        state Opened {
+            on .Close { .Closed }
         };
     };
 
-    final state Failed(reason: String) {};
+    state Jammed(reason: String) {};
+    state Retired {};
     on _ { stay }
 };
-
-// Driving step-by-step (0 heap allocs!) + inspecting state
-mut c := Conn<3>.create();
-loop mut c.send(.Connect("example.com")) as eff {
-    match eff {
-        .OpenSocket(h) { openTcp(h); }
-        _              {}
-    }
-} then {
-    nextState := .result;
-}
-if c.state is .Active { ... }
-
-// Driving from any Iterator (sync) or AsyncIterator (Flow / Channel / Broadcast)
-effGen  := mut c.driveSync(mut syncEvents);    // Gen<Conn.Effect, Conn.State>
-effFlow := mut c.driveAsync(mut asyncChannel); // Flow<Conn.Effect, Conn.State>
 ```
 
-## Verification Gate
+```lite
+// Desugared hidden Lite AST (plain stack record + flat enum + match + Drop):
+pub Door.Input  := enum { Unlock(String); Lock; Open; Close; Jam; };
+pub Door.Output := enum { Beep; Buzz; };
+pub Door.Error  := enum { BadPin; };
 
-- Frontend + LiteMIR lowering (`0` backend emitter changes) across C11, Direct `.wasm`, and LiteVM covering flat & hierarchical superstates, state-scoped payloads, inner-to-outer `at .Exit` on transition and `Drop`, `yield` → zero-alloc `Gen<Effect, State>`, `driveSync`/`driveAsync` over `Iterator`/`AsyncIterator`, generics, attributes, `@tag` / `Type<M>` Scope Meta, strict exhaustiveness, unreachable/dead-end compile errors, `--dump-fsm=mermaid|dot`, Playground FSM tab, formatter/LSP/docgen, and Topic 025 micro-example + tour entry.
+pub Door.State := enum {
+    $Stopped;                      // tag 0: zero-init / dropped sentinel
+    Locked;                        // tag 1
+    Unlocked_Closed;               // tag 2 \ contiguous -> `is .Unlocked` is `tag >= 2 and tag <= 3`
+    Unlocked_Opened;               // tag 3 /
+    Jammed(reason: String);        // tag 4 (final)
+    Retired;                       // tag 5 (final)
+};
 
-## Follow-Up Topic Spawned
+pub Door.Final := enum {
+    Jammed(reason: String);
+    Retired;
+};
 
-- [Topic 027 — Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`, `Broadcast`)](./027-abstract-channel-architecture-and-variants.md).
+pub Door := record {
+    maxTries: Int = 3;
+    tries: Int = 0;
+    $state: Door.State = .Locked;
+};
+
+pub Door.state   := property: Door.State { get := (self) { self.$state }; };
+pub Door.isFinal := property: Bool       { get := (self) { self.$state is .Jammed | .Retired }; };
+
+pub Door.step := fn(self: mut Self, input: Door.Input): Step<..., Door.Final> ! Door.Error {
+    match self.$state {
+        .Locked { /* match input { .Unlock(pin) { ... } _ { ... } } */ }
+        .Unlocked_Closed { /* sibling .Open skips $exitUnlocked; .Lock / .Jam calls $exitUnlocked */ }
+        // ...
+    }
+};
+
+pub impl Door as Drop {
+    drop := fn(self: mut Self): Unit {
+        match self.$state {
+            .Unlocked_Closed | .Unlocked_Opened {
+                mut self.$cancelUnlocked();
+                mut self.$exitUnlocked();
+            }
+            _ {}
+        }
+        self.$state = .$Stopped;
+    };
+};
+```
+
+```lite
+// Pull / Generator in the EXACT same `machine` syntax (`Input` omitted -> `Unit`!):
+pub Counter := machine {
+    var n: Int = 0;
+    Output  := alias Int;
+    initial := .Loop;
+    final   := .Done;
+
+    state Loop {
+        on _ {
+            if n < 3 { n += 1; yield n; }   // only `yield` -> internal stay!
+            else     { .Done }
+        }
+    };
+    state Done {};
+};
+// Counter is directly an Iterator<Int> (and Iterable<Int, Counter> since Copy!):
+//   loop counter as n { println(n); }
+```
+
+### C. Compile-Time Graph Verification & Error Matrix
+
+| Check | Rule | Diagnostic |
+|---|---|---|
+| Missing `initial := ...` | Required on root `machine` (and on any superstate targeted directly) | **Compile error** |
+| Non-leaf in `final := ...` | Every state listed in `final` must be a leaf state | **Compile error** |
+| Duplicate `on` arm in same scope | Pattern overlap within same `state` / `machine` scope (Law 0) | **Compile error** |
+| Missing `(State, Input)` coverage | Every non-`final` leaf state must cover all `M.Input` variants (directly, via ancestors, or `on _`) | **Compile error** citing `(State, Input)` |
+| Unreachable state | BFS/DFS over static edges from `initial` | **Compile error** |
+| Non-`final` dead-end sink | Non-`final` leaf with 0 outgoing external transitions | **Compile error** |
+| Transition out of `final` state | Any `on` handler inside a `final` state transitioning out | **Compile error** |
+| `yield` + `final` target in same step | Cannot emit `Output` and return `Step.Done` in one atomic step | **Compile error** |
+| `yield` inside `at` hook | `at` hooks are pure lifecycle setup/teardown | **Compile error** |
+| Mid-block transition (`s+y`, `s+y+s`, `y+s+y`) | State transition must be the tail transfer of `on` | **Compile error** |
+| Shadowed field / `stay` identifier / ambiguous `.State` | Law 0 collision across machine → superstate → child state | **Compile error** |
+| Mutating non-`var`/`mut` machine field | Normal Lite mutability rules enforced inside `on`/`at` | **Compile error** |
+| `err(...)` without `Error := ...` | Sema check | **Compile error** |
+
+### D. Static Diagram Export & Zero-CDN Playground FSM Tab
+
+- `./bin/lite check --dump-fsm=mermaid|dot|json <file>` exports the static statechart directly from the typechecked `machine` AST (`[*] --> Locked`, nested superstate regions, `final` terminal nodes, labeled transitions, `stay` loops, `Enter`/`Exit`/`Cancel` annotations).
+- Playground Pipeline Inspector adds an **FSM** tab backed by a compact zero-dependency offline SVG renderer (`--dump-fsm=json`) with a one-click `SVG | Mermaid | DOT` toggle.
+
+---
+
+## Remaining Open Decisions (For Final Owner Evaluation)
+
+Please review and call these **5 remaining small items** before we lock Topic 005:
+
+1. **Direct `mut m.step(.Open)` return on a pure state change (no `yield`) when `Output` IS declared (e.g., `Output := enum { Beep; Buzz; };`):**
+   - **1A (Strict — Recommended):** `M.Output` is always literally what you declared; omitting `yield` in a non-final arm is a compile error **unless** `Output` accepts `Unit` / `.None` (`Output := alias DoorOut?;` or `DoorOut | Unit`, or omitted `Output` = `Unit`). *(Zero hidden type wrapping; `drive`/`Actor` skip `.None` so consumer loops only see real values!)*
+   - **1B (Auto-optional):** Any non-final arm omitting `yield` widens `step()`'s yield slot to `Option<M.Output>` (returning `.Yielded(.None)` on silent steps).
+2. **`M.Final` shape when there is exactly 1 final leaf state (`final := .Done;` with `state Done(String) {}`):**
+   - **2A (Unwrap single leaf — Recommended):** `state Done {}` → `Unit`, `state Done(T) {}` → `T`, multi-param → tuple (matches `Gen<Y, R>` / `Task<R>` 1-to-1!); 2+ final leaves (`final := .Jammed | .Retired;`) → narrow `M.Final` enum.
+   - **2B (Always narrow enum):** Always `M.Final = enum { Done(String); }`, even for 1 final leaf.
+3. **When `initial`'s `at .Enter` runs:**
+   - **3A (Eager in `M.create(...)`):** Machine is born entered (0 `$entered` bool needed).
+   - **3B (Lazy on first `step()` — Recommended if matching `Gen`/`Task`):** `M.create(...)` stays 100% pure value construction (matching `Gen`/`Task`/`Flow`), running `initial`'s `at .Enter` automatically on the first `step()`.
+4. **Cancellation (`Drop`-only vs. explicit `Cancelable` interface):**
+   - **4A (`Drop`-only — Recommended):** Scope exit / `drop(m)` runs `at .Cancel` + `at .Exit`; consuming `m` prevents calling `step()` after cancel at compile time! Domain cancellation is an ordinary `Input` event (`on .Cancel { .Cancelled }`).
+   - **4B (Explicit `Cancelable`):** Adds `mut m.cancel()` before scope exit (requires defining post-cancel `step()` behavior when `M.Final` has a payload).
+5. **Primary method name & V1 `core/machine` coexistence:**
+   - **5A (`step` + `Resumable.resume` forwarding — Recommended):** `mut m.step(in)` as the natural FSM method, with `impl M as Resumable` forwarding `resume` → `step`.
+   - **5B (`resume` only):** Use `mut m.resume(in)` directly (100% identical to `Resumable`, zero forwarding alias).
+   - **V1 `lib/core/machine.lt` coexistence:** Rename V1 functional `Machine<S, Ctx, Ev, Eff, Err>` to `StepMachine` (or name new stateful contract `core/machine.StateMachine`), keeping `$preload` `#sealed` meta category `Machine` + `MachineState` + `MachineHandler` cleanly separated.
+
+---
+
+## Related / Follow-Up Topics (Kept Intentionally Separate)
+
+- [Topic 013 — Attribute Alterations, Decorators & Runtime Effects](./013-attribute-alterations-decorators-and-effects.md) *(future general `#pure` / effect checking across `fn` and `machine`)*
+- [Topic 027 — Abstract `Channel` Architecture & Variants](./027-abstract-channel-architecture-and-variants.md) *(async decoupled `Actor<M>` / `MachineChannel<M>` built on top of `machine`)*
+- [Topic 028 — Sealed Enum Classes & Hierarchical ADTs](./028-sealed-enum-classes-and-hierarchical-adts.md) *(unifies with `M.State`'s flat contiguous leaf-tag hierarchy)*
+- *(Future candidate)* Panic / `#noPanic` documentation & tracking.
