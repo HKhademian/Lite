@@ -48,8 +48,9 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **026** | Ultra-Compact Optimization Mode (`-O0`..`-Oz`, Codegen Fixes & Polymorphic Erasure) | **Locked & Reported** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
 | **027** | Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`) | **Queued** | [027-abstract-channel-architecture-and-variants.md](./027-abstract-channel-architecture-and-variants.md) |
 | **028** | Sealed Enum Classes & Hierarchical ADTs | **Queued** | [028-sealed-enum-classes-and-hierarchical-adts.md](./028-sealed-enum-classes-and-hierarchical-adts.md) |
+| **029** | Parallelism, Threads, Multiprocessing, Sync Primitives & Async/Channel Integration | **Queued** | [029-parallelism-threads-multiprocessing-sync-and-async-channels.md](./029-parallelism-threads-multiprocessing-sync-and-async-channels.md) |
 
 ## Coordinator Priority Order (Next Up)
 
 1. **013** (Attribute alterations, decorators & runtime effects) — next up.
-2. **005** (Declarative `machine` sugar, paused Draft v2), **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **027** (Abstract `Channel` architecture & variants), **028** (Sealed enum classes & hierarchical ADTs).
+2. **005** (Declarative `machine` sugar, paused Draft v2), **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **027** (Abstract `Channel` architecture & variants), **028** (Sealed enum classes & hierarchical ADTs), **029** (Parallelism, threads, multiprocessing, locks/mutex/semaphore/atomics & async/channel integration).
