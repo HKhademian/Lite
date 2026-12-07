@@ -1,0 +1,258 @@
+/* Pure-Lite IEEE-754 floating-point classification and double-double power (`floatPow64`).
+   Uses only Layer 0 `lite/intrinsic/primitives` operations to avoid circularity with `type/ops`. */
+
+F64 := alias prim.FloatBits<64>;
+F32 := alias prim.FloatBits<32>;
+U64 := alias prim.IntegerBits<64>;
+U32 := alias prim.IntegerBits<32>;
+
+EXP_MASK_64: U64 := cast<U64>(9218868437227405312); /* 0x7FF0000000000000 */
+ABS_MASK_64: U64 := cast<U64>(9223372036854775807); /* 0x7FFFFFFFFFFFFFFF */
+QNAN_64: U64 := cast<U64>(9221120237041090560);     /* 0x7FF8000000000000 */
+MANT_MASK_64: U64 := cast<U64>(4503599627370495);   /* 0x000FFFFFFFFFFFFF */
+HALF_EXP_64: U64 := cast<U64>(4602678819172646912); /* 0x3FE0000000000000 */
+MAX_POW2_64: U64 := cast<U64>(9214364837600034816); /* 0x7FE0000000000000 */
+MIN_NORM_64: U64 := cast<U64>(4503599627370496);    /* 0x0010000000000000 */
+LN2_HI_64: U64 := cast<U64>(4604418534313441775);   /* 0x3FE62E42FEFA39EF */
+EXP_MASK_32: U32 := cast<U32>(2139095040);          /* 0x7F800000 */
+
+f64ToBits := fn(x: F64): U64 #inline(.Always) { prim.bitCast<F64, U64>(x) };
+bitsToF64 := fn(u: U64): F64 #inline(.Always) { prim.bitCast<U64, F64>(u) };
+f32ToBits := fn(x: F32): U32 #inline(.Always) { prim.bitCast<F32, U32>(x) };
+
+f64Zero := fn(): F64 #inline(.Always) { cast<F64>(0.0) };
+f64One := fn(): F64 #inline(.Always) { cast<F64>(1.0) };
+f64Two := fn(): F64 #inline(.Always) { cast<F64>(2.0) };
+f64Half := fn(): F64 #inline(.Always) { cast<F64>(0.5) };
+u64Zero := fn(): U64 #inline(.Always) { cast<U64>(0) };
+u64One := fn(): U64 #inline(.Always) { cast<U64>(1) };
+
+/** True when 64-bit IEEE-754 float `x` is NaN. */
+pub isNaN64 := fn(x: F64): Bool #inline(.Always) {
+    not cast<Bool>(prim.floatEq<64>(x, x))
+};
+
+/** True when 64-bit IEEE-754 float `x` is finite (not NaN or +/-Infinity). */
+pub isFinite64 := fn(x: F64): Bool #inline(.Always) {
+    not cast<Bool>(prim.intEq<64>(prim.intBitAnd<64>(f64ToBits(x), EXP_MASK_64), EXP_MASK_64))
+};
+
+/** True when 64-bit IEEE-754 float `x` is +/-Infinity. */
+pub isInfinite64 := fn(x: F64): Bool #inline(.Always) {
+    not isNaN64(x) and not isFinite64(x)
+};
+
+/** True when 32-bit IEEE-754 float `x` is NaN. */
+pub isNaN32 := fn(x: F32): Bool #inline(.Always) {
+    not cast<Bool>(prim.floatEq<32>(x, x))
+};
+
+/** True when 32-bit IEEE-754 float `x` is finite (not NaN or +/-Infinity). */
+pub isFinite32 := fn(x: F32): Bool #inline(.Always) {
+    not cast<Bool>(prim.intEq<32>(prim.intBitAnd<32>(f32ToBits(x), EXP_MASK_32), EXP_MASK_32))
+};
+
+/** True when 32-bit IEEE-754 float `x` is +/-Infinity. */
+pub isInfinite32 := fn(x: F32): Bool #inline(.Always) {
+    not isNaN32(x) and not isFinite32(x)
+};
+
+signBit64 := fn(x: F64): Bool {
+    not cast<Bool>(prim.intEq<64>(prim.unsignedIntShiftRight<64>(f64ToBits(x), cast<U64>(63)), u64Zero()))
+};
+
+fabs64 := fn(x: F64): F64 {
+    bitsToF64(prim.intBitAnd<64>(f64ToBits(x), ABS_MASK_64))
+};
+
+trunc64 := fn(x: F64): F64 {
+    if not isFinite64(x) { return x; }
+    if not cast<Bool>(prim.floatLt<64>(fabs64(x), cast<F64>(4503599627370496.0))) { return x; }
+    iv := prim.floatToSignedInt<F64, U64>(x);
+    t := prim.signedIntToFloat<U64, F64>(iv);
+    if cast<Bool>(prim.floatEq<64>(t, f64Zero())) and signBit64(x) { return prim.floatNeg<64>(f64Zero()); }
+    t
+};
+
+floor64 := fn(x: F64): F64 {
+    t := trunc64(x);
+    if not cast<Bool>(prim.floatEq<64>(t, x)) and signBit64(x) and isFinite64(x) {
+        return prim.floatSub<64>(t, f64One());
+    }
+    t
+};
+
+frexp64 := fn(x: F64): (m: F64, exp: U64) {
+    if cast<Bool>(prim.floatEq<64>(x, f64Zero())) or not isFinite64(x) {
+        return (m = x, exp = u64Zero());
+    }
+    var u := f64ToBits(x);
+    var e := prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(u, cast<U64>(52)), cast<U64>(2047));
+    var outExp := u64Zero();
+    if cast<Bool>(prim.intEq<64>(e, u64Zero())) {
+        scaled := prim.floatMul<64>(x, cast<F64>(4503599627370496.0));
+        u = f64ToBits(scaled);
+        e2 := prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(u, cast<U64>(52)), cast<U64>(2047));
+        outExp = prim.intSubWrap<64>(e2, cast<U64>(1074));
+    } else {
+        outExp = prim.intSubWrap<64>(e, cast<U64>(1022));
+    }
+    sgnMantMask := prim.intBitOr<64>(prim.intShiftLeft<64>(u64One(), cast<U64>(63)), MANT_MASK_64);
+    mOut := bitsToF64(prim.intBitOr<64>(prim.intBitAnd<64>(u, sgnMantMask), HALF_EXP_64));
+    (m = mOut, exp = outExp)
+};
+
+ldexp64 := fn(xIn: F64, nIn: U64): F64 {
+    if cast<Bool>(prim.floatEq<64>(xIn, f64Zero())) or not isFinite64(xIn) or cast<Bool>(prim.intEq<64>(nIn, u64Zero())) {
+        return xIn;
+    }
+    var x := xIn;
+    var n := nIn;
+    c1023 := cast<U64>(1023);
+    cNeg1022 := cast<U64>(-1022);
+    c1022 := cast<U64>(1022);
+    loop cast<Bool>(prim.signedIntLt<64>(c1023, n)) {
+        x = prim.floatMul<64>(x, bitsToF64(MAX_POW2_64));
+        n = prim.intSubWrap<64>(n, c1023);
+        if not isFinite64(x) { return x; }
+    }
+    loop cast<Bool>(prim.signedIntLt<64>(n, cNeg1022)) {
+        x = prim.floatMul<64>(x, bitsToF64(MIN_NORM_64));
+        n = prim.intAddWrap<64>(n, c1022);
+        if cast<Bool>(prim.floatEq<64>(x, f64Zero())) { return x; }
+    }
+    scaleBits := prim.intShiftLeft<64>(prim.intAddWrap<64>(c1023, n), cast<U64>(52));
+    prim.floatMul<64>(x, bitsToF64(scaleBits))
+};
+
+Dd := record {
+    hi: F64;
+    lo: F64;
+};
+
+ddAdd := fn(a: Dd, b: Dd): Dd {
+    s := prim.floatAdd<64>(a.hi, b.hi);
+    if not isFinite64(s) { return Dd { hi = s, lo = f64Zero() }; }
+    v := prim.floatSub<64>(s, a.hi);
+    lo1 := prim.floatAdd<64>(prim.floatSub<64>(a.hi, prim.floatSub<64>(s, v)), prim.floatSub<64>(b.hi, v));
+    lo := prim.floatAdd<64>(prim.floatAdd<64>(lo1, a.lo), b.lo);
+    hi := prim.floatAdd<64>(s, lo);
+    Dd { hi = hi, lo = prim.floatAdd<64>(prim.floatSub<64>(s, hi), lo) }
+};
+
+ddMul := fn(a: Dd, b: Dd): Dd {
+    p := prim.floatMul<64>(a.hi, b.hi);
+    if not isFinite64(p) { return Dd { hi = p, lo = f64Zero() }; }
+    e0 := prim.floatFma<64>(a.hi, b.hi, prim.floatNeg<64>(p));
+    e := prim.floatAdd<64>(prim.floatAdd<64>(e0, prim.floatMul<64>(a.hi, b.lo)), prim.floatMul<64>(a.lo, b.hi));
+    hi := prim.floatAdd<64>(p, e);
+    Dd { hi = hi, lo = prim.floatAdd<64>(prim.floatSub<64>(p, hi), e) }
+};
+
+ddDiv := fn(a: Dd, b: Dd): Dd {
+    q1 := prim.floatDiv<64>(a.hi, b.hi);
+    if not isFinite64(q1) { return Dd { hi = q1, lo = f64Zero() }; }
+    r1 := ddAdd(a, ddMul(Dd { hi = prim.floatNeg<64>(q1), lo = f64Zero() }, b));
+    q2 := prim.floatDiv<64>(r1.hi, b.hi);
+    r2 := ddAdd(r1, ddMul(Dd { hi = prim.floatNeg<64>(q2), lo = f64Zero() }, b));
+    q3 := prim.floatDiv<64>(r2.hi, b.hi);
+    s12 := ddAdd(Dd { hi = q1, lo = f64Zero() }, Dd { hi = q2, lo = f64Zero() });
+    ddAdd(s12, Dd { hi = q3, lo = f64Zero() })
+};
+
+/** Pure-Lite double-double IEEE-754 `x ** y` (exact port of freestanding `lt_math_pow`). */
+pub floatPow64 := fn(x: F64, y: F64): F64 {
+    if cast<Bool>(prim.floatEq<64>(y, f64Zero())) or cast<Bool>(prim.floatEq<64>(x, f64One())) {
+        return f64One();
+    }
+    if isNaN64(x) or isNaN64(y) { return bitsToF64(QNAN_64); }
+    yIsInt := isFinite64(y) and cast<Bool>(prim.floatEq<64>(y, trunc64(y)));
+    ay := fabs64(y);
+    yIsOdd := yIsInt and cast<Bool>(prim.floatLt<64>(ay, cast<F64>(9007199254740992.0))) and
+        not cast<Bool>(prim.intEq<64>(prim.intBitAnd<64>(prim.floatToUnsignedInt<F64, U64>(ay), u64One()), u64Zero()));
+    if cast<Bool>(prim.floatEq<64>(x, f64Zero())) {
+        inf := bitsToF64(EXP_MASK_64);
+        negOdd := signBit64(x) and yIsOdd;
+        if cast<Bool>(prim.floatLt<64>(y, f64Zero())) {
+            return if negOdd { prim.floatNeg<64>(inf) } else { inf };
+        }
+        return if negOdd { prim.floatNeg<64>(f64Zero()) } else { f64Zero() };
+    }
+    if isInfinite64(y) {
+        ax := fabs64(x);
+        if cast<Bool>(prim.floatEq<64>(ax, f64One())) { return f64One(); }
+        gt1 := cast<Bool>(prim.floatLt<64>(f64One(), ax));
+        posY := cast<Bool>(prim.floatLt<64>(f64Zero(), y));
+        return if (gt1 and posY) or (not gt1 and not posY) { bitsToF64(EXP_MASK_64) } else { f64Zero() };
+    }
+    if isInfinite64(x) {
+        neg := signBit64(x) and yIsOdd;
+        inf := bitsToF64(EXP_MASK_64);
+        if cast<Bool>(prim.floatLt<64>(f64Zero(), y)) {
+            return if neg { prim.floatNeg<64>(inf) } else { inf };
+        }
+        return if neg { prim.floatNeg<64>(f64Zero()) } else { f64Zero() };
+    }
+    if yIsInt and cast<Bool>(prim.floatLe<64>(ay, cast<F64>(4503599627370496.0))) {
+        var n := prim.floatToUnsignedInt<F64, U64>(ay);
+        var base := if cast<Bool>(prim.floatLt<64>(y, f64Zero())) {
+            ddDiv(Dd { hi = f64One(), lo = f64Zero() }, Dd { hi = x, lo = f64Zero() })
+        } else {
+            Dd { hi = x, lo = f64Zero() }
+        };
+        var acc := Dd { hi = f64One(), lo = f64Zero() };
+        loop cast<Bool>(prim.unsignedIntLt<64>(u64Zero(), n)) {
+            if not cast<Bool>(prim.intEq<64>(prim.intBitAnd<64>(n, u64One()), u64Zero())) {
+                acc = ddMul(acc, base);
+            }
+            n = prim.unsignedIntShiftRight<64>(n, u64One());
+            if cast<Bool>(prim.unsignedIntLt<64>(u64Zero(), n)) {
+                base = ddMul(base, base);
+            }
+        }
+        return prim.floatAdd<64>(acc.hi, acc.lo);
+    }
+    if cast<Bool>(prim.floatLt<64>(x, f64Zero())) { return bitsToF64(QNAN_64); }
+    fr := frexp64(x);
+    var m := fr.m;
+    var k := fr.exp;
+    if cast<Bool>(prim.floatLt<64>(m, cast<F64>(0.7071067811865475))) {
+        m = prim.floatMul<64>(m, f64Two());
+        k = prim.intSubWrap<64>(k, u64One());
+    }
+    u := ddDiv(Dd { hi = prim.floatSub<64>(m, f64One()), lo = f64Zero() }, Dd { hi = prim.floatAdd<64>(m, f64One()), lo = f64Zero() });
+    u2 := ddMul(u, u);
+    var pwr := u;
+    var sum := u;
+    var j := u64One();
+    c15 := cast<U64>(15);
+    loop cast<Bool>(prim.signedIntLt<64>(j, c15)) {
+        pwr = ddMul(pwr, u2);
+        denom := prim.signedIntToFloat<U64, F64>(prim.intAddWrap<64>(prim.intShiftLeft<64>(j, u64One()), u64One()));
+        sum = ddAdd(sum, ddDiv(pwr, Dd { hi = denom, lo = f64Zero() }));
+        j = prim.intAddWrap<64>(j, u64One());
+    }
+    sum2 := Dd { hi = prim.floatMul<64>(sum.hi, f64Two()), lo = prim.floatMul<64>(sum.lo, f64Two()) };
+    ln2 := Dd { hi = bitsToF64(LN2_HI_64), lo = cast<F64>(2.31904681384629955842e-17) };
+    kfIn := prim.signedIntToFloat<U64, F64>(k);
+    lnx := ddAdd(sum2, ddMul(Dd { hi = kfIn, lo = f64Zero() }, ln2));
+    z := ddMul(Dd { hi = y, lo = f64Zero() }, lnx);
+    if cast<Bool>(prim.floatLt<64>(cast<F64>(709.782712893384), z.hi)) { return bitsToF64(EXP_MASK_64); }
+    if cast<Bool>(prim.floatLt<64>(z.hi, cast<F64>(-745.1332191019412))) { return f64Zero(); }
+    kf := floor64(prim.floatAdd<64>(prim.floatMul<64>(z.hi, cast<F64>(1.4426950408889634)), f64Half()));
+    r := ddAdd(z, ddMul(Dd { hi = prim.floatNeg<64>(kf), lo = f64Zero() }, ln2));
+    var term := Dd { hi = f64One(), lo = f64Zero() };
+    var acc := Dd { hi = f64One(), lo = f64Zero() };
+    var ej := u64One();
+    c19 := cast<U64>(19);
+    loop cast<Bool>(prim.signedIntLt<64>(ej, c19)) {
+        jf := prim.signedIntToFloat<U64, F64>(ej);
+        term = ddDiv(ddMul(term, r), Dd { hi = jf, lo = f64Zero() });
+        acc = ddAdd(acc, term);
+        ej = prim.intAddWrap<64>(ej, u64One());
+    }
+    ldexp64(prim.floatAdd<64>(acc.hi, acc.lo), prim.floatToSignedInt<F64, U64>(kf))
+};
+
+prim := import "lite/intrinsic/primitives";
+{ Bool } := import "../bool";

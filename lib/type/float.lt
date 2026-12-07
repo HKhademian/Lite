@@ -62,6 +62,198 @@ pub Float32.abs := fn(value: Self): Self #inline(.Always) {
     if value < z { -value } else { value }
 };
 
+/** Returns the absolute value of IEEE-754 `Float16` `value`. */
+pub Float16.abs := fn(value: Self): Self #inline(.Always) {
+    z: Self = 0.0;
+    if value < z { -value } else { value }
+};
+
+/** Returns the absolute value of IEEE-754 `Float8` `value`. */
+pub Float8.abs := fn(value: Self): Self #inline(.Always) {
+    z: Self = 0.0;
+    if value < z { -value } else { value }
+};
+
+/** Fused multiply-add (`a * b + c`) on `Float64`. */
+pub Float64.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b), cast<prim.FloatBits<64>>(c)))
+};
+
+/** Unchecked fused multiply-add (`a * b + c`) on `Float64`. */
+pub Float64.uncheckedFma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b), cast<prim.FloatBits<64>>(c)))
+};
+
+/** Unchecked IEEE-754 addition on `Float64`. */
+pub Float64.uncheckedAdd := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatAdd<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b)))
+};
+
+/** Unchecked IEEE-754 subtraction on `Float64`. */
+pub Float64.uncheckedSub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatSub<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b)))
+};
+
+/** Unchecked IEEE-754 multiplication on `Float64`. */
+pub Float64.uncheckedMul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatMul<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b)))
+};
+
+/** Unchecked IEEE-754 division on `Float64`. */
+pub Float64.uncheckedDiv := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatDiv<64>(cast<prim.FloatBits<64>>(a), cast<prim.FloatBits<64>>(b)))
+};
+
+/** Returns true when `Float64` `value` is NaN. */
+pub Float64.isNaN := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsNaN<64>(cast<prim.FloatBits<64>>(value))
+};
+
+/** Returns true when `Float64` `value` is finite (not NaN or +/-Infinity). */
+pub Float64.isFinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsFinite<64>(cast<prim.FloatBits<64>>(value))
+};
+
+/** Returns true when `Float64` `value` is +/-Infinity. */
+pub Float64.isInfinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsInfinite<64>(cast<prim.FloatBits<64>>(value))
+};
+
+/** Fused multiply-add (`a * b + c`) on `Float32`. */
+pub Float32.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b), cast<prim.FloatBits<32>>(c)))
+};
+
+/** Unchecked fused multiply-add (`a * b + c`) on `Float32`. */
+pub Float32.uncheckedFma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b), cast<prim.FloatBits<32>>(c)))
+};
+
+/** Unchecked IEEE-754 addition on `Float32`. */
+pub Float32.uncheckedAdd := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatAdd<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b)))
+};
+
+/** Unchecked IEEE-754 subtraction on `Float32`. */
+pub Float32.uncheckedSub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatSub<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b)))
+};
+
+/** Unchecked IEEE-754 multiplication on `Float32`. */
+pub Float32.uncheckedMul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatMul<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b)))
+};
+
+/** Unchecked IEEE-754 division on `Float32`. */
+pub Float32.uncheckedDiv := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatDiv<32>(cast<prim.FloatBits<32>>(a), cast<prim.FloatBits<32>>(b)))
+};
+
+/** Returns true when `Float32` `value` is NaN. */
+pub Float32.isNaN := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsNaN<32>(cast<prim.FloatBits<32>>(value))
+};
+
+/** Returns true when `Float32` `value` is finite (not NaN or +/-Infinity). */
+pub Float32.isFinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsFinite<32>(cast<prim.FloatBits<32>>(value))
+};
+
+/** Returns true when `Float32` `value` is +/-Infinity. */
+pub Float32.isInfinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsInfinite<32>(cast<prim.FloatBits<32>>(value))
+};
+
+/** Fused multiply-add (`a * b + c`) on `Float16`. */
+pub Float16.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b), cast<prim.FloatBits<16>>(c)))
+};
+
+/** Unchecked fused multiply-add (`a * b + c`) on `Float16`. */
+pub Float16.uncheckedFma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b), cast<prim.FloatBits<16>>(c)))
+};
+
+/** Unchecked IEEE-754 addition on `Float16`. */
+pub Float16.uncheckedAdd := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatAdd<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b)))
+};
+
+/** Unchecked IEEE-754 subtraction on `Float16`. */
+pub Float16.uncheckedSub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatSub<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b)))
+};
+
+/** Unchecked IEEE-754 multiplication on `Float16`. */
+pub Float16.uncheckedMul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatMul<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b)))
+};
+
+/** Unchecked IEEE-754 division on `Float16`. */
+pub Float16.uncheckedDiv := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatDiv<16>(cast<prim.FloatBits<16>>(a), cast<prim.FloatBits<16>>(b)))
+};
+
+/** Returns true when `Float16` `value` is NaN. */
+pub Float16.isNaN := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsNaN<16>(cast<prim.FloatBits<16>>(value))
+};
+
+/** Returns true when `Float16` `value` is finite (not NaN or +/-Infinity). */
+pub Float16.isFinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsFinite<16>(cast<prim.FloatBits<16>>(value))
+};
+
+/** Returns true when `Float16` `value` is +/-Infinity. */
+pub Float16.isInfinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsInfinite<16>(cast<prim.FloatBits<16>>(value))
+};
+
+/** Fused multiply-add (`a * b + c`) on `Float8`. */
+pub Float8.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b), cast<prim.FloatBits<8>>(c)))
+};
+
+/** Unchecked fused multiply-add (`a * b + c`) on `Float8`. */
+pub Float8.uncheckedFma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatFma<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b), cast<prim.FloatBits<8>>(c)))
+};
+
+/** Unchecked IEEE-754 addition on `Float8`. */
+pub Float8.uncheckedAdd := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatAdd<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b)))
+};
+
+/** Unchecked IEEE-754 subtraction on `Float8`. */
+pub Float8.uncheckedSub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatSub<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b)))
+};
+
+/** Unchecked IEEE-754 multiplication on `Float8`. */
+pub Float8.uncheckedMul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatMul<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b)))
+};
+
+/** Unchecked IEEE-754 division on `Float8`. */
+pub Float8.uncheckedDiv := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(scalarOps.floatDiv<8>(cast<prim.FloatBits<8>>(a), cast<prim.FloatBits<8>>(b)))
+};
+
+/** Returns true when `Float8` `value` is NaN. */
+pub Float8.isNaN := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsNaN<8>(cast<prim.FloatBits<8>>(value))
+};
+
+/** Returns true when `Float8` `value` is finite (not NaN or +/-Infinity). */
+pub Float8.isFinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsFinite<8>(cast<prim.FloatBits<8>>(value))
+};
+
+/** Returns true when `Float8` `value` is +/-Infinity. */
+pub Float8.isInfinite := fn(value: Self): Bool #inline(.Always) {
+    scalarOps.floatIsInfinite<8>(cast<prim.FloatBits<8>>(value))
+};
+
 /** Formats one 64-bit IEEE-754 `Float64` (`Float`) as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
 pub Float64.toText := fn(value: Self): String #inline(.Always) {
     cast<String>(fmt.float64ToText(cast<prim.FloatBits<64>>(value)))
@@ -82,5 +274,7 @@ pub impl Floating as Debug {
 
 fmt := import "lite/intrinsic/format";
 prim := import "lite/intrinsic/primitives";
+scalarOps := import "type/internal/scalar-ops";
+{ Bool } := import "./bool";
 { Formattable, Debug } := import "./formattable";
 { String } := import "./string";
