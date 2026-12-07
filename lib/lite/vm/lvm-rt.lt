@@ -1576,7 +1576,17 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .CastToInt {
             v := popStack(mut vm);
-            mut vm.stack.pushBack(valInt(asNumInt(v)));
+            var iv := asNumInt(v);
+            if op.intArg > 0 and op.intArg < 64 {
+                if op.strArg == "s" {
+                    sh := 64 - op.intArg;
+                    iv = iv.shiftLeft(sh).shiftRight(sh);
+                } else if op.strArg == "u" {
+                    mask := if op.intArg >= 63 { 9223372036854775807 } else { (1).shiftLeft(op.intArg) - 1 };
+                    iv = iv.bitAnd(mask);
+                }
+            }
+            mut vm.stack.pushBack(valInt(iv));
             vm.pc += 1;
         }
         .CastToBool {

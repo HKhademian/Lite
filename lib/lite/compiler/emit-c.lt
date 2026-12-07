@@ -1406,7 +1406,12 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 } else {
                     dstIsPtr := dstS == "void *";
                     lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
-                    res = if dstIsPtr =!= lhsIsPtr { "((" + dstS + ")(intptr_t)(" + lhsS + "))" } else { "((" + dstS + ")(" + lhsS + "))" };
+                    dstTdC := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
+                    if (dstTdC.kind == .SignedBits or dstTdC.kind == .UnsignedBits) and dstTdC.bitSize > 0 and dstTdC.bitSize < 8 {
+                        res = "((" + dstS + ")(" + cNarrowMaskExpr(lhsS, dstTdC.bitSize, dstTdC.kind == .SignedBits) + "))";
+                    } else {
+                        res = if dstIsPtr =!= lhsIsPtr { "((" + dstS + ")(intptr_t)(" + lhsS + "))" } else { "((" + dstS + ")(" + lhsS + "))" };
+                    }
                 }
             }
         }

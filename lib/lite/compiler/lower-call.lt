@@ -4,18 +4,32 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
     var gfKey := "";
     mut explicitTys: List<Int> = [];
     mut explicitMods: List<String> = [];
+    mut explicitIsConst: List<Bool> = [];
+    mut explicitConstVals: List<Int> = [];
     var tgtNode := calleeNode;
     if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 {
         var ei := 0;
         loop ei < calleeNode.childCount {
             argTyAstId := m.childIds[calleeNode.childStart + ei];
-            mArgP := lowerTypes.resolveLowerModType(ctx, m, modPath, argTyAstId);
-            if mArgP =!= "" {
-                mut explicitTys.pushBack(2);
-                mut explicitMods.pushBack(mArgP);
-            } else {
-                mut explicitTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, argTyAstId));
+            cVal := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, argTyAstId, -1);
+            if cVal >= 0 {
+                mut explicitTys.pushBack(cVal);
                 mut explicitMods.pushBack("");
+                mut explicitIsConst.pushBack(true);
+                mut explicitConstVals.pushBack(cVal);
+            } else {
+                mArgP := lowerTypes.resolveLowerModType(ctx, m, modPath, argTyAstId);
+                if mArgP =!= "" {
+                    mut explicitTys.pushBack(2);
+                    mut explicitMods.pushBack(mArgP);
+                    mut explicitIsConst.pushBack(false);
+                    mut explicitConstVals.pushBack(0);
+                } else {
+                    mut explicitTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, argTyAstId));
+                    mut explicitMods.pushBack("");
+                    mut explicitIsConst.pushBack(false);
+                    mut explicitConstVals.pushBack(0);
+                }
             }
             ei += 1;
         }
@@ -40,6 +54,8 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
     }
     if gfKey =!= "" {
         ctx.pendingExplicitModArgs = explicitMods;
+        ctx.pendingExplicitIsConst = explicitIsConst;
+        ctx.pendingExplicitConstVals = explicitConstVals;
         return lowerDecl.instantiateGenericFnCall(mut mod, mut ctx, sess, gfKey, argIds, explicitTys);
     }
     ""

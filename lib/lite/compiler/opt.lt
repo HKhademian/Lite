@@ -2538,6 +2538,112 @@ rewriteOvfFieldGetBlock := fn(
     }
 };
 
+/** Collects single-def `IntConst` locals (not mutated via `LocalSet` or address-taken via `AddrOf`) in `blkId`. */
+collectConstIntLocalsExpr := fn(m: lmir.LmirModule, exprId: Int, disq: mut Set<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .AddrOf and e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .LocalGet {
+        mut disq.add(m.exprs[e.lhsId].strVal);
+    }
+    if e.lhsId >= 0 { collectConstIntLocalsExpr(m, e.lhsId, mut disq, depth + 1); }
+    if e.rhsId >= 0 { collectConstIntLocalsExpr(m, e.rhsId, mut disq, depth + 1); }
+    if e.extraId >= 0 { collectConstIntLocalsExpr(m, e.extraId, mut disq, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        collectConstIntLocalsExpr(m, m.childIds[e.argStart + ai], mut disq, depth + 1);
+        ai += 1;
+    }
+};
+
+collectConstIntLocalsBlock := fn(m: lmir.LmirModule, blkId: Int, vals: mut Map<String, Int>, tys: mut Map<String, Int>, disq: mut Set<String>, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.condId >= 0 { collectConstIntLocalsExpr(m, s.condId, mut disq, 0); }
+        if s.targetId >= 0 { collectConstIntLocalsExpr(m, s.targetId, mut disq, 0); }
+        if s.exprId >= 0 { collectConstIntLocalsExpr(m, s.exprId, mut disq, 0); }
+        if s.kind == .LocalDecl and s.strVal =!= "" {
+            if vals.has(s.strVal) {
+                mut disq.add(s.strVal);
+            } else if s.exprId >= 0 and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .IntConst and s.strVal.startsWith("$inl") {
+                mut vals.set(s.strVal, m.exprs[s.exprId].intVal);
+                mut tys.set(s.strVal, m.exprs[s.exprId].typeId);
+            }
+        } else if s.kind == .LocalSet and s.strVal =!= "" {
+            mut disq.add(s.strVal);
+        }
+        if s.thenBlockId >= 0 { collectConstIntLocalsBlock(m, s.thenBlockId, mut vals, mut tys, mut disq, depth + 1); }
+        if s.elseBlockId >= 0 { collectConstIntLocalsBlock(m, s.elseBlockId, mut vals, mut tys, mut disq, depth + 1); }
+        if s.bodyBlockId >= 0 { collectConstIntLocalsBlock(m, s.bodyBlockId, mut vals, mut tys, mut disq, depth + 1); }
+        if s.cleanupBlockId >= 0 { collectConstIntLocalsBlock(m, s.cleanupBlockId, mut vals, mut tys, mut disq, depth + 1); }
+        si += 1;
+    }
+};
+
+replaceConstIntLocalExpr := fn(m: mut lmir.LmirModule, exprId: Int, vals: Map<String, Int>, tys: Map<String, Int>, disq: Set<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet and vals.has(e.strVal) and not disq.has(e.strVal) {
+        v := vals[e.strVal];
+        mut ne := lmir.makeExpr(.IntConst, if e.typeId >= 0 { e.typeId } else { tys[e.strVal] });
+        ne.intVal = v;
+        ne.strVal = v.toText();
+        mut m.exprs.setAt(exprId, ne);
+        m.optStats.constFolded += 1;
+        return;
+    }
+    if e.lhsId >= 0 { replaceConstIntLocalExpr(mut m, e.lhsId, vals, tys, disq, depth + 1); }
+    if e.rhsId >= 0 { replaceConstIntLocalExpr(mut m, e.rhsId, vals, tys, disq, depth + 1); }
+    if e.extraId >= 0 { replaceConstIntLocalExpr(mut m, e.extraId, vals, tys, disq, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        replaceConstIntLocalExpr(mut m, m.childIds[e.argStart + ai], vals, tys, disq, depth + 1);
+        ai += 1;
+    }
+};
+
+replaceConstIntLocalBlock := fn(m: mut lmir.LmirModule, blkId: Int, vals: Map<String, Int>, tys: Map<String, Int>, disq: Set<String>, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.condId >= 0 { replaceConstIntLocalExpr(mut m, s.condId, vals, tys, disq, 0); }
+        if s.targetId >= 0 { replaceConstIntLocalExpr(mut m, s.targetId, vals, tys, disq, 0); }
+        if s.exprId >= 0 { replaceConstIntLocalExpr(mut m, s.exprId, vals, tys, disq, 0); }
+        if s.thenBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.thenBlockId, vals, tys, disq, depth + 1); }
+        if s.elseBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.elseBlockId, vals, tys, disq, depth + 1); }
+        if s.bodyBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.bodyBlockId, vals, tys, disq, depth + 1); }
+        if s.cleanupBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.cleanupBlockId, vals, tys, disq, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Propagates single-def `IntConst` `$inl*` temps so inlined `*Overflow(IntConst, IntConst)` folds cleanly. */
+propagateConstIntTemps := fn(m: mut lmir.LmirModule): Unit {
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if not f.isExtern and f.bodyBlockId >= 0 {
+            mut vals: Map<String, Int> = [];
+            mut tys: Map<String, Int> = [];
+            mut disq: Set<String> = [];
+            var pi := 0;
+            loop pi < f.paramCount {
+                mut disq.add(m.locals[f.localStart + pi].name);
+                pi += 1;
+            }
+            collectConstIntLocalsBlock(m, f.bodyBlockId, mut vals, mut tys, mut disq, 0);
+            if vals.size > 0 {
+                replaceConstIntLocalBlock(mut m, f.bodyBlockId, vals, tys, disq, 0);
+            }
+        }
+        fi += 1;
+    }
+};
+
 /** Propagates single-def constant `*Overflow(IntConst, IntConst)` locals into `.value`/`.overflow` FieldGets and deletes dead decls. */
 foldConstOverflowLocals := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
@@ -3378,9 +3484,11 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
 
     /* 1. Expanded constant folding + immutable constant-global propagation + overflow-local folding (Step 2.4.2 + Plan 14 Step Q5.1) */
     foldConstants(mut m);
+    propagateConstIntTemps(mut m);
     foldConstOverflowLocals(mut m);
     propagateConstGlobals(mut m);
     foldConstants(mut m);
+    propagateConstIntTemps(mut m);
     foldConstOverflowLocals(mut m);
     foldConstants(mut m);
 
@@ -3506,8 +3614,77 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
         nsf += 1;
     }
 
-    /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) */
+    /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) and post-DCE `noPanic` refinement. */
     eliminateDeadLmirFns(mut m);
+    recomputeNoPanicFlags(mut m);
+};
+
+exprMayPanicOpt := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return false; }
+    e := m.exprs[exprId];
+    if e.kind == .IndirectCall { return true; }
+    if e.kind == .DirectCall {
+        if m.fnIdxByName.has(e.strVal) {
+            if not m.fns[m.fnIdxByName[e.strVal]].noPanic { return true; }
+        } else {
+            return true;
+        }
+    }
+    if e.kind == .IntrinsicCall {
+        op := e.intrinsicOp;
+        if op == .Trap or op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem { return true; }
+    }
+    if e.lhsId >= 0 and exprMayPanicOpt(m, e.lhsId, depth + 1) { return true; }
+    if e.rhsId >= 0 and exprMayPanicOpt(m, e.rhsId, depth + 1) { return true; }
+    if e.extraId >= 0 and exprMayPanicOpt(m, e.extraId, depth + 1) { return true; }
+    var ai := 0;
+    loop ai < e.argCount {
+        if exprMayPanicOpt(m, m.childIds[e.argStart + ai], depth + 1) { return true; }
+        ai += 1;
+    }
+    false
+};
+
+blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .PanicTrap or s.kind == .UnwindCheck { return true; }
+        if s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0) { return true; }
+        if s.targetId >= 0 and exprMayPanicOpt(m, s.targetId, 0) { return true; }
+        if s.exprId >= 0 and exprMayPanicOpt(m, s.exprId, 0) { return true; }
+        if s.thenBlockId >= 0 and blockMayPanicOpt(m, s.thenBlockId, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and blockMayPanicOpt(m, s.elseBlockId, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and blockMayPanicOpt(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.cleanupBlockId >= 0 and blockMayPanicOpt(m, s.cleanupBlockId, depth + 1) { return true; }
+        si += 1;
+    }
+    false
+};
+
+/** Recomputes `noPanic` after inlining, constant overflow folding, and dead-branch elimination. */
+recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
+    var round := 0;
+    loop round < 3 {
+        var changed := false;
+        var fi := 0;
+        loop fi < m.fns.length {
+            var f := m.fns[fi];
+            if not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and f.retTypeId =!= 5 and not f.noPanic {
+                if not blockMayPanicOpt(m, f.bodyBlockId, 0) and (f.cleanupBlockId < 0 or not blockMayPanicOpt(m, f.cleanupBlockId, 0)) {
+                    f.noPanic = true;
+                    mut m.fns.setAt(fi, f);
+                    changed = true;
+                }
+            }
+            fi += 1;
+        }
+        if not changed { break; }
+        round += 1;
+    }
 };
 
 { Bool } := import "type/bool";

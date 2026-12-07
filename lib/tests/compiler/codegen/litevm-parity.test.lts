@@ -127,7 +127,7 @@ parSrc := [
     "ct := comptime { 20 + 22 };",
     "pw1 := 2 ** 3 ** 2;",
     "pw2 := (-2) ** 3;",
-    "pw3 := 2.5 ** 2;",
+    "pw3 := 2.5 ** 2.0;",
     "io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length, parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
     ""
 ].join("\n");

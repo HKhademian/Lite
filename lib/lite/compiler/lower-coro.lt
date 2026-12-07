@@ -2106,17 +2106,17 @@ lowerCoroExpr := fn(
             cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, anfL, lhsVal));
             rhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
             lReload := emitSelfFieldGet(mut mod, cb.frameTyId, anfL, lTy);
-            if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<=" or e.op == ">" or e.op == ">=" {
-                return lowerTypes.emitPrimitiveCompare(mut mod, lReload, e.op, rhsVal);
-            }
-            if e.op == "+" and lTy == 4 {
-                return lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [lReload, rhsVal]);
-            }
-            return lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(e.op), lTy, lReload, rhsVal);
+            mut binStmts: List<lmir.LmirStmt> = [];
+            binRes := lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, e.op, lReload, rhsVal, mut binStmts, depth);
+            cbAppendStmts(mut cb, binStmts);
+            return binRes;
         }
         .Unary {
             rVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth);
-            return lmir.makeUnaryExpr(mut mod, lmir.unaryOpFromSyntax(e.op), mod.exprs[rVal].typeId, rVal);
+            mut unStmts: List<lmir.LmirStmt> = [];
+            unRes := lowerExpr.lowerSugarUnaryOp(mut mod, mut ctx, sess, modPath, e.op, rVal, mut unStmts, depth);
+            cbAppendStmts(mut cb, unStmts);
+            return unRes;
         }
         _ {
             mut stmts: List<lmir.LmirStmt> = [];
@@ -2228,13 +2228,11 @@ lowerCoroStmt := fn(
                 if lhsNode.kind == .Name {
                     locInfo := lowerTypes.findLowerLocal(ctx, lhsNode.text);
                     var assignVal := rhsVal;
-                    if s.kind == .CompoundAssign {
-                        var binOp := lmir.LmirBinaryOp.Add;
-                        if s.op == "-=" { binOp = .Sub; }
-                        else if s.op == "*=" { binOp = .Mul; }
-                        else if s.op == "/=" { binOp = .Div; }
+                    if s.kind == .CompoundAssign and s.op.length >= 2 {
                         mut lgCur := lmir.makeExpr(.LocalGet, locInfo.local.typeId); lgCur.strVal = lhsNode.text;
-                        assignVal = lmir.makeBinaryExpr(mut mod, binOp, locInfo.local.typeId, lmir.pushExpr(mut mod, lgCur), rhsVal);
+                        mut caStmts: List<lmir.LmirStmt> = [];
+                        assignVal = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, lgCur), rhsVal, mut caStmts, depth);
+                        cbAppendStmts(mut cb, caStmts);
                     }
                     mut ls := lmir.makeStmt(.LocalSet); ls.strVal = lhsNode.text; ls.exprId = assignVal;
                     cbAppendStmt(mut cb, ls);

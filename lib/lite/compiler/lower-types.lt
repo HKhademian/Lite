@@ -166,6 +166,8 @@ pub LowerCtx := record {
     pub curModParamMap: Map<String, String> = [];
     pub curFnSpecModSig: String = "";
     pub pendingExplicitModArgs: List<String> = [];
+    pub pendingExplicitIsConst: List<Bool> = [];
+    pub pendingExplicitConstVals: List<Int> = [];
     pub fnFirstParamIsBorrowedRecv: Set<String> = [];
     pub curExpectedPayloadEnumTy: Int;
     pub fnParamTypesPool: List<Int>;
@@ -3916,6 +3918,7 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
                 mut ctx.genInstIsConstByTyKey.set(sId.toText(), "0,1");
             }
         }
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, sId);
         return sId;
     }
     if baseNm == "Array" or baseNm == "RawArray" {
@@ -4783,7 +4786,7 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
         return srcExprId;
     }
     /* Fresh rvalue calls and unguarded owned compiler temps ($cw_, $if_, $mat_, $bfin_, etc.) already produce a unique value. */
-    if srcTy == targetTy and (srcK == .DirectCall or srcK == .IndirectCall or srcIsOwnedTemp) {
+    if srcTy == targetTy and (srcK == .DirectCall or srcK == .IndirectCall or (srcK == .IntrinsicCall and not typeNeedsFieldCopy(mod, ctx, targetTy, 0)) or srcIsOwnedTemp) {
         return srcExprId;
     }
     /* Immutable binding of an immutable local pure-POD record cannot alias any mutation. */

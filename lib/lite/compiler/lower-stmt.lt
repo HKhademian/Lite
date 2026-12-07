@@ -849,7 +849,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         bxRef := lmir.pushExpr(mut mod, lgBxA);
         if s.kind == .CompoundAssign and s.op.length >= 2 {
             mut fgB := lmir.makeExpr(.FieldGet, bTy); fgB.lhsId = bxRef; fgB.strVal = "val";
-            valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), bTy, lmir.pushExpr(mut mod, fgB), rhsE);
+            valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fgB), rhsE, mut outStmts, depth);
         } else {
             valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, bTy, valExpr, mut outStmts, depth);
         }
@@ -870,7 +870,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 capBxRef := lmir.pushExpr(mut mod, fgCapBx);
                 if s.kind == .CompoundAssign and s.op.length >= 2 {
                     mut fgCV := lmir.makeExpr(.FieldGet, cValTy); fgCV.lhsId = capBxRef; fgCV.strVal = "val";
-                    valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), cValTy, lmir.pushExpr(mut mod, fgCV), rhsE);
+                    valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fgCV), rhsE, mut outStmts, depth);
                 } else {
                     valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, cValTy, valExpr, mut outStmts, depth);
                 }
@@ -880,7 +880,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             }
             if s.kind == .CompoundAssign and s.op.length >= 2 {
                 mut fg := lmir.makeExpr(.FieldGet, capTy); fg.lhsId = envRef; fg.strVal = lhsNode.text;
-                valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), capTy, lmir.pushExpr(mut mod, fg), rhsE);
+                valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fg), rhsE, mut outStmts, depth);
             } else {
                 valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, capTy, valExpr, mut outStmts, depth);
             }
@@ -903,7 +903,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     }
     if s.kind == .CompoundAssign and s.op.length >= 2 {
         mut lg := lmir.makeExpr(if locRes.found { .LocalGet } else { .GlobalGet }, lTy); lg.strVal = targetNm;
-        valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), lTy, lmir.pushExpr(mut mod, lg), rhsE);
+        valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, lg), rhsE, mut outStmts, depth);
     } else {
         if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Record {
             valExpr = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, lTy, valExpr, mut outStmts, depth);
@@ -955,7 +955,7 @@ lowerAssignToIndex := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
             var vArrC := rhsE;
             if s.kind == .CompoundAssign and s.op.length >= 2 {
                 mut fgOldA := lmir.makeExpr(.FieldGet, arrElTy); fgOldA.lhsId = recv; fgOldA.strVal = fNmC;
-                vArrC = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), arrElTy, lmir.pushExpr(mut mod, fgOldA), rhsE);
+                vArrC = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fgOldA), rhsE, mut outStmts, depth);
             }
             mut fsC := lmir.makeStmt(.FieldSet); fsC.strVal = fNmC; fsC.targetId = recv; fsC.exprId = vArrC;
             mut outStmts.pushBack(fsC);
@@ -980,13 +980,15 @@ lowerAssignToIndex := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                     mut lgArr := lmir.makeExpr(.LocalGet, rTy); lgArr.strVal = recvNm;
                     lmir.pushExpr(mut mod, lgArr)
                 } else { recv };
+                mut arrArmSts: List<lmir.LmirStmt> = [];
                 var vArrR := rhsRef;
                 if s.kind == .CompoundAssign and s.op.length >= 2 {
                     mut fgOldR := lmir.makeExpr(.FieldGet, arrElTy); fgOldR.lhsId = tgtArr; fgOldR.strVal = fNmR;
-                    vArrR = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), arrElTy, lmir.pushExpr(mut mod, fgOldR), rhsRef);
+                    vArrR = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fgOldR), rhsRef, mut arrArmSts, depth + 1);
                 }
                 mut fsArr := lmir.makeStmt(.FieldSet); fsArr.strVal = fNmR; fsArr.targetId = tgtArr; fsArr.exprId = vArrR;
-                tB := lmir.pushBlock(mut mod, [fsArr], -1);
+                mut arrArmSts.pushBack(fsArr);
+                tB := lmir.pushBlock(mut mod, arrArmSts, -1);
                 mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = fi;
                 cond := lowerTypes.emitPrimitiveCompare(mut mod, idxRef, "==", lmir.pushExpr(mut mod, ic));
                 mut ifS := lmir.makeStmt(.If); ifS.condId = cond; ifS.thenBlockId = tB; ifS.elseBlockId = curElse;
@@ -1029,7 +1031,7 @@ lowerAssignToIndex := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 mut gCall := lmir.makeExpr(.DirectCall, valTyC); gCall.strVal = getFn; gCall.argStart = gArgs.start; gCall.argCount = gArgs.count;
                 oldV = lmir.pushExpr(mut mod, gCall);
             }
-            vSetExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), valTyC, oldV, rhsE);
+            vSetExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), oldV, rhsE, mut outStmts, depth);
         }
         if hasSetFn {
             var expSetValTy := -1;
@@ -1190,7 +1192,7 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 var valAltW := uRhsRef;
                 if s.kind == .CompoundAssign and s.op.length >= 2 {
                     mut fgCurW := lmir.makeExpr(.FieldGet, altFldW.typeId); fgCurW.lhsId = altRecvId; fgCurW.strVal = lhsNode.text;
-                    valAltW = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), altFldW.typeId, lmir.pushExpr(mut mod, fgCurW), uRhsRef);
+                    valAltW = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fgCurW), uRhsRef, mut armStsW, depth + 1);
                 } else if lowerTypes.isUnionType(mod, altFldW.typeId) and uRhsTy =!= altFldW.typeId {
                     valAltW = lowerTypes.coerceUnionExpr(mut mod, mut ctx, altFldW.typeId, uRhsRef, mut armStsW, depth + 1);
                 }
@@ -1223,7 +1225,7 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         if s.kind == .CompoundAssign and s.op.length >= 2 {
             fTy := if tgtFldInf.found { tgtFldInf.typeId } else { mod.exprs[rhsE].typeId };
             mut fg := lmir.makeExpr(.FieldGet, fTy); fg.lhsId = tgtRecv; fg.strVal = tgtField;
-            valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), fTy, lmir.pushExpr(mut mod, fg), rhsE);
+            valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, fg), rhsE, mut outStmts, depth);
         } else if tgtFldInf.found {
             valExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, tgtFldInf.typeId, rhsE, mut outStmts, depth);
         }
@@ -1333,7 +1335,7 @@ lowerStmtAssign := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         if s.kind == .CompoundAssign and s.op.length >= 2 and getFnI =!= "" {
             gSp := lmir.pushChildren(mut mod, [lRef, iRef]);
             mut dcG := lmir.makeExpr(.DirectCall, elTy); dcG.strVal = getFnI; dcG.argStart = gSp.start; dcG.argCount = gSp.count;
-            valExpr = lowerCompoundBinaryExpr(mut mod, s.op.slice(0, s.op.length - 1), elTy, lmir.pushExpr(mut mod, dcG), rhsE);
+            valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), lmir.pushExpr(mut mod, dcG), rhsE, mut outStmts, depth);
         }
         sSp := lmir.pushChildren(mut mod, [lRef, iRef, valExpr]);
         mut dcS := lmir.makeExpr(.DirectCall, 0); dcS.strVal = setFnI; dcS.argStart = sSp.start; dcS.argCount = sSp.count;

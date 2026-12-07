@@ -1885,7 +1885,8 @@ lowerImplMethodBody := fn(
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
+        effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + fieldName, targetTy, implFnName, mRetTy, extraParamTys, not ctx.fnMayPanic);
 };
@@ -2249,6 +2250,29 @@ lowerImplForConcreteTarget := fn(
         ifi += 1;
     }
 
+    /* Bridge `Comparable` -> `RawComparable` via stdlib blanket `impl Comparable as IntrRawComparable` when no direct `RawComparable` exists. */
+    implCanonDone := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+    if implCanonDone == intrinsics.KEY_SUGAR_COMPARABLE {
+        hasDirectRaw := sess.canonicalImplKinds.has(targetName + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE) or
+            (canonTarget =!= "" and sess.canonicalImplKinds.has(canonTarget + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE));
+        if not hasDirectRaw {
+            var bi := 0;
+            loop bi < sess.implDeclList.length {
+                be := sess.implDeclList[bi];
+                if be.targetName == "Comparable" and
+                    sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "") == intrinsics.KEY_SUGAR_RAW_COMPARABLE and
+                    sess.moduleIdxByPath.has(be.modPath) {
+                    bm := check.getModule(sess, be.modPath);
+                    emptyBTP: Map<String, Int> = [];
+                    emptyBCP: Map<String, Int> = [];
+                    lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, emptyBTP, emptyBCP, registerOnly);
+                    break;
+                }
+                bi += 1;
+            }
+        }
+    }
+
     ctx.curSelfTypeName = prevSelfNm;
     ctx.curSelfLmirTy = prevSelfTy;
     ctx.curFnName = prevFnNm;
@@ -2337,6 +2361,30 @@ pub drainPendingGenImpls := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     }
 };
 
+/** Collects ordered type/const parameter names from a generic function declaration and its `FnLit`. */
+collectGenericFnTypeParamNames := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNode): List<String> {
+    mut tpNames: List<String> = [];
+    var tpi := 0;
+    loop tpi < gd.paramCount {
+        tprm := gm.params[gd.paramStart + tpi];
+        if tprm.isTypeParam { mut tpNames.pushBack(tprm.name); }
+        tpi += 1;
+    }
+    var fti := 0;
+    loop fti < fnE.childCount {
+        ftp := gm.params[fnE.childStart + fti];
+        if not tpNames.contains(ftp.name) { mut tpNames.pushBack(ftp.name); }
+        fti += 1;
+    }
+    var fpi := 0;
+    loop fpi < fnE.paramCount {
+        fp := gm.params[fnE.paramStart + fpi];
+        if fp.isTypeParam and not tpNames.contains(fp.name) { mut tpNames.pushBack(fp.name); }
+        fpi += 1;
+    }
+    tpNames
+};
+
 /** On-demand monomorphization of a generic top-level `fn<...>` call. */
 pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, gfKey: String, argIds: List<Int>, explicitTys: List<Int>): String {
     if not ctx.genFnDeclByKey.has(gfKey) { return ""; }
@@ -2349,14 +2397,22 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { return ""; }
 
     explicitMods := ctx.pendingExplicitModArgs;
+    explicitIsConst := ctx.pendingExplicitIsConst;
+    explicitConstVals := ctx.pendingExplicitConstVals;
     emptyExpMods: List<String> = [];
+    emptyExpIsC: List<Bool> = [];
+    emptyExpCV: List<Int> = [];
     ctx.pendingExplicitModArgs = emptyExpMods;
+    ctx.pendingExplicitIsConst = emptyExpIsC;
+    ctx.pendingExplicitConstVals = emptyExpCV;
 
     var sigParts := "";
     var eti := 0;
     loop eti < explicitTys.length {
         if eti > 0 { sigParts += "_"; }
-        if eti < explicitMods.length and explicitMods[eti] =!= "" {
+        if eti < explicitIsConst.length and explicitIsConst[eti] {
+            sigParts += "c" + explicitConstVals[eti].toText();
+        } else if eti < explicitMods.length and explicitMods[eti] =!= "" {
             sigParts += "m" + ctx.modIdxByPath.getOr(explicitMods[eti], eti).toText();
         } else {
             sigParts += "t" + explicitTys[eti].toText();
@@ -2404,35 +2460,13 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     mut nextTP: Map<String, Int> = [];
     mut nextCP: Map<String, Int> = [];
     mut nextMP: Map<String, String> = [];
-    mut tpNames: List<String> = [];
-    var tpi := 0;
-    loop tpi < gd.paramCount {
-        tprm := gm.params[gd.paramStart + tpi];
-        if tprm.isTypeParam {
-            mut tpNames.pushBack(tprm.name);
-        }
-        tpi += 1;
-    }
-    var fti := 0;
-    loop fti < fnE.childCount {
-        ftp := gm.params[fnE.childStart + fti];
-        if not tpNames.contains(ftp.name) {
-            mut tpNames.pushBack(ftp.name);
-        }
-        fti += 1;
-    }
-    var fpi := 0;
-    loop fpi < fnE.paramCount {
-        fp := gm.params[fnE.paramStart + fpi];
-        if fp.isTypeParam and not tpNames.contains(fp.name) {
-            mut tpNames.pushBack(fp.name);
-        }
-        fpi += 1;
-    }
+    tpNames := collectGenericFnTypeParamNames(gm, gd, fnE);
     mut specModArgPaths: List<String> = [];
     var exIdx := 0;
     loop exIdx < explicitTys.length and exIdx < tpNames.length {
-        if exIdx < explicitMods.length and explicitMods[exIdx] =!= "" {
+        if exIdx < explicitIsConst.length and explicitIsConst[exIdx] {
+            mut nextCP.set(tpNames[exIdx], explicitConstVals[exIdx]);
+        } else if exIdx < explicitMods.length and explicitMods[exIdx] =!= "" {
             mut nextMP.set(tpNames[exIdx], explicitMods[exIdx]);
             mut specModArgPaths.pushBack(explicitMods[exIdx]);
         } else {

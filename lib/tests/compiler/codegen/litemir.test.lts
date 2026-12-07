@@ -283,7 +283,7 @@ test.check("repo root found", root =!= "");
     emptyEnv: List<String> = [];
     r := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", "--dump-lmir", srcFile], root, emptyEnv, true, "");
     test.checkInt("cli --dump-lmir exit 0: " + r.stderr, 0, r.status);
-    test.check("cli --dump-lmir outputs Fn add + intAdd", r.stdout.contains("Fn add") and r.stdout.contains("#intrinsic.intAdd"));
+    test.check("cli --dump-lmir outputs Fn add + signedIntAddOverflow", r.stdout.contains("Fn add") and r.stdout.contains("#intrinsic.signedIntAddOverflow"));
     _rm := fs.remove(tmpDir);
 }
 

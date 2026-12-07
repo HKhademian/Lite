@@ -4163,6 +4163,14 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             } else {
                 emitWasmCoerceValType(mut code, fromWt, toWt);
             }
+            if e.typeId >= 0 and e.typeId < m.types.length {
+                dstTdW := m.types[e.typeId];
+                if dstTdW.kind == .SignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
+                    emitWasmSignExtendBits(mut code, WasmValType.I32, dstTdW.bitSize);
+                } else if dstTdW.kind == .UnsignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
+                    emitWasmMaskBits(mut code, WasmValType.I32, dstTdW.bitSize);
+                }
+            }
             return;
         }
         _ { }

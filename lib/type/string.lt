@@ -1017,6 +1017,13 @@ pub impl String as Comparable {
     };
 };
 
+/** Direct 3-way raw comparison conformance for `String`. */
+pub impl String as RawComparable {
+    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) {
+        cast<prim.RawInt>(self.compare(other))
+    };
+};
+
 pub impl String as Cloneable {
     clone := fn(self: Self): Self #inline(.Always) { self };
 };
@@ -1026,10 +1033,11 @@ pub impl String as Defaultable {
 };
 
 c := import "lite/intrinsic/containers";
+prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";
-{ Plus, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
+{ Plus, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
 sliceLib := import "./slice";
 { Byte } := import "./uint";
 { Unit } := import "./unit";

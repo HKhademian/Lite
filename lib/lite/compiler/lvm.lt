@@ -745,7 +745,12 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
             if e.typeId >= 0 and e.typeId < m.types.length {
                 dk := m.types[e.typeId].kind;
                 if dk == .FloatBits { mut ops.pushBack(makeOp(.CastToFloat)); }
-                else if dk == .SignedBits or dk == .UnsignedBits { mut ops.pushBack(makeOp(.CastToInt)); }
+                else if dk == .SignedBits or dk == .UnsignedBits {
+                    mut cOp := makeOp(.CastToInt);
+                    cOp.intArg = m.types[e.typeId].bitSize;
+                    cOp.strArg = if dk == .SignedBits { "s" } else { "u" };
+                    mut ops.pushBack(cOp);
+                }
                 else if dk == .Bool { mut ops.pushBack(makeOp(.CastToBool)); }
             }
         }

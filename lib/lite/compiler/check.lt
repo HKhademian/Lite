@@ -293,6 +293,13 @@ pub ImplDeclEntry := record {
     pub isPub: Bool;
 };
 
+pub OpImplRef := record {
+    pub modPath: String;
+    pub declId: Int;
+    pub isPub: Bool;
+    pub next: Int;
+};
+
 pub IndexImplDeclRef := record {
     pub modPath: String;
     pub declId: Int;
@@ -502,6 +509,9 @@ pub CheckSession := record {
     pub declIntrinsicKeyByKey: Map<String, String> = [];
     pub canonicalImplKinds: Set<String> = [];
     pub canonicalImplDeclKeys: Map<String, String> = [];
+    pub opImplPool: List<OpImplRef> = [];
+    pub opImplHeadByKey: Map<String, Int> = [];
+    pub resolvedOpImplByExpr: Map<String, String> = [];
     pub implIfaceModByDeclKey: Map<String, String> = [];
     pub implIfaceIdByDeclKey: Map<String, Int> = [];
     pub expandedFieldsPool: List<ExpandedFieldEntry> = [];
@@ -1430,6 +1440,9 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyDeclIntrKey: Map<String, String> = [];
     emptyCanonImplKinds: Set<String> = [];
     emptyCanonImplDecls: Map<String, String> = [];
+    emptyOpImplPool: List<OpImplRef> = [];
+    emptyOpImplHead: Map<String, Int> = [];
+    emptyResolvedOpImpl: Map<String, String> = [];
     emptyImplIfaceMod: Map<String, String> = [];
     emptyImplIfaceId: Map<String, Int> = [];
     sess.modParamLookup = emptyModParamMap;
@@ -1440,6 +1453,9 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.declIntrinsicKeyByKey = emptyDeclIntrKey;
     sess.canonicalImplKinds = emptyCanonImplKinds;
     sess.canonicalImplDeclKeys = emptyCanonImplDecls;
+    sess.opImplPool = emptyOpImplPool;
+    sess.opImplHeadByKey = emptyOpImplHead;
+    sess.resolvedOpImplByExpr = emptyResolvedOpImpl;
     sess.implIfaceModByDeclKey = emptyImplIfaceMod;
     sess.implIfaceIdByDeclKey = emptyImplIfaceId;
     emptyDefBindings: List<DefaultBinding> = [];
@@ -2963,6 +2979,32 @@ resolveAstIfaceOrigin := fn(sess: mut CheckSession, modPath: String, typeId: Int
     IfaceOrigin { found = true, declMod = tgtMod, declId = tgtDeclId, key = ik }
 };
 
+/** True when `key` is one of the 12 canonical operator sugar contracts (`Plus`..`RawComparable`). */
+isSugarOpCanonKeyCheck := fn(key: String): Bool {
+    key == intrinsics.KEY_SUGAR_PLUS or key == intrinsics.KEY_SUGAR_MINUS or
+        key == intrinsics.KEY_SUGAR_MUL or key == intrinsics.KEY_SUGAR_DIV or
+        key == intrinsics.KEY_SUGAR_FLOOR_DIV or key == intrinsics.KEY_SUGAR_REM or
+        key == intrinsics.KEY_SUGAR_FLOOR_REM or key == intrinsics.KEY_SUGAR_POW or
+        key == intrinsics.KEY_SUGAR_NEG or key == intrinsics.KEY_SUGAR_EQUATABLE or
+        key == intrinsics.KEY_SUGAR_COMPARABLE or key == intrinsics.KEY_SUGAR_RAW_COMPARABLE
+};
+
+/** Indexes a canonical operator sugar `impl` into `sess.opImplPool` / `sess.opImplHeadByKey`. */
+registerOpImplRef := fn(sess: mut CheckSession, targetName: String, canonKey: String, modPath: String, declId: Int, isPub: Bool): Unit {
+    if targetName == "" or not isSugarOpCanonKeyCheck(canonKey) { return; }
+    k := targetName + "#" + canonKey;
+    var cur := sess.opImplHeadByKey.getOr(k, -1);
+    loop cur >= 0 {
+        ref := sess.opImplPool[cur];
+        if ref.modPath == modPath and ref.declId == declId { return; }
+        cur = ref.next;
+    }
+    prev := sess.opImplHeadByKey.getOr(k, -1);
+    idx := sess.opImplPool.length;
+    mut sess.opImplPool.pushBack(OpImplRef { modPath = modPath, declId = declId, isPub = isPub, next = prev });
+    mut sess.opImplHeadByKey.set(k, idx);
+};
+
 /** Pre-resolves canonical intrinsic keys for all registered `impl` declarations across loaded modules. */
 preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
     prevHasErr := sess.hasError;
@@ -2986,10 +3028,16 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
                     mut sess.canonicalImplDeclKeys.set(dKey, orig.key);
                     if entry.targetName =!= "" {
                         mut sess.canonicalImplKinds.add(entry.targetName + "#" + orig.key);
+                        registerOpImplRef(mut sess, entry.targetName, orig.key, entry.modPath, entry.declId, entry.isPub);
                     }
                 } else {
                     mut sess.canonicalImplDeclKeys.set(dKey, "");
                 }
+            }
+        } else if entry.targetName =!= "" {
+            ek := sess.canonicalImplDeclKeys.getOr(dKey, "");
+            if ek =!= "" {
+                registerOpImplRef(mut sess, entry.targetName, ek, entry.modPath, entry.declId, entry.isPub);
             }
         }
         i += 1;
@@ -13853,7 +13901,10 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         canonKey := if ifTd.intrinsicKey =!= "" { ifTd.intrinsicKey } else { origIface.key };
         if canonKey =!= "" {
             mut sess.canonicalImplDeclKeys.set(dImplKey, canonKey);
-            if tNm =!= "" { mut sess.canonicalImplKinds.add(tNm + "#" + canonKey); }
+            if tNm =!= "" {
+                mut sess.canonicalImplKinds.add(tNm + "#" + canonKey);
+                registerOpImplRef(mut sess, tNm, canonKey, modPath, declId, d.isPub);
+            }
         } else {
             mut sess.canonicalImplDeclKeys.set(dImplKey, "");
         }
@@ -15526,6 +15577,21 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if sess.hasError { return TY_ERROR; }
             rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, caExpTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
+            if caExpTy > 0 and caExpTy < sess.types.length and st.op.length > 1 {
+                baseOp := st.op.slice(0, st.op.length - 1);
+                if not isDeferredOpTy(sess, caExpTy) and not isDeferredOpTy(sess, rhsTy) {
+                    caRes := resolveBinarySugarImpl(mut sess, modPath, caExpTy, rhsTy, baseOp);
+                    if not caRes.found {
+                        stLocC := tokLoc(m, st.tokenId);
+                        if caRes.hasAny {
+                            setError(mut sess, modPath, stLocC.line, stLocC.column, "cannot mix " + formatType(sess, caExpTy) + " and " + formatType(sess, rhsTy) + " operands for operator '" + st.op + "'");
+                        } else {
+                            setError(mut sess, modPath, stLocC.line, stLocC.column, "type " + formatType(sess, caExpTy) + " does not implement canonical " + caRes.label + " for operator '" + st.op + "'");
+                        }
+                        return TY_ERROR;
+                    }
+                }
+            }
             _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, st.op, mut locals);
             return TY_UNIT;
         }
@@ -16156,7 +16222,169 @@ typeSatisfiesLiteralProtocol := fn(sess: CheckSession, callerMod: String, tyId: 
 };
 
 /** Checks a `.Unary` expression (`-`, `not`, `mut`, `var`, etc.). */
-checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+/** Canonical target name used to query `sess.opImplHeadByKey` (`Int` -> `SignedInt64`, `Float` -> `Float64`). */
+canonOpTargetName := fn(td: TyDesc): String {
+    if td.name == "Int" { return "SignedInt64"; }
+    if td.name == "Float" { return "Float64"; }
+    td.name
+};
+
+/** True when `tyId` is polymorphic/unresolved and operator conformance checks must defer to instantiation. */
+isDeferredOpTy := fn(sess: CheckSession, tyId: Int): Bool {
+    if tyId <= 0 or tyId >= sess.types.length { return true; }
+    k := sess.types[tyId].kind;
+    k == .Unknown or k == .Any or k == .Error or k == .Never or k == .TypeParam or k == .Interface
+};
+
+/** Maps a binary operator token to its canonical `Sugar*` intrinsic key and classification. */
+opSugarSpecForBinary := fn(op: String): (key: String, label: String, hasRhsArg: Bool, isEq: Bool, isCmp: Bool) {
+    match {
+        op == "+" { (key = intrinsics.KEY_SUGAR_PLUS, label = "SugarPlus", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "-" { (key = intrinsics.KEY_SUGAR_MINUS, label = "SugarMinus", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "*" { (key = intrinsics.KEY_SUGAR_MUL, label = "SugarMul", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "/" { (key = intrinsics.KEY_SUGAR_DIV, label = "SugarDiv", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == ":/" { (key = intrinsics.KEY_SUGAR_FLOOR_DIV, label = "SugarFloorDiv", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "%" { (key = intrinsics.KEY_SUGAR_REM, label = "SugarRem", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == ":%" { (key = intrinsics.KEY_SUGAR_FLOOR_REM, label = "SugarFloorRem", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "**" { (key = intrinsics.KEY_SUGAR_POW, label = "SugarPow", hasRhsArg = true, isEq = false, isCmp = false) }
+        op == "==" or op == "=!=" { (key = intrinsics.KEY_SUGAR_EQUATABLE, label = "SugarEquatable", hasRhsArg = false, isEq = true, isCmp = false) }
+        op == "<" or op == "<=" or op == ">" or op == ">=" or op == "<!" or op == "<!=" or op == ">!" or op == ">!=" {
+            (key = intrinsics.KEY_SUGAR_RAW_COMPARABLE, label = "SugarComparable", hasRhsArg = false, isEq = false, isCmp = true)
+        }
+        _ { (key = "", label = "", hasRhsArg = false, isEq = false, isCmp = false) }
+    }
+};
+
+/** Exact RHS operand check for operator impl resolution (forbids implicit Int/Float or signed/unsigned width mixing). */
+opRhsTypesMatch := fn(sess: CheckSession, paramTy: Int, actualTy: Int): Bool {
+    if isDeferredOpTy(sess, paramTy) or isDeferredOpTy(sess, actualTy) { return true; }
+    pTd := sess.types[paramTy];
+    aTd := sess.types[actualTy];
+    pNum := pTd.kind == .Int or pTd.kind == .UInt or pTd.kind == .Float;
+    aNum := aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float;
+    if pNum or aNum {
+        return pNum and aNum and canonOpTargetName(pTd) == canonOpTargetName(aTd);
+    }
+    typesCompatible(sess, paramTy, actualTy)
+};
+
+/** Resolves a concrete `Rhs`/`Out` type pair for one operator `impl` declaration against receiver `lTy`. */
+resolveOpImplRhsAndOut := fn(sess: mut CheckSession, ref: OpImplRef, lTy: Int): (rhsTy: Int, outTy: Int) {
+    if not sess.moduleIdxByPath.has(ref.modPath) { return (rhsTy = lTy, outTy = lTy); }
+    im := getModule(sess, ref.modPath);
+    if ref.declId < 0 or ref.declId >= im.decls.length { return (rhsTy = lTy, outTy = lTy); }
+    id := im.decls[ref.declId];
+    if id.initExprId < 0 or id.initExprId >= im.types.length { return (rhsTy = lTy, outTy = lTy); }
+    ifTn := im.types[id.initExprId];
+    if ifTn.kind =!= .Generic or ifTn.childCount < 1 { return (rhsTy = lTy, outTy = lTy); }
+    lTd := sess.types[lTy];
+    mut savedNms: List<String> = [];
+    mut savedHad: List<Bool> = [];
+    mut savedVals: List<Int> = [];
+    mut implTParams: List<String> = [];
+    var pi := 0;
+    loop pi < id.paramCount {
+        pNm := im.params[id.paramStart + pi].name;
+        if pi < lTd.childCount {
+            argTy := sess.tyChildren[lTd.childStart + pi];
+            if argTy >= 0 and argTy =!= TY_UNKNOWN {
+                mut savedNms.pushBack(pNm);
+                mut savedHad.pushBack(hasLocalAliasType(sess, pNm));
+                mut savedVals.pushBack(getLocalAliasType(sess, pNm));
+                setLocalAliasType(mut sess, pNm, argTy);
+            } else { mut implTParams.pushBack(pNm); }
+        } else { mut implTParams.pushBack(pNm); }
+        pi += 1;
+    }
+    prevErr := sess.hasError;
+    prevMsg := sess.errorMsg;
+    prevFile := sess.errorFile;
+    prevPos := sess.errorPos;
+    rParam := resolveAstTypeIn(mut sess, im, ref.modPath, im.childIds[ifTn.childStart], lTy, implTParams);
+    oParam := if ifTn.childCount >= 2 {
+        resolveAstTypeIn(mut sess, im, ref.modPath, im.childIds[ifTn.childStart + 1], lTy, implTParams)
+    } else { lTy };
+    if not prevErr and sess.hasError {
+        sess.hasError = false;
+        sess.errorMsg = prevMsg;
+        sess.errorFile = prevFile;
+        sess.errorPos = prevPos;
+    }
+    var si := savedNms.length - 1;
+    loop si >= 0 {
+        setLocalAliasType(mut sess, savedNms[si], if savedHad[si] { savedVals[si] } else { -1 });
+        si -= 1;
+    }
+    (rhsTy = if rParam == TY_UNKNOWN { lTy } else { rParam }, outTy = if oParam == TY_UNKNOWN { lTy } else { oParam })
+};
+
+/** Uniformly resolves a binary operator via canonical `Sugar*` impls (zero scalar/String/Simd/List bypasses). */
+resolveBinarySugarImpl := fn(sess: mut CheckSession, curModPath: String, lTy: Int, rTy: Int, op: String): (found: Bool, hasAny: Bool, outTy: Int, implKey: String, label: String) {
+    spec := opSugarSpecForBinary(op);
+    if spec.key == "" { return (found = false, hasAny = false, outTy = TY_UNKNOWN, implKey = "", label = ""); }
+    lTd := sess.types[lTy];
+    tNm := canonOpTargetName(lTd);
+    var head := sess.opImplHeadByKey.getOr(tNm + "#" + spec.key, -1);
+    if head < 0 and spec.isCmp {
+        head = sess.opImplHeadByKey.getOr(tNm + "#" + intrinsics.KEY_SUGAR_COMPARABLE, -1);
+    }
+    var hasAny := false;
+    var cur := head;
+    loop cur >= 0 {
+        ref := sess.opImplPool[cur];
+        if not ref.isPub and not canAccessModulePrivate(sess, curModPath, ref.modPath) {
+            cur = ref.next;
+            continue;
+        }
+        hasAny = true;
+        if spec.isEq or spec.isCmp {
+            if opRhsTypesMatch(sess, lTy, rTy) {
+                return (found = true, hasAny = true, outTy = TY_BOOL, implKey = ref.modPath + "#" + ref.declId.toText(), label = spec.label);
+            }
+        } else {
+            pair := resolveOpImplRhsAndOut(mut sess, ref, lTy);
+            if opRhsTypesMatch(sess, pair.rhsTy, rTy) {
+                return (found = true, hasAny = true, outTy = pair.outTy, implKey = ref.modPath + "#" + ref.declId.toText(), label = spec.label);
+            }
+        }
+        cur = ref.next;
+    }
+    (found = false, hasAny = hasAny, outTy = TY_UNKNOWN, implKey = "", label = spec.label)
+};
+
+/** Uniformly resolves unary `-` via canonical `SugarNeg` (`Neg<Out>`) impls. */
+resolveUnarySugarImpl := fn(sess: mut CheckSession, curModPath: String, rTy: Int): (found: Bool, outTy: Int, implKey: String) {
+    rTd := sess.types[rTy];
+    tNm := canonOpTargetName(rTd);
+    var cur := sess.opImplHeadByKey.getOr(tNm + "#" + intrinsics.KEY_SUGAR_NEG, -1);
+    loop cur >= 0 {
+        ref := sess.opImplPool[cur];
+        if not ref.isPub and not canAccessModulePrivate(sess, curModPath, ref.modPath) {
+            cur = ref.next;
+            continue;
+        }
+        pair := resolveOpImplRhsAndOut(mut sess, ref, rTy);
+        return (found = true, outTy = pair.rhsTy, implKey = ref.modPath + "#" + ref.declId.toText());
+    }
+    (found = false, outTy = TY_UNKNOWN, implKey = "")
+};
+
+/** Picks expected RHS type hint for a binary operator (uses unique impl's `Rhs` type when distinct from `lTy`). */
+inferBinaryRhsExpTy := fn(sess: mut CheckSession, curModPath: String, lTy: Int, op: String): Int {
+    if isDeferredOpTy(sess, lTy) { return TY_UNKNOWN; }
+    spec := opSugarSpecForBinary(op);
+    if not spec.hasRhsArg { return lTy; }
+    tNm := canonOpTargetName(sess.types[lTy]);
+    head := sess.opImplHeadByKey.getOr(tNm + "#" + spec.key, -1);
+    if head < 0 { return lTy; }
+    firstRef := sess.opImplPool[head];
+    if firstRef.next < 0 and (firstRef.isPub or canAccessModulePrivate(sess, curModPath, firstRef.modPath)) {
+        return resolveOpImplRhsAndOut(mut sess, firstRef, lTy).rhsTy;
+    }
+    lTy
+};
+
+checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if e.op == "-" {
         /* Special-case unary `-9223372036854775808` minimum Int64 literal */
         rhsE := m.exprs[e.rhsId];
@@ -16176,11 +16404,14 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         rTy := checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "with unary operator '" + e.op + "'") { return TY_ERROR; }
-        if rTy == TY_STRING {
-            setError(mut sess, modPath, loc.line, loc.column, "cannot apply unary '-' to String");
+        if isDeferredOpTy(sess, rTy) { return rTy; }
+        uRes := resolveUnarySugarImpl(mut sess, modPath, rTy);
+        if not uRes.found {
+            setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, rTy) + " does not implement canonical SugarNeg for unary operator '-'");
             return TY_ERROR;
         }
-        return rTy;
+        mut sess.resolvedOpImplByExpr.set(modPath + "#" + exprId.toText(), uRes.implKey);
+        return uRes.outTy;
     }
     if e.op == "not" {
         rTy := checkExpr(mut sess, m, modPath, e.rhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
@@ -16214,8 +16445,8 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth)
 };
 
-/** Checks a `.Binary` operator expression. */
-checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+/** Checks a `.Binary` operator expression uniformly via canonical `Sugar*` impl resolution. */
+checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     lhsNodeB := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId] } else { e };
     lhsIsDot := (e.op == "==" or e.op == "=!=") and (lhsNodeB.kind == .DotName or (lhsNodeB.kind == .Call and lhsNodeB.lhsId >= 0 and m.exprs[lhsNodeB.lhsId].kind == .DotName));
     var lTy := TY_UNKNOWN;
@@ -16231,57 +16462,40 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         lTy = checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, lTy, "with binary operator '" + e.op + "'") { return TY_ERROR; }
-        rTy = checkExpr(mut sess, m, modPath, e.rhsId, lTy, selfTyId, tParams, mut locals, depth);
+        rhsExp := inferBinaryRhsExpTy(mut sess, modPath, lTy, e.op);
+        rTy = checkExpr(mut sess, m, modPath, e.rhsId, rhsExp, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "with binary operator '" + e.op + "'") { return TY_ERROR; }
     }
 
     if e.op == "and" or e.op == "or" or e.op == "&&" or e.op == "||" { return TY_BOOL; }
-    if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<!" or e.op == "<=" or
-        e.op == "<!=" or e.op == ">" or e.op == ">!" or e.op == ">=" or e.op == ">!=" {
-        bothNum := (isNumericInt(sess, lTy) or isNumericFloat(sess, lTy)) and (isNumericInt(sess, rTy) or isNumericFloat(sess, rTy));
-        eqSymOk := (e.op == "==" or e.op == "=!=") and typesCompatible(sess, rTy, lTy);
-        if not bothNum and not eqSymOk and lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
-            setError(mut sess, modPath, loc.line, loc.column, "cannot mix " + formatType(sess, lTy) + " and " + formatType(sess, rTy) + " operands");
-            return TY_ERROR;
-        }
-        return TY_BOOL;
+    spec := opSugarSpecForBinary(e.op);
+    if spec.key == "" {
+        return if lTy =!= TY_UNKNOWN { lTy } else { rTy };
     }
-    if lTy == TY_STRING and rTy == TY_STRING and e.op == "+" { return TY_STRING; }
-    if (lTy == TY_INT and rTy == TY_STRING) or (lTy == TY_STRING and rTy == TY_INT) {
-        setError(mut sess, modPath, loc.line, loc.column, "cannot mix " + formatType(sess, lTy) + " and " + formatType(sess, rTy) + " operands");
-        return TY_ERROR;
+    if isDeferredOpTy(sess, lTy) or isDeferredOpTy(sess, rTy) {
+        return if spec.isEq or spec.isCmp { TY_BOOL } else if lTy =!= TY_UNKNOWN { lTy } else { rTy };
     }
-    if lTy == TY_STRING and e.op =!= "+" {
-        setError(mut sess, modPath, loc.line, loc.column, "cannot apply operator '" + e.op + "' to String");
-        return TY_ERROR;
+    res := resolveBinarySugarImpl(mut sess, modPath, lTy, rTy, e.op);
+    if res.found {
+        mut sess.resolvedOpImplByExpr.set(modPath + "#" + exprId.toText(), res.implKey);
+        return res.outTy;
     }
-    if isNumericFloat(sess, lTy) or isNumericFloat(sess, rTy) { return TY_FLOAT; }
-    if isNumericInt(sess, lTy) and isNumericInt(sess, rTy) { return lTy; }
-    if (lTy == TY_ANY or lTy == TY_UNKNOWN) and isNumericInt(sess, rTy) { return rTy; }
-    if (rTy == TY_ANY or rTy == TY_UNKNOWN) and isNumericInt(sess, lTy) { return lTy; }
-    if lTy > 0 and lTy < sess.types.length {
+    /* Structural built-in equality for Enum, Option, Union, and RawPtr when no custom `Equatable` impl overrides it. */
+    if spec.isEq {
         lTd := sess.types[lTy];
-        isUserDistinct := lTd.kind == .Distinct and not isStdTypeOrInternalPath(sess, lTd.modulePath);
-        if (lTd.kind == .Record or lTd.kind == .Enum or isUserDistinct) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
-            opSugar := match {
-                e.op == "+" { (key = intrinsics.KEY_SUGAR_PLUS, label = "SugarPlus") }
-                e.op == "-" { (key = intrinsics.KEY_SUGAR_MINUS, label = "SugarMinus") }
-                e.op == "*" { (key = intrinsics.KEY_SUGAR_MUL, label = "SugarMul") }
-                e.op == "/" { (key = intrinsics.KEY_SUGAR_DIV, label = "SugarDiv") }
-                e.op == ":/" { (key = intrinsics.KEY_SUGAR_FLOOR_DIV, label = "SugarFloorDiv") }
-                e.op == "%" { (key = intrinsics.KEY_SUGAR_REM, label = "SugarRem") }
-                e.op == ":%" { (key = intrinsics.KEY_SUGAR_FLOOR_REM, label = "SugarFloorRem") }
-                e.op == "**" { (key = intrinsics.KEY_SUGAR_POW, label = "SugarPow") }
-                _ { (key = "", label = "") }
-            };
-            if opSugar.key =!= "" and not sess.canonicalImplKinds.has(lTd.name + "#" + opSugar.key) {
-                setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, lTy) + " does not implement canonical " + opSugar.label + " for operator '" + e.op + "'");
-                return TY_ERROR;
-            }
+        rTd := sess.types[rTy];
+        isStructEq := lTd.kind == .Enum or lTd.kind == .Option or lTd.kind == .Union or rTd.kind == .Union or lTd.kind == .Unit or lTd.intrinsicKey == intrinsics.KEY_TYPE_RAW_PTR;
+        if isStructEq and (typesCompatible(sess, lTy, rTy) or typesCompatible(sess, rTy, lTy)) {
+            return TY_BOOL;
         }
     }
-    if lTy =!= TY_UNKNOWN { lTy } else { rTy }
+    if res.hasAny {
+        setError(mut sess, modPath, loc.line, loc.column, "cannot mix " + formatType(sess, lTy) + " and " + formatType(sess, rTy) + " operands for operator '" + e.op + "' (no matching canonical " + res.label + " impl)");
+    } else {
+        setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, lTy) + " does not implement canonical " + res.label + " for operator '" + e.op + "'");
+    }
+    TY_ERROR
 };
 
 /** Builds the built-in `Enum.from(raw): Option<Enum>` static function type. */
@@ -20584,8 +20798,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .Uninit { return expectedTy; }
         .Name { return checkNameExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals); }
         .DotName { return checkDotNameExpr(mut sess, modPath, exprId, e, loc, expectedTy); }
-        .Unary { return checkUnaryExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
-        .Binary { return checkBinaryExpr(mut sess, m, modPath, e, loc, selfTyId, tParams, mut locals, depth); }
+        .Unary { return checkUnaryExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
+        .Binary { return checkBinaryExpr(mut sess, m, modPath, exprId, e, loc, selfTyId, tParams, mut locals, depth); }
         .Field { return checkFieldExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Call { return checkCallExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Block { return checkBlockExpr(mut sess, m, modPath, e, expectedTy, selfTyId, tParams, mut locals, depth); }
