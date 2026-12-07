@@ -55,7 +55,10 @@ pub impl Number as Cloneable {
     clone := fn(self: Self): Self #inline(.Always) { self };
 };
 pub impl Number as Defaultable {
-    default := fn(): Self #inline(.Always) { z: Self; z };
+    default := fn(): Self #inline(.Always) {
+        z: Self;
+        z
+    };
 };
 
 /** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
@@ -120,118 +123,60 @@ pub impl Bool as Defaultable {
 
 pub impl Floating as SignedNumber {};
 
-/* --- Non-circular IEEE-754 operator impls (`Float8`, `Float16`, `Float32`, `Float64`) --- */
+/* --- Blanket IEEE-754 operator impls (`Float8`, `Float16`, `Float32`, `Float64`) --- */
 
-pub impl Float8 as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(.Always) { scalarOps.floatEq<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(other)) };
-};
-pub impl Float8 as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) { scalarOps.floatCmp<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(other)) };
-};
-pub impl Float8 as RawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) { scalarOps.floatRawCmp<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(other)) };
-};
-pub impl Float8 as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatAdd<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(rhs))) };
-};
-pub impl Float8 as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatSub<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(rhs))) };
-};
-pub impl Float8 as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatMul<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(rhs))) };
-};
-pub impl Float8 as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatDiv<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(rhs))) };
-};
-pub impl Float8 as Pow<Self, Self> {
-    pow := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatPow<8>(cast<prim.FloatBits<8>>(self), cast<prim.FloatBits<8>>(rhs))) };
-};
-pub impl Float8 as Neg<Self> {
-    neg := fn(self: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatNeg<8>(cast<prim.FloatBits<8>>(self))) };
+pub impl Floating as Equatable {
+    eq := fn(self: Self, other: Self): Bool #inline(.Always) {
+        scalarOps.floatEq<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+    };
 };
 
-pub impl Float16 as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(.Always) { scalarOps.floatEq<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(other)) };
-};
-pub impl Float16 as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) { scalarOps.floatCmp<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(other)) };
-};
-pub impl Float16 as RawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) { scalarOps.floatRawCmp<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(other)) };
-};
-pub impl Float16 as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatAdd<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(rhs))) };
-};
-pub impl Float16 as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatSub<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(rhs))) };
-};
-pub impl Float16 as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatMul<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(rhs))) };
-};
-pub impl Float16 as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatDiv<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(rhs))) };
-};
-pub impl Float16 as Pow<Self, Self> {
-    pow := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatPow<16>(cast<prim.FloatBits<16>>(self), cast<prim.FloatBits<16>>(rhs))) };
-};
-pub impl Float16 as Neg<Self> {
-    neg := fn(self: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatNeg<16>(cast<prim.FloatBits<16>>(self))) };
+pub impl Floating as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) {
+        scalarOps.floatCmp<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+    };
 };
 
-pub impl Float32 as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(.Always) { scalarOps.floatEq<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(other)) };
-};
-pub impl Float32 as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) { scalarOps.floatCmp<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(other)) };
-};
-pub impl Float32 as RawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) { scalarOps.floatRawCmp<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(other)) };
-};
-pub impl Float32 as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatAdd<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(rhs))) };
-};
-pub impl Float32 as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatSub<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(rhs))) };
-};
-pub impl Float32 as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatMul<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(rhs))) };
-};
-pub impl Float32 as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatDiv<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(rhs))) };
-};
-pub impl Float32 as Pow<Self, Self> {
-    pow := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatPow<32>(cast<prim.FloatBits<32>>(self), cast<prim.FloatBits<32>>(rhs))) };
-};
-pub impl Float32 as Neg<Self> {
-    neg := fn(self: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatNeg<32>(cast<prim.FloatBits<32>>(self))) };
+pub impl Floating as RawComparable {
+    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) {
+        scalarOps.floatRawCmp<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+    };
 };
 
-pub impl Float64 as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(.Always) { scalarOps.floatEq<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(other)) };
+pub impl Floating as Plus<Self, Self> {
+    add := fn(self: Self, rhs: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatAdd<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+    };
 };
-pub impl Float64 as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) { scalarOps.floatCmp<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(other)) };
+
+pub impl Floating as Minus<Self, Self> {
+    sub := fn(self: Self, rhs: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatSub<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+    };
 };
-pub impl Float64 as RawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) { scalarOps.floatRawCmp<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(other)) };
+
+pub impl Floating as Mul<Self, Self> {
+    mul := fn(self: Self, rhs: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatMul<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+    };
 };
-pub impl Float64 as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatAdd<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(rhs))) };
+
+pub impl Floating as Div<Self, Self> {
+    div := fn(self: Self, rhs: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatDiv<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+    };
 };
-pub impl Float64 as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatSub<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(rhs))) };
+
+pub impl Floating as Pow<Self, Self> {
+    pow := fn(self: Self, rhs: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatPow<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+    };
 };
-pub impl Float64 as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatMul<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(rhs))) };
-};
-pub impl Float64 as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatDiv<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(rhs))) };
-};
-pub impl Float64 as Pow<Self, Self> {
-    pow := fn(self: Self, rhs: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatPow<64>(cast<prim.FloatBits<64>>(self), cast<prim.FloatBits<64>>(rhs))) };
-};
-pub impl Float64 as Neg<Self> {
-    neg := fn(self: Self): Self #inline(.Always) { cast<Self>(scalarOps.floatNeg<64>(cast<prim.FloatBits<64>>(self))) };
+
+pub impl Floating as Neg<Self> {
+    neg := fn(self: Self): Self #inline(.Always) {
+        cast<Self>(scalarOps.floatNeg<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self)))
+    };
 };
 
 pub { IndexGet, IndexModify } := import "lite/intrinsic/index";
@@ -241,7 +186,7 @@ pub { Plus, Minus, Mul, Div, FloorDiv, Rem, FloorRem, Pow, Neg } := import "lite
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";
-{ Float8, Float16, Float32, Float64, Floating } := import "./float";
+{ Floating } := import "./float";
 /** Compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`), re-exported from `lib/type/lifecycle.lt`. */
 pub { Init, Move, Copy, Drop } := import "./lifecycle";
 pub import "./ops/scalar";

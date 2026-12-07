@@ -4670,7 +4670,15 @@ pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
                 var fi := 0;
                 loop fi < d.fieldCount {
                     fld := m.fields[d.fieldStart + fi];
+                    mut fSpans: List<(start: Int, count: Int)> = [];
                     if fld.attrCount > 0 {
+                        mut fSpans.pushBack((start = fld.attrStart, count = fld.attrCount));
+                    }
+                    if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length and m.exprs[fld.defaultExprId].kind == .FnLit and m.exprs[fld.defaultExprId].armCount > 0 {
+                        feF := m.exprs[fld.defaultExprId];
+                        mut fSpans.pushBack((start = feF.armStart, count = feF.armCount));
+                    }
+                    if fSpans.length > 0 {
                         fk := mp + "#fld#" + dId.toText() + "#" + fi.toText();
                         if not sess.checkedAttrKeys.has(fk) {
                             prevErrF := sess.hasError;
@@ -4682,12 +4690,12 @@ pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
                                 mp,
                                 fk,
                                 false,
-                                .Field,
+                                if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length and m.exprs[fld.defaultExprId].kind == .FnLit { .Function } else { .Field },
                                 d.name + "." + fld.name,
                                 dId,
                                 fld.name,
                                 d.name,
-                                [(start = fld.attrStart, count = fld.attrCount)],
+                                fSpans,
                                 -1,
                                 [],
                                 mut emptyLocsF,

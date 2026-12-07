@@ -4033,9 +4033,12 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
     }
     if baseNm == "IntegerBits" or baseNm == "SignedBits" or baseNm == "UnsignedBits" or baseNm == "FloatBits" or baseNm == "SimdBus" {
         bits := if tn.childCount >= 1 { evalConstBitsTypeArg(mod, ctx, m, m.childIds[tn.childStart], 64) } else { 64 };
-        bytes := if bits <= 0 { 0 } else { (bits + 7) / 8 };
-        aln := if bytes <= 0 { 1 } else if baseNm == "SimdBus" { if bytes >= 16 { 16 } else { nextPow2(bytes) } } else { if bytes > 8 { 8 } else { nextPow2(bytes) } };
         kind: lmir.LmirTypeKind = if baseNm == "SignedBits" { .SignedBits } else if baseNm == "UnsignedBits" or baseNm == "IntegerBits" { .UnsignedBits } else if baseNm == "FloatBits" { .FloatBits } else { .SimdBus };
+        if kind =!= .SimdBus {
+            return lowerTypeNodeFromBits(mut mod, kind, baseNm, bits);
+        }
+        bytes := if bits <= 0 { 0 } else { (bits + 7) / 8 };
+        aln := if bytes <= 0 { 1 } else if bytes >= 16 { 16 } else { nextPow2(bytes) };
         return lmir.pushType(mut mod, lmir.LmirType {
             kind = kind, name = baseNm + "<" + bits.toText() + ">", bitSize = bits, byteSize = bytes, byteAlign = aln,
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,

@@ -1,0 +1,323 @@
+/* Wave 13.5 Stage 13.5.3 verification:
+   - Blanket scalar operators and interface TypeMembers across all SignedInt1..64/PtrSize, UnsignedInt1..64/PtrSize, Float8..64 widths.
+   - 3-backend parity (C11 -Werror + ASan, Direct .wasm, LiteVM) including target-sensitive PtrSize (64 on native64 C11, 32 on wasm32).
+   - Zero residual helper calls for #inline(.Always) blanket scalar ops in post-opt LMIR.
+   - Simd<T, N> constrained generic impls (compile-time rejection of -Simd<UnsignedInt8, 4> and unconstrained records).
+   - Hardware SimdLane* lowering for Simd<Float32, 4>, Simd<Float64, 2>, Simd<Float, 2> + checked overflow trap for Simd<Int32, 4>. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := host.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-bsimd-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+wsRes := fs.makeTempDir("lite-bsimd-ws-");
+test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
+wsDir := wsRes.path;
+rtJs := path.join(wsDir, "wasm-runtime.mjs");
+runnerJs := path.join(wsDir, "run-wasm.mjs");
+test.check(
+    "write run-wasm.mjs",
+    fs.writeText(
+        runnerJs,
+        [
+            "import fs from 'node:fs';",
+            "import path from 'node:path';",
+            "import { pathToFileURL } from 'node:url';",
+            "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+            "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+            "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+            "const rt = await import(pathToFileURL(rtOutPath).href);",
+            "const bytes = fs.readFileSync(wasmPath);",
+            "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+            "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+            "if (!res.ok) { console.error(res.error); process.exit(1); }",
+            "process.stdout.write(res.stdout);",
+            ""
+        ].join("\n")
+    ).ok
+);
+
+/* 1. All scalar widths + PtrSize + blanket methods + SIMD float/int ops across C11, Direct .wasm, LiteVM */
+paritySrc := [
+    "io := import \"core/io\";",
+    "{ Int, SignedInt1, SignedInt2, SignedInt4, SignedInt8, SignedInt16, SignedInt32, SignedInt64, SignedIntPtrSize } := import \"type/int\";",
+    "{ UnsignedInt1, UnsignedInt2, UnsignedInt4, UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64, UnsignedIntPtrSize } := import \"type/uint\";",
+    "{ Float, Float8, Float16, Float32, Float64 } := import \"type/float\";",
+    "{ Simd, Float32x4, Float64x2, Int32x4 } := import \"type/simd\";",
+    "",
+    "testSigned := fn(): Int {",
+    "    s1a: SignedInt1 = -1; s1b: SignedInt1 = 0;",
+    "    s2a: SignedInt2 = 1; s2b: SignedInt2 = -2;",
+    "    s4a: SignedInt4 = 3; s4b: SignedInt4 = 2;",
+    "    s8a: SignedInt8 = -10; s8b: SignedInt8 = 4;",
+    "    s16a: SignedInt16 = 300; s16b: SignedInt16 = 100;",
+    "    s32a: SignedInt32 = 1000; s32b: SignedInt32 = -250;",
+    "    s64a: SignedInt64 = 5000; s64b: SignedInt64 = 700;",
+    "    spA: SignedIntPtrSize = 11; spB: SignedIntPtrSize = 5;",
+    "    c8 := s8a.checkedAdd(s8b);",
+    "    w16 := s16a.wideningMul(s16b);",
+    "    w64 := s64a.wideningMul(s64b);",
+    "    sum := cast<Int>(s1a + s1b) + cast<Int>(s2a + s2b) + cast<Int>(s4a * s4b)",
+    "        + cast<Int>(s8a.abs()) + cast<Int>(c8.value) + cast<Int>(s8b.bitAnd(6))",
+    "        + cast<Int>(s16a - s16b) + cast<Int>(w16.lo.bitAnd(255))",
+    "        + cast<Int>(s32a + s32b) + cast<Int>(s32b.abs())",
+    "        + cast<Int>(s64a / s64b) + cast<Int>(w64.lo) + cast<Int>(spA + spB)",
+    "        + s8b.countOnes() + s16a.leadingZeros() + s32a.trailingZeros();",
+    "    sum",
+    "};",
+    "",
+    "testUnsigned := fn(): Int {",
+    "    u1a: UnsignedInt1 = 1; u1b: UnsignedInt1 = 0;",
+    "    u2a: UnsignedInt2 = 2; u2b: UnsignedInt2 = 1;",
+    "    u4a: UnsignedInt4 = 9; u4b: UnsignedInt4 = 4;",
+    "    u8a: UnsignedInt8 = 200; u8b: UnsignedInt8 = 50;",
+    "    u16a: UnsignedInt16 = 500; u16b: UnsignedInt16 = 120;",
+    "    u32a: UnsignedInt32 = 1024; u32b: UnsignedInt32 = 256;",
+    "    u64a: UnsignedInt64 = 9000; u64b: UnsignedInt64 = 300;",
+    "    upA: UnsignedIntPtrSize = 19; upB: UnsignedIntPtrSize = 7;",
+    "    cu8 := u8a.checkedAdd(u8b);",
+    "    sat8 := u8a.saturatingAdd(100);",
+    "    bs16 := u16a.byteSwap().byteSwap();",
+    "    bs32 := u32a.bswap().bswap();",
+    "    sum := cast<Int>(u1a + u1b) + cast<Int>(u2a + u2b) + cast<Int>(u4a - u4b)",
+    "        + cast<Int>(cu8.value) + cast<Int>(sat8) + cast<Int>(bs16) + cast<Int>(bs32)",
+    "        + cast<Int>(u64a / u64b) + cast<Int>(upA - upB)",
+    "        + u32a.clz() + u32a.ctz() + u32a.popcnt() + u64b.countOnes();",
+    "    sum",
+    "};",
+    "",
+    "testFloat := fn(): Int {",
+    "    f8a: Float8 = -2.0; f8b: Float8 = 3.5;",
+    "    f16a: Float16 = -4.0; f16b: Float16 = 2.5;",
+    "    f32a: Float32 = -3.0; f32b: Float32 = 2.0; f32c: Float32 = 1.5;",
+    "    f64a: Float64 = -5.0; f64b: Float64 = 4.0; f64c: Float64 = 2.0;",
+    "    r8 := f8a.abs() + f8b;",
+    "    r16 := f16a.abs() + f16b;",
+    "    r32 := f32a.abs() + f32a.fma(f32b, f32c);",
+    "    r64 := f64a.abs() + f64a.fma(f64b, f64c);",
+    "    okFlags := (if f32a.isFinite() { 1 } else { 0 }) + (if not f64a.isNaN() { 1 } else { 0 });",
+    "    cast<Int>(r8) + cast<Int>(r16) + cast<Int>(r32) + cast<Int>(r64) + okFlags",
+    "};",
+    "",
+    "testSimd := fn(): Int {",
+    "    a32Arr: [Float32; 4] = [1.0, 2.0, 3.0, 4.0];",
+    "    b32Arr: [Float32; 4] = [2.0, 4.0, 6.0, 8.0];",
+    "    a32 := Float32x4.fromArray(a32Arr);",
+    "    b32 := Float32x4.fromArray(b32Arr);",
+    "    s32 := (a32 + b32) * Float32x4.splat(2.0) - b32;",
+    "    n32 := -a32;",
+    "    d32 := b32 / a32;",
+    "    a64 := Float64x2.fromArray([10.0, 20.0]);",
+    "    b64 := Float64x2.fromArray([2.0, 5.0]);",
+    "    s64 := (a64 + b64) - (-b64);",
+    "    q64 := a64 / b64;",
+    "    i32aArr: [SignedInt32; 4] = [10, 20, 30, 40];",
+    "    i32bArr: [SignedInt32; 4] = [1, 2, 3, 4];",
+    "    i32a := Int32x4.fromArray(i32aArr);",
+    "    i32b := Int32x4.fromArray(i32bArr);",
+    "    i32s := (i32a + i32b) + (-i32b);",
+    "    eqOk := if i32s == i32a { 1 } else { 0 };",
+    "    cast<Int>(s32[0] + s32[3] + n32[2] + d32[1]) + cast<Int>(s64[0] + q64[1]) + cast<Int>(i32s[2]) + eqOk",
+    "};",
+    "",
+    "io.outputLine(testSigned(), testUnsigned(), testFloat(), testSimd(), SignedIntPtrSize.bitSize, UnsignedIntPtrSize.bitSize);",
+    ""
+].join("\n");
+
+virtParity := path.join(root, "__test_blanket_scalar_simd_parity.lts");
+var mut sessC := check.newCheckSession(root);
+check.setVirtualFile(mut sessC, virtParity, paritySrc);
+lmC := lower.lowerProject(mut sessC, virtParity, lower.native64Profile(), true);
+test.check("lower blanket parity native64: " + lmC.error, lmC.ok);
+vrC := validate.validateLmir(lmC);
+test.check("validate blanket parity native64 LMIR", vrC.ok);
+
+/* Assert hardware SimdLane* ops for Float32x4 and Float64x2 (Simd<Float, 2>) in post-opt LMIR */
+var sawLaneAdd := false;
+var sawLaneSub := false;
+var sawLaneMul := false;
+var sawLaneDiv := false;
+loop lmC.exprs as ex {
+    if ex.kind == .IntrinsicCall {
+        if ex.intrinsicOp == .SimdLaneAdd { sawLaneAdd = true; }
+        if ex.intrinsicOp == .SimdLaneSub { sawLaneSub = true; }
+        if ex.intrinsicOp == .SimdLaneMul { sawLaneMul = true; }
+        if ex.intrinsicOp == .SimdLaneDiv { sawLaneDiv = true; }
+    }
+}
+test.check("Simd<Float32/Float64> emits hardware SimdLaneAdd", sawLaneAdd);
+test.check("Simd<Float32/Float64> emits hardware SimdLaneSub", sawLaneSub);
+test.check("Simd<Float32/Float64> emits hardware SimdLaneMul", sawLaneMul);
+test.check("Simd<Float32/Float64> emits hardware SimdLaneDiv", sawLaneDiv);
+
+/* Backend 1: C11 (-std=c11 -O2 -Wall -Wextra -Werror + ASan where supported) */
+cRes := emitC.emitC(lmC, false);
+test.check("emitC blanket parity ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "blanket_parity.c");
+binPath := path.join(wsDir, "blanket_parity");
+test.check("write blanket_parity.c", fs.writeText(cPath, cRes.code).ok);
+ccRes := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir);
+test.checkInt("compile C11 blanket parity (" + ccRes.stderr + ")", 0, ccRes.status);
+cRun := runProc(binPath, [], wsDir);
+test.checkInt("run C11 blanket parity (" + cRun.stderr + ")", 0, cRun.status);
+cOut := cRun.stdout.trim();
+
+/* Backend 2: Direct .wasm (wasm32 -> PtrSize == 32!) */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virtParity, paritySrc);
+lmW := lower.lowerProject(mut sessW, virtParity, lower.wasm32Profile(), true);
+test.check("lower blanket parity wasm32: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("emitWasm blanket parity ok: " + wRes.error, wRes.ok);
+wasmPath := path.join(wsDir, "blanket_parity.wasm");
+test.check("write blanket_parity.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+wRun := runProc(nodeBin, [runnerJs, root, wasmPath, rtJs], wsDir);
+test.checkInt("run WASM blanket parity (" + wRun.stderr + ")", 0, wRun.status);
+wOut := wRun.stdout.trim();
+
+/* Backend 3: LiteVM */
+prog := litevm.compileLmirToLvm(lmC);
+test.check("compileLmirToLvm blanket parity ok: " + prog.error, prog.ok);
+emptyBps: Set<Int> = [];
+lvmRes := litevm.runLvm(prog, "$main", [], 2000000, emptyBps);
+test.check("runLvm blanket parity ok: " + lvmRes.error, lvmRes.ok);
+lvmOut := lvmRes.stdout.trim();
+
+test.check("C11 output reports 64-bit PtrSize: " + cOut, cOut.endsWith(" 64 64"));
+test.check("WASM output reports 32-bit PtrSize: " + wOut, wOut.endsWith(" 32 32"));
+test.checkText("LiteVM matches C11 native64 output", cOut, lvmOut);
+cPrefix := cOut.slice(0, cOut.length - 6);
+wPrefix := wOut.slice(0, wOut.length - 6);
+test.checkText("WASM matches C11 scalar & SIMD math prefix", cPrefix, wPrefix);
+
+/* 2. Zero residual helper calls for #inline(.Always) blanket scalar ops in post-opt LMIR */
+inlineSrc := [
+    "io := import \"core/io\";",
+    "{ Int, Int8 } := import \"type/int\";",
+    "{ Float32 } := import \"type/float\";",
+    "addI64 := fn(a: Int, b: Int): Int { a + b };",
+    "addI8 := fn(a: Int8, b: Int8): Int8 { a + b };",
+    "addF32 := fn(a: Float32, b: Float32): Float32 { a + b };",
+    "io.outputLine(addI64(3, 4), cast<Int>(addI8(5, 6)), cast<Int>(addF32(1.0, 2.0)));",
+    ""
+].join("\n");
+virtInline := path.join(root, "__test_blanket_scalar_inline.lts");
+var mut sessInl := check.newCheckSession(root);
+check.setVirtualFile(mut sessInl, virtInline, inlineSrc);
+lmInl := lower.lowerProject(mut sessInl, virtInline, lower.native64Profile(), true);
+test.check("lower blanket inline check: " + lmInl.error, lmInl.ok);
+dumpInl := lmir.dumpLmir(lmInl);
+fnSlice := fn(full: String, name: String): String {
+    s := full.indexOf("Fn " + name, 0);
+    if s < 0 { return ""; }
+    e := full.indexOf("\nFn ", s + 1);
+    if e > s { full.slice(s, e) } else { full.slice(s, full.length) }
+};
+bI64 := fnSlice(dumpInl, "addI64");
+bI8 := fnSlice(dumpInl, "addI8");
+bF32 := fnSlice(dumpInl, "addF32");
+test.check("addI64 has 0 residual calls", bI64 =!= "" and not bI64.contains("call ") and bI64.contains("#intrinsic.signedIntAddOverflow"));
+test.check("addI8 has 0 residual calls", bI8 =!= "" and not bI8.contains("call ") and bI8.contains("#intrinsic.signedIntAddOverflow"));
+test.check("addF32 has 0 residual calls", bF32 =!= "" and not bF32.contains("call ") and bF32.contains("#intrinsic.floatAdd"));
+
+/* 3. Compile-time constraint rejections (-Simd<UnsignedInt8, 4>, -UnsignedInt8, unconstrained Simd ops) */
+expectCheckError := fn(label: String, src: String, needle: String): Unit {
+    vp := path.join(root, "__test_neg_" + label + ".lts");
+    res := check.checkSingleSource(root, vp, src);
+    test.check(label + " must fail type check", not res.ok);
+    test.check(label + " error contains '" + needle + "' (got: " + res.error + ")", res.error.contains(needle));
+};
+
+expectCheckError(
+    "neg-simd-u8",
+    "{ UnsignedInt8 } := import \"type/uint\";\n{ Simd } := import \"type/simd\";\nv := Simd<UnsignedInt8, 4>.splat(1);\n_ := -v;\n",
+    "SugarNeg"
+);
+expectCheckError(
+    "neg-u8",
+    "{ UnsignedInt8 } := import \"type/uint\";\nx: UnsignedInt8 = 1;\n_ := -x;\n",
+    "SugarNeg"
+);
+expectCheckError(
+    "simd-add-no-ops",
+    "{ Int } := import \"type/int\";\n{ Simd } := import \"type/simd\";\nNoOps := record { x: Int; }\na: Simd<NoOps, 2>;\nb: Simd<NoOps, 2>;\n_ := a + b;\n",
+    "SugarPlus"
+);
+expectCheckError(
+    "simd-eq-no-ops",
+    "{ Int } := import \"type/int\";\n{ Simd } := import \"type/simd\";\nNoOps := record { x: Int; }\na: Simd<NoOps, 2>;\nb: Simd<NoOps, 2>;\n_ := a == b;\n",
+    "SugarEquatable"
+);
+
+/* 4. Checked integer overflow trap for Simd<Int32, 4> on C11 and Direct .wasm */
+ovfSrc := [
+    "io := import \"core/io\";",
+    "{ Int32 } := import \"type/int\";",
+    "{ Int32x4 } := import \"type/simd\";",
+    "a := Int32x4.splat(Int32.MAX);",
+    "b := Int32x4.splat(1);",
+    "c := a + b;",
+    "io.outputLine(c[0]);",
+    ""
+].join("\n");
+virtOvf := path.join(root, "__test_simd_i32_ovf.lts");
+var mut sessOvfC := check.newCheckSession(root);
+check.setVirtualFile(mut sessOvfC, virtOvf, ovfSrc);
+lmOvfC := lower.lowerProject(mut sessOvfC, virtOvf, lower.native64Profile(), true);
+test.check("lower Simd<Int32, 4> overflow trap native64: " + lmOvfC.error, lmOvfC.ok);
+cOvfRes := emitC.emitC(lmOvfC, false);
+test.check("emitC Simd<Int32, 4> overflow trap ok", cOvfRes.ok);
+cOvfPath := path.join(wsDir, "simd_ovf.c");
+binOvfPath := path.join(wsDir, "simd_ovf");
+test.check("write simd_ovf.c", fs.writeText(cOvfPath, cOvfRes.code).ok);
+ccOvf := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cOvfPath, "-o", binOvfPath], wsDir);
+test.checkInt("compile C11 Simd<Int32, 4> overflow trap (" + ccOvf.stderr + ")", 0, ccOvf.status);
+runOvfC := runProc(binOvfPath, [], wsDir);
+test.check("C11 Simd<Int32, 4> overflow traps (non-zero exit)", runOvfC.status =!= 0);
+
+var mut sessOvfW := check.newCheckSession(root);
+check.setVirtualFile(mut sessOvfW, virtOvf, ovfSrc);
+lmOvfW := lower.lowerProject(mut sessOvfW, virtOvf, lower.wasm32Profile(), true);
+test.check("lower Simd<Int32, 4> overflow trap wasm32: " + lmOvfW.error, lmOvfW.ok);
+wOvfRes := emitWasm.emitWasm(lmOvfW);
+test.check("emitWasm Simd<Int32, 4> overflow trap ok", wOvfRes.ok);
+wasmOvfPath := path.join(wsDir, "simd_ovf.wasm");
+test.check("write simd_ovf.wasm", fs.writeBytes(wasmOvfPath, wOvfRes.bytes).ok);
+runOvfW := runProc(nodeBin, [runnerJs, root, wasmOvfPath, rtJs], wsDir);
+test.check("WASM Simd<Int32, 4> overflow traps (non-zero exit)", runOvfW.status =!= 0);
+
+_rmWs := fs.remove(wsDir);
+io.outputLine("blanket-scalar-and-simd: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

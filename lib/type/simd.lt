@@ -176,6 +176,58 @@ pub Simd<T, N>.neg := fn(v: Self): Self #inline(.Always) {
     cast<Self>(out)
 };
 
+/** Hardware-vectorized lane-wise addition for `Simd<Float32, N>`. */
+pub Simd<Float32, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneAdd<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
+};
+
+/** Hardware-vectorized lane-wise subtraction for `Simd<Float32, N>`. */
+pub Simd<Float32, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneSub<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
+};
+
+/** Hardware-vectorized lane-wise multiplication for `Simd<Float32, N>`. */
+pub Simd<Float32, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneMul<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
+};
+
+/** Hardware-vectorized lane-wise division for `Simd<Float32, N>`. */
+pub Simd<Float32, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneDiv<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
+};
+
+/** Hardware-vectorized lane-wise negation for `Simd<Float32, N>`. */
+pub Simd<Float32, N>.neg := fn(v: Self): Self #inline(.Always) {
+    negOne: Float32 = -1.0;
+    cast<Self>(prim.simdLaneMul<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(v), prim.simdSplat<Float32, N * 32>(negOne)))
+};
+
+/** Hardware-vectorized lane-wise addition for `Simd<Float64, N>` (including `Simd<Float, N>`). */
+pub Simd<Float64, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneAdd<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
+};
+
+/** Hardware-vectorized lane-wise subtraction for `Simd<Float64, N>` (including `Simd<Float, N>`). */
+pub Simd<Float64, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneSub<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
+};
+
+/** Hardware-vectorized lane-wise multiplication for `Simd<Float64, N>` (including `Simd<Float, N>`). */
+pub Simd<Float64, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneMul<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
+};
+
+/** Hardware-vectorized lane-wise division for `Simd<Float64, N>` (including `Simd<Float, N>`). */
+pub Simd<Float64, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
+    cast<Self>(prim.simdLaneDiv<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
+};
+
+/** Hardware-vectorized lane-wise negation for `Simd<Float64, N>` (including `Simd<Float, N>`). */
+pub Simd<Float64, N>.neg := fn(v: Self): Self #inline(.Always) {
+    negOne: Float64 = -1.0;
+    cast<Self>(prim.simdLaneMul<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(v), prim.simdSplat<Float64, N * 64>(negOne)))
+};
+
 /** Lane-wise checked absolute value (`|v[i]|`) for signed integer or float vectors. */
 pub Simd<T, N>.abs := fn(v: Self): Self #inline(.Always) {
     v.max(v.neg())
@@ -313,13 +365,9 @@ pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): S
     cast<Self>(out)
 };
 
-pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(.Always) {
-        self.get(key)
-    };
-};
+pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T> {};
 
-pub impl<T: Type, N: Int> Simd<T, N> as Equatable {
+pub impl<T: Type<Equatable>, N: Int> Simd<T, N> as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Always) {
         rawA := cast<prim.SimdBus<N * T.bitSize>>(self);
         rawB := cast<prim.SimdBus<N * T.bitSize>>(other);
@@ -334,29 +382,15 @@ pub impl<T: Type, N: Int> Simd<T, N> as Equatable {
     };
 };
 
-pub impl<T: Type, N: Int> Simd<T, N> as Plus<Self, Self> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) { self.add(rhs) };
-};
-
-pub impl<T: Type, N: Int> Simd<T, N> as Minus<Self, Self> {
-    sub := fn(self: Self, rhs: Self): Self #inline(.Always) { self.sub(rhs) };
-};
-
-pub impl<T: Type, N: Int> Simd<T, N> as Mul<Self, Self> {
-    mul := fn(self: Self, rhs: Self): Self #inline(.Always) { self.mul(rhs) };
-};
-
-pub impl<T: Type, N: Int> Simd<T, N> as Div<Self, Self> {
-    div := fn(self: Self, rhs: Self): Self #inline(.Always) { self.div(rhs) };
-};
-
-pub impl<T: Type, N: Int> Simd<T, N> as Neg<Self> {
-    neg := fn(self: Self): Self #inline(.Always) { self.neg() };
-};
+pub impl<T: Type<Plus<T, T>>, N: Int> Simd<T, N> as Plus<Self, Self> {};
+pub impl<T: Type<Minus<T, T>>, N: Int> Simd<T, N> as Minus<Self, Self> {};
+pub impl<T: Type<Mul<T, T>>, N: Int> Simd<T, N> as Mul<Self, Self> {};
+pub impl<T: Type<Div<T, T>>, N: Int> Simd<T, N> as Div<Self, Self> {};
+pub impl<T: Type<Neg<T>>, N: Int> Simd<T, N> as Neg<Self> {};
 
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
-{ Float, Float32 } := import "./float";
+{ Float, Float32, Float64 } := import "./float";
 { Int, Int8, Int16, Int32 } := import "./int";
 { IndexGet, Equatable, Plus, Minus, Mul, Div, Neg } := import "./ops";
 sliceLib := import "./slice";
