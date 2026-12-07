@@ -413,9 +413,11 @@ test.check("repo root found", root =!= "");
 
 /* 9. Step 0.5a: Canonical LmirBinaryOp / LmirUnaryOp normalization & strict backend error on .None. */
 {
-    test.check("step05a :/ -> Div", litemir.binaryOpFromSyntax(":/") == litemir.LmirBinaryOp.Div);
-    test.check("step05a =!= -> Ne", litemir.binaryOpFromSyntax("=!=") == litemir.LmirBinaryOp.Ne);
+    test.check("step05a and -> And", litemir.binaryOpFromSyntax("and") == litemir.LmirBinaryOp.And);
+    test.check("step05a || -> Or", litemir.binaryOpFromSyntax("||") == litemir.LmirBinaryOp.Or);
+    test.check("step05a + -> None", litemir.binaryOpFromSyntax("+") == litemir.LmirBinaryOp.None);
     test.check("step05a ! -> Not", litemir.unaryOpFromSyntax("!") == litemir.LmirUnaryOp.Not);
+    test.check("step05a - -> None", litemir.unaryOpFromSyntax("-") == litemir.LmirUnaryOp.None);
     test.check("step05a bogus binary -> None", litemir.binaryOpFromSyntax("bogus") == litemir.LmirBinaryOp.None);
 
     var mut badMod := litemir.newLmirModule("bad05a.lts", "macos", "arm64", 64, 128);

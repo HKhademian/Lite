@@ -1983,121 +1983,11 @@ failWasmBinaryOp := fn(st: mut WasmEmitFnState, code: mut List<Int>, op: lmir.Lm
     emitOp(mut code, .Unreachable); /* 0x00 unreachable */
 };
 
-emitNumericBinaryOp := fn(st: mut WasmEmitFnState, code: mut List<Int>, op: lmir.LmirBinaryOp, wt: WasmValType): Unit {
-    if wt == WasmValType.F32 {
-        match op {
-            .Add { emitOp(mut code, .F32Add); } /* 0x92 */
-            .Sub { emitOp(mut code, .F32Sub); } /* 0x93 */
-            .Mul { emitOp(mut code, .F32Mul); } /* 0x94 */
-            .Div { emitOp(mut code, .F32Div); } /* 0x95 */
-            .Eq { emitOp(mut code, .F32Eq); }   /* 0x5B */
-            .Ne { emitOp(mut code, .F32Ne); }   /* 0x5C */
-            .Lt { emitOp(mut code, .F32Lt); }   /* 0x5D */
-            .Gt { emitOp(mut code, .F32Gt); }   /* 0x5E */
-            .Le { emitOp(mut code, .F32Le); }   /* 0x5F */
-            .Ge { emitOp(mut code, .F32Ge); }   /* 0x60 */
-            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
-        };
-        return;
-    }
-    if wt == WasmValType.F64 {
-        match op {
-            .Add { emitOp(mut code, .F64Add); } /* 0xA0 */
-            .Sub { emitOp(mut code, .F64Sub); } /* 0xA1 */
-            .Mul { emitOp(mut code, .F64Mul); } /* 0xA2 */
-            .Div { emitOp(mut code, .F64Div); } /* 0xA3 */
-            .Eq { emitOp(mut code, .F64Eq); }   /* 0x61 */
-            .Ne { emitOp(mut code, .F64Ne); }   /* 0x62 */
-            .Lt { emitOp(mut code, .F64Lt); }   /* 0x63 */
-            .Gt { emitOp(mut code, .F64Gt); }  /* 0x64 */
-            .Le { emitOp(mut code, .F64Le); }  /* 0x65 */
-            .Ge { emitOp(mut code, .F64Ge); }  /* 0x66 */
-            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
-        };
-        return;
-    }
-    if wt == WasmValType.I64 {
-        match op {
-            .Add { emitOp(mut code, .I64Add); }  /* 0x7C */
-            .Sub { emitOp(mut code, .I64Sub); }  /* 0x7D */
-            .Mul { emitOp(mut code, .I64Mul); }  /* 0x7E */
-            .Div { emitOp(mut code, .I64DivS); }  /* 0x7F i64.div_s */
-            .Rem { emitOp(mut code, .I64RemS); }  /* 0x81 i64.rem_s */
-            .Eq { emitOp(mut code, .I64Eq); }    /* 0x51 */
-            .Ne { emitOp(mut code, .I64Ne); }    /* 0x52 */
-            .Lt { emitOp(mut code, .I64LtS); }    /* 0x53 */
-            .Gt { emitOp(mut code, .I64GtS); }    /* 0x55 */
-            .Le { emitOp(mut code, .I64LeS); }    /* 0x57 */
-            .Ge { emitOp(mut code, .I64GeS); }    /* 0x59 */
-            .BitAnd { emitOp(mut code, .I64And); } /* 0x83 */
-            .BitOr { emitOp(mut code, .I64Or); }  /* 0x84 */
-            .BitXor { emitOp(mut code, .I64Xor); } /* 0x85 */
-            .Shl { emitOp(mut code, .I64Shl); }    /* 0x86 */
-            .ShrS { emitOp(mut code, .I64ShrS); }   /* 0x87 i64.shr_s */
-            .ShrU { emitOp(mut code, .I64ShrU); }   /* 0x88 i64.shr_u */
-            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
-        };
-        return;
-    }
-    /* i32 / Bool / Enum */
-    match op {
-        .Add { emitOp(mut code, .I32Add); }  /* 0x6A */
-        .Sub { emitOp(mut code, .I32Sub); }  /* 0x6B */
-        .Mul { emitOp(mut code, .I32Mul); }  /* 0x6C */
-        .Div { emitOp(mut code, .I32DivS); }  /* 0x6D i32.div_s */
-        .Rem { emitOp(mut code, .I32RemS); }  /* 0x6F i32.rem_s */
-        .Eq { emitOp(mut code, .I32Eq); }    /* 0x46 */
-        .Ne { emitOp(mut code, .I32Ne); }    /* 0x47 */
-        .Lt { emitOp(mut code, .I32LtS); }    /* 0x48 */
-        .Gt { emitOp(mut code, .I32GtS); }    /* 0x4A */
-        .Le { emitOp(mut code, .I32LeS); }    /* 0x4C */
-        .Ge { emitOp(mut code, .I32GeS); }    /* 0x4E */
-        .BitAnd or .And { emitOp(mut code, .I32And); } /* 0x71 i32.and */
-        .BitOr or .Or { emitOp(mut code, .I32Or); }   /* 0x72 i32.or */
-        .BitXor { emitOp(mut code, .I32Xor); } /* 0x73 i32.xor */
-        .Shl { emitOp(mut code, .I32Shl); }    /* 0x74 i32.shl */
-        .ShrS { emitOp(mut code, .I32ShrS); }   /* 0x75 i32.shr_s */
-        .ShrU { emitOp(mut code, .I32ShrU); }   /* 0x76 i32.shr_u */
-        _ { failWasmBinaryOp(mut st, mut code, op, wt); }
-    };
-};
-
 emitWasmUnaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
-    wt := primaryValType(m, e.rhsId);
     match e.unaryOp {
-        .Neg {
-            if wt == WasmValType.F64 {
-                emitExpr(ctx, m, mut st, mut code, e.rhsId);
-                emitOp(mut code, .F64Neg); /* 0x9A f64.neg */
-            } else if wt == WasmValType.F32 {
-                emitExpr(ctx, m, mut st, mut code, e.rhsId);
-                emitOp(mut code, .F32Neg); /* 0x8C f32.neg */
-            } else if wt == WasmValType.I64 {
-                emitI64Const(mut code, 0);
-                emitExpr(ctx, m, mut st, mut code, e.rhsId);
-                emitOp(mut code, .I64Sub); /* 0x7D i64.sub */
-            } else {
-                emitI32Const(mut code, 0);
-                emitExpr(ctx, m, mut st, mut code, e.rhsId);
-                emitOp(mut code, .I32Sub); /* 0x6B i32.sub */
-            }
-        }
         .Not {
             emitExpr(ctx, m, mut st, mut code, e.rhsId);
             emitOp(mut code, .I32Eqz); /* 0x45 i32.eqz */
-        }
-        .Plus {
-            emitExpr(ctx, m, mut st, mut code, e.rhsId);
-        }
-        .BitNot {
-            emitExpr(ctx, m, mut st, mut code, e.rhsId);
-            if wt == WasmValType.I64 {
-                emitI64Const(mut code, -1);
-                emitOp(mut code, .I64Xor); /* 0x85 i64.xor */
-            } else {
-                emitI32Const(mut code, -1);
-                emitOp(mut code, .I32Xor); /* 0x73 i32.xor */
-            }
         }
         .None {
             if st.errorMsg == "" { st.errorMsg = "emit-wasm: invalid LmirUnaryOp.None"; }
@@ -2135,26 +2025,7 @@ emitWasmBinaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         emitOp(mut code, .End);
         return;
     }
-    lWt := primaryValType(m, e.lhsId);
-    rWt := primaryValType(m, e.rhsId);
-    var opWt := lWt;
-    if lWt =!= rWt {
-        if lWt == WasmValType.F64 or rWt == WasmValType.F64 { opWt = WasmValType.F64; }
-        else if lWt == WasmValType.F32 or rWt == WasmValType.F32 { opWt = WasmValType.F32; }
-        else if lWt == WasmValType.I64 or rWt == WasmValType.I64 { opWt = WasmValType.I64; }
-    }
-    emitExpr(ctx, m, mut st, mut code, e.lhsId);
-    if lWt =!= opWt { emitWasmCoerceValType(mut code, lWt, opWt); }
-    emitExpr(ctx, m, mut st, mut code, e.rhsId);
-    if rWt =!= opWt { emitWasmCoerceValType(mut code, rWt, opWt); }
-    emitNumericBinaryOp(mut st, mut code, e.binaryOp, opWt);
-    isCmp := e.binaryOp.isCompare();
-    if not isCmp {
-        resVts := valTypesForLmirType(m, e.typeId);
-        if resVts.length == 1 and resVts[0] =!= opWt {
-            emitWasmCoerceValType(mut code, opWt, resVts[0]);
-        }
-    }
+    failWasmBinaryOp(mut st, mut code, e.binaryOp, primaryValType(m, e.lhsId));
 };
 
 /** Emits `IntrinsicCall(.AddrOf, argId)` returning an exact `i32` linear-memory address (0 heap alloc). */

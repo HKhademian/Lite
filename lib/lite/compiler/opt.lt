@@ -30,7 +30,6 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         }
         .Cast or .BitCast or .FieldGet { isSimplePureExpr(m, e.lhsId, depth + 1) }
         .Binary {
-            if e.binaryOp == .Div or e.binaryOp == .Rem { return false; }
             isSimplePureExpr(m, e.lhsId, depth + 1) and isSimplePureExpr(m, e.rhsId, depth + 1)
         }
         .IntrinsicCall {
@@ -1659,7 +1658,6 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             false
         }
         .Binary {
-            if e.binaryOp == .Div or e.binaryOp == .Rem { return true; }
             exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
         .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
@@ -2695,89 +2693,17 @@ foldConstants := fn(m: mut lmir.LmirModule): Unit {
                         mut m.exprs.setAt(ei, ne);
                         m.optStats.constFolded += 1;
                         foldedThisRound += 1;
-                    } else if e.unaryOp == .Neg and le.kind == .IntConst and e.typeId == 2 and isSafeFoldInt(le.intVal) {
-                        val := 0 - le.intVal;
-                        mut ne := lmir.makeExpr(.IntConst, 2);
-                        ne.intVal = val;
-                        ne.strVal = val.toText();
-                        mut m.exprs.setAt(ei, ne);
-                        m.optStats.constFolded += 1;
-                        foldedThisRound += 1;
-                    } else if e.unaryOp == .Plus and le.kind == .IntConst and e.typeId == 2 {
-                        mut ne := lmir.makeExpr(.IntConst, 2);
-                        ne.intVal = le.intVal;
-                        ne.strVal = le.intVal.toText();
-                        mut m.exprs.setAt(ei, ne);
-                        m.optStats.constFolded += 1;
-                        foldedThisRound += 1;
                     }
                 }
             } else if e.kind == .Binary and e.lhsId >= 0 and e.rhsId >= 0 and e.lhsId < m.exprs.length and e.rhsId < m.exprs.length {
                 le := m.exprs[e.lhsId];
                 re := m.exprs[e.rhsId];
-                if le.kind == .IntConst and re.kind == .IntConst {
-                    if e.typeId == 2 {
-                        var folded := true;
-                        var val := 0;
-                        match e.binaryOp {
-                            .Add {
-                                if isSafeFoldInt(le.intVal) and isSafeFoldInt(re.intVal) { val = le.intVal + re.intVal; }
-                                else { folded = false; }
-                            }
-                            .Sub {
-                                if isSafeFoldInt(le.intVal) and isSafeFoldInt(re.intVal) { val = le.intVal - re.intVal; }
-                                else { folded = false; }
-                            }
-                            .Mul {
-                                if isSafeFoldMulInt(le.intVal) and isSafeFoldMulInt(re.intVal) { val = le.intVal * re.intVal; }
-                                else { folded = false; }
-                            }
-                            .Div {
-                                if re.intVal =!= 0 and isSafeFoldInt(le.intVal) { val = le.intVal / re.intVal; }
-                                else { folded = false; }
-                            }
-                            .Rem {
-                                if re.intVal =!= 0 and isSafeFoldInt(le.intVal) { val = le.intVal % re.intVal; }
-                                else { folded = false; }
-                            }
-                            _ { folded = false; }
-                        };
-                        if folded {
-                            mut ne := lmir.makeExpr(.IntConst, 2);
-                            ne.intVal = val;
-                            ne.strVal = val.toText();
-                            mut m.exprs.setAt(ei, ne);
-                            m.optStats.constFolded += 1;
-                            foldedThisRound += 1;
-                        }
-                    } else if e.typeId == 1 {
-                        var folded := true;
-                        var bval := false;
-                        match e.binaryOp {
-                            .Eq { bval = le.intVal == re.intVal; }
-                            .Ne { bval = le.intVal =!= re.intVal; }
-                            .Lt { bval = le.intVal < re.intVal; }
-                            .Le { bval = le.intVal <= re.intVal; }
-                            .Gt { bval = le.intVal > re.intVal; }
-                            .Ge { bval = le.intVal >= re.intVal; }
-                            _ { folded = false; }
-                        };
-                        if folded {
-                            mut ne := lmir.makeExpr(.BoolConst, 1);
-                            ne.boolVal = bval;
-                            mut m.exprs.setAt(ei, ne);
-                            m.optStats.constFolded += 1;
-                            foldedThisRound += 1;
-                        }
-                    }
-                } else if le.kind == .BoolConst and re.kind == .BoolConst and e.typeId == 1 {
+                if le.kind == .BoolConst and re.kind == .BoolConst and e.typeId == 1 {
                     var folded := true;
                     var bval := false;
                     match e.binaryOp {
                         .And { bval = le.boolVal and re.boolVal; }
                         .Or { bval = le.boolVal or re.boolVal; }
-                        .Eq { bval = le.boolVal == re.boolVal; }
-                        .Ne { bval = le.boolVal =!= re.boolVal; }
                         _ { folded = false; }
                     };
                     if folded {

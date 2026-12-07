@@ -625,19 +625,6 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     res
 };
 
-lowerCompoundBinaryExpr := fn(mod: mut lmir.LmirModule, opName: String, valTy: Int, lhsId: Int, rhsId: Int): Int {
-    if opName == "+" and (valTy == 4 or (valTy >= 0 and valTy < mod.types.length and mod.types[valTy].kind == .String)) {
-        return lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [lhsId, rhsId]);
-    }
-    isFlt := valTy >= 0 and valTy < mod.types.length and mod.types[valTy].kind == .FloatBits;
-    isUns := valTy >= 0 and valTy < mod.types.length and mod.types[valTy].kind == .UnsignedBits;
-    intrOp := lowerTypes.primitiveIntrinsicForBinary(opName, isFlt, isUns);
-    if intrOp =!= lmir.LmirIntrinsicOp.None {
-        return lmir.makeIntrinsicCall(mut mod, intrOp, valTy, [lhsId, rhsId]);
-    }
-    lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), valTy, lhsId, rhsId)
-};
-
 lowerStmtExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, s: ast.StmtNode, outStmts: mut List<lmir.LmirStmt>, depth: Int, tdMark: Int): Unit {
     eId := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
     if s.rhsId >= 0 and s.rhsId < m.exprs.length and m.exprs[s.rhsId].kind == .Comptime and eId >= 0 and eId < mod.exprs.length and mod.exprs[eId].kind == .UnitConst {
@@ -1125,11 +1112,7 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 gId = lowerExpr.lowerPropModifyProjection(mut mod, mut ctx, sess, propFull, useRecv, mut outStmts, depth);
                 if gId >= 0 and gId < mod.exprs.length { propValTy = mod.exprs[gId].typeId; }
             }
-            valExpr = if opName == "+" and propValTy == 4 {
-                lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [gId, rhsE])
-            } else {
-                lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), propValTy, gId, rhsE)
-            };
+            valExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, opName, gId, rhsE, mut outStmts, depth);
         }
         setOv := lowerTypes.resolvePropSetOverload(mod, ctx, propFull, mod.exprs[valExpr].typeId);
         if setOv.found {
@@ -1159,12 +1142,7 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 fgDG.lhsId = useDynRecv; fgDG.strVal = lhsNode.text + "$get"; fgDG.intVal = dynPropGet.idx;
                 empDGA: List<Int> = [];
                 dGetId := lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDG), dynPropGet.typeId, empDGA, mut outStmts, depth);
-                dPropTy := mod.types[dynPropGet.typeId].retTypeId;
-                dValExpr = if opNameD == "+" and dPropTy == 4 {
-                    lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [dGetId, rhsE])
-                } else {
-                    lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opNameD), dPropTy, dGetId, rhsE)
-                };
+                dValExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, opNameD, dGetId, rhsE, mut outStmts, depth);
             }
         }
         mut fgDS := lmir.makeExpr(.FieldGet, dynPropSet.typeId);

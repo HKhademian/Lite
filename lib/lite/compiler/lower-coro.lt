@@ -1584,7 +1584,7 @@ lowerCoroLoopRange := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
     cb.curStateTerminated = false;
     mut lgInc := lmir.makeExpr(.LocalGet, 2); lgInc.strVal = iterNm;
     mut oneC := lmir.makeExpr(.IntConst, 2); oneC.intVal = 1;
-    addE := lmir.makeBinaryExpr(mut mod, .Add, 2, lmir.pushExpr(mut mod, lgInc), lmir.pushExpr(mut mod, oneC));
+    addE := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [lmir.pushExpr(mut mod, lgInc), lmir.pushExpr(mut mod, oneC)]);
     mut setNext := lmir.makeStmt(.LocalSet); setNext.strVal = iterNm; setNext.exprId = addE;
     cbAppendStmt(mut cb, setNext);
     emitStateJump(mut mod, ctx, mut cb, hdrSt);
@@ -1644,7 +1644,7 @@ lowerCoroLoopSeq := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
     cb.curStateTerminated = false;
     fgIdx3 := emitSelfFieldGet(mut mod, cb.frameTyId, idxFld, 2);
     mut oneC := lmir.makeExpr(.IntConst, 2); oneC.intVal = 1;
-    nxtIdx := lmir.makeBinaryExpr(mut mod, .Add, 2, fgIdx3, lmir.pushExpr(mut mod, oneC));
+    nxtIdx := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [fgIdx3, lmir.pushExpr(mut mod, oneC)]);
     cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, idxFld, nxtIdx));
     emitStateJump(mut mod, ctx, mut cb, hdrSt);
 

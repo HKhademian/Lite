@@ -176,25 +176,8 @@ lvmIsInlineBytesType := fn(fCtx: CompileFnCtx, tyId: Int): Bool {
 
 emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
     match op {
-        .Add { mut ops.pushBack(makeOp(.Add)); }
-        .Sub { mut ops.pushBack(makeOp(.Sub)); }
-        .Mul { mut ops.pushBack(makeOp(.Mul)); }
-        .Div { mut ops.pushBack(makeOp(.Div)); }
-        .Rem { mut ops.pushBack(makeOp(.Rem)); }
-        .Eq { mut ops.pushBack(makeOp(.Eq)); }
-        .Ne { mut ops.pushBack(makeOp(.Ne)); }
-        .Lt { mut ops.pushBack(makeOp(.Lt)); }
-        .Le { mut ops.pushBack(makeOp(.Le)); }
-        .Gt { mut ops.pushBack(makeOp(.Gt)); }
-        .Ge { mut ops.pushBack(makeOp(.Ge)); }
         .And { mut ops.pushBack(makeOp(.And)); }
         .Or { mut ops.pushBack(makeOp(.Or)); }
-        .BitAnd { mut ops.pushBack(makeOp(.BitAnd)); }
-        .BitOr { mut ops.pushBack(makeOp(.BitOr)); }
-        .BitXor { mut ops.pushBack(makeOp(.BitXor)); }
-        .Shl { mut ops.pushBack(makeOp(.Shl)); }
-        .ShrS { mut ops.pushBack(makeOp(.ShrS)); }
-        .ShrU { mut ops.pushBack(makeOp(.ShrU)); }
         .None {
             mut p := makeOp(.Panic);
             p.strArg = "lvm: invalid LmirBinaryOp.None";
@@ -662,10 +645,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
         .Unary {
             compileExprToLvm(m, fCtx, mut ops, e.rhsId);
             match e.unaryOp {
-                .Neg { mut ops.pushBack(makeOp(.Neg)); }
                 .Not { mut ops.pushBack(makeOp(.Not)); }
-                .BitNot { mut ops.pushBack(makeOp(.BitNot)); }
-                .Plus { }
                 .None { mut p := makeOp(.Panic); p.strArg = "lvm: invalid LmirUnaryOp.None"; mut ops.pushBack(p); }
             };
         }

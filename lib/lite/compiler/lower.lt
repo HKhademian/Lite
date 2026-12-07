@@ -678,6 +678,29 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     }
 };
 
+/** Resolves a built-in scalar `Distinct` declaration name to its single canonical `LmirTypeId` (or `-1`). */
+resolveBuiltinScalarLmirType := fn(mod: mut lmir.LmirModule, ptrBits: Int, name: String): Int {
+    if name == "SignedInt1" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt1", 1); }
+    if name == "SignedInt2" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt2", 2); }
+    if name == "SignedInt4" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
+    if name == "SignedInt8" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
+    if name == "SignedInt16" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
+    if name == "SignedInt32" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
+    if name == "SignedIntPtrSize" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ptrBits); }
+    if name == "UnsignedInt1" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
+    if name == "UnsignedInt2" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
+    if name == "UnsignedInt4" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
+    if name == "UnsignedInt8" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
+    if name == "UnsignedInt16" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
+    if name == "UnsignedInt32" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
+    if name == "UnsignedInt64" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
+    if name == "UnsignedIntPtrSize" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ptrBits); }
+    if name == "Float8" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
+    if name == "Float16" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
+    if name == "Float32" { return lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
+    -1
+};
+
 lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, fullName: String, modKey: String): Unit {
     if d.ownerType == "" {
         knownBuilt := lowerTypes.resolveNamedLmirType(mod, d.name);
@@ -691,30 +714,21 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
             }
             return;
         }
+        builtinScalar := resolveBuiltinScalarLmirType(mut mod, ctx.target.ptrBits, d.name);
+        if builtinScalar >= 0 {
+            mut mod.typeIdxByKey.set(modKey, builtinScalar);
+            mut mod.typeIdxByKey.set(fullName, builtinScalar);
+            mut ctx.modTypeIdMap.set(modKey, builtinScalar);
+            mut ctx.typeModByTypeIdKey.set(builtinScalar.toText(), modPath);
+            if mod.types[builtinScalar].kind == .UnsignedBits and not ctx.typeModByTypeIdKey.has("u") {
+                mut ctx.typeModByTypeIdKey.set("u", modPath);
+            }
+            return;
+        }
     }
     var baseTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 6 };
     if d.ownerType == "" and d.typeId < 0 and check.declIntrinsicKeyReadOnly(sess, modPath, declId) == intrinsics.KEY_ROOT {
         baseTy = 4;
-    }
-    if d.ownerType == "" {
-        if d.name == "SignedInt1" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt1", 1); }
-        else if d.name == "SignedInt2" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt2", 2); }
-        else if d.name == "SignedInt4" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
-        else if d.name == "SignedInt8" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
-        else if d.name == "SignedInt16" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
-        else if d.name == "SignedInt32" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
-        else if d.name == "SignedIntPtrSize" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ctx.target.ptrBits); }
-        else if d.name == "UnsignedInt1" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
-        else if d.name == "UnsignedInt2" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
-        else if d.name == "UnsignedInt4" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
-        else if d.name == "UnsignedInt8" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
-        else if d.name == "UnsignedInt16" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
-        else if d.name == "UnsignedInt32" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
-        else if d.name == "UnsignedInt64" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
-        else if d.name == "UnsignedIntPtrSize" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ctx.target.ptrBits); }
-        else if d.name == "Float8" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
-        else if d.name == "Float16" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
-        else if d.name == "Float32" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
     }
     bTd := mod.types[baseTy];
     packedD := lowerTypes.getDeclAttr(sess, modPath, m, d, .Packed).found;
@@ -4128,6 +4142,13 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
                     knownB := lowerTypes.resolveNamedLmirType(mod, d.name);
                     if knownB >= 0 {
                         mut ctx.modTypeIdMap.set(mp + "#" + d.name, knownB);
+                        continue;
+                    }
+                    builtinSc := resolveBuiltinScalarLmirType(mut mod, ctx.target.ptrBits, d.name);
+                    if builtinSc >= 0 {
+                        mut ctx.modTypeIdMap.set(mp + "#" + d.name, builtinSc);
+                        mut ctx.typeModByTypeIdKey.set(builtinSc.toText(), mp);
+                        mut mod.typeIdxByKey.set(fullName, builtinSc);
                         continue;
                     }
                 }

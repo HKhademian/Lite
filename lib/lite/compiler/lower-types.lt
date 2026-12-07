@@ -4260,46 +4260,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
     6
 };
 
-/** Maps Lite binary operator token to pure `ops.lt` interface method name. */
-pub opsInterfaceMethodForBinary := fn(op: String): String {
-    if op == "+" { return "Plus.add"; }
-    if op == "-" { return "Minus.sub"; }
-    if op == "*" { return "Mul.mul"; }
-    if op == "/" { return "Div.div"; }
-    if op == ":/" { return "FloorDiv.floorDiv"; }
-    if op == "%" { return "Rem.rem"; }
-    if op == ":%" { return "FloorRem.floorRem"; }
-    if op == "**" { return "Pow.pow"; }
-    if op == "==" or op == "=!=" { return "Equatable.eq"; }
-    if op == "<" or op == "<!" or op == "<=" or op == "<!=" or op == ">" or op == ">!" or op == ">=" or op == ">!=" {
-        return "Comparable.cmp";
-    }
-    ""
-};
-
-/** Maps primitive scalar binary operator to typed `LmirIntrinsicOp` (excluding comparisons). */
-pub primitiveIntrinsicForBinary := fn(op: String, isFloat: Bool, isUnsigned: Bool): lmir.LmirIntrinsicOp {
-    if isFloat {
-        if op == "+" { return .FloatAdd; }
-        if op == "-" { return .FloatSub; }
-        if op == "*" { return .FloatMul; }
-        if op == "/" { return .FloatDiv; }
-        return lmir.LmirIntrinsicOp.None;
-    }
-    if op == "+" { return .IntAddWrap; }
-    if op == "-" { return .IntSubWrap; }
-    if op == "*" { return .IntMulWrap; }
-    if op == "/" or op == ":/" { return if isUnsigned { .UnsignedIntDiv } else { .SignedIntDiv }; }
-    if op == "%" or op == ":%" { return if isUnsigned { .UnsignedIntRem } else { .SignedIntRem }; }
-    if op == "&" or op == "bitAnd" { return .IntBitAnd; }
-    if op == "|" or op == "bitOr" { return .IntBitOr; }
-    if op == "^" or op == "bitXor" { return .IntBitXor; }
-    if op == "<<" or op == "shl" { return .IntShiftLeft; }
-    if op == "shrU" { return .UnsignedIntShiftRight; }
-    if op == ">>" or op == "shr" { return if isUnsigned { .UnsignedIntShiftRight } else { .SignedIntShiftRight }; }
-    lmir.LmirIntrinsicOp.None
-};
-
 pub isLowerCmpOp := fn(op: String): Bool {
     op == "==" or op == "=!=" or op == "!=" or op == "<" or op == "<!" or op == "<=" or
         op == "<!=" or op == ">" or op == ">!" or op == ">=" or op == ">!="
@@ -6694,7 +6654,6 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
             false
         }
         .Binary {
-            if e.binaryOp == .Div or e.binaryOp == .Rem { return true; }
             mayHaveSideEffectOrPanicRec(mod, e.lhsId, depth + 1) or mayHaveSideEffectOrPanicRec(mod, e.rhsId, depth + 1)
         }
         .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {

@@ -747,25 +747,8 @@ cNarrowMaskExpr := fn(expr: String, bits: Int, isSigned: Bool): String {
 cBinaryOpSym := fn(op: lmir.LmirBinaryOp): String {
     match op {
         .None { "" }
-        .Add { "+" }
-        .Sub { "-" }
-        .Mul { "*" }
-        .Div { "/" }
-        .Rem { "%" }
-        .Eq { "==" }
-        .Ne { "!=" }
-        .Lt { "<" }
-        .Le { "<=" }
-        .Gt { ">" }
-        .Ge { ">=" }
         .And { "&&" }
         .Or { "||" }
-        .BitAnd { "&" }
-        .BitOr { "|" }
-        .BitXor { "^" }
-        .Shl { "<<" }
-        .ShrS { ">>" }
-        .ShrU { ">>" }
     }
 };
 
@@ -1012,8 +995,13 @@ C11Emitter.emitScalarIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr,
                 a1Id := m.childIds[e.argStart + 1];
                 a0 := em.emitExprWithCtx(fnIdx, a0Id, true, false, canHoist, mut stCtx);
                 a1 := em.emitExprWithCtx(fnIdx, a1Id, true, false, canHoist, mut stCtx);
-                b0 := cTypeBits(m, m.exprs[a0Id].typeId);
-                b1 := cTypeBits(m, m.exprs[a1Id].typeId);
+                t0 := m.exprs[a0Id].typeId;
+                t1 := m.exprs[a1Id].typeId;
+                if e.intrinsicOp == .IntEq and ((t0 >= 0 and t0 < m.types.length and m.types[t0].kind == .RawPtr) or (t1 >= 0 and t1 < m.types.length and m.types[t1].kind == .RawPtr)) {
+                    return "((const void *)(" + a0 + ") == (const void *)(" + a1 + "))";
+                }
+                b0 := cTypeBits(m, t0);
+                b1 := cTypeBits(m, t1);
                 maxB := if b0 > b1 { b0 } else { b1 };
                 isS := e.intrinsicOp == .SignedIntLt;
                 cmpC := if isS { cSignedTypeForBits(maxB) } else { cUnsignedTypeForBits(maxB) };
@@ -1319,10 +1307,7 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         .Unary {
             rhsS := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, canHoist, mut stCtx);
             match e.unaryOp {
-                .Neg { res = "(-(" + rhsS + "))"; }
                 .Not { res = "(!(" + rhsS + "))"; }
-                .BitNot { res = "(~(" + rhsS + "))"; }
-                .Plus { res = "(+(" + rhsS + "))"; }
                 .None { res = "((lt_panicking = 1) ? 0 : 0)"; }
             }
         }
@@ -1331,8 +1316,7 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 res = "((lt_panicking = 1) ? 0 : 0)";
             } else {
                 lhs := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
-                rhsHoist := canHoist and e.binaryOp =!= .And and e.binaryOp =!= .Or;
-                rhs := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, rhsHoist, mut stCtx);
+                rhs := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, false, mut stCtx);
                 raw := lhs + " " + cBinaryOpSym(e.binaryOp) + " " + rhs;
                 res = if wrapBinParens { "(" + raw + ")" } else { raw };
             }
@@ -2384,72 +2368,7 @@ emitCFreestandingMath := fn(b: mut tb.TextBuilder, needFloatBits: Bool, needMath
     mut b.append("    double r = 0.5 + 0.5 * m; for (int i = 0; i < 6; i += 1) { r = 0.5 * (r + m / r); }\n");
     mut b.append("    double d = lt_math_fma(-r, r, m);\n");
     mut b.append("    if (d != 0.0) { double step = lt_math_fabs(d) / (2.0 * r); uint64_t ru = lt_math_f64_to_bits(r); double up = lt_math_bits_to_f64(ru + 1u), dn = lt_math_bits_to_f64(ru - 1u); if (d > 0.0 && step > 0.5 * (up - r)) { r = up; } else if (d < 0.0 && step > 0.5 * (r - dn)) { r = dn; } }\n");
-    mut b.append("    return lt_math_ldexp(r, e / 2);\n}\n");
-    mut b.append("typedef struct { double hi; double lo; } lt_math_dd;\n");
-    mut b.append("LT_INLINE lt_math_dd lt_math_dd_add(lt_math_dd a, lt_math_dd b) { double s = a.hi + b.hi; if (!lt_math_isfinite(s)) { return (lt_math_dd){ s, 0.0 }; } double v = s - a.hi; double lo = (a.hi - (s - v)) + (b.hi - v) + a.lo + b.lo; double hi = s + lo; return (lt_math_dd){ hi, (s - hi) + lo }; }\n");
-    mut b.append("LT_INLINE lt_math_dd lt_math_dd_mul(lt_math_dd a, lt_math_dd b) { double p = a.hi * b.hi; if (!lt_math_isfinite(p)) { return (lt_math_dd){ p, 0.0 }; } double e = lt_math_fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi; double hi = p + e; return (lt_math_dd){ hi, (p - hi) + e }; }\n");
-    mut b.append("LT_INLINE lt_math_dd lt_math_dd_div(lt_math_dd a, lt_math_dd b) { double q1 = a.hi / b.hi; if (!lt_math_isfinite(q1)) { return (lt_math_dd){ q1, 0.0 }; } lt_math_dd r = lt_math_dd_add(a, lt_math_dd_mul((lt_math_dd){ -q1, 0.0 }, b)); double q2 = r.hi / b.hi; r = lt_math_dd_add(r, lt_math_dd_mul((lt_math_dd){ -q2, 0.0 }, b)); double q3 = r.hi / b.hi; lt_math_dd s12 = lt_math_dd_add((lt_math_dd){ q1, 0.0 }, (lt_math_dd){ q2, 0.0 }); return lt_math_dd_add(s12, (lt_math_dd){ q3, 0.0 }); }\n");
-    mut b.append("LT_INLINE double lt_math_log(double x) {\n");
-    mut b.append("    if (lt_math_isnan(x) || x < 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n");
-    mut b.append("    if (x == 0.0) { return lt_math_bits_to_f64(UINT64_C(0xFFF0000000000000)); }\n");
-    mut b.append("    if (lt_math_isinf(x)) { return x; }\n");
-    mut b.append("    int k = 0; double m = lt_math_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n");
-    mut b.append("    lt_math_dd u = lt_math_dd_div((lt_math_dd){ m - 1.0, 0.0 }, (lt_math_dd){ m + 1.0, 0.0 });\n");
-    mut b.append("    lt_math_dd u2 = lt_math_dd_mul(u, u); lt_math_dd pwr = u; lt_math_dd sum = u;\n");
-    mut b.append("    for (int j = 1; j <= 14; j += 1) { pwr = lt_math_dd_mul(pwr, u2); sum = lt_math_dd_add(sum, lt_math_dd_div(pwr, (lt_math_dd){ (double)(2 * j + 1), 0.0 })); }\n");
-    mut b.append("    sum.hi *= 2.0; sum.lo *= 2.0;\n");
-    mut b.append("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n");
-    mut b.append("    lt_math_dd res = lt_math_dd_add(sum, lt_math_dd_mul((lt_math_dd){ (double)k, 0.0 }, ln2)); return res.hi + res.lo;\n}\n");
-    mut b.append("LT_INLINE double lt_math_exp(double x) {\n");
-    mut b.append("    if (lt_math_isnan(x)) { return x; }\n");
-    mut b.append("    if (x > 709.782712893384) { return lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n");
-    mut b.append("    if (x < -745.1332191019412) { return 0.0; }\n");
-    mut b.append("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n");
-    mut b.append("    double kf = lt_math_floor(x * 1.4426950408889634 + 0.5);\n");
-    mut b.append("    lt_math_dd r = lt_math_dd_add((lt_math_dd){ x, 0.0 }, lt_math_dd_mul((lt_math_dd){ -kf, 0.0 }, ln2));\n");
-    mut b.append("    lt_math_dd term = { 1.0, 0.0 }; lt_math_dd acc = { 1.0, 0.0 };\n");
-    mut b.append("    for (int j = 1; j <= 18; j += 1) { term = lt_math_dd_div(lt_math_dd_mul(term, r), (lt_math_dd){ (double)j, 0.0 }); acc = lt_math_dd_add(acc, term); }\n");
-    mut b.append("    return lt_math_ldexp(acc.hi + acc.lo, (int)kf);\n}\n");
-    mut b.append("LT_INLINE double lt_math_pow(double x, double y) {\n");
-    mut b.append("    if (y == 0.0 || x == 1.0) { return 1.0; }\n");
-    mut b.append("    if (lt_math_isnan(x) || lt_math_isnan(y)) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n");
-    mut b.append("    bool y_is_int = lt_math_isfinite(y) && y == lt_math_trunc(y);\n");
-    mut b.append("    bool y_is_odd = y_is_int && lt_math_fabs(y) < 9007199254740992.0 && (((uint64_t)lt_math_fabs(y)) & 1u) != 0u;\n");
-    mut b.append("    if (x == 0.0) { double inf = lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); return y < 0.0 ? ((lt_math_signbit(x) && y_is_odd) ? -inf : inf) : ((lt_math_signbit(x) && y_is_odd) ? -0.0 : 0.0); }\n");
-    mut b.append("    if (lt_math_isinf(y)) { double ax = lt_math_fabs(x); if (ax == 1.0) { return 1.0; } return ((ax > 1.0) == (y > 0.0)) ? lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)) : 0.0; }\n");
-    mut b.append("    if (lt_math_isinf(x)) { bool neg = lt_math_signbit(x) && y_is_odd; double inf = lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); return (y > 0.0) ? (neg ? -inf : inf) : (neg ? -0.0 : 0.0); }\n");
-    mut b.append("    if (y_is_int && lt_math_fabs(y) <= 4503599627370496.0) {\n");
-    mut b.append("        uint64_t n = (uint64_t)lt_math_fabs(y);\n");
-    mut b.append("        lt_math_dd base = y < 0.0 ? lt_math_dd_div((lt_math_dd){ 1.0, 0.0 }, (lt_math_dd){ x, 0.0 }) : (lt_math_dd){ x, 0.0 };\n");
-    mut b.append("        lt_math_dd acc = { 1.0, 0.0 };\n");
-    mut b.append("        while (n > 0u) { if ((n & 1u) != 0u) { acc = lt_math_dd_mul(acc, base); } n >>= 1; if (n > 0u) { base = lt_math_dd_mul(base, base); } }\n");
-    mut b.append("        return acc.hi + acc.lo;\n");
-    mut b.append("    }\n");
-    mut b.append("    if (x < 0.0) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n");
-    mut b.append("    int k = 0; double m = lt_math_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }\n");
-    mut b.append("    lt_math_dd u = lt_math_dd_div((lt_math_dd){ m - 1.0, 0.0 }, (lt_math_dd){ m + 1.0, 0.0 });\n");
-    mut b.append("    lt_math_dd u2 = lt_math_dd_mul(u, u); lt_math_dd pwr = u; lt_math_dd sum = u;\n");
-    mut b.append("    for (int j = 1; j <= 14; j += 1) { pwr = lt_math_dd_mul(pwr, u2); sum = lt_math_dd_add(sum, lt_math_dd_div(pwr, (lt_math_dd){ (double)(2 * j + 1), 0.0 })); }\n");
-    mut b.append("    sum.hi *= 2.0; sum.lo *= 2.0;\n");
-    mut b.append("    lt_math_dd ln2 = { lt_math_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };\n");
-    mut b.append("    lt_math_dd lnx = lt_math_dd_add(sum, lt_math_dd_mul((lt_math_dd){ (double)k, 0.0 }, ln2));\n");
-    mut b.append("    lt_math_dd z = lt_math_dd_mul((lt_math_dd){ y, 0.0 }, lnx);\n");
-    mut b.append("    if (z.hi > 709.782712893384) { return lt_math_bits_to_f64(UINT64_C(0x7FF0000000000000)); }\n");
-    mut b.append("    if (z.hi < -745.1332191019412) { return 0.0; }\n");
-    mut b.append("    double kf = lt_math_floor(z.hi * 1.4426950408889634 + 0.5);\n");
-    mut b.append("    lt_math_dd r = lt_math_dd_add(z, lt_math_dd_mul((lt_math_dd){ -kf, 0.0 }, ln2));\n");
-    mut b.append("    lt_math_dd term = { 1.0, 0.0 }; lt_math_dd acc = { 1.0, 0.0 };\n");
-    mut b.append("    for (int j = 1; j <= 18; j += 1) { term = lt_math_dd_div(lt_math_dd_mul(term, r), (lt_math_dd){ (double)j, 0.0 }); acc = lt_math_dd_add(acc, term); }\n");
-    mut b.append("    return lt_math_ldexp(acc.hi + acc.lo, (int)kf);\n}\n");
-    mut b.append("LT_INLINE double lt_math_sin(double x) {\n");
-    mut b.append("    if (!lt_math_isfinite(x)) { return lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)); }\n");
-    mut b.append("    double qf = lt_math_floor(x * 0.6366197723675814 + 0.5); int q = (int)((int64_t)qf & 3);\n");
-    mut b.append("    double r = ((x - qf * 1.5707963267341256) - qf * 6.077100506506192e-11); double r2 = r * r;\n");
-    mut b.append("    double s = r * (1.0 + r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 + r2 * (-1.0 / 5040.0 + r2 * (1.0 / 362880.0 + r2 * (-1.0 / 39916800.0 + r2 * (1.0 / 6227020800.0 - r2 / 1307674368000.0)))))));\n");
-    mut b.append("    double c = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24.0 + r2 * (-1.0 / 720.0 + r2 * (1.0 / 40320.0 + r2 * (-1.0 / 3628800.0 + r2 * (1.0 / 479001600.0 - r2 / 87178291200.0))))));\n");
-    mut b.append("    return q == 0 ? s : q == 1 ? c : q == 2 ? -s : -c;\n}\n");
-    mut b.append("LT_INLINE double lt_math_cos(double x) { return lt_math_sin(x + 1.5707963267948966); }\n");
-    mut b.append("LT_INLINE double lt_math_tan(double x) { double c = lt_math_cos(x); return c == 0.0 ? lt_math_bits_to_f64(UINT64_C(0x7FF8000000000000)) : (lt_math_sin(x) / c); }\n\n");
+    mut b.append("    return lt_math_ldexp(r, e / 2);\n}\n\n");
 };
 
 emitCSimdHelpers := fn(b: mut tb.TextBuilder, needSimd: Bool, needSimdSqrt: Bool): Unit {
@@ -3139,9 +3058,6 @@ C11RuntimeNeeds := record {
     needWriteStr: Bool;
     needErrorLine: Bool;
     needIoExit: Bool;
-    needFloorDiv: Bool;
-    needFloorRem: Bool;
-    needIntPow: Bool;
     needCryptoRand: Bool;
     needStrConcat: Bool;
     needStrEq: Bool;
@@ -3184,9 +3100,6 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     var needWriteStr := false;
     var needErrorLine := false;
     var needIoExit := false;
-    var needFloorDiv := false;
-    var needFloorRem := false;
-    var needIntPow := false;
     var needCryptoRand := false;
     var needStrConcat := false;
     var needStrEq := false;
@@ -3210,7 +3123,6 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en == "host_io_poll_wait" { needTime = true; needPool = true; }
             if en.startsWith("surf_") or en.startsWith("tex_") { needSurface = true; }
             if en.startsWith("vm_arena_") { needVmArena = true; }
-            if en == "float_pow" { needMath = true; }
             if en == "write_float" or en == "write_line_float" or en == "float_to_text" or en == "read_float" { needFloatFmt = true; }
             if en == "float_to_text" { needFloatToText = true; }
             if en == "write_int" or en == "write_line_int" or en == "int_to_text" or en == "read_int" { needIntFmt = true; }
@@ -3219,9 +3131,6 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en == "write_str" or en == "write_line_str" { needWriteStr = true; }
             if en == "error_line_str" { needErrorLine = true; }
             if en == "io_exit" { needIoExit = true; }
-            if en == "floor_div" { needFloorDiv = true; }
-            if en == "floor_rem" { needFloorRem = true; }
-            if en == "int_pow" { needIntPow = true; }
             if en == "crypto_random_fill" { needCryptoRand = true; }
             if en.startsWith("io_writer_") or en == "io_write_stream" or en == "io_flush_stream" { needIoWriter = true; }
             if en == "io_arg_count" or en == "io_arg_at" { needArgs = true; }
@@ -3259,7 +3168,7 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
         needIntToText = needIntToText, needFloatToText = needFloatToText,
         needSort = needSort, needStdin = needStdin, needIoReader = needIoReader, needIoWriter = needIoWriter,
         needArgs = needArgs, needWriteBool = needWriteBool, needWriteStr = needWriteStr, needErrorLine = needErrorLine,
-        needIoExit = needIoExit, needFloorDiv = needFloorDiv, needFloorRem = needFloorRem, needIntPow = needIntPow,
+        needIoExit = needIoExit,
         needCryptoRand = needCryptoRand, needStrConcat = needStrConcat, needStrEq = needStrEq, needStrCmp = needStrCmp,
         needBoolToText = needBoolToText, needStrUtf8Len = needStrUtf8Len, needStrBytesPtr = needStrBytesPtr,
         needStrRich = needStrRich, needStrHash = needStrHash, needClosures = needClosures, hasEnvTypes = hasEnvTypes,
@@ -3400,18 +3309,6 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
     }
     if needs.needIoExit {
         mut b.append("static void LT_UNUSED io_exit(int64_t code) { lt_host_exit((int)code); }\n");
-    }
-    if needs.needFloorDiv {
-        mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
-    }
-    if needs.needFloorRem {
-        mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n");
-    }
-    if needs.needIntPow {
-        mut b.append("static int64_t LT_UNUSED int_pow(int64_t b, int64_t e) { if (e < 0) { return 0; } uint64_t r = 1u, base = (uint64_t)b, exp = (uint64_t)e; while (exp > 0u) { if (exp & 1u) { r *= base; } base *= base; exp >>= 1u; } return (int64_t)r; }\n");
-    }
-    if needs.needMath {
-        mut b.append("static double LT_UNUSED float_pow(double a, double b) { return lt_math_pow(a, b); }\n");
     }
     if needs.needIoWriter {
         mut b.append("typedef struct { char *buf; size_t len; size_t cap; bool used; void *fp; } lt_io_buf;\n");

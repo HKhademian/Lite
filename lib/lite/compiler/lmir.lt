@@ -498,114 +498,46 @@ pub simdLaneForExpr := fn(mod: LmirModule, e: LmirExpr): LmirSimdLane {
     .LaneI32
 };
 
-/** Canonical LMIR binary scalar/logical/bitwise operator stored on `.Binary` expressions. */
+/** Canonical LMIR short-circuit boolean operator stored on `.Binary` expressions. */
 pub LmirBinaryOp := enum {
     None;
-    Add;
-    Sub;
-    Mul;
-    Div;
-    Rem;
-    Eq;
-    Ne;
-    Lt;
-    Le;
-    Gt;
-    Ge;
     And;
     Or;
-    BitAnd;
-    BitOr;
-    BitXor;
-    Shl;
-    ShrS;
-    ShrU;
 };
 
 /** Canonical dump/display symbol for binary operator `op`. */
 pub LmirBinaryOp.symbol := fn(op: Self): String {
     match op {
         .None { "" }
-        .Add { "+" }
-        .Sub { "-" }
-        .Mul { "*" }
-        .Div { "/" }
-        .Rem { "%" }
-        .Eq { "==" }
-        .Ne { "=!=" }
-        .Lt { "<" }
-        .Le { "<=" }
-        .Gt { ">" }
-        .Ge { ">=" }
         .And { "and" }
         .Or { "or" }
-        .BitAnd { "&" }
-        .BitOr { "|" }
-        .BitXor { "^" }
-        .Shl { "<<" }
-        .ShrS { ">>" }
-        .ShrU { "shrU" }
-    }
-};
-
-/** True when `op` is a relational comparison producing `Bool`. */
-pub LmirBinaryOp.isCompare := fn(op: Self): Bool {
-    match op {
-        .Eq or .Ne or .Lt or .Le or .Gt or .Ge { true }
-        _ { false }
     }
 };
 
 /** Normalizes source/legacy binary operator syntax into canonical `LmirBinaryOp` (or `.None`). */
 pub binaryOpFromSyntax := fn(rawOp: String): LmirBinaryOp {
-    if rawOp == "+" or rawOp == "intAdd" or rawOp == "floatAdd" { return .Add; }
-    if rawOp == "-" or rawOp == "intSub" or rawOp == "floatSub" { return .Sub; }
-    if rawOp == "*" or rawOp == "intMul" or rawOp == "floatMul" { return .Mul; }
-    if rawOp == "/" or rawOp == ":/" or rawOp == "intDiv" or rawOp == "floatDiv" { return .Div; }
-    if rawOp == "%" or rawOp == ":%" or rawOp == "intRem" { return .Rem; }
-    if rawOp == "==" { return .Eq; }
-    if rawOp == "=!=" or rawOp == "!=" { return .Ne; }
-    if rawOp == "<" { return .Lt; }
-    if rawOp == "<=" { return .Le; }
-    if rawOp == ">" { return .Gt; }
-    if rawOp == ">=" { return .Ge; }
     if rawOp == "and" or rawOp == "&&" { return .And; }
     if rawOp == "or" or rawOp == "||" { return .Or; }
-    if rawOp == "&" or rawOp == "bitAnd" { return .BitAnd; }
-    if rawOp == "|" or rawOp == "bitOr" { return .BitOr; }
-    if rawOp == "^" or rawOp == "bitXor" { return .BitXor; }
-    if rawOp == "<<" or rawOp == "shl" { return .Shl; }
-    if rawOp == ">>" or rawOp == "shr" { return .ShrS; }
-    if rawOp == "shrU" { return .ShrU; }
     LmirBinaryOp.None
 };
 
 /** Canonical LMIR unary operator stored on `.Unary` expressions. */
 pub LmirUnaryOp := enum {
     None;
-    Neg;
     Not;
-    BitNot;
-    Plus;
 };
 
 /** Canonical dump/display symbol for unary operator `op`. */
 pub LmirUnaryOp.symbol := fn(op: Self): String {
     match op {
         .None { "" }
-        .Neg { "-" }
         .Not { "not" }
-        .BitNot { "~" }
-        .Plus { "+" }
     }
 };
 
 /** Normalizes source unary operator syntax into canonical `LmirUnaryOp` (or `.None`). */
 pub unaryOpFromSyntax := fn(rawOp: String): LmirUnaryOp {
-    if rawOp == "-" { return .Neg; }
     if rawOp == "not" or rawOp == "!" { return .Not; }
-    if rawOp == "~" { return .BitNot; }
-    if rawOp == "+" { return .Plus; }
     LmirUnaryOp.None
 };
 
@@ -1452,68 +1384,28 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
 lmirBinaryOpToTag := fn(op: LmirBinaryOp): Int {
     match op {
         .None { 0 }
-        .Add { 1 }
-        .Sub { 2 }
-        .Mul { 3 }
-        .Div { 4 }
-        .Rem { 5 }
-        .Eq { 6 }
-        .Ne { 7 }
-        .Lt { 8 }
-        .Le { 9 }
-        .Gt { 10 }
-        .Ge { 11 }
-        .And { 12 }
-        .Or { 13 }
-        .BitAnd { 14 }
-        .BitOr { 15 }
-        .BitXor { 16 }
-        .Shl { 17 }
-        .ShrS { 18 }
-        .ShrU { 19 }
+        .And { 1 }
+        .Or { 2 }
     }
 };
 
 tagToLmirBinaryOp := fn(tag: Int): TagLmirBinaryOp {
     if tag == 0 { return TagLmirBinaryOp { ok = true, op = .None }; }
-    if tag == 1 { return TagLmirBinaryOp { ok = true, op = .Add }; }
-    if tag == 2 { return TagLmirBinaryOp { ok = true, op = .Sub }; }
-    if tag == 3 { return TagLmirBinaryOp { ok = true, op = .Mul }; }
-    if tag == 4 { return TagLmirBinaryOp { ok = true, op = .Div }; }
-    if tag == 5 { return TagLmirBinaryOp { ok = true, op = .Rem }; }
-    if tag == 6 { return TagLmirBinaryOp { ok = true, op = .Eq }; }
-    if tag == 7 { return TagLmirBinaryOp { ok = true, op = .Ne }; }
-    if tag == 8 { return TagLmirBinaryOp { ok = true, op = .Lt }; }
-    if tag == 9 { return TagLmirBinaryOp { ok = true, op = .Le }; }
-    if tag == 10 { return TagLmirBinaryOp { ok = true, op = .Gt }; }
-    if tag == 11 { return TagLmirBinaryOp { ok = true, op = .Ge }; }
-    if tag == 12 { return TagLmirBinaryOp { ok = true, op = .And }; }
-    if tag == 13 { return TagLmirBinaryOp { ok = true, op = .Or }; }
-    if tag == 14 { return TagLmirBinaryOp { ok = true, op = .BitAnd }; }
-    if tag == 15 { return TagLmirBinaryOp { ok = true, op = .BitOr }; }
-    if tag == 16 { return TagLmirBinaryOp { ok = true, op = .BitXor }; }
-    if tag == 17 { return TagLmirBinaryOp { ok = true, op = .Shl }; }
-    if tag == 18 { return TagLmirBinaryOp { ok = true, op = .ShrS }; }
-    if tag == 19 { return TagLmirBinaryOp { ok = true, op = .ShrU }; }
+    if tag == 1 { return TagLmirBinaryOp { ok = true, op = .And }; }
+    if tag == 2 { return TagLmirBinaryOp { ok = true, op = .Or }; }
     TagLmirBinaryOp { ok = false, op = .None }
 };
 
 lmirUnaryOpToTag := fn(op: LmirUnaryOp): Int {
     match op {
         .None { 0 }
-        .Neg { 1 }
-        .Not { 2 }
-        .BitNot { 3 }
-        .Plus { 4 }
+        .Not { 1 }
     }
 };
 
 tagToLmirUnaryOp := fn(tag: Int): TagLmirUnaryOp {
     if tag == 0 { return TagLmirUnaryOp { ok = true, op = .None }; }
-    if tag == 1 { return TagLmirUnaryOp { ok = true, op = .Neg }; }
-    if tag == 2 { return TagLmirUnaryOp { ok = true, op = .Not }; }
-    if tag == 3 { return TagLmirUnaryOp { ok = true, op = .BitNot }; }
-    if tag == 4 { return TagLmirUnaryOp { ok = true, op = .Plus }; }
+    if tag == 1 { return TagLmirUnaryOp { ok = true, op = .Not }; }
     TagLmirUnaryOp { ok = false, op = .None }
 };
 

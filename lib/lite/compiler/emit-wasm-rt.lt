@@ -937,7 +937,7 @@ pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "str_eq" or fldNm == "str_cmp" or fldNm == "str_concat" or fldNm == "str_hash" or
         fldNm == "str_utf8_len" or fldNm == "str_bytes_ptr" or fldNm == "str_scalar_len" or fldNm == "str_cp_to_byte" or fldNm == "str_at" or
         fldNm == "str_slice" or fldNm == "str_from_cp_text" or
-        fldNm == "int_to_text" or fldNm == "bool_to_text" or fldNm == "int_pow" or
+        fldNm == "int_to_text" or fldNm == "bool_to_text" or
         fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
         fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
         fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes" or
@@ -1292,29 +1292,6 @@ encodeIntToText := fn(ids: WasmRtIds): List<Int> {
     finishBody(4, 1, b)
 };
 
-/** `int_pow(base: i64, exp: i64) -> i64` */
-encodeIntPow := fn(): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=base(i64), 1=exp(i64). Locals (i64): 2=res */
-    wLGet(mut b, 1); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
-    wIf(mut b, WasmValType.Void); wI64(mut b, 0); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
-    wI64(mut b, 1); wLSet(mut b, 2);
-    wBlock(mut b, WasmValType.Void);
-    wLoop(mut b, WasmValType.Void);
-    wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64Eqz); wBrIf(mut b, 1);
-    wLGet(mut b, 1); wI64(mut b, 1); wOp(mut b, WasmOpcode.I64And); wOp(mut b, WasmOpcode.I64Eqz); wOp(mut b, WasmOpcode.I32Eqz);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 2); wLGet(mut b, 0); wOp(mut b, WasmOpcode.I64Mul); wLSet(mut b, 2);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0); wLGet(mut b, 0); wOp(mut b, WasmOpcode.I64Mul); wLSet(mut b, 0);
-    wLGet(mut b, 1); wI64(mut b, 1); wOp(mut b, WasmOpcode.I64ShrU); wLSet(mut b, 1);
-    wBr(mut b, 0);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 2);
-    finishBody(0, 1, b)
-};
-
 /** Dispatches encoding for any native in-WASM `lite_host.<fldNm>` runtime function. */
 pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_eq" { return encodeStrEq(ids); }
@@ -1330,7 +1307,6 @@ pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
     if fldNm == "str_from_cp_text" { return encodeStrFromCpText(); }
     if fldNm == "int_to_text" { return encodeIntToText(ids); }
     if fldNm == "bool_to_text" { return encodeBoolToText(); }
-    if fldNm == "int_pow" { return encodeIntPow(); }
     if fldNm == "host_io_poll_wait" {
         mut bPoll: List<Int> = [];
         wI64(mut bPoll, 0);
