@@ -1,6 +1,6 @@
 # Topic 023 — `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds Analysis
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Locked & Amended (2026-12-07)**.
 
 ## Origin & Motivation
 
@@ -30,8 +30,8 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
 |---|---|---|---|
 | **`async`** | `async fn(x: X): R { body }` ≡ `fn(x: X): TaskSugar<R> { async { body } }` *(omitted `: R` defaults to `Unit`; callable types & interface methods desugar identically to `fn(x: X): TaskSugar<R>`)* | Lazy `TaskSugar<R>` (`async { <expr> }`; retires `task { ... }`) | `pub default Task<R> as TaskSugar<R>;` *(already shipped)* |
 | **`sync`** | *(none — plain `fn` is implicitly sync)* | `sync <expr>` ≡ runs `async { <expr> }` to completion returning plain `R` (`runSync` when outer is sync; harmless transparent cooperative block when outer is already `async`/`flow` — zero deadlock!) | `runSync` / `TaskSugar` |
-| **`gen`** | `gen fn(x: X): Y { body }` ≡ `fn(x: X): GenSugar<Y> { gen { body } }` *(`R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Gen<Y, R>`)* | Lazy `GenSugar<Y>` (`gen { <expr> }`, e.g. `gen loop i < n { yield i; i += 1; }`, `gen if ...`, `gen match ...`) | `pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;` *(already shipped)* |
-| **`flow`** | `flow fn(x: X): Y { body }` ≡ `fn(x: X): FlowSugar<Y> { flow { body } }` *(`R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Flow<Y, R>`)* | Lazy `FlowSugar<Y>` (`flow { <expr> }`, e.g. `flow loop ... { yield fetch().await; }`, `flow if ...`, `flow match ...`) | `pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;` *(new in `$preload.lt` + `lib/type/sugar.lt`)* |
+| **`gen`** | `gen fn(x: X): Y { body }` ≡ `fn(x: X): GenSugar<Y> { gen { body } }` *(omitted `: Y` defaults to `Unit`; `R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Gen<Y, R>`)* | Lazy `GenSugar<Y>` (`gen { <expr> }`, e.g. `gen loop i < n { yield i; i += 1; }`, `gen if ...`, `gen match ...`) | `pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;` *(already shipped)* |
+| **`flow`** | `flow fn(x: X): Y { body }` ≡ `fn(x: X): FlowSugar<Y> { flow { body } }` *(omitted `: Y` defaults to `Unit`; `R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Flow<Y, R>`)* | Lazy `FlowSugar<Y>` (`flow { <expr> }`, e.g. `flow loop ... { yield fetch().await; }`, `flow if ...`, `flow match ...`) | `pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;` *(new in `$preload.lt` + `lib/type/sugar.lt`)* |
 
 ### 3. Exact Typing & Semantics Laws (Zero Hidden Waits, Zero Special Cases)
 
@@ -58,7 +58,10 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
    x22 := async { async { op() } };   // x22 : Task<Task<R>>  (two lazy wrappers, zero silent flattening)
    ```
 
-4. **Law 0 Grouping & Formatter Policy:**
+4. **Wave 15.5 Edge-Case Confirmations, Law 0 Grouping & Formatter Policy:**
+   - **No bare `return` inside `sync { ... }`:** Bare `return` directly inside `sync { ... }` is rejected in **both** sync and async contexts (*"use block tail value instead of 'return' inside sync { ... }, or put 'return' outside sync"*) so control flow never diverges between sync (`runSync(async { ... })`) and async (transparent cooperative block) call sites.
+   - **Uniform omitted-type `Unit` default:** Omitting `: Y` on `gen fn()` / `flow fn()` defaults to `Unit` (`GenSugar<Unit>` / `FlowSugar<Unit>`, e.g., `gen fn() { yield; }`), matching `async fn()` defaulting `: R` to `Unit`.
+   - **Targeted `task { ... }` migration diagnostic:** When `task { ... }` appears in expression position (not a record literal `task { a = 1 }` or `if task { ... }`), emit `"task { ... } was retired in favor of async { ... }"`.
    - **Law 0 (`else` grouping):** Exact same rule as `try` and `comptime` — bare `sync op() else { ... }` / `async op() else { ... }` / `gen op() else { ... }` / `flow op() else { ... }` are parse errors requiring explicit grouping (`(sync op()) else { ... }` vs `sync (op() else { ... })`).
    - **Formatter:** Preserves whichever spelling the author wrote (`async fn` vs `fn(): Task<R>`, `gen loop` vs `gen { loop ... }`, matching `T!` vs `Result<T, Error>` and `T?` vs `Option<T>`).
 

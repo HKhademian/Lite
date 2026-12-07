@@ -42,7 +42,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
 | **021** | `comptime fn` & Compile-Time Functor Programming | **Queued** | [021-comptime-fn-and-functor-programming.md](./021-comptime-fn-and-functor-programming.md) |
 | **022** | `comptime module` Blocks & Declaration Generation | **Queued** | [022-comptime-module-blocks.md](./022-comptime-module-blocks.md) |
-| **023** | `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds | **Locked & Reported** | [023-task-fn-and-gen-fn-prefix-sugar.md](./023-task-fn-and-gen-fn-prefix-sugar.md) |
+| **023** | `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds | **Locked & Amended** | [023-task-fn-and-gen-fn-prefix-sugar.md](./023-task-fn-and-gen-fn-prefix-sugar.md) |
 | **024** | Full Compiler Source Code Smell Audit Wave (`Wave 17`) | **Scheduled (`Wave 17`)** | [024-compiler-source-code-smell-audit.md](./024-compiler-source-code-smell-audit.md) |
 
 ## Coordinator Priority Order (Next Up)
