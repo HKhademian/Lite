@@ -1185,7 +1185,8 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
                     mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
                 }
             } else {
-                mut args.pushBack(em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx));
+                argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
+                mut args.pushBack(if cExprIsVoid(m, aId) { "(" + argS + ", INT64_C(0))" } else { argS });
             }
             ai += 1;
         }
@@ -1641,7 +1642,7 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 mut preB: tb.TextBuilder;
                 mut postB: tb.TextBuilder;
                 mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
-                if cTypeName(m, targetTy) == "void" {
+                if cTypeName(m, targetTy) == "void" or cExprIsVoid(m, s.exprId) {
                     exS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(stCtx.pre.build());
@@ -2433,7 +2434,7 @@ emitCSimdHelpers := fn(b: mut tb.TextBuilder, needSimd: Bool, needSimdSqrt: Bool
 };
 
 emitCFreestandingFmtAndSort := fn(b: mut tb.TextBuilder, needIntFmt: Bool, needSort: Bool, needFloatFmt: Bool): Unit {
-    if needIntFmt {
+    if needIntFmt or needFloatFmt {
         mut b.append("LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {\n");
         mut b.append("    char rev[24]; size_t n = 0u;\n");
         mut b.append("    do { rev[n++] = (char)('0' + (v % UINT64_C(10))); v /= UINT64_C(10); } while (v > 0u);\n");

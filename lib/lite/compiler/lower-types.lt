@@ -5816,6 +5816,9 @@ pub declareScopedLocal := fn(ctx: mut LowerCtx, rawName: String, typeId: Int, is
 pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDepth: Int): Int {
     if typeId < 0 or typeId >= mod.types.length { return lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)); }
     td := mod.types[typeId];
+    if td.kind == .Unit {
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, typeId));
+    }
     if td.kind == .Bool {
         mut b := lmir.makeExpr(.BoolConst, typeId); b.boolVal = false;
         return lmir.pushExpr(mut mod, b);

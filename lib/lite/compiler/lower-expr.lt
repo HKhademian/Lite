@@ -4039,6 +4039,32 @@ tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
         gMetaIntr := lowerTypes.resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, lhsNode.lhsId);
         if gMetaIntr == .MetaFieldOf and lhsNode.childCount == 1 {
             tArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
+            if e.text == "variantCount" and tArgM >= 0 and tArgM < mod.types.length and mod.types[tArgM].kind == .Record {
+                recModV := ctx.typeModByTypeIdKey.getOr(tArgM.toText(), "");
+                if recModV =!= "" and recModV =!= modPath and sess.moduleIdxByPath.has(recModV) {
+                    recAstM := check.getModule(sess, recModV);
+                    recNmV := mod.types[tArgM].name;
+                    var visCnt := -1;
+                    loop recAstM.topDecls as rdId {
+                        rd := recAstM.decls[rdId];
+                        if rd.kind == .Record and (rd.name == recNmV or recNmV.endsWith("$" + rd.name)) {
+                            visCnt = 0;
+                            var fiV := 0;
+                            loop fiV < rd.fieldCount {
+                                fldV := recAstM.fields[rd.fieldStart + fiV];
+                                if not fldV.isProperty and fldV.isPub { visCnt += 1; }
+                                fiV += 1;
+                            }
+                            break;
+                        }
+                    }
+                    if visCnt >= 0 {
+                        mut vc := lmir.makeExpr(.IntConst, 2);
+                        vc.intVal = visCnt;
+                        return lmir.pushExpr(mut mod, vc);
+                    }
+                }
+            }
             tId = lowerTypes.ensureFieldOfLmirType(mut mod, tArgM);
         } else if gMetaIntr == .MetaFieldType and lhsNode.childCount == 2 {
             tArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
@@ -5377,6 +5403,9 @@ lowerTupleLitWithSpreads := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
 };
 
 lowerTupleLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if e.childCount == 0 {
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
     var hasSpread := false;
     var siChk := 0;
     loop siChk < e.childCount {
@@ -5585,6 +5614,9 @@ tryLowerUnannotatedMapLit := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
 };
 
 lowerListLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if e.kind == .ListLit and e.childCount == 0 and ctx.curExpectedLitTargetTy >= 0 and ctx.curExpectedLitTargetTy < mod.types.length and mod.types[ctx.curExpectedLitTargetTy].kind == .Array {
+        return lowerTypes.zeroExprForLmirType(mut mod, ctx.curExpectedLitTargetTy);
+    }
     if e.kind == .ListLit and ctx.curExpectedRecordTy >= 0 and ctx.curExpectedRecordTy < mod.types.length and mod.types[ctx.curExpectedRecordTy].kind == .Record {
         expRecTyL := ctx.curExpectedRecordTy;
         createFnL := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, expRecTyL, "create");

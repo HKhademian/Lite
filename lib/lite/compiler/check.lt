@@ -10047,9 +10047,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             return makeNormalizedUnionTy(mut sess, members);
         }
         .Tuple {
-            if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" and not m.fields[tn.fieldStart].isSpread {
-                return resolveAstTypeIn(mut sess, m, modPath, m.fields[tn.fieldStart].typeId, selfTyId, typeParams);
-            }
             return resolveTupleTypeWithSpreads(mut sess, m, modPath, tn, selfTyId, typeParams);
         }
         .Fn {
@@ -11860,6 +11857,12 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
                 fTyB := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 mut sess.resolvingLayouts.add(layoutKey);
                 if sess.hasError { _remB := mut sess.resolvingLayouts.remove(layoutKey); return TY_ERROR; }
+                if not isStdTypeOrInternalPath(sess, modPath) and containsBorrowedSliceType(sess, fTyB, 0) {
+                    _remBS := mut sess.resolvingLayouts.remove(layoutKey);
+                    fLocSlB := tokLoc(m, fld.tokenId);
+                    setError(mut sess, modPath, fLocSlB.line, fLocSlB.column, "borrowed Slice<T> cannot be stored in owning container or type definition");
+                    return TY_ERROR;
+                }
                 mut fTys.pushBack(fTyB);
             } else {
                 fTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);

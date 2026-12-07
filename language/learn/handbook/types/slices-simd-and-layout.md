@@ -46,7 +46,7 @@ io.outputLine(h.kind, h.length, maybeH.isSome());
 
 ## Portable `Simd<T, N>` & Data-Oriented `SoA<R>`
 
-Import [type/simd](lite://module/type/simd) for explicit fixed-width vector math (`Simd<Float32, 4>` / `Float32x4`, `Int32x4`, `fma`, lane reductions) and [type/soa](lite://module/type/soa) for `SoA<Record>`, storing each field in a contiguous column slice for zero-stride SIMD kernels:
+Import [type/simd](lite://module/type/simd) for explicit fixed-width vector math (`Simd<Float32, 4>` / `Float32x4`, `Int32x4`, `fma`, lane reductions) and [type/soa](lite://module/type/soa) for pure-Lite single-slab `SoA<R>` (over records, tuples, or fixed arrays `[T; N]`), accessing contiguous column slices via `.column(.field)` / `.column(axis)` or disjoint multi-column views via `.columns()` (`MapFields<R, Slice>`) for zero-stride SIMD kernels:
 
 ```lite
 io := import "core/io";

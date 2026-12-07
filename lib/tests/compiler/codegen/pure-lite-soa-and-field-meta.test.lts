@@ -1,0 +1,277 @@
+/* Topic 009 Stage S3: Pure-Lite single-slab SoA<R> & general Meta field reflection
+   (`FieldOf<T>`, `FieldType<T, F>`, `fieldOffset<T, F>()`, `MapFields<R, Wrapper>`)
+   across C11 (-Werror & --sanitize), Direct .wasm, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+runAllBackends := fn(label: String, src: String, expectedOut: String): Unit {
+    rC := host.compileCheckRunC(root, cComp, cc, src, "t009.lts", "");
+    test.checkInt(label + " C status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expectedOut, rC.stdout);
+
+    rSan := host.compileCheckRunC(root, cComp, cc, src, "t009_san.lts", "--sanitize");
+    test.checkInt(label + " C --sanitize status: " + rSan.stderr, 0, rSan.status);
+    test.checkText(label + " C --sanitize stdout", expectedOut, rSan.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, "t009.lts");
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expectedOut, rWasm.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, "t009.lts");
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expectedOut, rLvm.stdout);
+};
+
+/* 1. Records, disjoint columns() borrows, and general MapFields<R, Option> / fieldOffset reflection */
+recMetaSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "Particle := record { pub x: Float32; pub y: Float32; pub vx: Float32; pub vy: Float32; };",
+    "step := fn(xs: mut Slice<Float32>, ys: mut Slice<Float32>, vxs: Slice<Float32>, vys: Slice<Float32>): Unit {",
+    "    var i := 0;",
+    "    loop i < xs.length {",
+    "        xs[i] = xs[i] + vxs[i];",
+    "        ys[i] = ys[i] + vys[i];",
+    "        i += 1;",
+    "    }",
+    "};",
+    "mut swarm: soa.SoA<Particle> = soa.SoA.withCapacity(4);",
+    "mut swarm.pushBack(Particle { x = cast<Float32>(1.0), y = cast<Float32>(2.0), vx = cast<Float32>(0.5), vy = cast<Float32>(-1.0) });",
+    "mut swarm.pushBack(Particle { x = cast<Float32>(3.0), y = cast<Float32>(4.0), vx = cast<Float32>(1.5), vy = cast<Float32>(2.0) });",
+    "{",
+    "    mut cols := mut swarm.columns();",
+    "    step(mut cols.x, mut cols.y, cols.vx, cols.vy);",
+    "}",
+    "xs := swarm.column(.x);",
+    "patch := MapFields<Particle, Option> { x = .Some(cast<Float32>(9.0)), y = .None, vx = .None, vy = .Some(cast<Float32>(7.0)) };",
+    "tupPatch: MapFields<(Int, String), Option> = (.Some(42), .Some(\"ok\"));",
+    "arrPatch: MapFields<[Int; 3], Option> = [.Some(1), .None, .Some(3)];",
+    "io.outputLine(FieldOf<Particle>.variantCount, fieldOffset<Particle, .x>(), fieldOffset<Particle, .y>(), FieldType<Particle, .x>.byteSize);",
+    "io.outputLine(xs[0], xs[1], swarm[1].y, patch.x.unwrapOr(cast<Float32>(0.0)), patch.y.isNone(), tupPatch.0.unwrapOr(0), arrPatch[2].unwrapOr(0));",
+].join("\n");
+runAllBackends("records_and_meta_reflection", recMetaSrc, "4 0 4 4\n1.5 4.5 6 9 true 42 3\n");
+
+/* 2. Tuples: unnamed, named, mixed (.id and .0 alias same slot), singleton, and runtime-tailed */
+tupleSoaSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "/* Unnamed tuple */",
+    "mut edges: soa.SoA<(Int, Float32)> = soa.SoA.create();",
+    "mut edges.pushBack((10, cast<Float32>(1.5)));",
+    "mut edges.pushBack((20, cast<Float32>(2.5)));",
+    "e0 := edges.column(.0);",
+    "e1 := edges.column(.1);",
+    "/* Mixed tuple: .id and .0 select the same column */",
+    "mut scores: soa.SoA<(id: Int, score: Float32, Bool)> = soa.SoA.create();",
+    "mut scores.pushBack((id = 7, score = cast<Float32>(9.5), true));",
+    "mut scores.pushBack((id = 8, score = cast<Float32>(4.5), false));",
+    "{",
+    "    mut ids := mut scores.column(.id);",
+    "    ids[1] = 88;",
+    "}",
+    "idsByPos := scores.column(.0);",
+    "flags := scores.column(.2);",
+    "/* Singleton tuple */",
+    "mut single: soa.SoA<(Int,)> = soa.SoA.create();",
+    "mut single.pushBack((99,));",
+    "/* Runtime-tailed tuple: 2 columns (.tag: Int and .rest: List<Int>) */",
+    "mut logs: soa.SoA<(tag: Int, ...rest: Int)> = soa.SoA.create();",
+    "mut logs.pushBack((tag = 1, rest = [10, 20]));",
+    "mut logs.pushBack((tag = 2, rest = [30, 40, 50]));",
+    "tags := logs.column(.tag);",
+    "rests := logs.column(.rest);",
+    "io.outputLine(e0[1], e1[0], idsByPos[0], idsByPos[1], flags[0], flags[1], single.column(.0)[0]);",
+    "io.outputLine(FieldOf<(tag: Int, ...rest: Int)>.variantCount, tags[0], tags[1], rests[0].length, rests[1][2]);",
+].join("\n");
+runAllBackends("tuple_soa_all_shapes", tupleSoaSrc, "20 1.5 7 88 true false 99\n2 1 2 2 50\n");
+
+/* 3. Fixed arrays [T; N]: static & dynamic axis column access + columns() + Iterable */
+arraySoaSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "scaleCol := fn(col: mut Slice<Float32>, factor: Float32): Unit {",
+    "    var i := 0;",
+    "    loop i < col.length {",
+    "        col[i] = col[i] * factor;",
+    "        i += 1;",
+    "    }",
+    "};",
+    "mut verts: soa.SoA<[Float32; 3]> = soa.SoA.withCapacity(4);",
+    "mut verts.pushBack([cast<Float32>(1.0), cast<Float32>(2.0), cast<Float32>(3.0)]);",
+    "mut verts.pushBack([cast<Float32>(4.0), cast<Float32>(5.0), cast<Float32>(6.0)]);",
+    "loop 0..3 as axis {",
+    "    mut col := mut verts.column(axis);",
+    "    scaleCol(mut col, cast<Float32>(axis + 1));",
+    "}",
+    "c0 := verts.column(0);",
+    "allCols := verts.columns();",
+    "var sumAll := cast<Float32>(0.0);",
+    "loop verts as row {",
+    "    sumAll = sumAll + row[0] + row[1] + row[2];",
+    "}",
+    "io.outputLine(c0[0], c0[1], allCols[1][0], allCols[2][1], sumAll);",
+].join("\n");
+runAllBackends("fixed_array_soa", arraySoaSrc, "1 4 4 18 46\n");
+
+/* 4. Fixed array SoA OOB axis runtime fault parity */
+oobAxisSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "mut verts: soa.SoA<[Float32; 3]> = soa.SoA.create();",
+    "mut verts.pushBack([cast<Float32>(1.0), cast<Float32>(2.0), cast<Float32>(3.0)]);",
+    "bad := verts.column(3);",
+    "io.outputLine(bad.length);",
+].join("\n");
+rOobC := host.compileCheckRunC(root, cComp, cc, oobAxisSrc, "t009_oob.lts", "");
+test.check("array SoA OOB axis C faults", rOobC.status =!= 0);
+rOobW := host.compileCheckRunWasm(root, oobAxisSrc, "t009_oob.lts");
+test.check("array SoA OOB axis Wasm faults", rOobW.status =!= 0);
+rOobL := host.compileCheckRunLvm(root, oobAxisSrc, "t009_oob.lts");
+test.check("array SoA OOB axis LVM faults", rOobL.status =!= 0);
+
+/* 5. Empty products (record {}, (), [Float32; 0]) — 0 variants, 0-byte allocation, full lifecycle */
+emptySoaSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "Empty := record {};",
+    "mut mr: soa.SoA<Empty> = soa.SoA.create();",
+    "mut mr.pushBack(Empty {});",
+    "mut mr.pushBack(Empty {});",
+    "mrCopy := mr;",
+    "_popR := mut mr.popBack();",
+    "mut mt: soa.SoA<()> = soa.SoA.withCapacity(4);",
+    "mut mt.pushBack(());",
+    "mut mt.pushBack(());",
+    "var tCnt := 0;",
+    "loop mt as _u { tCnt += 1; }",
+    "mut ma: soa.SoA<[Float32; 0]> = soa.SoA.create();",
+    "mut ma.pushBack([]);",
+    "mut ma.clear();",
+    "io.outputLine(FieldOf<Empty>.variantCount, FieldOf<()>.variantCount, FieldOf<[Float32; 0]>.variantCount);",
+    "io.outputLine(mr.length, mrCopy.length, mt.length, tCnt, ma.isEmpty);",
+].join("\n");
+runAllBackends("empty_products_soa", emptySoaSrc, "0 0 0\n1 2 2 2 true\n");
+
+/* 6. Managed elements (String, List<Int>, Rc<Int>): Copy, Drop, Iterable, exact strongCount */
+managedSrc := [
+    "io := import \"core/io\";",
+    "rc := import \"type/rc\";",
+    "soa := import \"type/soa\";",
+    "Item := record { pub label: String; pub nums: List<Int>; pub cell: rc.Rc<Int>; };",
+    "shared := rc.Rc.create(55);",
+    "{",
+    "    mut items: soa.SoA<Item> = soa.SoA.create();",
+    "    mut items.pushBack(Item { label = \"a\", nums = [1, 2], cell = shared.share() });",
+    "    mut items.pushBack(Item { label = \"b\", nums = [3, 4, 5], cell = shared.share() });",
+    "    mut clone: soa.SoA<Item> = items;",
+    "    var total := 0;",
+    "    loop clone as it { total += it.nums.length + it.cell.get(); }",
+    "    io.outputLine(shared.strongCount(), total, items.column(.label)[1]);",
+    "}",
+    "io.outputLine(shared.strongCount(), shared.isUnique());",
+].join("\n");
+runAllBackends("managed_copy_drop_iterable", managedSrc, "5 115 b\n1 true\n");
+
+/* 7. Stage O2 record field visibility across module boundary */
+tmpRes := fs.makeTempDir("lite-t009-vis-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpRoot := fs.realPath(tmpRes.path).path;
+vaultPath := path.join(tmpRoot, "vault.lt");
+vaultSrc := [
+    "pub Account := record { pub id: Int; secret: Int; };",
+    "pub makeAccount := fn(id: Int, secret: Int): Account { Account { id = id, secret = secret } };",
+    "pub readSecret := fn(a: Account): Int { a.secret };",
+].join("\n");
+test.check("write vault.lt", fs.writeText(vaultPath, vaultSrc).ok);
+
+okVisApp := path.join(tmpRoot, "ok_vis.lts");
+okVisSrc := [
+    "io := import \"core/io\";",
+    "soa := import \"type/soa\";",
+    "v := import \"./vault\";",
+    "mut accts: soa.SoA<v.Account> = soa.SoA.create();",
+    "mut accts.pushBack(v.makeAccount(101, 999));",
+    "ids := accts.column(.id);",
+    "io.outputLine(FieldOf<v.Account>.variantCount, ids[0], v.readSecret(accts[0]));",
+].join("\n");
+test.check("write ok_vis.lts", fs.writeText(okVisApp, okVisSrc).ok);
+rOkVis := host.compileCheckRunC(root, cComp, cc, okVisSrc, okVisApp, "");
+test.checkInt("cross-mod pub FieldOf & SoA C status: " + rOkVis.stderr, 0, rOkVis.status);
+test.checkText("cross-mod pub FieldOf & SoA stdout", "1 101 999\n", rOkVis.stdout);
+
+badVisApp := path.join(tmpRoot, "bad_vis.lts");
+badVisSrc := [
+    "soa := import \"type/soa\";",
+    "v := import \"./vault\";",
+    "mut accts: soa.SoA<v.Account> = soa.SoA.create();",
+    "mut accts.pushBack(v.makeAccount(101, 999));",
+    "_s := accts.column(.secret);",
+].join("\n");
+test.check("write bad_vis.lts", fs.writeText(badVisApp, badVisSrc).ok);
+rBadVis := host.compileFile(cComp, root, [badVisApp]);
+test.check("reject private field on SoA.column (" + rBadVis.stderr + ")", rBadVis.status =!= 0);
+_rmTmp := fs.remove(tmpRoot);
+
+/* 8. Negative comptime checks (zero SoA-specific rules) */
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject non-product SoA<Int>",
+    "soa := import \"type/soa\";\nx: soa.SoA<Int>;",
+    "does not satisfy constraint Record | Tuple | Array",
+);
+
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject distinct wrapper SoA<UserId>",
+    "soa := import \"type/soa\";\nUserId := distinct Int;\nx: soa.SoA<UserId>;",
+    "does not satisfy constraint Record | Tuple | Array",
+);
+
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject Slice in record field",
+    "Bad := record { s: Slice<Int>; };\nx: Bad;",
+    "borrowed Slice<T> cannot be stored in owning container or type definition",
+);
+
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject Slice in tuple row of SoA",
+    "soa := import \"type/soa\";\nx: soa.SoA<(Slice<Int>, Int)>;",
+    "borrowed Slice<T> cannot be stored in owning container or type definition",
+);
+
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject escaping MapFields<P, Slice> return",
+    [
+        "soa := import \"type/soa\";",
+        "P := record { pub x: Float32; };",
+        "bad := fn(p: soa.SoA<P>): MapFields<P, Slice> { p.columns() };",
+    ].join("\n"),
+    "borrowed Slice<T> cannot escape via function return type",
+);
+
+test.done("pure-lite-soa-and-field-meta");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

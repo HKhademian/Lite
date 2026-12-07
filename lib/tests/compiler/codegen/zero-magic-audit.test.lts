@@ -56,7 +56,11 @@ test.check("resumable.lt has zero #intrinsic", not resRd.text.contains("#intrins
 metaIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/meta.lt"));
 metaPubRd := fs.readText(path.join(libRoot, "type/meta.lt"));
 preRd := fs.readText(path.join(libRoot, "$preload.lt"));
-test.check("lite/intrinsic/meta.lt declares Type.bitSize/byteSize/byteAlign", metaIntRd.ok and metaIntRd.text.contains("Type.bitSize") and metaIntRd.text.contains("Type.byteSize") and metaIntRd.text.contains("Type.byteAlign"));
+metaTypePropsOk := metaIntRd.ok and
+    metaIntRd.text.contains("Type.bitSize") and
+    metaIntRd.text.contains("Type.byteSize") and
+    metaIntRd.text.contains("Type.byteAlign");
+test.check("lite/intrinsic/meta.lt declares Type.bitSize/byteSize/byteAlign", metaTypePropsOk);
 test.check("lite/intrinsic/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
 test.check("type/meta.lt re-exports lite/intrinsic/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("lite/intrinsic/meta") and not metaPubRd.text.contains("#intrinsic"));
 test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
@@ -77,7 +81,14 @@ bannedTokens: List<String> = [
     "map_st_",
     "set_i64_",
     "isGenericContainerTm",
-    "isBuiltinContainerWrapper"
+    "isBuiltinContainerWrapper",
+    "TypeRawSoA",
+    "OpSoa",
+    "baseNm == \"SoA\"",
+    "curExpectedSoaTy",
+    "$SoA<",
+    "tryLowerSoaAndSimdMethod",
+    "tryLowerStaticScalarSoaSimd"
 ];
 loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
@@ -130,6 +141,23 @@ test.check(
     "lsp.lt retired hardcoded Raw* completion string list",
     not lspRd.text.contains("symName == \"RawString\"")
 );
+
+/* 9. Topic 009: permanently ban RawSoA & OpSoa* intrinsics and enforce pure-Lite single-slab SoA<R> */
+intrIdRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
+intrContRd := fs.readText(path.join(libRoot, "lite/intrinsic/containers.lt"));
+soaRd := fs.readText(path.join(libRoot, "type/soa.lt"));
+test.check("lite/intrinsic/id.lt retired TypeRawSoA and OpSoa*", intrIdRd.ok and not intrIdRd.text.contains("TypeRawSoA") and not intrIdRd.text.contains("OpSoa"));
+test.check("lite/intrinsic/containers.lt retired RawSoA and soa*", intrContRd.ok and not intrContRd.text.contains("RawSoA") and not intrContRd.text.contains("OpSoa"));
+soaPureOk := soaRd.ok and
+    soaRd.text.contains("pub SoA := record<") and
+    not soaRd.text.contains("#intrinsic") and
+    not soaRd.text.contains("RawSoA");
+test.check("type/soa.lt is pure-Lite single-slab record with zero #intrinsic", soaPureOk);
+metaFieldOk := metaIntRd.text.contains("pub FieldOf :=") and
+    metaIntRd.text.contains("pub FieldType :=") and
+    metaIntRd.text.contains("pub fieldOffset :=") and
+    metaIntRd.text.contains("pub MapFields :=");
+test.check("lite/intrinsic/meta.lt declares FieldOf/FieldType/fieldOffset/MapFields", metaFieldOk);
 
 fs := import "core/file";
 path := import "core/path";

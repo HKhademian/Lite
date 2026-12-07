@@ -13,7 +13,7 @@ loop i < 4 {
 }
 scale := cast<Int32>(io.inputInt());
 
-v := simd.Int32x4.load(rows.val, 0).mul(simd.Int32x4.splat(scale));
+v := simd.Int32x4.load(rows.column(.val), 0).mul(simd.Int32x4.splat(scale));
 sumVal := cast<Int>(v.reduceAdd());
 maybePos: opt.Option<Int> = if sumVal > 0 { .Some(sumVal) } else { .None };
 
