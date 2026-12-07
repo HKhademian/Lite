@@ -183,6 +183,11 @@ pub LowerCtx := record {
     pub fnAstModByName: Map<String, String> = [];
     pub fnAstExprIdByName: Map<String, Int> = [];
     pub curExpectedLitTargetTy: Int = -1;
+    pub curFieldLoopTargetTy: Map<String, Int> = [];
+    pub curFieldLoopSlotName: Map<String, String> = [];
+    pub pendingCfParamName: String = "";
+    pub pendingCfTargetTy: Int = -1;
+    pub pendingCfSlotIdx: Int = -1;
     pub localRename: Map<String, String>;
     pub scopeRenameKeys: List<String>;
     pub scopeRenamePrev: List<String>;
@@ -2652,6 +2657,21 @@ pub resolveTypeExprToLmir := fn(
         return -1;
     }
     if en.kind == .Cast and en.op == "generic" and en.lhsId >= 0 {
+        metaIntrE := resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, en.lhsId);
+        if metaIntrE == .MetaFieldOf and en.childCount == 1 {
+            tArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
+            return ensureFieldOfLmirType(mut mod, tArgE);
+        }
+        if metaIntrE == .MetaFieldType and en.childCount == 2 {
+            tArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
+            slE := resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tArgE, m.childIds[en.childStart + 1]);
+            if slE.found { return slE.fieldTy; }
+            return -1;
+        }
+        if metaIntrE == .MetaMapFields and en.childCount == 2 {
+            rArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
+            return ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArgE, m.childIds[en.childStart + 1]);
+        }
         baseE := m.exprs[en.lhsId];
         /* Attached generic member: `OwnerExpr.Member<Args>` */
         if baseE.kind == .Field and baseE.lhsId >= 0 and resolveLowerModExpr(ctx, m, modPath, baseE.lhsId) == "" {
@@ -3401,8 +3421,316 @@ lowerNamedTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
     6
 };
 
+/** Returns the number of physical slots on an LMIR product type (`Record`, `Tuple`, `Array`, or `Unit`). */
+pub lmirProductSlotCount := fn(mod: lmir.LmirModule, targetTy: Int): Int {
+    if targetTy < 0 or targetTy >= mod.types.length { return 0; }
+    td := mod.types[targetTy];
+    if td.kind == .Record or td.kind == .Tuple { return td.fieldCount; }
+    if td.kind == .Array { return td.arrayLen; }
+    0
+};
+
+/** Returns metadata for physical slot `idx` of an LMIR product type (`Record`, `Tuple`, or `Array`). */
+pub lmirProductSlotAt := fn(mod: lmir.LmirModule, targetTy: Int, idx: Int): (found: Bool, fieldName: String, fieldTy: Int, byteOffset: Int) {
+    if targetTy < 0 or targetTy >= mod.types.length or idx < 0 {
+        return (found = false, fieldName = "", fieldTy = 6, byteOffset = 0);
+    }
+    td := mod.types[targetTy];
+    if (td.kind == .Record or td.kind == .Tuple) and idx < td.fieldCount {
+        f := mod.fields[td.fieldStart + idx];
+        return (found = true, fieldName = f.name, fieldTy = f.typeId, byteOffset = f.byteOffset);
+    }
+    if td.kind == .Array and idx < td.arrayLen {
+        elTy := if td.elemTypeId >= 0 { td.elemTypeId } else { 2 };
+        elSz := if elTy >= 0 and elTy < mod.types.length { mod.types[elTy].byteSize } else { 8 };
+        if idx < td.fieldCount {
+            f := mod.fields[td.fieldStart + idx];
+            return (found = true, fieldName = f.name, fieldTy = f.typeId, byteOffset = f.byteOffset);
+        }
+        return (found = true, fieldName = "_" + idx.toText(), fieldTy = elTy, byteOffset = idx * elSz);
+    }
+    (found = false, fieldName = "", fieldTy = 6, byteOffset = 0)
+};
+
+/** Resolves a field/slot selector (`selName` or `selIdx`) against an LMIR product type (`Record`, `Tuple`, or `Array`). */
+pub resolveLmirProductSlot := fn(mod: lmir.LmirModule, targetTy: Int, selName: String, selIdx: Int): (found: Bool, slotIdx: Int, fieldName: String, fieldTy: Int, byteOffset: Int) {
+    cnt := lmirProductSlotCount(mod, targetTy);
+    if selName == "" and selIdx >= 0 and selIdx < cnt {
+        at := lmirProductSlotAt(mod, targetTy, selIdx);
+        return (found = at.found, slotIdx = selIdx, fieldName = at.fieldName, fieldTy = at.fieldTy, byteOffset = at.byteOffset);
+    }
+    if selName =!= "" {
+        var i := 0;
+        loop i < cnt {
+            at := lmirProductSlotAt(mod, targetTy, i);
+            if at.fieldName == selName or at.fieldName == "_" + selName or i.toText() == selName {
+                return (found = true, slotIdx = i, fieldName = at.fieldName, fieldTy = at.fieldTy, byteOffset = at.byteOffset);
+            }
+            i += 1;
+        }
+    }
+    (found = false, slotIdx = -1, fieldName = "", fieldTy = 6, byteOffset = 0)
+};
+
+/** Resolves a comptime field selector AST type argument `argTypeId` against LMIR product type `targetTy`. */
+pub resolveLmirFieldSelectorFromTypeArg := fn(
+    mod: lmir.LmirModule,
+    ctx: LowerCtx,
+    m: ast.ModuleAst,
+    targetTy: Int,
+    argTypeId: Int,
+): (found: Bool, slotIdx: Int, fieldName: String, fieldTy: Int, byteOffset: Int) {
+    if argTypeId < 0 or argTypeId >= m.types.length {
+        return (found = false, slotIdx = -1, fieldName = "", fieldTy = 6, byteOffset = 0);
+    }
+    tn := m.types[argTypeId];
+    if tn.kind == .LiteralInt {
+        if tn.targetId >= 0 and tn.targetId < m.exprs.length {
+            ex := m.exprs[tn.targetId];
+            if ex.kind == .DotName or ex.kind == .Field {
+                return resolveLmirProductSlot(mod, targetTy, ex.text, -1);
+            }
+            if ex.kind == .IntLit {
+                return resolveLmirProductSlot(mod, targetTy, "", parsePositiveInt(ex.text, -1));
+            }
+            if ex.kind == .Name and ctx.curConstParamMap.has(ex.text) {
+                return resolveLmirProductSlot(mod, targetTy, "", ctx.curConstParamMap[ex.text]);
+            }
+        }
+        return resolveLmirProductSlot(mod, targetTy, "", parsePositiveInt(tn.name, -1));
+    }
+    if tn.kind == .Name and ctx.curConstParamMap.has(tn.name) {
+        return resolveLmirProductSlot(mod, targetTy, "", ctx.curConstParamMap[tn.name]);
+    }
+    (found = false, slotIdx = -1, fieldName = "", fieldTy = 6, byteOffset = 0)
+};
+
+/** Looks up exported symbol `symName` in `sess.spreadExported*` tables for module `modPath`. */
+lookupSpreadExportedDeclRO := fn(sess: check.CheckSession, modPath: String, symName: String): (found: Bool, declMod: String, declId: Int) {
+    if modPath == "" or not sess.spreadExportedStartByMod.has(modPath) {
+        return (found = false, declMod = "", declId = -1);
+    }
+    spSt := sess.spreadExportedStartByMod[modPath];
+    spCnt := sess.spreadExportedCountByMod.getOr(modPath, 0);
+    var si := 0;
+    loop si < spCnt {
+        if sess.spreadExportedSymNames[spSt + si] == symName and not sess.spreadExportedSymIsMod[spSt + si] {
+            return (found = true, declMod = sess.spreadExportedSymOwnerMods[spSt + si], declId = sess.spreadExportedSymDeclIds[spSt + si]);
+        }
+        si += 1;
+    }
+    (found = false, declMod = "", declId = -1)
+};
+
+/** Traces a symbol name in `modPath` through imports, pub barrels, and `$preload.lt` to its defining `(declMod, declId)` in `CheckSession`. */
+resolveLowerSymbolDeclFrom := fn(sess: check.CheckSession, ctx: LowerCtx, startMod: String, symName: String): (found: Bool, declMod: String, declId: Int) {
+    var curMod := startMod;
+    var curNm := symName;
+    var depth := 0;
+    loop depth < 16 {
+        if sess.moduleIdxByPath.has(curMod) {
+            cm := check.getModule(sess, curMod);
+            loop cm.topDecls as dId {
+                d := cm.decls[dId];
+                if d.ownerType == "" and d.name == curNm and d.kind =!= .PubImport and d.kind =!= .ModuleSpread and d.kind =!= .DestructureImport {
+                    return (found = true, declMod = curMod, declId = dId);
+                }
+            }
+        }
+        spHit := lookupSpreadExportedDeclRO(sess, curMod, curNm);
+        if spHit.found { return spHit; }
+        impKey := curMod + "#" + curNm;
+        if ctx.modImportSymMod.has(impKey) {
+            curMod = ctx.modImportSymMod[impKey];
+            curNm = ctx.modImportSymOrig.getOr(impKey, curNm);
+            depth += 1;
+            continue;
+        }
+        if ctx.pubBarrelTargetMod.has(impKey) {
+            curMod = ctx.pubBarrelTargetMod[impKey];
+            curNm = ctx.pubBarrelTargetOrig.getOr(impKey, curNm);
+            depth += 1;
+            continue;
+        }
+        break;
+    }
+    (found = false, declMod = "", declId = -1)
+};
+
+resolveLowerSymbolDecl := fn(sess: check.CheckSession, ctx: LowerCtx, modPath: String, symName: String): (found: Bool, declMod: String, declId: Int) {
+    hit := resolveLowerSymbolDeclFrom(sess, ctx, modPath, symName);
+    if hit.found { return hit; }
+    if sess.preloadPath =!= "" and sess.preloadPath =!= modPath {
+        preHit := resolveLowerSymbolDeclFrom(sess, ctx, sess.preloadPath, symName);
+        if preHit.found { return preHit; }
+    }
+    (found = false, declMod = "", declId = -1)
+};
+
+/** Resolves the canonical `CompilerIntrinsicKind` of an AST type base node (`FieldOf`, `FieldType`, `MapFields`). */
+pub resolveLowerTypeIntrinsicKind := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, baseTypeId: Int): intrinsics.CompilerIntrinsicKind {
+    if baseTypeId < 0 or baseTypeId >= m.types.length { return .None; }
+    bt := m.types[baseTypeId];
+    if bt.kind == .Name {
+        sd := resolveLowerSymbolDecl(sess, ctx, modPath, bt.name);
+        if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+    } else if bt.kind == .Qualified and bt.targetId >= 0 {
+        qMod := resolveLowerModType(ctx, m, modPath, bt.targetId);
+        if qMod =!= "" {
+            sd := resolveLowerSymbolDecl(sess, ctx, qMod, bt.name);
+            if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+        }
+    }
+    .None
+};
+
+/** Resolves the canonical `CompilerIntrinsicKind` of an AST expression node (`Name` or `mod.Name`). */
+pub resolveLowerExprIntrinsicKind := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): intrinsics.CompilerIntrinsicKind {
+    if exprId < 0 or exprId >= m.exprs.length { return .None; }
+    ex := m.exprs[exprId];
+    if ex.kind == .Name {
+        sd := resolveLowerSymbolDecl(sess, ctx, modPath, ex.text);
+        if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+    } else if ex.kind == .Field and ex.lhsId >= 0 {
+        qMod := resolveLowerModExpr(ctx, m, modPath, ex.lhsId);
+        if qMod =!= "" {
+            sd := resolveLowerSymbolDecl(sess, ctx, qMod, ex.text);
+            if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+        }
+    }
+    .None
+};
+
+/** Interns the LMIR `.Enum` representation for `FieldOf<targetTy>`. */
+pub ensureFieldOfLmirType := fn(mod: mut lmir.LmirModule, targetTy: Int): Int {
+    fKey := "$FieldOf#" + targetTy.toText();
+    if mod.typeIdxByKey.has(fKey) { return mod.typeIdxByKey[fKey]; }
+    cnt := lmirProductSlotCount(mod, targetTy);
+    mut flds: List<lmir.LmirField> = [];
+    var i := 0;
+    loop i < cnt {
+        sl := lmirProductSlotAt(mod, targetTy, i);
+        mut flds.pushBack(lmir.LmirField { name = sl.fieldName, typeId = 0, byteOffset = 0, bitOffset = 0 });
+        i += 1;
+    }
+    fSp := lmir.pushFields(mut mod, flds);
+    tNm := if targetTy >= 0 and targetTy < mod.types.length { mod.types[targetTy].name } else { "?" };
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Enum, name = "$FieldOf<" + tNm + ">",
+        bitSize = 32, byteSize = 4, byteAlign = 4,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = targetTy, keyTypeId = -1, retTypeId = -1,
+        arrayLen = cnt, fieldStart = fSp.start, fieldCount = fSp.count, paramStart = 0, paramCount = 0
+        }, fKey)
+};
+
+/** Wraps one LMIR column type `colTy` through generic wrapper AST type `wrapTypeId` (e.g. `Slice`, `Option`, `List`, user `Box`). */
+applyLowerMetaWrapper := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    wrapTypeId: Int,
+    colTy: Int,
+): Int {
+    if wrapTypeId < 0 or wrapTypeId >= m.types.length { return colTy; }
+    wt := m.types[wrapTypeId];
+    wNm := lastDotTail(wt.name);
+    if wNm == "Option" { return ensureOptionTypeId(mut mod, colTy); }
+    if wNm == "RawPtr" { return ensureRawPtrTypeId(mut mod, ctx, colTy); }
+    var gKey := "";
+    if wt.kind == .Qualified and wt.targetId >= 0 {
+        qMod := resolveLowerModType(ctx, m, modPath, wt.targetId);
+        if qMod =!= "" and ctx.genRecDeclByKey.has(qMod + "#" + wNm) { gKey = qMod + "#" + wNm; }
+    } else if ctx.genRecDeclByKey.has(modPath + "#" + wNm) {
+        gKey = modPath + "#" + wNm;
+    } else if ctx.modImportSymMod.has(modPath + "#" + wNm) {
+        imW := ctx.modImportSymMod[modPath + "#" + wNm];
+        origW := ctx.modImportSymOrig.getOr(modPath + "#" + wNm, wNm);
+        if ctx.genRecDeclByKey.has(imW + "#" + origW) { gKey = imW + "#" + origW; }
+    } else if ctx.genRecModByKey.has(wNm) {
+        gmW := ctx.genRecModByKey[wNm];
+        if ctx.genRecDeclByKey.has(gmW + "#" + wNm) { gKey = gmW + "#" + wNm; }
+    }
+    if gKey =!= "" {
+        resW := instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKey, [false], [colTy]);
+        if resW >= 0 { return resW; }
+    }
+    if wNm == "Slice" { return ensureStdSliceRecordTy(mut mod, mut ctx, sess, colTy); }
+    if wNm == "List" { return ensureStdListRecordTy(mut mod, mut ctx, sess, colTy); }
+    colTy
+};
+
+/** Interns the concrete LMIR product type for `MapFields<targetTy, Wrapper>`. */
+pub ensureMapFieldsLmirType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    targetTy: Int,
+    wrapTypeId: Int,
+): Int {
+    if targetTy < 0 or targetTy >= mod.types.length { return 0; }
+    rTd := mod.types[targetTy];
+    if rTd.kind == .Unit { return 0; }
+    wNm := if wrapTypeId >= 0 and wrapTypeId < m.types.length { lastDotTail(m.types[wrapTypeId].name) } else { "Wrap" };
+    if rTd.kind == .Array {
+        elTy := if rTd.elemTypeId >= 0 { rTd.elemTypeId } else { 2 };
+        mappedEl := applyLowerMetaWrapper(mut mod, mut ctx, sess, m, modPath, wrapTypeId, elTy);
+        return makeFixedArrayLmirType(mut mod, mappedEl, rTd.arrayLen);
+    }
+    mfKey := "$MapFields#" + targetTy.toText() + "#" + modPath + "#" + wNm;
+    if mod.typeIdxByKey.has(mfKey) { return mod.typeIdxByKey[mfKey]; }
+    cnt := lmirProductSlotCount(mod, targetTy);
+    mut flds: List<lmir.LmirField> = [];
+    var byteOff := 0;
+    var maxAlign := 1;
+    var anyDrop := false;
+    var i := 0;
+    loop i < cnt {
+        sl := lmirProductSlotAt(mod, targetTy, i);
+        mColTy := applyLowerMetaWrapper(mut mod, mut ctx, sess, m, modPath, wrapTypeId, sl.fieldTy);
+        mTd := mod.types[mColTy];
+        aln := if mTd.byteAlign > 0 { mTd.byteAlign } else { 1 };
+        if aln > maxAlign { maxAlign = aln; }
+        byteOff = alignUp(byteOff, aln);
+        mut flds.pushBack(lmir.LmirField { name = sl.fieldName, typeId = mColTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
+        byteOff += mTd.byteSize;
+        if mTd.hasDrop { anyDrop = true; }
+        i += 1;
+    }
+    totalBytes := alignUp(byteOff, maxAlign);
+    fSp := lmir.pushFields(mut mod, flds);
+    outKind := if rTd.kind == .Tuple { lmir.LmirTypeKind.Tuple } else { lmir.LmirTypeKind.Record };
+    outNm := "$MapFields_" + targetTy.toText() + "_" + wNm;
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = outKind, name = outNm,
+        bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = anyDrop, hasCopy = false, elemTypeId = targetTy, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = fSp.start, fieldCount = fSp.count, paramStart = 0, paramCount = 0
+        }, mfKey)
+};
+
 lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, tn: ast.TypeNode): Int {
     baseId := tn.targetId;
+    metaIntr := resolveLowerTypeIntrinsicKind(sess, ctx, m, modPath, baseId);
+    if metaIntr == .MetaFieldOf and tn.childCount >= 1 {
+        tArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
+        return ensureFieldOfLmirType(mut mod, tArg);
+    }
+    if metaIntr == .MetaFieldType and tn.childCount >= 2 {
+        tArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
+        sl := resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tArg, m.childIds[tn.childStart + 1]);
+        if sl.found { return sl.fieldTy; }
+        return 6;
+    }
+    if metaIntr == .MetaMapFields and tn.childCount >= 2 {
+        rArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
+        return ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArg, m.childIds[tn.childStart + 1]);
+    }
     baseNm := if baseId >= 0 and baseId < m.types.length { lastDotTail(m.types[baseId].name) } else { "" };
     if baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
         if resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId) == "" {
@@ -3612,6 +3940,105 @@ lowerInlineRecordTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
         }, inlKey)
 };
 
+/** Lowers a `.Tuple` type node (expanding flat spreads and runtime-tailed `...rest: T` segments). */
+lowerTupleTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, tn: ast.TypeNode): Int {
+    mut tNms: List<String> = [];
+    mut tTys: List<Int> = [];
+    mut tIdxByLbl: Map<String, Int> = [];
+    var i := 0;
+    loop i < tn.fieldCount {
+        fld := m.fields[tn.fieldStart + i];
+        if fld.isSpread and fld.name == "" {
+            spTyT := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+            if spTyT >= 0 and spTyT < mod.types.length {
+                spTdT := mod.types[spTyT];
+                if spTdT.kind == .Record or spTdT.kind == .Tuple {
+                    var sfi := 0;
+                    loop sfi < spTdT.fieldCount {
+                        sf := mod.fields[spTdT.fieldStart + sfi];
+                        lbl := if spTdT.kind == .Tuple and sf.name.startsWith("_") { "" } else { sf.name };
+                        if lbl =!= "" and tIdxByLbl.has(lbl) {
+                            mut tTys.setAt(tIdxByLbl[lbl], sf.typeId);
+                        } else {
+                            if lbl =!= "" { mut tIdxByLbl.set(lbl, tNms.length); }
+                            mut tNms.pushBack(lbl);
+                            mut tTys.pushBack(sf.typeId);
+                        }
+                        sfi += 1;
+                    }
+                } else if spTdT.kind == .Array and spTdT.arrayLen > 0 {
+                    elTyT := if spTdT.elemTypeId >= 0 { spTdT.elemTypeId } else { 2 };
+                    var ari := 0;
+                    loop ari < spTdT.arrayLen {
+                        mut tNms.pushBack("");
+                        mut tTys.pushBack(elTyT);
+                        ari += 1;
+                    }
+                }
+            }
+        } else {
+            var fTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
+            if fld.isSpread and fld.name =!= "" and fTy >= 0 and fTy < mod.types.length {
+                fkT := mod.types[fTy].kind;
+                if fkT =!= .Record and fkT =!= .Tuple and fkT =!= .Enum {
+                    fTy = ensureStdListRecordTy(mut mod, mut ctx, sess, fTy);
+                }
+            }
+            if fld.name =!= "" and tIdxByLbl.has(fld.name) {
+                mut tTys.setAt(tIdxByLbl[fld.name], fTy);
+            } else {
+                if fld.name =!= "" { mut tIdxByLbl.set(fld.name, tNms.length); }
+                mut tNms.pushBack(fld.name);
+                mut tTys.pushBack(fTy);
+            }
+        }
+        i = i + 1;
+    }
+    if tTys.length == 0 { return 0; }
+    mut flds: List<lmir.LmirField> = [];
+    var sigKey := "$Tup#";
+    var byteOff := 0;
+    var maxAlign := 1;
+    var anyDrop := false;
+    var fi := 0;
+    loop fi < tTys.length {
+        fldNmT := if tNms[fi] =!= "" { tNms[fi] } else { "_" + fi.toText() };
+        fTy := tTys[fi];
+        sigKey = sigKey + fldNmT + ":" + fTy.toText() + ";";
+        fTd := mod.types[fTy];
+        aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+        if aln > maxAlign { maxAlign = aln; }
+        byteOff = alignUp(byteOff, aln);
+        mut flds.pushBack(lmir.LmirField { name = fldNmT, typeId = fTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
+        byteOff += fTd.byteSize;
+        if fTd.hasDrop { anyDrop = true; }
+        fi += 1;
+    }
+    var tupId := -1;
+    if mod.typeIdxByKey.has(sigKey) {
+        tupId = mod.typeIdxByKey[sigKey];
+    } else {
+        totalBytes := alignUp(byteOff, maxAlign);
+        fSpan := lmir.pushFields(mut mod, flds);
+        tupId = lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Tuple, name = "Tuple", bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
+            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+            arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+            }, sigKey);
+    }
+    var tei := 0;
+    loop tei < tn.fieldCount {
+        tf := m.fields[tn.fieldStart + tei];
+        if tf.isSpread and tf.name =!= "" {
+            tfInf := findFieldTypeAndIdx(mod, tupId, tf.name);
+            if tfInf.found { registerPromotedFieldsForLmirType(mod, mut ctx, tupId, tf.name, tfInf.typeId); }
+        }
+        tei += 1;
+    }
+    tupId
+};
+
 pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int): Int {
     if typeId < 0 or typeId >= m.types.length { return 6; }
     tn := m.types[typeId];
@@ -3682,100 +4109,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             return makeFixedArrayLmirType(mut mod, elem, if cnt >= 0 { cnt } else { 0 });
         }
         .RecordInline { return lowerInlineRecordTypeNode(mut mod, mut ctx, sess, m, modPath, typeId, tn); }
-        .Tuple {
-            if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" and not m.fields[tn.fieldStart].isSpread {
-                return lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.fields[tn.fieldStart].typeId);
-            }
-            mut tNms: List<String> = [];
-            mut tTys: List<Int> = [];
-            mut tIdxByLbl: Map<String, Int> = [];
-            var i := 0;
-            loop i < tn.fieldCount {
-                fld := m.fields[tn.fieldStart + i];
-                if fld.isSpread and fld.name == "" {
-                    spTyT := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
-                    if spTyT >= 0 and spTyT < mod.types.length {
-                        spTdT := mod.types[spTyT];
-                        if spTdT.kind == .Record or spTdT.kind == .Tuple {
-                            var sfi := 0;
-                            loop sfi < spTdT.fieldCount {
-                                sf := mod.fields[spTdT.fieldStart + sfi];
-                                lbl := if spTdT.kind == .Tuple and sf.name.startsWith("_") { "" } else { sf.name };
-                                if lbl =!= "" and tIdxByLbl.has(lbl) {
-                                    mut tTys.setAt(tIdxByLbl[lbl], sf.typeId);
-                                } else {
-                                    if lbl =!= "" { mut tIdxByLbl.set(lbl, tNms.length); }
-                                    mut tNms.pushBack(lbl);
-                                    mut tTys.pushBack(sf.typeId);
-                                }
-                                sfi += 1;
-                            }
-                        } else if spTdT.kind == .Array and spTdT.arrayLen > 0 {
-                            elTyT := if spTdT.elemTypeId >= 0 { spTdT.elemTypeId } else { 2 };
-                            var ari := 0;
-                            loop ari < spTdT.arrayLen {
-                                mut tNms.pushBack("");
-                                mut tTys.pushBack(elTyT);
-                                ari += 1;
-                            }
-                        }
-                    }
-                } else {
-                    fTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
-                    if fld.name =!= "" and tIdxByLbl.has(fld.name) {
-                        mut tTys.setAt(tIdxByLbl[fld.name], fTy);
-                    } else {
-                        if fld.name =!= "" { mut tIdxByLbl.set(fld.name, tNms.length); }
-                        mut tNms.pushBack(fld.name);
-                        mut tTys.pushBack(fTy);
-                    }
-                }
-                i = i + 1;
-            }
-            if tTys.length == 0 { return 0; }
-            mut flds: List<lmir.LmirField> = [];
-            var sigKey := "$Tup#";
-            var byteOff := 0;
-            var maxAlign := 1;
-            var anyDrop := false;
-            var fi := 0;
-            loop fi < tTys.length {
-                fldNmT := if tNms[fi] =!= "" { tNms[fi] } else { "_" + fi.toText() };
-                fTy := tTys[fi];
-                sigKey = sigKey + fldNmT + ":" + fTy.toText() + ";";
-                fTd := mod.types[fTy];
-                aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
-                if aln > maxAlign { maxAlign = aln; }
-                byteOff = alignUp(byteOff, aln);
-                mut flds.pushBack(lmir.LmirField { name = fldNmT, typeId = fTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-                byteOff += fTd.byteSize;
-                if fTd.hasDrop { anyDrop = true; }
-                fi += 1;
-            }
-            var tupId := -1;
-            if mod.typeIdxByKey.has(sigKey) {
-                tupId = mod.typeIdxByKey[sigKey];
-            } else {
-                totalBytes := alignUp(byteOff, maxAlign);
-                fSpan := lmir.pushFields(mut mod, flds);
-                tupId = lmir.pushType(mut mod, lmir.LmirType {
-                    kind = .Tuple, name = "Tuple", bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-                    arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-                    }, sigKey);
-            }
-            var tei := 0;
-            loop tei < tn.fieldCount {
-                tf := m.fields[tn.fieldStart + tei];
-                if tf.isSpread and tf.name =!= "" {
-                    tfInf := findFieldTypeAndIdx(mod, tupId, tf.name);
-                    if tfInf.found { registerPromotedFieldsForLmirType(mod, mut ctx, tupId, tf.name, tfInf.typeId); }
-                }
-                tei += 1;
-            }
-            return tupId;
-        }
+        .Tuple { return lowerTupleTypeNode(mut mod, mut ctx, sess, m, modPath, tn); }
         .Fallible {
             okTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
             bIdxRs := check.lookupActiveDefaultBinding(sess, modPath, "SugarResultType");
@@ -4534,7 +4868,7 @@ pub findEnumCaseByDotName := fn(mod: lmir.LmirModule, expectedEnumName: String, 
     }
     var ti := 0;
     loop ti < mod.types.length {
-        if mod.types[ti].kind == .Enum {
+        if mod.types[ti].kind == .Enum and not mod.types[ti].name.startsWith("$FieldOf<") {
             td := mod.types[ti];
             var ci := 0;
             loop ci < td.fieldCount {

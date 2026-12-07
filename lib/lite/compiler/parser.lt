@@ -208,7 +208,7 @@ Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
                 if after.isSym("(") or after.isSym("{") or after.isSym(".") or
                     after.isSym("[") or after.isSym("::") or after.isSym(")") or
                     after.isSym(",") or after.isSym(";") or after.isSym("]") or
-                    after.isSym("}") {
+                    after.isSym("}") or after.isName("as") {
                     return true;
                 }
                 return false;
@@ -563,7 +563,7 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
         tn.name = tok.text;
         return ast.pushType(mut p.m, tn);
     }
-    if tok.isSym(".") and p.peekAt(1).isNameOrKw() {
+    if tok.isSym(".") and (p.peekAt(1).isNameOrKw() or p.peekAt(1).kind == lexer.TokenKind.Int) {
         eId := mut p.parseExpr(8, false);
         mut tn := makeType(.LiteralInt, tokenId);
         tn.name = "<expr>";

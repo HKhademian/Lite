@@ -740,7 +740,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if mod.types[lTy].kind == .Option { ctx.curExpectedOptionTy = lTy; }
                 ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, lTy);
                 if mod.types[lTy].kind == .Record and mod.types[lTy].name.startsWith("$SoA<") { ctx.curExpectedSoaTy = lTy; }
-                if mod.types[lTy].kind == .Record { ctx.curExpectedRecordTy = lTy; }
+                if mod.types[lTy].kind == .Record or mod.types[lTy].kind == .Tuple { ctx.curExpectedRecordTy = lTy; }
                 if lowerTypes.isUnionType(mod, lTy) { ctx.curExpectedUnionTy = lTy; }
             } else {
                 ctx.curExpectedEnumTy = -1;
