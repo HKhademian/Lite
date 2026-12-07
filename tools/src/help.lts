@@ -46,7 +46,7 @@ run := fn(rawArgs: List<String>): Unit {
     io.outputLine("Core commands:");
     io.outputLine("  new <name> [--lt|--lib]       Create a new Lite project");
     io.outputLine("  init [--lt|--lib]             Initialize a Lite project in the current directory");
-    io.outputLine("  check [file.lts]              Type-check the active project or a single file");
+    io.outputLine("  check [options] [file.lts]    Type-check project/file (--exhaustive-comptime, --target)");
     io.outputLine("  test [options]                Run project or workspace tests");
     io.outputLine("  build [options] [file.lts]    Build a native, WASM, or web artifact");
     io.outputLine("  run [options] [file.lts]      Compile and run the active project or a script");

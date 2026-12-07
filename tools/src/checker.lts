@@ -215,6 +215,27 @@ parseLintFlag := fn(arg: String, args: mut List<String>, ov: mut CliLintOverride
     false
 };
 
+applyTargetProfileToCheckSession := fn(sess: mut check.CheckSession, profName: String): Unit {
+    if profName == "" { return; }
+    if profName == "wasm" or profName == "wasm32" {
+        p := lower.wasm32Profile();
+        check.setTargetProfile(mut sess, p.os, p.arch, p.ptrBits, p.wordBits, p.simdBits, p.freestanding);
+    } else if profName == "wasi" {
+        p := lower.wasiProfile();
+        check.setTargetProfile(mut sess, p.os, p.arch, p.ptrBits, p.wordBits, p.simdBits, p.freestanding);
+    } else if profName == "linux" or profName == "linux-x64" {
+        check.setTargetProfile(mut sess, "linux", "x86_64", 64, 64, 128, false);
+    } else if profName == "windows" or profName == "win32" {
+        check.setTargetProfile(mut sess, "windows", "x86_64", 64, 64, 128, false);
+    } else if profName == "macos" or profName == "native64" {
+        p := lower.native64Profile();
+        check.setTargetProfile(mut sess, p.os, p.arch, p.ptrBits, p.wordBits, p.simdBits, p.freestanding);
+    } else {
+        io.errorLine("lite check: unknown --target profile \"" + profName + "\" (expected wasm32, wasi, native64, macos, linux, or windows)");
+        io.exit(2);
+    }
+};
+
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "checker", "check");
     mut args: List<String> = rawArgs;
@@ -227,6 +248,7 @@ run := fn(rawArgs: List<String>): Unit {
     pEmit := "--emit=";
     pOut := "--out=";
     pTargetProf := "--target-profile=";
+    pTargetFlag := "--target=";
     pWasmStack := "--wasm-stack-size=";
     pFrontend := "--frontend=";
     pComplete := "--complete=";
@@ -251,6 +273,8 @@ run := fn(rawArgs: List<String>): Unit {
     var lvmGas := 0;
     var evalExpr := "";
     var targetProfile := "wasm32";
+    var explicitTarget := "";
+    var exhaustiveComptime := false;
     loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -302,6 +326,19 @@ run := fn(rawArgs: List<String>): Unit {
             outFile = sliceAfterPrefix(arg, pOut);
         } else if arg.startsWith(pTargetProf) {
             targetProfile = sliceAfterPrefix(arg, pTargetProf);
+            explicitTarget = targetProfile;
+        } else if arg == "--target" {
+            if args.length == 0 or args[0] == "--" {
+                io.errorLine("lite check: missing profile after --target");
+                io.exit(2);
+            }
+            explicitTarget = mut args.popFront();
+            targetProfile = explicitTarget;
+        } else if arg.startsWith(pTargetFlag) {
+            explicitTarget = sliceAfterPrefix(arg, pTargetFlag);
+            targetProfile = explicitTarget;
+        } else if arg == "--exhaustive-comptime" {
+            exhaustiveComptime = true;
         } else if arg == "--wasm-stack-size" {
             if args.length == 0 or args[0] == "--" {
                 io.errorLine("lite check: missing size after --wasm-stack-size");
@@ -393,6 +430,8 @@ run := fn(rawArgs: List<String>): Unit {
         ctx := liteProject.discoverContext(cwd, tc);
         if ctx.ok and not ctx.isEphemeral and ctx.project.entry =!= "" {
             var mut sess0 := liteChecker.newSessionForContext(ctx);
+            applyTargetProfileToCheckSession(mut sess0, explicitTarget);
+            check.setExhaustiveComptime(mut sess0, exhaustiveComptime);
             effLint0 := applyLintOverrides(liteChecker.lintLimitsFromConfig(ctx.project.lint), lintOv);
             sess0.lintLimits = effLint0;
             absEntry0 := if path.isAbsolute(ctx.project.entry) { path.normalize(ctx.project.entry) } else { path.resolve(ctx.project.rootDir, ctx.project.entry) };
@@ -478,6 +517,8 @@ run := fn(rawArgs: List<String>): Unit {
         } else {
             check.newCheckSession(root)
         };
+        applyTargetProfileToCheckSession(mut sess, explicitTarget);
+        check.setExhaustiveComptime(mut sess, exhaustiveComptime);
         var srcText := "";
         if evalExpr =!= "" {
             trimmedEv := evalExpr.trim();
@@ -677,6 +718,8 @@ run := fn(rawArgs: List<String>): Unit {
         } else {
             check.newCheckSession(root)
         };
+        applyTargetProfileToCheckSession(mut sess, explicitTarget);
+        check.setExhaustiveComptime(mut sess, exhaustiveComptime);
         var srcText := "";
         if readStdin {
             srcText = io.inputAll("");

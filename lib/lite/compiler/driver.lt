@@ -144,6 +144,7 @@ DriverConfig := record {
     debugSteps: Int;
     debugBreakpointsCsv: String;
     wasmStackSize: Int;
+    exhaustiveComptime: Bool = false;
 };
 
 /** Parses CLI flags into a `DriverConfig` record. */
@@ -184,6 +185,7 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
     var debugSteps := 0;
     var debugBreakpointsCsv := "";
     var wasmStackSize := emitWasm.DEFAULT_WASM_STACK_SIZE;
+    var exhaustiveComptime := false;
 
     loop args.length > 0 {
         arg := mut args.popFront();
@@ -195,6 +197,8 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
             libraryFlag = true;
         } else if arg == "--freestanding" {
             freestandingFlag = true;
+        } else if arg == "--exhaustive-comptime" {
+            exhaustiveComptime = true;
         } else if arg == "--format" {
             formatFlag = true;
         } else if arg == "--timings-only" or arg == "--timings" {
@@ -339,7 +343,8 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
         formatFlag = formatFlag, timingsOnlyFlag = timingsOnlyFlag,
         debugLvmFlag = debugLvmFlag, debugSteps = debugSteps,
         debugBreakpointsCsv = debugBreakpointsCsv,
-        wasmStackSize = wasmStackSize
+        wasmStackSize = wasmStackSize,
+        exhaustiveComptime = exhaustiveComptime
     }
 };
 
@@ -567,6 +572,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     var mut sess := check.newMultiRootCheckSession(effProject, effStdlib, cfg.pkgRoots, effPreload);
+    check.setExhaustiveComptime(mut sess, cfg.exhaustiveComptime);
     var runLvm := cfg.runLvm;
     if cfg.evalExpr =!= "" {
         check.setVirtualFile(mut sess, target, wrapEvalSource(cfg.evalExpr));
@@ -582,6 +588,8 @@ pub run := fn(rawArgs: List<String>): Unit {
     else if runLvm or cfg.dumpLvmFlag { false }
     else { emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg };
     prof := if cfg.targetProfile == "wasi" { lower.wasiProfile() }
+    else if cfg.targetProfile == "linux" or cfg.targetProfile == "linux-x64" { lower.TargetProfile { os = "linux", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = cfg.freestandingFlag } }
+    else if cfg.targetProfile == "windows" or cfg.targetProfile == "win32" { lower.TargetProfile { os = "windows", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = cfg.freestandingFlag } }
     else if useWasmProf { lower.wasm32Profile() }
     else if cfg.freestandingFlag { lower.native64FreestandingProfile() }
     else { lower.native64Profile() };
@@ -618,7 +626,11 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
     if cfg.dumpLmirFlag or cfg.dumpLmirPreFlag { writeTextOutput(cfg.outFile, lmir.dumpLmir(lm)); return; }
     if cfg.depsOutFile =!= "" {
-        dwr := fs.writeText(cfg.depsOutFile, sess.modulePaths.join("\n") + "\n");
+        mut depLines: List<String> = [];
+        loop sess.modulePaths as dmp {
+            if not sess.exhaustiveOnlyModules.has(dmp) { mut depLines.pushBack(dmp); }
+        }
+        dwr := fs.writeText(cfg.depsOutFile, depLines.join("\n") + "\n");
         if not dwr.ok { io.errorLine("lite: cannot write " + cfg.depsOutFile + ": " + dwr.error); io.exit(1); }
     }
     if cfg.dumpLvmFlag {

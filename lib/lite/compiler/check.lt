@@ -20763,6 +20763,182 @@ runSessionLint := fn(sess: CheckSession, normEntry: String): List<lint.Diagnosti
     out
 };
 
+/** Collects syntactic non-`compileError` branch module paths of a `comptime` module expression for `--exhaustive-comptime`. */
+collectExhaustiveModBranches := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    outMods: mut List<String>,
+    depth: Int
+): Bool {
+    if depth > 32 or exprId < 0 or exprId >= m.exprs.length { return true; }
+    e := m.exprs[exprId];
+    eLoc := tokLoc(m, e.tokenId);
+    match e.kind {
+        .Comptime or .DistinctExpr {
+            return collectExhaustiveModBranches(mut sess, m, modPath, e.rhsId, mut outMods, depth + 1);
+        }
+        .Block {
+            if e.childCount > 0 {
+                lastSt := m.stmts[m.childIds[e.childStart + e.childCount - 1]];
+                if lastSt.kind == .Expr and lastSt.rhsId >= 0 {
+                    return collectExhaustiveModBranches(mut sess, m, modPath, lastSt.rhsId, mut outMods, depth + 1);
+                }
+            }
+            return true;
+        }
+        .If {
+            if not collectExhaustiveModBranches(mut sess, m, modPath, e.rhsId, mut outMods, depth + 1) { return false; }
+            if e.extraId >= 0 {
+                if not collectExhaustiveModBranches(mut sess, m, modPath, e.extraId, mut outMods, depth + 1) { return false; }
+            }
+            return true;
+        }
+        .Match {
+            var ai := 0;
+            loop ai < e.armCount {
+                if not collectExhaustiveModBranches(mut sess, m, modPath, m.arms[e.armStart + ai].bodyExprId, mut outMods, depth + 1) { return false; }
+                ai += 1;
+            }
+            if e.extraId >= 0 {
+                if not collectExhaustiveModBranches(mut sess, m, modPath, e.extraId, mut outMods, depth + 1) { return false; }
+            }
+            return true;
+        }
+        .Call {
+            /* Ignore diverging `compileError(...)` fallback arms */
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .Name and m.exprs[e.lhsId].text == "compileError" {
+                return true;
+            }
+            return true;
+        }
+        .Import {
+            if e.rhsId < 0 and e.text =!= "" {
+                prevCnt := sess.modulePaths.length;
+                ld := loadLazyImportedSubgraph(mut sess, modPath, e.text, eLoc);
+                if not ld.ok { return false; }
+                var ni := prevCnt;
+                loop ni < sess.modulePaths.length {
+                    mut sess.exhaustiveOnlyModules.add(sess.modulePaths[ni]);
+                    ni += 1;
+                }
+                if not outMods.contains(ld.modPath) { mut outMods.pushBack(ld.modPath); }
+            }
+            return true;
+        }
+        .ModuleLit {
+            mdId := e.extraId;
+            if mdId >= 0 and mdId < m.decls.length {
+                md := m.decls[mdId];
+                vPath := modPath + "::" + md.name;
+                if not hasModule(sess, vPath) {
+                    materializeInlineModule(mut sess, modPath, m, md, vPath);
+                    mut sess.exhaustiveOnlyModules.add(vPath);
+                    preResolveImplIdentities(mut sess);
+                    if not validateModuleSpreads(mut sess, vPath, [], []) { return false; }
+                }
+                if not outMods.contains(vPath) { mut outMods.pushBack(vPath); }
+            }
+            return true;
+        }
+        .Name {
+            sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
+            if sym.found and sym.kind == .Module and sym.targetMod =!= "" {
+                if not outMods.contains(sym.targetMod) { mut outMods.pushBack(sym.targetMod); }
+            }
+            return true;
+        }
+        _ { return true; }
+    }
+};
+
+/** Collects `modName.<member>` member usages across expressions in `m` for unannotated `--exhaustive-comptime` checking. */
+collectModMemberUsagesInAst := fn(m: ast.ModuleAst, modName: String, outUsed: mut List<String>): Unit {
+    mut seen: Set<String> = [];
+    loop m.exprs as ex {
+        if ex.kind == .Field and ex.lhsId >= 0 and ex.lhsId < m.exprs.length and ex.text =!= "" {
+            lhs := m.exprs[ex.lhsId];
+            if lhs.kind == .Name and lhs.text == modName and not seen.has(ex.text) {
+                mut seen.add(ex.text);
+                mut outUsed.pushBack(ex.text);
+            }
+        }
+    }
+    loop m.types as ty {
+        if ty.kind == .Qualified and ty.targetId >= 0 and ty.targetId < m.types.length and ty.name =!= "" {
+            bt := m.types[ty.targetId];
+            if bt.kind == .Name and bt.name == modName and not seen.has(ty.name) {
+                mut seen.add(ty.name);
+                mut outUsed.pushBack(ty.name);
+            }
+        }
+    }
+};
+
+/** Verifies every non-`compileError` branch of one comptime module declaration in `--exhaustive-comptime` mode. */
+verifyExhaustiveComptimeDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode): Bool {
+    if d.initExprId < 0 or d.initExprId >= m.exprs.length { return true; }
+    loc := tokLoc(m, d.tokenId);
+    mut brMods: List<String> = [];
+    if not collectExhaustiveModBranches(mut sess, m, modPath, d.initExprId, mut brMods, 0) {
+        return false;
+    }
+    mut usedMems: List<String> = [];
+    if d.contractTypeId < 0 and d.name =!= "" and (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct) {
+        collectModMemberUsagesInAst(m, d.name, mut usedMems);
+    }
+    loop brMods as bmPath {
+        if hasModule(sess, bmPath) and not isExternalStdlibPath(sess, bmPath) {
+            bm := getModule(sess, bmPath);
+            if not sess.checkedModulesSet.has(bmPath) {
+                mut sess.checkedModulesSet.add(bmPath);
+                loop bm.topDecls as bdId {
+                    _bty := ensureDeclResolved(mut sess, bmPath, bdId, true);
+                    if sess.hasError { return false; }
+                }
+                drainPendingBodies(mut sess);
+                if sess.hasError { return false; }
+            }
+        }
+        if d.contractTypeId >= 0 {
+            vc := validateAndBuildModContract(mut sess, modPath, d.contractTypeId, bmPath, loc);
+            if not vc.ok { return false; }
+        } else if d.name =!= "" and (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct) {
+            loop usedMems as memNm {
+                mut evis: Set<String> = [];
+                exp := lookupExportedDecl(mut sess, bmPath, memNm, mut evis);
+                if not exp.found {
+                    setError(mut sess, modPath, loc.line, loc.column, "exhaustive-comptime: branch module '" + bmPath + "' of '" + d.name + "' is missing used member '" + memNm + "'");
+                    return false;
+                }
+            }
+        }
+    }
+    true
+};
+
+/** Walks all user modules when `--exhaustive-comptime` is enabled to check every non-`compileError` comptime module branch. */
+runExhaustiveComptimeCheck := fn(sess: mut CheckSession): Bool {
+    mut scanMods: List<String> = [];
+    loop sess.modulePaths as mp {
+        if not isExternalStdlibPath(sess, mp) and not sess.exhaustiveOnlyModules.has(mp) {
+            mut scanMods.pushBack(mp);
+        }
+    }
+    loop scanMods as mp {
+        if not hasModule(sess, mp) { continue; }
+        m := getModule(sess, mp);
+        loop m.decls as d {
+            isCtModDecl := (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or d.kind == ast.DeclKind.ModuleSpread) and d.initExprId >= 0;
+            if isCtModDecl {
+                if not verifyExhaustiveComptimeDecl(mut sess, m, mp, d) { return false; }
+            }
+        }
+    }
+    true
+};
+
 /** Checks all active project dependency modules (both static and lazily loaded comptime branches). */
 checkActiveDepModules := fn(sess: mut CheckSession, normEntry: String, depHashes: Map<String, String>): Unit {
     if sess.hasError or sess.projectRoot == "" { return; }
@@ -20957,6 +21133,9 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
 
     /* 5. Drain pending function / property bodies in FIFO order (supports arbitrary mutual recursion & cyclic imports) */
     drainPendingBodies(mut sess);
+    if not sess.hasError and sess.exhaustiveComptime {
+        _exOk := runExhaustiveComptimeCheck(mut sess);
+    }
 
     /* Compute how many declarations across external / skipped modules stayed unchecked */
     var totalLoadedDecls := 0;
