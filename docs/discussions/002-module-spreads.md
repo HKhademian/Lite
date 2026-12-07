@@ -2,6 +2,8 @@
 
 Status: **Locked & Reported to Coordinator (2026-12-06; amended post-`71c243e1` to restore export-only `pub import "path";` barrels + default-`.Deny` `noSpreadImport` lint rule)**.
 
+> **Post-Topic-020 Hard Purge Notice (2026-12-07):** Per [Topic 020](./020-general-alias-destructuring.md), **all** module-spread statement forms below (`[pub] ...sub;`, `[pub] ...sub := alias other;`, `[pub] ...sub := import "./sub";`, `[pub] ...sub := module { ... };`, `[pub] ...import "./sub";`, `[pub] ...module { ... };`, `[pub] ...comptime if ...;`) are **hard-purged** (zero dual-parsing) and replaced by the single unified `[pub] { ... } := [alias] <Target>;` syntax (preserving the same pure-aliasing, Law 0 collision, diamond-deduplication, cycle-rejection, `pub import "path";` re-barrel, and `noSpreadImport` lint semantics). Historical Topic 002 specification retained below for audit history.
+
 ## Origin & Motivation
 
 Deferred out of Plan 12 V1 (`docs/composition-and-interfaces.md:146`), module spreads bring Lite's uniform `...` composition model to compile-time modules — combining the clarity of flat `interface`/`record` spreads and named embedded `record` spreads without hidden inheritance or storage duplication.
