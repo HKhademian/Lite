@@ -8,12 +8,13 @@ This folder records every Lite language and toolchain design topic discussed wit
 
 ## Standing Architectural Invariants
 
-The following cross-cutting invariants were reaffirmed across Topics 001, 002, 003, 006, 007, 010, and 011 and apply everywhere in Lite:
+The following cross-cutting invariants were reaffirmed across Topics 001, 002, 003, 006, 007, 010, 011, and 017 and apply everywhere in Lite:
 
 1. **First Rule of Thermo-Lite-Dynamics (Zero Special Support / Zero Hidden Magic):** Every construct in Lite — core types, built-in attributes, `#intrinsic`, Meta structures, `Self`, `alias`, optional-scope `.sym`, and module spreads — must have a defined shape and operate via uniform, general, automatic rules (same visibility, scoping, aliasing, and typechecking everywhere). Even for core types, `#intrinsic` is explicit; any per-use-case or hardcoded compiler special support is a bug to be purged.
 2. **Zero Silent Ambiguity (Law 0 — No Priority Rules):** Whenever two interpretations or bindings collide (union arms, context metadata vs. expected-type `.sym`, module spreads vs. spreads or local declarations), the compiler **never** applies a silent precedence rule or picks a meaning "just because it type-checks." Every ambiguity is a hard compile-time error citing `file:line` for every conflicting candidate or enclosing construct.
 3. **Pure `alias` Transparency:** An `alias` introduces only a lexical name (with its own scope and `pub`/private visibility) resolving identically to its canonical target — zero new type identity, zero new storage, zero new permissions, undetectable at compile time or runtime.
 4. **Zero Special Meaning for `self`:** Lowercase `self` is an ordinary identifier with no implicit or enforced meaning anywhere in Lite. Only `Self` (the contextual target alias) has language-defined meaning.
+5. **Explicit `comptime` Context for Metaprogramming:** Compile-time metaprogramming (such as module selection, `comptime if`/`match`/`loop`, `comptime { ... }`, `comptime op()`, and future `comptime fn`/`comptime module`) always requires an explicit active `comptime` context — never silently upgraded in ordinary runtime control flow.
 
 ## Topic Index
 
@@ -35,11 +36,13 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **014** | Type-Level vs. Instance-Level Interface Contracts | **Queued** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
 | **016** | Export-Only Visibility | **Canceled** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
-| **017** | `comptime if` Returning Modules (`Plan 6 V2+`) | **Queued** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
+| **017** | `comptime` Expressions Returning Modules (`Plan 6 V2+`) | **Locked & Reported** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
 | **018** | Standard Abstract IO Operations | **Queued** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
 | **019** | GitHub Pages Failures, Link Policy & Frequent Publishing | **Queued** | [019-github-pages-failures-and-publishing.md](./019-github-pages-failures-and-publishing.md) |
 | **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
+| **021** | `comptime fn` & Compile-Time Functor Programming | **Queued** | [021-comptime-fn-and-functor-programming.md](./021-comptime-fn-and-functor-programming.md) |
+| **022** | `comptime module` Blocks & Declaration Generation | **Queued** | [022-comptime-module-blocks.md](./022-comptime-module-blocks.md) |
 
 ## Coordinator Priority Order (Next Up)
 
-1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **017** (`comptime if` returning modules), **018** (Standard Abstract IO Operations), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **005** (`machine` sugar).
+1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **018** (Standard Abstract IO Operations), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **021** (`comptime fn` & functors), **022** (`comptime module` blocks), **005** (`machine` sugar).
