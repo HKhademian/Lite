@@ -80,16 +80,24 @@ pub OptConfig := record {
     pub noSuspendElision: Bool = true;
     pub compactC: CFormatMode = .Clean;        // .Readable | .Clean | .Terse
     pub wasmLocalCoalesce: Bool = false;
+    pub preserveNames: Bool = false;           // keep source-mapped names & debug metadata (`-Odev` / `-O0`)
+    pub debugAssertions: Bool = false;         // dev-mode checks & diagnostics (`-Odev` / `-O0`)
 };
 ```
 
-| Preset | Intended Use | `inline` | `generics` | `icf` | `compactC` | `wasmLocalCoalesce` |
-|---|---|---|---|---|---|---|
-| **`-O0`** | Ultra-fast dev & test iteration | `.CriticalOnly` | `.Mono` | `false` | `.Clean` | `false` |
-| **`-O1`** | Balanced default (native C11) | `.Small` *(fanout-capped)* | `.Mono` | `true` | `.Clean` | `false` |
-| **`-O2`** | Peak runtime speed | `.Full` | `.Mono` | `true` | `.Clean` | `false` |
-| **`-Os`** | Size-balanced *(default for Playground/bootstrap `.wasm`)* | `.AlwaysOnly` *(or `.CriticalOnly`)* | `.SharedContainers` | `true` | `.Terse` | `true` |
-| **`-Oz`** | Ultra-compact minimum binary size | `.CriticalOnly` | `.Erased` | `true` | `.Terse` *(0 indent, short IDs)* | `true` |
+| Preset | Intended Use | `inline` | `generics` | `icf` | `compactC` | `preserveNames` | `wasmLocalCoalesce` |
+|---|---|---|---|---|---|---|---|
+| **`-Odev` / `-O0`** | Fast dev/test loop, direct debugging, source reasoning & analysis | `.CriticalOnly` | `.Mono` | `false` | `.Clean` | `true` | `false` |
+| **`-O1`** | Balanced default (fast native builds) | `.Small` *(fanout-capped)* | `.Mono` | `true` | `.Clean` | `false` | `false` |
+| **`-O2`** | Peak runtime speed (native CLI / production compiler) | `.Full` | `.Mono` | `true` | `.Clean` | `false` | `false` |
+| **`-Os`** | Size-balanced fast binaries (installed native toolchain / Playground) | `.AlwaysOnly` *(or `.CriticalOnly`)* | `.SharedContainers` | `true` | `.Terse` | `false` | `true` |
+| **`-Oz`** | Ultra-compact minimum binary size (distributed bootstrap seed / tiny WASM) | `.CriticalOnly` | `.Erased` | `true` | `.Terse` *(0 indent, short IDs)* | `false` | `true` |
+
+#### 2.1.1 Toolchain & Distribution Preset Strategy
+- **Distributed bootstrap seed (`bootstrap/compiler.wasm`, `bootstrap/compiler.c`):** compiled with **`-Oz`** (maximum compactness — its lifespan is a one-time bootstrap step whose sole job is compiling the fast native compiler!).
+- **Installed native compiler binary (produced by the seed):** compiled with **`-Os` / `-O2`** for maximum everyday compilation throughput.
+- **Browser Playground `.wasm`:** compiled with **`-Os` / `-Oz`** for minimal page download size.
+- **Development, debugging & `lite test`:** **`-Odev` / `-O0`** (1-to-1 source reasoning, preserved names, zero heuristic inlining, fastest iteration loop).
 
 **CLI overrides (composable on top of ANY `-O*` preset or custom `lite.lt` profile):**
 - `--inline=critical-only|always-only|small|full`
@@ -128,8 +136,8 @@ Instead of heap-boxing every `Int` or `Record`:
 
 ---
 
-## Open Questions for Owner Review (Before Locking)
+## Remaining Confirmation Before Locking
 
-1. **Bootstrap & Playground default profiles:** Should `bootstrap/compiler.wasm` & Playground `.wasm` default to **`-Os`** (or **`-Oz`**), native compiler builds to **`-O1`** (or **`-Os`**), and `lite test` / dev loops to **`-O0`**?
-2. **Track 1 priority:** Confirm Track 1 (C11 cleanup + `Switch`/`br_table` + `[T; N]` indexing + `rawList`/`rawMap` core + inliner fanout cap + ICF) should land **as early as possible** (immediate relief on `33.5 MB` C, `4.72 MB` WASM, and iteration speed) ahead of Track 2's full `-Oz` `TypeDesc` erasure!
-3. **`--generics=erased` implementation choice:** Confirm **hybrid stack-unboxed `TypeDesc`** (word-passed `<= 8B` trivial types, stack-pointer-passed larger structs, 0 heap boxing) vs. adding a separate heap-boxed `tagged-box` mode.
+1. **Confirmed:** Track 1 (immediate universal C11/WASM/iteration wins) + Track 2 (`OptConfig` overwritable presets + `-Oz` erasure) packaged together as a high-priority staged track; distributed bootstrap seed uses **`-Oz`** to build the fast **`-Os`/`-O2`** native toolchain; **`-Odev` / `-O0`** provides maximum dev/debug/analysis ergonomics.
+2. **Last check (`--generics=erased`):** Confirm **hybrid stack-unboxed `TypeDesc`** (word-passed `<= 8B` trivial types, stack-pointer-passed larger structs, 0 heap boxing) — or whether to also include a heap-boxed `tagged-box` mode.
+3. **Final lock sign-off:** Explicit owner approval to lock Topic 026 and hand it to Planner to draft the stage-by-stage technical implementation plan for owner review.
