@@ -1017,10 +1017,15 @@ pub impl String as Comparable {
     };
 };
 
-/** Direct 3-way raw comparison conformance for `String`. */
+/** Direct 3-way raw comparison conformance for `String` (normalized to `-1`, `0`, `1`). */
 pub impl String as RawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) {
-        cast<prim.RawInt>(self.compare(other))
+        d := cast<prim.IntegerBits<64>>(self.compare(other));
+        z := cast<prim.IntegerBits<64>>(0);
+        cast<prim.RawInt>(prim.intSubWrap<64>(
+            cast<prim.IntegerBits<64>>(prim.signedIntLt<64>(z, d)),
+            cast<prim.IntegerBits<64>>(prim.signedIntLt<64>(d, z))
+        ))
     };
 };
 

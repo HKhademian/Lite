@@ -1023,13 +1023,20 @@ encodeStrCmp := fn(ids: WasmRtIds): List<Int> {
     wLGet(mut b, 6); wLGet(mut b, 9); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0); wLTee(mut b, 11);
     wOp(mut b, WasmOpcode.I32Ne);
     wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 10); wLGet(mut b, 11); wOp(mut b, WasmOpcode.I32Sub); wOp(mut b, WasmOpcode.I64ExtendI32S); wOp(mut b, WasmOpcode.Return);
+    wLGet(mut b, 10); wLGet(mut b, 11); wOp(mut b, WasmOpcode.I32LtS);
+    wIf(mut b, WasmValType.I64); wI64(mut b, -1); wOp(mut b, WasmOpcode.Else); wI64(mut b, 1); wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.Return);
     wOp(mut b, WasmOpcode.End);
     wLGet(mut b, 9); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 9);
     wBr(mut b, 0);
     wOp(mut b, WasmOpcode.End);
     wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 5); wLGet(mut b, 7); wOp(mut b, WasmOpcode.I32Sub); wOp(mut b, WasmOpcode.I64ExtendI32S);
+    wLGet(mut b, 5); wLGet(mut b, 7); wOp(mut b, WasmOpcode.I32LtS);
+    wIf(mut b, WasmValType.I64); wI64(mut b, -1);
+    wOp(mut b, WasmOpcode.Else);
+    wLGet(mut b, 5); wLGet(mut b, 7); wOp(mut b, WasmOpcode.I32GtS);
+    wIf(mut b, WasmValType.I64); wI64(mut b, 1); wOp(mut b, WasmOpcode.Else); wI64(mut b, 0); wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
     finishBody(8, 0, b)
 };
 

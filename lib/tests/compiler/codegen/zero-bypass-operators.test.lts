@@ -169,6 +169,7 @@ paritySrc := [
     "fv2 := Float32x4.splat(cast<Float32>(2.5));",
     "fvSum := (fv1 + fv2).reduceAdd();",
     "io.outputLine(cast<Int>(svWrap.get(0)), cast<Int>(svChk.reduceAdd()), cast<Float>(fvSum));",
+    "io.outputLine(\".\" < \"0\", \"z\" > \"a\", \"a\" <= \"a\", \"abc\" >= \"ab\", \".\".compare(\"0\"), \"z\".compare(\"a\"));",
     ""
 ].join("\n");
 test.check("write zbo_parity.lts", fs.writeText(parityPath, paritySrc).ok);
@@ -183,6 +184,7 @@ expectedPar := [
     "6.25 0.125 -4 1",
     "4 255 0 3 127 5 6.5",
     "-2147483648 60 26",
+    "true true true true -1 1",
     ""
 ].join("\n");
 test.checkText("zbo_parity C11 expected", expectedPar, parRes.cOut);
