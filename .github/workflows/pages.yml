@@ -3,6 +3,24 @@ name: Pages
 on:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/pages.yml'
+      - 'site/**'
+      - 'brand/**'
+      - 'docs/**'
+      - '!docs/discussions/**'
+      - 'language/**'
+      - 'samples/**'
+      - 'lib/**'
+      - '!lib/tests/**'
+      - 'bootstrap/**'
+      - 'config/**'
+      - 'igniter/**'
+      - 'tools/src/**'
+      - 'CONTRIBUTING.md'
+      - 'editors/vscode/README.md'
+      - 'lite.lt'
+      - '$preload.lt'
   workflow_dispatch:
 
 permissions:
@@ -29,7 +47,7 @@ jobs:
       - name: Install igniter dependencies
         run: npm ci --prefix igniter
       - name: Restore content-addressed Lite compiler and site caches
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             dist/bootstrap
@@ -37,9 +55,9 @@ jobs:
             dist/compiler-cache
             dist/tools
             dist/cache
-          key: lite-pages-v2-${{ runner.os }}-${{ hashFiles('bootstrap/seed.ts', 'bootstrap/compiler.wasm', 'bootstrap/compiler.c', 'site/wasm-runtime.ts', 'lib/**', 'tools/src/**', 'site/src/**') }}
+          key: lite-pages-v3-${{ runner.os }}-${{ hashFiles('bootstrap/seed.ts', 'bootstrap/compiler.wasm', 'bootstrap/compiler.c', 'site/wasm-runtime.ts', 'lib/**', '!lib/tests/**', 'tools/src/**', 'site/src/**') }}
           restore-keys: |
-            lite-pages-v2-${{ runner.os }}-
+            lite-pages-v3-${{ runner.os }}-
       - name: Build and verify the public showcase site
         run: ./site/build.ts --verbose
       - name: Run site checks

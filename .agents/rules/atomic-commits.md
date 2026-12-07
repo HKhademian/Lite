@@ -17,9 +17,15 @@ Owner direction, 2026-11-02: always keep project changes in atomic commits.
 - Create the commit before reporting a unit complete or moving to independent
   work. Report the commit ID and verification performed. If committing is blocked,
   report the blocker and exact uncommitted scope.
-- Owner authorization, 2026-11-03: publish verified atomic commits and their
-  annotated component-release tags to the configured remote by default. Keep
-  release preparation separate; tag its verified revision before the next feature.
+- Owner authorization, 2026-11-03 (amended 2026-12-07 per Topic 019): keep commits
+  atomic per verified step locally on `main`, and publish linearly to the configured
+  remote **once per completed wave** after the wave's final verification gate passes
+  (no intermediate per-stage pushes mid-wave). **No-pre-promote-push rule:** whenever
+  a wave modifies compiler sources or stdlib code relying on newly added compiler
+  features, hold `git push` until `./bin/lite bootstrap promote` commits updated
+  `bootstrap/compiler.c`, `bootstrap/compiler.wasm`, and `bootstrap/seed.ts` so
+  tracked seeds and live `lib/**` never skew on `github/main`. Keep release
+  preparation separate; tag its verified revision before the next feature.
   Verify remote CI/publication separately. Never amend others' commits, force-push,
   move published tags or rewrite published history. A commit/tag is not design acceptance.
   Follow [component releases and versioning](component-releases.md) when cutting

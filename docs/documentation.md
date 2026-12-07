@@ -89,11 +89,21 @@ contrast, and a responsive layout across `/learn/`, `/gym/`, `/docs/`, `/modules
 
 ## Checks
 
-Run `./bin/lite doctor --docs` for local Markdown links/fragments, fences and editor
-version consistency. `./bin/lite doctor` also runs both strict TS configurations.
-Cross-document links across branding, spec, design, proposals, compiler, and Academy
-use canonical `lite://` URIs validated by `./bin/lite docs --check` and post-build
-site verification (`validateBuiltSiteReferences`).
+Run `./bin/lite doctor --docs` for local Markdown links/fragments, fences, public-doc
+`lite://`-only link enforcement, and editor version consistency. `./bin/lite doctor`
+also runs formatting checks, both strict TS configurations, `igniter --check`, and the
+tracked `bootstrap/compiler.wasm` vs. live stdlib compatibility smoke check
+(`node site/compile.ts --check-seed-compat`).
+Cross-document links across all public documentation directories (`brand/`, public
+`docs/`, `bootstrap/`, `language/`, `igniter/`, and repository guides `samples/README.md`,
+`lib/README.md`, `editors/vscode/README.md`, `CONTRIBUTING.md`) must use canonical
+`lite://` URIs (same-file `#fragment` anchors remain allowed), enforced identically by
+`./bin/lite docs --check`, `./bin/lite doctor --docs`, and `site/build.test.ts`, and
+validated post-build by `validateBuiltSiteReferences`.
+Internal design logs under `docs/discussions/` (and `research/` notes) are exempted from
+public-site emission and from the public `lite://`-only rule so GitHub-clickable relative
+links (`./0xx-*.md`) remain valid, while broken relative targets and missing heading
+fragments inside those directories are still rejected by `./bin/lite docs --check`.
 The [documentation configuration](lite://repo/config/documentation.json) owns landing
 destinations and source-backed snippet registrations. Registered fences are
 compared with their separate source files, so entry-guide examples cannot drift
