@@ -5109,6 +5109,11 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                                 mut ctx.variadicElemTyByFn.set(fnName, restElTy);
                             } else if prm.typeId >= 0 {
                                 pTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, prm.typeId);
+                            } else if prm.defaultExprId >= 0 and prm.defaultExprId < m.exprs.length {
+                                defK := m.exprs[prm.defaultExprId].kind;
+                                if defK == .StringLit { pTy = 4; }
+                                else if defK == .BoolLit { pTy = 1; }
+                                else if defK == .FloatLit { pTy = 3; }
                             }
                             mut ctx.fnParamTypesPool.pushBack(pTy);
                             pCnt += 1;

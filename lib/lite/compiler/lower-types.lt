@@ -5865,7 +5865,7 @@ pub findLowerLocal := fn(ctx: LowerCtx, name: String): (found: Bool, idx: Int, l
 
 pub declareScopedLocal := fn(ctx: mut LowerCtx, rawName: String, typeId: Int, isMut: Bool, hasInitGuard: Bool, needsDrop: Bool, defInit: Bool, depth: Int): String {
     var actualName := rawName;
-    if ctx.inDeferredGlobalInit or findLowerLocal(ctx, rawName).found {
+    if ctx.inDeferredGlobalInit or findLowerLocal(ctx, rawName).found or ctx.globalVarTypes.has(rawName) {
         actualName = if ctx.inDeferredGlobalInit { "$dg_" + rawName + "$s" + ctx.tmpCounter.toText() } else { rawName + "$s" + ctx.tmpCounter.toText() };
         ctx.tmpCounter += 1;
         mut ctx.scopeRenameKeys.pushBack(rawName);
