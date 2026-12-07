@@ -27,9 +27,10 @@ Every `{ ... }` destructuring construct in Lite — **`import`**, **compile-time
     - `{ sub { A, B as C } } := alias myMod;` / `{ sub { A } } := import "./mod";`
     - `{ profile { name, email as mail } } := alias u;`
     - `{ contact { email, verified as true } } := value;`
-- **Purge legacy destination-first `{ Local = Orig }` everywhere:**
-  - Retire `{ Local = Orig }`, `{ =Orig }`, and `{ pattern = field }` across imports, record destructuring, and `match` patterns, migrating all stdlib, tests, and docs (`docs/aggregate-patterns.md`, `destructured-imports.test.lts`, etc.) cleanly to `target as local` / `member { ... }`.
-  - `{ field = expr }` now means **record construction only** — zero visual or parser confusion with destructuring.
+- **Purge legacy destination-first `{ Local = Orig }` and named-tuple `(left = l, = r)` everywhere:**
+  - Retire `{ Local = Orig }`, `{ =Orig }`, `{ pattern = field }`, and named-tuple `(left = l, = r) := stored` across imports, record destructuring, tuple destructuring, and `match` patterns, migrating every site cleanly to `target as local/pattern` / `member { ... }` (`(l as left, r as right) := stored`, `(l, r as right) := stored`).
+  - `{ field = expr }` and `(field = expr)` now mean **construction / assignment only** across 100% of Lite — zero visual or parser confusion with destructuring.
+  - **Nominal & headless `RecordPat` in `match`:** Support both headless `{ name, age as years }` and optional nominal `Student { name, age as years }` on `ExprKind.RecordPat` (including matching union arms like `Student | Teacher`).
 
 ### 2. Universal Symbol & Place Aliasing (`alias <Target>` & `[pub] { ... } := alias <Target>;`)
 
@@ -69,8 +70,13 @@ Building directly on [Topic 007 (Universal `alias` Transparency)](./007-universa
     - **3. Full deconstruct expand:** `[pub] { ... } := alias <Target>;` — aliases every visible field, property, and sugarable method of `<Target>` into the current scope (`age += 1` ≡ `users[10].age += 1`; zero-use = zero cost, zero copies, zero dangling pointers!).
     - **4. Combined rename/skip + expand:** `[pub] { name as userName, secret as _, ... } := alias <Target>;` — explicitly renames or skips (`as _`) specific members while spreading all remaining visible members (cleanly resolving Law 0 collisions without abandoning the spread!).
   - **No `... :=`, `...u :=`, or `{ ... } as u :=` special forms:** Whenever both a named alias `u` and spread members are needed, write two unambiguous lines (`u := alias users[10]; { name as userName, ... } := alias u;`) — zero ambiguity between `u.userName` vs. local `userName`. *(The only extra feature in record copy/pattern destructuring is optional record-type heads / named rest in value patterns.)*
-  - **Explicit `alias` required for `{ ... }` spread:** Bare `{ ... } := users[10];` (without `alias`) is a compile-time error — wildcard spread is strictly zero-copy lexical aliasing (never blind field copying).
-  - **Law 0 zero silent shadowing:** Any spread member colliding with another spread, a local binding, or an in-scope outer binding (e.g. an outer `age`) is a hard compile-time ambiguity error citing both `file:line` sites (resolved explicitly via `{ age as userAge, ... }` or `{ age as _, ... }`).
+  - **Explicit `alias` required for `{ ... }` spread, named refs, and runtime places (Wave 16.5 Confirmations):**
+    - Direct compile-time module constructors (`import "..."`, `module { ... }`, `comptime if/match/{ ... }`) allow `[pub] { ... } := <expr>` with or without `alias`.
+    - ALL runtime places AND named module/type references strictly require explicit `alias` (`{ ... } := alias users[10];`, `{ ... } := alias subMod;`, `{ ... } := alias Color;`; bare `{ ... } := users[10];` is a compile error).
+    - **Generative `distinct` modules:** Require fully named `distinct` binding + explicit `alias` unpack (`pub left := distinct import "./d_counter"; pub { ... } := alias left;`) — direct `{ ... } := distinct <Target>;` is **not** allowed for now.
+  - **Law 0 scope & `pub` top-level place-alias boundary:**
+    - Law 0 checks explicit current-module declarations/imports + enclosing lexical scopes (skipping implicit `$preload.lt` unless shadowed in the module) and is eager across sibling spreads.
+    - Private/script top-level runtime place aliases are allowed; `pub` aliases are restricted to compile-time namespaces and named module globals (`pub g2 := alias g;`), with `pub` field/indexed aliases pointing authors to `pub property`.
   - **Unification & Hard PURGE of [Topic 002](./002-module-spreads.md) legacy module-spread syntax:**
     - **HARD PURGE (zero dual-parsing / zero compatibility shims):** Completely remove `[pub] ...sub;`, `[pub] ...sub := alias other;`, `[pub] ...sub := import "./sub";`, `[pub] ...sub := module { ... };`, `[pub] ...import "./sub";`, `[pub] ...module { ... };`, and `[pub] ...comptime if ...;` from the parser, checker, formatter, tests, stdlib, and docs — migrating every site to the ONE unified `[pub] { ... } := [alias] <Target>;` grammar (`[pub] { ... } := alias subMod;`, `[pub] { ... } := module { ... };`, `[pub] { ... } := comptime if ...;`).
     - *(Only `record { ...base; }` / `interface { ...Reader; }` schema embedding and `pub import "path";` export-only re-barrel remain outside `{ ... } := ...`.)*
