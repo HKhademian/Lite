@@ -1,6 +1,6 @@
 # Topic 005 — Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`)
 
-Status: **In Discussion (Draft v2 — updated for final owner evaluation; NOT locked)**.
+Status: **Paused (Draft v2 — documented for future revisit; NOT locked)**.
 
 ## Origin & Motivation
 
@@ -291,7 +291,15 @@ pub Counter := machine {
 | Mutating non-`var`/`mut` machine field | Normal Lite mutability rules enforced inside `on`/`at` | **Compile error** |
 | `err(...)` without `Error := ...` | Sema check | **Compile error** |
 
-### D. Static Diagram Export & Zero-CDN Playground FSM Tab
+### D. Layer 1 Non-Pure / Reactive Patterns Built on Pure Layer 0 `machine`
+
+Without adding any compiler magic or hidden runtime to Layer 0 `machine`:
+- **Decoupled Async `Actor<M>` / `MachineChannel<M>` ([Topic 027](./027-abstract-channel-architecture-and-variants.md)):** Producer calls `mut actor.send(ev).await` anywhere (UI/socket/timer); separate consumer runs `loop mut actor.outputs as eff { ... }` waking **only** on real yielded `M.Output` values (0 wakeups on pure state changes) and ending on `M.Final`.
+- **State-Scoped Auto-Cancelled Async Tasks & Timeouts:** Declaring a state-local `mut scope := CancelScope.create();` inside `state Connecting` and spawning timers/fetches with `scope.token` inside `at .Enter` automatically cancels them on state exit or `Drop` with zero manual teardown.
+- **Pragmatic `context` Side-Effects:** `at .Transition(from, to)`, `at .Enter`/`.Exit`, and `on` can directly call ambient `context` services (loggers, metrics, reactive `State<M.State>` UI bindings) until a general `#pure` effect system ([Topic 013](./013-attribute-alterations-decorators-and-effects.md)) is opted into.
+- **Streaming Pipelines:** Pure-Lite `driveSync(mut m, mut iter)`, `driveAsync(mut m, mut asyncIter)`, and `pipe(mut m1, mut m2, mut src)` turn any pure `machine` into zero-alloc sync/async stream transducers.
+
+### E. Static Diagram Export & Zero-CDN Playground FSM Tab
 
 - `./bin/lite check --dump-fsm=mermaid|dot|json <file>` exports the static statechart directly from the typechecked `machine` AST (`[*] --> Locked`, nested superstate regions, `final` terminal nodes, labeled transitions, `stay` loops, `Enter`/`Exit`/`Cancel` annotations).
 - Playground Pipeline Inspector adds an **FSM** tab backed by a compact zero-dependency offline SVG renderer (`--dump-fsm=json`) with a one-click `SVG | Mermaid | DOT` toggle.
