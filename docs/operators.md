@@ -202,12 +202,12 @@ enabled = not enabled;
 
 ## Operator contracts (`type/ops`)
 
-All arithmetic, comparison, and indexing operators dispatch through Layer 0 contracts declared in [lib/type/ops.lt](lite://repo/lib/type/ops.lt):
+All arithmetic, comparison, and indexing operators dispatch uniformly through Layer 0 contracts declared in [lib/type/ops.lt](lite://repo/lib/type/ops.lt), with zero compiler-side scalar, `String`, `Simd`, or `List` bypasses:
 
 - **Binary operators `<Rhs: Type, Out: Type>`:** `Plus` (`+`, `+=`), `Minus` (`-`, `-=`), `Mul` (`*`, `*=`), `Div` (`/`), `FloorDiv` (`:/`, `:/=`), `Rem` (`%`, `%=`), `FloorRem` (`:%`, `:%=`), and `Pow` (`**`).
-- **Prefix unary negation `<Out: Type>`:** `Neg` (`-x`). Implemented via `SignedNumber` (`SignedInteger` and `Floating`); `UnsignedInteger` omits `Neg`, so unary `-` on unsigned integers is rejected at compile time.
-- **Comparison and indexing:** `Ordering`, `Equatable`, `Comparable`, `Comparator<T>`, `Index<K, V>`, and `IndexMut<K, V>`.
-- **Built-in and polymorphic `impl`s:** Grouping interfaces (`Number`, `Integer`, `SignedNumber`) provide `#host;` bindings; [type/string](lite://module/type/string) implements `Plus<String, String> #host;` (for both `+` and `+=`); and [type/list](lite://module/type/list) implements `Plus<List<T>, List<T>>`. User records can implement any of these contracts with multiple non-overlapping `<Rhs, Out>` instantiations on the same type.
+- **Prefix unary negation `<Out: Type>`:** `Neg` (`-x`). Implemented on `SignedInt*` and `Float*`; unsigned integers omit `Neg`, so unary `-` on unsigned integers is rejected at compile time.
+- **Comparison and indexing:** `Ordering`, `Equatable`, `RawComparable`, `Comparable`, `Comparator<T>`, `Index<K, V>`, and `IndexMut<K, V>`.
+- **Pure-Lite scalar, `String`, `Simd`, and custom `impl`s:** All concrete scalar types (`Bool`, `SignedInt*`, `UnsignedInt*`, `Float*`), [type/string](lite://module/type/string), [type/simd](lite://module/type/simd), and [type/list](lite://module/type/list) implement these contracts directly in Lite (inlined at `#inline(.Always)` with checked default arithmetic and explicit `.wrapping*`/`.saturating*` opt-out methods). Implicit mixed-family conversions (`Int + Float`, `Float == Int`, `Float ** Int`, or signed/unsigned width mixing) are rejected at compile time — use explicit `cast<T>(...)`. User records can implement any contract with multiple non-overlapping `<Rhs, Out>` instantiations on the same type; see [custom-operators.lts](lite://repo/language/examples/custom-operators.lts).
 
 ## Notes and open decisions
 

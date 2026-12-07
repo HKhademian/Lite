@@ -196,6 +196,48 @@ test.check("access.lt exports isStdlibPackageModule", accRd.ok and accRd.text.co
 ioRd := fs.readText(path.join(libRoot, "core/io.lt"));
 test.check("core/io.lt types output/outputLine as ...values: Any", ioRd.ok and ioRd.text.contains("pub output := fn(...values: Any)") and ioRd.text.contains("pub outputLine := fn(...values: Any)"));
 
+/* 11. Topic 011 Sub-Wave 11B: zero scalar/SIMD interceptors, shrunk LMIR Binary/Unary, zero host math helpers, zero circular ops.lt impls */
+banned11B: List<String> = [
+    "tryLowerScalarMethod",
+    "tryLowerStaticScalarSimd",
+    "tryLowerSimdMethod",
+    "lowerCompoundBinaryExpr",
+    "primitiveIntrinsicForBinary",
+    "opsInterfaceMethodForBinary",
+    "lt_math_pow",
+    "encodeIntPow",
+    "needFloorDiv",
+    "needFloorRem",
+    "needIntPow",
+    "$host_floor_div",
+    "$host_floor_rem",
+    "$host_int_pow",
+    "$host_float_pow"
+];
+loop compEntries as ent {
+    if ent.endsWith(".lt") or ent.endsWith(".lts") {
+        srcRd := fs.readText(path.join(compDir, ent));
+        loop banned11B as tok {
+            test.check("compiler/" + ent + " has no 11B retired " + tok, not srcRd.text.contains(tok));
+        }
+    }
+}
+lvmRtRd := fs.readText(path.join(libRoot, "lite/vm/lvm-rt.lt"));
+test.check("lvm-rt.lt retired lvmFloorDiv/lvmFloorRem/lvmIntPow/lvmFloatPow", lvmRtRd.ok and
+        not lvmRtRd.text.contains("lvmFloorDiv") and
+        not lvmRtRd.text.contains("lvmFloorRem") and
+        not lvmRtRd.text.contains("lvmIntPow") and
+        not lvmRtRd.text.contains("lvmFloatPow"));
+lmirRd := fs.readText(path.join(libRoot, "lite/compiler/lmir.lt"));
+test.check("lmir.lt shrank LmirBinaryOp to { None; And; Or; }", lmirRd.ok and
+        lmirRd.text.contains("pub LmirBinaryOp := enum {\n    None;\n    And;\n    Or;\n};"));
+test.check("lmir.lt shrank LmirUnaryOp to { None; Not; }",
+    lmirRd.text.contains("pub LmirUnaryOp := enum {\n    None;\n    Not;\n};"));
+opsRd := fs.readText(path.join(libRoot, "type/ops.lt"));
+test.check("type/ops.lt exports RawComparable and has zero circular impls", opsRd.ok and
+        opsRd.text.contains("pub RawComparable :=") and
+        not opsRd.text.contains("impl Number as Plus"));
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

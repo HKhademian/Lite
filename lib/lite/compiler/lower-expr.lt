@@ -3883,7 +3883,7 @@ pub lowerSugarBinaryOp := fn(
                     }
                 }
             }
-            outTy := if spec.isEq { 1 } else if spec.isCmp { 2 } else { ctx.fnRetTypes.getOr(resolvedOpFn, lTy) };
+            outTy := if spec.isEq { 1 } else if spec.isCmp { ctx.fnRetTypes.getOr(resolvedOpFn, 2) } else { ctx.fnRetTypes.getOr(resolvedOpFn, lTy) };
             args := lmir.pushChildren(mut mod, [lhs, opRhs]);
             mut ce := lmir.makeExpr(.DirectCall, outTy);
             ce.strVal = resolvedOpFn; ce.argStart = args.start; ce.argCount = args.count;

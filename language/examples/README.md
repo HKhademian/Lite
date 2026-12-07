@@ -143,6 +143,7 @@ examples. They live under [compiler/](lite://doc/compiler/overview) and are run 
 - [040 — Loop mut, .static(), do & dependent defaults](lite://play/example/loop-mut-and-static): demonstrates `loop mut`, contextual `.static()` calls, standalone `do { ... }` blocks, `if` pattern bindings, and dependent defaults.
 - [041 — Unions & fallible pipelines](lite://play/example/unions-and-fallibles): demonstrates normalized `A | B` unions, `match` narrowing, `T ! E` / `T!`, `ToError`, postfix `!`, and `else(err)` recovery.
 - [042 — Comptime, structural records, defaults & variance](lite://play/example/comptime-and-records): demonstrates `comptime { ... }`, structural `{ ... }` records, unified `alias`, earlier-parameter defaults, and callable variance.
+- [Custom operators & checked vs wrapping scalars](lite://repo/language/examples/custom-operators.lts): demonstrates custom record operator overloading (`Plus`, multi-overload `Mul`, `Comparable`, `+=`) alongside checked default overflow vs explicit `.wrappingAdd`/`.saturatingAdd` on `UnsignedInt8`.
 
 For project showcases, graphics, audio, and mini-game demos, see [samples](lite://repo/samples/README.md).
 For the progressive chapter-by-chapter learning curriculum, see the [ability and feature showcase](lite://repo/language/showcases/README.md).

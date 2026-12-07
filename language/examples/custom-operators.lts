@@ -1,0 +1,54 @@
+/** Custom record operator overloading (`Plus`, `Mul`, `Comparable`, `+=`) and checked vs wrapping/saturating scalars. */
+
+Vec2 := record { x: Int; y: Int; };
+
+impl Vec2 as Plus<Vec2, Vec2> {
+    add := fn(self: Self, rhs: Vec2): Vec2 {
+        Vec2 { x = self.x + rhs.x, y = self.y + rhs.y }
+    };
+};
+
+impl Vec2 as Mul<Int, Vec2> {
+    mul := fn(self: Self, s: Int): Vec2 {
+        Vec2 { x = self.x * s, y = self.y * s }
+    };
+};
+
+impl Vec2 as Mul<Vec2, Int> {
+    mul := fn(self: Self, rhs: Vec2): Int {
+        self.x * rhs.x + self.y * rhs.y
+    };
+};
+
+impl Vec2 as Equatable {
+    eq := fn(self: Self, other: Self): Bool {
+        self.x == other.x and self.y == other.y
+    };
+};
+
+impl Vec2 as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        l := self.x * self.x + self.y * self.y;
+        r := other.x * other.x + other.y * other.y;
+        if l < r { .Less } else if l > r { .Greater } else { .Equal }
+    };
+};
+
+var pos := Vec2 { x = 3, y = 4 };
+pos += Vec2 { x = 1, y = 2 };
+scaled := pos * 2;
+dot := pos * Vec2 { x = 2, y = -1 };
+smaller := Vec2 { x = 1, y = 1 } < pos;
+
+/* Checked default `+` traps on overflow; explicit `.wrappingAdd` / `.saturatingAdd` never trap. */
+byteVal := cast<UnsignedInt8>(250);
+wrapped := cast<Int>(byteVal.wrappingAdd(10));
+clamped := cast<Int>(byteVal.saturatingAdd(10));
+
+io.outputLine(pos.x, pos.y, scaled.x, scaled.y, dot, smaller, wrapped, clamped);
+
+io := import "core/io";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Comparable, Equatable, Mul, Ordering, Plus } := import "type/ops";
+{ UnsignedInt8 } := import "type/uint";

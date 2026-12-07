@@ -1,0 +1,320 @@
+/** Topic 011 Stage 11B.5: Zero-bypass operators, scalar methods, SIMD checked vs wrapping,
+    3-backend parity (C11 -Werror, Direct WASM, LiteVM), traps, strict numeric rejections,
+    and zero-overhead inlining / WASM SROA proofs. */
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+ProcResult := record { status: Int; stdout: String; stderr: String; };
+TriResult := record {
+    cOk: Bool;
+    cOut: String;
+    wOk: Bool;
+    wOut: String;
+    lvmOk: Bool;
+    lvmOut: String;
+};
+
+runProc := fn(exe: String, args: List<String>, cwd: String): ProcResult {
+    tmpRes := fs.makeTempDir("lite-zbo-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    ProcResult { status = res.status, stdout = outText, stderr = errText }
+};
+
+wsRes := fs.makeTempDir("lite-zbo-ws-");
+test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
+wsDir := wsRes.path;
+
+rtJs := path.join(wsDir, "wasm-runtime.mjs");
+wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
+test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n")).ok);
+
+runC11Backend := fn(label: String, lmC: lmir.LmirModule): ProcResult {
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok", cRes.ok);
+    cFile := path.join(wsDir, label + ".c");
+    cBin := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", fs.writeText(cFile, cRes.code).ok);
+    ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", cBin];
+    ccRes := runProc(ccBin, ccArgs, wsDir);
+    test.checkInt(label + " cc -Werror: " + ccRes.stderr, 0, ccRes.status);
+    runProc(cBin, [], wsDir)
+};
+
+runWasmBackend := fn(label: String, srcPath: String): ProcResult {
+    var mut sessW := check.newCheckSession(root);
+    lmW := lower.lowerProject(mut sessW, srcPath, lower.wasm32Profile(), true);
+    test.check(label + " lower WASM: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wFile := path.join(wsDir, label + ".wasm");
+    test.check(label + " write WASM", fs.writeBytes(wFile, wRes.bytes).ok);
+    runProc(nodeBin, [wasmRunnerJs, root, wFile, rtJs], wsDir)
+};
+
+runThreeBackends := fn(label: String, srcPath: String): TriResult {
+    var mut sessC := check.newCheckSession(root);
+    lmC := lower.lowerProject(mut sessC, srcPath, lower.native64Profile(), true);
+    test.check(label + " lower C11: " + lmC.error, lmC.ok);
+    cRun := runC11Backend(label, lmC);
+    wRun := runWasmBackend(label, srcPath);
+    lvmProg := litevm.compileLmirToLvm(lmC);
+    test.check(label + " compile LVM: " + lvmProg.error, lvmProg.ok);
+    emptyBps: Set<Int> = [];
+    lvmRun := litevm.runLvm(lvmProg, "$main", [], 0, emptyBps);
+    TriResult {
+        cOk = cRun.status == 0,
+        cOut = cRun.stdout,
+        wOk = wRun.status == 0,
+        wOut = wRun.stdout,
+        lvmOk = lvmRun.ok,
+        lvmOut = lvmRun.stdout
+    }
+};
+
+/* 1. Full 3-backend parity: custom records, multi-overload Mul, aliased Sugar*, coroutines,
+      IEEE-754 NaN 4-state comparisons, narrow scalar methods, floor div/rem, pure-Lite floatPow,
+      and checked vs wrapping SIMD. */
+parityPath := path.join(wsDir, "zbo_parity.lts");
+paritySrc := [
+    "io := import \"core/io\";",
+    "{ Comparable, Equatable, Mul, Neg, Ordering, Plus } := import \"type/ops\";",
+    "{ Gen } := import \"type/resumable\";",
+    "{ Int32x4, Float32x4 } := import \"type/simd\";",
+    "",
+    "Vec2 := record { x: Int; y: Int; };",
+    "impl Vec2 as Plus<Vec2, Vec2> { add := fn(self: Self, rhs: Vec2): Vec2 { Vec2 { x = self.x + rhs.x, y = self.y + rhs.y } }; };",
+    "impl Vec2 as Mul<Int, Vec2> { mul := fn(self: Self, s: Int): Vec2 { Vec2 { x = self.x * s, y = self.y * s } }; };",
+    "impl Vec2 as Mul<Vec2, Int> { mul := fn(self: Self, rhs: Vec2): Int { self.x * rhs.x + self.y * rhs.y }; };",
+    "impl Vec2 as Neg<Vec2> { neg := fn(self: Self): Vec2 { Vec2 { x = -self.x, y = -self.y } }; };",
+    "impl Vec2 as Equatable { eq := fn(self: Self, other: Self): Bool { self.x == other.x and self.y == other.y }; };",
+    "impl Vec2 as Comparable {",
+    "    cmp := fn(self: Self, other: Self): Ordering {",
+    "        l := self.x * self.x + self.y * self.y;",
+    "        r := other.x * other.x + other.y * other.y;",
+    "        if l < r { .Less } else if l > r { .Greater } else { .Equal }",
+    "    };",
+    "};",
+    "",
+    "MyPlus := alias Plus;",
+    "TagNum := record { v: Int; };",
+    "impl TagNum as MyPlus<TagNum, TagNum> { add := fn(self: Self, rhs: TagNum): TagNum { TagNum { v = self.v + rhs.v } }; };",
+    "",
+    "var v := Vec2 { x = 3, y = 4 };",
+    "v += Vec2 { x = 1, y = 2 };",
+    "vs := v * 3;",
+    "vd := v * Vec2 { x = 2, y = -1 };",
+    "vn := -v;",
+    "vcmp := Vec2 { x = 1, y = 1 } < v;",
+    "tSum := TagNum { v = 17 } + TagNum { v = 25 };",
+    "io.outputLine(v.x, v.y, vs.x, vs.y, vd, vn.x, vn.y, vcmp, tSum.v);",
+    "",
+    "accumGen := fn(): Gen<Int, Int> {",
+    "    var acc := 10;",
+    "    yield acc;",
+    "    acc += 5;",
+    "    yield -acc;",
+    "    acc + 7",
+    "};",
+    "var mut g := accumGen();",
+    "s1 := mut g.resume(Unit);",
+    "s2 := mut g.resume(Unit);",
+    "s3 := mut g.resume(Unit);",
+    "io.outputLine(s1.yielded, s2.yielded, s3.done);",
+    "",
+    "nan := 0.0 / 0.0;",
+    "io.outputLine(nan < 1.0, nan <= 1.0, nan > 1.0, nan >= 1.0, nan == nan, nan =!= nan, nan <! 1.0, nan >! 1.0);",
+    "io.outputLine(2.5 ** 2.0, 2.0 ** -3.0, -7 :/ 2, -7 :% 2);",
+    "",
+    "u8a := cast<UnsignedInt8>(250);",
+    "u8w := u8a.wrappingAdd(10);",
+    "u8s := u8a.saturatingAdd(10);",
+    "u8u := cast<UnsignedInt8>(3).saturatingSub(10);",
+    "u8rot := cast<UnsignedInt8>(0x81).rotateLeft(1);",
+    "i8a := cast<Int8>(120);",
+    "i8s := i8a.saturatingAdd(20);",
+    "ones := cast<UnsignedInt8>(0xB5).countOnes();",
+    "f32fma := cast<Float32>(2.0).fma(3.0, 0.5);",
+    "io.outputLine(cast<Int>(u8w), cast<Int>(u8s), cast<Int>(u8u), cast<Int>(u8rot), cast<Int>(i8s), ones, cast<Float>(f32fma));",
+    "",
+    "sv1 := Int32x4.splat(cast<Int32>(2147483647));",
+    "sv2 := Int32x4.splat(cast<Int32>(1));",
+    "svWrap := sv1.wrappingAdd(sv2);",
+    "svChk := Int32x4.splat(cast<Int32>(10)) + Int32x4.splat(cast<Int32>(5));",
+    "fv1 := Float32x4.splat(cast<Float32>(4.0));",
+    "fv2 := Float32x4.splat(cast<Float32>(2.5));",
+    "fvSum := (fv1 + fv2).reduceAdd();",
+    "io.outputLine(cast<Int>(svWrap.get(0)), cast<Int>(svChk.reduceAdd()), cast<Float>(fvSum));",
+    ""
+].join("\n");
+test.check("write zbo_parity.lts", fs.writeText(parityPath, paritySrc).ok);
+parRes := runThreeBackends("zbo_parity", parityPath);
+test.check("zbo_parity C11 ok", parRes.cOk);
+test.check("zbo_parity WASM ok", parRes.wOk);
+test.check("zbo_parity LVM ok", parRes.lvmOk);
+expectedPar := [
+    "4 6 12 18 2 -4 -6 true 42",
+    "10 -15 22",
+    "false false false false false true true true",
+    "6.25 0.125 -4 1",
+    "4 255 0 3 127 5 6.5",
+    "-2147483648 60 26",
+    ""
+].join("\n");
+test.checkText("zbo_parity C11 expected", expectedPar, parRes.cOut);
+test.checkText("zbo_parity C11 == WASM", parRes.cOut, parRes.wOut);
+test.checkText("zbo_parity WASM == LVM", parRes.wOut, parRes.lvmOut);
+
+/* 2. Pillar 6 runnable example `language/examples/custom-operators.lts` 3-backend parity */
+exPath := path.join(root, "language/examples/custom-operators.lts");
+exRes := runThreeBackends("custom_operators_ex", exPath);
+test.check("custom-operators.lts C11 ok", exRes.cOk);
+test.check("custom-operators.lts WASM ok", exRes.wOk);
+test.check("custom-operators.lts LVM ok", exRes.lvmOk);
+test.checkText("custom-operators.lts expected", "4 6 8 12 2 true 4 255\n", exRes.cOut);
+test.checkText("custom-operators.lts C11 == WASM", exRes.cOut, exRes.wOut);
+test.checkText("custom-operators.lts WASM == LVM", exRes.wOut, exRes.lvmOut);
+
+/* 3. Width-exact overflow & div-by-zero traps across ALL 3 backends (C11, Direct WASM, LiteVM) */
+trapCases: List<(name: String, body: String)> = [
+    (name = "trap_i8_add", body = "a := cast<Int8>(127); b := cast<Int8>(1); _ := a + b;"),
+    (name = "trap_i16_add", body = "a := cast<Int16>(32767); b := cast<Int16>(1); _ := a + b;"),
+    (name = "trap_u8_sub", body = "a := cast<UnsignedInt8>(0); b := cast<UnsignedInt8>(1); _ := a - b;"),
+    (name = "trap_i8_min_div", body = "a := cast<Int8>(-128); b := cast<Int8>(-1); _ := a / b;"),
+    (name = "trap_div_zero", body = "a := 1; b := 0; _ := a / b;"),
+    (name = "trap_simd_add", body = "{ Int32x4 } := import \"type/simd\"; a := Int32x4.splat(cast<Int32>(2147483647)); b := Int32x4.splat(cast<Int32>(1)); _ := a + b;")
+];
+loop trapCases as tc {
+    tp := path.join(wsDir, tc.name + ".lts");
+    test.check("write " + tc.name, fs.writeText(tp, tc.body + "\n").ok);
+    tr := runThreeBackends(tc.name, tp);
+    test.check(tc.name + " traps on C11", not tr.cOk);
+    test.check(tc.name + " traps on WASM", not tr.wOk);
+    test.check(tc.name + " traps on LVM", not tr.lvmOk);
+}
+
+/* 4. Strict locked numeric policy: compile-time rejections */
+badCases: List<(name: String, body: String)> = [
+    (name = "rej_int_plus_float_lit", body = "_ := 1 + 2.5;"),
+    (name = "rej_int_plus_float", body = "a: Int = 1; b: Float = 2.5; _ := a + b;"),
+    (name = "rej_float_eq_int", body = "a: Float = 2.0; b: Int = 2; _ := a == b;"),
+    (name = "rej_float_pow_int", body = "a: Float = 2.5; b: Int = 2; _ := a ** b;"),
+    (name = "rej_i8_plus_u8", body = "_ := cast<Int8>(1) + cast<UnsignedInt8>(1);"),
+    (name = "rej_neg_u8", body = "_ := -cast<UnsignedInt8>(1);")
+];
+loop badCases as bc {
+    bp := path.join(wsDir, bc.name + ".lts");
+    test.check("write " + bc.name, fs.writeText(bp, bc.body + "\n").ok);
+    var mut sessB := check.newCheckSession(root);
+    resB := check.checkProject(mut sessB, bp, .ActiveAll);
+    test.check(bc.name + " rejected by checker", not resB.ok);
+}
+
+/* 5. Zero-overhead proofs: 0 DirectCalls after inlining + 0-byte WASM shadow stack (OvfTuple SROA) */
+optProofPath := path.join(wsDir, "opt_proof.lts");
+optProofSrc := [
+    "io := import \"core/io\";",
+    "addAndCmp := fn(a: Int, b: Int): Int {",
+    "    if a < b { a + b } else { a - b }",
+    "};",
+    "io.outputLine(addAndCmp(10, 20), addAndCmp(30, 5));",
+    ""
+].join("\n");
+test.check("write opt_proof.lts", fs.writeText(optProofPath, optProofSrc).ok);
+var mut sessOpt := check.newCheckSession(root);
+lmOpt := lower.lowerProject(mut sessOpt, optProofPath, lower.wasm32Profile(), true);
+test.check("lower opt_proof ok: " + lmOpt.error, lmOpt.ok);
+
+var targetFnIdx := -1;
+var fi := 0;
+loop fi < lmOpt.fns.length {
+    if lmOpt.fns[fi].name.endsWith("addAndCmp") {
+        targetFnIdx = fi;
+        break;
+    }
+    fi += 1;
+}
+test.check("found addAndCmp in LMIR", targetFnIdx >= 0);
+
+countDirectCallsInExpr := fn(m: lmir.LmirModule, eid: Int): Int {
+    if eid < 0 or eid >= m.exprs.length { return 0; }
+    e := m.exprs[eid];
+    var total := if e.kind == .DirectCall { 1 } else { 0 };
+    if e.lhsId >= 0 { total += .fn(m, e.lhsId); }
+    if e.rhsId >= 0 { total += .fn(m, e.rhsId); }
+    var ai := 0;
+    loop ai < e.argCount {
+        total += .fn(m, m.childIds[e.argStart + ai]);
+        ai += 1;
+    }
+    total
+};
+
+countDirectCallsInBlock := fn(m: lmir.LmirModule, bid: Int): Int {
+    if bid < 0 or bid >= m.blocks.length { return 0; }
+    blk := m.blocks[bid];
+    var total := 0;
+    var si := 0;
+    loop si < blk.stmtCount {
+        st := m.stmts[blk.stmtStart + si];
+        if st.exprId >= 0 { total += countDirectCallsInExpr(m, st.exprId); }
+        if st.condId >= 0 { total += countDirectCallsInExpr(m, st.condId); }
+        if st.thenBlockId >= 0 { total += .fn(m, st.thenBlockId); }
+        if st.elseBlockId >= 0 { total += .fn(m, st.elseBlockId); }
+        if st.bodyBlockId >= 0 { total += .fn(m, st.bodyBlockId); }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 { total += countDirectCallsInExpr(m, blk.resultExprId); }
+    total
+};
+
+directCallCnt := countDirectCallsInBlock(lmOpt, lmOpt.fns[targetFnIdx].bodyBlockId);
+test.checkInt("addAndCmp has 0 DirectCalls after #inline(.Always)", 0, directCallCnt);
+
+optPlan := wasmFrame.buildWasmFramePlan(lmOpt, lmOpt.fns[targetFnIdx]);
+test.check("addAndCmp WASM OvfTuple SROA: hasStackFrame == false", not optPlan.hasStackFrame);
+test.checkInt("addAndCmp WASM OvfTuple SROA: frameSize == 0", 0, optPlan.frameSize);
+
+_rmWs := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+wasmFrame := import "lite/compiler/emit-wasm-frame";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+{ String } := import "type/string";
