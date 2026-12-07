@@ -10,6 +10,18 @@ pub SymbolId.isValid := property: Bool {
     get := (self) { cast<Int>(self) >= 0 };
 };
 
+pub impl SymbolId as Equatable {
+    eq := fn(self: Self, other: Self): Bool #inline(.Always) { cast<Int>(self) == cast<Int>(other) };
+};
+
+pub impl SymbolId as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering #inline(.Always) {
+        a := cast<Int>(self);
+        b := cast<Int>(other);
+        if a < b { .Less } else if a > b { .Greater } else { .Equal }
+    };
+};
+
 /** Self-contained string interner mapping unique strings to dense `SymbolId`s. */
 pub Interner := record {
     entries: List<String>;
@@ -116,6 +128,7 @@ pub Interner.clear := fn(table: mut Self): Unit {
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Comparable, Equatable, Ordering } := import "type/ops";
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";
