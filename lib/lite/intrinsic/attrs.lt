@@ -4,46 +4,46 @@
    `lib/type/attrs.lt` and `lib/$preload.lt`. */
 
 /** Universal compile-time contract implemented by every attribute value type (`impl MyAttr as Attribute<Function>;`). */
-pub Attribute := interface<Target: Type> #intrinsic(.AttrContract) {};
+pub Attribute := interface<Target: Type> #intrinsic(.Attr.Contract) {};
 
 /** Opt-in marker interface allowing an attribute type to be attached multiple times to the same declaration. */
-pub RepeatableAttribute := interface #intrinsic(.AttrRepeatable) {};
+pub RepeatableAttribute := interface #intrinsic(.Attr.Repeatable) {};
 
 /** Record/interface field attribute target category (`Attribute<Field>`). */
-pub Field := interface #sealed #intrinsic(.MetaField) {};
+pub Field := interface #sealed #intrinsic(.Meta.Field) {};
 
 /** Value/variable binding attribute target category (`Attribute<Binding>`). */
-pub Binding := interface #sealed #intrinsic(.MetaBinding) {};
+pub Binding := interface #sealed #intrinsic(.Meta.Binding) {};
 
 /** Alias declaration attribute target category (`Attribute<Alias>`). */
-pub Alias := interface #sealed #intrinsic(.MetaAlias) {};
+pub Alias := interface #sealed #intrinsic(.Meta.Alias) {};
 
 /** Interface implementation attribute target category (`Attribute<Impl>`). */
-pub Impl := interface #sealed #intrinsic(.MetaImpl) {};
+pub Impl := interface #sealed #intrinsic(.Meta.Impl) {};
 
 /** Block expression attribute target category (`Attribute<Block>`). */
-pub Block := interface #sealed #intrinsic(.MetaBlock) {};
+pub Block := interface #sealed #intrinsic(.Meta.Block) {};
 
 /** Control-flow (`loop`/`if`/`match`) attribute target category (`Attribute<Control>`). */
-pub Control := interface #sealed #intrinsic(.MetaControl) {};
+pub Control := interface #sealed #intrinsic(.Meta.Control) {};
 
 /** Universal attribute target category accepting any declaration or construct (`Attribute<AnyTarget>`). */
-pub AnyTarget := interface #sealed #intrinsic(.AttrAnyTarget) {};
+pub AnyTarget := interface #sealed #intrinsic(.Attr.AnyTarget) {};
 
-/** Compiler-intrinsic binding attribute (`#intrinsic(.OpTrap)`), gated by `Capability.IntrinsicDecl`. */
-pub Intrinsic := record #intrinsic(.AttrIntrinsic) {
+/** Compiler-intrinsic binding attribute (`#intrinsic(.Op.Trap)`), gated by `Capability.IntrinsicDecl`. */
+pub Intrinsic := record #intrinsic(.Attr.Intrinsic) {
     pub id: IntrinsicId;
 };
 
 pub impl Intrinsic as Attribute<AnyTarget>;
 
-/** Constructs an `Intrinsic` attribute value (`#intrinsic(.OpTrap)`). */
+/** Constructs an `Intrinsic` attribute value (`#intrinsic(.Op.Trap)`). */
 pub intrinsic := fn(id: IntrinsicId): Intrinsic {
     Intrinsic { =id }
 };
 
 /** Compiler inlining policy attribute (`#inline(.Always)`, `#inline(.Hint)`, `#inline(.Never)`, `#inline()`). */
-pub Inline := record #intrinsic(.AttrInline) {
+pub Inline := record #intrinsic(.Attr.Inline) {
     pub mode: InlineMode = .Hint;
 };
 
@@ -65,7 +65,7 @@ pub inline := fn(mode: InlineMode = .Hint): Inline {
 };
 
 /** Byte-packed layout attribute (`record #packed { ... }`, `distinct ... #packed`, `alias ... #packed`). */
-pub Packed := record #intrinsic(.AttrPacked) {};
+pub Packed := record #intrinsic(.Attr.Packed) {};
 
 pub impl Packed as Attribute<Record>;
 pub impl Packed as Attribute<Distinct>;
@@ -75,7 +75,7 @@ pub impl Packed as Attribute<Alias>;
 pub packed := Packed {};
 
 /** Overlapping union-layout record attribute (`record #overlap { ... }`). */
-pub Overlap := record #intrinsic(.AttrOverlap) {};
+pub Overlap := record #intrinsic(.Attr.Overlap) {};
 
 pub impl Overlap as Attribute<Record>;
 
@@ -83,7 +83,7 @@ pub impl Overlap as Attribute<Record>;
 pub overlap := Overlap {};
 
 /** Explicit minimum byte alignment layout attribute (`#align(16)`). */
-pub Align := record #intrinsic(.AttrAlign) {
+pub Align := record #intrinsic(.Attr.Align) {
     pub bytes: RawInt;
 };
 
@@ -97,7 +97,7 @@ pub align := fn(bytes: RawInt): Align {
 };
 
 /** External FFI symbol import attribute (`#extern("symbol")` or `#extern("module", "symbol")`). */
-pub Extern := record #intrinsic(.AttrExtern) {
+pub Extern := record #intrinsic(.Attr.Extern) {
     pub moduleName: RawString = "";
     pub symbolName: RawString = "";
 };
@@ -111,7 +111,7 @@ pub extern := fn(first: RawString, second: RawString = ""): Extern {
 };
 
 /** Native/WASM ABI symbol export attribute (`#export()` or `#export("symbol")`). */
-pub Export := record #intrinsic(.AttrExport) {
+pub Export := record #intrinsic(.Attr.Export) {
     pub name: RawString = "";
 };
 
@@ -124,7 +124,7 @@ pub export := fn(name: RawString = ""): Export {
 };
 
 /** Sealed interface attribute forbidding external `impl` outside the defining module (`interface #sealed {}`). */
-pub Sealed := record #intrinsic(.AttrSealed) {};
+pub Sealed := record #intrinsic(.Attr.Sealed) {};
 
 pub impl Sealed as Attribute<Interface>;
 
@@ -132,7 +132,7 @@ pub impl Sealed as Attribute<Interface>;
 pub sealed := Sealed {};
 
 /** Disables niche optimization on a record, enum, or distinct type (`enum #no_niche { ... }`). */
-pub NoNiche := record #intrinsic(.AttrNoNiche) {};
+pub NoNiche := record #intrinsic(.Attr.NoNiche) {};
 
 pub impl NoNiche as Attribute<Record>;
 pub impl NoNiche as Attribute<Enum>;
@@ -142,7 +142,7 @@ pub impl NoNiche as Attribute<Distinct>;
 pub no_niche := NoNiche {};
 
 /** Marks a function as side-effect-free for compiler optimization (`fn(...) #pure`). */
-pub Pure := record #intrinsic(.AttrPure) {};
+pub Pure := record #intrinsic(.Attr.Pure) {};
 
 pub impl Pure as Attribute<Function>;
 

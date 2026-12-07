@@ -2,7 +2,7 @@
    Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
 
 /** Emits a compile-time diagnostic error with message `msg` when evaluated in a `comptime` context. */
-pub compileError := fn(msg: RawString): Never #intrinsic(.OpCompileError);
+pub compileError := fn(msg: RawString): Never #intrinsic(.Op.CompileError);
 
 { RawString } := import "./containers";
 /** Unconditionally aborts execution with a hardware/runtime trap. */

@@ -68,7 +68,7 @@ pub TyDesc := record {
     pub fieldNamesStart: Int;
     pub fieldTypesStart: Int;
     pub fieldCount: Int;
-    pub intrinsicKind: intrinsics.CompilerIntrinsicKind = .None;
+    pub intrinsicKey: String = "";
 };
 
 /** Symbol summary returned for inspection / tooling. */
@@ -657,7 +657,7 @@ pub ResolvedAttr := record {
     pub attrTypeMod: String;
     pub attrTypeDeclId: Int;
     pub attrKey: String;
-    pub intrinsicKind: intrinsics.CompilerIntrinsicKind;
+    pub builtinKind: intrinsics.BuiltinAttrKind;
     pub exprId: Int;
     pub modPath: String;
     pub tokenId: Int;
@@ -746,7 +746,7 @@ canonicalSugarEnumHasCase := fn(sess: CheckSession, modPath: String, sugarKind: 
         }
     }
     if tgtMod == "" {
-        locOptNm := if sugarKind == "SugarOptionType" { "Option" } else { "Result" };
+        locOptNm := if sugarKind == intrinsics.KEY_SUGAR_OPTION_TYPE { "Option" } else { "Result" };
         loop sess.modulePaths as mp {
             if isStdTypeOrInternalPath(sess, mp) and sess.moduleIdxByPath.has(mp) {
                 mm := getModule(sess, mp);
@@ -785,7 +785,7 @@ isTaskWaitTy := fn(sess: CheckSession, tyId: Int): Bool {
     var ii := 0;
     loop ii < sess.implDeclList.length {
         ie := sess.implDeclList[ii];
-        if ie.modPath == td.modulePath and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == "SugarResumable" {
+        if ie.modPath == td.modulePath and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == intrinsics.KEY_SUGAR_RESUMABLE {
             return true;
         }
         ii += 1;
@@ -2310,7 +2310,7 @@ unwrapBaseTy := fn(sess: CheckSession, tyId: Int): Int {
 typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro { return true; }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleDrop") { return true; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -2328,8 +2328,8 @@ typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
 isTypeDescMoveOnly := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro { return true; }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleCopy") { return false; }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#LifecycleDrop") { return true; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_COPY) { return false; }
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -2348,23 +2348,19 @@ isTypeMoveOnly := fn(sess: CheckSession, tyId: Int): Bool {
     isTypeDescMoveOnly(sess, sess.types[tyId], 0)
 };
 
-isMetaCategoryKind := fn(k: intrinsics.CompilerIntrinsicKind): Bool {
-    k == .MetaEnum or k == .MetaRecord or k == .MetaTuple or k == .MetaUnion or k == .MetaDistinct or k == .MetaArray or k == .MetaFunction or k == .MetaInterface or k == .MetaModule
-};
-
 /** Returns `true` if concrete type `aTd` satisfies canonical compiler meta-category `catKind` (with transitive `Distinct<Base>` support). */
-typeSatisfiesMetaCategory := fn(sess: CheckSession, aTd: TyDesc, catKind: intrinsics.CompilerIntrinsicKind, boundBaseTy: Int): Bool {
+typeSatisfiesMetaCategory := fn(sess: CheckSession, aTd: TyDesc, catKind: intrinsics.MetaCategoryKind, boundBaseTy: Int): Bool {
     if aTd.kind == .Unknown or aTd.kind == .Any or aTd.kind == .TypeParam { return true; }
     match catKind {
-        .MetaEnum { return aTd.kind == .Enum; }
-        .MetaRecord { return aTd.kind == .Record; }
-        .MetaTuple { return aTd.kind == .Tuple or aTd.kind == .Unit; }
-        .MetaUnion { return aTd.kind == .Union; }
-        .MetaArray { return aTd.kind == .Array or (aTd.kind == .Distinct and aTd.name == "Array"); }
-        .MetaFunction { return aTd.kind == .Fn; }
-        .MetaInterface { return aTd.kind == .Interface; }
-        .MetaModule { return aTd.kind == .Module; }
-        .MetaDistinct {
+        .Enum { return aTd.kind == .Enum; }
+        .Record { return aTd.kind == .Record; }
+        .Tuple { return aTd.kind == .Tuple or aTd.kind == .Unit; }
+        .Union { return aTd.kind == .Union; }
+        .Array { return aTd.kind == .Array or (aTd.kind == .Distinct and aTd.name == "Array"); }
+        .Function { return aTd.kind == .Fn; }
+        .Interface { return aTd.kind == .Interface; }
+        .Module { return aTd.kind == .Module; }
+        .Distinct {
             if aTd.kind =!= .Distinct { return false; }
             if boundBaseTy < 0 or boundBaseTy == TY_UNKNOWN or boundBaseTy == TY_ANY { return true; }
             if boundBaseTy < sess.types.length and sess.types[boundBaseTy].kind == .TypeParam { return true; }
@@ -2386,14 +2382,15 @@ typeSatisfiesMetaCategory := fn(sess: CheckSession, aTd: TyDesc, catKind: intrin
     }
 };
 
-/** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKind` for compiler lifecycle and meta category contracts, never bare names). */
+/** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKey` for compiler lifecycle and meta category contracts, never bare names). */
 typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, eTd: TyDesc): Bool {
-    if eTd.intrinsicKind == .LifecycleInit or eTd.intrinsicKind == .LifecycleMove { return true; }
-    if eTd.intrinsicKind == .LifecycleCopy { return not isTypeDescMoveOnly(sess, aTd, 0); }
-    if eTd.intrinsicKind == .LifecycleDrop { return typeDescHasDrop(sess, aTd, 0); }
-    if isMetaCategoryKind(eTd.intrinsicKind) {
+    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_INIT or eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_MOVE { return true; }
+    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_COPY { return not isTypeDescMoveOnly(sess, aTd, 0); }
+    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_DROP { return typeDescHasDrop(sess, aTd, 0); }
+    metaCat := intrinsics.keyToMetaCategory(eTd.intrinsicKey);
+    if intrinsics.isTypeMetaCategory(metaCat) {
         boundBase := if eTd.childCount >= 1 { sess.tyChildren[eTd.childStart] } else { TY_UNKNOWN };
-        return typeSatisfiesMetaCategory(sess, aTd, eTd.intrinsicKind, boundBase);
+        return typeSatisfiesMetaCategory(sess, aTd, metaCat, boundBase);
     }
     if eTd.name == "" { return true; }
     mut startNodes: List<String> = [];
@@ -2844,22 +2841,22 @@ isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type"))
 };
 
-/** Resolves the canonical `CompilerIntrinsicKind` declared on `(declMod, declId)` (returns `.None` if non-intrinsic). */
-pub resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, declId: Int): intrinsics.CompilerIntrinsicKind {
+/** Resolves the canonical intrinsic key declared on `(declMod, declId)` (returns `""` if non-intrinsic). */
+pub resolveDeclIntrinsicKey := fn(sess: mut CheckSession, declMod: String, declId: Int): String {
     dKey := declMod + "#" + declId.toText();
     if sess.declIntrinsicKeyByKey.has(dKey) {
-        return intrinsics.keyToIntrinsicKind(sess.declIntrinsicKeyByKey[dKey]);
+        return sess.declIntrinsicKeyByKey[dKey];
     }
-    if not sess.moduleIdxByPath.has(declMod) { return .None; }
+    if not sess.moduleIdxByPath.has(declMod) { return ""; }
     dm := getModule(sess, declMod);
-    if declId < 0 or declId >= dm.decls.length { return .None; }
+    if declId < 0 or declId >= dm.decls.length { return ""; }
     dd := dm.decls[declId];
     ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
-    if not ia.found { return .None; }
+    if not ia.found { return ""; }
     if ia.attr.argCount == 1 {
         argId := dm.childIds[ia.attr.argStart];
         if argId >= 0 and argId < dm.exprs.length and dm.exprs[argId].kind == .StringLit {
-            return .None;
+            return "";
         }
         prevErr := sess.hasError;
         prevMsg := sess.errorMsg;
@@ -2870,57 +2867,61 @@ pub resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, decl
             key := extractIntrinsicKeyFromExpr(mut sess, dm, declMod, argId, 0);
             if key =!= "" {
                 mut sess.declIntrinsicKeyByKey.set(dKey, key);
-                return intrinsics.keyToIntrinsicKind(key);
+                return key;
             }
         }
         sess.hasError = prevErr;
         sess.errorMsg = prevMsg;
     }
     if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
-        mut sess.declIntrinsicKeyByKey.set(dKey, "lite.intrinsic.id");
-        return .IntrinsicIdRoot;
+        mut sess.declIntrinsicKeyByKey.set(dKey, intrinsics.KEY_ROOT);
+        return intrinsics.KEY_ROOT;
     }
-    .None
+    ""
 };
 
-/** Read-only lookup of a declaration's canonical `CompilerIntrinsicKind` (safe for lowerers with immutable `CheckSession`). */
-pub declIntrinsicKindReadOnly := fn(sess: CheckSession, declMod: String, declId: Int): intrinsics.CompilerIntrinsicKind {
+/** Read-only lookup of a declaration's canonical intrinsic key (safe for lowerers with immutable `CheckSession`). */
+pub declIntrinsicKeyReadOnly := fn(sess: CheckSession, declMod: String, declId: Int): String {
     dKey := declMod + "#" + declId.toText();
     if sess.declIntrinsicKeyByKey.has(dKey) {
-        return intrinsics.keyToIntrinsicKind(sess.declIntrinsicKeyByKey[dKey]);
+        return sess.declIntrinsicKeyByKey[dKey];
     }
-    if not sess.moduleIdxByPath.has(declMod) { return .None; }
+    if not sess.moduleIdxByPath.has(declMod) { return ""; }
     dm := getModule(sess, declMod);
-    if declId < 0 or declId >= dm.decls.length { return .None; }
-    ia := intrinsics.findIntrinsicAttrInDecl(dm, dm.decls[declId]);
-    if not ia.found or ia.attr.argCount =!= 1 { return .None; }
+    if declId < 0 or declId >= dm.decls.length { return ""; }
+    dd := dm.decls[declId];
+    if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
+        return intrinsics.KEY_ROOT;
+    }
+    ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
+    if not ia.found or ia.attr.argCount =!= 1 { return ""; }
     argE := dm.exprs[dm.childIds[ia.attr.argStart]];
     if argE.kind == .DotName or argE.kind == .Field {
-        if argE.text == "MetaFieldOf" or argE.text == "FieldOf" { return .MetaFieldOf; }
-        if argE.text == "MetaFieldType" or argE.text == "FieldType" { return .MetaFieldType; }
-        if argE.text == "MetaFieldOffset" or argE.text == "FieldOffset" { return .MetaFieldOffset; }
-        if argE.text == "MetaMapFields" or argE.text == "MapFields" { return .MetaMapFields; }
-        if argE.text == "MetaFieldGet" or argE.text == "FieldGet" { return .MetaFieldGet; }
-        if argE.text == "MetaFieldSet" or argE.text == "FieldSet" { return .MetaFieldSet; }
-        if argE.text == "MetaZeroInit" or argE.text == "ZeroInit" { return .MetaZeroInit; }
+        if argE.text == "FieldOf" { return intrinsics.KEY_META_FIELD_OF; }
+        if argE.text == "FieldType" { return intrinsics.KEY_META_FIELD_TYPE; }
+        if argE.text == "FieldOffset" { return intrinsics.KEY_META_FIELD_OFFSET; }
+        if argE.text == "MapFields" { return intrinsics.KEY_META_MAP_FIELDS; }
+        if argE.text == "FieldGet" { return intrinsics.KEY_META_FIELD_GET; }
+        if argE.text == "FieldSet" { return intrinsics.KEY_META_FIELD_SET; }
+        if argE.text == "ZeroInit" { return intrinsics.KEY_META_ZERO_INIT; }
     }
-    .None
+    ""
 };
 
 IfaceOrigin := record {
     found: Bool;
     declMod: String;
     declId: Int;
-    kind: intrinsics.CompilerIntrinsicKind;
+    key: String;
 };
 
-/** Traces an AST type reference (`Iface`, `mod.Iface`, `Iface<...>`) through imports & transparent aliases to its canonical `(declMod, declId, intrinsicKind)`. */
+/** Traces an AST type reference (`Iface`, `mod.Iface`, `Iface<...>`) through imports & transparent aliases to its canonical `(declMod, declId, key)`. */
 resolveAstIfaceOrigin := fn(sess: mut CheckSession, modPath: String, typeId: Int, depth: Int): IfaceOrigin {
     if depth > 10 or typeId < 0 or not sess.moduleIdxByPath.has(modPath) {
-        return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None };
+        return IfaceOrigin { found = false, declMod = "", declId = -1, key = "" };
     }
     m := getModule(sess, modPath);
-    if typeId >= m.types.length { return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None }; }
+    if typeId >= m.types.length { return IfaceOrigin { found = false, declMod = "", declId = -1, key = "" }; }
     tn := m.types[typeId];
     if tn.kind == .Generic and tn.targetId >= 0 {
         return resolveAstIfaceOrigin(mut sess, modPath, tn.targetId, depth + 1);
@@ -2948,19 +2949,19 @@ resolveAstIfaceOrigin := fn(sess: mut CheckSession, modPath: String, typeId: Int
         }
     }
     if tgtMod == "" or tgtDeclId < 0 or not sess.moduleIdxByPath.has(tgtMod) {
-        return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None };
+        return IfaceOrigin { found = false, declMod = "", declId = -1, key = "" };
     }
     tm := getModule(sess, tgtMod);
-    if tgtDeclId >= tm.decls.length { return IfaceOrigin { found = false, declMod = "", declId = -1, kind = .None }; }
+    if tgtDeclId >= tm.decls.length { return IfaceOrigin { found = false, declMod = "", declId = -1, key = "" }; }
     td := tm.decls[tgtDeclId];
     if td.kind == ast.DeclKind.Alias and td.typeId >= 0 {
         return resolveAstIfaceOrigin(mut sess, tgtMod, td.typeId, depth + 1);
     }
-    ik := resolveDeclIntrinsicKind(mut sess, tgtMod, tgtDeclId);
-    IfaceOrigin { found = true, declMod = tgtMod, declId = tgtDeclId, kind = ik }
+    ik := resolveDeclIntrinsicKey(mut sess, tgtMod, tgtDeclId);
+    IfaceOrigin { found = true, declMod = tgtMod, declId = tgtDeclId, key = ik }
 };
 
-/** Pre-resolves canonical `CompilerIntrinsicKind` identities for all registered `impl` declarations across loaded modules. */
+/** Pre-resolves canonical intrinsic keys for all registered `impl` declarations across loaded modules. */
 preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
     prevHasErr := sess.hasError;
     prevErrMsg := sess.errorMsg;
@@ -2979,11 +2980,10 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
                     mut sess.implIfaceModByDeclKey.set(dKey, orig.declMod);
                     mut sess.implIfaceIdByDeclKey.set(dKey, orig.declId);
                 }
-                if orig.found and orig.kind =!= .None {
-                    kNm := orig.kind.name;
-                    mut sess.canonicalImplDeclKeys.set(dKey, kNm);
+                if orig.found and orig.key =!= "" {
+                    mut sess.canonicalImplDeclKeys.set(dKey, orig.key);
                     if entry.targetName =!= "" {
-                        mut sess.canonicalImplKinds.add(entry.targetName + "#" + kNm);
+                        mut sess.canonicalImplKinds.add(entry.targetName + "#" + orig.key);
                     }
                 } else {
                     mut sess.canonicalImplDeclKeys.set(dKey, "");
@@ -3003,14 +3003,10 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
 
 /** Returns `true` if `kindName` is one of the 14 canonical defaultable literal/type-sugar contracts. */
 isAllowedDefaultKind := fn(kindName: String): Bool {
-    kindName == "LitFromRawBool" or kindName == "LitFromRawInt" or kindName == "LitFromRawFloat" or
-        kindName == "LitFromRawString" or kindName == "LitFromRawArray" or kindName == "LitFromRawList" or
-        kindName == "LitFromRawMap" or kindName == "LitFromRawRange" or kindName == "SugarArrayType" or
-        kindName == "SugarSliceType" or kindName == "SugarOptionType" or kindName == "SugarResultType" or
-        kindName == "SugarGenType" or kindName == "SugarTaskType"
+    intrinsics.DEFAULTABLE_CONTRACT_KEYS.has(kindName)
 };
 
-/** Resolves the target interface of a `default` binding to its canonical literal/type-sugar kind name. */
+/** Resolves the target interface of a `default` binding to its canonical literal/type-sugar key. */
 resolveDefaultIfaceKind := fn(sess: mut CheckSession, modPath: String, ifaceTypeId: Int): (found: Bool, kindName: String, ifaceName: String, orig: IfaceOrigin) {
     orig := resolveAstIfaceOrigin(mut sess, modPath, ifaceTypeId, 0);
     if not orig.found {
@@ -3023,16 +3019,12 @@ resolveDefaultIfaceKind := fn(sess: mut CheckSession, modPath: String, ifaceType
             iName = om.decls[orig.declId].name;
         }
     }
-    if orig.kind =!= .None {
-        return (found = true, kindName = orig.kind.name, ifaceName = iName, orig = orig);
+    if orig.key =!= "" {
+        return (found = true, kindName = orig.key, ifaceName = iName, orig = orig);
     }
-    /* Bridge safe double-staged literal interfaces (`From*Literal`) via their canonical `impl` to `LitFromRaw*` */
+    /* Bridge safe double-staged literal interfaces (`From*Literal`) via their canonical `impl` to `Lit.FromRaw*` */
     if iName =!= "" {
-        litKinds: List<String> = [
-            "LitFromRawBool", "LitFromRawInt", "LitFromRawFloat", "LitFromRawString",
-            "LitFromRawArray", "LitFromRawList", "LitFromRawMap", "LitFromRawRange"
-        ];
-        loop litKinds as lk {
+        loop intrinsics.RAW_LITERAL_KEYS as lk {
             if sess.canonicalImplKinds.has(iName + "#" + lk) {
                 return (found = true, kindName = lk, ifaceName = iName, orig = orig);
             }
@@ -3528,7 +3520,7 @@ validateIntrinsicDeclBinding := fn(
     }
     /* Root `IntrinsicId` declaration in `lite/intrinsic/id.lt` may use bare `#intrinsic` */
     if declName == "IntrinsicId" and (modPath.endsWith("/lite/intrinsic/id.lt") or modPath == "lib/lite/intrinsic/id.lt") {
-        mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), "lite.intrinsic.id");
+        mut sess.declIntrinsicKeyByKey.set(modPath + "#" + declId.toText(), intrinsics.KEY_ROOT);
         return true;
     }
     setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' requires a typed IntrinsicId argument, e.g. #intrinsic(.X)");
@@ -3603,7 +3595,7 @@ declAttrTargetKind := fn(m: ast.ModuleAst, d: ast.DeclNode): AttrTargetKind {
 emptyResolvedAttr := fn(): ResolvedAttr {
     ResolvedAttr {
         attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = "",
-        intrinsicKind = .None, exprId = -1, modPath = "", tokenId = 0, line = 0, column = 0,
+        builtinKind = .None, exprId = -1, modPath = "", tokenId = 0, line = 0, column = 0,
         intVal = 0, strVal1 = "", strVal2 = ""
     }
 };
@@ -3614,7 +3606,7 @@ declHasInitExpr := fn(d: ast.DeclNode): Bool {
 };
 
 /** Returns the resolved built-in attribute of `wantKind` attached to `(modPath, declId)` if present. */
-pub declGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int, wantKind: intrinsics.CompilerIntrinsicKind): (found: Bool, attr: ResolvedAttr) {
+pub declGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int, wantKind: intrinsics.BuiltinAttrKind): (found: Bool, attr: ResolvedAttr) {
     dk := modPath + "#" + declId.toText();
     if sess.resolvedDeclAttrStart.has(dk) {
         st := sess.resolvedDeclAttrStart[dk];
@@ -3622,7 +3614,7 @@ pub declGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int,
         var i := 0;
         loop i < cnt {
             ra := sess.resolvedAttrs[sess.resolvedDeclAttrIds[st + i]];
-            if ra.intrinsicKind == wantKind { return (found = true, attr = ra); }
+            if ra.builtinKind == wantKind { return (found = true, attr = ra); }
             i += 1;
         }
     }
@@ -3644,18 +3636,18 @@ pub declGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int,
 };
 
 /** True when `(modPath, declId)` carries a resolved attribute of `wantKind`. */
-pub declHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int, wantKind: intrinsics.CompilerIntrinsicKind): Bool {
+pub declHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, declId: Int, wantKind: intrinsics.BuiltinAttrKind): Bool {
     declGetIntrinsicAttr(sess, modPath, declId, wantKind).found
 };
 
 /** Returns the resolved built-in attribute of `wantKind` in `(attrStart, attrCount)` if present. */
-pub attrSpanGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, attrStart: Int, attrCount: Int, wantKind: intrinsics.CompilerIntrinsicKind): (found: Bool, attr: ResolvedAttr) {
+pub attrSpanGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, attrStart: Int, attrCount: Int, wantKind: intrinsics.BuiltinAttrKind): (found: Bool, attr: ResolvedAttr) {
     var i := 0;
     loop i < attrCount {
         ak := modPath + "#" + (attrStart + i).toText();
         if sess.resolvedAttrIdxByKey.has(ak) {
             ra := sess.resolvedAttrs[sess.resolvedAttrIdxByKey[ak]];
-            if ra.intrinsicKind == wantKind { return (found = true, attr = ra); }
+            if ra.builtinKind == wantKind { return (found = true, attr = ra); }
         }
         i += 1;
     }
@@ -3663,12 +3655,12 @@ pub attrSpanGetIntrinsicAttr := fn(sess: CheckSession, modPath: String, attrStar
 };
 
 /** True when `(attrStart, attrCount)` carries a resolved attribute of `wantKind`. */
-pub attrSpanHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, attrStart: Int, attrCount: Int, wantKind: intrinsics.CompilerIntrinsicKind): Bool {
+pub attrSpanHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, attrStart: Int, attrCount: Int, wantKind: intrinsics.BuiltinAttrKind): Bool {
     attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, wantKind).found
 };
 
 /** True when field/member `fld` (or its `FnLit` default) carries a resolved attribute of `wantKind`. */
-pub fieldHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, fld: ast.FieldNode, wantKind: intrinsics.CompilerIntrinsicKind): Bool {
+pub fieldHasIntrinsicAttr := fn(sess: CheckSession, modPath: String, fld: ast.FieldNode, wantKind: intrinsics.BuiltinAttrKind): Bool {
     if attrSpanHasIntrinsicAttr(sess, modPath, fld.attrStart, fld.attrCount, wantKind) { return true; }
     if sess.moduleIdxByPath.has(modPath) and fld.defaultExprId >= 0 {
         m := getModule(sess, modPath);
@@ -3762,22 +3754,22 @@ isBareTypeAttrExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
 };
 
 /** Maps a target meta-category intrinsic kind to matching `AttrTargetKind`. */
-metaIntrinsicMatchesTarget := fn(mk: intrinsics.CompilerIntrinsicKind, want: AttrTargetKind): Bool {
-    if mk == .AttrAnyTarget { return true; }
+metaIntrinsicMatchesTarget := fn(mk: intrinsics.MetaCategoryKind, want: AttrTargetKind): Bool {
+    if mk == .AnyTarget { return true; }
     match want {
-        .Module { mk == .MetaModule }
-        .Function { mk == .MetaFunction }
-        .Record { mk == .MetaRecord }
-        .Enum { mk == .MetaEnum }
-        .Union { mk == .MetaUnion }
-        .Distinct { mk == .MetaDistinct }
-        .Interface { mk == .MetaInterface }
-        .Alias { mk == .MetaAlias }
-        .Field { mk == .MetaField }
-        .Binding { mk == .MetaBinding }
-        .Impl { mk == .MetaImpl }
-        .Block { mk == .MetaBlock }
-        .Control { mk == .MetaControl }
+        .Module { mk == .Module }
+        .Function { mk == .Function }
+        .Record { mk == .Record }
+        .Enum { mk == .Enum }
+        .Union { mk == .Union }
+        .Distinct { mk == .Distinct }
+        .Interface { mk == .Interface }
+        .Alias { mk == .Alias }
+        .Field { mk == .Field }
+        .Binding { mk == .Binding }
+        .Impl { mk == .Impl }
+        .Block { mk == .Block }
+        .Control { mk == .Control }
     }
 };
 
@@ -3805,10 +3797,11 @@ attrTargetAstMatches := fn(sess: mut CheckSession, im: ast.ModuleAst, imMod: Str
     }
     orig := resolveAstIfaceOrigin(mut sess, imMod, tyAstId, 0);
     if orig.found {
-        if orig.kind =!= .None {
+        mk := intrinsics.keyToMetaCategory(orig.key);
+        if mk =!= .None {
             if tn.name =!= "" and
                 not allowedOut.contains(tn.name) { mut allowedOut.pushBack(tn.name); }
-            return metaIntrinsicMatchesTarget(orig.kind, want);
+            return metaIntrinsicMatchesTarget(mk, want);
         }
     }
     false
@@ -3835,7 +3828,7 @@ checkTypeImplementsAttrForTarget := fn(sess: mut CheckSession, modPath: String, 
         id := im.decls[entry.declId];
         if id.initExprId < 0 or id.initExprId >= im.types.length { continue; }
         ifaceOrig := resolveAstIfaceOrigin(mut sess, entry.modPath, id.initExprId, 0);
-        if not ifaceOrig.found or ifaceOrig.kind =!= .AttrContract { continue; }
+        if not ifaceOrig.found or ifaceOrig.key =!= intrinsics.KEY_ATTR_CONTRACT { continue; }
         /* Confirm impl target refers to the same canonical type declaration when both have declIds */
         if td.declId >= 0 and id.typeId >= 0 {
             tOrig := resolveAstIfaceOrigin(mut sess, entry.modPath, id.typeId, 0);
@@ -3861,7 +3854,7 @@ checkTypeImplementsAttrForTarget := fn(sess: mut CheckSession, modPath: String, 
     (hasAnyAttrImpl = hasAny, targetMatched = matched, allowedTargets = allowed)
 };
 
-/** True when attribute value type `valTy` implements `#intrinsic(.AttrRepeatable)` (`RepeatableAttribute`). */
+/** True when attribute value type `valTy` implements `#intrinsic(.Attr.Repeatable)` (`RepeatableAttribute`). */
 typeImplementsRepeatableAttr := fn(sess: mut CheckSession, modPath: String, valTy: Int): Bool {
     if valTy < 0 or valTy >= sess.types.length { return false; }
     td := sess.types[valTy];
@@ -3877,7 +3870,7 @@ typeImplementsRepeatableAttr := fn(sess: mut CheckSession, modPath: String, valT
         id := im.decls[entry.declId];
         if id.initExprId < 0 or id.initExprId >= im.types.length { continue; }
         ifaceOrig := resolveAstIfaceOrigin(mut sess, entry.modPath, id.initExprId, 0);
-        if not ifaceOrig.found or ifaceOrig.kind =!= .AttrRepeatable { continue; }
+        if not ifaceOrig.found or ifaceOrig.key =!= intrinsics.KEY_ATTR_REPEATABLE { continue; }
         if td.declId >= 0 and id.typeId >= 0 {
             tOrig := resolveAstIfaceOrigin(mut sess, entry.modPath, id.typeId, 0);
             if tOrig.found and (tOrig.declMod =!= td.modulePath or tOrig.declId =!= td.declId) {
@@ -3965,7 +3958,7 @@ extractBuiltinAttrPayload := fn(
     m: ast.ModuleAst,
     modPath: String,
     exprId: Int,
-    intrKind: intrinsics.CompilerIntrinsicKind,
+    intrKind: intrinsics.BuiltinAttrKind,
     depth: Int,
 ): (ok: Bool, intVal: Int, strVal1: String, strVal2: String) {
     if depth > 12 or exprId < 0 or exprId >= m.exprs.length {
@@ -4035,12 +4028,12 @@ extractBuiltinAttrPayload := fn(
                 }
             }
         }
-        if intrKind == .AttrInline and
+        if intrKind == .Inline and
             (e.text == "Always" or e.text == "Hint" or e.text == "Never") {
             return (ok = true, intVal = 0, strVal1 = e.text, strVal2 = "");
         }
     }
-    if intrKind == .AttrInline {
+    if intrKind == .Inline {
         if e.kind == .Call or e.kind == .RecordLit {
             argId := findNamedOrPosArgExpr(m, e.childStart, e.childCount, "mode", 0);
             if argId < 0 { return (ok = true, intVal = 0, strVal1 = "Hint", strVal2 = ""); }
@@ -4051,7 +4044,7 @@ extractBuiltinAttrPayload := fn(
         }
         return (ok = true, intVal = 0, strVal1 = "Hint", strVal2 = "");
     }
-    if intrKind == .AttrAlign {
+    if intrKind == .Align {
         if e.kind == .Call or e.kind == .RecordLit {
             argId := findNamedOrPosArgExpr(m, e.childStart, e.childCount, "bytes", 0);
             if argId >= 0 {
@@ -4061,7 +4054,7 @@ extractBuiltinAttrPayload := fn(
             return (ok = false, intVal = 0, strVal1 = "", strVal2 = "");
         }
     }
-    if intrKind == .AttrExtern {
+    if intrKind == .Extern {
         if e.kind == .Call or e.kind == .RecordLit {
             a0 := if e.kind == .RecordLit { findNamedOrPosArgExpr(m, e.childStart, e.childCount, "moduleName", 0) } else { findNamedOrPosArgExpr(m, e.childStart, e.childCount, "first", 0) };
             a1 := if e.kind == .RecordLit { findNamedOrPosArgExpr(m, e.childStart, e.childCount, "symbolName", 1) } else { findNamedOrPosArgExpr(m, e.childStart, e.childCount, "second", 1) };
@@ -4072,7 +4065,7 @@ extractBuiltinAttrPayload := fn(
             return (ok = true, intVal = 0, strVal1 = s0.val, strVal2 = s1.val);
         }
     }
-    if intrKind == .AttrExport {
+    if intrKind == .Export {
         if e.kind == .Call or e.kind == .RecordLit {
             a0 := findNamedOrPosArgExpr(m, e.childStart, e.childCount, "name", 0);
             s0 := if a0 >= 0 { evalComptimeStrInMod(mut sess, m, modPath, a0, 0) } else { (ok = true, val = "") };
@@ -4080,7 +4073,7 @@ extractBuiltinAttrPayload := fn(
             return (ok = true, intVal = 0, strVal1 = s0.val, strVal2 = "");
         }
     }
-    if intrKind == .AttrIntrinsic {
+    if intrKind == .Intrinsic {
         if e.kind == .Call or e.kind == .RecordLit {
             a0 := findNamedOrPosArgExpr(m, e.childStart, e.childCount, "id", 0);
             if a0 >= 0 {
@@ -4270,8 +4263,8 @@ resolveOneAttr := fn(
             }
             key := sess.declIntrinsicKeyByKey.getOr(modPath + "#" + declId.toText(), "");
             ra := ResolvedAttr {
-                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = "lite.attr.intrinsic",
-                intrinsicKind = .AttrIntrinsic, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
+                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = intrinsics.KEY_ATTR_INTRINSIC,
+                builtinKind = .Intrinsic, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
                 line = aLoc.line, column = aLoc.column, intVal = 0, strVal1 = key, strVal2 = ""
             };
             mut sess.resolvedAttrIdxByKey.set(ak, sess.resolvedAttrs.length);
@@ -4280,8 +4273,8 @@ resolveOneAttr := fn(
         }
         if a.name == "sealed" {
             ra := ResolvedAttr {
-                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = "lite.attr.sealed",
-                intrinsicKind = .AttrSealed, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
+                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = intrinsics.KEY_ATTR_SEALED,
+                builtinKind = .Sealed, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
                 line = aLoc.line, column = aLoc.column, intVal = 0, strVal1 = "", strVal2 = ""
             };
             mut sess.resolvedAttrIdxByKey.set(ak, sess.resolvedAttrs.length);
@@ -4289,10 +4282,10 @@ resolveOneAttr := fn(
             return (ok = true, resolved = ra);
         }
         if sess.resolvingLayer0Attrs and a.name == "inline" {
-            pl := extractBuiltinAttrPayload(mut sess, m, modPath, a.exprId, .AttrInline, 0);
+            pl := extractBuiltinAttrPayload(mut sess, m, modPath, a.exprId, .Inline, 0);
             ra := ResolvedAttr {
-                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = "lite.attr.inline",
-                intrinsicKind = .AttrInline, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
+                attrTypeId = TY_UNKNOWN, attrTypeMod = "", attrTypeDeclId = -1, attrKey = intrinsics.KEY_ATTR_INLINE,
+                builtinKind = .Inline, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
                 line = aLoc.line, column = aLoc.column, intVal = 0, strVal1 = if pl.strVal1 =!= "" { pl.strVal1 } else { "Hint" }, strVal2 = ""
             };
             mut sess.resolvedAttrIdxByKey.set(ak, sess.resolvedAttrs.length);
@@ -4406,15 +4399,16 @@ resolveOneAttr := fn(
         return (ok = false, resolved = emptyResolvedAttr());
     }
     td := sess.types[valTy];
-    intrKind := if td.declId >= 0 and td.modulePath =!= "" {
-        resolveDeclIntrinsicKind(mut sess, td.modulePath, td.declId)
+    intrKeyA := if td.declId >= 0 and td.modulePath =!= "" {
+        resolveDeclIntrinsicKey(mut sess, td.modulePath, td.declId)
     } else {
-        intrinsics.CompilerIntrinsicKind.None
+        ""
     };
+    intrKind := intrinsics.keyToBuiltinAttr(intrKeyA);
     var plInt := 0;
     var plS1 := "";
     var plS2 := "";
-    if intrinsics.isBuiltinAttrIntrinsicKind(intrKind) {
+    if intrKind =!= .None {
         pl := extractBuiltinAttrPayload(mut sess, m, modPath, a.exprId, intrKind, 0);
         if not pl.ok {
             setError(
@@ -4430,7 +4424,7 @@ resolveOneAttr := fn(
         plInt = pl.intVal;
         plS1 = pl.strVal1;
         plS2 = pl.strVal2;
-        if intrKind == .AttrIntrinsic {
+        if intrKind == .Intrinsic {
             if not validateIntrinsicDeclBinding(
                 mut sess,
                 m,
@@ -4444,7 +4438,7 @@ resolveOneAttr := fn(
                 return (ok = false, resolved = emptyResolvedAttr());
             }
             plS1 = sess.declIntrinsicKeyByKey.getOr(modPath + "#" + declId.toText(), plS1);
-        } else if intrKind == .AttrExtern and
+        } else if intrKind == .Extern and
             access.isExternFfiEnforcedFor(sess.accessPolicies, sess.virtualModOriginPath.getOr(modPath, modPath)) {
             ffiRes := access.checkDeclCapability(
                 sess.accessPolicies,
@@ -4466,7 +4460,7 @@ resolveOneAttr := fn(
     aKey := if td.declId >= 0 { td.modulePath + "#" + td.declId.toText() } else { formatType(sess, valTy) };
     ra := ResolvedAttr {
         attrTypeId = valTy, attrTypeMod = td.modulePath, attrTypeDeclId = td.declId, attrKey = aKey,
-        intrinsicKind = intrKind, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
+        builtinKind = intrKind, exprId = a.exprId, modPath = modPath, tokenId = a.tokenId,
         line = aLoc.line, column = aLoc.column, intVal = plInt, strVal1 = plS1, strVal2 = plS2
     };
     mut sess.resolvedAttrIdxByKey.set(ak, sess.resolvedAttrs.length);
@@ -4698,9 +4692,9 @@ pub resolveCanonicalAttrTypeKey := fn(sess: mut CheckSession, attrTyId: Int): St
     if attrTyId < 0 or attrTyId >= sess.types.length { return ""; }
     td := sess.types[attrTyId];
     if td.declId >= 0 and td.modulePath =!= "" {
-        intrK := resolveDeclIntrinsicKind(mut sess, td.modulePath, td.declId);
-        if intrinsics.isBuiltinAttrIntrinsicKind(intrK) {
-            return sess.declIntrinsicKeyByKey.getOr(td.modulePath + "#" + td.declId.toText(), td.modulePath + "#" + td.declId.toText());
+        intrK := resolveDeclIntrinsicKey(mut sess, td.modulePath, td.declId);
+        if intrinsics.isBuiltinAttrKey(intrK) {
+            return intrK;
         }
         return td.modulePath + "#" + td.declId.toText();
     }
@@ -5220,15 +5214,16 @@ typeSatisfiesAstConstraintSilent := fn(
     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "" };
     if cNm == "" or cNm == "Any" or cNm == "Type" { return true; }
     orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
-    if orig.found and (orig.kind == .LifecycleInit or orig.kind == .LifecycleMove) { return true; }
-    if orig.found and orig.kind == .LifecycleCopy { return not isTypeDescMoveOnly(sess, aTd, 0); }
-    if orig.found and orig.kind == .LifecycleDrop { return typeDescHasDrop(sess, aTd, 0); }
-    if orig.found and isMetaCategoryKind(orig.kind) {
+    if orig.found and (orig.key == intrinsics.KEY_LIFECYCLE_INIT or orig.key == intrinsics.KEY_LIFECYCLE_MOVE) { return true; }
+    if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_COPY { return not isTypeDescMoveOnly(sess, aTd, 0); }
+    if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_DROP { return typeDescHasDrop(sess, aTd, 0); }
+    origMetaCat := if orig.found { intrinsics.keyToMetaCategory(orig.key) } else { intrinsics.MetaCategoryKind.None };
+    if intrinsics.isTypeMetaCategory(origMetaCat) {
         var baseTy := TY_UNKNOWN;
-        if orig.kind == .MetaDistinct and ct.kind == .Generic and ct.childCount >= 1 {
+        if origMetaCat == .Distinct and ct.kind == .Generic and ct.childCount >= 1 {
             baseTy = resolveAstTypeIn(mut sess, dm, declMod, dm.childIds[ct.childStart], -1, []);
         }
-        return typeSatisfiesMetaCategory(sess, aTd, orig.kind, baseTy);
+        return typeSatisfiesMetaCategory(sess, aTd, origMetaCat, baseTy);
     }
     typeImplementsInterfaceInMod(sess, callMod, aTd, cNm)
 };
@@ -6868,14 +6863,14 @@ alignUpCheck := fn(off: Int, aln: Int): Int {
 /** Returns `true` if the attribute span contains `#name`. */
 /** Returns explicit integer argument of resolved `#align(N)` in an attribute span (`0` if absent). */
 attrSpanAlignVal := fn(sess: CheckSession, modPath: String, attrStart: Int, attrCount: Int): Int {
-    r := attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .AttrAlign);
+    r := attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .Align);
     if r.found and r.attr.intVal > 0 { return r.attr.intVal; }
     0
 };
 
 /** Returns explicit integer argument of resolved `#align(N)` on declaration `(modPath, declId)` (`0` if absent). */
 declAlignVal := fn(sess: CheckSession, modPath: String, declId: Int): Int {
-    r := declGetIntrinsicAttr(sess, modPath, declId, .AttrAlign);
+    r := declGetIntrinsicAttr(sess, modPath, declId, .Align);
     if r.found and r.attr.intVal > 0 { return r.attr.intVal; }
     0
 };
@@ -7185,7 +7180,7 @@ synthesizeMetaFieldOfTy := fn(sess: mut CheckSession, modPath: String, targetTy:
             kind = .Enum, name = "FieldOf<" + formatType(sess, targetTy) + ">", modulePath = modPath, declId = -1,
             elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
             childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKind = .MetaFieldOf
+            intrinsicKey = intrinsics.KEY_META_FIELD_OF
         });
     }
     slots := collectProductSlots(sess, modPath, targetTy, true);
@@ -7207,7 +7202,7 @@ synthesizeMetaFieldOfTy := fn(sess: mut CheckSession, modPath: String, targetTy:
         elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
         childStart = 0, childCount = 0,
         fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count,
-        intrinsicKind = .MetaFieldOf
+        intrinsicKey = intrinsics.KEY_META_FIELD_OF
     })
 };
 
@@ -7268,7 +7263,7 @@ resolveMetaFieldTypeNode := fn(
             kind = .TypeParam, name = "FieldType", modulePath = modPath, declId = sel.selIdx,
             elemTy = targetTy, keyTy = kTy, retTy = TY_UNKNOWN,
             childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKind = .MetaFieldType
+            intrinsicKey = intrinsics.KEY_META_FIELD_TYPE
         });
     }
     if not isConcreteProductTy(sess, targetTy) {
@@ -7346,7 +7341,7 @@ synthesizeMetaMapFieldsTy := fn(
             modulePath = wrapMod, declId = wrapDeclId,
             elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
             childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKind = .MetaMapFields
+            intrinsicKey = intrinsics.KEY_META_MAP_FIELDS
         });
     }
     if not isConcreteProductTy(sess, targetTy) {
@@ -7393,7 +7388,7 @@ synthesizeMetaMapFieldsTy := fn(
         elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
         childStart = 0, childCount = 0,
         fieldNamesStart = fSpR.namesStart, fieldTypesStart = fSpR.typesStart, fieldCount = fSpR.count,
-        intrinsicKind = .MetaMapFields
+        intrinsicKey = intrinsics.KEY_META_MAP_FIELDS
     })
 };
 
@@ -7411,8 +7406,8 @@ tryResolveMetaGenericDecl := fn(
     loc: (line: Int, column: Int),
 ): (handled: Bool, tyId: Int) {
     if gDeclMod == "" or gDeclId < 0 { return (handled = false, tyId = TY_UNKNOWN); }
-    gIntr := resolveDeclIntrinsicKind(mut sess, gDeclMod, gDeclId);
-    if gIntr == .MetaFieldOf {
+    gIntr := resolveDeclIntrinsicKey(mut sess, gDeclMod, gDeclId);
+    if gIntr == intrinsics.KEY_META_FIELD_OF {
         if childCount =!= 1 {
             setError(mut sess, modPath, loc.line, loc.column, "FieldOf<T> expects 1 type argument");
             return (handled = true, tyId = TY_ERROR);
@@ -7428,7 +7423,7 @@ tryResolveMetaGenericDecl := fn(
         }
         return (handled = true, tyId = synthesizeMetaFieldOfTy(mut sess, modPath, tArg));
     }
-    if gIntr == .MetaFieldType {
+    if gIntr == intrinsics.KEY_META_FIELD_TYPE {
         if childCount =!= 2 {
             setError(mut sess, modPath, loc.line, loc.column, "FieldType<T, F> expects 2 arguments");
             return (handled = true, tyId = TY_ERROR);
@@ -7437,7 +7432,7 @@ tryResolveMetaGenericDecl := fn(
         if sess.hasError { return (handled = true, tyId = TY_ERROR); }
         return (handled = true, tyId = resolveMetaFieldTypeNode(mut sess, m, modPath, tArg, m.childIds[childStart + 1], loc));
     }
-    if gIntr == .MetaMapFields {
+    if gIntr == intrinsics.KEY_META_MAP_FIELDS {
         if childCount =!= 2 {
             setError(mut sess, modPath, loc.line, loc.column, "MapFields<R, Wrapper> expects 2 arguments");
             return (handled = true, tyId = TY_ERROR);
@@ -7511,8 +7506,8 @@ evalComptimeIntFieldInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
                     }
                 }
                 if gDi >= 0 {
-                    gIk := resolveDeclIntrinsicKind(mut sess, gDm, gDi);
-                    if gIk == .TypeRawPtr {
+                    gIk := resolveDeclIntrinsicKey(mut sess, gDm, gDi);
+                    if gIk == intrinsics.KEY_TYPE_RAW_PTR {
                         if e.text == "bitSize" { return (ok = true, val = sess.targetPtrBits); }
                         if e.text == "byteSize" or e.text == "byteAlign" { return (ok = true, val = sess.targetPtrBits :/ 8); }
                     }
@@ -7524,7 +7519,7 @@ evalComptimeIntFieldInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
         if resolvedTyId > 0 and resolvedTyId < sess.types.length {
             rTdC := sess.types[resolvedTyId];
             if e.text == "variantCount" {
-                if rTdC.intrinsicKind == .MetaFieldOf and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
+                if rTdC.intrinsicKey == intrinsics.KEY_META_FIELD_OF and rTdC.declId >= 0 { return (ok = true, val = rTdC.declId); }
                 if rTdC.kind == .Enum { return (ok = true, val = rTdC.fieldCount); }
                 if rTdC.kind == .Union { return (ok = true, val = rTdC.childCount); }
             } else if e.text == "fieldCount" {
@@ -7558,9 +7553,9 @@ evalComptimeIntFieldInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
         mut evis: Set<String> = [];
         exp := lookupExportedDecl(mut sess, mBase.targetMod, e.text, mut evis);
         if exp.found and hasModule(sess, exp.ownerMod) {
-            ikF := resolveDeclIntrinsicKind(mut sess, exp.ownerMod, exp.declId);
-            if ikF == .ConstTargetWordBits { return (ok = true, val = sess.targetWordBits); }
-            if ikF == .ConstTargetSimdBits { return (ok = true, val = sess.targetSimdBits); }
+            tcF := intrinsics.keyToTargetConst(resolveDeclIntrinsicKey(mut sess, exp.ownerMod, exp.declId));
+            if tcF == .WordBits { return (ok = true, val = sess.targetWordBits); }
+            if tcF == .SimdBits { return (ok = true, val = sess.targetSimdBits); }
             ck := declKey(exp.ownerMod, exp.declId);
             if hasDeclEntry(sess, ck) {
                 de := getDeclEntry(sess, ck);
@@ -7607,9 +7602,9 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             }
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
             if sym.found and sym.kind == .Decl and hasModule(sess, sym.targetMod) {
-                ikN := resolveDeclIntrinsicKind(mut sess, sym.targetMod, sym.targetDeclId);
-                if ikN == .ConstTargetWordBits { return (ok = true, val = sess.targetWordBits); }
-                if ikN == .ConstTargetSimdBits { return (ok = true, val = sess.targetSimdBits); }
+                tcN := intrinsics.keyToTargetConst(resolveDeclIntrinsicKey(mut sess, sym.targetMod, sym.targetDeclId));
+                if tcN == .WordBits { return (ok = true, val = sess.targetWordBits); }
+                if tcN == .SimdBits { return (ok = true, val = sess.targetSimdBits); }
                 ck := declKey(sym.targetMod, sym.targetDeclId);
                 if hasDeclEntry(sess, ck) {
                     de := getDeclEntry(sess, ck);
@@ -7697,7 +7692,7 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
                             if cExpM.found { cDm = cExpM.ownerMod; cDi = cExpM.declId; }
                         }
                     }
-                    if cDi >= 0 and resolveDeclIntrinsicKind(mut sess, cDm, cDi) == .MetaFieldOffset {
+                    if cDi >= 0 and resolveDeclIntrinsicKey(mut sess, cDm, cDi) == intrinsics.KEY_META_FIELD_OFFSET {
                         tOffTy := resolveAstTypeIn(mut sess, m, modPath, m.childIds[cLhs.childStart], -1, []);
                         if not sess.hasError and isConcreteProductTy(sess, tOffTy) {
                             selOff := extractFieldSelectorFromTypeArg(sess, m, m.childIds[cLhs.childStart + 1]);
@@ -8255,13 +8250,15 @@ comptimeMatchArmMatches := fn(
 
 /** Evaluates a target intrinsic constant (`ConstTarget*`) against `sess` TargetProfile. */
 evalTargetIntrinsicComptimeVal := fn(sess: mut CheckSession, declMod: String, declId: Int): ComptimeVal {
-    ik := resolveDeclIntrinsicKind(mut sess, declMod, declId);
-    if ik == .ConstTargetWordBits { return ComptimeVal { kind = .Int, intVal = sess.targetWordBits }; }
-    if ik == .ConstTargetSimdBits { return ComptimeVal { kind = .Int, intVal = sess.targetSimdBits }; }
-    if ik == .ConstTargetOs { return ComptimeVal { kind = .String, strVal = sess.targetOs }; }
-    if ik == .ConstTargetArch { return ComptimeVal { kind = .String, strVal = sess.targetArch }; }
-    if ik == .ConstTargetFreestanding { return ComptimeVal { kind = .Bool, boolVal = sess.targetFreestanding }; }
-    emptyComptimeVal()
+    tc := intrinsics.keyToTargetConst(resolveDeclIntrinsicKey(mut sess, declMod, declId));
+    match tc {
+        .WordBits { ComptimeVal { kind = .Int, intVal = sess.targetWordBits } }
+        .SimdBits { ComptimeVal { kind = .Int, intVal = sess.targetSimdBits } }
+        .Os { ComptimeVal { kind = .String, strVal = sess.targetOs } }
+        .Arch { ComptimeVal { kind = .String, strVal = sess.targetArch } }
+        .Freestanding { ComptimeVal { kind = .Bool, boolVal = sess.targetFreestanding } }
+        .None { emptyComptimeVal() }
+    }
 };
 
 /** Evaluates a comptime scalar/enum expression (literals, target intrinsics, module params, constants, ops, `if`/`match`/`block`). */
@@ -11103,8 +11100,8 @@ resolveAstInlineRecordType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
             return TY_ERROR;
         }
     }
-    inlOv := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .AttrOverlap);
-    inlPk := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .AttrPacked);
+    inlOv := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .Overlap);
+    inlPk := attrSpanHasIntrinsicAttr(sess, modPath, tn.attrStart, tn.attrCount, .Packed);
     inlAl := attrSpanAlignVal(sess, modPath, tn.attrStart, tn.attrCount);
     if inlOv { mut sess.overlapTyIds.add(inlRecTy); }
     if inlPk { mut sess.packedTyIds.add(inlRecTy); }
@@ -11160,7 +11157,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         }
         .Slice {
             elem := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
-            bIdxSl := lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+            bIdxSl := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
             if bIdxSl >= 0 {
                 return instantiateDefaultBindingTy(mut sess, bIdxSl, [elem]);
             }
@@ -11177,7 +11174,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 ev := evalComptimeIntInMod(mut sess, m, modPath, tn.secondaryId, 0);
                 if ev.ok { ev.val } else { -1 }
             } else { -1 };
-            bIdxAr := lookupActiveDefaultBinding(sess, modPath, "SugarArrayType");
+            bIdxAr := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_ARRAY_TYPE);
             if bIdxAr >= 0 {
                 bAr := sess.defaultBindings[bIdxAr];
                 isStdArr := bAr.targetBaseName == "Array" and isStdTypeOrInternalPath(sess, bAr.targetOriginMod);
@@ -11194,7 +11191,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         }
         .Fallible {
             okTy := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
-            bIdxRs := lookupActiveDefaultBinding(sess, modPath, "SugarResultType");
+            bIdxRs := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE);
             var errTy := TY_ANY;
             if tn.secondaryId >= 0 {
                 errTy = resolveAstTypeIn(mut sess, m, modPath, tn.secondaryId, selfTyId, typeParams);
@@ -11446,8 +11443,8 @@ instantiateDeclWithTypeArgs := fn(
             mut emptyLocsGR: List<LocalBinding> = [];
             if not validateAttrSpans(mut sess, dm, declMod, declMod + "#" + declId.toText(), true, .Record, d.name, declId, d.name, d.ownerType, [(start = d.attrStart, count = d.attrCount)], recTyId, [], mut emptyLocsGR, 0) { return TY_ERROR; }
         }
-        gRecOv := declHasIntrinsicAttr(sess, declMod, declId, .AttrOverlap);
-        gRecPk := declHasIntrinsicAttr(sess, declMod, declId, .AttrPacked);
+        gRecOv := declHasIntrinsicAttr(sess, declMod, declId, .Overlap);
+        gRecPk := declHasIntrinsicAttr(sess, declMod, declId, .Packed);
         gRecAl := declAlignVal(sess, declMod, declId);
         if gRecOv { mut sess.overlapTyIds.add(recTyId); }
         if gRecPk { mut sess.packedTyIds.add(recTyId); }
@@ -11557,14 +11554,14 @@ instantiateDeclWithTypeArgs := fn(
         outTy = enTyId;
     } else if d.kind == ast.DeclKind.Interface {
         cSpan := pushTyChildren(mut sess, fullArgs);
-        ifKind := resolveDeclIntrinsicKind(mut sess, declMod, declId);
+        ifKey := resolveDeclIntrinsicKey(mut sess, declMod, declId);
         outTy = pushTy(mut sess, TyDesc {
             kind = .Interface, name = d.name, modulePath = declMod, declId = declId,
             elemTy = if fullArgs.length > 0 { fullArgs[0] } else { TY_UNKNOWN },
             keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
             childStart = cSpan.start, childCount = cSpan.count,
             fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKind = ifKind
+            intrinsicKey = ifKey
         });
     }
 
@@ -11630,7 +11627,7 @@ pub resolveResumableContract := fn(
         pKey := rTd.name + "::" + ifaceNm;
         if sess.implDeclIdx.has(pKey) {
             entry := sess.implDeclList[sess.implDeclIdx[pKey]];
-            wantResCanon := if ifaceNm == "Awaitable" { "SugarAwaitable" } else if ifaceNm == "Yieldable" { "SugarYieldable" } else { "SugarResumable" };
+            wantResCanon := if ifaceNm == "Awaitable" { intrinsics.KEY_SUGAR_AWAITABLE } else if ifaceNm == "Yieldable" { intrinsics.KEY_SUGAR_YIELDABLE } else { intrinsics.KEY_SUGAR_RESUMABLE };
             entryCanon := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
             if entryCanon =!= wantResCanon { continue; }
             if sess.moduleIdxByPath.has(entry.modPath) {
@@ -11707,7 +11704,7 @@ resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
         pKey := sTd.name + "::" + ifaceNm;
         if sess.implDeclIdx.has(pKey) {
             entry := sess.implDeclList[sess.implDeclIdx[pKey]];
-            wantIterCanon := if ifaceNm == "Iterable" { "SugarIterable" } else { "SugarIterator" };
+            wantIterCanon := if ifaceNm == "Iterable" { intrinsics.KEY_SUGAR_ITERABLE } else { intrinsics.KEY_SUGAR_ITERATOR };
             entryCanon := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
             if entryCanon =!= wantIterCanon { continue; }
             if sess.moduleIdxByPath.has(entry.modPath) {
@@ -11804,7 +11801,7 @@ appendOwnerTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode, tParams: mut List
 
 /** Returns true when `tyId` is or contains a borrowed `Slice<T>` (including `Distinct` wrappers, tuples, options, or fallibles). */
 instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
-    bIdx := lookupActiveDefaultBinding(sess, modPath, "LitFromRawList");
+    bIdx := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_LIST);
     if bIdx >= 0 {
         return instantiateDefaultBindingTy(mut sess, bIdx, [elemTy]);
     }
@@ -11816,7 +11813,7 @@ instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int,
 };
 
 instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
-    bIdx := lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+    bIdx := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
     if bIdx >= 0 {
         return instantiateDefaultBindingTy(mut sess, bIdx, [elemTy]);
     }
@@ -11909,17 +11906,17 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
         }
         /* Keep interface sealed index updated for aliased/reused `#sealed` values */
         if d.kind == .Interface and d.name =!= "" and
-            declHasIntrinsicAttr(sess, modPath, declId, .AttrSealed) {
+            declHasIntrinsicAttr(sess, modPath, declId, .Sealed) {
             ifaceCanonKey := modPath + "#" + d.name;
-            if declHasIntrinsicAttr(sess, modPath, declId, .AttrIntrinsic) {
+            if declHasIntrinsicAttr(sess, modPath, declId, .Intrinsic) {
                 mut sess.intrinsicProtectedIfaces.add(ifaceCanonKey);
             } else {
                 mut sess.protectedIfacesOwnerMod.set(ifaceCanonKey, modPath);
             }
         }
-        inlA := declGetIntrinsicAttr(sess, modPath, declId, .AttrInline);
+        inlA := declGetIntrinsicAttr(sess, modPath, declId, .Inline);
         if inlA.found and inlA.attr.strVal1 == "Always" and
-            declHasIntrinsicAttr(sess, modPath, declId, .AttrExtern) and
+            declHasIntrinsicAttr(sess, modPath, declId, .Extern) and
             (d.initExprId < 0 or (m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].rhsId < 0)) {
             setError(
                 mut sess,
@@ -12965,8 +12962,8 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
         key,
         DeclEntry { state = .SigReady, typeId = recTyId, constInt = 0, hasConstInt = false }
     );
-    recIsOv := declHasIntrinsicAttr(sess, modPath, declId, .AttrOverlap);
-    recIsPk := declHasIntrinsicAttr(sess, modPath, declId, .AttrPacked);
+    recIsOv := declHasIntrinsicAttr(sess, modPath, declId, .Overlap);
+    recIsPk := declHasIntrinsicAttr(sess, modPath, declId, .Packed);
     recExpAl := declAlignVal(sess, modPath, declId);
     if recIsOv { mut sess.overlapTyIds.add(recTyId); }
     if recIsPk { mut sess.packedTyIds.add(recTyId); }
@@ -13143,8 +13140,8 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         }
         return enumTyId;
     }
-    ifKindDecl := resolveDeclIntrinsicKind(mut sess, modPath, declId);
-    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKind = ifKindDecl });
+    ifKeyDecl := resolveDeclIntrinsicKey(mut sess, modPath, declId);
+    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKey = ifKeyDecl });
     prevChkIfaceSelf := sess.checkingInterfaceSelfTy;
     sess.checkingInterfaceSelfTy = ifaceTyId;
     mut mNames: List<String> = []; mut mTys: List<Int> = [];
@@ -13518,7 +13515,7 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
     loop dpi < d.paramCount { mut dTParams.pushBack(m.params[d.paramStart + dpi].name); dpi += 1; }
     dtSelfTy := if d.ownerType =!= "" { resolveOwnerTypeByName(mut sess, modPath, d.ownerType) } else { -1 };
     var baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, dtSelfTy, dTParams) } else { TY_ANY };
-    if d.typeId < 0 and resolveDeclIntrinsicKind(mut sess, modPath, declId) == .IntrinsicIdRoot {
+    if d.typeId < 0 and resolveDeclIntrinsicKey(mut sess, modPath, declId) == intrinsics.KEY_ROOT {
         baseTy = TY_STRING;
     }
     if baseTy >= 0 and baseTy < sess.types.length and sess.types[baseTy].kind == .Union {
@@ -13554,7 +13551,7 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         var annTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, []) } else { TY_UNKNOWN };
         if annTy == TY_UNKNOWN and selfTy > 0 and selfTy < sess.types.length and sess.types[selfTy].declId >= 0 and d.initExprId >= 0 and m.exprs[d.initExprId].kind == ast.ExprKind.StringLit {
             sTdI := sess.types[selfTy];
-            if resolveDeclIntrinsicKind(mut sess, sTdI.modulePath, sTdI.declId) == .IntrinsicIdRoot {
+            if resolveDeclIntrinsicKey(mut sess, sTdI.modulePath, sTdI.declId) == intrinsics.KEY_ROOT {
                 annTy = selfTy;
             }
         }
@@ -13782,7 +13779,7 @@ validateImplViaAndMethods := fn(
     if d.fieldCount == 0 and tParams.length == 0 and tTd.kind =!= .Interface and tTd.kind =!= .TypeParam and ifTd.kind == .Interface and ifTd.declId >= 0 and sess.moduleIdxByPath.has(ifTd.modulePath) {
         ifMod := getModule(sess, ifTd.modulePath);
         ifDecl := ifMod.decls[ifTd.declId];
-        if declHasIntrinsicAttr(sess, ifTd.modulePath, ifTd.declId, .AttrIntrinsic) or
+        if declHasIntrinsicAttr(sess, ifTd.modulePath, ifTd.declId, .Intrinsic) or
             intrinsics.findIntrinsicAttrInDecl(ifMod, ifDecl).found { return true; }
         ifExpKey := ifTd.modulePath + "#" + ifTd.declId.toText();
         hasIfExp := sess.expandedFieldStartByDecl.has(ifExpKey);
@@ -13824,8 +13821,8 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
             oDecl := oMod.decls[origIface.declId];
             _oEnsure := ensureDeclResolved(mut sess, origIface.declMod, origIface.declId, true);
             if sess.hasError { return TY_ERROR; }
-            if declHasIntrinsicAttr(sess, origIface.declMod, origIface.declId, .AttrSealed) {
-                if origIface.kind =!= .None {
+            if declHasIntrinsicAttr(sess, origIface.declMod, origIface.declId, .Sealed) {
+                if origIface.key =!= "" {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot implement #sealed #intrinsic interface " + oDecl.name);
                     return TY_ERROR;
                 }
@@ -13847,14 +13844,14 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
             mut sess.implIfaceModByDeclKey.set(dImplKey, origIface.declMod);
             mut sess.implIfaceIdByDeclKey.set(dImplKey, origIface.declId);
         }
-        canonKind := if ifTd.intrinsicKind =!= .None { ifTd.intrinsicKind } else { origIface.kind };
-        if canonKind =!= .None {
-            mut sess.canonicalImplDeclKeys.set(dImplKey, canonKind.name);
-            if tNm =!= "" { mut sess.canonicalImplKinds.add(tNm + "#" + canonKind.name); }
+        canonKey := if ifTd.intrinsicKey =!= "" { ifTd.intrinsicKey } else { origIface.key };
+        if canonKey =!= "" {
+            mut sess.canonicalImplDeclKeys.set(dImplKey, canonKey);
+            if tNm =!= "" { mut sess.canonicalImplKinds.add(tNm + "#" + canonKey); }
         } else {
             mut sess.canonicalImplDeclKeys.set(dImplKey, "");
         }
-        if ifTd.kind == .Interface and canonKind == .SugarIndexModify {
+        if ifTd.kind == .Interface and canonKey == intrinsics.KEY_SUGAR_INDEX_MODIFY {
             var imIdx := 0;
             loop imIdx < d.fieldCount {
                 imFld := m.fields[d.fieldStart + imIdx];
@@ -14974,8 +14971,8 @@ resolveIndexImpl := fn(
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
     rTd := sess.types[recvTy];
-    wantCanonIdxKind: intrinsics.CompilerIntrinsicKind = if wantKind == "IndexGet" { .SugarIndexGet } else if wantKind == "IndexSet" { .SugarIndexSet } else { .SugarIndexModify };
-    if rTd.kind == .Interface and rTd.intrinsicKind == wantCanonIdxKind and rTd.childCount >= 2 {
+    wantCanonIdxKey := if wantKind == "IndexGet" { intrinsics.KEY_SUGAR_INDEX_GET } else if wantKind == "IndexSet" { intrinsics.KEY_SUGAR_INDEX_SET } else { intrinsics.KEY_SUGAR_INDEX_MODIFY };
+    if rTd.kind == .Interface and rTd.intrinsicKey == wantCanonIdxKey and rTd.childCount >= 2 {
         ik := sess.tyChildren[rTd.childStart];
         iv := sess.tyChildren[rTd.childStart + 1];
         if keyTy == TY_UNKNOWN or ik == TY_UNKNOWN or typesCompatible(sess, ik, keyTy) {
@@ -14990,7 +14987,7 @@ resolveIndexImpl := fn(
                 bTy := sess.activeTpBoundTys[tpi];
                 if bTy >= 0 and bTy < sess.types.length {
                     bTd := sess.types[bTy];
-                    if bTd.kind == .Interface and bTd.intrinsicKind == wantCanonIdxKind and bTd.childCount >= 2 {
+                    if bTd.kind == .Interface and bTd.intrinsicKey == wantCanonIdxKey and bTd.childCount >= 2 {
                         bk := sess.tyChildren[bTd.childStart];
                         bv := sess.tyChildren[bTd.childStart + 1];
                         if keyTy == TY_UNKNOWN or bk == TY_UNKNOWN or typesCompatible(sess, bk, keyTy) {
@@ -15011,7 +15008,7 @@ resolveIndexImpl := fn(
         entry := sess.indexImplDecls[ii];
         if entry.targetName == rTd.name and entry.ifaceName == wantKind {
             eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
-            if eCanonIdx =!= wantCanonIdxKind.name {
+            if eCanonIdx =!= wantCanonIdxKey {
                 ii += 1;
                 continue;
             }
@@ -15694,10 +15691,10 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         bTyId := locRes.binding.typeId;
         if locRes.binding.polyLitKind > 0 and expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY {
             pk := locRes.binding.polyLitKind;
-            pkOk := if pk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) }
-            else if pk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) }
-            else if pk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) }
-            else if pk == 4 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) }
+            pkOk := if pk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", intrinsics.KEY_LIT_FROM_RAW_STRING, .String) }
+            else if pk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", intrinsics.KEY_LIT_FROM_RAW_INT, .Int) }
+            else if pk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", intrinsics.KEY_LIT_FROM_RAW_FLOAT, .Float) }
+            else if pk == 4 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", intrinsics.KEY_LIT_FROM_RAW_BOOL, .Bool) }
             else { false };
             if pkOk {
                 prevPoly := locRes.binding.polyLitBoundTy;
@@ -15774,10 +15771,10 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                         _ { 0 }
                     };
                     if tpPk > 0 {
-                        tpOk := if tpPk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) }
-                        else if tpPk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) }
-                        else if tpPk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) }
-                        else { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) };
+                        tpOk := if tpPk == 1 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", intrinsics.KEY_LIT_FROM_RAW_STRING, .String) }
+                        else if tpPk == 2 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", intrinsics.KEY_LIT_FROM_RAW_INT, .Int) }
+                        else if tpPk == 3 { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", intrinsics.KEY_LIT_FROM_RAW_FLOAT, .Float) }
+                        else { typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", intrinsics.KEY_LIT_FROM_RAW_BOOL, .Bool) };
                         if tpOk {
                             tpKey := sym.targetMod + "#" + tpD.name;
                             prevTp := sess.topPolyLitBoundTy.getOr(tpKey, -1);
@@ -15971,7 +15968,7 @@ collectDotTypeCandidates := fn(sess: mut CheckSession, modPath: String, ti: Int,
             }
             vi += 1;
         }
-        if td.intrinsicKind == .MetaFieldOf and td.elemTy >= 0 and td.elemTy < sess.types.length and isConcreteProductTy(sess, td.elemTy) {
+        if td.intrinsicKey == intrinsics.KEY_META_FIELD_OF and td.elemTy >= 0 and td.elemTy < sess.types.length and isConcreteProductTy(sess, td.elemTy) {
             var matchedF := false;
             var fiChk := 0;
             loop fiChk < td.fieldCount {
@@ -15999,7 +15996,7 @@ collectDotTypeCandidates := fn(sess: mut CheckSession, modPath: String, ti: Int,
             });
         }
     } else if td.kind == .Option {
-        optC := canonicalSugarEnumHasCase(sess, modPath, "SugarOptionType", sym);
+        optC := canonicalSugarEnumHasCase(sess, modPath, intrinsics.KEY_SUGAR_OPTION_TYPE, sym);
         if optC.found {
             oLine := dotDeclOriginLine(sess, optC.enumMod, optC.enumDeclId, -1);
             mut out.pushBack(DotCandidate {
@@ -16008,7 +16005,7 @@ collectDotTypeCandidates := fn(sess: mut CheckSession, modPath: String, ti: Int,
             });
         }
     } else if td.kind == .Fallible {
-        resC := canonicalSugarEnumHasCase(sess, modPath, "SugarResultType", sym);
+        resC := canonicalSugarEnumHasCase(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE, sym);
         if resC.found {
             rLine := dotDeclOriginLine(sess, resC.enumMod, resC.enumDeclId, -1);
             mut out.pushBack(DotCandidate {
@@ -16165,7 +16162,7 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, rhsE.text, true, loc) {
                 return TY_ERROR;
             }
-            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) {
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", intrinsics.KEY_LIT_FROM_RAW_INT, .Int) {
                 return expectedTy;
             }
             return TY_INT;
@@ -16262,18 +16259,18 @@ checkBinaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         isUserDistinct := lTd.kind == .Distinct and not isStdTypeOrInternalPath(sess, lTd.modulePath);
         if (lTd.kind == .Record or lTd.kind == .Enum or isUserDistinct) and lTd.name =!= "" and lTd.name =!= "Simd" and lTd.name =!= "List" and lTd.name =!= "Slice" {
             opSugar := match {
-                e.op == "+" { "SugarPlus" }
-                e.op == "-" { "SugarMinus" }
-                e.op == "*" { "SugarMul" }
-                e.op == "/" { "SugarDiv" }
-                e.op == ":/" { "SugarFloorDiv" }
-                e.op == "%" { "SugarRem" }
-                e.op == ":%" { "SugarFloorRem" }
-                e.op == "**" { "SugarPow" }
-                _ { "" }
+                e.op == "+" { (key = intrinsics.KEY_SUGAR_PLUS, label = "SugarPlus") }
+                e.op == "-" { (key = intrinsics.KEY_SUGAR_MINUS, label = "SugarMinus") }
+                e.op == "*" { (key = intrinsics.KEY_SUGAR_MUL, label = "SugarMul") }
+                e.op == "/" { (key = intrinsics.KEY_SUGAR_DIV, label = "SugarDiv") }
+                e.op == ":/" { (key = intrinsics.KEY_SUGAR_FLOOR_DIV, label = "SugarFloorDiv") }
+                e.op == "%" { (key = intrinsics.KEY_SUGAR_REM, label = "SugarRem") }
+                e.op == ":%" { (key = intrinsics.KEY_SUGAR_FLOOR_REM, label = "SugarFloorRem") }
+                e.op == "**" { (key = intrinsics.KEY_SUGAR_POW, label = "SugarPow") }
+                _ { (key = "", label = "") }
             };
-            if opSugar =!= "" and not sess.canonicalImplKinds.has(lTd.name + "#" + opSugar) {
-                setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, lTy) + " does not implement canonical " + opSugar + " for operator '" + e.op + "'");
+            if opSugar.key =!= "" and not sess.canonicalImplKinds.has(lTd.name + "#" + opSugar.key) {
+                setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, lTy) + " does not implement canonical " + opSugar.label + " for operator '" + e.op + "'");
                 return TY_ERROR;
             }
         }
@@ -16499,7 +16496,7 @@ checkFieldPropRead := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
 substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String>, pVals: List<Int>, selfTy: Int, depth: Int): Int {
     if depth > 8 or tyId <= 0 or tyId >= sess.types.length { return tyId; }
     td := sess.types[tyId];
-    if td.intrinsicKind == .MetaFieldOf {
+    if td.intrinsicKey == intrinsics.KEY_META_FIELD_OF {
         ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         if ne =!= td.elemTy and ne >= 0 and ne < sess.types.length and isConcreteProductTy(sess, ne) {
             curMod := if sess.currentCheckModPath =!= "" { sess.currentCheckModPath } else { td.modulePath };
@@ -16509,7 +16506,7 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         var nt := td; nt.elemTy = ne;
         return pushTy(mut sess, nt);
     }
-    if td.intrinsicKind == .MetaMapFields and td.kind == .TypeParam {
+    if td.intrinsicKey == intrinsics.KEY_META_MAP_FIELDS and td.kind == .TypeParam {
         ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         if ne =!= td.elemTy and ne >= 0 and ne < sess.types.length and isConcreteProductTy(sess, ne) {
             curMod := if sess.currentCheckModPath =!= "" { sess.currentCheckModPath } else { "" };
@@ -16520,7 +16517,7 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         var nt := td; nt.elemTy = ne;
         return pushTy(mut sess, nt);
     }
-    if td.intrinsicKind == .MetaFieldType {
+    if td.intrinsicKey == intrinsics.KEY_META_FIELD_TYPE {
         ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         nk := substTypeParamsInTy(mut sess, td.keyTy, pNames, pVals, selfTy, depth + 1);
         if ne >= 0 and ne < sess.types.length and isConcreteProductTy(sess, ne) and nk >= 0 and nk < sess.types.length and sess.types[nk].modulePath == "$const" {
@@ -16853,7 +16850,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     }
 
     if not checkIfaceMethodProtectedAccess(mut sess, modPath, rTd, e.text, loc) { return TY_ERROR; }
-    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or (rTd.intrinsicKind == .MetaFieldOf and e.text == "value") { return TY_INT; }
+    if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" or (rTd.intrinsicKey == intrinsics.KEY_META_FIELD_OF and e.text == "value") { return TY_INT; }
     if e.text == "variantCount" and (rTd.kind == .Enum or rTd.kind == .Union or rTd.kind == .TypeParam) { return TY_INT; }
     if e.text == "fieldCount" and (rTd.kind == .Record or rTd.kind == .TypeParam) { return TY_INT; }
     if e.text == "length" and (rTd.kind == .Tuple or rTd.kind == .Array or rTd.kind == .TypeParam) { return TY_INT; }
@@ -17083,7 +17080,7 @@ checkCallUninitAndTransparent := fn(sess: mut CheckSession, m: ast.ModuleAst, mo
     var calleeIsTransparentHof := false;
     cHofSym := lookupLocalModuleSymbol(mut sess, modPath, fnName);
     if cHofSym.found and cHofSym.kind == .Decl {
-        inlH := declGetIntrinsicAttr(sess, cHofSym.targetMod, cHofSym.targetDeclId, .AttrInline);
+        inlH := declGetIntrinsicAttr(sess, cHofSym.targetMod, cHofSym.targetDeclId, .Inline);
         if inlH.found and inlH.attr.strVal1 == "Always" {
             calleeIsTransparentHof = true;
         }
@@ -17426,11 +17423,11 @@ tryCheckMetaReflectCall := fn(
         }
     }
     if di < 0 { return (handled = false, tyId = TY_UNKNOWN); }
-    intr := resolveDeclIntrinsicKind(mut sess, dm, di);
-    if intr =!= .MetaFieldOffset and intr =!= .MetaFieldGet and intr =!= .MetaFieldSet and intr =!= .MetaZeroInit {
+    intrKey := resolveDeclIntrinsicKey(mut sess, dm, di);
+    if intrKey =!= intrinsics.KEY_META_FIELD_OFFSET and intrKey =!= intrinsics.KEY_META_FIELD_GET and intrKey =!= intrinsics.KEY_META_FIELD_SET and intrKey =!= intrinsics.KEY_META_ZERO_INIT {
         return (handled = false, tyId = TY_UNKNOWN);
     }
-    if intr == .MetaZeroInit {
+    if intrKey == intrinsics.KEY_META_ZERO_INIT {
         if lhsE.childCount =!= 1 {
             setError(mut sess, modPath, loc.line, loc.column, "zeroInit<T>() expects 1 type argument");
             return (handled = true, tyId = TY_ERROR);
@@ -17453,8 +17450,8 @@ tryCheckMetaReflectCall := fn(
         if sess.hasError { return (handled = true, tyId = TY_ERROR); }
         ai += 1;
     }
-    if intr == .MetaFieldOffset { return (handled = true, tyId = TY_INT); }
-    if intr == .MetaFieldGet { return (handled = true, tyId = fTy); }
+    if intrKey == intrinsics.KEY_META_FIELD_OFFSET { return (handled = true, tyId = TY_INT); }
+    if intrKey == intrinsics.KEY_META_FIELD_GET { return (handled = true, tyId = fTy); }
     (handled = true, tyId = TY_UNIT)
 };
 
@@ -17476,7 +17473,7 @@ substComptimeFieldRetTy := fn(
         pOff := if isMethodCall and fnTd.childCount == e.childCount + 1 { ai + 1 } else { ai };
         if pOff < fnTd.childCount and pOff < fnTd.fieldCount {
             pTy := sess.tyChildren[fnTd.childStart + pOff];
-            if pTy >= 0 and pTy < sess.types.length and sess.types[pTy].intrinsicKind == .MetaFieldOf {
+            if pTy >= 0 and pTy < sess.types.length and sess.types[pTy].intrinsicKey == intrinsics.KEY_META_FIELD_OF {
                 pNm := sess.tyFieldNames[fnTd.fieldNamesStart + pOff];
                 argId := m.childIds[e.childStart + ai];
                 valId := if m.exprs[argId].kind == .Assign { m.exprs[argId].rhsId } else { argId };
@@ -18600,7 +18597,7 @@ checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             var loopCoroRet := TY_UNKNOWN;
             if seqTy >= 0 and seqTy < sess.types.length {
                 sTd := sess.types[seqTy];
-                if sTd.intrinsicKind == .MetaFieldOf {
+                if sTd.intrinsicKey == intrinsics.KEY_META_FIELD_OF {
                     itemTy = seqTy;
                     loopIsComptimeField = true;
                 } else {
@@ -19818,7 +19815,7 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             i = i + 1;
         }
         if hasContainerExp { return expectedTy; }
-        bIdxMap := lookupActiveDefaultBinding(sess, modPath, "LitFromRawMap");
+        bIdxMap := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_MAP);
         if bIdxMap >= 0 {
             return instantiateDefaultBindingTy(mut sess, bIdxMap, [kTyM, vTyM]);
         }
@@ -19845,7 +19842,7 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         i = i + 1;
     }
     if hasContainerExp { return expectedTy; }
-    bIdxLs := lookupActiveDefaultBinding(sess, modPath, "LitFromRawList");
+    bIdxLs := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_LIST);
     if bIdxLs >= 0 {
         return instantiateDefaultBindingTy(mut sess, bIdxLs, [elemTy]);
     }
@@ -20240,7 +20237,7 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     var taskWaitTy := TY_UNKNOWN;
     var hostInTy := TY_INT;
     if isTaskBlk and not expIsCoro {
-        bIdxTask := lookupActiveDefaultBinding(sess, modPath, "SugarTaskType");
+        bIdxTask := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_TASK_TYPE);
         if bIdxTask >= 0 {
             taskTy := instantiateDefaultBindingTy(mut sess, bIdxTask, [TY_ANY]);
             if taskTy >= 0 and taskTy < sess.types.length and sess.types[taskTy].kind == .Coro {
@@ -20504,8 +20501,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             if not checkIntLitBoundsForTy(mut sess, modPath, expectedTy, e.text, false, loc) { return TY_ERROR; }
             if baseExp > 0 and isNumeric(sess, baseExp) { return expectedTy; }
-            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", "LitFromRawInt", .Int) { return expectedTy; }
-            bIdxI := lookupActiveDefaultBinding(sess, modPath, "LitFromRawInt");
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", intrinsics.KEY_LIT_FROM_RAW_INT, .Int) { return expectedTy; }
+            bIdxI := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_INT);
             if bIdxI >= 0 {
                 defI := instantiateDefaultBindingTy(mut sess, bIdxI, []);
                 if defI > 0 and defI =!= TY_UNKNOWN { return defI; }
@@ -20519,8 +20516,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .FloatLit {
             baseExp := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
             if baseExp > 0 and isNumericFloat(sess, baseExp) { return expectedTy; }
-            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", "LitFromRawFloat", .Float) { return expectedTy; }
-            bIdxF := lookupActiveDefaultBinding(sess, modPath, "LitFromRawFloat");
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", intrinsics.KEY_LIT_FROM_RAW_FLOAT, .Float) { return expectedTy; }
+            bIdxF := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_FLOAT);
             if bIdxF >= 0 {
                 defF := instantiateDefaultBindingTy(mut sess, bIdxF, []);
                 if defF > 0 and defF =!= TY_UNKNOWN { return defF; }
@@ -20532,8 +20529,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return TY_FLOAT;
         }
         .StringLit {
-            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", "LitFromRawString", .String) { return expectedTy; }
-            bIdxS := lookupActiveDefaultBinding(sess, modPath, "LitFromRawString");
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromStringLiteral", intrinsics.KEY_LIT_FROM_RAW_STRING, .String) { return expectedTy; }
+            bIdxS := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_STRING);
             if bIdxS >= 0 {
                 defS := instantiateDefaultBindingTy(mut sess, bIdxS, []);
                 if defS > 0 and defS =!= TY_UNKNOWN { return defS; }
@@ -20545,8 +20542,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return TY_STRING;
         }
         .BoolLit {
-            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", "LitFromRawBool", .Bool) { return expectedTy; }
-            bIdxB := lookupActiveDefaultBinding(sess, modPath, "LitFromRawBool");
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromBoolLiteral", intrinsics.KEY_LIT_FROM_RAW_BOOL, .Bool) { return expectedTy; }
+            bIdxB := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_BOOL);
             if bIdxB >= 0 {
                 defB := instantiateDefaultBindingTy(mut sess, bIdxB, []);
                 if defB > 0 and defB =!= TY_UNKNOWN { return defB; }
@@ -20567,7 +20564,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if sess.hasError { return TY_ERROR; }
             }
             if expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY { return expectedTy; }
-            bIdxRg := lookupActiveDefaultBinding(sess, modPath, "LitFromRawRange");
+            bIdxRg := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_RANGE);
             if bIdxRg >= 0 {
                 defRg := instantiateDefaultBindingTy(mut sess, bIdxRg, []);
                 if defRg > 0 and defRg =!= TY_UNKNOWN { return defRg; }
@@ -20787,7 +20784,7 @@ drainPendingBodies := fn(sess: mut CheckSession) {
             sess.currentFnMod = pb.modPath;
             sess.currentFnLoc = lexer.SourcePos { line = dLocPB.line, column = dLocPB.column };
         }
-        if d.kind == ast.DeclKind.Impl and sess.canonicalImplDeclKeys.getOr(pb.modPath + "#" + pb.declId.toText(), "") == "LifecycleDrop" {
+        if d.kind == ast.DeclKind.Impl and sess.canonicalImplDeclKeys.getOr(pb.modPath + "#" + pb.declId.toText(), "") == intrinsics.KEY_LIFECYCLE_DROP {
             sess.coroInDropOrFinally = true;
         }
         savedSelfModHadPB := hasLocalAliasMod(sess, "Self");

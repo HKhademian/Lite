@@ -2,19 +2,19 @@
    Zero-external-import Layer 0 module; publicly wrapped in `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */
 
 /** Compiler-owned initialization contract (zero-init and field defaults; compiler-satisfied only). */
-pub Init := interface #sealed #intrinsic(.LifecycleInit) {};
+pub Init := interface #sealed #intrinsic(.Lifecycle.Init) {};
 
 /** Compiler-owned bitwise relocation contract (compiler-satisfied only). */
-pub Move := interface #sealed #intrinsic(.LifecycleMove) {};
+pub Move := interface #sealed #intrinsic(.Lifecycle.Move) {};
 
 /** Compiler-invoked value-copy hook (user-implementable, compiler-invoked only via non-`pub`). */
-pub Copy := interface #intrinsic(.LifecycleCopy) {
-    copy: fn(self: Self): Self #intrinsic(.LifecycleCopyFn);
+pub Copy := interface #intrinsic(.Lifecycle.Copy) {
+    copy: fn(self: Self): Self #intrinsic(.Lifecycle.CopyFn);
 };
 
 /** Compiler-invoked scope-exit destruction hook (parameterized over unit carrier `U` for zero external imports). */
-pub Drop := interface<U: Type = RawUnit> #intrinsic(.LifecycleDrop) {
-    drop: fn(self: mut Self): U #intrinsic(.LifecycleDropFn);
+pub Drop := interface<U: Type = RawUnit> #intrinsic(.Lifecycle.Drop) {
+    drop: fn(self: mut Self): U #intrinsic(.Lifecycle.DropFn);
 };
 
 { RawUnit } := import "./primitives";

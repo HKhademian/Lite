@@ -2,17 +2,17 @@
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/iterable.lt`. */
 
 /** Stateful single-pass cursor syntax-sugar contract parameterized over optional carrier `Opt`. */
-pub Iterator := interface<T: Type, Opt: Type> #intrinsic(.SugarIterator) {
+pub Iterator := interface<T: Type, Opt: Type> #intrinsic(.Sugar.Iterator) {
     pub next: fn(self: mut Self): Opt;
 };
 
 /** Value container or generator capable of producing an `Iterator` cursor `I`, parameterized over `Opt`. */
-pub Iterable := interface<T: Type, I: Type, Opt: Type> #intrinsic(.SugarIterable) {
+pub Iterable := interface<T: Type, I: Type, Opt: Type> #intrinsic(.Sugar.Iterable) {
     pub iter: fn(self: Self): I;
 };
 
 /** Compiler-dispatched raw iteration hook (`(hasMore, value)`) bridged privately by `lib/type/iterable.lt`. */
-pub RawIterator := interface<T: Type> #intrinsic(.SugarRawIterator) {
+pub RawIterator := interface<T: Type> #intrinsic(.Sugar.RawIterator) {
     rawNext: fn(self: mut Self): (hasMore: RawBool, value: T);
 };
 

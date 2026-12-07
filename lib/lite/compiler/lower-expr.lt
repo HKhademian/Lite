@@ -2239,7 +2239,7 @@ tryLowerMetaFieldLoop := fn(
     if e.text == "" or e.lhsId < 0 or e.lhsId >= m.exprs.length { return -1; }
     lhsN := m.exprs[e.lhsId];
     if lhsN.kind =!= .Cast or lhsN.op =!= "generic" or lhsN.lhsId < 0 or lhsN.childCount =!= 1 { return -1; }
-    if lowerTypes.resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, lhsN.lhsId) =!= .MetaFieldOf { return -1; }
+    if lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, lhsN.lhsId) =!= intrinsics.KEY_META_FIELD_OF { return -1; }
     targetTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsN.childStart]);
     slotCnt := lowerTypes.lmirProductSlotCount(mod, targetTy);
     hadConst := ctx.curConstParamMap.has(e.text);
@@ -3561,30 +3561,41 @@ tryLowerSymAliasName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     -1
 };
 
+emitTargetConstExpr := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, tc: intrinsics.TargetConstKind): Int {
+    match tc {
+        .WordBits {
+            mut le := lmir.makeExpr(.IntConst, 2); le.intVal = ctx.target.wordBits;
+            return lmir.pushExpr(mut mod, le);
+        }
+        .SimdBits {
+            mut le := lmir.makeExpr(.IntConst, 2); le.intVal = ctx.target.simdBits;
+            return lmir.pushExpr(mut mod, le);
+        }
+        .Os {
+            mut le := lmir.makeExpr(.StringConst, 4); le.strVal = ctx.target.os;
+            return lmir.pushExpr(mut mod, le);
+        }
+        .Arch {
+            mut le := lmir.makeExpr(.StringConst, 4); le.strVal = ctx.target.arch;
+            return lmir.pushExpr(mut mod, le);
+        }
+        .Freestanding {
+            mut le := lmir.makeExpr(.BoolConst, 1); le.boolVal = ctx.target.freestanding;
+            return lmir.pushExpr(mut mod, le);
+        }
+        .None { return -1; }
+    }
+};
+
 lowerNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if e.text == "TARGET_PTR_BITS" {
         mut le := lmir.makeExpr(.IntConst, 2); le.strVal = "TARGET_PTR_BITS"; le.intVal = ctx.target.ptrBits;
         return lmir.pushExpr(mut mod, le);
     }
-    if e.text == "TARGET_WORD_BITS" {
-        mut le := lmir.makeExpr(.IntConst, 2); le.strVal = "TARGET_WORD_BITS"; le.intVal = ctx.target.wordBits;
-        return lmir.pushExpr(mut mod, le);
-    }
-    if e.text == "TARGET_SIMD_BITS" {
-        mut le := lmir.makeExpr(.IntConst, 2); le.strVal = "TARGET_SIMD_BITS"; le.intVal = ctx.target.simdBits;
-        return lmir.pushExpr(mut mod, le);
-    }
-    if e.text == "TARGET_OS" {
-        mut le := lmir.makeExpr(.StringConst, 4); le.strVal = ctx.target.os;
-        return lmir.pushExpr(mut mod, le);
-    }
-    if e.text == "TARGET_ARCH" {
-        mut le := lmir.makeExpr(.StringConst, 4); le.strVal = ctx.target.arch;
-        return lmir.pushExpr(mut mod, le);
-    }
-    if e.text == "TARGET_FREESTANDING" {
-        mut le := lmir.makeExpr(.BoolConst, 1); le.strVal = "TARGET_FREESTANDING"; le.boolVal = ctx.target.freestanding;
-        return lmir.pushExpr(mut mod, le);
+    sdTc := lowerTypes.resolveLowerSymbolDecl(sess, ctx, modPath, e.text);
+    if sdTc.found {
+        tcN := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTc.declMod, sdTc.declId));
+        if tcN =!= .None { return emitTargetConstExpr(mut mod, ctx, tcN); }
     }
     if ctx.inlineSubstExprByName.has(e.text) {
         return ctx.inlineSubstExprByName[e.text];
@@ -4064,8 +4075,8 @@ tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     var tId := -1;
     if lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 {
         gBase := m.exprs[lhsNode.lhsId];
-        gMetaIntr := lowerTypes.resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, lhsNode.lhsId);
-        if gMetaIntr == .MetaFieldOf and lhsNode.childCount == 1 {
+        gMetaIntr := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, lhsNode.lhsId);
+        if gMetaIntr == intrinsics.KEY_META_FIELD_OF and lhsNode.childCount == 1 {
             tArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
             if e.text == "variantCount" and tArgM >= 0 and tArgM < mod.types.length and mod.types[tArgM].kind == .Record {
                 recModV := ctx.typeModByTypeIdKey.getOr(tArgM.toText(), "");
@@ -4094,11 +4105,11 @@ tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
                 }
             }
             tId = lowerTypes.ensureFieldOfLmirType(mut mod, tArgM);
-        } else if gMetaIntr == .MetaFieldType and lhsNode.childCount == 2 {
+        } else if gMetaIntr == intrinsics.KEY_META_FIELD_TYPE and lhsNode.childCount == 2 {
             tArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
             slM := lowerTypes.resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tArgM, m.childIds[lhsNode.childStart + 1]);
             if slM.found { tId = slM.fieldTy; }
-        } else if gMetaIntr == .MetaMapFields and lhsNode.childCount == 2 {
+        } else if gMetaIntr == intrinsics.KEY_META_MAP_FIELDS and lhsNode.childCount == 2 {
             rArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
             tId = lowerTypes.ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArgM, m.childIds[lhsNode.childStart + 1]);
         }
@@ -4358,11 +4369,11 @@ tryLowerModOrEnumField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
     chainMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, e.lhsId);
     if chainMod =!= "" {
         if e.text == "TARGET_PTR_BITS" { mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_PTR_BITS"; lc.intVal = ctx.target.ptrBits; return lmir.pushExpr(mut mod, lc); }
-        if e.text == "TARGET_WORD_BITS" { mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_WORD_BITS"; lc.intVal = ctx.target.wordBits; return lmir.pushExpr(mut mod, lc); }
-        if e.text == "TARGET_SIMD_BITS" { mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_SIMD_BITS"; lc.intVal = ctx.target.simdBits; return lmir.pushExpr(mut mod, lc); }
-        if e.text == "TARGET_OS" { mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.os; return lmir.pushExpr(mut mod, lc); }
-        if e.text == "TARGET_ARCH" { mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch; return lmir.pushExpr(mut mod, lc); }
-        if e.text == "TARGET_FREESTANDING" { mut lc := lmir.makeExpr(.BoolConst, 1); lc.strVal = "TARGET_FREESTANDING"; lc.boolVal = ctx.target.freestanding; return lmir.pushExpr(mut mod, lc); }
+        sdTcF := lowerTypes.resolveLowerSymbolDecl(sess, ctx, chainMod, e.text);
+        if sdTcF.found {
+            tcF := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTcF.declMod, sdTcF.declId));
+            if tcF =!= .None { return emitTargetConstExpr(mut mod, ctx, tcF); }
+        }
         constK := lowerTypes.resolveExportedSymKey(ctx, chainMod, e.text);
         if ctx.modConstGlobalName.has(constK) {
             gName := ctx.modConstGlobalName[constK];
@@ -5643,7 +5654,7 @@ tryLowerUnannotatedMapLit := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     kTyKv := mod.exprs[kvKeys[0]].typeId;
     vTyKv := mod.exprs[kvVals[0]].typeId;
     var mapRecTy := -1;
-    bIdxMap := check.lookupActiveDefaultBinding(sess, modPath, "LitFromRawMap");
+    bIdxMap := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_MAP);
     if bIdxMap >= 0 {
         mapRecTy = lowerTypes.lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxMap, [kTyKv, vTyKv], [-1, -1]);
     }
@@ -5657,7 +5668,7 @@ tryLowerUnannotatedMapLit := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             if ctx.genRecDeclByKey.has(mImpMod + "#" + mImpOrig) { mapGKey = mImpMod + "#" + mImpOrig; }
         }
         if mapGKey == "" {
-            mapGKey = lowerTypes.findCanonicalGenRecordKey(ctx, sess, "LitFromRawMap", "Map");
+            mapGKey = lowerTypes.findCanonicalGenRecordKey(ctx, sess, intrinsics.KEY_LIT_FROM_RAW_MAP, "Map");
         }
         if mapGKey == "" { return -1; }
         mapRecTy = lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, mapGKey, [false, false], [kTyKv, vTyKv]);
@@ -6395,22 +6406,22 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             mut le := lmir.makeExpr(.IntConst, 2);
             le.intVal = lowerTypes.parseIntLitBits(e.text);
             le.strVal = e.text;
-            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromIntegerLiteral", "fromInt", "LitFromRawInt", depth);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromIntegerLiteral", "fromInt", intrinsics.KEY_LIT_FROM_RAW_INT, depth);
         }
         .FloatLit {
             mut le := lmir.makeExpr(.FloatConst, 3);
             le.strVal = e.text;
-            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromFloatingLiteral", "fromFloat", "LitFromRawFloat", depth);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromFloatingLiteral", "fromFloat", intrinsics.KEY_LIT_FROM_RAW_FLOAT, depth);
         }
         .BoolLit {
             mut le := lmir.makeExpr(.BoolConst, 1);
             le.boolVal = e.flag;
-            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromBoolLiteral", "fromBool", "LitFromRawBool", depth);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromBoolLiteral", "fromBool", intrinsics.KEY_LIT_FROM_RAW_BOOL, depth);
         }
         .StringLit {
             mut le := lmir.makeExpr(.StringConst, 4);
             le.strVal = e.text;
-            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromStringLiteral", "fromString", "LitFromRawString", depth);
+            return tryLowerProtocolLiteral(mut mod, mut ctx, sess, modPath, lmir.pushExpr(mut mod, le), "FromStringLiteral", "fromString", intrinsics.KEY_LIT_FROM_RAW_STRING, depth);
         }
         .DotName { return lowerDotNameExpr(mut mod, mut ctx, sess, modPath, exprId, e, mut outStmts, depth); }
         .Name { return lowerNameExpr(mut mod, mut ctx, sess, modPath, e, mut outStmts, depth); }
@@ -6473,6 +6484,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
 { Unit } := import "type/unit";
 ast := import "./ast";
 check := import "./check";
+intrinsics := import "./intrinsics";
 lmir := import "./lmir";
 lowerDecl := import "./lower";
 lowerCall := import "./lower-call";

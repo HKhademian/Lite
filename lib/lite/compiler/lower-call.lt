@@ -61,7 +61,7 @@ lookupCanonicalSugarEnumCase := fn(sess: check.CheckSession, modPath: String, su
         loop sess.modulePaths as mp {
             if lowerTypes.isStdlibOrIntrinsicPath(mp) and sess.moduleIdxByPath.has(mp) {
                 em := check.getModule(sess, mp);
-                candNm := if sugarKind == "SugarOptionType" { "Option" } else { "Result" };
+                candNm := if sugarKind == intrinsics.KEY_SUGAR_OPTION_TYPE { "Option" } else { "Result" };
                 if em.pubIndex.has(candNm) {
                     cdId := em.pubIndex[candNm];
                     if cdId >= 0 and cdId < em.decls.length and em.decls[cdId].kind == ast.DeclKind.Enum {
@@ -595,7 +595,7 @@ lowerDotNameCallee := fn(
             }
         }
     }
-    optCase := lookupCanonicalSugarEnumCase(sess, modPath, "SugarOptionType", calleeNode.text);
+    optCase := lookupCanonicalSugarEnumCase(sess, modPath, intrinsics.KEY_SUGAR_OPTION_TYPE, calleeNode.text);
     if optCase.found and optCase.hasPayload {
         vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.IntConst, 2)) };
         vTy := mod.exprs[vExpr].typeId;
@@ -608,7 +608,7 @@ lowerDotNameCallee := fn(
         return (handled = true, exprId = lmir.pushExpr(mut mod, sRi), calleeName = "");
     }
     fallTy := if lowerTypes.isFallibleType(mod, ctx.curExpectedRecordTy) { ctx.curExpectedRecordTy } else if dotOwnerLmirTy >= 0 and lowerTypes.isFallibleType(mod, dotOwnerLmirTy) { dotOwnerLmirTy } else if lowerTypes.isFallibleType(mod, ctx.curFnRetTy) { ctx.curFnRetTy } else { -1 };
-    resCase := if fallTy >= 0 { lookupCanonicalSugarEnumCase(sess, modPath, "SugarResultType", calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
+    resCase := if fallTy >= 0 { lookupCanonicalSugarEnumCase(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE, calleeNode.text) } else { (found = false, idx = -1, hasPayload = false) };
     if resCase.found and fallTy >= 0 {
         isOkCase := resCase.idx == 0;
         fTd := mod.types[fallTy];
@@ -2486,11 +2486,11 @@ tryLowerMetaReflectCall := fn(
     if calleeNode.kind =!= .Cast or calleeNode.op =!= "generic" or calleeNode.lhsId < 0 {
         return (handled = false, exprId = -1);
     }
-    intr := lowerTypes.resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, calleeNode.lhsId);
-    if intr =!= .MetaFieldOffset and intr =!= .MetaFieldGet and intr =!= .MetaFieldSet and intr =!= .MetaZeroInit {
+    intr := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId);
+    if intr =!= intrinsics.KEY_META_FIELD_OFFSET and intr =!= intrinsics.KEY_META_FIELD_GET and intr =!= intrinsics.KEY_META_FIELD_SET and intr =!= intrinsics.KEY_META_ZERO_INIT {
         return (handled = false, exprId = -1);
     }
-    if intr == .MetaZeroInit and calleeNode.childCount >= 1 {
+    if intr == intrinsics.KEY_META_ZERO_INIT and calleeNode.childCount >= 1 {
         zTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
         return (handled = true, exprId = lowerTypes.zeroExprForLmirType(mut mod, zTy));
     }
@@ -2499,12 +2499,12 @@ tryLowerMetaReflectCall := fn(
     }
     tTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
     sl := lowerTypes.resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tTy, m.childIds[calleeNode.childStart + 1]);
-    if intr == .MetaFieldOffset {
+    if intr == intrinsics.KEY_META_FIELD_OFFSET {
         mut ic := lmir.makeExpr(.IntConst, 2);
         ic.intVal = if sl.found { sl.byteOffset } else { 0 };
         return (handled = true, exprId = lmir.pushExpr(mut mod, ic));
     }
-    if intr == .MetaFieldGet and e.childCount >= 1 {
+    if intr == intrinsics.KEY_META_FIELD_GET and e.childCount >= 1 {
         objE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
         if not sl.found { return (handled = true, exprId = lowerTypes.zeroExprForLmirType(mut mod, 2)); }
         mut fg := lmir.makeExpr(.FieldGet, sl.fieldTy);
@@ -2513,7 +2513,7 @@ tryLowerMetaReflectCall := fn(
         fg.intVal = sl.slotIdx;
         return (handled = true, exprId = lmir.pushExpr(mut mod, fg));
     }
-    if intr == .MetaFieldSet and e.childCount >= 2 {
+    if intr == intrinsics.KEY_META_FIELD_SET and e.childCount >= 2 {
         rawDst := m.childIds[e.childStart];
         dstAst := if m.exprs[rawDst].kind == .Unary and m.exprs[rawDst].op == "mut" { m.exprs[rawDst].rhsId } else { rawDst };
         dstE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, dstAst, mut outStmts, depth);
@@ -2742,6 +2742,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
 { Unit } := import "type/unit";
 ast := import "./ast";
 check := import "./check";
+intrinsics := import "./intrinsics";
 lmir := import "./lmir";
 lowerDecl := import "./lower";
 lowerExpr := import "./lower-expr";

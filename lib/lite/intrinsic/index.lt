@@ -2,19 +2,19 @@
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */
 
 /** Read-only key-to-value indexed lookup syntax-sugar contract (`container[key]`). */
-pub IndexGet := interface<K: Type, V: Type> #intrinsic(.SugarIndexGet) {
+pub IndexGet := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexGet) {
     pub get: fn(self: Self, key: K): V;
 };
 
 /** Whole-value key-to-value indexed replacement syntax-sugar contract (`container[key] = value`). */
 pub IndexSet := interface<K: Type, V: Type, U: Type = RawUnit>
-#intrinsic(.SugarIndexSet)
+#intrinsic(.Sugar.IndexSet)
 {
     pub set: fn(self: mut Self, key: K, value: V): U;
 };
 
 /** In-place mutable slot projection syntax-sugar contract (`container[key].field = v`, `mut container[key].m()`). */
-pub IndexModify := interface<K: Type, V: Type> #intrinsic(.SugarIndexModify) {
+pub IndexModify := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexModify) {
     pub modify: fn(self: mut Self, key: K): mut V;
 };
 

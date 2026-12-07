@@ -535,7 +535,7 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
         accL := if pfL.hasGet and pfL.hasSet { " { get; set }" } else if pfL.hasGet { " { get }" } else if pfL.hasSet { " { set }" } else { "" };
         extraMeta = accL;
     }
-    inlL := checker.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, .AttrInline);
+    inlL := checker.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, .Inline);
     if inlL.found {
         polL := if inlL.attr.strVal1 == "Always" { ".Always" }
         else if inlL.attr.strVal1 == "Never" { ".Never" }
@@ -1665,15 +1665,14 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
 
 /** Appends a clear compiler-enforcement note to hover docs on `#sealed #intrinsic` declarations. */
 enrichProtectedHoverDoc := fn(sess: mut checker.CheckSession, targetMod: String, targetDeclId: Int, tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: String): String {
-    hasIntr := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .AttrIntrinsic) or
+    hasIntr := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .Intrinsic) or
         intrinsics.findIntrinsicAttrInDecl(tm, d).found;
-    hasSeal := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .AttrSealed);
+    hasSeal := checker.declHasIntrinsicAttr(sess, targetMod, targetDeclId, .Sealed);
     if not (hasIntr and hasSeal) {
         return baseDoc;
     }
-    ik := checker.resolveDeclIntrinsicKind(mut sess, targetMod, targetDeclId);
-    isLifecycle := ik == .LifecycleInit or ik == .LifecycleMove or ik == .LifecycleCopy or
-        ik == .LifecycleDrop;
+    ik := checker.resolveDeclIntrinsicKey(mut sess, targetMod, targetDeclId);
+    isLifecycle := intrinsics.LIFECYCLE_CONTRACT_KEYS.has(ik);
     note := if isLifecycle {
         "Compiler-managed lifecycle contract (`#sealed` / `#intrinsic`)."
     } else {
@@ -1693,10 +1692,8 @@ isHiddenInternalCompletionSym := fn(sess: mut checker.CheckSession, callerModPat
         return false;
     }
     if targetDeclId < 0 or not sess.moduleIdxByPath.has(targetMod) { return false; }
-    ik := checker.resolveDeclIntrinsicKind(mut sess, targetMod, targetDeclId);
-    if ik == .TypeRawString or ik == .TypeRawArray or ik == .TypeRawPtr or
-        ik == .TypeIntegerBits or ik == .TypeFloatBits or ik == .TypeRawBoolLiteral or
-        ik == .TypeRawIntLiteral or ik == .TypeRawFloatLiteral or ik == .TypeRawStringBytes {
+    ik := checker.resolveDeclIntrinsicKey(mut sess, targetMod, targetDeclId);
+    if intrinsics.HIDDEN_INTERNAL_TYPE_KEYS.has(ik) {
         return true;
     }
     if access.checkDeclCapability(sess.accessPolicies, targetMod, access.CAP_INTRINSIC_DECL).ok {

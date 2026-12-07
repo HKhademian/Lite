@@ -9,18 +9,18 @@ pub RawInt := alias prim.RawInt;
 
 /* --- RawString --- */
 
-pub RawString := distinct #intrinsic(.TypeRawString);
-pub strLength := fn(text: RawString): RawInt #intrinsic(.OpStrLength);
-pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(.OpStrAt);
-pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(.OpStrSlice);
-pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(.OpStrConcat);
-pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(.OpStrEq);
+pub RawString := distinct #intrinsic(.Type.RawString);
+pub strLength := fn(text: RawString): RawInt #intrinsic(.Op.StrLength);
+pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(.Op.StrAt);
+pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(.Op.StrSlice);
+pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(.Op.StrConcat);
+pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(.Op.StrEq);
 
 /* --- RawArray<T, N> --- */
 
-pub RawArray := distinct<T: Type, N: RawInt> #intrinsic(.TypeRawArray);
-pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic(.OpArrayLength);
-pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(.OpArrayUncheckedGet);
-pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(.OpArrayUncheckedSet);
+pub RawArray := distinct<T: Type, N: RawInt> #intrinsic(.Type.RawArray);
+pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic(.Op.ArrayLength);
+pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(.Op.ArrayUncheckedGet);
+pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(.Op.ArrayUncheckedSet);
 
 prim := import "./primitives";

@@ -4,40 +4,40 @@
 
 /** Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
     Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
-pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic(.TypeCoro);
+pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic(.Type.Coro);
 
 /** Advances the compiler-lowered resumable state machine by one step with `input`. */
 pub Coro<Y, In, R>.resume := fn<S: Type>(self: mut Self, input: In): S
-#intrinsic(.OpCoroResume);
+#intrinsic(.Op.CoroResume);
 
 /** Built-in `Drop` conformance running inner-to-outer cleanup on abandoned frames. */
 pub impl<Y: Type, In: Type, R: Type, U: Type> Coro<Y, In, R> as Drop<U>
-#intrinsic(.ImplCoroDrop);
+#intrinsic(.Impl.CoroDrop);
 
 /** Universal stackless resumable syntax-sugar contract parameterized over step carrier `S`. */
 pub Resumable := interface<Y: Type, In: Type, R: Type, S: Type>
-#intrinsic(.SugarResumable)
+#intrinsic(.Sugar.Resumable)
 {
     pub resume: fn(self: mut Self, input: In): S;
 };
 
 /** Compiler-dispatched raw coroutine step hook bridged privately by `lib/type/resumable.lt`. */
 pub RawResumable := interface<Y: Type, In: Type, R: Type>
-#intrinsic(.SugarRawResumable)
+#intrinsic(.Sugar.RawResumable)
 {
     rawResume: fn(self: mut Self, input: In): (isDone: RawBool, yielded: Y, returned: R);
 };
 
 /** Interface backing postfix `expr.await` delegation inside a resumable function or block. */
 pub Awaitable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
-#intrinsic(.SugarAwaitable)
+#intrinsic(.Sugar.Awaitable)
 {
     pub await: fn(self: Self): C;
 };
 
 /** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable. */
 pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
-#intrinsic(.SugarYieldable)
+#intrinsic(.Sugar.Yieldable)
 {
     pub yieldAll: fn(self: Self): C;
 };

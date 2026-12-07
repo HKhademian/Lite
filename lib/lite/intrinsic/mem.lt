@@ -11,46 +11,46 @@ pub TARGET_WORD_BITS := prim.TARGET_WORD_BITS;
 pub TARGET_SIMD_BITS := prim.TARGET_SIMD_BITS;
 
 /** Returns a typed null raw pointer. */
-pub ptrNull := fn<T: Type>(): RawPtr<T> #intrinsic(.OpPtrNull);
+pub ptrNull := fn<T: Type>(): RawPtr<T> #intrinsic(.Op.PtrNull);
 
 /** Offsets raw pointer `p` by `elemOffset` elements of `T`. */
-pub ptrAdd := fn<T: Type>(p: RawPtr<T>, elemOffset: IntegerBits<prim.TARGET_PTR_BITS>): RawPtr<T> #intrinsic(.OpPtrAdd);
+pub ptrAdd := fn<T: Type>(p: RawPtr<T>, elemOffset: IntegerBits<prim.TARGET_PTR_BITS>): RawPtr<T> #intrinsic(.Op.PtrAdd);
 
 /** Element distance `a - b` between two pointers into the same allocation. */
-pub ptrDiff := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>): IntegerBits<prim.TARGET_PTR_BITS> #intrinsic(.OpPtrDiff);
+pub ptrDiff := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>): IntegerBits<prim.TARGET_PTR_BITS> #intrinsic(.Op.PtrDiff);
 
 /** Reinterprets a raw pointer between pointee types `From` and `To`. */
-pub ptrCast := fn<From: Type, To: Type>(p: RawPtr<From>): RawPtr<To> #intrinsic(.OpPtrCast);
+pub ptrCast := fn<From: Type, To: Type>(p: RawPtr<From>): RawPtr<To> #intrinsic(.Op.PtrCast);
 
 /** Takes the raw address of a pinned storage location. */
-pub addrOf := fn<T: Type>(loc: mut T): RawPtr<T> #intrinsic(.OpAddrOf);
+pub addrOf := fn<T: Type>(loc: mut T): RawPtr<T> #intrinsic(.Op.AddrOf);
 
 /** Reads one value of type `T` from raw pointer `p`. */
-pub ptrLoad := fn<T: Type>(p: RawPtr<T>): T #intrinsic(.OpPtrLoad);
+pub ptrLoad := fn<T: Type>(p: RawPtr<T>): T #intrinsic(.Op.PtrLoad);
 
 /** Writes one value `v` of type `T` to raw pointer `p`. */
-pub ptrStore := fn<T: Type>(p: RawPtr<T>, v: T): RawUnit #intrinsic(.OpPtrStore);
+pub ptrStore := fn<T: Type>(p: RawPtr<T>, v: T): RawUnit #intrinsic(.Op.PtrStore);
 
 /** Copies `byteCount` non-overlapping bytes from `src` to `dst`. */
-pub memCopy := fn<T: Type>(dst: RawPtr<T>, src: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.OpMemCopy);
+pub memCopy := fn<T: Type>(dst: RawPtr<T>, src: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.Op.MemCopy);
 
 /** Copies `byteCount` potentially overlapping bytes from `src` to `dst`. */
-pub memMove := fn<T: Type>(dst: RawPtr<T>, src: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.OpMemMove);
+pub memMove := fn<T: Type>(dst: RawPtr<T>, src: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.Op.MemMove);
 
 /** Zero-fills `byteCount` bytes at `dst`. */
-pub memZero := fn<T: Type>(dst: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.OpMemZero);
+pub memZero := fn<T: Type>(dst: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): RawUnit #intrinsic(.Op.MemZero);
 
 /** Compares `byteCount` bytes at `a` and `b`, returning `< 0`, `0`, or `> 0`. */
-pub memCmp := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): IntegerBits<32> #intrinsic(.OpMemCmp);
+pub memCmp := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>, byteCount: IntegerBits<prim.TARGET_PTR_BITS>): IntegerBits<32> #intrinsic(.Op.MemCmp);
 
 /** Returns true when raw pointers `a` and `b` reference the exact same address (UB-free across allocations). */
-pub ptrEq := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>): RawBool #intrinsic(.OpPtrEq);
+pub ptrEq := fn<T: Type>(a: RawPtr<T>, b: RawPtr<T>): RawBool #intrinsic(.Op.PtrEq);
 
 /** Runs `Drop` on the value stored at `p` when `T` implements or contains `Drop` (zero-cost no-op for POD `T`). */
-pub dropInPlace := fn<T: Type>(p: RawPtr<T>): RawUnit #intrinsic(.OpDropInPlace);
+pub dropInPlace := fn<T: Type>(p: RawPtr<T>): RawUnit #intrinsic(.Op.DropInPlace);
 
 /** Produces an owned copy of `v` via `Copy` when `T` implements or contains `Copy` (zero-cost identity for POD `T`). */
-pub copyValue := fn<T: Type>(v: T): T #intrinsic(.OpCopyValue);
+pub copyValue := fn<T: Type>(v: T): T #intrinsic(.Op.CopyValue);
 
 prim := import "./primitives";
 { IntegerBits, RawBool, RawPtr, RawUnit } := import "./primitives";

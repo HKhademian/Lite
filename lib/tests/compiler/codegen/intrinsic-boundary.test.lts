@@ -58,12 +58,12 @@ root := ".";
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/lite/intrinsic/bogus_id.lt",
-        "pub IntrinsicId.DoesNotExist := \"lite.op.does_not_exist\";\n" +
-            "pub fakeOp := fn(): RawInt #intrinsic(.DoesNotExist);\n" +
+        "pub IntrinsicId.Op.DoesNotExist: IntrinsicId := \"lite.op.does_not_exist\";\n" +
+            "pub fakeOp := fn(): RawInt #intrinsic(.Op.DoesNotExist);\n" +
             "{ IntrinsicId } := import \"./id\";\n" +
             "{ RawInt } := import \"./primitives\";\n");
     r := check.checkProject(mut s, "lib/lite/intrinsic/bogus_id.lt", .ActiveAll);
-    test.check("reject unsupported typed #intrinsic(.DoesNotExist)", not r.ok and r.error.contains("compiler does not support intrinsic"));
+    test.check("reject unsupported typed #intrinsic(.Op.DoesNotExist)", not r.ok and r.error.contains("compiler does not support intrinsic"));
 
     var mut sRaw := check.newCheckSession(root);
     check.setVirtualFile(mut sRaw, "lib/lite/intrinsic/bogus_raw_str.lt",
@@ -78,15 +78,15 @@ root := ".";
     test.check("reject bare un-dotted #intrinsic(OpIntAddWrap)", not rBare.ok);
 }
 
-/* 8. Reject duplicate `#intrinsic(.X)` binding across declarations (no IntrinsicId import needed) */
+/* 8. Reject duplicate `#intrinsic(.Domain.Name)` binding across declarations (no IntrinsicId import needed) */
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "lib/lite/intrinsic/dup_id.lt",
-        "pub trapDup1 := fn(): Never #intrinsic(.OpTrap);\n" +
-            "pub trapDup2 := fn(): Never #intrinsic(.OpTrap);\n" +
+        "pub trapDup1 := fn(): Never #intrinsic(.Op.Trap);\n" +
+            "pub trapDup2 := fn(): Never #intrinsic(.Op.Trap);\n" +
             "{ Never } := import \"./primitives\";\n");
     r := check.checkProject(mut s, "lib/lite/intrinsic/dup_id.lt", .ActiveAll);
-    test.check("reject duplicate #intrinsic(.OpTrap) binding", not r.ok and r.error.contains("duplicate #intrinsic binding"));
+    test.check("reject duplicate #intrinsic(.Op.Trap) binding", not r.ok and r.error.contains("duplicate #intrinsic binding"));
 }
 
 /* 9. Reject user code importing `lite/intrinsic/` directly */

@@ -11,13 +11,13 @@ pub TARGET_WORD_BITS := prim.TARGET_WORD_BITS;
 pub TARGET_SIMD_BITS := prim.TARGET_SIMD_BITS;
 
 /** Target operating system identifier (`"wasm"`, `"wasi"`, `"macos"`, `"linux"`, `"windows"`). */
-pub TARGET_OS: RawString #intrinsic(.ConstTargetOs);
+pub TARGET_OS: RawString #intrinsic(.Const.TargetOs);
 
 /** Target CPU architecture identifier (`"wasm32"`, `"arm64"`, `"x86_64"`). */
-pub TARGET_ARCH: RawString #intrinsic(.ConstTargetArch);
+pub TARGET_ARCH: RawString #intrinsic(.Const.TargetArch);
 
 /** True when compiling in freestanding mode (`--freestanding`, `-DLITE_FREESTANDING`, or `wasm32`/`wasi`). */
-pub TARGET_FREESTANDING: RawBool #intrinsic(.ConstTargetFreestanding);
+pub TARGET_FREESTANDING: RawBool #intrinsic(.Const.TargetFreestanding);
 
 { RawString } := import "./containers";
 prim := import "./primitives";

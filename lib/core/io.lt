@@ -53,7 +53,7 @@ hostIoFlushStream := fn(handle: Int): Bool #extern("lite_host", "io_flush_stream
 hostIoWriterClose := fn(handle: Int): Bool #extern("lite_host", "io_writer_close");
 
 /** Writes display values to the host output stream without adding a newline. */
-pub output := fn(...values): Unit {
+pub output := fn(...values: Any): Unit {
     n := values.length;
     var i := 0;
     loop i < n {
@@ -64,7 +64,7 @@ pub output := fn(...values): Unit {
 };
 
 /** Writes display values to the host output stream followed by one newline. */
-pub outputLine := fn(...values): Unit {
+pub outputLine := fn(...values: Any): Unit {
     n := values.length;
     if n == 0 {
         hostWriteLineStr("");

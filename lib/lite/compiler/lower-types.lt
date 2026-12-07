@@ -953,8 +953,8 @@ pub hasAttrSpanName := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, attr
     (found = false, argInt = 0)
 };
 
-/** Looks up a resolved built-in compiler attribute by `CompilerIntrinsicKind` on declaration `(modPath, m, d)`. */
-pub getDeclAttr := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode, wantKind: intrinsics.CompilerIntrinsicKind): (found: Bool, argInt: Int, argStr1: String, argStr2: String) {
+/** Looks up a resolved built-in compiler attribute by `BuiltinAttrKind` on declaration `(modPath, m, d)`. */
+pub getDeclAttr := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode, wantKind: intrinsics.BuiltinAttrKind): (found: Bool, argInt: Int, argStr1: String, argStr2: String) {
     r1 := check.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, wantKind);
     if r1.found {
         return (found = true, argInt = r1.attr.intVal, argStr1 = r1.attr.strVal1, argStr2 = r1.attr.strVal2);
@@ -974,7 +974,7 @@ pub getDeclAttr := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAs
 
 /** Resolves `#inline(...)` / `#Inline.*` on an attribute span from checker-resolved attributes, falling back to `defaultPol`. */
 pub inlinePolicyOfAttrSpan := fn(sess: check.CheckSession, modPath: String, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
-    r := check.attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .AttrInline);
+    r := check.attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .Inline);
     if r.found {
         if r.attr.strVal1 == "Always" { return .Always; }
         if r.attr.strVal1 == "Never" { return .Never; }
@@ -998,7 +998,7 @@ pub inlinePolicyOfDecl := fn(sess: check.CheckSession, modPath: String, m: ast.M
 
 /** Returns true when declaration `(modPath, m, d)` carries `#pure`. */
 pub isPureDecl := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode): Bool {
-    getDeclAttr(sess, modPath, m, d, .AttrPure).found
+    getDeclAttr(sess, modPath, m, d, .Pure).found
 };
 
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
@@ -2071,8 +2071,8 @@ instantiateOwnedRecordMember := fn(
     mut ctx.genInstBaseByTyKey.set(rId.toText(), gModPath + "#" + fullName);
     mut ctx.genInstSigByTyKey.set(rId.toText(), sigParts);
     mut ctx.genInstIsConstByTyKey.set(rId.toText(), constFlags);
-    packedG := getDeclAttr(sess, gModPath, gm, gd, .AttrPacked).found;
-    alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .AttrAlign);
+    packedG := getDeclAttr(sess, gModPath, gm, gd, .Packed).found;
+    alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .Align);
     expAlnG := if alnAttrG.found and alnAttrG.argInt > 0 { alnAttrG.argInt } else { 0 };
     mut fldsG: List<lmir.LmirField> = [];
     var byteOffG := 0;
@@ -2136,7 +2136,7 @@ instantiateOwnedEnumMember := fn(
 ): Int {
     qualNameE := mangleSymbolForMod(ctx, gModPath, fullName, false);
     specName := if sigParts =!= "" { qualNameE + "$" + sigParts } else { qualNameE };
-    noNiche := getDeclAttr(sess, gModPath, gm, gd, .AttrNoNiche).found;
+    noNiche := getDeclAttr(sess, gModPath, gm, gd, .NoNiche).found;
     var hasEnumPay := false;
     var firstPayTy := 2;
     var pfi := 0;
@@ -2658,18 +2658,18 @@ pub resolveTypeExprToLmir := fn(
         return -1;
     }
     if en.kind == .Cast and en.op == "generic" and en.lhsId >= 0 {
-        metaIntrE := resolveLowerExprIntrinsicKind(sess, ctx, m, modPath, en.lhsId);
-        if metaIntrE == .MetaFieldOf and en.childCount == 1 {
+        metaIntrE := resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, en.lhsId);
+        if metaIntrE == intrinsics.KEY_META_FIELD_OF and en.childCount == 1 {
             tArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
             return ensureFieldOfLmirType(mut mod, tArgE);
         }
-        if metaIntrE == .MetaFieldType and en.childCount == 2 {
+        if metaIntrE == intrinsics.KEY_META_FIELD_TYPE and en.childCount == 2 {
             tArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
             slE := resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tArgE, m.childIds[en.childStart + 1]);
             if slE.found { return slE.fieldTy; }
             return -1;
         }
-        if metaIntrE == .MetaMapFields and en.childCount == 2 {
+        if metaIntrE == intrinsics.KEY_META_MAP_FIELDS and en.childCount == 2 {
             rArgE := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
             return ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArgE, m.childIds[en.childStart + 1]);
         }
@@ -2879,9 +2879,9 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut ctx.genInstBaseByTyKey.set(rId.toText(), gModPath + "#" + gd.name);
         mut ctx.genInstSigByTyKey.set(rId.toText(), sigParts);
         mut ctx.genInstIsConstByTyKey.set(rId.toText(), constFlags);
-        packedG := getDeclAttr(sess, gModPath, gm, gd, .AttrPacked).found;
-        overlapG := getDeclAttr(sess, gModPath, gm, gd, .AttrOverlap).found;
-        alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .AttrAlign);
+        packedG := getDeclAttr(sess, gModPath, gm, gd, .Packed).found;
+        overlapG := getDeclAttr(sess, gModPath, gm, gd, .Overlap).found;
+        alnAttrG := getDeclAttr(sess, gModPath, gm, gd, .Align);
         expAlnG := if alnAttrG.found and alnAttrG.argInt > 0 { alnAttrG.argInt } else { 0 };
         mut fldsG: List<lmir.LmirField> = [];
         var byteOffG := 0;
@@ -3090,12 +3090,12 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         }
         canonK := sess.canonicalImplDeclKeys.getOr(dOrigKeyG, "");
         mut ctx.implNamesByTarget.set(specName, ifaceName);
-        if canonK == "LifecycleDrop" {
+        if canonK == intrinsics.KEY_LIFECYCLE_DROP {
             mut ctx.dropTypes.add(specName);
             var tdD := mod.types[rId];
             tdD.hasDrop = true;
             mut mod.types.setAt(rId, tdD);
-        } else if canonK == "LifecycleCopy" {
+        } else if canonK == intrinsics.KEY_LIFECYCLE_COPY {
             mut ctx.copyTypes.add(specName);
             var tdC := mod.types[rId];
             tdC.hasCopy = true;
@@ -3169,13 +3169,13 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 }
                 implIdx += 1;
             }
-            isCanonIdxG := canonK == "SugarIndexGet" or canonK == "SugarIndexSet" or canonK == "SugarIndexModify";
+            isCanonIdxG := canonK == intrinsics.KEY_SUGAR_INDEX_GET or canonK == intrinsics.KEY_SUGAR_INDEX_SET or canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY;
             implFnName := if isCanonIdxG {
                 registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name)
             } else {
                 specName + "$" + ifaceName + "." + iFld.name
             };
-            if canonK == "SugarIndexModify" and iFld.name == "modify" and srcExprId >= 0 {
+            if canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY and iFld.name == "modify" and srcExprId >= 0 {
                 var kModTyG := -1;
                 if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
                     ifTnG := im.types[idcl.initExprId];
@@ -3568,7 +3568,8 @@ resolveLowerSymbolDeclFrom := fn(sess: check.CheckSession, ctx: LowerCtx, startM
     (found = false, declMod = "", declId = -1)
 };
 
-resolveLowerSymbolDecl := fn(sess: check.CheckSession, ctx: LowerCtx, modPath: String, symName: String): (found: Bool, declMod: String, declId: Int) {
+/** Resolves a bare symbol name to its declaring `(modPath, declId)` in `modPath` or its active preload. */
+pub resolveLowerSymbolDecl := fn(sess: check.CheckSession, ctx: LowerCtx, modPath: String, symName: String): (found: Bool, declMod: String, declId: Int) {
     hit := resolveLowerSymbolDeclFrom(sess, ctx, modPath, symName);
     if hit.found { return hit; }
     if sess.preloadPath =!= "" and sess.preloadPath =!= modPath {
@@ -3578,38 +3579,38 @@ resolveLowerSymbolDecl := fn(sess: check.CheckSession, ctx: LowerCtx, modPath: S
     (found = false, declMod = "", declId = -1)
 };
 
-/** Resolves the canonical `CompilerIntrinsicKind` of an AST type base node (`FieldOf`, `FieldType`, `MapFields`). */
-pub resolveLowerTypeIntrinsicKind := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, baseTypeId: Int): intrinsics.CompilerIntrinsicKind {
-    if baseTypeId < 0 or baseTypeId >= m.types.length { return .None; }
+/** Resolves the canonical intrinsic key of an AST type base node (`FieldOf`, `FieldType`, `MapFields`). */
+pub resolveLowerTypeIntrinsicKey := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, baseTypeId: Int): String {
+    if baseTypeId < 0 or baseTypeId >= m.types.length { return ""; }
     bt := m.types[baseTypeId];
     if bt.kind == .Name {
         sd := resolveLowerSymbolDecl(sess, ctx, modPath, bt.name);
-        if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+        if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
     } else if bt.kind == .Qualified and bt.targetId >= 0 {
         qMod := resolveLowerModType(ctx, m, modPath, bt.targetId);
         if qMod =!= "" {
             sd := resolveLowerSymbolDecl(sess, ctx, qMod, bt.name);
-            if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+            if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
         }
     }
-    .None
+    ""
 };
 
-/** Resolves the canonical `CompilerIntrinsicKind` of an AST expression node (`Name` or `mod.Name`). */
-pub resolveLowerExprIntrinsicKind := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): intrinsics.CompilerIntrinsicKind {
-    if exprId < 0 or exprId >= m.exprs.length { return .None; }
+/** Resolves the canonical intrinsic key of an AST expression node (`Name` or `mod.Name`). */
+pub resolveLowerExprIntrinsicKey := fn(sess: check.CheckSession, ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length { return ""; }
     ex := m.exprs[exprId];
     if ex.kind == .Name {
         sd := resolveLowerSymbolDecl(sess, ctx, modPath, ex.text);
-        if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+        if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
     } else if ex.kind == .Field and ex.lhsId >= 0 {
         qMod := resolveLowerModExpr(ctx, m, modPath, ex.lhsId);
         if qMod =!= "" {
             sd := resolveLowerSymbolDecl(sess, ctx, qMod, ex.text);
-            if sd.found { return check.declIntrinsicKindReadOnly(sess, sd.declMod, sd.declId); }
+            if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
         }
     }
-    .None
+    ""
 };
 
 /** Interns the LMIR `.Enum` representation for `FieldOf<targetTy>`. */
@@ -3727,18 +3728,18 @@ pub ensureMapFieldsLmirType := fn(
 
 lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, tn: ast.TypeNode): Int {
     baseId := tn.targetId;
-    metaIntr := resolveLowerTypeIntrinsicKind(sess, ctx, m, modPath, baseId);
-    if metaIntr == .MetaFieldOf and tn.childCount >= 1 {
+    metaIntr := resolveLowerTypeIntrinsicKey(sess, ctx, m, modPath, baseId);
+    if metaIntr == intrinsics.KEY_META_FIELD_OF and tn.childCount >= 1 {
         tArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
         return ensureFieldOfLmirType(mut mod, tArg);
     }
-    if metaIntr == .MetaFieldType and tn.childCount >= 2 {
+    if metaIntr == intrinsics.KEY_META_FIELD_TYPE and tn.childCount >= 2 {
         tArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
         sl := resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, tArg, m.childIds[tn.childStart + 1]);
         if sl.found { return sl.fieldTy; }
         return 6;
     }
-    if metaIntr == .MetaMapFields and tn.childCount >= 2 {
+    if metaIntr == intrinsics.KEY_META_MAP_FIELDS and tn.childCount >= 2 {
         rArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
         return ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArg, m.childIds[tn.childStart + 1]);
     }
@@ -4068,7 +4069,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Generic { return lowerGenericTypeNode(mut mod, mut ctx, sess, m, modPath, tn); }
         .Slice {
             elemSl := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
-            bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, "SugarSliceType");
+            bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
             if bIdxSl >= 0 {
                 bSl := sess.defaultBindings[bIdxSl];
                 if not (bSl.targetBaseName == "Slice" and isStdlibOrIntrinsicPath(bSl.targetOriginMod)) {
@@ -4080,7 +4081,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Array {
             elem := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
             cnt := evalStaticSizeExpr(m, tn.secondaryId, mod, ctx);
-            bIdxAr := check.lookupActiveDefaultBinding(sess, modPath, "SugarArrayType");
+            bIdxAr := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_ARRAY_TYPE);
             if bIdxAr >= 0 {
                 bAr := sess.defaultBindings[bIdxAr];
                 if not (bAr.targetBaseName == "Array" and isStdlibOrIntrinsicPath(bAr.targetOriginMod)) {
@@ -4093,7 +4094,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Tuple { return lowerTupleTypeNode(mut mod, mut ctx, sess, m, modPath, tn); }
         .Fallible {
             okTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
-            bIdxRs := check.lookupActiveDefaultBinding(sess, modPath, "SugarResultType");
+            bIdxRs := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE);
             var errTy := -1;
             if tn.secondaryId >= 0 {
                 errTy = lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.secondaryId);
@@ -5194,7 +5195,7 @@ pub findCanonicalGenRecordKey := fn(ctx: LowerCtx, sess: check.CheckSession, can
 
 pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findCanonicalGenRecordKey(ctx, sess, "LitFromRawList", "List");
+    k := findCanonicalGenRecordKey(ctx, sess, intrinsics.KEY_LIT_FROM_RAW_LIST, "List");
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
@@ -5203,7 +5204,7 @@ pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
 
 pub ensureStdSliceRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findCanonicalGenRecordKey(ctx, sess, "SugarSliceType", "Slice");
+    k := findCanonicalGenRecordKey(ctx, sess, intrinsics.KEY_SUGAR_SLICE_TYPE, "Slice");
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }

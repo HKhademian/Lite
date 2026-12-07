@@ -2,10 +2,10 @@
    Zero-external-import Layer 0 module; gated by `Capability.IntrinsicImport` in `lib/lite.lt`. */
 
 /** Uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
-pub Never := distinct #intrinsic(.TypeNever);
+pub Never := distinct #intrinsic(.Type.Never);
 
 /** Internal 64-bit integer alias for compiler const-generics (`BITS: CompilerInt`) and literals. */
-CompilerInt := alias IntegerBits<64> #intrinsic(.TypeCompilerInt);
+CompilerInt := alias IntegerBits<64> #intrinsic(.Type.CompilerInt);
 
 /** Internal 1-bit boolean alias for hardware comparison and overflow/carry flags. */
 CompilerBool := alias IntegerBits<1>;
@@ -23,99 +23,99 @@ pub RawByte := alias IntegerBits<8>;
 pub RawInt := alias IntegerBits<64>;
 
 /** 1. Parametric signless hardware integer family (`BITS` bit width). */
-pub IntegerBits := distinct<BITS: CompilerInt> #intrinsic(.TypeIntegerBits);
+pub IntegerBits := distinct<BITS: CompilerInt> #intrinsic(.Type.IntegerBits);
 
 /** 2. Parametric IEEE-754 floating-point family (`8`, `16`, `32`, `64`). */
-pub FloatBits := distinct<BITS: CompilerInt> #intrinsic(.TypeFloatBits);
+pub FloatBits := distinct<BITS: CompilerInt> #intrinsic(.Type.FloatBits);
 
 /** 3. Hardware SIMD register bus (`128`, `256`, `512` bits). */
-pub SimdBus := distinct<BITS: CompilerInt> #intrinsic(.TypeSimdBus);
+pub SimdBus := distinct<BITS: CompilerInt> #intrinsic(.Type.SimdBus);
 
 /** 4. Opaque raw pointer (`32`-bit on wasm32, `64`-bit on 64-bit native). Restricted to granted intrinsic callers. */
-pub RawPtr := distinct<T: Type> #intrinsic(.TypeRawPtr);
+pub RawPtr := distinct<T: Type> #intrinsic(.Type.RawPtr);
 
 /** Target pointer bit-width derived from `RawPtr<IntegerBits<0>>.bitSize` (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS: CompilerInt := RawPtr<IntegerBits<0>>.bitSize;
 
 /** Target native scalar data-word bit-width (`8`, `16`, `32`, or `64`). */
-pub TARGET_WORD_BITS: CompilerInt #intrinsic(.ConstTargetWordBits);
+pub TARGET_WORD_BITS: CompilerInt #intrinsic(.Const.TargetWordBits);
 
 /** Target hardware SIMD width in bits (`0`, `128`, `256`, or `512`). */
-pub TARGET_SIMD_BITS: CompilerInt #intrinsic(.ConstTargetSimdBits);
+pub TARGET_SIMD_BITS: CompilerInt #intrinsic(.Const.TargetSimdBits);
 
 /* --- Sign-agnostic hardware integer intrinsics --- */
 
-pub intAddWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntAddWrap);
-pub intSubWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntSubWrap);
-pub intMulWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntMulWrap);
-pub intBitAnd := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntBitAnd);
-pub intBitOr := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntBitOr);
-pub intBitXor := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntBitXor);
-pub intBitNot := fn<BITS: CompilerInt>(a: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntBitNot);
-pub intShiftLeft := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpIntShiftLeft);
-pub intTruncate := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.OpIntTruncate);
-pub intEq := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.OpIntEq);
+pub intAddWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntAddWrap);
+pub intSubWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntSubWrap);
+pub intMulWrap := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntMulWrap);
+pub intBitAnd := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntBitAnd);
+pub intBitOr := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntBitOr);
+pub intBitXor := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntBitXor);
+pub intBitNot := fn<BITS: CompilerInt>(a: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntBitNot);
+pub intShiftLeft := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.IntShiftLeft);
+pub intTruncate := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.Op.IntTruncate);
+pub intEq := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.Op.IntEq);
 
 /* --- Flag-returning overflow/carry arithmetic intrinsics --- */
 
-pub signedIntAddOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpSignedIntAddOverflow);
-pub unsignedIntAddOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpUnsignedIntAddOverflow);
-pub signedIntSubOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpSignedIntSubOverflow);
-pub unsignedIntSubOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpUnsignedIntSubOverflow);
-pub signedIntMulOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpSignedIntMulOverflow);
-pub unsignedIntMulOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.OpUnsignedIntMulOverflow);
+pub signedIntAddOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.SignedIntAddOverflow);
+pub unsignedIntAddOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.UnsignedIntAddOverflow);
+pub signedIntSubOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.SignedIntSubOverflow);
+pub unsignedIntSubOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.UnsignedIntSubOverflow);
+pub signedIntMulOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.SignedIntMulOverflow);
+pub unsignedIntMulOverflow := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): (value: IntegerBits<BITS>, overflow: CompilerBool) #intrinsic(.Op.UnsignedIntMulOverflow);
 
 /* --- Sign-sensitive hardware integer intrinsics --- */
 
-pub signedIntDiv := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpSignedIntDiv);
-pub unsignedIntDiv := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpUnsignedIntDiv);
-pub signedIntRem := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpSignedIntRem);
-pub unsignedIntRem := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpUnsignedIntRem);
-pub signedIntShiftRight := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpSignedIntShiftRight);
-pub unsignedIntShiftRight := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.OpUnsignedIntShiftRight);
-pub signedIntExtend := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.OpSignedIntExtend);
-pub unsignedIntExtend := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.OpUnsignedIntExtend);
-pub signedIntLt := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.OpSignedIntLt);
-pub unsignedIntLt := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.OpUnsignedIntLt);
+pub signedIntDiv := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.SignedIntDiv);
+pub unsignedIntDiv := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.UnsignedIntDiv);
+pub signedIntRem := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.SignedIntRem);
+pub unsignedIntRem := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.UnsignedIntRem);
+pub signedIntShiftRight := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.SignedIntShiftRight);
+pub unsignedIntShiftRight := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, shift: IntegerBits<BITS>): IntegerBits<BITS> #intrinsic(.Op.UnsignedIntShiftRight);
+pub signedIntExtend := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.Op.SignedIntExtend);
+pub unsignedIntExtend := fn<FromBits: CompilerInt, ToBits: CompilerInt>(v: IntegerBits<FromBits>): IntegerBits<ToBits> #intrinsic(.Op.UnsignedIntExtend);
+pub signedIntLt := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.Op.SignedIntLt);
+pub unsignedIntLt := fn<BITS: CompilerInt>(a: IntegerBits<BITS>, b: IntegerBits<BITS>): CompilerBool #intrinsic(.Op.UnsignedIntLt);
 
 /* --- Floating-point & conversion intrinsics --- */
 
-pub floatAdd := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.OpFloatAdd);
-pub floatSub := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.OpFloatSub);
-pub floatMul := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.OpFloatMul);
-pub floatDiv := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.OpFloatDiv);
-pub floatEq := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.OpFloatEq);
-pub floatLt := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.OpFloatLt);
-pub floatLe := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.OpFloatLe);
+pub floatAdd := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.Op.FloatAdd);
+pub floatSub := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.Op.FloatSub);
+pub floatMul := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.Op.FloatMul);
+pub floatDiv := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): FloatBits<BITS> #intrinsic(.Op.FloatDiv);
+pub floatEq := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.Op.FloatEq);
+pub floatLt := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.Op.FloatLt);
+pub floatLe := fn<BITS: CompilerInt>(a: FloatBits<BITS>, b: FloatBits<BITS>): CompilerBool #intrinsic(.Op.FloatLe);
 
-pub signedIntToFloat := fn<From: Type, To: Type>(v: From): To #intrinsic(.OpSignedIntToFloat);
-pub unsignedIntToFloat := fn<From: Type, To: Type>(v: From): To #intrinsic(.OpUnsignedIntToFloat);
-pub floatToSignedInt := fn<From: Type, To: Type>(v: From): To #intrinsic(.OpFloatToSignedInt);
-pub floatToUnsignedInt := fn<From: Type, To: Type>(v: From): To #intrinsic(.OpFloatToUnsignedInt);
-pub bitCast := fn<From: Type, To: Type>(v: From): To #intrinsic(.OpBitCast);
+pub signedIntToFloat := fn<From: Type, To: Type>(v: From): To #intrinsic(.Op.SignedIntToFloat);
+pub unsignedIntToFloat := fn<From: Type, To: Type>(v: From): To #intrinsic(.Op.UnsignedIntToFloat);
+pub floatToSignedInt := fn<From: Type, To: Type>(v: From): To #intrinsic(.Op.FloatToSignedInt);
+pub floatToUnsignedInt := fn<From: Type, To: Type>(v: From): To #intrinsic(.Op.FloatToUnsignedInt);
+pub bitCast := fn<From: Type, To: Type>(v: From): To #intrinsic(.Op.BitCast);
 
 /* --- Bitwise & lane-wise SIMD bus intrinsics --- */
 
-pub simdBitAnd := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdBitAnd);
-pub simdBitOr := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdBitOr);
-pub simdBitXor := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdBitXor);
-pub simdBitNot := fn<BITS: CompilerInt>(a: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdBitNot);
-pub simdBitSelect := fn<BITS: CompilerInt>(mask: SimdBus<BITS>, a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdBitSelect);
+pub simdBitAnd := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdBitAnd);
+pub simdBitOr := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdBitOr);
+pub simdBitXor := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdBitXor);
+pub simdBitNot := fn<BITS: CompilerInt>(a: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdBitNot);
+pub simdBitSelect := fn<BITS: CompilerInt>(mask: SimdBus<BITS>, a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdBitSelect);
 
-pub simdSplat := fn<T: Type, BITS: CompilerInt>(v: T): SimdBus<BITS> #intrinsic(.OpSimdSplat);
-pub simdExtractLane := fn<T: Type, BITS: CompilerInt>(v: SimdBus<BITS>, lane: CompilerInt): T #intrinsic(.OpSimdExtractLane);
-pub simdReplaceLane := fn<T: Type, BITS: CompilerInt>(v: SimdBus<BITS>, lane: CompilerInt, elem: T): SimdBus<BITS> #intrinsic(.OpSimdReplaceLane);
-pub simdShuffle := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>, mask: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdShuffle);
-pub simdLaneAdd := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneAdd);
-pub simdLaneSub := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneSub);
-pub simdLaneMul := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneMul);
-pub simdLaneDiv := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneDiv);
-pub simdLaneMin := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneMin);
-pub simdLaneMax := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneMax);
-pub simdLaneCmp := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneCmp);
-pub simdLaneSqrt := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneSqrt);
-pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>, c: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.OpSimdLaneFma);
+pub simdSplat := fn<T: Type, BITS: CompilerInt>(v: T): SimdBus<BITS> #intrinsic(.Op.SimdSplat);
+pub simdExtractLane := fn<T: Type, BITS: CompilerInt>(v: SimdBus<BITS>, lane: CompilerInt): T #intrinsic(.Op.SimdExtractLane);
+pub simdReplaceLane := fn<T: Type, BITS: CompilerInt>(v: SimdBus<BITS>, lane: CompilerInt, elem: T): SimdBus<BITS> #intrinsic(.Op.SimdReplaceLane);
+pub simdShuffle := fn<BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>, mask: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdShuffle);
+pub simdLaneAdd := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneAdd);
+pub simdLaneSub := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneSub);
+pub simdLaneMul := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneMul);
+pub simdLaneDiv := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneDiv);
+pub simdLaneMin := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneMin);
+pub simdLaneMax := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneMax);
+pub simdLaneCmp := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneCmp);
+pub simdLaneSqrt := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneSqrt);
+pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>, c: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneFma);
 
 /* --- Control intrinsics --- */
 
-pub trap := fn(): Never #intrinsic(.OpTrap);
+pub trap := fn(): Never #intrinsic(.Op.Trap);
