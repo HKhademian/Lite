@@ -126,10 +126,10 @@ pub OptConfig := record {
 #### 2.2 Selectable `GenericStrategy` Tiers (`.Mono` / `.AbiShare` / `.StackErased` / `.BoxedErased`)
 - **`.Mono`** *(default in `-Odev`/`-O0`, `-O1`, `-O2`)*: Unboxed specialization per distinct used type (with Track 1 unused-axis pruning + `rawList`/`rawMap` cores!).
 - **`.AbiShare`** *(default in `-Os`)*: Unboxed specialization per `(byteSize, byteAlign, copyKind, dropKind)` layout class (`Int`/`UInt`/`Float8`/pointers share 1 body; 0 heap, 0 indirection!).
-- **`.StackErased`** *(default in `-Oz`)*: Hybrid stack-unboxed `TypeDesc` erasure (1 shared body for all `T`; 0 heap boxing — details below).
+- **`.StackErased`** *(default in `-Oz`)*: Uniform stack-slot pointer `TypeDesc` erasure (1 shared body for all `T`; 0 heap boxing — details below).
 - **`.BoxedErased`** *(selectable tier for research, benchmarking & extreme uniform-word erasure)*: Uniform 1-word tagged/heap-boxed erasure (`LtBox { desc, payload }`, inline small scalars in tag bits, heap-alloc larger structs), selectable in any `OptConfig` preset or via `--generics=boxed-erased` without penalizing `-Oz`'s `.StackErased` default.
 
-#### 2.3 `-Oz` / `--generics=stack-erased`: Hybrid Stack-Unboxed `TypeDesc` Polymorphic Erasure
+#### 2.3 `-Oz` / `--generics=stack-erased`: Uniform Stack-Slot `TypeDesc` Polymorphic Erasure
 Instead of heap-boxing every `Int` or `Record`:
 - Emit one static `const LtTypeDesc` in `.rodata` per concrete type `T`:
   ```c
@@ -143,9 +143,9 @@ Instead of heap-boxing every `Int` or `Record`:
   ```
 - **Shared erased body for eligible generic functions (`fn<T: Type>(...)`):**
   - Compiled **once** taking `const LtTypeDesc *tDesc` (+ interface vtable pointers for constrained `T: Type<I>`).
-  - **Hybrid value passing (0 heap boxing!):**
-    - Trivially copyable values `<= 8 bytes` pass in a raw 64-bit word (`uint64_t` / `i64`) — zero stack addressing!
-    - Larger or non-trivial `Copy`/`Drop` values pass via stack-slot pointer (`void *` in C11 / linear-memory `i32` ptr in WASM) — zero heap allocation!
+  - **Uniform stack-slot pointer value passing (0 heap boxing, 0 runtime `isInlineWord` branch!):**
+    - Every erased `T` value passes via a uniform caller stack-slot pointer (`void *` in C11 / linear-memory `i32` ptr in WASM; returns use a hidden out-ptr param) — 1 single uniform signature across all `T`, 0 heap allocation (`T <= 8B` unboxed scalar/pointer sharing is already covered by `.AbiShare` in `-Os`!).
+    - `Type<T>.byteSize`, `Type<T>.byteAlign`, and `Type<T>.name` read directly off `tDesc` without forcing `.Mono` fallback.
   - **Always kept specialized (never erased):** `#inline(.Required)` functions, `comptime`-value-parameterized generics (`Simd<T, N>`, `[T; N]`), and `SoA` layouts.
 - **Zero semantic divergence invariant:** Every test in the verification corpus MUST produce bit-identical results under `-O0`, `-O1`, `-O2`, `-Os`, and `-Oz` across C11, Direct `.wasm`, and LiteVM!
 
@@ -172,6 +172,6 @@ Instead of heap-boxing every `Int` or `Record`:
   6. `#inline(.Required)` tier + `505`-site `#inline` audit (including Wave 13 `OvfTuple` checked-op downgrade, range elimination & cold trap outlining), **required** inliner fanout cap, and **required** Identical-Code Folding (`ICF`).
 - **Track 2 (Pure Overwritable `OptConfig` Presets & Polymorphic Erasure):**
   1. All `-O*` ladders (`-Odev`/`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) are pure overwritable `OptConfig` presets; projects/workspaces define custom named presets in `lite.lt` (inheriting any preset or defined from scratch) and CLI flags override any individual knob.
-  2. 4-tier selectable `GenericStrategy` (`.Mono` | `.AbiShare` | `.StackErased` | `.BoxedErased`), defaulting `-Oz` to `.StackErased` (0 heap boxing) with `.BoxedErased` selectable for research/benchmarking/extreme dynamic erasure.
+  2. 4-tier selectable `GenericStrategy` (`.Mono` | `.AbiShare` | `.StackErased` | `.BoxedErased`), defaulting `-Oz` to `.StackErased` (uniform stack-slot pointer + `LtTypeDesc`, 0 heap boxing) with `.BoxedErased` selectable for research/benchmarking/extreme dynamic erasure.
   3. Toolchain distribution defaults: distributed bootstrap seed (`bootstrap/compiler.wasm`/`.c`) compiled at **`-Oz`** → compiles the installed native toolchain at **`-Os`/`-O2`**; Playground `.wasm` defaults to **`-O1`/`-O2`**; dev/test/debug defaults to **`-Odev`/`-O0`**.
 - **Handed to Planner** to draft the full stage-by-stage technical implementation plan for owner review & sign-off before execution.
