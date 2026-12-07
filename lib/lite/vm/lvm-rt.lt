@@ -626,7 +626,14 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
             id = id.bitOr(vm.mem[addr + hi].bitAnd(255).shiftLeft(hi * 8));
             hi += 1;
         }
-        if id > 0 and id <= vm.memVals.length { return vm.memVals[id - 1]; }
+        if id > 0 and id <= vm.memVals.length {
+            lv := vm.memVals[id - 1];
+            return if lv.kind == .Record and isLvmPlainRecordName(lv.strVal) {
+                clonePlainRecordVal(mut vm, lv, 0)
+            } else {
+                lv
+            };
+        }
         return valUnit();
     }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
@@ -670,7 +677,12 @@ lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmV
     if kindTag == 5 {
         hw := if width == 4 { 4 } else { 8 };
         if not lvmMemCheckRange(mut vm, addr, hw) { return; }
-        mut vm.memVals.pushBack(v);
+        storedV := if v.kind == .Record and isLvmPlainRecordName(v.strVal) {
+            clonePlainRecordVal(mut vm, v, 0)
+        } else {
+            v
+        };
+        mut vm.memVals.pushBack(storedV);
         id := vm.memVals.length;
         var hi := 0;
         loop hi < hw {
