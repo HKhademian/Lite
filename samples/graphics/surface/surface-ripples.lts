@@ -34,7 +34,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
 
     if inp.key == " " {
         baseHue = wrapDeg(baseHue + 55.0);
@@ -42,20 +42,20 @@ win.run(fn(inp: surf.FrameInput): Bool {
     clicked := inp.pointerDown and not wasDown;
     wasDown = inp.pointerDown;
     if clicked or (frame % 36 == 0 and ripples.length < 10) {
-        sx := if clicked { inp.pointerX } else { 70.0 + ((frame * 53) % 220) * 1.0 };
-        sy := if clicked { inp.pointerY } else { 55.0 + ((frame * 37) % 110) * 1.0 };
+        sx := if clicked { inp.pointerX } else { 70.0 + cast<Float>((frame * 53) % 220) };
+        sy := if clicked { inp.pointerY } else { 55.0 + cast<Float>((frame * 37) % 110) };
         mut ripples.pushBack(Ripple {
             x = sx,
             y = sy,
             radius = 8.0,
-            hue = wrapDeg(baseHue + (ripples.length * 24) * 1.0),
+            hue = wrapDeg(baseHue + cast<Float>(ripples.length * 24)),
             alpha = 0.95
         });
     }
 
     win.clear(color.Color.fromRgb(0.04, 0.06, 0.11));
-    win.fillRect(surf.Rect.of(10.0, 10.0, (W - 20) * 1.0, (H - 20) * 1.0), color.Color.fromRgba(0.08, 0.11, 0.18, 0.75));
-    win.strokeRect(surf.Rect.of(10.0, 10.0, (W - 20) * 1.0, (H - 20) * 1.0), 1.5, color.Color.CYAN.withAlpha(0.45));
+    win.fillRect(surf.Rect.of(10.0, 10.0, cast<Float>(W - 20), cast<Float>(H - 20)), color.Color.fromRgba(0.08, 0.11, 0.18, 0.75));
+    win.strokeRect(surf.Rect.of(10.0, 10.0, cast<Float>(W - 20), cast<Float>(H - 20)), 1.5, color.Color.CYAN.withAlpha(0.45));
 
     mut nextRipples: List<Ripple> = [];
     loop ripples as rp {

@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/foundations/numeric/numeric-widths.lts",
-    "hash": "sha256:9a06d58568991e9ba99c84b20a2bcb5b4c3398164853bb05959b91caa9719e28"
+    "hash": "sha256:3e75a0f77854726d02870a4ed39e9305ecb9c2acc55613c29a495a2f11f06437"
   },
   "features": [
     "feature.numeric.widths.sized-promotion"

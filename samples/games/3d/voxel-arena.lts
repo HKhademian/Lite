@@ -50,14 +50,14 @@ mut drones: List<Drone> = [];
 
 nextRand := fn(): Float {
     seed = ((seed * 1664525) + 1013904223) % 2147483647;
-    ((seed % 10000) * 1.0) / 10000.0
+    cast<Float>(seed % 10000) / 10000.0
 };
 
 spawnWave := fn(waveNum: Int): Unit {
     count := 3 + waveNum;
     var i := 0;
     loop i < count {
-        ang := ((i * 1.0) / (count * 1.0)) * math.TAU;
+        ang := (cast<Float>(i) / cast<Float>(count)) * math.TAU;
         rad := 5.6 + (nextRand() * 1.2);
         mut drones.pushBack(Drone { x = math.cos(ang) * rad, z = math.sin(ang) * rad, hp = 1 + (waveNum / 3), angle = 0.0 });
         i += 1;
@@ -88,7 +88,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
 
     if gameOver and (inp.key == " " or inp.key == "r") {
         resetArena();
@@ -97,7 +97,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     camPos := vec.Vec3.of(playerX * 0.45, 9.2, playerZ * 0.45 + 10.6);
     camTarget := vec.Vec3.of(playerX * 0.65, 0.2, playerZ * 0.65);
-    cam := camera.Camera3D.perspective(camPos, camTarget, vec.FVec3.UNIT_Y, math.PI / 3.4, (W * 1.0) / (H * 1.0), 0.3, 45.0);
+    cam := camera.Camera3D.perspective(camPos, camTarget, vec.FVec3.UNIT_Y, math.PI / 3.4, cast<Float>(W) / cast<Float>(H), 0.3, 45.0);
 
     if not gameOver {
         var mx := 0.0;
@@ -130,7 +130,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         }
 
         /* Aim turret toward mouse ray intersection on y=0.4 plane */
-        match cam.unprojectRay(inp.pointerX, inp.pointerY, W * 1.0, H * 1.0) {
+        match cam.unprojectRay(inp.pointerX, inp.pointerY, cast<Float>(W), cast<Float>(H)) {
             .None { }
             .Some(ray) {
                 if math.abs(ray.dir.y) > 0.01 {
@@ -200,7 +200,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
                 distSq := (toPX * toPX) + (toPZ * toPZ);
                 if distSq > 0.001 {
                     invD := 1.0 / math.sqrt(distSq);
-                    dSpd := 1.65 + (wave * 0.18);
+                    dSpd := 1.65 + (cast<Float>(wave) * 0.18);
                     dr.x = dr.x + (toPX * invD * dSpd * dt);
                     dr.z = dr.z + (toPZ * invD * dSpd * dt);
                 }
@@ -258,12 +258,12 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
 
     win.clear(color.Color.fromRgb(0.05, 0.07, 0.12));
-    _ := sc.render(win, cam, W * 1.0, H * 1.0);
+    _ := sc.render(win, cam, cast<Float>(W), cast<Float>(H));
 
     mut ui.beginFrame(win, inp);
     mut ui.panel(win, surf.Rect.of(10.0, 10.0, 184.0, 74.0), "VOXEL TANK ARENA 3D");
     ui.label(win, "WAVE " + wave.toText() + "   SCORE " + score.toText(), 18.0, 28.0, 11.0);
-    ui.progressBar(win, surf.Rect.of(18.0, 44.0, 166.0, 11.0), (hp * 1.0) / 100.0, if hp > 35 { color.Color.GREEN } else { color.Color.RED });
+    ui.progressBar(win, surf.Rect.of(18.0, 44.0, 166.0, 11.0), cast<Float>(hp) / 100.0, if hp > 35 { color.Color.GREEN } else { color.Color.RED });
     ui.mutedLabel(win, "WASD: Drive  Mouse+Click/Space: Fire", 18.0, 62.0, 8.0);
     if gameOver {
         mut ui.panel(win, surf.Rect.of(136.0, 102.0, 208.0, 86.0), "TANK DESTROYED");

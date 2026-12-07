@@ -35,9 +35,9 @@ mut starY: List<Float> = [];
 mut starB: List<Float> = [];
 var si := 0;
 loop si < 48 {
-    sx := (((si * 97 + 19) % 479) * 1.0);
-    sy := (((si * 173 + 41) % 299) * 1.0);
-    sb := 0.25 + (((si * 29) % 75) * 0.01);
+    sx := cast<Float>((si * 97 + 19) % 479);
+    sy := cast<Float>((si * 173 + 41) % 299);
+    sb := 0.25 + (cast<Float>((si * 29) % 75) * 0.01);
     mut starX.pushBack(sx);
     mut starY.pushBack(sy);
     mut starB.pushBack(sb);
@@ -65,7 +65,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    dt := math.min(0.05, math.max(0.001, (inp.deltaMs * 0.001)));
+    dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
 
     if inp.key == " " {
         paused = not paused;
@@ -126,15 +126,15 @@ win.run(fn(inp: surf.FrameInput): Bool {
     win.clear(bg);
     var bi := 0;
     loop bi < 48 {
-        twinkle := 0.65 + 0.35 * math.sin((tSec * 2.4) + (bi * 0.7));
+        twinkle := 0.65 + 0.35 * math.sin((tSec * 2.4) + (cast<Float>(bi) * 0.7));
         scol := color.Color.fromRgba(0.75, 0.88, 1.0, starB[bi] * twinkle);
         win.fillCircle(surf.Point.of(starX[bi], starY[bi]), if bi % 6 == 0 { 1.4 } else { 0.9 }, scol);
         bi += 1;
     }
 
-    cam := orb.toCamera((W * 1.0) / (H * 1.0));
-    scene.renderWireframeGrid(win, cam, W * 1.0, H * 1.0, 5, 2.0, -0.9, gridCol);
-    stats := sc.render(win, cam, W * 1.0, H * 1.0);
+    cam := orb.toCamera(cast<Float>(W) / cast<Float>(H));
+    scene.renderWireframeGrid(win, cam, cast<Float>(W), cast<Float>(H), 5, 2.0, -0.9, gridCol);
+    stats := sc.render(win, cam, cast<Float>(W), cast<Float>(H));
 
     /* Immediate UI overlay */
     mut ui.beginFrame(win, inp);

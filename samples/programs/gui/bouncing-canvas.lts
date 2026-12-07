@@ -11,11 +11,11 @@
 roundInt := fn(v: Float): Int {
     if v <= 0.0 { return 0; }
     var hi := 1;
-    loop hi < 1000000000 and hi <= v { hi = hi * 2; }
+    loop hi < 1000000000 and cast<Float>(hi) <= v { hi = hi * 2; }
     var lo := 0;
     loop lo < hi {
         mid := (lo + hi + 1) / 2;
-        if mid <= v + 0.5 { lo = mid; } else { hi = mid - 1; }
+        if cast<Float>(mid) <= v + 0.5 { lo = mid; } else { hi = mid - 1; }
     }
     lo
 };
@@ -43,7 +43,7 @@ loop i < args.length {
         i = i + 2;
     } else if arg == "--fps" and i + 1 < args.length {
         parsed := args[i + 1].toInt();
-        if parsed.ok { initTargetFps = parsed.value * 1.0; }
+        if parsed.ok { initTargetFps = cast<Float>(parsed.value); }
         i = i + 2;
     } else if arg == "--uncapped" {
         initTargetFps = 0.0;
@@ -161,9 +161,9 @@ surface.run(fn(inp: canvas.FrameInput): Bool {
     surface.strokeRect(canvas.Rect.of(14.0, 12.0, 612.0, 68.0), 2.0, accent);
     if hudTimerSec >= 0.25 {
         hudTimerSec = 0.0;
-        ups := if totalTimeSec > 0.0 { updateCount / totalTimeSec } else { 0.0 };
+        ups := if totalTimeSec > 0.0 { cast<Float>(updateCount) / totalTimeSec } else { 0.0 };
         capLabel := if vit.targetFps <= 0.0 { "UNCAP" } else { roundInt(vit.targetFps).toText() };
-        memMb := vit.memoryBytes / 1048576.0;
+        memMb := cast<Float>(vit.memoryBytes) / 1048576.0;
         line1 = "FPS:" + fmt1(vit.fps) + "  UPS:" + fmt1(ups) + "  FT:" + fmt1(vit.avgFrameTimeMs) + "MS  CAP:" + capLabel;
         line2 = "CPU:" + fmt1(vit.cpuTimeMs) + "MS  MEM:" + fmt1(memMb) + "MB  KEYS:1/2/3/0";
     }
@@ -186,12 +186,12 @@ surface.run(fn(inp: canvas.FrameInput): Bool {
     if benchFrames > 0 and frame >= benchFrames {
         surface.present();
         fin := surface.vitals();
-        finUps := if totalTimeSec > 0.0 { updateCount / totalTimeSec } else { 0.0 };
+        finUps := if totalTimeSec > 0.0 { cast<Float>(updateCount) / totalTimeSec } else { 0.0 };
         finCap := if fin.targetFps <= 0.0 { "uncapped" } else { fmt1(fin.targetFps) };
         io.outputLine("frames=" + fin.frameCount.toText() + " updates=" + updateCount.toText() +
                 " fps=" + fmt1(fin.fps) + " ups=" + fmt1(finUps) +
                 " frameMs=" + fmt1(fin.avgFrameTimeMs) + " cap=" + finCap +
-                " cpuMs=" + fmt1(fin.cpuTimeMs) + " rssMb=" + fmt1(fin.memoryBytes / 1048576.0));
+                " cpuMs=" + fmt1(fin.cpuTimeMs) + " rssMb=" + fmt1(cast<Float>(fin.memoryBytes) / 1048576.0));
         return false;
     }
     true

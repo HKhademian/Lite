@@ -24,7 +24,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    _dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    _dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
 
     if inp.key == " " {
         hueBase = wrapDeg(hueBase + 48.0);
@@ -44,14 +44,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
     cardBg := color.Color.fromRgba(0.09, 0.12, 0.20, 0.82);
 
     /* Layered panels and stroked frame */
-    win.fillRect(surf.Rect.of(12.0, 12.0, (W - 24) * 1.0, (H - 24) * 1.0), cardBg);
-    win.strokeRect(surf.Rect.of(12.0, 12.0, (W - 24) * 1.0, (H - 24) * 1.0), 1.5, primary.withAlpha(0.5));
+    win.fillRect(surf.Rect.of(12.0, 12.0, cast<Float>(W - 24), cast<Float>(H - 24)), cardBg);
+    win.strokeRect(surf.Rect.of(12.0, 12.0, cast<Float>(W - 24), cast<Float>(H - 24)), 1.5, primary.withAlpha(0.5));
 
     loop 0..5 as i {
-        t := (i * 1.0) / 4.0;
+        t := cast<Float>(i) / 4.0;
         bandCol := primary.lerp(secondary, t).withAlpha(0.18 + t * 0.14);
-        win.fillRect(surf.Rect.of(22.0, 42.0 + (i * 28) * 1.0, 108.0, 20.0), bandCol);
-        win.strokeRect(surf.Rect.of(22.0, 42.0 + (i * 28) * 1.0, 108.0, 20.0), 1.0, primary.lerp(secondary, t).withAlpha(0.55));
+        win.fillRect(surf.Rect.of(22.0, 42.0 + cast<Float>(i * 28), 108.0, 20.0), bandCol);
+        win.strokeRect(surf.Rect.of(22.0, 42.0 + cast<Float>(i * 28), 108.0, 20.0), 1.0, primary.lerp(secondary, t).withAlpha(0.55));
     }
 
     /* Radial guide lines toward focal orb */

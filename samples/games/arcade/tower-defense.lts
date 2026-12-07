@@ -78,7 +78,7 @@ isPathTile := fn(c: Int, r: Int): Bool {
 };
 
 tileCenter := fn(c: Int, r: Int): (x: Float, y: Float) {
-    (x = OX + (c * TILE) + (TILE * 0.5), y = OY + (r * TILE) + (TILE * 0.5))
+    (x = OX + (cast<Float>(c) * TILE) + (TILE * 0.5), y = OY + (cast<Float>(r) * TILE) + (TILE * 0.5))
 };
 
 var gold := 120;
@@ -128,7 +128,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    rawDt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    rawDt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
     dt := if fastForward { rawDt * 2.0 } else { rawDt };
 
     if inp.key == "1" { selectedKind = TowerKind.Laser; }
@@ -147,8 +147,8 @@ win.run(fn(inp: surf.FrameInput): Bool {
                 spawnLeft -= 1;
                 spawnTimer = 0.95;
                 p0 := tileCenter(wpCol[0], wpRow[0]);
-                hpMax := 24.0 + (wave * 11.0);
-                mut creeps.pushBack(Creep { wpIdx = 0, progress = 0.0, x = p0.x, y = p0.y, hp = hpMax, maxHp = hpMax, speed = 34.0 + (wave * 2.5), slowTimer = 0.0, reward = 12 });
+                hpMax := 24.0 + (cast<Float>(wave) * 11.0);
+                mut creeps.pushBack(Creep { wpIdx = 0, progress = 0.0, x = p0.x, y = p0.y, hp = hpMax, maxHp = hpMax, speed = 34.0 + (cast<Float>(wave) * 2.5), slowTimer = 0.0, reward = 12 });
             }
         } else if creeps.length == 0 {
             wavePause = wavePause + dt;
@@ -217,7 +217,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
                     dx := cr.x - tc.x;
                     dy := cr.y - tc.y;
                     if (dx * dx + dy * dy) <= (rng * rng) {
-                        prog := (cr.wpIdx * 10.0) + cr.progress;
+                        prog := (cast<Float>(cr.wpIdx) * 10.0) + cr.progress;
                         if prog > bestScore {
                             bestScore = prog;
                             bestIdx = ci2;
@@ -289,8 +289,8 @@ win.run(fn(inp: surf.FrameInput): Bool {
     loop r < 9 {
         var c := 0;
         loop c < 11 {
-            rx := OX + (c * TILE);
-            ry := OY + (r * TILE);
+            rx := OX + (cast<Float>(c) * TILE);
+            ry := OY + (cast<Float>(r) * TILE);
             cellRect := surf.Rect.of(rx, ry, TILE - 1.0, TILE - 1.0);
             if isPathTile(c, r) {
                 win.fillRect(cellRect, color.Color.fromRgb(0.18, 0.21, 0.28));
@@ -361,7 +361,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
             htc := tileCenter(hc, hr);
             canAfford := gold >= towerCost(selectedKind);
             prevCol := if canAfford { towerColor(selectedKind) } else { color.Color.RED };
-            win.strokeRect(surf.Rect.of(OX + (hc * TILE), OY + (hr * TILE), TILE - 1.0, TILE - 1.0), 1.5, prevCol);
+            win.strokeRect(surf.Rect.of(OX + (cast<Float>(hc) * TILE), OY + (cast<Float>(hr) * TILE), TILE - 1.0, TILE - 1.0), 1.5, prevCol);
             win.fillCircle(surf.Point.of(htc.x, htc.y), towerRange(selectedKind), prevCol.withAlpha(0.10));
             if win.isPointerPressed() and canAfford {
                 gold -= towerCost(selectedKind);

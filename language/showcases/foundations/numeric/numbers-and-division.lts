@@ -13,12 +13,12 @@ exactRatio := 7.0 / 2;
 powerTower := 2 ** 3 ** 2;
 negBase := (-2) ** 3;
 
-/* Fixed-width integers (`Int8`, `Int16`, `Int32`) and binary32 (`Float32`) widen cleanly when promoted. */
+/* Fixed-width integers (`Int8`, `Int16`, `Int32`) and binary32 (`Float32`) widen explicitly via `cast<T>`. */
 small: Int8 = 40;
 medium: Int16 = 300;
-wideSum: Int32 = small + medium;
+wideSum: Int32 = cast<Int32>(small) + cast<Int32>(medium);
 halfF32: Float32 = 0.25;
-exactCtx: Float = 1 + halfF32;
+exactCtx: Float = 1.0 + cast<Float>(halfF32);
 
 io.outputLine("trunc:", truncQ, truncR, "floor:", floorQ, floorR);
 io.outputLine("ratio:", exactRatio, "powers:", powerTower, negBase);

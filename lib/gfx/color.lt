@@ -50,12 +50,12 @@ clampByte := fn(value: Int): Int {
 };
 
 quantizeChannel := fn(v: Float, maxInt: Int): Int {
-    scaled := clampUnit(v) * (maxInt * 1.0) + 0.5;
+    scaled := clampUnit(v) * cast<Float>(maxInt) + 0.5;
     var lo := 0;
     var hi := maxInt;
     loop lo < hi {
         mid := (lo + hi + 1) / 2;
-        if (mid * 1.0) <= scaled {
+        if cast<Float>(mid) <= scaled {
             lo = mid;
         } else {
             hi = mid - 1;
@@ -65,8 +65,8 @@ quantizeChannel := fn(v: Float, maxInt: Int): Int {
 };
 
 fromQuantizedRgba := fn(r: Int, g: Int, b: Int, a: Int, maxVal: Int): Color {
-    denom := maxVal * 1.0;
-    Rgba<Float> { r = r / denom, g = g / denom, b = b / denom, a = a / denom }
+    denom := cast<Float>(maxVal);
+    Rgba<Float> { r = cast<Float>(r) / denom, g = cast<Float>(g) / denom, b = cast<Float>(b) / denom, a = cast<Float>(a) / denom }
 };
 
 hueToRgb := fn(p: Float, q: Float, rawT: Float): Float {

@@ -4,19 +4,19 @@ io := import "core/io";
 
 toMicro := fn(ms: Int16): Int32 {
     scale: Int32 = 1000;
-    ms * scale
+    cast<Int32>(ms) * scale
 }
 
 bias: Int8 = -12;
 step: Int16 = 300;
-total: Int32 = step + bias;
+total: Int32 = cast<Int32>(step) + cast<Int32>(bias);
 micro := toMicro(step);
 
 samples: List<Int8> = [10, 20, -5];
 ratio: Float32 = 0.1;
-wide: Float = ratio;
-mixed := samples[0] + ratio;
+wide: Float = cast<Float>(ratio);
+mixed := cast<Float32>(samples[0]) + ratio;
 
 io.outputLine(total, micro);
 io.outputLine(samples, ratio, wide);
-io.outputLine(mixed, bias < ratio);
+io.outputLine(mixed, cast<Float32>(bias) < ratio);

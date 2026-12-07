@@ -187,7 +187,7 @@ defaultScale := fn(width: Int): Int {
 /** Renders any queued `gfx/canvas` pixel buffer, draw ops, and `media/audio` tones onto `win`, returning the updated draw count. */
 pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, muted: Bool): Int {
     effScale := if scale < 1 { 1 } else { scale };
-    scaleF := effScale * 1.0;
+    scaleF := cast<Float>(effScale);
     var nextDraw := lastDrawCount;
     pxLen := canvasPixels.length;
     if pxLen > 0 and pxLen == canvasWidth * canvasHeight and canvasDrawCount =!= lastDrawCount {
@@ -201,7 +201,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
                 loop runEnd < canvasWidth and canvasPixels[rowOff + runEnd] == colVal {
                     runEnd += 1;
                 }
-                win.fillRect(surfLib.Rect.of(pxIdx * scaleF, py * scaleF, (runEnd - pxIdx) * scaleF, scaleF), unpackArgb(colVal));
+                win.fillRect(surfLib.Rect.of(cast<Float>(pxIdx) * scaleF, cast<Float>(py) * scaleF, cast<Float>(runEnd - pxIdx) * scaleF, scaleF), unpackArgb(colVal));
                 pxIdx = runEnd;
             }
         }
@@ -214,7 +214,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
             match op {
                 .Clear {
                     if i + 1 < n {
-                        win.fillRect(surfLib.Rect.of(0.0, 0.0, canvasWidth * scaleF, canvasHeight * scaleF), unpackArgb(ops[i + 1]));
+                        win.fillRect(surfLib.Rect.of(0.0, 0.0, cast<Float>(canvasWidth) * scaleF, cast<Float>(canvasHeight) * scaleF), unpackArgb(ops[i + 1]));
                         i += 2;
                     } else {
                         break;
@@ -222,7 +222,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
                 }
                 .FillRect {
                     if i + 5 < n {
-                        win.fillRect(surfLib.Rect.of(ops[i + 1] * scaleF, ops[i + 2] * scaleF, ops[i + 3] * scaleF, ops[i + 4] * scaleF), unpackArgb(ops[i + 5]));
+                        win.fillRect(surfLib.Rect.of(cast<Float>(ops[i + 1]) * scaleF, cast<Float>(ops[i + 2]) * scaleF, cast<Float>(ops[i + 3]) * scaleF, cast<Float>(ops[i + 4]) * scaleF), unpackArgb(ops[i + 5]));
                         i += 6;
                     } else {
                         break;
@@ -263,7 +263,7 @@ pub start := fn(onUpdate: fn(Float): Int): Unit {
     var lastDraw := flushToSurface(win, scale, -1, false);
     win.run(fn(inp: surfLib.FrameInput): Bool {
         if not inp.open or inp.key == "Escape" { return false; }
-        rawDt := inp.deltaMs / 1000.0;
+        rawDt := cast<Float>(inp.deltaMs) / 1000.0;
         dt := if rawDt > 0.05 { 0.05 } else if rawDt <= 0.0 { 0.016 } else { rawDt };
         st := onUpdate(dt);
         lastDraw = flushToSurface(win, scale, lastDraw, false);

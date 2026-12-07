@@ -105,13 +105,13 @@ pub sqrt := fn(x: Float): Float {
 floorNonNegInt := fn(x: Float): Int {
     if x < 1.0 { return 0; }
     var hi := 1;
-    loop hi <= x {
+    loop cast<Float>(hi) <= x {
         hi = hi * 2;
     }
     var lo := hi / 2;
     loop lo < hi {
         mid := (lo + hi + 1) / 2;
-        if mid <= x {
+        if cast<Float>(mid) <= x {
             lo = mid;
         } else {
             hi = mid - 1;
@@ -127,7 +127,7 @@ pub floorToInt := fn(x: Float): Int {
     } else {
         ax := -x;
         k := floorNonNegInt(ax);
-        if k == ax { -k } else { -(k + 1) }
+        if cast<Float>(k) == ax { -k } else { -(k + 1) }
     }
 };
 
@@ -136,7 +136,7 @@ pub floor := fn(x: Float): Float {
     if x =!= x or x >= 4503599627370496.0 or x <= -4503599627370496.0 {
         return x;
     }
-    floorToInt(x) * 1.0
+    cast<Float>(floorToInt(x))
 };
 
 /** Smallest integer-valued `Float` greater than or equal to `x`. */

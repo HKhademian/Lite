@@ -67,7 +67,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
 
     if inp.key == " " {
         activeShape = nextShape(activeShape);
@@ -104,9 +104,9 @@ win.run(fn(inp: surf.FrameInput): Bool {
     mut sc.add(mesh, xform.Transform3D.fromEuler(vec.Vec3.of(0.0, 0.35, 0.0), spinAngle * 0.35, spinAngle, 0.0, vec.Vec3.of(1.0, 1.0, 1.0)), baseMat.withWireframe(wireframe));
 
     win.clear(color.Color.fromRgb(0.06, 0.08, 0.13));
-    cam := orb.toCamera((W * 1.0) / (H * 1.0));
-    scene.renderWireframeGrid(win, cam, W * 1.0, H * 1.0, 4, 1.4, -1.63, color.Color.fromRgba(0.45, 0.65, 0.92, 0.24));
-    stats := sc.render(win, cam, W * 1.0, H * 1.0);
+    cam := orb.toCamera(cast<Float>(W) / cast<Float>(H));
+    scene.renderWireframeGrid(win, cam, cast<Float>(W), cast<Float>(H), 4, 1.4, -1.63, color.Color.fromRgba(0.45, 0.65, 0.92, 0.24));
+    stats := sc.render(win, cam, cast<Float>(W), cast<Float>(H));
 
     mut ui.beginFrame(win, inp);
     mut ui.panel(win, surf.Rect.of(10.0, 10.0, 158.0, 184.0), "POLYHEDRA STUDIO");

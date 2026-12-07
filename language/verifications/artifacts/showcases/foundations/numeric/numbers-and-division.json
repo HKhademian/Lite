@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/foundations/numeric/numbers-and-division.lts",
-    "hash": "sha256:d016d5a67e56c7d5817449e8c2bc2e4c8b6c70f32bd598775e55dc17c11aa0d3"
+    "hash": "sha256:7ac4ae976b93a724eb66d941e0499675759dda81de76a027839557860a4cb12d"
   },
   "features": [
     "feature.numeric.integers.signed-arithmetic",

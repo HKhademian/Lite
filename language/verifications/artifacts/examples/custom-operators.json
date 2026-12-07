@@ -1,0 +1,22 @@
+{
+  "id": "example.custom-operators",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/custom-operators.lts",
+    "hash": "sha256:57a6ad15ebfa834f5564e2b8c16288e8d61ce14801a6c7916d48e72952c379e1"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Custom record operator overloading (Plus, multi-overload Mul, Comparable, +=) and checked vs wrapping/saturating UnsignedInt8 arithmetic.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "4 6 8 12 2 true 4 255\n",
+        "hash": "sha256:c394b4d99924fc9abd9ffc25f6b3ed6b379ce3de64df56b9abc80becd3ed7b2f"
+      },
+      "exitCode": 0
+    }
+  ]
+}

@@ -14,15 +14,15 @@ terrainHeight := fn(x: Float, z: Float): Float {
 
 buildTerrain := fn(cx: Float, cz: Float, span: Float, gridN: Int): scene.Mesh {
     var half := span * 0.5;
-    step := span / (gridN * 1.0);
+    step := span / cast<Float>(gridN);
     mut verts: List<vec.FVec3> = [];
     mut idxs: List<Int> = [];
     var gz := 0;
     loop gz <= gridN {
-        wz := cz - half + (gz * step);
+        wz := cz - half + (cast<Float>(gz) * step);
         var gx := 0;
         loop gx <= gridN {
-            wx := cx - half + (gx * step);
+            wx := cx - half + (cast<Float>(gx) * step);
             wy := terrainHeight(wx, wz);
             mut verts.pushBack(vec.Vec3.of(wx, wy, wz));
             gx += 1;
@@ -86,7 +86,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
         return false;
     }
-    dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+    dt := math.min(0.05, math.max(0.001, cast<Float>(inp.deltaMs) * 0.001));
     tSec = tSec + dt;
 
     if inp.key == " " {
@@ -176,11 +176,11 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     /* Sky horizon gradient */
     win.clear(skyTop);
-    win.fillRect(surf.Rect.of(0.0, H * 0.34, W * 1.0, H * 0.26), fogCol.withAlpha(0.62));
-    win.fillRect(surf.Rect.of(0.0, H * 0.56, W * 1.0, H * 0.44), color.Color.fromRgb(0.14, 0.22, 0.32));
+    win.fillRect(surf.Rect.of(0.0, cast<Float>(H) * 0.34, cast<Float>(W), cast<Float>(H) * 0.26), fogCol.withAlpha(0.62));
+    win.fillRect(surf.Rect.of(0.0, cast<Float>(H) * 0.56, cast<Float>(W), cast<Float>(H) * 0.44), color.Color.fromRgb(0.14, 0.22, 0.32));
 
-    cam := camera.Camera3D.perspective(pos.add(vec.Vec3.of(0.0, 0.9, 0.0)), craftPos.add(fwd.scale(5.5)), vec.FVec3.UNIT_Y, math.PI / 3.2, (W * 1.0) / (H * 1.0), 0.3, 45.0);
-    stats := sc.render(win, cam, W * 1.0, H * 1.0);
+    cam := camera.Camera3D.perspective(pos.add(vec.Vec3.of(0.0, 0.9, 0.0)), craftPos.add(fwd.scale(5.5)), vec.FVec3.UNIT_Y, math.PI / 3.2, cast<Float>(W) / cast<Float>(H), 0.3, 45.0);
+    stats := sc.render(win, cam, cast<Float>(W), cast<Float>(H));
 
     mut ui.beginFrame(win, inp);
     mut ui.panel(win, surf.Rect.of(10.0, 10.0, 162.0, 118.0), "ALPINE FLYOVER 3D");

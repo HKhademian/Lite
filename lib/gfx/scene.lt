@@ -220,9 +220,9 @@ pub Mesh.plane := fn(width: Float, depth: Float, segsX: Int, segsZ: Int): Self {
     mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
     loop 0..=nz as iz {
-        vz := ((iz * 1.0) / (nz * 1.0) - 0.5) * depth;
+        vz := (cast<Float>(iz) / cast<Float>(nz) - 0.5) * depth;
         loop 0..=nx as ix {
-            vx := ((ix * 1.0) / (nx * 1.0) - 0.5) * width;
+            vx := (cast<Float>(ix) / cast<Float>(nx) - 0.5) * width;
             mut verts.pushBack(Vec3.of(vx, 0.0, vz));
         }
     }
@@ -247,11 +247,11 @@ pub Mesh.sphere := fn(radius: Float, rings: Int, sectors: Int): Self {
     mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
     loop 0..=rCnt as r {
-        phi := ((r * 1.0) / (rCnt * 1.0)) * math.PI;
+        phi := (cast<Float>(r) / cast<Float>(rCnt)) * math.PI;
         sp := math.sin(phi);
         cp := math.cos(phi);
         loop 0..=sCnt as s {
-            theta := ((s * 1.0) / (sCnt * 1.0)) * math.TAU;
+            theta := (cast<Float>(s) / cast<Float>(sCnt)) * math.TAU;
             st := math.sin(theta);
             ct := math.cos(theta);
             mut verts.pushBack(Vec3.of(radius * sp * ct, radius * cp, radius * sp * st));
@@ -281,7 +281,7 @@ pub Mesh.cylinder := fn(radius: Float, height: Float, sectors: Int): Self {
     mut verts.pushBack(Vec3.of(0.0, hy, 0.0));
     mut verts.pushBack(Vec3.of(0.0, -hy, 0.0));
     loop 0..sCnt as i {
-        ang := ((i * 1.0) / (sCnt * 1.0)) * math.TAU;
+        ang := (cast<Float>(i) / cast<Float>(sCnt)) * math.TAU;
         px := radius * math.cos(ang);
         pz := radius * math.sin(ang);
         mut verts.pushBack(Vec3.of(px, hy, pz));
@@ -307,11 +307,11 @@ pub Mesh.torus := fn(majorRadius: Float, minorRadius: Float, majorSegs: Int, min
     mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
     loop 0..=maj as i {
-        u := ((i * 1.0) / (maj * 1.0)) * math.TAU;
+        u := (cast<Float>(i) / cast<Float>(maj)) * math.TAU;
         cu := math.cos(u);
         su := math.sin(u);
         loop 0..=minS as j {
-            v := ((j * 1.0) / (minS * 1.0)) * math.TAU;
+            v := (cast<Float>(j) / cast<Float>(minS)) * math.TAU;
             cv := math.cos(v);
             sv := math.sin(v);
             ring := majorRadius + (minorRadius * cv);
@@ -556,9 +556,9 @@ pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Floa
 pub renderWireframeGrid := fn(
     surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: Color
 ): Unit {
-    ext := halfExtent * step;
+    ext := cast<Float>(halfExtent) * step;
     loop -halfExtent..=halfExtent as i {
-        coord := i * step;
+        coord := cast<Float>(i) * step;
         x0 := cam.project(Vec3.of(coord, y, -ext), viewportW, viewportH);
         x1 := cam.project(Vec3.of(coord, y, ext), viewportW, viewportH);
         match (x0, x1) {
