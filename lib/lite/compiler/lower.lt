@@ -2264,6 +2264,13 @@ lowerImplForConcreteTarget := fn(
     ctx.curConstParamMap = prevCP;
 };
 
+isAbstractInterfaceOwner := fn(ctx: lowerTypes.LowerCtx, mod: lmir.LmirModule, modPath: String, ownerName: String): Bool {
+    if ownerName == "" { return false; }
+    if ctx.ifaceDeclIdByName.has(ownerName) { return true; }
+    oTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, ownerName);
+    oTy >= 0 and oTy < mod.types.length and (mod.types[oTy].kind == .Dyn or ctx.ifaceDeclIdByName.has(mod.types[oTy].name))
+};
+
 lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, registerOnly: Bool): Unit {
     d := m.decls[declId];
     if d.kind =!= .Impl or d.typeId < 0 or d.initExprId < 0 { return; }
@@ -2271,7 +2278,8 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     rawTarget := m.types[d.typeId].name;
     targetName := lowerTypes.lastDotTail(rawTarget);
     targetTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, targetName);
-    if targetTy < 0 { return; }
+    if targetTy < 0 or targetTy >= mod.types.length { return; }
+    if isAbstractInterfaceOwner(ctx, mod, modPath, targetName) { return; }
     emptyTP: Map<String, Int> = [];
     emptyCP: Map<String, Int> = [];
     lowerImplForConcreteTarget(mut mod, mut ctx, sess, m, modPath, declId, targetTy, targetName, emptyTP, emptyCP, registerOnly);
@@ -4948,6 +4956,7 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if not isEntry and not reachableDecls.has(mp + "#" + dId.toText()) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
+                if d.kind == .TypeMember and isAbstractInterfaceOwner(ctx, mod, mp, d.ownerType) { continue; }
                 isConcGenTm := ownerParamsAreAllConcrete(ctx, mod, m, mp, d);
                 if not isConcGenTm and (declIsGenericTemplate(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType))) { continue; }
                 ctx.curSelfTypeName = d.ownerType;
@@ -5265,6 +5274,7 @@ lowerModuleDeclsPass2a := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                     }
                 }
             } else if d.kind == .Fn or d.kind == .TypeMember {
+                if d.kind == .TypeMember and isAbstractInterfaceOwner(ctx, mod, mp, d.ownerType) { continue; }
                 isConcGenTm2 := ownerParamsAreAllConcrete(ctx, mod, m, mp, d);
                 if not isConcGenTm2 and (declIsGenericTemplate(m, d) or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType))) { continue; }
                 lowerFnDecl(mut mod, mut ctx, sess, m, mp, dId);

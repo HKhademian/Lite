@@ -2650,6 +2650,15 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
 
     tailIntr := lowerTypes.lastDotTail(calleeName);
     if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        cIntrKey := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, e.lhsId);
+        if (cIntrKey == intrinsics.KEY_OP_FLOAT64_TO_TEXT or cIntrKey == intrinsics.KEY_OP_FLOAT32_TO_TEXT) and argIds.length >= 1 {
+            var fArg := argIds[0];
+            if mod.exprs[fArg].typeId =!= 3 {
+                mut cf := lmir.makeExpr(.Cast, 3); cf.lhsId = fArg;
+                fArg = lmir.pushExpr(mut mod, cf);
+            }
+            return lowerTypes.mkHostCall(mut mod, "$host_float_to_text", "float_to_text", [3], 4, [fArg]);
+        }
         lcRes := tryLowerLifecycleBuiltinCall(mut mod, mut ctx, sess, m, modPath, calleeNode, tailIntr, argIds, mut outStmts, depth);
         if lcRes.handled { return lcRes.exprId; }
     }
