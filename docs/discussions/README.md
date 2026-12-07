@@ -34,10 +34,12 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **013** | Attribute Alterations, Decorators & Runtime Effects | **Queued** | [013-attribute-alterations-decorators-and-effects.md](./013-attribute-alterations-decorators-and-effects.md) |
 | **014** | Type-Level vs. Instance-Level Interface Contracts | **Queued** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
 | **015** | Bare `Type` Attributes (Post-Topic-014) | **Queued (after 014)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
-| **016** | Export-Only Visibility & `alias` Destructuring | **Queued** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
+| **016** | Export-Only Visibility | **Canceled** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
 | **017** | `comptime if` Returning Modules (`Plan 6 V2+`) | **Queued** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
 | **018** | Standard Abstract IO Operations | **Queued** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
+| **019** | GitHub Pages Failures, Link Policy & Frequent Publishing | **Queued** | [019-github-pages-failures-and-publishing.md](./019-github-pages-failures-and-publishing.md) |
+| **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
 
 ## Coordinator Priority Order (Next Up)
 
-1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **016** (Export-only visibility & `alias` destructuring), **017** (`comptime if` returning modules), **018** (Standard Abstract IO Operations), **005** (`machine` sugar).
+1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **017** (`comptime if` returning modules), **018** (Standard Abstract IO Operations), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **005** (`machine` sugar).
