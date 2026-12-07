@@ -3908,14 +3908,22 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                                 lKey := mp + "#" + localNm;
                                 subMod := lowerTypes.aliasGetMod(ctx, baseMod + "#" + orig);
                                 if subMod =!= "" {
+                                    if d.isPub { mut ctx.pubBarrelSubMod.set(lKey, subMod); }
                                     if not lowerTypes.aliasHasMod(ctx, lKey) {
                                         lowerTypes.aliasSetMod(mut ctx, lKey, subMod);
                                         modAliasChanged = true;
                                     }
-                                } else if not ctx.modImportSymMod.has(lKey) {
-                                    mut ctx.modImportSymMod.set(lKey, baseMod);
-                                    mut ctx.modImportSymOrig.set(lKey, orig);
-                                    modAliasChanged = true;
+                                } else {
+                                    if d.isPub and not ctx.pubBarrelTargetMod.has(lKey) {
+                                        mut ctx.pubBarrelTargetKey.set(lKey, baseMod + "#" + orig);
+                                        mut ctx.pubBarrelTargetMod.set(lKey, baseMod);
+                                        mut ctx.pubBarrelTargetOrig.set(lKey, orig);
+                                    }
+                                    if not ctx.modImportSymMod.has(lKey) {
+                                        mut ctx.modImportSymMod.set(lKey, baseMod);
+                                        mut ctx.modImportSymOrig.set(lKey, orig);
+                                        modAliasChanged = true;
+                                    }
                                 }
                             }
                             ni += 1;

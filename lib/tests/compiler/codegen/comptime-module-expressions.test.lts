@@ -1,0 +1,418 @@
+/* Stage 17.6 verification (Topic 017 — `comptime` Expressions Returning Modules):
+   - Lazy evaluation (`TARGET_OS` dispatch across C11/LiteVM native64 vs Direct `.wasm` wasm32),
+     untaken missing-file imports & diverging `compileError(...)` fallback arms.
+   - All 5 composition positions across C11 (`-Werror`), Direct `.wasm`, and LiteVM:
+     (1) top-level & block-local `alias`/`distinct comptime`, (2) `: Module<Contract>` narrowing
+     preserving canonical type identity, (3) `[pub] ...comptime if { module { ... } }`,
+     (4) `Engine<comptime ...>` with applicative memoization, (5) `[pub] { a, b } := comptime ...;`.
+   - Semi-static `comptime String` paths (`import comptime (...)` & `comptime { p := ...; import p }`)
+     enforcing `restrictPaths`, plus parameterized `import "./solver"<Int, 4>` inside `comptime`.
+   - Negative compile-time checks (I1 + explicit `comptime` + narrowing + runtime import rejection).
+   - Formatter idempotence, branch-aware `no-spread-import` linter, LSP `M1 ∩ M2` & badging,
+     and `--exhaustive-comptime` + `--target` verification. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-t17-comptime-mod-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+writeFix := fn(name: String, lines: List<String>): Unit {
+    fp := path.join(wsDir, name);
+    test.check("write " + name, fs.writeText(fp, lines.join("\n")).ok);
+};
+
+/* Target-specific backend modules */
+writeFix("t17_wasm.lt", [
+    "pub Handle := record { pub fd: Int; };",
+    "var mut calls := 0;",
+    "pub open := fn(v: Int): Handle { calls += 1; Handle { fd = v + 100 } };",
+    "pub close := fn(h: Handle): Int { h.fd + calls };",
+    "pub wasmOnly := fn(): Int { 999 };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+writeFix("t17_native.lt", [
+    "pub Handle := record { pub fd: Int; };",
+    "var mut calls := 0;",
+    "pub open := fn(v: Int): Handle { calls += 1; Handle { fd = v + 200 } };",
+    "pub close := fn(h: Handle): Int { h.fd + calls };",
+    "pub nativeOnly := fn(): Int { 888 };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Parameterized file module instantiated inside `comptime` */
+writeFix("t17_solver.lt", [
+    "module<T: Type, W: Int>;",
+    "pub Box := record { pub item: T; };",
+    "pub span := fn(): Int { W * 3 };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Palette modules for user-enum `comptime match` and semi-static `import path` */
+writeFix("t17_pal_retro.lt", [
+    "pub mapColor := fn(c: Int): Int { c + 10 };",
+    "pub retroOnly := fn(): Int { 1 };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+writeFix("t17_pal_modern.lt", [
+    "pub mapColor := fn(c: Int): Int { c + 20 };",
+    "pub modernOnly := fn(): Int { 2 };",
+    "{ Int } := import \"type/int\";",
+    ""
+]);
+
+/* Module with `pub ...comptime if` conditional spread and `pub { open, close } := comptime` */
+writeFix("t17_barrel.lt", [
+    "pub ...comptime if TARGET_OS == \"wasm\" {",
+    "    module { pub tag := fn(): String { \"wasm-spread\" }; }",
+    "} else {",
+    "    module { pub tag := fn(): String { \"native-spread\" }; }",
+    "};",
+    "pub { open, close } := comptime if TARGET_OS == \"wasm\" {",
+    "    import \"./t17_wasm\"",
+    "} else {",
+    "    import \"./t17_native\"",
+    "};",
+    "{ String } := import \"type/string\";",
+    ""
+]);
+
+checkBackendsSplit := fn(label: String, fileName: String, src: String, expNative: String, expWasm: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile: " + cRes.stderr, 0, cRes.status);
+    rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+    test.checkInt(label + " C run: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expNative, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expNative, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expWasm, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, sub: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
+    if sub =!= "" {
+        test.check(label + " diag has '" + sub + "', got: " + res.stderr, res.stderr.contains(sub));
+    }
+};
+
+/* 1. Target dispatch, lazy untaken missing import + compileError, contract narrowing, distinct clone */
+runTargetAndContractTests := fn(): Unit {
+    src := [
+        "FsContract := interface {",
+        "    pub Handle: Type;",
+        "    pub open: fn(v: Int): Self.Handle;",
+        "    pub close: fn(h: Self.Handle): Int;",
+        "};",
+        "fs: Module<FsContract> = alias comptime match TARGET_OS {",
+        "    \"wasm\"            { import \"./t17_wasm\" }",
+        "    \"linux\" | \"macos\" { import \"./t17_native\" }",
+        "    \"windows\"         { import \"./does_not_exist_win32\" }",
+        "    _                 { compileError(\"unsupported OS: \" + TARGET_OS) }",
+        "};",
+        "store: Module<FsContract> = distinct comptime if TARGET_OS == \"wasm\" {",
+        "    import \"./t17_wasm\"",
+        "} else {",
+        "    import \"./t17_native\"",
+        "};",
+        "br := import \"./t17_barrel\";",
+        "run := fn(): Unit {",
+        "    h1: fs.Handle = fs.open(5);",
+        "    h2: fs.Handle = fs.open(6);",
+        "    s1: store.Handle = store.open(5);",
+        "    b1 := br.open(7);",
+        "    out := [",
+        "        fs.close(h1).toText(),",
+        "        fs.close(h2).toText(),",
+        "        store.close(s1).toText(),",
+        "        br.tag(),",
+        "        br.close(b1).toText()",
+        "    ].join(\",\");",
+        "    io.outputLine(out);",
+        "};",
+        "run();",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    checkBackendsSplit("t17_target", "t17_target.lts", src, "208,209,206,native-spread,210\n", "108,109,106,wasm-spread,110\n");
+};
+
+/* 2. All 5 composition positions: generic <comptime>, enum match, semi-static path, inline module lit, block-local */
+runCompositionTests := fn(): Unit {
+    src := [
+        "PaletteKind := enum { Retro; Modern; };",
+        "PalC := interface { pub mapColor: fn(c: Int): Int; };",
+        "Renderer := module<P: PaletteKind> {",
+        "    colorMap := alias comptime match P {",
+        "        .Retro  { import \"./t17_pal_retro\" }",
+        "        .Modern { import \"./t17_pal_modern\" }",
+        "    };",
+        "    pub draw := fn(c: Int): Int { colorMap.mapColor(c) };",
+        "};",
+        "Engine := module<M: Module<PalC>> {",
+        "    pub Tag := record { pub v: Int; };",
+        "    pub run := fn(x: Int): Int { M.mapColor(x) };",
+        "};",
+        "retro := import \"./t17_pal_retro\";",
+        "r1 := alias Renderer<.Retro>;",
+        "r2 := alias Renderer<.Modern>;",
+        "e1 := alias Engine<comptime if true { retro } else { import \"./t17_pal_modern\" }>;",
+        "e2 := alias Engine<retro>;",
+        "PAL_NAME := \"modern\";",
+        "semi: Module<PalC> = alias comptime { p := \"./t17_pal_\" + PAL_NAME; import p };",
+        "semi2 := alias import comptime (\"./t17_pal_\" + \"retro\");",
+        "sol := alias comptime { w := 5; import \"./t17_solver\"<Int, w> };",
+        "run := fn(): Unit {",
+        "    loc := alias comptime if false { module { pub k := fn(): Int { 1 }; } } else { module { pub k := fn(): Int { 42 }; } };",
+        "    { mapColor } := comptime if true { retro } else { import \"./t17_pal_modern\" };",
+        "    t1: e1.Tag = e2.Tag { v = 3 };",
+        "    out := [",
+        "        r1.draw(1).toText(), r2.draw(1).toText(),",
+        "        e1.run(2).toText(), t1.v.toText(),",
+        "        semi.mapColor(4).toText(), semi2.mapColor(4).toText(),",
+        "        sol.span().toText(), loc.k().toText(), mapColor(5).toText()",
+        "    ].join(\",\");",
+        "    io.outputLine(out);",
+        "};",
+        "run();",
+        "io := import \"core/io\";",
+        ""
+    ].join("\n");
+    exp := "11,21,12,3,24,14,15,42,15\n";
+    checkBackendsSplit("t17_comp", "t17_comp.lts", src, exp, exp);
+};
+
+/* 3. Negative compile-time tests: plain if/match, bare comptime binding (I1), contract narrowing, runtime import, compileError */
+runNegativeTests := fn(): Unit {
+    expectReject("plain if returning module rejected", "t17_bad_if.lts", [
+        "a := import \"./t17_pal_retro\"; b := import \"./t17_pal_modern\";",
+        "bad := if true { a } else { b };",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "comptime");
+
+    expectReject("plain match returning module rejected", "t17_bad_match.lts", [
+        "a := import \"./t17_pal_retro\"; b := import \"./t17_pal_modern\";",
+        "bad := match 1 { 1 { a } _ { b } };",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "comptime");
+
+    expectReject("bare comptime module binding rejected (I1)", "t17_bad_bare.lts", [
+        "a := import \"./t17_pal_retro\"; b := import \"./t17_pal_modern\";",
+        "bad := comptime if true { a } else { b };",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "alias");
+
+    expectReject("contract-annotated bare comptime binding rejected (I1)", "t17_bad_bare_ct.lts", [
+        "PalC := interface { pub mapColor: fn(c: Int): Int; };",
+        "a := import \"./t17_pal_retro\"; b := import \"./t17_pal_modern\";",
+        "bad: Module<PalC> = comptime if true { a } else { b };",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "alias");
+
+    expectReject("narrowed contract blocks branch-only extra", "t17_bad_narrow.lts", [
+        "PalC := interface { pub mapColor: fn(c: Int): Int; };",
+        "p: Module<PalC> = alias comptime if true { import \"./t17_pal_retro\" } else { import \"./t17_pal_modern\" };",
+        "_ := p.retroOnly();",
+        ""
+        ].join("\n"), "narrowed contract");
+
+    expectReject("runtime string import rejected", "t17_bad_rt_imp.lts", [
+        "var mut s := \"./t17_pal_retro\";",
+        "bad := alias import s;",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "comptime String");
+
+    expectReject("taken compileError arm fails with message", "t17_bad_ce.lts", [
+        "bad := alias comptime if false { import \"./t17_pal_retro\" } else { compileError(\"boom-t17\") };",
+        "_ := bad.mapColor(1);",
+        ""
+        ].join("\n"), "boom-t17");
+};
+
+/* 4. Formatter idempotence, branch-aware `no-spread-import` linter, & `restrictPaths` on semi-static import */
+runPolicyAndLintTests := fn(): Unit {
+    fmtSrc := [
+        "pub ...comptime if true {",
+        "    module { pub ok := fn(): Int { 1 }; }",
+        "} else {",
+        "    module { pub ok := fn(): Int { 2 }; }",
+        "};",
+        ""
+    ].join("\n");
+    f1 := fmtCore.formatLite(fmtSrc);
+    test.checkText("comptime spread fmt idempotent", f1, fmtCore.formatLite(f1));
+
+    astInline := parser.parseSource("t17_sp_inline.lt", fmtSrc);
+    var inlineDenies := 0;
+    loop lint.lintModule(astInline, lint.defaultLintLimits()) as d {
+        if d.code == "no-spread-import" { inlineDenies += 1; }
+    }
+    test.checkInt("...comptime if { module {} } passes no-spread-import", 0, inlineDenies);
+
+    impSpreadSrc := "pub ...comptime if true { import \"./t17_pal_retro\" } else { module { pub x := 1; } };\n";
+    astImp := parser.parseSource("t17_sp_imp.lt", impSpreadSrc);
+    var impDenies := 0;
+    loop lint.lintModule(astImp, lint.defaultLintLimits()) as d {
+        if d.code == "no-spread-import" and d.severity == .Error { impDenies += 1; }
+    }
+    test.checkInt("...comptime if { import ... } denied by no-spread-import", 1, impDenies);
+
+    var mut s := check.newMultiRootCheckSession("proj_t17_sec", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_t17_sec/lite.lt", [
+        "m := import \"lite/manifest\";",
+        "build := fn(): m.ProjectConfig {",
+        "    var mut cfg := m.defineProject(\"t17-sec\", \"0.1.0\", .App, \"src/app/bad.lts\");",
+        "    cfg.restrictPaths = [m.restrictPath(\"src/internal/**\", [\"src/api/**\"])];",
+        "    cfg",
+        "};",
+        "pub project := build();",
+        ""
+        ].join("\n"));
+    check.setVirtualFile(mut s, "proj_t17_sec/src/internal/raw.lt", "pub X := 1;\n");
+    check.setVirtualFile(mut s, "proj_t17_sec/src/app/bad.lts", [
+        "BASE := \"../internal/\";",
+        "raw := alias comptime { p := BASE + \"raw\"; import p };",
+        "y := raw.X;",
+        ""
+        ].join("\n"));
+    rSec := check.checkProject(mut s, "proj_t17_sec/src/app/bad.lts", .ActiveAll);
+    test.check("semi-static comptime import enforces restrictPaths", not rSec.ok and rSec.error.contains("restrictPaths"));
+};
+
+/* 5a. LSP M1∩M2 intersection, contract narrowing, and active-branch badging */
+runLspTests := fn(): Unit {
+    var mut s := check.newMultiRootCheckSession("proj_t17_lsp", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_t17_lsp/m1.lt", "pub shared := fn(): Int { 1 };\npub onlyM1 := fn(): Int { 10 };\n");
+    check.setVirtualFile(mut s, "proj_t17_lsp/m2.lt", "pub shared := fn(): Int { 2 };\npub onlyM2 := fn(): Int { 20 };\n");
+
+    genSrc := [
+        "Kind := enum { A; B; };",
+        "R := module<P: Kind> {",
+        "    cm := alias comptime match P {",
+        "        .A { import \"./m1\" }",
+        "        .B { import \"./m2\" }",
+        "        _  { compileError(\"bad\") }",
+        "    };",
+        "    pub f := fn(): Int { cm. };",
+        "};",
+        ""
+    ].join("\n");
+    compsGen := lsp.completeAt(mut s, "proj_t17_lsp/gen.lt", genSrc, 8, 29);
+    var sawSharedG := false;
+    var sawOnlyM1G := false;
+    loop compsGen as c {
+        if c.label == "shared" { sawSharedG = true; }
+        if c.label == "onlyM1" { sawOnlyM1G = true; }
+    }
+    test.check("LSP generic M1∩M2 includes shared", sawSharedG);
+    test.check("LSP generic M1∩M2 excludes onlyM1", not sawOnlyM1G);
+
+    concSrc := [
+        "cm := alias comptime if true { import \"./m1\" } else { import \"./m2\" };",
+        "f := fn(): Int { cm. };",
+        ""
+    ].join("\n");
+    compsConc := lsp.completeAt(mut s, "proj_t17_lsp/conc.lt", concSrc, 2, 21);
+    var sawBadgedM1 := false;
+    loop compsConc as c {
+        if c.label == "onlyM1" and c.detail.contains("only in") { sawBadgedM1 = true; }
+    }
+    test.check("LSP concrete active branch badges onlyM1", sawBadgedM1);
+
+    narrowSrc := [
+        "Api := interface { pub shared: fn(): Int; };",
+        "cm: Module<Api> = alias comptime if true { import \"./m1\" } else { import \"./m2\" };",
+        "f := fn(): Int { cm. };",
+        ""
+    ].join("\n");
+    compsNar := lsp.completeAt(mut s, "proj_t17_lsp/nar.lt", narrowSrc, 3, 21);
+    var sawSharedN := false;
+    var sawOnlyM1N := false;
+    loop compsNar as c {
+        if c.label == "shared" { sawSharedN = true; }
+        if c.label == "onlyM1" { sawOnlyM1N = true; }
+    }
+    test.check("LSP Module<Contract> narrowing includes shared", sawSharedN);
+    test.check("LSP Module<Contract> narrowing excludes onlyM1", not sawOnlyM1N);
+};
+
+/* 5b. `--exhaustive-comptime` + `--target` verification */
+runExhaustiveTests := fn(): Unit {
+    var mut s := check.newMultiRootCheckSession("proj_t17_exh", "lib", [], "lib/$preload.lt");
+    check.setVirtualFile(mut s, "proj_t17_exh/m1.lt", "pub shared := fn(): Int { 1 };\n");
+    check.setVirtualFile(mut s, "proj_t17_exh/bad_m2.lt", "pub other := fn(): Int { 3 };\n");
+    exhSrc := [
+        "cm := alias comptime if TARGET_OS == \"wasm\" {",
+        "    import \"./bad_m2\"",
+        "} else {",
+        "    import \"./m1\"",
+        "};",
+        "v := cm.shared();",
+        ""
+    ].join("\n");
+    check.setVirtualFile(mut s, "proj_t17_exh/exh.lts", exhSrc);
+    check.setExhaustiveComptime(mut s, false);
+    rLazy := check.checkProject(mut s, "proj_t17_exh/exh.lts", .ActiveAll);
+    test.check("lazy mode passes with broken untaken branch: " + rLazy.error, rLazy.ok);
+
+    check.setExhaustiveComptime(mut s, true);
+    rExh := check.checkProject(mut s, "proj_t17_exh/exh.lts", .ActiveAll);
+    test.check("exhaustive-comptime catches missing member in untaken branch", not rExh.ok and rExh.error.contains("shared"));
+
+    check.setExhaustiveComptime(mut s, false);
+    check.setTargetProfile(mut s, "wasm", "wasm32", 32, 64, 128, true);
+    rWasmT := check.checkProject(mut s, "proj_t17_exh/exh.lts", .ActiveAll);
+    test.check("target=wasm takes wasm branch and fails on missing shared", not rWasmT.ok);
+};
+
+runTargetAndContractTests();
+runCompositionTests();
+runNegativeTests();
+runPolicyAndLintTests();
+runLspTests();
+runExhaustiveTests();
+
+_ := fs.remove(wsDir);
+io.outputLine("comptime-module-expressions: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+fmtCore := import "lite/compiler/format";
+lint := import "lite/compiler/lint";
+lsp := import "lite/compiler/lsp";
+parser := import "lite/compiler/parser";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

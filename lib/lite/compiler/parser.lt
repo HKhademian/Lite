@@ -3912,6 +3912,9 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
 
     if p.peek().isName("module") and
         (p.peekAt(1).isSym("<") or p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#") or p.peekAt(1).isSym(";") or p.peekAt(1).kind == lexer.TokenKind.EOF) {
+        if not isTopLevel and not isPub and p.inComptimeDepth > 0 and p.peekAt(1).isSym("{") {
+            return -1;
+        }
         return mut p.parseFileModuleDecl(startIdx, isPub, isTopLevel);
     }
 
@@ -3922,6 +3925,9 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     if p.peek().isKw("import") {
         if isPub {
             return mut p.parsePubImportDecl(startIdx);
+        }
+        if not isTopLevel and p.inComptimeDepth > 0 {
+            return -1;
         }
         mut p.failTok(p.peek(), "bare 'import \"...\"' requires a module alias, destructuring, 'pub import \"...\"' barrel, or spread ('...import \"...\"')");
         _im := mut p.advance();

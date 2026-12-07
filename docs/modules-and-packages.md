@@ -446,6 +446,38 @@ tmp := distinct Cache<Users>;               /* one-off fresh clone distinct from
 - **Generic `distinct M` inside `module<M: Module<C>>` and `fn<M: Module<C>>`:** Inside a parameterized module or generic function taking `M: Module<Contract>`, `local := distinct M;` materializes a fresh compile-time static module per `(enclosingSpecialization, declarationSite)` with zero runtime heap allocation per call, while satisfying `Module<Contract>` with `Self` bound to the clone.
 - **Security & access preservation:** Cloning an allowed module preserves the cloned module's origin `restrictPaths` and capability grants strictly inside the clone body without leaking privileges to the caller; callers cannot use `distinct import` to bypass `restrictPaths`.
 
+### Compile-time module expressions (`comptime if` / `comptime match` / `comptime { ... }`)
+
+Implemented across the `C11`, Direct `.wasm`, and `LiteVM` backends, LSP, linter, formatter, and `lite check --exhaustive-comptime` / `--target`. Any compile-time expression (`comptime if`, `comptime match`, or `comptime { ... }`) whose branches return modules (`import "..."`, `module { ... }`, module identifier, or `compileError(...)`) may be used wherever a module expression is expected:
+
+```text
+/* Target-gated or config-gated selection (explicit `alias` or `distinct` required): */
+fs := alias comptime if TARGET_OS == "wasm" {
+    import "./fs_wasm"
+} else {
+    import "./fs_native"
+};
+
+/* Optional `: Module<Contract>` API narrowing (rejects non-contract members): */
+fsApi: Module<FsContract> = alias comptime if TARGET_OS == "wasm" {
+    import "./fs_wasm"
+} else {
+    import "./fs_native"
+};
+
+/* Generative distinct selection, inline module literals, and composition positions: */
+counter := distinct comptime if MODE == 1 { import "./fast_counter" } else { module { pub v := 0; } };
+pub ...comptime if ENABLE_EXT { import "./ext" } else { module {} };
+{ open, close } := comptime if TARGET_OS == "wasm" { import "./fs_wasm" } else { import "./fs_native" };
+pub import comptime if USE_V2 { import "./v2" } else { import "./v1" };
+engine := alias Engine<comptime if USE_GPU { import "./gpu" } else { import "./cpu" }>;
+```
+
+- **Explicit `comptime` and explicit `alias` / `distinct`:** Plain `if`/`match` returning a `Module` is a hard compile error (requiring `comptime if` / `comptime match`). Re-binding a `comptime` module expression requires explicit `alias` (shared identity/storage) or `distinct` (fresh generative clone under the Copy-Paste Law); bare `m := comptime ...;` without `alias` or `distinct` is rejected.
+- **Lazy evaluation & target-conditional imports:** Untaken branches are parsed and lexically checked, but imports inside untaken branches are not loaded, type-checked, or emitted into the target dependency graph. Use `lite check --exhaustive-comptime` to verify all branch combinations against their call sites in CI, and `--target <profile>` (`native`, `wasm32`, `linux-x86_64`, `macos-aarch64`, etc.) to select target predicates (`TARGET_OS`, `TARGET_ARCH`, `TARGET_POINTER_BITS`, `TARGET_IS_WASM`, `TARGET_CACHE_LINE_BYTES`, `TARGET_SIMD_BITS`).
+- **Semi-static computed imports:** Inside an explicit `comptime` context, `import pathExpr` accepts any compile-time-evaluable `String` expression (`BASE + name`); runtime `String` paths are rejected, and all resolved imports remain subject to manifest `restrictPaths` and capability grants.
+- **LSP branch intelligence:** Inside generic `module<P>` templates, member completions show the portable intersection across reachable branches (`M1 ∩ M2`, excluding `compileError` branches) or the declared `: Module<Contract>` surface; for concrete selections, active-branch completions badge branch-only members.
+
 ## Open decisions
 
 Module path resolution; cycles; declaration resolution across files; initialization order; optional/generated interface artifacts; binary versus source packages; target-specific dependencies; C interoperability; package authenticity; and the stable public API policy. Manually maintained header files or duplicate signatures are not required by the selected direction.

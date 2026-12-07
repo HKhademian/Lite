@@ -214,6 +214,35 @@ Examples combining known arguments, runtime-dependent arguments, nonnegative
 and invalid array extents, user-defined functions, and explicit file input need
 independent executable cases when implementation is authorized.
 
+## Compile-time expressions returning modules
+
+Implemented across all backends (`C11`, Direct `.wasm`, `LiteVM`), LSP, linter,
+and CLI (`--exhaustive-comptime`, `--target`). Compile-time expressions may evaluate
+to compile-time `Module` values via `comptime if`, `comptime match`, and
+`comptime { ... }` blocks:
+
+- **Explicit `comptime`:** Conditional selection over modules requires an explicit
+  `comptime` prefix (`comptime if`, `comptime match`, `comptime { ... }`). Plain
+  `if`/`match` returning a `Module` is rejected.
+- **Explicit `alias` / `distinct`:** Binding a `comptime` module expression requires
+  `alias` (shared module identity and static state) or `distinct` (fresh generative
+  clone). Optional `: Module<Contract>` annotation validates the selected module
+  against `Contract` and narrows member access to `Contract`'s public surface.
+- **Lazy evaluation & `--exhaustive-comptime`:** Normal builds evaluate only the
+  taken branch and omit untaken conditional `import` targets from codegen and
+  dependency output. `lite check --exhaustive-comptime` checks all conditional
+  branches across call sites, and `--target <profile>` selects target predicates
+  (`TARGET_OS`, `TARGET_ARCH`, `TARGET_POINTER_BITS`, `TARGET_IS_WASM`,
+  `TARGET_CACHE_LINE_BYTES`, `TARGET_SIMD_BITS`).
+- **Semi-static computed `import`:** Inside `comptime`, `import expr` accepts a
+  compile-time-known `String` expression while still enforcing manifest
+  `restrictPaths` and package grants. Runtime `String` paths are rejected.
+- **All composition positions:** Supported in module bindings (`alias`/`distinct`),
+  destructuring (`{ a, b } := comptime ...;`), module spreads
+  (`pub ...comptime ...;`), export-only barrels (`pub import comptime ...;`),
+  and generic module arguments (`Engine<comptime ...>`). See
+  [Modules and packages](lite://doc/modules-and-packages) for full syntax and examples.
+
 ## Open questions
 
 The exact `comptime` syntax and block result rules; the complete rules for
