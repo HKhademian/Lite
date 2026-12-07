@@ -16,6 +16,7 @@ Pulling all 45 historical bootstrap promotes exposed **two distinct multipliers*
   1. **Unrolled field-by-field struct zero/drop/copy bloat:** plain init/reset routines like `resetTransientState` (`2,369` C lines) and `newMultiRootCheckSession` (`2,324` C lines) explode because every field is unrolled inline instead of bulk `memset`/shared helper calls.
   2. **Per-type generic collection monomorphization (`+515 KB` jump at `Migration Seed #4`):** `List<T>` / `Map<K, V>` / `Set<T>` duplicate full push/grow/hash/rehash bodies across every concrete compiler AST/sema type.
   3. **Inlined/unrolled hot kernels & shadow-stack frame overhead:** e.g., `sha256Compress` (`2,237` C lines), `encodeRtCpToByte` (`2,177` C lines), plus linear-memory frame prologues/epilogues (`+272 KB` at Plan 15).
+  4. **Wave 12 (`11A`, `4a69be19`) deletion-wave flag:** net `+571` LOC (`79,609`), `+24.9 KB` WASM (`4,070,823` B, `51.14 B/LOC`), `+160 KB` C (`27.38 MB`), and **3-gen `.wasm` `+4.58s` (`22.14s → 26.72s`, `+20.7%`) / C11 `+6.17s` (`64.41s → 70.58s`)** — profile `computeReachableDecls` AST traversal overhead in Phase 17A Auditor #6.
 
 ### Cumulative Shrinkage Targets (Post-Waves 12–15 + Wave 17)
 - **Compiler source LOC:** `79.2k` → **`~62k–68k` LOC** (`-15%` to `-22%`).
