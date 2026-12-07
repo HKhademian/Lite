@@ -23,7 +23,22 @@ pub import "type/formattable";
 pub import "type/indexable";
 pub import "type/lifecycle";
 pub import "type/literal";
-pub { Distinct, Enum, Function, InlineMode, Interface, Module, Record, Tuple, Type, Union } := import "type/meta";
+pub {
+    Distinct,
+    Enum,
+    FieldOf,
+    FieldType,
+    Function,
+    InlineMode,
+    Interface,
+    MapFields,
+    Module,
+    Record,
+    Tuple,
+    Type,
+    Union,
+    fieldOffset,
+} := import "type/meta";
 pub import "type/option";
 pub import "type/resumable";
 pub import "type/scalar";

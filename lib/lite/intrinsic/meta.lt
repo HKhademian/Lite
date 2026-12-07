@@ -94,5 +94,26 @@ pub Array.length := property: RawInt {
     get := fn(self: Self): RawInt #intrinsic(.MetaArrayLength);
 };
 
+/** Compiler-synthesized comptime enum of visible fields/slots on a record, tuple, or fixed array `T`. */
+pub FieldOf := distinct<T: Type<Record | Tuple | Array>> #intrinsic(.MetaFieldOf);
+
+/** Compile-time type of field/slot `F` on `T`. */
+pub FieldType := distinct<T: Type<Record | Tuple | Array>, F: FieldOf<T>> #intrinsic(.MetaFieldType);
+
+/** Compile-time byte offset of field/slot `F` inside `T`. */
+pub fieldOffset := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(): RawInt #intrinsic(.MetaFieldOffset);
+
+/** Compile-time mapped product type mapping every visible field/slot of `R` through `Wrapper<ColTy>`. */
+pub MapFields := distinct<R: Type<Record | Tuple | Array>, Wrapper: Type> #intrinsic(.MetaMapFields);
+
+/** Compile-time-indexed field/slot reader for any record, tuple, or fixed array `T`. */
+pub fieldGet := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(value: T): FieldType<T, F> #intrinsic(.MetaFieldGet);
+
+/** Compile-time-indexed field/slot writer for any record, tuple, or fixed array `T`. */
+pub fieldSet := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(target: mut T, value: FieldType<T, F>): RawUnit #intrinsic(.MetaFieldSet);
+
+/** Constructs a zero-initialized value of type `T` for compile-time field-by-field initialization. */
+pub zeroInit := fn<T: Type>(): T #intrinsic(.MetaZeroInit);
+
 { RawString } := import "./containers";
-{ RawInt } := import "./primitives";
+{ RawInt, RawUnit } := import "./primitives";

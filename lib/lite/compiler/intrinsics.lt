@@ -170,6 +170,13 @@ pub CompilerIntrinsicKind := enum {
     MetaTupleLength;
     MetaUnionVariantCount;
     MetaArrayLength;
+    MetaFieldOf;
+    MetaFieldType;
+    MetaFieldOffset;
+    MetaMapFields;
+    MetaFieldGet;
+    MetaFieldSet;
+    MetaZeroInit;
     MetaField;
     MetaBinding;
     MetaAlias;
@@ -416,6 +423,13 @@ keyToLifecycleAndMetaKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.meta.tuple_length" { .MetaTupleLength }
         key == "lite.meta.union_variant_count" { .MetaUnionVariantCount }
         key == "lite.meta.array_length" { .MetaArrayLength }
+        key == "lite.meta.field_of" { .MetaFieldOf }
+        key == "lite.meta.field_type" { .MetaFieldType }
+        key == "lite.meta.field_offset" { .MetaFieldOffset }
+        key == "lite.meta.map_fields" { .MetaMapFields }
+        key == "lite.meta.field_get" { .MetaFieldGet }
+        key == "lite.meta.field_set" { .MetaFieldSet }
+        key == "lite.meta.zero_init" { .MetaZeroInit }
         key == "lite.meta.field" { .MetaField }
         key == "lite.meta.binding" { .MetaBinding }
         key == "lite.meta.alias" { .MetaAlias }
