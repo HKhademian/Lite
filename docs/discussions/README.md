@@ -42,7 +42,8 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **020** | General `alias` Destructuring | **Queued** | [020-general-alias-destructuring.md](./020-general-alias-destructuring.md) |
 | **021** | `comptime fn` & Compile-Time Functor Programming | **Queued** | [021-comptime-fn-and-functor-programming.md](./021-comptime-fn-and-functor-programming.md) |
 | **022** | `comptime module` Blocks & Declaration Generation | **Queued** | [022-comptime-module-blocks.md](./022-comptime-module-blocks.md) |
+| **023** | `task fn` & `gen fn` Function Prefix Sugar (Plan 7 Deferred) | **Queued** | [023-task-fn-and-gen-fn-prefix-sugar.md](./023-task-fn-and-gen-fn-prefix-sugar.md) |
 
 ## Coordinator Priority Order (Next Up)
 
-1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **021** (`comptime fn` & functors), **022** (`comptime module` blocks), **005** (`machine` sugar).
+1. **008** (Exhaustive `match`, paused), **014** (`Type` vs. `Instance` interface contracts → **015**), **013** (Attribute effects/decorators), **019** (GitHub Pages failures & publishing policy), **020** (General `alias` destructuring), **021** (`comptime fn` & functors), **022** (`comptime module` blocks), **023** (`task fn` / `gen fn` prefix sugar), **005** (`machine` sugar).
