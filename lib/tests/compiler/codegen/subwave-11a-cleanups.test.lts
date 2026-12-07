@@ -1,0 +1,150 @@
+/* Topic 011 Sub-Wave 11A 3-backend regression suite (C11 -Werror, Direct .wasm, LiteVM):
+   1. Public `core/target` constants (`PTR_BITS`, `WORD_BITS`, `SIMD_BITS`, `OS`, `ARCH`, `FREESTANDING`)
+      at runtime and inside Topic 017 `comptime` module expressions, plus rejection of retired bare `TARGET_*`.
+   2. Unbound `Self` hard compile-time errors in BOTH type and value positions.
+   3. Explicit Play `#export("__lite_play_*")` emission without compiler rename magic.
+   4. Retired `#host` hard compile-time diagnostics (top-level and block-local).
+   5. Zero-magic reachability + `core/io` `...values: Any` variadic formatting. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-subwave-11a-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+checkSrcErr := fn(label: String, fileName: String, src: String, wantSub: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, fp, check.CheckMode.ActiveAll);
+    test.check(label + " must fail", not res.ok);
+    if wantSub =!= "" {
+        test.check(label + " error contains '" + wantSub + "', got: " + res.error, res.error.contains(wantSub));
+    }
+};
+
+runAll3Backends := fn(label: String, fileName: String, src: String, expNative: String, expWasm: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, fs.writeText(fp, src).ok);
+
+    /* 1. C11 (-Werror) */
+    var mut sessC := check.newCheckSession(root);
+    lmC := lower.lowerProject(mut sessC, fp, lower.native64Profile(), true);
+    test.check(label + " lower C11: " + lmC.error, lmC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC: " + cRes.error, cRes.ok);
+    rC := host.compileAndRunC(cRes.code, ccInfo.cc, "");
+    test.checkInt(label + " C11 run (" + rC.stderr + ")", 0, rC.status);
+    test.checkText(label + " C11 stdout", expNative, rC.stdout);
+
+    /* 2. LiteVM (native64) */
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM (" + rLvm.stderr + ")", 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expNative, rLvm.stdout);
+
+    /* 3. Direct .wasm (wasm32) */
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm (" + rWasm.stderr + ")", 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expWasm, rWasm.stdout);
+};
+
+/* 1. Public `core/target` constants + `comptime` dispatch + `core/io` `...values: Any` variadic formatting */
+targetSrc := [
+    "io := import \"core/io\";",
+    "target := import \"core/target\";",
+    "plat := alias comptime if target.OS == \"wasm\" {",
+    "    module { pub tag := fn(): String { \"wasm-branch\" }; }",
+    "} else {",
+    "    module { pub tag := fn(): String { \"native-branch\" }; }",
+    "};",
+    "io.outputLine(plat.tag(), target.PTR_BITS, target.WORD_BITS, target.FREESTANDING);",
+    ""
+].join("\n");
+runAll3Backends("core/target + comptime + io variadics", "t11a_target.lts", targetSrc, "native-branch 64 64 false\n", "wasm-branch 32 64 true\n");
+
+/* 2. Retired bare `TARGET_*` constants rejected cleanly */
+checkSrcErr("bare TARGET_OS rejected", "t11a_bad_tgt_os.lts", "x := TARGET_OS;\n", "unknown value TARGET_OS");
+checkSrcErr("bare TARGET_PTR_BITS rejected", "t11a_bad_tgt_ptr.lts", "x := TARGET_PTR_BITS;\n", "unknown value TARGET_PTR_BITS");
+checkSrcErr("bare TARGET_ARCH rejected", "t11a_bad_tgt_arch.lts", "x := TARGET_ARCH;\n", "unknown value TARGET_ARCH");
+
+/* 3. Unbound `Self` hard errors in BOTH type and value positions (no `TY_ANY` fallback) */
+checkSrcErr("unbound Self in param type position", "t11a_bad_self_ty.lts", "f := fn(x: Self): Int { _ := x; 0 };\n", "cannot be used as a runtime value");
+checkSrcErr("unbound Self in return type position", "t11a_bad_self_ret.lts", "f := fn(): Self { 0 };\n", "cannot be used as a runtime value");
+checkSrcErr("unbound Self in value binding position", "t11a_bad_self_val.lts", "f := fn(): Int { _ := Self; 0 };\n", "module binding requires 'alias' or 'distinct'");
+checkSrcErr("unbound Self in arithmetic value position", "t11a_bad_self_op.lts", "f := fn(): Int { _ := Self + 1; 0 };\n", "with binary operator '+'");
+
+/* 4. Retired `#host` hard errors (top-level & block-local) */
+checkSrcErr("top-level #host rejected", "t11a_bad_host_top.lts", "f := fn(): Int #host;\n", "#host has been retired");
+checkSrcErr("block-local #host rejected", "t11a_bad_host_blk.lts", "g := fn(): Int { f := fn(): Int #host; 0 };\n", "#host has been retired");
+
+/* 5. Play `#export("__lite_play_*")` direct export without compiler rename magic */
+playSrc := [
+    "canvas := import \"gfx/canvas\";",
+    "var n := 0;",
+    "_ctx := canvas.play(width = 8, height = 6, title = \"DirectExport\");",
+    "onCanvasUpdate := fn(dt: Float): Int #export(\"__lite_play_onCanvasUpdate\") {",
+    "    _ := dt;",
+    "    n += 1;",
+    "    n",
+    "};",
+    "plainHelper := fn(): Int { 7 };",
+    "_ := plainHelper();",
+    ""
+].join("\n");
+playFp := path.join(wsDir, "t11a_play.lts");
+test.check("write t11a_play.lts", fs.writeText(playFp, playSrc).ok);
+var mut sessPlay := check.newCheckSession(root);
+lmPlay := lower.lowerProject(mut sessPlay, playFp, lower.wasm32Profile(), true);
+test.check("lower Play wasm32: " + lmPlay.error, lmPlay.ok);
+playCRes := emitC.emitC(lmPlay, false);
+test.check("emitC Play wasm32: " + playCRes.error, playCRes.ok);
+playC := playCRes.code;
+test.check("Play C exports __lite_play_onCanvasUpdate", playC.contains("__lite_play_onCanvasUpdate("));
+test.check("Play C exports __lite_play_canvas_width", playC.contains("__lite_play_canvas_width("));
+test.check("Play C exports __lite_play_canvas_height", playC.contains("__lite_play_canvas_height("));
+test.check("Play C exports __lite_play_canvas_pixels", playC.contains("__lite_play_canvas_pixels("));
+test.check("Play C exports __lite_play_canvas_take_ops", playC.contains("__lite_play_canvas_take_ops("));
+
+/* Non-exported onCanvasUpdate must NOT be implicitly renamed to __lite_play_onCanvasUpdate */
+unexpPlaySrc := [
+    "onCanvasUpdate := fn(dt: Float): Int { _ := dt; 0 };",
+    "_ := onCanvasUpdate(0.0);",
+    ""
+].join("\n");
+unexpFp := path.join(wsDir, "t11a_unexp_play.lts");
+test.check("write t11a_unexp_play.lts", fs.writeText(unexpFp, unexpPlaySrc).ok);
+var mut sessUnexp := check.newCheckSession(root);
+lmUnexp := lower.lowerProject(mut sessUnexp, unexpFp, lower.wasm32Profile(), true);
+test.check("lower non-exported onCanvasUpdate: " + lmUnexp.error, lmUnexp.ok);
+unexpCRes := emitC.emitC(lmUnexp, false);
+test.check("emitC unexp Play: " + unexpCRes.error, unexpCRes.ok);
+unexpC := unexpCRes.code;
+test.check("unexported onCanvasUpdate has NO magic __lite_play_ rename", not unexpC.contains("__lite_play_onCanvasUpdate"));
+
+/* 6. Deferred-global local name isolation (top-level `mode` must not collide with inlined attribute globals) */
+modeSrc := [
+    "io := import \"core/io\";",
+    "mode := \"C2F\".trim();",
+    "io.outputLine(mode);",
+    ""
+].join("\n");
+runAll3Backends("top-level mode global isolation", "t11a_mode.lts", modeSrc, "C2F\n", "C2F\n");
+
+_rmTmp := fs.remove(wsDir);
+io.outputLine("subwave-11a-cleanups: ok");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+lower := import "lite/compiler/lower";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

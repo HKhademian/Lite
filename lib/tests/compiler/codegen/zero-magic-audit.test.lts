@@ -88,7 +88,23 @@ bannedTokens: List<String> = [
     "curExpectedSoaTy",
     "$SoA<",
     "tryLowerSoaAndSimdMethod",
-    "tryLowerStaticScalarSoaSimd"
+    "tryLowerStaticScalarSoaSimd",
+    "\"self\"",
+    "CompilerIntrinsicKind",
+    "keyToIntrinsicKind",
+    "resolveDeclIntrinsicKind",
+    "declIntrinsicKindReadOnly",
+    "isBuiltinAttrIntrinsicKind",
+    "\"lite.type.",
+    "\"lite.const.",
+    "\"lite.op.",
+    "\"lite.impl.",
+    "\"lite.lifecycle.",
+    "\"lite.meta.",
+    "\"lite.attr.",
+    "\"lite.sugar.",
+    "\"lite.lit.",
+    "\"lite.intrinsic."
 ];
 loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
@@ -158,6 +174,27 @@ metaFieldOk := metaIntRd.text.contains("pub FieldOf :=") and
     metaIntRd.text.contains("pub fieldOffset :=") and
     metaIntRd.text.contains("pub MapFields :=");
 test.check("lite/intrinsic/meta.lt declares FieldOf/FieldType/fieldOffset/MapFields", metaFieldOk);
+
+/* 10. Topic 011 Sub-Wave 11A: zero dead WASM coll rt, zero skip-lists/Play renames in lower.lt,
+       zero #host helpers, policy-backed stdlib ownership, public core/target, typed core/io variadics */
+test.check("emit-wasm-rt-coll.lt deleted", fs.kind(path.join(libRoot, "lite/compiler/emit-wasm-rt-coll.lt")) == fs.FILE_KIND_MISSING);
+test.check("core/target.lt exists", fs.kind(path.join(libRoot, "core/target.lt")) == fs.FILE_KIND_FILE);
+test.check("lower.lt retired isHostSkipMod", not lowRd.text.contains("isHostSkipMod"));
+test.check("lower.lt retired isStaticGfx", not lowRd.text.contains("isStaticGfx"));
+test.check("lower.lt retired registerBuiltinTypeMods", not lowRd.text.contains("registerBuiltinTypeMods"));
+test.check("lower.lt retired isIncludedModuleAll", not lowRd.text.contains("isIncludedModuleAll"));
+test.check("lower.lt retired isDemandedCodecModule", not lowRd.text.contains("isDemandedCodecModule"));
+test.check("lower.lt retired isIntCoreDecl", not lowRd.text.contains("isIntCoreDecl"));
+test.check("lower.lt retired shouldLowerNonEntryDecl", not lowRd.text.contains("shouldLowerNonEntryDecl"));
+test.check("lower.lt retired isErrorCoreFn", not lowRd.text.contains("isErrorCoreFn"));
+test.check("lower.lt retired Play __lite_play_ rename magic", not lowRd.text.contains("__lite_play_"));
+test.check("lower.lt uses computeReachableDecls", lowRd.text.contains("computeReachableDecls"));
+test.check("check.lt retired isHostDecl/isHostFnLit", not chkRd.text.contains("isHostDecl") and not chkRd.text.contains("isHostFnLit"));
+test.check("lower.lt retired isHostFnLit", not lowRd.text.contains("isHostFnLit"));
+accRd := fs.readText(path.join(libRoot, "lite/compiler/access.lt"));
+test.check("access.lt exports isStdlibPackageModule", accRd.ok and accRd.text.contains("pub isStdlibPackageModule :="));
+ioRd := fs.readText(path.join(libRoot, "core/io.lt"));
+test.check("core/io.lt types output/outputLine as ...values: Any", ioRd.ok and ioRd.text.contains("pub output := fn(...values: Any)") and ioRd.text.contains("pub outputLine := fn(...values: Any)"));
 
 fs := import "core/file";
 path := import "core/path";
