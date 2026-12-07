@@ -94,6 +94,8 @@ pub ExprKind := enum {
     Await;
     YieldAll;
     ResumableBlock;
+    ModuleLit;
+    DistinctExpr;
     Error;
 };
 
@@ -147,6 +149,7 @@ pub StmtNode := record {
     pub rhsId: AstExprId;
     pub declId: AstDeclId;
     pub tokenId: lexer.TokenId;
+    pub isConditional: Bool = false;
 };
 
 /** Top-level and local declaration discriminator. */
@@ -191,6 +194,7 @@ pub DeclNode := record {
     pub specifier: String;
     pub viaPath: String = "";
     pub typeId: AstTypeId;
+    pub contractTypeId: AstTypeId = -1;
     pub initExprId: AstExprId;
     pub paramStart: Int;
     pub paramCount: Int;
@@ -285,6 +289,7 @@ pub ImportEdge := record {
     pub nameCount: Int;
     pub declId: AstDeclId;
     pub tokenId: lexer.TokenId;
+    pub isConditional: Bool = false;
 };
 
 /** Complete parsed Arena AST for one LiteScript source file.

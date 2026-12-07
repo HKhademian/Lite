@@ -13,6 +13,8 @@ pub Parser := record {
     pub errorPos: lexer.SourcePos;
     pub pendingExtraDecls: List<Int> = [];
     pub moduleBodyDepth: Int = 0;
+    pub inComptimeDepth: Int = 0;
+    pub inTypeArgExpr: Bool = false;
 };
 
 pub newParser := fn(m: ast.ModuleAst): Parser {
@@ -24,7 +26,9 @@ pub newParser := fn(m: ast.ModuleAst): Parser {
         errorMsg = "",
         errorPos = lexer.zeroSourcePos(),
         pendingExtraDecls = [],
-        moduleBodyDepth = 0
+        moduleBodyDepth = 0,
+        inComptimeDepth = 0,
+        inTypeArgExpr = false
     }
 };
 
@@ -193,9 +197,11 @@ Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
     n := p.m.tokens.length;
     var i := openIdx + 1;
     var angle := 1;
+    var sawComptime := false;
     loop i < n and angle > 0 {
         tok := p.m.tokens[i];
         if tok.kind == lexer.TokenKind.EOF { return false; }
+        if tok.isKw("comptime") { sawComptime = true; }
         if tok.matchTokenId >= 0 and (tok.isSym("(") or tok.isSym("[") or tok.isSym("{")) {
             i = tok.matchTokenId + 1;
         } else if tok.isSym("<") {
@@ -214,9 +220,9 @@ Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
                 return false;
             }
             i = i + 1;
-        } else if tok.isSym(";") or tok.isSym("=") or tok.isSym("==") or tok.isSym("=!=") or
-            tok.isSym("<=") or tok.isSym(">=") or tok.isSym("&&") or tok.isSym("||") or
-            tok.isSym("{") or tok.isKw("and") or tok.isKw("or") {
+        } else if not sawComptime and (tok.isSym(";") or tok.isSym("=") or tok.isSym("==") or tok.isSym("=!=") or
+                tok.isSym("<=") or tok.isSym(">=") or tok.isSym("&&") or tok.isSym("||") or
+                tok.isSym("{") or tok.isKw("and") or tok.isKw("or")) {
             return false;
         } else {
             i = i + 1;
@@ -537,6 +543,16 @@ Parser.parseGenericTypeArgList := fn(p: mut Self): (start: Int, count: Int) {
 Parser.parseTypeArgItem := fn(p: mut Self): Int {
     tok := p.peek();
     tokenId := p.tokenId;
+    if tok.isKw("comptime") {
+        prevTa := p.inTypeArgExpr;
+        p.inTypeArgExpr = true;
+        eId := mut p.parseExpr(8, true);
+        p.inTypeArgExpr = prevTa;
+        mut tn := makeType(.LiteralInt, tokenId);
+        tn.name = "<expr>";
+        tn.targetId = eId;
+        return ast.pushType(mut p.m, tn);
+    }
     if tok.kind == lexer.TokenKind.Int {
         nxt := p.peekAt(1);
         if nxt.isSym(",") or nxt.isSym(">") {
@@ -769,7 +785,8 @@ Parser.pushSyntheticImportType := fn(p: mut Self, startTok: Int, spec: String): 
         nameStart = 0,
         nameCount = 0,
         declId = impId,
-        tokenId = startTok
+        tokenId = startTok,
+        isConditional = p.inComptimeDepth > 0
     });
     mut p.pendingExtraDecls.pushBack(impId);
     mut tn := makeType(.Name, startTok);
@@ -1889,7 +1906,7 @@ Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
         e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.Comptime or
         e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
-        e.kind == ast.ExprKind.ResumableBlock or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
+        e.kind == ast.ExprKind.ModuleLit or e.kind == ast.ExprKind.ResumableBlock or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
         if e.kind == ast.ExprKind.MacroTag and e.rhsId < 0 { return false; }
         return true;
     }
@@ -2682,6 +2699,91 @@ Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bo
     ast.pushExpr(mut p.m, e)
 };
 
+/** Parses `comptime`, `import`, inline `module { ... }`, and `distinct <expr>` prefix atoms (returns `-1` if not matched). */
+Parser.parseComptimeOrModAtom := fn(p: mut Self, tok: lexer.Token, tokenId: Int, allowBraceLit: Bool): Int {
+    if tok.isKw("comptime") {
+        _ctKw := mut p.advance();
+        savedPending := p.pendingExtraDecls;
+        p.pendingExtraDecls = [];
+        p.inComptimeDepth += 1;
+        var bId := -1;
+        var ctBlockless := false;
+        if p.peek().isSym("{") {
+            bId = mut p.parseBlockExpr();
+        } else {
+            ctBlockless = true;
+            if p.peek().isKw("if") {
+                bId = mut p.parseIfExpr();
+            } else if p.peek().isKw("match") {
+                bId = mut p.parseMatchExpr();
+            } else if p.peek().isKw("loop") {
+                bId = mut p.parseLoopExpr();
+            } else {
+                minP := if p.inTypeArgExpr { 8 } else { 2 };
+                bId = mut p.parseExpr(minP, allowBraceLit);
+            }
+            if p.peek().isKw("else") {
+                p.inComptimeDepth -= 1;
+                p.pendingExtraDecls = savedPending;
+                mut p.failTok(p.peek(), "ambiguous 'comptime <expr> else ...'; group explicitly as '(comptime expr) else { ... }' or 'comptime { expr } else { ... }' (or 'comptime (expr else { ... })')");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+            }
+        }
+        p.inComptimeDepth -= 1;
+        p.pendingExtraDecls = savedPending;
+        mut e := makeExpr(.Comptime, tokenId);
+        e.rhsId = bId;
+        e.flag = ctBlockless;
+        e.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, e);
+    }
+    if tok.isKw("import") {
+        _imKw := mut p.advance();
+        spTok := p.peek();
+        mut e := makeExpr(.Import, tokenId);
+        if spTok.kind == lexer.TokenKind.String {
+            _sp := mut p.advance();
+            e.text = spTok.text;
+        } else {
+            e.rhsId = mut p.parseExpr(8, allowBraceLit);
+        }
+        e.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, e);
+    }
+    if tok.isName("module") and p.peekAt(1).isSym("{") {
+        _mkw := mut p.advance();
+        cSpan := mut p.parseModuleBody();
+        synNm := "$modlit_" + tokenId.toText();
+        mut md := makeDecl(.Module, tokenId);
+        md.name = synNm;
+        md.isPub = false;
+        md.childStart = cSpan.start;
+        md.childCount = cSpan.count;
+        md.endTokenId = p.tokenId - 1;
+        mdId := ast.pushDecl(mut p.m, md);
+        mut me := makeExpr(.ModuleLit, tokenId);
+        me.extraId = mdId;
+        me.text = synNm;
+        me.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, me);
+    }
+    if tok.isName("distinct") {
+        nxt := p.peekAt(1);
+        if not nxt.isSym(":=") and not nxt.isSym("=") and not nxt.isSym(":") and
+            not nxt.isSym(",") and not nxt.isSym(")") and not nxt.isSym("]") and
+            not nxt.isSym("}") and not nxt.isSym(";") and not nxt.isSym(".") and
+            not nxt.isSym("<") and nxt.kind =!= lexer.TokenKind.EOF {
+            _dkw := mut p.advance();
+            innerId := mut p.parseExpr(8, allowBraceLit);
+            mut de := makeExpr(.DistinctExpr, tokenId);
+            de.rhsId = innerId;
+            de.endTokenId = p.tokenId - 1;
+            return ast.pushExpr(mut p.m, de);
+        }
+    }
+    -1
+};
+
 Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     if p.hasError { return ast.pushExpr(mut p.m, makeExpr(.Error, p.tokenId)); }
     tokenId := p.tokenId;
@@ -2799,25 +2901,9 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         rbE.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, rbE);
     }
-    if tok.isKw("comptime") {
-        _ctKw := mut p.advance();
-        var bId := -1;
-        var ctBlockless := false;
-        if p.peek().isSym("{") {
-            bId = mut p.parseBlockExpr();
-        } else {
-            ctBlockless = true;
-            bId = mut p.parseExpr(2, allowBraceLit);
-            if p.peek().isKw("else") {
-                mut p.failTok(p.peek(), "ambiguous 'comptime <expr> else ...'; group explicitly as '(comptime expr) else { ... }' or 'comptime { expr } else { ... }' (or 'comptime (expr else { ... })')");
-                return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
-            }
-        }
-        mut e := makeExpr(.Comptime, tokenId);
-        e.rhsId = bId;
-        e.flag = ctBlockless;
-        e.endTokenId = p.tokenId - 1;
-        return ast.pushExpr(mut p.m, e);
+    if tok.isKw("comptime") or tok.isKw("import") or tok.isName("module") or tok.isName("distinct") {
+        cmId := mut p.parseComptimeOrModAtom(tok, tokenId, allowBraceLit);
+        if cmId >= 0 { return cmId; }
     }
     if tok.isName("try") and not p.peekAt(1).isSym(":=") and not p.peekAt(1).isSym("=") and not p.peekAt(1).isSym(":") and not p.peekAt(1).isSym(",") and not p.peekAt(1).isSym(")") and not p.peekAt(1).isSym("]") and not p.peekAt(1).isSym("}") and not p.peekAt(1).isSym(";") and not p.peekAt(1).isSym(".") {
         _trKw := mut p.advance();
@@ -2839,19 +2925,6 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         tNode.flag = tBlockless;
         tNode.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, tNode);
-    }
-    if tok.isKw("import") {
-        _imKw := mut p.advance();
-        spTok := p.peek();
-        if spTok.kind =!= lexer.TokenKind.String {
-            mut p.failTok(spTok, "expected module specifier string after import");
-            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
-        }
-        _sp := mut p.advance();
-        mut e := makeExpr(.Import, tokenId);
-        e.text = spTok.text;
-        e.endTokenId = p.tokenId - 1;
-        return ast.pushExpr(mut p.m, e);
     }
     if tok.isName("property") and (p.peekAt(1).isSym(":") or p.peekAt(1).isSym("{")) {
         pf := mut p.parsePropertyBlock(tokenId);
@@ -3068,9 +3141,13 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         tpSpan := mut p.parseTypeParamList();
         var targetId := -1;
         var initExprId := -1;
-        targetId = mut p.parseTypeExpr();
-        if p.hasError and not p.errorMsg.contains("alias") {
-            p.errorMsg = "invalid alias target: " + p.errorMsg;
+        if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
+            initExprId = mut p.parseExpr(0, true);
+        } else {
+            targetId = mut p.parseTypeExpr();
+            if p.hasError and not p.errorMsg.contains("alias") {
+                p.errorMsg = "invalid alias target: " + p.errorMsg;
+            }
         }
         aSpan := mut p.parseAttrs();
         mut d := makeDecl(.Alias, dIdx);
@@ -3092,8 +3169,11 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         _dk := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
         var baseId := -1;
+        var initExprId := -1;
         nxt := p.peek();
-        if not nxt.isSym(";") and not nxt.isSym("#") and not nxt.isSym("}") and nxt.kind =!= lexer.TokenKind.EOF {
+        if nxt.isKw("comptime") or (nxt.isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
+            initExprId = mut p.parseExpr(0, true);
+        } else if not nxt.isSym(";") and not nxt.isSym("#") and not nxt.isSym("}") and nxt.kind =!= lexer.TokenKind.EOF {
             baseId = mut p.parseTypeExpr();
         }
         aSpan := mut p.parseAttrs();
@@ -3104,6 +3184,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.isVar = isVar;
         d.isMut = isMut;
         d.typeId = baseId;
+        d.initExprId = initExprId;
         d.paramStart = tpSpan.start;
         d.paramCount = tpSpan.count;
         d.attrStart = aSpan.start;
@@ -3127,13 +3208,19 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         return ast.pushDecl(mut p.m, d);
     }
     if rhsTok.isKw("import") and ownerType == "" {
-        _im := mut p.advance();
-        spTok := p.peek();
-        if spTok.kind =!= lexer.TokenKind.String {
-            mut p.failTok(spTok, "expected module specifier string after import");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
+        if p.peekAt(1).kind =!= lexer.TokenKind.String {
+            initId := mut p.parseExpr(0, true);
+            mut d := makeDecl(.Import, dIdx);
+            d.name = declName;
+            d.isPub = isPub;
+            d.isVar = isVar;
+            d.isMut = isMut;
+            d.initExprId = initId;
+            d.endTokenId = p.tokenId - 1;
+            return ast.pushDecl(mut p.m, d);
         }
-        _sp := mut p.advance();
+        _im := mut p.advance();
+        spTok := mut p.advance();
         if p.peek().isSym("<") {
             mut p.failTok(p.peek(), "instantiating a parameterized module requires 'alias' or 'distinct'; write '" + declName + " := alias import \"" + spTok.text + "\"<...>'");
             return ast.pushDecl(mut p.m, makeDecl(.Error, dIdx));
@@ -3153,7 +3240,8 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
             nameStart = 0,
             nameCount = 0,
             declId = dId,
-            tokenId = dIdx
+            tokenId = dIdx,
+            isConditional = p.inComptimeDepth > 0
         });
         return dId;
     }
@@ -3193,6 +3281,49 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
     ast.pushDecl(mut p.m, d)
 };
 
+/** Parses contract-annotated `name: Module<Contract> = (alias | distinct) <comptime ... | modTarget>`. */
+Parser.parseTypedAliasOrDistinct := fn(
+    p: mut Self,
+    dIdx: Int,
+    name: String,
+    isPub: Bool,
+    isVar: Bool,
+    isMut: Bool,
+    contractTyId: Int,
+    leadAttrs: (start: Int, count: Int)
+): Int {
+    isDist := p.peek().isName("distinct");
+    _kw := mut p.advance();
+    tpSpan := mut p.parseTypeParamList();
+    var targetId := -1;
+    var initExprId := -1;
+    nxt := p.peek();
+    if nxt.isKw("comptime") or (nxt.isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
+        initExprId = mut p.parseExpr(0, true);
+    } else {
+        targetId = mut p.parseTypeExpr();
+    }
+    var aSpan := leadAttrs;
+    if p.peek().isSym("#") {
+        trailSpan := mut p.parseAttrs();
+        aSpan = mergeAttrSpans(mut p.m, aSpan, trailSpan);
+    }
+    mut d := makeDecl(if isDist { .Distinct } else { .Alias }, dIdx);
+    d.name = name;
+    d.isPub = isPub;
+    d.isVar = isVar;
+    d.isMut = isMut;
+    d.typeId = targetId;
+    d.contractTypeId = contractTyId;
+    d.initExprId = initExprId;
+    d.paramStart = tpSpan.start;
+    d.paramCount = tpSpan.count;
+    d.attrStart = aSpan.start;
+    d.attrCount = aSpan.count;
+    d.endTokenId = p.tokenId - 1;
+    ast.pushDecl(mut p.m, d)
+};
+
 /** Parses `[var] [mut] name: Type [:= expr | = expr | = ?] [#attrs]` explicit typed declaration. */
 Parser.parseTypedDecl := fn(p: mut Self, dIdx: Int, name: String, ownerType: String, isPub: Bool, isVar: Bool, isMut: Bool): Int {
     _c := mut p.expectSym(":");
@@ -3212,6 +3343,12 @@ Parser.parseTypedDecl := fn(p: mut Self, dIdx: Int, name: String, ownerType: Str
         initId = mut p.parseExpr(0, true);
     } else if p.peek().isSym("=") {
         _eq := mut p.advance();
+        if ownerType == "" and (p.peek().isName("alias") or p.peek().isName("distinct")) {
+            nxt := p.peekAt(1);
+            if nxt.isKw("comptime") or nxt.isKw("import") or nxt.isSym("(") or nxt.isSym("<") or nxt.isNameOrKw() {
+                return mut p.parseTypedAliasOrDistinct(dIdx, name, isPub, isVar, isMut, tyId, aSpan);
+            }
+        }
         if p.peek().isSym("?") {
             isUninit = true;
             _q := mut p.advance();
@@ -3295,7 +3432,8 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                 dId := ast.pushDecl(mut p.m, d);
                 mut p.m.imports.pushBack(ast.ImportEdge {
                     specifier = spTok.text, bindingName = "", isPubBarrel = isPub,
-                    nameStart = nSpan.start, nameCount = nSpan.count, declId = dId, tokenId = startIdx
+                    nameStart = nSpan.start, nameCount = nSpan.count, declId = dId, tokenId = startIdx,
+                    isConditional = p.inComptimeDepth > 0
                 });
                 return dId;
             }
@@ -3496,7 +3634,8 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
         dId := ast.pushDecl(mut p.m, d);
         mut p.m.imports.pushBack(ast.ImportEdge {
             specifier = spTok.text, bindingName = "", isPubBarrel = isPub,
-            nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx
+            nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx,
+            isConditional = p.inComptimeDepth > 0
         });
         return dId;
     }
@@ -3527,7 +3666,7 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
         sd.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, sd);
     }
-    /* Case 2b: Unnamed generative spread `[pub] ...distinct <mod | import "..." | mod<...>>` */
+    /* Case 2b: Unnamed generative spread `[pub] ...distinct <mod | import "..." | mod<...> | comptime ...>` */
     if p.peek().isName("distinct") {
         _dkw := mut p.advance();
         dtpSpan := mut p.parseTypeParamList();
@@ -3535,12 +3674,19 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
             mut p.failTok(p.m.tokens[startIdx], "cannot spread uninstantiated generic distinct module; bind it without '...' and spread an instantiation with <...>");
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
-        dTgtTy := mut p.parseTypeExpr();
+        var dTgtTy := -1;
+        var dInitExpr := -1;
+        if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
+            dInitExpr = mut p.parseExpr(0, true);
+        } else {
+            dTgtTy = mut p.parseTypeExpr();
+        }
         synDNm := "$spread_distinct_" + startIdx.toText();
         mut dd := makeDecl(.Distinct, startIdx);
         dd.name = synDNm;
         dd.isPub = false;
         dd.typeId = dTgtTy;
+        dd.initExprId = dInitExpr;
         dd.endTokenId = p.tokenId - 1;
         ddId := ast.pushDecl(mut p.m, dd);
         mut p.pendingExtraDecls.pushBack(ddId);
@@ -3551,6 +3697,17 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
         sd.isPub = isPub;
         sd.isReexport = isPub;
         sd.typeId = refDTy;
+        sd.endTokenId = p.tokenId - 1;
+        return ast.pushDecl(mut p.m, sd);
+    }
+    /* Case 2c: Comptime module spread `[pub] ...comptime ...;` */
+    if p.peek().isKw("comptime") {
+        ctId := mut p.parseExpr(0, true);
+        mut sd := makeDecl(.ModuleSpread, startIdx);
+        sd.isPub = isPub;
+        sd.isReexport = isPub;
+        sd.typeId = -1;
+        sd.initExprId = ctId;
         sd.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, sd);
     }
@@ -3572,7 +3729,7 @@ Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTo
             mut p.failTok(nmTok, "cannot spread uninstantiated generic distinct module '" + d1.name + "'");
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
-        if d1.kind == .Distinct and d1.typeId < 0 {
+        if d1.kind == .Distinct and d1.typeId < 0 and d1.initExprId < 0 {
             mut p.failTok(nmTok, "named module spread '..." + d1.name + " := distinct ...' requires a module target");
             return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
         }
@@ -3679,7 +3836,8 @@ Parser.parsePubImportDecl := fn(p: mut Self, startIdx: Int): Int {
     dId := ast.pushDecl(mut p.m, d);
     mut p.m.imports.pushBack(ast.ImportEdge {
         specifier = spTok.text, bindingName = "", isPubBarrel = true,
-        nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx
+        nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx,
+        isConditional = p.inComptimeDepth > 0
     });
     dId
 };

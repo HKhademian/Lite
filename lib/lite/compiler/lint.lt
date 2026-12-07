@@ -582,11 +582,67 @@ lintModuleHeaderPlacement := fn(m: ast.ModuleAst, placement: format.ModuleHeader
     }
 };
 
-/** True when `d` is a file-import module spread (`[pub] ...[distinct] import "..."`, `[pub] ...named := [alias|distinct] import "..."`).
-    Export-only `pub import "...";` barrels and in-file spreads (`...module { ... }`, `...Storage`, `...subMod`) return false. */
+/** True when a comptime module expression contains any file-`import` branch (excluding inline `module { ... }`). */
+comptimeExprHasFileImportBranch := fn(m: ast.ModuleAst, exprId: Int, depth: Int): Bool {
+    if depth > 32 or exprId < 0 or exprId >= m.exprs.length { return false; }
+    e := m.exprs[exprId];
+    if e.kind == ast.ExprKind.Import { return true; }
+    if e.kind == ast.ExprKind.ModuleLit { return false; }
+    if e.kind == ast.ExprKind.Comptime or e.kind == ast.ExprKind.DistinctExpr {
+        return comptimeExprHasFileImportBranch(m, e.rhsId, depth + 1);
+    }
+    if e.kind == ast.ExprKind.Cast and e.op == "generic" {
+        return comptimeExprHasFileImportBranch(m, e.lhsId, depth + 1);
+    }
+    if e.kind == ast.ExprKind.Block {
+        if e.childCount <= 0 { return false; }
+        lastStId := m.childIds[e.childStart + e.childCount - 1];
+        if lastStId < 0 or lastStId >= m.stmts.length { return false; }
+        st := m.stmts[lastStId];
+        if st.kind == ast.StmtKind.Expr {
+            return comptimeExprHasFileImportBranch(m, st.lhsId, depth + 1);
+        }
+        return false;
+    }
+    if e.kind == ast.ExprKind.If {
+        if comptimeExprHasFileImportBranch(m, e.rhsId, depth + 1) { return true; }
+        if e.extraId >= 0 and comptimeExprHasFileImportBranch(m, e.extraId, depth + 1) { return true; }
+        return false;
+    }
+    if e.kind == ast.ExprKind.Match {
+        var ai := 0;
+        loop ai < e.armCount {
+            arm := m.arms[e.armStart + ai];
+            if comptimeExprHasFileImportBranch(m, arm.bodyExprId, depth + 1) { return true; }
+            ai += 1;
+        }
+        if e.extraId >= 0 and comptimeExprHasFileImportBranch(m, e.extraId, depth + 1) { return true; }
+        return false;
+    }
+    false
+};
+
+/** True when `d` is a file-import module spread (`[pub] ...[distinct] import "..."`, `[pub] ...named := [alias|distinct] import "..."`, or `...comptime ...` with a file-import branch).
+    Export-only `pub import "...";` barrels and in-file spreads (`...module { ... }`, `...Storage`, `...subMod`, `...comptime if C { module { ... } }`) return false. */
 isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
     if d.kind =!= ast.DeclKind.ModuleSpread { return false; }
     if d.specifier =!= "" { return true; }
+    if d.initExprId >= 0 {
+        return comptimeExprHasFileImportBranch(m, d.initExprId, 0);
+    }
+    if d.typeId >= 0 and d.typeId < m.types.length {
+        tn := m.types[d.typeId];
+        if tn.kind == ast.TypeKind.Name and tn.name =!= "" {
+            var di := m.decls.length - 1;
+            loop di >= 0 {
+                cand := m.decls[di];
+                if cand.name == tn.name and (cand.kind == ast.DeclKind.Alias or cand.kind == ast.DeclKind.Distinct) and cand.initExprId >= 0 {
+                    return comptimeExprHasFileImportBranch(m, cand.initExprId, 0);
+                }
+                di -= 1;
+            }
+        }
+    }
     tLen := m.tokens.length;
     var cur := d.tokenId;
     if cur < 0 or cur >= tLen { return false; }

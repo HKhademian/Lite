@@ -198,6 +198,15 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append("|T=");
         appendCanonicalType(mut b, m, d.typeId);
     }
+    if d.contractTypeId >= 0 {
+        mut b.append("|CT=");
+        appendCanonicalType(mut b, m, d.contractTypeId);
+    }
+    if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.Import) and d.initExprId >= 0 and d.initExprId < m.exprs.length {
+        ce := m.exprs[d.initExprId];
+        mut b.append("|CE=");
+        appendCanonicalExprTokens(mut b, m, ce.tokenId, ce.endTokenId);
+    }
     if (d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default) and d.initExprId >= 0 {
         mut b.append("|AS=");
         if d.initExprId >= 0 and d.initExprId < m.types.length {
