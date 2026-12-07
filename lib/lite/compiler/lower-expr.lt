@@ -4907,12 +4907,6 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             mut ctx.genInstBaseByTyKey.set(rTy.toText(), arrModP + "#Array");
             mut ctx.genInstSigByTyKey.set(rTy.toText(), rTdP.elemTypeId.toText() + "," + rTdP.arrayLen.toText());
             mut ctx.genInstIsConstByTyKey.set(rTy.toText(), "0,1");
-        } else if rTdP.kind == .Record and rTdP.name.startsWith("$SoA<") and ctx.genRecModByKey.has("SoA") {
-            soaModP := ctx.genRecModByKey["SoA"];
-            mut ctx.typeModByTypeIdKey.set(rTy.toText(), soaModP);
-            mut ctx.genInstBaseByTyKey.set(rTy.toText(), soaModP + "#SoA");
-            mut ctx.genInstSigByTyKey.set(rTy.toText(), rTdP.elemTypeId.toText());
-            mut ctx.genInstIsConstByTyKey.set(rTy.toText(), "0");
         }
     }
     if resolvedPropFn == "" and ctx.genInstBaseByTyKey.has(rTy.toText()) {
@@ -4960,21 +4954,7 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         mod.fields[mod.types[rTy].fieldStart + fInfo.idx].name
     } else { e.text };
     fg.intVal = fInfo.idx;
-    fgId := lmir.pushExpr(mut mod, fg);
-    if fInfo.found and rTy >= 0 and rTy < mod.types.length and mod.types[rTy].kind == .Record and mod.types[rTy].name.startsWith("$SoA<") and lowerTypes.isStdListRecordTy(mod, ctx, fInfo.typeId) {
-        colElTy := mod.types[fInfo.typeId].elemTypeId;
-        slTy := lowerTypes.ensureStdSliceRecordTy(mut mod, mut ctx, sess, colElTy);
-        lenFnCol := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, fInfo.typeId, "length");
-        fromFnCol := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, slTy, if ctx.wantPropPlaceExpr { "fromMutListRange" } else { "fromListRange" });
-        mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
-        lSpS := lmir.pushChildren(mut mod, [fgId]);
-        mut dcLenS := lmir.makeExpr(.DirectCall, 2); dcLenS.strVal = lenFnCol; dcLenS.argStart = lSpS.start; dcLenS.argCount = lSpS.count;
-        lenE := lmir.pushExpr(mut mod, dcLenS);
-        fSpS := lmir.pushChildren(mut mod, [fgId, lmir.pushExpr(mut mod, zC), lenE]);
-        mut dcFromS := lmir.makeExpr(.DirectCall, slTy); dcFromS.strVal = fromFnCol; dcFromS.argStart = fSpS.start; dcFromS.argCount = fSpS.count;
-        return lmir.pushExpr(mut mod, dcFromS);
-    }
-    fgId
+    lmir.pushExpr(mut mod, fg)
 };
 
 tryLowerIndexRangeSlice := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, recv: Int, rTy: Int, rng: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
@@ -5130,45 +5110,6 @@ lowerIndexExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         }
         mut lgOut := lmir.makeExpr(.LocalGet, elTy); lgOut.strVal = outTmp;
         return lmir.pushExpr(mut mod, lgOut);
-    }
-    if rKind == .Record and mod.types[rTy].name.startsWith("$SoA<") and mod.types[rTy].elemTypeId >= 0 {
-        soaTd := mod.types[rTy];
-        rowTy := soaTd.elemTypeId;
-        rowTd := mod.types[rowTy];
-        soaRef := if mod.exprs[recv].kind == .LocalGet { recv } else {
-            sTmp := "$soa_x_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = sTmp, typeId = rTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-            mut dS := lmir.makeStmt(.LocalDecl); dS.strVal = sTmp; dS.exprId = recv; mut outStmts.pushBack(dS);
-            mut lgS := lmir.makeExpr(.LocalGet, rTy); lgS.strVal = sTmp;
-            lmir.pushExpr(mut mod, lgS)
-        };
-        idxRef := if mod.exprs[idx].kind == .LocalGet { idx } else {
-            iTmp := "$soa_i_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = iTmp, typeId = 2, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-            mut dI := lmir.makeStmt(.LocalDecl); dI.strVal = iTmp; dI.exprId = idx; mut outStmts.pushBack(dI);
-            mut lgI := lmir.makeExpr(.LocalGet, 2); lgI.strVal = iTmp;
-            lmir.pushExpr(mut mod, lgI)
-        };
-        mut rowVals: List<Int> = [];
-        var sfi := 0;
-        loop sfi < soaTd.fieldCount {
-            cf := mod.fields[soaTd.fieldStart + sfi];
-            mut fgCol := lmir.makeExpr(.FieldGet, cf.typeId); fgCol.lhsId = soaRef; fgCol.strVal = cf.name;
-            getFnCol := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, cf.typeId, "at");
-            cEl := ctx.fnRetTypes.getOr(getFnCol, if cf.typeId >= 0 and cf.typeId < mod.types.length and mod.types[cf.typeId].elemTypeId >= 0 { mod.types[cf.typeId].elemTypeId } else { 2 });
-            gSpCol := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, fgCol), idxRef]);
-            mut dcCol := lmir.makeExpr(.DirectCall, cEl); dcCol.strVal = getFnCol; dcCol.argStart = gSpCol.start; dcCol.argCount = gSpCol.count;
-            gVal := lmir.pushExpr(mut mod, dcCol);
-            rfTy := if sfi < rowTd.fieldCount { mod.fields[rowTd.fieldStart + sfi].typeId } else { cEl };
-            if rfTy >= 0 and rfTy =!= cEl {
-                mut cV := lmir.makeExpr(.Cast, rfTy); cV.lhsId = gVal;
-                mut rowVals.pushBack(lmir.pushExpr(mut mod, cV));
-            } else { mut rowVals.pushBack(gVal); }
-            sfi += 1;
-        }
-        rSp := lmir.pushChildren(mut mod, rowVals);
-        mut rowRi := lmir.makeExpr(.RecordInit, rowTy); rowRi.strVal = rowTd.name; rowRi.argStart = rSp.start; rowRi.argCount = rSp.count;
-        return lmir.pushExpr(mut mod, rowRi);
     }
     if rKind =!= .Array and rKind =!= .Slice {
         idxKeyTy := if idx >= 0 and idx < mod.exprs.length { mod.exprs[idx].typeId } else { -1 };

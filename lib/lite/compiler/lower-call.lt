@@ -749,7 +749,7 @@ lowerFieldCalleeTarget := fn(
         resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, rawBaseNm, calleeNode.text);
         cRes := if resStatic =!= "" {
             resStatic
-        } else if rawBaseNm =!= "Simd" and rawBaseNm =!= "SoA" and rawBaseNm =!= "Int32x4" and lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm) < 0 and not ctx.fnRetTypes.has(candFull) and not mod.fnIdxByName.has(candFull) and (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
+        } else if rawBaseNm =!= "Simd" and rawBaseNm =!= "Int32x4" and not ctx.genRecModByKey.has(rawBaseNm) and lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm) < 0 and not ctx.fnRetTypes.has(candFull) and not mod.fnIdxByName.has(candFull) and (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
             calleeNode.text
         } else {
             candFull
@@ -1623,8 +1623,8 @@ tryLowerCoreMethodFastPaths := fn(
     (handled = false, exprId = -1)
 };
 
-/** Lowers static scalar wrapping/saturating/widening ops, SoA constructors, and SIMD static splat/load ops. */
-tryLowerStaticScalarSoaSimd := fn(
+/** Lowers static scalar wrapping/saturating/widening ops and SIMD static splat/load ops. */
+tryLowerStaticScalarSimd := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
     recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
@@ -1754,39 +1754,6 @@ tryLowerStaticScalarSoaSimd := fn(
             }
         }
     }
-    soaTargetTy := if ctx.curExpectedSoaTy >= 0 and ctx.curExpectedSoaTy < mod.types.length {
-        ctx.curExpectedSoaTy
-    } else if ctx.curSelfLmirTy >= 0 and ctx.curSelfLmirTy < mod.types.length and mod.types[ctx.curSelfLmirTy].name.startsWith("$SoA<") {
-        ctx.curSelfLmirTy
-    } else { -1 };
-    if (calleeName == "SoA.withCapacity" or calleeName == "SoA.create" or calleeName == "soaCreate" or calleeName == "soaWithCapacity" or calleeName.endsWith("$soaCreate") or calleeName.endsWith("$soaWithCapacity")) and soaTargetTy >= 0 {
-        soaTd := mod.types[soaTargetTy];
-        mut colInits: List<Int> = [];
-        var sfi := 0;
-        loop sfi < soaTd.fieldCount {
-            sf := mod.fields[soaTd.fieldStart + sfi];
-            crColFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, sf.typeId, "create");
-            mut dcColC := lmir.makeExpr(.DirectCall, sf.typeId); dcColC.strVal = crColFn; dcColC.argStart = 0; dcColC.argCount = 0;
-            mut colInits.pushBack(lmir.pushExpr(mut mod, dcColC));
-            sfi += 1;
-        }
-        sSp := lmir.pushChildren(mut mod, colInits);
-        mut sRi := lmir.makeExpr(.RecordInit, soaTargetTy); sRi.strVal = soaTd.name; sRi.argStart = sSp.start; sRi.argCount = sSp.count;
-        return (handled = true, exprId = lmir.pushExpr(mut mod, sRi));
-    }
-    if (calleeName == "soaLength" or calleeName.endsWith("$soaLength")) and argIds.length >= 1 {
-        soaArgTy := mod.exprs[argIds[0]].typeId;
-        if soaArgTy >= 0 and soaArgTy < mod.types.length and mod.types[soaArgTy].fieldCount > 0 {
-            f0 := mod.fields[mod.types[soaArgTy].fieldStart];
-            mut fgCol := lmir.makeExpr(.FieldGet, f0.typeId); fgCol.lhsId = argIds[0]; fgCol.strVal = f0.name;
-            lenColFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, f0.typeId, "length");
-            lSpSoa := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, fgCol)]);
-            mut dcLSoa := lmir.makeExpr(.DirectCall, 2); dcLSoa.strVal = lenColFn; dcLSoa.argStart = lSpSoa.start; dcLSoa.argCount = lSpSoa.count;
-            return (handled = true, exprId = lmir.pushExpr(mut mod, dcLSoa));
-        }
-        mut zSoa := lmir.makeExpr(.IntConst, 2); zSoa.intVal = 0;
-        return (handled = true, exprId = lmir.pushExpr(mut mod, zSoa));
-    }
     if (calleeName == "Int32x4.splat" or calleeName == "Simd.splat") and argIds.length >= 1 {
         sTy := lowerTypes.ensureSimdI32x4TypeId(mut mod);
         return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .SimdSplatI32, sTy, [argIds[0]]));
@@ -1827,41 +1794,13 @@ tryLowerStaticScalarSoaSimd := fn(
     (handled = false, exprId = -1)
 };
 
-/** Lowers SoA (`pushBack`, `length`) and SIMD (`mul`, `reduceAdd`, `fma`, `store`) instance methods. */
-tryLowerSoaAndSimdMethod := fn(
+/** Lowers SIMD (`mul`, `reduceAdd`, `fma`, `store`) instance methods. */
+tryLowerSimdMethod := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     modPath: String, recvE: Int, rtId: Int, rtKind: lmir.LmirTypeKind, mNm: String,
     argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
-    if rtKind == .Record and mod.types[rtId].name.startsWith("$SoA<") and mNm == "pushBack" and argIds.length >= 2 {
-        soaTd := mod.types[rtId];
-        rk := mod.exprs[recvE].kind;
-        soaRef := if rk == .LocalGet or rk == .GlobalGet or rk == .FieldGet or rk == .IndexGet { recvE } else {
-            srNm := "$sr_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = srNm, typeId = rtId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-            mut dsSr := lmir.makeStmt(.LocalDecl); dsSr.strVal = srNm; dsSr.exprId = recvE; mut outStmts.pushBack(dsSr);
-            mut lgSr := lmir.makeExpr(.LocalGet, rtId); lgSr.strVal = srNm;
-            lmir.pushExpr(mut mod, lgSr)
-        };
-        rowTy := mod.exprs[argIds[1]].typeId;
-        rowNm := "$soa_r_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = rowNm, typeId = rowTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-        mut dsRow := lmir.makeStmt(.LocalDecl); dsRow.strVal = rowNm; dsRow.exprId = argIds[1]; mut outStmts.pushBack(dsRow);
-        mut lgRow := lmir.makeExpr(.LocalGet, rowTy); lgRow.strVal = rowNm; rowRef := lmir.pushExpr(mut mod, lgRow);
-        var pfi := 0;
-        loop pfi < soaTd.fieldCount {
-            cf := mod.fields[soaTd.fieldStart + pfi];
-            mut fgCol := lmir.makeExpr(.FieldGet, cf.typeId); fgCol.lhsId = soaRef; fgCol.strVal = cf.name;
-            cEl := if cf.typeId >= 0 and cf.typeId < mod.types.length and mod.types[cf.typeId].elemTypeId >= 0 { mod.types[cf.typeId].elemTypeId } else { 2 };
-            pushColFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, cf.typeId, "pushBack");
-            mut fgVal := lmir.makeExpr(.FieldGet, cEl); fgVal.lhsId = rowRef; fgVal.strVal = cf.name;
-            pSpSoa := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, fgCol), lmir.pushExpr(mut mod, fgVal)]);
-            mut dcPSoa := lmir.makeExpr(.DirectCall, 0); dcPSoa.strVal = pushColFn; dcPSoa.argStart = pSpSoa.start; dcPSoa.argCount = pSpSoa.count;
-            mut evP := lmir.makeStmt(.ExprEval); evP.exprId = lmir.pushExpr(mut mod, dcPSoa); mut outStmts.pushBack(evP);
-            pfi += 1;
-        }
-        return (handled = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
-    }
+    _ := recvE;
     if rtKind == .Simd {
         if mNm == "mul" and argIds.length >= 2 {
             sLNm := "$sml_" + ctx.tmpCounter.toText();
@@ -2687,7 +2626,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     coreRes := tryLowerCoreMethodFastPaths(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth);
     if coreRes.handled { return coreRes.exprId; }
 
-    stRes := tryLowerStaticScalarSoaSimd(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth);
+    stRes := tryLowerStaticScalarSimd(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth);
     if stRes.handled { return stRes.exprId; }
 
     if calleeNode.kind == .Field and argIds.length >= 1 {
@@ -2695,7 +2634,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         rtId := mod.exprs[recvE].typeId;
         rtKind := if rtId >= 0 and rtId < mod.types.length { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
         mNm := calleeNode.text;
-        ssRes := tryLowerSoaAndSimdMethod(mut mod, mut ctx, sess, modPath, recvE, rtId, rtKind, mNm, argIds, mut outStmts, depth);
+        ssRes := tryLowerSimdMethod(mut mod, mut ctx, sess, modPath, recvE, rtId, rtKind, mNm, argIds, mut outStmts, depth);
         if ssRes.handled { return ssRes.exprId; }
         scRes := tryLowerScalarMethod(mut mod, mut ctx, recvE, rtId, rtKind, mNm, argIds, mut outStmts, depth);
         if scRes.handled { return scRes.exprId; }

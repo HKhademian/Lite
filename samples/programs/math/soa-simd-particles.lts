@@ -53,12 +53,13 @@ loop 0..8 as i {
 
 var step := 0;
 loop step < STEPS {
-    integrateSimd(mut swarm.x, mut swarm.y, swarm.vx, swarm.vy, cast<Float32>(0.5));
+    mut cols := mut swarm.columns();
+    integrateSimd(mut cols.x, mut cols.y, cols.vx, cols.vy, cast<Float32>(0.5));
     step += 1;
 }
 
 do {
-    mut es := mut swarm.energy;
+    mut es := mut swarm.column(.energy);
     (left, right) := mut es.splitAt(4);
     boostEnergy(mut left, 5);
     boostEnergy(mut right, 20);

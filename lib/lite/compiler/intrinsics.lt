@@ -15,7 +15,6 @@ pub CompilerIntrinsicKind := enum {
     TypeRawPtr;
     TypeRawString;
     TypeRawArray;
-    TypeRawSoA;
     TypeCoro;
     TypeMetaType;
 
@@ -123,19 +122,6 @@ pub CompilerIntrinsicKind := enum {
     OpArrayLength;
     OpArrayUncheckedGet;
     OpArrayUncheckedSet;
-    OpSoaCreate;
-    OpSoaWithCapacity;
-    OpSoaLength;
-    OpSoaIsEmpty;
-    OpSoaReserve;
-    OpSoaClear;
-    OpSoaPushBack;
-    OpSoaPopBack;
-    OpSoaSwapRemove;
-    OpSoaGet;
-    OpSoaSet;
-    OpSoaUncheckedGet;
-    OpSoaUncheckedSet;
     OpFloat64ToText;
     OpFloat32ToText;
     OpCoroResume;
@@ -264,7 +250,6 @@ keyToTypeOrConstKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.type.raw_ptr" { .TypeRawPtr }
         key == "lite.type.raw_string" { .TypeRawString }
         key == "lite.type.raw_array" { .TypeRawArray }
-        key == "lite.type.raw_soa" { .TypeRawSoA }
         key == "lite.type.coro" { .TypeCoro }
         key == "lite.type.meta_type" { .TypeMetaType }
         key == "lite.type.raw_bool_literal" { .TypeRawBoolLiteral }
@@ -374,19 +359,6 @@ keyToContainerAndFmtOpKind := fn(key: String): CompilerIntrinsicKind {
         key == "lite.op.array_length" { .OpArrayLength }
         key == "lite.op.array_unchecked_get" { .OpArrayUncheckedGet }
         key == "lite.op.array_unchecked_set" { .OpArrayUncheckedSet }
-        key == "lite.op.soa_create" { .OpSoaCreate }
-        key == "lite.op.soa_with_capacity" { .OpSoaWithCapacity }
-        key == "lite.op.soa_length" { .OpSoaLength }
-        key == "lite.op.soa_is_empty" { .OpSoaIsEmpty }
-        key == "lite.op.soa_reserve" { .OpSoaReserve }
-        key == "lite.op.soa_clear" { .OpSoaClear }
-        key == "lite.op.soa_push_back" { .OpSoaPushBack }
-        key == "lite.op.soa_pop_back" { .OpSoaPopBack }
-        key == "lite.op.soa_swap_remove" { .OpSoaSwapRemove }
-        key == "lite.op.soa_get" { .OpSoaGet }
-        key == "lite.op.soa_set" { .OpSoaSet }
-        key == "lite.op.soa_unchecked_get" { .OpSoaUncheckedGet }
-        key == "lite.op.soa_unchecked_set" { .OpSoaUncheckedSet }
         key == "lite.op.float64_to_text" { .OpFloat64ToText }
         key == "lite.op.float32_to_text" { .OpFloat32ToText }
         key == "lite.op.coro_resume" { .OpCoroResume }
@@ -631,7 +603,7 @@ pub isKnownIntrinsicDeclName := fn(rawName: String): Bool {
     if nm == "trap" or nm == "compileError" or nm == "bitCast" or nm == "float64ToText" or nm == "float32ToText" or nm == "Coro.resume" { return true; }
     if nm == "ptrNull" or nm == "ptrAdd" or nm == "ptrDiff" or nm == "ptrCast" or nm == "ptrEq" or nm == "addrOf" or nm == "ptrLoad" or nm == "ptrStore" or nm == "memCopy" or nm == "memMove" or nm == "memZero" or nm == "memCmp" or nm == "dropInPlace" or nm == "copyValue" { return true; }
     if nm.startsWith("int") or nm.startsWith("signedInt") or nm.startsWith("unsignedInt") or nm.startsWith("float") or nm.startsWith("simd") { return true; }
-    if nm.startsWith("str") or nm.startsWith("array") or nm.startsWith("slice") or nm.startsWith("list") or nm.startsWith("map") or nm.startsWith("set") or nm.startsWith("rc") or nm.startsWith("soa") { return true; }
+    if nm.startsWith("str") or nm.startsWith("array") or nm.startsWith("slice") or nm.startsWith("list") or nm.startsWith("map") or nm.startsWith("set") or nm.startsWith("rc") { return true; }
     if nm.endsWith(".bitSize.get") or nm.endsWith(".byteSize.get") or nm.endsWith(".byteAlign.get") or nm.endsWith(".typeName.get") or nm.endsWith(".fieldCount.get") or nm.endsWith(".caseCount.get") or nm.endsWith(".variantCount.get") or nm.endsWith(".length.get") { return true; }
     false
 };

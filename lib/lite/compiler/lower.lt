@@ -3611,7 +3611,6 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         fnParamTypeCountByName = [],
         curExpectedOptionTy = -1,
         curExpectedEnumTy = -1,
-        curExpectedSoaTy = -1,
         curExpectedRecordTy = -1,
         curExpectedResumableAstTy = -1,
         curExpectedResumableModPath = "",
@@ -4921,13 +4920,11 @@ lowerEntryTopLevelValueDecl := fn(
             gInit = lmir.pushExpr(mut mod, rgRi);
         } else {
             savedOptG := ctx.curExpectedOptionTy;
-            savedSoaG := ctx.curExpectedSoaTy;
             savedUnG := ctx.curExpectedUnionTy;
             savedRecG := ctx.curExpectedRecordTy;
             savedLitG := ctx.curExpectedLitTargetTy;
             if gTy >= 0 and gTy < mod.types.length {
                 if mod.types[gTy].kind == .Option { ctx.curExpectedOptionTy = gTy; }
-                if mod.types[gTy].kind == .Record and mod.types[gTy].name.startsWith("$SoA<") { ctx.curExpectedSoaTy = gTy; }
                 if mod.types[gTy].kind == .Record or mod.types[gTy].kind == .Tuple { ctx.curExpectedRecordTy = gTy; }
                 if gTy =!= 6 { ctx.curExpectedLitTargetTy = gTy; }
                 if lowerTypes.isUnionType(mod, gTy) { ctx.curExpectedUnionTy = gTy; }
@@ -4945,7 +4942,6 @@ lowerEntryTopLevelValueDecl := fn(
                 gInit = lowerTypes.boxValueToInterface(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
             }
             ctx.curExpectedOptionTy = savedOptG;
-            ctx.curExpectedSoaTy = savedSoaG;
             ctx.curExpectedUnionTy = savedUnG;
             ctx.curExpectedRecordTy = savedRecG;
             ctx.curExpectedLitTargetTy = savedLitG;

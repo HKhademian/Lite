@@ -1218,7 +1218,7 @@ isHiddenInternalCompletionSym := fn(sess: mut checker.CheckSession, callerModPat
     }
     if targetDeclId < 0 or not sess.moduleIdxByPath.has(targetMod) { return false; }
     ik := checker.resolveDeclIntrinsicKind(mut sess, targetMod, targetDeclId);
-    if ik == .TypeRawString or ik == .TypeRawArray or ik == .TypeRawSoA or ik == .TypeRawPtr or
+    if ik == .TypeRawString or ik == .TypeRawArray or ik == .TypeRawPtr or
         ik == .TypeIntegerBits or ik == .TypeFloatBits or ik == .TypeRawBoolLiteral or
         ik == .TypeRawIntLiteral or ik == .TypeRawFloatLiteral or ik == .TypeRawStringBytes {
         return true;

@@ -727,7 +727,6 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         } else {
             savedOptL := ctx.curExpectedOptionTy;
             savedEnL := ctx.curExpectedEnumTy;
-            savedSoaL := ctx.curExpectedSoaTy;
             savedUnL := ctx.curExpectedUnionTy;
             savedRecL := ctx.curExpectedRecordTy;
             savedResAstL := ctx.curExpectedResumableAstTy;
@@ -739,7 +738,6 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             if lTy >= 0 and lTy < mod.types.length {
                 if mod.types[lTy].kind == .Option { ctx.curExpectedOptionTy = lTy; }
                 ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, lTy);
-                if mod.types[lTy].kind == .Record and mod.types[lTy].name.startsWith("$SoA<") { ctx.curExpectedSoaTy = lTy; }
                 if mod.types[lTy].kind == .Record or mod.types[lTy].kind == .Tuple { ctx.curExpectedRecordTy = lTy; }
                 if lowerTypes.isUnionType(mod, lTy) { ctx.curExpectedUnionTy = lTy; }
             } else {
@@ -756,7 +754,6 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             ctx.curExpectedLitTargetTy = savedLitL;
             ctx.curExpectedOptionTy = savedOptL;
             ctx.curExpectedEnumTy = savedEnL;
-            ctx.curExpectedSoaTy = savedSoaL;
             ctx.curExpectedUnionTy = savedUnL;
             ctx.curExpectedRecordTy = savedRecL;
             ctx.curExpectedResumableAstTy = savedResAstL;
@@ -999,24 +996,6 @@ lowerAssignToIndex := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
             if curElse >= 0 {
                 mut bS := lmir.makeStmt(.Block); bS.bodyBlockId = curElse; mut outStmts.pushBack(bS);
             }
-        }
-    } else if rKind == .Record and mod.types[rTy].name.startsWith("$SoA<") and mod.types[rTy].elemTypeId >= 0 {
-        soaTdS := mod.types[rTy];
-        rkS := mod.exprs[recv].kind;
-        soaRefS := if rkS == .LocalGet or rkS == .GlobalGet or rkS == .FieldGet or rkS == .IndexGet { recv } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, recv, mut outStmts, depth) };
-        idxRefS := lowerTypes.hoistAnfTemp(mut mod, mut ctx, idx, mut outStmts, depth);
-        rowRefS := lowerTypes.hoistAnfTemp(mut mod, mut ctx, rhsE, mut outStmts, depth);
-        var sfiS := 0;
-        loop sfiS < soaTdS.fieldCount {
-            cfS := mod.fields[soaTdS.fieldStart + sfiS];
-            mut fgColS := lmir.makeExpr(.FieldGet, cfS.typeId); fgColS.lhsId = soaRefS; fgColS.strVal = cfS.name;
-            cElS := if cfS.typeId >= 0 and cfS.typeId < mod.types.length and mod.types[cfS.typeId].elemTypeId >= 0 { mod.types[cfS.typeId].elemTypeId } else { 2 };
-            setFnCol := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, cfS.typeId, "setAt");
-            mut fgValS := lmir.makeExpr(.FieldGet, cElS); fgValS.lhsId = rowRefS; fgValS.strVal = cfS.name;
-            sSpSoa := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, fgColS), idxRefS, lmir.pushExpr(mut mod, fgValS)]);
-            mut dcSoa := lmir.makeExpr(.DirectCall, 0); dcSoa.strVal = setFnCol; dcSoa.argStart = sSpSoa.start; dcSoa.argCount = sSpSoa.count;
-            mut evSoa := lmir.makeStmt(.ExprEval); evSoa.exprId = lmir.pushExpr(mut mod, dcSoa); mut outStmts.pushBack(evSoa);
-            sfiS += 1;
         }
     } else if rKind =!= .Array and rKind =!= .Slice {
         idxKeyTyS := if idx >= 0 and idx < mod.exprs.length { mod.exprs[idx].typeId } else { -1 };

@@ -173,7 +173,6 @@ pub LowerCtx := record {
     pub fnParamTypeCountByName: Map<String, Int>;
     pub curExpectedOptionTy: Int;
     pub curExpectedEnumTy: Int;
-    pub curExpectedSoaTy: Int;
     pub curExpectedRecordTy: Int;
     pub curExpectedResumableAstTy: Int;
     pub curExpectedResumableModPath: String;
@@ -2369,7 +2368,7 @@ pub instantiateOwnedTypeMember := fn(
         mut mod.typeIdxByKey.set(specKey, resId);
     } else if gd.kind == .Distinct {
         aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
-        isStdContWrap := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "SoA");
+        isStdContWrap := gModPath.endsWith("type/array.lt") and gd.name == "Array";
         if isStdContWrap {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
                 mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
@@ -2835,7 +2834,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
         ctx.curModParamMap = prevMP;
-        isStdContWrap2 := (gModPath.endsWith("type/array.lt") or gModPath.endsWith("type/soa.lt")) and (gd.name == "Array" or gd.name == "SoA");
+        isStdContWrap2 := gModPath.endsWith("type/array.lt") and gd.name == "Array";
         if isStdContWrap2 {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
                 mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
@@ -3799,36 +3798,6 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
     if baseNm == "Option" {
         elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
         return ensureOptionTypeId(mut mod, elem);
-    }
-    if baseNm == "SoA" or baseNm == "RawSoA" {
-        rowTy := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
-        sKey := "SoA#" + rowTy.toText();
-        if mod.typeIdxByKey.has(sKey) { return mod.typeIdxByKey[sKey]; }
-        rTd := if rowTy >= 0 and rowTy < mod.types.length { mod.types[rowTy] } else { mod.types[6] };
-        mut colFlds: List<lmir.LmirField> = [];
-        var off := 0;
-        var maxColAln := 8;
-        var cfi := 0;
-        loop cfi < rTd.fieldCount {
-            rf := mod.fields[rTd.fieldStart + cfi];
-            colTy := ensureStdListRecordTy(mut mod, mut ctx, sess, rf.typeId);
-            cTd := mod.types[colTy];
-            cAln := if cTd.byteAlign > 0 { cTd.byteAlign } else { 8 };
-            if cAln > maxColAln { maxColAln = cAln; }
-            off = alignUp(off, cAln);
-            mut colFlds.pushBack(lmir.LmirField { name = rf.name, typeId = colTy, byteOffset = off, bitOffset = off * 8 });
-            off += if cTd.byteSize > 0 { cTd.byteSize } else { 8 };
-            cfi += 1;
-        }
-        colTotal := alignUp(off, maxColAln);
-        cSpan := lmir.pushFields(mut mod, colFlds);
-        return lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Record, name = "$SoA<" + rTd.name + ">",
-            bitSize = colTotal * 8, byteSize = if colTotal > 0 { colTotal } else { 8 }, byteAlign = maxColAln,
-            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = false, hasCopy = false, elemTypeId = rowTy, keyTypeId = -1, retTypeId = -1,
-            arrayLen = 0, fieldStart = cSpan.start, fieldCount = cSpan.count, paramStart = 0, paramCount = 0
-            }, sKey);
     }
     if baseNm == "Simd" {
         elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 3 };

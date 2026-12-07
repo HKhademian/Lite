@@ -6528,7 +6528,6 @@ isPodTypeForOverlap := fn(sess: CheckSession, tyId: Int, allowTypeParam: Bool, d
     if tyId < 0 or tyId >= sess.types.length { return false; }
     td := sess.types[tyId];
     if td.name == "RawPtr" or td.name.startsWith("RawPtr<") or td.name == "Simd" or td.name.startsWith("Simd<") or td.name == "SimdBus" or td.name.startsWith("SimdBus<") { return true; }
-    if td.name == "SoA" { return false; }
     match td.kind {
         .Unit or .Bool or .Int or .UInt or .Float { return true; }
         .TypeParam { return allowTypeParam; }

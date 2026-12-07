@@ -1,90 +1,500 @@
-/* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
+/* Core parallel-column structure-of-arrays container (`SoA<R>`) implemented in 100% pure Lite
+   over a single-slab 24-byte header (`data`, `len`, `cap`), `internal/mem`, `internal/alloc`,
+   general `FieldOf`/`FieldType`/`MapFields` reflection, and `Copy`/`Drop`/`Iterable` hooks. */
 
-/** Parallel-column structure-of-arrays container `SoA<R>` backed by `RawSoA<R>`. */
-pub SoA := distinct<R: Type> c.RawSoA<R>;
-
-/** Creates an empty `SoA<R>` container with parallel column buffers allocated lazily on demand. */
-pub SoA<R>.create := fn(): Self #inline(.Always) {
-    cast<Self>(c.soaCreate<R>())
+soaTrap := fn<T: Type>(msg: String): Never {
+    _ := msg;
+    prim.trap();
 };
 
-/** Creates an empty `SoA<R>` container with space for at least `cap` rows preallocated across all columns. */
-pub SoA<R>.withCapacity := fn(cap: Int): Self #inline(.Always) {
-    cast<Self>(c.soaWithCapacity<R>(cast<c.RawInt>(cap)))
+soaAlignUp := fn(offset: Int, align: Int): Int #inline(.Always) {
+    a := if align > 1 { align } else { 1 };
+    ((offset + a - 1) / a) * a
+};
+
+/** Parallel-column structure-of-arrays container `SoA<R>` backed by a single aligned slab allocation. */
+pub SoA := record<R: Type<Record | Tuple | Array>> {
+    data: RawPtr<Byte>;
+    len: Int;
+    cap: Int;
+};
+
+/** Forward value-snapshot iterator yielding rows of `SoA<R>`. */
+pub SoAIter := record<R: Type<Record | Tuple | Array>> {
+    items: SoA<R>;
+    index: Int;
+};
+
+soaSlabBytes := fn<R: Type<Record | Tuple | Array>>(
+    cap: Int,
+): Int #inline(.Always) {
+    var total := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            total = soaAlignUp(total, elemAlign);
+            total += cap * elemSize;
+        }
+    }
+    total
+};
+
+/** Creates an empty `SoA<R>` container with zero heap allocation. */
+pub SoA<R>.create := fn(): Self #inline(.Always) {
+    Self { data = mem.ptrNull<Byte>(), len = 0, cap = 0 }
+};
+
+/** Creates an empty `SoA<R>` container with space for at least `cap` rows preallocated in one aligned slab. */
+pub SoA<R>.withCapacity := fn(cap: Int): Self {
+    if cap < 0 {
+        soaTrap<Self>("BoundPanic: SoA capacity cannot be negative");
+    }
+    if cap == 0 {
+        return Self.create();
+    }
+    totalBytes := soaSlabBytes<R>(cap);
+    raw := if totalBytes > 0 {
+        alloc.callocBytes(1, totalBytes)
+    } else {
+        mem.ptrNull<Byte>()
+    };
+    Self { data = raw, len = 0, cap = cap }
 };
 
 /** Number of rows currently stored in `values`. */
 pub SoA<R>.length := property: Int #inline(.Always) {
-    get := (values) { cast<Int>(c.soaLength<R>(cast<c.RawSoA<R>>(values))) };
+    get := (values) { values.len };
 };
 
 /** True when `values` contains zero rows. */
 pub SoA<R>.isEmpty := property: Bool #inline(.Always) {
-    get := (values) { values.length == 0 };
+    get := (values) { values.len == 0 };
 };
 
 /** Ensures capacity for at least `minCap` rows without changing length, faulting if `minCap < 0`. */
-pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaReserve<R>(mut raw, cast<c.RawInt>(minCap));
+pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit {
+    if minCap < 0 {
+        soaTrap<Unit>("BoundPanic: SoA reserve capacity cannot be negative");
+    }
+    if minCap <= values.cap {
+        return;
+    }
+    var newCap := if values.cap > 0 { values.cap } else { minCap };
+    loop newCap < minCap {
+        newCap = newCap * 2;
+    }
+    oldTotal := soaSlabBytes<R>(values.cap);
+    newTotal := soaSlabBytes<R>(newCap);
+    if newTotal <= 0 {
+        values.cap = newCap;
+        return;
+    }
+    newRaw := alloc.callocBytes(1, newTotal);
+    if values.len > 0 and values.cap > 0 {
+        var oldOff := 0;
+        var newOff := 0;
+        loop FieldOf<R> as f {
+            elemSize := FieldType<R, f>.byteSize;
+            elemAlign := FieldType<R, f>.byteAlign;
+            if elemSize > 0 {
+                oldOff = soaAlignUp(oldOff, elemAlign);
+                newOff = soaAlignUp(newOff, elemAlign);
+                byteLen := cast<IntegerBits<mem.TARGET_PTR_BITS>>(values.len * elemSize);
+                mem.memCopy<Byte>(
+                    mem.ptrOffset<Byte>(newRaw, newOff),
+                    mem.ptrOffset<Byte>(values.data, oldOff),
+                    byteLen,
+                );
+                oldOff += values.cap * elemSize;
+                newOff += newCap * elemSize;
+            }
+        }
+    }
+    if values.cap > 0 and oldTotal > 0 {
+        alloc.freeBytes(values.data);
+    }
+    values.data = newRaw;
+    values.cap = newCap;
 };
 
-/** Removes all rows and drops owning field values while retaining allocated column capacity. */
-pub SoA<R>.clear := fn(values: mut Self): Unit #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaClear<R>(mut raw);
+/** Removes all rows and drops owning field values while retaining allocated slab capacity. */
+pub SoA<R>.clear := fn(values: mut Self): Unit {
+    if values.len <= 0 {
+        values.len = 0;
+        return;
+    }
+    if values.cap > 0 {
+        var off := 0;
+        loop FieldOf<R> as f {
+            elemSize := FieldType<R, f>.byteSize;
+            elemAlign := FieldType<R, f>.byteAlign;
+            if elemSize > 0 {
+                off = soaAlignUp(off, elemAlign);
+                colPtr := mem.ptrCast<Byte, FieldType<R, f>>(mem.ptrOffset<Byte>(values.data, off));
+                var i := 0;
+                loop i < values.len {
+                    slot := mem.ptrOffset<FieldType<R, f>>(colPtr, i);
+                    mem.dropInPlace<FieldType<R, f>>(slot);
+                    i += 1;
+                }
+                off += values.cap * elemSize;
+            }
+        }
+    }
+    values.len = 0;
 };
 
-/** Appends one row `row` by distributing its fields across parallel column arrays. */
-pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaPushBack<R>(mut raw, row);
+soaCloneCol := fn<T: Type>(
+    src: RawPtr<Byte>,
+    dst: RawPtr<Byte>,
+    srcOff: Int,
+    dstOff: Int,
+    count: Int,
+): Unit {
+    srcCol := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(src, srcOff));
+    dstCol := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(dst, dstOff));
+    var i := 0;
+    loop i < count {
+        srcSlot := mem.ptrOffset<T>(srcCol, i);
+        dstSlot := mem.ptrOffset<T>(dstCol, i);
+        mem.ptrStore<T>(dstSlot, mem.copyValue<T>(mem.ptrLoad<T>(srcSlot)));
+        i += 1;
+    }
+};
+
+/** Deep-copies all rows of `values` into an independent single-slab `SoA<R>`. */
+pub SoA<R>.cloneRows := fn(values: Self): Self {
+    if values.len <= 0 {
+        return Self.create();
+    }
+    cap := values.len;
+    totalBytes := soaSlabBytes<R>(cap);
+    if totalBytes <= 0 {
+        return Self { data = mem.ptrNull<Byte>(), len = values.len, cap = cap };
+    }
+    newRaw := alloc.callocBytes(1, totalBytes);
+    var srcOff := 0;
+    var dstOff := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            srcOff = soaAlignUp(srcOff, elemAlign);
+            dstOff = soaAlignUp(dstOff, elemAlign);
+            soaCloneCol<FieldType<R, f>>(values.data, newRaw, srcOff, dstOff, values.len);
+            srcOff += values.cap * elemSize;
+            dstOff += cap * elemSize;
+        }
+    }
+    Self { data = newRaw, len = values.len, cap = cap }
+};
+
+/** Releases all rows and frees the backing slab when dropping a `SoA<R>`. */
+pub SoA<R>.release := fn(values: mut Self): Unit {
+    mut values.clear();
+    if values.cap > 0 {
+        if soaSlabBytes<R>(values.cap) > 0 {
+            alloc.freeBytes(values.data);
+        }
+        values.data = mem.ptrNull<Byte>();
+        values.cap = 0;
+    }
+};
+
+/** Appends one row `row` by distributing its fields across parallel columns in the slab. */
+pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit {
+    if values.len >= values.cap {
+        nextCap := if values.cap > 0 { values.cap * 2 } else { 8 };
+        mut values.reserve(nextCap);
+    }
+    idx := values.len;
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            base := mem.ptrOffset<Byte>(values.data, off);
+            colPtr := mem.ptrCast<Byte, FieldType<R, f>>(base);
+            dstSlot := mem.ptrOffset<FieldType<R, f>>(colPtr, idx);
+            mem.ptrStore<FieldType<R, f>>(
+                dstSlot,
+                mem.copyValue<FieldType<R, f>>(fieldGet<R, f>(row)),
+            );
+            off += values.cap * elemSize;
+        }
+    }
+    values.len = idx + 1;
 };
 
 /** Removes and returns the last row, faulting when empty. */
-pub SoA<R>.popBack := fn(values: mut Self): R #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaPopBack<R>(mut raw)
+pub SoA<R>.popBack := fn(values: mut Self): R {
+    if values.len <= 0 {
+        soaTrap<R>("BoundPanic: popBack on an empty SoA");
+    }
+    last := values.len - 1;
+    values.len = last;
+    var mut out: R = zeroInit<R>();
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            base := mem.ptrOffset<Byte>(values.data, off);
+            colPtr := mem.ptrCast<Byte, FieldType<R, f>>(base);
+            lastSlot := mem.ptrOffset<FieldType<R, f>>(colPtr, last);
+            fieldSet<R, f>(
+                mut out,
+                mem.ptrLoad<FieldType<R, f>>(lastSlot),
+            );
+            off += values.cap * elemSize;
+        }
+    }
+    out
 };
 
 /** Removes row `index` in O(1) time by moving the last row into its slot, faulting when out of bounds. */
-pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaSwapRemove<R>(mut raw, cast<c.RawInt>(index))
+pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R {
+    if index < 0 or index >= values.len {
+        soaTrap<R>("BoundPanic: SoA swapRemove index outside its extent");
+    }
+    last := values.len - 1;
+    values.len = last;
+    var mut out: R = zeroInit<R>();
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            base := mem.ptrOffset<Byte>(values.data, off);
+            colPtr := mem.ptrCast<Byte, FieldType<R, f>>(base);
+            idxSlot := mem.ptrOffset<FieldType<R, f>>(colPtr, index);
+            fieldSet<R, f>(mut out, mem.ptrLoad<FieldType<R, f>>(idxSlot));
+            if index < last {
+                lastSlot := mem.ptrOffset<FieldType<R, f>>(colPtr, last);
+                mem.ptrStore<FieldType<R, f>>(
+                    idxSlot,
+                    mem.ptrLoad<FieldType<R, f>>(lastSlot),
+                );
+            }
+            off += values.cap * elemSize;
+        }
+    }
+    out
 };
 
-/** Materializes and returns row `index` (deep-copying owning fields), faulting when out of bounds. */
-pub SoA<R>.get := fn(values: Self, index: Int): R #inline(.Always) {
-    c.soaGet<R>(cast<c.RawSoA<R>>(values), cast<c.RawInt>(index))
+/** Materializes and returns row `index` (copying owning fields), faulting when out of bounds. */
+pub SoA<R>.get := fn(values: Self, index: Int): R {
+    if index < 0 or index >= values.len {
+        soaTrap<R>("BoundPanic: SoA index outside its extent");
+    }
+    values.uncheckedGet(index)
 };
 
-/** Replaces row `index` across all columns (dropping any overwritten owning fields), faulting when out of bounds. */
-pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaSet<R>(mut raw, cast<c.RawInt>(index), row);
+/** Replaces row `index` across all columns (dropping overwritten owning fields), faulting when out of bounds. */
+pub SoA<R>.set := fn(values: mut Self, index: Int, row: R): Unit {
+    if index < 0 or index >= values.len {
+        soaTrap<Unit>("BoundPanic: SoA index outside its extent");
+    }
+    mut values.uncheckedSet(index, row);
 };
 
 /** Returns row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #inline(.Always) {
-    c.soaUncheckedGet<R>(cast<c.RawSoA<R>>(values), cast<c.RawInt>(index))
+pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R {
+    var mut out: R = zeroInit<R>();
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            base := mem.ptrOffset<Byte>(values.data, off);
+            colPtr := mem.ptrCast<Byte, FieldType<R, f>>(base);
+            slot := mem.ptrOffset<FieldType<R, f>>(colPtr, index);
+            fieldSet<R, f>(
+                mut out,
+                mem.copyValue<FieldType<R, f>>(
+                    mem.ptrLoad<FieldType<R, f>>(slot),
+                ),
+            );
+            off += values.cap * elemSize;
+        }
+    }
+    out
 };
 
-/** Replaces row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #inline(.Always) {
-    var mut raw := cast<c.RawSoA<R>>(values);
-    c.soaUncheckedSet<R>(mut raw, cast<c.RawInt>(index), row);
+/** Replaces row `index` across all columns, skipping bounds checks when `-fno-check-unchecked` is active. */
+pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit {
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            base := mem.ptrOffset<Byte>(values.data, off);
+            colPtr := mem.ptrCast<Byte, FieldType<R, f>>(base);
+            slot := mem.ptrOffset<FieldType<R, f>>(colPtr, index);
+            mem.dropInPlace<FieldType<R, f>>(slot);
+            mem.ptrStore<FieldType<R, f>>(
+                slot,
+                mem.copyValue<FieldType<R, f>>(fieldGet<R, f>(row)),
+            );
+            off += values.cap * elemSize;
+        }
+    }
 };
 
-pub impl<R: Type> SoA<R> as IndexGet<Int, R> {
+/** Returns a zero-copy borrowed `Slice` over the contiguous column selected by comptime `field: FieldOf<R>`. */
+pub SoA<R>.column := fn(
+    values: Self,
+    comptime field: FieldOf<R>,
+): Slice<FieldType<R, field>> #inline(.Always) {
+    var off := 0;
+    var targetOff := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+        }
+        if f.value == field.value {
+            targetOff = off;
+        }
+        if elemSize > 0 {
+            off += values.cap * elemSize;
+        }
+    }
+    colPtr := if FieldType<R, field>.byteSize > 0 and values.cap > 0 {
+        base := mem.ptrOffset<Byte>(values.data, targetOff);
+        mem.ptrCast<Byte, FieldType<R, field>>(base)
+    } else {
+        mem.ptrNull<FieldType<R, field>>()
+    };
+    Slice<FieldType<R, field>>.fromRaw(colPtr, values.len)
+};
+
+/** Returns a bounds-checked zero-copy borrowed `Slice<T>` for column `axis` (`0 <= axis < N`) of `SoA<[T; N]>`. */
+pub SoA<[T; N]>.column := fn(values: Self, axis: Int): Slice<T> {
+    if axis < 0 or axis >= N {
+        soaTrap<Slice<T>>("BoundPanic: SoA array column axis outside [0, N)");
+    }
+    elemSize := T.byteSize;
+    elemAlign := T.byteAlign;
+    colPtr := if elemSize > 0 and values.cap > 0 {
+        colStride := soaAlignUp(values.cap * elemSize, elemAlign);
+        base := mem.ptrOffset<Byte>(values.data, axis * colStride);
+        mem.ptrCast<Byte, T>(base)
+    } else {
+        mem.ptrNull<T>()
+    };
+    Slice<T>.fromRaw(colPtr, values.len)
+};
+
+/** Returns a mapped view (`MapFields<R, Slice>`) of all columns for disjoint multi-column borrows. */
+pub SoA<R>.columns := fn(values: Self): MapFields<R, Slice> {
+    var mut out: MapFields<R, Slice> = zeroInit<MapFields<R, Slice>>();
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := FieldType<R, f>.byteSize;
+        elemAlign := FieldType<R, f>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            colPtr := if values.cap > 0 {
+                base := mem.ptrOffset<Byte>(values.data, off);
+                mem.ptrCast<Byte, FieldType<R, f>>(base)
+            } else {
+                mem.ptrNull<FieldType<R, f>>()
+            };
+            sl := Slice<FieldType<R, f>>.fromRaw(colPtr, values.len);
+            fieldSet<MapFields<R, Slice>, f>(mut out, sl);
+            off += values.cap * elemSize;
+        } else {
+            emptyPtr := mem.ptrNull<FieldType<R, f>>();
+            sl := Slice<FieldType<R, f>>.fromRaw(emptyPtr, values.len);
+            fieldSet<MapFields<R, Slice>, f>(mut out, sl);
+        }
+    }
+    out
+};
+
+/** Constructs a forward value-snapshot iterator over all rows of `values`. */
+pub SoA<R>.iter := fn(values: Self): SoAIter<R> {
+    SoAIter<R> { items = values, index = 0 }
+};
+
+/** Yields the next row from `self`, or `.None` when exhausted. */
+pub SoAIter<R>.next := fn(self: mut Self): Option<R> {
+    if self.index >= self.items.len {
+        return .None;
+    }
+    row := self.items.uncheckedGet(self.index);
+    self.index += 1;
+    .Some(row)
+};
+
+/** Value-semantic deep copy hook for `SoA<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoA<R> as Copy {
+    copy := fn(self: Self): Self #inline(.Always) { self.cloneRows() };
+};
+
+/** Single-slab destructor hook for `SoA<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoA<R> as Drop {
+    drop := fn(self: mut Self): Unit { mut self.release(); };
+};
+
+/** Indexed row read conformance for `SoA<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoA<R> as IndexGet<Int, R> {
     get := fn(self: Self, key: Int): R #inline(.Always) { self.get(key) };
 };
 
-pub impl<R: Type> SoA<R> as IndexSet<Int, R> {
-    set := fn(self: mut Self, key: Int, value: R): Unit #inline(.Always) { mut self.set(key, value); };
+/** Indexed row write conformance for `SoA<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoA<R> as IndexSet<Int, R> {
+    set := fn(self: mut Self, key: Int, value: R): Unit #inline(.Always) {
+        mut self.set(key, value);
+    };
 };
 
-c := import "lite/intrinsic/containers";
+/** Iterator conformance for `SoAIter<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoAIter<R> as Iterator<R> {
+    next := fn(self: mut Self): Option<R> { mut self.next() };
+};
+
+/** Iterable conformance for `SoA<R>` (`loop swarm as row`). */
+pub impl<R: Type<Record | Tuple | Array>>
+SoA<R> as Iterable<R, SoAIter<R>> {
+    iter := fn(self: Self): SoAIter<R> { self.iter() };
+};
+
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
+{ Array } := import "./array";
 { Bool } := import "./bool";
 { Int } := import "./int";
-{ IndexGet, IndexSet } := import "./ops";
+{ Iterator, Iterable } := import "./iterable";
+{
+    FieldOf,
+    FieldType,
+    MapFields,
+    Record,
+    Tuple,
+    Type,
+    fieldGet,
+    fieldSet,
+    zeroInit,
+} := import "./meta";
+{ Copy, Drop, IndexGet, IndexSet } := import "./ops";
+{ Option } := import "./option";
+{ Slice } := import "./slice";
+{ String } := import "./string";
+{ Byte } := import "./uint";
 { Unit } := import "./unit";
