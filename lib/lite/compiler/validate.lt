@@ -335,9 +335,9 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
             } else {
                 minArgs := match e.intrinsicOp {
                     .Trap or .PtrNull { 0 }
-                    .IntBitNot or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .SignedIntToFloat or .UnsignedIntToFloat or .FloatToSignedInt or .FloatToUnsignedInt or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or .SimdSplatI32 or .SimdSplatF32 { 1 }
+                    .IntBitNot or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or .FloatConvert or .SignedIntToFloat or .UnsignedIntToFloat or .FloatToSignedInt or .FloatToUnsignedInt or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or .SimdSplatI32 or .SimdSplatF32 { 1 }
                     .PtrStore or .MemZero or .SimdExtractLane { 2 }
-                    .MemCopy or .MemMove or .MemCmp or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle { 3 }
+                    .FloatFma or .MemCopy or .MemMove or .MemCmp or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle { 3 }
                     _ { 2 }
                 };
                 if e.argCount < minArgs {

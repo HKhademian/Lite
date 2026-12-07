@@ -6518,9 +6518,30 @@ pub stmtsEndWithTerm := fn(mod: lmir.LmirModule, stmts: List<lmir.LmirStmt>): Bo
     stmtEndsWithTerm(mod, stmts[stmts.length - 1], 0)
 };
 
+/** Evaluates a const-generic bit-width type argument (`LiteralInt`, `TARGET_*_BITS`, or const param). */
+pub evalConstBitsTypeArg := fn(mod: lmir.LmirModule, ctx: LowerCtx, m: ast.ModuleAst, typeNodeId: Int, fallback: Int): Int {
+    if typeNodeId < 0 or typeNodeId >= m.types.length { return fallback; }
+    argT := m.types[typeNodeId];
+    if argT.kind == .LiteralInt {
+        if argT.targetId >= 0 {
+            evBits := evalStaticSizeExpr(m, argT.targetId, mod, ctx);
+            if evBits >= 0 { return evBits; }
+        }
+        return parsePositiveInt(argT.name, fallback);
+    }
+    if argT.kind == .Name or argT.kind == .Qualified {
+        argTail := lastDotTail(argT.name);
+        if argTail == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
+        if argTail == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
+        if argTail == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        if ctx.curConstParamMap.has(argTail) { return ctx.curConstParamMap[argTail]; }
+    }
+    fallback
+};
+
 pub lowerTypeNodeFromBits := fn(mod: mut lmir.LmirModule, kind: lmir.LmirTypeKind, nm: String, bits: Int): Int {
-    bytes := (bits + 7) / 8;
-    aln := if bytes > 8 { 8 } else { nextPow2(bytes) };
+    bytes := if bits <= 0 { 0 } else { (bits + 7) / 8 };
+    aln := if bytes <= 0 { 1 } else if kind == .SimdBus { if bytes >= 16 { 16 } else { nextPow2(bytes) } } else if bytes > 8 { 8 } else { nextPow2(bytes) };
     kKey := if kind == .UnsignedBits { "UnsignedBits<" + bits.toText() + ">" }
     else if kind == .SignedBits { "SignedBits<" + bits.toText() + ">" }
     else if kind == .FloatBits { "FloatBits<" + bits.toText() + ">" }

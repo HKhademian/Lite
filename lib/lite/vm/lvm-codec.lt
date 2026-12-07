@@ -158,6 +158,7 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .MemCmp { 61 }
         .MemGrow { 62 }
         .MemClone { 63 }
+        .BitCast { 64 }
     }
 };
 
@@ -226,6 +227,7 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 61 { return TagOpKind { ok = true, kind = .MemCmp }; }
     if tag == 62 { return TagOpKind { ok = true, kind = .MemGrow }; }
     if tag == 63 { return TagOpKind { ok = true, kind = .MemClone }; }
+    if tag == 64 { return TagOpKind { ok = true, kind = .BitCast }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 

@@ -34,9 +34,16 @@ lvmFloatSqrt := fn(x: Float): Float {
 };
 
 lvmF32ToBytes := fn(fv: Float): List<Int> {
-    if fv == 0.0 { return [0, 0, 0, 0]; }
+    if fv =!= fv { return [0, 0, 192, 127]; }
+    if fv == 0.0 {
+        if 1.0 / fv < 0.0 { return [0, 0, 0, 128]; }
+        return [0, 0, 0, 0];
+    }
+    if fv == fv * 2.0 {
+        return if fv < 0.0 { [0, 0, 128, 255] } else { [0, 0, 128, 127] };
+    }
     neg := fv < 0.0;
-    var v := if neg { 0.0 - fv } else { fv };
+    var v := if neg { -fv } else { fv };
     var exp := 127;
     loop v >= 2.0 and exp < 254 { v = v / 2.0; exp += 1; }
     loop v < 1.0 and exp > 0 { v = v * 2.0; exp -= 1; }
@@ -62,7 +69,11 @@ lvmBytesToF32 := fn(b0: Int, b1: Int, b2: Int, b3: Int): Float {
     sign := bits.shiftRight(31).bitAnd(1);
     exp := bits.shiftRight(23).bitAnd(255);
     mant := bits.bitAnd(8388607);
-    if exp == 0 and mant == 0 { return 0.0; }
+    if exp == 255 {
+        if mant == 0 { return if sign =!= 0 { -1.0 / 0.0 } else { 1.0 / 0.0 }; }
+        return 0.0 / 0.0;
+    }
+    if exp == 0 and mant == 0 { return if sign =!= 0 { -0.0 } else { 0.0 }; }
     var val := 1.0 + cast<Float>(mant) / 8388608.0;
     var e := exp - 127;
     if exp == 0 {
@@ -71,13 +82,20 @@ lvmBytesToF32 := fn(b0: Int, b1: Int, b2: Int, b3: Int): Float {
     }
     loop e > 0 { val = val * 2.0; e -= 1; }
     loop e < 0 { val = val / 2.0; e += 1; }
-    if sign =!= 0 { 0.0 - val } else { val }
+    if sign =!= 0 { -val } else { val }
 };
 
 lvmF64ToBytes := fn(fv: Float): List<Int> {
-    if fv == 0.0 { return [0, 0, 0, 0, 0, 0, 0, 0]; }
+    if fv =!= fv { return [0, 0, 0, 0, 0, 0, 248, 127]; }
+    if fv == 0.0 {
+        if 1.0 / fv < 0.0 { return [0, 0, 0, 0, 0, 0, 0, 128]; }
+        return [0, 0, 0, 0, 0, 0, 0, 0];
+    }
+    if fv == fv * 2.0 {
+        return if fv < 0.0 { [0, 0, 0, 0, 0, 0, 240, 255] } else { [0, 0, 0, 0, 0, 0, 240, 127] };
+    }
     neg := fv < 0.0;
-    var v := if neg { 0.0 - fv } else { fv };
+    var v := if neg { -fv } else { fv };
     var exp := 1023;
     loop v >= 2.0 and exp < 2046 { v = v / 2.0; exp += 1; }
     loop v < 1.0 and exp > 0 { v = v * 2.0; exp -= 1; }
@@ -119,7 +137,11 @@ lvmBytesToF64 := fn(bs: List<Int>, off: Int): Float {
     sign := hi32.shiftRight(31).bitAnd(1);
     exp := hi32.shiftRight(20).bitAnd(2047);
     hi20 := hi32.bitAnd(1048575);
-    if exp == 0 and hi20 == 0 and lo32 == 0 { return 0.0; }
+    if exp == 2047 {
+        if hi20 == 0 and lo32 == 0 { return if sign =!= 0 { -1.0 / 0.0 } else { 1.0 / 0.0 }; }
+        return 0.0 / 0.0;
+    }
+    if exp == 0 and hi20 == 0 and lo32 == 0 { return if sign =!= 0 { -0.0 } else { 0.0 }; }
     var val := 1.0 + (cast<Float>(hi20) * 4294967296.0 + cast<Float>(lo32)) / 4503599627370496.0;
     var e := exp - 1023;
     if exp == 0 {
@@ -128,7 +150,7 @@ lvmBytesToF64 := fn(bs: List<Int>, off: Int): Float {
     }
     loop e > 0 { val = val * 2.0; e -= 1; }
     loop e < 0 { val = val / 2.0; e += 1; }
-    if sign =!= 0 { 0.0 - val } else { val }
+    if sign =!= 0 { -val } else { val }
 };
 
 lvmSimdGetBytes := fn(vm: LvmState, v: LvmVal): List<Int> {
@@ -1233,7 +1255,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             } else if a.kind == .String {
                 mut vm.stack.pushBack(valString(a.strVal + b.strVal));
             } else {
-                mut vm.stack.pushBack(valInt(asNumInt(a) + asNumInt(b)));
+                mut vm.stack.pushBack(valInt(asNumInt(a).wrappingAdd(asNumInt(b))));
             }
             vm.pc += 1;
         }
@@ -1241,14 +1263,14 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             b := popStack(mut vm);
             a := popStack(mut vm);
             if a.kind == .Float or b.kind == .Float { mut vm.stack.pushBack(valFloat(asNumFloat(a) - asNumFloat(b))); }
-            else { mut vm.stack.pushBack(valInt(asNumInt(a) - asNumInt(b))); }
+            else { mut vm.stack.pushBack(valInt(asNumInt(a).wrappingSub(asNumInt(b)))); }
             vm.pc += 1;
         }
         .Mul {
             b := popStack(mut vm);
             a := popStack(mut vm);
             if a.kind == .Float or b.kind == .Float { mut vm.stack.pushBack(valFloat(asNumFloat(a) * asNumFloat(b))); }
-            else { mut vm.stack.pushBack(valInt(asNumInt(a) * asNumInt(b))); }
+            else { mut vm.stack.pushBack(valInt(asNumInt(a).wrappingMul(asNumInt(b)))); }
             vm.pc += 1;
         }
         .Div {
@@ -1280,8 +1302,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Neg {
             a := popStack(mut vm);
-            if a.kind == .Float { mut vm.stack.pushBack(valFloat(0.0 - a.floatVal)); }
-            else { mut vm.stack.pushBack(valInt(0 - a.intVal)); }
+            if a.kind == .Float { mut vm.stack.pushBack(valFloat(-a.floatVal)); }
+            else { mut vm.stack.pushBack(valInt((0).wrappingSub(a.intVal))); }
             vm.pc += 1;
         }
         .Not {
@@ -1545,7 +1567,11 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .CastToFloat {
             v := popStack(mut vm);
-            mut vm.stack.pushBack(valFloat(asNumFloat(v)));
+            if op.intArg == 1 and v.kind == .Int and v.intVal < 0 {
+                mut vm.stack.pushBack(valFloat(cast<Float>(v.intVal) + 18446744073709551616.0));
+            } else {
+                mut vm.stack.pushBack(valFloat(asNumFloat(v)));
+            }
             vm.pc += 1;
         }
         .CastToInt {
@@ -1681,13 +1707,53 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         .OverflowOp {
             b := asNumInt(popStack(mut vm));
             a := asNumInt(popStack(mut vm));
+            bits := if op.intArg > 0 and op.intArg <= 64 { op.intArg } else { 64 };
             minBase := -9223372036854775807;
             oneOff := 1;
             minI64 := minBase - oneOff;
             maxI64 := 9223372036854775807;
             var resVal := 0;
             var ovf := false;
-            if op.strArg == "signedIntAddOverflow" {
+            if bits < 64 {
+                sh := 64 - bits;
+                mask := if bits >= 63 { maxI64 } else { (1).shiftLeft(bits) - 1 };
+                if op.strArg == "signedIntAddOverflow" {
+                    sa := a.shiftLeft(sh).shiftRight(sh);
+                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    exact := sa.wrappingAdd(sb);
+                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    ovf = resVal =!= exact;
+                } else if op.strArg == "unsignedIntAddOverflow" {
+                    ua := a.bitAnd(mask);
+                    ub := b.bitAnd(mask);
+                    exact := ua.wrappingAdd(ub);
+                    resVal = exact.bitAnd(mask);
+                    ovf = resVal =!= exact;
+                } else if op.strArg == "signedIntSubOverflow" {
+                    sa := a.shiftLeft(sh).shiftRight(sh);
+                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    exact := sa.wrappingSub(sb);
+                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    ovf = resVal =!= exact;
+                } else if op.strArg == "unsignedIntSubOverflow" {
+                    ua := a.bitAnd(mask);
+                    ub := b.bitAnd(mask);
+                    resVal = ua.wrappingSub(ub).bitAnd(mask);
+                    ovf = ua < ub;
+                } else if op.strArg == "signedIntMulOverflow" {
+                    sa := a.shiftLeft(sh).shiftRight(sh);
+                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    exact := sa.wrappingMul(sb);
+                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    ovf = resVal =!= exact;
+                } else {
+                    ua := a.bitAnd(mask);
+                    ub := b.bitAnd(mask);
+                    exact := ua.wrappingMul(ub);
+                    resVal = exact.bitAnd(mask);
+                    ovf = resVal =!= exact;
+                }
+            } else if op.strArg == "signedIntAddOverflow" {
                 resVal = a.wrappingAdd(b);
                 ovf = (b > 0 and a > maxI64 - b) or (b < 0 and a < minI64 - b);
             } else if op.strArg == "unsignedIntAddOverflow" {
@@ -1736,6 +1802,32 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mut vm.heapCounts.pushBack(2);
             mut vm.heapCaps.pushBack(2);
             mut vm.stack.pushBack(LvmVal { kind = .Record, intVal = 0, floatVal = 0.0, boolVal = false, strVal = "(Int, Bool)", objId = objId });
+            vm.pc += 1;
+        }
+        .BitCast {
+            v := popStack(mut vm);
+            mode := op.intArg;
+            if mode == 1 {
+                bs := lvmF32ToBytes(asNumFloat(v));
+                u32 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).shiftLeft(8)).bitOr(bs[2].bitAnd(255).shiftLeft(16)).bitOr(bs[3].bitAnd(255).shiftLeft(24));
+                mut vm.stack.pushBack(valInt(u32));
+            } else if mode == 2 {
+                iv := asNumInt(v);
+                mut vm.stack.pushBack(valFloat(lvmBytesToF32(iv.bitAnd(255), iv.shiftRight(8).bitAnd(255), iv.shiftRight(16).bitAnd(255), iv.shiftRight(24).bitAnd(255))));
+            } else if mode == 3 {
+                bs := lvmF64ToBytes(asNumFloat(v));
+                i64 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).shiftLeft(8)).bitOr(bs[2].bitAnd(255).shiftLeft(16)).bitOr(bs[3].bitAnd(255).shiftLeft(24)).bitOr(bs[4].bitAnd(255).shiftLeft(32)).bitOr(bs[5].bitAnd(255).shiftLeft(40)).bitOr(bs[6].bitAnd(255).shiftLeft(48)).bitOr(bs[7].bitAnd(255).shiftLeft(56));
+                mut vm.stack.pushBack(valInt(i64));
+            } else if mode == 4 {
+                iv := asNumInt(v);
+                bs := [iv.bitAnd(255), iv.shiftRight(8).bitAnd(255), iv.shiftRight(16).bitAnd(255), iv.shiftRight(24).bitAnd(255), iv.shiftRight(32).bitAnd(255), iv.shiftRight(40).bitAnd(255), iv.shiftRight(48).bitAnd(255), iv.shiftRight(56).bitAnd(255)];
+                mut vm.stack.pushBack(valFloat(lvmBytesToF64(bs, 0)));
+            } else if mode == 5 {
+                bs := lvmF32ToBytes(asNumFloat(v));
+                mut vm.stack.pushBack(valFloat(lvmBytesToF32(bs[0], bs[1], bs[2], bs[3])));
+            } else {
+                mut vm.stack.pushBack(v);
+            }
             vm.pc += 1;
         }
         .SimdOp {

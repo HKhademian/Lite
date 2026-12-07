@@ -156,6 +156,9 @@ pub LmirIntrinsicOp := enum {
     FloatSub;
     FloatMul;
     FloatDiv;
+    FloatNeg;
+    FloatFma;
+    FloatConvert;
     FloatEq;
     FloatLt;
     FloatLe;
@@ -239,6 +242,9 @@ pub LmirIntrinsicOp.canonicalName := fn(op: Self): String {
         .FloatSub { "floatSub" }
         .FloatMul { "floatMul" }
         .FloatDiv { "floatDiv" }
+        .FloatNeg { "floatNeg" }
+        .FloatFma { "floatFma" }
+        .FloatConvert { "floatConvert" }
         .FloatEq { "floatEq" }
         .FloatLt { "floatLt" }
         .FloatLe { "floatLe" }
@@ -321,6 +327,9 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
     if name == "floatSub" { return .FloatSub; }
     if name == "floatMul" { return .FloatMul; }
     if name == "floatDiv" { return .FloatDiv; }
+    if name == "floatNeg" { return .FloatNeg; }
+    if name == "floatFma" { return .FloatFma; }
+    if name == "floatConvert" { return .FloatConvert; }
     if name == "floatEq" { return .FloatEq; }
     if name == "floatLt" { return .FloatLt; }
     if name == "floatLe" { return .FloatLe; }

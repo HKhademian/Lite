@@ -2973,102 +2973,178 @@ emitWasmSimdF32AndBitIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: m
     return false;
 };
 
+wasmIntBitSize := fn(m: lmir.LmirModule, typeId: Int): Int {
+    if typeId >= 0 and typeId < m.types.length {
+        td := m.types[typeId];
+        if td.bitSize > 0 { return td.bitSize; }
+        if td.kind == .Bool { return 1; }
+    }
+    64
+};
+
+emitWasmMaskBits := fn(code: mut List<Int>, wt: WasmValType, bits: Int): Unit {
+    if wt == WasmValType.I32 and bits > 0 and bits < 32 {
+        emitI32Const(mut code, ((1).shiftLeft(bits)) - 1);
+        emitOp(mut code, .I32And);
+    } else if wt == WasmValType.I64 and bits > 0 and bits < 64 {
+        emitI64Const(mut code, ((1).shiftLeft(bits)) - 1);
+        emitOp(mut code, .I64And);
+    }
+};
+
+emitWasmSignExtendBits := fn(code: mut List<Int>, wt: WasmValType, bits: Int): Unit {
+    if wt == WasmValType.I32 and bits > 0 and bits < 32 {
+        sh := 32 - bits;
+        emitI32Const(mut code, sh);
+        emitOp(mut code, .I32Shl);
+        emitI32Const(mut code, sh);
+        emitOp(mut code, .I32ShrS);
+    } else if wt == WasmValType.I64 and bits > 0 and bits < 64 {
+        sh := 64 - bits;
+        emitI64Const(mut code, sh);
+        emitOp(mut code, .I64Shl);
+        emitI64Const(mut code, sh);
+        emitOp(mut code, .I64ShrS);
+    }
+};
+
+emitWasmOverflowCompute := fn(code: mut List<Int>, op: lmir.LmirIntrinsicOp, bits: Int, tA: Int, tB: Int, tR: Int, ovfS: Int): Unit {
+    isUnsigned := op == .UnsignedIntAddOverflow or op == .UnsignedIntSubOverflow or op == .UnsignedIntMulOverflow;
+    if bits > 0 and bits < 64 {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+        if op == .SignedIntAddOverflow or op == .UnsignedIntAddOverflow {
+            emitOp(mut code, .I64Add);
+        } else if op == .SignedIntSubOverflow or op == .UnsignedIntSubOverflow {
+            emitOp(mut code, .I64Sub);
+        } else {
+            emitOp(mut code, .I64Mul);
+        }
+        emitOp(mut code, .LocalTee); pushU32Leb(mut code, tR);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+        if isUnsigned {
+            emitWasmMaskBits(mut code, WasmValType.I64, bits);
+        } else {
+            emitWasmSignExtendBits(mut code, WasmValType.I64, bits);
+        }
+        emitOp(mut code, .LocalTee); pushU32Leb(mut code, tR);
+        emitOp(mut code, .I64Ne);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, ovfS);
+        return;
+    }
+    if op == .SignedIntAddOverflow or op == .UnsignedIntAddOverflow {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+        emitOp(mut code, .I64Add);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
+        if op == .UnsignedIntAddOverflow {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .I64LtU);
+        } else {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .I64LtS);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitI64Const(mut code, 0);
+            emitOp(mut code, .I64LtS);
+            emitOp(mut code, .I32Ne);
+        }
+    } else if op == .SignedIntSubOverflow or op == .UnsignedIntSubOverflow {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+        emitOp(mut code, .I64Sub);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
+        if op == .UnsignedIntSubOverflow {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitOp(mut code, .I64LtU);
+        } else {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+            emitOp(mut code, .I64LtS);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitI64Const(mut code, 0);
+            emitOp(mut code, .I64LtS);
+            emitOp(mut code, .I32Ne);
+        }
+    } else {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+        emitOp(mut code, .I64Mul);
+        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+        emitI64Const(mut code, 0);
+        emitOp(mut code, .I64Eq);
+        emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte());
+        emitI32Const(mut code, 0);
+        emitOp(mut code, .Else);
+        if op == .UnsignedIntMulOverflow {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitOp(mut code, .I64DivU);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .I64Ne);
+        } else {
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitI64Const(mut code, -1);
+            emitOp(mut code, .I64Eq);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            minBase := -9223372036854775807;
+            oneOff := 1;
+            emitI64Const(mut code, minBase - oneOff);
+            emitOp(mut code, .I64Eq);
+            emitOp(mut code, .I32And);
+            emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte());
+            emitI32Const(mut code, 1);
+            emitOp(mut code, .Else);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
+            emitOp(mut code, .I64DivS);
+            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
+            emitOp(mut code, .I64Ne);
+            emitOp(mut code, .End);
+        }
+        emitOp(mut code, .End);
+    }
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, ovfS);
+};
+
 emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Bool {
     if e.argCount < 2 or not st.slotIdxByName.has("$__tmp_i64_b") or not st.slotIdxByName.has("$__tmp_i64_c") {
         return false;
     }
+    tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
+    f0Off := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].byteOffset } else { 0 };
+    f1Off := if tdT.fieldCount >= 2 { m.fields[tdT.fieldStart + 1].byteOffset } else { 8 };
+    f0Ty := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].typeId } else { 2 };
+    bits := wasmIntBitSize(m, f0Ty);
+    isUnsigned := e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or e.intrinsicOp == .UnsignedIntMulOverflow;
     a0 := m.childIds[e.argStart];
     a1 := m.childIds[e.argStart + 1];
+    wt0 := primaryValType(m, a0);
+    wt1 := primaryValType(m, a1);
     emitExpr(ctx, m, mut st, mut code, a0);
-    if primaryValType(m, a0) =!= WasmValType.I64 { emitWasmCoerceValType(mut code, primaryValType(m, a0), WasmValType.I64); }
+    if wt0 == WasmValType.I32 and isUnsigned { emitOp(mut code, .I64ExtendI32U); }
+    else if wt0 =!= WasmValType.I64 { emitWasmCoerceValType(mut code, wt0, WasmValType.I64); }
+    if bits > 0 and bits < 64 {
+        if isUnsigned { emitWasmMaskBits(mut code, WasmValType.I64, bits); }
+        else { emitWasmSignExtendBits(mut code, WasmValType.I64, bits); }
+    }
     emitExpr(ctx, m, mut st, mut code, a1);
-    if primaryValType(m, a1) =!= WasmValType.I64 { emitWasmCoerceValType(mut code, primaryValType(m, a1), WasmValType.I64); }
+    if wt1 == WasmValType.I32 and isUnsigned { emitOp(mut code, .I64ExtendI32U); }
+    else if wt1 =!= WasmValType.I64 { emitWasmCoerceValType(mut code, wt1, WasmValType.I64); }
+    if bits > 0 and bits < 64 {
+        if isUnsigned { emitWasmMaskBits(mut code, WasmValType.I64, bits); }
+        else { emitWasmSignExtendBits(mut code, WasmValType.I64, bits); }
+    }
     tA := st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId;
     tB := st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseLocalId;
     tR := st.slots[st.slotIdxByName["$__tmp_i64_c"]].baseLocalId;
     ovfS := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseLocalId;
     emitOp(mut code, .LocalSet); pushU32Leb(mut code, tB);
     emitOp(mut code, .LocalSet); pushU32Leb(mut code, tA);
-    if e.intrinsicOp == .SignedIntAddOverflow or e.intrinsicOp == .UnsignedIntAddOverflow {
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-        emitOp(mut code, .I64Add); /* i64.add */
-        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
-        if e.intrinsicOp == .UnsignedIntAddOverflow {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .I64LtU); /* i64.lt_u */
-        } else {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .I64LtS); /* i64.lt_s */
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitI64Const(mut code, 0);
-            emitOp(mut code, .I64LtS); /* i64.lt_s */
-            emitOp(mut code, .I32Ne); /* i32.ne */
-        }
-    } else if e.intrinsicOp == .SignedIntSubOverflow or e.intrinsicOp == .UnsignedIntSubOverflow {
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-        emitOp(mut code, .I64Sub); /* i64.sub */
-        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
-        if e.intrinsicOp == .UnsignedIntSubOverflow {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitOp(mut code, .I64LtU); /* i64.lt_u */
-        } else {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
-            emitOp(mut code, .I64LtS); /* i64.lt_s */
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitI64Const(mut code, 0);
-            emitOp(mut code, .I64LtS); /* i64.lt_s */
-            emitOp(mut code, .I32Ne); /* i32.ne */
-        }
-    } else {
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-        emitOp(mut code, .I64Mul); /* i64.mul */
-        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tR);
-        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-        emitI64Const(mut code, 0);
-        emitOp(mut code, .I64Eq); /* i64.eq */
-        emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte()); /* if i32 */
-        emitI32Const(mut code, 0);
-        emitOp(mut code, .Else); /* else */
-        if e.intrinsicOp == .UnsignedIntMulOverflow {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitOp(mut code, .I64DivU); /* i64.div_u */
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .I64Ne); /* i64.ne */
-        } else {
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitI64Const(mut code, -1);
-            emitOp(mut code, .I64Eq); /* i64.eq */
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            minBase := -9223372036854775807;
-            oneOff := 1;
-            emitI64Const(mut code, minBase - oneOff);
-            emitOp(mut code, .I64Eq); /* i64.eq */
-            emitOp(mut code, .I32And); /* i32.and */
-            emitOp(mut code, .If); mut code.pushBack(WasmValType.I32.byte());
-            emitI32Const(mut code, 1);
-            emitOp(mut code, .Else);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tB);
-            emitOp(mut code, .I64DivS); /* i64.div_s */
-            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tA);
-            emitOp(mut code, .I64Ne); /* i64.ne */
-            emitOp(mut code, .End);
-        }
-        emitOp(mut code, .End); /* end if */
-    }
-    emitOp(mut code, .LocalSet); pushU32Leb(mut code, ovfS);
-    tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
-    f0Off := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].byteOffset } else { 0 };
-    f1Off := if tdT.fieldCount >= 2 { m.fields[tdT.fieldStart + 1].byteOffset } else { 8 };
-    f0Ty := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].typeId } else { 2 };
+    emitWasmOverflowCompute(mut code, e.intrinsicOp, bits, tA, tB, tR, ovfS);
     f0Vts := valTypesForLmirType(m, f0Ty);
     f0Wt := if f0Vts.length >= 1 { f0Vts[0] } else { WasmValType.I64 };
     emitPushDestAddr(mut code, dest, f0Off);
@@ -3089,6 +3165,129 @@ emitWasmOverflowIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wa
     true
 };
 
+emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+    if e.argCount < 2 { return false; }
+    a0 := m.childIds[e.argStart];
+    a1 := m.childIds[e.argStart + 1];
+    wt0 := primaryValType(m, a0);
+    wt1 := primaryValType(m, a1);
+    var opWt := wt0;
+    if wt0 =!= wt1 {
+        if wt0 == WasmValType.F64 or wt1 == WasmValType.F64 { opWt = WasmValType.F64; }
+        else if wt0 == WasmValType.F32 or wt1 == WasmValType.F32 { opWt = WasmValType.F32; }
+        else if wt0 == WasmValType.I64 or wt1 == WasmValType.I64 { opWt = WasmValType.I64; }
+    }
+    isCmp := e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .FloatEq or e.intrinsicOp == .FloatLt or e.intrinsicOp == .FloatLe;
+    b0 := wasmIntBitSize(m, m.exprs[a0].typeId);
+    b1 := wasmIntBitSize(m, m.exprs[a1].typeId);
+    opBits := if isCmp { if b0 > b1 { b0 } else { b1 } } else { wasmIntBitSize(m, e.typeId) };
+    needSignedLhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .SignedIntLt;
+    needUnsignedLhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or e.intrinsicOp == .UnsignedIntShiftRight or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
+    needSignedRhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or e.intrinsicOp == .SignedIntLt;
+    needUnsignedRhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
+    isShift := e.intrinsicOp == .IntShiftLeft or e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .UnsignedIntShiftRight;
+    emitExpr(ctx, m, mut st, mut code, a0);
+    if wt0 == WasmValType.I32 and opWt == WasmValType.I64 and needUnsignedLhs {
+        emitWasmMaskBits(mut code, WasmValType.I32, b0);
+        emitOp(mut code, .I64ExtendI32U);
+    } else if wt0 =!= opWt {
+        emitWasmCoerceValType(mut code, wt0, opWt);
+    }
+    if opWt == WasmValType.I32 or opWt == WasmValType.I64 {
+        if needSignedLhs { emitWasmSignExtendBits(mut code, opWt, opBits); }
+        else if needUnsignedLhs { emitWasmMaskBits(mut code, opWt, opBits); }
+    }
+    emitExpr(ctx, m, mut st, mut code, a1);
+    if wt1 == WasmValType.I32 and opWt == WasmValType.I64 and needUnsignedRhs {
+        emitWasmMaskBits(mut code, WasmValType.I32, b1);
+        emitOp(mut code, .I64ExtendI32U);
+    } else if wt1 =!= opWt {
+        emitWasmCoerceValType(mut code, wt1, opWt);
+    }
+    if opWt == WasmValType.I32 or opWt == WasmValType.I64 {
+        if needSignedRhs { emitWasmSignExtendBits(mut code, opWt, opBits); }
+        else if needUnsignedRhs { emitWasmMaskBits(mut code, opWt, opBits); }
+        else if isShift and opBits > 0 and opBits < (if opWt == WasmValType.I64 { 64 } else { 32 }) {
+            shMask := if opBits > 1 { opBits - 1 } else { 0 };
+            if opWt == WasmValType.I64 { emitI64Const(mut code, shMask); emitOp(mut code, .I64And); }
+            else { emitI32Const(mut code, shMask); emitOp(mut code, .I32And); }
+        }
+    }
+    if opWt == WasmValType.F32 {
+        match e.intrinsicOp {
+            .FloatAdd { emitOp(mut code, .F32Add); }
+            .FloatSub { emitOp(mut code, .F32Sub); }
+            .FloatMul { emitOp(mut code, .F32Mul); }
+            .FloatDiv { emitOp(mut code, .F32Div); }
+            .FloatEq { emitOp(mut code, .F32Eq); }
+            .FloatLt { emitOp(mut code, .F32Lt); }
+            .FloatLe { emitOp(mut code, .F32Le); }
+            _ { emitOp(mut code, .Unreachable); }
+        }
+    } else if opWt == WasmValType.F64 {
+        match e.intrinsicOp {
+            .FloatAdd { emitOp(mut code, .F64Add); }
+            .FloatSub { emitOp(mut code, .F64Sub); }
+            .FloatMul { emitOp(mut code, .F64Mul); }
+            .FloatDiv { emitOp(mut code, .F64Div); }
+            .FloatEq { emitOp(mut code, .F64Eq); }
+            .FloatLt { emitOp(mut code, .F64Lt); }
+            .FloatLe { emitOp(mut code, .F64Le); }
+            _ { emitOp(mut code, .Unreachable); }
+        }
+    } else if opWt == WasmValType.I64 {
+        match e.intrinsicOp {
+            .IntAddWrap { emitOp(mut code, .I64Add); }
+            .IntSubWrap { emitOp(mut code, .I64Sub); }
+            .IntMulWrap { emitOp(mut code, .I64Mul); }
+            .SignedIntDiv { emitOp(mut code, .I64DivS); }
+            .UnsignedIntDiv { emitOp(mut code, .I64DivU); }
+            .SignedIntRem { emitOp(mut code, .I64RemS); }
+            .UnsignedIntRem { emitOp(mut code, .I64RemU); }
+            .IntBitAnd { emitOp(mut code, .I64And); }
+            .IntBitOr { emitOp(mut code, .I64Or); }
+            .IntBitXor { emitOp(mut code, .I64Xor); }
+            .IntShiftLeft { emitOp(mut code, .I64Shl); }
+            .SignedIntShiftRight { emitOp(mut code, .I64ShrS); }
+            .UnsignedIntShiftRight { emitOp(mut code, .I64ShrU); }
+            .IntEq { emitOp(mut code, .I64Eq); }
+            .SignedIntLt { emitOp(mut code, .I64LtS); }
+            .UnsignedIntLt { emitOp(mut code, .I64LtU); }
+            _ { emitOp(mut code, .Unreachable); }
+        }
+    } else {
+        match e.intrinsicOp {
+            .IntAddWrap { emitOp(mut code, .I32Add); }
+            .IntSubWrap { emitOp(mut code, .I32Sub); }
+            .IntMulWrap { emitOp(mut code, .I32Mul); }
+            .SignedIntDiv { emitOp(mut code, .I32DivS); }
+            .UnsignedIntDiv { emitOp(mut code, .I32DivU); }
+            .SignedIntRem { emitOp(mut code, .I32RemS); }
+            .UnsignedIntRem { emitOp(mut code, .I32RemU); }
+            .IntBitAnd { emitOp(mut code, .I32And); }
+            .IntBitOr { emitOp(mut code, .I32Or); }
+            .IntBitXor { emitOp(mut code, .I32Xor); }
+            .IntShiftLeft { emitOp(mut code, .I32Shl); }
+            .SignedIntShiftRight { emitOp(mut code, .I32ShrS); }
+            .UnsignedIntShiftRight { emitOp(mut code, .I32ShrU); }
+            .IntEq { emitOp(mut code, .I32Eq); }
+            .SignedIntLt { emitOp(mut code, .I32LtS); }
+            .UnsignedIntLt { emitOp(mut code, .I32LtU); }
+            _ { emitOp(mut code, .Unreachable); }
+        }
+    }
+    resVts := valTypesForLmirType(m, e.typeId);
+    if not isCmp and (opWt == WasmValType.I32 or opWt == WasmValType.I64) {
+        dstIsS := e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .SignedBits;
+        if dstIsS { emitWasmSignExtendBits(mut code, opWt, opBits); }
+        else { emitWasmMaskBits(mut code, opWt, opBits); }
+    }
+    if not isCmp and resVts.length == 1 and resVts[0] =!= opWt {
+        emitWasmCoerceValType(mut code, opWt, resVts[0]);
+    }
+    true
+};
+
 emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
     match e.intrinsicOp {
         .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
@@ -3096,12 +3295,25 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 a0 := m.childIds[e.argStart];
                 emitExpr(ctx, m, mut st, mut code, a0);
                 fromWt := primaryValType(m, a0);
+                srcBits := wasmIntBitSize(m, m.exprs[a0].typeId);
+                dstBits := wasmIntBitSize(m, e.typeId);
+                dstIsS := e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .SignedBits;
                 toVts := valTypesForLmirType(m, e.typeId);
                 toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.I64 };
-                if fromWt == WasmValType.I32 and toWt == WasmValType.I64 and e.intrinsicOp == .UnsignedIntExtend {
-                    emitOp(mut code, .I64ExtendI32U); /* 0xAD i64.extend_i32_u */
+                if e.intrinsicOp == .SignedIntExtend {
+                    emitWasmSignExtendBits(mut code, fromWt, srcBits);
+                    emitWasmCoerceValType(mut code, fromWt, toWt);
+                } else if e.intrinsicOp == .UnsignedIntExtend {
+                    emitWasmMaskBits(mut code, fromWt, srcBits);
+                    if fromWt == WasmValType.I32 and toWt == WasmValType.I64 {
+                        emitOp(mut code, .I64ExtendI32U);
+                    } else {
+                        emitWasmCoerceValType(mut code, fromWt, toWt);
+                    }
                 } else {
                     emitWasmCoerceValType(mut code, fromWt, toWt);
+                    if dstIsS { emitWasmSignExtendBits(mut code, toWt, dstBits); }
+                    else { emitWasmMaskBits(mut code, toWt, dstBits); }
                 }
                 return true;
             }
@@ -3111,15 +3323,18 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 a0 := m.childIds[e.argStart];
                 emitExpr(ctx, m, mut st, mut code, a0);
                 fromWt := primaryValType(m, a0);
+                srcBits := wasmIntBitSize(m, m.exprs[a0].typeId);
                 toVts := valTypesForLmirType(m, e.typeId);
                 toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.F64 };
                 if e.intrinsicOp == .UnsignedIntToFloat {
+                    emitWasmMaskBits(mut code, fromWt, srcBits);
                     if fromWt == WasmValType.I32 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI32U); }
                     else if fromWt == WasmValType.I64 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI64U); }
                     else if fromWt == WasmValType.I32 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI32U); }
                     else if fromWt == WasmValType.I64 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI64U); }
                     else { emitWasmCoerceValType(mut code, fromWt, toWt); }
                 } else {
+                    emitWasmSignExtendBits(mut code, fromWt, srcBits);
                     emitWasmCoerceValType(mut code, fromWt, toWt);
                 }
                 return true;
@@ -3130,6 +3345,7 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 a0 := m.childIds[e.argStart];
                 emitExpr(ctx, m, mut st, mut code, a0);
                 fromWt := primaryValType(m, a0);
+                dstBits := wasmIntBitSize(m, e.typeId);
                 toVts := valTypesForLmirType(m, e.typeId);
                 toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.I64 };
                 if e.intrinsicOp == .FloatToUnsignedInt {
@@ -3138,9 +3354,51 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                     else if fromWt == WasmValType.F32 and toWt == WasmValType.I64 { emitOp(mut code, .I64TruncF32U); }
                     else if fromWt == WasmValType.F64 and toWt == WasmValType.I64 { emitOp(mut code, .I64TruncF64U); }
                     else { emitWasmCoerceValType(mut code, fromWt, toWt); }
+                    emitWasmMaskBits(mut code, toWt, dstBits);
                 } else {
                     emitWasmCoerceValType(mut code, fromWt, toWt);
+                    emitWasmSignExtendBits(mut code, toWt, dstBits);
                 }
+                return true;
+            }
+        }
+        .FloatNeg {
+            if e.argCount >= 1 {
+                a0 := m.childIds[e.argStart];
+                resVts := valTypesForLmirType(m, e.typeId);
+                opWt := if resVts.length > 0 { resVts[0] } else { WasmValType.F64 };
+                emitExpr(ctx, m, mut st, mut code, a0);
+                if primaryValType(m, a0) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a0), opWt); }
+                emitOp(mut code, if opWt == WasmValType.F32 { .F32Neg } else { .F64Neg });
+                return true;
+            }
+        }
+        .FloatConvert {
+            if e.argCount >= 1 {
+                a0 := m.childIds[e.argStart];
+                emitExpr(ctx, m, mut st, mut code, a0);
+                fromWt := primaryValType(m, a0);
+                toVts := valTypesForLmirType(m, e.typeId);
+                toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.F64 };
+                if fromWt =!= toWt { emitWasmCoerceValType(mut code, fromWt, toWt); }
+                return true;
+            }
+        }
+        .FloatFma {
+            if e.argCount >= 3 {
+                a0 := m.childIds[e.argStart];
+                a1 := m.childIds[e.argStart + 1];
+                a2 := m.childIds[e.argStart + 2];
+                resVts := valTypesForLmirType(m, e.typeId);
+                opWt := if resVts.length > 0 { resVts[0] } else { WasmValType.F64 };
+                emitExpr(ctx, m, mut st, mut code, a0);
+                if primaryValType(m, a0) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a0), opWt); }
+                emitExpr(ctx, m, mut st, mut code, a1);
+                if primaryValType(m, a1) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a1), opWt); }
+                emitOp(mut code, if opWt == WasmValType.F32 { .F32Mul } else { .F64Mul });
+                emitExpr(ctx, m, mut st, mut code, a2);
+                if primaryValType(m, a2) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a2), opWt); }
+                emitOp(mut code, if opWt == WasmValType.F32 { .F32Add } else { .F64Add });
                 return true;
             }
         }
@@ -3164,15 +3422,19 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 a0 := m.childIds[e.argStart];
                 resVts := valTypesForLmirType(m, e.typeId);
                 opWt := if resVts.length > 0 { resVts[0] } else { WasmValType.I64 };
+                dstBits := wasmIntBitSize(m, e.typeId);
+                dstIsS := e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .SignedBits;
                 emitExpr(ctx, m, mut st, mut code, a0);
                 if primaryValType(m, a0) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a0), opWt); }
                 if opWt == WasmValType.I64 {
                     emitI64Const(mut code, -1);
-                    emitOp(mut code, .I64Xor); /* i64.xor */
+                    emitOp(mut code, .I64Xor);
                 } else {
                     emitI32Const(mut code, -1);
-                    emitOp(mut code, .I32Xor); /* i32.xor */
+                    emitOp(mut code, .I32Xor);
                 }
+                if dstIsS { emitWasmSignExtendBits(mut code, opWt, dstBits); }
+                else { emitWasmMaskBits(mut code, opWt, dstBits); }
                 return true;
             }
         }
@@ -3180,91 +3442,7 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
             return emitWasmOverflowIntrinsic(ctx, m, mut st, mut code, exprId, e);
         }
         .IntAddWrap or .IntSubWrap or .IntMulWrap or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .IntBitAnd or .IntBitOr or .IntBitXor or .IntShiftLeft or .SignedIntShiftRight or .UnsignedIntShiftRight or .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatEq or .FloatLt or .FloatLe {
-            if e.argCount >= 2 {
-                a0 := m.childIds[e.argStart];
-                a1 := m.childIds[e.argStart + 1];
-                wt0 := primaryValType(m, a0);
-                wt1 := primaryValType(m, a1);
-                var opWt := wt0;
-                if wt0 =!= wt1 {
-                    if wt0 == WasmValType.F64 or wt1 == WasmValType.F64 { opWt = WasmValType.F64; }
-                    else if wt0 == WasmValType.F32 or wt1 == WasmValType.F32 { opWt = WasmValType.F32; }
-                    else if wt0 == WasmValType.I64 or wt1 == WasmValType.I64 { opWt = WasmValType.I64; }
-                }
-                emitExpr(ctx, m, mut st, mut code, a0);
-                if wt0 =!= opWt { emitWasmCoerceValType(mut code, wt0, opWt); }
-                emitExpr(ctx, m, mut st, mut code, a1);
-                if wt1 =!= opWt { emitWasmCoerceValType(mut code, wt1, opWt); }
-                isCmp := e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .FloatEq or e.intrinsicOp == .FloatLt or e.intrinsicOp == .FloatLe;
-                if opWt == WasmValType.F32 {
-                    match e.intrinsicOp {
-                        .FloatAdd { emitOp(mut code, .F32Add); }
-                        .FloatSub { emitOp(mut code, .F32Sub); }
-                        .FloatMul { emitOp(mut code, .F32Mul); }
-                        .FloatDiv { emitOp(mut code, .F32Div); }
-                        .FloatEq { emitOp(mut code, .F32Eq); }
-                        .FloatLt { emitOp(mut code, .F32Lt); }
-                        .FloatLe { emitOp(mut code, .F32Le); }
-                        _ { emitOp(mut code, .Unreachable); }
-                    }
-                } else if opWt == WasmValType.F64 {
-                    match e.intrinsicOp {
-                        .FloatAdd { emitOp(mut code, .F64Add); }
-                        .FloatSub { emitOp(mut code, .F64Sub); }
-                        .FloatMul { emitOp(mut code, .F64Mul); }
-                        .FloatDiv { emitOp(mut code, .F64Div); }
-                        .FloatEq { emitOp(mut code, .F64Eq); }
-                        .FloatLt { emitOp(mut code, .F64Lt); }
-                        .FloatLe { emitOp(mut code, .F64Le); }
-                        _ { emitOp(mut code, .Unreachable); }
-                    }
-                } else if opWt == WasmValType.I64 {
-                    match e.intrinsicOp {
-                        .IntAddWrap { emitOp(mut code, .I64Add); }
-                        .IntSubWrap { emitOp(mut code, .I64Sub); }
-                        .IntMulWrap { emitOp(mut code, .I64Mul); }
-                        .SignedIntDiv { emitOp(mut code, .I64DivS); }
-                        .UnsignedIntDiv { emitOp(mut code, .I64DivU); }
-                        .SignedIntRem { emitOp(mut code, .I64RemS); }
-                        .UnsignedIntRem { emitOp(mut code, .I64RemU); }
-                        .IntBitAnd { emitOp(mut code, .I64And); }
-                        .IntBitOr { emitOp(mut code, .I64Or); }
-                        .IntBitXor { emitOp(mut code, .I64Xor); }
-                        .IntShiftLeft { emitOp(mut code, .I64Shl); }
-                        .SignedIntShiftRight { emitOp(mut code, .I64ShrS); }
-                        .UnsignedIntShiftRight { emitOp(mut code, .I64ShrU); }
-                        .IntEq { emitOp(mut code, .I64Eq); }
-                        .SignedIntLt { emitOp(mut code, .I64LtS); }
-                        .UnsignedIntLt { emitOp(mut code, .I64LtU); }
-                        _ { emitOp(mut code, .Unreachable); }
-                    }
-                } else {
-                    match e.intrinsicOp {
-                        .IntAddWrap { emitOp(mut code, .I32Add); }
-                        .IntSubWrap { emitOp(mut code, .I32Sub); }
-                        .IntMulWrap { emitOp(mut code, .I32Mul); }
-                        .SignedIntDiv { emitOp(mut code, .I32DivS); }
-                        .UnsignedIntDiv { emitOp(mut code, .I32DivU); }
-                        .SignedIntRem { emitOp(mut code, .I32RemS); }
-                        .UnsignedIntRem { emitOp(mut code, .I32RemU); }
-                        .IntBitAnd { emitOp(mut code, .I32And); }
-                        .IntBitOr { emitOp(mut code, .I32Or); }
-                        .IntBitXor { emitOp(mut code, .I32Xor); }
-                        .IntShiftLeft { emitOp(mut code, .I32Shl); }
-                        .SignedIntShiftRight { emitOp(mut code, .I32ShrS); }
-                        .UnsignedIntShiftRight { emitOp(mut code, .I32ShrU); }
-                        .IntEq { emitOp(mut code, .I32Eq); }
-                        .SignedIntLt { emitOp(mut code, .I32LtS); }
-                        .UnsignedIntLt { emitOp(mut code, .I32LtU); }
-                        _ { emitOp(mut code, .Unreachable); }
-                    }
-                }
-                resVts := valTypesForLmirType(m, e.typeId);
-                if not isCmp and resVts.length == 1 and resVts[0] =!= opWt {
-                    emitWasmCoerceValType(mut code, opWt, resVts[0]);
-                }
-                return true;
-            }
+            return emitWasmScalarBinaryIntrinsic(ctx, m, mut st, mut code, e);
         }
         _ { }
     }

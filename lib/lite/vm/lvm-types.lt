@@ -121,6 +121,7 @@ pub LvmOpKind := enum {
     MemCmp;
     MemGrow;
     MemClone;
+    BitCast;
     Nop;
     Halt;
 };

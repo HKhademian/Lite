@@ -2405,12 +2405,65 @@ resolveIntrinsicRetAndLane := fn(
         }
         .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatEq or .FloatLt or .FloatLe { retTy = 1; }
         .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow { retTy = lowerTypes.ensureOverflowTupleType(mut mod, arg0Ty); }
-        .IntAddWrap or .IntSubWrap or .IntMulWrap or .IntBitAnd or .IntBitOr or .IntBitXor or .IntBitNot or .IntShiftLeft or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .SignedIntShiftRight or .UnsignedIntShiftRight or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv { retTy = if arg0Ty >= 0 { arg0Ty } else { 2 }; }
-        .SignedIntToFloat or .UnsignedIntToFloat { retTy = if ctx.fnRetTypes.has(calleeName) { ctx.fnRetTypes[calleeName] } else { 3 }; }
-        .FloatToSignedInt or .FloatToUnsignedInt or .PtrDiff or .MemCmp or .SimdExtractI32 { retTy = 2; }
+        .IntAddWrap or .IntSubWrap or .IntMulWrap or .IntBitAnd or .IntBitOr or .IntBitXor or .IntBitNot or .IntShiftLeft or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .SignedIntShiftRight or .UnsignedIntShiftRight or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatNeg or .FloatFma { retTy = if arg0Ty >= 0 { arg0Ty } else { 2 }; }
+        .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
+            toBitsI := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], 64)
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+            } else { 64 };
+            retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "IntegerBits<" + toBitsI.toText() + ">", toBitsI);
+        }
+        .FloatConvert {
+            toBitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], 64)
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+            } else { 64 };
+            retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "FloatBits<" + toBitsF.toText() + ">", toBitsF);
+        }
+        .SignedIntToFloat or .UnsignedIntToFloat {
+            retTy = if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1])
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+            } else if ctx.fnRetTypes.has(calleeName) { ctx.fnRetTypes[calleeName] } else { 3 };
+        }
+        .FloatToSignedInt or .FloatToUnsignedInt {
+            retTy = if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1])
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+            } else { 2 };
+        }
+        .BitCast {
+            retTy = if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1])
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+            } else if arg0Ty >= 0 { arg0Ty } else { 2 };
+        }
+        .PtrDiff or .MemCmp or .SimdExtractI32 { retTy = 2; }
         .SimdExtractLane { retTy = if simdForceI32Legacy { 2 } else if simdLaneTy >= 0 { simdLaneTy } else { 2 }; }
         .MemCopy or .MemMove or .MemZero or .PtrStore { retTy = 0; }
-        .SimdSplat or .SimdSplatI32 or .SimdBitAnd or .SimdBitOr or .SimdBitXor or .SimdBitNot or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneAdd or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt or .SimdLaneFma or .SimdAddI32 or .SimdMulI32 { retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SimdBus, "SimdBus<128>", 128); }
+        .SimdSplatI32 or .SimdAddI32 or .SimdMulI32 { retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SimdBus, "SimdBus<128>", 128); }
+        .SimdSplat or .SimdBitAnd or .SimdBitOr or .SimdBitXor or .SimdBitNot or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneAdd or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt or .SimdLaneFma {
+            var simdBits := 0;
+            if calleeNode.kind == .Cast and calleeNode.op == "generic" {
+                if isLaneTypedSimd and calleeNode.childCount >= 2 {
+                    evSb := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], -1);
+                    if evSb >= 64 { simdBits = evSb; }
+                } else if not isLaneTypedSimd and calleeNode.childCount >= 1 {
+                    evSb := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], -1);
+                    if evSb >= 64 { simdBits = evSb; }
+                }
+            }
+            if simdBits <= 0 and arg0Ty >= 0 and arg0Ty < mod.types.length and mod.types[arg0Ty].kind == .SimdBus and mod.types[arg0Ty].bitSize > 0 {
+                simdBits = mod.types[arg0Ty].bitSize;
+            }
+            if simdBits <= 0 { simdBits = 128; }
+            retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SimdBus, "SimdBus<" + simdBits.toText() + ">", simdBits);
+        }
         .SimdSplatF32 or .SimdMakeF32x4 or .SimdFmaF32x4 { retTy = lowerTypes.ensureSimdF32x4TypeId(mut mod); }
         .SimdMakeI32x4 { retTy = lowerTypes.ensureSimdI32x4TypeId(mut mod); }
         .SimdExtractF32 { retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
@@ -2570,11 +2623,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Field {
         fldC := m.exprs[calleeNode.lhsId];
         tgtModG := if fldC.lhsId >= 0 { lowerTypes.resolveLowerModExpr(ctx, m, modPath, fldC.lhsId) } else { "" };
-        if fldC.text == "bitCast" and tgtModG.endsWith("lite/intrinsic/primitives.lt") and calleeNode.childCount >= 2 and e.childCount >= 1 {
-            valBC := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
-            toTyBC := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1]);
-            return lmir.makeIntrinsicCall(mut mod, .BitCast, toTyBC, [valBC]);
-        }
         calleeName = if tgtModG =!= "" { ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtModG, fldC.text), fldC.text) } else { fldC.text };
     } else if calleeNode.kind == .Field {
         fldRes := lowerFieldCalleeTarget(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
