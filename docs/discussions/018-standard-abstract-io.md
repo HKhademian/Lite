@@ -42,10 +42,10 @@ Core Abstract Stream Contracts (0 Host FFI, 100% pure Lite)
 Both sync and async interfaces are **explicitly named** (neither hides the other, zero ABI trap on `dyn`, zero hidden yields around locks), connected by zero-cost `[no-suspend]` blanket bridges so **every sync stream automatically works in any async pipeline**:
 
 - **Explicit Sync Contracts (`T ! Error`, 0-alloc plain fn-ptr `dyn` ABI):**
-  - `SyncReader`: `pub read: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;`
-  - `SyncWriter`: `pub write: fn(self: mut Self, data: Slice<Byte>): Int ! Error;`
-  - `SyncFlusher`: `pub flush: fn(self: mut Self): Unit ! Error;`
-  - `SyncBufferedReader`: `pub readLine: fn(self: mut Self): Option<String> ! Error;`
+  - `SyncReader`: `pub readSync: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;`
+  - `SyncWriter`: `pub writeSync: fn(self: mut Self, data: Slice<Byte>): Int ! Error;`
+  - `SyncFlusher`: `pub flushSync: fn(self: mut Self): Unit ! Error;`
+  - `SyncBufferedReader`: `pub readLineSync: fn(self: mut Self): Option<String> ! Error;`
   - `SyncReadWriter`: `...SyncReader; ...SyncWriter;`
 - **Explicit Async Contracts (`Task<T ! Error>`, explicit `.await`, clean `dyn` Task ABI):**
   - `AsyncReader`: `pub readAsync: fn(self: mut Self, buf: mut Slice<Byte>): Task<Int ! Error>;`
@@ -53,14 +53,14 @@ Both sync and async interfaces are **explicitly named** (neither hides the other
   - `AsyncFlusher`: `pub flushAsync: fn(self: mut Self): Task<Unit ! Error>;`
   - `AsyncBufferedReader`: `pub readLineAsync: fn(self: mut Self): Task<Option<String> ! Error>;`
   - `AsyncReadWriter`: `...AsyncReader; ...AsyncWriter;`
-- **Zero-Collision Method Names:** `read`/`readAsync`, `write`/`writeAsync`, `flush`/`flushAsync`, `readLine`/`readLineAsync` prevent any collision when a concrete sync type implements both contracts simultaneously via the blanket bridge.
+- **Explicit `*Sync` / `*Async` Method Names (Zero Collisions, Zero Hidden Waits):** `readSync`/`readAsync`, `writeSync`/`writeAsync`, `flushSync`/`flushAsync`, `readLineSync`/`readLineAsync` (and loop helpers `copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`) make the programmer's sync vs. async choice explicit at every call site — zero hidden waits and zero collision when a sync type implements both interfaces via the blanket bridge.
 - **Zero-Cost `[no-suspend]` Blanket Bridges:**
-  - `pub impl SyncReader as AsyncReader { readAsync := fn(self: mut Self, buf: mut Slice<Byte>): Task<Int ! Error> #inline(.Always) { task { mut self.read(buf) } }; };`
+  - `pub impl SyncReader as AsyncReader { readAsync := fn(self: mut Self, buf: mut Slice<Byte>): Task<Int ! Error> #inline(.Always) { task { mut self.readSync(buf) } }; };`
   - `pub impl SyncWriter as AsyncWriter` (and `SyncFlusher as AsyncFlusher`, `SyncBufferedReader as AsyncBufferedReader`).
   - Lite's `[no-suspend]` pass strips the coroutine frame to 0 bytes for sync implementations.
 - **Minimal Combinator Surface:**
   - `Formattable`, `Parsable`, `ByteReader`, `ByteWriter`, `TextBuilder`, `Seeker`, `Closer`, `Path`, and all codecs (JSON/TOML/YAML/XML) stay **100% single-version pure/sync** (zero duplication).
-  - One `copyAsync(dst: mut AsyncWriter, src: mut AsyncReader)` handles all 4 combinations (sync→sync, sync→async, async→sync, async→async); only the tiny stream-pumping loop helpers (`copy`, `readAll`, `writeAll`, `BufReader`, `BufWriter`) carry sync + async variants.
+  - One `copyAsync(dst: mut AsyncWriter, src: mut AsyncReader)` handles all 4 combinations (sync→sync, sync→async, async→sync, async→async); only the tiny stream-pumping loop helpers (`copySync`/`copyAsync`, `readAllSync`/`readAllAsync`, `writeAllSync`/`writeAllAsync`, `BufReader`, `BufWriter`) carry explicit sync + async variants.
 
 ### 3. Capability Injection & Configurable Ambient Default IO `context`
 
@@ -113,7 +113,7 @@ streamToMemory := fn(src: mut AsyncReader): Task<List<Byte> ! Error> {
 // 3. Explicit fallible close + automatic Drop safety via `impl Closer as Drop`
 saveReport := fn(fs: mut FileSystem, path: String, body: String): Unit ! Error {
     mut f := mut fs.openWrite(path)!;
-    writeAll(mut f, body.bytes())!;
+    writeAllSync(mut f, body.bytes())!;
     mut f.close()!; // catches flush/close errors; subsequent Drop is an idempotent no-op
 };
 
