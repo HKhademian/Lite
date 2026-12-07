@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { rootDir } from './chrome.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './compile.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, getStdlibVfsSha256, runLiteWasm } from './compile.ts';
 
 export type GymBelt = 'white' | 'amber' | 'emerald' | 'obsidian';
 export type GymMode = 'drill' | 'kata';
@@ -56,7 +56,13 @@ export async function verifyGymCorpus(): Promise<Readonly<{
 
   let gymCacheFile: string | undefined;
   if (process.env['LITE_SITE_NO_CACHE'] !== '1') {
-    const h = createHash('sha256').update('gym-v2-wasm\0').update(getCompilerWasmSha256()).update('\0').update(catalogRaw);
+    const h = createHash('sha256')
+      .update('gym-v2-wasm\0')
+      .update(getCompilerWasmSha256())
+      .update('\0')
+      .update(getStdlibVfsSha256())
+      .update('\0')
+      .update(catalogRaw);
     let allExist = true;
     for (const ex of catalog.exercises) {
       for (const rel of [ex.promptFile, ex.starterFile, ex.solutionFile, ...ex.relatedDocs]) {

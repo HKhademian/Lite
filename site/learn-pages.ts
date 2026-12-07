@@ -13,7 +13,7 @@ import { renderAcademyCrosslinks, type LiteAcademyGraph } from './lite-uri.ts';
 import type { PlaySample } from './play-samples.ts';
 import type { SearchEntry } from './search.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderSplitHandle } from './ui-blocks.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './compile.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, getStdlibVfsSha256, runLiteWasm } from './compile.ts';
 
 export type LearnHelperModule = Readonly<{
   spec: string;
@@ -75,6 +75,8 @@ async function compileAndRunLessonSource(
     const hasher = createHash('sha256')
       .update('site-learn-v2-wasm\0')
       .update(getCompilerWasmSha256())
+      .update('\0')
+      .update(getStdlibVfsSha256())
       .update('\0')
       .update(lesson.sourceFile)
       .update('\0')

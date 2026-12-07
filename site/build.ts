@@ -33,7 +33,14 @@ import { searchClientJs, type SearchEntry } from './search.ts';
 import { snipsClientJs } from './snips.ts';
 import { siteCss } from './styles.ts';
 import { buildToolsSection } from './tools-page.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, resolveCompilerWasmPath, runLiteWasm } from './compile.ts';
+import {
+  compileLiteWithWasm,
+  computeStdlibVfsSha256,
+  getCompilerWasmSha256,
+  getStdlibVfsSha256,
+  resolveCompilerWasmPath,
+  runLiteWasm,
+} from './compile.ts';
 
 type AnySample = ShowcaseSample | PlaySample;
 
@@ -87,11 +94,13 @@ function coreModuleIdentity(relPath: string): string {
   }
 }
 
-function computeSampleCacheSalt(): string {
+export function computeSampleCacheSalt(vfsOverride?: ReadonlyMap<string, Uint8Array>): string {
   const h = createHash('sha256');
-  h.update('site-samples-v2-wasm\0');
+  h.update('site-samples-v3-wasm\0');
   h.update(getCompilerWasmSha256());
-  for (const rel of ['site/wasm-runtime.ts', 'site/canvas-preview.ts', 'lib/gfx/canvas.lt', 'lib/gfx/board.lt', 'lib/gfx/surface.lt', 'lib/gfx/color.lt', 'lib/gfx/camera.lt', 'lib/gfx/scene.lt', 'lib/media/audio.lt', 'lib/ui/im.lt', 'lib/core/timer.lt', 'lib/math/scalar.lt', 'lib/math/random.lt', 'lib/math/matrix.lt', 'lib/math/transform.lt', 'lib/ds/pool.lt', 'lib/ds/arena.lt', 'lib/ds/sparse.lt']) {
+  h.update('\0');
+  h.update(vfsOverride !== undefined ? computeStdlibVfsSha256(vfsOverride) : getStdlibVfsSha256());
+  for (const rel of ['site/wasm-runtime.ts', 'site/canvas-preview.ts']) {
     const p = resolve(root, rel);
     if (existsSync(p)) { h.update('\0' + rel + '\0'); h.update(readFileSync(p)); }
   }

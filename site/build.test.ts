@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { academyClientJs } from './academy-state.ts';
-import { buildSite, formatBuildInfo, parseBuildArgs } from './build.ts';
+import { buildSite, computeSampleCacheSalt, formatBuildInfo, parseBuildArgs } from './build.ts';
 import { discoverDocsPayload } from './docs-pages.ts';
 import { renderPage } from './chrome.ts';
 import { formatCodeView } from './code-view.ts';
@@ -38,6 +38,9 @@ import {
   checkTrackedSeedStdlibCompat,
   compileLiteWithWasm,
   computeCompilerSourceSha256,
+  computeStdlibVfsSha256,
+  getStdlibVfsFiles,
+  getStdlibVfsSha256,
   inspectLiteWithWasm,
   isCompilerSourceMatchingSeed,
   resolveCompilerWasmPath,
@@ -2990,4 +2993,36 @@ test('checkTrackedSeedStdlibCompat verifies tracked bootstrap/compiler.wasm comp
   assert.equal(compat.ok, true, `seed-compat failed: ${compat.error || compat.stderr}`);
   assert(compat.moduleCount >= 90, `expected >= 90 public stdlib modules tested, got ${compat.moduleCount}`);
   assert.equal(compat.seedPath, join(root, 'bootstrap', 'compiler.wasm'));
+});
+
+test('computeSampleCacheSalt hashes the exact live stdlib VFS file set and ignores lib/tests & compiler sources', () => {
+  const vfs = getStdlibVfsFiles();
+  for (const expected of [
+    '/project/lib/type/soa.lt',
+    '/project/lib/core/io.lt',
+    '/project/lib/data/json.lt',
+    '/project/lib/$preload.lt',
+    '/project/lib/lite.lt',
+  ]) {
+    assert.equal(vfs.has(expected), true, `expected stdlib VFS to include ${expected}`);
+  }
+  for (const key of vfs.keys()) {
+    assert.equal(key.startsWith('/project/lib/tests/'), false, `stdlib VFS must exclude lib/tests/: ${key}`);
+    assert.equal(key.startsWith('/project/lib/lite/compiler/'), false, `stdlib VFS must exclude lib/lite/compiler/: ${key}`);
+  }
+
+  assert.equal(getStdlibVfsSha256(), computeStdlibVfsSha256(vfs));
+  const baseSalt = computeSampleCacheSalt();
+  assert.equal(baseSalt, computeSampleCacheSalt(vfs));
+
+  /* Mutating any real stdlib file must invalidate computeSampleCacheSalt() */
+  const mutatedStdlib = new Map(vfs);
+  mutatedStdlib.set('/project/lib/type/soa.lt', Buffer.from(`${Buffer.from(vfs.get('/project/lib/type/soa.lt')!).toString('utf8')}\n/* salt probe */\n`, 'utf8'));
+  assert.notEqual(computeSampleCacheSalt(mutatedStdlib), baseSalt, 'editing lib/type/soa.lt must invalidate sample cache salt');
+
+  /* Injecting lib/tests/** or lib/lite/compiler/** must NOT invalidate computeSampleCacheSalt() */
+  const withExcluded = new Map(vfs);
+  withExcluded.set('/project/lib/tests/dummy.test.lts', Buffer.from('/* test */\n', 'utf8'));
+  withExcluded.set('/project/lib/lite/compiler/dummy.lt', Buffer.from('/* compiler */\n', 'utf8'));
+  assert.equal(computeSampleCacheSalt(withExcluded), baseSalt, 'lib/tests/** and lib/lite/compiler/** must not perturb stdlib VFS cache salt');
 });

@@ -87,6 +87,7 @@ let cachedCompilerBytes: Uint8Array | undefined;
 let cachedCompilerSha: string | undefined;
 let cachedCompilerModPromise: Promise<WebAssembly.Module> | undefined;
 let cachedStdlibVfs: Map<string, Uint8Array> | undefined;
+let cachedStdlibVfsSha: string | undefined;
 
 function compareCodepoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -306,6 +307,31 @@ export function getStdlibVfsFiles(): Map<string, Uint8Array> {
   if (cachedStdlibVfs) return cachedStdlibVfs;
   cachedStdlibVfs = collectStdlibVfsFiles(rootDir);
   return cachedStdlibVfs;
+}
+
+/** Computes a deterministic SHA-256 over codepoint-sorted stdlib VFS entries (excluding `lib/tests/**` and `lib/lite/compiler/**`). */
+export function computeStdlibVfsSha256(vfs: ReadonlyMap<string, Uint8Array>): string {
+  const keys = Array.from(vfs.keys())
+    .filter(k => !k.startsWith('/project/lib/tests/') && !k.startsWith('/project/lib/lite/compiler/'))
+    .sort(compareCodepoint);
+  const h = createHash('sha256');
+  for (const key of keys) {
+    const bytes = vfs.get(key);
+    if (bytes === undefined) continue;
+    h.update('\0');
+    h.update(key);
+    h.update('\0');
+    h.update(bytes);
+  }
+  return h.digest('hex');
+}
+
+/** Memoized SHA-256 of the exact live stdlib VFS file set loaded by `getStdlibVfsFiles()`. */
+export function getStdlibVfsSha256(): string {
+  if (cachedStdlibVfsSha === undefined) {
+    cachedStdlibVfsSha = computeStdlibVfsSha256(getStdlibVfsFiles());
+  }
+  return cachedStdlibVfsSha;
 }
 
 export async function compileLiteWithWasm(options: Readonly<{
