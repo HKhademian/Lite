@@ -24,7 +24,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **002** | Named & Unnamed `module` Spreads | **Locked & Amended** | [002-module-spreads.md](./002-module-spreads.md) |
 | **003** | `Self` Semantics on Plain `interface` Used as `Module<Contract>` | **Locked & Reported** | [003-self-semantics-and-module-contracts.md](./003-self-semantics-and-module-contracts.md) |
 | **004** | Standing Formatter & Linter Policy (`lite.lt` / `doctor` / CI) | **Locked & Amended** | [004-formatter-and-linter-policy.md](./004-formatter-and-linter-policy.md) |
-| **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Queued** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
+| **005** | Declarative `machine { ... }` Sugar (`Plan 7 Stage C6`) | **Locked & Reported** | [005-declarative-machine-sugar.md](./005-declarative-machine-sugar.md) |
 | **006** | Attribute Metadata & Declaration Model | **Locked & Reported** | [006-attribute-metadata-and-declarations.md](./006-attribute-metadata-and-declarations.md) |
 | **007** | Universal `alias` Transparency Audit | **Locked & Reported** | [007-universal-alias-transparency.md](./007-universal-alias-transparency.md) |
 | **008** | Exhaustive `match` | **Paused** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
@@ -46,8 +46,9 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **024** | Full Compiler Source Code Smell Audit Wave (`Wave 17`) | **Scheduled (`Wave 17`)** | [024-compiler-source-code-smell-audit.md](./024-compiler-source-code-smell-audit.md) |
 | **025** | Docs, Progressive Learning Curve, Examples, Samples & Adoption | **Locked & Reported** | [025-docs-learning-curve-samples-and-adoption.md](./025-docs-learning-curve-samples-and-adoption.md) |
 | **026** | Ultra-Compact Optimization Mode (`-Oz` / Polymorphic `dyn`-Boxed Erasure) | **Queued** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
+| **027** | Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`) | **Queued** | [027-abstract-channel-architecture-and-variants.md](./027-abstract-channel-architecture-and-variants.md) |
 
 ## Coordinator Priority Order (Next Up)
 
 1. **013** (Attribute alterations, decorators & runtime effects) — next up.
-2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **026** (`-Oz` polymorphic `dyn`-boxed generic erasure), **005** (`machine` sugar).
+2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **026** (`-Oz` polymorphic `dyn`-boxed generic erasure), **027** (Abstract `Channel` architecture & variants).
