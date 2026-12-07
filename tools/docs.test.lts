@@ -350,6 +350,51 @@ test.checkText("footer module preserves attached pub fn doc", "Adds one.", ftrIn
 test.checkText("attached pub fn doc is not hijacked as module summary", "", attSum);
 _rm6 := fs.remove(dir6);
 
+/* 7. Public-doc lite://-only enforcement vs internal docs/discussions/ and research/ exemption (Topic 019 L1) */
+dir7Res := fs.makeTempDir("lite-docs-link-policy-");
+test.check("dir7 makeTempDir", dir7Res.ok);
+dir7 := dir7Res.path;
+test.check("mkdir dir7/docs/discussions", fs.makeDir(path.join(dir7, "docs/discussions")).ok);
+test.check("mkdir dir7/research", fs.makeDir(path.join(dir7, "research")).ok);
+test.check("mkdir dir7/brand", fs.makeDir(path.join(dir7, "brand")).ok);
+
+test.check("write discussion target", fs.writeText(path.join(dir7, "docs/discussions/001-topic.md"), "# Topic 001\n\n## Details\n").ok);
+test.check(
+    "write discussion index",
+    fs.writeText(path.join(dir7, "docs/discussions/README.md"), "# Discussions\n\n- [001](./001-topic.md#details)\n").ok,
+);
+test.check("write research note", fs.writeText(path.join(dir7, "research/notes.md"), "# Notes\n").ok);
+test.check("write research index", fs.writeText(path.join(dir7, "research/README.md"), "# Research\n\n- [Notes](./notes.md)\n").ok);
+test.check(
+    "write public guide same-doc fragment",
+    fs.writeText(path.join(dir7, "docs/guide.md"), "# Guide\n\n## Intro\n\nSee [Intro](#intro).\n").ok,
+);
+test.checkText("valid discussion/research relative links and public same-doc fragment pass", "", checkDocuments(dir7).join("\n"));
+
+test.check(
+    "write broken discussion link",
+    fs.writeText(path.join(dir7, "docs/discussions/README.md"), "# Discussions\n\n- [Broken](./missing.md)\n").ok,
+);
+test.check(
+    "write public raw relative links",
+    fs.writeText(path.join(dir7, "docs/guide.md"), "# Guide\n\nSee [Other](./other.md).\n").ok,
+);
+test.check(
+    "write brand raw relative link",
+    fs.writeText(path.join(dir7, "brand/README.md"), "# Brand\n\nSee [Guide](../docs/guide.md).\n").ok,
+);
+test.check(
+    "write CONTRIBUTING raw relative link",
+    fs.writeText(path.join(dir7, "CONTRIBUTING.md"), "# Contributing\n\nSee [Guide](./docs/guide.md).\n").ok,
+);
+failures7 := checkDocuments(dir7);
+test.checkInt("link policy failure count: " + failures7.join("\n"), 4, failures7.length);
+test.check("broken discussion relative link still reported", anyContainsBoth(failures7, "docs/discussions/README.md", "missing link"));
+test.check("public docs raw relative link rejected", anyContainsBoth(failures7, "docs/guide.md", "non-lite:// relative link"));
+test.check("brand raw relative link rejected", anyContainsBoth(failures7, "brand/README.md", "non-lite:// relative link"));
+test.check("CONTRIBUTING raw relative link rejected", anyContainsBoth(failures7, "CONTRIBUTING.md", "non-lite:// relative link"));
+_rm7 := fs.remove(dir7);
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";

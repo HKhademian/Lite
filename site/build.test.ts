@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { academyClientJs } from './academy-state.ts';
 import { buildSite, formatBuildInfo, parseBuildArgs } from './build.ts';
+import { discoverDocsPayload } from './docs-pages.ts';
 import { renderPage } from './chrome.ts';
 import { formatCodeView } from './code-view.ts';
 import {
@@ -2390,10 +2391,12 @@ test('validateBuiltSiteReferences catches broken files, missing fragments, unres
 
 test('unified Markdown docs under brand, docs, compiler, language, and repo guides use zero raw relative file links', () => {
   const skipDirs = new Set(['node_modules', 'dist', '.git']);
+  const skipPaths = new Set([join(root, 'docs', 'discussions')]);
   const collectMd = (dirAbs: string, out: string[] = []): string[] => {
     for (const entry of readdirSync(dirAbs, { withFileTypes: true })) {
       if (skipDirs.has(entry.name)) continue;
       const full = join(dirAbs, entry.name);
+      if (skipPaths.has(full)) continue;
       if (entry.isDirectory()) collectMd(full, out);
       else if (entry.name.endsWith('.md')) out.push(full);
     }
@@ -2550,6 +2553,25 @@ test('unified Markdown docs under brand, docs, compiler, language, and repo guid
     join(root, 'editors', 'vscode', 'README.md'),
     join(root, 'CONTRIBUTING.md'),
   ].sort();
+
+  const discussionsPrefix = `${join(root, 'docs', 'discussions')}`;
+  assert.equal(existsSync(join(discussionsPrefix, 'README.md')), true, 'expected docs/discussions/README.md to exist');
+  assert.equal(
+    mdFiles.some(p => p.startsWith(discussionsPrefix)),
+    false,
+    'docs/discussions/ must be excluded from public-site lite:// link scan',
+  );
+  const discovered = discoverDocsPayload();
+  assert.equal(
+    discovered.metas.some(m => m.sourcePath.startsWith('docs/discussions/') || m.outPath.startsWith('docs/discussions/')),
+    false,
+    'discoverDocsPayload() must exclude internal docs/discussions/ entries',
+  );
+  assert.equal(
+    existsSync(join(root, 'dist', 'site', 'docs', 'discussions')),
+    false,
+    'dist/site/docs/discussions must not be emitted',
+  );
 
   const leftovers: string[] = [];
   for (const fullPath of mdFiles) {

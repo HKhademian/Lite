@@ -622,6 +622,21 @@ checkLiteUri := fn(
     ""
 };
 
+isPublicDocPath := fn(relPath: String): Bool {
+    if relPath.startsWith("docs/discussions/") or relPath.startsWith("research/") {
+        return false;
+    }
+    relPath.startsWith("brand/") or
+        relPath.startsWith("docs/") or
+        relPath.startsWith("bootstrap/") or
+        relPath.startsWith("language/") or
+        relPath.startsWith("igniter/") or
+        relPath == "samples/README.md" or
+        relPath == "lib/README.md" or
+        relPath == "editors/vscode/README.md" or
+        relPath == "CONTRIBUTING.md"
+};
+
 /** Verifies Markdown fences, links, heading fragments, and `config/documentation.json` entries under `directory`. */
 pub checkDocuments := fn(directory: String): List<String> {
     mut failures: List<String> = [];
@@ -630,6 +645,7 @@ pub checkDocuments := fn(directory: String): List<String> {
 
     loop files as fullFile {
         relPath := path.relative(directory, fullFile);
+        isPublicDoc := isPublicDocPath(relPath);
         readRes := fs.readText(fullFile);
         if not readRes.ok {
             mut failures.pushBack(relPath + ": " + readRes.error);
@@ -654,13 +670,17 @@ pub checkDocuments := fn(directory: String): List<String> {
                         hashPos := target.indexOf("#", 0);
                         namePart := if hashPos < 0 { target } else { target.slice(0, hashPos) };
                         fragment := if hashPos < 0 { "" } else { target.slice(hashPos + 1, target.length) };
-                        destination := if namePart == "" { fullFile } else { path.resolve(path.parentDir(fullFile), namePart) };
-                        destKind := fs.kind(destination);
-                        if destKind == fs.FILE_KIND_MISSING {
-                            mut failures.pushBack(relPath + ": missing link " + target);
-                        } else if fragment =!= "" and path.extName(destination) == ".md" and destKind == fs.FILE_KIND_FILE {
-                            if not checkFragmentInMd(destination, fragment, mut anchorCache) {
-                                mut failures.pushBack(relPath + ": missing fragment " + target);
+                        if isPublicDoc and namePart =!= "" {
+                            mut failures.pushBack(relPath + ": non-lite:// relative link " + rawTarget + " (use lite:// URI in public docs)");
+                        } else {
+                            destination := if namePart == "" { fullFile } else { path.resolve(path.parentDir(fullFile), namePart) };
+                            destKind := fs.kind(destination);
+                            if destKind == fs.FILE_KIND_MISSING {
+                                mut failures.pushBack(relPath + ": missing link " + target);
+                            } else if fragment =!= "" and path.extName(destination) == ".md" and destKind == fs.FILE_KIND_FILE {
+                                if not checkFragmentInMd(destination, fragment, mut anchorCache) {
+                                    mut failures.pushBack(relPath + ": missing fragment " + target);
+                                }
                             }
                         }
                     }
