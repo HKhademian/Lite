@@ -3692,8 +3692,8 @@ pub lowerSugarUnaryOp := fn(
         targetNm := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].name } else { "" };
         var negFn := lowerTypes.lookupOpImplFnName(ctx, targetNm, intrinsics.KEY_SUGAR_NEG, -1);
         if negFn == "" and (rKindU == .Record or rKindU == .Simd) {
-            if ctx.pendingGenImplTypes.length > 0 {
-                lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess);
+            if not ctx.genImplLoweredTypes.has(rTy) {
+                lowerDecl.lowerGenImplsForType(mut mod, mut ctx, sess, rTy);
                 negFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, intrinsics.KEY_SUGAR_NEG, -1);
             }
             if negFn == "" {
@@ -3868,8 +3868,8 @@ pub lowerSugarBinaryOp := fn(
         targetNm := mod.types[lTy].name;
         var resolvedOpFn := lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy);
         if resolvedOpFn == "" and (lKind == .Record or lKind == .Simd) {
-            if ctx.pendingGenImplTypes.length > 0 {
-                lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess);
+            if not ctx.genImplLoweredTypes.has(lTy) {
+                lowerDecl.lowerGenImplsForType(mut mod, mut ctx, sess, lTy);
                 resolvedOpFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy);
             }
             if resolvedOpFn == "" {

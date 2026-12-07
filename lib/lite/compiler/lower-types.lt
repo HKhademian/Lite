@@ -244,6 +244,7 @@ pub LowerCtx := record {
     pub genImplModPool: List<String>;
     pub genImplDeclPool: List<Int>;
     pub pendingGenImplTypes: List<Int>;
+    pub inDrainPendingGenImpls: Bool;
     pub genImplLoweredTypes: Set<Int>;
     pub genImplRegisteredTypes: Set<Int>;
     pub enumIsFloatBacked: Set<String>;

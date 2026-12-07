@@ -2325,54 +2325,62 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     lowerImplForConcreteTarget(mut mod, mut ctx, sess, m, modPath, declId, targetTy, targetName, emptyTP, emptyCP, registerOnly);
 };
 
+/** Lowers matching generic `impl<T...>` blocks for a single specialized generic type `rId` (idempotent). */
+pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, rId: Int): Unit {
+    if rId < 0 or rId >= mod.types.length { return; }
+    if ctx.genImplLoweredTypes.has(rId) { return; }
+    mut ctx.genImplLoweredTypes.add(rId);
+    tyKey := rId.toText();
+    if not ctx.genInstBaseByTyKey.has(tyKey) { return; }
+    baseKey := ctx.genInstBaseByTyKey[tyKey];
+    hashPos := baseKey.indexOf("#", 0);
+    baseModPath := if hashPos >= 0 { baseKey.slice(0, hashPos) } else { "" };
+    baseRecName := if hashPos >= 0 { baseKey.slice(hashPos + 1, baseKey.length) } else { baseKey };
+    specName := mod.types[rId].name;
+    argVals := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
+    argIsConst := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+
+    var gi := 0;
+    loop gi < ctx.genImplBasePool.length {
+        if ctx.genImplBasePool[gi] == baseRecName {
+            impModPath := ctx.genImplModPool[gi];
+            if baseModPath =!= "" and impModPath =!= baseModPath {
+                if ctx.genRecDeclByKey.has(impModPath + "#" + baseRecName) {
+                    gi += 1;
+                    continue;
+                }
+                if ctx.modImportSymMod.has(impModPath + "#" + baseRecName) and ctx.modImportSymMod[impModPath + "#" + baseRecName] =!= baseModPath {
+                    gi += 1;
+                    continue;
+                }
+            }
+            impDeclId := ctx.genImplDeclPool[gi];
+            if sess.moduleIdxByPath.has(impModPath) {
+                im := check.getModule(sess, impModPath);
+                if impDeclId >= 0 and impDeclId < im.decls.length {
+                    idcl := im.decls[impDeclId];
+                    mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                    if mRes.ok {
+                        lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, rId, specName, mRes.tpMap, mRes.cpMap, false);
+                    }
+                }
+            }
+        }
+        gi += 1;
+    }
+};
+
 /** Drains all queued specialized generic record types and lowers their matching generic `impl<T...>` blocks on demand. */
 pub drainPendingGenImpls := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    if ctx.inDrainPendingGenImpls { return; }
+    ctx.inDrainPendingGenImpls = true;
     var guard := 0;
     loop ctx.pendingGenImplTypes.length > 0 and guard < 256 {
         guard += 1;
         rId := mut ctx.pendingGenImplTypes.popBack();
-        if rId < 0 or rId >= mod.types.length { continue; }
-        if ctx.genImplLoweredTypes.has(rId) { continue; }
-        mut ctx.genImplLoweredTypes.add(rId);
-        tyKey := rId.toText();
-        if not ctx.genInstBaseByTyKey.has(tyKey) { continue; }
-        baseKey := ctx.genInstBaseByTyKey[tyKey];
-        hashPos := baseKey.indexOf("#", 0);
-        baseModPath := if hashPos >= 0 { baseKey.slice(0, hashPos) } else { "" };
-        baseRecName := if hashPos >= 0 { baseKey.slice(hashPos + 1, baseKey.length) } else { baseKey };
-        specName := mod.types[rId].name;
-        argVals := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
-        argIsConst := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
-
-        var gi := 0;
-        loop gi < ctx.genImplBasePool.length {
-            if ctx.genImplBasePool[gi] == baseRecName {
-                impModPath := ctx.genImplModPool[gi];
-                if baseModPath =!= "" and impModPath =!= baseModPath {
-                    if ctx.genRecDeclByKey.has(impModPath + "#" + baseRecName) {
-                        gi += 1;
-                        continue;
-                    }
-                    if ctx.modImportSymMod.has(impModPath + "#" + baseRecName) and ctx.modImportSymMod[impModPath + "#" + baseRecName] =!= baseModPath {
-                        gi += 1;
-                        continue;
-                    }
-                }
-                impDeclId := ctx.genImplDeclPool[gi];
-                if sess.moduleIdxByPath.has(impModPath) {
-                    im := check.getModule(sess, impModPath);
-                    if impDeclId >= 0 and impDeclId < im.decls.length {
-                        idcl := im.decls[impDeclId];
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
-                        if mRes.ok {
-                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, rId, specName, mRes.tpMap, mRes.cpMap, false);
-                        }
-                    }
-                }
-            }
-            gi += 1;
-        }
+        lowerGenImplsForType(mut mod, mut ctx, sess, rId);
     }
+    ctx.inDrainPendingGenImpls = false;
 };
 
 /** Collects ordered type/const parameter names from a generic function declaration and its `FnLit`. */
@@ -3728,6 +3736,7 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         genImplModPool = [],
         genImplDeclPool = [],
         pendingGenImplTypes = [],
+        inDrainPendingGenImpls = false,
         genImplLoweredTypes = [],
         genImplRegisteredTypes = [],
         enumIsFloatBacked = [],
