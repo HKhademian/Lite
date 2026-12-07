@@ -11,7 +11,7 @@ Profiling the live bootstrap artifacts (`bootstrap/compiler.c` = **`33.52 MB`**,
 | **1** | **C11 text noise** (`else {\n  if (` nesting up to **544 spaces** indent, **110,564** redundant `(void)lt_v_*;` lines, empty `{}`) | **`17.71 MB` (`51.3%`)** of `compiler.c` (`11.52 MB` spaces + `6.19 MB` `(void)`) | Yes (massive `clang` parse time!) | No | No |
 | **2** | **Zero `switch` / `br_table` in LiteMIR** (`0` `switch (` vs **`55,887`** `if (` statements!) | `WasmOpcode.byte` = **`227.5 KB`** of nested `else { if }`; huge WASM `if/else` ladders | Yes | Yes | Yes |
 | **3** | **Fixed `[T; N]` array indexing lowered as `N`-way `if` chains** | `sha256Compress` = **`387.7 KB`** (**`532` `if`s** for `w[i]` on `[UInt4; 64]`!) | Yes | Yes | Yes |
-| **4** | **Unbounded inlining in `opt.lt` + `505` `#inline(...)` sites across `lib/`** (`inlineSmallWrappers` + `inlineStatementCalls` with no fanout/size budget; `64` in `scalar-ops.lt`, `52` in `int.lt`, `52` in `uint.lt`, `43` in `simd.lt`, `31` in `gfx/surface.lt`, `24` in `io.lt`, `14` in `string.lt`, `11` in `list.lt`) | **`10.37 MB` (`30.9%`)** `_d_inl` lines in C; **`275` WASM functions `>= 5 KB`** = **`2.59 MB` (`55%`)** of `compiler.wasm`! | Yes | Yes | Yes |
+| **4** | **Unbounded inlining in `opt.lt` + `505` `#inline(...)` sites across `lib/` (incl. Wave 13 `11B` checked `OvfTuple` ops!)** (`64` in `scalar-ops.lt`, `52` in `int.lt`, `52` in `uint.lt`, `43` in `simd.lt`, `31` in `gfx/surface.lt`, `24` in `io.lt`, `14` in `string.lt`, `11` in `list.lt`; `02a35b27` proved inline `OvfTuple` overflow checks alone added **`+829 KB` WASM / `+7.49 MB` C**!) | **`10.37 MB` (`30.9%`)** `_d_inl` lines in C; **`275` WASM functions `>= 5 KB`** = **`2.59 MB` (`55%`)** of `compiler.wasm`! | Yes | Yes | Yes |
 | **5** | **Monomorphization duplication + zero Identical-Code Folding (ICF)** | **`760` generic fns (`3.11 MB` C)**: `List<T>` stamps **`582` fns (`2.49 MB`)** including **`88` copies** of `ensureUnique` (`1.22 MB`), **`88`** of `release`, **`81`** of `retain` (which doesn't even touch `T`!), plus generic `listTrap<T>`; **`350` WASM bodies (`136.7 KB`)** are already **100% byte-identical**! | Yes | Yes | Yes |
 
 > **Key insight:** Fixing these at the **LiteMIR + `opt.lt` + `emit-c.lt` + stdlib container core** level immediately slashes both `compiler.c` (`33.5 MB` → `~6–9 MB`) and `compiler.wasm` (`4.72 MB` → `~1.5–2.2 MB`), accelerates bootstrap/dev iteration dramatically, AND automatically feeds clean, compact IR to future `.ll` (LLVM) / `.clif` (Cranelift) backends!
@@ -62,9 +62,9 @@ Profiling the live bootstrap artifacts (`bootstrap/compiler.c` = **`33.52 MB`**,
   - `.Hint` — heuristic inline (subject to profile/fanout budget).
   - `.Always` — strong performance hint (inlined in `-O1`/`-O2`, **overridable / disableable** in `-Odev`/`-O0` & `-Oz` via `--inline=required-only`!).
   - `.Required` *(NEW!)* — **semantically required** inline (only for transparent HOFs carrying `yield`/`.await` across closures or intrinsic wrappers required for correctness — never disabled even in `-Odev`/`-O0`/`-Oz`).
-  - Audit the `505` existing `#inline(...)` sites across `lib/`: downgrade performance-only multi-stmt helpers to `.Hint` / unannotated, reserving `.Required` strictly for semantic-mandatory sites.
-- **Call-site fanout & caller-growth budget:** Heuristic inlining is gated by `(calleeStmts * callSiteCount <= budget)` and a per-caller statement cap (`OptConfig.inlineFanoutCap`, `OptConfig.inlineMaxCallerStmts`), stopping single helpers from inflating `275` functions past `5 KB`.
-- **Exact Identical-Code Folding (`ICF`):** Canonical structural hashing of lowered LiteMIR function bodies (and WASM code bodies) folds byte/IR-identical functions into one canonical target and rewrites calls/table entries (immediately deletes **350+ duplicate WASM bodies** = `137 KB+`, plus identical `Drop`/`Copy`/thunks).
+  - Audit the `505` existing `#inline(...)` sites across `lib/`: downgrade performance-only multi-stmt helpers (including checked `OvfTuple` arithmetic in `scalar-ops.lt`/`int.lt`/`uint.lt`) to `.Hint` / unannotated + outline shared overflow trap paths & range-eliminate proven-safe ops, reserving `.Required` strictly for semantic-mandatory sites.
+- **Required — Call-site fanout & caller-growth budget:** Heuristic inlining is gated by `(calleeStmts * callSiteCount <= budget)` and a per-caller statement cap (`OptConfig.inlineFanoutCap`, `OptConfig.inlineMaxCallerStmts`), stopping single helpers from inflating `275` functions past `5 KB`.
+- **Required — Exact Identical-Code Folding (`ICF`):** Canonical structural hashing of lowered LiteMIR function bodies (and WASM code bodies) folds byte/IR-identical functions into one canonical target and rewrites calls/table entries (immediately deletes **350+ duplicate WASM bodies** = `137 KB+`, plus identical `Drop`/`Copy`/thunks).
 
 ---
 
@@ -127,7 +127,7 @@ pub OptConfig := record {
 - **`.Mono`** *(default in `-Odev`/`-O0`, `-O1`, `-O2`)*: Unboxed specialization per distinct used type (with Track 1 unused-axis pruning + `rawList`/`rawMap` cores!).
 - **`.AbiShare`** *(default in `-Os`)*: Unboxed specialization per `(byteSize, byteAlign, copyKind, dropKind)` layout class (`Int`/`UInt`/`Float8`/pointers share 1 body; 0 heap, 0 indirection!).
 - **`.StackErased`** *(default in `-Oz`)*: Hybrid stack-unboxed `TypeDesc` erasure (1 shared body for all `T`; 0 heap boxing — details below).
-- **`.BoxedErased`** *(extensible future tier)*: Uniform 1-word tagged/heap-boxed erasure (reserved in `GenericStrategy` if ever desired for dynamic/VM profiles without penalizing `-Oz` with heap allocs).
+- **`.BoxedErased`** *(extensible future research/exploration tier)*: Uniform 1-word tagged/heap-boxed erasure (reserved in `GenericStrategy` for future research/dynamic/VM profiles without penalizing `-Oz` with heap allocs).
 
 #### 2.3 `-Oz` / `--generics=stack-erased`: Hybrid Stack-Unboxed `TypeDesc` Polymorphic Erasure
 Instead of heap-boxing every `Int` or `Record`:
