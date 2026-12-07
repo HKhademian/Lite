@@ -47,6 +47,23 @@ runFmtCheck := fn(rootDir: String): Unit {
     }
 };
 
+runSeedStdlibCompatCheck := fn(rootDir: String): Unit {
+    seedWasm := path.join(rootDir, "bootstrap/compiler.wasm");
+    compileScript := path.join(rootDir, "site/compile.ts");
+    if fs.kind(seedWasm) =!= fs.FILE_KIND_FILE or fs.kind(compileScript) =!= fs.FILE_KIND_FILE {
+        return;
+    }
+    compatArgs: List<String> = ["site/compile.ts", "--check-seed-compat"];
+    emptyEnv: List<String> = [];
+    res := proc.run(project.nodeExecPath(), compatArgs, rootDir, emptyEnv, true, "");
+    if res.error =!= "" {
+        failDoctor("node site/compile.ts --check-seed-compat failed to run: " + res.error);
+    }
+    if res.status =!= 0 {
+        failDoctor("tracked bootstrap/compiler.wasm stdlib compatibility check failed:\n" + res.stdout + res.stderr);
+    }
+};
+
 checkTestImportHygiene := fn(rootDir: String): Unit {
     ignored: List<String> = ["node_modules", "dist", "tmp", "build"];
     mut roots: List<String> = [];
@@ -149,6 +166,7 @@ run := fn(rawArgs: List<String>): Unit {
         runCheckedTsc(rootDir, "igniter/tsconfig.json");
         runCheckedTsc(rootDir, "bootstrap/tsconfig.json");
         runIgniteCheck(rootDir);
+        runSeedStdlibCompatCheck(rootDir);
     }
 
     io.outputLine("Repository checks passed.");

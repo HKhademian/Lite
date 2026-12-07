@@ -3,8 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { seed as bootstrapSeed } from '../bootstrap/seed.ts';
+import { buildCompiler } from '../igniter/artifacts.ts';
 import { wasmRuntimeJs } from './wasm-runtime.ts';
 
 const rootDir = dirname(import.meta.dirname);
@@ -80,10 +82,74 @@ type RuntimeExports = {
 };
 
 let cachedRuntimePromise: Promise<RuntimeExports> | undefined;
+let cachedResolvedCompilerWasmPath: string | undefined;
 let cachedCompilerBytes: Uint8Array | undefined;
 let cachedCompilerSha: string | undefined;
 let cachedCompilerModPromise: Promise<WebAssembly.Module> | undefined;
 let cachedStdlibVfs: Map<string, Uint8Array> | undefined;
+
+function compareCodepoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Computes deterministic SHA-256 over `lib/lite/compiler/*.lt(s)` matching `tools/src/internal/compiler-build.lt`. */
+export function computeCompilerSourceSha256(root = rootDir): string {
+  const compilerDir = join(root, 'lib', 'lite', 'compiler');
+  if (!existsSync(compilerDir)) {
+    throw new Error(`missing lib/lite/compiler sources under ${root}`);
+  }
+  const names = readdirSync(compilerDir, { withFileTypes: true })
+    .filter(ent => ent.isFile() && (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')))
+    .map(ent => ent.name)
+    .sort(compareCodepoint);
+  if (names.length === 0) {
+    throw new Error(`missing lib/lite/compiler sources under ${root}`);
+  }
+  let buf = '';
+  for (const name of names) {
+    const rel = `lib/lite/compiler/${name}`;
+    const h = createHash('sha256').update(readFileSync(join(compilerDir, name))).digest('hex');
+    buf += `${rel}:${h}\n`;
+  }
+  return createHash('sha256').update(buf, 'utf8').digest('hex');
+}
+
+/** True when live `lib/lite/compiler/**` matches the recorded `bootstrap/seed.ts` source hash. */
+export function isCompilerSourceMatchingSeed(root = rootDir, seedSourceSha256: string = bootstrapSeed.sourceSha256): boolean {
+  try {
+    return computeCompilerSourceSha256(root) === seedSourceSha256;
+  } catch {
+    return false;
+  }
+}
+
+/** Returns a verified cached HEAD `compiler.wasm` under `dist/compiler-cache/` for `sourceSha256`, or `null`. */
+export function tryReadCachedHeadCompilerWasm(
+  sourceSha256: string,
+  root = rootDir,
+  expectedBuilderSha256: string = bootstrapSeed.cArtifactSha256,
+): string | null {
+  const key = createHash('sha256').update(`wasm:${sourceSha256}`, 'utf8').digest('hex');
+  const destDir = join(root, 'dist', 'compiler-cache', key);
+  const artPath = join(destDir, 'compiler.wasm');
+  const provPath = join(destDir, 'provenance.json');
+  if (!existsSync(artPath) || !existsSync(provPath)) return null;
+  try {
+    const prov = JSON.parse(readFileSync(provPath, 'utf8')) as Record<string, unknown>;
+    if (
+      prov['target'] !== 'wasm' ||
+      prov['sourceSha256'] !== sourceSha256 ||
+      prov['builderSha256'] !== expectedBuilderSha256 ||
+      typeof prov['artifactSha256'] !== 'string'
+    ) {
+      return null;
+    }
+    const artDisk = createHash('sha256').update(readFileSync(artPath)).digest('hex');
+    return artDisk === prov['artifactSha256'] ? artPath : null;
+  } catch {
+    return null;
+  }
+}
 
 function materializeWasmRuntimeFile(): string {
   const hash = createHash('sha256').update(wasmRuntimeJs).digest('hex').slice(0, 16);
@@ -118,22 +184,78 @@ async function getRuntime(): Promise<RuntimeExports> {
   return cachedRuntimePromise;
 }
 
-export function resolveCompilerWasmPath(): string {
-  const trackedWasm = join(rootDir, 'bootstrap', 'compiler.wasm');
-  if (existsSync(trackedWasm)) return trackedWasm;
-  const bootstrapWasm = join(rootDir, 'dist', 'bootstrap', 'compiler.wasm');
-  if (existsSync(bootstrapWasm)) return bootstrapWasm;
-  const checkerPath = join(rootDir, 'dist', 'tools', 'checker');
+export function resolveCompilerWasmPath(
+  opts?: Readonly<{ root?: string; seedSourceSha256?: string; builderSha256?: string }>,
+): string {
+  const useMemo = opts === undefined;
+  if (useMemo && cachedResolvedCompilerWasmPath !== undefined && existsSync(cachedResolvedCompilerWasmPath)) {
+    return cachedResolvedCompilerWasmPath;
+  }
+  const baseRoot = opts?.root ?? rootDir;
+  const seedSrcSha = opts?.seedSourceSha256 ?? bootstrapSeed.sourceSha256;
+  const builderSha = opts?.builderSha256 ?? bootstrapSeed.cArtifactSha256;
+  const trackedWasm = join(baseRoot, 'bootstrap', 'compiler.wasm');
+  const verbose = process.env['CI'] === 'true' || process.env['GITHUB_ACTIONS'] === 'true' || process.env['LITE_SITE_VERBOSE'] === '1';
+
+  /* S1 fast path: live compiler sources match tracked seed -> use bootstrap/compiler.wasm with zero rebuild. */
+  let sourceSha = '';
+  let matchesSeed = false;
+  try {
+    sourceSha = computeCompilerSourceSha256(baseRoot);
+    matchesSeed = sourceSha === seedSrcSha;
+  } catch {
+    matchesSeed = false;
+  }
+  if (matchesSeed && existsSync(trackedWasm)) {
+    if (useMemo) cachedResolvedCompilerWasmPath = trackedWasm;
+    return trackedWasm;
+  }
+
+  /* S2 defense-in-depth: compiler sources diverged from seed -> reuse or build cached HEAD compiler.wasm (never mutating bootstrap/). */
+  if (sourceSha !== '') {
+    const cachedHead = tryReadCachedHeadCompilerWasm(sourceSha, baseRoot, builderSha);
+    if (cachedHead !== null) {
+      if (verbose) {
+        process.stderr.write(`[site/compile] S2 seed-skew fallback: using cached HEAD compiler.wasm (${sourceSha.slice(0, 8)})\n`);
+      }
+      if (useMemo) cachedResolvedCompilerWasmPath = cachedHead;
+      return cachedHead;
+    }
+    if (baseRoot === rootDir) {
+      if (verbose) {
+        process.stderr.write(`[site/compile] S2 seed-skew fallback: rebuilding HEAD compiler.wasm into dist/compiler-cache/ (${sourceSha.slice(0, 8)} != seed ${seedSrcSha.slice(0, 8)})\n`);
+      }
+      const built = buildCompiler('wasm');
+      if (existsSync(built.path)) {
+        if (useMemo) cachedResolvedCompilerWasmPath = built.path;
+        return built.path;
+      }
+    }
+  }
+
+  if (existsSync(trackedWasm)) {
+    if (useMemo) cachedResolvedCompilerWasmPath = trackedWasm;
+    return trackedWasm;
+  }
+  const bootstrapWasm = join(baseRoot, 'dist', 'bootstrap', 'compiler.wasm');
+  if (existsSync(bootstrapWasm)) {
+    if (useMemo) cachedResolvedCompilerWasmPath = bootstrapWasm;
+    return bootstrapWasm;
+  }
+  const checkerPath = join(baseRoot, 'dist', 'tools', 'checker');
   if (existsSync(checkerPath)) {
     mkdirSync(dirname(bootstrapWasm), { recursive: true });
     const res = spawnSync(
       checkerPath,
-      ['--frontend=v2', '--emit=wasm', '-o', bootstrapWasm, join(rootDir, 'lib', 'lite', 'compiler', 'root.lts')],
-      { cwd: rootDir, encoding: 'utf8' },
+      ['--frontend=v2', '--emit=wasm', '-o', bootstrapWasm, join(baseRoot, 'lib', 'lite', 'compiler', 'root.lts')],
+      { cwd: baseRoot, encoding: 'utf8' },
     );
-    if (res.status === 0 && existsSync(bootstrapWasm)) return bootstrapWasm;
+    if (res.status === 0 && existsSync(bootstrapWasm)) {
+      if (useMemo) cachedResolvedCompilerWasmPath = bootstrapWasm;
+      return bootstrapWasm;
+    }
   }
-  throw new Error('bootstrap/compiler.wasm is missing; run checker --frontend=v2 --emit=wasm to build it.');
+  throw new Error('bootstrap/compiler.wasm is missing; run ./bin/lite bootstrap promote or buildCompiler("wasm") to build it.');
 }
 
 function getCompilerWasmBytes(): Uint8Array {
@@ -157,17 +279,16 @@ async function getCompilerWasmModule(): Promise<WebAssembly.Module> {
   return cachedCompilerModPromise;
 }
 
-export function getStdlibVfsFiles(): Map<string, Uint8Array> {
-  if (cachedStdlibVfs) return cachedStdlibVfs;
+function collectStdlibVfsFiles(root: string): Map<string, Uint8Array> {
   const vfs = new Map<string, Uint8Array>();
   const addTree = (relDir: string): void => {
-    const absDir = join(rootDir, relDir);
+    const absDir = join(root, relDir);
     if (!existsSync(absDir)) return;
-    for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => compareCodepoint(a.name, b.name))) {
       const rel = `${relDir}/${ent.name}`;
       if (ent.isDirectory()) addTree(rel);
       else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) {
-        vfs.set(`/project/${rel}`, encoder.encode(readFileSync(join(rootDir, rel), 'utf8')));
+        vfs.set(`/project/${rel}`, encoder.encode(readFileSync(join(root, rel), 'utf8')));
       }
     }
   };
@@ -175,11 +296,16 @@ export function getStdlibVfsFiles(): Map<string, Uint8Array> {
     addTree(`lib/${ns}`);
   }
   for (const single of ['lib/$preload.lt', 'lib/lite.lt']) {
-    const abs = join(rootDir, single);
+    const abs = join(root, single);
     if (existsSync(abs)) vfs.set(`/project/${single}`, encoder.encode(readFileSync(abs, 'utf8')));
   }
-  cachedStdlibVfs = vfs;
   return vfs;
+}
+
+export function getStdlibVfsFiles(): Map<string, Uint8Array> {
+  if (cachedStdlibVfs) return cachedStdlibVfs;
+  cachedStdlibVfs = collectStdlibVfsFiles(rootDir);
+  return cachedStdlibVfs;
 }
 
 export async function compileLiteWithWasm(options: Readonly<{
@@ -325,4 +451,80 @@ export async function runLiteWasm(
 ): Promise<DirectWasmRunResult> {
   const rt = await getRuntime();
   return rt.createDirectWasmSession(wasmBytes, opts ?? {});
+}
+
+export type SeedStdlibCompatResult = Readonly<{
+  ok: boolean;
+  moduleCount: number;
+  durationMs: number;
+  seedPath: string;
+  stderr: string;
+  error: string;
+}>;
+
+/** Verifies tracked `bootstrap/compiler.wasm` directly compiles all live public VFS stdlib modules. */
+export async function checkTrackedSeedStdlibCompat(root = rootDir): Promise<SeedStdlibCompatResult> {
+  const started = Date.now();
+  const seedPath = join(root, 'bootstrap', 'compiler.wasm');
+  if (!existsSync(seedPath)) {
+    return {
+      ok: false,
+      moduleCount: 0,
+      durationMs: Date.now() - started,
+      seedPath,
+      stderr: '',
+      error: `tracked bootstrap/compiler.wasm is missing at ${seedPath}`,
+    };
+  }
+  const wasmBytes = new Uint8Array(readFileSync(seedPath));
+  const [rt, wasmMod] = await Promise.all([getRuntime(), WebAssembly.compile(wasmBytes as BufferSource)]);
+  const vfs = collectStdlibVfsFiles(root);
+  const publicSpecs: string[] = [];
+  for (const key of vfs.keys()) {
+    if (!key.startsWith('/project/lib/') || !key.endsWith('.lt')) continue;
+    if (key === '/project/lib/$preload.lt' || key === '/project/lib/lite.lt') continue;
+    if (key.startsWith('/project/lib/lite/intrinsic/') || key.includes('/internal/')) continue;
+    publicSpecs.push(key.slice('/project/lib/'.length, -'.lt'.length));
+  }
+  publicSpecs.sort(compareCodepoint);
+  const lines = publicSpecs.map((spec, idx) => `m${String(idx)} := import "${spec}";`);
+  lines.push('main := fn(): Int { 0 };');
+  lines.push('_ := main();');
+  const entryVirt = '/project/__seed_compat_smoke__.lts';
+  const outPath = '/project/.out.seed_compat.wasm';
+  vfs.set(entryVirt, encoder.encode(`${lines.join('\n')}\n`));
+
+  const res = await rt.runCompilerWasm(
+    wasmMod,
+    vfs,
+    ['compiler.wasm', '--emit=wasm', '--root', '/project', entryVirt, '-o', outPath],
+    { cwd: '/project' },
+  );
+  const outBytes = res.files.get(outPath) ?? null;
+  const valid = Boolean(outBytes && outBytes.length > 0 && rt.validateWasm(outBytes));
+  const ok = res.exitCode === 0 && valid;
+  return {
+    ok,
+    moduleCount: publicSpecs.length,
+    durationMs: Date.now() - started,
+    seedPath,
+    stderr: res.stderr,
+    error: ok ? '' : (res.stderr.trim() || `tracked bootstrap/compiler.wasm failed to compile ${String(publicSpecs.length)} public stdlib modules (exit ${String(res.exitCode)})`),
+  };
+}
+
+const isDirectMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isDirectMain && process.argv.includes('--check-seed-compat')) {
+  const res = await checkTrackedSeedStdlibCompat();
+  if (!res.ok) {
+    process.stderr.write(
+      `seed-compat check failed (${String(res.moduleCount)} stdlib modules tested against tracked bootstrap/compiler.wasm):\n` +
+      `${res.error}\n` +
+      'Tracked bootstrap/compiler.wasm cannot compile live HEAD lib/**; run `./bin/lite bootstrap promote` before pushing to main.\n',
+    );
+    process.exit(1);
+  }
+  if (process.env['LITE_SITE_VERBOSE'] === '1') {
+    process.stdout.write(`seed-compat ok (${String(res.moduleCount)} stdlib modules, ${String(res.durationMs)}ms)\n`);
+  }
 }

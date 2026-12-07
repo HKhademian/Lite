@@ -34,7 +34,16 @@ import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
 import { seed as bootstrapSeed } from '../bootstrap/seed.ts';
-import { compileLiteWithWasm, inspectLiteWithWasm, resolveCompilerWasmPath, runLiteWasm } from './compile.ts';
+import {
+  checkTrackedSeedStdlibCompat,
+  compileLiteWithWasm,
+  computeCompilerSourceSha256,
+  inspectLiteWithWasm,
+  isCompilerSourceMatchingSeed,
+  resolveCompilerWasmPath,
+  runLiteWasm,
+  tryReadCachedHeadCompilerWasm,
+} from './compile.ts';
 
 const root = dirname(import.meta.dirname);
 
@@ -2881,10 +2890,56 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
 
 test('resolveCompilerWasmPath prefers checked-in bootstrap/compiler.wasm and runtime errors avoid data-URL truncation', async () => {
   const trackedWasm = join(root, 'bootstrap', 'compiler.wasm');
+  const trackedShaBefore = createHash('sha256').update(readFileSync(trackedWasm)).digest('hex');
+  assert.equal(trackedShaBefore, bootstrapSeed.wasmArtifactSha256, 'tracked bootstrap/compiler.wasm must match bootstrap/seed.ts wasmArtifactSha256');
+
+  const sourceSha = computeCompilerSourceSha256(root);
+  assert.match(sourceSha, /^[0-9a-f]{64}$/, 'computeCompilerSourceSha256 must return 64-hex SHA-256');
+  assert.equal(sourceSha, bootstrapSeed.sourceSha256, 'HEAD compiler source SHA-256 must match bootstrap/seed.ts sourceSha256');
+  assert.equal(isCompilerSourceMatchingSeed(root), true);
+
+  /* S1 matching-seed fast path */
   const resolvedWasm = resolveCompilerWasmPath();
-  assert.equal(resolvedWasm, trackedWasm, 'resolveCompilerWasmPath must prefer checked-in bootstrap/compiler.wasm over cached dist/bootstrap/compiler.wasm');
-  const sha = createHash('sha256').update(readFileSync(resolvedWasm)).digest('hex');
-  assert.equal(sha, bootstrapSeed.wasmArtifactSha256, 'resolved compiler.wasm must match bootstrap/seed.ts wasmArtifactSha256');
+  assert.equal(resolvedWasm, trackedWasm, 'resolveCompilerWasmPath must prefer checked-in bootstrap/compiler.wasm when compiler sources match seed');
+
+  /* S2 diverged-seed fallback path (isolated temp root with cached HEAD compiler.wasm under dist/compiler-cache/) */
+  const scratchRoot = mkdtempSync(join(tmpdir(), 'lite-seed-skew-'));
+  try {
+    mkdirSync(join(scratchRoot, 'lib', 'lite', 'compiler'), { recursive: true });
+    mkdirSync(join(scratchRoot, 'bootstrap'), { recursive: true });
+    writeFileSync(join(scratchRoot, 'lib', 'lite', 'compiler', 'root.lts'), '/* diverged compiler source */\n', 'utf8');
+    writeFileSync(join(scratchRoot, 'bootstrap', 'compiler.wasm'), Buffer.from('stale-seed-placeholder'));
+    const divergedSrcSha = computeCompilerSourceSha256(scratchRoot);
+    assert.notEqual(divergedSrcSha, bootstrapSeed.sourceSha256);
+    assert.equal(isCompilerSourceMatchingSeed(scratchRoot), false);
+    assert.equal(tryReadCachedHeadCompilerWasm(divergedSrcSha, scratchRoot), null);
+
+    const cacheKey = createHash('sha256').update(`wasm:${divergedSrcSha}`, 'utf8').digest('hex');
+    const cacheDir = join(scratchRoot, 'dist', 'compiler-cache', cacheKey);
+    mkdirSync(cacheDir, { recursive: true });
+    const fakeWasmBytes = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+    const fakeWasmPath = join(cacheDir, 'compiler.wasm');
+    writeFileSync(fakeWasmPath, fakeWasmBytes);
+    const fakeArtSha = createHash('sha256').update(fakeWasmBytes).digest('hex');
+    writeFileSync(
+      join(cacheDir, 'provenance.json'),
+      JSON.stringify({
+        target: 'wasm',
+        sourceSha256: divergedSrcSha,
+        builderSha256: bootstrapSeed.cArtifactSha256,
+        artifactSha256: fakeArtSha,
+      }),
+      'utf8',
+    );
+    assert.equal(tryReadCachedHeadCompilerWasm(divergedSrcSha, scratchRoot), fakeWasmPath);
+    const resolvedDiverged = resolveCompilerWasmPath({ root: scratchRoot });
+    assert.equal(resolvedDiverged, fakeWasmPath, 'resolveCompilerWasmPath must route diverged compiler sources to dist/compiler-cache/ instead of stale bootstrap/compiler.wasm');
+  } finally {
+    rmSync(scratchRoot, { recursive: true, force: true });
+  }
+
+  const trackedShaAfter = createHash('sha256').update(readFileSync(trackedWasm)).digest('hex');
+  assert.equal(trackedShaAfter, bootstrapSeed.wasmArtifactSha256, 'tracked bootstrap/compiler.wasm must remain untouched');
 
   /* Minimal valid .wasm module importing ("lite_host", "missing_fn_probe"): () -> () */
   const modName = Buffer.from('lite_host', 'utf8');
@@ -2924,4 +2979,15 @@ test('resolveCompilerWasmPath prefers checked-in bootstrap/compiler.wasm and run
     existsSync(runtimeCacheDir) && readdirSync(runtimeCacheDir).some((f) => f.startsWith('wasm-runtime-') && f.endsWith('.mjs')),
     `expected materialized wasm-runtime-*.mjs under ${runtimeCacheDir}`,
   );
+});
+
+test('checkTrackedSeedStdlibCompat verifies tracked bootstrap/compiler.wasm compiles all live public stdlib modules', async () => {
+  const sourceSha = computeCompilerSourceSha256(root);
+  assert.match(sourceSha, /^[0-9a-f]{64}$/);
+  assert.equal(sourceSha, bootstrapSeed.sourceSha256);
+
+  const compat = await checkTrackedSeedStdlibCompat(root);
+  assert.equal(compat.ok, true, `seed-compat failed: ${compat.error || compat.stderr}`);
+  assert(compat.moduleCount >= 90, `expected >= 90 public stdlib modules tested, got ${compat.moduleCount}`);
+  assert.equal(compat.seedPath, join(root, 'bootstrap', 'compiler.wasm'));
 });
