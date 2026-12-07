@@ -430,6 +430,12 @@ pub isImportBlocked := fn(policies: List<PackageAccessPolicy>, callerModPath: St
     not checkImportAccess(policies, callerModPath, targetModPath, isIntrinsicTarget).ok
 };
 
+/** True when `modPath` belongs to a package marked `isStdlib = true` in `policies`. */
+pub isStdlibPackageModule := fn(policies: List<PackageAccessPolicy>, modPath: String): Bool {
+    own := resolveOwnerPackage(policies, modPath);
+    own.found and policies[own.idx].isStdlib
+};
+
 /** True when `targetModPath` is restricted or intrinsic-decl-scoped in its owning package (used by docgen). */
 pub isRestrictedModule := fn(policies: List<PackageAccessPolicy>, targetModPath: String): Bool {
     tOwn := resolveOwnerPackage(policies, targetModPath);
