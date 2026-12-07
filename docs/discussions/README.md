@@ -45,7 +45,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **023** | `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds | **Locked & Amended** | [023-task-fn-and-gen-fn-prefix-sugar.md](./023-task-fn-and-gen-fn-prefix-sugar.md) |
 | **024** | Full Compiler Source Code Smell Audit Wave (`Wave 17`) | **Scheduled (`Wave 17`)** | [024-compiler-source-code-smell-audit.md](./024-compiler-source-code-smell-audit.md) |
 | **025** | Docs, Progressive Learning Curve, Examples, Samples & Adoption | **Locked & Reported** | [025-docs-learning-curve-samples-and-adoption.md](./025-docs-learning-curve-samples-and-adoption.md) |
-| **026** | Ultra-Compact Optimization Mode (`-Oz` / Polymorphic `dyn`-Boxed Erasure) | **Queued** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
+| **026** | Ultra-Compact Optimization Mode (`-O0`..`-Oz`, Codegen Fixes & Polymorphic Erasure) | **In Discussion (Draft)** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
 | **027** | Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`) | **Queued** | [027-abstract-channel-architecture-and-variants.md](./027-abstract-channel-architecture-and-variants.md) |
 | **028** | Sealed Enum Classes & Hierarchical ADTs | **Queued** | [028-sealed-enum-classes-and-hierarchical-adts.md](./028-sealed-enum-classes-and-hierarchical-adts.md) |
 
