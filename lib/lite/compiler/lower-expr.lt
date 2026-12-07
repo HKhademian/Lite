@@ -3688,11 +3688,17 @@ pub lowerSugarUnaryOp := fn(
         return lmir.makeUnaryExpr(mut mod, .Not, 1, rhs);
     }
     if op == "-" {
-        if ctx.pendingGenImplTypes.length > 0 { lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess); }
+        rKindU := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
         targetNm := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].name } else { "" };
         var negFn := lowerTypes.lookupOpImplFnName(ctx, targetNm, intrinsics.KEY_SUGAR_NEG, -1);
-        if negFn == "" and rTy >= 0 and rTy < mod.types.length and mod.types[rTy].kind == .Record {
-            negFn = lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, rTy, "neg");
+        if negFn == "" and (rKindU == .Record or rKindU == .Simd) {
+            if ctx.pendingGenImplTypes.length > 0 {
+                lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess);
+                negFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, intrinsics.KEY_SUGAR_NEG, -1);
+            }
+            if negFn == "" {
+                negFn = lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, rTy, "neg");
+            }
         }
         if negFn == "" { negFn = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "neg"); }
         hasNeg := mod.fnIdxByName.has(negFn) or ctx.fnRetTypes.has(negFn);
@@ -3857,15 +3863,20 @@ pub lowerSugarBinaryOp := fn(
     if (op == "==" or op == "=!=") and (lowerTypes.isUnionType(mod, lTy) or lowerTypes.isUnionType(mod, rTy)) {
         return lowerBinaryUnionEq(mut mod, mut ctx, op, lhs, rhs, lTy, rTy, mut outStmts, depth);
     }
-    if ctx.pendingGenImplTypes.length > 0 { lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess); }
     spec := sugarCanonAndMethodForBinary(op);
     if spec.canonKey =!= "" and lTy >= 0 and lTy < mod.types.length {
         targetNm := mod.types[lTy].name;
         var resolvedOpFn := lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy);
         if resolvedOpFn == "" and (lKind == .Record or lKind == .Simd) {
-            instOp := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, lTy, spec.methodName);
-            if instOp =!= "" { resolvedOpFn = instOp; }
-            if resolvedOpFn == "" { resolvedOpFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy); }
+            if ctx.pendingGenImplTypes.length > 0 {
+                lowerDecl.drainPendingGenImpls(mut mod, mut ctx, sess);
+                resolvedOpFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy);
+            }
+            if resolvedOpFn == "" {
+                instOp := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, lTy, spec.methodName);
+                if instOp =!= "" { resolvedOpFn = instOp; }
+                if resolvedOpFn == "" { resolvedOpFn = lowerTypes.lookupOpImplFnName(ctx, targetNm, spec.canonKey, rTy); }
+            }
         }
         if resolvedOpFn =!= "" {
             var opRhs := rhs;
