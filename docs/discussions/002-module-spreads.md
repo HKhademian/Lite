@@ -32,7 +32,8 @@ Deferred out of Plan 12 V1 (`docs/composition-and-interfaces.md:146`), module sp
 
 1. **Core Law — Pure Aliasing One Dot-Level Shallower**
    - `[pub] ...sub;` is semantically `[pub] X := alias sub.X;` for every `pub` symbol `X` of `sub` (direct reference to source; zero re-instantiation, zero copied storage/types, never touches `sub`'s private internals).
-   - **Named spread (`S1`)** is pure 1-to-1 desugaring:
+   - **Named spread (`S1` — superseded/unified by [Topic 020](./020-general-alias-destructuring.md)):**
+     Under Topic 020's single universal alias grammar, `[pub] { ... } := alias <Target>;` and two-line `[pub] sub := alias <Target>; [pub] { ... } := alias sub;` unify all alias spreads (modules, imports, enums, types, and runtime places) with zero special `...sub :=` form. Historical `S1` desugaring retained for reference:
      ```lite
      [pub] ...sub := <alias subMod | import "./sub" | module { ... }>;
      // identical to:
