@@ -281,6 +281,12 @@ w2Src := [
     "    res := combinePairs(makePair(x), makePair(x + 10));",
     "    res.a + res.b",
     "};",
+    "pub rvoLocalDecls := fn(x: Int): Int {",
+    "    p1 := makePair(x);",
+    "    p2 := makePair(x + 10);",
+    "    res := combinePairs(p1, p2);",
+    "    res.a + res.b",
+    "};",
     "pub pooledSeq := fn(x: Int): Int {",
     "    var acc := 0;",
     "    if x > 0 {",
@@ -359,7 +365,11 @@ test.checkInt("W2 read-only ValueMem param frameSize == 0", 0, roPlan.frameSize)
 ntPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[ntIdx]);
 test.check("W2 nestedTemps hasStackFrame", ntPlan.hasStackFrame);
 test.check("W2 nestedTemps frameSize 16B aligned", ntPlan.frameSize % 16 == 0 and ntPlan.frameSize >= 32);
-test.checkInt("W6.1 nestedTemps RVO elides redundant temps for unaliased LocalDecls", 0, ntPlan.maxTempBytes);
+test.check("W6.1 nestedTemps RVO elides outer res temp (<= 16B nested arg)", ntPlan.maxTempBytes <= 16);
+rvoIdx := findFnBySuffix(lm2, "rvoLocalDecls");
+test.check("W6.1 found rvoLocalDecls", rvoIdx >= 0);
+rvoPlan := wasmFrame.buildWasmFramePlan(lm2, lm2.fns[rvoIdx]);
+test.checkInt("W6.1 rvoLocalDecls RVO elides all temps for unaliased LocalDecls", 0, rvoPlan.maxTempBytes);
 
 /* Stage W6.4: Leaf constructor & PtrLoad(p).field projection frame elision */
 mpIdx := findFnBySuffix(lm2, "makePair");

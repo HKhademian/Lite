@@ -59,7 +59,16 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     compBody := if compEnd > compIdx { dump.slice(compIdx, compEnd) } else { dump.slice(compIdx, dump.length) };
     test.check("compute inlines addAlways", not compBody.contains("call addAlways("));
     test.check("compute inlines mulHint", not compBody.contains("call mulHint("));
-    test.check("compute preserves #inline(.Never) call coldAdd", compBody.contains("call coldAdd("));
+    var hasColdAddCall := false;
+    var eiC := 0;
+    loop eiC < lm.exprs.length {
+        if lm.exprs[eiC].kind == .DirectCall and (lm.exprs[eiC].strVal == "coldAdd" or lm.exprs[eiC].strVal.endsWith("$coldAdd")) {
+            hasColdAddCall = true;
+            break;
+        }
+        eiC += 1;
+    }
+    test.check("compute preserves #inline(.Never) call coldAdd", hasColdAddCall);
 
     /* C11 emission + strict -O2 -Wall -Wextra -Werror compile & run */
     cRes := emitC.emitC(lm, false);
@@ -67,6 +76,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("C11 emits LT_ALWAYS_INLINE", cRes.code.contains("LT_ALWAYS_INLINE "));
     test.check("C11 emits LT_INLINE", cRes.code.contains("LT_INLINE "));
     test.check("C11 emits LT_NOINLINE", cRes.code.contains("static LT_NOINLINE "));
+    test.check("C11 compute calls coldAdd", cRes.code.contains("lt_fn_coldAdd("));
 
     tmpRes := fs.makeTempDir("lite-inline-run-");
     test.check("tmpDir: " + tmpRes.error, tmpRes.ok);
