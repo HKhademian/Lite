@@ -169,7 +169,10 @@ tpReadBasicString := fn(p: mut TomlParser): String {
             return "";
         }
         if ch == "\\" {
-            if tpAtEnd(p) { tpFail(mut p, "unterminated string escape"); return ""; }
+            if tpAtEnd(p) {
+                tpFail(mut p, "unterminated string escape");
+                return "";
+            }
             esc := tpAdvance(mut p);
             if esc == "\"" { mut out.append("\""); }
             else if esc == "\\" { mut out.append("\\"); }
@@ -178,7 +181,10 @@ tpReadBasicString := fn(p: mut TomlParser): String {
             else if esc == "t" { mut out.append("\t"); }
             else if esc == "b" { mut out.append(String.fromCodePoint(8).text); }
             else if esc == "f" { mut out.append(String.fromCodePoint(12).text); }
-            else { tpFail(mut p, "invalid escape '\\" + esc + "'"); return ""; }
+            else {
+                tpFail(mut p, "invalid escape '\\" + esc + "'");
+                return "";
+            }
         } else {
             mut out.append(ch);
         }
@@ -193,7 +199,10 @@ tpReadLiteralString := fn(p: mut TomlParser): String {
     loop p.pos < p.src.length {
         ch := tpAdvance(mut p);
         if ch == "'" { return out.build(); }
-        if ch == "\n" { tpFail(mut p, "unterminated literal string"); return ""; }
+        if ch == "\n" {
+            tpFail(mut p, "unterminated literal string");
+            return "";
+        }
         mut out.append(ch);
     }
     tpFail(mut p, "unterminated literal string");
@@ -268,9 +277,15 @@ tpEnsureTablePath := fn(p: mut TomlParser, startTbl: Int, parts: List<String>, c
 };
 
 tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
-    if depth > 48 { tpFail(mut p, "nesting depth exceeded"); return -1; }
+    if depth > 48 {
+        tpFail(mut p, "nesting depth exceeded");
+        return -1;
+    }
     tpSkipWs(mut p);
-    if tpAtEnd(p) { tpFail(mut p, "expected value"); return -1; }
+    if tpAtEnd(p) {
+        tpFail(mut p, "expected value");
+        return -1;
+    }
     ch := tpPeek(p);
     if ch == "\"" {
         s := tpReadBasicString(mut p);
@@ -291,8 +306,14 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
         arrId := tbNewArray(mut p.tb);
         loop p.ok {
             tpSkipWsAndComments(mut p);
-            if tpAtEnd(p) { tpFail(mut p, "unterminated array"); return -1; }
-            if tpPeek(p) == "]" { _close := tpAdvance(mut p); return arrId; }
+            if tpAtEnd(p) {
+                tpFail(mut p, "unterminated array");
+                return -1;
+            }
+            if tpPeek(p) == "]" {
+                _close := tpAdvance(mut p);
+                return arrId;
+            }
             itemId := tpParseValue(mut p, depth + 1);
             if not p.ok { return -1; }
             tbArrayPush(mut p.tb, arrId, itemId);
@@ -314,12 +335,21 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
         tblId := tbNewTable(mut p.tb);
         loop p.ok {
             tpSkipWs(mut p);
-            if tpAtEnd(p) { tpFail(mut p, "unterminated inline table"); return -1; }
-            if tpPeek(p) == "}" { _close := tpAdvance(mut p); return tblId; }
+            if tpAtEnd(p) {
+                tpFail(mut p, "unterminated inline table");
+                return -1;
+            }
+            if tpPeek(p) == "}" {
+                _close := tpAdvance(mut p);
+                return tblId;
+            }
             kParts := tpReadDottedKey(mut p);
             if not p.ok { return -1; }
             tpSkipWs(mut p);
-            if tpPeek(p) =!= "=" { tpFail(mut p, "expected '=' in inline table"); return -1; }
+            if tpPeek(p) =!= "=" {
+                tpFail(mut p, "expected '=' in inline table");
+                return -1;
+            }
             _eq := tpAdvance(mut p);
             vId := tpParseValue(mut p, depth + 1);
             if not p.ok { return -1; }
@@ -375,7 +405,10 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
     var hasDigit := false;
     loop i < tok.length {
         c := tok.at(i);
-        if c == "_" { i += 1; continue; }
+        if c == "_" {
+            i += 1;
+            continue;
+        }
         if c >= "0" and c <= "9" {
             hasDigit = true;
             mut digits.append(c);
@@ -441,12 +474,21 @@ pub parseTomlDoc := fn(source: String): ser.DataDoc {
             if not p.ok { break; }
             tpSkipWs(mut p);
             if isArrayTbl {
-                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']]' closing array-of-tables header"); break; }
+                if tpPeek(p) =!= "]" {
+                    tpFail(mut p, "expected ']]' closing array-of-tables header");
+                    break;
+                }
                 _c1 := tpAdvance(mut p);
-                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']]' closing array-of-tables header"); break; }
+                if tpPeek(p) =!= "]" {
+                    tpFail(mut p, "expected ']]' closing array-of-tables header");
+                    break;
+                }
                 _c2 := tpAdvance(mut p);
             } else {
-                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']' closing table header"); break; }
+                if tpPeek(p) =!= "]" {
+                    tpFail(mut p, "expected ']' closing table header");
+                    break;
+                }
                 _c1 := tpAdvance(mut p);
             }
             tpSkipLineRest(mut p);

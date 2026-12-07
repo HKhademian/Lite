@@ -1,7 +1,12 @@
 /* Reusable Lite script runner library supporting C, WASM, WASI, and LiteVM targets plus interactive canvas play wrappers. */
 
 /** Execution target backend for `runScript` (`C`, `Wasm`, `Wasi`, or `Lvm`). */
-pub RunTarget := enum { C; Wasm; Wasi; Lvm; };
+pub RunTarget := enum {
+    C;
+    Wasm;
+    Wasi;
+    Lvm;
+};
 
 /** Options for interactive `--play` surface wrapping when running canvas scripts. */
 pub PlayOptions := record {

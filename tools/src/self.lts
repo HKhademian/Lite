@@ -57,17 +57,26 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
     loop args.length > 0 {
         a := mut args.popFront();
         if a == "--channel" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             channel = mut args.popFront();
         } else if a.startsWith("--channel=") {
             channel = a.slice("--channel=".length, a.length);
         } else if a == "--from" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             fromDir = mut args.popFront();
         } else if a.startsWith("--from=") {
             fromDir = a.slice("--from=".length, a.length);
         } else if a == "--url" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             fromUrl = mut args.popFront();
         } else if a.startsWith("--url=") {
             fromUrl = a.slice("--url=".length, a.length);
@@ -126,7 +135,10 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
 
     tDir := toolchain.toolchainsDir();
     mk := fs.makeDir(tDir);
-    if not mk.ok { io.errorLine("lite self update: " + mk.error); io.exit(1); }
+    if not mk.ok {
+        io.errorLine("lite self update: " + mk.error);
+        io.exit(1);
+    }
     dest := path.join(tDir, targetChannel);
     emptyEnv: List<String> = [];
     _rmOld := proc.run("rm", ["-rf", dest], "", emptyEnv, true, "");

@@ -344,7 +344,10 @@ pub checkCCode := fn(_rootDir: String, cCode: String): (ok: Bool, error: String)
     if not tmpRes.ok { return (ok = false, error = tmpRes.error); }
     workDir := tmpRes.path;
     cPath := path.join(workDir, "artifact.c");
-    if not fs.writeText(cPath, cCode).ok { _rm := fs.remove(workDir); return (ok = false, error = "write artifact.c failed"); }
+    if not fs.writeText(cPath, cCode).ok {
+        _rm := fs.remove(workDir);
+        return (ok = false, error = "write artifact.c failed");
+    }
     outP := path.join(workDir, "out");
     errP := path.join(workDir, "err");
     res := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000, emptyBytes(), outP, errP);

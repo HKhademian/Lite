@@ -86,7 +86,10 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
         } else if a == "--link" {
             copyMode = false;
         } else if a == "--url" {
-            if args.length == 0 { io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("Usage: lite toolchain install <name> [src-dir] [--url URL] [--copy|--link]");
+                io.exit(2);
+            }
             fromUrl = mut args.popFront();
             copyMode = true;
         } else if a.startsWith("--url=") {
@@ -113,7 +116,10 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
     var resolvedSrc := "";
     if fromUrl =!= "" {
         tmpR := fs.makeTempDir("lite-tc-fetch-");
-        if not tmpR.ok { io.errorLine("lite toolchain install: " + tmpR.error); io.exit(1); }
+        if not tmpR.ok {
+            io.errorLine("lite toolchain install: " + tmpR.error);
+            io.exit(1);
+        }
         fetchedTmp = tmpR.path;
         arcPath := path.join(fetchedTmp, "release.tar.gz");
         emptyEnvF: List<String> = [];
@@ -151,15 +157,24 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
 
     tDir := toolchain.toolchainsDir();
     mk := fs.makeDir(tDir);
-    if not mk.ok { io.errorLine("lite toolchain install: " + mk.error); io.exit(1); }
+    if not mk.ok {
+        io.errorLine("lite toolchain install: " + mk.error);
+        io.exit(1);
+    }
     dest := path.join(tDir, name);
     _rmOld := safeRemoveEntry(dest);
 
     if copyMode {
         mkDest := fs.makeDir(dest);
-        if not mkDest.ok { io.errorLine("lite toolchain install: " + mkDest.error); io.exit(1); }
+        if not mkDest.ok {
+            io.errorLine("lite toolchain install: " + mkDest.error);
+            io.exit(1);
+        }
         cpLib := fs.copy(path.join(resolvedSrc, "lib"), path.join(dest, "lib"));
-        if not cpLib.ok { io.errorLine("lite toolchain install: failed copying lib: " + cpLib.error); io.exit(1); }
+        if not cpLib.ok {
+            io.errorLine("lite toolchain install: failed copying lib: " + cpLib.error);
+            io.exit(1);
+        }
         if fs.kind(path.join(resolvedSrc, "bin")) == fs.FILE_KIND_DIR {
             _cpBin := fs.copy(path.join(resolvedSrc, "bin"), path.join(dest, "bin"));
         }
@@ -270,7 +285,10 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
     loop args.length > 0 {
         a := mut args.popFront();
         if a == "--toolchain" {
-            if args.length == 0 { io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]");
+                io.exit(2);
+            }
             pinnedName = mut args.popFront();
         } else if a.startsWith("--toolchain=") {
             pinnedName = a.slice("--toolchain=".length, a.length);
@@ -316,10 +334,16 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
     + "exec lite \"$@\"\n";
 
     mk := fs.makeDir(targetDir);
-    if not mk.ok { io.errorLine("lite toolchain wrapper: " + mk.error); io.exit(1); }
+    if not mk.ok {
+        io.errorLine("lite toolchain wrapper: " + mk.error);
+        io.exit(1);
+    }
     outPath := path.join(targetDir, "litew");
     wr := fs.writeText(outPath, script);
-    if not wr.ok { io.errorLine("lite toolchain wrapper: " + wr.error); io.exit(1); }
+    if not wr.ok {
+        io.errorLine("lite toolchain wrapper: " + wr.error);
+        io.exit(1);
+    }
     emptyEnv: List<String> = [];
     _chmod := proc.run("chmod", ["+x", outPath], "", emptyEnv, true, "");
     io.outputLine("Generated wrapper " + outPath + (if pinnedName =!= "" { " (toolchain: " + pinnedName + ")" } else { "" }));

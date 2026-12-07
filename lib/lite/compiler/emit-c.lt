@@ -343,7 +343,10 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
     /* Emit enums and forward typedefs for reachable composite types first */
     var ti0 := 0;
     loop ti0 < m.types.length {
-        if not liveTypes.has(ti0) { ti0 += 1; continue; }
+        if not liveTypes.has(ti0) {
+            ti0 += 1;
+            continue;
+        }
         td := m.types[ti0];
         if td.kind == .Enum {
             enCTy := if td.byteSize == 1 { "uint8_t" } else if td.byteSize == 2 { "uint16_t" } else if td.byteSize == 8 { "int64_t" } else { "int32_t" };
@@ -606,14 +609,29 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
             var si := 0;
             loop si < blk.stmtCount {
                 s := m.stmts[blk.stmtStart + si];
-                if s.kind == .Nop { si += 1; continue; }
+                if s.kind == .Nop {
+                    si += 1;
+                    continue;
+                }
                 if s.targetId >= 0 { mut exprWork.pushBack(s.targetId); }
                 if s.exprId >= 0 { mut exprWork.pushBack(s.exprId); }
                 if s.condId >= 0 { mut exprWork.pushBack(s.condId); }
-                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) { mut visitedBlks.add(s.thenBlockId); mut blkWork.pushBack(s.thenBlockId); }
-                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) { mut visitedBlks.add(s.elseBlockId); mut blkWork.pushBack(s.elseBlockId); }
-                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) { mut visitedBlks.add(s.bodyBlockId); mut blkWork.pushBack(s.bodyBlockId); }
-                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) { mut visitedBlks.add(s.cleanupBlockId); mut blkWork.pushBack(s.cleanupBlockId); }
+                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) {
+                    mut visitedBlks.add(s.thenBlockId);
+                    mut blkWork.pushBack(s.thenBlockId);
+                }
+                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) {
+                    mut visitedBlks.add(s.elseBlockId);
+                    mut blkWork.pushBack(s.elseBlockId);
+                }
+                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) {
+                    mut visitedBlks.add(s.bodyBlockId);
+                    mut blkWork.pushBack(s.bodyBlockId);
+                }
+                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) {
+                    mut visitedBlks.add(s.cleanupBlockId);
+                    mut blkWork.pushBack(s.cleanupBlockId);
+                }
                 si += 1;
             }
             if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
@@ -1701,8 +1719,15 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(stCtx.pre.build());
                     mut b.append(indent);
-                    if cExprIsVoid(m, s.exprId) { mut b.append(exS); mut b.append(";\n"); }
-                    else { mut b.append("(void)("); mut b.append(exS); mut b.append(");\n"); }
+                    if cExprIsVoid(m, s.exprId) {
+                        mut b.append(exS);
+                        mut b.append(";\n");
+                    }
+                    else {
+                        mut b.append("(void)(");
+                        mut b.append(exS);
+                        mut b.append(");\n");
+                    }
                     mut b.append(stCtx.post.build());
                 } else {
                     rhsS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
@@ -1749,8 +1774,15 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 tmpId.next = stCtx.tmpCounter;
                 mut b.append(stCtx.pre.build());
                 mut b.append(indent);
-                if cExprIsVoid(m, s.exprId) { mut b.append(exS); mut b.append(";\n"); }
-                else { mut b.append("(void)("); mut b.append(exS); mut b.append(");\n"); }
+                if cExprIsVoid(m, s.exprId) {
+                    mut b.append(exS);
+                    mut b.append(";\n");
+                }
+                else {
+                    mut b.append("(void)(");
+                    mut b.append(exS);
+                    mut b.append(");\n");
+                }
                 mut b.append(stCtx.post.build());
             }
         }
@@ -1799,7 +1831,12 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
             hasLbl := s.label =!= "";
             lblSfx := if hasLbl { sanitizeIdent(s.label) } else { "" };
             mut b.append(indent); mut b.append("for (;;) {\n");
-            if hasLbl { mut b.append(indent); mut b.append("    lt_cont_"); mut b.append(lblSfx); mut b.append(": ;\n"); }
+            if hasLbl {
+                mut b.append(indent);
+                mut b.append("    lt_cont_");
+                mut b.append(lblSfx);
+                mut b.append(": ;\n");
+            }
             if s.condId >= 0 {
                 mut preB: tb.TextBuilder;
                 mut postB: tb.TextBuilder;
@@ -1829,12 +1866,20 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
         }
         .Break {
             mut b.append(indent);
-            if s.label =!= "" { mut b.append("goto lt_brk_"); mut b.append(sanitizeIdent(s.label)); mut b.append(";\n"); }
+            if s.label =!= "" {
+                mut b.append("goto lt_brk_");
+                mut b.append(sanitizeIdent(s.label));
+                mut b.append(";\n");
+            }
             else { mut b.append("break;\n"); }
         }
         .Continue {
             mut b.append(indent);
-            if s.label =!= "" { mut b.append("goto lt_cont_"); mut b.append(sanitizeIdent(s.label)); mut b.append(";\n"); }
+            if s.label =!= "" {
+                mut b.append("goto lt_cont_");
+                mut b.append(sanitizeIdent(s.label));
+                mut b.append(";\n");
+            }
             else { mut b.append("continue;\n"); }
         }
         .Return {
@@ -3120,7 +3165,10 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en.startsWith("rt_alloc") or en.startsWith("rt_calloc") or en.startsWith("rt_realloc") or en.startsWith("rt_free") or en.startsWith("rt_arena") { needRtAlloc = true; }
             if en.startsWith("sha256_") { needSha256 = true; }
             if en.startsWith("pool_") { needPool = true; }
-            if en == "host_io_poll_wait" { needTime = true; needPool = true; }
+            if en == "host_io_poll_wait" {
+                needTime = true;
+                needPool = true;
+            }
             if en.startsWith("surf_") or en.startsWith("tex_") { needSurface = true; }
             if en.startsWith("vm_arena_") { needVmArena = true; }
             if en == "write_float" or en == "write_line_float" or en == "float_to_text" or en == "read_float" { needFloatFmt = true; }
@@ -3135,7 +3183,10 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en.startsWith("io_writer_") or en == "io_write_stream" or en == "io_flush_stream" { needIoWriter = true; }
             if en == "io_arg_count" or en == "io_arg_at" { needArgs = true; }
             if en.startsWith("read_") { needStdin = true; }
-            if en.startsWith("io_reader_") { needIoReader = true; needStdin = true; }
+            if en.startsWith("io_reader_") {
+                needIoReader = true;
+                needStdin = true;
+            }
             if en == "str_concat" { needStrConcat = true; }
             if en == "str_eq" { needStrEq = true; }
             if en == "str_cmp" { needStrCmp = true; }
@@ -3150,14 +3201,25 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     loop envScanTi < m.types.length {
         if em.liveTypes.has(envScanTi) {
             tdScan := m.types[envScanTi];
-            if tdScan.kind == .Record and tdScan.name.startsWith("$Env_") { hasEnvTypes = true; needClosures = true; }
+            if tdScan.kind == .Record and tdScan.name.startsWith("$Env_") {
+                hasEnvTypes = true;
+                needClosures = true;
+            }
         }
         envScanTi += 1;
     }
     if needPool { needPosix = true; }
-    if needPosix { needSort = true; needStrCmp = true; needIoWriter = true; needArgs = true; }
+    if needPosix {
+        needSort = true;
+        needStrCmp = true;
+        needIoWriter = true;
+        needArgs = true;
+    }
     if needIoReader { needStdin = true; }
-    if needStdin { needIntFmt = true; needFloatFmt = true; }
+    if needStdin {
+        needIntFmt = true;
+        needFloatFmt = true;
+    }
     if needSort { needStrCmp = true; }
     if needFloatFmt or needMath { needFloatBits = true; }
     needAlloc := needRtAlloc or needStrConcat or needStrRich or needStdin or needPosix or needSha256 or needSurface or needVmArena or (hasLiteHost and needClosures) or hasEnvTypes or needTime or needIoWriter or needArgs or needIntToText or needFloatToText;
@@ -3520,7 +3582,10 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     var fnIdx := 0;
     loop fnIdx < m.fns.length {
         f := m.fns[fnIdx];
-        if f.isIntrinsic or f.isExtern { fnIdx += 1; continue; }
+        if f.isIntrinsic or f.isExtern {
+            fnIdx += 1;
+            continue;
+        }
         if cFnSymbol(f) == "main" { hasCMain = true; }
         em.emitFnSignature(f, mut b, false);
         mut b.append(" {\n");
@@ -3544,7 +3609,11 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         var pi := 0;
         loop pi < f.paramCount {
             loc := m.locals[f.localStart + pi];
-            if cTypeName(m, loc.typeId) =!= "void" { mut b.append("    (void)"); mut b.append(cLocalIdent(loc.name)); mut b.append(";\n"); }
+            if cTypeName(m, loc.typeId) =!= "void" {
+                mut b.append("    (void)");
+                mut b.append(cLocalIdent(loc.name));
+                mut b.append(";\n");
+            }
             pi += 1;
         }
         var li := f.paramCount;

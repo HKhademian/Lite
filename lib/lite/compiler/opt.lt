@@ -311,7 +311,10 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
                 var pi := 0;
                 loop pi < f.paramCount {
                     loc := m.locals[f.localStart + pi];
-                    if loc.isMut { hasMutParam = true; break; }
+                    if loc.isMut {
+                        hasMutParam = true;
+                        break;
+                    }
                     mut pNames.pushBack(loc.name);
                     mut useCounts.pushBack(0);
                     pi += 1;
@@ -630,8 +633,14 @@ cloneSubstStmts := fn(
     var si := 0;
     loop si < blk.stmtCount {
         st := m.stmts[blk.stmtStart + si];
-        if st.kind == .Nop { si += 1; continue; }
-        if st.kind == .Return and skipTrailingReturn { si += 1; continue; }
+        if st.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if st.kind == .Return and skipTrailingReturn {
+            si += 1;
+            continue;
+        }
         match st.kind {
             .LocalDecl {
                 var mut ns := st;
@@ -651,7 +660,10 @@ cloneSubstStmts := fn(
                 var pMatch := -1;
                 var pi := 0;
                 loop pi < paramNames.length {
-                    if paramNames[pi] == st.strVal { pMatch = pi; break; }
+                    if paramNames[pi] == st.strVal {
+                        pMatch = pi;
+                        break;
+                    }
                     pi += 1;
                 }
                 if pMatch >= 0 and pMatch < argExprIds.length {
@@ -1239,7 +1251,10 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
             fi += 1;
         }
         if voidFnIdx.size == 0 and getterFnIdx.size == 0 and mutGetterFnIdx.size == 0 {
-            if alwaysOnly { round = 3; continue; }
+            if alwaysOnly {
+                round = 3;
+                continue;
+            }
             break;
         }
         var anyChanged := false;
@@ -1269,7 +1284,10 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
             cfi += 1;
         }
         if not anyChanged {
-            if alwaysOnly { round = 3; continue; }
+            if alwaysOnly {
+                round = 3;
+                continue;
+            }
             break;
         }
         round += 1;
@@ -1328,7 +1346,10 @@ analyzeDefInitBlock := fn(
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
         if s.condId >= 0 { collectExprReads(m, s.condId, 0, knownInit, mut readBeforeWrite); }
         if s.targetId >= 0 { collectExprReads(m, s.targetId, 0, knownInit, mut readBeforeWrite); }
         if s.exprId >= 0 { collectExprReads(m, s.exprId, 0, knownInit, mut readBeforeWrite); }
@@ -1698,7 +1719,10 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
         if s.condId >= 0 and exprMayPanic(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMayPanic(m, s.targetId, 0) { return true; }
         if s.exprId >= 0 and exprMayPanic(m, s.exprId, 0) { return true; }
@@ -1927,7 +1951,10 @@ blockEffectRank := fn(m: lmir.LmirModule, blkId: Int, mutParamNames: Set<String>
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
         if s.condId >= 0 {
             r := exprEffectRank(m, s.condId, 0);
             if r > best { best = r; }
@@ -2886,9 +2913,15 @@ foldConstants := fn(m: mut lmir.LmirModule): Unit {
                             var pId := m.childIds[m.exprs[subId].argStart];
                             var nId := m.childIds[m.exprs[subId].argStart + 1];
                             var pd1 := 0;
-                            loop pd1 < 4 and pId >= 0 and pId < m.exprs.length and m.exprs[pId].kind == .Cast { pId = m.exprs[pId].lhsId; pd1 += 1; }
+                            loop pd1 < 4 and pId >= 0 and pId < m.exprs.length and m.exprs[pId].kind == .Cast {
+                                pId = m.exprs[pId].lhsId;
+                                pd1 += 1;
+                            }
                             var pd2 := 0;
-                            loop pd2 < 4 and nId >= 0 and nId < m.exprs.length and m.exprs[nId].kind == .Cast { nId = m.exprs[nId].lhsId; pd2 += 1; }
+                            loop pd2 < 4 and nId >= 0 and nId < m.exprs.length and m.exprs[nId].kind == .Cast {
+                                nId = m.exprs[nId].lhsId;
+                                pd2 += 1;
+                            }
                             if pId >= 0 and nId >= 0 and pId < m.exprs.length and nId < m.exprs.length {
                                 pe := m.exprs[pId];
                                 neCmp := m.exprs[nId];
@@ -3017,7 +3050,10 @@ collectAllReadsBlock := fn(m: lmir.LmirModule, blkId: Int, readSet: mut Set<Stri
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
         if (s.kind == .DropCall or s.kind == .CopyCall) and s.strVal =!= "" {
             mut readSet.add(s.strVal);
         }
@@ -3180,7 +3216,10 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
             var si := 0;
             loop si < blk.stmtCount {
                 s := m.stmts[blk.stmtStart + si];
-                if s.kind == .Nop { si += 1; continue; }
+                if s.kind == .Nop {
+                    si += 1;
+                    continue;
+                }
                 if s.strVal =!= "" and m.fnIdxByName.has(s.strVal) and not live.has(s.strVal) {
                     mut live.add(s.strVal);
                     mut fnWork.pushBack(s.strVal);
@@ -3196,10 +3235,22 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
                 }
                 if s.targetId >= 0 { mut exprWork.pushBack(s.targetId); }
                 if s.condId >= 0 { mut exprWork.pushBack(s.condId); }
-                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) { mut visitedBlks.add(s.thenBlockId); mut blkWork.pushBack(s.thenBlockId); }
-                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) { mut visitedBlks.add(s.elseBlockId); mut blkWork.pushBack(s.elseBlockId); }
-                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) { mut visitedBlks.add(s.bodyBlockId); mut blkWork.pushBack(s.bodyBlockId); }
-                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) { mut visitedBlks.add(s.cleanupBlockId); mut blkWork.pushBack(s.cleanupBlockId); }
+                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) {
+                    mut visitedBlks.add(s.thenBlockId);
+                    mut blkWork.pushBack(s.thenBlockId);
+                }
+                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) {
+                    mut visitedBlks.add(s.elseBlockId);
+                    mut blkWork.pushBack(s.elseBlockId);
+                }
+                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) {
+                    mut visitedBlks.add(s.bodyBlockId);
+                    mut blkWork.pushBack(s.bodyBlockId);
+                }
+                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) {
+                    mut visitedBlks.add(s.cleanupBlockId);
+                    mut blkWork.pushBack(s.cleanupBlockId);
+                }
                 si += 1;
             }
             if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
@@ -3657,7 +3708,10 @@ blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Nop { si += 1; continue; }
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
         if s.kind == .PanicTrap or s.kind == .UnwindCheck { return true; }
         if s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMayPanicOpt(m, s.targetId, 0) { return true; }

@@ -295,7 +295,10 @@ lowerPayloadEnumCaseCtor := fn(
         expE := expandCallArgsForSpread(mut mod, mut ctx, sess, m, modPath, e, "", 0, mut outStmts, depth);
         mut slotVals: List<Int> = [];
         var si := 0;
-        loop si < payTd.fieldCount { mut slotVals.pushBack(-1); si += 1; }
+        loop si < payTd.fieldCount {
+            mut slotVals.pushBack(-1);
+            si += 1;
+        }
         var posC := 0;
         var ei := 0;
         loop ei < expE.exprs.length {
@@ -753,7 +756,10 @@ lowerFieldCalleeTarget := fn(
         else if lowerTypes.aliasGetGlobal(ctx, mGK) =!= "" { glbName = lowerTypes.aliasGetGlobal(ctx, mGK); }
         var glbTy := -1;
         loop mod.globals as g {
-            if g.name == glbName { glbTy = g.typeId; break; }
+            if g.name == glbName {
+                glbTy = g.typeId;
+                break;
+            }
         }
         if glbTy < 0 and ctx.globalVarTypes.has(glbName) { glbTy = ctx.globalVarTypes[glbName]; }
         if glbTy >= 0 {
@@ -785,7 +791,10 @@ lowerFieldCalleeTarget := fn(
                 var gTyP := ctx.globalVarTypes.getOr(gNameP, -1);
                 if gTyP < 0 {
                     loop mod.globals as gg {
-                        if gg.name == gNameP { gTyP = gg.typeId; break; }
+                        if gg.name == gNameP {
+                            gTyP = gg.typeId;
+                            break;
+                        }
                     }
                 }
                 if gTyP >= 0 {
@@ -1142,7 +1151,10 @@ expandCallArgsForSpread := fn(
                 if lbl =!= "" {
                     var pi := recvOff;
                     loop pi < pCnt and pi < ptCnt {
-                        if ctx.fnParamNamesPool[pStart + pi] == lbl { expParamTy = ctx.fnParamTypesPool[ptSt + pi]; break; }
+                        if ctx.fnParamNamesPool[pStart + pi] == lbl {
+                            expParamTy = ctx.fnParamTypesPool[ptSt + pi];
+                            break;
+                        }
                         pi += 1;
                     }
                 } else if recvOff + exprs.length < ptCnt {
@@ -1326,7 +1338,10 @@ lowerCallArgsWithSlots := fn(
         pOffset := recvOff;
         mut slotAsts: List<Int> = [];
         var si := 0;
-        loop si < pCnt { mut slotAsts.pushBack(-1); si += 1; }
+        loop si < pCnt {
+            mut slotAsts.pushBack(-1);
+            si += 1;
+        }
         var posCursor := pOffset;
         var ai := 0;
         loop ai < e.childCount {
@@ -1357,7 +1372,10 @@ lowerCallArgsWithSlots := fn(
         var hasMissingSlot := false;
         var mi := pOffset;
         loop mi < pCnt {
-            if slotAsts[mi] < 0 { hasMissingSlot = true; break; }
+            if slotAsts[mi] < 0 {
+                hasMissingSlot = true;
+                break;
+            }
             mi += 1;
         }
         if hasMissingSlot and ctx.fnDeclIdByName.has(calleeName) and ctx.fnDeclModByName.has(calleeName) {
@@ -1594,7 +1612,10 @@ tryLowerCoreMethodFastPaths := fn(
         if (calleeName == "hash64" or (not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName))) and rtKind == .Record {
             var hvKey := "";
             loop sess.modulePaths as hmp {
-                if hmp.endsWith("type/hashable.lt") and ctx.genFnDeclByKey.has(hmp + "#hashValue") { hvKey = hmp + "#hashValue"; break; }
+                if hmp.endsWith("type/hashable.lt") and ctx.genFnDeclByKey.has(hmp + "#hashValue") {
+                    hvKey = hmp + "#hashValue";
+                    break;
+                }
             }
             if hvKey =!= "" {
                 hvSpec := lowerDecl.instantiateGenericFnCall(mut mod, mut ctx, sess, hvKey, [recvE], [rtId]);
@@ -1742,7 +1763,10 @@ tryLowerStringArrayOptionDynMethod := fn(
         mut lgIc := lmir.makeExpr(.LocalGet, mFnTy); lgIc.strVal = iclsNm;
         mut extraArgs: List<Int> = [];
         var eai := 1;
-        loop eai < argIds.length { mut extraArgs.pushBack(argIds[eai]); eai += 1; }
+        loop eai < argIds.length {
+            mut extraArgs.pushBack(argIds[eai]);
+            eai += 1;
+        }
         eaSpan := lmir.pushChildren(mut mod, extraArgs);
         mut ice := lmir.makeExpr(.IndirectCall, mRetTy); ice.lhsId = lmir.pushExpr(mut mod, lgIc); ice.argStart = eaSpan.start; ice.argCount = eaSpan.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, ice), calleeName = calleeName);

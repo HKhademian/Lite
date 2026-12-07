@@ -22,7 +22,10 @@ listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String>
         if isCoreCmd(cmd) or isHiddenCmd(cmd) { continue; }
         var inTasks := false;
         loop taskNames as tn {
-            if tn == cmd { inTasks = true; break; }
+            if tn == cmd {
+                inTasks = true;
+                break;
+            }
         }
         if not inTasks { mut out.pushBack(cmd); }
     }

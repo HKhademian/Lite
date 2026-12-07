@@ -70,21 +70,36 @@ run := fn(rawArgs: List<String>): Unit {
     }
     projName := path.baseName(destDir);
     mkSrc := fs.makeDir(path.join(destDir, "src"));
-    if not mkSrc.ok { io.errorLine("lite new: " + mkSrc.error); io.exit(1); }
+    if not mkSrc.ok {
+        io.errorLine("lite new: " + mkSrc.error);
+        io.exit(1);
+    }
     mkTests := fs.makeDir(path.join(destDir, "tests"));
-    if not mkTests.ok { io.errorLine("lite new: " + mkTests.error); io.exit(1); }
+    if not mkTests.ok {
+        io.errorLine("lite new: " + mkTests.error);
+        io.exit(1);
+    }
 
     mRes := if useLt { writeLtManifest(destDir, projName, isLib) } else { writeJsonManifest(destDir, projName, isLib) };
-    if not mRes.ok { io.errorLine("lite new: " + mRes.error); io.exit(1); }
+    if not mRes.ok {
+        io.errorLine("lite new: " + mRes.error);
+        io.exit(1);
+    }
 
     if isLib {
         libSrc := "{ Int } := import \"type/int\";\n\npub add := fn(a: Int, b: Int): Int { a + b };\n";
         wLib := fs.writeText(path.join(destDir, "src/lib.lt"), libSrc);
-        if not wLib.ok { io.errorLine("lite new: " + wLib.error); io.exit(1); }
+        if not wLib.ok {
+            io.errorLine("lite new: " + wLib.error);
+            io.exit(1);
+        }
     } else {
         mainSrc := "io := import \"core/io\";\n\nio.outputLine(\"hello from " + projName + "\");\n";
         wMain := fs.writeText(path.join(destDir, "src/main.lts"), mainSrc);
-        if not wMain.ok { io.errorLine("lite new: " + wMain.error); io.exit(1); }
+        if not wMain.ok {
+            io.errorLine("lite new: " + wMain.error);
+            io.exit(1);
+        }
     }
 
     testSrc := if isLib {
@@ -93,7 +108,10 @@ run := fn(rawArgs: List<String>): Unit {
         "io := import \"core/io\";\n\nif 2 + 3 =!= 5 {\n    io.errorLine(\"expected 5\");\n    io.exit(1);\n}\nio.outputLine(\"ok\");\n"
     };
     wTest := fs.writeText(path.join(destDir, "tests/main.test.lts"), testSrc);
-    if not wTest.ok { io.errorLine("lite new: " + wTest.error); io.exit(1); }
+    if not wTest.ok {
+        io.errorLine("lite new: " + wTest.error);
+        io.exit(1);
+    }
 
     io.outputLine("Created Lite project '" + projName + "' at " + destDir);
 };

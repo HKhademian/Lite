@@ -610,19 +610,31 @@ parseJsonNodeAt := fn(doc: mut DataDoc, source: String, pos: Int, depth: Int): I
         .Null { docPushNull(mut doc) }
         .Bool {
             r := json.readBoolAt(source, pos);
-            if not r.ok { doc.ok = false; doc.error = r.error; return -1; }
+            if not r.ok {
+                doc.ok = false;
+                doc.error = r.error;
+                return -1;
+            }
             docPushBool(mut doc, r.value)
         }
         .Number {
             r := json.readIntAt(source, pos);
             if r.ok { return docPushInt(mut doc, r.value); }
             sp := json.valueSpan(source, pos);
-            if not sp.ok { doc.ok = false; doc.error = sp.error; return -1; }
+            if not sp.ok {
+                doc.ok = false;
+                doc.error = sp.error;
+                return -1;
+            }
             docPushString(mut doc, source.slice(sp.start, sp.end))
         }
         .String {
             r := json.readStringAt(source, pos);
-            if not r.ok { doc.ok = false; doc.error = r.error; return -1; }
+            if not r.ok {
+                doc.ok = false;
+                doc.error = r.error;
+                return -1;
+            }
             docPushString(mut doc, r.value)
         }
         .Array {
@@ -734,14 +746,20 @@ formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, in
             var i := 0;
             loop i < nd.childCount {
                 var sp := 0;
-                loop sp < indent + 2 { mut b.append(" "); sp += 1; }
+                loop sp < indent + 2 {
+                    mut b.append(" ");
+                    sp += 1;
+                }
                 formatPrettyJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
                 if i + 1 < nd.childCount { mut b.append(","); }
                 mut b.append("\n");
                 i += 1;
             }
             var sp2 := 0;
-            loop sp2 < indent { mut b.append(" "); sp2 += 1; }
+            loop sp2 < indent {
+                mut b.append(" ");
+                sp2 += 1;
+            }
             mut b.append("]");
         }
         .Object {
@@ -753,7 +771,10 @@ formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, in
             var i := 0;
             loop i < nd.childCount {
                 var sp := 0;
-                loop sp < indent + 2 { mut b.append(" "); sp += 1; }
+                loop sp < indent + 2 {
+                    mut b.append(" ");
+                    sp += 1;
+                }
                 mut b.append(json.quoteString(doc.keyPool[nd.keyStart + i]));
                 mut b.append(": ");
                 formatPrettyJsonNodeInto(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
@@ -762,7 +783,10 @@ formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, in
                 i += 1;
             }
             var sp2 := 0;
-            loop sp2 < indent { mut b.append(" "); sp2 += 1; }
+            loop sp2 < indent {
+                mut b.append(" ");
+                sp2 += 1;
+            }
             mut b.append("}");
         }
     };

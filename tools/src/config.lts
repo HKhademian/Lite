@@ -21,17 +21,26 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--validate" {
             validateOnly = true;
         } else if arg == "--export" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             exportFmt = mut args.popFront();
         } else if arg.startsWith("--export=") {
             exportFmt = arg.slice("--export=".length, arg.length);
         } else if arg == "--file" or arg == "-f" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             targetPath = mut args.popFront();
         } else if arg.startsWith("--file=") {
             targetPath = arg.slice("--file=".length, arg.length);
         } else if arg == "-o" or arg == "--out" {
-            if args.length == 0 { io.errorLine(usageText()); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine(usageText());
+                io.exit(2);
+            }
             outPath = mut args.popFront();
         } else if arg.startsWith("--out=") {
             outPath = arg.slice("--out=".length, arg.length);

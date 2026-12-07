@@ -177,7 +177,10 @@ run := fn(rawArgs: List<String>): Unit {
     textOut := if dumpMode { lvm.dumpLvm(prog) } else { lvm.serializeLvm(prog) };
     if outPath =!= "" {
         wr := fs.writeText(outPath, textOut);
-        if not wr.ok { io.errorLine("lite-compile-lvm: " + wr.error); io.exit(1); }
+        if not wr.ok {
+            io.errorLine("lite-compile-lvm: " + wr.error);
+            io.exit(1);
+        }
     } else {
         io.output(textOut);
     }

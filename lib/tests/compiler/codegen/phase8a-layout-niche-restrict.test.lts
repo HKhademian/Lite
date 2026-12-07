@@ -216,7 +216,10 @@ if ccProbe.available {
         if hit < 0 { return ""; }
         var p := hit;
         loop p > 0 and srcC.slice(p - 6, p) =!= "lt_s_" {
-            if srcC.slice(p - 5, p) == "lt_s_" { p = p - 5; break; }
+            if srcC.slice(p - 5, p) == "lt_s_" {
+                p = p - 5;
+                break;
+            }
             p = p - 1;
         }
         if not srcC.startsWithAt(p, "lt_s_") { return ""; }

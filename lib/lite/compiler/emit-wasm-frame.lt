@@ -463,10 +463,16 @@ orderNonParamLocalsByFirstPos := fn(m: lmir.LmirModule, f: lmir.LmirFn, liveAcc:
     maxP := liveAcc.curPos + 1;
     mut head: List<Int> = [];
     var bi := 0;
-    loop bi <= maxP { mut head.pushBack(-1); bi += 1; }
+    loop bi <= maxP {
+        mut head.pushBack(-1);
+        bi += 1;
+    }
     mut next: List<Int> = [];
     var ni := 0;
-    loop ni < nNonParam { mut next.pushBack(-1); ni += 1; }
+    loop ni < nNonParam {
+        mut next.pushBack(-1);
+        ni += 1;
+    }
     var li0 := f.localCount - 1;
     loop li0 >= f.paramCount {
         lnm0 := m.locals[f.localStart + li0].name;

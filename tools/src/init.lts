@@ -40,7 +40,10 @@ run := fn(rawArgs: List<String>): Unit {
 
     destDir := if dirArg == "" { proc.cwd() } else if path.isAbsolute(dirArg) { path.normalize(dirArg) } else { path.resolve(proc.cwd(), dirArg) };
     mkDir := fs.makeDir(destDir);
-    if not mkDir.ok { io.errorLine("lite init: " + mkDir.error); io.exit(1); }
+    if not mkDir.ok {
+        io.errorLine("lite init: " + mkDir.error);
+        io.exit(1);
+    }
 
     if fs.kind(path.join(destDir, "lite.json")) == fs.FILE_KIND_FILE or fs.kind(path.join(destDir, "lite.lt")) == fs.FILE_KIND_FILE {
         io.errorLine("lite init: manifest already exists in " + destDir);
@@ -59,7 +62,10 @@ run := fn(rawArgs: List<String>): Unit {
         + "    " + json.quoteString(entryStr) + "\n"
         + ");\n";
         wr := fs.writeText(path.join(destDir, "lite.lt"), body);
-        if not wr.ok { io.errorLine("lite init: " + wr.error); io.exit(1); }
+        if not wr.ok {
+            io.errorLine("lite init: " + wr.error);
+            io.exit(1);
+        }
     } else {
         kindStr := if isLib { "library" } else { "app" };
         body := "{\n"
@@ -72,7 +78,10 @@ run := fn(rawArgs: List<String>): Unit {
         + "  \"test\": { \"dir\": \"tests\", \"pattern\": \".test.lts\", \"timeoutMs\": 30000 }\n"
         + "}\n";
         wr := fs.writeText(path.join(destDir, "lite.json"), body);
-        if not wr.ok { io.errorLine("lite init: " + wr.error); io.exit(1); }
+        if not wr.ok {
+            io.errorLine("lite init: " + wr.error);
+            io.exit(1);
+        }
     }
 
     entryPath := path.join(destDir, entryStr);

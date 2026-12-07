@@ -131,7 +131,10 @@ pub vmDestroy := fn(vmId: Int): Int #export("lite_vm_destroy") {
 
 pub vmRegisterHostFromStr := fn(vmId: Int): Int #export("lite_vm_register_host_from_str") {
     name := popStrFromBuf();
-    if not validVm(vmId) { setError("invalid vm handle"); return -1; }
+    if not validVm(vmId) {
+        setError("invalid vm handle");
+        return -1;
+    }
     var mut tbl := gHosts[vmId];
     id := lvmTypes.registerHostName(mut tbl, name);
     gHosts[vmId] = tbl;
@@ -184,7 +187,10 @@ pub vmArgPushStrFromBuf := fn(vmId: Int): Int #export("lite_vm_arg_push_str_from
 
 pub vmCallBeginFromStr := fn(vmId: Int): Int #export("lite_vm_call_begin_from_str") {
     fnName := popStrFromBuf();
-    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    if not validVm(vmId) {
+        setError("invalid vm handle");
+        return STATUS_ERR;
+    }
     var mut st := gStates[vmId];
     ok := lvmRt.prepareLvmCall(mut st, gProgs[vmId], fnName, gArgs[vmId]);
     gStates[vmId] = st;
@@ -196,7 +202,10 @@ pub vmCallBeginFromStr := fn(vmId: Int): Int #export("lite_vm_call_begin_from_st
 };
 
 pub vmRunBudget := fn(vmId: Int, gasLimit: Int): Int #export("lite_vm_run_budget") {
-    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    if not validVm(vmId) {
+        setError("invalid vm handle");
+        return STATUS_ERR;
+    }
     var mut st := gStates[vmId];
     prog := gProgs[vmId];
     hosts := gHosts[vmId];
@@ -231,7 +240,10 @@ pub vmRunBudget := fn(vmId: Int, gasLimit: Int): Int #export("lite_vm_run_budget
 };
 
 pub vmStep := fn(vmId: Int): Int #export("lite_vm_step") {
-    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    if not validVm(vmId) {
+        setError("invalid vm handle");
+        return STATUS_ERR;
+    }
     var mut st := gStates[vmId];
     if st.halted { return if st.error =!= "" { STATUS_ERR } else { STATUS_OK }; }
     if st.awaitingHost { return STATUS_HOST_CALL; }
@@ -239,7 +251,10 @@ pub vmStep := fn(vmId: Int): Int #export("lite_vm_step") {
     gStates[vmId] = st;
     if st.awaitingHost { return STATUS_HOST_CALL; }
     if st.halted {
-        if st.error =!= "" { setError(st.error); return STATUS_ERR; }
+        if st.error =!= "" {
+            setError(st.error);
+            return STATUS_ERR;
+        }
         return STATUS_OK;
     }
     STATUS_RUNNING

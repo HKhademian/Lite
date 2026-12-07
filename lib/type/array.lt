@@ -5,7 +5,10 @@ pub Array := distinct<T: Type, N: Int> c.RawArray<T, N>;
 
 /** Compile-time element count of fixed-length array `values`. */
 pub Array<T, N>.length := property: Int #inline(.Always) {
-    get := (values) { _ := values; N };
+    get := (values) {
+        _ := values;
+        N
+    };
 };
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
@@ -21,7 +24,10 @@ pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit
 
 /** True when fixed-length array `values` has zero elements. */
 pub Array<T, N>.isEmpty := property: Bool #inline(.Always) {
-    get := (values) { _ := values; N == 0 };
+    get := (values) {
+        _ := values;
+        N == 0
+    };
 };
 
 /** Constructs a fixed-length array `Array<T, N>` with every element initialized to `val`. */
@@ -167,7 +173,10 @@ pub impl<T: Type, N: Int> [T; N] as Cloneable {
 
 /** Zero-initialized default conformance for fixed-length arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as Defaultable {
-    default := fn(): Self #inline(.Always) { z: Self; z };
+    default := fn(): Self #inline(.Always) {
+        z: Self;
+        z
+    };
 };
 
 c := import "lite/intrinsic/containers";

@@ -18,7 +18,11 @@ braceBalance := fn(src: String): Int {
             continue;
         }
         if inBlockComment {
-            if ch == "*" and nxt == "/" { inBlockComment = false; i += 2; continue; }
+            if ch == "*" and nxt == "/" {
+                inBlockComment = false;
+                i += 2;
+                continue;
+            }
             i += 1;
             continue;
         }
@@ -29,9 +33,21 @@ braceBalance := fn(src: String): Int {
             i += 1;
             continue;
         }
-        if ch == "\"" { inStr = true; i += 1; continue; }
-        if ch == "/" and nxt == "/" { inLineComment = true; i += 2; continue; }
-        if ch == "/" and nxt == "*" { inBlockComment = true; i += 2; continue; }
+        if ch == "\"" {
+            inStr = true;
+            i += 1;
+            continue;
+        }
+        if ch == "/" and nxt == "/" {
+            inLineComment = true;
+            i += 2;
+            continue;
+        }
+        if ch == "/" and nxt == "*" {
+            inBlockComment = true;
+            i += 2;
+            continue;
+        }
         if ch == "{" or ch == "(" or ch == "[" { depth += 1; }
         else if ch == "}" or ch == ")" or ch == "]" { depth -= 1; }
         i += 1;

@@ -1168,7 +1168,10 @@ completeComptimeModMembers := fn(
             var inAll := true;
             var bi := 1;
             loop bi < branchSets.length {
-                if not branchSets[bi].has(nm) { inAll = false; break; }
+                if not branchSets[bi].has(nm) {
+                    inAll = false;
+                    break;
+                }
                 bi += 1;
             }
             if inAll {
@@ -1274,7 +1277,10 @@ lookupComptimeModMemberDef := fn(
     var activeLabel := "";
     var inAll := branches.length > 0;
     loop branches as br {
-        if br.isOpaque { hasOpaque = true; inAll = false; }
+        if br.isOpaque {
+            hasOpaque = true;
+            inAll = false;
+        }
         else {
             bSet := collectBranchPubExportNames(mut sess, br);
             if not bSet.names.has(symName) { inAll = false; }
@@ -1344,7 +1350,10 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
                 if tokens[scan].text == ">" { depthA += 1; }
                 else if tokens[scan].text == "<" {
                     depthA -= 1;
-                    if depthA == 0 { openIdx = scan; break; }
+                    if depthA == 0 {
+                        openIdx = scan;
+                        break;
+                    }
                 }
                 scan -= 1;
             }
@@ -1474,7 +1483,10 @@ resolveGenericModRecvAtCloseAngle := fn(sess: mut checker.CheckSession, modPath:
         if tokens[scan].text == ">" { depthA += 1; }
         else if tokens[scan].text == "<" {
             depthA -= 1;
-            if depthA == 0 { openIdx = scan; break; }
+            if depthA == 0 {
+                openIdx = scan;
+                break;
+            }
         }
         scan -= 1;
     }
@@ -2305,7 +2317,10 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
     sc := findScopeAtOffset(mut sess, norm, curOff, mut locals, mut localToks);
     var isLocal := false;
     loop locals as b {
-        if b.name == oldName { isLocal = true; break; }
+        if b.name == oldName {
+            isLocal = true;
+            break;
+        }
     }
 
     mut edits: List<LspTextEdit> = [];

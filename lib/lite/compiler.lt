@@ -1,7 +1,16 @@
 /* Public in-process Lite compiler SDK supporting C11, Direct WASM, WAT, LiteVM bytecode, ABI headers/WIT/LTI/pkg, and multi-root `lite/project` contexts. */
 
 /** Code generation target backend (`C`, `Wasm`, `Wat`, `Lvm`, `H`, `Lti`, `Wit`, `Pkg`). */
-pub Target := enum { C; Wasm; Wat; Lvm; H; Lti; Wit; Pkg; };
+pub Target := enum {
+    C;
+    Wasm;
+    Wat;
+    Lvm;
+    H;
+    Lti;
+    Wit;
+    Pkg;
+};
 
 /** Options controlling an in-process Lite compilation. */
 pub CompileOptions := record {

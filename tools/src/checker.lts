@@ -159,12 +159,36 @@ parseIntFlagValue := fn(flagName: String, rawVal: String): Int {
 };
 
 parseLintFlag := fn(arg: String, args: mut List<String>, ov: mut CliLintOverrides): Bool {
-    if arg == "--no-warn" { ov.hasEnabled = true; ov.enabled = false; return true; }
-    if arg == "--deny-warnings" { ov.hasDenyWarnings = true; ov.denyWarnings = true; return true; }
-    if arg == "--warn-undocumented" { ov.hasWarnUndocumented = true; ov.warnUndocumented = true; return true; }
-    if arg == "--warn-all" { ov.hasWarnAll = true; ov.warnAll = true; return true; }
-    if arg == "--sort-imports" { ov.hasSortedImports = true; ov.sortedImports = true; return true; }
-    if arg == "--no-sort-imports" { ov.hasSortedImports = true; ov.sortedImports = false; return true; }
+    if arg == "--no-warn" {
+        ov.hasEnabled = true;
+        ov.enabled = false;
+        return true;
+    }
+    if arg == "--deny-warnings" {
+        ov.hasDenyWarnings = true;
+        ov.denyWarnings = true;
+        return true;
+    }
+    if arg == "--warn-undocumented" {
+        ov.hasWarnUndocumented = true;
+        ov.warnUndocumented = true;
+        return true;
+    }
+    if arg == "--warn-all" {
+        ov.hasWarnAll = true;
+        ov.warnAll = true;
+        return true;
+    }
+    if arg == "--sort-imports" {
+        ov.hasSortedImports = true;
+        ov.sortedImports = true;
+        return true;
+    }
+    if arg == "--no-sort-imports" {
+        ov.hasSortedImports = true;
+        ov.sortedImports = false;
+        return true;
+    }
 
     pFnLines := "--max-fn-lines=";
     pFnSyms := "--max-fn-symbols=";
@@ -345,11 +369,17 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             pSz := emitWasm.parseWasmStackSize(mut args.popFront());
-            if not pSz.ok { io.errorLine("lite check: " + pSz.error); io.exit(2); }
+            if not pSz.ok {
+                io.errorLine("lite check: " + pSz.error);
+                io.exit(2);
+            }
             wasmStackSize = pSz.bytes;
         } else if arg.startsWith(pWasmStack) {
             pSz := emitWasm.parseWasmStackSize(sliceAfterPrefix(arg, pWasmStack));
-            if not pSz.ok { io.errorLine("lite check: " + pSz.error); io.exit(2); }
+            if not pSz.ok {
+                io.errorLine("lite check: " + pSz.error);
+                io.exit(2);
+            }
             wasmStackSize = pSz.bytes;
         } else if arg == "--frontend" {
             if args.length == 0 or args[0] == "--" {
@@ -629,7 +659,10 @@ run := fn(rawArgs: List<String>): Unit {
                 bcText := litevm.serializeLvm(prog);
                 if outFile =!= "" {
                     wr := fs.writeText(outFile, bcText);
-                    if not wr.ok { io.errorLine("lite check: " + wr.error); io.exit(1); }
+                    if not wr.ok {
+                        io.errorLine("lite check: " + wr.error);
+                        io.exit(1);
+                    }
                 } else {
                     io.output(bcText);
                 }
@@ -679,7 +712,10 @@ run := fn(rawArgs: List<String>): Unit {
             var emitted := "";
             if emitMode == "c" {
                 cRes := emitC.emitC(lm, false);
-                if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
+                if not cRes.ok {
+                    io.errorLine(cRes.error);
+                    io.exit(2);
+                }
                 emitted = cRes.code;
             } else if emitMode == "h" {
                 emitted = emitC.emitCHeader(lm);
@@ -690,7 +726,10 @@ run := fn(rawArgs: List<String>): Unit {
             }
             if outFile =!= "" {
                 wr := fs.writeText(outFile, emitted);
-                if not wr.ok { io.errorLine("lite check: " + wr.error); io.exit(1); }
+                if not wr.ok {
+                    io.errorLine("lite check: " + wr.error);
+                    io.exit(1);
+                }
             } else {
                 io.output(emitted);
             }

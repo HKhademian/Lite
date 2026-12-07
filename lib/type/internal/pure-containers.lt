@@ -153,7 +153,10 @@ pub PureList<T>.asSlice := fn(xs: Self): PureSlice<T> {
 
 /** Removes all elements while keeping unique capacity when unshared. */
 pub PureList<T>.clear := fn(xs: mut Self): Unit {
-    if xs.cap == 0 { xs.len = 0; return; }
+    if xs.cap == 0 {
+        xs.len = 0;
+        return;
+    }
     rcVal := mem.ptrLoad<Int>(xs.rcPtr);
     if rcVal > 1 {
         mem.ptrStore<Int>(xs.rcPtr, rcVal - 1);

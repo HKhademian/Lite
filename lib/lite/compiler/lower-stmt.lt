@@ -466,7 +466,11 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 var rfi2 := 0;
                 loop rfi2 < eCnD2 {
                     efD := sess.expandedFieldsPool[eStD2 + rfi2];
-                    if efD.name == fld.name { astDefId = efD.field.defaultExprId; defModPath = efD.srcMod; break; }
+                    if efD.name == fld.name {
+                        astDefId = efD.field.defaultExprId;
+                        defModPath = efD.srcMod;
+                        break;
+                    }
                     rfi2 += 1;
                 }
             } else {
@@ -475,7 +479,10 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 var rfi := 0;
                 loop rfi < recD.fieldCount {
                     rf := recM.fields[recD.fieldStart + rfi];
-                    if rf.name == fld.name { astDefId = rf.defaultExprId; break; }
+                    if rf.name == fld.name {
+                        astDefId = rf.defaultExprId;
+                        break;
+                    }
                     rfi += 1;
                 }
             }
@@ -885,7 +892,10 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     var lTy := if locRes.found { locRes.local.typeId } else { mod.exprs[rhsE].typeId };
     if not locRes.found {
         loop mod.globals as mg {
-            if mg.name == targetNm { lTy = mg.typeId; break; }
+            if mg.name == targetNm {
+                lTy = mg.typeId;
+                break;
+            }
         }
         if lTy == 6 and ctx.globalVarTypes.has(targetNm) { lTy = ctx.globalVarTypes[targetNm]; }
     }
@@ -1086,8 +1096,14 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         var lCur := recv;
         loop lCur >= 0 and lCur < mod.exprs.length {
             lk := mod.exprs[lCur].kind;
-            if lk == .LocalGet or lk == .GlobalGet { recvIsPureLval = true; break; }
-            if lk == .FieldGet { lCur = mod.exprs[lCur].lhsId; continue; }
+            if lk == .LocalGet or lk == .GlobalGet {
+                recvIsPureLval = true;
+                break;
+            }
+            if lk == .FieldGet {
+                lCur = mod.exprs[lCur].lhsId;
+                continue;
+            }
             break;
         }
         var useRecv := recv;

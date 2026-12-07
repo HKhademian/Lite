@@ -4,7 +4,11 @@ assert := fn(cond: Bool, msg: String): Unit {
     if not cond { diag.fail("", "c-backend-strings failed: " + msg); }
 };
 
-Holder := record { label: String; tag: String; count: Int; };
+Holder := record {
+    label: String;
+    tag: String;
+    count: Int;
+};
 
 Color := enum : String { Red = "red", Green = "grün", Rocket = "🚀" };
 

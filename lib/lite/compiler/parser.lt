@@ -2103,9 +2103,18 @@ Parser.parseCaptureList := fn(p: mut Self): (start: Int, count: Int) {
         cTokId := p.tokenId;
         var cVar := false;
         var cMut := false;
-        if p.peek().isKw("var") { cVar = true; _v := mut p.advance(); }
-        if p.peek().isKw("mut") { cMut = true; _m := mut p.advance(); }
-        if p.peek().isKw("var") { cVar = true; _v2 := mut p.advance(); }
+        if p.peek().isKw("var") {
+            cVar = true;
+            _v := mut p.advance();
+        }
+        if p.peek().isKw("mut") {
+            cMut = true;
+            _m := mut p.advance();
+        }
+        if p.peek().isKw("var") {
+            cVar = true;
+            _v2 := mut p.advance();
+        }
         nmTok := p.peek();
         if not nmTok.isNameOrKw() {
             mut p.failTok(nmTok, "expected captured local name inside '[...]'");
@@ -3468,7 +3477,10 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                     aliasTok := mut p.advance();
                     if pushed =!= "" and aliasTok.isNameOrKw() { pushed = pushed + " as " + aliasTok.text; }
                 }
-                if p.peek().isSym(":") { _c := mut p.advance(); _ty := mut p.parseTypeExpr(); }
+                if p.peek().isSym(":") {
+                    _c := mut p.advance();
+                    _ty := mut p.parseTypeExpr();
+                }
                 if pushed =!= "" { mut names.pushBack(pushed); }
                 if p.peek().isSym(",") { _cm := mut p.advance(); }
             }
@@ -3940,7 +3952,10 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
         tpSpan := mut p.parseTypeParamList();
         targetTy := mut p.parseTypeExpr();
         var ifaceTy := -1;
-        if p.peek().isName("as") { _as := mut p.advance(); ifaceTy = mut p.parseTypeExpr(); }
+        if p.peek().isName("as") {
+            _as := mut p.advance();
+            ifaceTy = mut p.parseTypeExpr();
+        }
         var viaPath := "";
         if p.peek().isName("via") {
             _via := mut p.advance();
@@ -3990,15 +4005,24 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
         _ctx := mut p.advance();
         var cMut := false;
         var cVar := false;
-        if p.peek().isKw("var") { cVar = true; _v := mut p.advance(); }
-        if p.peek().isKw("mut") { cMut = true; _mt := mut p.advance(); }
+        if p.peek().isKw("var") {
+            cVar = true;
+            _v := mut p.advance();
+        }
+        if p.peek().isKw("mut") {
+            cMut = true;
+            _mt := mut p.advance();
+        }
         nmTok := mut p.advance();
         var tyId := -1;
         var initId := -1;
         if p.peek().isSym(":") {
             _c := mut p.advance();
             tyId = mut p.parseTypeExpr();
-            if p.peek().isSym("=") or p.peek().isSym(":=") { _eq := mut p.advance(); initId = mut p.parseExpr(0, true); }
+            if p.peek().isSym("=") or p.peek().isSym(":=") {
+                _eq := mut p.advance();
+                initId = mut p.parseExpr(0, true);
+            }
         } else if p.peek().isSym(":=") or p.peek().isSym("=") {
             _ce := mut p.advance();
             initId = mut p.parseExpr(0, true);
@@ -4013,7 +4037,10 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
 
     var isVar := false;
     var isMut := false;
-    if p.peek().isKw("var") { isVar = true; _v := mut p.advance(); }
+    if p.peek().isKw("var") {
+        isVar = true;
+        _v := mut p.advance();
+    }
     if p.peek().isKw("mut") {
         afterMut := p.peekAt(1);
         afterMut2 := p.peekAt(2);
@@ -4030,7 +4057,10 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     if p.peek().isSym("{") or (not isPub and (p.peek().isSym("(") or p.peek().isSym("["))) {
         dDestr := mut p.tryParseDestructureDecl(startIdx, isPub, isVar, isMut);
         if dDestr >= 0 { return dDestr; }
-        if p.peek().isSym("{") { p.tokenId = startIdx; return -1; }
+        if p.peek().isSym("{") {
+            p.tokenId = startIdx;
+            return -1;
+        }
     }
 
     nameTok := p.peek();
@@ -4297,7 +4327,10 @@ Parser.finalizeFileModule := fn(p: mut Self): Unit {
         var fmPos := -1;
         var ti := 0;
         loop ti < p.m.topDecls.length {
-            if p.m.topDecls[ti] == fmId { fmPos = ti; break; }
+            if p.m.topDecls[ti] == fmId {
+                fmPos = ti;
+                break;
+            }
             ti += 1;
         }
         /* Ignore synthetic `$imp_*` declarations emitted immediately before a user decl when checking first/last */

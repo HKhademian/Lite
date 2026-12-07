@@ -25,11 +25,17 @@ xpSkipTrivia := fn(p: mut XmlParser): Unit {
         xpSkipWs(mut p);
         if p.src.startsWithAt(p.pos, "<!--") {
             endIdx := p.src.indexOf("-->", p.pos + 4);
-            if endIdx < 0 { xpFail(mut p, "unterminated XML comment"); return; }
+            if endIdx < 0 {
+                xpFail(mut p, "unterminated XML comment");
+                return;
+            }
             p.pos = endIdx + 3;
         } else if p.src.startsWithAt(p.pos, "<?") {
             endIdx := p.src.indexOf("?>", p.pos + 2);
-            if endIdx < 0 { xpFail(mut p, "unterminated XML processing instruction"); return; }
+            if endIdx < 0 {
+                xpFail(mut p, "unterminated XML processing instruction");
+                return;
+            }
             p.pos = endIdx + 2;
         } else {
             break;
@@ -65,14 +71,46 @@ unescapeXmlText := fn(raw: String): String {
             semi := raw.indexOf(";", i + 1);
             if semi > i {
                 ent := raw.slice(i + 1, semi);
-                if ent == "amp" { mut out.append("&"); i = semi + 1; continue; }
-                if ent == "lt" { mut out.append("<"); i = semi + 1; continue; }
-                if ent == "gt" { mut out.append(">"); i = semi + 1; continue; }
-                if ent == "quot" { mut out.append("\""); i = semi + 1; continue; }
-                if ent == "apos" { mut out.append("'"); i = semi + 1; continue; }
-                if ent == "#10" or ent == "#xA" or ent == "#xa" { mut out.append("\n"); i = semi + 1; continue; }
-                if ent == "#13" or ent == "#xD" or ent == "#xd" { mut out.append("\r"); i = semi + 1; continue; }
-                if ent == "#9" or ent == "#x9" { mut out.append("\t"); i = semi + 1; continue; }
+                if ent == "amp" {
+                    mut out.append("&");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "lt" {
+                    mut out.append("<");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "gt" {
+                    mut out.append(">");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "quot" {
+                    mut out.append("\"");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "apos" {
+                    mut out.append("'");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "#10" or ent == "#xA" or ent == "#xa" {
+                    mut out.append("\n");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "#13" or ent == "#xD" or ent == "#xd" {
+                    mut out.append("\r");
+                    i = semi + 1;
+                    continue;
+                }
+                if ent == "#9" or ent == "#x9" {
+                    mut out.append("\t");
+                    i = semi + 1;
+                    continue;
+                }
             }
         }
         mut out.append(ch);
@@ -100,13 +138,22 @@ escapeXmlText := fn(raw: String): String {
 
 xpReadAttrValue := fn(p: mut XmlParser): String {
     xpSkipWs(mut p);
-    if p.pos >= p.src.length { xpFail(mut p, "expected attribute value"); return ""; }
+    if p.pos >= p.src.length {
+        xpFail(mut p, "expected attribute value");
+        return "";
+    }
     q := p.src.at(p.pos);
-    if q =!= "\"" and q =!= "'" { xpFail(mut p, "expected quoted attribute value"); return ""; }
+    if q =!= "\"" and q =!= "'" {
+        xpFail(mut p, "expected quoted attribute value");
+        return "";
+    }
     p.pos += 1;
     start := p.pos;
     closeIdx := p.src.indexOf(q, start);
-    if closeIdx < 0 { xpFail(mut p, "unterminated XML attribute value"); return ""; }
+    if closeIdx < 0 {
+        xpFail(mut p, "unterminated XML attribute value");
+        return "";
+    }
     raw := p.src.slice(start, closeIdx);
     p.pos = closeIdx + 1;
     unescapeXmlText(raw)
@@ -118,7 +165,10 @@ XmlElemParsed := record {
 };
 
 xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
-    if depth > 48 { xpFail(mut p, "XML nesting depth exceeded"); return XmlElemParsed { tag = "", nodeId = -1 }; }
+    if depth > 48 {
+        xpFail(mut p, "XML nesting depth exceeded");
+        return XmlElemParsed { tag = "", nodeId = -1 };
+    }
     xpSkipTrivia(mut p);
     if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
     if p.pos >= p.src.length or p.src.at(p.pos) =!= "<" {
@@ -194,7 +244,10 @@ xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
     loop p.pos < p.src.length and p.doc.ok {
         if p.src.startsWithAt(p.pos, "<!--") {
             endC := p.src.indexOf("-->", p.pos + 4);
-            if endC < 0 { xpFail(mut p, "unterminated XML comment"); return XmlElemParsed { tag = "", nodeId = -1 }; }
+            if endC < 0 {
+                xpFail(mut p, "unterminated XML comment");
+                return XmlElemParsed { tag = "", nodeId = -1 };
+            }
             p.pos = endC + 3;
             continue;
         }
@@ -308,7 +361,10 @@ isSafeXmlTag := fn(name: String): Bool {
 
 xmlIndent := fn(b: mut TextBuilder, spaces: Int): Unit {
     var i := 0;
-    loop i < spaces { mut b.append(" "); i += 1; }
+    loop i < spaces {
+        mut b.append(" ");
+        i += 1;
+    }
 };
 
 formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: mut TextBuilder, depth: Int): Unit {

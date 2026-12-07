@@ -218,10 +218,16 @@ markLiveBlock := fn(m: lmir.LmirModule, blockId: Int, liveBlocks: mut List<Bool>
 collectLiveExprs := fn(m: lmir.LmirModule): List<Bool> {
     mut liveExprs: List<Bool> = [];
     var ei := 0;
-    loop ei < m.exprs.length { mut liveExprs.pushBack(false); ei += 1; }
+    loop ei < m.exprs.length {
+        mut liveExprs.pushBack(false);
+        ei += 1;
+    }
     mut liveBlocks: List<Bool> = [];
     var bi := 0;
-    loop bi < m.blocks.length { mut liveBlocks.pushBack(false); bi += 1; }
+    loop bi < m.blocks.length {
+        mut liveBlocks.pushBack(false);
+        bi += 1;
+    }
     var gi := 0;
     loop gi < m.globals.length {
         if m.globals[gi].initExprId >= 0 { markLiveExpr(m, m.globals[gi].initExprId, mut liveExprs, 0); }

@@ -201,7 +201,10 @@ ownerParamsAreAllConcrete := fn(ctx: lowerTypes.LowerCtx, mod: lmir.LmirModule, 
         op := m.params[d.ownerParamStart + opi];
         if op.typeId >= 0 and op.typeId < m.types.length {
             otn := m.types[op.typeId];
-            if otn.kind == .LiteralInt { opi += 1; continue; }
+            if otn.kind == .LiteralInt {
+                opi += 1;
+                continue;
+            }
             if otn.name == "Type" or (otn.kind == .Generic and otn.targetId >= 0 and m.types[otn.targetId].name == "Type") { return false; }
         }
         if op.name == "" or lowerTypes.resolveTypeInMod(ctx, mod, mp, op.name) < 0 { return false; }
@@ -1136,7 +1139,10 @@ collectLowerFnParams := fn(
     var pi := 0;
     loop pi < d.paramCount {
         prm := m.params[d.paramStart + pi];
-        if prm.isTypeParam { pi += 1; continue; }
+        if prm.isTypeParam {
+            pi += 1;
+            continue;
+        }
         isSpreadP := prm.isRest and (prm.name == "" or (prm.typeId < 0 and hasExpP));
         if isSpreadP {
             var spLmirTy := -1;
@@ -2030,7 +2036,10 @@ emitViaDelegationMethod := fn(
         fgDyn.lhsId = callArgs[0]; fgDyn.strVal = iFld.name; fgDyn.intVal = dynM.idx;
         mut dynArgs: List<Int> = [];
         var dai := 1;
-        loop dai < callArgs.length { mut dynArgs.pushBack(callArgs[dai]); dai += 1; }
+        loop dai < callArgs.length {
+            mut dynArgs.pushBack(callArgs[dai]);
+            dai += 1;
+        }
         callExprId = lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDyn), dynM.typeId, dynArgs, mut bodyStmts, 1);
     } else {
         caSp := lmir.pushChildren(mut mod, callArgs);
@@ -2229,7 +2238,10 @@ lowerImplForConcreteTarget := fn(
         iFldM := if iFldMod == iModPath { iMod } else { check.getModule(sess, iFldMod) };
         iFld := if hasIExp { sess.expandedFieldsPool[iExpSt + ifi].field } else { iMod.fields[iDecl.fieldStart + ifi] };
         isAssocF := iFld.typeId >= 0 and iFld.typeId < iFldM.types.length and (iFldM.types[iFld.typeId].name == "Type" or (iFldM.types[iFld.typeId].kind == .Generic and iFldM.types[iFld.typeId].targetId >= 0 and iFldM.types[iFldM.types[iFld.typeId].targetId].name == "Type"));
-        if isAssocF { ifi += 1; continue; }
+        if isAssocF {
+            ifi += 1;
+            continue;
+        }
         if iFld.isProperty {
             lowerImplPropertyField(mut mod, mut ctx, sess, m, modPath, d, iFldM, iFldMod, iDecl, ifi, iFld, targetTy, targetName, ifaceName, registerOnly);
             ifi += 1;
@@ -2297,17 +2309,26 @@ lowerImplForConcreteTarget := fn(
             ifi += 1;
             continue;
         }
-        if mod.fnIdxByName.has(implFnName) { ifi += 1; continue; }
+        if mod.fnIdxByName.has(implFnName) {
+            ifi += 1;
+            continue;
+        }
         mut ctx.fnRetTypes.set(implFnName, mRetTy);
         fnE := srcMod.exprs[srcExprId];
-        if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { ifi += 1; continue; }
+        if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda {
+            ifi += 1;
+            continue;
+        }
         var hasTp := fnE.childCount > 0;
         var tpj := 0;
         loop not hasTp and tpj < fnE.paramCount {
             if srcMod.params[fnE.paramStart + tpj].isTypeParam { hasTp = true; }
             tpj += 1;
         }
-        if hasTp { ifi += 1; continue; }
+        if hasTp {
+            ifi += 1;
+            continue;
+        }
         if isCoroImpl {
             lowerCoro.lowerResumableImplMethod(mut mod, mut ctx, sess, srcMod, srcModPath, srcExprId, implFnName, targetTy);
             ifi += 1;
@@ -2972,7 +2993,10 @@ bindGenericMethodTypeParams := fn(
                     if not sp.isTypeParam {
                         if sp.typeId >= 0 and valIdx < allArgTys.length {
                             infM := inferTypeParamFromAst(mod, ctx, curOm, sp.typeId, allArgTys[valIdx], mprm.name, 0);
-                            if infM >= 0 { boundMTy = infM; break; }
+                            if infM >= 0 {
+                                boundMTy = infM;
+                                break;
+                            }
                         }
                         valIdx += 1;
                     }
@@ -3488,7 +3512,10 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
                     var hasMeth := false;
                     var fi := 0;
                     loop fi < idcl.fieldCount {
-                        if im.fields[idcl.fieldStart + fi].name == methodName { hasMeth = true; break; }
+                        if im.fields[idcl.fieldStart + fi].name == methodName {
+                            hasMeth = true;
+                            break;
+                        }
                         fi += 1;
                     }
                     if not hasMeth {
@@ -3500,7 +3527,10 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
                             iDeclB := iModB.decls[iDeclIdB];
                             var ifj := 0;
                             loop ifj < iDeclB.fieldCount {
-                                if iModB.fields[iDeclB.fieldStart + ifj].name == methodName { hasMeth = true; break; }
+                                if iModB.fields[iDeclB.fieldStart + ifj].name == methodName {
+                                    hasMeth = true;
+                                    break;
+                                }
                                 ifj += 1;
                             }
                         }
@@ -4302,7 +4332,10 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                                                     bImp := check.resolveImportTarget(sess, hopM, pe.sourceModule);
                                                     if bImp.ok {
                                                         candT := lowerTypes.aliasGetMod(ctx, bImp.modPath + "#" + orig);
-                                                        if candT =!= "" { tgtM = candT; break; }
+                                                        if candT =!= "" {
+                                                            tgtM = candT;
+                                                            break;
+                                                        }
                                                         hopM = bImp.modPath;
                                                         foundNext = true;
                                                         break;
@@ -4632,7 +4665,10 @@ populateConcreteTypesAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut lowerTy
                 var hasNamedRec := false;
                 var riR := 0;
                 loop riR < d.fieldCount {
-                    if m.fields[d.fieldStart + riR].isSpread and m.fields[d.fieldStart + riR].name =!= "" { hasNamedRec = true; break; }
+                    if m.fields[d.fieldStart + riR].isSpread and m.fields[d.fieldStart + riR].name =!= "" {
+                        hasNamedRec = true;
+                        break;
+                    }
                     riR += 1;
                 }
                 if hasNamedRec {
@@ -4648,12 +4684,18 @@ populateConcreteTypesAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut lowerTy
                 var fiR := 0;
                 loop fiR < d.fieldCount {
                     rf := m.fields[d.fieldStart + fiR];
-                    if rf.isSpread and rf.name =!= "" { needsRef = true; break; }
+                    if rf.isSpread and rf.name =!= "" {
+                        needsRef = true;
+                        break;
+                    }
                     if rf.typeId >= 0 and m.types[rf.typeId].kind == .Tuple {
                         tNodeR := m.types[rf.typeId];
                         var tfi := 0;
                         loop tfi < tNodeR.fieldCount {
-                            if m.fields[tNodeR.fieldStart + tfi].isSpread { needsRef = true; break; }
+                            if m.fields[tNodeR.fieldStart + tfi].isSpread {
+                                needsRef = true;
+                                break;
+                            }
                             tfi += 1;
                         }
                     }
@@ -5913,7 +5955,10 @@ lowerEntryTopLevelValueDecl := fn(
                 if mod.globals[ugi].name == d.name {
                     var mut umg := mod.globals[ugi];
                     umg.typeId = gTy;
-                    if isCInit { umg.initExprId = gInit; umg.isMut = d.isMut or d.isVar; }
+                    if isCInit {
+                        umg.initExprId = gInit;
+                        umg.isMut = d.isMut or d.isVar;
+                    }
                     mut mod.globals.setAt(ugi, umg);
                     break;
                 }

@@ -238,22 +238,34 @@ pub SsoString.concat := fn(a: Self, b: Self): SsoString {
             cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0), cast<Byte>(0)
         ];
         var i := 0;
-        loop i < na { buf[i] = cast<Byte>(a.byteAt(i)); i += 1; }
+        loop i < na {
+            buf[i] = cast<Byte>(a.byteAt(i));
+            i += 1;
+        }
         var j := 0;
-        loop j < nb { buf[na + j] = cast<Byte>(b.byteAt(j)); j += 1; }
+        loop j < nb {
+            buf[na + j] = cast<Byte>(b.byteAt(j));
+            j += 1;
+        }
         return SsoString { repr = SsoRepr { sso = SsoInline { buf = buf, pad = cast<Byte>(0), tag = cast<Byte>(tot) } } };
     }
     p := alloc.allocBytes(tot + 1);
     if a.isInline() {
         var i := 0;
-        loop i < na { mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(a.byteAt(i))); i += 1; }
+        loop i < na {
+            mem.ptrStore<Byte>(mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(a.byteAt(i)));
+            i += 1;
+        }
     } else {
         mem.memCopy<Byte>(p, a.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na));
     }
     dstB := mem.ptrAdd<Byte>(p, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na));
     if b.isInline() {
         var j := 0;
-        loop j < nb { mem.ptrStore<Byte>(mem.ptrAdd<Byte>(dstB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(j)), cast<Byte>(b.byteAt(j))); j += 1; }
+        loop j < nb {
+            mem.ptrStore<Byte>(mem.ptrAdd<Byte>(dstB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(j)), cast<Byte>(b.byteAt(j)));
+            j += 1;
+        }
     } else {
         mem.memCopy<Byte>(dstB, b.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(nb));
     }

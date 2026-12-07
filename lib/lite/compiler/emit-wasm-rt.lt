@@ -401,7 +401,10 @@ pub u32Leb := fn(b: mut List<Int>, val: Int): Unit {
     loop true {
         byte := v % 128;
         v = v / 128;
-        if v == 0 { mut b.pushBack(byte); break; }
+        if v == 0 {
+            mut b.pushBack(byte);
+            break;
+        }
         mut b.pushBack(byte + 128);
     }
 };
@@ -415,7 +418,10 @@ s32Leb := fn(b: mut List<Int>, val: Int): Unit {
         if rem < 0 { rem = rem + 128; }
         v = (v - rem) / 128;
         signBit := rem >= 64;
-        if (v == 0 and not signBit) or (v == -1 and signBit) { mut b.pushBack(rem); break; }
+        if (v == 0 and not signBit) or (v == -1 and signBit) {
+            mut b.pushBack(rem);
+            break;
+        }
         mut b.pushBack(rem + 128);
     }
 };
@@ -427,49 +433,166 @@ s64Leb := fn(b: mut List<Int>, val: Int): Unit {
         if rem < 0 { rem = rem + 128; }
         v = (v - rem) / 128;
         signBit := rem >= 64;
-        if (v == 0 and not signBit) or (v == -1 and signBit) { mut b.pushBack(rem); break; }
+        if (v == 0 and not signBit) or (v == -1 and signBit) {
+            mut b.pushBack(rem);
+            break;
+        }
         mut b.pushBack(rem + 128);
     }
 };
 
 pub wOp := fn(b: mut List<Int>, op: WasmOpcode): Unit { mut b.pushBack(op.byte()); };
-pub wI32 := fn(b: mut List<Int>, v: Int): Unit { wOp(mut b, .I32Const); s32Leb(mut b, v); };
-pub wI64 := fn(b: mut List<Int>, v: Int): Unit { wOp(mut b, .I64Const); s64Leb(mut b, v); };
-pub wF32Zero := fn(b: mut List<Int>): Unit { wOp(mut b, .F32Const); var z := 0; loop z < 4 { mut b.pushBack(0); z += 1; } };
-pub wF64Zero := fn(b: mut List<Int>): Unit { wOp(mut b, .F64Const); var z := 0; loop z < 8 { mut b.pushBack(0); z += 1; } };
-pub wLGet := fn(b: mut List<Int>, idx: Int): Unit { wOp(mut b, .LocalGet); u32Leb(mut b, idx); };
-pub wLSet := fn(b: mut List<Int>, idx: Int): Unit { wOp(mut b, .LocalSet); u32Leb(mut b, idx); };
-pub wLTee := fn(b: mut List<Int>, idx: Int): Unit { wOp(mut b, .LocalTee); u32Leb(mut b, idx); };
-pub wGGet := fn(b: mut List<Int>, g: WasmGlobalId): Unit { wOp(mut b, .GlobalGet); u32Leb(mut b, g.index()); };
-pub wGSet := fn(b: mut List<Int>, g: WasmGlobalId): Unit { wOp(mut b, .GlobalSet); u32Leb(mut b, g.index()); };
-pub wCall := fn(b: mut List<Int>, fnId: Int): Unit { wOp(mut b, .Call); u32Leb(mut b, fnId); };
-pub wBlock := fn(b: mut List<Int>, bt: WasmValType): Unit { wOp(mut b, .Block); mut b.pushBack(bt.byte()); };
-pub wLoop := fn(b: mut List<Int>, bt: WasmValType): Unit { wOp(mut b, .Loop); mut b.pushBack(bt.byte()); };
-pub wIf := fn(b: mut List<Int>, bt: WasmValType): Unit { wOp(mut b, .If); mut b.pushBack(bt.byte()); };
-pub wBr := fn(b: mut List<Int>, depth: Int): Unit { wOp(mut b, .Br); u32Leb(mut b, depth); };
-pub wBrIf := fn(b: mut List<Int>, depth: Int): Unit { wOp(mut b, .BrIf); u32Leb(mut b, depth); };
-pub wLoad8U := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I32Load8U); mut b.pushBack(0); u32Leb(mut b, off); };
-pub wLoad32 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I32Load); mut b.pushBack(2); u32Leb(mut b, off); };
-pub wLoad64 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I64Load); mut b.pushBack(0); u32Leb(mut b, off); };
-pub wLoadF32 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .F32Load); mut b.pushBack(2); u32Leb(mut b, off); };
-pub wLoadF64 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .F64Load); mut b.pushBack(3); u32Leb(mut b, off); };
-pub wStore8 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I32Store8); mut b.pushBack(0); u32Leb(mut b, off); };
-pub wStore32 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I32Store); mut b.pushBack(2); u32Leb(mut b, off); };
-pub wStore64 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .I64Store); mut b.pushBack(0); u32Leb(mut b, off); };
-pub wStoreF32 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .F32Store); mut b.pushBack(2); u32Leb(mut b, off); };
-pub wStoreF64 := fn(b: mut List<Int>, off: Int): Unit { wOp(mut b, .F64Store); mut b.pushBack(3); u32Leb(mut b, off); };
-pub wMemCopy := fn(b: mut List<Int>): Unit { wOp(mut b, .PrefixMisc); u32Leb(mut b, WasmMiscOp.MemoryCopy.code()); mut b.pushBack(0); mut b.pushBack(0); };
-pub wMemFill := fn(b: mut List<Int>): Unit { wOp(mut b, .PrefixMisc); u32Leb(mut b, WasmMiscOp.MemoryFill.code()); mut b.pushBack(0); };
+pub wI32 := fn(b: mut List<Int>, v: Int): Unit {
+    wOp(mut b, .I32Const);
+    s32Leb(mut b, v);
+};
+pub wI64 := fn(b: mut List<Int>, v: Int): Unit {
+    wOp(mut b, .I64Const);
+    s64Leb(mut b, v);
+};
+pub wF32Zero := fn(b: mut List<Int>): Unit {
+    wOp(mut b, .F32Const);
+    var z := 0;
+    loop z < 4 {
+        mut b.pushBack(0);
+        z += 1;
+    }
+};
+pub wF64Zero := fn(b: mut List<Int>): Unit {
+    wOp(mut b, .F64Const);
+    var z := 0;
+    loop z < 8 {
+        mut b.pushBack(0);
+        z += 1;
+    }
+};
+pub wLGet := fn(b: mut List<Int>, idx: Int): Unit {
+    wOp(mut b, .LocalGet);
+    u32Leb(mut b, idx);
+};
+pub wLSet := fn(b: mut List<Int>, idx: Int): Unit {
+    wOp(mut b, .LocalSet);
+    u32Leb(mut b, idx);
+};
+pub wLTee := fn(b: mut List<Int>, idx: Int): Unit {
+    wOp(mut b, .LocalTee);
+    u32Leb(mut b, idx);
+};
+pub wGGet := fn(b: mut List<Int>, g: WasmGlobalId): Unit {
+    wOp(mut b, .GlobalGet);
+    u32Leb(mut b, g.index());
+};
+pub wGSet := fn(b: mut List<Int>, g: WasmGlobalId): Unit {
+    wOp(mut b, .GlobalSet);
+    u32Leb(mut b, g.index());
+};
+pub wCall := fn(b: mut List<Int>, fnId: Int): Unit {
+    wOp(mut b, .Call);
+    u32Leb(mut b, fnId);
+};
+pub wBlock := fn(b: mut List<Int>, bt: WasmValType): Unit {
+    wOp(mut b, .Block);
+    mut b.pushBack(bt.byte());
+};
+pub wLoop := fn(b: mut List<Int>, bt: WasmValType): Unit {
+    wOp(mut b, .Loop);
+    mut b.pushBack(bt.byte());
+};
+pub wIf := fn(b: mut List<Int>, bt: WasmValType): Unit {
+    wOp(mut b, .If);
+    mut b.pushBack(bt.byte());
+};
+pub wBr := fn(b: mut List<Int>, depth: Int): Unit {
+    wOp(mut b, .Br);
+    u32Leb(mut b, depth);
+};
+pub wBrIf := fn(b: mut List<Int>, depth: Int): Unit {
+    wOp(mut b, .BrIf);
+    u32Leb(mut b, depth);
+};
+pub wLoad8U := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I32Load8U);
+    mut b.pushBack(0);
+    u32Leb(mut b, off);
+};
+pub wLoad32 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I32Load);
+    mut b.pushBack(2);
+    u32Leb(mut b, off);
+};
+pub wLoad64 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I64Load);
+    mut b.pushBack(0);
+    u32Leb(mut b, off);
+};
+pub wLoadF32 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .F32Load);
+    mut b.pushBack(2);
+    u32Leb(mut b, off);
+};
+pub wLoadF64 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .F64Load);
+    mut b.pushBack(3);
+    u32Leb(mut b, off);
+};
+pub wStore8 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I32Store8);
+    mut b.pushBack(0);
+    u32Leb(mut b, off);
+};
+pub wStore32 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I32Store);
+    mut b.pushBack(2);
+    u32Leb(mut b, off);
+};
+pub wStore64 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .I64Store);
+    mut b.pushBack(0);
+    u32Leb(mut b, off);
+};
+pub wStoreF32 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .F32Store);
+    mut b.pushBack(2);
+    u32Leb(mut b, off);
+};
+pub wStoreF64 := fn(b: mut List<Int>, off: Int): Unit {
+    wOp(mut b, .F64Store);
+    mut b.pushBack(3);
+    u32Leb(mut b, off);
+};
+pub wMemCopy := fn(b: mut List<Int>): Unit {
+    wOp(mut b, .PrefixMisc);
+    u32Leb(mut b, WasmMiscOp.MemoryCopy.code());
+    mut b.pushBack(0);
+    mut b.pushBack(0);
+};
+pub wMemFill := fn(b: mut List<Int>): Unit {
+    wOp(mut b, .PrefixMisc);
+    u32Leb(mut b, WasmMiscOp.MemoryFill.code());
+    mut b.pushBack(0);
+};
 
 /** Wraps local declarations (`nI32`, `nI64`, `nF32`, `nF64`) + body bytes + `end`. */
 pub finishBodyFull4 := fn(nI32: Int, nI64: Int, nF32: Int, nF64: Int, insns: List<Int>): List<Int> {
     mut out: List<Int> = [];
     groups := (if nI32 > 0 { 1 } else { 0 }) + (if nI64 > 0 { 1 } else { 0 }) + (if nF32 > 0 { 1 } else { 0 }) + (if nF64 > 0 { 1 } else { 0 });
     u32Leb(mut out, groups);
-    if nI32 > 0 { u32Leb(mut out, nI32); mut out.pushBack(WasmValType.I32.byte()); }
-    if nI64 > 0 { u32Leb(mut out, nI64); mut out.pushBack(WasmValType.I64.byte()); }
-    if nF32 > 0 { u32Leb(mut out, nF32); mut out.pushBack(WasmValType.F32.byte()); }
-    if nF64 > 0 { u32Leb(mut out, nF64); mut out.pushBack(WasmValType.F64.byte()); }
+    if nI32 > 0 {
+        u32Leb(mut out, nI32);
+        mut out.pushBack(WasmValType.I32.byte());
+    }
+    if nI64 > 0 {
+        u32Leb(mut out, nI64);
+        mut out.pushBack(WasmValType.I64.byte());
+    }
+    if nF32 > 0 {
+        u32Leb(mut out, nF32);
+        mut out.pushBack(WasmValType.F32.byte());
+    }
+    if nF64 > 0 {
+        u32Leb(mut out, nF64);
+        mut out.pushBack(WasmValType.F64.byte());
+    }
     loop insns as x { mut out.pushBack(x); }
     wOp(mut out, .End);
     out

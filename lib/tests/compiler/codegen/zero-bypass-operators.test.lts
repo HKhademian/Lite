@@ -8,7 +8,11 @@ nodeBin := project.nodeExecPath();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
-ProcResult := record { status: Int; stdout: String; stderr: String; };
+ProcResult := record {
+    status: Int;
+    stdout: String;
+    stderr: String;
+};
 TriResult := record {
     cOk: Bool;
     cOut: String;

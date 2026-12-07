@@ -1,7 +1,16 @@
 /* Reusable Lite build library compiling a script into a native executable, `.wasm` module, or single-file HTML5 Direct WASM app. */
 
 /** Supported output target platform for `buildScript`. */
-pub TargetPlatform := enum { Native; Macos; Linux; Windows; Headless; Web; Wasm; Wasi; };
+pub TargetPlatform := enum {
+    Native;
+    Macos;
+    Linux;
+    Windows;
+    Headless;
+    Web;
+    Wasm;
+    Wasi;
+};
 
 /** Configuration for compiling one `.lts` script into an executable or web bundle. */
 pub BuildOptions := record {

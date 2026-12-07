@@ -929,9 +929,15 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
 
     dataDir := path.join(rootDir, "benchmark/challenges/data");
     chRead := fs.readText(path.join(dataDir, "challenges.jsonl"));
-    if not chRead.ok { io.errorLine("FAIL: " + chRead.error); return 1; }
+    if not chRead.ok {
+        io.errorLine("FAIL: " + chRead.error);
+        return 1;
+    }
     liRead := fs.readText(path.join(dataDir, "lists.jsonl"));
-    if not liRead.ok { io.errorLine("FAIL: " + liRead.error); return 1; }
+    if not liRead.ok {
+        io.errorLine("FAIL: " + liRead.error);
+        return 1;
+    }
 
     lines := splitJsonLines(chRead.text);
     nAll := lines.length;
@@ -1040,13 +1046,19 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
         dash := diffFilter.value.indexOf("-", 0);
         if dash < 0 {
             p := parseScaledNumberText(diffFilter.value);
-            if not p.ok { io.errorLine("FAIL: invalid difficulty range"); return 1; }
+            if not p.ok {
+                io.errorLine("FAIL: invalid difficulty range");
+                return 1;
+            }
             diffLow = p.scaled;
             diffHigh = p.scaled;
         } else {
             pL := parseScaledNumberText(diffFilter.value.slice(0, dash));
             pR := parseScaledNumberText(diffFilter.value.slice(dash + 1, diffFilter.value.length));
-            if not pL.ok or not pR.ok { io.errorLine("FAIL: invalid difficulty range"); return 1; }
+            if not pL.ok or not pR.ok {
+                io.errorLine("FAIL: invalid difficulty range");
+                return 1;
+            }
             diffLow = pL.scaled;
             diffHigh = pR.scaled;
         }
@@ -1205,7 +1217,10 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
     var limit := 25;
     if limitOpt.found {
         lp := limitOpt.value.toInt();
-        if not lp.ok { io.errorLine("FAIL: invalid --limit"); return 1; }
+        if not lp.ok {
+            io.errorLine("FAIL: invalid --limit");
+            return 1;
+        }
         limit = lp.value;
     }
     shownCount := if hasQueryFlag(args, "--all") or totalMatches <= limit { totalMatches } else if limit <= 0 { 0 } else { limit };
@@ -2135,9 +2150,15 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
 pub runBuildBenchmarkEulerCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok { io.errorLine("FAIL: " + entRead.error); return 1; }
+    if not entRead.ok {
+        io.errorLine("FAIL: " + entRead.error);
+        return 1;
+    }
     res := buildBenchmarkEuler(chRoot, entRead.text);
-    if not res.ok { io.errorLine("FAIL: " + res.error); return 1; }
+    if not res.ok {
+        io.errorLine("FAIL: " + res.error);
+        return 1;
+    }
     io.outputLine("wrote " + res.writtenCount.toText() + " Project Euler items; total " + res.totalCount.toText());
     0
 };
@@ -2145,7 +2166,10 @@ pub runBuildBenchmarkEulerCommand := fn(rootDir: String): Int {
 /** CLI runner for `benchmark/challenges/tools/build_benchmark_leetcode.ts`. */
 pub runBuildBenchmarkLeetcodeCommand := fn(rootDir: String): Int {
     res := buildBenchmarkLeetcode(path.join(rootDir, "benchmark/challenges"));
-    if not res.ok { io.errorLine("FAIL: " + res.error); return 1; }
+    if not res.ok {
+        io.errorLine("FAIL: " + res.error);
+        return 1;
+    }
     io.outputLine("wrote " + res.writtenCount.toText() + " LeetCode items; total " + res.totalCount.toText());
     0
 };
@@ -2660,9 +2684,15 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
 pub runBuildTestsCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok { io.errorLine("FAIL: " + entRead.error); return 1; }
+    if not entRead.ok {
+        io.errorLine("FAIL: " + entRead.error);
+        return 1;
+    }
     res := buildChallengeTests(chRoot, entRead.text);
-    if not res.ok { io.errorLine("FAIL: " + res.error); return 1; }
+    if not res.ok {
+        io.errorLine("FAIL: " + res.error);
+        return 1;
+    }
     io.outputLine(res.summaryText);
     0
 };

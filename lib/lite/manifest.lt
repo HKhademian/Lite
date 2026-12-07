@@ -456,9 +456,18 @@ encodeTasksToDoc := fn(doc: mut ser.DataDoc, tasks: List<TaskConfig>): Int {
     loop tasks as t {
         mut ks: List<String> = ["name"];
         mut vs: List<Int> = [ser.docPushString(mut doc, t.name)];
-        if t.command =!= "" { mut ks.pushBack("command"); mut vs.pushBack(ser.docPushString(mut doc, t.command)); }
-        if t.entry =!= "" { mut ks.pushBack("entry"); mut vs.pushBack(ser.docPushString(mut doc, t.entry)); }
-        if t.description =!= "" { mut ks.pushBack("description"); mut vs.pushBack(ser.docPushString(mut doc, t.description)); }
+        if t.command =!= "" {
+            mut ks.pushBack("command");
+            mut vs.pushBack(ser.docPushString(mut doc, t.command));
+        }
+        if t.entry =!= "" {
+            mut ks.pushBack("entry");
+            mut vs.pushBack(ser.docPushString(mut doc, t.entry));
+        }
+        if t.description =!= "" {
+            mut ks.pushBack("description");
+            mut vs.pushBack(ser.docPushString(mut doc, t.description));
+        }
         mut items.pushBack(ser.docPushObject(mut doc, ks, vs));
     }
     ser.docPushArray(mut doc, items)
@@ -548,8 +557,14 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     loop cfg.dependencies as dep {
         mut dks: List<String> = ["name"];
         mut dvs: List<Int> = [ser.docPushString(mut doc, dep.name)];
-        if dep.path =!= "" { mut dks.pushBack("path"); mut dvs.pushBack(ser.docPushString(mut doc, dep.path)); }
-        if dep.version =!= "" { mut dks.pushBack("version"); mut dvs.pushBack(ser.docPushString(mut doc, dep.version)); }
+        if dep.path =!= "" {
+            mut dks.pushBack("path");
+            mut dvs.pushBack(ser.docPushString(mut doc, dep.path));
+        }
+        if dep.version =!= "" {
+            mut dks.pushBack("version");
+            mut dvs.pushBack(ser.docPushString(mut doc, dep.version));
+        }
         mut depItems.pushBack(ser.docPushObject(mut doc, dks, dvs));
     }
     mut ks.pushBack("dependencies");

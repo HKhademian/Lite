@@ -134,13 +134,19 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         return 1;
     }
     st := runCheckedText("git", ["status", "--porcelain"], rootDir);
-    if not st.ok { io.errorLine(st.error); return 1; }
+    if not st.ok {
+        io.errorLine(st.error);
+        return 1;
+    }
     if st.stdout.trim() =!= "" {
         io.errorLine("release preparation requires a clean checkout");
         return 1;
     }
     headRes := runCheckedText("git", ["rev-parse", "HEAD"], rootDir);
-    if not headRes.ok { io.errorLine(headRes.error); return 1; }
+    if not headRes.ok {
+        io.errorLine(headRes.error);
+        return 1;
+    }
     commit := headRes.stdout.trim();
 
     refType := proc.envGet("GITHUB_REF_TYPE");
@@ -151,7 +157,10 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         hasTag = true;
         tag = refName.value;
         tParsed := rel.parseComponentTag(tag);
-        if not tParsed.ok { io.errorLine(tParsed.error); return 1; }
+        if not tParsed.ok {
+            io.errorLine(tParsed.error);
+            return 1;
+        }
         tType := runCheckedText("git", ["cat-file", "-t", "refs/tags/" + tag], rootDir);
         if not tType.ok or tType.stdout.trim() =!= "tag" {
             io.errorLine("release tags must be annotated");
@@ -166,23 +175,38 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
 
     label := if hasTag { tag } else { "snapshot-" + commit.slice(0, 12) };
     ignPkgRead := fs.readText(path.join(rootDir, "igniter/package.json"));
-    if not ignPkgRead.ok { io.errorLine(ignPkgRead.error); return 1; }
+    if not ignPkgRead.ok {
+        io.errorLine(ignPkgRead.error);
+        return 1;
+    }
     igniterVer := json.readFieldString(ignPkgRead.text, 0, "version").value;
 
     var relCompJson := "null";
     if hasTag {
         selComp := rel.selectComponentRelease(rootDir, tag);
-        if not selComp.ok { io.errorLine(selComp.error); return 1; }
+        if not selComp.ok {
+            io.errorLine(selComp.error);
+            return 1;
+        }
         relCompJson = "{ \"component\": " + json.quoteString(selComp.component) + ", \"version\": " + json.quoteString(selComp.version) + ", \"tag\": " + json.quoteString(tag) + " }";
     }
     versObj := rel.formatComponentVersionsJson(rootDir, "  ");
-    if not versObj.ok { io.errorLine(versObj.error); return 1; }
+    if not versObj.ok {
+        io.errorLine(versObj.error);
+        return 1;
+    }
 
     tscRes := runCheckedText(project.nodeExecPath(), [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", path.join(rootDir, "bootstrap/tsconfig.json")], rootDir);
-    if not tscRes.ok { io.errorLine(tscRes.error); return 1; }
+    if not tscRes.ok {
+        io.errorLine(tscRes.error);
+        return 1;
+    }
 
     tmpWork := fs.makeTempDir("lite-release-");
-    if not tmpWork.ok { io.errorLine(tmpWork.error); return 1; }
+    if not tmpWork.ok {
+        io.errorLine(tmpWork.error);
+        return 1;
+    }
     workDir := tmpWork.path;
     sourceDir := path.join(workDir, "source");
     genDir := path.join(sourceDir, "release");
@@ -193,9 +217,17 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     sourceTar := path.join(workDir, "source.tar");
     emptyBytes: List<Int> = [];
     arcRes := runCheckedBytesToFile("git", ["archive", "--format=tar", commit], rootDir, emptyBytes, sourceTar, workDir);
-    if not arcRes.ok { _rm := fs.remove(workDir); io.errorLine(arcRes.error); return 1; }
+    if not arcRes.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(arcRes.error);
+        return 1;
+    }
     untRes := runCheckedText("tar", ["-xf", sourceTar, "-C", sourceDir], rootDir);
-    if not untRes.ok { _rm := fs.remove(workDir); io.errorLine(untRes.error); return 1; }
+    if not untRes.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(untRes.error);
+        return 1;
+    }
     if fs.kind(genDir) =!= fs.FILE_KIND_MISSING {
         _rm := fs.remove(workDir);
         io.errorLine("release/ is reserved for generated release content");
@@ -204,13 +236,21 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     _mg := fs.makeDir(genDir);
 
     tsMeta := corpus.readCompilerMeta(rootDir, "ts");
-    if not tsMeta.ok { _rm := fs.remove(workDir); io.errorLine(tsMeta.error); return 1; }
+    if not tsMeta.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(tsMeta.error);
+        return 1;
+    }
 
     mut compJsonEntries: List<String> = [];
     targetsList: List<String> = ["ts", "c"];
     loop targetsList as t {
         built := corpus.readCompilerMeta(rootDir, t);
-        if not built.ok { _rm := fs.remove(workDir); io.errorLine(built.error); return 1; }
+        if not built.ok {
+            _rm := fs.remove(workDir);
+            io.errorLine(built.error);
+            return 1;
+        }
         manPath := path.join(rootDir, "compiler/manifests/" + t + ".json");
         manText := fs.readText(manPath).text;
         manFiles := corpus.readStringListAt(manText, json.findField(manText, 0, "files").valuePos);
@@ -223,7 +263,11 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         srcBytes := fs.readBytes(srcFilePath);
         regenPath := path.join(workDir, "regen-" + t + ".ts");
         regRes := runCheckedBytesToFile(project.nodeExecPath(), [tsMeta.artifactPath, "--stdin", "--name", "lib/lite/compiler/" + t + "-root.lts", "--root", srcFilePath], rootDir, srcBytes, regenPath, workDir);
-        if not regRes.ok { _rm := fs.remove(workDir); io.errorLine(regRes.error); return 1; }
+        if not regRes.ok {
+            _rm := fs.remove(workDir);
+            io.errorLine(regRes.error);
+            return 1;
+        }
         regSha := crypto.sha256Bytes(fs.readBytes(regenPath));
         if regSha =!= built.artifactSha256 {
             _rm := fs.remove(workDir);
@@ -236,7 +280,11 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         depField := json.findField(built.rawJson, 0, "dependencies");
         depList := corpus.readStringListAt(built.rawJson, depField.valuePos);
         depJsonRes := corpus.toolIdentitiesJson(rootDir, depList);
-        if not depJsonRes.ok { _rm := fs.remove(workDir); io.errorLine(depJsonRes.error); return 1; }
+        if not depJsonRes.ok {
+            _rm := fs.remove(workDir);
+            io.errorLine(depJsonRes.error);
+            return 1;
+        }
         _wD := fs.writeText(path.join(genDir, t + "-dependencies.json"), depJsonRes.jsonText + "\n");
 
         cEntry := "{\n      \"target\": " + json.quoteString(t) + ",\n      \"sourceSha256\": " + json.quoteString(built.sourceSha256) + ",\n      \"artifactSha256\": " + json.quoteString(built.artifactSha256) + ",\n      \"builderSha256\": " + json.quoteString(built.builderSha256) + "\n    }";
@@ -255,11 +303,19 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
             fixJson := fs.readText(absFix).text;
             srcField := json.findField(fixJson, 0, "source");
             srcChk := streams.validateStream(fixJson, srcField.valuePos, fixturesDir, fName + ".source", false, false, true);
-            if not srcChk.ok { _rm := fs.remove(workDir); io.errorLine(srcChk.error); return 1; }
+            if not srcChk.ok {
+                _rm := fs.remove(workDir);
+                io.errorLine(srcChk.error);
+                return 1;
+            }
             srcBytes := streams.readStreamBytes(fixJson, srcField.valuePos, fixturesDir);
             cOutPath := path.join(cDir, progName + ".c");
             emRes := runCheckedBytesToFile(project.nodeExecPath(), [cCompiler, "--stdin"], rootDir, srcBytes, cOutPath, workDir);
-            if not emRes.ok { _rm := fs.remove(workDir); io.errorLine(emRes.error); return 1; }
+            if not emRes.ok {
+                _rm := fs.remove(workDir);
+                io.errorLine(emRes.error);
+                return 1;
+            }
             _wLts := fs.writeBytes(path.join(cDir, progName + ".lts"), srcBytes);
             cSha := crypto.sha256Bytes(fs.readBytes(cOutPath));
             srcSha := crypto.sha256Bytes(srcBytes);
@@ -311,11 +367,23 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
     _cpDoc := fs.copy(path.join(rootDir, "docs/release-automation.md"), path.join(sourceDir, "IGNITER.md"));
 
     a1 := archiveTarGz(outDir, "lite-" + label + "-igniter.tar.gz", sourceDir, ["."]);
-    if not a1.ok { _rm := fs.remove(workDir); io.errorLine(a1.error); return 1; }
+    if not a1.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(a1.error);
+        return 1;
+    }
     a2 := archiveTarGz(outDir, "lite-" + label + "-libraries.tar.gz", sourceDir, ["lib", "release/release.json"]);
-    if not a2.ok { _rm := fs.remove(workDir); io.errorLine(a2.error); return 1; }
+    if not a2.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(a2.error);
+        return 1;
+    }
     a3 := archiveTarGz(outDir, "lite-" + label + "-generated-c.tar.gz", cDir, ["."]);
-    if not a3.ok { _rm := fs.remove(workDir); io.errorLine(a3.error); return 1; }
+    if not a3.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(a3.error);
+        return 1;
+    }
 
     _rm := fs.remove(workDir);
     io.outputLine("Packaged " + label + " at " + commit + ": both compilers rebuilt; " + progEntries.length.toText() + " C programs.");
@@ -324,10 +392,16 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
 
 runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
     emp := ensureEmptyOutput(outDir);
-    if not emp.ok { io.errorLine(emp.error); return 1; }
+    if not emp.ok {
+        io.errorLine(emp.error);
+        return 1;
+    }
     inDir := path.resolve(proc.cwd(), inputDir);
     relInfo := validateReleaseJsonText(path.join(inDir, "release.json"), rootDir);
-    if not relInfo.ok { io.errorLine(relInfo.error); return 1; }
+    if not relInfo.ok {
+        io.errorLine(relInfo.error);
+        return 1;
+    }
 
     target := proc.platform() + "-" + proc.arch();
     if not supportedNativeTargets().contains(target) {
@@ -341,12 +415,19 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
     }
 
     tmpWork := fs.makeTempDir("lite-native-");
-    if not tmpWork.ok { io.errorLine(tmpWork.error); return 1; }
+    if not tmpWork.ok {
+        io.errorLine(tmpWork.error);
+        return 1;
+    }
     workDir := tmpWork.path;
 
     tarPath := path.join(inDir, "lite-" + relInfo.label + "-generated-c.tar.gz");
     unt := runCheckedText("tar", ["-xf", tarPath, "-C", workDir], rootDir);
-    if not unt.ok { _rm := fs.remove(workDir); io.errorLine(unt.error); return 1; }
+    if not unt.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(unt.error);
+        return 1;
+    }
 
     binDir := path.join(workDir, "bin");
     _mb := fs.makeDir(binDir);
@@ -375,7 +456,11 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
         exePath := path.join(binDir, pName);
         ccArgs: List<String> = ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cFile, "-o", exePath];
         compRes := runCheckedText(cc, ccArgs, workDir);
-        if not compRes.ok { _rm := fs.remove(workDir); io.errorLine(compRes.error); return 1; }
+        if not compRes.ok {
+            _rm := fs.remove(workDir);
+            io.errorLine(compRes.error);
+            return 1;
+        }
 
         cField := json.findField(relInfo.text, pPos, "cases");
         caseOffsets := json.arrayOffsets(relInfo.text, cField.valuePos);
@@ -406,13 +491,21 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
             si = si + 1;
         }
         binSha := crypto.sha256File(exePath);
-        if not binSha.ok { _rm := fs.remove(workDir); io.errorLine(binSha.error); return 1; }
+        if not binSha.ok {
+            _rm := fs.remove(workDir);
+            io.errorLine(binSha.error);
+            return 1;
+        }
         pRep := "{\n      \"name\": " + json.quoteString(pName) + ",\n      \"cSha256\": " + json.quoteString(pCSha) + ",\n      \"binarySha256\": " + json.quoteString(binSha.hex) + ",\n      \"scenarios\": " + caseOffsets.length.toText() + "\n    }";
         mut progReportEntries.pushBack(pRep);
     }
 
     ccVer := runCheckedText(cc, ["--version"], workDir);
-    if not ccVer.ok { _rm := fs.remove(workDir); io.errorLine(ccVer.error); return 1; }
+    if not ccVer.ok {
+        _rm := fs.remove(workDir);
+        io.errorLine(ccVer.error);
+        return 1;
+    }
     imgEnv := proc.envGet("ImageVersion");
     imgJson := if imgEnv.found and imgEnv.value =!= "" { json.quoteString(imgEnv.value) } else { "null" };
 
@@ -430,7 +523,10 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
     _wN2 := fs.writeText(path.join(workDir, "build.json"), reportJson);
     arc := archiveTarGz(outDir, "lite-" + relInfo.label + "-" + target + ".tar.gz", workDir, ["bin", "build.json", "release.json"]);
     _rm := fs.remove(workDir);
-    if not arc.ok { io.errorLine(arc.error); return 1; }
+    if not arc.ok {
+        io.errorLine(arc.error);
+        return 1;
+    }
 
     io.outputLine(target + ": built and verified " + progReportEntries.length.toText() + " C programs.");
     0
@@ -438,7 +534,10 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
 
 runFinalize := fn(rootDir: String, outDir: String): Int {
     relInfo := validateReleaseJsonText(path.join(outDir, "release.json"), rootDir);
-    if not relInfo.ok { io.errorLine(relInfo.error); return 1; }
+    if not relInfo.ok {
+        io.errorLine(relInfo.error);
+        return 1;
+    }
 
     headRes := runCheckedText("git", ["rev-parse", "HEAD"], rootDir);
     if not headRes.ok or headRes.stdout.trim() =!= relInfo.commit {
@@ -451,7 +550,10 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
     loop targets as t {
         natPath := path.join(outDir, "native-" + t + ".json");
         natRead := fs.readText(natPath);
-        if not natRead.ok { io.errorLine(natRead.error); return 1; }
+        if not natRead.ok {
+            io.errorLine(natRead.error);
+            return 1;
+        }
         if json.readFieldString(natRead.text, 0, "target").value =!= t
         or json.readFieldString(natRead.text, 0, "commit").value =!= relInfo.commit
         or json.readFieldString(natRead.text, 0, "label").value =!= relInfo.label {
@@ -474,7 +576,10 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
     mut assetEntries: List<String> = [];
     loop archives as aPath {
         h := crypto.sha256File(aPath);
-        if not h.ok { io.errorLine(h.error); return 1; }
+        if not h.ok {
+            io.errorLine(h.error);
+            return 1;
+        }
         (mut assetEntries).pushBack("{\n      \"file\": " + json.quoteString(path.baseName(aPath)) + ",\n      \"sha256\": " + json.quoteString(h.hex) + "\n    }");
     }
 
@@ -504,7 +609,10 @@ runFinalize := fn(rootDir: String, outDir: String): Int {
     loop entries as entry {
         if entry =!= "SHA256SUMS" {
             h := crypto.sha256File(path.join(outDir, entry));
-            if not h.ok { io.errorLine(h.error); return 1; }
+            if not h.ok {
+                io.errorLine(h.error);
+                return 1;
+            }
             (mut sumLines).pushBack(h.hex + "  " + entry);
         }
     }

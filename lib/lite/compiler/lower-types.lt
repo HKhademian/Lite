@@ -388,7 +388,10 @@ pub parseIntLitBits := fn(s: String): Int {
     if isHex { i = 2; }
     loop i < s.length {
         ch := s.at(i);
-        if ch == "_" { i += 1; continue; }
+        if ch == "_" {
+            i += 1;
+            continue;
+        }
         var d := -1;
         if ch >= "0" and ch <= "9" {
             d = ch.codePointAt(0) - 48;
@@ -816,19 +819,28 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
             if e.op == "**" and r >= 0 and r <= 62 {
                 var p := 1;
                 var k := 0;
-                loop k < r { p = p * l; k += 1; }
+                loop k < r {
+                    p = p * l;
+                    k += 1;
+                }
                 return p;
             }
             if e.op == "<<" and r >= 0 and r < 63 {
                 var p := l;
                 var k := 0;
-                loop k < r { p = p * 2; k += 1; }
+                loop k < r {
+                    p = p * 2;
+                    k += 1;
+                }
                 return p;
             }
             if e.op == ">>" and r >= 0 and r < 63 {
                 var p := l;
                 var k := 0;
-                loop k < r { p = p :/ 2; k += 1; }
+                loop k < r {
+                    p = p :/ 2;
+                    k += 1;
+                }
                 return p;
             }
         }
@@ -1673,7 +1685,10 @@ pub inferGenericStaticTypeForCall := fn(
                 } else if ctx.modImportSymMod.has(gModPath + "#" + baseTn.name) {
                     imMod := ctx.modImportSymMod[gModPath + "#" + baseTn.name];
                     imOrig := ctx.modImportSymOrig.getOr(gModPath + "#" + baseTn.name, baseTn.name);
-                    if ctx.genRecDeclByKey.has(imMod + "#" + imOrig) { aliasBaseMod = imMod; aliasBaseRec = imOrig; }
+                    if ctx.genRecDeclByKey.has(imMod + "#" + imOrig) {
+                        aliasBaseMod = imMod;
+                        aliasBaseRec = imOrig;
+                    }
                 }
             }
         }
@@ -1762,10 +1777,16 @@ pub inferGenericStaticTypeForCall := fn(
     loop bk < gd.paramCount {
         pNm := paramNames[bk];
         if paramIsConst[bk] {
-            if not inferredConsts.has(pNm) { allBound = false; break; }
+            if not inferredConsts.has(pNm) {
+                allBound = false;
+                break;
+            }
             mut finalIsConst.pushBack(true); mut finalVals.pushBack(inferredConsts[pNm]);
         } else {
-            if not inferredTys.has(pNm) { allBound = false; break; }
+            if not inferredTys.has(pNm) {
+                allBound = false;
+                break;
+            }
             mut finalIsConst.pushBack(false); mut finalVals.pushBack(inferredTys[pNm]);
         }
         bk += 1;
@@ -2226,7 +2247,10 @@ pub collectRecordFieldsWithSpreads := fn(
     var fi := 0;
     loop fi < d.fieldCount {
         fld := m.fields[d.fieldStart + fi];
-        if fld.isProperty { fi += 1; continue; }
+        if fld.isProperty {
+            fi += 1;
+            continue;
+        }
         if fld.isSpread and fld.name == "" {
             spTy := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, fld.typeId);
             if spTy >= 0 and spTy < mod.types.length and (mod.types[spTy].kind == .Record or mod.types[spTy].kind == .Tuple) and mod.types[spTy].fieldCount > 0 {
@@ -2568,8 +2592,14 @@ pub instantiateOwnedTypeMember := fn(
             ctx.curTypeParamMap = nextTP; ctx.curConstParamMap = nextCP;
             ctx.curSelfTypeName = ownerPath; ctx.curSelfLmirTy = ownerLmirTy;
             defT := gm.types[mp.defaultTypeId];
-            if defT.kind == .LiteralInt { isC = true; val = parsePositiveInt(defT.name, 0); }
-            else { isC = false; val = lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, mp.defaultTypeId); }
+            if defT.kind == .LiteralInt {
+                isC = true;
+                val = parsePositiveInt(defT.name, 0);
+            }
+            else {
+                isC = false;
+                val = lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, mp.defaultTypeId);
+            }
         }
         mut fullMemIsConst.pushBack(isC);
         mut fullMemVals.pushBack(val);
@@ -2596,7 +2626,10 @@ pub instantiateOwnedTypeMember := fn(
     var constFlags := "";
     var ci := 0;
     loop ci < combVals.length {
-        if ci > 0 { sigParts += ","; constFlags += ","; }
+        if ci > 0 {
+            sigParts += ",";
+            constFlags += ",";
+        }
         sigParts += combVals[ci].toText();
         constFlags += if combIsConst[ci] { "1" } else { "0" };
         ci += 1;
@@ -2844,7 +2877,10 @@ pub resolveTypeExprToLmir := fn(
             var allDef := gdD.paramCount > 0;
             var dpi := 0;
             loop dpi < gdD.paramCount {
-                if gmD.params[gdD.paramStart + dpi].defaultTypeId < 0 { allDef = false; break; }
+                if gmD.params[gdD.paramStart + dpi].defaultTypeId < 0 {
+                    allDef = false;
+                    break;
+                }
                 dpi += 1;
             }
             if allDef {
@@ -2966,11 +3002,17 @@ pub resolveTypeExprToLmir := fn(
         if gKey == "" and gBaseNm =!= "" {
             var curPE := modPath;
             loop gKey == "" and curPE =!= "" {
-                if ctx.genRecDeclByKey.has(curPE + "#" + gBaseNm) { gKey = curPE + "#" + gBaseNm; break; }
+                if ctx.genRecDeclByKey.has(curPE + "#" + gBaseNm) {
+                    gKey = curPE + "#" + gBaseNm;
+                    break;
+                }
                 if ctx.modImportSymMod.has(curPE + "#" + gBaseNm) {
                     origGE := ctx.modImportSymOrig.getOr(curPE + "#" + gBaseNm, gBaseNm);
                     symGE := ctx.modImportSymMod[curPE + "#" + gBaseNm] + "#" + origGE;
-                    if ctx.genRecDeclByKey.has(symGE) { gKey = symGE; break; }
+                    if ctx.genRecDeclByKey.has(symGE) {
+                        gKey = symGE;
+                        break;
+                    }
                 }
                 curPE = sess.virtualParentModPath.getOr(curPE, "");
             }
@@ -3054,7 +3096,10 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     var constFlags := "";
     var sai := 0;
     loop sai < fullVals.length {
-        if sai > 0 { sigParts += ","; constFlags += ","; }
+        if sai > 0 {
+            sigParts += ",";
+            constFlags += ",";
+        }
         if fullMods[sai] =!= "" {
             sigParts += "m" + ctx.modIdxByPath.getOr(fullMods[sai], sai).toText();
         } else {
@@ -3406,7 +3451,10 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         loop ifi < iDecl.fieldCount {
             iFld := iMod.fields[iDecl.fieldStart + ifi];
             isAssocF := iFld.typeId >= 0 and iFld.typeId < iMod.types.length and (iMod.types[iFld.typeId].name == "Type" or (iMod.types[iFld.typeId].kind == .Generic and iMod.types[iFld.typeId].targetId >= 0 and iMod.types[iMod.types[iFld.typeId].targetId].name == "Type"));
-            if isAssocF { ifi += 1; continue; }
+            if isAssocF {
+                ifi += 1;
+                continue;
+            }
             var srcModPath := iModPath;
             var srcExprId := iFld.defaultExprId;
             var implIdx := 0;
@@ -3679,7 +3727,10 @@ lowerNamedTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
         var allDef := dGd.paramCount > 0;
         var dpi := 0;
         loop dpi < dGd.paramCount {
-            if dGm.params[dGd.paramStart + dpi].defaultTypeId < 0 { allDef = false; break; }
+            if dGm.params[dGd.paramStart + dpi].defaultTypeId < 0 {
+                allDef = false;
+                break;
+            }
             dpi += 1;
         }
         if allDef {
@@ -4110,11 +4161,17 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
     } else {
         var curP := modPath;
         loop gKey == "" and curP =!= "" {
-            if ctx.genRecDeclByKey.has(curP + "#" + baseNm) { gKey = curP + "#" + baseNm; break; }
+            if ctx.genRecDeclByKey.has(curP + "#" + baseNm) {
+                gKey = curP + "#" + baseNm;
+                break;
+            }
             if ctx.modImportSymMod.has(curP + "#" + baseNm) {
                 origG := ctx.modImportSymOrig.getOr(curP + "#" + baseNm, baseNm);
                 symG := ctx.modImportSymMod[curP + "#" + baseNm] + "#" + origG;
-                if ctx.genRecDeclByKey.has(symG) { gKey = symG; break; }
+                if ctx.genRecDeclByKey.has(symG) {
+                    gKey = symG;
+                    break;
+                }
             }
             curP = sess.virtualParentModPath.getOr(curP, "");
         }
@@ -5527,7 +5584,10 @@ pub ensureUnionTypeId := fn(mod: mut lmir.LmirModule, mTys: List<Int>): Int {
         var dup := false;
         var uj := 0;
         loop uj < uniq.length {
-            if uniq[uj] == cand { dup = true; break; }
+            if uniq[uj] == cand {
+                dup = true;
+                break;
+            }
             uj += 1;
         }
         if not dup { mut uniq.pushBack(cand); }

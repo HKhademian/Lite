@@ -1032,7 +1032,10 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
             .Loop {
                 mut b.append(indent);
                 mut b.append("loop ");
-                if s.condId >= 0 { mut b.append(formatExpr(m, s.condId)); mut b.append(" "); }
+                if s.condId >= 0 {
+                    mut b.append(formatExpr(m, s.condId));
+                    mut b.append(" ");
+                }
                 mut b.append("{\n");
                 appendBlockDump(mut b, m, s.bodyBlockId, indent + "  ");
                 mut b.append(indent);
@@ -1057,13 +1060,19 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
             .Break {
                 mut b.append(indent);
                 mut b.append("break");
-                if s.label =!= "" { mut b.append(" @"); mut b.append(s.label); }
+                if s.label =!= "" {
+                    mut b.append(" @");
+                    mut b.append(s.label);
+                }
                 mut b.append("\n");
             }
             .Continue {
                 mut b.append(indent);
                 mut b.append("continue");
-                if s.label =!= "" { mut b.append(" @"); mut b.append(s.label); }
+                if s.label =!= "" {
+                    mut b.append(" @");
+                    mut b.append(s.label);
+                }
                 mut b.append("\n");
             }
             .DeferCleanup {
@@ -1176,8 +1185,16 @@ pub dumpLmir := fn(m: LmirModule): String {
         mut b.append(t.byteAlign.toText());
         if t.isPacked { mut b.append(" #packed"); }
         if t.isOverlap { mut b.append(" #overlap"); }
-        if t.explicitAlign > 0 { mut b.append(" #align("); mut b.append(t.explicitAlign.toText()); mut b.append(")"); }
-        if t.hasNiche { mut b.append(" niche("); mut b.append(t.nicheTagBits.toText()); mut b.append("b)"); }
+        if t.explicitAlign > 0 {
+            mut b.append(" #align(");
+            mut b.append(t.explicitAlign.toText());
+            mut b.append(")");
+        }
+        if t.hasNiche {
+            mut b.append(" niche(");
+            mut b.append(t.nicheTagBits.toText());
+            mut b.append("b)");
+        }
         if t.noNiche { mut b.append(" #no_niche"); }
         if t.hasDrop { mut b.append(" Drop"); }
         if t.hasCopy { mut b.append(" Copy"); }
@@ -1217,9 +1234,23 @@ pub dumpLmir := fn(m: LmirModule): String {
             .Never { mut b.append(" #inline(.Never)"); }
             .Default {}
         }
-        if f.isIntrinsic { mut b.append(" #intrinsic("); mut b.append(f.intrinsicName); mut b.append(")"); }
-        if f.isExport { mut b.append(" #export(\""); mut b.append(f.exportName); mut b.append("\")"); }
-        if f.isExtern { mut b.append(" #extern(\""); mut b.append(f.externMod); mut b.append("\",\""); mut b.append(f.externName); mut b.append("\")"); }
+        if f.isIntrinsic {
+            mut b.append(" #intrinsic(");
+            mut b.append(f.intrinsicName);
+            mut b.append(")");
+        }
+        if f.isExport {
+            mut b.append(" #export(\"");
+            mut b.append(f.exportName);
+            mut b.append("\")");
+        }
+        if f.isExtern {
+            mut b.append(" #extern(\"");
+            mut b.append(f.externMod);
+            mut b.append("\",\"");
+            mut b.append(f.externName);
+            mut b.append("\")");
+        }
         mut b.append(" {\n");
         var li := 0;
         loop li < f.localCount {
@@ -1255,13 +1286,34 @@ pub LMIR_MAGIC_2 := 73;  /* 'I' */
 pub LMIR_MAGIC_3 := 82;  /* 'R' */
 pub LMIR_VERSION := 3;
 
-TagLmirTypeKind := record { ok: Bool; kind: LmirTypeKind; };
-TagLmirExprKind := record { ok: Bool; kind: LmirExprKind; };
-TagLmirBinaryOp := record { ok: Bool; op: LmirBinaryOp; };
-TagLmirUnaryOp := record { ok: Bool; op: LmirUnaryOp; };
-TagLmirStmtKind := record { ok: Bool; kind: LmirStmtKind; };
-TagInlinePolicy := record { ok: Bool; policy: InlinePolicy; };
-pub TagLmirEffect := record { pub ok: Bool; pub effect: LmirEffect; };
+TagLmirTypeKind := record {
+    ok: Bool;
+    kind: LmirTypeKind;
+};
+TagLmirExprKind := record {
+    ok: Bool;
+    kind: LmirExprKind;
+};
+TagLmirBinaryOp := record {
+    ok: Bool;
+    op: LmirBinaryOp;
+};
+TagLmirUnaryOp := record {
+    ok: Bool;
+    op: LmirUnaryOp;
+};
+TagLmirStmtKind := record {
+    ok: Bool;
+    kind: LmirStmtKind;
+};
+TagInlinePolicy := record {
+    ok: Bool;
+    policy: InlinePolicy;
+};
+pub TagLmirEffect := record {
+    pub ok: Bool;
+    pub effect: LmirEffect;
+};
 
 lmirTypeKindToTag := fn(k: LmirTypeKind): Int {
     match k {

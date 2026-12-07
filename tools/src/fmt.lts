@@ -173,7 +173,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.sortImports = false;
         } else if arg == "--imports" or arg.startsWith(importsEq) {
             rawVal := if arg == "--imports" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --imports"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --imports");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, importsEq)
@@ -187,7 +191,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.imports = parsed.value;
         } else if arg == "--file-doc" or arg.startsWith(fileDocEq) {
             rawVal := if arg == "--file-doc" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --file-doc"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --file-doc");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, fileDocEq)
@@ -201,7 +209,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.fileDoc = parsed.value;
         } else if arg == "--module-header" or arg.startsWith(modHdrEq) {
             rawVal := if arg == "--module-header" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --module-header"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --module-header");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, modHdrEq)
@@ -215,7 +227,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.moduleHeader = parsed.value;
         } else if arg == "--attributes" or arg.startsWith(attrsEq) {
             rawVal := if arg == "--attributes" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --attributes"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --attributes");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, attrsEq)
@@ -229,7 +245,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.attributes = parsed.value;
         } else if arg == "--line-width" or arg.startsWith(lineWidthEq) {
             rawVal := if arg == "--line-width" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --line-width"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --line-width");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, lineWidthEq)
@@ -243,7 +263,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.lineWidth = parsed.value;
         } else if arg == "--indent-width" or arg.startsWith(indentWidthEq) {
             rawVal := if arg == "--indent-width" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --indent-width"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --indent-width");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, indentWidthEq)
@@ -257,7 +281,11 @@ run := fn(rawArgs: List<String>): Unit {
             ov.indentWidth = parsed.value;
         } else if arg == "--exclude" or arg.startsWith(excludeEq) {
             rawVal := if arg == "--exclude" {
-                if args.length == 0 { io.errorLine("lite fmt: missing value for --exclude"); io.exit(2); "" }
+                if args.length == 0 {
+                    io.errorLine("lite fmt: missing value for --exclude");
+                    io.exit(2);
+                    ""
+                }
                 else { mut args.popFront() }
             } else {
                 sliceAfterPrefix(arg, excludeEq)

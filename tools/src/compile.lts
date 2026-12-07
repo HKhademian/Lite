@@ -16,13 +16,19 @@ execLeaf := fn(binPath: String, args: List<String>, envPairs: List<String>): Int
     isNodeTarget := if rp.ok { rp.path.endsWith(".ts") or rp.path.endsWith(".js") } else { binPath.endsWith(".ts") or binPath.endsWith(".js") };
     if not isNodeTarget {
         res := proc.run(binPath, args, "", envPairs, false, "");
-        if res.error =!= "" { io.errorLine("lite-compile: " + res.error); return 1; }
+        if res.error =!= "" {
+            io.errorLine("lite-compile: " + res.error);
+            return 1;
+        }
         return res.status;
     }
     mut nodeArgs: List<String> = [binPath];
     loop args as a { mut nodeArgs.pushBack(a); }
     res := proc.run(project.nodeExecPath(), nodeArgs, "", envPairs, false, "");
-    if res.error =!= "" { io.errorLine("lite-compile: " + res.error); return 1; }
+    if res.error =!= "" {
+        io.errorLine("lite-compile: " + res.error);
+        return 1;
+    }
     res.status
 };
 

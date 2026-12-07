@@ -268,7 +268,10 @@ parseRoadmapListJson := fn(
                 if eqPos >= 0 and (nlPos < 0 or eqPos < nlPos) {
                     qPos := block.skipSpaces(eqPos + 1);
                     nParsed := json.readStringAt(block, qPos);
-                    if nParsed.ok { gName = nParsed.value; foundName = true; }
+                    if nParsed.ok {
+                        gName = nParsed.value;
+                        foundName = true;
+                    }
                 }
             }
             if atStart and block.startsWithAt(bp, "problems") {
@@ -503,13 +506,22 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 if fidI.found and fidI.ok { fidI.value.toText() } else { "" }
             };
             slugV := json.readFieldString(mText, qp, "problem_slug").value;
-            if fidVal =!= "" { mut qKeys.pushBack(fidVal); mut qPositions.pushBack(qp); }
-            if slugV =!= "" { mut qKeys.pushBack(slugV); mut qPositions.pushBack(qp); }
+            if fidVal =!= "" {
+                mut qKeys.pushBack(fidVal);
+                mut qPositions.pushBack(qp);
+            }
+            if slugV =!= "" {
+                mut qKeys.pushBack(slugV);
+                mut qPositions.pushBack(qp);
+            }
         }
         qOrd := challenges.sortIndexByKeys(qKeys);
         mut qSortedK: List<String> = [];
         mut qSortedP: List<Int> = [];
-        loop qOrd as qi { mut qSortedK.pushBack(qKeys[qi]); mut qSortedP.pushBack(qPositions[qi]); }
+        loop qOrd as qi {
+            mut qSortedK.pushBack(qKeys[qi]);
+            mut qSortedP.pushBack(qPositions[qi]);
+        }
 
         pairsField := json.findField(apiText, 0, "stat_status_pairs");
         loop json.arrayOffsets(apiText, pairsField.valuePos) as pPos {
@@ -609,7 +621,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         stOrd := challenges.sortIndexByKeys(stKeys);
         mut stSK: List<String> = [];
         mut stSV: List<Int> = [];
-        loop stOrd as si { mut stSK.pushBack(stKeys[si]); mut stSV.pushBack(stVals[si]); }
+        loop stOrd as si {
+            mut stSK.pushBack(stKeys[si]);
+            mut stSV.pushBack(stVals[si]);
+        }
 
         prArrField := json.findField(cfText, resField.valuePos, "problems");
         mut cContestIds: List<Int> = [];
@@ -639,7 +654,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         cfN := cContestIds.length;
         var mut cfOrd: List<Int> = [];
         var cfi := 0;
-        loop cfi < cfN { mut cfOrd.pushBack(cfi); cfi = cfi + 1; }
+        loop cfi < cfN {
+            mut cfOrd.pushBack(cfi);
+            cfi = cfi + 1;
+        }
         if cfN > 1 {
             var width := 1;
             loop width < cfN {
@@ -651,8 +669,14 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     var li := st;
                     var ri := mid;
                     loop li < mid or ri < re {
-                        if li >= mid { mut next.pushBack(cfOrd[ri]); ri = ri + 1; }
-                        else if ri >= re { mut next.pushBack(cfOrd[li]); li = li + 1; }
+                        if li >= mid {
+                            mut next.pushBack(cfOrd[ri]);
+                            ri = ri + 1;
+                        }
+                        else if ri >= re {
+                            mut next.pushBack(cfOrd[li]);
+                            li = li + 1;
+                        }
                         else {
                             ia := cfOrd[li];
                             ib := cfOrd[ri];
@@ -662,7 +686,13 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                                 if cContestIds[ia] < cContestIds[ib] { takeA = true; }
                                 else if cContestIds[ia] == cContestIds[ib] and cIndexes[ia].compare(cIndexes[ib]) <= 0 { takeA = true; }
                             }
-                            if takeA { mut next.pushBack(ia); li = li + 1; } else { mut next.pushBack(ib); ri = ri + 1; }
+                            if takeA {
+                                mut next.pushBack(ia);
+                                li = li + 1;
+                            } else {
+                                mut next.pushBack(ib);
+                                ri = ri + 1;
+                            }
                         }
                     }
                     st = st + width * 2;
@@ -866,7 +896,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         aLen := cPPos.length;
         var mut aOrd: List<Int> = [];
         var ai := 0;
-        loop ai < aLen { mut aOrd.pushBack(ai); ai = ai + 1; }
+        loop ai < aLen {
+            mut aOrd.pushBack(ai);
+            ai = ai + 1;
+        }
         if aLen > 1 {
             var width := 1;
             loop width < aLen {
@@ -878,10 +911,22 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     var li := st;
                     var ri := mid;
                     loop li < mid or ri < re {
-                        if li >= mid { mut next.pushBack(aOrd[ri]); ri = ri + 1; }
-                        else if ri >= re { mut next.pushBack(aOrd[li]); li = li + 1; }
-                        else if cUsers[aOrd[li]] >= cUsers[aOrd[ri]] { mut next.pushBack(aOrd[li]); li = li + 1; }
-                        else { mut next.pushBack(aOrd[ri]); ri = ri + 1; }
+                        if li >= mid {
+                            mut next.pushBack(aOrd[ri]);
+                            ri = ri + 1;
+                        }
+                        else if ri >= re {
+                            mut next.pushBack(aOrd[li]);
+                            li = li + 1;
+                        }
+                        else if cUsers[aOrd[li]] >= cUsers[aOrd[ri]] {
+                            mut next.pushBack(aOrd[li]);
+                            li = li + 1;
+                        }
+                        else {
+                            mut next.pushBack(aOrd[ri]);
+                            ri = ri + 1;
+                        }
                     }
                     st = st + width * 2;
                 }
@@ -942,7 +987,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             var mut tpList: List<String> = [];
             loop json.arrayOffsets(catalogJsonText, offs[1]) as tpPos {
                 s := json.readStringAt(catalogJsonText, tpPos);
-                if s.ok { mut tpList.pushBack(s.value); mut recTopicsAll.pushBack(s.value); }
+                if s.ok {
+                    mut tpList.pushBack(s.value);
+                    mut recTopicsAll.pushBack(s.value);
+                }
             }
             var pos := 0;
             htmlLen := html.length;
@@ -1015,7 +1063,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             loop idEnd < rowLen {
                 ch := row.at(idEnd);
                 if ch == "/" { break; }
-                if ch == "\"" or ch == " " or ch == "\t" or ch == "\n" or ch == "\r" { validPid = false; break; }
+                if ch == "\"" or ch == " " or ch == "\t" or ch == "\n" or ch == "\r" {
+                    validPid = false;
+                    break;
+                }
                 idEnd = idEnd + 1;
             }
             if not validPid or idEnd == idStart or idEnd >= rowLen or not row.startsWithAt(idEnd, "/\"") {
@@ -1426,9 +1477,15 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
 pub runBuildCorpusCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     catRead := fs.readText(path.join(chRoot, "tools/catalog.json"));
-    if not catRead.ok { io.errorLine("FAIL: " + catRead.error); return 1; }
+    if not catRead.ok {
+        io.errorLine("FAIL: " + catRead.error);
+        return 1;
+    }
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok { io.errorLine("FAIL: " + entRead.error); return 1; }
+    if not entRead.ok {
+        io.errorLine("FAIL: " + entRead.error);
+        return 1;
+    }
     res := buildChallengeCorpus(chRoot, catRead.text, entRead.text);
     if not res.ok {
         io.errorLine("FAIL: " + res.error);

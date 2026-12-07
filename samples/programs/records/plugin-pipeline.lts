@@ -9,7 +9,10 @@ Stage := interface {
     render := fn(self: Self): String { "<" + self.label() + ">" };
 };
 
-FilterStage := record { name: String; passed: Int; };
+FilterStage := record {
+    name: String;
+    passed: Int;
+};
 impl FilterStage as Stage {
     label := fn(self: FilterStage): String { self.name + ":" + self.passed.toText() };
 };

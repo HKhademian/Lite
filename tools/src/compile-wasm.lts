@@ -145,7 +145,10 @@ run := fn(rawArgs: List<String>): Unit {
         wat := emitWasm.emitWat(lm);
         if outPath =!= "" {
             wr := fs.writeText(outPath, wat);
-            if not wr.ok { io.errorLine("lite-compile-wasm: " + wr.error); io.exit(1); }
+            if not wr.ok {
+                io.errorLine("lite-compile-wasm: " + wr.error);
+                io.exit(1);
+            }
         } else {
             io.output(wat);
         }

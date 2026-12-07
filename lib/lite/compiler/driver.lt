@@ -254,39 +254,60 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
         } else if arg.startsWith("--eval=") {
             evalExpr = arg.slice(7, arg.length);
         } else if arg == "--emit" {
-            if args.length == 0 { io.errorLine("lite: missing format after --emit"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing format after --emit");
+                io.exit(2);
+            }
             emitMode = mut args.popFront();
             explicitEmit = true;
         } else if arg.startsWith("--emit=") {
             emitMode = arg.slice(7, arg.length);
             explicitEmit = true;
         } else if arg == "--deps-out" {
-            if args.length == 0 { io.errorLine("lite: missing path after --deps-out"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after --deps-out");
+                io.exit(2);
+            }
             depsOutFile = mut args.popFront();
         } else if arg.startsWith("--deps-out=") {
             depsOutFile = arg.slice(11, arg.length);
         } else if arg == "--name" {
-            if args.length == 0 { io.errorLine("lite: missing name after --name"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing name after --name");
+                io.exit(2);
+            }
             nameOverride = mut args.popFront();
         } else if arg.startsWith("--name=") {
             nameOverride = arg.slice(7, arg.length);
         } else if arg == "--root" {
-            if args.length == 0 { io.errorLine("lite: missing path after --root"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after --root");
+                io.exit(2);
+            }
             rootDir = mut args.popFront();
         } else if arg.startsWith("--root=") {
             rootDir = arg.slice(7, arg.length);
         } else if arg == "--project" {
-            if args.length == 0 { io.errorLine("lite: missing path after --project"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after --project");
+                io.exit(2);
+            }
             projectDir = mut args.popFront();
         } else if arg.startsWith("--project=") {
             projectDir = arg.slice(10, arg.length);
         } else if arg == "--stdlib" {
-            if args.length == 0 { io.errorLine("lite: missing path after --stdlib"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after --stdlib");
+                io.exit(2);
+            }
             stdlibDir = mut args.popFront();
         } else if arg.startsWith("--stdlib=") {
             stdlibDir = arg.slice(9, arg.length);
         } else if arg == "--preload" {
-            if args.length == 0 { io.errorLine("lite: missing path after --preload"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after --preload");
+                io.exit(2);
+            }
             preloadFile = mut args.popFront();
             hasPreloadFlag = true;
         } else if arg.startsWith("--preload=") {
@@ -296,16 +317,28 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
             preloadFile = "";
             hasPreloadFlag = true;
         } else if arg == "--pkg" {
-            if args.length == 0 { io.errorLine("lite: missing name=dir after --pkg"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing name=dir after --pkg");
+                io.exit(2);
+            }
             pm := parsePkgMapping(mut args.popFront());
-            if not pm.ok { io.errorLine("lite: invalid --pkg spec (expected name=dir)"); io.exit(2); }
+            if not pm.ok {
+                io.errorLine("lite: invalid --pkg spec (expected name=dir)");
+                io.exit(2);
+            }
             mut pkgRoots.set(pm.name, pm.dir);
         } else if arg.startsWith("--pkg=") {
             pm := parsePkgMapping(arg.slice(6, arg.length));
-            if not pm.ok { io.errorLine("lite: invalid --pkg spec (expected name=dir)"); io.exit(2); }
+            if not pm.ok {
+                io.errorLine("lite: invalid --pkg spec (expected name=dir)");
+                io.exit(2);
+            }
             mut pkgRoots.set(pm.name, pm.dir);
         } else if arg == "-o" or arg == "--out" {
-            if args.length == 0 { io.errorLine("lite: missing path after " + arg); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing path after " + arg);
+                io.exit(2);
+            }
             outFile = mut args.popFront();
         } else if arg.startsWith("--out=") {
             outFile = arg.slice(6, arg.length);
@@ -314,13 +347,22 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
         } else if arg.startsWith("--target=") {
             targetProfile = arg.slice(9, arg.length);
         } else if arg == "--wasm-stack-size" {
-            if args.length == 0 { io.errorLine("lite: missing size after --wasm-stack-size"); io.exit(2); }
+            if args.length == 0 {
+                io.errorLine("lite: missing size after --wasm-stack-size");
+                io.exit(2);
+            }
             pSz := emitWasm.parseWasmStackSize(mut args.popFront());
-            if not pSz.ok { io.errorLine("lite: " + pSz.error); io.exit(2); }
+            if not pSz.ok {
+                io.errorLine("lite: " + pSz.error);
+                io.exit(2);
+            }
             wasmStackSize = pSz.bytes;
         } else if arg.startsWith("--wasm-stack-size=") {
             pSz := emitWasm.parseWasmStackSize(arg.slice(18, arg.length));
-            if not pSz.ok { io.errorLine("lite: " + pSz.error); io.exit(2); }
+            if not pSz.ok {
+                io.errorLine("lite: " + pSz.error);
+                io.exit(2);
+            }
             wasmStackSize = pSz.bytes;
         } else if arg.startsWith("-") {
             _ignored := arg;
@@ -359,7 +401,10 @@ runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
     }
     prog := litevm.decodeLvmBinary(rawBytes);
     if cfg.dumpLvmFlag {
-        if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+        if not prog.ok {
+            io.errorLine(prog.error);
+            io.exit(2);
+        }
         writeTextOutput(cfg.outFile, litevm.dumpLvm(prog));
         return;
     }
@@ -376,23 +421,35 @@ runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
         io.exit(1);
     }
     lmLoaded := lmir.decodeLmirBinary(rawBytes);
-    if not lmLoaded.ok { io.errorLine(lmLoaded.error); io.exit(2); }
+    if not lmLoaded.ok {
+        io.errorLine(lmLoaded.error);
+        io.exit(2);
+    }
     vr := validate.validateLmir(lmLoaded);
     if not vr.ok {
         loop vr.errors as ve { io.errorLine("lmir-validate: " + ve); }
         io.exit(2);
     }
-    if cfg.dumpLmirFlag { writeTextOutput(cfg.outFile, lmir.dumpLmir(lmLoaded)); return; }
+    if cfg.dumpLmirFlag {
+        writeTextOutput(cfg.outFile, lmir.dumpLmir(lmLoaded));
+        return;
+    }
     if cfg.targetProfile == "c" {
         cRes := emitC.emitC(lmLoaded, false);
-        if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
+        if not cRes.ok {
+            io.errorLine(cRes.error);
+            io.exit(2);
+        }
         writeTextOutput(cfg.outFile, cRes.code);
         return;
     }
     if cfg.targetProfile == "wasm" {
         wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = cfg.wasmStackSize };
         wRes := emitWasm.emitWasmWithOptions(lmLoaded, wOpts);
-        if not wRes.ok { io.errorLine(wRes.error); io.exit(2); }
+        if not wRes.ok {
+            io.errorLine(wRes.error);
+            io.exit(2);
+        }
         writeBytesOutput(cfg.outFile, wRes.bytes, "--run-lmir --target wasm");
         return;
     }
@@ -403,7 +460,10 @@ runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
     }
     prog := litevm.compileLmirToLvm(lmLoaded);
     if cfg.dumpLvmFlag {
-        if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+        if not prog.ok {
+            io.errorLine(prog.error);
+            io.exit(2);
+        }
         writeTextOutput(cfg.outFile, litevm.dumpLvm(prog));
         return;
     }
@@ -419,10 +479,16 @@ runSourceFormatOrDump := fn(cfg: DriverConfig, target: String): Unit {
         rawSrc = io.inputAll("");
     } else {
         srcRead := fs.readText(target);
-        if not srcRead.ok { io.errorLine("lite: " + srcRead.error); io.exit(1); }
+        if not srcRead.ok {
+            io.errorLine("lite: " + srcRead.error);
+            io.exit(1);
+        }
         rawSrc = srcRead.text;
     }
-    if cfg.formatFlag { writeTextOutput(cfg.outFile, format.formatLite(rawSrc)); return; }
+    if cfg.formatFlag {
+        writeTextOutput(cfg.outFile, format.formatLite(rawSrc));
+        return;
+    }
     if cfg.dumpTokensFlag {
         lr := lexer.tokenize(rawSrc);
         writeTextOutput(cfg.outFile, lexer.dumpTokens(lr));
@@ -445,15 +511,24 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
     t2 := time.monotonicNs();
     chkT := check.checkProject(mut sess, target, .ActiveAll);
     t3 := time.monotonicNs();
-    if not chkT.ok { io.errorLine(chkT.error); io.exit(2); }
+    if not chkT.ok {
+        io.errorLine(chkT.error);
+        io.exit(2);
+    }
     var mut lmT := lower.lowerProject(mut sess, target, prof, false);
     t4 := time.monotonicNs();
-    if not lmT.ok { io.errorLine(lmT.error); io.exit(2); }
+    if not lmT.ok {
+        io.errorLine(lmT.error);
+        io.exit(2);
+    }
     opt.optimizeLmir(mut lmT);
     t5 := time.monotonicNs();
     wT := emitWasm.emitWasm(lmT);
     t6 := time.monotonicNs();
-    if not wT.ok { io.errorLine(wT.error); io.exit(2); }
+    if not wT.ok {
+        io.errorLine(wT.error);
+        io.exit(2);
+    }
     lexUs := (t1 - t0) / 1000;
     parseUs := (t2 - t1) / 1000;
     checkUs := (t3 - t2) / 1000;
@@ -470,13 +545,19 @@ emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: Str
     match emitFmt {
         .Wasm {
             wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
-            if not wRes.ok { io.errorLine(wRes.error); io.exit(2); }
+            if not wRes.ok {
+                io.errorLine(wRes.error);
+                io.exit(2);
+            }
             writeBytesOutput(outFile, wRes.bytes, "--emit=wasm");
         }
         .Wat { writeTextOutput(outFile, emitWasm.emitWatWithOptions(lm, wOpts)); }
         .C {
             cRes := emitC.emitC(lm, libraryFlag);
-            if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
+            if not cRes.ok {
+                io.errorLine(cRes.error);
+                io.exit(2);
+            }
             writeTextOutput(outFile, cRes.code);
         }
         .H { writeTextOutput(outFile, emitC.emitCHeader(lm)); }
@@ -486,31 +567,52 @@ emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: Str
             outDir := if outFile =!= "" { outFile } else { "." };
             pkgNm := path.stem(target);
             p1 := pkg.buildLmirPackage(lm, outDir, pkgNm);
-            if not p1.ok { io.errorLine("lite: " + p1.error); io.exit(1); }
+            if not p1.ok {
+                io.errorLine("lite: " + p1.error);
+                io.exit(1);
+            }
             p2 := pkg.buildWasmLibrary(lm, outDir, pkgNm);
-            if not p2.ok { io.errorLine("lite: " + p2.error); io.exit(1); }
+            if not p2.ok {
+                io.errorLine("lite: " + p2.error);
+                io.exit(1);
+            }
         }
         .Lvm {
             prog := litevm.compileLmirToLvm(lm);
-            if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
             writeTextOutput(outFile, litevm.serializeLvm(prog));
         }
         .Ltbc {
             prog := litevm.compileLmirToLvm(lm);
-            if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
             writeBytesOutput(outFile, litevm.encodeLvmBinary(prog), "--emit=ltbc");
         }
         .LmirBin { writeBytesOutput(outFile, lmir.encodeLmirBinary(lm), "--emit=lmir-bin"); }
         .WasmAbi { writeTextOutput(outFile, pkg.emitWasmAbiJson(lm)); }
-        .Unknown { io.errorLine("lite: unsupported --emit format " + emitMode); io.exit(2); }
+        .Unknown {
+            io.errorLine("lite: unsupported --emit format " + emitMode);
+            io.exit(2);
+        }
     }
 };
 
 /** Parses explicit CLI flags (or `LITE_*` env vars) and compiles/emits `entryPath` via LMIR or executes `.ltbc`/`.lmir` in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     cfg := parseDriverArgs(rawArgs);
-    if cfg.runLtbcPath =!= "" { runPrebuiltLtbc(cfg); return; }
-    if cfg.runLmirPath =!= "" { runPrebuiltLmir(cfg); return; }
+    if cfg.runLtbcPath =!= "" {
+        runPrebuiltLtbc(cfg);
+        return;
+    }
+    if cfg.runLmirPath =!= "" {
+        runPrebuiltLmir(cfg);
+        return;
+    }
 
     if cfg.entryArg == "" and not cfg.readStdin and cfg.evalExpr == "" {
         io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm|ltbc|lmir-bin] [--binary] [--stdlib DIR] [--project DIR] [--pkg NAME=DIR]... [--preload FILE] [--format|--dump-tokens|--dump-ast|--dump-lmir-pre|--dump-lmir|--dump-lvm|--validate-lmir] [--run-lvm|--run-ltbc FILE|--run-lmir FILE [--target c|wasm|wat|lvm] [--entry FN] [--gas N]] [--eval EXPR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
@@ -594,13 +696,22 @@ pub run := fn(rawArgs: List<String>): Unit {
     else if cfg.freestandingFlag { lower.native64FreestandingProfile() }
     else { lower.native64Profile() };
 
-    if cfg.timingsOnlyFlag { runTimingsOnly(mut sess, target, prof, cfg.outFile); return; }
+    if cfg.timingsOnlyFlag {
+        runTimingsOnly(mut sess, target, prof, cfg.outFile);
+        return;
+    }
 
     if cfg.debugLvmFlag {
         lmDbg := lower.lowerProject(mut sess, target, prof, false);
-        if not lmDbg.ok { io.errorLine(lmDbg.error); io.exit(2); }
+        if not lmDbg.ok {
+            io.errorLine(lmDbg.error);
+            io.exit(2);
+        }
         progDbg := litevm.compileLmirToLvm(lmDbg);
-        if not progDbg.ok { io.errorLine(progDbg.error); io.exit(2); }
+        if not progDbg.ok {
+            io.errorLine(progDbg.error);
+            io.exit(2);
+        }
         mut bpSet: Set<Int> = [];
         if cfg.debugBreakpointsCsv =!= "" {
             loop cfg.debugBreakpointsCsv.split(",") as bpTxt {
@@ -615,7 +726,10 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     lm := lower.lowerProject(mut sess, target, prof, not cfg.dumpLmirPreFlag);
-    if not lm.ok { io.errorLine(lm.error); io.exit(2); }
+    if not lm.ok {
+        io.errorLine(lm.error);
+        io.exit(2);
+    }
     envVal := proc.envGet("LITE_VALIDATE_LMIR");
     if cfg.validateLmirFlag or (envVal.found and envVal.value == "1") {
         vr := validate.validateLmir(lm);
@@ -624,18 +738,27 @@ pub run := fn(rawArgs: List<String>): Unit {
             io.exit(2);
         }
     }
-    if cfg.dumpLmirFlag or cfg.dumpLmirPreFlag { writeTextOutput(cfg.outFile, lmir.dumpLmir(lm)); return; }
+    if cfg.dumpLmirFlag or cfg.dumpLmirPreFlag {
+        writeTextOutput(cfg.outFile, lmir.dumpLmir(lm));
+        return;
+    }
     if cfg.depsOutFile =!= "" {
         mut depLines: List<String> = [];
         loop sess.modulePaths as dmp {
             if not sess.exhaustiveOnlyModules.has(dmp) { mut depLines.pushBack(dmp); }
         }
         dwr := fs.writeText(cfg.depsOutFile, depLines.join("\n") + "\n");
-        if not dwr.ok { io.errorLine("lite: cannot write " + cfg.depsOutFile + ": " + dwr.error); io.exit(1); }
+        if not dwr.ok {
+            io.errorLine("lite: cannot write " + cfg.depsOutFile + ": " + dwr.error);
+            io.exit(1);
+        }
     }
     if cfg.dumpLvmFlag {
         prog := litevm.compileLmirToLvm(lm);
-        if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+        if not prog.ok {
+            io.errorLine(prog.error);
+            io.exit(2);
+        }
         writeTextOutput(cfg.outFile, litevm.dumpLvm(prog));
         return;
     }

@@ -696,11 +696,26 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     var alertLabel := "";
                     if quoteLines.length > 0 {
                         firstQ := quoteLines[0].trim();
-                        if firstQ == "[!NOTE]" { alertKind = "note"; alertLabel = "Note"; }
-                        else if firstQ == "[!TIP]" { alertKind = "tip"; alertLabel = "Tip"; }
-                        else if firstQ == "[!IMPORTANT]" { alertKind = "important"; alertLabel = "Important"; }
-                        else if firstQ == "[!WARNING]" { alertKind = "warning"; alertLabel = "Warning"; }
-                        else if firstQ == "[!CAUTION]" { alertKind = "caution"; alertLabel = "Caution"; }
+                        if firstQ == "[!NOTE]" {
+                            alertKind = "note";
+                            alertLabel = "Note";
+                        }
+                        else if firstQ == "[!TIP]" {
+                            alertKind = "tip";
+                            alertLabel = "Tip";
+                        }
+                        else if firstQ == "[!IMPORTANT]" {
+                            alertKind = "important";
+                            alertLabel = "Important";
+                        }
+                        else if firstQ == "[!WARNING]" {
+                            alertKind = "warning";
+                            alertLabel = "Warning";
+                        }
+                        else if firstQ == "[!CAUTION]" {
+                            alertKind = "caution";
+                            alertLabel = "Caution";
+                        }
                     }
                     if alertKind =!= "" {
                         mut innerAlertLines: List<String> = [];

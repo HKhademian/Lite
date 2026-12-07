@@ -14,9 +14,18 @@ isIdentChar := fn(ch: String): Bool {
 stripFnModifiers := fn(s: String): String {
     var cur := s;
     loop true {
-        if cur.startsWith("pub ") { cur = cur.slice(4, cur.length).trimStart(); continue; }
-        if cur.startsWith("pure ") { cur = cur.slice(5, cur.length).trimStart(); continue; }
-        if cur.startsWith("static ") { cur = cur.slice(7, cur.length).trimStart(); continue; }
+        if cur.startsWith("pub ") {
+            cur = cur.slice(4, cur.length).trimStart();
+            continue;
+        }
+        if cur.startsWith("pure ") {
+            cur = cur.slice(5, cur.length).trimStart();
+            continue;
+        }
+        if cur.startsWith("static ") {
+            cur = cur.slice(7, cur.length).trimStart();
+            continue;
+        }
         break;
     }
     cur
