@@ -680,7 +680,7 @@ lowerStmtExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
 lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, s: ast.StmtNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
     d := m.decls[s.declId];
     if d.kind == .Alias {
-        if d.ownerType == "" and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 and d.typeId < m.types.length {
+        if d.ownerType == "" and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 and d.typeId < m.types.length and not lowerTypes.aliasHasMod(ctx, modPath + "#" + d.name) {
             alTn := m.types[d.typeId];
             if alTn.kind == .Name {
                 tgtLocNm := lowerTypes.resolveLocalName(ctx, alTn.name);

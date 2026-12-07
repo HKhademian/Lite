@@ -201,6 +201,8 @@ pub LowerCtx := record {
     pub pubBarrelSubMod: Map<String, String>;
     pub virtualParentModPath: Map<String, String>;
     pub instModPathBySite: Map<String, String>;
+    pub resolvedComptimeModByExpr: Map<String, String> = [];
+    pub resolvedComptimeBranchByExpr: Map<String, Int> = [];
     pub modParamTypeId: Map<String, Int>;
     pub modParamConstKind: Map<String, Int>;
     pub modParamConstInt: Map<String, Int>;
@@ -3249,6 +3251,12 @@ pub instantiateGenericTypeByArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerC
 pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length { return ""; }
     tn := m.types[typeId];
+    if tn.kind == .LiteralInt and tn.name == "<expr>" and tn.targetId >= 0 {
+        ctKey := modPath + "#" + tn.targetId.toText();
+        if ctx.resolvedComptimeModByExpr.has(ctKey) {
+            return ctx.resolvedComptimeModByExpr[ctKey];
+        }
+    }
     if tn.kind == .Generic {
         siteKey := "T:" + modPath + "#" + typeId.toText();
         if ctx.instModPathBySite.has(siteKey) {
@@ -3276,6 +3284,10 @@ pub resolveLowerModType := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, 
 /** Resolves an AST expression chain (`Name`, `Field`, or `Cast(op="generic")`) to its canonical target `ModulePath`, or `""`. */
 pub resolveLowerModExpr := fn(ctx: LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): String {
     if exprId < 0 or exprId >= m.exprs.length { return ""; }
+    ctKey := modPath + "#" + exprId.toText();
+    if ctx.resolvedComptimeModByExpr.has(ctKey) {
+        return ctx.resolvedComptimeModByExpr[ctKey];
+    }
     e := m.exprs[exprId];
     if e.kind == .Cast and e.op == "generic" {
         siteKey := "E:" + modPath + "#" + exprId.toText();

@@ -5688,7 +5688,11 @@ resolveComputedImportDecl := fn(
         setError(mut sess, modPath, loc.line, loc.column, "import path must be a string literal or active comptime String");
         return (ok = false, modPath = "");
     }
-    loadLazyImportedSubgraph(mut sess, modPath, sv.strVal, loc)
+    ld := loadLazyImportedSubgraph(mut sess, modPath, sv.strVal, loc);
+    if ld.ok {
+        mut sess.resolvedComptimeModByExpr.set(modPath + "#" + d.initExprId.toText(), ld.modPath);
+    }
+    ld
 };
 
 /** Looks up any `: Module<Contract>` contract index attached to an AST module reference in type position. */

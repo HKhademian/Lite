@@ -740,6 +740,7 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
 /** True when `d` is a `DeclKind.Distinct` targeting a compile-time module or module template (not a nominal type). */
 isDistinctModuleDecl := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, mp: String, dId: Int, d: ast.DeclNode): Bool {
     if d.kind =!= .Distinct or d.ownerType =!= "" { return false; }
+    if d.initExprId >= 0 and d.typeId < 0 { return true; }
     if d.name =!= "" and lowerTypes.aliasHasMod(ctx, mp + "#" + d.name) { return true; }
     dk := mp + "#" + dId.toText();
     if sess.declEntryIdxByKey.has(dk) {
@@ -3631,6 +3632,8 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         pubBarrelSubMod = [],
         virtualParentModPath = sess.virtualParentModPath,
         instModPathBySite = sess.instModPathBySite,
+        resolvedComptimeModByExpr = sess.resolvedComptimeModByExpr,
+        resolvedComptimeBranchByExpr = sess.resolvedComptimeBranchByExpr,
         modParamTypeId = [],
         modParamConstKind = [],
         modParamConstInt = [],
@@ -3707,6 +3710,7 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
         }
     }
     loop sess.modulePaths as mp {
+        if sess.exhaustiveOnlyModules.has(mp) { continue; }
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
@@ -3716,9 +3720,19 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
                     lowerTypes.aliasSetMod(mut ctx, mp + "#" + d.name, vPath);
                 }
             } else if d.kind == .Import and d.name =!= "" {
-                impRes := check.resolveImportTarget(sess, mp, d.specifier);
-                if impRes.ok and not check.isParameterizedFileModule(sess, impRes.modPath) {
-                    lowerTypes.aliasSetMod(mut ctx, mp + "#" + d.name, impRes.modPath);
+                if d.specifier == "" and d.initExprId >= 0 {
+                    dkImp := mp + "#" + dId.toText();
+                    if sess.declEntryIdxByKey.has(dkImp) {
+                        dTyI := sess.declEntryList[sess.declEntryIdxByKey[dkImp]].typeId;
+                        if dTyI >= 0 and dTyI < sess.types.length and sess.types[dTyI].kind == .Module {
+                            lowerTypes.aliasSetMod(mut ctx, mp + "#" + d.name, sess.types[dTyI].modulePath);
+                        }
+                    }
+                } else {
+                    impRes := check.resolveImportTarget(sess, mp, d.specifier);
+                    if impRes.ok and not check.isParameterizedFileModule(sess, impRes.modPath) {
+                        lowerTypes.aliasSetMod(mut ctx, mp + "#" + d.name, impRes.modPath);
+                    }
                 }
             } else if d.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
@@ -3812,10 +3826,16 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
             m := check.getModule(sess, mp);
             loop m.topDecls as dId {
                 d := m.decls[dId];
-                if (d.kind == .Alias or d.kind == .Distinct) and d.paramCount == 0 and d.name =!= "" and d.typeId >= 0 {
+                if (d.kind == .Alias or d.kind == .Distinct) and d.paramCount == 0 and d.name =!= "" and (d.typeId >= 0 or d.initExprId >= 0) {
                     alKey := mp + "#" + d.name;
                     if not lowerTypes.aliasHasMod(ctx, alKey) {
-                        var tgtM := if d.kind == .Alias { lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId) } else { "" };
+                        var tgtM := if d.kind == .Alias and d.typeId >= 0 {
+                            lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId)
+                        } else if d.kind == .Alias and d.initExprId >= 0 {
+                            lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId)
+                        } else {
+                            ""
+                        };
                         if tgtM == "" {
                             dk := mp + "#" + dId.toText();
                             if sess.declEntryIdxByKey.has(dk) {
@@ -5329,7 +5349,11 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
 /** Checks, lowers, and optionally optimizes `entryPath` into a complete `lmir.LmirModule`. */
 pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool): lmir.LmirModule {
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
-    if not (sess.checkedModulesSet.has(normEntryPass1) and sess.declEntryIdxByKey.size > 0 and not sess.hasError) {
+    targetChanged := sess.targetOs =!= target.os or sess.targetArch =!= target.arch or
+        sess.targetPtrBits =!= target.ptrBits or sess.targetWordBits =!= target.wordBits or
+        sess.targetSimdBits =!= target.simdBits or sess.targetFreestanding =!= target.freestanding;
+    check.setTargetProfile(mut sess, target.os, target.arch, target.ptrBits, target.wordBits, target.simdBits, target.freestanding);
+    if targetChanged or not (sess.checkedModulesSet.has(normEntryPass1) and sess.declEntryIdxByKey.size > 0 and not sess.hasError) {
         res := check.checkProject(mut sess, entryPath, check.CheckMode.ActiveAll);
         if not res.ok {
             var mut bad := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
@@ -5342,6 +5366,14 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
+    savedModPaths := sess.modulePaths;
+    if sess.exhaustiveOnlyModules.size > 0 {
+        mut filtMods: List<String> = [];
+        loop savedModPaths as smp {
+            if not sess.exhaustiveOnlyModules.has(smp) { mut filtMods.pushBack(smp); }
+        }
+        sess.modulePaths = filtMods;
+    }
     var mut ctx := makeInitialLowerCtx(sess, entryPath, normEntryPass1, target);
 
     scanModuleImportsAndMeta(mut ctx, sess, normEntryPass1);
@@ -5358,6 +5390,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     lowerModIfaceDefaults(mut mod, mut ctx, sess);
     lowerEntryMainPass2b(mut mod, mut ctx, sess, entryPath, entryPrep);
     drainPendingGenImpls(mut mod, mut ctx, sess);
+    sess.modulePaths = savedModPaths;
 
     cycErr := opt.checkAlwaysInlineCycles(mod);
     if cycErr =!= "" {

@@ -338,15 +338,21 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                     lowerTypes.aliasSetMod(mut ctx, mKey, vPath);
                 }
             } else if imd.kind == .Import and imd.name =!= "" {
-                impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
-                if impRes.ok {
+                var impModP := "";
+                if imd.specifier == "" and imd.initExprId >= 0 {
+                    impModP = lowerTypes.resolveLowerModExpr(ctx, m, modPath, imd.initExprId);
+                } else {
+                    impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
+                    if impRes.ok { impModP = impRes.modPath; }
+                }
+                if impModP =!= "" {
                     mKey := modPath + "#" + imd.name;
                     if not snap.modAlKeys.contains(mKey) {
                         mut snap.modAlKeys.pushBack(mKey);
                         mut snap.modAlHad.pushBack(lowerTypes.aliasHasMod(ctx, mKey));
                         mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
                     }
-                    lowerTypes.aliasSetMod(mut ctx, mKey, impRes.modPath);
+                    lowerTypes.aliasSetMod(mut ctx, mKey, impModP);
                 }
             } else if imd.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
@@ -394,8 +400,12 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
             astSt := m.stmts[asId];
             if astSt.kind == .Decl and astSt.declId >= 0 {
                 ad := m.decls[astSt.declId];
-                if ad.kind == .Alias and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and ad.typeId >= 0 {
-                    modTgt := lowerTypes.resolveLowerModType(ctx, m, modPath, ad.typeId);
+                if ad.kind == .Alias and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and (ad.typeId >= 0 or ad.initExprId >= 0) {
+                    modTgt := if ad.typeId >= 0 {
+                        lowerTypes.resolveLowerModType(ctx, m, modPath, ad.typeId)
+                    } else {
+                        lowerTypes.resolveLowerModExpr(ctx, m, modPath, ad.initExprId)
+                    };
                     if modTgt =!= "" {
                         mKey := modPath + "#" + ad.name;
                         if not snap.modAlKeys.contains(mKey) {
@@ -404,7 +414,7 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                             mut snap.modAlVal.pushBack(lowerTypes.aliasGetMod(ctx, mKey));
                         }
                         lowerTypes.aliasSetMod(mut ctx, mKey, modTgt);
-                    } else {
+                    } else if ad.typeId >= 0 {
                         isSimple := m.types[ad.typeId].kind == .Name;
                         if (aiPass == 0 and isSimple) or (aiPass == 1 and not isSimple) {
                             modAKey := modPath + "#" + ad.name;
@@ -423,7 +433,7 @@ registerBlockLocalImportsAndAliases := fn(mod: mut lmir.LmirModule, ctx: mut low
                             lowerTypes.aliasSetType(mut ctx, ad.name, aTy);
                         }
                     }
-                } else if ad.kind == .Distinct and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and ad.typeId >= 0 {
+                } else if ad.kind == .Distinct and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and (ad.typeId >= 0 or ad.initExprId >= 0) {
                     specK := if ctx.curFnSpecModSig =!= "" {
                         modPath + "#spec#" + ctx.curFnSpecModSig + "#" + astSt.declId.toText()
                     } else {
@@ -1021,6 +1031,13 @@ lowerIfIsCheckBranches := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
 
 lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     e := m.exprs[exprId];
+    ctBrKey := modPath + "#" + exprId.toText();
+    if ctx.resolvedComptimeBranchByExpr.has(ctBrKey) {
+        br := ctx.resolvedComptimeBranchByExpr[ctBrKey];
+        if br == 1 { return lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth); }
+        if e.extraId >= 0 { return lowerExpr(mut mod, mut ctx, sess, m, modPath, e.extraId, mut outStmts, depth); }
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
     condAst := m.exprs[e.lhsId];
     var cond := -1;
     mut thenStmts: List<lmir.LmirStmt> = [];
@@ -1626,6 +1643,17 @@ lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
 
 lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     e := m.exprs[exprId];
+    ctBrKey := modPath + "#" + exprId.toText();
+    if ctx.resolvedComptimeBranchByExpr.has(ctBrKey) {
+        br := ctx.resolvedComptimeBranchByExpr[ctBrKey];
+        if br >= 0 and br < e.armCount {
+            return lowerExpr(mut mod, mut ctx, sess, m, modPath, m.arms[e.armStart + br].bodyExprId, mut outStmts, depth);
+        }
+        if e.extraId >= 0 {
+            return lowerExpr(mut mod, mut ctx, sess, m, modPath, e.extraId, mut outStmts, depth);
+        }
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
     savedMatchDidNm := ctx.loopCollectDidMatchNm;
     ctx.loopCollectDidMatchNm = "";
     hasSubj := e.lhsId >= 0;
