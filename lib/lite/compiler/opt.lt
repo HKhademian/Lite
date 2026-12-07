@@ -429,7 +429,7 @@ isAddressableLvalueExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
 };
 
 /** Validates whether an expression tree inside a statement-inlined callee body is safe to clone (no self-recursion). */
-checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth: Int): Bool {
+checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allowTrap: Bool, depth: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return true; }
     if depth > 16 { return false; }
     e := m.exprs[exprId];
@@ -437,23 +437,24 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .LocalGet or .GlobalGet { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
-            checkInlineBodyExpr(m, fnName, uSub, depth + 1)
+            checkInlineBodyExpr(m, fnName, uSub, allowTrap, depth + 1)
         }
         .Cast or .BitCast or .FieldGet or .PtrLoad or .UnionWrap or .FallibleOk or .FallibleErr {
-            checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1)
+            checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1)
         }
         .AddrOf {
             if e.strVal == fnName { return false; }
             if e.lhsId < 0 { return true; }
-            checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1)
+            checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1)
         }
         .Binary or .IndexGet {
-            checkInlineBodyExpr(m, fnName, e.lhsId, depth + 1) and checkInlineBodyExpr(m, fnName, e.rhsId, depth + 1)
+            checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1) and checkInlineBodyExpr(m, fnName, e.rhsId, allowTrap, depth + 1)
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.kind == .IntrinsicCall and e.intrinsicOp == .Trap and not allowTrap { return false; }
             var i := 0;
             loop i < e.argCount {
-                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
+                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], allowTrap, depth + 1) { return false; }
                 i += 1;
             }
             true
@@ -462,7 +463,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
             if e.strVal == fnName { return false; }
             var i := 0;
             loop i < e.argCount {
-                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], depth + 1) { return false; }
+                if not checkInlineBodyExpr(m, fnName, m.childIds[e.argStart + i], allowTrap, depth + 1) { return false; }
                 i += 1;
             }
             true
@@ -472,7 +473,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, depth
 };
 
 /** Validates a block for statement-level inlining; returns statement count (> maxStmts = reject). Rejects early returns inside nested blocks and loops with breaks. */
-analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, allowTopReturn: Bool, maxStmts: Int, depth: Int): Int {
+analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, allowTopReturn: Bool, allowPanicTrap: Bool, maxStmts: Int, depth: Int): Int {
     if blkId < 0 or blkId >= m.blocks.length or depth > 6 { return maxStmts + 1; }
     blk := m.blocks[blkId];
     var total := 0;
@@ -482,42 +483,42 @@ analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, all
         match st.kind {
             .Nop { }
             .LocalDecl or .LocalSet or .ExprEval {
-                if not checkInlineBodyExpr(m, fnName, st.exprId, 0) { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             .FieldSet or .PtrStore {
-                if not checkInlineBodyExpr(m, fnName, st.targetId, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, 0) { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.targetId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             .IndexSet {
-                if not checkInlineBodyExpr(m, fnName, st.targetId, 0) or not checkInlineBodyExpr(m, fnName, st.condId, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, 0) { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.targetId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.condId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             .Block {
-                sub := analyzeInlineStmtBlock(m, fnName, st.bodyBlockId, false, maxStmts - total, depth + 1);
+                sub := analyzeInlineStmtBlock(m, fnName, st.bodyBlockId, false, allowPanicTrap, maxStmts - total, depth + 1);
                 if sub > maxStmts - total { return maxStmts + 1; }
                 total += sub;
             }
             .If {
-                if not checkInlineBodyExpr(m, fnName, st.condId, 0) { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.condId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
-                tSub := analyzeInlineStmtBlock(m, fnName, st.thenBlockId, false, maxStmts - total, depth + 1);
+                tSub := analyzeInlineStmtBlock(m, fnName, st.thenBlockId, false, allowPanicTrap, maxStmts - total, depth + 1);
                 if tSub > maxStmts - total { return maxStmts + 1; }
                 total += tSub;
                 if st.elseBlockId >= 0 {
-                    eSub := analyzeInlineStmtBlock(m, fnName, st.elseBlockId, false, maxStmts - total, depth + 1);
+                    eSub := analyzeInlineStmtBlock(m, fnName, st.elseBlockId, false, allowPanicTrap, maxStmts - total, depth + 1);
                     if eSub > maxStmts - total { return maxStmts + 1; }
                     total += eSub;
                 }
             }
             .PanicTrap {
-                if st.bodyBlockId >= 0 { return maxStmts + 1; }
-                if not checkInlineBodyExpr(m, fnName, st.exprId, 0) { return maxStmts + 1; }
+                if not allowPanicTrap or st.bodyBlockId >= 0 { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             .Return {
                 if not allowTopReturn or si =!= blk.stmtCount - 1 { return maxStmts + 1; }
-                if not checkInlineBodyExpr(m, fnName, st.exprId, 0) { return maxStmts + 1; }
+                if not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             _ { return maxStmts + 1; }
@@ -736,7 +737,10 @@ cloneSubstStmts := fn(
                     ns.exprId = lmir.pushExpr(mut m, ce);
                 }
                 if ns.bodyBlockId < 0 and callerCleanupBlkId >= 0 {
-                    ns.bodyBlockId = callerCleanupBlkId;
+                    mut emptyRen: Map<String, String> = [];
+                    mut clnStmts: List<lmir.LmirStmt> = [];
+                    cloneSubstStmts(mut m, [], [], emptyRen, callerCleanupBlkId, false, -1, mut clnStmts, depth + 1);
+                    ns.bodyBlockId = lmir.pushBlock(mut m, clnStmts, -1);
                 }
                 mut outStmts.pushBack(ns);
             }
@@ -1204,15 +1208,16 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
                         li += 1;
                     }
                     if localsSafe {
+                        allowTrap := f.inlinePolicy == .Always;
                         if f.retTypeId == 0 {
-                            stCnt := analyzeInlineStmtBlock(m, f.name, f.bodyBlockId, false, maxStmts, 0);
+                            stCnt := analyzeInlineStmtBlock(m, f.name, f.bodyBlockId, false, allowTrap, maxStmts, 0);
                             if stCnt > 0 and stCnt <= maxStmts {
                                 mut voidFnIdx.set(f.name, fi);
                             }
                         } else {
                             blk := m.blocks[f.bodyBlockId];
                             if blk.stmtCount > 0 and m.stmts[blk.stmtStart + blk.stmtCount - 1].kind == .Return {
-                                stCnt := analyzeInlineStmtBlock(m, f.name, f.bodyBlockId, true, maxStmts, 0);
+                                stCnt := analyzeInlineStmtBlock(m, f.name, f.bodyBlockId, true, allowTrap, maxStmts, 0);
                                 if stCnt > 0 and stCnt <= maxStmts {
                                     if hasMutParam {
                                         mut mutGetterFnIdx.set(f.name, fi);
