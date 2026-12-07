@@ -1450,16 +1450,27 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         loc := m.locals[f.localStart + i];
         /* Frame-resident locals (.ValueMem and addrTaken scalars/pairs) use zero Wasm locals */
         if plan.localFrameOffset.has(loc.name) { continue; }
-        vts := valTypesForLmirType(m, loc.typeId);
-        sc := vts.length;
-        wt1 := if sc >= 1 { vts[0] } else { WasmValType.I32 };
-        wt2 := if sc >= 2 { vts[1] } else { WasmValType.Void };
-        canPool := doPool and (sc == 1 or (sc == 2 and wt1 == wt2)) and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
+        var sc := 0;
+        var wt1 := WasmValType.I32;
+        var wt2 := WasmValType.Void;
+        if plan.sroaOvfLocals.has(loc.name) and loc.typeId >= 0 and loc.typeId < m.types.length and m.types[loc.typeId].fieldCount >= 2 {
+            f0TyO := m.fields[m.types[loc.typeId].fieldStart].typeId;
+            f0VtsO := valTypesForLmirType(m, f0TyO);
+            sc = 2;
+            wt1 = if f0VtsO.length >= 1 { f0VtsO[0] } else { WasmValType.I64 };
+            wt2 = WasmValType.I32;
+        } else {
+            vts := valTypesForLmirType(m, loc.typeId);
+            sc = vts.length;
+            wt1 = if sc >= 1 { vts[0] } else { WasmValType.I32 };
+            wt2 = if sc >= 2 { vts[1] } else { WasmValType.Void };
+        }
+        canPool := doPool and (sc == 1 or sc == 2) and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
         var assignedId: WasmLocalId = -1;
         if canPool {
             fP := liveAcc.firstPos[loc.name];
             lP := liveAcc.lastPos[loc.name];
-            pKey := if sc == 2 { 1000 + wt1.byte() } else { wt1.byte() * 2 };
+            pKey := if sc == 2 { 1000 + wt1.byte() * 256 + wt2.byte() } else { wt1.byte() * 2 };
             var psi := 0;
             loop psi < poolSlots.length {
                 ps := poolSlots[psi];
@@ -3110,13 +3121,11 @@ emitWasmOverflowCompute := fn(code: mut List<Int>, op: lmir.LmirIntrinsicOp, bit
     emitOp(mut code, .LocalSet); pushU32Leb(mut code, ovfS);
 };
 
-emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Bool {
+emitWasmOverflowEvalToScratch := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): (ok: Bool, tR: Int, ovfS: Int, f0Ty: Int) {
     if e.argCount < 2 or not st.slotIdxByName.has("$__tmp_i64_b") or not st.slotIdxByName.has("$__tmp_i64_c") {
-        return false;
+        return (ok = false, tR = 0, ovfS = 0, f0Ty = 2);
     }
     tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
-    f0Off := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].byteOffset } else { 0 };
-    f1Off := if tdT.fieldCount >= 2 { m.fields[tdT.fieldStart + 1].byteOffset } else { 8 };
     f0Ty := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].typeId } else { 2 };
     bits := wasmIntBitSize(m, f0Ty);
     isUnsigned := e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or e.intrinsicOp == .UnsignedIntMulOverflow;
@@ -3145,14 +3154,34 @@ emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
     emitOp(mut code, .LocalSet); pushU32Leb(mut code, tB);
     emitOp(mut code, .LocalSet); pushU32Leb(mut code, tA);
     emitWasmOverflowCompute(mut code, e.intrinsicOp, bits, tA, tB, tR, ovfS);
-    f0Vts := valTypesForLmirType(m, f0Ty);
+    (ok = true, tR = tR, ovfS = ovfS, f0Ty = f0Ty)
+};
+
+emitWasmOverflowIntoLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, valLocalId: Int, ovfLocalId: Int, f0Wt: WasmValType): Bool {
+    res := emitWasmOverflowEvalToScratch(ctx, m, mut st, mut code, e);
+    if not res.ok { return false; }
+    emitOp(mut code, .LocalGet); pushU32Leb(mut code, res.tR);
+    if f0Wt =!= WasmValType.I64 { emitWasmCoerceValType(mut code, WasmValType.I64, f0Wt); }
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, valLocalId);
+    emitOp(mut code, .LocalGet); pushU32Leb(mut code, res.ovfS);
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, ovfLocalId);
+    true
+};
+
+emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Bool {
+    res := emitWasmOverflowEvalToScratch(ctx, m, mut st, mut code, e);
+    if not res.ok { return false; }
+    tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
+    f0Off := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].byteOffset } else { 0 };
+    f1Off := if tdT.fieldCount >= 2 { m.fields[tdT.fieldStart + 1].byteOffset } else { 8 };
+    f0Vts := valTypesForLmirType(m, res.f0Ty);
     f0Wt := if f0Vts.length >= 1 { f0Vts[0] } else { WasmValType.I64 };
     emitPushDestAddr(mut code, dest, f0Off);
-    emitOp(mut code, .LocalGet); pushU32Leb(mut code, tR);
+    emitOp(mut code, .LocalGet); pushU32Leb(mut code, res.tR);
     if f0Wt =!= WasmValType.I64 { emitWasmCoerceValType(mut code, WasmValType.I64, f0Wt); }
-    emitStoreAtOffsetSized(m, mut code, f0Wt, f0Ty, 0);
+    emitStoreAtOffsetSized(m, mut code, f0Wt, res.f0Ty, 0);
     emitPushDestAddr(mut code, dest, f1Off);
-    emitOp(mut code, .LocalGet); pushU32Leb(mut code, ovfS);
+    emitOp(mut code, .LocalGet); pushU32Leb(mut code, res.ovfS);
     emitStoreAtOffsetSized(m, mut code, WasmValType.I32, 1, 0);
     true
 };
@@ -3783,6 +3812,38 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
 };
 
 emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+    /* Topic 011 Stage 11B.1: 2-register WASM SROA for `OvfTuple` locals & direct `*Overflow(...).value/.overflow` (0 frame spill) */
+    if e.lhsId >= 0 and e.lhsId < m.exprs.length and (e.strVal == "value" or e.strVal == "overflow") {
+        leOvf := m.exprs[e.lhsId];
+        if leOvf.kind == .LocalGet and st.framePlan.sroaOvfLocals.has(leOvf.strVal) and st.slotIdxByName.has(leOvf.strVal) {
+            slot := st.slots[st.slotIdxByName[leOvf.strVal]];
+            if e.strVal == "value" {
+                emitOp(mut code, .LocalGet); pushU32Leb(mut code, slot.baseLocalId);
+                eVtsO := valTypesForLmirType(m, e.typeId);
+                if eVtsO.length == 1 and slot.valType1 =!= eVtsO[0] {
+                    emitWasmCoerceValType(mut code, slot.valType1, eVtsO[0]);
+                }
+            } else {
+                emitOp(mut code, .LocalGet); pushU32Leb(mut code, slot.baseLocalId + 1);
+            }
+            return;
+        }
+        if wasmFrame.isOvfIntrinsicExpr(m, e.lhsId) {
+            resO := emitWasmOverflowEvalToScratch(ctx, m, mut st, mut code, leOvf);
+            if resO.ok {
+                if e.strVal == "value" {
+                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, resO.tR);
+                    eVtsO := valTypesForLmirType(m, e.typeId);
+                    if eVtsO.length == 1 and eVtsO[0] =!= WasmValType.I64 {
+                        emitWasmCoerceValType(mut code, WasmValType.I64, eVtsO[0]);
+                    }
+                } else {
+                    emitOp(mut code, .LocalGet); pushU32Leb(mut code, resO.ovfS);
+                }
+                return;
+            }
+        }
+    }
     recvTy := m.exprs[e.lhsId].typeId;
     var offset := 0;
     var fldTyId := e.typeId;
@@ -4118,6 +4179,11 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
         sVts := valTypesForLmirType(m, srcTy);
         var di := 0;
         loop di < sVts.length { emitOp(mut code, .Drop); di += 1; }
+        return;
+    }
+    if isLoc and st.framePlan.sroaOvfLocals.has(s.strVal) and st.slotIdxByName.has(s.strVal) {
+        slot := st.slots[st.slotIdxByName[s.strVal]];
+        _okO := emitWasmOverflowIntoLocals(ctx, m, mut st, mut code, m.exprs[s.exprId], slot.baseLocalId, slot.baseLocalId + 1, slot.valType1);
         return;
     }
     if wasmTypes.isValueMemType(m, dstTy) {

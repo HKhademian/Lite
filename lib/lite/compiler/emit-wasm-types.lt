@@ -205,6 +205,20 @@ pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTyp
     }
 };
 
+/** True when `typeId` is a 2-field `(value: Int, overflow: Bool)` overflow-intrinsic result tuple eligible for 2-register WASM SROA. */
+pub isOvfTupleType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
+    if typeId < 0 or typeId >= m.types.length { return false; }
+    td := m.types[typeId];
+    if td.kind =!= .Tuple or td.fieldCount =!= 2 or td.fieldStart + 1 >= m.fields.length { return false; }
+    f0 := m.fields[td.fieldStart];
+    f1 := m.fields[td.fieldStart + 1];
+    if f0.name =!= "value" or f1.name =!= "overflow" { return false; }
+    if f0.typeId < 0 or f0.typeId >= m.types.length or f1.typeId < 0 or f1.typeId >= m.types.length { return false; }
+    k0 := m.types[f0.typeId].kind;
+    k1 := m.types[f1.typeId].kind;
+    (k0 == .SignedBits or k0 == .UnsignedBits) and (k1 == .Bool or (k1 == .UnsignedBits and m.types[f1.typeId].bitSize == 1))
+};
+
 /** True when `typeId` is a non-empty value-type composite stored in linear memory (Shadow Stack / `.bss` / inline fields). */
 pub isValueMemType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
     classifyLmirType(m, typeId).kind == .ValueMem

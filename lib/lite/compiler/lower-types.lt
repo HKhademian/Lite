@@ -230,6 +230,7 @@ pub LowerCtx := record {
     pub aliasNameByModTypeKey: Map<String, String>;
     pub implMethodByTargetMethod: Map<String, String>;
     pub indexImplFnByTargetKey: Map<String, String>;
+    pub opImplFnByKey: Map<String, String>;
     pub implAssocTypes: Map<String, Int>;
     pub curExpectedUnionTy: Int;
     pub genFnModByKey: Map<String, String>;
@@ -1050,6 +1051,82 @@ pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: Stri
         return ctx.implMethodByTargetMethod[candM];
     }
     methodNm
+};
+
+/** True when `canonKey` is one of the 12 canonical operator sugar contracts (`Plus`..`RawComparable`). */
+pub isSugarOpCanonKey := fn(canonKey: String): Bool {
+    canonKey == intrinsics.KEY_SUGAR_PLUS or canonKey == intrinsics.KEY_SUGAR_MINUS or
+        canonKey == intrinsics.KEY_SUGAR_MUL or canonKey == intrinsics.KEY_SUGAR_DIV or
+        canonKey == intrinsics.KEY_SUGAR_FLOOR_DIV or canonKey == intrinsics.KEY_SUGAR_REM or
+        canonKey == intrinsics.KEY_SUGAR_FLOOR_REM or canonKey == intrinsics.KEY_SUGAR_POW or
+        canonKey == intrinsics.KEY_SUGAR_NEG or canonKey == intrinsics.KEY_SUGAR_EQUATABLE or
+        canonKey == intrinsics.KEY_SUGAR_COMPARABLE or canonKey == intrinsics.KEY_SUGAR_RAW_COMPARABLE
+};
+
+/** Registers or picks the unique lowered LMIR function name for an operator sugar `impl` (supports multi-overload `Rhs` types). */
+pub registerOrPickOpImplFnName := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    targetName: String,
+    canonTarget: String,
+    ifaceName: String,
+    implCanon: String,
+    ifaceTnId: Int,
+    fieldName: String,
+): String {
+    baseFn := targetName + "$" + ifaceName + "." + fieldName;
+    if not isSugarOpCanonKey(implCanon) { return baseFn; }
+    hasRhsArg := implCanon =!= intrinsics.KEY_SUGAR_NEG and implCanon =!= intrinsics.KEY_SUGAR_EQUATABLE and
+        implCanon =!= intrinsics.KEY_SUGAR_COMPARABLE and implCanon =!= intrinsics.KEY_SUGAR_RAW_COMPARABLE;
+    var rhsLmirTy := -1;
+    if hasRhsArg and ifaceTnId >= 0 and ifaceTnId < m.types.length {
+        ifTn := m.types[ifaceTnId];
+        if ifTn.kind == .Generic and ifTn.childCount >= 1 {
+            rhsLmirTy = lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[ifTn.childStart]);
+        }
+    }
+    rhsTag := if rhsLmirTy >= 0 { rhsLmirTy.toText() } else { "*" };
+    kKey := targetName + "#" + implCanon + "#" + rhsTag;
+    if ctx.opImplFnByKey.has(kKey) {
+        return ctx.opImplFnByKey[kKey];
+    }
+    defKey := targetName + "#" + implCanon + "#*";
+    chosen := if not ctx.opImplFnByKey.has(defKey) {
+        baseFn
+    } else if rhsLmirTy >= 0 {
+        targetName + "$" + ifaceName + "$r" + rhsLmirTy.toText() + "." + fieldName
+    } else {
+        baseFn
+    };
+    mut ctx.opImplFnByKey.set(kKey, chosen);
+    if not ctx.opImplFnByKey.has(defKey) {
+        mut ctx.opImplFnByKey.set(defKey, chosen);
+    }
+    if canonTarget =!= "" and canonTarget =!= targetName {
+        cKey := canonTarget + "#" + implCanon + "#" + rhsTag;
+        if not ctx.opImplFnByKey.has(cKey) {
+            mut ctx.opImplFnByKey.set(cKey, chosen);
+        }
+        cDefKey := canonTarget + "#" + implCanon + "#*";
+        if not ctx.opImplFnByKey.has(cDefKey) {
+            mut ctx.opImplFnByKey.set(cDefKey, chosen);
+        }
+    }
+    chosen
+};
+
+/** Looks up the lowered LMIR function name for an operator sugar contract `(targetName, implCanon, rhsLmirTy)`. */
+pub lookupOpImplFnName := fn(ctx: LowerCtx, targetName: String, implCanon: String, rhsLmirTy: Int): String {
+    if rhsLmirTy >= 0 {
+        kKey := targetName + "#" + implCanon + "#" + rhsLmirTy.toText();
+        if ctx.opImplFnByKey.has(kKey) { return ctx.opImplFnByKey[kKey]; }
+    }
+    defKey := targetName + "#" + implCanon + "#*";
+    if ctx.opImplFnByKey.has(defKey) { return ctx.opImplFnByKey[defKey]; }
+    ""
 };
 
 pub registerOrPickIndexImplFnName := fn(
@@ -3173,6 +3250,8 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             isCanonIdxG := canonK == intrinsics.KEY_SUGAR_INDEX_GET or canonK == intrinsics.KEY_SUGAR_INDEX_SET or canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY;
             implFnName := if isCanonIdxG {
                 registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name)
+            } else if isSugarOpCanonKey(canonK) {
+                registerOrPickOpImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, canonK, idcl.initExprId, iFld.name)
             } else {
                 specName + "$" + ifaceName + "." + iFld.name
             };

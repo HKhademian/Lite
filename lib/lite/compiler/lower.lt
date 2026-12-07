@@ -2158,6 +2158,8 @@ lowerImplForConcreteTarget := fn(
         isCanonIdx := implCanon == intrinsics.KEY_SUGAR_INDEX_GET or implCanon == intrinsics.KEY_SUGAR_INDEX_SET or implCanon == intrinsics.KEY_SUGAR_INDEX_MODIFY;
         implFnName := if isCanonIdx {
             lowerTypes.registerOrPickIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name)
+        } else if lowerTypes.isSugarOpCanonKey(implCanon) {
+            lowerTypes.registerOrPickOpImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, implCanon, d.initExprId, iFld.name)
         } else {
             targetName + "$" + ifaceName + "." + iFld.name
         };
@@ -3666,6 +3668,7 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         aliasNameByModTypeKey = [],
         implMethodByTargetMethod = [],
         indexImplFnByTargetKey = [],
+        opImplFnByKey = [],
         implAssocTypes = [],
         curExpectedUnionTy = -1,
         genFnModByKey = [],

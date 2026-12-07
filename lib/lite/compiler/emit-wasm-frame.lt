@@ -15,6 +15,7 @@ pub WasmFramePlan := record {
     pub paramSpillKind: Map<String, Int>;
     pub exprTempOffset: Map<Int, Int>;
     pub indirectClsOffset: Map<Int, Int>;
+    pub sroaOvfLocals: Map<String, Bool>;
     pub pooledReuseCount: Int;
     pub maxTempBytes: Int;
 };
@@ -175,6 +176,102 @@ scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map
         if s.cleanupBlockId >= 0 { scanBlockWrittenParams(m, s.cleanupBlockId, nonMutParams, mut written, depth + 1); }
         si += 1;
     }
+};
+
+/** True when `exprId` is one of the 6 overflow-flag integer intrinsics. */
+pub isOvfIntrinsicExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    e := m.exprs[exprId];
+    if e.kind =!= .IntrinsicCall { return false; }
+    op := e.intrinsicOp;
+    op == .SignedIntAddOverflow or op == .UnsignedIntAddOverflow or
+        op == .SignedIntSubOverflow or op == .UnsignedIntSubOverflow or
+        op == .SignedIntMulOverflow or op == .UnsignedIntMulOverflow
+};
+
+scanExprSroaOvf := fn(m: lmir.LmirModule, exprId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .FieldGet and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        le := m.exprs[e.lhsId];
+        if le.kind == .LocalGet and cands.has(le.strVal) {
+            if e.strVal =!= "value" and e.strVal =!= "overflow" {
+                mut disq.set(le.strVal, true);
+            }
+            return;
+        }
+    }
+    if e.kind == .LocalGet and cands.has(e.strVal) {
+        mut disq.set(e.strVal, true);
+        return;
+    }
+    if e.lhsId >= 0 { scanExprSroaOvf(m, e.lhsId, cands, mut disq, depth + 1); }
+    if e.rhsId >= 0 { scanExprSroaOvf(m, e.rhsId, cands, mut disq, depth + 1); }
+    if e.extraId >= 0 { scanExprSroaOvf(m, e.extraId, cands, mut disq, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        scanExprSroaOvf(m, m.childIds[e.argStart + ai], cands, mut disq, depth + 1);
+        ai += 1;
+    }
+};
+
+scanBlockSroaOvf := fn(m: lmir.LmirModule, blockId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
+    blk := m.blocks[blockId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if (s.kind == .LocalDecl or s.kind == .LocalSet) and cands.has(s.strVal) {
+            if s.exprId < 0 or not isOvfIntrinsicExpr(m, s.exprId) {
+                mut disq.set(s.strVal, true);
+            }
+            if s.exprId >= 0 { scanExprSroaOvf(m, s.exprId, cands, mut disq, 0); }
+        } else {
+            if (s.kind == .DropCall or s.kind == .CopyCall) and cands.has(s.strVal) {
+                mut disq.set(s.strVal, true);
+            }
+            if s.targetId >= 0 {
+                rId := unwrapLvalueRoot(m, s.targetId);
+                if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet and cands.has(m.exprs[rId].strVal) {
+                    mut disq.set(m.exprs[rId].strVal, true);
+                }
+                scanExprSroaOvf(m, s.targetId, cands, mut disq, 0);
+            }
+            if s.condId >= 0 { scanExprSroaOvf(m, s.condId, cands, mut disq, 0); }
+            if s.exprId >= 0 { scanExprSroaOvf(m, s.exprId, cands, mut disq, 0); }
+        }
+        if s.thenBlockId >= 0 { scanBlockSroaOvf(m, s.thenBlockId, cands, mut disq, depth + 1); }
+        if s.elseBlockId >= 0 { scanBlockSroaOvf(m, s.elseBlockId, cands, mut disq, depth + 1); }
+        if s.bodyBlockId >= 0 { scanBlockSroaOvf(m, s.bodyBlockId, cands, mut disq, depth + 1); }
+        if s.cleanupBlockId >= 0 { scanBlockSroaOvf(m, s.cleanupBlockId, cands, mut disq, depth + 1); }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 {
+        scanExprSroaOvf(m, blk.resultExprId, cands, mut disq, 0);
+    }
+};
+
+/** Collects non-param `OvfTuple` locals that are written solely by `*Overflow` intrinsics and read solely via `.value`/`.overflow`. */
+collectSroaOvfLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn, addrTaken: Map<String, Bool>): Map<String, Bool> {
+    mut cands: Map<String, Bool> = [];
+    var li := f.paramCount;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        if not addrTaken.has(loc.name) and not loc.hasInitGuard and wasmTypes.isOvfTupleType(m, loc.typeId) {
+            mut cands.set(loc.name, true);
+        }
+        li += 1;
+    }
+    if cands.size == 0 { return cands; }
+    mut disq: Map<String, Bool> = [];
+    if f.bodyBlockId >= 0 { scanBlockSroaOvf(m, f.bodyBlockId, cands, mut disq, 0); }
+    if f.cleanupBlockId >= 0 { scanBlockSroaOvf(m, f.cleanupBlockId, cands, mut disq, 0); }
+    if disq.size == 0 { return cands; }
+    mut kept: Map<String, Bool> = [];
+    loop cands.keys() as k {
+        if not disq.has(k) { mut kept.set(k, true); }
+    }
+    kept
 };
 
 /** Collects non-`mut` `.ValueMem` parameters mutated inside `f` (require callee frame copy in prologue). */
@@ -455,6 +552,16 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
         _ := planExprTempWithDest(m, foldPtrId, curTemp, false, mut acc, depth + 1);
         return curTemp;
     }
+    if e.kind == .FieldGet and (e.strVal == "value" or e.strVal == "overflow") and e.lhsId >= 0 and isOvfIntrinsicExpr(m, e.lhsId) {
+        ovfE := m.exprs[e.lhsId];
+        var cOvf := curTemp;
+        var oi := 0;
+        loop oi < ovfE.argCount {
+            cOvf = planExprTempWithDest(m, m.childIds[ovfE.argStart + oi], cOvf, false, mut acc, depth + 1);
+            oi += 1;
+        }
+        return curTemp;
+    }
     own := exprNeedsOwnTemp(m, e);
     var afterSelf := curTemp;
     if own.need and not hasDirectDest {
@@ -500,7 +607,7 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
     afterSelf
 };
 
-planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff: Map<String, Int>, acc: mut TempPlanAcc, depth: Int): Unit {
+planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff: Map<String, Int>, sroaOvf: Map<String, Bool>, acc: mut TempPlanAcc, depth: Int): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -515,7 +622,13 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
             }
             .LocalDecl {
                 if s.exprId >= 0 {
-                    directDst := localOff.has(s.strVal) and wasmTypes.isValueMemType(m, m.exprs[s.exprId].typeId) and not frameExprMentionsLocal(m, s.exprId, s.strVal, 0);
+                    directDst := sroaOvf.has(s.strVal) or (localOff.has(s.strVal) and wasmTypes.isValueMemType(m, m.exprs[s.exprId].typeId) and not frameExprMentionsLocal(m, s.exprId, s.strVal, 0));
+                    _ := planExprTempWithDest(m, s.exprId, base, directDst, mut acc, 0);
+                }
+            }
+            .LocalSet {
+                if s.exprId >= 0 {
+                    directDst := sroaOvf.has(s.strVal);
                     _ := planExprTempWithDest(m, s.exprId, base, directDst, mut acc, 0);
                 }
             }
@@ -537,10 +650,10 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
                 if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
             }
         };
-        if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, fnHasSret, localOff, mut acc, depth + 1); }
-        if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, fnHasSret, localOff, mut acc, depth + 1); }
-        if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, fnHasSret, localOff, mut acc, depth + 1); }
-        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, mut acc, depth + 1); }
+        if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
+        if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
+        if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
+        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
         si += 1;
     }
     if blk.resultExprId >= 0 {
@@ -551,6 +664,7 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
 /** Computes the complete shadow-stack `WasmFramePlan` for `f`. */
 pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan {
     addrTaken := collectAddrTakenLocals(m, f);
+    sroaOvf := collectSroaOvfLocals(m, f, addrTaken);
     writtenParams := collectWrittenNonMutParams(m, f);
     mut liveAcc := FrameLiveAcc {
         curPos = 0,
@@ -577,6 +691,7 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
     order := orderNonParamLocalsByFirstPos(m, f, liveAcc);
     loop order as li {
         loc := m.locals[f.localStart + li];
+        if sroaOvf.has(loc.name) { continue; }
         isVm := wasmTypes.isValueMemType(m, loc.typeId);
         needSlot := isVm or addrTaken.has(loc.name);
         if needSlot and (loc.needsZeroInit or loc.hasInitGuard) {
@@ -621,7 +736,7 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
     var reuseCount := 0;
     loop order as li {
         loc := m.locals[f.localStart + li];
-        if localOff.has(loc.name) { continue; }
+        if localOff.has(loc.name) or sroaOvf.has(loc.name) { continue; }
         isVm := wasmTypes.isValueMemType(m, loc.typeId);
         needSlot := isVm or addrTaken.has(loc.name);
         if not needSlot { continue; }
@@ -670,8 +785,8 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         indirectClsOffset = []
     };
     hasSret := wasmTypes.fnHasSret(m, f);
-    if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, hasSret, localOff, mut tempAcc, 0); }
-    if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, hasSret, localOff, mut tempAcc, 0); }
+    if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
+    if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
 
     maxTemp := if tempAcc.maxFrameBytes > localsSize { tempAcc.maxFrameBytes - localsSize } else { 0 };
     frameSize := if tempAcc.maxFrameBytes > 0 { wasmTypes.alignUp(tempAcc.maxFrameBytes, 16) } else { 0 };
@@ -686,6 +801,7 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         paramSpillKind = paramSpill,
         exprTempOffset = tempAcc.exprTempOffset,
         indirectClsOffset = tempAcc.indirectClsOffset,
+        sroaOvfLocals = sroaOvf,
         pooledReuseCount = reuseCount,
         maxTempBytes = maxTemp
     }
