@@ -45,8 +45,9 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **023** | `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds | **Locked & Amended** | [023-task-fn-and-gen-fn-prefix-sugar.md](./023-task-fn-and-gen-fn-prefix-sugar.md) |
 | **024** | Full Compiler Source Code Smell Audit Wave (`Wave 17`) | **Scheduled (`Wave 17`)** | [024-compiler-source-code-smell-audit.md](./024-compiler-source-code-smell-audit.md) |
 | **025** | Docs, Progressive Learning Curve, Examples, Samples & Adoption | **Locked & Reported** | [025-docs-learning-curve-samples-and-adoption.md](./025-docs-learning-curve-samples-and-adoption.md) |
+| **026** | Ultra-Compact Optimization Mode (`-Oz` / Polymorphic `dyn`-Boxed Erasure) | **Queued** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
 
 ## Coordinator Priority Order (Next Up)
 
 1. **013** (Attribute alterations, decorators & runtime effects) — next up.
-2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **005** (`machine` sugar).
+2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **026** (`-Oz` polymorphic `dyn`-boxed generic erasure), **005** (`machine` sugar).
