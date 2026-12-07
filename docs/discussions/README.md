@@ -47,8 +47,9 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **025** | Docs, Progressive Learning Curve, Examples, Samples & Adoption | **Locked & Reported** | [025-docs-learning-curve-samples-and-adoption.md](./025-docs-learning-curve-samples-and-adoption.md) |
 | **026** | Ultra-Compact Optimization Mode (`-Oz` / Polymorphic `dyn`-Boxed Erasure) | **Queued** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
 | **027** | Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`) | **Queued** | [027-abstract-channel-architecture-and-variants.md](./027-abstract-channel-architecture-and-variants.md) |
+| **028** | Sealed Enum Classes & Hierarchical ADTs | **Queued** | [028-sealed-enum-classes-and-hierarchical-adts.md](./028-sealed-enum-classes-and-hierarchical-adts.md) |
 
 ## Coordinator Priority Order (Next Up)
 
 1. **013** (Attribute alterations, decorators & runtime effects) — next up.
-2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **026** (`-Oz` polymorphic `dyn`-boxed generic erasure), **027** (Abstract `Channel` architecture & variants).
+2. **008** (Exhaustive `match`, paused), **021** (`comptime fn` & functors) → **022** (`comptime module` blocks), **026** (`-Oz` polymorphic `dyn`-boxed generic erasure), **027** (Abstract `Channel` architecture & variants), **028** (Sealed enum classes & hierarchical ADTs).
