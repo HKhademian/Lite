@@ -1,6 +1,6 @@
 # Topic 019 — GitHub Pages Failures, Link Policy & Frequent Publishing
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Implemented (2026-12-07 — Wave 11.5, `fc7c93cc`)**.
 
 ## Origin & Motivation
 
