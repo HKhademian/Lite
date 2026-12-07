@@ -56,13 +56,13 @@ Profiling the live bootstrap artifacts (`bootstrap/compiler.c` = **`33.52 MB`**,
   - **Layout/ABI equivalence keys (`--generics=shared-abi` / `-Os`):** Functions whose body only depends on `(byteSize, byteAlign, isTrivialCopy, isTrivialDrop)` share one instantiation across all ABI-identical types (e.g., `Int` / `UInt` / `Float8` / pointers)!
   - **Double win:** Shrinks emitted C/WASM **AND** slashes compiler iteration time (the compiler never lowers, optimizes, or emits the pruned copies in the first place — 0 boxing, 0 runtime cost!).
 
-#### 1.5 `#inline(.Critical)`, Fanout-Capped Inlining & Exact Identical-Code Folding (`ICF`) in `lib/lite/compiler/opt.lt`
+#### 1.5 `#inline(.Required)`, Fanout-Capped Inlining & Exact Identical-Code Folding (`ICF`) in `lib/lite/compiler/opt.lt`
 - **4-tier `InlineMode` (`lib/lite/intrinsic/attrs.lt`):**
   - `.Never` — never inline.
   - `.Hint` — heuristic inline (subject to profile/fanout budget).
-  - `.Always` — strong performance hint (inlined in `-O1`/`-O2`, **overridable / disableable** in `-O0` & `-Oz` via `--inline=critical-only`!).
-  - `.Critical` *(NEW!)* — **semantically mandatory** inline (only for transparent HOFs carrying `yield`/`.await` across closures or intrinsic wrappers required for correctness — never disabled even in `-O0`/`-Oz`).
-  - Audit the `505` existing `#inline(...)` sites across `lib/`: downgrade performance-only multi-stmt helpers to `.Hint` / unannotated, reserving `.Critical` strictly for semantic-mandatory sites.
+  - `.Always` — strong performance hint (inlined in `-O1`/`-O2`, **overridable / disableable** in `-Odev`/`-O0` & `-Oz` via `--inline=required-only`!).
+  - `.Required` *(NEW!)* — **semantically required** inline (only for transparent HOFs carrying `yield`/`.await` across closures or intrinsic wrappers required for correctness — never disabled even in `-Odev`/`-O0`/`-Oz`).
+  - Audit the `505` existing `#inline(...)` sites across `lib/`: downgrade performance-only multi-stmt helpers to `.Hint` / unannotated, reserving `.Required` strictly for semantic-mandatory sites.
 - **Call-site fanout & caller-growth budget:** Heuristic inlining is gated by `(calleeStmts * callSiteCount <= budget)` and a per-caller statement cap (`OptConfig.inlineFanoutCap`, `OptConfig.inlineMaxCallerStmts`), stopping single helpers from inflating `275` functions past `5 KB`.
 - **Exact Identical-Code Folding (`ICF`):** Canonical structural hashing of lowered LiteMIR function bodies (and WASM code bodies) folds byte/IR-identical functions into one canonical target and rewrites calls/table entries (immediately deletes **350+ duplicate WASM bodies** = `137 KB+`, plus identical `Drop`/`Copy`/thunks).
 
@@ -76,10 +76,10 @@ All `-O*` ladders (`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) are **pure-Lite `OptConfig
 
 ```lite
 pub OptConfig := record {
-    pub inline: InlineLevel = .Small;          // .CriticalOnly | .AlwaysOnly | .Small | .Full
+    pub inline: InlineLevel = .Small;          // .RequiredOnly | .AlwaysOnly | .Small | .Full
     pub inlineFanoutCap: Int = 8;
     pub inlineMaxCallerStmts: Int = 200;
-    pub generics: GenericStrategy = .Mono;     // .Mono | .SharedContainers | .Erased
+    pub generics: GenericStrategy = .Mono;     // .Mono | .AbiShare | .StackErased | .BoxedErased (extensible)
     pub switchLowering: Bool = true;           // LiteMIR Switch -> C switch / WASM br_table
     pub indexedArrays: Bool = true;            // [T; N] direct indexed load/store
     pub icf: Bool = true;                      // Identical-Code Folding
@@ -95,11 +95,11 @@ pub OptConfig := record {
 
 | Preset | Intended Use | `inline` | `generics` | `icf` | `compactC` | `preserveNames` | `wasmLocalCoalesce` |
 |---|---|---|---|---|---|---|---|
-| **`-Odev` / `-O0`** | Fast dev/test loop, direct debugging, source reasoning & analysis | `.CriticalOnly` | `.Mono` | `false` | `.Clean` | `true` | `false` |
+| **`-Odev` / `-O0`** | Fast dev/test loop, direct debugging, source reasoning & analysis | `.RequiredOnly` | `.Mono` | `false` | `.Clean` | `true` | `false` |
 | **`-O1`** | Balanced default (fast native builds) | `.Small` *(fanout-capped)* | `.Mono` | `true` | `.Clean` | `false` | `false` |
 | **`-O2`** | Peak runtime speed (native CLI / production compiler) | `.Full` | `.Mono` | `true` | `.Clean` | `false` | `false` |
-| **`-Os`** | Size-balanced fast binaries (installed native toolchain / Playground) | `.AlwaysOnly` *(or `.CriticalOnly`)* | `.SharedContainers` | `true` | `.Terse` | `false` | `true` |
-| **`-Oz`** | Ultra-compact minimum binary size (distributed bootstrap seed / tiny WASM) | `.CriticalOnly` | `.Erased` | `true` | `.Terse` *(0 indent, short IDs)* | `false` | `true` |
+| **`-Os`** | Size-balanced fast binaries (installed native toolchain / Playground) | `.AlwaysOnly` *(or `.RequiredOnly`)* | `.AbiShare` | `true` | `.Terse` | `false` | `true` |
+| **`-Oz`** | Ultra-compact minimum binary size (distributed bootstrap seed / tiny WASM) | `.RequiredOnly` | `.StackErased` | `true` | `.Terse` *(0 indent, short IDs)* | `false` | `true` |
 
 #### 2.1.1 Toolchain & Distribution Preset Strategy
 - **Distributed bootstrap seed (`bootstrap/compiler.wasm`, `bootstrap/compiler.c`):** compiled with **`-Oz`** (maximum compactness — its lifespan is a one-time bootstrap step whose sole job is compiling the fast native compiler!).
@@ -108,11 +108,17 @@ pub OptConfig := record {
 - **Development, debugging & `lite test`:** **`-Odev` / `-O0`** (1-to-1 source reasoning, preserved names, zero heuristic inlining, fastest iteration loop).
 
 **CLI overrides (composable on top of ANY `-O*` preset or custom `lite.lt` profile):**
-- `--inline=critical-only|always-only|small|full`
-- `--generics=mono|shared-containers|erased`
+- `--inline=required-only|always-only|small|full`
+- `--generics=mono|abi-share|stack-erased` *(extensible to `boxed-erased`)*
 - `--icf=on|off`, `--switch=on|off`, `--compact-c=readable|clean|terse`, `--wasm-coalesce=on|off`
 
-#### 2.2 `-Oz` / `--generics=erased`: Hybrid Stack-Unboxed `TypeDesc` Polymorphic Erasure
+#### 2.2 Selectable `GenericStrategy` Tiers (`.Mono` / `.AbiShare` / `.StackErased` + Extensible `.BoxedErased`)
+- **`.Mono`** *(default in `-Odev`/`-O0`, `-O1`, `-O2`)*: Unboxed specialization per distinct used type (with Track 1 unused-axis pruning + `rawList`/`rawMap` cores!).
+- **`.AbiShare`** *(default in `-Os`)*: Unboxed specialization per `(byteSize, byteAlign, copyKind, dropKind)` layout class (`Int`/`UInt`/`Float8`/pointers share 1 body; 0 heap, 0 indirection!).
+- **`.StackErased`** *(default in `-Oz`)*: Hybrid stack-unboxed `TypeDesc` erasure (1 shared body for all `T`; 0 heap boxing — details below).
+- **`.BoxedErased`** *(extensible future tier)*: Uniform 1-word tagged/heap-boxed erasure (reserved in `GenericStrategy` if ever desired for dynamic/VM profiles without penalizing `-Oz` with heap allocs).
+
+#### 2.3 `-Oz` / `--generics=stack-erased`: Hybrid Stack-Unboxed `TypeDesc` Polymorphic Erasure
 Instead of heap-boxing every `Int` or `Record`:
 - Emit one static `const LtTypeDesc` in `.rodata` per concrete type `T`:
   ```c
@@ -129,7 +135,7 @@ Instead of heap-boxing every `Int` or `Record`:
   - **Hybrid value passing (0 heap boxing!):**
     - Trivially copyable values `<= 8 bytes` pass in a raw 64-bit word (`uint64_t` / `i64`) — zero stack addressing!
     - Larger or non-trivial `Copy`/`Drop` values pass via stack-slot pointer (`void *` in C11 / linear-memory `i32` ptr in WASM) — zero heap allocation!
-  - **Always kept specialized (never erased):** `#inline(.Always)` functions, `comptime`-value-parameterized generics (`Simd<T, N>`, `[T; N]`), and `SoA` layouts.
+  - **Always kept specialized (never erased):** `#inline(.Required)` functions, `comptime`-value-parameterized generics (`Simd<T, N>`, `[T; N]`), and `SoA` layouts.
 - **Zero semantic divergence invariant:** Every test in the verification corpus MUST produce bit-identical results under `-O0`, `-O1`, `-O2`, `-Os`, and `-Oz` across C11, Direct `.wasm`, and LiteVM!
 
 ---
