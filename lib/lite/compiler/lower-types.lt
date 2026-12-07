@@ -450,12 +450,18 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
         .Unit { return 0; }
         .Bool { return 1; }
         .Int {
-            if td.name == "Int8" or td.name == "SignedInt8" { return lowerTypeNodeFromBits(mut mod, .SignedBits, td.name, 8); }
-            if td.name == "Int16" or td.name == "SignedInt16" { return lowerTypeNodeFromBits(mut mod, .SignedBits, td.name, 16); }
-            if td.name == "Int32" or td.name == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, td.name, 32); }
+            if td.name == "Int1" or td.name == "SignedInt1" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt1", 1); }
+            if td.name == "Int2" or td.name == "SignedInt2" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt2", 2); }
+            if td.name == "Int4" or td.name == "SignedInt4" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
+            if td.name == "Int8" or td.name == "SignedInt8" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
+            if td.name == "Int16" or td.name == "SignedInt16" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
+            if td.name == "Int32" or td.name == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
             return 2;
         }
         .UInt {
+            if td.name == "UInt1" or td.name == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
+            if td.name == "UInt2" or td.name == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
+            if td.name == "UInt4" or td.name == "Nibble" or td.name == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
             if td.name == "UInt8" or td.name == "Byte" or td.name == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
             if td.name == "UInt16" or td.name == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
             if td.name == "UInt32" or td.name == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
@@ -3468,22 +3474,26 @@ lowerNamedTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
     if ctx.curTypeParamMap.has(nm) { return ctx.curTypeParamMap[nm]; }
     mpTy := lookupModParamTypeWithParents(ctx, modPath, nm);
     if mpTy >= 0 { return mpTy; }
-    if nm == "Int4" or nm == "SignedInt4" { return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, 4); }
-    if nm == "Int8" or nm == "SignedInt8" { return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, 8); }
-    if nm == "Int16" or nm == "SignedInt16" { return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, 16); }
-    if nm == "Int32" or nm == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, 32); }
-    if nm == "SignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, ctx.target.ptrBits); }
-    if nm == "UnsignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, ctx.target.ptrBits); }
+    if nm == "Int1" or nm == "SignedInt1" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt1", 1); }
+    if nm == "Int2" or nm == "SignedInt2" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt2", 2); }
+    if nm == "Int4" or nm == "SignedInt4" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
+    if nm == "Int8" or nm == "SignedInt8" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
+    if nm == "Int16" or nm == "SignedInt16" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
+    if nm == "Int32" or nm == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
+    if nm == "SignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ctx.target.ptrBits); }
+    if nm == "UnsignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ctx.target.ptrBits); }
     if nm == "CompilerInt" { return 2; }
     if nm == "CompilerBool" { return 1; }
-    if nm == "Byte" or nm == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, 8); }
-    if nm == "Nibble" or nm == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, 4); }
-    if nm == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, 16); }
-    if nm == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, 32); }
-    if nm == "UnsignedInt64" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, 64); }
-    if nm == "Float8" { return lowerTypeNodeFromBits(mut mod, .FloatBits, nm, 8); }
-    if nm == "Float16" { return lowerTypeNodeFromBits(mut mod, .FloatBits, nm, 16); }
-    if nm == "Float32" { return lowerTypeNodeFromBits(mut mod, .FloatBits, nm, 32); }
+    if nm == "UInt1" or nm == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
+    if nm == "UInt2" or nm == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
+    if nm == "UInt4" or nm == "Nibble" or nm == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
+    if nm == "UInt8" or nm == "Byte" or nm == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
+    if nm == "UInt16" or nm == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
+    if nm == "UInt32" or nm == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
+    if nm == "UInt64" or nm == "UnsignedInt64" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
+    if nm == "Float8" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
+    if nm == "Float16" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
+    if nm == "Float32" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
     resolved := resolveTypeInMod(ctx, mod, modPath, nm);
     if resolved >= 0 { return resolved; }
     modKey := modPath + "#" + nm;
@@ -5442,7 +5452,7 @@ pub ensureOptionTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int): Int {
 
 pub ensureSimdI32x4TypeId := fn(mod: mut lmir.LmirModule): Int {
     i32Ty := lmir.pushType(mut mod, lmir.LmirType {
-        kind = .SignedBits, name = "Int32", bitSize = 32, byteSize = 4, byteAlign = 4,
+        kind = .SignedBits, name = "SignedInt32", bitSize = 32, byteSize = 4, byteAlign = 4,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
@@ -6585,12 +6595,16 @@ pub evalConstBitsTypeArg := fn(mod: lmir.LmirModule, ctx: LowerCtx, m: ast.Modul
 pub lowerTypeNodeFromBits := fn(mod: mut lmir.LmirModule, kind: lmir.LmirTypeKind, nm: String, bits: Int): Int {
     bytes := if bits <= 0 { 0 } else { (bits + 7) / 8 };
     aln := if bytes <= 0 { 1 } else if kind == .SimdBus { if bytes >= 16 { 16 } else { nextPow2(bytes) } } else if bytes > 8 { 8 } else { nextPow2(bytes) };
+    canonNm := if kind == .SignedBits { if bits == 64 { "Int" } else { "SignedInt" + bits.toText() } }
+    else if kind == .UnsignedBits { "UnsignedInt" + bits.toText() }
+    else if kind == .FloatBits { if bits == 64 { "Float" } else { "Float" + bits.toText() } }
+    else { nm };
     kKey := if kind == .UnsignedBits { "UnsignedBits<" + bits.toText() + ">" }
     else if kind == .SignedBits { "SignedBits<" + bits.toText() + ">" }
     else if kind == .FloatBits { "FloatBits<" + bits.toText() + ">" }
     else { nm };
     lmir.pushType(mut mod, lmir.LmirType {
-        kind = kind, name = nm, bitSize = bits, byteSize = bytes, byteAlign = aln,
+        kind = kind, name = canonNm, bitSize = bits, byteSize = bytes, byteAlign = aln,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0

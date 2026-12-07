@@ -4167,15 +4167,15 @@ tryLowerFieldLayoutOrBounds := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
         };
         if tIdM < 0 or tIdM >= mod.types.length or (mod.types[tIdM].kind =!= .UnsignedBits and mod.types[tIdM].kind =!= .SignedBits and tIdM =!= 2) {
             bn := lhsNode.text;
-            if bn == "UnsignedInt4" or bn == "Nibble" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 4); }
-            else if bn == "UnsignedInt8" or bn == "Byte" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 8); }
-            else if bn == "UnsignedInt16" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 16); }
-            else if bn == "UnsignedInt32" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 32); }
-            else if bn == "UnsignedInt64" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, bn, 64); }
-            else if bn == "Int4" or bn == "SignedInt4" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 4); }
-            else if bn == "Int8" or bn == "SignedInt8" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 8); }
-            else if bn == "Int16" or bn == "SignedInt16" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 16); }
-            else if bn == "Int32" or bn == "SignedInt32" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, bn, 32); }
+            if bn == "UnsignedInt4" or bn == "Nibble" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
+            else if bn == "UnsignedInt8" or bn == "Byte" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
+            else if bn == "UnsignedInt16" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
+            else if bn == "UnsignedInt32" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
+            else if bn == "UnsignedInt64" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
+            else if bn == "Int4" or bn == "SignedInt4" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
+            else if bn == "Int8" or bn == "SignedInt8" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
+            else if bn == "Int16" or bn == "SignedInt16" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
+            else if bn == "Int32" or bn == "SignedInt32" { tIdM = lowerTypes.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
             else if bn == "Int64" or bn == "SignedInt64" or bn == "Int" { tIdM = 2; }
         }
         if tIdM >= 0 and tIdM < mod.types.length {

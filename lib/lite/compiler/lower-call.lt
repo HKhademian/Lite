@@ -1658,7 +1658,7 @@ tryLowerStringArrayOptionDynMethod := fn(
                 lmir.pushExpr(mut mod, lgSb)
             };
             elByteTy := lmir.pushType(mut mod, lmir.LmirType {
-                kind = .UnsignedBits, name = "Byte", bitSize = 8, byteSize = 1, byteAlign = 1,
+                kind = .UnsignedBits, name = "UnsignedInt8", bitSize = 8, byteSize = 1, byteAlign = 1,
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                 hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
                 arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0

@@ -15491,7 +15491,20 @@ inferAssignTargetExpTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         if locA.found { return locA.binding.typeId; }
         symA := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
         if symA.found and symA.kind == .Decl {
-            return ensureDeclResolved(mut sess, symA.targetMod, symA.targetDeclId, true);
+            var dTyA := ensureDeclResolved(mut sess, symA.targetMod, symA.targetDeclId, true);
+            if sess.declKindByKey.getOr(symA.targetMod + "#" + symA.targetDeclId.toText(), DeclTag.TagOther.code()) == DeclTag.TagDestr.code() and symA.targetMod == modPath {
+                ddA := m.decls[symA.targetDeclId];
+                var dniA := 0;
+                loop dniA < ddA.nameCount {
+                    rawNmA := m.namePool[ddA.nameStart + dniA];
+                    asPosA := rawNmA.indexOf(" as ", 0);
+                    origNmA := if asPosA >= 0 { rawNmA.slice(0, asPosA) } else { rawNmA };
+                    localNmA := if asPosA >= 0 { rawNmA.slice(asPosA + 4, rawNmA.length) } else { rawNmA };
+                    if localNmA == lhsE.text { dTyA = resolveDestrEntryType(sess, dTyA, ddA.specifier, origNmA, dniA); break; }
+                    dniA += 1;
+                }
+            }
+            return dTyA;
         }
         return TY_UNKNOWN;
     }
