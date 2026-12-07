@@ -12,8 +12,14 @@ MAX_INLINE_HINT_NODES := 48;
 MAX_INLINE_ALWAYS_NODES := 256;
 
 isPureLeafArg := fn(m: lmir.LmirModule, exprId: Int): Bool {
-    if exprId < 0 or exprId >= m.exprs.length { return false; }
-    k := m.exprs[exprId].kind;
+    var cur := exprId;
+    var d := 0;
+    loop d < 4 and cur >= 0 and cur < m.exprs.length and (m.exprs[cur].kind == .Cast or m.exprs[cur].kind == .BitCast) {
+        cur = m.exprs[cur].lhsId;
+        d += 1;
+    }
+    if cur < 0 or cur >= m.exprs.length { return false; }
+    k := m.exprs[cur].kind;
     k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
         k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst
 };
