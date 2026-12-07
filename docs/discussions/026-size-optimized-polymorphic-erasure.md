@@ -48,6 +48,14 @@ Profiling the live bootstrap artifacts (`bootstrap/compiler.c` = **`33.52 MB`**,
   - `map.lt` / `set.lt`: factor `rawMapAllocHeader`, `rawMapDetachHeader`, `rawMapRehash` similarly.
 - Generic `List<T>` / `Map<K, V>` / `Set<T>` methods remain **100% unboxed** on hot `at` / `setAt` / `pushBack` fast paths, delegating slow growth/CoW/release paths to the 1 shared core (`88` copies of `ensureUnique` → **`1` copy**!).
 
+#### 1.4.5 Automatic Generic Parameter Pruning / Polymorphization (Zero-Cost General Rule!)
+- **First Rule of Thermo-Lite-Dynamics — works automatically on *every* generic type/function, not just `List`:**
+  - Before monomorphizing any generic function or method `MyType<T, U, V, N: Int>.foo(...)`, compute the **used generic parameter mask** (which type/`comptime` params actually affect `foo`'s ABI signature, field offsets, `Copy`/`Drop`, or `Type<P>.*` queries):
+    - If `foo` only uses `<T, V>` (never `U` or `N`), drop unused axes from its instantiation cache key (`MyType<T, *, V, *>.foo`)!
+    - If `foo` uses **none** of its generic params (e.g., `List<T>.retain`, `List<T>.isEmpty`, `listTrap<T>`, `Map<K, V>.length`) or only uniform pointer/word fields, compile it **once** instead of `N` times!
+  - **Layout/ABI equivalence keys (`--generics=shared-abi` / `-Os`):** Functions whose body only depends on `(byteSize, byteAlign, isTrivialCopy, isTrivialDrop)` share one instantiation across all ABI-identical types (e.g., `Int` / `UInt` / `Float8` / pointers)!
+  - **Double win:** Shrinks emitted C/WASM **AND** slashes compiler iteration time (the compiler never lowers, optimizes, or emits the pruned copies in the first place — 0 boxing, 0 runtime cost!).
+
 #### 1.5 `#inline(.Critical)`, Fanout-Capped Inlining & Exact Identical-Code Folding (`ICF`) in `lib/lite/compiler/opt.lt`
 - **4-tier `InlineMode` (`lib/lite/intrinsic/attrs.lt`):**
   - `.Never` — never inline.
