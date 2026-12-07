@@ -1,6 +1,6 @@
 # Topic 020 — General `alias` Destructuring, Place Aliasing & Unified `as` Destructuring
 
-Status: **Locked & Reported (2026-12-07)**.
+Status: **Locked & Amended (2026-12-07)**.
 
 ## Origin & Motivation
 
@@ -62,6 +62,13 @@ Building directly on [Topic 007 (Universal `alias` Transparency)](./007-universa
   - `{ name, age } := u;` → **value-copy** destructuring (copies field values out of `u`).
   - `{ addAddress, name, age } := alias u;` → **zero-copy lexical aliasing** directly to `u`'s members.
   - Existing `{ A, B as C } := import "..."` and `{ A, B as C } := comptime ...` continue working with or without `alias` (and also accept `alias`: `{ A } := alias import "./solver"<Float, 4>;`).
+- **Wildcard spread aliasing (`... := alias <Target>;`, `...u := alias <Target>;`, `{ age as userAge, name as _, ... } := alias <Target>;`):**
+  - Extends [Topic 002](./002-module-spreads.md)'s module spread law uniformly to **any** compile-time namespace or runtime addressable place inside any block or module scope (Jai `using` / Pascal `with`, made 100% safe by Law 0 + lexical aliasing):
+    - **`... := alias users[10];`** — aliases every visible field, property, and sugarable method of `users[10]` into the current scope (`age += 1` ≡ `users[10].age += 1`; zero-use = zero cost, zero copies, zero dangling pointers!).
+    - **`...u := alias users[10];`** — named + spread (`≡ u := alias users[10]; ... := alias u;`, exact mirror of Topic 002's `...m := alias other;`).
+    - **`{ age as userAge, name as _, ... } := alias users[10];`** — explicitly renames or skips (`as _`) specific members while spreading all remaining visible members (cleanly resolving Law 0 collisions without abandoning the spread!).
+  - **Explicit `alias` required:** Bare `... := users[10];` (without `alias`) is a compile-time error — wildcard spread is strictly zero-copy lexical aliasing (never blind field copying).
+  - **Law 0 zero silent shadowing:** Any spread member colliding with another spread, a local binding, or an in-scope outer binding (e.g. an outer `age`) is a hard compile-time ambiguity error citing both `file:line` sites (resolved explicitly via `{ age as userAge, ... }` or `{ age as _, ... }`).
 - **Rejected targets (Topic 007 §4 preserved):**
   - Pure non-place computed rvalue expressions (`alias (a + b)`, `alias getUser()`) remain compile-time errors.
   - Duplicate bindings in the same scope remain Law 0 compile-time errors.
@@ -94,6 +101,27 @@ userAge += 1;                // ≡ u.age += 1
 mut users.pushBack(newUser); // reallocates `users` safely!
 topAge += 1;                 // ≡ users[1000].age += 1 (re-indexes cleanly, no UB!)
 
+// 3b. Wildcard spread aliasing (`... := alias`, `...u := alias`, and rename/skip + `...`)
+{
+    ... := alias users[10];       // aliases all visible fields, properties & sugarable methods of users[10]
+    age += 1;                     // ≡ users[10].age += 1 (only touched members are evaluated!)
+    mut addAddress(addr);         // ≡ mut users[10].addAddress(addr)
+}
+{
+    ...u := alias users[10];      // named + spread
+    age += 1;
+    logUser(u);
+}
+{
+    name := "outer";
+    { name as userName, secret as _, ... } := alias users[10]; // resolves Law 0 collision with outer `name` & skips `secret`!
+    age += 1;
+    io.outputLine(name, userName);
+}
+{
+    ... := alias Color;           // compile-time enum spread in local block (Red, Green, Blue)
+}
+
 // 4. Unified `as` & `member { ... }` in value-copy destructuring & `match` patterns
 { name, age as years, contact { email, verified as true } } := student;
 match res {
@@ -111,6 +139,7 @@ _ := fn(u: User) {                    // immutable u
     mut addAddress(addr);             // ERROR: `u` is not mutable
 };
 { x } := alias (a + b);              // ERROR: cannot alias computed rvalue expression
+... := users[10];                    // ERROR: wildcard spread requires explicit `alias`
 { hidden } := alias otherMod;        // ERROR: `otherMod` has no public export `hidden`
 { years = age } := student;          // ERROR: legacy `local = field` syntax retired (use `{ age as years }`)
 { Local = Orig } := import "./m";    // ERROR: legacy `local = orig` syntax retired (use `{ Orig as Local }`)
@@ -122,5 +151,5 @@ _ := fn(u: User) {                    // immutable u
 - Zero remaining `{ Local = Orig }` / `{ pattern = field }` destructuring syntax in `lib/`, `tools/`, `samples/`, `tests/`, or public `docs/` (with targeted migration diagnostic pointing to `as`).
 - End-to-end 3-backend tests (C11, Direct `.wasm`, LiteVM) covering:
   - Module, submodule, `M: Module<C>`, `import "..."<Args>`, `comptime if`, enum, static type, and `Type<T>` `alias` destructuring (top-level `pub` + local block scope).
-  - Single & nested runtime place aliases (`u`, `u.profile`, `users[1000]` across `List.pushBack` reallocation), unused alias zero-evaluation, field/property/sugarable-method calls (`mut addAddress(...)`), NLL borrow checks (`swap(mut name, mut age)` OK vs `swap(mut name, mut u)` rejected), and permission preservation.
+  - Single, nested, and wildcard spread (`... := alias`, `...u := alias`, `{ a as b, c as _, ... } := alias`) runtime place aliases (`u`, `u.profile`, `users[1000]` across `List.pushBack` reallocation), unused alias zero-evaluation, field/property/sugarable-method calls (`mut addAddress(...)`), Law 0 outer-scope collision diagnostics, NLL borrow checks (`swap(mut name, mut age)` OK vs `swap(mut name, mut u)` rejected), and permission preservation.
   - Standing Topic 025 gate: small-step runnable example in `language/examples/` + progressive doc/tour update.
