@@ -1008,6 +1008,10 @@ tryInstantiateMethodCallee := fn(
                 }
             }
         }
+        if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and rtR0 >= 0 and rtR0 < mod.types.length {
+            specIface := lowerDecl.instantiateInterfaceTypeMember(mut mod, mut ctx, sess, rtR0, calleeNode.text);
+            if specIface =!= "" { calleeName = specIface; }
+        }
     } else if recvArg < 0 and calleeNode.kind == .Field and calleeNode.lhsId >= 0 and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
         stBase := m.exprs[calleeNode.lhsId];
         var stTyB := -1;
@@ -1047,6 +1051,10 @@ tryInstantiateMethodCallee := fn(
         } else if stTyB >= 0 and stTyB < mod.types.length {
             candSt := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, mod.types[stTyB].name, calleeNode.text);
             if candSt =!= "" { calleeName = candSt; }
+            else {
+                specIfaceSt := lowerDecl.instantiateInterfaceTypeMember(mut mod, mut ctx, sess, stTyB, calleeNode.text);
+                if specIfaceSt =!= "" { calleeName = specIfaceSt; }
+            }
         }
     }
     (calleeName = calleeName, hasPreLoweredArgs = hasPreLoweredArgs)
@@ -1745,6 +1753,10 @@ tryLowerStringArrayOptionDynMethod := fn(
         candImpl := mod.types[rtId].name + "$" + ctx.implNamesByTarget[mod.types[rtId].name] + "." + mNm;
         if ctx.fnRetTypes.has(candImpl) { calleeName = candImpl; }
     }
+    if rtId >= 0 and rtId < mod.types.length and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        specIfaceFb := lowerDecl.instantiateInterfaceTypeMember(mut mod, mut ctx, sess, rtId, mNm);
+        if specIfaceFb =!= "" { calleeName = specIfaceFb; }
+    }
     (handled = false, exprId = -1, calleeName = calleeName)
 };
 
@@ -1898,6 +1910,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                 } else if mod.types[expPTy].kind == .Record and (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
                     mut argIds.setAt(pai, lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth));
                 } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
+                    lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotATy, mod.types[expPTy].name);
                     mut argIds.setAt(pai, lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
                 } else if lowerTypes.isUnionType(mod, expPTy) {
                     mut argIds.setAt(pai, lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
