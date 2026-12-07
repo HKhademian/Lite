@@ -6,12 +6,22 @@ Status: **Scheduled (`Wave 17` — Post-Wave-16, Pre-Plan-17)**.
 
 Requested by the project owner to perform a comprehensive, no-mercy forensic audit and cleanup across all of `lib/lite/compiler/**` and related `lib/` boundary layers once Waves 12–16 (`Topic 011: 11A–11D`, `Topic 014`, `Topic 015`, `Topic 018`) land, ensuring the post-demagic compiler is clean, minimal, and free of hidden coverups before **Plan 17 (Docs Overhaul)** and release.
 
-## Owner Baseline Observation (`58b45511` → `deedb066`)
+## Owner Baseline Observation (`54c44dc0` V0.6 → `deedb066` 11A.1)
 
-Across Waves 5–11, despite removing hardcoded special cases and shifting constructs to general rules/sugar, compiler source size and generated binaries grew monotonically on every single promote:
-- `lib/lite/compiler/*.lt`: `63,839` → **`79,153` LOC (`+24.0%`)** — led by `check.lt` (`21,327` LOC) and `lower*.lt` (`25,789` LOC).
-- `bootstrap/compiler.wasm`: `3,327,376` B → **`4,050,376` B (`+21.7%`)**.
-- `bootstrap/compiler.c`: `22,484,235` B → **`27,247,885` B (`+21.2%`)**, pushing 3-gen C11 promote to `~65s` and Direct `.wasm` to `~22s`.
+Pulling all 45 historical bootstrap promotes exposed **two distinct multipliers** (`1.90× LOC × 1.63× codegen density = 3.09×` WASM growth):
+- **`lib/lite/compiler/*.lt`:** `41,736` (`V0.6`) → `63,839` (`K7`) → **`79,153` LOC (`+89.7%` total)** — led by `check.lt` (`21,327` LOC) and `lower*.lt` (`25,789` LOC).
+- **`bootstrap/compiler.wasm`:** `1.31 MB` (`31.4 B/LOC`) → `1.74 MB` (`O2.3`, `31.4 B/LOC`) → `2.37 MB` (`O6`, **`40.7 B/LOC`**) → `2.89 MB` (`Migration Seed #4`, LOC dropped `-646` while WASM jumped `+515 KB` to **`50.1 B/LOC`**) → `3.16 MB` (`Shadow Stack`, **`52.2 B/LOC`**) → **`4.05 MB` (`deedb066`, `94.8%` Code across `2,334` functions; `62` functions `>= 10 KB` take `937 KB`)**.
+- **`bootstrap/compiler.c`:** `9.57 MB` → **`27.25 MB` (`411.6k` lines)**, pushing 3-gen C11 promote to `~65s` and Direct `.wasm` to `~22s`.
+- **Concrete forensic hotspots already confirmed at `deedb066`:**
+  1. **Unrolled field-by-field struct zero/drop/copy bloat:** plain init/reset routines like `resetTransientState` (`2,369` C lines) and `newMultiRootCheckSession` (`2,324` C lines) explode because every field is unrolled inline instead of bulk `memset`/shared helper calls.
+  2. **Per-type generic collection monomorphization (`+515 KB` jump at `Migration Seed #4`):** `List<T>` / `Map<K, V>` / `Set<T>` duplicate full push/grow/hash/rehash bodies across every concrete compiler AST/sema type.
+  3. **Inlined/unrolled hot kernels & shadow-stack frame overhead:** e.g., `sha256Compress` (`2,237` C lines), `encodeRtCpToByte` (`2,177` C lines), plus linear-memory frame prologues/epilogues (`+272 KB` at Plan 15).
+
+### Cumulative Shrinkage Targets (Post-Waves 12–15 + Wave 17)
+- **Compiler source LOC:** `79.2k` → **`~62k–68k` LOC** (`-15%` to `-22%`).
+- **`bootstrap/compiler.wasm`:** `4.05 MB` (`51.2 B/LOC`) → **`~2.4–2.9 MB`** (`~36–41 B/LOC`, `-28%` to `-40%`).
+- **`bootstrap/compiler.c`:** `27.25 MB` → **`~16–19 MB`** (`-30%` to `-41%`).
+- **3-gen bootstrap time:** **`-25%` to `-40%`** (`~65s → ~38–48s` C11; `~22s → ~13–16s` Direct `.wasm`).
 
 Therefore, **Wave 17 is not just a stylistic refactor — it has an explicit net-shrinkage and speed target** across compiler source LOC, generated `compiler.wasm` / `compiler.c` size, and compile/bootstrap time.
 
@@ -37,7 +47,7 @@ Therefore, **Wave 17 is not just a stylistic refactor — it has an explicit net
   3. *Lowering, Coro & Opt:* `lower.lt`, `lower-types.lt`, `lower-expr.lt`, `lower-stmt.lt`, `lower-call.lt`, `lower-coro.lt`, `opt.lt`, `validate.lt`, `lmir.lt`
   4. *3-Backend Parity:* `emit-c.lt`, `emit-wasm.lt`, `emit-wasm-frame.lt`, `emit-wasm-rt.lt`, `lvm.lt`, `lvm-rt.lt`
   5. *Layering & `lib/` Boundaries:* `lib/lite/intrinsic/**`, `lib/type/**`, `lib/core/**`, `tools/src/**`
-  6. *Binary Size & Compile-Time Profiler:* inspect `compiler.wasm` / `compiler.c` section & per-function size breakdown, monomorphization bloat, unreachable lowered decls, and `--timings` bottlenecks.
+  6. *Binary Size & Compile-Time Profiler:* inspect `compiler.wasm` / `compiler.c` section & per-function size breakdown, **specifically auditing** (a) field-by-field unrolled struct zero/drop/copy codegen (`resetTransientState` `2,369` C lines, `newMultiRootCheckSession` `2,324` C lines), (b) per-type `List`/`Map`/`Set` monomorphization duplication vs. pointer-erased shared cores, (c) unreachable lowered decls & shadow-stack frame spills (`opt.lt` post-inline DCE/copy-prop/drop-stub merging), and (d) `--timings` bottlenecks.
 - **Phase 17B — Prioritized Cleanup, Shrinkage, Audit Guards & Bootstrap Promote:**
   - Synthesize one file-and-symbol cleanup & size-reduction plan (escalate any subtle semantic/policy findings to Planner → Discussion first).
   - Execute atomic cleanup & optimization stages on `main`, codify permanent regression guards in `zero-magic-audit.test.lts` & `compiler-hygiene-audit.test.lts`, and close with a 3-gen C11 + Direct `.wasm` cross-bootstrap promote + verified net-shrinkage Before vs. After telemetry ahead of **Plan 17 (Docs Overhaul)**.
