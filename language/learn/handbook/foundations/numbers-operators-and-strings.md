@@ -5,7 +5,7 @@ Lite provides overflow-checked signed integers, binary64 and binary32 floating-p
 ## Integers and Floats
 
 - `Int` (synonym for `Int64`) is the default signed 64-bit integer type; overflow, underflow, and zero-division panic with source locations.
-- Narrow signed widths `Int8`, `Int16`, `Int32` widen losslessly into larger widths during expressions or assignments.
+- Narrow signed widths `Int8`, `Int16`, `Int32` widen explicitly with `cast<T>(...)` when combining different widths in expressions or assignments.
 - `Float` (synonym for `Float64`) and binary32 `Float32` represent IEEE-754 floating-point values. Literal expressions receive exact typed contexts (`half: Float32 = 0.5;`).
 
 ```lite
@@ -13,9 +13,9 @@ io := import "core/io";
 
 small: Int8 = 40;
 medium: Int16 = 300;
-wide: Int32 = small + medium;
+wide: Int32 = cast<Int32>(small) + cast<Int32>(medium);
 f32: Float32 = 0.25;
-exact: Float = 1 + f32;
+exact: Float = 1.0 + cast<Float>(f32);
 io.outputLine(wide, exact);
 ```
 
