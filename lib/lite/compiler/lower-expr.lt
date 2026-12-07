@@ -4310,7 +4310,51 @@ tryLowerGenericStaticConst := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
     tryLowerGenericStaticConstForTy(mut mod, mut ctx, sess, stConstTy, e.text, mut outStmts, depth)
 };
 
+/** Walks a nested `.Field` chain (`A.B` or `mod.A.B`) to resolve `(ownerMod, ownerPath)` for static type constants. */
+resolveNestedTypeOwnerChain := fn(ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, modPath: String, exprId: Int): (found: Bool, ownerMod: String, ownerPath: String) {
+    mut segsRev: List<String> = [];
+    var curId := exprId;
+    var hops := 0;
+    loop hops < 12 and curId >= 0 and curId < m.exprs.length {
+        cn := m.exprs[curId];
+        if cn.kind == .Field and cn.lhsId >= 0 {
+            mut segsRev.pushBack(cn.text);
+            tgtM := lowerTypes.resolveLowerModExpr(ctx, m, modPath, cn.lhsId);
+            if tgtM =!= "" {
+                mut segs: List<String> = [];
+                var si := segsRev.length - 1;
+                loop si >= 0 { mut segs.pushBack(segsRev[si]); si -= 1; }
+                return (found = true, ownerMod = tgtM, ownerPath = segs.join("."));
+            }
+            curId = cn.lhsId;
+            hops += 1;
+        } else if cn.kind == .Name {
+            alK := modPath + "#" + cn.text;
+            ownM := ctx.modImportSymMod.getOr(alK, modPath);
+            baseNm := ctx.modImportSymOrig.getOr(alK, cn.text);
+            mut segs: List<String> = [baseNm];
+            var si := segsRev.length - 1;
+            loop si >= 0 { mut segs.pushBack(segsRev[si]); si -= 1; }
+            return (found = true, ownerMod = ownM, ownerPath = segs.join("."));
+        } else {
+            break;
+        }
+    }
+    (found = false, ownerMod = "", ownerPath = "")
+};
+
 tryLowerModOrEnumField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsNode: ast.ExprNode): Int {
+    if lhsNode.kind == .Field and lhsNode.lhsId >= 0 {
+        nestC := resolveNestedTypeOwnerChain(ctx, m, modPath, e.lhsId);
+        if nestC.found {
+            nestConstK := nestC.ownerMod + "#" + nestC.ownerPath + "." + e.text;
+            if ctx.modConstGlobalName.has(nestConstK) {
+                gNameN := ctx.modConstGlobalName[nestConstK];
+                mut geN := lmir.makeExpr(.GlobalGet, ctx.globalVarTypes.getOr(gNameN, 6)); geN.strVal = gNameN;
+                return lmir.pushExpr(mut mod, geN);
+            }
+        }
+    }
     chainMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, e.lhsId);
     if chainMod =!= "" {
         if e.text == "TARGET_PTR_BITS" { mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_PTR_BITS"; lc.intVal = ctx.target.ptrBits; return lmir.pushExpr(mut mod, lc); }

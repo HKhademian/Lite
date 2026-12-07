@@ -2858,6 +2858,9 @@ pub resolveDeclIntrinsicKind := fn(sess: mut CheckSession, declMod: String, decl
     if not ia.found { return .None; }
     if ia.attr.argCount == 1 {
         argId := dm.childIds[ia.attr.argStart];
+        if argId >= 0 and argId < dm.exprs.length and dm.exprs[argId].kind == .StringLit {
+            return .None;
+        }
         prevErr := sess.hasError;
         prevMsg := sess.errorMsg;
         intrIdTy := resolveCanonicalIntrinsicIdTy(mut sess);
@@ -2892,14 +2895,14 @@ pub declIntrinsicKindReadOnly := fn(sess: CheckSession, declMod: String, declId:
     ia := intrinsics.findIntrinsicAttrInDecl(dm, dm.decls[declId]);
     if not ia.found or ia.attr.argCount =!= 1 { return .None; }
     argE := dm.exprs[dm.childIds[ia.attr.argStart]];
-    if argE.kind == .DotName {
-        if argE.text == "MetaFieldOf" { return .MetaFieldOf; }
-        if argE.text == "MetaFieldType" { return .MetaFieldType; }
-        if argE.text == "MetaFieldOffset" { return .MetaFieldOffset; }
-        if argE.text == "MetaMapFields" { return .MetaMapFields; }
-        if argE.text == "MetaFieldGet" { return .MetaFieldGet; }
-        if argE.text == "MetaFieldSet" { return .MetaFieldSet; }
-        if argE.text == "MetaZeroInit" { return .MetaZeroInit; }
+    if argE.kind == .DotName or argE.kind == .Field {
+        if argE.text == "MetaFieldOf" or argE.text == "FieldOf" { return .MetaFieldOf; }
+        if argE.text == "MetaFieldType" or argE.text == "FieldType" { return .MetaFieldType; }
+        if argE.text == "MetaFieldOffset" or argE.text == "FieldOffset" { return .MetaFieldOffset; }
+        if argE.text == "MetaMapFields" or argE.text == "MapFields" { return .MetaMapFields; }
+        if argE.text == "MetaFieldGet" or argE.text == "FieldGet" { return .MetaFieldGet; }
+        if argE.text == "MetaFieldSet" or argE.text == "FieldSet" { return .MetaFieldSet; }
+        if argE.text == "MetaZeroInit" or argE.text == "ZeroInit" { return .MetaZeroInit; }
     }
     .None
 };
@@ -3492,6 +3495,10 @@ validateIntrinsicDeclBinding := fn(
         }
         argId := m.childIds[attr.argStart];
         argE := m.exprs[argId];
+        if argE.kind == .StringLit {
+            setError(mut sess, modPath, loc.line, loc.column, "#intrinsic on '" + symLabel + "' expects IntrinsicId, got String");
+            return false;
+        }
         intrIdTy := resolveCanonicalIntrinsicIdTy(mut sess);
         mut emptyLocs: List<LocalBinding> = [];
         argTy := checkExpr(mut sess, m, modPath, argId, intrIdTy, -1, [], mut emptyLocs, 0);
@@ -13510,7 +13517,10 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
     var dpi := 0;
     loop dpi < d.paramCount { mut dTParams.pushBack(m.params[d.paramStart + dpi].name); dpi += 1; }
     dtSelfTy := if d.ownerType =!= "" { resolveOwnerTypeByName(mut sess, modPath, d.ownerType) } else { -1 };
-    baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, dtSelfTy, dTParams) } else { TY_ANY };
+    var baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, dtSelfTy, dTParams) } else { TY_ANY };
+    if d.typeId < 0 and resolveDeclIntrinsicKind(mut sess, modPath, declId) == .IntrinsicIdRoot {
+        baseTy = TY_STRING;
+    }
     if baseTy >= 0 and baseTy < sess.types.length and sess.types[baseTy].kind == .Union {
         setError(mut sess, modPath, loc.line, loc.column, "cannot define distinct over union " + formatType(sess, baseTy));
         return TY_ERROR;
@@ -16730,6 +16740,16 @@ checkModuleFieldAccess := fn(sess: mut CheckSession, modPath: String, recvTy: In
     ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true)
 };
 
+/** Returns true when `exprId` resolved to a nominal/alias type declaration (for nested `Type.SubType.member` and `.SubType.member`). */
+isLhsExprNestedTypeDecl := fn(sess: CheckSession, modPath: String, lhsId: Int): Bool {
+    lhsRk := modPath + "#" + lhsId.toText();
+    if not sess.resolvedMemberDeclByExpr.has(lhsRk) { return false; }
+    lhsDm := sess.resolvedMemberModByExpr.getOr(lhsRk, modPath);
+    lhsDi := sess.resolvedMemberDeclByExpr[lhsRk];
+    dKind := sess.declKindByKey.getOr(lhsDm + "#" + lhsDi.toText(), DeclTag.TagOther.code());
+    dKind == DeclTag.TagRecord.code() or dKind == DeclTag.TagEnum.code() or dKind == DeclTag.TagDistinct.code() or dKind == DeclTag.TagInterface.code() or dKind == DeclTag.TagAlias.code()
+};
+
 checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if e.lhsId >= 0 and e.lhsId < m.exprs.length {
         lNode := m.exprs[e.lhsId];
@@ -16742,7 +16762,8 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         mqFA := checkMetaAttrQuery(mut sess, m, modPath, exprId, e.lhsId, -1, 5, loc, selfTyId, tParams, locals, m.exprs[e.lhsId].kind == .MacroTag);
         if mqFA.handled { return mqFA.tyId; }
     }
-    recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+    lhsExpTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .DotName { expectedTy } else { TY_UNKNOWN };
+    recvTy := checkExpr(mut sess, m, modPath, e.lhsId, lhsExpTy, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     if recvTy < 0 or recvTy >= sess.types.length { return TY_UNKNOWN; }
     rTd := sess.types[recvTy];
@@ -16792,9 +16813,14 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     } else if lhsE.kind == .Cast and lhsE.op == "generic" {
         isTypeBaseRef = true;
         typeBaseMod = rTd.modulePath;
+    } else if lhsE.kind == .DotName and (rTd.kind == .Record or rTd.kind == .Enum or rTd.kind == .Distinct or rTd.kind == .Interface) {
+        if isLhsExprNestedTypeDecl(sess, modPath, e.lhsId) {
+            isTypeBaseRef = true;
+            typeBaseMod = rTd.modulePath;
+        }
     } else if lhsE.kind == .Field and (rTd.kind == .Record or rTd.kind == .Enum or rTd.kind == .Distinct or rTd.kind == .Interface) {
         lhsBaseMod := if lhsE.lhsId >= 0 and m.exprs[lhsE.lhsId].kind == .Name { resolveModuleSymbol(mut sess, modPath, locals, m.exprs[lhsE.lhsId].text).found } else { false };
-        if lhsBaseMod {
+        if lhsBaseMod or isLhsExprNestedTypeDecl(sess, modPath, e.lhsId) {
             isTypeBaseRef = true;
             typeBaseMod = rTd.modulePath;
         }
