@@ -3058,6 +3058,23 @@ samePureLeafExpr := fn(m: lmir.LmirModule, aId: Int, bId: Int, depth: Int): Bool
     }
 };
 
+/** Strips a redundant 64-bit `SignedBits <-> UnsignedBits` `.Cast` on comparison arg `childIdx`, returning true if stripped. */
+stripRedundant64BitCmpCastArg := fn(m: mut lmir.LmirModule, childIdx: Int): Bool {
+    aId := m.childIds[childIdx];
+    if aId < 0 or aId >= m.exprs.length or m.exprs[aId].kind =!= .Cast { return false; }
+    c := m.exprs[aId];
+    if c.lhsId < 0 or c.lhsId >= m.exprs.length or c.typeId < 0 or c.typeId >= m.types.length { return false; }
+    srcTy := m.exprs[c.lhsId].typeId;
+    if srcTy < 0 or srcTy >= m.types.length { return false; }
+    dt := m.types[c.typeId];
+    st := m.types[srcTy];
+    if (dt.kind == .SignedBits or dt.kind == .UnsignedBits) and (st.kind == .SignedBits or st.kind == .UnsignedBits) and dt.bitSize == 64 and st.bitSize == 64 {
+        mut m.childIds.setAt(childIdx, c.lhsId);
+        return true;
+    }
+    false
+};
+
 foldConstants := fn(m: mut lmir.LmirModule): Unit {
     var round := 0;
     loop round < 4 {
@@ -3102,6 +3119,10 @@ foldConstants := fn(m: mut lmir.LmirModule): Unit {
                     mut m.exprs.setAt(ei, le);
                     m.optStats.constFolded += 1;
                     foldedThisRound += 1;
+                } else if le.kind == .Cast and le.lhsId >= 0 and le.lhsId < m.exprs.length and m.exprs[le.lhsId].typeId == e.typeId and e.typeId >= 0 and e.typeId < m.types.length and le.typeId >= 0 and le.typeId < m.types.length and (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) and (m.types[le.typeId].kind == .SignedBits or m.types[le.typeId].kind == .UnsignedBits) and m.types[e.typeId].bitSize == 64 and m.types[le.typeId].bitSize == 64 {
+                    mut m.exprs.setAt(ei, m.exprs[le.lhsId]);
+                    m.optStats.constFolded += 1;
+                    foldedThisRound += 1;
                 } else if le.kind == .IntConst and e.typeId >= 0 and e.typeId < m.types.length {
                     dt := m.types[e.typeId];
                     if dt.kind == .SignedBits or dt.kind == .UnsignedBits {
@@ -3136,6 +3157,13 @@ foldConstants := fn(m: mut lmir.LmirModule): Unit {
                         m.optStats.constFolded += 1;
                         foldedThisRound += 1;
                     }
+                }
+            } else if e.kind == .IntrinsicCall and (e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt) and e.argCount >= 2 {
+                s0 := stripRedundant64BitCmpCastArg(mut m, e.argStart);
+                s1 := stripRedundant64BitCmpCastArg(mut m, e.argStart + 1);
+                if s0 or s1 {
+                    m.optStats.constFolded += 1;
+                    foldedThisRound += 1;
                 }
             } else if e.kind == .FieldGet and e.lhsId >= 0 and e.lhsId < m.exprs.length and (e.strVal == "value" or e.strVal == "overflow") {
                 le := m.exprs[e.lhsId];
@@ -4725,15 +4753,21 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
         nsf += 1;
     }
 
+    /* 3c. Fixed-point `noPanic` + proven dead `.UnwindCheck` elimination before ICF so identical bodies match cleanly. */
+    runNoPanicAndUnwindElisionFixpoint(mut m);
+
+    /* 3d. Layer 1 exact structural LMIR ICF (`26A.6`) before final unreachable-fn DCE. */
+    foldIdenticalLmirFns(mut m);
+
     /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) and post-DCE `noPanic` refinement. */
     eliminateDeadLmirFns(mut m);
-    recomputeNoPanicFlags(mut m);
+    runNoPanicAndUnwindElisionFixpoint(mut m);
 };
 
 exprMayPanicOpt := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return false; }
     e := m.exprs[exprId];
-    if e.kind == .IndirectCall { return true; }
+    if e.kind == .IndirectCall or e.kind == .DynCall { return true; }
     if e.kind == .DirectCall {
         if m.fnIdxByName.has(e.strVal) {
             if not m.fns[m.fnIdxByName[e.strVal]].noPanic { return true; }
@@ -4766,6 +4800,11 @@ blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
             si += 1;
             continue;
         }
+        if s.kind == .RecoverBlock {
+            if s.elseBlockId >= 0 and blockMayPanicOpt(m, s.elseBlockId, depth + 1) { return true; }
+            si += 1;
+            continue;
+        }
         if s.kind == .PanicTrap or s.kind == .UnwindCheck { return true; }
         if s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMayPanicOpt(m, s.targetId, 0) { return true; }
@@ -4786,8 +4825,160 @@ blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
     false
 };
 
+/** Returns true if a non-control-flow statement's own expressions may trigger a panic. */
+stmtDirectExprMayPanic := fn(m: lmir.LmirModule, s: lmir.LmirStmt): Bool {
+    if s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0) { return true; }
+    if s.targetId >= 0 and exprMayPanicOpt(m, s.targetId, 0) { return true; }
+    if s.exprId >= 0 and exprMayPanicOpt(m, s.exprId, 0) { return true; }
+    if (s.kind == .DropCall or s.kind == .CopyCall) and s.exprId < 0 and s.strVal =!= "" and m.fnIdxByName.has(s.strVal) {
+        if not m.fns[m.fnIdxByName[s.strVal]].noPanic { return true; }
+    }
+    false
+};
+
+/** Elides `.UnwindCheck` statements when no panicking operation could have executed since the previous unwind barrier.
+    Returns `(dirtyOut, elidedCount)` where `dirtyOut` is true if an unchecked panic may still be pending on block exit. */
+elideDeadUnwindChecksBlock := fn(m: mut lmir.LmirModule, blkId: Int, dirtyIn: Bool, depth: Int): (dirty: Bool, elided: Int) {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 40 {
+        return (dirty = true, elided = 0);
+    }
+    blk := m.blocks[blkId];
+    var dirty := dirtyIn;
+    var elided := 0;
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        s := m.stmts[sIdx];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if s.kind == .UnwindCheck {
+            if not dirty {
+                mut m.stmts.setAt(sIdx, lmir.makeStmt(.Nop));
+                elided += 1;
+            } else {
+                dirty = false;
+            }
+            si += 1;
+            continue;
+        }
+        if s.kind == .PanicTrap {
+            dirty = true;
+            si += 1;
+            continue;
+        }
+        if s.kind == .RecoverBlock {
+            rBody := elideDeadUnwindChecksBlock(mut m, s.bodyBlockId, false, depth + 1);
+            elided += rBody.elided;
+            if s.elseBlockId >= 0 {
+                rElse := elideDeadUnwindChecksBlock(mut m, s.elseBlockId, false, depth + 1);
+                elided += rElse.elided;
+                dirty = rElse.dirty;
+            } else {
+                dirty = false;
+            }
+            si += 1;
+            continue;
+        }
+        if s.kind == .Block {
+            rBlk := elideDeadUnwindChecksBlock(mut m, s.bodyBlockId, dirty, depth + 1);
+            dirty = rBlk.dirty;
+            elided += rBlk.elided;
+            si += 1;
+            continue;
+        }
+        if s.kind == .If {
+            if stmtDirectExprMayPanic(m, s) { dirty = true; }
+            rThen := elideDeadUnwindChecksBlock(mut m, s.thenBlockId, dirty, depth + 1);
+            elided += rThen.elided;
+            if s.elseBlockId >= 0 {
+                rElse := elideDeadUnwindChecksBlock(mut m, s.elseBlockId, dirty, depth + 1);
+                elided += rElse.elided;
+                dirty = rThen.dirty or rElse.dirty;
+            } else {
+                dirty = dirty or rThen.dirty;
+            }
+            si += 1;
+            continue;
+        }
+        if s.kind == .Switch {
+            if stmtDirectExprMayPanic(m, s) { dirty = true; }
+            var outD := false;
+            var ci := 0;
+            loop ci < s.caseCount {
+                rArm := elideDeadUnwindChecksBlock(mut m, m.switchCases[s.caseStart + ci].blockId, dirty, depth + 1);
+                elided += rArm.elided;
+                if rArm.dirty { outD = true; }
+                ci += 1;
+            }
+            if s.elseBlockId >= 0 {
+                rDef := elideDeadUnwindChecksBlock(mut m, s.elseBlockId, dirty, depth + 1);
+                elided += rDef.elided;
+                if rDef.dirty { outD = true; }
+            } else {
+                outD = outD or dirty;
+            }
+            dirty = outD;
+            si += 1;
+            continue;
+        }
+        if s.kind == .Loop {
+            condPan := s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0);
+            if condPan { dirty = true; }
+            /* Conservative loop entry: assume prior iteration could leave dirty only if body itself may panic. */
+            loopIn := dirty or (s.bodyBlockId >= 0 and blockMayPanicOpt(m, s.bodyBlockId, 0));
+            rLoop := elideDeadUnwindChecksBlock(mut m, s.bodyBlockId, loopIn, depth + 1);
+            elided += rLoop.elided;
+            dirty = dirty or condPan or rLoop.dirty;
+            si += 1;
+            continue;
+        }
+        if stmtDirectExprMayPanic(m, s) {
+            dirty = true;
+        }
+        si += 1;
+    }
+    (dirty = dirty, elided = elided)
+};
+
+/** Alternates `recomputeNoPanicFlags` and dead `.UnwindCheck` elision to a fixed point across the call graph. */
+runNoPanicAndUnwindElisionFixpoint := fn(m: mut lmir.LmirModule): Unit {
+    var round := 0;
+    loop round < 6 {
+        recomputeNoPanicFlags(mut m);
+        var elidedTotal := 0;
+        var fi := 0;
+        loop fi < m.fns.length {
+            f := m.fns[fi];
+            if not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 {
+                res := elideDeadUnwindChecksBlock(mut m, f.bodyBlockId, false, 0);
+                elidedTotal += res.elided;
+            }
+            fi += 1;
+        }
+        if elidedTotal > 0 {
+            m.optStats.dceRemoved += elidedTotal;
+        } else {
+            break;
+        }
+        round += 1;
+    }
+    recomputeNoPanicFlags(mut m);
+};
+
 /** Recomputes `noPanic` after inlining, constant overflow folding, and dead-branch elimination. */
 recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
+    /* Mark known non-panicking host/runtime externs (e.g. `free`) so drop chains can prove `noPanic`. */
+    var efi := 0;
+    loop efi < m.fns.length {
+        var ef := m.fns[efi];
+        if ef.isExtern and not ef.noPanic and (ef.name == "$host_free" or ef.externName == "lt_free") {
+            ef.noPanic = true;
+            mut m.fns.setAt(efi, ef);
+        }
+        efi += 1;
+    }
     var round := 0;
     loop round < 3 {
         var changed := false;
@@ -4808,6 +4999,290 @@ recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
+/** Appends a length-prefixed string token to an ICF structural key builder. */
+icfAppendStr := fn(b: mut tb.TextBuilder, s: String): Unit {
+    mut b.append(s.length.toText());
+    mut b.append(":");
+    mut b.append(s);
+    mut b.append(";");
+};
+
+/** Returns a deterministic canonical slot token for local `nm` within `f`, recording its metadata on first use. */
+icfLocalToken := fn(
+    m: lmir.LmirModule,
+    localIdxByName: Map<String, Int>,
+    canonByName: mut Map<String, Int>,
+    nm: String,
+    b: mut tb.TextBuilder,
+): Unit {
+    if canonByName.has(nm) {
+        mut b.append("L");
+        mut b.append(canonByName[nm].toText());
+        mut b.append(";");
+        return;
+    }
+    if localIdxByName.has(nm) {
+        slot := canonByName.size;
+        mut canonByName.set(nm, slot);
+        loc := m.locals[localIdxByName[nm]];
+        mut b.append("LN");
+        mut b.append(slot.toText());
+        mut b.append(",");
+        mut b.append(loc.typeId.toText());
+        mut b.append(",");
+        mut b.append(if loc.isMut { "1" } else { "0" });
+        mut b.append(if loc.hasInitGuard { "1" } else { "0" });
+        mut b.append(if loc.needsZeroInit { "1" } else { "0" });
+        mut b.append(if loc.needsDrop { "1" } else { "0" });
+        mut b.append(";");
+        return;
+    }
+    mut b.append("G");
+    icfAppendStr(mut b, nm);
+};
+
+/** Serializes an LMIR expression tree into an injective canonical ICF key. Returns false if depth limit exceeded. */
+icfSerExpr := fn(
+    m: lmir.LmirModule,
+    f: lmir.LmirFn,
+    localIdxByName: Map<String, Int>,
+    canonByName: mut Map<String, Int>,
+    exprId: Int,
+    b: mut tb.TextBuilder,
+    depth: Int,
+): Bool {
+    if depth > 48 { return false; }
+    if exprId < 0 or exprId >= m.exprs.length {
+        mut b.append("E_;");
+        return true;
+    }
+    e := m.exprs[exprId];
+    mut b.append("E");
+    mut b.append(lmir.lmirExprKindToTag(e.kind).toText());
+    mut b.append(",");
+    mut b.append(e.typeId.toText());
+    mut b.append(",");
+    match e.kind {
+        .LocalGet {
+            icfLocalToken(m, localIdxByName, mut canonByName, e.strVal, mut b);
+        }
+        .DirectCall or .AddrOf {
+            if e.strVal == f.name {
+                mut b.append("$SELF;");
+            } else {
+                icfAppendStr(mut b, e.strVal);
+            }
+        }
+        .IntrinsicCall {
+            icfAppendStr(mut b, e.intrinsicOp.canonicalName());
+            mut b.append(e.intVal.toText());
+            mut b.append(";");
+        }
+        .Binary {
+            icfAppendStr(mut b, e.binaryOp.symbol());
+        }
+        .Unary {
+            icfAppendStr(mut b, e.unaryOp.symbol());
+        }
+        .IntConst or .SizeOf or .AlignOf or .TargetConst or .EnumInit {
+            mut b.append(e.intVal.toText());
+            mut b.append(";");
+        }
+        .BoolConst {
+            mut b.append(if e.boolVal { "1;" } else { "0;" });
+        }
+        _ {
+            mut b.append(e.intVal.toText());
+            mut b.append(",");
+            mut b.append(if e.boolVal { "1," } else { "0," });
+            icfAppendStr(mut b, e.op);
+            icfAppendStr(mut b, e.strVal);
+        }
+    };
+    if not icfSerExpr(m, f, localIdxByName, mut canonByName, e.lhsId, mut b, depth + 1) { return false; }
+    if not icfSerExpr(m, f, localIdxByName, mut canonByName, e.rhsId, mut b, depth + 1) { return false; }
+    if not icfSerExpr(m, f, localIdxByName, mut canonByName, e.extraId, mut b, depth + 1) { return false; }
+    mut b.append("[");
+    mut b.append(e.argCount.toText());
+    mut b.append(":");
+    var ai := 0;
+    loop ai < e.argCount {
+        if not icfSerExpr(m, f, localIdxByName, mut canonByName, m.childIds[e.argStart + ai], mut b, depth + 1) { return false; }
+        ai += 1;
+    }
+    mut b.append("]");
+    true
+};
+
+/** Serializes an LMIR block (ignoring `.Nop` statements) into an injective canonical ICF key. */
+icfSerBlock := fn(
+    m: lmir.LmirModule,
+    f: lmir.LmirFn,
+    localIdxByName: Map<String, Int>,
+    canonByName: mut Map<String, Int>,
+    blkId: Int,
+    b: mut tb.TextBuilder,
+    depth: Int,
+): Bool {
+    if depth > 40 { return false; }
+    if blkId < 0 or blkId >= m.blocks.length {
+        mut b.append("B_;");
+        return true;
+    }
+    blk := m.blocks[blkId];
+    mut b.append("B{");
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        mut b.append("S");
+        mut b.append(lmir.lmirStmtKindToTag(s.kind).toText());
+        mut b.append(",");
+        mut b.append(s.intVal.toText());
+        mut b.append(",");
+        icfAppendStr(mut b, s.label);
+        if s.kind == .LocalDecl or s.kind == .LocalSet or s.kind == .DropCall or s.kind == .CopyCall {
+            icfLocalToken(m, localIdxByName, mut canonByName, s.strVal, mut b);
+        } else {
+            icfAppendStr(mut b, s.strVal);
+        }
+        if not icfSerExpr(m, f, localIdxByName, mut canonByName, s.targetId, mut b, depth + 1) { return false; }
+        if not icfSerExpr(m, f, localIdxByName, mut canonByName, s.exprId, mut b, depth + 1) { return false; }
+        if not icfSerExpr(m, f, localIdxByName, mut canonByName, s.condId, mut b, depth + 1) { return false; }
+        if not icfSerBlock(m, f, localIdxByName, mut canonByName, s.thenBlockId, mut b, depth + 1) { return false; }
+        if not icfSerBlock(m, f, localIdxByName, mut canonByName, s.elseBlockId, mut b, depth + 1) { return false; }
+        if not icfSerBlock(m, f, localIdxByName, mut canonByName, s.bodyBlockId, mut b, depth + 1) { return false; }
+        if not icfSerBlock(m, f, localIdxByName, mut canonByName, s.cleanupBlockId, mut b, depth + 1) { return false; }
+        if s.kind == .Switch {
+            mut b.append("SW");
+            mut b.append(s.caseCount.toText());
+            mut b.append("(");
+            var ci := 0;
+            loop ci < s.caseCount {
+                sc := m.switchCases[s.caseStart + ci];
+                mut b.append(sc.caseVal.toText());
+                mut b.append("=");
+                if not icfSerBlock(m, f, localIdxByName, mut canonByName, sc.blockId, mut b, depth + 1) { return false; }
+                ci += 1;
+            }
+            mut b.append(")");
+        }
+        si += 1;
+    }
+    if not icfSerExpr(m, f, localIdxByName, mut canonByName, blk.resultExprId, mut b, depth + 1) { return false; }
+    mut b.append("}");
+    true
+};
+
+/** Computes the exact canonical structural key for `f` (or `""` if not eligible/too deep). */
+icfCanonicalFnKey := fn(m: lmir.LmirModule, f: lmir.LmirFn): String {
+    if f.isExtern or f.isIntrinsic or f.bodyBlockId < 0 { return ""; }
+    mut localIdxByName: Map<String, Int> = [];
+    var li := 0;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        mut localIdxByName.set(loc.name, f.localStart + li);
+        li += 1;
+    }
+    mut canonByName: Map<String, Int> = [];
+    mut b: tb.TextBuilder;
+    mut b.append("FN:");
+    mut b.append(f.retTypeId.toText());
+    mut b.append(",");
+    mut b.append(if f.retIsMut { "1" } else { "0" });
+    mut b.append(if f.noPanic { "1" } else { "0" });
+    mut b.append(if f.noSuspend { "1" } else { "0" });
+    mut b.append(",");
+    effTag := match f.effect {
+        .Pure { "0" }
+        .ReadOnly { "1" }
+        .Mutating { "2" }
+        .HostIo { "3" }
+    };
+    mut b.append(effTag);
+    mut b.append(",P");
+    mut b.append(f.paramCount.toText());
+    mut b.append("(");
+    var pi := 0;
+    loop pi < f.paramCount {
+        p := m.locals[f.localStart + pi];
+        icfLocalToken(m, localIdxByName, mut canonByName, p.name, mut b);
+        pi += 1;
+    }
+    mut b.append(")");
+    if not icfSerBlock(m, f, localIdxByName, mut canonByName, f.bodyBlockId, mut b, 0) { return ""; }
+    if not icfSerBlock(m, f, localIdxByName, mut canonByName, f.cleanupBlockId, mut b, 0) { return ""; }
+    b.build()
+};
+
+/** Layer 1 exact structural LMIR ICF: folds identical non-root internal functions and rewrites all LMIR references. */
+foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
+    var round := 0;
+    loop round < 2 {
+        mut canonByKey: Map<String, String> = [];
+        mut remap: Map<String, String> = [];
+        /* First pass: register root functions as preferred canonical targets so non-roots fold onto roots when identical. */
+        var fi0 := 0;
+        loop fi0 < m.fns.length {
+            f := m.fns[fi0];
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+            if isRoot and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 {
+                key := icfCanonicalFnKey(m, f);
+                if key =!= "" and not canonByKey.has(key) {
+                    mut canonByKey.set(key, f.name);
+                }
+            }
+            fi0 += 1;
+        }
+        /* Second pass: fold non-root functions with an identical structural key onto their canonical target. */
+        var fi1 := 0;
+        loop fi1 < m.fns.length {
+            f := m.fns[fi1];
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+            if not isRoot and f.bodyBlockId >= 0 {
+                key := icfCanonicalFnKey(m, f);
+                if key =!= "" {
+                    if canonByKey.has(key) {
+                        canonNm := canonByKey[key];
+                        if canonNm =!= f.name {
+                            mut remap.set(f.name, canonNm);
+                        }
+                    } else {
+                        mut canonByKey.set(key, f.name);
+                    }
+                }
+            }
+            fi1 += 1;
+        }
+        if remap.size == 0 { break; }
+        /* Rewrite all LMIR expression and statement function references. */
+        var ei := 0;
+        loop ei < m.exprs.length {
+            var e := m.exprs[ei];
+            if (e.kind == .DirectCall or e.kind == .AddrOf) and remap.has(e.strVal) {
+                e.strVal = remap[e.strVal];
+                mut m.exprs.setAt(ei, e);
+            }
+            ei += 1;
+        }
+        var si := 0;
+        loop si < m.stmts.length {
+            var s := m.stmts[si];
+            if s.strVal =!= "" and remap.has(s.strVal) {
+                s.strVal = remap[s.strVal];
+                mut m.stmts.setAt(si, s);
+            }
+            si += 1;
+        }
+        m.optStats.dceRemoved += remap.size;
+        round += 1;
+    }
+};
+
+tb := import "core/text-builder";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

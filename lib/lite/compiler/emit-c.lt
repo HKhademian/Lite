@@ -136,6 +136,27 @@ cFnSymbol := fn(f: lmir.LmirFn): String {
 };
 
 cLocalIdent := fn(name: String): String {
+    if name.startsWith("$") {
+        if name.startsWith("$opw_") { return "v_o" + sanitizeIdent(name.slice(5, name.length)); }
+        if name.startsWith("$cw_") { return "v_c" + sanitizeIdent(name.slice(4, name.length)); }
+        if name.startsWith("$anfp_") { return "v_p" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$anf_") { return "v_a" + sanitizeIdent(name.slice(5, name.length)); }
+        if name.startsWith("$sc_") { return "v_s" + sanitizeIdent(name.slice(4, name.length)); }
+        if name.startsWith("$if_") { return "v_i" + sanitizeIdent(name.slice(4, name.length)); }
+        if name.startsWith("$ret_") { return "v_r" + sanitizeIdent(name.slice(5, name.length)); }
+        if name.startsWith("$lidx_") { return "v_l" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$bfin_") { return "v_b" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$cp_") { return "v_k" + sanitizeIdent(name.slice(4, name.length)); }
+        if name.startsWith("$match_") { return "v_m" + sanitizeIdent(name.slice(7, name.length)); }
+        if name.startsWith("$iter_") { return "v_t" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$itstep_") { return "v_e" + sanitizeIdent(name.slice(8, name.length)); }
+        if name.startsWith("$tdrop_") { return "v_d" + sanitizeIdent(name.slice(7, name.length)); }
+        if name.startsWith("$lbuf_") { return "v_u" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$inla_") { return "v_n" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$inlr_") { return "v_q" + sanitizeIdent(name.slice(6, name.length)); }
+        if name.startsWith("$msubj_") { return "v_j" + sanitizeIdent(name.slice(7, name.length)); }
+        if name == "$recv" { return "v_rv"; }
+    }
     "lt_v_" + sanitizeIdent(name)
 };
 
@@ -488,7 +509,7 @@ cExprRootIsConstPtrParam := fn(m: lmir.LmirModule, fnIdx: Int, exprId: Int): Boo
     false
 };
 
-emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
+emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, sym: String, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
     if f.isExtern and f.externMod == "lite_host" and not isPublicDecl {
         mut b.append("static LT_UNUSED ");
     } else if not isPublicDecl and not f.isExport and not f.isExtern {
@@ -503,7 +524,7 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
     }
     mut b.append(cTypeName(m, f.retTypeId));
     mut b.append(" ");
-    mut b.append(cFnSymbol(f));
+    mut b.append(sym);
     mut b.append("(");
     if f.paramCount == 0 {
         mut b.append("void");
@@ -582,9 +603,18 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     var liveHasStrFromBytes := false;
     var liveHasFloatToText := false;
 
+    var nextCompactFnId := 0;
     loop m.fns as f {
         if not f.isIntrinsic {
-            mut fnSymByName.set(f.name, cFnSymbol(f));
+            isCompactInternal := not f.isExtern and not f.isExport and f.name =!= "$main" and (f.name.contains("$") or f.name.contains("."));
+            sym := if isCompactInternal {
+                cid := nextCompactFnId;
+                nextCompactFnId += 1;
+                "lt_f" + cid.toText()
+            } else {
+                cFnSymbol(f)
+            };
+            mut fnSymByName.set(f.name, sym);
         }
         markLiveC11Type(m, f.fnTypeId, mut liveTypes);
         markLiveC11Type(m, f.retTypeId, mut liveTypes);
@@ -732,7 +762,8 @@ C11Emitter.emitTypeDefs := fn(em: Self, b: mut tb.TextBuilder): Unit {
 };
 
 C11Emitter.emitFnSignature := fn(em: Self, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
-    emitFnSignature(em.m, f, mut b, isPublicDecl);
+    sym := if em.fnSymByName.has(f.name) { em.fnSymByName[f.name] } else { cFnSymbol(f) };
+    emitFnSignature(em.m, f, sym, mut b, isPublicDecl);
 };
 
 /** Emits a standalone strict ISO C11 `.h` header for public `#export`/`#extern` symbols. */
@@ -982,19 +1013,43 @@ C11Emitter.emitMemIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, ca
     ""
 };
 
+/** Casts `exprS` to `wantC` only when `exprId` does not already emit C type `wantC` (avoiding `-Wsign-compare` on integer literals). */
+cCastIfNeeded := fn(m: lmir.LmirModule, exprId: Int, exprS: String, wantC: String): String {
+    if exprId >= 0 and exprId < m.exprs.length {
+        ex := m.exprs[exprId];
+        isIntLit := ex.kind == .IntConst or ex.kind == .SizeOf or ex.kind == .AlignOf or ex.kind == .TargetConst;
+        if isIntLit {
+            if wantC == "int64_t" { return exprS; }
+            if wantC == "uint64_t" and ex.intVal >= 0 { return ex.intVal.toText() + "ULL"; }
+        } else if cTypeName(m, ex.typeId) == wantC {
+            return exprS;
+        }
+    }
+    "(" + wantC + ")(" + exprS + ")"
+};
+
 /** Emits C11 expressions for integer, float, and bitcast scalar intrinsics; returns `""` if not matched. */
 C11Emitter.emitScalarIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, wrapBinParens: Bool, canHoist: Bool, stCtx: mut CStmtTempCtx): String {
     m := em.m;
     match e.intrinsicOp {
         .IntAddWrap or .IntSubWrap or .IntMulWrap {
             if e.argCount >= 2 {
-                a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                a0Id := m.childIds[e.argStart];
+                a1Id := m.childIds[e.argStart + 1];
+                a0 := em.emitExprWithCtx(fnIdx, a0Id, true, false, canHoist, mut stCtx);
+                a1 := em.emitExprWithCtx(fnIdx, a1Id, true, false, canHoist, mut stCtx);
                 bits := cTypeBits(m, e.typeId);
                 isS := e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .SignedBits;
                 resC := cTypeName(m, e.typeId);
                 uC := cUnsignedTypeForBits(bits);
                 opC := if e.intrinsicOp == .IntAddWrap { " + " } else if e.intrinsicOp == .IntSubWrap { " - " } else { " * " };
+                if bits >= 32 {
+                    v0 := cCastIfNeeded(m, a0Id, a0, uC);
+                    v1 := cCastIfNeeded(m, a1Id, a1, uC);
+                    core := "(" + v0 + opC + v1 + ")";
+                    raw := if resC == uC { core } else { "(" + resC + ")" + core };
+                    return if wrapBinParens and resC =!= uC { "(" + raw + ")" } else { raw };
+                }
                 core := "((" + uC + ")((" + uC + ")(" + a0 + ")" + opC + "(" + uC + ")(" + a1 + ")))";
                 raw := "(" + resC + ")(" + (if bits < 8 { cNarrowMaskExpr(core, bits, isS) } else { core }) + ")";
                 return if wrapBinParens { "(" + raw + ")" } else { raw };
@@ -1033,13 +1088,21 @@ C11Emitter.emitScalarIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr,
         }
         .IntBitAnd or .IntBitOr or .IntBitXor {
             if e.argCount >= 2 {
-                a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
-                a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
+                a0Id := m.childIds[e.argStart];
+                a1Id := m.childIds[e.argStart + 1];
+                a0 := em.emitExprWithCtx(fnIdx, a0Id, true, false, canHoist, mut stCtx);
+                a1 := em.emitExprWithCtx(fnIdx, a1Id, true, false, canHoist, mut stCtx);
                 bits := cTypeBits(m, e.typeId);
                 isS := e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .SignedBits;
                 resC := cTypeName(m, e.typeId);
                 uC := cUnsignedTypeForBits(bits);
                 opC := if e.intrinsicOp == .IntBitAnd { " & " } else if e.intrinsicOp == .IntBitOr { " | " } else { " ^ " };
+                if bits >= 32 {
+                    v0 := cCastIfNeeded(m, a0Id, a0, uC);
+                    v1 := cCastIfNeeded(m, a1Id, a1, uC);
+                    core := "(" + v0 + opC + v1 + ")";
+                    return if resC == uC { core } else { "((" + resC + ")" + core + ")" };
+                }
                 core := "((" + uC + ")(" + a0 + ")" + opC + "(" + uC + ")(" + a1 + "))";
                 return "((" + resC + ")(" + (if bits < 8 { cNarrowMaskExpr(core, bits, isS) } else { core }) + "))";
             }
@@ -1105,9 +1168,10 @@ C11Emitter.emitScalarIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr,
                 isS := e.intrinsicOp == .SignedIntLt;
                 cmpC := if isS { cSignedTypeForBits(maxB) } else { cUnsignedTypeForBits(maxB) };
                 opC := if e.intrinsicOp == .IntEq { " == " } else { " < " };
-                v0 := if maxB < 8 { cNarrowMaskExpr(a0, maxB, isS) } else { "(" + cmpC + ")(" + a0 + ")" };
-                v1 := if maxB < 8 { cNarrowMaskExpr(a1, maxB, isS) } else { "(" + cmpC + ")(" + a1 + ")" };
-                return "(" + v0 + opC + v1 + ")";
+                v0 := if maxB < 8 { cNarrowMaskExpr(a0, maxB, isS) } else { cCastIfNeeded(m, a0Id, a0, cmpC) };
+                v1 := if maxB < 8 { cNarrowMaskExpr(a1, maxB, isS) } else { cCastIfNeeded(m, a1Id, a1, cmpC) };
+                raw := v0 + opC + v1;
+                return if wrapBinParens { "(" + raw + ")" } else { raw };
             }
             return "0";
         }
@@ -1396,8 +1460,8 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         .BoolConst { res = if e.boolVal { "true" } else { "false" }; }
         .IntConst or .SizeOf or .AlignOf or .TargetConst {
             if e.intVal < -9223372036854775807 { res = "INT64_MIN"; }
-            else if e.intVal < 0 { res = "((int64_t)(" + e.intVal.toText() + "LL))"; }
-            else { res = "INT64_C(" + e.intVal.toText() + ")"; }
+            else if e.intVal < 0 { res = "(" + e.intVal.toText() + "LL)"; }
+            else { res = e.intVal.toText() + "LL"; }
         }
         .FloatConst { res = if e.strVal =!= "" { e.strVal } else { "0.0" }; }
         .StringConst { res = cPooledStrLitExpr(em, e.strVal, false); }
@@ -1617,7 +1681,7 @@ cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
 };
 
 cNextIndent := fn(indent: String): String {
-    if indent.length >= 16 { indent } else { indent + "  " }
+    if indent.length >= 8 { indent } else { indent + " " }
 };
 
 cBlockHasNonNopStmt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {

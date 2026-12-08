@@ -1440,7 +1440,7 @@ tagToLmirTypeKind := fn(tag: Int): TagLmirTypeKind {
     TagLmirTypeKind { ok = false, kind = .Unit }
 };
 
-lmirExprKindToTag := fn(k: LmirExprKind): Int {
+pub lmirExprKindToTag := fn(k: LmirExprKind): Int {
     match k {
         .IntConst { 0 }
         .FloatConst { 1 }
@@ -1535,7 +1535,7 @@ tagToLmirUnaryOp := fn(tag: Int): TagLmirUnaryOp {
     TagLmirUnaryOp { ok = false, op = .None }
 };
 
-lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
+pub lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
     match k {
         .LocalDecl { 0 }
         .LocalSet { 1 }

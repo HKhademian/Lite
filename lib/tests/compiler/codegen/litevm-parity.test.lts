@@ -65,7 +65,7 @@ lmCtC := lower.lowerProject(mut sessCtC, ctPath, lower.native64Profile(), true);
 test.check("lower comptime native64: " + lmCtC.error, lmCtC.ok);
 cCtRes := emitC.emitC(lmCtC, false);
 test.check("emitC comptime ok", cCtRes.ok);
-test.check("comptime folded fib(10) to INT64_C(55) in C11", cCtRes.code.contains("INT64_C(55)"));
+test.check("comptime folded fib(10) to 55 in C11", cCtRes.code.contains("55LL") or cCtRes.code.contains("INT64_C(55)"));
 test.check("comptime folded GREET in C11", cCtRes.code.contains("hi-lvm"));
 
 ctCFile := path.join(wsDir, "ct.c");
