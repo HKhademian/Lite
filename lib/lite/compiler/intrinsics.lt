@@ -74,6 +74,7 @@ pub idKey := fn(tok: id.IntrinsicId): String {
 pub KEY_ROOT: String := idKey(id.IntrinsicId.Root);
 pub KEY_TYPE_RAW_PTR: String := idKey(id.IntrinsicId.Type.RawPtr);
 pub KEY_TYPE_CORO: String := idKey(id.IntrinsicId.Type.Coro);
+pub KEY_OP_CORO_RESUME: String := idKey(id.IntrinsicId.Op.CoroResume);
 pub KEY_TYPE_META_TYPE: String := idKey(id.IntrinsicId.Type.MetaType);
 pub KEY_IMPL_CORO_DROP: String := idKey(id.IntrinsicId.Impl.CoroDrop);
 pub KEY_ATTR_CONTRACT: String := idKey(id.IntrinsicId.Attr.Contract);

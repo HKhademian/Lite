@@ -1032,7 +1032,14 @@ tryInstantiateMethodCallee := fn(
                     specM0 := lowerDecl.instantiateGenericTypeMemberWithArgs(mut mod, mut ctx, sess, gMod0, gRec0, [gRec0], calleeNode.text, rtR0, allArgTys0, emptyExpTys0);
                     if specM0 =!= "" { calleeName = specM0; }
                 } else {
-                    specM0 := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gMod0, gRec0, [gRec0], calleeNode.text, rtR0);
+                    mut arityArgTys0: List<Int> = [rtR0];
+                    var aai0 := 0;
+                    loop aai0 < e.childCount {
+                        mut arityArgTys0.pushBack(2);
+                        aai0 += 1;
+                    }
+                    emptyExpTysA0: List<Int> = [];
+                    specM0 := lowerDecl.instantiateGenericTypeMemberWithArgs(mut mod, mut ctx, sess, gMod0, gRec0, [gRec0], calleeNode.text, rtR0, arityArgTys0, emptyExpTysA0);
                     if specM0 =!= "" { calleeName = specM0; }
                 }
             }
@@ -2585,15 +2592,48 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if indRes.handled { return indRes.exprId; }
     }
 
-    if calleeNode.kind == .Field and calleeNode.text == "resume" and recvArg >= 0 {
+    if recvArg >= 0 {
         rTyRes := mod.exprs[recvArg].typeId;
         if ctx.coroFrameMetaByTypeId.has(rTyRes.toText()) {
-            cMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[rTyRes.toText()]];
-            inStoreTy := if cMeta.inTyId <= 0 { 2 } else { cMeta.inTyId };
-            inArgExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, inStoreTy) };
-            rSp := lmir.pushChildren(mut mod, [recvArg, inArgExpr]);
-            mut dcR := lmir.makeExpr(.DirectCall, cMeta.stepTyId); dcR.strVal = cMeta.resumeFnName; dcR.argStart = rSp.start; dcR.argCount = rSp.count;
-            return lmir.pushExpr(mut mod, dcR);
+            resMemKeyCr := modPath + "#" + e.lhsId.toText();
+            var isCoroRawResume := false;
+            if sess.resolvedMemberDeclByExpr.has(resMemKeyCr) {
+                rmModCr := sess.resolvedMemberModByExpr.getOr(resMemKeyCr, "");
+                rmDeclCr := sess.resolvedMemberDeclByExpr[resMemKeyCr];
+                if check.declIntrinsicKeyReadOnly(sess, rmModCr, rmDeclCr) == intrinsics.KEY_OP_CORO_RESUME {
+                    isCoroRawResume = true;
+                }
+            }
+            if not isCoroRawResume and calleeNode.kind == .Field {
+                crIntrK := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, e.lhsId);
+                if crIntrK == intrinsics.KEY_OP_CORO_RESUME {
+                    isCoroRawResume = true;
+                } else {
+                    coroModCr := ctx.genRecModByKey.getOr("Coro", "");
+                    if coroModCr =!= "" and sess.moduleIdxByPath.has(coroModCr) {
+                        coroM := check.getModule(sess, coroModCr);
+                        loop coroM.topDecls as cdId {
+                            cd := coroM.decls[cdId];
+                            if cd.kind == .TypeMember and cd.ownerType == "Coro" and cd.name == calleeNode.text and
+                                check.declIntrinsicKeyReadOnly(sess, coroModCr, cdId) == intrinsics.KEY_OP_CORO_RESUME {
+                                isCoroRawResume = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if isCoroRawResume {
+                cMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[rTyRes.toText()]];
+                inStoreTy := if cMeta.inTyId <= 0 { 2 } else { cMeta.inTyId };
+                inArgExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, inStoreTy) };
+                rSp := lmir.pushChildren(mut mod, [recvArg, inArgExpr]);
+                mut dcR := lmir.makeExpr(.DirectCall, cMeta.stepTyId);
+                dcR.strVal = cMeta.resumeFnName;
+                dcR.argStart = rSp.start;
+                dcR.argCount = rSp.count;
+                return lmir.pushExpr(mut mod, dcR);
+            }
         }
     }
     if lowerTypes.aliasHasFn(ctx, calleeName) {

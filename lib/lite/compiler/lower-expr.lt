@@ -2003,10 +2003,14 @@ lowerLoopResumableExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
     mut setSt := lmir.makeStmt(.LocalSet); setSt.strVal = stNm; setSt.exprId = lmir.pushExpr(mut mod, dcR);
     mut bodyStmtsC.pushBack(setSt);
 
+    cStepTdL := mod.types[cMeta.stepTyId];
+    cDoneFldL := if cStepTdL.fieldCount >= 1 { mod.fields[cStepTdL.fieldStart].name } else { "isDone" };
+    cYieldFldL := if cStepTdL.fieldCount >= 2 { mod.fields[cStepTdL.fieldStart + 1].name } else { "yielded" };
+    cRetFldL := if cStepTdL.fieldCount >= 3 { mod.fields[cStepTdL.fieldStart + 2].name } else { "returned" };
     mut lgSt1 := lmir.makeExpr(.LocalGet, cMeta.stepTyId); lgSt1.strVal = stNm;
-    mut fgDn := lmir.makeExpr(.FieldGet, 1); fgDn.lhsId = lmir.pushExpr(mut mod, lgSt1); fgDn.strVal = "isDone";
+    mut fgDn := lmir.makeExpr(.FieldGet, 1); fgDn.lhsId = lmir.pushExpr(mut mod, lgSt1); fgDn.strVal = cDoneFldL;
     mut lgSt2 := lmir.makeExpr(.LocalGet, cMeta.stepTyId); lgSt2.strVal = stNm;
-    mut fgRVal := lmir.makeExpr(.FieldGet, resStoreTy); fgRVal.lhsId = lmir.pushExpr(mut mod, lgSt2); fgRVal.strVal = "done";
+    mut fgRVal := lmir.makeExpr(.FieldGet, resStoreTy); fgRVal.lhsId = lmir.pushExpr(mut mod, lgSt2); fgRVal.strVal = cRetFldL;
     mut setRes := lmir.makeStmt(.LocalSet); setRes.strVal = resNm; setRes.exprId = lmir.pushExpr(mut mod, fgRVal);
     mut brkS := lmir.makeStmt(.Break);
     mut ifDn := lmir.makeStmt(.If);
@@ -2019,7 +2023,7 @@ lowerLoopResumableExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
     yStoreTy := if cMeta.yTyId <= 0 { 2 } else { cMeta.yTyId };
     if e.text =!= "" and e.text =!= "_" {
         mut lgSt3 := lmir.makeExpr(.LocalGet, cMeta.stepTyId); lgSt3.strVal = stNm;
-        mut fgY := lmir.makeExpr(.FieldGet, yStoreTy); fgY.lhsId = lmir.pushExpr(mut mod, lgSt3); fgY.strVal = "yielded";
+        mut fgY := lmir.makeExpr(.FieldGet, yStoreTy); fgY.lhsId = lmir.pushExpr(mut mod, lgSt3); fgY.strVal = cYieldFldL;
         actItNm := lowerTypes.declareScopedLocal(mut ctx, e.text, yStoreTy, false, false, false, true, depth + 1);
         mut dsIt := lmir.makeStmt(.LocalDecl); dsIt.strVal = actItNm; dsIt.exprId = lmir.pushExpr(mut mod, fgY);
         mut bodyStmtsC.pushBack(dsIt);
@@ -2646,7 +2650,7 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         if isMutLoopCol {
             loopResult = lowerMutIndexedLoopExpr(mut mod, mut ctx, sess, m, modPath, e, colExpr, colTy, myLoopTag, lCntNm, lValNm, wantCnt, hasLoopVal, thenBlkId, mut outStmts, depth);
         } else {
-            polledCol := lowerCoro.resolveResumableValueForPoll(mut mod, mut ctx, modPath, colExpr, "loop");
+            polledCol := lowerCoro.resolveResumableValueForPoll(mut mod, mut ctx, sess, modPath, colExpr, "loop");
             if polledCol.found {
                 colNmR := "$lcol_" + ctx.tmpCounter.toText();
                 ctx.tmpCounter += 1;

@@ -22,10 +22,23 @@ pub Awaitable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>>
 /** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable. */
 pub Yieldable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> IntrYieldable<Y, In, R, C, Step<Y, R>>;
 
+/** Advances a unit-input coroutine (`Gen<Y, R>`) by one step with no explicit input argument. */
+pub Coro<Y, Unit, R>.resume := fn(self: mut Self): Step<Y, R> #inline(.Required) {
+    raw := mut self.rawResume(Unit);
+    Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
+};
+
+/** Advances any coroutine (`Coro<Y, In, R>`) by one step with explicit `input`. */
+pub Coro<Y, In, R>.resume := fn(self: mut Self, input: In): Step<Y, R> #inline(.Required) {
+    raw := mut self.rawResume(input);
+    Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
+};
+
 /** Pure-Lite `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
     resume := fn(self: mut Self, input: In): Step<Y, R> #inline(.Required) {
-        mut self.resume(input)
+        raw := mut self.rawResume(input);
+        Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
     };
 };
 
@@ -70,6 +83,7 @@ pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;
 pub { Coro } := import "lite/intrinsic/coro";
 { Resumable as IntrResumable, RawResumable as IntrRawResumable, Awaitable as IntrAwaitable, Yieldable as IntrYieldable } := import "lite/intrinsic/coro";
 { RawBool } := import "lite/intrinsic/primitives";
+{ Bool } := import "./bool";
 { Int } := import "./int";
 { Iterator } := import "./iterable";
 { Option } := import "./option";

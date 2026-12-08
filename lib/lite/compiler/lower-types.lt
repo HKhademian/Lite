@@ -224,6 +224,7 @@ pub LowerCtx := record {
     pub implMethodByTargetMethod: Map<String, String>;
     pub indexImplFnByTargetKey: Map<String, String>;
     pub iterImplFnByKey: Map<String, String>;
+    pub coroImplFnByKey: Map<String, String>;
     pub litImplFnByKey: Map<String, String>;
     pub litImplFnSet: Set<String>;
     pub opImplFnByKey: Map<String, String>;
@@ -1438,6 +1439,14 @@ pub genImplParamsSatisfyConstraints := fn(mod: lmir.LmirModule, ctx: LowerCtx, s
         pi += 1;
     }
     true
+};
+
+/** True when `canonKey` is one of the 4 canonical coroutine sugar contracts (`Resumable`, `RawResumable`, `Awaitable`, `Yieldable`). */
+pub isSugarCoroCanonKey := fn(canonKey: String): Bool {
+    canonKey == intrinsics.KEY_SUGAR_RESUMABLE or
+        canonKey == intrinsics.KEY_SUGAR_RAW_RESUMABLE or
+        canonKey == intrinsics.KEY_SUGAR_AWAITABLE or
+        canonKey == intrinsics.KEY_SUGAR_YIELDABLE
 };
 
 /** True when `canonKey` is one of the 3 canonical iteration sugar contracts (`Iterable`, `Iterator`, `RawIterator`). */

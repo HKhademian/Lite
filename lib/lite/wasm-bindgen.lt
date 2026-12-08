@@ -421,12 +421,12 @@ pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
     mut b.appendLine("    return copy;");
     mut b.appendLine("  }");
     mut b.appendLine("  if (t.k === \"option\") {");
-    mut b.appendLine("    const tag = ctx.dv().getUint32(addr, true);");
+    mut b.appendLine("    const tag = ctx.dv().getUint8(addr);");
     mut b.appendLine("    if (tag === 0) return null;");
     mut b.appendLine("    return decodeSlot(ctx, addr, 8, t.inner, freeOwned, toFree);");
     mut b.appendLine("  }");
     mut b.appendLine("  if (t.k === \"result\") {");
-    mut b.appendLine("    const tag = ctx.dv().getUint32(addr, true);");
+    mut b.appendLine("    const tag = ctx.dv().getUint8(addr);");
     mut b.appendLine("    if (tag === 0) return { ok: true, value: decodeSlot(ctx, addr, 8, t.ok, freeOwned, toFree) };");
     mut b.appendLine("    return { ok: false, error: decodeSlot(ctx, addr, 8, t.err, freeOwned, toFree) };");
     mut b.appendLine("  }");

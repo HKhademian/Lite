@@ -6,8 +6,8 @@
     Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
 pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic(.Type.Coro);
 
-/** Advances the compiler-lowered resumable state machine by one step with `input`. */
-pub Coro<Y, In, R>.resume := fn<S: Type>(self: mut Self, input: In): S
+/** Advances the compiler-lowered resumable state machine by one raw step `(isDone, yielded, returned)`. */
+pub Coro<Y, In, R>.rawResume := fn(self: mut Self, input: In): (isDone: RawBool, yielded: Y, returned: R)
 #intrinsic(.Op.CoroResume);
 
 /** Built-in `Drop` conformance running inner-to-outer cleanup on abandoned frames. */
@@ -43,4 +43,5 @@ pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
 };
 
 { Drop } := import "./lifecycle";
+{ RawBool } := import "./primitives";
 { RawBool } := import "./primitives";

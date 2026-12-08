@@ -229,7 +229,7 @@ valRes := validate.validateLmir(lm);
 test.check("C3 validateLmir ok: " + valRes.errors.join("; "), valRes.ok);
 
 dump := lmir.dumpLmir(lm);
-test.check("C3 dump marks 0-yield resume [no-suspend]", dump.contains("Fn CoroFrame$noYieldTask.resume") and dump.contains("[no-suspend]"));
+test.check("C3 dump marks 0-yield resume [no-suspend]", dump.contains("Fn CoroFrame$noYieldTask.__coro_resume") and dump.contains("[no-suspend]"));
 
 /* 1. C11 backend (-std=c11 -O3 -Wall -Wextra -Werror) */
 cRes := emitC.emitC(lm, false);
