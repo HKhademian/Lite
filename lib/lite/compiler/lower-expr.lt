@@ -1457,7 +1457,7 @@ lowerMatchPromotedEnumPat := fn(
     lmir.makeBinaryExpr(mut mod, .And, 1, cTagP, cSubP)
 };
 
-lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, matchExpr: ast.ExprNode, hasSubj: Bool, rootPatId: Int, rootSubj: Int, rootSubjTy: Int, preStmts: mut List<lmir.LmirStmt>, depth: Int): (itemCond: Int, itemSawAny: Bool) {
+pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, matchExpr: ast.ExprNode, hasSubj: Bool, rootPatId: Int, rootSubj: Int, rootSubjTy: Int, preStmts: mut List<lmir.LmirStmt>, depth: Int): (itemCond: Int, itemSawAny: Bool) {
     mut subIds: List<Int> = [rootPatId];
     mut subSubjs: List<Int> = [rootSubj];
     mut subTys: List<Int> = [rootSubjTy];
@@ -3129,6 +3129,15 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
 
     clsFnName := "$_cls_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
+    if lowerCoro.isResumableFnExpr(ctx, sess, m, modPath, exprId, -1) {
+        coroRetTy := lowerCoro.lowerResumableClosureFn(mut mod, mut ctx, sess, m, modPath, exprId, clsFnName, envTy, capNames, capTys, paramNames, paramTys, paramMuts);
+        ctx.expectedFnTypeId = expFnTy;
+        fnTyIdC := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, coroRetTy);
+        mut aoC := lmir.makeExpr(.AddrOf, fnTyIdC);
+        aoC.strVal = clsFnName;
+        aoC.lhsId = envInitExprId;
+        return lmir.pushExpr(mut mod, aoC);
+    }
     var declRetTy := if e.typeId >= 0 {
         lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, e.typeId)
     } else if expFnTy >= 0 and expFnTy < mod.types.length and mod.types[expFnTy].kind == .Fn and mod.types[expFnTy].retTypeId >= 0 {
@@ -6576,6 +6585,152 @@ tryLowerProtocolLiteral := fn(
     rawExpr
 };
 
+/** Lowers unified `sync <expr>` / `<expr>.await` inside a plain synchronous function into a local poll loop + hidden `SyncParkWait` hook. */
+lowerSyncAwaitExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    e: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Int {
+    if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .TupleLit and m.exprs[e.lhsId].childCount == 0 {
+        return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    }
+    rawVal := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
+    polled := lowerCoro.resolveResumableValueForPoll(mut mod, mut ctx, sess, modPath, rawVal, "await");
+    if not polled.found { return rawVal; }
+    childVal := polled.childVal;
+    childTy := polled.childTy;
+    cMeta := polled.meta;
+    resTy := cMeta.rTyId;
+    stepTy := cMeta.stepTyId;
+
+    kId := ctx.tmpCounter;
+    ctx.tmpCounter += 1;
+    lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, rawVal, mut outStmts);
+    frameLocNm := "$sync_frame_" + kId.toText();
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+        name = frameLocNm, typeId = childTy, isMut = true,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut frameDecl := lmir.makeStmt(.LocalDecl);
+    frameDecl.strVal = frameLocNm;
+    frameDecl.exprId = childVal;
+    mut outStmts.pushBack(frameDecl);
+
+    resLocNm := "$sync_res_" + kId.toText();
+    if resTy > 0 {
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = resLocNm, typeId = resTy, isMut = true,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut resDecl := lmir.makeStmt(.LocalDecl);
+        resDecl.strVal = resLocNm;
+        resDecl.exprId = lowerTypes.zeroExprForLmirType(mut mod, resTy);
+        mut outStmts.pushBack(resDecl);
+    }
+
+    mut loopStmts: List<lmir.LmirStmt> = [];
+    mut lgFr := lmir.makeExpr(.LocalGet, childTy); lgFr.strVal = frameLocNm;
+    var rArgIds: List<Int> = [lmir.pushExpr(mut mod, lgFr)];
+    if polled.resumeHasInputParam {
+        inStore := if cMeta.inTyId > 0 { cMeta.inTyId } else { 2 };
+        mut rArgIds.pushBack(lowerTypes.zeroExprForLmirType(mut mod, inStore));
+    }
+    rSpan := lmir.pushChildren(mut mod, rArgIds);
+    mut dcRes := lmir.makeExpr(.DirectCall, stepTy);
+    dcRes.strVal = cMeta.resumeFnName;
+    dcRes.argStart = rSpan.start;
+    dcRes.argCount = rSpan.count;
+
+    stepLocNm := "$sync_step_" + kId.toText();
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+        name = stepLocNm, typeId = stepTy, isMut = false,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
+    });
+    mut stepDecl := lmir.makeStmt(.LocalDecl);
+    stepDecl.strVal = stepLocNm;
+    stepDecl.exprId = lmir.pushExpr(mut mod, dcRes);
+    mut loopStmts.pushBack(stepDecl);
+
+    stepTd := mod.types[stepTy];
+    doneFld := if stepTd.fieldCount >= 1 { mod.fields[stepTd.fieldStart].name } else { "isDone" };
+    yieldFld := if stepTd.fieldCount >= 2 { mod.fields[stepTd.fieldStart + 1].name } else { "yielded" };
+    retFld := if stepTd.fieldCount >= 3 { mod.fields[stepTd.fieldStart + 2].name } else { "returned" };
+
+    mut lgSt1 := lmir.makeExpr(.LocalGet, stepTy); lgSt1.strVal = stepLocNm;
+    mut fgDone := lmir.makeExpr(.FieldGet, 1); fgDone.lhsId = lmir.pushExpr(mut mod, lgSt1); fgDone.strVal = doneFld;
+
+    mut doneStmts: List<lmir.LmirStmt> = [];
+    if resTy > 0 {
+        mut lgSt2 := lmir.makeExpr(.LocalGet, stepTy); lgSt2.strVal = stepLocNm;
+        mut fgRet := lmir.makeExpr(.FieldGet, resTy); fgRet.lhsId = lmir.pushExpr(mut mod, lgSt2); fgRet.strVal = retFld;
+        mut setRes := lmir.makeStmt(.LocalSet);
+        setRes.strVal = resLocNm;
+        setRes.exprId = lmir.pushExpr(mut mod, fgRet);
+        mut doneStmts.pushBack(setRes);
+    }
+    mut doneStmts.pushBack(lmir.makeStmt(.Break));
+
+    mut ifDone := lmir.makeStmt(.If);
+    ifDone.condId = lmir.pushExpr(mut mod, fgDone);
+    ifDone.thenBlockId = lmir.pushBlock(mut mod, doneStmts, -1);
+    ifDone.elseBlockId = -1;
+    mut loopStmts.pushBack(ifDone);
+
+    /* Park when yielded `TaskWait` tag != 0 (`Pending` / `NextFrame`) */
+    yStore := if cMeta.yTyId > 0 { cMeta.yTyId } else { 2 };
+    mut lgSt3 := lmir.makeExpr(.LocalGet, stepTy); lgSt3.strVal = stepLocNm;
+    mut fgY := lmir.makeExpr(.FieldGet, yStore); fgY.lhsId = lmir.pushExpr(mut mod, lgSt3); fgY.strVal = yieldFld;
+    mut castY := lmir.makeExpr(.Cast, 2); castY.lhsId = lmir.pushExpr(mut mod, fgY);
+    yTagExpr := lmir.pushExpr(mut mod, castY);
+    mut zeroI := lmir.makeExpr(.IntConst, 2); zeroI.intVal = 0;
+    needParkCond := lowerTypes.emitPrimitiveCompare(mut mod, yTagExpr, "=!=", lmir.pushExpr(mut mod, zeroI));
+    mut parkStmts: List<lmir.LmirStmt> = [];
+    if ctx.target.os == "wasm" {
+        mut trapMsg := lmir.makeExpr(.StringConst, 4);
+        trapMsg.strVal = "sync/.await cannot block the browser JS main thread on a pending async operation; use an async fn entrypoint or await inside async";
+        mut trapS := lmir.makeStmt(.PanicTrap);
+        trapS.exprId = lmir.pushExpr(mut mod, trapMsg);
+        mut parkStmts.pushBack(trapS);
+    } else {
+        mut lgSt4 := lmir.makeExpr(.LocalGet, stepTy); lgSt4.strVal = stepLocNm;
+        mut fgY2 := lmir.makeExpr(.FieldGet, yStore); fgY2.lhsId = lmir.pushExpr(mut mod, lgSt4); fgY2.strVal = yieldFld;
+        mut castY2 := lmir.makeExpr(.Cast, 2); castY2.lhsId = lmir.pushExpr(mut mod, fgY2);
+        parkCall := lmir.makeIntrinsicCall(mut mod, .SyncParkWait, 2, [lmir.pushExpr(mut mod, castY2)]);
+        mut parkEs := lmir.makeStmt(.ExprEval);
+        parkEs.exprId = parkCall;
+        mut parkStmts.pushBack(parkEs);
+    }
+    mut ifPark := lmir.makeStmt(.If);
+    ifPark.condId = needParkCond;
+    ifPark.thenBlockId = lmir.pushBlock(mut mod, parkStmts, -1);
+    ifPark.elseBlockId = -1;
+    mut loopStmts.pushBack(ifPark);
+
+    mut loopS := lmir.makeStmt(.Loop);
+    loopS.condId = -1;
+    loopS.bodyBlockId = lmir.pushBlock(mut mod, loopStmts, -1);
+    mut outStmts.pushBack(loopS);
+
+    if cMeta.dropFnName =!= "" {
+        mut lgDr := lmir.makeExpr(.LocalGet, childTy); lgDr.strVal = frameLocNm;
+        mut drSt := lmir.makeStmt(.DropCall);
+        drSt.strVal = cMeta.dropFnName;
+        drSt.exprId = lmir.pushExpr(mut mod, lgDr);
+        mut outStmts.pushBack(drSt);
+    }
+
+    if resTy > 0 {
+        mut lgRes := lmir.makeExpr(.LocalGet, resTy); lgRes.strVal = resLocNm;
+        return lmir.pushExpr(mut mod, lgRes);
+    }
+    lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
+};
+
 pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if exprId < 0 {
         return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
@@ -6635,7 +6790,8 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         .ListLit or .ArrayRepeatLit { return lowerListLitExpr(mut mod, mut ctx, sess, m, modPath, exprId, e, mut outStmts, depth); }
         .FnLit or .Lambda { return lowerFnLitExpr(mut mod, mut ctx, sess, m, modPath, exprId, mut outStmts, depth); }
         .Comptime { return lowerComptimeExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
-        .ResumableBlock { return lowerCoro.lowerResumableBlockExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
+        .ResumableBlock { return lowerCoro.lowerResumableBlockExpr(mut mod, mut ctx, sess, m, modPath, exprId, e, mut outStmts, depth); }
+        .Await { return lowerSyncAwaitExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
         .AttrQuery {
             mqE := tryLowerMetaAttrQuery(mut mod, mut ctx, sess, modPath, exprId, mut outStmts, depth);
             if mqE >= 0 { return mqE; }

@@ -3531,9 +3531,122 @@ pub registerOptionRawFnSlot := fn(ctx: mut LowerCtx, typeId: Int, elemTy: Int, f
 };
 
 /** Matches a generic `impl<T...> Target<...>` target type node against concrete specialization args `(argVals, argIsConst)`. */
+/** Matches one AST generic argument node (supporting nested `Coro` alias patterns like `Task<T>` and nested generics) against concrete `actualTy`. */
+matchGenericImplArgAst := fn(
+    mod: lmir.LmirModule,
+    ctx: LowerCtx,
+    sess: check.CheckSession,
+    implMod: ast.ModuleAst,
+    implModPath: String,
+    implDecl: ast.DeclNode,
+    argAstId: Int,
+    actualTy: Int,
+    tryTP: mut Map<String, Int>,
+    tryCP: mut Map<String, Int>,
+    depth: Int,
+): Bool {
+    if depth > 6 or argAstId < 0 or argAstId >= implMod.types.length { return false; }
+    argAst := implMod.types[argAstId];
+    if argAst.kind == .Name and argAst.name =!= "" {
+        var isParamNm := false;
+        var pi := 0;
+        loop pi < implDecl.paramCount {
+            if implMod.params[implDecl.paramStart + pi].name == argAst.name {
+                isParamNm = true;
+                break;
+            }
+            pi += 1;
+        }
+        if isParamNm {
+            if tryTP.has(argAst.name) and tryTP[argAst.name] =!= actualTy { return false; }
+            mut tryTP.set(argAst.name, actualTy);
+            return true;
+        }
+        cTy := resolveTypeInMod(ctx, mod, implModPath, argAst.name);
+        if cTy >= 0 { return cTy == actualTy; }
+        mut tryTP.set(argAst.name, actualTy);
+        return true;
+    }
+    if argAst.kind == .Generic and argAst.targetId >= 0 and argAst.targetId < implMod.types.length {
+        if ctx.coroFrameMetaByTypeId.has(actualTy.toText()) {
+            cm := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[actualTy.toText()]];
+            if argAst.childCount == 3 {
+                return matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart], cm.yTyId, mut tryTP, mut tryCP, depth + 1) and
+                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 1], cm.inTyId, mut tryTP, mut tryCP, depth + 1) and
+                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 2], cm.rTyId, mut tryTP, mut tryCP, depth + 1);
+            }
+            /* Resolve generic alias (e.g. `Task<R> = Coro<TaskWait, HostIn, R>`) to map its type parameter(s) to Coro slots */
+            baseNd := implMod.types[argAst.targetId];
+            bNm := lastDotTail(baseNd.name);
+            var aKey := "";
+            if ctx.genRecDeclByKey.has(implModPath + "#" + bNm) {
+                aKey = implModPath + "#" + bNm;
+            } else if ctx.modImportSymMod.has(implModPath + "#" + bNm) {
+                imA := ctx.modImportSymMod[implModPath + "#" + bNm];
+                origA := ctx.modImportSymOrig.getOr(implModPath + "#" + bNm, bNm);
+                if ctx.genRecDeclByKey.has(imA + "#" + origA) { aKey = imA + "#" + origA; }
+            } else if ctx.genRecModByKey.has(bNm) {
+                gmA := ctx.genRecModByKey[bNm];
+                if ctx.genRecDeclByKey.has(gmA + "#" + bNm) { aKey = gmA + "#" + bNm; }
+            }
+            if aKey =!= "" and ctx.genRecDeclByKey.has(aKey) {
+                aModP := ctx.genRecModByKey[aKey];
+                aDeclId := ctx.genRecDeclByKey[aKey];
+                if sess.moduleIdxByPath.has(aModP) {
+                    am := check.getModule(sess, aModP);
+                    ad := am.decls[aDeclId];
+                    if ad.kind == .Alias and ad.typeId >= 0 and ad.typeId < am.types.length and am.types[ad.typeId].kind == .Generic and am.types[ad.typeId].childCount >= 3 {
+                        coroT := am.types[ad.typeId];
+                        slotTys: List<Int> = [cm.yTyId, cm.inTyId, cm.rTyId];
+                        var si := 0;
+                        loop si < 3 {
+                            sAst := am.types[am.childIds[coroT.childStart + si]];
+                            if sAst.kind == .Name and sAst.name =!= "" {
+                                var pIdx := -1;
+                                var api := 0;
+                                loop api < ad.paramCount {
+                                    if am.params[ad.paramStart + api].name == sAst.name {
+                                        pIdx = api;
+                                        break;
+                                    }
+                                    api += 1;
+                                }
+                                if pIdx >= 0 and pIdx < argAst.childCount {
+                                    if not matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + pIdx], slotTys[si], mut tryTP, mut tryCP, depth + 1) {
+                                        return false;
+                                    }
+                                } else if pIdx < 0 {
+                                    cSlotTy := resolveTypeInMod(ctx, mod, aModP, sAst.name);
+                                    if cSlotTy >= 0 and cSlotTy =!= slotTys[si] { return false; }
+                                }
+                            }
+                            si += 1;
+                        }
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        if ctx.genInstSigByTyKey.has(actualTy.toText()) {
+            subVals := parseCommaInts(ctx.genInstSigByTyKey[actualTy.toText()]);
+            var sj := 0;
+            loop sj < argAst.childCount and sj < subVals.length {
+                if not matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + sj], subVals[sj], mut tryTP, mut tryCP, depth + 1) {
+                    return false;
+                }
+                sj += 1;
+            }
+            return true;
+        }
+    }
+    false
+};
+
 pub matchGenericImplTargetArgs := fn(
     mod: lmir.LmirModule,
     ctx: LowerCtx,
+    sess: check.CheckSession,
     implMod: ast.ModuleAst,
     implModPath: String,
     implDecl: ast.DeclNode,
@@ -3550,25 +3663,7 @@ pub matchGenericImplTargetArgs := fn(
         if argVals.length < 2 or tNode.targetId < 0 or tNode.secondaryId < 0 {
             return (ok = false, tpMap = tryTP, cpMap = tryCP);
         }
-        elAst := implMod.types[tNode.targetId];
-        if elAst.kind == .Name and elAst.name =!= "" {
-            var isElP := false;
-            var epi := 0;
-            loop epi < implDecl.paramCount {
-                if implMod.params[implDecl.paramStart + epi].name == elAst.name {
-                    isElP = true;
-                    break;
-                }
-                epi += 1;
-            }
-            if isElP {
-                mut tryTP.set(elAst.name, argVals[0]);
-            } else {
-                cElTy := resolveTypeInMod(ctx, mod, implModPath, elAst.name);
-                if cElTy >= 0 and cElTy =!= argVals[0] { return (ok = false, tpMap = tryTP, cpMap = tryCP); }
-                if cElTy < 0 { mut tryTP.set(elAst.name, argVals[0]); }
-            }
-        } else {
+        if not matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, tNode.targetId, argVals[0], mut tryTP, mut tryCP, 0) {
             return (ok = false, tpMap = tryTP, cpMap = tryCP);
         }
         lenAst := implMod.exprs[tNode.secondaryId];
@@ -3592,7 +3687,8 @@ pub matchGenericImplTargetArgs := fn(
     }
     var k := 0;
     loop k < tNode.childCount and k < argVals.length {
-        argAst := implMod.types[implMod.childIds[tNode.childStart + k]];
+        argAstId := implMod.childIds[tNode.childStart + k];
+        argAst := implMod.types[argAstId];
         isC := if k < argIsConst.length { argIsConst[k] == 1 } else { false };
         if isC {
             if argAst.kind == .LiteralInt {
@@ -3605,32 +3701,7 @@ pub matchGenericImplTargetArgs := fn(
                 return (ok = false, tpMap = tryTP, cpMap = tryCP);
             }
         } else {
-            if argAst.kind == .Name and argAst.name =!= "" {
-                var isParamNm := false;
-                var pi := 0;
-                loop pi < implDecl.paramCount {
-                    if implMod.params[implDecl.paramStart + pi].name == argAst.name {
-                        isParamNm = true;
-                        break;
-                    }
-                    pi += 1;
-                }
-                if isParamNm {
-                    if tryTP.has(argAst.name) and tryTP[argAst.name] =!= argVals[k] {
-                        return (ok = false, tpMap = tryTP, cpMap = tryCP);
-                    }
-                    mut tryTP.set(argAst.name, argVals[k]);
-                } else {
-                    cTy := resolveTypeInMod(ctx, mod, implModPath, argAst.name);
-                    if cTy >= 0 {
-                        if cTy =!= argVals[k] {
-                            return (ok = false, tpMap = tryTP, cpMap = tryCP);
-                        }
-                    } else {
-                        mut tryTP.set(argAst.name, argVals[k]);
-                    }
-                }
-            } else {
+            if not matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, argAstId, argVals[k], mut tryTP, mut tryCP, 0) {
                 return (ok = false, tpMap = tryTP, cpMap = tryCP);
             }
         }
@@ -3705,7 +3776,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             continue;
         }
         idcl := im.decls[impDeclId];
-        mRes := matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+        mRes := matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
         if not mRes.ok or not genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
             gi += 1;
             continue;
@@ -4272,7 +4343,44 @@ pub ensureFieldOfLmirType := fn(mod: mut lmir.LmirModule, targetTy: Int): Int {
         }, fKey)
 };
 
-/** Wraps one LMIR column type `colTy` through generic wrapper AST type `wrapTypeId` (e.g. `Slice`, `Option`, `List`, user `Box`). */
+/** Resolves `AwaitOutput<colTy>` or `AwaitCarrier<colTy>` in LMIR from `coroFrameMetaByTypeId` or pre-registered `Awaitable`/`RawResumable` impls. */
+resolveLowerMetaAwaitProj := fn(mod: lmir.LmirModule, ctx: LowerCtx, colTy: Int, projKey: String): Int {
+    if colTy < 0 or colTy >= mod.types.length { return 0; }
+    wantOut := projKey == intrinsics.KEY_META_AWAIT_OUTPUT;
+    if ctx.coroFrameMetaByTypeId.has(colTy.toText()) {
+        cm := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[colTy.toText()]];
+        return if wantOut { cm.rTyId } else { colTy };
+    }
+    td := mod.types[colTy];
+    awFn := ctx.coroImplFnByKey.getOr(td.name + "#" + intrinsics.KEY_SUGAR_AWAITABLE, "");
+    if awFn =!= "" {
+        cTy := if mod.fnIdxByName.has(awFn) { mod.fns[mod.fnIdxByName[awFn]].retTypeId } else { ctx.fnRetTypes.getOr(awFn, -1) };
+        if cTy >= 0 and cTy < mod.types.length {
+            if not wantOut { return cTy; }
+            if ctx.coroFrameMetaByTypeId.has(cTy.toText()) {
+                return ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[cTy.toText()]].rTyId;
+            }
+            cResFn := ctx.coroImplFnByKey.getOr(mod.types[cTy].name + "#" + intrinsics.KEY_SUGAR_RAW_RESUMABLE, "");
+            if cResFn =!= "" {
+                stTy := if mod.fnIdxByName.has(cResFn) { mod.fns[mod.fnIdxByName[cResFn]].retTypeId } else { ctx.fnRetTypes.getOr(cResFn, -1) };
+                if stTy >= 0 and stTy < mod.types.length and mod.types[stTy].fieldCount >= 3 {
+                    return mod.fields[mod.types[stTy].fieldStart + 2].typeId;
+                }
+            }
+        }
+    }
+    resFn := ctx.coroImplFnByKey.getOr(td.name + "#" + intrinsics.KEY_SUGAR_RAW_RESUMABLE, "");
+    if resFn =!= "" {
+        if not wantOut { return colTy; }
+        stTy := if mod.fnIdxByName.has(resFn) { mod.fns[mod.fnIdxByName[resFn]].retTypeId } else { ctx.fnRetTypes.getOr(resFn, -1) };
+        if stTy >= 0 and stTy < mod.types.length and mod.types[stTy].fieldCount >= 3 {
+            return mod.fields[mod.types[stTy].fieldStart + 2].typeId;
+        }
+    }
+    colTy
+};
+
+/** Wraps one LMIR column type `colTy` through generic wrapper AST type `wrapTypeId` (e.g. `Slice`, `Option`, `List`, `AwaitOutput`, `AwaitCarrier`). */
 applyLowerMetaWrapper := fn(
     mod: mut lmir.LmirModule,
     ctx: mut LowerCtx,
@@ -4286,6 +4394,9 @@ applyLowerMetaWrapper := fn(
     wt := m.types[wrapTypeId];
     wIntr := resolveLowerTypeIntrinsicKey(sess, ctx, m, modPath, wrapTypeId);
     if wIntr == intrinsics.KEY_TYPE_RAW_PTR { return ensureRawPtrTypeId(mut mod, ctx, colTy); }
+    if wIntr == intrinsics.KEY_META_AWAIT_OUTPUT or wIntr == intrinsics.KEY_META_AWAIT_CARRIER {
+        return resolveLowerMetaAwaitProj(mod, ctx, colTy, wIntr);
+    }
     wNm := lastDotTail(wt.name);
     var gKey := "";
     if wt.kind == .Qualified and wt.targetId >= 0 {
@@ -4376,6 +4487,10 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
     if metaIntr == intrinsics.KEY_META_MAP_FIELDS and tn.childCount >= 2 {
         rArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
         return ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArg, m.childIds[tn.childStart + 1]);
+    }
+    if (metaIntr == intrinsics.KEY_META_AWAIT_OUTPUT or metaIntr == intrinsics.KEY_META_AWAIT_CARRIER) and tn.childCount >= 1 {
+        tArg := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]);
+        return resolveLowerMetaAwaitProj(mod, ctx, tArg, metaIntr);
     }
     baseNm := if baseId >= 0 and baseId < m.types.length { lastDotTail(m.types[baseId].name) } else { "" };
     if baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
@@ -4716,7 +4831,11 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             return ensureUnionTypeId(mut mod, mTys);
         }
         .Fn {
-            retTy := if tn.targetId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId) } else { 0 };
+            retTy := if tn.name == "async" or tn.name == "gen" or tn.name == "flow" {
+                6
+            } else if tn.targetId >= 0 {
+                lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId)
+            } else { 0 };
             mut pTys: List<Int> = [];
             var mutMask := 0;
             var mutBit := 1;

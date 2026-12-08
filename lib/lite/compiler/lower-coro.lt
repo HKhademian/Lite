@@ -343,6 +343,53 @@ extractResumableSigDepth := fn(
     res
 };
 
+/** True when AST `FnLit`/`Lambda` expression `fnExprId` (or its explicit return type `declRetAstTy`) is a resumable function. */
+pub isResumableFnExpr := fn(
+    ctx: lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnExprId: Int,
+    declRetAstTy: Int,
+): Bool {
+    if fnExprId < 0 or fnExprId >= m.exprs.length { return false; }
+    fe := m.exprs[fnExprId];
+    if fe.kind =!= .FnLit and fe.kind =!= .Lambda { return false; }
+    if fe.op == "async" or fe.op == "gen" or fe.op == "flow" { return true; }
+    retAst := if declRetAstTy >= 0 { declRetAstTy } else { fe.typeId };
+    isResumableAstType(ctx, sess, m, modPath, retAst) and not bodyReturnsResumableBlock(m, fnExprId)
+};
+
+/** Extracts lowered `(yTy, inTy, rTy, isFlow, flowItemTy)` for a prefixed (`async`/`gen`/`flow`) OR explicit-return-type resumable fn. */
+pub extractResumableSigForFn := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnExprId: Int,
+    declRetAstTy: Int,
+): ResumableSig {
+    prefixOp := if fnExprId >= 0 and fnExprId < m.exprs.length and (m.exprs[fnExprId].kind == .FnLit or m.exprs[fnExprId].kind == .Lambda) {
+        m.exprs[fnExprId].op
+    } else { "" };
+    retAst := if declRetAstTy >= 0 { declRetAstTy } else if fnExprId >= 0 and fnExprId < m.exprs.length { m.exprs[fnExprId].typeId } else { -1 };
+    if prefixOp == "async" or prefixOp == "gen" or prefixOp == "flow" {
+        innerTy := if retAst >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, retAst) } else { 0 };
+        if prefixOp == "async" {
+            tw := resolveSugarTaskWaitAndIn(mut mod, mut ctx, sess, modPath);
+            return ResumableSig { isResumable = true, kindName = "Task", yTy = tw.waitTy, inTy = tw.hostInTy, rTy = innerTy, isFlow = false, flowItemTy = -1 };
+        }
+        if prefixOp == "gen" {
+            return ResumableSig { isResumable = true, kindName = "Gen", yTy = innerTy, inTy = 0, rTy = 0, isFlow = false, flowItemTy = -1 };
+        }
+        twF := resolveSugarTaskWaitAndIn(mut mod, mut ctx, sess, modPath);
+        flY := if twF.waitTy >= 0 { lowerTypes.ensureUnionTypeId(mut mod, [innerTy, twF.waitTy]) } else { innerTy };
+        return ResumableSig { isResumable = true, kindName = "Flow", yTy = flY, inTy = twF.hostInTy, rTy = 0, isFlow = true, flowItemTy = innerTy };
+    }
+    extractResumableSigDepth(mut mod, mut ctx, sess, m, modPath, retAst, 0)
+};
+
 /** Extracts lowered `(yTy, inTy, rTy, isFlow, flowItemTy)` from an AST resumable return type node (expanding any pure-Lite alias chain). */
 pub extractResumableSig := fn(
     mod: mut lmir.LmirModule,
@@ -1255,6 +1302,9 @@ lowerCoroYieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
 };
 
 lowerCoroAwaitOrYieldAllExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, cb: mut CoroStateBuilder, e: ast.ExprNode, depth: Int): Int {
+    if e.kind == .Await and e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .TupleLit and m.exprs[e.lhsId].childCount == 0 {
+        return lowerTypes.zeroExprForLmirType(mut mod, 0);
+    }
     rawChildVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
     opKind := if e.kind == .Await { "await" } else { "yieldAll" };
     polled := resolveResumableValueForPoll(mut mod, mut ctx, sess, modPath, rawChildVal, opKind);
@@ -1331,6 +1381,7 @@ lowerCoroAwaitOrYieldAllExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     mut lgCS2 := lmir.makeExpr(.LocalGet, cMeta.stepTyId); lgCS2.strVal = cStepNm;
     mut fgCY := lmir.makeExpr(.FieldGet, storageTyId(cMeta.yTyId)); fgCY.lhsId = lmir.pushExpr(mut mod, lgCS2); fgCY.strVal = cYieldFld;
     fwdStep := makeStepYieldedExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lmir.pushExpr(mut mod, fgCY));
+    mut cb.yieldStepExprIds.pushBack(fwdStep);
     mut retFwd := lmir.makeStmt(.Return); retFwd.exprId = fwdStep;
     mut ifYield := lmir.makeStmt(.If); ifYield.condId = notDoneId; ifYield.thenBlockId = lmir.pushBlock(mut mod, [retFwd], -1); ifYield.elseBlockId = -1;
     cbAppendStmt(mut cb, ifYield);
@@ -1553,6 +1604,137 @@ lowerCoroIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
             }
             emitStateJump(mut mod, ctx, mut cb, joinSt);
         }
+    }
+
+    cb.curState = joinSt;
+    cb.curStateTerminated = false;
+    if resTy > 0 { return emitSelfFieldGet(mut mod, cb.frameTyId, resFld, resTy); }
+    lowerTypes.zeroExprForLmirType(mut mod, 0)
+};
+
+/** Lowers a suspending `match` expression inside a coroutine, preserving pattern bindings across arm suspensions. */
+lowerCoroMatchExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    cb: mut CoroStateBuilder,
+    exprId: Int,
+    e: ast.ExprNode,
+    depth: Int,
+): Int {
+    if not exprContainsSuspend(m, exprId) {
+        mut stmtsM: List<lmir.LmirStmt> = [];
+        valM := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, exprId, mut stmtsM, depth);
+        cbAppendStmts(mut cb, stmtsM);
+        return valM;
+    }
+    hasSubj := e.lhsId >= 0;
+    var subjFld := "";
+    var subjTy := 0;
+    if hasSubj {
+        sVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+        subjTy = storageTyId(if sVal >= 0 and sVal < mod.exprs.length { mod.exprs[sVal].typeId } else { 0 });
+        subjFld = "$cm_subj_" + cb.tmpIdx.toText(); cb.tmpIdx += 1;
+        _sf := cbAddField(mut cb, mod, ctx, subjFld, subjTy, false, depth);
+        cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, subjFld, sVal));
+    }
+    joinSt := cbAllocState(mut cb, true);
+    resFld := "$cm_res_" + cb.tmpIdx.toText(); cb.tmpIdx += 1;
+    var resTy := 0;
+
+    mut armBodySts: List<Int> = [];
+    mut armSavedLocs: List<List<lowerTypes.LowerLocal>> = [];
+    var ai0 := 0;
+    loop ai0 < e.armCount {
+        mut armBodySts.pushBack(cbAllocState(mut cb, true));
+        ai0 += 1;
+    }
+
+    var ai := 0;
+    loop ai < e.armCount {
+        arm := m.arms[e.armStart + ai];
+        nextCheckSt := if ai + 1 < e.armCount { cbAllocState(mut cb, true) } else { joinSt };
+        savedLocLen := ctx.curFnLocals.length;
+        mut preStmts: List<lmir.LmirStmt> = [];
+        var armCond := -1;
+        var sawWild := false;
+        var pi := 0;
+        loop pi < arm.patCount {
+            pId := m.childIds[arm.patStart + pi];
+            sGet := if hasSubj { emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, subjTy) } else { -1 };
+            pRes := lowerExpr.lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, hasSubj, pId, sGet, subjTy, mut preStmts, depth);
+            if pRes.itemSawAny and pRes.itemCond < 0 { sawWild = true; }
+            if pRes.itemCond >= 0 {
+                armCond = if armCond < 0 { pRes.itemCond } else { lmir.makeBinaryExpr(mut mod, .Or, 1, armCond, pRes.itemCond) };
+            }
+            pi += 1;
+        }
+        /* Promote any pattern-bound locals into coroutine frame fields so they survive suspension inside the arm body */
+        mut boundLocs: List<lowerTypes.LowerLocal> = [];
+        var li := savedLocLen;
+        loop li < ctx.curFnLocals.length {
+            bl := ctx.curFnLocals[li];
+            _bf := cbAddField(mut cb, mod, ctx, bl.name, storageTyId(bl.typeId), true, depth + 1);
+            mut boundLocs.pushBack(bl);
+            li += 1;
+        }
+        mut armSavedLocs.pushBack(boundLocs);
+
+        if arm.guardExprId >= 0 {
+            gVal := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, arm.guardExprId, mut preStmts, depth + 1);
+            armCond = if armCond < 0 { gVal } else { lmir.makeBinaryExpr(mut mod, .And, 1, armCond, gVal) };
+            sawWild = false;
+        }
+        cbAppendStmts(mut cb, preStmts);
+        emitSpillAllLocals(mut mod, ctx, mut cb);
+        if sawWild and armCond < 0 {
+            cbAppendStmt(mut cb, emitStateSet(mut mod, cb.frameTyId, armBodySts[ai]));
+            cbAppendStmt(mut cb, lmir.makeStmt(.Continue));
+        } else {
+            condExpr := if armCond >= 0 { armCond } else {
+                mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
+                lmir.pushExpr(mut mod, bT)
+            };
+            mut ifA := lmir.makeStmt(.If);
+            ifA.condId = condExpr;
+            ifA.thenBlockId = lmir.pushBlock(mut mod, [emitStateSet(mut mod, cb.frameTyId, armBodySts[ai]), lmir.makeStmt(.Continue)], -1);
+            ifA.elseBlockId = lmir.pushBlock(mut mod, [emitStateSet(mut mod, cb.frameTyId, nextCheckSt), lmir.makeStmt(.Continue)], -1);
+            cbAppendStmt(mut cb, ifA);
+        }
+        cb.curStateTerminated = true;
+        loop ctx.curFnLocals.length > savedLocLen { _pop := mut ctx.curFnLocals.popBack(); }
+        if ai + 1 < e.armCount {
+            cb.curState = nextCheckSt;
+            cb.curStateTerminated = false;
+        }
+        ai += 1;
+    }
+
+    var bi := 0;
+    loop bi < e.armCount {
+        arm := m.arms[e.armStart + bi];
+        cb.curState = armBodySts[bi];
+        cb.curStateTerminated = false;
+        savedLenB := ctx.curFnLocals.length;
+        loop armSavedLocs[bi] as bl {
+            mut ctx.curFnLocals.pushBack(bl);
+        }
+        bVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, arm.bodyExprId, depth + 1);
+        if not cb.curStateTerminated {
+            bTy := if bVal >= 0 and bVal < mod.exprs.length { mod.exprs[bVal].typeId } else { 0 };
+            if bTy > 0 {
+                if resTy <= 0 {
+                    resTy = bTy;
+                    _rfM := cbAddField(mut cb, mod, ctx, resFld, resTy, false, depth);
+                }
+                cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, resFld, bVal));
+            }
+            emitStateJump(mut mod, ctx, mut cb, joinSt);
+        }
+        loop ctx.curFnLocals.length > savedLenB { _popB := mut ctx.curFnLocals.popBack(); }
+        bi += 1;
     }
 
     cb.curState = joinSt;
@@ -1977,6 +2159,7 @@ lowerCoroExpr := fn(
         .ElseFallback { return lowerCoroElseFallbackExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e, depth); }
         .Block { return lowerCoroBlockExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e, depth); }
         .If { return lowerCoroIfExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e, depth); }
+        .Match { return lowerCoroMatchExpr(mut mod, mut ctx, sess, m, modPath, mut cb, exprId, e, depth); }
         .Loop { return lowerCoroLoopExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e, depth); }
         .Call { return lowerCoroCallExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e, depth); }
         .Binary {
@@ -2419,21 +2602,21 @@ finalizeCoroFrameAndFns := fn(
     meta
 };
 
-/** Pre-registers a resumable function's concrete Frame `Record` type in Pass 1.5 so callers and
-    nested `.await`/`.yieldAll` sites immediately know its return `frameTyId`. */
-pub preRegisterResumableFn := fn(
+/** Pre-registers a resumable function's concrete Frame `Record` type in Pass 1.5 (supports both prefixed `async`/`gen`/`flow` fns and explicit return types). */
+pub preRegisterResumableFnExpr := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
     sess: check.CheckSession,
     m: ast.ModuleAst,
     modPath: String,
     fnName: String,
+    fnExprId: Int,
     retAstTyId: Int
 ): Int {
     if ctx.coroRetFrameByFnName.has(fnName) {
         return ctx.coroRetFrameByFnName[fnName];
     }
-    sig := extractResumableSig(mut mod, mut ctx, sess, m, modPath, retAstTyId);
+    sig := extractResumableSigForFn(mut mod, mut ctx, sess, m, modPath, fnExprId, retAstTyId);
     if not sig.isResumable { return -1; }
     frameName := "CoroFrame$" + fnName;
     frameKey := "CoroFrame#" + fnName;
@@ -2471,6 +2654,19 @@ pub preRegisterResumableFn := fn(
     frameTyId
 };
 
+/** Pre-registers a resumable function's concrete Frame `Record` type from its return AST type. */
+pub preRegisterResumableFn := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnName: String,
+    retAstTyId: Int
+): Int {
+    preRegisterResumableFnExpr(mut mod, mut ctx, sess, m, modPath, fnName, -1, retAstTyId)
+};
+
 /** Lowers a named resumable `fn` declaration into:
     1. Its monomorphic `CoroFrame$<fnName>` `Record`
     2. `CoroFrame$<fnName>.resume(self: mut Frame, input: In): Step`
@@ -2487,7 +2683,7 @@ pub lowerResumableFnDecl := fn(
 ): Unit {
     fnExpr := m.exprs[d.initExprId];
     retAstTy := if d.typeId >= 0 { d.typeId } else { fnExpr.typeId };
-    frameTyId := preRegisterResumableFn(mut mod, mut ctx, sess, m, modPath, fnName, retAstTy);
+    frameTyId := preRegisterResumableFnExpr(mut mod, mut ctx, sess, m, modPath, fnName, d.initExprId, retAstTy);
     if frameTyId < 0 { return; }
     if ctx.coroLoweringStack.has(fnName) {
         mod.ok = false;
@@ -2651,11 +2847,12 @@ pub lowerResumableImplMethod := fn(
     ctx.curSelfLmirTy = prevSelfTy;
 };
 
-/** Returns true when `fnExprId` is a non-suspending function whose body directly returns a `gen { ... }` / `task { ... }` block. */
+/** Returns true when `fnExprId` is a non-suspending non-prefixed function whose body directly returns an `async` / `gen` / `flow` block. */
 pub bodyReturnsResumableBlock := fn(m: ast.ModuleAst, fnExprId: Int): Bool {
     if fnExprId < 0 or fnExprId >= m.exprs.length { return false; }
     fe := m.exprs[fnExprId];
     if fe.kind =!= .FnLit and fe.kind =!= .Lambda { return false; }
+    if fe.op =!= "" { return false; }
     if fe.rhsId < 0 or fe.rhsId >= m.exprs.length { return false; }
     if exprContainsSuspend(m, fe.rhsId) { return false; }
     be := m.exprs[fe.rhsId];
@@ -2669,7 +2866,73 @@ pub bodyReturnsResumableBlock := fn(m: ast.ModuleAst, fnExprId: Int): Bool {
     false
 };
 
-/** Lowers an inline `gen { ... }` or `task { ... }` block expression by synthesizing an anonymous
+/** Best-effort lowering of a checker `CheckTypeId` to an LMIR type (used for unannotated `flow`/`gen`/`async` block inference). */
+lowerCheckTyToLmir := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, cTyId: Int, depth: Int): Int {
+    if depth > 6 or cTyId < 0 or cTyId >= sess.types.length { return -1; }
+    td := sess.types[cTyId];
+    match td.kind {
+        .Unit { return 0; }
+        .Bool { return 1; }
+        .Int { return 2; }
+        .Float { return 3; }
+        .String { return 4; }
+        .Union {
+            mut mems: List<Int> = [];
+            var i := 0;
+            loop i < td.childCount {
+                mt := lowerCheckTyToLmir(mut mod, mut ctx, sess, modPath, sess.tyChildren[td.childStart + i], depth + 1);
+                if mt < 0 { return -1; }
+                mut mems.pushBack(mt);
+                i += 1;
+            }
+            if mems.length >= 2 { return lowerTypes.ensureUnionTypeId(mut mod, mems); }
+            return if mems.length == 1 { mems[0] } else { -1 };
+        }
+        .Tuple {
+            mut flds: List<lmir.LmirField> = [];
+            var off := 0;
+            var maxA := 1;
+            var anyDrop := false;
+            var ti := 0;
+            loop ti < td.fieldCount {
+                ft := lowerCheckTyToLmir(mut mod, mut ctx, sess, modPath, sess.tyFieldTypes[td.fieldTypesStart + ti], depth + 1);
+                if ft < 0 { return -1; }
+                fTd := mod.types[ft];
+                a := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+                if a > maxA { maxA = a; }
+                off = ((off + a - 1) / a) * a;
+                rawFNm := sess.tyFieldNames[td.fieldNamesStart + ti];
+                fNm := if rawFNm =!= "" { rawFNm } else { "_" + ti.toText() };
+                mut flds.pushBack(lmir.LmirField { name = fNm, typeId = ft, byteOffset = off, bitOffset = off * 8 });
+                off += fTd.byteSize;
+                if fTd.hasDrop { anyDrop = true; }
+                ti += 1;
+            }
+            tot := ((off + maxA - 1) / maxA) * maxA;
+            fSp := lmir.pushFields(mut mod, flds);
+            var tk := "Tup#";
+            loop flds as fl { tk = tk + fl.name + ":" + fl.typeId.toText() + ","; }
+            if mod.typeIdxByKey.has(tk) { return mod.typeIdxByKey[tk]; }
+            return lmir.pushType(mut mod, lmir.LmirType {
+                kind = .Tuple, name = "$Tuple_" + mod.types.length.toText(),
+                bitSize = tot * 8, byteSize = tot, byteAlign = maxA,
+                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+                hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+                arrayLen = 0, fieldStart = fSp.start, fieldCount = fSp.count, paramStart = 0, paramCount = 0
+                }, tk);
+        }
+        .Record or .Enum or .Distinct {
+            if td.name =!= "" {
+                rTy := lowerTypes.resolveTypeInMod(ctx, mod, if td.modulePath =!= "" { td.modulePath } else { modPath }, td.name);
+                if rTy >= 0 { return rTy; }
+            }
+            return -1;
+        }
+        _ { return -1; }
+    }
+};
+
+/** Lowers an inline `async`, `gen`, or `flow` prefix expression by synthesizing an anonymous
     monomorphic `CoroFrame` capturing referenced outer locals by value and returning the initialized frame. */
 pub lowerResumableBlockExpr := fn(
     mod: mut lmir.LmirModule,
@@ -2677,11 +2940,13 @@ pub lowerResumableBlockExpr := fn(
     sess: check.CheckSession,
     m: ast.ModuleAst,
     modPath: String,
+    exprId: Int,
     e: ast.ExprNode,
     outStmts: mut List<lmir.LmirStmt>,
     depth: Int
 ): Int {
-    isTask := e.op == "task";
+    isAsync := e.op == "async" or e.op == "task";
+    isFlow := e.op == "flow";
     blkIdx := ctx.coroBlockCounter;
     ctx.coroBlockCounter += 1;
     frameName := "CoroBlock$" + blkIdx.toText();
@@ -2705,10 +2970,11 @@ pub lowerResumableBlockExpr := fn(
         }
     }
 
-    taskWI := if isTask { resolveSugarTaskWaitAndIn(mut mod, mut ctx, sess, modPath) } else { (waitTy = -1, hostInTy = 0) };
-    var yTy := taskWI.waitTy;
+    taskWI := if isAsync or isFlow { resolveSugarTaskWaitAndIn(mut mod, mut ctx, sess, modPath) } else { (waitTy = -1, hostInTy = 0) };
+    var yTy := if isAsync { taskWI.waitTy } else { -1 };
     var inTy := taskWI.hostInTy;
     var rTy := -1;
+    var flowItemTy := -1;
     if ctx.curExpectedResumableAstTy >= 0 {
         expModP := if ctx.curExpectedResumableModPath =!= "" { ctx.curExpectedResumableModPath } else { modPath };
         expM := if expModP == modPath { m } else { check.getModule(sess, expModP) };
@@ -2717,6 +2983,26 @@ pub lowerResumableBlockExpr := fn(
             yTy = expSig.yTy;
             inTy = expSig.inTy;
             rTy = expSig.rTy;
+            flowItemTy = expSig.flowItemTy;
+        }
+    }
+    if yTy < 0 and exprId >= 0 {
+        rbKey := modPath + "#" + exprId.toText();
+        if sess.resolvedResumableBlockTyByExpr.has(rbKey) {
+            chkTy := sess.resolvedResumableBlockTyByExpr[rbKey];
+            if chkTy >= 0 and chkTy < sess.types.length and sess.types[chkTy].kind == .Coro {
+                cTdB := sess.types[chkTy];
+                ly := lowerCheckTyToLmir(mut mod, mut ctx, sess, modPath, cTdB.elemTy, 0);
+                if ly >= 0 { yTy = ly; }
+                lr := lowerCheckTyToLmir(mut mod, mut ctx, sess, modPath, cTdB.retTy, 0);
+                if lr >= 0 and rTy < 0 { rTy = lr; }
+                if isFlow and yTy >= 0 and yTy < mod.types.length and mod.types[yTy].kind == .Union and mod.types[yTy].fieldCount == 3 {
+                    f0T := mod.fields[mod.types[yTy].fieldStart + 1].typeId;
+                    f1T := mod.fields[mod.types[yTy].fieldStart + 2].typeId;
+                    if f1T == taskWI.waitTy { flowItemTy = f0T; }
+                    else if f0T == taskWI.waitTy { flowItemTy = f1T; }
+                }
+            }
         }
     }
 
@@ -2749,7 +3035,7 @@ pub lowerResumableBlockExpr := fn(
     ctx.cleanupStack = emptyClns;
     ctx.localRename = emptyRen;
 
-    var mut cb := makeCoroBuilder(mut mod, frameName, frameTyId, stepTyId, yTy, inTy, rTy, false, -1);
+    var mut cb := makeCoroBuilder(mut mod, frameName, frameTyId, stepTyId, yTy, inTy, rTy, isFlow, flowItemTy);
     var ci := 0;
     loop ci < capNames.length {
         _cf := cbAddField(mut cb, mod, ctx, capNames[ci], capTys[ci], true, 0);
@@ -2762,6 +3048,10 @@ pub lowerResumableBlockExpr := fn(
 
     tailVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, 0);
     if cb.yTy < 0 { cb.yTy = 0; }
+    if isFlow and taskWI.waitTy >= 0 and not lowerTypes.isUnionType(mod, storageTyId(cb.yTy)) {
+        cb.flowItemTy = cb.yTy;
+        cb.yTy = lowerTypes.ensureUnionTypeId(mut mod, [cb.yTy, taskWI.waitTy]);
+    }
     if cb.rTy < 0 {
         cb.rTy = if tailVal >= 0 and tailVal < mod.exprs.length and mod.exprs[tailVal].typeId > 0 { mod.exprs[tailVal].typeId } else { 0 };
     }
@@ -2769,13 +3059,21 @@ pub lowerResumableBlockExpr := fn(
     cb.stepTyId = finalStepTy;
     registerCoroFrameAsGenInst(mut ctx, frameTyId, cb.yTy, cb.inTy, cb.rTy);
     loop cb.yieldStepExprIds as yStepId {
-        if yStepId >= 0 and yStepId < mod.exprs.length and mod.exprs[yStepId].typeId =!= finalStepTy {
+        if yStepId >= 0 and yStepId < mod.exprs.length {
             var yExpr := mod.exprs[yStepId];
-            yExpr.typeId = finalStepTy;
-            yExpr.strVal = mod.types[finalStepTy].name;
-            mod.exprs[yStepId] = yExpr;
-            if yExpr.argCount >= 3 {
-                mod.childIds[yExpr.argStart + 2] = lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy));
+            if yExpr.argCount >= 2 and lowerTypes.isUnionType(mod, storageTyId(cb.yTy)) {
+                ySlot := mod.childIds[yExpr.argStart + 1];
+                if ySlot >= 0 and ySlot < mod.exprs.length and mod.exprs[ySlot].typeId =!= storageTyId(cb.yTy) {
+                    mod.childIds[yExpr.argStart + 1] = lowerTypes.wrapInUnionExpr(mut mod, storageTyId(cb.yTy), ySlot);
+                }
+            }
+            if yExpr.typeId =!= finalStepTy {
+                yExpr.typeId = finalStepTy;
+                yExpr.strVal = mod.types[finalStepTy].name;
+                mod.exprs[yStepId] = yExpr;
+                if yExpr.argCount >= 3 {
+                    mod.childIds[yExpr.argStart + 2] = lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy));
+                }
             }
         }
     }
@@ -2829,6 +3127,233 @@ pub lowerResumableBlockExpr := fn(
     ri.argStart = iSpan.start;
     ri.argCount = iSpan.count;
     lmir.pushExpr(mut mod, ri)
+};
+
+/** Lowers an inline resumable lambda or `async`/`gen`/`flow` `FnLit` expression into a closure constructor returning its `CoroFrame`. */
+pub lowerResumableClosureFn := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    clsFnName: String,
+    envTy: Int,
+    capNames: List<String>,
+    capTys: List<Int>,
+    paramNames: List<String>,
+    paramTys: List<Int>,
+    paramMuts: List<Bool>,
+): Int {
+    e := m.exprs[exprId];
+    isAsync := e.op == "async";
+    isFlow := e.op == "flow";
+    sig := extractResumableSigForFn(mut mod, mut ctx, sess, m, modPath, exprId, -1);
+    var yTy := sig.yTy;
+    var inTy := sig.inTy;
+    var rTy := sig.rTy;
+    var flowItemTy := sig.flowItemTy;
+    if e.typeId < 0 and (e.op == "async" or e.op == "gen" or e.op == "flow") {
+        if isAsync { rTy = -1; }
+        else {
+            yTy = -1;
+            flowItemTy = -1;
+        }
+    }
+    frameName := "CoroFrame$" + clsFnName;
+    frameKey := "CoroFrame#" + clsFnName;
+    frameTyId := lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Record, name = frameName,
+        bitSize = 64, byteSize = 8, byteAlign = 8,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = true, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+        }, frameKey);
+    stepTyId := ensureRawStepTupleType(mut mod, if yTy >= 0 { yTy } else { 0 }, if rTy >= 0 { rTy } else { 0 });
+    hasSusp := exprContainsSuspend(m, e.rhsId);
+
+    savedFnName := ctx.curFnName;
+    savedFnRet := ctx.curFnRetTy;
+    savedLocals := ctx.curFnLocals;
+    savedCleanups := ctx.cleanupStack;
+    savedRen := ctx.localRename;
+
+    ctx.curFnName = frameName + ".__coro_resume";
+    ctx.curFnRetTy = if rTy >= 0 { rTy } else { 0 };
+    mut emptyLocs: List<lowerTypes.LowerLocal> = [];
+    mut emptyClns: List<lowerTypes.CleanupEntry> = [];
+    mut emptyRen: Map<String, String> = [];
+    ctx.curFnLocals = emptyLocs;
+    ctx.cleanupStack = emptyClns;
+    ctx.localRename = emptyRen;
+
+    var mut cb := makeCoroBuilder(mut mod, frameName, frameTyId, stepTyId, yTy, inTy, rTy, isFlow or sig.isFlow, flowItemTy);
+    var ci := 0;
+    loop ci < capNames.length {
+        cStore := storageTyId(capTys[ci]);
+        _cf := cbAddField(mut cb, mod, ctx, capNames[ci], cStore, true, 0);
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = capNames[ci], typeId = cStore, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+        });
+        ci += 1;
+    }
+    var pi := 0;
+    loop pi < paramNames.length {
+        pStore := storageTyId(paramTys[pi]);
+        pNm := if paramNames[pi] =!= "" { paramNames[pi] } else { "$p" + pi.toText() };
+        _pf := cbAddField(mut cb, mod, ctx, pNm, pStore, true, 0);
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = pNm, typeId = pStore, isMut = paramMuts[pi],
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+        });
+        pi += 1;
+    }
+
+    tailVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, 0);
+    if cb.yTy < 0 { cb.yTy = 0; }
+    if isFlow {
+        twF := resolveSugarTaskWaitAndIn(mut mod, mut ctx, sess, modPath);
+        if twF.waitTy >= 0 and not lowerTypes.isUnionType(mod, storageTyId(cb.yTy)) {
+            cb.flowItemTy = cb.yTy;
+            cb.yTy = lowerTypes.ensureUnionTypeId(mut mod, [cb.yTy, twF.waitTy]);
+        }
+    }
+    if cb.rTy < 0 {
+        cb.rTy = if tailVal >= 0 and tailVal < mod.exprs.length and mod.exprs[tailVal].typeId > 0 { mod.exprs[tailVal].typeId } else { 0 };
+    }
+    finalStepTy := ensureRawStepTupleType(mut mod, cb.yTy, cb.rTy);
+    cb.stepTyId = finalStepTy;
+    registerCoroFrameAsGenInst(mut ctx, frameTyId, cb.yTy, cb.inTy, cb.rTy);
+    loop cb.yieldStepExprIds as yStepId {
+        if yStepId >= 0 and yStepId < mod.exprs.length {
+            var yExpr := mod.exprs[yStepId];
+            if yExpr.argCount >= 2 and lowerTypes.isUnionType(mod, storageTyId(cb.yTy)) {
+                ySlot := mod.childIds[yExpr.argStart + 1];
+                if ySlot >= 0 and ySlot < mod.exprs.length and mod.exprs[ySlot].typeId =!= storageTyId(cb.yTy) {
+                    mod.childIds[yExpr.argStart + 1] = lowerTypes.wrapInUnionExpr(mut mod, storageTyId(cb.yTy), ySlot);
+                }
+            }
+            if yExpr.typeId =!= finalStepTy {
+                yExpr.typeId = finalStepTy;
+                yExpr.strVal = mod.types[finalStepTy].name;
+                mod.exprs[yStepId] = yExpr;
+                if yExpr.argCount >= 3 {
+                    mod.childIds[yExpr.argStart + 2] = lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy));
+                }
+            }
+        }
+    }
+    if not cb.curStateTerminated {
+        emitCoroComplete(mut mod, mut ctx, sess, mut cb, tailVal);
+    }
+    finalMeta := finalizeCoroFrameAndFns(mut mod, mut ctx, sess, mut cb, frameName + ".__coro_resume", frameName + ".__coro_drop", hasSusp);
+    mIdx := ctx.coroFrameMetaList.length;
+    mut ctx.coroFrameMetaList.pushBack(finalMeta);
+    mut ctx.coroFrameMetaByTypeId.set(frameTyId.toText(), mIdx);
+    mut ctx.coroRetFrameByFnName.set(clsFnName, frameTyId);
+    lowerTypes.registerDropFnForType(mut mod, mut ctx, frameTyId, finalMeta.dropFnName);
+    mut ctx.coroDropTypeIds.add(frameTyId);
+
+    ctx.curFnName = savedFnName;
+    ctx.curFnRetTy = savedFnRet;
+    ctx.curFnLocals = savedLocals;
+    ctx.cleanupStack = savedCleanups;
+    ctx.localRename = savedRen;
+
+    mut ctorParamTys: List<Int> = [];
+    mut ctorLocs: List<lmir.LmirLocal> = [];
+    if envTy >= 0 {
+        mut ctorParamTys.pushBack(envTy);
+        mut ctorLocs.pushBack(lmir.LmirLocal {
+            name = "$env", typeId = envTy, isMut = false,
+            hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true
+        });
+    }
+    var pi2 := 0;
+    loop pi2 < paramNames.length {
+        pNm := if paramNames[pi2] =!= "" { paramNames[pi2] } else { "$p" + pi2.toText() };
+        pSt := storageTyId(paramTys[pi2]);
+        mut ctorParamTys.pushBack(pSt);
+        mut ctorLocs.pushBack(lmir.LmirLocal {
+            name = pNm, typeId = pSt, isMut = false,
+            hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true
+        });
+        pi2 += 1;
+    }
+    mut initStmts: List<lmir.LmirStmt> = [];
+    mut initArgs: List<Int> = [];
+    mut stateOne := lmir.makeExpr(.IntConst, cb.stateTyId); stateOne.intVal = 1;
+    mut initArgs.pushBack(lmir.pushExpr(mut mod, stateOne));
+    fTd := mod.types[frameTyId];
+    var fi := 1;
+    loop fi < fTd.fieldCount {
+        fld := mod.fields[fTd.fieldStart + fi];
+        var matched := false;
+        var k := 0;
+        loop k < capNames.length {
+            if capNames[k] == fld.name and envTy >= 0 {
+                mut lgEnv := lmir.makeExpr(.LocalGet, envTy); lgEnv.strVal = "$env";
+                mut fgCap := lmir.makeExpr(.FieldGet, fld.typeId); fgCap.lhsId = lmir.pushExpr(mut mod, lgEnv); fgCap.strVal = capNames[k];
+                cpC := lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, fld.typeId, lmir.pushExpr(mut mod, fgCap), mut initStmts, 0, false);
+                mut initArgs.pushBack(cpC);
+                matched = true;
+                break;
+            }
+            if fld.name == "$alive_" + capNames[k] {
+                mut bTC := lmir.makeExpr(.BoolConst, 1); bTC.boolVal = true;
+                mut initArgs.pushBack(lmir.pushExpr(mut mod, bTC));
+                matched = true;
+                break;
+            }
+            k += 1;
+        }
+        if not matched {
+            var pIdx := 0;
+            loop pIdx < paramNames.length {
+                pNm := if paramNames[pIdx] =!= "" { paramNames[pIdx] } else { "$p" + pIdx.toText() };
+                if pNm == fld.name {
+                    mut lgP := lmir.makeExpr(.LocalGet, fld.typeId); lgP.strVal = pNm;
+                    cpP := lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, fld.typeId, lmir.pushExpr(mut mod, lgP), mut initStmts, 0, false);
+                    mut initArgs.pushBack(cpP);
+                    matched = true;
+                    break;
+                }
+                if fld.name == "$alive_" + pNm {
+                    mut bTP := lmir.makeExpr(.BoolConst, 1); bTP.boolVal = true;
+                    mut initArgs.pushBack(lmir.pushExpr(mut mod, bTP));
+                    matched = true;
+                    break;
+                }
+                pIdx += 1;
+            }
+        }
+        if not matched {
+            mut initArgs.pushBack(lowerTypes.zeroExprForLmirType(mut mod, fld.typeId));
+        }
+        fi += 1;
+    }
+    iSpan := lmir.pushChildren(mut mod, initArgs);
+    mut ri := lmir.makeExpr(.RecordInit, frameTyId);
+    ri.strVal = finalMeta.frameName;
+    ri.argStart = iSpan.start;
+    ri.argCount = iSpan.count;
+    mut retCtor := lmir.makeStmt(.Return); retCtor.exprId = lmir.pushExpr(mut mod, ri);
+    mut initStmts.pushBack(retCtor);
+    ctorBlk := lmir.pushBlock(mut mod, initStmts, -1);
+    cpSpan := lmir.pushChildren(mut mod, ctorParamTys);
+    clSpan := lmir.pushLocals(mut mod, ctorLocs);
+    _cfId := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = clsFnName, fnTypeId = -1, retTypeId = frameTyId,
+        paramStart = cpSpan.start, paramCount = cpSpan.count,
+        localStart = clSpan.start, localCount = clSpan.count,
+        bodyBlockId = ctorBlk, cleanupBlockId = -1,
+        noPanic = true, noSuspend = true,
+        inlinePolicy = .Default, effect = .Pure, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = intrinsics.KEY_IMPL_CORO_DROP
+    });
+    mut ctx.fnRetTypes.set(clsFnName, frameTyId);
+    frameTyId
 };
 
 { Bool } := import "type/bool";

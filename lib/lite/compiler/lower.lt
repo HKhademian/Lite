@@ -1378,7 +1378,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
     coroRetAst := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
     returnsResBlock := d.initExprId >= 0 and lowerCoro.bodyReturnsResumableBlock(m, d.initExprId);
-    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, modPath, coroRetAst) and not returnsResBlock {
+    if d.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, m, modPath, d.initExprId, d.typeId) {
         lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, d, fnName);
         return;
     }
@@ -2446,9 +2446,9 @@ lowerImplForConcreteTarget := fn(
         mut ctx.fnAstExprIdByName.set(implFnName, srcExprId);
         srcMod := if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
         var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
-        isCoroImpl := (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 and lowerCoro.isResumableAstType(ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
+        isCoroImpl := lowerCoro.isResumableFnExpr(ctx, sess, srcMod, srcModPath, srcExprId, -1);
         if isCoroImpl {
-            mRetTy = lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcMod.exprs[srcExprId].typeId);
+            mRetTy = lowerCoro.preRegisterResumableFnExpr(mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcExprId, -1);
         } else if (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 {
             mRetTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
         }
@@ -2648,7 +2648,7 @@ pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 if impDeclId >= 0 and impDeclId < im.decls.length {
                     idcl := im.decls[impDeclId];
                     if not lowerTypes.isLazyRangeSliceImplDecl(im, idcl) and not lowerTypes.isLazyIterImplDecl(sess, impModPath, impDeclId) {
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, rId, specName, mRes.tpMap, mRes.cpMap, false);
                         }
@@ -2907,6 +2907,28 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
     ctx.fnMayPanic = false;
+
+    if gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, gm, rawGfMod, gd.initExprId, gd.typeId) {
+        lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, gm, rawGfMod, gd, specFnName);
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        ctx.curFnName = prevFnNm;
+        ctx.curFnRetTy = prevFnRetTy;
+        ctx.curFnLocals = prevLocals;
+        ctx.cleanupStack = prevCleanups;
+        ctx.stmtTempDrops = prevStmtTempDrops;
+        ctx.localRename = prevLR;
+        ctx.boxedLocalValTy = prevBoxed;
+        ctx.scopeRenameKeys = prevSK;
+        ctx.scopeRenamePrev = prevSP;
+        ctx.scopeRenameHad = prevSH;
+        ctx.fnMayPanic = prevMayPanic;
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
+        ctx.curFnSpecModSig = prevSpecModSig;
+        return specFnName;
+    }
 
     mut gParamIds: List<Int> = [];
     var argPos2 := 0;
@@ -3418,6 +3440,28 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     ctx.scopeRenameHad = emptySH;
     ctx.fnMayPanic = false;
 
+    if gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, curOm, curOwnerModPath, gd.initExprId, gd.typeId) {
+        lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd, specFnName);
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        ctx.curFnName = prevFnNm;
+        ctx.curFnRetTy = prevFnRetTy;
+        ctx.curFnLocals = prevLocals;
+        ctx.cleanupStack = prevCleanups;
+        ctx.stmtTempDrops = prevStmtTempDrops;
+        ctx.localRename = prevLR;
+        ctx.boxedLocalValTy = prevBoxed;
+        ctx.scopeRenameKeys = prevSK;
+        ctx.scopeRenamePrev = prevSP;
+        ctx.scopeRenameHad = prevSH;
+        ctx.fnMayPanic = prevMayPanic;
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curFieldLoopTargetTy = prevFlT;
+        ctx.curFieldLoopSlotName = prevFlN;
+        return specFnName;
+    }
+
     mut paramIds: List<Int> = [];
     pStart := ctx.fnParamNamesPool.length;
     ptStart := ctx.fnParamTypesPool.length;
@@ -3689,7 +3733,7 @@ pub ensureIndexImplForType := fn(
                         if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
                             ifTn := im.types[idcl.initExprId];
                             if ifTn.kind == .Generic and ifTn.targetId >= 0 and im.types[ifTn.targetId].name == ifaceName and ifTn.childCount >= 1 {
-                                mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                                mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                                 if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                                     prevTP := ctx.curTypeParamMap;
                                     prevCP := ctx.curConstParamMap;
@@ -3782,7 +3826,7 @@ pub ensureIterImplForType := fn(
                     im := check.getModule(sess, impModPath);
                     if impDeclId >= 0 and impDeclId < im.decls.length {
                         idcl := im.decls[impDeclId];
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
                             foundG := ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "");
@@ -3857,13 +3901,30 @@ pub ensureResumableImplForType := fn(
     existing := ctx.coroImplFnByKey.getOr(targetName + "#" + canonKey, "");
     if existing =!= "" and mod.fnIdxByName.has(existing) { return existing; }
     tyKey := targetTy.toText();
-    if ctx.genInstBaseByTyKey.has(tyKey) {
+    if td.kind == .Tuple {
+        var tfi := 0;
+        loop tfi < td.fieldCount {
+            _subAw := ensureResumableImplForType(mut mod, mut ctx, sess, mod.fields[td.fieldStart + tfi].typeId, intrinsics.KEY_SUGAR_AWAITABLE);
+            tfi += 1;
+        }
+    }
+    var hasGenArgs := ctx.genInstBaseByTyKey.has(tyKey);
+    var baseRecName := "";
+    var argVals: List<Int> = [];
+    var argIsConst: List<Int> = [];
+    if hasGenArgs {
         baseKey := ctx.genInstBaseByTyKey[tyKey];
         hp := baseKey.indexOf("#", 0);
-        baseModPath := if hp >= 0 { baseKey.slice(0, hp) } else { "" };
-        baseRecName := if hp >= 0 { baseKey.slice(hp + 1, baseKey.length) } else { baseKey };
-        argVals := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
-        argIsConst := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+        baseRecName = if hp >= 0 { baseKey.slice(hp + 1, baseKey.length) } else { baseKey };
+        argVals = lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
+        argIsConst = lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+    } else if td.kind == .Array {
+        hasGenArgs = true;
+        baseRecName = "Array";
+        argVals = [td.elemTypeId, td.arrayLen];
+        argIsConst = [0, 1];
+    }
+    if hasGenArgs {
         var gi := 0;
         loop gi < ctx.genImplBasePool.length {
             if ctx.genImplBasePool[gi] == baseRecName {
@@ -3873,7 +3934,7 @@ pub ensureResumableImplForType := fn(
                     im := check.getModule(sess, impModPath);
                     if impDeclId >= 0 and impDeclId < im.decls.length {
                         idcl := im.decls[impDeclId];
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
                             foundG := ctx.coroImplFnByKey.getOr(targetName + "#" + canonKey, "");
@@ -3887,10 +3948,11 @@ pub ensureResumableImplForType := fn(
     }
     emptyTP: Map<String, Int> = [];
     emptyCP: Map<String, Int> = [];
+    matchTargetNm := if td.kind == .Tuple { "Tuple" } else { targetName };
     var di := 0;
     loop di < sess.implDeclList.length {
         ie := sess.implDeclList[di];
-        if ie.targetName == targetName and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == canonKey and sess.moduleIdxByPath.has(ie.modPath) {
+        if (ie.targetName == targetName or ie.targetName == matchTargetNm) and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == canonKey and sess.moduleIdxByPath.has(ie.modPath) {
             im := check.getModule(sess, ie.modPath);
             if ie.declId >= 0 and ie.declId < im.decls.length {
                 idcl := im.decls[ie.declId];
@@ -3999,7 +4061,7 @@ lowerCanonImplForTarget := fn(
                     im := check.getModule(sess, impModPath);
                     if impDeclId >= 0 and impDeclId < im.decls.length {
                         idcl := im.decls[impDeclId];
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
                         }
@@ -4305,7 +4367,7 @@ lowerUserLitIfaceForBridge := fn(
                         ifTn := im.types[idcl.initExprId];
                         iNm := if ifTn.kind == .Generic and ifTn.targetId >= 0 { im.types[ifTn.targetId].name } else { ifTn.name };
                         if lowerTypes.lastDotTail(iNm) == userIfaceName {
-                            mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                            mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                             if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                                 lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
                                 prevTP := ctx.curTypeParamMap;
@@ -4405,7 +4467,7 @@ pub ensureLitImplForType := fn(
                     im := check.getModule(sess, impModPath);
                     if impDeclId >= 0 and impDeclId < im.decls.length {
                         idcl := im.decls[impDeclId];
-                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
                             foundG := ctx.litImplFnByKey.getOr(targetName + "#" + canonKey, "");
@@ -6618,9 +6680,8 @@ preRegisterModuleFnOrTmDecl := fn(
             if canonOwner =!= d.ownerType or mod.types[ctx.curSelfLmirTy].kind == .String { mut ctx.implMethodByTargetMethod.set(canonOwner + "." + d.name, fnName); }
         }
     }
-    coroRetAst15 := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
-    rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(ctx, sess, m, mp, coroRetAst15) and not lowerCoro.bodyReturnsResumableBlock(m, d.initExprId) {
-        lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, m, mp, fnName, coroRetAst15)
+    rt := if d.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, m, mp, d.initExprId, d.typeId) {
+        lowerCoro.preRegisterResumableFnExpr(mut mod, mut ctx, sess, m, mp, fnName, d.initExprId, d.typeId)
     } else if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId) } else { 0 };
     mut ctx.fnRetTypes.set(fnName, rt);
     pStart := ctx.fnParamNamesPool.length;
