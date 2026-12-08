@@ -3539,7 +3539,7 @@ extractInlineModeVariant := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     if depth > 8 or exprId < 0 or exprId >= m.exprs.length { return ""; }
     e := m.exprs[exprId];
     if e.kind == .DotName or e.kind == .Field {
-        if e.text == "Always" or e.text == "Hint" or e.text == "Never" { return e.text; }
+        if e.text == "Always" or e.text == "Hint" or e.text == "Never" or e.text == "Required" { return e.text; }
     }
     if e.kind == .Name {
         sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
@@ -4118,7 +4118,7 @@ extractBuiltinAttrPayload := fn(
             }
         }
         if intrKind == .Inline and
-            (e.text == "Always" or e.text == "Hint" or e.text == "Never") {
+            (e.text == "Always" or e.text == "Hint" or e.text == "Never" or e.text == "Required") {
             return (ok = true, intVal = 0, strVal1 = e.text, strVal2 = "");
         }
     }
@@ -12228,7 +12228,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
             }
         }
         inlA := declGetIntrinsicAttr(sess, modPath, declId, .Inline);
-        if inlA.found and inlA.attr.strVal1 == "Always" and
+        if inlA.found and (inlA.attr.strVal1 == "Always" or inlA.attr.strVal1 == "Required") and
             declHasIntrinsicAttr(sess, modPath, declId, .Extern) and
             (d.initExprId < 0 or (m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].rhsId < 0)) {
             setError(
@@ -12236,7 +12236,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
                 modPath,
                 loc.line,
                 loc.column,
-                "#inline(.Always) cannot be applied to bodyless #extern declaration " + d.name
+                "#inline(." + inlA.attr.strVal1 + ") cannot be applied to bodyless #extern declaration " + d.name
             );
             return false;
         }
@@ -17939,7 +17939,7 @@ checkCallUninitAndTransparent := fn(sess: mut CheckSession, m: ast.ModuleAst, mo
     cHofSym := lookupLocalModuleSymbol(mut sess, modPath, fnName);
     if cHofSym.found and cHofSym.kind == .Decl {
         inlH := declGetIntrinsicAttr(sess, cHofSym.targetMod, cHofSym.targetDeclId, .Inline);
-        if inlH.found and inlH.attr.strVal1 == "Always" {
+        if inlH.found and (inlH.attr.strVal1 == "Always" or inlH.attr.strVal1 == "Required") {
             calleeIsTransparentHof = true;
         }
     }

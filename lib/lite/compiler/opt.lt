@@ -246,19 +246,24 @@ collectDirectCallsBlock := fn(m: lmir.LmirModule, bId: Int, out: mut Set<String>
     }
 };
 
+isMandatoryInline := fn(p: lmir.InlinePolicy): Bool {
+    p == .Always or p == .Required
+};
+
 dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: String, visiting: mut Set<String>, visited: mut Set<String>): String {
     if visiting.has(fnName) {
-        return "cyclic #inline(.Always) recursion involving " + fnName;
+        polTag := if fnIdxByName.has(fnName) and m.fns[fnIdxByName[fnName]].inlinePolicy == .Required { ".Required" } else { ".Always" };
+        return "cyclic #inline(" + polTag + ") recursion involving " + fnName;
     }
     if visited.has(fnName) or not fnIdxByName.has(fnName) { return ""; }
     fi := fnIdxByName[fnName];
     f := m.fns[fi];
-    if f.inlinePolicy =!= .Always { return ""; }
+    if not isMandatoryInline(f.inlinePolicy) { return ""; }
     mut visiting.add(fnName);
     mut callees: Set<String> = [];
     collectDirectCallsBlock(m, f.bodyBlockId, mut callees, 0);
     loop callees as callee {
-        if fnIdxByName.has(callee) and m.fns[fnIdxByName[callee]].inlinePolicy == .Always {
+        if fnIdxByName.has(callee) and isMandatoryInline(m.fns[fnIdxByName[callee]].inlinePolicy) {
             err := dfsAlwaysCycle(m, fnIdxByName, callee, mut visiting, mut visited);
             if err =!= "" { return err; }
         }
@@ -268,7 +273,7 @@ dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: 
     ""
 };
 
-/** Rejects direct or mutual recursion cycles among `#inline(.Always)` functions. */
+/** Rejects direct or mutual recursion cycles among `#inline(.Always)` / `#inline(.Required)` functions. */
 pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
     mut fnIdxByName: Map<String, Int> = [];
     var hasAlways := false;
@@ -276,7 +281,7 @@ pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
     loop fi < m.fns.length {
         f := m.fns[fi];
         mut fnIdxByName.set(f.name, fi);
-        if f.inlinePolicy == .Always { hasAlways = true; }
+        if isMandatoryInline(f.inlinePolicy) { hasAlways = true; }
         fi += 1;
     }
     if not hasAlways { return ""; }
@@ -284,7 +289,7 @@ pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
     var fj := 0;
     loop fj < m.fns.length {
         f := m.fns[fj];
-        if f.inlinePolicy == .Always and not visited.has(f.name) {
+        if isMandatoryInline(f.inlinePolicy) and not visited.has(f.name) {
             mut visiting: Set<String> = [];
             err := dfsAlwaysCycle(m, fnIdxByName, f.name, mut visiting, mut visited);
             if err =!= "" { return err; }
@@ -304,12 +309,12 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
         f := m.fns[fi];
         if not f.isExtern and f.inlinePolicy =!= .Never and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
             maxParams := match f.inlinePolicy {
-                .Always { 16 }
+                .Always or .Required { 16 }
                 .Hint { 8 }
                 _ { 4 }
             };
             maxNodes := match f.inlinePolicy {
-                .Always { MAX_INLINE_ALWAYS_NODES }
+                .Always or .Required { MAX_INLINE_ALWAYS_NODES }
                 .Hint { MAX_INLINE_HINT_NODES }
                 _ { MAX_INLINE_NODES }
             };
@@ -392,7 +397,7 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
                     }
                     if typesOk {
                         wfMaxNodes := match wf.inlinePolicy {
-                            .Always { MAX_INLINE_ALWAYS_NODES }
+                            .Always or .Required { MAX_INLINE_ALWAYS_NODES }
                             .Hint { MAX_INLINE_HINT_NODES }
                             _ { MAX_INLINE_NODES }
                         };
@@ -1204,14 +1209,14 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
         var fi := 0;
         loop fi < m.fns.length {
             f := m.fns[fi];
-            if not f.isExtern and f.inlinePolicy =!= .Never and (not alwaysOnly or f.inlinePolicy == .Always) and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+            if not f.isExtern and f.inlinePolicy =!= .Never and (not alwaysOnly or isMandatoryInline(f.inlinePolicy)) and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
                 maxParams := match f.inlinePolicy {
-                    .Always { 16 }
+                    .Always or .Required { 16 }
                     .Hint { 8 }
                     _ { 4 }
                 };
                 maxStmts := match f.inlinePolicy {
-                    .Always { 48 }
+                    .Always or .Required { 48 }
                     .Hint { 24 }
                     _ { 8 }
                 };
@@ -1230,7 +1235,7 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
                         li += 1;
                     }
                     if localsSafe {
-                        allowTrap := f.inlinePolicy == .Always;
+                        allowTrap := isMandatoryInline(f.inlinePolicy);
                         if f.retTypeId == 0 {
                             stCnt := analyzeInlineStmtBlock(m, f.name, f.bodyBlockId, false, allowTrap, maxStmts, 0);
                             if stCnt > 0 and stCnt <= maxStmts {

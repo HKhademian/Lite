@@ -59,6 +59,9 @@ pub Inline.Hint := Inline { mode = .Hint };
 /** Pre-configured no-inline `Inline` comptime constant (`#Inline.Never`). */
 pub Inline.Never := Inline { mode = .Never };
 
+/** Pre-configured semantically required inline `Inline` comptime constant (`#Inline.Required`). */
+pub Inline.Required := Inline { mode = .Required };
+
 /** Constructs an `Inline` attribute value (`#inline(.Always)` or `#inline()`). */
 pub inline := fn(mode: InlineMode = .Hint): Inline {
     Inline { =mode }

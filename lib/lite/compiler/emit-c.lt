@@ -493,7 +493,7 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
         mut b.append("static LT_UNUSED ");
     } else if not isPublicDecl and not f.isExport and not f.isExtern {
         match f.inlinePolicy {
-            .Always { mut b.append("LT_ALWAYS_INLINE "); }
+            .Always or .Required { mut b.append("LT_ALWAYS_INLINE "); }
             .Hint { mut b.append("LT_INLINE "); }
             .Never { mut b.append("static LT_NOINLINE "); }
             .Default { mut b.append("static LT_UNUSED "); }

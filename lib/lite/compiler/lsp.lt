@@ -537,7 +537,8 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
     }
     inlL := checker.attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, .Inline);
     if inlL.found {
-        polL := if inlL.attr.strVal1 == "Always" { ".Always" }
+        polL := if inlL.attr.strVal1 == "Required" { ".Required" }
+        else if inlL.attr.strVal1 == "Always" { ".Always" }
         else if inlL.attr.strVal1 == "Never" { ".Never" }
         else { ".Hint" };
         extraMeta = extraMeta + " #inline(" + polL + ")";

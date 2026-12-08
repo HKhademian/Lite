@@ -653,6 +653,7 @@ pub InlinePolicy := enum {
     Hint;
     Always;
     Never;
+    Required;
 };
 
 /** Static side-effect classification for lowered functions (explicit `#pure` or fixed-point inferred). */
@@ -1303,6 +1304,7 @@ pub dumpLmir := fn(m: LmirModule): String {
         match f.inlinePolicy {
             .Hint { mut b.append(" #inline"); }
             .Always { mut b.append(" #inline(.Always)"); }
+            .Required { mut b.append(" #inline(.Required)"); }
             .Never { mut b.append(" #inline(.Never)"); }
             .Default {}
         }
@@ -1586,6 +1588,7 @@ inlinePolicyToTag := fn(p: InlinePolicy): Int {
         .Hint { 1 }
         .Always { 2 }
         .Never { 3 }
+        .Required { 4 }
     }
 };
 
@@ -1594,6 +1597,7 @@ tagToInlinePolicy := fn(tag: Int): TagInlinePolicy {
     if tag == 1 { return TagInlinePolicy { ok = true, policy = .Hint }; }
     if tag == 2 { return TagInlinePolicy { ok = true, policy = .Always }; }
     if tag == 3 { return TagInlinePolicy { ok = true, policy = .Never }; }
+    if tag == 4 { return TagInlinePolicy { ok = true, policy = .Required }; }
     TagInlinePolicy { ok = false, policy = .Default }
 };
 

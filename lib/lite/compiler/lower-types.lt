@@ -986,6 +986,7 @@ pub getDeclAttr := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAs
 pub inlinePolicyOfAttrSpan := fn(sess: check.CheckSession, modPath: String, attrStart: Int, attrCount: Int, defaultPol: lmir.InlinePolicy): lmir.InlinePolicy {
     r := check.attrSpanGetIntrinsicAttr(sess, modPath, attrStart, attrCount, .Inline);
     if r.found {
+        if r.attr.strVal1 == "Required" { return .Required; }
         if r.attr.strVal1 == "Always" { return .Always; }
         if r.attr.strVal1 == "Never" { return .Never; }
         return .Hint;

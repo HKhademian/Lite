@@ -37,6 +37,7 @@ pub InlineMode := enum {
     Always;
     Hint;
     Never;
+    Required;
 };
 
 /** Compile-time storage width of a type in bits (`T.bitSize`). */
