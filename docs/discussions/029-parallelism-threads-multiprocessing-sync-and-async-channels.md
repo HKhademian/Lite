@@ -6,7 +6,8 @@ Status: **In Discussion — Pillar 1 Locked & Reported (`245f445b`); Phases 0–
 
 - **North Star (Owner Mandate):** Never degrade Lite's **95% (Phase 0 sync) + 4.9% (Phase 1/1.5 coro)** user experience for the **0.1%** (multi-threading / atomics / locks / IPC). Forcing `NoLock` policy boilerplate onto core types (`List`/`Map`/`String`) is **strictly forbidden**; normal internals stay single-threaded in mind with `0%` cost on single-threaded programs.
 - **Repo Baseline:**
-  - Today's `lib/core/{sync,channel,cancel,state}.lt` are strictly single-threaded and store state in unsynchronized, non-reclaiming module-global `List<Slot>` tables (`semSlots`, `chanMetas`, `cancelNodes`).
+  - Today's `lib/core/{coro,executor,cancel,host-io,sync,channel,state}.lt` are strictly single-threaded and store state in unsynchronized, append-only leaking module-global `List<Slot>` tables (`wakeHubs`, `execSlots`, `cancelNodes`, `hostDrivers`, `semSlots`, `chanMetas`) — **hard-banned by owner** ("absolutely not acceptable"); must be replaced by self-contained refcounted handles freed deterministically on `Drop`.
+  - Pure-Lite `String` (`lib/type/string.lt`, shipped in Wave 14 `076994fa`) carries a global 16-entry `var mut utf8Cache: [Utf8CacheEntry; 16]` for O(N) lexing — **must move to thread-local storage or byte-slice lexing before Phase 2 multi-threading lands**.
   - CoW containers (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) use non-atomic `rc` refcounts (`lib/type/list.lt:39-40`).
   - `lib/core/sync.lt` ships fake single-thread global-table `Atomic<T>` / `AtomicInt` (redundant in Phase 1).
   - `lib/core/host-io.lt` already implements the Submit/Park + `Drop` cancellation protocol (ready for browser JS `Promise` / `AbortController` glue without Asyncify).
@@ -30,7 +31,7 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 
 ### 1.3 Thread-Local Ambient `context` & Self-Contained Handles
 - Each OS thread owns its own lock-free ambient `context` stack (`defaultAlloc`, `defaultOut`, `defaultExec`, etc.).
-- Replace leaking global `List<Slot>` tables (`semSlots`, `mutexSlots`, `atomicSlots`, `chanMetas`, `cancelNodes`) with self-contained refcounted/`Arc`-backed heap handles freed deterministically on `Drop`.
+- Replace all leaking global `List<Slot>` tables (`wakeHubs`, `execSlots`, `cancelNodes`, `hostDrivers`, `semSlots`, `mutexSlots`, `atomicSlots`, `chanMetas`) with self-contained refcounted/`Arc`-backed heap handles freed deterministically on `Drop` (**owner hard ban on append-only global tables**), and move `lib/type/string.lt`'s `var mut utf8Cache: [Utf8CacheEntry; 16]` to TLS or byte-slice lexing before Phase 2.
 
 ---
 

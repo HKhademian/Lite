@@ -93,19 +93,19 @@ Requested by the owner during [Topic 003](./003-self-semantics-and-module-contra
 
 ## Execution Plan: 4 Sequential Sub-Waves (`11A`–`11D`)
 
-### Sub-Wave 11A — Intrinsic Registry, Path Bypasses & Legacy Retirements
+### Sub-Wave 11A — Intrinsic Registry, Path Bypasses & Legacy Retirements *(Shipped `4a69be19`)*
 - Replace monolithic `CompilerIntrinsicKind` + 6 `keyTo*Kind` chains (`lib/lite/compiler/intrinsics.lt`) with direct `IntrinsicId` (`distinct` string-backed with domain-grouped dot constants) + small domain-scoped `enum<String>` / `Map` dispatch; zero duplicated `"lite.*"` literals in `lib/lite/compiler/`.
 - Delete all **49** stdlib path bypass predicates (`isStdTypeOrInternalPath`, `isExternalStdlibPath`, `isStdlibOrIntrinsicPath`) + hardcoded module/decl skip-lists in `lower.lt` (`isHostSkipMod`, `isStaticGfx`, `registerBuiltinTypeMods`, `isIncludedModuleAll`, `isDemandedCodecModule`, `isIntCoreDecl`, `shouldLowerNonEntryDecl`, Play WASM renames) → true call/type-graph reachability + `#export("...")`.
 - Delete all **3** residual lowercase `"self"` checks (`lower-coro.lt:2336, 2622-2623`, `opt.lt:2103`).
 - Make unbound `Self` (`check.lt:13957`) a hard compile-time error; retire bare compiler-injected `TARGET_*` globals (`check.lt:13954`); retire legacy `#host` privilege on `core/io.lt`; delete dead `emit-wasm-rt-coll.lt`.
 
-### Sub-Wave 11B — Zero-Bypass Operators, Scalar Methods & SIMD
+### Sub-Wave 11B — Zero-Bypass Operators, Scalar Methods & SIMD *(Shipped `eb3a3901`)*
 - Wire **all** `Sugar*` operator contracts (`Plus`, `Minus`, `Mul`, `Div`, `FloorDiv`, `Rem`, `FloorRem`, `Pow`, `Neg`, `Equatable`, `Comparable`/`RawComparable`, compound `+=`/`-=`/etc., and coroutine expressions) uniformly in `check.lt`, `lower-expr.lt`, `lower-stmt.lt`, and `lower-coro.lt` — deleting `check.lt:14272-14396` & `lower-expr.lt:3599-3932` bypasses (including sneaky implicit `Int`→`Float` promotion and hardcoded `Ordering.Equal == 1`). Mixed `Int`/`Float` operations (`Int + Float`, `Float == Int`, and `Float ** Int`) are all rejected for now — require explicit `cast<Float>(...)` (no `impl Float64 as Pow<Int, Float64>` overload added yet).
 - Replace all **13 circular operator `impl`s** in `lib/type/ops.lt:51-166` with genuine concrete/family `impl`s (`SignedInteger`/`SignedInt*`, `UnsignedInteger`/`UnsignedInt*`, `Floating`/`Float*`, `Bool`, `String`) calling real `primitives.lt` `#intrinsic` ops + `#inline(.Always)`, with explicit pure-Lite overflow / divide-by-zero / floor-div / floor-rem / pow logic.
 - Declare and implement missing scalar `.bitAnd/Or/Xor/Not`, `.shiftLeft/Right`, `.rotateLeft/Right`, `.wrappingAdd/Sub/Mul`, `countOnes`, `saturatingAdd/Sub`, `wideningMul`, `fma` in `lib/type/int.lt`, `uint.lt`, `float.lt` on top of `primitives.lt`; fix `Simd.wrapping*` and `wrappingReduceAdd` in `lib/type/simd.lt`.
 - Delete `tryLowerScalarMethod`, `tryLowerStaticScalarSoaSimd`, `tryLowerSoaAndSimdMethod`, legacy dual `.Binary`/`.Unary` backend paths (beyond short-circuit `and`/`or`), and duplicated C/WASM `$host_floor_div`/`floor_rem`/`int_pow`/`float_pow` helpers.
 
-### Sub-Wave 11C — Zero-Bypass Indexing, Iteration, Literals, Formatting & Strings
+### Sub-Wave 11C — Zero-Bypass Indexing, Iteration, Literals, Formatting & Strings *(Shipped `076994fa`)*
 - Wire `SugarIndexGet`/`SugarIndexSet`/`SugarIndexModify` (including `IndexGet<Range, Slice<T>>`), `SugarIterable`/`SugarIterator`/`SugarRawIterator`, all 8 `LitFromRaw*` + `LitFromRaw*Fn` + `LitFromRawArray` + inclusive range `..=`, and `SugarFormattable` uniformly for **every** type.
 - Add the minimal atomic intrinsics (`OpPtrDerefMut`, `OpArrayUncheckedMutRef`, mutable `distinct` unwrap, comptime raw literal extractors, real collection literal protocol, `OpStrBytesPtr`/`OpStrByteLen` or pure-Lite `SsoString` with `Copy`/`Drop`).
 - Replace the **5 circular indexing `impl`s** (`array.lt:149-161`, `list.lt:644`, `slice.lt:154`), broken local-copy `Array`/`SoA` mutators (`array.lt:17-20`, `soa.lt:27-76`), hollow `String.bytes()` (`string.lt:142-146`), hollow `literal.lt:136-162` stubs, missing `RawIterator` bridge in `iterable.lt`, missing `From{Array,List,Map,Range}Literal` bridges, lossy `Floating as Formattable`, and missing `IndexGet<Range, Slice<T>>` impls; ensure `[T; N]` dynamic indexing enforces bounds checks.
