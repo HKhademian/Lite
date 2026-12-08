@@ -1586,18 +1586,6 @@ lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, "==", patLmir);
         } else if hasSubj and pAst.kind == .IsCheck and lowerTypes.isUnionType(mod, curSubjTy) {
             oneCond = lowerMatchUnionIsCheck(mut mod, mut ctx, sess, m, modPath, matchExpr, pAst, curSubj, curSubjTy, mut preStmts, depth);
-        } else if hasSubj and pAst.kind == .Call and pAst.lhsId >= 0 and m.exprs[pAst.lhsId].kind == .DotName and lowerTypes.isFallibleType(mod, curSubjTy) {
-            isOkP := m.exprs[pAst.lhsId].text == "ok";
-            mut okFg := lmir.makeExpr(.FieldGet, 1); okFg.lhsId = curSubj; okFg.strVal = "__isOk";
-            mut bC := lmir.makeExpr(.BoolConst, 1); bC.boolVal = isOkP;
-            oneCond = lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, okFg), "==", lmir.pushExpr(mut mod, bC));
-            if pAst.childCount >= 1 {
-                bTy := if isOkP { mod.types[curSubjTy].elemTypeId } else { mod.types[curSubjTy].keyTypeId };
-                mut pFg := lmir.makeExpr(.FieldGet, bTy); pFg.lhsId = curSubj; pFg.strVal = if isOkP { "__ok" } else { "__err" };
-                mut subIds.pushBack(m.childIds[pAst.childStart]);
-                mut subSubjs.pushBack(lmir.pushExpr(mut mod, pFg));
-                mut subTys.pushBack(bTy);
-            }
         } else if hasSubj and pAst.kind == .Call and pAst.lhsId >= 0 and (m.exprs[pAst.lhsId].kind == .DotName or m.exprs[pAst.lhsId].kind == .Field) and ctx.payloadEnumCaseIdx.has(cSubjTdName + "." + m.exprs[pAst.lhsId].text) {
             cNm := m.exprs[pAst.lhsId].text;
             cIdx := ctx.payloadEnumCaseIdx[cSubjTdName + "." + cNm];
@@ -5073,22 +5061,6 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             return lowerTypes.lowerEnumToName(mut mod, mut ctx, recv, rTy, mut outStmts, depth);
         }
     }
-    if rTy >= 0 and rTy < mod.types.length and mod.types[rTy].kind == .Option {
-        if e.text == "isSome" {
-            mut fgS := lmir.makeExpr(.FieldGet, 1);
-            fgS.lhsId = recv;
-            fgS.strVal = "__some";
-            fgS.intVal = 0;
-            return lmir.pushExpr(mut mod, fgS);
-        }
-        if e.text == "isNone" {
-            mut fgS := lmir.makeExpr(.FieldGet, 1);
-            fgS.lhsId = recv;
-            fgS.strVal = "__some";
-            fgS.intVal = 0;
-            return lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgS));
-        }
-    }
     rName := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].name } else { "" };
     tOwnerMod := ctx.typeModByTypeIdKey.getOr(rTy.toText(), "");
     modPropKey := if tOwnerMod =!= "" { tOwnerMod + "#" + rName + "." + e.text } else { "" };
@@ -5313,27 +5285,26 @@ lowerElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         ctx.recoverCleanupMinDepth = prevRecMinDepth;
     }
     lhsTy := mod.exprs[lhsVal].typeId;
-    if lowerTypes.isFallibleType(mod, lhsTy) {
+    lhsRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, lhsTy);
+    if lhsRf.found {
         loop tryStmts as ts0 { mut outStmts.pushBack(ts0); }
-        fTd := mod.types[lhsTy];
-        okTy := fTd.elemTypeId;
-        errTy := fTd.keyTypeId;
+        okTy := lhsRf.okTy;
+        errTy := lhsRf.errTy;
         efNm := "$ef_" + ctx.tmpCounter.toText();
         resNm := "$efr_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = efNm, typeId = lhsTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
         mut dsEf := lmir.makeStmt(.LocalDecl); dsEf.strVal = efNm; dsEf.exprId = lhsVal; mut outStmts.pushBack(dsEf);
         mut lgEf := lmir.makeExpr(.LocalGet, lhsTy); lgEf.strVal = efNm; efRef := lmir.pushExpr(mut mod, lgEf);
-        mut fgIsOk := lmir.makeExpr(.FieldGet, 1); fgIsOk.lhsId = efRef; fgIsOk.strVal = "__isOk";
-        mut fgOk := lmir.makeExpr(.FieldGet, okTy); fgOk.lhsId = efRef; fgOk.strVal = "__ok";
-        okVal := lmir.pushExpr(mut mod, fgOk);
+        isOkExpr := lowerDecl.emitResultRawIsOk(mut mod, lhsRf, efRef);
+        okVal := lowerDecl.emitResultRawUnwrapOk(mut mod, lhsRf, efRef);
 
         mut elseStmts: List<lmir.LmirStmt> = [];
         efScopeMark := ctx.scopeRenameKeys.length;
         if e.text =!= "" {
-            mut fgErr := lmir.makeExpr(.FieldGet, errTy); fgErr.lhsId = efRef; fgErr.strVal = "__err";
+            errUnwrap := lowerDecl.emitResultRawUnwrapErr(mut mod, lhsRf, efRef);
             actualErrNm := lowerTypes.declareScopedLocal(mut ctx, e.text, errTy, false, false, false, true, depth + 1);
-            mut dsErr := lmir.makeStmt(.LocalDecl); dsErr.strVal = actualErrNm; dsErr.exprId = lmir.pushExpr(mut mod, fgErr);
+            mut dsErr := lmir.makeStmt(.LocalDecl); dsErr.strVal = actualErrNm; dsErr.exprId = errUnwrap;
             mut elseStmts.pushBack(dsErr);
         }
         errRes := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut elseStmts, depth + 1);
@@ -5357,7 +5328,7 @@ lowerElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = resNm, typeId = outTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
         mut dsRes := lmir.makeStmt(.LocalDecl); dsRes.strVal = resNm; mut outStmts.pushBack(dsRes);
         mut ifS := lmir.makeStmt(.If);
-        ifS.condId = lmir.pushExpr(mut mod, fgIsOk);
+        ifS.condId = isOkExpr;
         ifS.thenBlockId = lmir.pushBlock(mut mod, thenStmts, -1);
         ifS.elseBlockId = lmir.pushBlock(mut mod, elseStmts, -1);
         mut outStmts.pushBack(ifS);
@@ -6306,48 +6277,26 @@ pub evalCalleeComptimeAtCallSite := fn(
     (folded = false, exprId = -1)
 };
 
-/** Resolves or materializes the canonical LMIR `Panic` record type (`{ message: String }`). */
-resolveLmirPanicTy := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, modPath: String): Int {
-    pTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, "Panic");
-    if pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind == .Record { return pTy; }
-    var ti := 0;
-    loop ti < mod.types.length {
-        td := mod.types[ti];
-        if td.kind == .Record and (td.name == "Panic" or td.name.endsWith("__Panic") or td.name.endsWith("_Panic")) {
-            return ti;
-        }
-        ti += 1;
-    }
-    if mod.typeIdxByKey.has("$Panic") { return mod.typeIdxByKey["$Panic"]; }
-    strTd := mod.types[4];
-    fSp := lmir.pushFields(mut mod, [lmir.LmirField { name = "message", typeId = 4, byteOffset = 0, bitOffset = 0 }]);
-    lmir.pushType(mut mod, lmir.LmirType {
-        kind = .Record, name = "Panic", bitSize = strTd.bitSize, byteSize = strTd.byteSize, byteAlign = strTd.byteAlign,
-        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSp.start, fieldCount = fSp.count, paramStart = 0, paramCount = 0
-        }, "$Panic")
-};
-
-/** Lowers `try { ... }` / `try <expr>` panic capture directly onto LiteMIR `RecoverBlock` with flat Result algebra. */
+/** Lowers `try { ... }` / `try <expr>` panic capture directly onto LiteMIR `RecoverBlock` via `PanicSugar` + `RawResult`. */
 lowerTryPanicCaptureExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     mut tryStmts: List<lmir.LmirStmt> = [];
     innerVal := if e.rhsId >= 0 { lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut tryStmts, depth + 1) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)) };
     innerTy := if innerVal >= 0 and innerVal < mod.exprs.length { mod.exprs[innerVal].typeId } else { 0 };
-    panicTy := resolveLmirPanicTy(mut mod, ctx, modPath);
+    pInfo := lowerDecl.resolveSugarPanicTypeAndCtor(mut mod, mut ctx, sess, modPath);
+    panicTy := pInfo.panicTy;
     mut pMsg := lmir.makeExpr(.StringConst, 4); pMsg.strVal = "panic";
     pArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, pMsg)]);
-    mut pInit := lmir.makeExpr(.RecordInit, panicTy); pInit.strVal = mod.types[panicTy].name; pInit.argStart = pArgs.start; pInit.argCount = pArgs.count;
-    panicValE := lmir.pushExpr(mut mod, pInit);
+    mut pCall := lmir.makeExpr(.DirectCall, panicTy); pCall.strVal = pInfo.fromMsgFn; pCall.argStart = pArgs.start; pCall.argCount = pArgs.count;
+    panicValE := lmir.pushExpr(mut mod, pCall);
 
     mut recStmts: List<lmir.LmirStmt> = [];
     resNm := "$tryrec_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     var outFallTy := -1;
-    if lowerTypes.isFallibleType(mod, innerTy) {
-        inTd := mod.types[innerTy];
-        okTy := inTd.elemTypeId;
-        errTy := inTd.keyTypeId;
+    inRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, innerTy);
+    if inRf.found {
+        okTy := inRf.okTy;
+        errTy := inRf.errTy;
         var hasPanicAlt := errTy == panicTy;
         if not hasPanicAlt and lowerTypes.isUnionType(mod, errTy) {
             uTd := mod.types[errTy];
@@ -6365,54 +6314,39 @@ lowerTryPanicCaptureExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             mut setOk := lmir.makeStmt(.LocalSet); setOk.strVal = resNm; setOk.exprId = innerVal;
             mut tryStmts.pushBack(setOk);
             pErrVal := if errTy == panicTy { panicValE } else { lowerTypes.coerceUnionExpr(mut mod, mut ctx, errTy, panicValE, mut recStmts, depth + 1) };
-            mut bf := lmir.makeExpr(.BoolConst, 1); bf.boolVal = false;
-            rArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bf), lowerTypes.zeroExprForLmirType(mut mod, okTy), pErrVal]);
-            mut rRi := lmir.makeExpr(.RecordInit, outFallTy); rRi.strVal = mod.types[outFallTy].name; rRi.argStart = rArgs.start; rRi.argCount = rArgs.count;
-            mut setRec := lmir.makeStmt(.LocalSet); setRec.strVal = resNm; setRec.exprId = lmir.pushExpr(mut mod, rRi);
+            mut setRec := lmir.makeStmt(.LocalSet); setRec.strVal = resNm; setRec.exprId = lowerDecl.emitResultRawErr(mut mod, mut ctx, inRf, outFallTy, pErrVal, mut recStmts, depth + 1);
             mut recStmts.pushBack(setRec);
         } else {
             flatErrTy := lowerTypes.ensureUnionTypeId(mut mod, [errTy, panicTy]);
-            outFallTy = lowerTypes.ensureFallibleTypeId(mut mod, okTy, flatErrTy);
+            outFallTy = lowerDecl.lowerSugarResultType(mut mod, mut ctx, sess, modPath, okTy, flatErrTy);
+            outRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, outFallTy);
             inNm := "$tryin_" + ctx.tmpCounter.toText();
             ctx.tmpCounter += 1;
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = inNm, typeId = innerTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1 });
             mut dsIn := lmir.makeStmt(.LocalDecl); dsIn.strVal = inNm; dsIn.exprId = innerVal; mut tryStmts.pushBack(dsIn);
             mut lgIn := lmir.makeExpr(.LocalGet, innerTy); lgIn.strVal = inNm; inRef := lmir.pushExpr(mut mod, lgIn);
-            mut fgIsOk := lmir.makeExpr(.FieldGet, 1); fgIsOk.lhsId = inRef; fgIsOk.strVal = "__isOk";
-            mut fgOk := lmir.makeExpr(.FieldGet, okTy); fgOk.lhsId = inRef; fgOk.strVal = "__ok";
-            mut fgErr := lmir.makeExpr(.FieldGet, errTy); fgErr.lhsId = inRef; fgErr.strVal = "__err";
-            mut bt := lmir.makeExpr(.BoolConst, 1); bt.boolVal = true;
-            okSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bt), lmir.pushExpr(mut mod, fgOk), lowerTypes.zeroExprForLmirType(mut mod, flatErrTy)]);
-            mut okRi := lmir.makeExpr(.RecordInit, outFallTy); okRi.strVal = mod.types[outFallTy].name; okRi.argStart = okSp.start; okRi.argCount = okSp.count;
-            mut setOkF := lmir.makeStmt(.LocalSet); setOkF.strVal = resNm; setOkF.exprId = lmir.pushExpr(mut mod, okRi);
+            inIsOk := lowerDecl.emitResultRawIsOk(mut mod, inRf, inRef);
+            mut okArmSts: List<lmir.LmirStmt> = [];
+            inOkV := lowerDecl.emitResultRawUnwrapOk(mut mod, inRf, inRef);
+            mut setOkF := lmir.makeStmt(.LocalSet); setOkF.strVal = resNm; setOkF.exprId = lowerDecl.emitResultRawOk(mut mod, mut ctx, outRf, outFallTy, inOkV, mut okArmSts, depth + 2);
+            mut okArmSts.pushBack(setOkF);
             mut errArmSts: List<lmir.LmirStmt> = [];
-            wrappedErr := lowerTypes.coerceUnionExpr(mut mod, mut ctx, flatErrTy, lmir.pushExpr(mut mod, fgErr), mut errArmSts, depth + 2);
-            mut bfE := lmir.makeExpr(.BoolConst, 1); bfE.boolVal = false;
-            errSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bfE), lowerTypes.zeroExprForLmirType(mut mod, okTy), wrappedErr]);
-            mut errRi := lmir.makeExpr(.RecordInit, outFallTy); errRi.strVal = mod.types[outFallTy].name; errRi.argStart = errSp.start; errRi.argCount = errSp.count;
-            mut setErrF := lmir.makeStmt(.LocalSet); setErrF.strVal = resNm; setErrF.exprId = lmir.pushExpr(mut mod, errRi);
+            inErrV := lowerDecl.emitResultRawUnwrapErr(mut mod, inRf, inRef);
+            wrappedErr := lowerTypes.coerceUnionExpr(mut mod, mut ctx, flatErrTy, inErrV, mut errArmSts, depth + 2);
+            mut setErrF := lmir.makeStmt(.LocalSet); setErrF.strVal = resNm; setErrF.exprId = lowerDecl.emitResultRawErr(mut mod, mut ctx, outRf, outFallTy, wrappedErr, mut errArmSts, depth + 2);
             mut errArmSts.pushBack(setErrF);
-            mut ifIn := lmir.makeStmt(.If); ifIn.condId = lmir.pushExpr(mut mod, fgIsOk); ifIn.thenBlockId = lmir.pushBlock(mut mod, [setOkF], -1); ifIn.elseBlockId = lmir.pushBlock(mut mod, errArmSts, -1);
+            mut ifIn := lmir.makeStmt(.If); ifIn.condId = inIsOk; ifIn.thenBlockId = lmir.pushBlock(mut mod, okArmSts, -1); ifIn.elseBlockId = lmir.pushBlock(mut mod, errArmSts, -1);
             mut tryStmts.pushBack(ifIn);
             pErrW := lowerTypes.coerceUnionExpr(mut mod, mut ctx, flatErrTy, panicValE, mut recStmts, depth + 1);
-            mut bfR := lmir.makeExpr(.BoolConst, 1); bfR.boolVal = false;
-            rSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bfR), lowerTypes.zeroExprForLmirType(mut mod, okTy), pErrW]);
-            mut rRiF := lmir.makeExpr(.RecordInit, outFallTy); rRiF.strVal = mod.types[outFallTy].name; rRiF.argStart = rSp.start; rRiF.argCount = rSp.count;
-            mut setRecF := lmir.makeStmt(.LocalSet); setRecF.strVal = resNm; setRecF.exprId = lmir.pushExpr(mut mod, rRiF);
+            mut setRecF := lmir.makeStmt(.LocalSet); setRecF.strVal = resNm; setRecF.exprId = lowerDecl.emitResultRawErr(mut mod, mut ctx, outRf, outFallTy, pErrW, mut recStmts, depth + 1);
             mut recStmts.pushBack(setRecF);
         }
     } else {
-        outFallTy = lowerTypes.ensureFallibleTypeId(mut mod, innerTy, panicTy);
-        mut bt0 := lmir.makeExpr(.BoolConst, 1); bt0.boolVal = true;
-        okArg0 := if innerTy == 0 { lowerTypes.zeroExprForLmirType(mut mod, innerTy) } else { innerVal };
-        okSp0 := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bt0), okArg0, lowerTypes.zeroExprForLmirType(mut mod, panicTy)]);
-        mut okRi0 := lmir.makeExpr(.RecordInit, outFallTy); okRi0.strVal = mod.types[outFallTy].name; okRi0.argStart = okSp0.start; okRi0.argCount = okSp0.count;
-        mut setOk0 := lmir.makeStmt(.LocalSet); setOk0.strVal = resNm; setOk0.exprId = lmir.pushExpr(mut mod, okRi0);
+        outFallTy = lowerDecl.lowerSugarResultType(mut mod, mut ctx, sess, modPath, innerTy, panicTy);
+        outRf0 := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, outFallTy);
+        mut setOk0 := lmir.makeStmt(.LocalSet); setOk0.strVal = resNm; setOk0.exprId = lowerDecl.emitResultRawOk(mut mod, mut ctx, outRf0, outFallTy, innerVal, mut tryStmts, depth + 1);
         mut tryStmts.pushBack(setOk0);
-        mut bf0 := lmir.makeExpr(.BoolConst, 1); bf0.boolVal = false;
-        rSp0 := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bf0), lowerTypes.zeroExprForLmirType(mut mod, innerTy), panicValE]);
-        mut rRi0 := lmir.makeExpr(.RecordInit, outFallTy); rRi0.strVal = mod.types[outFallTy].name; rRi0.argStart = rSp0.start; rRi0.argCount = rSp0.count;
-        mut setRec0 := lmir.makeStmt(.LocalSet); setRec0.strVal = resNm; setRec0.exprId = lmir.pushExpr(mut mod, rRi0);
+        mut setRec0 := lmir.makeStmt(.LocalSet); setRec0.strVal = resNm; setRec0.exprId = lowerDecl.emitResultRawErr(mut mod, mut ctx, outRf0, outFallTy, panicValE, mut recStmts, depth + 1);
         mut recStmts.pushBack(setRec0);
     }
     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = resNm, typeId = outFallTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
@@ -6431,40 +6365,36 @@ lowerTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess:
     }
     lhsVal := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
     lhsTy := mod.exprs[lhsVal].typeId;
-    if not lowerTypes.isFallibleType(mod, lhsTy) { return lhsVal; }
-    fTd := mod.types[lhsTy];
-    okTy := fTd.elemTypeId;
-    errTy := fTd.keyTypeId;
+    lhsRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, lhsTy);
+    if not lhsRf.found { return lhsVal; }
+    errTy := lhsRf.errTy;
     tryNm := "$try_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tryNm, typeId = lhsTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
     mut dsTr := lmir.makeStmt(.LocalDecl); dsTr.strVal = tryNm; dsTr.exprId = lhsVal; mut outStmts.pushBack(dsTr);
     mut lgTr := lmir.makeExpr(.LocalGet, lhsTy); lgTr.strVal = tryNm; trRef := lmir.pushExpr(mut mod, lgTr);
-    mut fgIsOk := lmir.makeExpr(.FieldGet, 1); fgIsOk.lhsId = trRef; fgIsOk.strVal = "__isOk";
-    notOk := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgIsOk));
+    notOk := lmir.makeUnaryExpr(mut mod, .Not, 1, lowerDecl.emitResultRawIsOk(mut mod, lhsRf, trRef));
 
     mut errStmts: List<lmir.LmirStmt> = [];
-    mut fgErr := lmir.makeExpr(.FieldGet, errTy); fgErr.lhsId = trRef; fgErr.strVal = "__err";
-    var propErrExpr := lmir.pushExpr(mut mod, fgErr);
+    var propErrExpr := lowerDecl.emitResultRawUnwrapErr(mut mod, lhsRf, trRef);
     curRetTy := ctx.curFnRetTy;
-    if lowerTypes.isFallibleType(mod, curRetTy) {
-        curTd := mod.types[curRetTy];
-        curOkTy := curTd.elemTypeId;
-        curErrTy := curTd.keyTypeId;
+    retRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, curRetTy);
+    if retRf.found {
+        curErrTy := retRf.errTy;
         if errTy =!= curErrTy and errTy >= 0 and errTy < mod.types.length {
-            toErrFn := mod.types[errTy].name + "$ToError.toError";
-            if ctx.fnRetTypes.has(toErrFn) or mod.fnIdxByName.has(toErrFn) {
-                teArgs := lmir.pushChildren(mut mod, [propErrExpr]);
-                mut teDc := lmir.makeExpr(.DirectCall, curErrTy);
-                teDc.strVal = toErrFn; teDc.argStart = teArgs.start; teDc.argCount = teArgs.count;
-                propErrExpr = lmir.pushExpr(mut mod, teDc);
+            if lowerTypes.isUnionType(mod, curErrTy) {
+                propErrExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, curErrTy, propErrExpr, mut errStmts, depth + 1);
+            } else {
+                toErrFn := lowerDecl.ensureToErrorFn(mut mod, mut ctx, sess, errTy, curErrTy);
+                if toErrFn =!= "" {
+                    teArgs := lmir.pushChildren(mut mod, [propErrExpr]);
+                    mut teDc := lmir.makeExpr(.DirectCall, curErrTy);
+                    teDc.strVal = toErrFn; teDc.argStart = teArgs.start; teDc.argCount = teArgs.count;
+                    propErrExpr = lmir.pushExpr(mut mod, teDc);
+                }
             }
         }
-        mut bFalse := lmir.makeExpr(.BoolConst, 1); bFalse.boolVal = false;
-        retArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bFalse), lowerTypes.zeroExprForLmirType(mut mod, curOkTy), propErrExpr]);
-        mut retRi := lmir.makeExpr(.RecordInit, curRetTy);
-        retRi.strVal = curTd.name; retRi.argStart = retArgs.start; retRi.argCount = retArgs.count;
-        retValTry := lmir.pushExpr(mut mod, retRi);
+        retValTry := lowerDecl.emitResultRawErr(mut mod, mut ctx, retRf, curRetTy, propErrExpr, mut errStmts, depth + 1);
         if ctx.cleanupStack.length > 0 {
             trRetNm := "$tret_" + ctx.tmpCounter.toText();
             ctx.tmpCounter += 1;
@@ -6483,8 +6413,7 @@ lowerTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess:
     mut ifS := lmir.makeStmt(.If);
     ifS.condId = notOk; ifS.thenBlockId = lmir.pushBlock(mut mod, errStmts, -1); ifS.elseBlockId = -1;
     mut outStmts.pushBack(ifS);
-    mut fgOk := lmir.makeExpr(.FieldGet, okTy); fgOk.lhsId = trRef; fgOk.strVal = "__ok";
-    lmir.pushExpr(mut mod, fgOk)
+    lowerDecl.emitResultRawUnwrapOk(mut mod, lhsRf, trRef)
 };
 
 lowerIsCheckExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {

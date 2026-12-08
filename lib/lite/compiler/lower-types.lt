@@ -72,6 +72,17 @@ pub CoroFrameMeta := record {
 };
 
 /** Flat state threaded through lowering. */
+pub ResultRawFns := record {
+    pub found: Bool = false;
+    pub okTy: Int = -1;
+    pub errTy: Int = -1;
+    pub rawOkFn: String = "";
+    pub rawErrFn: String = "";
+    pub rawIsOkFn: String = "";
+    pub rawUnwrapOkFn: String = "";
+    pub rawUnwrapErrFn: String = "";
+};
+
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub currentModulePath: String;
@@ -145,6 +156,10 @@ pub LowerCtx := record {
     pub payloadEnumNamesCount: Map<String, Int>;
     pub payloadEnumCasePayField: Map<String, String> = [];
     pub payloadEnumCasePayTy: Map<String, Int> = [];
+    pub resultRawByTypeId: Map<Int, ResultRawFns> = [];
+    pub toErrorFnByPair: Map<String, String> = [];
+    pub panicFromMsgFnByTypeId: Map<Int, String> = [];
+    pub canonImplInFlight: Set<String> = [];
     pub payloadEnumPromotedEmbed: Map<String, String> = [];
     pub payloadEnumPromotedSubIdx: Map<String, Int> = [];
     pub payloadEnumPromotedSubTy: Map<String, Int> = [];
@@ -524,14 +539,22 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
         .Record or .Enum or .Distinct or .Interface {
             if td.childCount > 0 and td.modulePath =!= "" and td.name =!= "" {
                 mut sigPartsC: List<String> = [];
+                mut chIsConstC: List<Bool> = [];
+                mut chValsC: List<Int> = [];
+                var allConcreteC := true;
                 var ciC := 0;
                 loop ciC < td.childCount {
                     chId := sess.tyChildren[td.childStart + ciC];
                     if chId >= 0 and chId < sess.types.length and sess.types[chId].modulePath == "$const" {
                         mut sigPartsC.pushBack(sess.types[chId].name);
+                        mut chIsConstC.pushBack(true);
+                        mut chValsC.pushBack(parsePositiveInt(sess.types[chId].name, 0));
                     } else {
                         chLmir := lowerCheckTypeToLmir(mut mod, mut ctx, sess, chId, depth + 1);
                         mut sigPartsC.pushBack(chLmir.toText());
+                        mut chIsConstC.pushBack(false);
+                        mut chValsC.pushBack(chLmir);
+                        if chLmir == 6 { allConcreteC = false; }
                     }
                     ciC += 1;
                 }
@@ -545,6 +568,10 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
                     }
                     mi += 1;
                 }
+                if allConcreteC and ctx.genRecDeclByKey.has(wantBase) and not (td.name == "Option" and isStdlibOrIntrinsicPath(td.modulePath)) {
+                    instC := instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, wantBase, chIsConstC, chValsC);
+                    if instC >= 0 { return instC; }
+                }
             }
             if td.modulePath =!= "" and td.name =!= "" {
                 k := td.modulePath + "#" + td.name;
@@ -556,11 +583,6 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
                 if r >= 0 { return r; }
             }
             return 6;
-        }
-        .Fallible {
-            okL := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            errL := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.retTy, depth + 1);
-            return ensureFallibleTypeId(mut mod, okL, errL);
         }
         .TypeParam {
             if td.name == "Self" and ctx.curSelfLmirTy >= 0 { return ctx.curSelfLmirTy; }
@@ -2281,7 +2303,11 @@ pub buildPayloadEnumRecordInit := fn(mod: mut lmir.LmirModule, peTy: Int, cIdx: 
     loop fi < peTd.fieldCount {
         f := mod.fields[peTd.fieldStart + fi];
         if payValExpr >= 0 and f.name == payFldName {
-            mut args.pushBack(payValExpr);
+            if mod.exprs[payValExpr].typeId == 0 and f.typeId =!= 0 {
+                mut args.pushBack(zeroExprForLmirType(mut mod, f.typeId));
+            } else {
+                mut args.pushBack(payValExpr);
+            }
         } else {
             mut args.pushBack(zeroExprForLmirType(mut mod, f.typeId));
         }
@@ -3311,10 +3337,144 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         preRegisterGenericImplsForType(mut mod, mut ctx, sess, rId);
         return rId;
     }
+    if gd.kind == .Enum {
+        eIdG := instantiateGenericEnumDecl(mut mod, mut ctx, sess, gm, gModPath, gd, specKey, sigParts, constFlags, fullIsConst, fullVals);
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        ctx.curModParamMap = prevMP;
+        if eIdG >= 0 { preRegisterGenericImplsForType(mut mod, mut ctx, sess, eIdG); }
+        return eIdG;
+    }
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
     ctx.curModParamMap = prevMP;
     -1
+};
+
+/** Instantiates a generic `enum<T...>` declaration into a concrete LMIR payload-enum record or unit enum. */
+instantiateGenericEnumDecl := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    gm: ast.ModuleAst,
+    gModPath: String,
+    gd: ast.DeclNode,
+    specKey: String,
+    sigParts: String,
+    constFlags: String,
+    fullIsConst: List<Bool>,
+    fullVals: List<Int>,
+): Int {
+    specName := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
+    noNiche := getDeclAttr(sess, gModPath, gm, gd, .NoNiche).found;
+    var hasEnumPay := false;
+    var firstPayTy := -1;
+    var isHeteroPay := false;
+    mut varPayTys: List<Int> = [];
+    var pfi := 0;
+    loop pfi < gd.fieldCount {
+        pf := gm.fields[gd.fieldStart + pfi];
+        var vPayTy := -1;
+        if pf.typeId >= 0 {
+            hasEnumPay = true;
+            var rawPayTyId := pf.typeId;
+            ptn := gm.types[rawPayTyId];
+            if ptn.kind == .Tuple and ptn.fieldCount == 1 {
+                rawPayTyId = gm.fields[ptn.fieldStart].typeId;
+            }
+            rawL := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, rawPayTyId);
+            vPayTy = if rawL == 0 { 2 } else { rawL };
+            if firstPayTy < 0 { firstPayTy = vPayTy; }
+            else if vPayTy =!= firstPayTy { isHeteroPay = true; }
+        }
+        mut varPayTys.pushBack(vPayTy);
+        pfi += 1;
+    }
+    if hasEnumPay {
+        mut eFlds: List<lmir.LmirField> = [
+            lmir.LmirField { name = "__tag", typeId = 2, byteOffset = 0, bitOffset = 0 }
+        ];
+        var curOff := 8;
+        var maxAlnP := 8;
+        if isHeteroPay {
+            var hi := 0;
+            loop hi < gd.fieldCount {
+                pTyH := varPayTys[hi];
+                if pTyH >= 0 and pTyH < mod.types.length {
+                    pTdH := mod.types[pTyH];
+                    pAlnH := if pTdH.byteAlign > 0 { pTdH.byteAlign } else { 1 };
+                    if pAlnH > maxAlnP { maxAlnP = pAlnH; }
+                    curOff = alignUp(curOff, pAlnH);
+                    mut eFlds.pushBack(lmir.LmirField { name = "__p" + hi.toText(), typeId = pTyH, byteOffset = curOff, bitOffset = curOff * 8 });
+                    curOff += if pTdH.byteSize > 0 { pTdH.byteSize } else { 8 };
+                }
+                hi += 1;
+            }
+        } else {
+            pTd := if firstPayTy >= 0 and firstPayTy < mod.types.length { mod.types[firstPayTy] } else { mod.types[2] };
+            pOff := alignUp(8, if pTd.byteAlign > 0 { pTd.byteAlign } else { 1 });
+            mut eFlds.pushBack(lmir.LmirField { name = "__pay", typeId = firstPayTy, byteOffset = pOff, bitOffset = pOff * 8 });
+            curOff = pOff + (if pTd.byteSize > 0 { pTd.byteSize } else { 8 });
+        }
+        pSz := alignUp(curOff, maxAlnP);
+        fSpanP := lmir.pushFields(mut mod, eFlds);
+        arg0Ty := if fullVals.length >= 1 and fullIsConst.length >= 1 and not fullIsConst[0] { fullVals[0] } else { firstPayTy };
+        arg1Ty := if fullVals.length >= 2 and fullIsConst.length >= 2 and not fullIsConst[1] { fullVals[1] } else { -1 };
+        peId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Record, name = specName, bitSize = pSz * 8, byteSize = pSz, byteAlign = maxAlnP,
+            isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = arg0Ty, keyTypeId = arg1Ty, retTypeId = -1,
+            arrayLen = gd.fieldCount, fieldStart = fSpanP.start, fieldCount = fSpanP.count, paramStart = 0, paramCount = 0
+            }, specKey);
+        mut ctx.typeModByTypeIdKey.set(peId.toText(), gModPath);
+        mut ctx.genInstBaseByTyKey.set(peId.toText(), gModPath + "#" + gd.name);
+        mut ctx.genInstSigByTyKey.set(peId.toText(), sigParts);
+        mut ctx.genInstIsConstByTyKey.set(peId.toText(), constFlags);
+        peNameStart := ctx.payloadEnumNamesPool.length;
+        var cfi := 0;
+        loop cfi < gd.fieldCount {
+            cf := gm.fields[gd.fieldStart + cfi];
+            mut ctx.payloadEnumCaseIdx.set(specName + "." + cf.name, cfi);
+            mut ctx.payloadEnumTypeId.set(specName + "." + cf.name, peId);
+            mut ctx.payloadEnumTypeId.set("." + cf.name, peId);
+            if varPayTys[cfi] >= 0 {
+                pFldNm := if isHeteroPay { "__p" + cfi.toText() } else { "__pay" };
+                mut ctx.payloadEnumCasePayField.set(specName + "." + cf.name, pFldNm);
+                mut ctx.payloadEnumCasePayTy.set(specName + "." + cf.name, varPayTys[cfi]);
+            }
+            mut ctx.payloadEnumNamesPool.pushBack(cf.name);
+            cfi += 1;
+        }
+        mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
+        mut ctx.payloadEnumNamesCount.set(peId.toText(), gd.fieldCount);
+        return peId;
+    }
+    eId := lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Enum, name = specName, bitSize = 32, byteSize = 4, byteAlign = 4,
+        isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = 2, keyTypeId = -1, retTypeId = -1,
+        arrayLen = gd.fieldCount, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+        }, specKey);
+    mut ctx.typeModByTypeIdKey.set(eId.toText(), gModPath);
+    mut ctx.genInstBaseByTyKey.set(eId.toText(), gModPath + "#" + gd.name);
+    mut ctx.genInstSigByTyKey.set(eId.toText(), sigParts);
+    mut ctx.genInstIsConstByTyKey.set(eId.toText(), constFlags);
+    eId
+};
+
+/** Records one canonical `RawResult` hook function (`rawOk`/`rawErr`/`rawIsOk`/`rawUnwrapOk`/`rawUnwrapErr`) for `typeId`. */
+pub registerResultRawFnSlot := fn(ctx: mut LowerCtx, typeId: Int, okTy: Int, errTy: Int, fldIntrKey: String, fnName: String): Unit {
+    if typeId < 0 or fnName == "" { return; }
+    var cur := ctx.resultRawByTypeId.getOr(typeId, ResultRawFns {});
+    cur.found = true;
+    if okTy >= 0 { cur.okTy = okTy; }
+    if errTy >= 0 { cur.errTy = errTy; }
+    if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_OK_FN { cur.rawOkFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_ERR_FN { cur.rawErrFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_IS_OK_FN { cur.rawIsOkFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_OK_FN { cur.rawUnwrapOkFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_ERR_FN { cur.rawUnwrapErrFn = fnName; }
+    mut ctx.resultRawByTypeId.set(typeId, cur);
 };
 
 /** Matches a generic `impl<T...> Target<...>` target type node against concrete specialization args `(argVals, argIsConst)`. */
@@ -3612,6 +3772,12 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 registerDropFnForType(mut mod, mut ctx, rId, implFnName);
             } else if fldIntrG == intrinsics.KEY_LIFECYCLE_COPY_FN or (fldIntrG == "" and canonK == intrinsics.KEY_LIFECYCLE_COPY) {
                 registerCopyFnForType(mut mod, mut ctx, rId, implFnName);
+            } else if canonK == intrinsics.KEY_SUGAR_RESULT_RAW {
+                rOkT := if rId >= 0 and rId < mod.types.length { mod.types[rId].elemTypeId } else { -1 };
+                rErrT := if rId >= 0 and rId < mod.types.length { mod.types[rId].keyTypeId } else { -1 };
+                registerResultRawFnSlot(mut ctx, rId, rOkT, rErrT, fldIntrG, implFnName);
+            } else if fldIntrG == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or canonK == intrinsics.KEY_SUGAR_PANIC_TYPE {
+                mut ctx.panicFromMsgFnByTypeId.set(rId, implFnName);
             }
             var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
             var mRetIsMutG := false;
@@ -3622,6 +3788,9 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                     mRetTy = lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
                     mRetIsMutG = astTypeIsMut(srcMod, fnE.typeId);
                 }
+            }
+            if fldIntrG == intrinsics.KEY_SUGAR_TO_ERROR_FN or canonK == intrinsics.KEY_SUGAR_TO_ERROR {
+                mut ctx.toErrorFnByPair.set(rId.toText() + "->" + mRetTy.toText(), implFnName);
             }
             if mRetIsMutG {
                 mRetTy = ensureRawPtrTypeId(mut mod, ctx, mRetTy);
@@ -3759,32 +3928,6 @@ pub ensureRawPtrTypeId := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, elemTy: In
         hasDrop = false, hasCopy = false, elemTypeId = el, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
         }, key)
-};
-
-/** Ensures a canonical `$Fallible<okTy, errTy>` LMIR record type exists and returns its TypeId. */
-pub ensureFallibleTypeId := fn(mod: mut lmir.LmirModule, okTy: Int, errTy: Int): Int {
-    okTd := mod.types[okTy];
-    errTd := mod.types[errTy];
-    fk := "$Fallible#" + okTy.toText() + "#" + errTy.toText();
-    if mod.typeIdxByKey.has(fk) { return mod.typeIdxByKey[fk]; }
-    mut flds: List<lmir.LmirField> = [lmir.LmirField { name = "__isOk", typeId = 1, byteOffset = 0, bitOffset = 0 }];
-    okOff := alignUp(1, if okTd.byteAlign > 0 { okTd.byteAlign } else { 1 });
-    mut flds.pushBack(lmir.LmirField { name = "__ok", typeId = okTy, byteOffset = okOff, bitOffset = okOff * 8 });
-    okEnd := okOff + (if okTd.byteSize > 0 { okTd.byteSize } else { 8 });
-    errOff := alignUp(okEnd, if errTd.byteAlign > 0 { errTd.byteAlign } else { 1 });
-    mut flds.pushBack(lmir.LmirField { name = "__err", typeId = errTy, byteOffset = errOff, bitOffset = errOff * 8 });
-    errEnd := errOff + (if errTd.byteSize > 0 { errTd.byteSize } else { 8 });
-    bestAln := if okTd.byteAlign > errTd.byteAlign { okTd.byteAlign } else { errTd.byteAlign };
-    maxAln := if bestAln > 1 { bestAln } else { 1 };
-    bytes := alignUp(errEnd, maxAln);
-    fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(mut mod, lmir.LmirType {
-        kind = .Record, name = "$Fallible<" + okTd.name + "," + errTd.name + ">",
-        bitSize = bytes * 8, byteSize = bytes, byteAlign = maxAln,
-        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = okTy, keyTypeId = errTy, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-        }, fk)
 };
 
 pub makeFixedArrayLmirType := fn(mod: mut lmir.LmirModule, elem: Int, n: Int): Int {
@@ -4187,12 +4330,13 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
             if uqMod =!= "" and not isStdTypeOrIntrinsicMod(uqMod) {
                 if ctx.genRecDeclByKey.has(uqMod + "#" + baseNm) { userGKey = uqMod + "#" + baseNm; }
             }
-        } else if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) {
+        } else if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) and not isStdTypeOrIntrinsicMod(ctx.genRecModByKey.getOr(modPath + "#" + baseNm, modPath)) {
             userGKey = modPath + "#" + baseNm;
         } else if ctx.modImportSymMod.has(modPath + "#" + baseNm) {
             uImpMod := ctx.modImportSymMod[modPath + "#" + baseNm];
-            if not isStdTypeOrIntrinsicMod(uImpMod) {
-                uOrig := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
+            uOrig := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
+            uRealMod := ctx.genRecModByKey.getOr(uImpMod + "#" + uOrig, uImpMod);
+            if not isStdTypeOrIntrinsicMod(uRealMod) {
                 if ctx.genRecDeclByKey.has(uImpMod + "#" + uOrig) { userGKey = uImpMod + "#" + uOrig; }
             }
         }
@@ -4559,33 +4703,9 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 errTy = if rtErr >= 0 { rtErr } else { 6 };
             }
             if bIdxRs >= 0 {
-                bRs2 := sess.defaultBindings[bIdxRs];
-                if not (bRs2.targetBaseName == "Result" and isStdlibOrIntrinsicPath(bRs2.targetOriginMod)) {
-                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxRs, [okTy, errTy], [-1, -1]);
-                }
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxRs, [okTy, errTy], [-1, -1]);
             }
-            okTd := mod.types[okTy];
-            errTd := mod.types[errTy];
-            fk := "$Fallible#" + okTy.toText() + "#" + errTy.toText();
-            if mod.typeIdxByKey.has(fk) { return mod.typeIdxByKey[fk]; }
-            mut flds: List<lmir.LmirField> = [lmir.LmirField { name = "__isOk", typeId = 1, byteOffset = 0, bitOffset = 0 }];
-            okOff := alignUp(1, if okTd.byteAlign > 0 { okTd.byteAlign } else { 1 });
-            mut flds.pushBack(lmir.LmirField { name = "__ok", typeId = okTy, byteOffset = okOff, bitOffset = okOff * 8 });
-            okEnd := okOff + (if okTd.byteSize > 0 { okTd.byteSize } else { 8 });
-            errOff := alignUp(okEnd, if errTd.byteAlign > 0 { errTd.byteAlign } else { 1 });
-            mut flds.pushBack(lmir.LmirField { name = "__err", typeId = errTy, byteOffset = errOff, bitOffset = errOff * 8 });
-            errEnd := errOff + (if errTd.byteSize > 0 { errTd.byteSize } else { 8 });
-            bestAln := if okTd.byteAlign > errTd.byteAlign { okTd.byteAlign } else { errTd.byteAlign };
-            maxAln := if bestAln > 1 { bestAln } else { 1 };
-            bytes := alignUp(errEnd, maxAln);
-            fSpan := lmir.pushFields(mut mod, flds);
-            return lmir.pushType(mut mod, lmir.LmirType {
-                kind = .Record, name = "$Fallible<" + okTd.name + "," + errTd.name + ">",
-                bitSize = bytes * 8, byteSize = bytes, byteAlign = maxAln,
-                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                hasDrop = false, hasCopy = false, elemTypeId = okTy, keyTypeId = errTy, retTypeId = -1,
-                arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-                }, fk);
+            return 2;
         }
         .Union {
             mut mTys: List<Int> = [];
@@ -5713,10 +5833,6 @@ pub isStdSliceRecordTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): 
     base.endsWith("#Slice") and isStdlibOrIntrinsicPath(base)
 };
 
-pub isFallibleType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
-    typeId >= 0 and typeId < mod.types.length and mod.types[typeId].name.startsWith("$Fallible<")
-};
-
 pub isUnionType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
     typeId >= 0 and typeId < mod.types.length and mod.types[typeId].name.startsWith("$Union<")
 };
@@ -6347,7 +6463,7 @@ pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDep
         np.strVal = "ptrNull";
         return lmir.pushExpr(mut mod, np);
     }
-    if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Union or td.kind == .Fallible {
+    if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Union {
         if td.name.startsWith("$Env_") or recDepth >= 8 {
             mut z := lmir.makeExpr(.IntConst, typeId); z.intVal = 0;
             return lmir.pushExpr(mut mod, z);
@@ -6874,7 +6990,7 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
         .Binary {
             mayHaveSideEffectOrPanicRec(mod, e.lhsId, depth + 1) or mayHaveSideEffectOrPanicRec(mod, e.rhsId, depth + 1)
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap {
             mayHaveSideEffectOrPanicRec(mod, e.lhsId, depth + 1) or (e.rhsId >= 0 and mayHaveSideEffectOrPanicRec(mod, e.rhsId, depth + 1))
         }
         .RecordInit or .TupleInit or .ArrayInit or .EnumInit {

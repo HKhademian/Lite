@@ -69,14 +69,6 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
         el := witTypeName(m, td.elemTypeId);
         return "list<" + (if el == "_" { "u8" } else { el }) + ">";
     }
-    if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {
-        okW := witTypeName(m, m.fields[td.fieldStart + 1].typeId);
-        errW := witTypeName(m, m.fields[td.fieldStart + 2].typeId);
-        if okW == "_" and errW == "_" { return "result"; }
-        if okW == "_" { return "result<_, " + errW + ">"; }
-        if errW == "_" { return "result<" + okW + ">"; }
-        return "result<" + okW + ", " + errW + ">";
-    }
     if td.kind == .Record and td.name.startsWith("$Tup#") {
         if td.fieldCount == 0 { return "tuple<>"; }
         mut tParts: List<String> = [];
@@ -116,14 +108,6 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
             el := witTypeName(m, td.elemTypeId);
             res = "option<" + (if el == "_" { "u8" } else { el }) + ">";
         }
-        .Fallible {
-            okW := witTypeName(m, td.elemTypeId);
-            errW := witTypeName(m, td.keyTypeId);
-            if okW == "_" and errW == "_" { res = "result"; }
-            else if okW == "_" { res = "result<_, " + errW + ">"; }
-            else if errW == "_" { res = "result<" + okW + ">"; }
-            else { res = "result<" + okW + ", " + errW + ">"; }
-        }
         .Tuple {
             if td.fieldCount == 0 {
                 res = "tuple<>";
@@ -142,7 +126,19 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
             el := witTypeName(m, td.elemTypeId);
             res = "list<" + (if el == "_" { "s32" } else { el }) + ">";
         }
-        .Record or .Enum or .Union { res = witIdent(td.name); }
+        .Record {
+            if td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and td.keyTypeId >= 0 {
+                okW := witTypeName(m, td.elemTypeId);
+                errW := witTypeName(m, td.keyTypeId);
+                if okW == "_" and errW == "_" { res = "result"; }
+                else if okW == "_" { res = "result<_, " + errW + ">"; }
+                else if errW == "_" { res = "result<" + okW + ">"; }
+                else { res = "result<" + okW + ", " + errW + ">"; }
+            } else {
+                res = witIdent(td.name);
+            }
+        }
+        .Enum or .Union { res = witIdent(td.name); }
         _ { res = "s64"; }
     };
     res
@@ -367,10 +363,10 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     if (td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
-    if td.kind == .Record and td.name.startsWith("$Fallible<") and td.fieldCount >= 3 {
+    if td.kind == .Record and td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and td.keyTypeId >= 0 {
         rSz := emitWasm.classifyLmirType(m, typeId).byteSize;
-        return "{\"k\":\"result\",\"size\":" + rSz.toText() + ",\"ok\":" + emitAbiJsonType(m, m.fields[td.fieldStart + 1].typeId, depth + 1)
-        + ",\"err\":" + emitAbiJsonType(m, m.fields[td.fieldStart + 2].typeId, depth + 1) + "}";
+        return "{\"k\":\"result\",\"size\":" + rSz.toText() + ",\"ok\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1)
+        + ",\"err\":" + emitAbiJsonType(m, td.keyTypeId, depth + 1) + "}";
     }
     match td.kind {
         .Unit or .Never { "{\"k\":\"unit\"}" }
@@ -381,10 +377,6 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
         .Option {
             oSz := emitWasm.classifyLmirType(m, typeId).byteSize;
             "{\"k\":\"option\",\"size\":" + oSz.toText() + ",\"inner\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}"
-        }
-        .Fallible {
-            fSz := emitWasm.classifyLmirType(m, typeId).byteSize;
-            "{\"k\":\"result\",\"size\":" + fSz.toText() + ",\"ok\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + ",\"err\":" + emitAbiJsonType(m, td.keyTypeId, depth + 1) + "}"
         }
         .Simd { "{\"k\":\"simd\",\"elemT\":\"" + abiJsonScalarTag(m, td.elemTypeId) + "\",\"lanes\":" + (if td.arrayLen > 0 { td.arrayLen } else { 4 }).toText() + "}" }
         .Record {

@@ -1460,20 +1460,20 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
                 if fnRetIsMut {
                     finRes = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finRes, retTy);
                 } else {
+                    needResWrap := finRes < 0 or mod.exprs[finRes].typeId =!= retTy;
+                    retRf := if needResWrap { ensureResultRawForType(mut mod, mut ctx, sess, retTy) } else { lowerTypes.ResultRawFns {} };
                     if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
-                        finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+                        if retRf.found and retRf.okTy == 0 {
+                            finRes = emitResultRawOk(mut mod, mut ctx, retRf, retTy, finRes, mut bodyStmts, 1);
+                        } else {
+                            finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+                        }
                     }
                     if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
                         finRes = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, retTy, finRes, mut bodyStmts, 1);
                     }
-                    if finRes >= 0 and lowerTypes.isFallibleType(mod, retTy) and mod.exprs[finRes].typeId =!= retTy {
-                        fTd := mod.types[retTy];
-                        finRes = lowerTypes.coerceTupleExpr(mut mod, mut ctx, fTd.elemTypeId, finRes, mut bodyStmts, 1);
-                        mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = true;
-                        fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bOk), finRes, lowerTypes.zeroExprForLmirType(mut mod, fTd.keyTypeId)]);
-                        mut fRi := lmir.makeExpr(.RecordInit, retTy);
-                        fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
-                        finRes = lmir.pushExpr(mut mod, fRi);
+                    if finRes >= 0 and retRf.found and mod.exprs[finRes].typeId =!= retTy {
+                        finRes = emitResultRawOk(mut mod, mut ctx, retRf, retTy, finRes, mut bodyStmts, 1);
                     } else if finRes >= 0 and mod.exprs[finRes].typeId =!= retTy {
                         finRes = lowerTypes.coerceTupleExpr(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
                     }
@@ -1939,20 +1939,20 @@ lowerImplMethodBody := fn(
             if implRetIsMut {
                 finImpl = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finImpl, effImplRetTy);
             } else {
+                needImplWrap := finImpl < 0 or mod.exprs[finImpl].typeId =!= mRetTy;
+                implRf := if needImplWrap { ensureResultRawForType(mut mod, mut ctx, sess, mRetTy) } else { lowerTypes.ResultRawFns {} };
                 if finImpl < 0 or mod.exprs[finImpl].typeId == 0 or mod.exprs[finImpl].kind == .UnitConst {
-                    finImpl = lowerTypes.zeroExprForLmirType(mut mod, mRetTy);
+                    if implRf.found and implRf.okTy == 0 {
+                        finImpl = emitResultRawOk(mut mod, mut ctx, implRf, mRetTy, finImpl, mut bodyStmts, 1);
+                    } else {
+                        finImpl = lowerTypes.zeroExprForLmirType(mut mod, mRetTy);
+                    }
                 }
                 if finImpl >= 0 and mRetTy >= 0 and mRetTy < mod.types.length and mod.types[mRetTy].kind == .Record {
                     finImpl = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, srcModPath, mRetTy, finImpl, mut bodyStmts, 1);
                 }
-                if finImpl >= 0 and lowerTypes.isFallibleType(mod, mRetTy) and mod.exprs[finImpl].typeId =!= mRetTy {
-                    fTd := mod.types[mRetTy];
-                    finImpl = lowerTypes.coerceTupleExpr(mut mod, mut ctx, fTd.elemTypeId, finImpl, mut bodyStmts, 1);
-                    mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = true;
-                    fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bOk), finImpl, lowerTypes.zeroExprForLmirType(mut mod, fTd.keyTypeId)]);
-                    mut fRi := lmir.makeExpr(.RecordInit, mRetTy);
-                    fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
-                    finImpl = lmir.pushExpr(mut mod, fRi);
+                if finImpl >= 0 and implRf.found and mod.exprs[finImpl].typeId =!= mRetTy {
+                    finImpl = emitResultRawOk(mut mod, mut ctx, implRf, mRetTy, finImpl, mut bodyStmts, 1);
                 } else if finImpl >= 0 and mod.exprs[finImpl].typeId =!= mRetTy {
                     finImpl = lowerTypes.coerceTupleExpr(mut mod, mut ctx, mRetTy, finImpl, mut bodyStmts, 1);
                 }
@@ -2255,6 +2255,9 @@ lowerBodylessImplMethodField := fn(
         lowerTypes.registerDropFnForType(mut mod, mut ctx, targetTy, existingTmFn);
     } else if fldIntrKey == intrinsics.KEY_LIFECYCLE_COPY_FN or (fldIntrKey == "" and implCanon == intrinsics.KEY_LIFECYCLE_COPY) {
         lowerTypes.registerCopyFnForType(mut mod, mut ctx, targetTy, existingTmFn);
+    } else {
+        exRetTy0 := ctx.fnRetTypes.getOr(existingTmFn, ctx.fnRetTypes.getOr(ifaceName + "." + fieldName, 0));
+        registerImplErrorSugarHook(mod, mut ctx, targetTy, implCanon, fldIntrKey, existingTmFn, exRetTy0);
     }
     if not registerOnly and emitTrampoline {
         exRetTy := ctx.fnRetTypes.getOr(existingTmFn, ctx.fnRetTypes.getOr(ifaceName + "." + fieldName, 0));
@@ -2433,6 +2436,7 @@ lowerImplForConcreteTarget := fn(
         } else if (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 {
             mRetTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
         }
+        registerImplErrorSugarHook(mod, mut ctx, targetTy, implCanon, fldIntrKey, implFnName, mRetTy);
         if registerOnly {
             mut ctx.fnRetTypes.set(implFnName, mRetTy);
             ifi += 1;
@@ -2485,28 +2489,7 @@ lowerImplForConcreteTarget := fn(
         ifi += 1;
     }
 
-    /* Bridge `Comparable` -> `RawComparable` via stdlib blanket `impl Comparable as IntrRawComparable` when no direct `RawComparable` exists. */
-    implCanonDone := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
-    if implCanonDone == intrinsics.KEY_SUGAR_COMPARABLE {
-        hasDirectRaw := sess.canonicalImplKinds.has(targetName + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE) or
-            (canonTarget =!= "" and sess.canonicalImplKinds.has(canonTarget + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE));
-        if not hasDirectRaw {
-            var bi := 0;
-            loop bi < sess.implDeclList.length {
-                be := sess.implDeclList[bi];
-                if be.targetName == "Comparable" and
-                    sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "") == intrinsics.KEY_SUGAR_RAW_COMPARABLE and
-                    sess.moduleIdxByPath.has(be.modPath) {
-                    bm := check.getModule(sess, be.modPath);
-                    emptyBTP: Map<String, Int> = [];
-                    emptyBCP: Map<String, Int> = [];
-                    lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, emptyBTP, emptyBCP, registerOnly);
-                    break;
-                }
-                bi += 1;
-            }
-        }
-    }
+    maybeBridgeComparableRaw(mut mod, mut ctx, sess, modPath, declId, targetTy, targetName, canonTarget, registerOnly);
 
     ctx.curSelfTypeName = prevSelfNm;
     ctx.curSelfLmirTy = prevSelfTy;
@@ -2523,6 +2506,39 @@ lowerImplForConcreteTarget := fn(
     ctx.fnMayPanic = prevMayPanic;
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
+};
+
+/** Bridges `Comparable` -> `RawComparable` via the stdlib blanket impl when no direct `RawComparable` exists. */
+maybeBridgeComparableRaw := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    modPath: String,
+    declId: Int,
+    targetTy: Int,
+    targetName: String,
+    canonTarget: String,
+    registerOnly: Bool,
+): Unit {
+    implCanonDone := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+    if implCanonDone =!= intrinsics.KEY_SUGAR_COMPARABLE { return; }
+    hasDirectRaw := sess.canonicalImplKinds.has(targetName + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE) or
+        (canonTarget =!= "" and sess.canonicalImplKinds.has(canonTarget + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE));
+    if hasDirectRaw { return; }
+    var bi := 0;
+    loop bi < sess.implDeclList.length {
+        be := sess.implDeclList[bi];
+        if be.targetName == "Comparable" and
+            sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "") == intrinsics.KEY_SUGAR_RAW_COMPARABLE and
+            sess.moduleIdxByPath.has(be.modPath) {
+            bm := check.getModule(sess, be.modPath);
+            emptyBTP: Map<String, Int> = [];
+            emptyBCP: Map<String, Int> = [];
+            lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, emptyBTP, emptyBCP, registerOnly);
+            return;
+        }
+        bi += 1;
+    }
 };
 
 isAbstractInterfaceOwner := fn(ctx: lowerTypes.LowerCtx, mod: lmir.LmirModule, modPath: String, ownerName: String): Bool {
@@ -2585,9 +2601,11 @@ pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             mut ctx.genInstIsConstByTyKey.set(tyKey, "0,1");
             if arrModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, arrModG); }
         } else if rTdG.kind == .Option {
-            mut ctx.genInstBaseByTyKey.set(tyKey, "#Option");
+            optModG := ctx.genRecModByKey.getOr("Option", "");
+            mut ctx.genInstBaseByTyKey.set(tyKey, optModG + "#Option");
             mut ctx.genInstSigByTyKey.set(tyKey, rTdG.elemTypeId.toText());
             mut ctx.genInstIsConstByTyKey.set(tyKey, "0");
+            if optModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, optModG); }
         } else {
             return;
         }
@@ -3922,6 +3940,241 @@ pub ensureResumableImplForType := fn(
         }
     }
     ctx.coroImplFnByKey.getOr(targetName + "#" + canonKey, "")
+};
+
+/** Registers canonical error/result/panic impl hooks (`RawResult`, `ToError`, `PanicSugar`) for `targetTy`. */
+registerImplErrorSugarHook := fn(
+    mod: lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    targetTy: Int,
+    implCanon: String,
+    fldIntrKey: String,
+    fnName: String,
+    retTy: Int,
+): Unit {
+    if targetTy < 0 or targetTy >= mod.types.length or fnName == "" { return; }
+    if implCanon == intrinsics.KEY_SUGAR_RESULT_RAW {
+        okT := if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_OK_FN { retTy } else { mod.types[targetTy].elemTypeId };
+        errT := if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_ERR_FN { retTy } else { mod.types[targetTy].keyTypeId };
+        lowerTypes.registerResultRawFnSlot(mut ctx, targetTy, okT, errT, fldIntrKey, fnName);
+    } else if fldIntrKey == intrinsics.KEY_SUGAR_TO_ERROR_FN or implCanon == intrinsics.KEY_SUGAR_TO_ERROR {
+        mut ctx.toErrorFnByPair.set(targetTy.toText() + "->" + retTy.toText(), fnName);
+    } else if fldIntrKey == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or implCanon == intrinsics.KEY_SUGAR_PANIC_TYPE {
+        mut ctx.panicFromMsgFnByTypeId.set(targetTy, fnName);
+    }
+};
+
+/** Finds and lowers any generic or concrete `impl` matching `canonKey` for `targetTy`. */
+lowerCanonImplForTarget := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    targetTy: Int,
+    canonKey: String,
+): Unit {
+    if targetTy < 0 or targetTy >= mod.types.length or canonKey == "" { return; }
+    flKey := targetTy.toText() + "#" + canonKey;
+    if ctx.canonImplInFlight.has(flKey) { return; }
+    mut ctx.canonImplInFlight.add(flKey);
+    targetName := mod.types[targetTy].name;
+    tyKey := targetTy.toText();
+    if ctx.genInstBaseByTyKey.has(tyKey) {
+        baseKey := ctx.genInstBaseByTyKey[tyKey];
+        hp := baseKey.indexOf("#", 0);
+        baseRecName := if hp >= 0 { baseKey.slice(hp + 1, baseKey.length) } else { baseKey };
+        argVals := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
+        argIsConst := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+        var gi := 0;
+        loop gi < ctx.genImplBasePool.length {
+            if ctx.genImplBasePool[gi] == baseRecName {
+                impModPath := ctx.genImplModPool[gi];
+                impDeclId := ctx.genImplDeclPool[gi];
+                if sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "") == canonKey and sess.moduleIdxByPath.has(impModPath) {
+                    im := check.getModule(sess, impModPath);
+                    if impDeclId >= 0 and impDeclId < im.decls.length {
+                        idcl := im.decls[impDeclId];
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
+                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
+                        }
+                    }
+                }
+            }
+            gi += 1;
+        }
+    }
+    emptyTP: Map<String, Int> = [];
+    emptyCP: Map<String, Int> = [];
+    var di := 0;
+    loop di < sess.implDeclList.length {
+        ie := sess.implDeclList[di];
+        if ie.targetName == targetName and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == canonKey and sess.moduleIdxByPath.has(ie.modPath) {
+            im := check.getModule(sess, ie.modPath);
+            if ie.declId >= 0 and ie.declId < im.decls.length {
+                idcl := im.decls[ie.declId];
+                if idcl.paramCount == 0 {
+                    lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, targetTy, targetName, emptyTP, emptyCP, false);
+                }
+            }
+        }
+        di += 1;
+    }
+    _rmFl := mut ctx.canonImplInFlight.remove(flKey);
+};
+
+/** Ensures and returns canonical `RawResult` hook functions for `tyId`, lowering the `impl` on demand. */
+pub ensureResultRawForType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    tyId: Int,
+): lowerTypes.ResultRawFns {
+    emptyRf := lowerTypes.ResultRawFns {};
+    if tyId < 0 or tyId >= mod.types.length { return emptyRf; }
+    if ctx.resultRawByTypeId.has(tyId) {
+        cur := ctx.resultRawByTypeId[tyId];
+        if cur.found and cur.rawOkFn =!= "" and mod.fnIdxByName.has(cur.rawOkFn) and mod.fnIdxByName.has(cur.rawErrFn) and mod.fnIdxByName.has(cur.rawIsOkFn) and mod.fnIdxByName.has(cur.rawUnwrapOkFn) and mod.fnIdxByName.has(cur.rawUnwrapErrFn) {
+            return cur;
+        }
+    }
+    lowerCanonImplForTarget(mut mod, mut ctx, sess, tyId, intrinsics.KEY_SUGAR_RESULT_RAW);
+    if not ctx.resultRawByTypeId.has(tyId) { return emptyRf; }
+    var res := ctx.resultRawByTypeId[tyId];
+    if res.rawUnwrapOkFn =!= "" and ctx.fnRetTypes.has(res.rawUnwrapOkFn) { res.okTy = ctx.fnRetTypes[res.rawUnwrapOkFn]; }
+    if res.rawUnwrapErrFn =!= "" and ctx.fnRetTypes.has(res.rawUnwrapErrFn) { res.errTy = ctx.fnRetTypes[res.rawUnwrapErrFn]; }
+    if res.okTy < 0 { res.okTy = if mod.types[tyId].elemTypeId >= 0 { mod.types[tyId].elemTypeId } else { 2 }; }
+    if res.errTy < 0 { res.errTy = if mod.types[tyId].keyTypeId >= 0 { mod.types[tyId].keyTypeId } else { 6 }; }
+    mut ctx.resultRawByTypeId.set(tyId, res);
+    res
+};
+
+/** Ensures and returns the lowered `ToError.toError` conversion function from `srcTy` to `dstTy`, or `""`. */
+pub ensureToErrorFn := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    srcTy: Int,
+    dstTy: Int,
+): String {
+    if srcTy < 0 or dstTy < 0 or srcTy == dstTy or srcTy >= mod.types.length or dstTy >= mod.types.length { return ""; }
+    pk := srcTy.toText() + "->" + dstTy.toText();
+    if ctx.toErrorFnByPair.has(pk) and mod.fnIdxByName.has(ctx.toErrorFnByPair[pk]) {
+        return ctx.toErrorFnByPair[pk];
+    }
+    lowerCanonImplForTarget(mut mod, mut ctx, sess, srcTy, intrinsics.KEY_SUGAR_TO_ERROR);
+    if ctx.toErrorFnByPair.has(pk) and mod.fnIdxByName.has(ctx.toErrorFnByPair[pk]) {
+        return ctx.toErrorFnByPair[pk];
+    }
+    ""
+};
+
+/** Resolves the active `PanicSugar` target type and its lowered `fromPanicMsg` constructor for `modPath`. */
+pub resolveSugarPanicTypeAndCtor := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    modPath: String,
+): (ok: Bool, panicTy: Int, fromMsgFn: String) {
+    bIdx := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_PANIC_TYPE);
+    if bIdx < 0 { return (ok = false, panicTy = -1, fromMsgFn = ""); }
+    emptyT: List<Int> = [];
+    emptyC: List<Int> = [];
+    pTy := lowerTypes.lowerDefaultBindingType(mut mod, mut ctx, sess, bIdx, emptyT, emptyC);
+    if pTy < 0 or pTy >= mod.types.length { return (ok = false, panicTy = -1, fromMsgFn = ""); }
+    if not ctx.panicFromMsgFnByTypeId.has(pTy) or not mod.fnIdxByName.has(ctx.panicFromMsgFnByTypeId[pTy]) {
+        lowerCanonImplForTarget(mut mod, mut ctx, sess, pTy, intrinsics.KEY_SUGAR_PANIC_TYPE);
+    }
+    (ok = true, panicTy = pTy, fromMsgFn = ctx.panicFromMsgFnByTypeId.getOr(pTy, ""))
+};
+
+/** Lowers the active `ResultSugar<okTy, errTy>` binding for `modPath` to its concrete LMIR type id. */
+pub lowerSugarResultType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    modPath: String,
+    okTy: Int,
+    errTy: Int,
+): Int {
+    bIdx := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE);
+    if bIdx < 0 { return 2; }
+    lowerTypes.lowerDefaultBindingType(mut mod, mut ctx, sess, bIdx, [okTy, errTy], [-1, -1])
+};
+
+/** Emits a `RawResult.rawOk(valExpr)` call for `resTy`, coercing tuples/unions and `Unit` placeholders cleanly. */
+pub emitResultRawOk := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    rf: lowerTypes.ResultRawFns,
+    resTy: Int,
+    valExpr: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Int {
+    var v := if valExpr >= 0 { lowerTypes.coerceTupleExpr(mut mod, mut ctx, rf.okTy, valExpr, mut outStmts, depth) } else { -1 };
+    if v >= 0 and lowerTypes.isUnionType(mod, rf.okTy) and mod.exprs[v].typeId =!= rf.okTy {
+        v = lowerTypes.coerceUnionExpr(mut mod, mut ctx, rf.okTy, v, mut outStmts, depth);
+    }
+    if v < 0 or mod.exprs[v].typeId == 0 or mod.exprs[v].kind == .UnitConst {
+        if v >= 0 and mod.exprs[v].kind =!= .UnitConst and mod.exprs[v].kind =!= .LocalGet and mod.exprs[v].kind =!= .IntConst {
+            mut ev := lmir.makeStmt(.ExprEval); ev.exprId = v; mut outStmts.pushBack(ev);
+        }
+        v = lowerTypes.zeroExprForLmirType(mut mod, 2);
+    }
+    sp := lmir.pushChildren(mut mod, [v]);
+    mut dc := lmir.makeExpr(.DirectCall, resTy);
+    dc.strVal = rf.rawOkFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawResult.rawErr(errExpr)` call for `resTy`, coercing `Unit` placeholders cleanly. */
+pub emitResultRawErr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    rf: lowerTypes.ResultRawFns,
+    resTy: Int,
+    errExpr: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Int {
+    var v := if errExpr >= 0 { lowerTypes.coerceTupleExpr(mut mod, mut ctx, rf.errTy, errExpr, mut outStmts, depth) } else { -1 };
+    if v >= 0 and lowerTypes.isUnionType(mod, rf.errTy) and mod.exprs[v].typeId =!= rf.errTy {
+        v = lowerTypes.coerceUnionExpr(mut mod, mut ctx, rf.errTy, v, mut outStmts, depth);
+    }
+    if v < 0 or mod.exprs[v].typeId == 0 or mod.exprs[v].kind == .UnitConst {
+        if v >= 0 and mod.exprs[v].kind =!= .UnitConst and mod.exprs[v].kind =!= .LocalGet and mod.exprs[v].kind =!= .IntConst {
+            mut ev := lmir.makeStmt(.ExprEval); ev.exprId = v; mut outStmts.pushBack(ev);
+        }
+        v = lowerTypes.zeroExprForLmirType(mut mod, 2);
+    }
+    sp := lmir.pushChildren(mut mod, [v]);
+    mut dc := lmir.makeExpr(.DirectCall, resTy);
+    dc.strVal = rf.rawErrFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawResult.rawIsOk(resExpr)` call returning `Bool`. */
+pub emitResultRawIsOk := fn(mod: mut lmir.LmirModule, rf: lowerTypes.ResultRawFns, resExpr: Int): Int {
+    sp := lmir.pushChildren(mut mod, [resExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, 1);
+    dc.strVal = rf.rawIsOkFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawResult.rawUnwrapOk(resExpr)` call returning `rf.okTy`. */
+pub emitResultRawUnwrapOk := fn(mod: mut lmir.LmirModule, rf: lowerTypes.ResultRawFns, resExpr: Int): Int {
+    sp := lmir.pushChildren(mut mod, [resExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, rf.okTy);
+    dc.strVal = rf.rawUnwrapOkFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawResult.rawUnwrapErr(resExpr)` call returning `rf.errTy`. */
+pub emitResultRawUnwrapErr := fn(mod: mut lmir.LmirModule, rf: lowerTypes.ResultRawFns, resExpr: Int): Int {
+    sp := lmir.pushChildren(mut mod, [resExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, rf.errTy);
+    dc.strVal = rf.rawUnwrapErrFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
 };
 
 /** Maps a canonical `FromRaw*Literal` key to its paired user-facing `From*Literal` interface name. */

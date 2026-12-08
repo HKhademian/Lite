@@ -189,7 +189,7 @@ analyzeInlineExpr := fn(
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap {
             sub := analyzeInlineExpr(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
@@ -267,7 +267,7 @@ cloneSubstExpr := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
@@ -567,7 +567,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allow
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             checkInlineBodyExpr(m, fnName, uSub, allowTrap, depth + 1)
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap {
             checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1)
         }
         .AddrOf {
@@ -691,7 +691,7 @@ cloneSubstExprWithRename := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
@@ -887,7 +887,7 @@ hoistGetterCallsInExpr := fn(
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, uSub, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap {
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .Binary {
@@ -1441,7 +1441,7 @@ collectExprReads := fn(m: lmir.LmirModule, exprId: Int, depth: Int, knownInit: S
                 mut readBeforeWrite.add(e.strVal);
             }
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
             if e.rhsId >= 0 { collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
         }
@@ -1825,7 +1825,7 @@ exprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, localName: String, dept
     match e.kind {
         .LocalGet { e.strVal == localName }
         .AddrOf { e.strVal == localName or (e.lhsId >= 0 and exprMentionsLocal(m, e.lhsId, localName, depth + 1)) }
-        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap {
             exprMentionsLocal(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and exprMentionsLocal(m, e.rhsId, localName, depth + 1))
         }
         .Binary {
@@ -1915,7 +1915,7 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .Binary {
             exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             exprMayPanic(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and exprMayPanic(m, e.rhsId, depth + 1))
         }
         .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
@@ -2127,7 +2127,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
         .AddrOf {
             if e.lhsId >= 0 { exprEffectRank(m, e.lhsId, depth + 1) } else { 0 }
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap {
             lr := exprEffectRank(m, e.lhsId, depth + 1);
             rr := if e.rhsId >= 0 { exprEffectRank(m, e.rhsId, depth + 1) } else { 0 };
             if lr > rr { lr } else { rr }

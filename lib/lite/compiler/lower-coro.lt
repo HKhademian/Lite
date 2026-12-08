@@ -1180,6 +1180,14 @@ emitCoroComplete := fn(
     if cb.curStateTerminated { return; }
     emitSpillAllLocals(mut mod, ctx, mut cb);
     var retHold := retExpr;
+    if cb.rTy > 0 and retHold >= 0 and mod.exprs[retHold].typeId =!= cb.rTy {
+        retRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, cb.rTy);
+        if retRf.found {
+            mut wrapStmts: List<lmir.LmirStmt> = [];
+            retHold = lowerDecl.emitResultRawOk(mut mod, mut ctx, retRf, cb.rTy, retHold, mut wrapStmts, 0);
+            loop wrapStmts as ws { cbAppendStmt(mut cb, ws); }
+        }
+    }
     if cb.rTy > 0 and retHold >= 0 {
         holdNm := "$cret_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
@@ -1352,33 +1360,40 @@ lowerCoroAwaitOrYieldAllExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
 lowerCoroTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, cb: mut CoroStateBuilder, e: ast.ExprNode, depth: Int): Int {
     lhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
     lhsTy := mod.exprs[lhsVal].typeId;
-    if e.op == "!" and lowerTypes.isFallibleType(mod, lhsTy) {
-        fTd := mod.types[lhsTy];
-        okTy := fTd.elemTypeId;
-        errTy := fTd.keyTypeId;
+    lhsRf := if e.op == "!" { lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, lhsTy) } else { lowerTypes.ResultRawFns {} };
+    if e.op == "!" and lhsRf.found {
+        errTy := lhsRf.errTy;
         tryNm := "$ctry_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tryNm, typeId = lhsTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
         mut setTry := lmir.makeStmt(.LocalSet); setTry.strVal = tryNm; setTry.exprId = lhsVal;
         cbAppendStmt(mut cb, setTry);
 
         mut lgT1 := lmir.makeExpr(.LocalGet, lhsTy); lgT1.strVal = tryNm;
-        mut fgOk := lmir.makeExpr(.FieldGet, 1); fgOk.lhsId = lmir.pushExpr(mut mod, lgT1); fgOk.strVal = "__isOk";
-        notOkId := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgOk));
+        notOkId := lmir.makeUnaryExpr(mut mod, .Not, 1, lowerDecl.emitResultRawIsOk(mut mod, lhsRf, lmir.pushExpr(mut mod, lgT1)));
 
         mut errStmts: List<lmir.LmirStmt> = [];
         emitScopeUnwindStmts(mut mod, mut ctx, sess, mut cb, 0, mut errStmts);
         mut errStmts.pushBack(emitStateSet(mut mod, cb.frameTyId, 0));
 
         var errRetVal := lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy));
-        if cb.rTy > 0 and lowerTypes.isFallibleType(mod, cb.rTy) {
-            rFTd := mod.types[cb.rTy];
+        retRf := if cb.rTy > 0 { lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, cb.rTy) } else { lowerTypes.ResultRawFns {} };
+        if cb.rTy > 0 and retRf.found {
             mut lgT2 := lmir.makeExpr(.LocalGet, lhsTy); lgT2.strVal = tryNm;
-            mut fgErr := lmir.makeExpr(.FieldGet, errTy); fgErr.lhsId = lmir.pushExpr(mut mod, lgT2); fgErr.strVal = "__err";
-            mut bFalseF := lmir.makeExpr(.BoolConst, 1); bFalseF.boolVal = false;
-            zOk := lowerTypes.zeroExprForLmirType(mut mod, storageTyId(rFTd.elemTypeId));
-            eSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bFalseF), zOk, lmir.pushExpr(mut mod, fgErr)]);
-            mut fRi := lmir.makeExpr(.RecordInit, cb.rTy); fRi.strVal = rFTd.name; fRi.argStart = eSp.start; fRi.argCount = eSp.count;
-            errRetVal = lmir.pushExpr(mut mod, fRi);
+            var errV := lowerDecl.emitResultRawUnwrapErr(mut mod, lhsRf, lmir.pushExpr(mut mod, lgT2));
+            if errTy =!= retRf.errTy and errTy >= 0 and errTy < mod.types.length {
+                if lowerTypes.isUnionType(mod, retRf.errTy) {
+                    errV = lowerTypes.coerceUnionExpr(mut mod, mut ctx, retRf.errTy, errV, mut errStmts, depth + 1);
+                } else {
+                    toErrFn := lowerDecl.ensureToErrorFn(mut mod, mut ctx, sess, errTy, retRf.errTy);
+                    if toErrFn =!= "" {
+                        teArgs := lmir.pushChildren(mut mod, [errV]);
+                        mut teDc := lmir.makeExpr(.DirectCall, retRf.errTy);
+                        teDc.strVal = toErrFn; teDc.argStart = teArgs.start; teDc.argCount = teArgs.count;
+                        errV = lmir.pushExpr(mut mod, teDc);
+                    }
+                }
+            }
+            errRetVal = lowerDecl.emitResultRawErr(mut mod, mut ctx, retRf, cb.rTy, errV, mut errStmts, depth + 1);
         }
         stepErr := makeStepDoneExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, errRetVal);
         mut retErr := lmir.makeStmt(.Return); retErr.exprId = stepErr;
@@ -1388,8 +1403,7 @@ lowerCoroTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
         cbAppendStmt(mut cb, ifErr);
 
         mut lgT3 := lmir.makeExpr(.LocalGet, lhsTy); lgT3.strVal = tryNm;
-        mut fgVal := lmir.makeExpr(.FieldGet, okTy); fgVal.lhsId = lmir.pushExpr(mut mod, lgT3); fgVal.strVal = "__ok";
-        return lmir.pushExpr(mut mod, fgVal);
+        return lowerDecl.emitResultRawUnwrapOk(mut mod, lhsRf, lmir.pushExpr(mut mod, lgT3));
     }
     lhsVal
 };
@@ -1397,10 +1411,10 @@ lowerCoroTryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, s
 lowerCoroElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, cb: mut CoroStateBuilder, e: ast.ExprNode, depth: Int): Int {
     lhsVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
     lhsTy := mod.exprs[lhsVal].typeId;
-    if lowerTypes.isFallibleType(mod, lhsTy) {
-        fTd := mod.types[lhsTy];
-        okTy := fTd.elemTypeId;
-        errTy := fTd.keyTypeId;
+    lhsRf := lowerDecl.ensureResultRawForType(mut mod, mut ctx, sess, lhsTy);
+    if lhsRf.found {
+        okTy := lhsRf.okTy;
+        errTy := lhsRf.errTy;
         resFld := "$celse_" + cb.tmpIdx.toText(); cb.tmpIdx += 1;
         _rf := cbAddField(mut cb, mod, ctx, resFld, okTy, false, depth);
         subjFld := "$celse_s_" + cb.tmpIdx.toText(); cb.tmpIdx += 1;
@@ -1412,10 +1426,9 @@ lowerCoroElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
         joinSt := cbAllocState(mut cb, true);
 
         emitSpillAllLocals(mut mod, ctx, mut cb);
-        mut fgS := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
-        mut fgIsOk := lmir.makeExpr(.FieldGet, 1); fgIsOk.lhsId = fgS; fgIsOk.strVal = "__isOk";
+        fgS := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
         mut ifB := lmir.makeStmt(.If);
-        ifB.condId = lmir.pushExpr(mut mod, fgIsOk);
+        ifB.condId = lowerDecl.emitResultRawIsOk(mut mod, lhsRf, fgS);
         ifB.thenBlockId = lmir.pushBlock(mut mod, [emitStateSet(mut mod, cb.frameTyId, okSt), lmir.makeStmt(.Continue)], -1);
         ifB.elseBlockId = lmir.pushBlock(mut mod, [emitStateSet(mut mod, cb.frameTyId, errSt), lmir.makeStmt(.Continue)], -1);
         cbAppendStmt(mut cb, ifB);
@@ -1423,9 +1436,8 @@ lowerCoroElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
 
         cb.curState = okSt;
         cb.curStateTerminated = false;
-        mut fgS2 := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
-        mut fgOkV := lmir.makeExpr(.FieldGet, okTy); fgOkV.lhsId = fgS2; fgOkV.strVal = "__ok";
-        cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, resFld, lmir.pushExpr(mut mod, fgOkV)));
+        fgS2 := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
+        cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, resFld, lowerDecl.emitResultRawUnwrapOk(mut mod, lhsRf, fgS2)));
         emitStateJump(mut mod, ctx, mut cb, joinSt);
 
         cb.curState = errSt;
@@ -1435,9 +1447,8 @@ lowerCoroElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             if not lowerTypes.findLowerLocal(ctx, e.text).found {
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = e.text, typeId = storageTyId(errTy), isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1 });
             }
-            mut fgS3 := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
-            mut fgErrV := lmir.makeExpr(.FieldGet, errTy); fgErrV.lhsId = fgS3; fgErrV.strVal = "__err";
-            mut setErrL := lmir.makeStmt(.LocalSet); setErrL.strVal = e.text; setErrL.exprId = lmir.pushExpr(mut mod, fgErrV);
+            fgS3 := emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, lhsTy);
+            mut setErrL := lmir.makeStmt(.LocalSet); setErrL.strVal = e.text; setErrL.exprId = lowerDecl.emitResultRawUnwrapErr(mut mod, lhsRf, fgS3);
             cbAppendStmt(mut cb, setErrL);
         }
         fbVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, e.rhsId, depth + 1);

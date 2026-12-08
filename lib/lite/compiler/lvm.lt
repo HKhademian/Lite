@@ -143,7 +143,7 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
         .String {
             return (width = 8, kindTag = 5, isComposite = false, byteSize = 16);
         }
-        .Record or .Array or .Tuple or .Option or .Fallible or .Union {
+        .Record or .Array or .Tuple or .Option or .Union {
             sz := if td.byteSize > 0 { td.byteSize } else { 8 };
             return (width = sz, kindTag = 5, isComposite = true, byteSize = sz);
         }

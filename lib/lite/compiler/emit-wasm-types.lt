@@ -120,7 +120,7 @@ effectiveCompositeSize := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId, depth:
     if td.kind == .Array {
         elSz := if td.elemTypeId >= 0 and td.elemTypeId < m.types.length {
             eTd := m.types[td.elemTypeId];
-            if eTd.kind == .Record or eTd.kind == .Tuple or eTd.kind == .Array or eTd.kind == .Union or eTd.kind == .Option or eTd.kind == .Fallible {
+            if eTd.kind == .Record or eTd.kind == .Tuple or eTd.kind == .Array or eTd.kind == .Union or eTd.kind == .Option {
                 if eTd.kind == .Record and eTd.name.startsWith("$Env_") { 4 } else { effectiveCompositeSize(m, td.elemTypeId, depth + 1) }
             } else if eTd.byteSize > 0 { eTd.byteSize } else { 0 }
         } else { 0 };
@@ -133,7 +133,7 @@ effectiveCompositeSize := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId, depth:
             fSz := if fld.typeId >= 0 and fld.typeId < m.types.length {
                 fTd := m.types[fld.typeId];
                 if fTd.kind == .Record and fTd.name.startsWith("$Env_") { 4 }
-                else if fTd.kind == .Record or fTd.kind == .Tuple or fTd.kind == .Array or fTd.kind == .Union or fTd.kind == .Option or fTd.kind == .Fallible {
+                else if fTd.kind == .Record or fTd.kind == .Tuple or fTd.kind == .Array or fTd.kind == .Union or fTd.kind == .Option {
                     effectiveCompositeSize(m, fld.typeId, depth + 1)
                 } else if fTd.kind == .String { 16 }
                 else if fTd.kind == .Slice or fTd.kind == .Dyn { 8 }
@@ -194,7 +194,7 @@ pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTyp
                 }
             }
         }
-        .Tuple or .Array or .Union or .Option or .Fallible {
+        .Tuple or .Array or .Union or .Option {
             effSz := effectiveCompositeSize(m, typeId, 0);
             if effSz == 0 {
                 WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }

@@ -49,7 +49,6 @@ pub LmirTypeKind := enum {
     Enum;
     Option;
     Union;
-    Fallible;
     Tuple;
     Fn;
     Dyn;
@@ -111,8 +110,6 @@ pub LmirExprKind := enum {
     ArrayInit;
     EnumInit;
     UnionWrap;
-    FallibleOk;
-    FallibleErr;
     Cast;
     BitCast;
     AddrOf;
@@ -1406,7 +1403,6 @@ lmirTypeKindToTag := fn(k: LmirTypeKind): Int {
         .Enum { 12 }
         .Option { 13 }
         .Union { 14 }
-        .Fallible { 15 }
         .Tuple { 16 }
         .Fn { 17 }
         .Dyn { 18 }
@@ -1431,7 +1427,6 @@ tagToLmirTypeKind := fn(tag: Int): TagLmirTypeKind {
     if tag == 12 { return TagLmirTypeKind { ok = true, kind = .Enum }; }
     if tag == 13 { return TagLmirTypeKind { ok = true, kind = .Option }; }
     if tag == 14 { return TagLmirTypeKind { ok = true, kind = .Union }; }
-    if tag == 15 { return TagLmirTypeKind { ok = true, kind = .Fallible }; }
     if tag == 16 { return TagLmirTypeKind { ok = true, kind = .Tuple }; }
     if tag == 17 { return TagLmirTypeKind { ok = true, kind = .Fn }; }
     if tag == 18 { return TagLmirTypeKind { ok = true, kind = .Dyn }; }
@@ -1461,8 +1456,6 @@ pub lmirExprKindToTag := fn(k: LmirExprKind): Int {
         .ArrayInit { 17 }
         .EnumInit { 18 }
         .UnionWrap { 19 }
-        .FallibleOk { 20 }
-        .FallibleErr { 21 }
         .Cast { 22 }
         .BitCast { 23 }
         .AddrOf { 24 }
@@ -1494,8 +1487,6 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
     if tag == 17 { return TagLmirExprKind { ok = true, kind = .ArrayInit }; }
     if tag == 18 { return TagLmirExprKind { ok = true, kind = .EnumInit }; }
     if tag == 19 { return TagLmirExprKind { ok = true, kind = .UnionWrap }; }
-    if tag == 20 { return TagLmirExprKind { ok = true, kind = .FallibleOk }; }
-    if tag == 21 { return TagLmirExprKind { ok = true, kind = .FallibleErr }; }
     if tag == 22 { return TagLmirExprKind { ok = true, kind = .Cast }; }
     if tag == 23 { return TagLmirExprKind { ok = true, kind = .BitCast }; }
     if tag == 24 { return TagLmirExprKind { ok = true, kind = .AddrOf }; }

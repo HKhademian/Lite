@@ -38,7 +38,6 @@ pub TyKind := enum {
     Tuple;
     Array;
     Union;
-    Fallible;
     Fn;
     Record;
     Enum;
@@ -2265,7 +2264,6 @@ pub formatType := fn(sess: CheckSession, tyId: Int): String {
         .Set { "Set<" + formatType(sess, td.elemTy) + ">" }
         .Option { "Option<" + formatType(sess, td.elemTy) + ">" }
         .Array { "[" + formatType(sess, td.elemTy) + "; " + (if td.declId >= 0 { td.declId.toText() } else { "N" }) + "]" }
-        .Fallible { formatType(sess, td.elemTy) + " ! " + formatType(sess, td.retTy) }
         .Fn {
             mut pParts: List<String> = [];
             var i := 0;
@@ -2700,10 +2698,13 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
         }
         return false;
     }
-    if eTd.kind == .Fallible {
-        return typesCompatible(sess, eTd.elemTy, actual) or
-            (aTd.kind == .Fallible and typesCompatible(sess, eTd.elemTy, aTd.elemTy)) or
-            (aTd.kind == .Enum and (aTd.name == "Result" or aTd.name == "$DotResult"));
+    eResInfo := extractResultSugarInfo(sess, expected);
+    if eResInfo.ok {
+        aResInfo := extractResultSugarInfo(sess, actual);
+        if aResInfo.ok {
+            return typesCompatible(sess, eResInfo.okTy, aResInfo.okTy);
+        }
+        return typesCompatible(sess, eResInfo.okTy, actual);
     }
     if eTd.kind == .Option and aTd.kind == .Option {
         return typesCompatible(sess, eTd.elemTy, aTd.elemTy);
@@ -5850,10 +5851,18 @@ rejectModuleInValueType := fn(sess: mut CheckSession, modPath: String, loc: (lin
     if td.kind == .Option or td.kind == .List or td.kind == .Set or td.kind == .Slice or td.kind == .Array {
         return rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1);
     }
-    if td.kind == .Map or td.kind == .Fallible or td.kind == .Coro {
+    if td.kind == .Map or td.kind == .Coro {
         if not rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1) { return false; }
         if not rejectModuleInValueType(mut sess, modPath, loc, td.keyTy, contextMsg, depth + 1) { return false; }
         return rejectModuleInValueType(mut sess, modPath, loc, td.retTy, contextMsg, depth + 1);
+    }
+    if (td.kind == .Record or td.kind == .Enum or td.kind == .Distinct) and td.childCount > 0 {
+        var rci := 0;
+        loop rci < td.childCount {
+            if not rejectModuleInValueType(mut sess, modPath, loc, sess.tyChildren[td.childStart + rci], contextMsg, depth + 1) { return false; }
+            rci += 1;
+        }
+        return true;
     }
     if td.kind == .Tuple {
         var fi := 0;
@@ -8373,7 +8382,6 @@ canonicalTypeKey := fn(sess: CheckSession, tyId: Int, depth: Int): String {
         .Option { "Option<" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ">" }
         .Map { "Map<" + canonicalTypeKey(sess, td.keyTy, depth + 1) + "," + canonicalTypeKey(sess, td.elemTy, depth + 1) + ">" }
         .Array { "[" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ";" + td.declId.toText() + "]" }
-        .Fallible { canonicalTypeKey(sess, td.elemTy, depth + 1) + "!" + canonicalTypeKey(sess, td.retTy, depth + 1) }
         .Record or .Enum or .Distinct or .Interface {
             if td.modulePath =!= "" { td.modulePath + "::" + td.name } else { td.name }
         }
@@ -10574,6 +10582,18 @@ matchCanonOwnerPattern := fn(sess: CheckSession, patTy: Int, actualTy: Int): (ok
         }
         return (ok = true, score = total);
     }
+    if pt.kind == .Option or pt.kind == .List or pt.kind == .Slice or pt.kind == .Set {
+        return matchCanonOwnerPattern(sess, pt.elemTy, at.elemTy);
+    }
+    if pt.kind == .Coro {
+        mY := matchCanonOwnerPattern(sess, pt.elemTy, at.elemTy);
+        mI := matchCanonOwnerPattern(sess, pt.keyTy, at.keyTy);
+        mR := matchCanonOwnerPattern(sess, pt.retTy, at.retTy);
+        if mY.ok and mI.ok and mR.ok {
+            return (ok = true, score = mY.score + mI.score + mR.score);
+        }
+        return (ok = false, score = 0);
+    }
     if pt.kind == .Array {
         subA := matchCanonOwnerPattern(sess, pt.elemTy, at.elemTy);
         if not subA.ok { return (ok = false, score = 0); }
@@ -12040,8 +12060,22 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
             }
         }
     }
+    isNominalGenTarget := genDeclMod =!= "" and genDeclId >= 0 and sess.moduleIdxByPath.has(genDeclMod) and genDeclId < getModule(sess, genDeclMod).decls.length and (
+        getModule(sess, genDeclMod).decls[genDeclId].kind == ast.DeclKind.Record or
+            getModule(sess, genDeclMod).decls[genDeclId].kind == ast.DeclKind.Enum or
+            getModule(sess, genDeclMod).decls[genDeclId].kind == ast.DeclKind.Interface or
+            getModule(sess, genDeclMod).decls[genDeclId].kind == ast.DeclKind.Distinct
+    );
+    savedResolvingAliases := sess.resolvingAliases;
+    if isNominalGenTarget and sess.resolvingAliases.size > 0 {
+        emptyRa: Set<String> = [];
+        sess.resolvingAliases = emptyRa;
+    }
     a0 := if tn.childCount >= 1 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
     a1 := if tn.childCount >= 2 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
+    if isNominalGenTarget and savedResolvingAliases.size > 0 {
+        sess.resolvingAliases = savedResolvingAliases;
+    }
     if baseName == "Array" or baseName == "RawArray" {
         var arrN := -1;
         if a1 >= 0 and a1 < sess.types.length and sess.types[a1].modulePath == "$const" {
@@ -12223,13 +12257,11 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 return TY_ERROR;
             }
             if bIdxRs >= 0 {
-                bRs2 := sess.defaultBindings[bIdxRs];
-                isStdRes := bRs2.targetBaseName == "Result" and isStdTypeOrInternalPath(sess, bRs2.targetOriginMod);
-                if not isStdRes {
-                    return instantiateDefaultBindingTy(mut sess, bIdxRs, [okTy, errTy]);
-                }
+                return instantiateDefaultBindingTy(mut sess, bIdxRs, [okTy, errTy]);
             }
-            return pushTy(mut sess, TyDesc { kind = .Fallible, name = "Fallible", modulePath = "", declId = -1, elemTy = okTy, keyTy = TY_UNKNOWN, retTy = errTy, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            fLoc2 := tokLoc(m, tn.tokenId);
+            setError(mut sess, modPath, fLoc2.line, fLoc2.column, "fallible type sugar 'T!' requires a 'default ... as ResultSugar<T, E>' binding");
+            return TY_ERROR;
         }
         .Union {
             mut members: List<Int> = [];
@@ -12990,8 +13022,15 @@ containsBorrowedSliceType := fn(sess: CheckSession, tyId: Int, depth: Int): Bool
     if tyId < 0 or tyId >= sess.types.length or depth > 16 { return false; }
     td := sess.types[tyId];
     if isStdSliceRecordTy(sess, tyId).ok { return true; }
-    if td.kind == .Distinct or td.kind == .Option or td.kind == .Fallible {
+    if td.kind == .Distinct or td.kind == .Option {
         return containsBorrowedSliceType(sess, td.elemTy, depth + 1);
+    }
+    if td.kind == .Enum and td.childCount > 0 {
+        var eci := 0;
+        loop eci < td.childCount {
+            if containsBorrowedSliceType(sess, sess.tyChildren[td.childStart + eci], depth + 1) { return true; }
+            eci += 1;
+        }
     }
     if td.kind == .Array {
         return containsBorrowedSliceType(sess, td.elemTy, depth + 1);
@@ -17370,15 +17409,6 @@ collectDotTypeCandidates := fn(sess: mut CheckSession, modPath: String, ti: Int,
                 label = "Option." + sym, originFile = optC.enumMod, originLine = oLine
             });
         }
-    } else if td.kind == .Fallible {
-        resC := canonicalSugarEnumHasCase(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE, sym);
-        if resC.found {
-            rLine := dotDeclOriginLine(sess, resC.enumMod, resC.enumDeclId, -1);
-            mut out.pushBack(DotCandidate {
-                resTy = ti, ownerTy = ti, declMod = resC.enumMod, declId = -1, isContextMeta = false,
-                label = "Result." + sym, originFile = resC.enumMod, originLine = rLine
-            });
-        }
     }
     sess.currentCheckLoc = lexer.SourcePos { line = loc.line, column = loc.column };
     mem := lookupTypeOwnedMember(mut sess, modPath, ti, sym);
@@ -17432,8 +17462,6 @@ checkDotNameExpr := fn(sess: mut CheckSession, modPath: String, exprId: Int, e: 
                 setError(mut sess, modPath, loc.line, loc.column, "enum " + sTd.name + " has no case ." + e.text);
             } else if sTd.kind == .Option {
                 setError(mut sess, modPath, loc.line, loc.column, "Option has no case ." + e.text);
-            } else if sTd.kind == .Fallible {
-                setError(mut sess, modPath, loc.line, loc.column, "fallible type has no case ." + e.text);
             } else {
                 setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, scopes[0]) + " has no accessible member '." + e.text + "'");
             }
@@ -18275,13 +18303,6 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         var nt := td; nt.elemTy = ne;
         return pushTy(mut sess, nt);
     }
-    if td.kind == .Fallible {
-        ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
-        nr := substTypeParamsInTy(mut sess, td.retTy, pNames, pVals, selfTy, depth + 1);
-        if ne == td.elemTy and nr == td.retTy { return tyId; }
-        var nt := td; nt.elemTy = ne; nt.retTy = nr;
-        return pushTy(mut sess, nt);
-    }
     if td.kind == .List or td.kind == .Slice or td.kind == .Set or td.kind == .Array {
         ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         if ne == td.elemTy { return tyId; }
@@ -18307,12 +18328,34 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
             ci += 1;
         }
         neR := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
-        if not cChanged and neR == td.elemTy { return tyId; }
+        mut newFNmsR: List<String> = [];
+        mut newFTysR: List<Int> = [];
+        mut newFPubsR: List<Bool> = [];
+        mut newFPropsR: List<Bool> = [];
+        var fChangedR := false;
+        var fiR := 0;
+        loop fiR < td.fieldCount {
+            ofTyR := sess.tyFieldTypes[td.fieldTypesStart + fiR];
+            nfTyR := substTypeParamsInTy(mut sess, ofTyR, pNames, pVals, selfTy, depth + 1);
+            if nfTyR =!= ofTyR { fChangedR = true; }
+            mut newFNmsR.pushBack(sess.tyFieldNames[td.fieldNamesStart + fiR]);
+            mut newFTysR.pushBack(nfTyR);
+            mut newFPubsR.pushBack(if td.fieldNamesStart + fiR < sess.tyFieldIsPub.length { sess.tyFieldIsPub[td.fieldNamesStart + fiR] } else { true });
+            mut newFPropsR.pushBack(if td.fieldNamesStart + fiR < sess.tyFieldIsProp.length { sess.tyFieldIsProp[td.fieldNamesStart + fiR] } else { false });
+            fiR += 1;
+        }
+        if not cChanged and neR == td.elemTy and not fChangedR { return tyId; }
         cSp := pushTyChildren(mut sess, newCs);
         var nt := td;
         nt.elemTy = neR;
         nt.childStart = cSp.start;
         nt.childCount = cSp.count;
+        if fChangedR {
+            fSpR := pushTyFieldsWithVis(mut sess, newFNmsR, newFTysR, newFPubsR, newFPropsR);
+            nt.fieldNamesStart = fSpR.namesStart;
+            nt.fieldTypesStart = fSpR.typesStart;
+            nt.fieldCount = fSpR.count;
+        }
         return pushTy(mut sess, nt);
     }
     if td.kind == .Tuple and td.fieldCount > 0 {
@@ -18400,7 +18443,32 @@ substOwnerMemberTy := fn(sess: mut CheckSession, ownerTy: Int, declMod: String, 
         }
         return rawMemTy;
     }
-    if oTd.childCount <= 0 { return rawMemTy; }
+    if oTd.childCount <= 0 {
+        if oTd.kind == .Option and oTd.elemTy > 0 and md.ownerParamCount >= 1 {
+            op0 := mm.params[md.ownerParamStart];
+            if op0.name =!= "" {
+                return substTypeParamsInTy(mut sess, rawMemTy, [op0.name], [oTd.elemTy], ownerTy, 0);
+            }
+        }
+        if oTd.kind == .Coro and md.ownerParamCount >= 1 {
+            cVals: List<Int> = [oTd.elemTy, oTd.keyTy, oTd.retTy];
+            mut cNms: List<String> = [];
+            mut cArgs: List<Int> = [];
+            var ci := 0;
+            loop ci < md.ownerParamCount and ci < cVals.length {
+                opC := mm.params[md.ownerParamStart + ci];
+                if opC.name =!= "" and cVals[ci] > 0 {
+                    mut cNms.pushBack(opC.name);
+                    mut cArgs.pushBack(cVals[ci]);
+                }
+                ci += 1;
+            }
+            if cNms.length > 0 {
+                return substTypeParamsInTy(mut sess, rawMemTy, cNms, cArgs, ownerTy, 0);
+            }
+        }
+        return rawMemTy;
+    }
     mut pNames: List<String> = [];
     mut pVals: List<Int> = [];
     var i := 0;
@@ -19519,10 +19587,6 @@ checkDotNameCallExpr := fn(
             } else if ai < fnTdC.childCount {
                 expArgTy = sess.tyChildren[fnTdC.childStart + ai];
             }
-        } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Fallible and lhsE.text == "ok" {
-            expArgTy = sess.types[calleeTy].elemTy;
-        } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Fallible and lhsE.text == "err" {
-            expArgTy = sess.types[calleeTy].retTy;
         } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Option and lhsE.text == "Some" {
             expArgTy = sess.types[calleeTy].elemTy;
         } else if ai == 0 and calleeTy > 0 and calleeTy < sess.types.length and sess.types[calleeTy].kind == .Enum {
@@ -20913,8 +20977,6 @@ checkMatchArmPatterns := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
             if pSubjTy > 0 and pSubjTy < sess.types.length {
                 psTd := sess.types[pSubjTy];
                 if psTd.kind == .Option { argExpTy = psTd.elemTy; }
-                else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "ok" { argExpTy = psTd.elemTy; }
-                else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "err" and psTd.retTy > 0 { argExpTy = psTd.retTy; }
                 else if psTd.kind == .Enum {
                     ePay := enumCasePayloadTy(sess, pSubjTy, m.exprs[patE.lhsId].text);
                     if ePay =!= TY_UNKNOWN and ePay =!= TY_UNIT { argExpTy = ePay; }
@@ -22412,19 +22474,24 @@ checkIndexExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     expectedTy
 };
 
-/** Resolves the canonical `Panic` type for `try { ... }` / `try <expr>` panic capture. */
-resolvePanicTypeId := fn(sess: mut CheckSession, modPath: String): Int {
-    pTy := resolveOwnerTypeByName(mut sess, modPath, "Panic");
-    if pTy > 0 and pTy =!= TY_UNKNOWN and pTy =!= TY_ERROR { return pTy; }
-    loop sess.modulePaths as mp {
-        if mp.endsWith("/type/error.lt") and sess.moduleIdxByPath.has(mp) {
-            em := getModule(sess, mp);
-            if em.pubIndex.has("Panic") {
-                return ensureDeclResolved(mut sess, mp, em.pubIndex["Panic"], true);
-            }
-        }
+/** Extracts `(okTy, errTy)` from any type implementing canonical `RawResult<T, E>` (`#intrinsic(.Sugar.ResultRaw)`). */
+pub extractResultSugarInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, okTy: Int, errTy: Int) {
+    if tyId <= 0 or tyId >= sess.types.length { return (ok = false, okTy = TY_UNKNOWN, errTy = TY_UNKNOWN); }
+    td := sess.types[tyId];
+    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_RESULT_RAW) and td.childCount >= 2 {
+        return (ok = true, okTy = sess.tyChildren[td.childStart], errTy = sess.tyChildren[td.childStart + 1]);
     }
-    pushTy(mut sess, TyDesc { kind = .Record, name = "Panic", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+    (ok = false, okTy = TY_UNKNOWN, errTy = TY_UNKNOWN)
+};
+
+/** Resolves the active panic payload type for `try { ... }` / `try <expr>` via `default ... as PanicSugar<...>`. */
+resolveSugarPanicTypeId := fn(sess: mut CheckSession, modPath: String, loc: (line: Int, column: Int)): Int {
+    bIdx := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_PANIC_TYPE);
+    if bIdx >= 0 {
+        return instantiateDefaultBindingTy(mut sess, bIdx, []);
+    }
+    setError(mut sess, modPath, loc.line, loc.column, "panic capture 'try' requires a 'default ... as PanicSugar<...>' binding");
+    TY_ERROR
 };
 
 /** Checks `expr!` error propagation and `try { ... }` / `try <expr>` panic capture with flat Result algebra. */
@@ -22432,33 +22499,39 @@ checkTryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e:
     if e.op == "!" {
         lhsTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_ERROR; }
-        if lhsTy > 0 and lhsTy < sess.types.length and sess.types[lhsTy].kind == .Fallible {
-            return sess.types[lhsTy].elemTy;
-        }
+        resInfo := extractResultSugarInfo(sess, lhsTy);
+        if resInfo.ok { return resInfo.okTy; }
         return lhsTy;
     }
     innerTy := if e.rhsId >= 0 { checkExpr(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth) } else { TY_UNIT };
     if sess.hasError { return TY_ERROR; }
-    panicTy := resolvePanicTypeId(mut sess, modPath);
-    if innerTy > 0 and innerTy < sess.types.length and sess.types[innerTy].kind == .Fallible {
-        inTd := sess.types[innerTy];
-        okTy := inTd.elemTy;
-        errTy := if inTd.retTy > 0 and inTd.retTy =!= TY_UNKNOWN { inTd.retTy } else { panicTy };
-        flatErrTy := makeNormalizedUnionTy(mut sess, [errTy, panicTy]);
-        return pushTy(mut sess, TyDesc { kind = .Fallible, name = "Fallible", modulePath = "", declId = -1, elemTy = okTy, keyTy = TY_UNKNOWN, retTy = flatErrTy, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+    tLoc := tokLoc(m, e.tokenId);
+    panicTy := resolveSugarPanicTypeId(mut sess, modPath, tLoc);
+    if sess.hasError { return TY_ERROR; }
+    bIdxRs := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_RESULT_TYPE);
+    if bIdxRs < 0 {
+        setError(mut sess, modPath, tLoc.line, tLoc.column, "panic capture 'try' requires a 'default ... as ResultSugar<T, E>' binding");
+        return TY_ERROR;
     }
-    pushTy(mut sess, TyDesc { kind = .Fallible, name = "Fallible", modulePath = "", declId = -1, elemTy = innerTy, keyTy = TY_UNKNOWN, retTy = panicTy, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+    inRes := extractResultSugarInfo(sess, innerTy);
+    if inRes.ok {
+        errTy := if inRes.errTy > 0 and inRes.errTy =!= TY_UNKNOWN { inRes.errTy } else { panicTy };
+        flatErrTy := makeNormalizedUnionTy(mut sess, [errTy, panicTy]);
+        return instantiateDefaultBindingTy(mut sess, bIdxRs, [inRes.okTy, flatErrTy]);
+    }
+    instantiateDefaultBindingTy(mut sess, bIdxRs, [innerTy, panicTy])
 };
 
-/** Checks `lhs else [ (err) ] { rhs }` fallback expressions on Fallible and Option values. */
+/** Checks `lhs else [ (err) ] { rhs }` fallback expressions on Result (`RawResult`) and Option values. */
 checkElseFallbackExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     lhsTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     savedLen := locals.length;
     var okTy := lhsTy;
-    if lhsTy > 0 and lhsTy < sess.types.length and sess.types[lhsTy].kind == .Fallible {
-        okTy = sess.types[lhsTy].elemTy;
-        errTy := sess.types[lhsTy].retTy;
+    lhsRes := extractResultSugarInfo(sess, lhsTy);
+    if lhsRes.ok {
+        okTy = lhsRes.okTy;
+        errTy := lhsRes.errTy;
         if e.text =!= "" and e.text =!= "_" {
             mut locals.pushBack(makeLocalBinding(e.text, errTy, false, false, depth + 1, loc.line, loc.column));
         }

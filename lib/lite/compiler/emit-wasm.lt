@@ -1336,7 +1336,7 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
         .LocalGet {
             touchLiveLocal(mut acc, e.strVal, false, mut touched, mut addedWr);
         }
-        .FieldGet or .Unary or .Cast or .BitCast or .UnionWrap or .FallibleOk or .FallibleErr or .PtrLoad or .PtrDerefMut {
+        .FieldGet or .Unary or .Cast or .BitCast or .UnionWrap or .PtrLoad or .PtrDerefMut {
             scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
             if e.rhsId >= 0 { scanExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1); }
         }

@@ -116,7 +116,7 @@ cTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
         .RawPtr or .Any { res = "void *"; }
         .Fn { res = if td.byteSize == 8 { "int64_t" } else { "int32_t" }; }
         .Enum { res = "lt_t_" + typeId.toText(); }
-        .Record or .Tuple or .Array or .Union or .Option or .Fallible or .Simd or .SimdBus { res = "lt_t_" + typeId.toText(); }
+        .Record or .Tuple or .Array or .Union or .Option or .Simd or .SimdBus { res = "lt_t_" + typeId.toText(); }
         _ { res = "int64_t"; }
     };
     res
@@ -169,7 +169,7 @@ cZeroInitForType := fn(m: lmir.LmirModule, typeId: Int): String {
         .Bool { res = "false"; }
         .FloatBits { res = "0.0"; }
         .Record { res = if td.name.startsWith("$Env_") { "NULL" } else { "{0}" }; }
-        .String or .Tuple or .Array or .Union or .Option or .Fallible or .Simd or .SimdBus { res = "{0}"; }
+        .String or .Tuple or .Array or .Union or .Option or .Simd or .SimdBus { res = "{0}"; }
         .RawPtr or .Any { res = "NULL"; }
         .Fn { res = "0"; }
         _ { res = "0"; }
@@ -214,7 +214,7 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
         mut b.append("; /* ");
         mut b.append(td.name);
         mut b.append(" */\n");
-    } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
+    } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option {
         if td.kind == .Array and td.elemTypeId >= 0 {
             emitCompositeTypeDefRec(m, td.elemTypeId, mut vis, mut b);
         }
@@ -417,7 +417,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
             mut b.append("_u lt_t_");
             mut b.append(ti0.toText());
             mut b.append(";\n");
-        } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
+        } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option {
             mut b.append("typedef struct lt_t_");
             mut b.append(ti0.toText());
             mut b.append("_s lt_t_");
@@ -447,7 +447,7 @@ cTypeIsComposite := fn(m: lmir.LmirModule, typeId: Int): Bool {
     if typeId < 0 or typeId >= m.types.length { return false; }
     td := m.types[typeId];
     if td.kind == .Record { return not td.name.startsWith("$Env_"); }
-    td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Union or td.kind == .Fallible
+    td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Union
 };
 
 cParamIsPtr := fn(m: lmir.LmirModule, f: lmir.LmirFn, paramIdx: Int): Bool {
@@ -1556,8 +1556,8 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 res = "((void)(" + lhsS + "))";
             } else {
                 lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
-                dstComp := e.typeId >= 0 and e.typeId < m.types.length and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Simd or m.types[e.typeId].kind == .SimdBus or m.types[e.typeId].kind == .Union or m.types[e.typeId].kind == .Option or m.types[e.typeId].kind == .Fallible);
-                lhsComp := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union or m.types[lhsTy].kind == .Option or m.types[lhsTy].kind == .Fallible);
+                dstComp := e.typeId >= 0 and e.typeId < m.types.length and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Simd or m.types[e.typeId].kind == .SimdBus or m.types[e.typeId].kind == .Union or m.types[e.typeId].kind == .Option);
+                lhsComp := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union or m.types[lhsTy].kind == .Option);
                 if lhsTy >= 0 and lhsTy == e.typeId { res = "(" + lhsS + ")"; }
                 else if dstComp and lhsComp {
                     srcS := cTypeName(m, lhsTy);
