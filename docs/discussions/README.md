@@ -30,11 +30,11 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **008** | Exhaustive `match` | **Paused** | [008-exhaustive-match.md](./008-exhaustive-match.md) |
 | **009** | `SoA` Support for Tuples | **Implemented (`26ab83be`)** | [009-soa-support-for-tuples.md](./009-soa-support-for-tuples.md) |
 | **010** | File-Level Bare `module` / `module<T, U, V>` | **Locked & Reported** | [010-file-level-parameterized-modules.md](./010-file-level-parameterized-modules.md) |
-| **011** | Full Compiler & Stdlib Zero-Special-Cases Audit | **Locked & Reported** | [011-zero-special-cases-compiler-audit.md](./011-zero-special-cases-compiler-audit.md) |
+| **011** | Full Compiler & Stdlib Zero-Special-Cases Audit | **Implemented (`0f5ff79e`)** | [011-zero-special-cases-compiler-audit.md](./011-zero-special-cases-compiler-audit.md) |
 | **012** | Generative Module Re-Instantiation (`distinct module`) | **Locked & Reported** | [012-distinct-generative-modules.md](./012-distinct-generative-modules.md) |
 | **013** | Attribute Alterations, Decorators & Runtime Effects | **Queued** | [013-attribute-alterations-decorators-and-effects.md](./013-attribute-alterations-decorators-and-effects.md) |
-| **014** | Type-Level vs. Instance-Level Interface Contracts | **Locked & Amended** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
-| **015** | Bare `Type` Attributes (Post-Topic-014) | **Locked & Amended** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
+| **014** | Type-Level vs. Instance-Level Interface Contracts | **Implemented (`0f5ff79e`)** | [014-type-vs-instance-interface-contracts.md](./014-type-vs-instance-interface-contracts.md) |
+| **015** | Bare `Type` Attributes (Post-Topic-014) | **Implemented (`0f5ff79e`)** | [015-bare-type-attributes-post-014.md](./015-bare-type-attributes-post-014.md) |
 | **016** | Export-Only Visibility | **Canceled** | [016-export-only-visibility-and-alias-destructuring.md](./016-export-only-visibility-and-alias-destructuring.md) |
 | **017** | `comptime` Expressions Returning Modules (`Plan 6 V2+`) | **Implemented (`e1238468`)** | [017-comptime-if-returning-modules.md](./017-comptime-if-returning-modules.md) |
 | **018** | Standard Abstract IO Operations | **Locked & Amended** | [018-standard-abstract-io.md](./018-standard-abstract-io.md) |
