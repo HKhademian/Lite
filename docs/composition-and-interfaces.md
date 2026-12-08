@@ -53,22 +53,24 @@ inside an implementation. Their migration or retention is open. Inference
 of an omitted interface argument from a conformance needs a unique solution
 and remains implementation work.
 
-### Interface member visibility (`pub` vs non-`pub`) and `#sealed` interfaces
+### Interface member visibility (`pub` vs non-`pub`) and `#Sealed` interfaces
 
 Interface members follow the same uniform visibility rule as `record` fields (retiring legacy `#protected`):
 
 - **`pub` interface members** (`pub add: fn(self: Self, rhs: Rhs): Out;`): any module that sees the interface can implement it **and** call the member directly.
 - **non-`pub` interface members** (`fromString: fn(comptime raw: String): Self;`, `drop: fn(self: mut Self): Unit`): any module that sees the interface can implement it, while **only the interface's defining module** (and the compiler when also bound via `#intrinsic(.X)`) may invoke the member directly.
-- **`#sealed` interfaces** (`pub Enum := interface #sealed ...`): any module can use the interface as a generic constraint (`T: Type<Enum>`, `T: Type<Distinct<String>>`), while only the interface's defining module (or the compiler for `#intrinsic` meta categories) can supply implementations.
+- **`#Sealed` interfaces** (`pub Enum := interface #Sealed ...`): any module can use the interface as a generic constraint (`T: Type<Enum>`, `T: Type<Distinct<String>>`), while only the interface's defining module (or the compiler for `#intrinsic` meta categories) can supply implementations.
+- **Bodyless `impl T as I;` shorthand:** Marker and default-satisfied implementations may omit `{}` and terminate with a semicolon (`pub impl Type<Packed> as Attribute<Record>;`, `pub impl<T, N: Int> Array<T, N> as ArraySugar<T, N>;`); any missing required member remains a compile-time error.
 
 Literal contracts (`FromBoolLiteral`, `FromIntegerLiteral`, `FromFloatingLiteral`, `FromStringLiteral`, `FromArrayLiteral`, `FromListLiteral`, `FromMapLiteral`, `FromRangeLiteral`, `FromInclusiveRangeLiteral`, `FromRangeFromLiteral`, `FromRangeToLiteral`, `FromRangeToInclusiveLiteral`, `FromRangeFullLiteral` in [`lib/type/literal.lt`](lite://repo/lib/type/literal.lt)) use non-`pub` `comptime` hooks bridged in stdlib to the raw compiler protocols (`FromRaw*Literal`) so user types can implement compile-time literal construction while callers construct values through ordinary literal syntax rather than calling `.fromString(...)` directly. Similarly, indexing (`IndexGet`, `IndexSet`, `IndexModify`, `IndexGetMut` in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt)), iteration (`Iterable`, `Iterator`, automatically bridged to `RawIterator` in [`lib/type/iterable.lt`](lite://repo/lib/type/iterable.lt)), and display/diagnostic formatting (`Formattable`, `Debug` in [`lib/type/formattable.lt`](lite://repo/lib/type/formattable.lt)) dispatch uniformly through stdlib interfaces with zero compiler bypasses; see [custom-protocols.lts](lite://repo/language/examples/custom-protocols.lts).
 
 ### Instance and type-side requirements
 
-The same interface can describe the instance API and the API of the
-implementing type itself. Use the ordinary receiver rules. An operation
-with an instance receiver is called on a value. A type-side operation has
-no instance receiver and is called on the implementing type.
+Lite cleanly separates **instance-level** operations from **type-level** contracts with zero special-case parameter-name checks:
+
+- **Universal sugarability rule:** A member declared on `T` is sugarable on an instance value `x: T` (`x.m(...)` / `x.p`) **if and only if** its first parameter has canonical type `T` (`Self`, `mut Self`, or `var Self` — regardless of parameter name). Non-sugarable members (such as 0-param factories, constants, or static helpers) are rejected on instance receivers and must be accessed via `T.m(...)`. Bare-interface vtables include only sugarable members (`0`-byte vtable for static/marker interfaces).
+- **Zero-byte `Type<T>` singletons:** Every type name `T` in value position evaluates to a zero-byte `Type<T>` singleton value. Type-level reflection (`Type<T>.bitSize`, `Type<T>.byteSize`, `Type<T>.byteAlign`, `Type<T>.name`, `Type<R>.fieldCount`, `Type<E>.variantCount`, `Type<E>.from(raw: EnumValue<E>): E?`, `Type<U>.variantCount`, `Type<Tup>.length`, `Type<Arr>.length`) and external attribute reflection (`Type<Foo>.#A`, `Type<Foo>.hasAttr<Type<MyMarker>>()`, `Type<Foo>.tryGetAttr<A>()`, `Type<Foo>.attrs`) live strictly on `Type<T>`, keeping `T`'s own static namespace unpolluted. Instance `Enum.{name, value}` (returning exact `EnumValue<Self>`) remain available on enum values.
+- **Bare-type marker attributes:** Marker attributes declare `impl Type<MyMarker> as Attribute<Record>;` so `#MyMarker` works with zero constructor call or compiler-hardcoded attribute names; see [type-contracts-and-attributes.lts](lite://repo/language/examples/type-contracts-and-attributes.lts).
 
 ```text
 Codec := interface {
@@ -83,12 +85,9 @@ decode := fn<C: Type<Codec>>(text: String): C {
 
 `JsonCodec.fromText(text)` uses the `Codec` requirement on `JsonCodec`,
 and `value.toText()` uses its instance API. In `decode`, `Self` in the
-constructor's result is the implementing type `C`. A type-side requirement
-needs a selected implementing type. The interface name alone supplies no
-choice for `Codec.fromText(text)`. Calls with a known implementing type
-specialize directly. A caller that chooses a parser at runtime can provide
-a factory. The syntax and representation of runtime type references remain
-open.
+constructor's result is the implementing type `C`. Calls with a known implementing type
+specialize directly, and type-level contracts (`impl Type<User> as Schema`) compose
+uniformly with generic bounds (`fn<T: Type>(t: Type<T>)`).
 
 ## Providing an implementation
 

@@ -4043,11 +4043,22 @@ isCanonicalRecvParam := fn(sess: CheckSession, ownerTy: Int, firstParamTy: Int):
 };
 
 /** Universal Topic 014 §1 sugarability check: a member on `ownerTy` is sugarable on values `x: ownerTy` iff it is a fn whose 1st param is canonical `ownerTy`. */
-isMemberSugarableOnInstance := fn(sess: CheckSession, ownerTy: Int, memberTy: Int): Bool {
+pub isMemberSugarableOnInstance := fn(sess: CheckSession, ownerTy: Int, memberTy: Int): Bool {
     if memberTy < 0 or memberTy >= sess.types.length { return false; }
     mTd := sess.types[memberTy];
     if mTd.kind =!= .Fn or mTd.childCount < 1 { return false; }
     isCanonicalRecvParam(sess, ownerTy, sess.tyChildren[mTd.childStart])
+};
+
+/** True when property type `memberTy` declares at least one sugarable instance accessor (`get`/`set`/`modify`). */
+pub isPropertySugarableOnInstance := fn(sess: CheckSession, memberTy: Int): Bool {
+    if memberTy < 0 or memberTy >= sess.types.length { return false; }
+    mTd := sess.types[memberTy];
+    if mTd.kind =!= .Property or mTd.declId < 0 { return false; }
+    pKey := mTd.modulePath + "#" + mTd.declId.toText();
+    if not hasPropInfo(sess, pKey) { return false; }
+    p := getPropInfo(sess, pKey);
+    p.getIsSugarable or p.setIsSugarable or p.modifyIsSugarable
 };
 
 /** Determines whether a property accessor `FnLit`/`Lambda` (`get`, `set`, or `modify`) is sugarable on instances of `ownerTy`. */

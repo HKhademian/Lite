@@ -181,14 +181,14 @@ Entity := record {
 - **Option 1 — Shape/fields-only forwarding:** Visible (`pub`/module-local) fields of `Base` are promoted for reads and `mut` writes (`e.id` → `e.base.id`, `mut e.id = 5` → `mut e.base.id = 5`), while `Base`'s private fields remain encapsulated inside `e.base`. Whole sub-value pass-through (`useBase(e.base)`) is zero-copy.
 - **Explicit operations & delegation:** Type extensions always stay explicit (`e.base.baseOp()`), field-name collisions across embeds or with outer fields are compile errors (Law 0), and interface conformance is never inherited silently—opt in with 1-line `impl Entity as Iface via base;` (see [composition and interfaces](lite://doc/composition-and-interfaces)).
 
-## Overlapping layout records (`record #overlap`)
+## Overlapping layout records (`record #Overlap`)
 
 Status: **implemented across C11, Direct `.wasm`, and LiteVM**.
 
-A `record #overlap` places every top-level field (arm) at `byteOffset = 0`, sizing the record to `alignUp(max(arm.byteSize), byteAlign)` where `byteAlign = max(arm.byteAlign)` (composable with `#packed` and `#align(N)`). Arms may use named anonymous inline sub-records (`sso: record { ... }`) for compact bit-punning and systems/ABI layouts:
+A `record #Overlap` places every top-level field (arm) at `byteOffset = 0`, sizing the record to `alignUp(max(Type<Arm>.byteSize), byteAlign)` where `byteAlign = max(Type<Arm>.byteAlign)` (composable with bare-type `#Packed` and parameterized `#align(N)`). Arms may use named anonymous inline sub-records (`sso: record { ... }`) for compact bit-punning and systems/ABI layouts:
 
 ```lite
-SsoLayout := record #overlap {
+SsoLayout := record #Overlap {
     sso: record { buf: [Byte; 15]; tag: Byte; };
     raw: record { w0: UnsignedInt64; w1: UnsignedInt64; };
 };
@@ -197,8 +197,9 @@ var u := SsoLayout { raw = { w0 = 1, w1 = 0 } };
 firstByte := u.sso.buf[0]; /* 1 (little-endian) */
 ```
 
-- **POD safety (V1):** Every arm must be a plain-old-data type (scalars, fixed arrays `[T; N]`, nested POD `record`/`record #overlap`/tuples, `Simd`, or `RawPtr<T>` inside `lib/internal/`). Heap-owning types (`String`, `List`, `Map`, `Set`, `Slice`, `Rc`, `SoA`) and `Drop` types are rejected at compile time.
-- **Initialization:** Record literals of a `record #overlap` initialize **zero** arms (`Layout {}`, zero-filling all bytes) or **exactly one** named arm (`Layout { raw = { w0 = 1, w1 = 0 } }`). Multi-arm initializers and unknown arm names are rejected at compile time.
+- **Bare-type marker attributes (`#Packed`, `#Overlap`, `#NoNiche`):** Marker attributes implement `Attribute<...>` on `Type<Attr>` (`pub impl Type<Packed> as Attribute<Record>;`) so bare type names like `#Packed` and `#Overlap` evaluate directly to zero-byte `Type<Packed>` / `Type<Overlap>` singletons and can be queried via `Type<MyRec>.hasAttr<Type<Packed>>()`. Legacy lowercase comptime aliases (`#packed`, `#overlap`, `#no_niche`) remain accepted during transition.
+- **POD safety (V1):** Every arm must be a plain-old-data type (scalars, fixed arrays `[T; N]`, nested POD `record`/`record #Overlap`/tuples, `Simd`, or `RawPtr<T>` inside `lib/lite/intrinsic/`). Heap-owning types (`String`, `List`, `Map`, `Set`, `Slice`, `Rc`, `SoA`) and `Drop` types are rejected at compile time.
+- **Initialization:** Record literals of a `record #Overlap` initialize **zero** arms (`Layout {}`, zero-filling all bytes) or **exactly one** named arm (`Layout { raw = { w0 = 1, w1 = 0 } }`). Multi-arm initializers and unknown arm names are rejected at compile time.
 - **Backend parity:** Lowers to ISO C11 `typedef union` (with `_Static_assert(sizeof(...) == expected)`), inline-byte linear memory in Direct `.wasm`, and linear byte memory in LiteVM with identical little-endian byte order and value-copy isolation.
 
 ## Open decisions

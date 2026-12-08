@@ -1338,8 +1338,13 @@ inferNameOrChainType := fn(sess: mut checker.CheckSession, modPath: String, name
     (found = false, isModule = false, targetMod = "", typeId = 0, declMod = "", declId = -1, localIdx = -1)
 };
 
+/** True when `d` declares a type (rather than a value/function/module). */
+isTypeDeclKind := fn(k: ast.DeclKind): Bool {
+    k == ast.DeclKind.Record or k == ast.DeclKind.Enum or k == ast.DeclKind.Interface or k == ast.DeclKind.Alias or k == ast.DeclKind.Distinct
+};
+
 /** Resolves a dotted chain of names (with optional generic `<...>` arguments) ending at `endTokIdx` to a module or typed receiver. */
-resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, tokens: List<lexer.Token>, endTokIdx: Int, locals: List<checker.LocalBinding>): (found: Bool, isModule: Bool, targetMod: String, typeId: Int) {
+resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, tokens: List<lexer.Token>, endTokIdx: Int, locals: List<checker.LocalBinding>): (found: Bool, isModule: Bool, isTypeRecv: Bool, targetMod: String, typeId: Int) {
     mut segs: List<String> = [];
     var cur := endTokIdx;
     loop cur >= 0 {
@@ -1370,13 +1375,22 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
         }
     }
     if segs.length == 0 {
-        return (found = false, isModule = false, targetMod = "", typeId = 0);
+        return (found = false, isModule = false, isTypeRecv = false, targetMod = "", typeId = 0);
     }
     rootInfo := inferNameOrChainType(mut sess, modPath, segs[segs.length - 1], locals);
     if not rootInfo.found {
-        return (found = false, isModule = false, targetMod = "", typeId = 0);
+        return (found = false, isModule = false, isTypeRecv = false, targetMod = "", typeId = 0);
     }
     var isMod := rootInfo.isModule;
+    var isTypeR := false;
+    if rootInfo.localIdx >= 0 and rootInfo.localIdx < locals.length {
+        isTypeR = locals[rootInfo.localIdx].isType;
+    } else if rootInfo.declId >= 0 and sess.moduleIdxByPath.has(rootInfo.declMod) {
+        rm := checker.getModule(sess, rootInfo.declMod);
+        if rootInfo.declId < rm.decls.length {
+            isTypeR = isTypeDeclKind(rm.decls[rootInfo.declId].kind);
+        }
+    }
     var curMod := rootInfo.targetMod;
     var curTy := rootInfo.typeId;
     var si := segs.length - 2;
@@ -1386,20 +1400,23 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
             mut vis: Set<String> = [];
             exp := checker.lookupExportedDecl(mut sess, curMod, seg, mut vis);
             if not exp.found {
-                return (found = false, isModule = false, targetMod = "", typeId = 0);
+                return (found = false, isModule = false, isTypeRecv = false, targetMod = "", typeId = 0);
             }
             expTy := checker.ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
             if expTy >= 0 and expTy < sess.types.length and sess.types[expTy].kind == .Module {
                 isMod = true;
+                isTypeR = false;
                 curMod = sess.types[expTy].modulePath;
                 curTy = expTy;
             } else {
                 isMod = false;
+                isTypeR = sess.moduleIdxByPath.has(exp.ownerMod) and exp.declId >= 0 and exp.declId < checker.getModule(sess, exp.ownerMod).decls.length and isTypeDeclKind(checker.getModule(sess, exp.ownerMod).decls[exp.declId].kind);
                 curMod = "";
                 curTy = expTy;
             }
         } else if curTy > 0 and curTy < sess.types.length {
             var nextTy := 0;
+            var nextIsType := false;
             td := sess.types[curTy];
             var fi := 0;
             loop fi < td.fieldCount {
@@ -1427,18 +1444,22 @@ resolveDottedRecvChain := fn(sess: mut checker.CheckSession, modPath: String, to
                 mem := checker.lookupTypeOwnedMember(mut sess, modPath, curTy, seg);
                 if mem.found and mem.declId >= 0 {
                     nextTy = checker.ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
+                    if sess.moduleIdxByPath.has(mem.declMod) and mem.declId < checker.getModule(sess, mem.declMod).decls.length {
+                        nextIsType = isTypeDeclKind(checker.getModule(sess, mem.declMod).decls[mem.declId].kind);
+                    }
                 }
             }
             if nextTy <= 0 {
-                return (found = false, isModule = false, targetMod = "", typeId = 0);
+                return (found = false, isModule = false, isTypeRecv = false, targetMod = "", typeId = 0);
             }
             curTy = nextTy;
+            isTypeR = nextIsType;
         } else {
-            return (found = false, isModule = false, targetMod = "", typeId = 0);
+            return (found = false, isModule = false, isTypeRecv = false, targetMod = "", typeId = 0);
         }
         si = si - 1;
     }
-    (found = true, isModule = isMod, targetMod = curMod, typeId = curTy)
+    (found = true, isModule = isMod, isTypeRecv = isTypeR, targetMod = curMod, typeId = curTy)
 };
 
 /** Resolves an inline parameterized module receiver ending at `>` token `closeIdx` (e.g. `solverT<4, Float>.`). */
@@ -2013,8 +2034,8 @@ collectPromotedTypeMemberCompletions := fn(sess: checker.CheckSession, currentMo
     }
 };
 
-/** Appends record fields, enum cases, and type-owned members/properties on `typeId`. */
-collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
+/** Appends record fields, enum cases, and type-owned members/properties on `typeId`, respecting Topic 014 value vs type receiver rules. */
+collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, isTypeRecv: Bool, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
     if typeId <= 0 or typeId >= sess.types.length { return; }
     td := sess.types[typeId];
     /* 0. Stackless resumable / Awaitable / Yieldable / Resumable interface completions */
@@ -2080,35 +2101,46 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
             }
         }
     }
-    /* 1. Record fields or Enum variants */
-    var fi := 0;
-    loop fi < td.fieldCount {
-        fnm := sess.tyFieldNames[td.fieldNamesStart + fi];
-        if td.kind == .Record and not checker.isSameDefiningModule(currentModulePath, td.modulePath) and not sess.tyFieldIsPub[td.fieldNamesStart + fi] {
+    /* 1. Record fields (on value receivers) or Enum variants (on type receivers) */
+    if (td.kind == .Record and not isTypeRecv) or (td.kind == .Enum and isTypeRecv) {
+        var fi := 0;
+        loop fi < td.fieldCount {
+            fnm := sess.tyFieldNames[td.fieldNamesStart + fi];
+            if td.kind == .Record and not checker.isSameDefiningModule(currentModulePath, td.modulePath) and not sess.tyFieldIsPub[td.fieldNamesStart + fi] {
+                fi = fi + 1;
+                continue;
+            }
+            if (prefix == "" or fnm.startsWith(prefix)) and not seen.has(fnm) {
+                mut seen.add(fnm);
+                fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                fKind: LspCompletionKind = if td.kind == .Enum { .EnumMember } else { .Field };
+                fVis := if td.kind == .Record { if sess.tyFieldIsPub[td.fieldNamesStart + fi] { "pub " } else { "private " } } else { "" };
+                mut out.pushBack(LspCompletion {
+                    label = fnm,
+                    kind = fKind,
+                    detail = fVis + td.name + "." + fnm + ": " + checker.formatType(sess, fTy),
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
             fi = fi + 1;
-            continue;
         }
-        if (prefix == "" or fnm.startsWith(prefix)) and not seen.has(fnm) {
-            mut seen.add(fnm);
-            fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
-            fKind: LspCompletionKind = if td.kind == .Enum { .EnumMember } else { .Field };
-            fVis := if td.kind == .Record { if sess.tyFieldIsPub[td.fieldNamesStart + fi] { "pub " } else { "private " } } else { "" };
-            mut out.pushBack(LspCompletion {
-                label = fnm,
-                kind = fKind,
-                detail = fVis + td.name + "." + fnm + ": " + checker.formatType(sess, fTy),
-                file = displayModulePath(sess, td.modulePath),
-                pos = lexer.makeSourcePos(0, 1, 1)
-            });
-        }
-        fi = fi + 1;
     }
-    collectPromotedTypeMemberCompletions(sess, currentModulePath, typeId, td, prefix, mut out, mut seen);
+    if not isTypeRecv {
+        collectPromotedTypeMemberCompletions(sess, currentModulePath, typeId, td, prefix, mut out, mut seen);
+    }
 
-    /* 2. Type-owned functions & properties in defining module + current module */
+    /* 2. Type-owned functions & properties in defining module + current module (+ Type<T> reflection modules on Type<T> receivers) */
     mut searchMods: List<checker.ModulePath> = [];
     if td.modulePath =!= "" { mut searchMods.pushBack(td.modulePath); }
     if currentModulePath =!= td.modulePath { mut searchMods.pushBack(currentModulePath); }
+    if isTypeRecv and td.name == "Type" {
+        loop sess.modulePaths as mpM {
+            if (mpM.endsWith("type/meta.lt") or mpM.endsWith("intrinsic/meta.lt")) and not searchMods.contains(mpM) {
+                mut searchMods.pushBack(mpM);
+            }
+        }
+    }
     loop searchMods as smPath {
         if not sess.moduleIdxByPath.has(smPath) { continue; }
         sm := checker.getModule(sess, smPath);
@@ -2116,8 +2148,16 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
             d := sm.decls[dId];
             if d.ownerType == td.name and d.name =!= "" and (smPath == currentModulePath or d.isPub) {
                 if (prefix == "" or d.name.startsWith(prefix)) and not seen.has(d.name) {
-                    mut seen.add(d.name);
                     mTy := checker.ensureDeclResolved(mut sess, smPath, dId, true);
+                    if not isTypeRecv {
+                        if isTypeDeclKind(d.kind) { continue; }
+                        if d.kind == ast.DeclKind.Property {
+                            if not checker.isPropertySugarableOnInstance(sess, mTy) { continue; }
+                        } else if not checker.isMemberSugarableOnInstance(sess, typeId, mTy) {
+                            continue;
+                        }
+                    }
+                    mut seen.add(d.name);
                     tok := sm.tokens[d.tokenId];
                     mKind: LspCompletionKind = if d.kind == ast.DeclKind.Property {
                         .Property
@@ -2207,7 +2247,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
                     return out;
                 }
                 if rInfo.typeId > 0 {
-                    collectTypeMemberCompletions(mut sess, norm, rInfo.typeId, prefix, mut out, mut seen);
+                    collectTypeMemberCompletions(mut sess, norm, rInfo.typeId, rInfo.isTypeRecv, prefix, mut out, mut seen);
                     return out;
                 }
             }

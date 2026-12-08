@@ -1,0 +1,22 @@
+{
+  "id": "example.type-contracts-and-attributes",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/type-contracts-and-attributes.lts",
+    "hash": "sha256:e8006ce2bc8e700bf22d0e39c1a0d7e7cb9bc4fa4765cc559699bac1f90114ec"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Type-level contracts (Type<T>), backed enum reflection (EnumValue<E>), and bare-type marker attributes (#Packed, #Audited) via bodyless impl Type<Attr> as Attribute<...>.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "5 true 2 Ok 200\n",
+        "hash": "sha256:a628485d5f02fff89e358d2676c914da1b3ac629c04cc9ae98a43b99427b1dce"
+      },
+      "exitCode": 0
+    }
+  ]
+}

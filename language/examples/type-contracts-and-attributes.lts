@@ -1,0 +1,32 @@
+/** Type-level contracts (`Type<T>`), backed enum reflection (`EnumValue<E>`),
+    and bare-type marker attributes (`#Packed`, `#Audited`) via `impl Type<Attr> as Attribute<...>`. */
+
+Audited := record {};
+impl Type<Audited> as Attribute<Record>;
+
+Packet := record #Packed #Audited {
+    pub tag: UnsignedInt8;
+    pub payload: Int32;
+};
+
+Status := enum: Int32 {
+    Ok = 200;
+    NotFound = 404;
+};
+
+code: EnumValue<Status> = Status.Ok.value;
+decoded := Type<Status>.from(code).expect("valid status");
+
+io.outputLine(
+    Type<Packet>.byteSize,
+    Type<Packet>.hasAttr<Type<Audited>>(),
+    Type<Status>.variantCount,
+    decoded.name,
+    decoded.value,
+);
+
+io := import "core/io";
+{ Attribute, Packed } := import "type/attrs";
+{ Int32 } := import "type/int";
+{ EnumValue, Record, Type } := import "type/meta";
+{ UnsignedInt8 } := import "type/uint";
