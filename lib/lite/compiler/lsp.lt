@@ -517,6 +517,17 @@ pub diagnosticsForFile := fn(sess: mut checker.CheckSession, filePath: String, s
     diagnosticsWithCacheStats(mut sess, filePath, sourceText).diagnostics
 };
 
+/** Semantic predicate: true when `typeId` is a resumable `Coro` or a function returning a `Coro`. */
+isResumableTyOrFn := fn(sess: checker.CheckSession, typeId: checker.CheckTypeId): Bool {
+    if typeId <= 0 or typeId >= sess.types.length { return false; }
+    td := sess.types[typeId];
+    if td.kind == .Coro { return true; }
+    if td.kind == .Fn and td.retTy > 0 and td.retTy < sess.types.length {
+        return sess.types[td.retTy].kind == .Coro;
+    }
+    false
+};
+
 /** Resolves identifier type for an AST decl id cleanly inside `modPath`. */
 declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId: ast.AstDeclId): LspLocation {
     m := checker.getModule(sess, modPath);
@@ -543,14 +554,14 @@ declLocFromModule := fn(sess: mut checker.CheckSession, modPath: String, declId:
         else { ".Hint" };
         extraMeta = extraMeta + " #inline(" + polL + ")";
     }
-    if tyStr.contains("Resumable<") or tyStr.contains("Generator<") or tyStr.contains("Task<") or tyStr.contains("Coro<") or tyStr.contains("Gen<") {
+    if isResumableTyOrFn(sess, typeId) {
         var hasSusp := false;
         var estSlots := 0;
         if d.tokenId >= 0 and d.endTokenId >= d.tokenId and d.endTokenId < m.tokens.length {
             var ti := d.tokenId;
             loop ti <= d.endTokenId {
                 tt := m.tokens[ti].text;
-                if tt == "yield" or tt == "await" or tt == "yieldAll" {
+                if tt == "yield" or tt == "await" or tt == "yieldAll" or tt == "sync" {
                     hasSusp = true;
                 } else if tt == ":=" and ti > d.tokenId + 2 {
                     estSlots += 1;
@@ -2073,8 +2084,8 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
                 pos = lexer.makeSourcePos(0, 1, 1)
             });
         }
-    } else if td.name =!= "" {
-        if sess.implPairs.has(td.name + "::Awaitable") or sess.implPairs.has(td.name + "::Resumable") {
+    } else if not isTypeRecv and td.name =!= "" {
+        if td.kind == .Tuple or sess.implPairs.has(td.name + "::Awaitable") or sess.implPairs.has(td.name + "::Syncable") or sess.implPairs.has(td.name + "::Resumable") {
             rcA := checker.resolveResumableContract(mut sess, typeId, "await");
             if rcA.ok and (prefix == "" or "await".startsWith(prefix)) and not seen.has("await") {
                 mut seen.add("await");

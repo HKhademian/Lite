@@ -265,7 +265,7 @@ isWrappableBinaryOp := fn(tok: lexer.Token, tier: Int): Bool {
 canPrecedeBinaryOp := fn(tok: lexer.Token): Bool {
     tok.kind == lexer.TokenKind.Name or tok.kind == lexer.TokenKind.Int or
         tok.kind == lexer.TokenKind.Float or tok.kind == lexer.TokenKind.String or
-        tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}")
+        tok.kind == lexer.TokenKind.Bool or tok.isSym(")") or tok.isSym("]") or tok.isSym("}") or tok.isSym("!")
 };
 
 /** Returns true when a `{ ... }` token span at depth 0 is a record literal or destructuring pattern rather than a statement block. */

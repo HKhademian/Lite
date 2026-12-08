@@ -3439,143 +3439,124 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
     ctx.fnMayPanic = false;
-
+    prevMRetIsMut := ctx.curFnRetIsMut;
     if gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, curOm, curOwnerModPath, gd.initExprId, gd.typeId) {
         lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd, specFnName);
-        ctx.curSelfTypeName = prevSelfNm;
-        ctx.curSelfLmirTy = prevSelfTy;
-        ctx.curFnName = prevFnNm;
-        ctx.curFnRetTy = prevFnRetTy;
-        ctx.curFnLocals = prevLocals;
-        ctx.cleanupStack = prevCleanups;
-        ctx.stmtTempDrops = prevStmtTempDrops;
-        ctx.localRename = prevLR;
-        ctx.boxedLocalValTy = prevBoxed;
-        ctx.scopeRenameKeys = prevSK;
-        ctx.scopeRenamePrev = prevSP;
-        ctx.scopeRenameHad = prevSH;
-        ctx.fnMayPanic = prevMayPanic;
-        ctx.curTypeParamMap = prevTP;
-        ctx.curConstParamMap = prevCP;
-        ctx.curFieldLoopTargetTy = prevFlT;
-        ctx.curFieldLoopSlotName = prevFlN;
-        return specFnName;
-    }
+    } else {
+        mut paramIds: List<Int> = [];
+        pStart := ctx.fnParamNamesPool.length;
+        ptStart := ctx.fnParamTypesPool.length;
+        var pCnt := 0;
+        var pi := 0;
+        loop pi < gd.paramCount {
+            prm := curOm.params[gd.paramStart + pi];
+            if not prm.isTypeParam {
+                rawPTyM := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, prm.typeId) } else if pi == 0 { selfTyId } else { 2 };
+                pTy := if rawPTyM == 0 { 2 } else { rawPTyM };
+                mut paramIds.pushBack(pTy);
+                mut ctx.fnParamNamesPool.pushBack(prm.name);
+                mut ctx.fnParamTypesPool.pushBack(pTy);
+                pCnt += 1;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                    name = prm.name, typeId = pTy, isMut = prm.isMut,
+                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+                });
+            }
+            pi += 1;
+        }
+        mut ctx.fnParamStartByName.set(specFnName, pStart);
+        mut ctx.fnParamCountByName.set(specFnName, pCnt);
+        mut ctx.fnParamTypeStartByName.set(specFnName, ptStart);
+        mut ctx.fnParamTypeCountByName.set(specFnName, pCnt);
+        mut ctx.fnDeclModByName.set(specFnName, curOwnerModPath);
+        mut ctx.fnDeclIdByName.set(specFnName, matchedDeclId);
 
-    mut paramIds: List<Int> = [];
-    pStart := ctx.fnParamNamesPool.length;
-    ptStart := ctx.fnParamTypesPool.length;
-    var pCnt := 0;
-    var pi := 0;
-    loop pi < gd.paramCount {
-        prm := curOm.params[gd.paramStart + pi];
-        if not prm.isTypeParam {
-            rawPTyM := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, prm.typeId) } else if pi == 0 { selfTyId } else { 2 };
-            pTy := if rawPTyM == 0 { 2 } else { rawPTyM };
-            mut paramIds.pushBack(pTy);
-            mut ctx.fnParamNamesPool.pushBack(prm.name);
-            mut ctx.fnParamTypesPool.pushBack(pTy);
-            pCnt += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = prm.isMut,
-                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+        rawMRetTy := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
+        mRetIsMut := lowerTypes.astTypeIsMut(curOm, gd.typeId) or lowerTypes.astTypeIsMut(curOm, fnE.typeId);
+        retTy := if mRetIsMut { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, rawMRetTy) } else { rawMRetTy };
+        if mRetIsMut { mut ctx.fnRetIsMut.add(specFnName); }
+        mut ctx.fnRetTypes.set(specFnName, retTy);
+        ctx.curFnName = specFnName;
+        ctx.curFnRetTy = retTy;
+        ctx.curFnRetIsMut = mRetIsMut;
+
+        prevCtParamsG := ctx.curFnComptimeParams;
+        mut nextCtParamsG: Set<String> = [];
+        var cpiG := 0;
+        loop cpiG < gd.paramCount {
+            cprmG := curOm.params[gd.paramStart + cpiG];
+            if not cprmG.isTypeParam and cprmG.isComptime and cprmG.name =!= "" {
+                mut nextCtParamsG.add(cprmG.name);
+            }
+            cpiG += 1;
+        }
+        ctx.curFnComptimeParams = nextCtParamsG;
+
+        mut bodyStmts: List<lmir.LmirStmt> = [];
+        var bodyBlkId := -1;
+        if fnE.rhsId >= 0 {
+            savedEnFn := ctx.curExpectedEnumTy;
+            savedPeFn2 := ctx.curExpectedPayloadEnumTy;
+            savedRecFn2 := ctx.curExpectedRecordTy;
+            ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
+            if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
+            if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
+            resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, curOm, curOwnerModPath, fnE.rhsId, mut bodyStmts, 1);
+            ctx.curExpectedEnumTy = savedEnFn;
+            ctx.curExpectedPayloadEnumTy = savedPeFn2;
+            ctx.curExpectedRecordTy = savedRecFn2;
+            ctx.curFnComptimeParams = prevCtParamsG;
+            lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, curOm, curOwnerModPath, mut bodyStmts, 0, 1, false);
+            var hasTerm := false;
+            if bodyStmts.length > 0 {
+                lk := bodyStmts[bodyStmts.length - 1].kind;
+                if lk == .Return or lk == .PanicTrap { hasTerm = true; }
+            }
+            if not hasTerm and retTy =!= 0 {
+                var finRes := resE;
+                if mRetIsMut {
+                    finRes = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finRes, retTy);
+                } else {
+                    if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
+                        finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+                    }
+                    if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+                        finRes = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, curOwnerModPath, retTy, finRes, mut bodyStmts, 1);
+                    }
+                    if finRes >= 0 and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, retTy, 0) and lowerTypes.typeHasCustomCopy(mod, ctx, retTy, 0) {
+                        finRes = lowerTypes.emitRecordCopy(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
+                    }
+                }
+                mut retS := lmir.makeStmt(.Return);
+                retS.exprId = finRes;
+                mut bodyStmts.pushBack(retS);
+            }
+            bodyBlkId = lmir.pushBlock(mut mod, bodyStmts, -1);
+        }
+
+        mut lmirLocals: List<lmir.LmirLocal> = [];
+        loop ctx.curFnLocals as loc {
+            mut lmirLocals.pushBack(lmir.LmirLocal {
+                name = loc.name, typeId = loc.typeId, isMut = loc.isMut,
+                hasInitGuard = loc.hasInitGuard, needsZeroInit = not loc.defInit,
+                needsDrop = loc.needsDrop, defInitProven = loc.defInit
             });
         }
-        pi += 1;
-    }
-    mut ctx.fnParamStartByName.set(specFnName, pStart);
-    mut ctx.fnParamCountByName.set(specFnName, pCnt);
-    mut ctx.fnParamTypeStartByName.set(specFnName, ptStart);
-    mut ctx.fnParamTypeCountByName.set(specFnName, pCnt);
-    mut ctx.fnDeclModByName.set(specFnName, curOwnerModPath);
-    mut ctx.fnDeclIdByName.set(specFnName, matchedDeclId);
-
-    rawMRetTy := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
-    mRetIsMut := lowerTypes.astTypeIsMut(curOm, gd.typeId) or lowerTypes.astTypeIsMut(curOm, fnE.typeId);
-    retTy := if mRetIsMut { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, rawMRetTy) } else { rawMRetTy };
-    if mRetIsMut { mut ctx.fnRetIsMut.add(specFnName); }
-    mut ctx.fnRetTypes.set(specFnName, retTy);
-    prevMRetIsMut := ctx.curFnRetIsMut;
-    ctx.curFnName = specFnName;
-    ctx.curFnRetTy = retTy;
-    ctx.curFnRetIsMut = mRetIsMut;
-
-    prevCtParamsG := ctx.curFnComptimeParams;
-    mut nextCtParamsG: Set<String> = [];
-    var cpiG := 0;
-    loop cpiG < gd.paramCount {
-        cprmG := curOm.params[gd.paramStart + cpiG];
-        if not cprmG.isTypeParam and cprmG.isComptime and cprmG.name =!= "" {
-            mut nextCtParamsG.add(cprmG.name);
-        }
-        cpiG += 1;
-    }
-    ctx.curFnComptimeParams = nextCtParamsG;
-
-    mut bodyStmts: List<lmir.LmirStmt> = [];
-    var bodyBlkId := -1;
-    if fnE.rhsId >= 0 {
-        savedEnFn := ctx.curExpectedEnumTy;
-        savedPeFn2 := ctx.curExpectedPayloadEnumTy;
-        savedRecFn2 := ctx.curExpectedRecordTy;
-        ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
-        if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
-        if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
-        resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, curOm, curOwnerModPath, fnE.rhsId, mut bodyStmts, 1);
-        ctx.curExpectedEnumTy = savedEnFn;
-        ctx.curExpectedPayloadEnumTy = savedPeFn2;
-        ctx.curExpectedRecordTy = savedRecFn2;
-        ctx.curFnComptimeParams = prevCtParamsG;
-        lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, curOm, curOwnerModPath, mut bodyStmts, 0, 1, false);
-        var hasTerm := false;
-        if bodyStmts.length > 0 {
-            lk := bodyStmts[bodyStmts.length - 1].kind;
-            if lk == .Return or lk == .PanicTrap { hasTerm = true; }
-        }
-        if not hasTerm and retTy =!= 0 {
-            var finRes := resE;
-            if mRetIsMut {
-                finRes = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finRes, retTy);
-            } else {
-                if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
-                    finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
-                }
-                if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
-                    finRes = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, curOwnerModPath, retTy, finRes, mut bodyStmts, 1);
-                }
-                if finRes >= 0 and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, retTy, 0) and lowerTypes.typeHasCustomCopy(mod, ctx, retTy, 0) {
-                    finRes = lowerTypes.emitRecordCopy(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
-                }
-            }
-            mut retS := lmir.makeStmt(.Return);
-            retS.exprId = finRes;
-            mut bodyStmts.pushBack(retS);
-        }
-        bodyBlkId = lmir.pushBlock(mut mod, bodyStmts, -1);
-    }
-
-    mut lmirLocals: List<lmir.LmirLocal> = [];
-    loop ctx.curFnLocals as loc {
-        mut lmirLocals.pushBack(lmir.LmirLocal {
-            name = loc.name, typeId = loc.typeId, isMut = loc.isMut,
-            hasInitGuard = loc.hasInitGuard, needsZeroInit = not loc.defInit,
-            needsDrop = loc.needsDrop, defInitProven = loc.defInit
+        lSpan := lmir.pushLocals(mut mod, lmirLocals);
+        pSpan := lmir.pushChildren(mut mod, paramIds);
+        _mf := lmir.pushFn(mut mod, lmir.LmirFn {
+            name = specFnName, fnTypeId = -1, retTypeId = retTy, retIsMut = mRetIsMut,
+            paramStart = pSpan.start, paramCount = pSpan.count,
+            localStart = lSpan.start, localCount = lSpan.count,
+            bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
+            inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, curOwnerModPath, curOm, gd), effect = if lowerTypes.isPureDecl(
+                sess,
+                curOwnerModPath,
+                curOm,
+                gd
+            ) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
     }
-    lSpan := lmir.pushLocals(mut mod, lmirLocals);
-    pSpan := lmir.pushChildren(mut mod, paramIds);
-    _mf := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = specFnName, fnTypeId = -1, retTypeId = retTy, retIsMut = mRetIsMut,
-        paramStart = pSpan.start, paramCount = pSpan.count,
-        localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, curOwnerModPath, curOm, gd), effect = if lowerTypes.isPureDecl(
-            sess,
-            curOwnerModPath,
-            curOm,
-            gd
-        ) { lmir.LmirEffect.Pure } else { lmir.LmirEffect.Mutating }, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
 
     ctx.curSelfTypeName = prevSelfNm;
     ctx.curSelfLmirTy = prevSelfTy;

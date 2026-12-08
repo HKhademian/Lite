@@ -16975,6 +16975,50 @@ inferAssignTargetExpTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     TY_UNKNOWN
 };
 
+/** Checks a `return [expr];` statement against the enclosing function or coroutine completion type. */
+checkReturnStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, st: ast.StmtNode, loc: (line: Int, column: Int), retExpectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+    effRet := if sess.currentFnRetTy >= 0 { sess.currentFnRetTy } else { retExpectedTy };
+    if st.rhsId >= 0 {
+        rTy := checkExpr(mut sess, m, modPath, st.rhsId, effRet, selfTyId, tParams, mut locals, depth);
+        if sess.hasError { return TY_ERROR; }
+        if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "as a runtime return value") {
+            return TY_ERROR;
+        }
+        if not rejectNonEscapingClosure(mut sess, m, modPath, st.rhsId, locals, loc, "return") {
+            return TY_ERROR;
+        }
+        if sess.coroActive and (sess.coroPrefixKind == "gen" or sess.coroPrefixKind == "flow") and
+            rTy =!= TY_UNIT and rTy =!= TY_NEVER and rTy =!= TY_UNKNOWN and rTy =!= TY_ERROR {
+            expKind := if sess.coroPrefixKind == "gen" { "Gen<Y, R>" } else { "Flow<Y, R>" };
+            setError(
+                mut sess,
+                modPath,
+                loc.line,
+                loc.column,
+                "cannot return " + formatType(sess, rTy) + " from '" + sess.coroPrefixKind +
+                    " fn' (completion type is Unit; use 'fn(...): " + expKind + "' for a non-Unit return value)"
+            );
+            return TY_ERROR;
+        }
+        if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT and
+            not typesCompatible(sess, effRet, rTy) {
+            setError(
+                mut sess,
+                modPath,
+                loc.line,
+                loc.column,
+                "cannot return " + formatType(sess, rTy) + " from function returning " +
+                    formatType(sess, effRet)
+            );
+            return TY_ERROR;
+        }
+        if not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rTy, mut locals) {
+            return TY_ERROR;
+        }
+    }
+    TY_UNIT
+};
+
 /** Checks one statement inside `modPath` and updates `locals`. Returns its yielded type. */
 checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtId: Int, retExpectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if sess.hasError or stmtId < 0 { return TY_UNIT; }
@@ -16992,60 +17036,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
         }
         .Return {
-            effRet := if sess.currentFnRetTy >= 0 { sess.currentFnRetTy } else { retExpectedTy };
-            if st.rhsId >= 0 {
-                rTy := checkExpr(mut sess, m, modPath, st.rhsId, effRet, selfTyId, tParams, mut locals, depth);
-                if sess.hasError { return TY_ERROR; }
-                if not rejectModuleValueUse(
-                    mut sess,
-                    modPath,
-                    loc,
-                    rTy,
-                    "as a runtime return value"
-                ) {
-                    return TY_ERROR;
-                }
-                if not rejectNonEscapingClosure(
-                    mut sess,
-                    m,
-                    modPath,
-                    st.rhsId,
-                    locals,
-                    loc,
-                    "return"
-                ) {
-                    return TY_ERROR;
-                }
-                if sess.coroActive and (sess.coroPrefixKind == "gen" or sess.coroPrefixKind == "flow") and
-                    rTy =!= TY_UNIT and rTy =!= TY_NEVER and rTy =!= TY_UNKNOWN and rTy =!= TY_ERROR {
-                    expKind := if sess.coroPrefixKind == "gen" { "Gen<Y, R>" } else { "Flow<Y, R>" };
-                    setError(
-                        mut sess,
-                        modPath,
-                        loc.line,
-                        loc.column,
-                        "cannot return " + formatType(sess, rTy) + " from '" + sess.coroPrefixKind +
-                            " fn' (completion type is Unit; use 'fn(...): " + expKind + "' for a non-Unit return value)"
-                    );
-                    return TY_ERROR;
-                }
-                if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT and
-                    not typesCompatible(sess, effRet, rTy) {
-                    setError(
-                        mut sess,
-                        modPath,
-                        loc.line,
-                        loc.column,
-                        "cannot return " + formatType(sess, rTy) + " from function returning " +
-                            formatType(sess, effRet)
-                    );
-                    return TY_ERROR;
-                }
-                if not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rTy, mut locals) {
-                    return TY_ERROR;
-                }
-            }
-            return TY_UNIT;
+            return checkReturnStmt(mut sess, m, modPath, st, loc, retExpectedTy, selfTyId, tParams, mut locals, depth);
         }
         .Assign {
             rhsExpTy := inferAssignTargetExpTy(mut sess, m, modPath, st.lhsId, selfTyId, tParams, mut locals, depth);
