@@ -53,6 +53,7 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
      - Postfix chaining works identically in both sync and async code: `posts := fetchUser(id).await!.loadPosts().await!;`.
      - Bare `sync op() else { ... }` still requires explicit grouping under Law 0 (`(sync op()) else { ... }`).
    - **Container `Syncable` (Concurrent Fan-Out with Zero Compiler Magic):** Because `sync` / `.await` resolves through the pure-Lite `Syncable`/`Awaitable` contract, tuples `(Task<A>, Task<B>, ...)`, named tuples `(u: Task<User>, p: Task<Posts>)`, fixed arrays `[Task<T>; N]`, `List<Task<T>>`, and user records implementing `Syncable<Resolved>` resolve concurrently (`(a, b) := sync (ta, tb);` — stack-unboxed 0 heap allocs on fixed tuples/arrays; `(sync ta, sync tb)` remains sequential left-to-right).
+   - **No silent item-discarding in plain sync `fn`:** Inside a plain sync `fn`, `sync` / `.await` requires the `Syncable`'s yield type to match `TaskSugar`'s wait type (`TaskWait`, resolved from `KEY_SUGAR_TASK_TYPE` — zero hardcoded type name); `sync myGen` / `sync myFlow` in plain sync `fn` is rejected with a clear compile error directing users to `loop` (while `sync subGen` / `subGen.await` inside a matching `gen`/`flow` continues to forward yields cleanly).
    - **Platform note for sync-context driving:** On C11 / LiteVM / WASI, `sync` in a plain sync `fn` drives any async op (files, sockets, timers, `join`, `race`, channels) to completion on a local event loop. On Browser WASM (single-threaded JS main thread without JSPI/Worker), non-blocking / in-memory / `[no-suspend]` tasks complete immediately, while hitting a real browser-pending JS Promise reports a clear runtime error (browser entrypoints use `async fn main()`).
 
 3. **Algebraic 2×2 Nesting Law (Exact Inverse Pair `async` ↔ `sync`, Zero Deadlock):**
@@ -83,14 +84,14 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
 
 Recorded here in full so Lite's long-term concurrency alternatives never need to be re-derived from scratch:
 
-### World 1 — Explicit `.await` + Lazy `Task<R>` + Uniform `async`/`sync`/`gen`/`flow` Sugar *(Locked Today)*
-- **Model:** `async fn(X): R` is pure sugar for `fn(X): TaskSugar<R>` (`{ async { body } }`). Calling an `async fn` creates a lazy stack-stored `Task<R>` without starting it; `.await` explicitly drives/suspends; `sync { ... }` locally discharges `.await` into plain `R` via `runSync` (and is transparent inside `async`/`flow`).
+### World 1 — Explicit `sync` / `.await` + Lazy `Task<R>` + Uniform `async`/`sync`/`gen`/`flow` Sugar *(Locked Today)*
+- **Model:** `async fn(X): R` is pure sugar for `fn(X): TaskSugar<R>` (`{ async { body } }`). Calling an `async fn` creates a lazy stack-stored `Task<R>` without starting it; unified `sync <expr>` (≡ `<expr>.await`) cooperatively suspends inside `async`/`flow`/`gen` and locally drives a `Task`/`Syncable` to plain `R` via a hidden `#intrinsic` hook in plain sync `fn` (zero public `runSync`).
 - **Strengths:**
-  - Every suspension, interleaving, and cancellation point is visible at `.await` (consistent with Lite's explicit `!` and `mut`).
+  - Every suspension, interleaving, and cancellation point is visible at `sync` / `.await` (consistent with Lite's explicit `!` and `mut`).
   - Zero extra callable color (`async fn(X): R` ≡ `fn(X): Task<R>`), 1-slot vtables, clean C-ABI function pointers, 1× code size.
-  - Concurrent fan-out needs zero wrappers (`join(f(), g()).await`).
+  - Concurrent fan-out needs zero wrappers (`sync (f(), g())` / `(f(), g()).await` via pure-Lite container `Syncable`).
   - 100% explicit Browser WASM / `#export` boundary (`Task<R>` → JS `Promise<R>`, plain `R` → synchronous JS call).
-  - `[no-suspend]` elision + `#inline(.Always)` color-polymorphic HOFs + `sync { ... }` eliminate most coloring friction while preserving zero rework on Plan 7 (`Stages C0–C5`) and [Topic 018](./018-standard-abstract-io.md).
+  - `[no-suspend]` elision + `#inline(.Always)` color-polymorphic HOFs + unified `sync` eliminate most coloring friction while preserving zero rework on Plan 7 (`Stages C0–C5`) and [Topic 018](./018-standard-abstract-io.md).
 - **Tradeoffs:**
   - Sequential async code carries `.await` at each wait point.
   - Stream contracts distinguish `SyncReader`/`AsyncReader` (`readSync`/`readAsync`) explicitly (also preventing silent blocking OS syscalls inside async executors).
