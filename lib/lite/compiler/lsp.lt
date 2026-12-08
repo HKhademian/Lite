@@ -1886,7 +1886,7 @@ inferExpectedEnumAtDot := fn(sess: mut checker.CheckSession, modPath: String, lr
 collectEnumCases := fn(sess: checker.CheckSession, typeId: Int, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
     if typeId <= 0 or typeId >= sess.types.length { return; }
     td := sess.types[typeId];
-    if td.kind =!= .Enum and td.kind =!= .Option { return; }
+    if td.kind =!= .Enum { return; }
     var i := 0;
     loop i < td.fieldCount {
         cName := sess.tyFieldNames[td.fieldNamesStart + i];

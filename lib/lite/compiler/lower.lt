@@ -563,8 +563,11 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     enExpStart := if hasEnExp { sess.expandedFieldStartByDecl[enExpKey] } else { 0 };
     enVarCnt := if hasEnExp { sess.expandedFieldCountByDecl[enExpKey] } else { d.fieldCount };
     var hasEnumPay := false;
+    var payVariantCount := 0;
     var firstPayTy := -1;
     var isHeteroPay := false;
+    var anyPayDrop := false;
+    var anyPayCopy := false;
     mut varPayTys: List<Int> = [];
     var pfi := 0;
     loop pfi < enVarCnt {
@@ -574,6 +577,7 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if pf.isSpread and pf.name =!= "" { isHeteroPay = true; }
         if pf.typeId >= 0 {
             hasEnumPay = true;
+            payVariantCount += 1;
             var rawPayTyId := pf.typeId;
             ptn := pfM.types[rawPayTyId];
             if ptn.kind == .Tuple and ptn.fieldCount == 1 and not pfM.fields[ptn.fieldStart].isSpread {
@@ -582,6 +586,8 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             pTyI := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, pfM, pfMod, rawPayTyId);
             if firstPayTy < 0 { firstPayTy = pTyI; }
             else if pTyI =!= firstPayTy { isHeteroPay = true; }
+            if lowerTypes.typeHasDrop(mod, ctx, pTyI, 0) { anyPayDrop = true; }
+            if lowerTypes.typeHasCustomCopy(mod, ctx, pTyI, 0) { anyPayCopy = true; }
             mut varPayTys.pushBack(pTyI);
         } else {
             mut varPayTys.pushBack(-1);
@@ -616,10 +622,16 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         pSz := lowerTypes.alignUp(curOff, maxAlnP);
         fSpanP := lmir.pushFields(mut mod, eFlds);
+        nichePackedP := enVarCnt == 2 and payVariantCount == 1 and not isHeteroPay and not noNiche and
+            firstPayTy >= 0 and firstPayTy < mod.types.length and mod.types[firstPayTy].hasNiche and not mod.types[firstPayTy].noNiche;
+        outBitSzP := if nichePackedP { mod.types[firstPayTy].bitSize } else { pSz * 8 };
+        outByteSzP := if nichePackedP { mod.types[firstPayTy].byteSize } else { pSz };
+        outAlnP := if nichePackedP { if mod.types[firstPayTy].byteAlign > 0 { mod.types[firstPayTy].byteAlign } else { 1 } } else { maxAlnP };
         peTd := lmir.LmirType {
-            kind = .Record, name = fullName, bitSize = pSz * 8, byteSize = pSz, byteAlign = maxAlnP,
-            isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
-            hasDrop = false, hasCopy = false, elemTypeId = firstPayTy, keyTypeId = -1, retTypeId = -1,
+            kind = .Record, name = fullName, bitSize = outBitSzP, byteSize = outByteSzP, byteAlign = outAlnP,
+            isPacked = false, explicitAlign = 0, noNiche = noNiche or not nichePackedP, hasNiche = nichePackedP,
+            nicheTagBits = if nichePackedP { 1 } else { 0 },
+            hasDrop = anyPayDrop, hasCopy = anyPayCopy, elemTypeId = firstPayTy, keyTypeId = -1, retTypeId = -1,
             arrayLen = enVarCnt, fieldStart = fSpanP.start, fieldCount = fSpanP.count, paramStart = 0, paramCount = 0
         };
         var peId := -1;
@@ -778,8 +790,12 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         }
     }
     var baseTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 6 };
-    if d.ownerType == "" and d.typeId < 0 and check.declIntrinsicKeyReadOnly(sess, modPath, declId) == intrinsics.KEY_ROOT {
-        baseTy = 4;
+    if d.ownerType == "" and d.typeId < 0 {
+        dIntrK := check.declIntrinsicKeyReadOnly(sess, modPath, declId);
+        if dIntrK == intrinsics.KEY_ROOT or dIntrK == intrinsics.KEY_TYPE_RAW_STRING_BYTES { baseTy = 4; }
+        else if dIntrK == intrinsics.KEY_TYPE_RAW_BOOL_LITERAL { baseTy = 1; }
+        else if dIntrK == intrinsics.KEY_TYPE_RAW_INT_LITERAL { baseTy = 2; }
+        else if dIntrK == intrinsics.KEY_TYPE_RAW_FLOAT_LITERAL { baseTy = 3; }
     }
     bTd := mod.types[baseTy];
     packedD := lowerTypes.getDeclAttr(sess, modPath, m, d, .Packed).found;
@@ -967,18 +983,18 @@ lowerPropertyAccessors := fn(
                 bodyExprId = fnE.rhsId;
             }
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
-            savedOptG := ctx.curExpectedOptionTy;
+            savedPeG := ctx.curExpectedPayloadEnumTy;
             savedEnG := ctx.curExpectedEnumTy;
             savedRecG := ctx.curExpectedRecordTy;
             savedUnG := ctx.curExpectedUnionTy;
             if pTy >= 0 and pTy < mod.types.length {
-                if mod.types[pTy].kind == .Option { ctx.curExpectedOptionTy = pTy; }
+                if ctx.payloadEnumNamesCount.has(pTy.toText()) { ctx.curExpectedPayloadEnumTy = pTy; }
                 if mod.types[pTy].kind == .Record { ctx.curExpectedRecordTy = pTy; }
                 if lowerTypes.isUnionType(mod, pTy) { ctx.curExpectedUnionTy = pTy; }
             }
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, pTy);
             var resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, bodyExprId, mut getStmts, 1);
-            ctx.curExpectedOptionTy = savedOptG;
+            ctx.curExpectedPayloadEnumTy = savedPeG;
             ctx.curExpectedEnumTy = savedEnG;
             ctx.curExpectedRecordTy = savedRecG;
             ctx.curExpectedUnionTy = savedUnG;
@@ -1426,12 +1442,12 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         fnE := m.exprs[d.initExprId];
         if fnE.rhsId >= 0 {
             savedEnFn := ctx.curExpectedEnumTy;
-            savedOptFn := ctx.curExpectedOptionTy;
+            savedPeFn := ctx.curExpectedPayloadEnumTy;
             savedResAstFn := ctx.curExpectedResumableAstTy;
             savedRecFn := ctx.curExpectedRecordTy;
             savedResModFn := ctx.curExpectedResumableModPath;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
-            if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Option { ctx.curExpectedOptionTy = retTy; }
+            if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
             if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
             if returnsResBlock and coroRetAst >= 0 {
                 ctx.curExpectedResumableAstTy = coroRetAst;
@@ -1439,7 +1455,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             }
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEnFn;
-            ctx.curExpectedOptionTy = savedOptFn;
+            ctx.curExpectedPayloadEnumTy = savedPeFn;
             ctx.curExpectedRecordTy = savedRecFn;
             ctx.curExpectedResumableAstTy = savedResAstFn;
             ctx.curExpectedResumableModPath = savedResModFn;
@@ -1918,14 +1934,14 @@ lowerImplMethodBody := fn(
     mut bodyStmts: List<lmir.LmirStmt> = [];
     var bodyBlkId := -1;
     if fnE.rhsId >= 0 {
-        savedOptImpl := ctx.curExpectedOptionTy;
+        savedPeImpl := ctx.curExpectedPayloadEnumTy;
         savedEnImpl := ctx.curExpectedEnumTy;
         savedRecImpl := ctx.curExpectedRecordTy;
-        ctx.curExpectedOptionTy = if mRetTy >= 0 and mRetTy < mod.types.length and mod.types[mRetTy].kind == .Option { mRetTy } else { -1 };
+        ctx.curExpectedPayloadEnumTy = if mRetTy >= 0 and ctx.payloadEnumNamesCount.has(mRetTy.toText()) { mRetTy } else { -1 };
         ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, mRetTy);
         ctx.curExpectedRecordTy = if mRetTy >= 0 and mRetTy < mod.types.length and mod.types[mRetTy].kind == .Record { mRetTy } else { -1 };
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.rhsId, mut bodyStmts, 1);
-        ctx.curExpectedOptionTy = savedOptImpl;
+        ctx.curExpectedPayloadEnumTy = savedPeImpl;
         ctx.curExpectedEnumTy = savedEnImpl;
         ctx.curExpectedRecordTy = savedRecImpl;
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, srcMod, srcModPath, mut bodyStmts, 0, 1, false);
@@ -2600,12 +2616,6 @@ pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             mut ctx.genInstSigByTyKey.set(tyKey, rTdG.elemTypeId.toText() + "," + rTdG.arrayLen.toText());
             mut ctx.genInstIsConstByTyKey.set(tyKey, "0,1");
             if arrModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, arrModG); }
-        } else if rTdG.kind == .Option {
-            optModG := ctx.genRecModByKey.getOr("Option", "");
-            mut ctx.genInstBaseByTyKey.set(tyKey, optModG + "#Option");
-            mut ctx.genInstSigByTyKey.set(tyKey, rTdG.elemTypeId.toText());
-            mut ctx.genInstIsConstByTyKey.set(tyKey, "0");
-            if optModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, optModG); }
         } else {
             return;
         }
@@ -2859,12 +2869,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
                 if ptn.kind == .Name and lowerTypes.resolveTypeInMod(ctx, mod, rawGfMod, ptn.name) < 0 {
                     if not nextTP.has(ptn.name) { mut nextTP.set(ptn.name, argT); }
                 } else if ptn.kind == .Generic and ptn.childCount >= 1 and argT >= 0 and argT < mod.types.length {
-                    if mod.types[argT].kind == .Option {
-                        c0 := gm.types[gm.childIds[ptn.childStart]];
-                        if c0.kind == .Name and tpNames.contains(c0.name) and not nextTP.has(c0.name) and mod.types[argT].elemTypeId >= 0 {
-                            mut nextTP.set(c0.name, mod.types[argT].elemTypeId);
-                        }
-                    } else if lowerTypes.isTypeSingletonLmirTy(mod, argT) {
+                    if lowerTypes.isTypeSingletonLmirTy(mod, argT) {
                         c0 := gm.types[gm.childIds[ptn.childStart]];
                         if c0.kind == .Name and tpNames.contains(c0.name) and not nextTP.has(c0.name) and mod.types[argT].elemTypeId >= 0 {
                             mut nextTP.set(c0.name, mod.types[argT].elemTypeId);
@@ -3066,9 +3071,6 @@ inferTypeParamFromAst := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx, m: a
         }
     }
     if tn.kind == .Generic and tn.childCount >= 1 {
-        if lt.kind == .Option and lt.elemTypeId >= 0 {
-            return inferTypeParamFromAst(mod, ctx, m, m.childIds[tn.childStart], lt.elemTypeId, targetName, depth + 1);
-        }
         if ctx.genInstSigByTyKey.has(lmirTyId.toText()) {
             sigTys := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey[lmirTyId.toText()]);
             var gi := 0;
@@ -3470,14 +3472,14 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     var bodyBlkId := -1;
     if fnE.rhsId >= 0 {
         savedEnFn := ctx.curExpectedEnumTy;
-        savedOptFn := ctx.curExpectedOptionTy;
+        savedPeFn2 := ctx.curExpectedPayloadEnumTy;
         savedRecFn2 := ctx.curExpectedRecordTy;
         ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
-        if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Option { ctx.curExpectedOptionTy = retTy; }
+        if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
         if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record { ctx.curExpectedRecordTy = retTy; }
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, curOm, curOwnerModPath, fnE.rhsId, mut bodyStmts, 1);
         ctx.curExpectedEnumTy = savedEnFn;
-        ctx.curExpectedOptionTy = savedOptFn;
+        ctx.curExpectedPayloadEnumTy = savedPeFn2;
         ctx.curExpectedRecordTy = savedRecFn2;
         ctx.curFnComptimeParams = prevCtParamsG;
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, curOm, curOwnerModPath, mut bodyStmts, 0, 1, false);
@@ -3602,7 +3604,7 @@ pub ensureBlanketImplForIface := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
     }
     td := mod.types[targetTy];
     targetName := td.name;
-    if td.kind == .Array or td.kind == .Option or ctx.genInstBaseByTyKey.has(targetTy.toText()) {
+    if td.kind == .Array or ctx.genInstBaseByTyKey.has(targetTy.toText()) {
         lowerGenImplsForType(mut mod, mut ctx, sess, targetTy);
     }
     mut cands: List<String> = [];
@@ -3814,7 +3816,8 @@ pub ensureIterImplForType := fn(
         iterNextFn := ensureIterImplForType(mut mod, mut ctx, sess, targetTy, intrinsics.KEY_SUGAR_ITERATOR);
         if iterNextFn =!= "" {
             optRetTy := ctx.fnRetTypes.getOr(iterNextFn, -1);
-            elemTy := if optRetTy >= 0 and optRetTy < mod.types.length and mod.types[optRetTy].kind == .Option { mod.types[optRetTy].elemTypeId } else { -1 };
+            optRawIt := ensureOptionRawForType(mut mod, mut ctx, sess, optRetTy);
+            elemTy := if optRawIt.found { optRawIt.elemTy } else { -1 };
             if elemTy >= 0 {
                 var bi := 0;
                 loop bi < sess.implDeclList.length {
@@ -3957,6 +3960,9 @@ registerImplErrorSugarHook := fn(
         okT := if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_OK_FN { retTy } else { mod.types[targetTy].elemTypeId };
         errT := if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_ERR_FN { retTy } else { mod.types[targetTy].keyTypeId };
         lowerTypes.registerResultRawFnSlot(mut ctx, targetTy, okT, errT, fldIntrKey, fnName);
+    } else if implCanon == intrinsics.KEY_SUGAR_OPTION_RAW {
+        elT := if fldIntrKey == intrinsics.KEY_SUGAR_OPTION_RAW_UNWRAP_FN { retTy } else { mod.types[targetTy].elemTypeId };
+        lowerTypes.registerOptionRawFnSlot(mut ctx, targetTy, elT, fldIntrKey, fnName);
     } else if fldIntrKey == intrinsics.KEY_SUGAR_TO_ERROR_FN or implCanon == intrinsics.KEY_SUGAR_TO_ERROR {
         mut ctx.toErrorFnByPair.set(targetTy.toText() + "->" + retTy.toText(), fnName);
     } else if fldIntrKey == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or implCanon == intrinsics.KEY_SUGAR_PANIC_TYPE {
@@ -4046,6 +4052,79 @@ pub ensureResultRawForType := fn(
     if res.errTy < 0 { res.errTy = if mod.types[tyId].keyTypeId >= 0 { mod.types[tyId].keyTypeId } else { 6 }; }
     mut ctx.resultRawByTypeId.set(tyId, res);
     res
+};
+
+/** Ensures and returns canonical `RawOption` hook functions for `tyId`, lowering the `impl` on demand. */
+pub ensureOptionRawForType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    tyId: Int,
+): lowerTypes.OptionRawFns {
+    emptyOf := lowerTypes.OptionRawFns {};
+    if tyId < 0 or tyId >= mod.types.length { return emptyOf; }
+    if ctx.optionRawByTypeId.has(tyId) {
+        cur := ctx.optionRawByTypeId[tyId];
+        if cur.found and cur.rawSomeFn =!= "" and mod.fnIdxByName.has(cur.rawSomeFn) and mod.fnIdxByName.has(cur.rawNoneFn) and mod.fnIdxByName.has(cur.rawIsSomeFn) and mod.fnIdxByName.has(cur.rawUnwrapFn) {
+            return cur;
+        }
+    }
+    lowerCanonImplForTarget(mut mod, mut ctx, sess, tyId, intrinsics.KEY_SUGAR_OPTION_RAW);
+    if not ctx.optionRawByTypeId.has(tyId) { return emptyOf; }
+    var res := ctx.optionRawByTypeId[tyId];
+    if res.rawUnwrapFn =!= "" and ctx.fnRetTypes.has(res.rawUnwrapFn) { res.elemTy = ctx.fnRetTypes[res.rawUnwrapFn]; }
+    if res.elemTy < 0 { res.elemTy = if mod.types[tyId].elemTypeId >= 0 { mod.types[tyId].elemTypeId } else { 2 }; }
+    mut ctx.optionRawByTypeId.set(tyId, res);
+    res
+};
+
+/** Emits a `RawOption.rawSome(valExpr)` call for `optTy`. */
+pub emitOptionRawSome := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    of: lowerTypes.OptionRawFns,
+    optTy: Int,
+    valExpr: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Int {
+    var v := if valExpr >= 0 { lowerTypes.coerceTupleExpr(mut mod, mut ctx, of.elemTy, valExpr, mut outStmts, depth) } else { -1 };
+    if v >= 0 and lowerTypes.isUnionType(mod, of.elemTy) and mod.exprs[v].typeId =!= of.elemTy {
+        v = lowerTypes.coerceUnionExpr(mut mod, mut ctx, of.elemTy, v, mut outStmts, depth);
+    }
+    if v < 0 or mod.exprs[v].typeId == 0 or mod.exprs[v].kind == .UnitConst {
+        if v >= 0 and mod.exprs[v].kind =!= .UnitConst and mod.exprs[v].kind =!= .LocalGet and mod.exprs[v].kind =!= .IntConst {
+            mut ev := lmir.makeStmt(.ExprEval); ev.exprId = v; mut outStmts.pushBack(ev);
+        }
+        v = lowerTypes.zeroExprForLmirType(mut mod, 2);
+    }
+    sp := lmir.pushChildren(mut mod, [v]);
+    mut dc := lmir.makeExpr(.DirectCall, optTy);
+    dc.strVal = of.rawSomeFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawOption.rawNone()` call for `optTy`. */
+pub emitOptionRawNone := fn(mod: mut lmir.LmirModule, of: lowerTypes.OptionRawFns, optTy: Int): Int {
+    mut dc := lmir.makeExpr(.DirectCall, optTy);
+    dc.strVal = of.rawNoneFn;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawOption.rawIsSome(optExpr)` boolean check. */
+pub emitOptionRawIsSome := fn(mod: mut lmir.LmirModule, of: lowerTypes.OptionRawFns, optExpr: Int): Int {
+    sp := lmir.pushChildren(mut mod, [optExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, 1);
+    dc.strVal = of.rawIsSomeFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
+};
+
+/** Emits a `RawOption.rawUnwrap(optExpr)` payload extraction. */
+pub emitOptionRawUnwrap := fn(mod: mut lmir.LmirModule, of: lowerTypes.OptionRawFns, optExpr: Int): Int {
+    sp := lmir.pushChildren(mut mod, [optExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, of.elemTy);
+    dc.strVal = of.rawUnwrapFn; dc.argStart = sp.start; dc.argCount = sp.count;
+    lmir.pushExpr(mut mod, dc)
 };
 
 /** Ensures and returns the lowered `ToError.toError` conversion function from `srcTy` to `dstTy`, or `""`. */
@@ -4517,14 +4596,14 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         var bodyBlkId := -1;
         if fnE.rhsId >= 0 {
             savedEn := ctx.curExpectedEnumTy;
-            savedOpt := ctx.curExpectedOptionTy;
+            savedPe := ctx.curExpectedPayloadEnumTy;
             savedRec := ctx.curExpectedRecordTy;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
-            ctx.curExpectedOptionTy = if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Option { retTy } else { -1 };
+            ctx.curExpectedPayloadEnumTy = if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { retTy } else { -1 };
             ctx.curExpectedRecordTy = if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record { retTy } else { -1 };
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, im, hit.ifaceMod, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEn;
-            ctx.curExpectedOptionTy = savedOpt;
+            ctx.curExpectedPayloadEnumTy = savedPe;
             ctx.curExpectedRecordTy = savedRec;
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, im, hit.ifaceMod, mut bodyStmts, 0, 1, false);
             var hasTerm := false;
@@ -5151,7 +5230,6 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         fnParamTypesPool = [],
         fnParamTypeStartByName = [],
         fnParamTypeCountByName = [],
-        curExpectedOptionTy = -1,
         curExpectedEnumTy = -1,
         curExpectedRecordTy = -1,
         curExpectedResumableAstTy = -1,
@@ -6964,12 +7042,12 @@ lowerEntryTopLevelValueDecl := fn(
             mut rgRi := lmir.makeExpr(.RecordInit, gTy); rgRi.strVal = mod.types[gTy].name; rgRi.argStart = rgSp.start; rgRi.argCount = rgSp.count;
             gInit = lmir.pushExpr(mut mod, rgRi);
         } else {
-            savedOptG := ctx.curExpectedOptionTy;
+            savedPeG := ctx.curExpectedPayloadEnumTy;
             savedUnG := ctx.curExpectedUnionTy;
             savedRecG := ctx.curExpectedRecordTy;
             savedLitG := ctx.curExpectedLitTargetTy;
             if gTy >= 0 and gTy < mod.types.length {
-                if mod.types[gTy].kind == .Option { ctx.curExpectedOptionTy = gTy; }
+                if ctx.payloadEnumNamesCount.has(gTy.toText()) { ctx.curExpectedPayloadEnumTy = gTy; }
                 if mod.types[gTy].kind == .Record or mod.types[gTy].kind == .Tuple { ctx.curExpectedRecordTy = gTy; }
                 if gTy =!= 6 { ctx.curExpectedLitTargetTy = gTy; }
                 if lowerTypes.isUnionType(mod, gTy) { ctx.curExpectedUnionTy = gTy; }
@@ -6987,7 +7065,7 @@ lowerEntryTopLevelValueDecl := fn(
                 ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[gInit].typeId, mod.types[gTy].name);
                 gInit = lowerTypes.boxValueToInterface(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
             }
-            ctx.curExpectedOptionTy = savedOptG;
+            ctx.curExpectedPayloadEnumTy = savedPeG;
             ctx.curExpectedUnionTy = savedUnG;
             ctx.curExpectedRecordTy = savedRecG;
             ctx.curExpectedLitTargetTy = savedLitG;

@@ -47,7 +47,6 @@ pub LmirTypeKind := enum {
     Slice;
     Record;
     Enum;
-    Option;
     Union;
     Tuple;
     Fn;
@@ -1401,7 +1400,6 @@ lmirTypeKindToTag := fn(k: LmirTypeKind): Int {
         .Slice { 10 }
         .Record { 11 }
         .Enum { 12 }
-        .Option { 13 }
         .Union { 14 }
         .Tuple { 16 }
         .Fn { 17 }
@@ -1425,7 +1423,6 @@ tagToLmirTypeKind := fn(tag: Int): TagLmirTypeKind {
     if tag == 10 { return TagLmirTypeKind { ok = true, kind = .Slice }; }
     if tag == 11 { return TagLmirTypeKind { ok = true, kind = .Record }; }
     if tag == 12 { return TagLmirTypeKind { ok = true, kind = .Enum }; }
-    if tag == 13 { return TagLmirTypeKind { ok = true, kind = .Option }; }
     if tag == 14 { return TagLmirTypeKind { ok = true, kind = .Union }; }
     if tag == 16 { return TagLmirTypeKind { ok = true, kind = .Tuple }; }
     if tag == 17 { return TagLmirTypeKind { ok = true, kind = .Fn }; }

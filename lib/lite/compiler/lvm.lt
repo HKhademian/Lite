@@ -143,8 +143,20 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
         .String {
             return (width = 8, kindTag = 5, isComposite = false, byteSize = 16);
         }
-        .Record or .Array or .Tuple or .Option or .Union {
-            sz := if td.byteSize > 0 { td.byteSize } else { 8 };
+        .Record or .Array or .Tuple or .Union {
+            var sz := if td.byteSize > 0 { td.byteSize } else { 8 };
+            if td.kind == .Record or td.kind == .Tuple {
+                var fiS := 0;
+                loop fiS < td.fieldCount {
+                    fldS := m.fields[td.fieldStart + fiS];
+                    fEndS := fldS.byteOffset + (if fldS.typeId >= 0 and fldS.typeId < m.types.length {
+                        ftS := m.types[fldS.typeId];
+                        if ftS.byteSize > 0 { ftS.byteSize } else { 8 }
+                        } else { 8 });
+                    if fEndS > sz { sz = fEndS; }
+                    fiS += 1;
+                }
+            }
             return (width = sz, kindTag = 5, isComposite = true, byteSize = sz);
         }
         _ { return (width = 8, kindTag = 5, isComposite = false, byteSize = 8); }
@@ -667,7 +679,7 @@ compileIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Lis
 compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Unit {
     if lvmIsInlineBytesType(fCtx, e.typeId) {
         tdI := m.types[e.typeId];
-        allocSz := if tdI.byteSize > 0 { tdI.byteSize } else { 8 };
+        allocSz := lvmMemLayoutForType(m, e.typeId).byteSize;
         if tdI.isOverlap {
             if e.argCount >= 1 and e.intVal >= 0 and e.intVal < tdI.fieldCount {
                 armFld := m.fields[tdI.fieldStart + e.intVal];
@@ -1244,7 +1256,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                         needValCopyV := isCopySrcV and ((srcTdV.kind == .Array) or (srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("Slice$") and not srcTdV.name.contains("$Slice$") and (srcTdV.isOverlap or srcTdV.hasCopy or not s.strVal.startsWith("$"))));
                         if needValCopyV {
                             mut mcOp := makeOp(.MemClone);
-                            mcOp.intArg = if srcTdV.byteSize > 0 { srcTdV.byteSize } else { 8 };
+                            mcOp.intArg = lvmMemLayoutForType(m, srcEL.typeId).byteSize;
                             mut ops.pushBack(mcOp);
                         }
                     }

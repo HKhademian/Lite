@@ -243,22 +243,22 @@ expectCheckError := fn(label: String, src: String, needle: String): Unit {
 expectCheckError(
     "neg-simd-u8",
     "{ UnsignedInt8 } := import \"type/uint\";\n{ Simd } := import \"type/simd\";\nv := Simd<UnsignedInt8, 4>.splat(1);\n_ := -v;\n",
-    "SugarNeg"
+    "canonical Neg"
 );
 expectCheckError(
     "neg-u8",
     "{ UnsignedInt8 } := import \"type/uint\";\nx: UnsignedInt8 = 1;\n_ := -x;\n",
-    "SugarNeg"
+    "canonical Neg"
 );
 expectCheckError(
     "simd-add-no-ops",
     "{ Int } := import \"type/int\";\n{ Simd } := import \"type/simd\";\nNoOps := record { x: Int; }\na: Simd<NoOps, 2>;\nb: Simd<NoOps, 2>;\n_ := a + b;\n",
-    "SugarPlus"
+    "canonical Plus"
 );
 expectCheckError(
     "simd-eq-no-ops",
     "{ Int } := import \"type/int\";\n{ Simd } := import \"type/simd\";\nNoOps := record { x: Int; }\na: Simd<NoOps, 2>;\nb: Simd<NoOps, 2>;\n_ := a == b;\n",
-    "SugarEquatable"
+    "canonical Equatable"
 );
 
 /* 4. Checked integer overflow trap for Simd<Int32, 4> on C11 and Direct .wasm */

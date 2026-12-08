@@ -52,10 +52,10 @@ test.check("repo root found", root =!= "");
     test.check("Mode enum has niche", mWasm.types[mWasm.typeIdxByKey["Mode"]].hasNiche);
     test.check("NoNicheMode disables niche", not mWasm.types[mWasm.typeIdxByKey["NoNicheMode"]].hasNiche);
 
-    /* Option<Bool> receives niche packing (byteSize == 1, same as Bool!) */
+    /* Option<Bool> receives generalized 2-variant enum niche packing (byteSize == 1, same as Bool!) */
     var sawNicheOptBool := false;
     loop mWasm.types as td {
-        if td.kind == litemir.LmirTypeKind.Option and td.name == "Option<Bool>" and td.hasNiche and td.byteSize == 1 {
+        if td.kind == litemir.LmirTypeKind.Record and td.name.contains("Option") and td.elemTypeId == 1 and td.hasNiche and td.byteSize == 1 {
             sawNicheOptBool = true;
         }
     }

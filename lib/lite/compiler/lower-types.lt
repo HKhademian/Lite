@@ -83,6 +83,15 @@ pub ResultRawFns := record {
     pub rawUnwrapErrFn: String = "";
 };
 
+pub OptionRawFns := record {
+    pub found: Bool = false;
+    pub elemTy: Int = -1;
+    pub rawSomeFn: String = "";
+    pub rawNoneFn: String = "";
+    pub rawIsSomeFn: String = "";
+    pub rawUnwrapFn: String = "";
+};
+
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub currentModulePath: String;
@@ -179,7 +188,9 @@ pub LowerCtx := record {
     pub fnParamTypesPool: List<Int>;
     pub fnParamTypeStartByName: Map<String, Int>;
     pub fnParamTypeCountByName: Map<String, Int>;
-    pub curExpectedOptionTy: Int;
+    pub optionRawByTypeId: Map<Int, OptionRawFns> = [];
+    pub sliceSugarTypeIds: Set<Int> = [];
+    pub listLitTypeIds: Set<Int> = [];
     pub curExpectedEnumTy: Int;
     pub curExpectedRecordTy: Int;
     pub curExpectedResumableAstTy: Int;
@@ -494,10 +505,6 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
             return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elem);
         }
-        .Option {
-            elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            return ensureOptionTypeId(mut mod, elem);
-        }
         .Set {
             elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
             return lmir.pushType(mut mod, lmir.LmirType {
@@ -568,7 +575,7 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
                     }
                     mi += 1;
                 }
-                if allConcreteC and ctx.genRecDeclByKey.has(wantBase) and not (td.name == "Option" and isStdlibOrIntrinsicPath(td.modulePath)) {
+                if allConcreteC and ctx.genRecDeclByKey.has(wantBase) {
                     instC := instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, wantBase, chIsConstC, chValsC);
                     if instC >= 0 { return instC; }
                 }
@@ -970,24 +977,14 @@ pub lookupModFnWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): St
     ""
 };
 
-isStdTypeOrIntrinsicMod := fn(modPath: String): Bool {
-    modPath.contains("/lite/intrinsic/") or modPath.startsWith("lib/lite/intrinsic/") or modPath.contains("/type/") or modPath.startsWith("lib/type/")
-};
-
-pub isStdlibOrIntrinsicPath := fn(modPath: String): Bool {
-    isStdTypeOrIntrinsicMod(modPath)
-};
-
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {
     if nm == "Unit" { return 0; }
     if nm == "Bool" { return 1; }
     if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { return 2; }
     if nm == "Float" or nm == "Float64" { return 3; }
     if nm == "String" or nm == "RawString" {
-        if not isStdTypeOrIntrinsicMod(modPath) {
-            if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
-            if aliasHasType(ctx, modPath + "#" + nm) and aliasGetType(ctx, modPath + "#" + nm, -1) >= 0 { return aliasGetType(ctx, modPath + "#" + nm, 4); }
-        }
+        if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
+        if aliasHasType(ctx, modPath + "#" + nm) and aliasGetType(ctx, modPath + "#" + nm, -1) >= 0 { return aliasGetType(ctx, modPath + "#" + nm, 4); }
         return 4;
     }
     if nm == "Never" { return 5; }
@@ -1395,10 +1392,6 @@ pub collectLmirReachableInterfaces := fn(mod: lmir.LmirModule, ctx: LowerCtx, se
         mut visited.add("Array");
         mut queue.pushBack("Array");
     }
-    if td.kind == .Option and not visited.has("Option") {
-        mut visited.add("Option");
-        mut queue.pushBack("Option");
-    }
     if ctx.genInstBaseByTyKey.has(tyKey) {
         gBase := ctx.genInstBaseByTyKey[tyKey];
         hp := gBase.indexOf("#", 0);
@@ -1448,7 +1441,7 @@ pub genImplParamsSatisfyConstraints := fn(mod: lmir.LmirModule, ctx: LowerCtx, s
                         cNm := if ct.kind == .Name or ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { im.types[ct.targetId].name } else { "" };
                         isOpOrIfaceBound := cNm == "Plus" or cNm == "Minus" or cNm == "Mul" or cNm == "Div" or cNm == "FloorDiv" or cNm == "Rem" or cNm == "FloorRem" or cNm == "Pow" or cNm == "Neg" or cNm == "Equatable" or cNm == "Comparable" or cNm == "RawComparable" or ctx.ifaceDeclIdByName.has(cNm);
                         if isOpOrIfaceBound and cNm =!= "" and cNm =!= "Any" and cNm =!= "Type" {
-                            isStructEq := (cNm == "Equatable" or cNm == "IntrEquatable") and (aTd.kind == .Enum or aTd.kind == .Option or aTd.kind == .Unit or aTd.kind == .RawPtr or isUnionType(mod, argLmirTy));
+                            isStructEq := (cNm == "Equatable" or cNm == "IntrEquatable") and (aTd.kind == .Enum or aTd.kind == .Unit or aTd.kind == .RawPtr or isUnionType(mod, argLmirTy));
                             if not isStructEq and not ifaces.contains(cNm) and aTd.name =!= cNm {
                                 return false;
                             }
@@ -1607,7 +1600,7 @@ unifyParamAstWithLmirType := fn(
         return;
     }
     if tn.kind == .Generic and tn.childCount > 0 {
-        if (td.kind == .Option or td.kind == .Slice or (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL)) and td.elemTypeId >= 0 {
+        if (td.kind == .Slice or (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL)) and td.elemTypeId >= 0 {
             unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
             return;
         }
@@ -2738,8 +2731,7 @@ pub instantiateOwnedTypeMember := fn(
         mut mod.typeIdxByKey.set(specKey, resId);
     } else if gd.kind == .Distinct {
         aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
-        isStdContWrap := gModPath.endsWith("type/array.lt") and gd.name == "Array";
-        if isStdContWrap {
+        if aRes >= 0 and aRes < mod.types.length and mod.types[aRes].kind == .Array {
             if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
                 mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
                 mut ctx.genInstBaseByTyKey.set(aRes.toText(), gModPath + "#" + fullName);
@@ -3107,10 +3099,6 @@ pub resolveTypeExprToLmir := fn(
             }
             if gKey == "" and ctx.genRecDeclByKey.has(gBaseNm) { gKey = gBaseNm; }
         }
-        if gBaseNm == "Option" and en.childCount >= 1 and not (gKey =!= "" and not isStdlibOrIntrinsicPath(gKey)) {
-            elTyO := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[en.childStart]);
-            return ensureOptionTypeId(mut mod, elTyO);
-        }
         if gKey =!= "" and ctx.genRecDeclByKey.has(gKey) {
             return instantiateGenericTypeByArgs(mut mod, mut ctx, sess, m, modPath, gKey, en.childStart, en.childCount);
         }
@@ -3220,35 +3208,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
         ctx.curModParamMap = prevMP;
-        isStdContWrap2 := gModPath.endsWith("type/array.lt") and gd.name == "Array";
-        if isStdContWrap2 {
-            if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
-                mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
-                mut ctx.genInstBaseByTyKey.set(aRes.toText(), gModPath + "#" + gd.name);
-                mut ctx.genInstSigByTyKey.set(aRes.toText(), sigParts);
-                mut ctx.genInstIsConstByTyKey.set(aRes.toText(), constFlags);
-            }
-            mut mod.typeIdxByKey.set(specKey, aRes);
-            return aRes;
-        }
-        bTdD2 := mod.types[aRes];
-        specNameD2 := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
-        dId2 := lmir.pushType(mut mod, lmir.LmirType {
-            kind = bTdD2.kind, name = specNameD2,
-            bitSize = bTdD2.bitSize, byteSize = bTdD2.byteSize, byteAlign = bTdD2.byteAlign,
-            isPacked = bTdD2.isPacked, explicitAlign = bTdD2.explicitAlign, noNiche = bTdD2.noNiche,
-            hasNiche = bTdD2.hasNiche, nicheTagBits = bTdD2.nicheTagBits,
-            hasDrop = bTdD2.hasDrop, hasCopy = bTdD2.hasCopy,
-            elemTypeId = bTdD2.elemTypeId, keyTypeId = bTdD2.keyTypeId, retTypeId = bTdD2.retTypeId,
-            arrayLen = bTdD2.arrayLen, fieldStart = bTdD2.fieldStart, fieldCount = bTdD2.fieldCount,
-            paramStart = 0, paramCount = 0
-            }, specKey);
-        mut ctx.typeModByTypeIdKey.set(dId2.toText(), gModPath);
-        mut ctx.genInstBaseByTyKey.set(dId2.toText(), gModPath + "#" + gd.name);
-        mut ctx.genInstSigByTyKey.set(dId2.toText(), sigParts);
-        mut ctx.genInstIsConstByTyKey.set(dId2.toText(), constFlags);
-        preRegisterGenericImplsForType(mut mod, mut ctx, sess, dId2);
-        return dId2;
+        return instantiateGenericDistinctDecl(mut mod, mut ctx, sess, gModPath, gd, specKey, sigParts, constFlags, fullIsConst, fullVals, aRes);
     }
     if gd.kind == .Interface {
         iId := instantiateOwnedInterfaceMember(mut mod, mut ctx, sess, gm, gModPath, gDeclId, gd, gd.name, specKey, sigParts);
@@ -3351,6 +3311,73 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     -1
 };
 
+/** Instantiates a generic `distinct<T...>` declaration (including `RawArray` and `SimdBus` wrappers) into a concrete LMIR type. */
+instantiateGenericDistinctDecl := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    sess: check.CheckSession,
+    gModPath: String,
+    gd: ast.DeclNode,
+    specKey: String,
+    sigParts: String,
+    constFlags: String,
+    fullIsConst: List<Bool>,
+    fullVals: List<Int>,
+    aRes: Int,
+): Int {
+    if aRes >= 0 and aRes < mod.types.length and mod.types[aRes].kind == .Array {
+        if not ctx.genInstBaseByTyKey.has(aRes.toText()) {
+            mut ctx.typeModByTypeIdKey.set(aRes.toText(), gModPath);
+            mut ctx.genInstBaseByTyKey.set(aRes.toText(), gModPath + "#" + gd.name);
+            mut ctx.genInstSigByTyKey.set(aRes.toText(), sigParts);
+            mut ctx.genInstIsConstByTyKey.set(aRes.toText(), constFlags);
+        }
+        mut mod.typeIdxByKey.set(specKey, aRes);
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, aRes);
+        return aRes;
+    }
+    if aRes >= 0 and aRes < mod.types.length and mod.types[aRes].kind == .SimdBus and fullVals.length >= 2 and not fullIsConst[0] and fullIsConst[1] {
+        sElem := fullVals[0];
+        sLanes := fullVals[1];
+        sBits := sLanes * mod.types[sElem].bitSize;
+        sBytes := (sBits + 7) / 8;
+        sId := lmir.pushType(mut mod, lmir.LmirType {
+            kind = .Simd, name = "Simd<" + mod.types[sElem].name + "," + sLanes.toText() + ">",
+            bitSize = sBits, byteSize = sBytes, byteAlign = if sBytes >= 16 { 16 } else { nextPow2(sBytes) },
+            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            hasDrop = false, hasCopy = false, elemTypeId = sElem, keyTypeId = -1, retTypeId = -1,
+            arrayLen = sLanes, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+            }, "Simd#" + sElem.toText() + "#" + sLanes.toText());
+        mut mod.typeIdxByKey.set(specKey, sId);
+        if not ctx.genInstBaseByTyKey.has(sId.toText()) {
+            mut ctx.typeModByTypeIdKey.set(sId.toText(), gModPath);
+            mut ctx.genInstBaseByTyKey.set(sId.toText(), gModPath + "#" + gd.name);
+            mut ctx.genInstSigByTyKey.set(sId.toText(), sigParts);
+            mut ctx.genInstIsConstByTyKey.set(sId.toText(), constFlags);
+        }
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, sId);
+        return sId;
+    }
+    bTdD2 := mod.types[aRes];
+    specNameD2 := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
+    dId2 := lmir.pushType(mut mod, lmir.LmirType {
+        kind = bTdD2.kind, name = specNameD2,
+        bitSize = bTdD2.bitSize, byteSize = bTdD2.byteSize, byteAlign = bTdD2.byteAlign,
+        isPacked = bTdD2.isPacked, explicitAlign = bTdD2.explicitAlign, noNiche = bTdD2.noNiche,
+        hasNiche = bTdD2.hasNiche, nicheTagBits = bTdD2.nicheTagBits,
+        hasDrop = bTdD2.hasDrop, hasCopy = bTdD2.hasCopy,
+        elemTypeId = bTdD2.elemTypeId, keyTypeId = bTdD2.keyTypeId, retTypeId = bTdD2.retTypeId,
+        arrayLen = bTdD2.arrayLen, fieldStart = bTdD2.fieldStart, fieldCount = bTdD2.fieldCount,
+        paramStart = 0, paramCount = 0
+        }, specKey);
+    mut ctx.typeModByTypeIdKey.set(dId2.toText(), gModPath);
+    mut ctx.genInstBaseByTyKey.set(dId2.toText(), gModPath + "#" + gd.name);
+    mut ctx.genInstSigByTyKey.set(dId2.toText(), sigParts);
+    mut ctx.genInstIsConstByTyKey.set(dId2.toText(), constFlags);
+    preRegisterGenericImplsForType(mut mod, mut ctx, sess, dId2);
+    dId2
+};
+
 /** Instantiates a generic `enum<T...>` declaration into a concrete LMIR payload-enum record or unit enum. */
 instantiateGenericEnumDecl := fn(
     mod: mut lmir.LmirModule,
@@ -3368,8 +3395,11 @@ instantiateGenericEnumDecl := fn(
     specName := mangleSymbolForMod(ctx, gModPath, gd.name, false) + "$" + sigParts;
     noNiche := getDeclAttr(sess, gModPath, gm, gd, .NoNiche).found;
     var hasEnumPay := false;
+    var payVariantCount := 0;
     var firstPayTy := -1;
     var isHeteroPay := false;
+    var anyPayDrop := false;
+    var anyPayCopy := false;
     mut varPayTys: List<Int> = [];
     var pfi := 0;
     loop pfi < gd.fieldCount {
@@ -3377,6 +3407,7 @@ instantiateGenericEnumDecl := fn(
         var vPayTy := -1;
         if pf.typeId >= 0 {
             hasEnumPay = true;
+            payVariantCount += 1;
             var rawPayTyId := pf.typeId;
             ptn := gm.types[rawPayTyId];
             if ptn.kind == .Tuple and ptn.fieldCount == 1 {
@@ -3386,6 +3417,8 @@ instantiateGenericEnumDecl := fn(
             vPayTy = if rawL == 0 { 2 } else { rawL };
             if firstPayTy < 0 { firstPayTy = vPayTy; }
             else if vPayTy =!= firstPayTy { isHeteroPay = true; }
+            if typeHasDrop(mod, ctx, vPayTy, 0) { anyPayDrop = true; }
+            if typeHasCustomCopy(mod, ctx, vPayTy, 0) { anyPayCopy = true; }
         }
         mut varPayTys.pushBack(vPayTy);
         pfi += 1;
@@ -3420,10 +3453,16 @@ instantiateGenericEnumDecl := fn(
         fSpanP := lmir.pushFields(mut mod, eFlds);
         arg0Ty := if fullVals.length >= 1 and fullIsConst.length >= 1 and not fullIsConst[0] { fullVals[0] } else { firstPayTy };
         arg1Ty := if fullVals.length >= 2 and fullIsConst.length >= 2 and not fullIsConst[1] { fullVals[1] } else { -1 };
+        nichePacked := gd.fieldCount == 2 and payVariantCount == 1 and not isHeteroPay and not noNiche and
+            firstPayTy >= 0 and firstPayTy < mod.types.length and mod.types[firstPayTy].hasNiche and not mod.types[firstPayTy].noNiche;
+        outBitSz := if nichePacked { mod.types[firstPayTy].bitSize } else { pSz * 8 };
+        outByteSz := if nichePacked { mod.types[firstPayTy].byteSize } else { pSz };
+        outAln := if nichePacked { if mod.types[firstPayTy].byteAlign > 0 { mod.types[firstPayTy].byteAlign } else { 1 } } else { maxAlnP };
         peId := lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Record, name = specName, bitSize = pSz * 8, byteSize = pSz, byteAlign = maxAlnP,
-            isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = false, nicheTagBits = 0,
-            hasDrop = false, hasCopy = false, elemTypeId = arg0Ty, keyTypeId = arg1Ty, retTypeId = -1,
+            kind = .Record, name = specName, bitSize = outBitSz, byteSize = outByteSz, byteAlign = outAln,
+            isPacked = false, explicitAlign = 0, noNiche = noNiche or not nichePacked, hasNiche = nichePacked,
+            nicheTagBits = if nichePacked { 1 } else { 0 },
+            hasDrop = anyPayDrop, hasCopy = anyPayCopy, elemTypeId = arg0Ty, keyTypeId = arg1Ty, retTypeId = -1,
             arrayLen = gd.fieldCount, fieldStart = fSpanP.start, fieldCount = fSpanP.count, paramStart = 0, paramCount = 0
             }, specKey);
         mut ctx.typeModByTypeIdKey.set(peId.toText(), gModPath);
@@ -3475,6 +3514,19 @@ pub registerResultRawFnSlot := fn(ctx: mut LowerCtx, typeId: Int, okTy: Int, err
     else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_OK_FN { cur.rawUnwrapOkFn = fnName; }
     else if fldIntrKey == intrinsics.KEY_SUGAR_RESULT_RAW_UNWRAP_ERR_FN { cur.rawUnwrapErrFn = fnName; }
     mut ctx.resultRawByTypeId.set(typeId, cur);
+};
+
+/** Records one canonical `RawOption` hook function (`rawSome`/`rawNone`/`rawIsSome`/`rawUnwrap`) for `typeId`. */
+pub registerOptionRawFnSlot := fn(ctx: mut LowerCtx, typeId: Int, elemTy: Int, fldIntrKey: String, fnName: String): Unit {
+    if typeId < 0 or fnName == "" { return; }
+    var cur := ctx.optionRawByTypeId.getOr(typeId, OptionRawFns {});
+    cur.found = true;
+    if elemTy >= 0 { cur.elemTy = elemTy; }
+    if fldIntrKey == intrinsics.KEY_SUGAR_OPTION_RAW_SOME_FN { cur.rawSomeFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_OPTION_RAW_NONE_FN { cur.rawNoneFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_OPTION_RAW_IS_SOME_FN { cur.rawIsSomeFn = fnName; }
+    else if fldIntrKey == intrinsics.KEY_SUGAR_OPTION_RAW_UNWRAP_FN { cur.rawUnwrapFn = fnName; }
+    mut ctx.optionRawByTypeId.set(typeId, cur);
 };
 
 /** Matches a generic `impl<T...> Target<...>` target type node against concrete specialization args `(argVals, argIsConst)`. */
@@ -3678,6 +3730,10 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             var tdC := mod.types[rId];
             tdC.hasCopy = true;
             mut mod.types.setAt(rId, tdC);
+        } else if canonK == intrinsics.KEY_SUGAR_SLICE_TYPE {
+            mut ctx.sliceSugarTypeIds.add(rId);
+        } else if canonK == intrinsics.KEY_LIT_FROM_RAW_LIST {
+            mut ctx.listLitTypeIds.add(rId);
         }
 
         prevSelfNm := ctx.curSelfTypeName;
@@ -3776,6 +3832,9 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 rOkT := if rId >= 0 and rId < mod.types.length { mod.types[rId].elemTypeId } else { -1 };
                 rErrT := if rId >= 0 and rId < mod.types.length { mod.types[rId].keyTypeId } else { -1 };
                 registerResultRawFnSlot(mut ctx, rId, rOkT, rErrT, fldIntrG, implFnName);
+            } else if canonK == intrinsics.KEY_SUGAR_OPTION_RAW {
+                oElT := if rId >= 0 and rId < mod.types.length { mod.types[rId].elemTypeId } else { -1 };
+                registerOptionRawFnSlot(mut ctx, rId, oElT, fldIntrG, implFnName);
             } else if fldIntrG == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or canonK == intrinsics.KEY_SUGAR_PANIC_TYPE {
                 mut ctx.panicFromMsgFnByTypeId.set(rId, implFnName);
             }
@@ -3828,7 +3887,10 @@ pub instantiateGenericTypeByArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerC
             mut argVals.pushBack(2);
             mut argMods.pushBack(mArgPath);
         } else if argT.kind == .LiteralInt {
-            iv := parsePositiveInt(argT.name, 0);
+            iv := if argT.targetId >= 0 {
+                evIv := evalStaticSizeExpr(sess, m, modPath, argT.targetId, mod, ctx);
+                if evIv >= 0 { evIv } else { 0 }
+            } else { parsePositiveInt(argT.name, 0) };
             mut argIsConst.pushBack(true);
             mut argVals.pushBack(iv);
             mut argMods.pushBack("");
@@ -4221,9 +4283,9 @@ applyLowerMetaWrapper := fn(
 ): Int {
     if wrapTypeId < 0 or wrapTypeId >= m.types.length { return colTy; }
     wt := m.types[wrapTypeId];
+    wIntr := resolveLowerTypeIntrinsicKey(sess, ctx, m, modPath, wrapTypeId);
+    if wIntr == intrinsics.KEY_TYPE_RAW_PTR { return ensureRawPtrTypeId(mut mod, ctx, colTy); }
     wNm := lastDotTail(wt.name);
-    if wNm == "Option" { return ensureOptionTypeId(mut mod, colTy); }
-    if wNm == "RawPtr" { return ensureRawPtrTypeId(mut mod, ctx, colTy); }
     var gKey := "";
     if wt.kind == .Qualified and wt.targetId >= 0 {
         qMod := resolveLowerModType(ctx, m, modPath, wt.targetId);
@@ -4242,8 +4304,6 @@ applyLowerMetaWrapper := fn(
         resW := instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, gKey, [false], [colTy]);
         if resW >= 0 { return resW; }
     }
-    if wNm == "Slice" { return ensureStdSliceRecordTy(mut mod, mut ctx, sess, colTy); }
-    if wNm == "List" { return ensureStdListRecordTy(mut mod, mut ctx, sess, colTy); }
     colTy
 };
 
@@ -4323,38 +4383,13 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
             if ownedG >= 0 { return ownedG; }
         }
     }
-    if not isStdTypeOrIntrinsicMod(modPath) {
-        var userGKey := "";
-        if baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0 {
-            uqMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
-            if uqMod =!= "" and not isStdTypeOrIntrinsicMod(uqMod) {
-                if ctx.genRecDeclByKey.has(uqMod + "#" + baseNm) { userGKey = uqMod + "#" + baseNm; }
-            }
-        } else if ctx.genRecDeclByKey.has(modPath + "#" + baseNm) and not isStdTypeOrIntrinsicMod(ctx.genRecModByKey.getOr(modPath + "#" + baseNm, modPath)) {
-            userGKey = modPath + "#" + baseNm;
-        } else if ctx.modImportSymMod.has(modPath + "#" + baseNm) {
-            uImpMod := ctx.modImportSymMod[modPath + "#" + baseNm];
-            uOrig := ctx.modImportSymOrig.getOr(modPath + "#" + baseNm, baseNm);
-            uRealMod := ctx.genRecModByKey.getOr(uImpMod + "#" + uOrig, uImpMod);
-            if not isStdTypeOrIntrinsicMod(uRealMod) {
-                if ctx.genRecDeclByKey.has(uImpMod + "#" + uOrig) { userGKey = uImpMod + "#" + uOrig; }
-            }
-        }
-        if userGKey =!= "" {
-            uGRes := instantiateGenericTypeByArgs(mut mod, mut ctx, sess, m, modPath, userGKey, tn.childStart, tn.childCount);
-            if uGRes >= 0 { return uGRes; }
-        }
-    }
-    if baseNm == "IntegerBits" or baseNm == "SignedBits" or baseNm == "UnsignedBits" or
-        baseNm == "FloatBits" or baseNm == "SimdBus" {
+    if metaIntr == intrinsics.KEY_TYPE_INTEGER_BITS or metaIntr == intrinsics.KEY_TYPE_FLOAT_BITS or metaIntr == intrinsics.KEY_TYPE_SIMD_BUS {
         bits := if tn.childCount >= 1 {
             evalConstBitsTypeArg(sess, mod, ctx, m, modPath, m.childIds[tn.childStart], 64)
         } else { 64 };
-        kind: lmir.LmirTypeKind = if baseNm == "SignedBits" {
-            .SignedBits
-        } else if baseNm == "UnsignedBits" or baseNm == "IntegerBits" {
+        kind: lmir.LmirTypeKind = if metaIntr == intrinsics.KEY_TYPE_INTEGER_BITS {
             .UnsignedBits
-        } else if baseNm == "FloatBits" { .FloatBits } else { .SimdBus };
+        } else if metaIntr == intrinsics.KEY_TYPE_FLOAT_BITS { .FloatBits } else { .SimdBus };
         if kind =!= .SimdBus {
             return lowerTypeNodeFromBits(mut mod, kind, baseNm, bits);
         }
@@ -4378,7 +4413,7 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
         }
         return 2;
     }
-    if baseNm == "RawPtr" {
+    if metaIntr == intrinsics.KEY_TYPE_RAW_PTR {
         elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
         ptrB := ctx.target.ptrBits;
         return lmir.pushType(mut mod, lmir.LmirType {
@@ -4388,38 +4423,7 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
             arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
             }, "RawPtr#" + elem.toText());
     }
-    if baseNm == "Option" {
-        elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
-        return ensureOptionTypeId(mut mod, elem);
-    }
-    if baseNm == "Simd" {
-        elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 3 };
-        var lanes := 4;
-        if tn.childCount >= 2 {
-            a1 := m.types[m.childIds[tn.childStart + 1]];
-            if a1.kind == .LiteralInt { lanes = parsePositiveInt(a1.name, 4); }
-        }
-        bits := lanes * mod.types[elem].bitSize;
-        bytes := (bits + 7) / 8;
-        sId := lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Simd, name = "Simd<" + mod.types[elem].name + "," + lanes.toText() + ">",
-            bitSize = bits, byteSize = bytes, byteAlign = if bytes >= 16 { 16 } else { nextPow2(bytes) },
-            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
-            arrayLen = lanes, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-            }, "Simd#" + elem.toText() + "#" + lanes.toText());
-        if not ctx.genInstBaseByTyKey.has(sId.toText()) {
-            simdModP := ctx.genRecModByKey.getOr("Simd", if modPath.endsWith("type/simd.lt") { modPath } else { "" });
-            if simdModP =!= "" {
-                mut ctx.genInstBaseByTyKey.set(sId.toText(), simdModP + "#Simd");
-                mut ctx.genInstSigByTyKey.set(sId.toText(), elem.toText() + "," + lanes.toText());
-                mut ctx.genInstIsConstByTyKey.set(sId.toText(), "0,1");
-            }
-        }
-        preRegisterGenericImplsForType(mut mod, mut ctx, sess, sId);
-        return sId;
-    }
-    if baseNm == "Array" or baseNm == "RawArray" {
+    if metaIntr == intrinsics.KEY_TYPE_RAW_ARRAY {
         elem := if tn.childCount >= 1 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
         var n := 0;
         if tn.childCount >= 2 {
@@ -4661,10 +4665,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             elemSl := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
             bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
             if bIdxSl >= 0 {
-                bSl := sess.defaultBindings[bIdxSl];
-                if not (bSl.targetBaseName == "Slice" and isStdlibOrIntrinsicPath(bSl.targetOriginMod)) {
-                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSl, [elemSl], [-1]);
-                }
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSl, [elemSl], [-1]);
             }
             return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSl);
         }
@@ -4677,10 +4678,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 intrinsics.KEY_SUGAR_ARRAY_TYPE
             );
             if bIdxAr >= 0 {
-                bAr := sess.defaultBindings[bIdxAr];
-                if not (bAr.targetBaseName == "Array" and isStdlibOrIntrinsicPath(bAr.targetOriginMod)) {
-                    return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxAr, [elem, -1], [-1, if cnt >= 0 { cnt } else { 0 }]);
-                }
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxAr, [elem, -1], [-1, if cnt >= 0 { cnt } else { 0 }]);
             }
             return makeFixedArrayLmirType(mut mod, elem, if cnt >= 0 { cnt } else { 0 });
         }
@@ -4726,7 +4724,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 prm := m.params[tn.paramStart + pi];
                 if not prm.isTypeParam {
                     var pTy := if prm.typeId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 2 };
-                    if prm.isOptional { pTy = ensureOptionTypeId(mut mod, pTy); }
+                    if prm.isOptional { pTy = lowerSugarOptionType(mut mod, mut ctx, sess, modPath, pTy); }
                     mut pTys.pushBack(pTy);
                     if prm.isMut { mutMask = mutMask + mutBit; }
                     mutBit = mutBit * 2;
@@ -5085,7 +5083,7 @@ pub typeHasDrop := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int
             if typeHasDrop(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array or td.kind == .Option {
+    } else if td.kind == .Array {
         if typeHasDrop(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -5103,7 +5101,7 @@ pub typeHasCustomCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dept
             if typeHasCustomCopy(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array or td.kind == .Option {
+    } else if td.kind == .Array {
         if typeHasCustomCopy(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -5122,7 +5120,7 @@ pub isLmirTypeMoveOnly := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dep
             if isLmirTypeMoveOnly(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array or td.kind == .Option {
+    } else if td.kind == .Array {
         if isLmirTypeMoveOnly(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -5147,7 +5145,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
             }
             cfi += 1;
         }
-    } else if (td.kind == .Array and td.arrayLen > 0) or td.kind == .Option {
+    } else if td.kind == .Array and td.arrayLen > 0 {
         if typeHasDrop(mod, ctx, td.elemTypeId, 0) { hasChildDrop = true; }
     }
     if hasSelfDrop and not hasChildDrop {
@@ -5169,7 +5167,9 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         dsSelf.exprId = lmir.pushExpr(mut mod, dcSelf);
         mut dStmts.pushBack(dsSelf);
     }
-    if td.kind == .Record or td.kind == .Tuple {
+    if td.kind == .Record and ctx.payloadEnumNamesCount.has(tyId.toText()) {
+        emitPayloadEnumDropStmts(mut mod, mut ctx, tyId, td, mut fnLocs, mut dStmts);
+    } else if td.kind == .Record or td.kind == .Tuple {
         var fi := td.fieldCount - 1;
         loop fi >= 0 {
             fld := mod.fields[td.fieldStart + fi];
@@ -5207,34 +5207,6 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
                 ei -= 1;
             }
         }
-    } else if td.kind == .Option and typeHasDrop(mod, ctx, td.elemTypeId, 0) {
-        eDropFn := ensureDropFnForType(mut mod, mut ctx, td.elemTypeId);
-        if eDropFn =!= "" {
-            mut fnLocs.pushBack(lmir.LmirLocal {
-                name = "__opt_val", typeId = td.elemTypeId, isMut = true,
-                hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
-            });
-            mut lgS1 := lmir.makeExpr(.LocalGet, tyId); lgS1.strVal = "$recv";
-            mut fgSome := lmir.makeExpr(.FieldGet, 1); fgSome.lhsId = lmir.pushExpr(mut mod, lgS1); fgSome.strVal = "__some";
-            mut lgS2 := lmir.makeExpr(.LocalGet, tyId); lgS2.strVal = "$recv";
-            mut fgVal := lmir.makeExpr(.FieldGet, td.elemTypeId); fgVal.lhsId = lmir.pushExpr(mut mod, lgS2); fgVal.strVal = "__val";
-            mut setOptVal := lmir.makeStmt(.LocalSet);
-            setOptVal.strVal = "__opt_val";
-            setOptVal.exprId = lmir.pushExpr(mut mod, fgVal);
-            mut lgOptVal := lmir.makeExpr(.LocalGet, td.elemTypeId); lgOptVal.strVal = "__opt_val";
-            eArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgOptVal)]);
-            mut dcE := lmir.makeExpr(.DirectCall, 0);
-            dcE.strVal = eDropFn; dcE.argStart = eArgs.start; dcE.argCount = eArgs.count;
-            mut dsE := lmir.makeStmt(.DropCall);
-            dsE.strVal = "__opt_val";
-            dsE.exprId = lmir.pushExpr(mut mod, dcE);
-            thenBlk := lmir.pushBlock(mut mod, [setOptVal, dsE], -1);
-            mut ifS := lmir.makeStmt(.If);
-            ifS.condId = lmir.pushExpr(mut mod, fgSome);
-            ifS.thenBlockId = thenBlk;
-            ifS.elseBlockId = -1;
-            mut dStmts.pushBack(ifS);
-        }
     }
     blkId := lmir.pushBlock(mut mod, dStmts, -1);
     pSpan := lmir.pushChildren(mut mod, [tyId]);
@@ -5250,6 +5222,106 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     });
     mut ctx.fnRetTypes.set(fnName, 0);
     fnName
+};
+
+/** Emits variant-guarded drop statements for a payload-carrying enum (`if $recv.__tag == ci { drop($recv.<payFld>); }`). */
+emitPayloadEnumDropStmts := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    tyId: Int,
+    td: lmir.LmirType,
+    fnLocs: mut List<lmir.LmirLocal>,
+    dStmts: mut List<lmir.LmirStmt>,
+): Unit {
+    tyKey := tyId.toText();
+    st := ctx.payloadEnumNamesStart[tyKey];
+    cnt := ctx.payloadEnumNamesCount[tyKey];
+    var ci := 0;
+    loop ci < cnt {
+        varNm := ctx.payloadEnumNamesPool[st + ci];
+        payKey := td.name + "." + varNm;
+        payFld := ctx.payloadEnumCasePayField.getOr(payKey, "");
+        payTy := ctx.payloadEnumCasePayTy.getOr(payKey, -1);
+        if payFld =!= "" and payTy >= 0 and typeHasDrop(mod, ctx, payTy, 0) {
+            pDropFn := ensureDropFnForType(mut mod, mut ctx, payTy);
+            if pDropFn =!= "" {
+                locNm := "__pe_pay_" + ci.toText();
+                mut fnLocs.pushBack(lmir.LmirLocal {
+                    name = locNm, typeId = payTy, isMut = true,
+                    hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
+                });
+                mut lgTag := lmir.makeExpr(.LocalGet, tyId); lgTag.strVal = "$recv";
+                mut fgTag := lmir.makeExpr(.FieldGet, 2); fgTag.lhsId = lmir.pushExpr(mut mod, lgTag); fgTag.strVal = "__tag";
+                mut icTag := lmir.makeExpr(.IntConst, 2); icTag.intVal = ci;
+                condE := emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, fgTag), "==", lmir.pushExpr(mut mod, icTag));
+                mut lgPay := lmir.makeExpr(.LocalGet, tyId); lgPay.strVal = "$recv";
+                mut fgPay := lmir.makeExpr(.FieldGet, payTy); fgPay.lhsId = lmir.pushExpr(mut mod, lgPay); fgPay.strVal = payFld;
+                mut setPay := lmir.makeStmt(.LocalSet); setPay.strVal = locNm; setPay.exprId = lmir.pushExpr(mut mod, fgPay);
+                mut lgLoc := lmir.makeExpr(.LocalGet, payTy); lgLoc.strVal = locNm;
+                pArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgLoc)]);
+                mut dcP := lmir.makeExpr(.DirectCall, 0);
+                dcP.strVal = pDropFn; dcP.argStart = pArgs.start; dcP.argCount = pArgs.count;
+                mut dsP := lmir.makeStmt(.DropCall); dsP.strVal = locNm; dsP.exprId = lmir.pushExpr(mut mod, dcP);
+                thenBlk := lmir.pushBlock(mut mod, [setPay, dsP], -1);
+                mut ifS := lmir.makeStmt(.If); ifS.condId = condE; ifS.thenBlockId = thenBlk; ifS.elseBlockId = -1;
+                mut dStmts.pushBack(ifS);
+            }
+        }
+        ci += 1;
+    }
+};
+
+/** Emits a variant-guarded deep copy for a payload enum whose active variant payload implements `Copy`. */
+emitPayloadEnumCopyExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    targetTy: Int,
+    tTd: lmir.LmirType,
+    srcExprId: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+    isMutDest: Bool,
+): Int {
+    tmpNm := "$cp_pe_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal {
+        name = tmpNm, typeId = targetTy, isMut = true,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut declS := lmir.makeStmt(.LocalDecl); declS.strVal = tmpNm; declS.exprId = srcExprId;
+    mut outStmts.pushBack(declS);
+    tyKey := targetTy.toText();
+    st := ctx.payloadEnumNamesStart[tyKey];
+    cnt := ctx.payloadEnumNamesCount[tyKey];
+    var ci := 0;
+    loop ci < cnt {
+        varNm := ctx.payloadEnumNamesPool[st + ci];
+        payKey := tTd.name + "." + varNm;
+        payFld := ctx.payloadEnumCasePayField.getOr(payKey, "");
+        payTy := ctx.payloadEnumCasePayTy.getOr(payKey, -1);
+        if payFld =!= "" and payTy >= 0 and typeNeedsFieldCopy(mod, ctx, payTy, 0) {
+            mut lgTag := lmir.makeExpr(.LocalGet, targetTy); lgTag.strVal = tmpNm;
+            mut fgTag := lmir.makeExpr(.FieldGet, 2); fgTag.lhsId = lmir.pushExpr(mut mod, lgTag); fgTag.strVal = "__tag";
+            mut icTag := lmir.makeExpr(.IntConst, 2); icTag.intVal = ci;
+            condE := emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, fgTag), "==", lmir.pushExpr(mut mod, icTag));
+            mut armSts: List<lmir.LmirStmt> = [];
+            mut lgPay := lmir.makeExpr(.LocalGet, targetTy); lgPay.strVal = tmpNm;
+            mut fgPay := lmir.makeExpr(.FieldGet, payTy); fgPay.lhsId = lmir.pushExpr(mut mod, lgPay); fgPay.strVal = payFld;
+            copiedPay := emitRecordCopyOpt(mut mod, mut ctx, payTy, lmir.pushExpr(mut mod, fgPay), mut armSts, depth + 1, isMutDest);
+            mut lgDst := lmir.makeExpr(.LocalGet, targetTy); lgDst.strVal = tmpNm;
+            mut fsPay := lmir.makeStmt(.FieldSet);
+            fsPay.targetId = lmir.pushExpr(mut mod, lgDst);
+            fsPay.strVal = payFld;
+            fsPay.exprId = copiedPay;
+            mut armSts.pushBack(fsPay);
+            thenBlk := lmir.pushBlock(mut mod, armSts, -1);
+            mut ifS := lmir.makeStmt(.If); ifS.condId = condE; ifS.thenBlockId = thenBlk; ifS.elseBlockId = -1;
+            mut outStmts.pushBack(ifS);
+        }
+        ci += 1;
+    }
+    mut lgOut := lmir.makeExpr(.LocalGet, targetTy); lgOut.strVal = tmpNm;
+    lmir.pushExpr(mut mod, lgOut)
 };
 
 /** Marks a drop-tracked local moved (`$alive_<nm> = false`) if it has an alive-guard local in `curFnLocals`. */
@@ -5376,6 +5448,10 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
     /* Fresh rvalue calls and unguarded owned compiler temps ($cw_, $if_, $mat_, $bfin_, etc.) already produce a unique value. */
     if srcTy == targetTy and (srcK == .DirectCall or srcK == .IndirectCall or (srcK == .IntrinsicCall and not typeNeedsFieldCopy(mod, ctx, targetTy, 0)) or srcIsOwnedTemp) {
         return srcExprId;
+    }
+    if srcTy == targetTy and tTd.kind == .Record and ctx.payloadEnumNamesCount.has(targetTy.toText()) {
+        if not typeNeedsFieldCopy(mod, ctx, targetTy, 0) { return srcExprId; }
+        return emitPayloadEnumCopyExpr(mut mod, mut ctx, targetTy, tTd, srcExprId, mut outStmts, depth, isMutDest);
     }
     /* Immutable binding of an immutable local pure-POD record cannot alias any mutation. */
     if srcTy == targetTy and not isMutDest and srcK == .LocalGet and not typeNeedsFieldCopy(mod, ctx, targetTy, 0) {
@@ -5786,26 +5862,51 @@ pub lowerDefaultBindingType := fn(
     res
 };
 
-/** Resolves a canonical stdlib generic record key by canonical intrinsic sugar/literal kind or stdlib module scan. */
-pub findCanonicalGenRecordKey := fn(ctx: LowerCtx, sess: check.CheckSession, canonKind: String, name: String): String {
+/** Resolves a canonical generic type key from active `defaultBindings` or canonical `impl` entries (zero hardcoded names or paths). */
+findCanonicalGenTypeKey := fn(ctx: LowerCtx, sess: check.CheckSession, canonKind: String): String {
     loop sess.defaultBindings as db {
-        if db.intrinsicKind == canonKind and db.targetOriginMod =!= "" and db.targetBaseName == name {
-            dk := db.targetOriginMod + "#" + name;
+        if db.intrinsicKind == canonKind and db.targetOriginMod =!= "" and db.targetBaseName =!= "" {
+            dk := db.targetOriginMod + "#" + db.targetBaseName;
             if ctx.genRecDeclByKey.has(dk) { return dk; }
         }
     }
-    loop sess.modulePaths as mp {
-        if isStdlibOrIntrinsicPath(mp) and ctx.genRecDeclByKey.has(mp + "#" + name) {
-            return mp + "#" + name;
+    var ii := 0;
+    loop ii < sess.implDeclList.length {
+        ie := sess.implDeclList[ii];
+        if sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == canonKind and ie.targetName =!= "" {
+            if ctx.genRecDeclByKey.has(ie.modPath + "#" + ie.targetName) { return ie.modPath + "#" + ie.targetName; }
+            if ctx.modImportSymMod.has(ie.modPath + "#" + ie.targetName) {
+                orig := ctx.modImportSymOrig.getOr(ie.modPath + "#" + ie.targetName, ie.targetName);
+                dk := ctx.modImportSymMod[ie.modPath + "#" + ie.targetName] + "#" + orig;
+                if ctx.genRecDeclByKey.has(dk) { return dk; }
+            }
+            if ctx.genRecModByKey.has(ie.targetName) {
+                dk := ctx.genRecModByKey[ie.targetName] + "#" + ie.targetName;
+                if ctx.genRecDeclByKey.has(dk) { return dk; }
+            }
         }
+        ii += 1;
     }
-    if ctx.genRecDeclByKey.has(name) { return name; }
     ""
+};
+
+/** Instantiates the active `OptionSugar<T>` type for `elemTy` in `modPath`. */
+pub lowerSugarOptionType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, modPath: String, elemTy: Int): Int {
+    el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 6 };
+    bIdx := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_OPTION_TYPE);
+    if bIdx >= 0 {
+        return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdx, [el], [-1]);
+    }
+    k := findCanonicalGenTypeKey(ctx, sess, intrinsics.KEY_SUGAR_OPTION_RAW);
+    if k =!= "" {
+        return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
+    }
+    6
 };
 
 pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findCanonicalGenRecordKey(ctx, sess, intrinsics.KEY_LIT_FROM_RAW_LIST, "List");
+    k := findCanonicalGenTypeKey(ctx, sess, intrinsics.KEY_LIT_FROM_RAW_LIST);
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
@@ -5814,23 +5915,23 @@ pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
 
 pub ensureStdSliceRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findCanonicalGenRecordKey(ctx, sess, intrinsics.KEY_SUGAR_SLICE_TYPE, "Slice");
+    k := findCanonicalGenTypeKey(ctx, sess, intrinsics.KEY_SUGAR_SLICE_TYPE);
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
     6
 };
 
-pub isStdListRecordTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
+/** True when `typeId` is an owning list-literal + slice-sugar + Drop sequence container. */
+pub isOwnedListLmirTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
-    base := ctx.genInstBaseByTyKey.getOr(typeId.toText(), "");
-    base.endsWith("#List") and isStdlibOrIntrinsicPath(base)
+    ctx.listLitTypeIds.has(typeId) and ctx.sliceSugarTypeIds.has(typeId) and (mod.types[typeId].hasDrop or ctx.dropFnByTypeId.has(typeId))
 };
 
-pub isStdSliceRecordTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
+/** True when `typeId` is a non-owning borrowed slice view (`SliceSugar` without `Drop`). */
+pub isBorrowedSliceLmirTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
-    base := ctx.genInstBaseByTyKey.getOr(typeId.toText(), "");
-    base.endsWith("#Slice") and isStdlibOrIntrinsicPath(base)
+    ctx.sliceSugarTypeIds.has(typeId) and not (mod.types[typeId].hasDrop or ctx.dropFnByTypeId.has(typeId))
 };
 
 pub isUnionType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
@@ -5865,7 +5966,7 @@ pub resolvePropSetOverload := fn(mod: lmir.LmirModule, ctx: LowerCtx, propBase: 
                     }
                     ui += 1;
                 }
-            } else if mod.types[vt].kind == .Option and mod.types[vt].elemTypeId == rhsTy {
+            } else if ctx.optionRawByTypeId.has(vt) and ctx.optionRawByTypeId[vt].elemTy == rhsTy {
                 return (found = true, fnName = ctx.propSetFnNamePool[st + j], valTy = vt);
             }
         }
@@ -5885,12 +5986,14 @@ pub coercePropSetArg := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, dstTy: I
     if isUnionType(mod, dstTy) {
         return coerceUnionExpr(mut mod, mut ctx, dstTy, valExpr, mut outStmts, depth);
     }
-    if mod.types[dstTy].kind == .Option and mod.types[dstTy].elemTypeId == srcTy {
-        mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-        oArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bT), valExpr]);
-        mut oRi := lmir.makeExpr(.RecordInit, dstTy);
-        oRi.strVal = mod.types[dstTy].name; oRi.argStart = oArgs.start; oRi.argCount = oArgs.count;
-        return lmir.pushExpr(mut mod, oRi);
+    if ctx.optionRawByTypeId.has(dstTy) {
+        oRawP := ctx.optionRawByTypeId[dstTy];
+        if oRawP.elemTy == srcTy and oRawP.rawSomeFn =!= "" {
+            oArgs := lmir.pushChildren(mut mod, [valExpr]);
+            mut oDc := lmir.makeExpr(.DirectCall, dstTy);
+            oDc.strVal = oRawP.rawSomeFn; oDc.argStart = oArgs.start; oDc.argCount = oArgs.count;
+            return lmir.pushExpr(mut mod, oDc);
+        }
     }
     coerceTupleExpr(mut mod, mut ctx, dstTy, valExpr, mut outStmts, depth)
 };
@@ -5979,29 +6082,6 @@ pub ensureUnionTypeId := fn(mod: mut lmir.LmirModule, mTys: List<Int>): Int {
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = pSpan.start, paramCount = pSpan.count
-        }, key)
-};
-
-pub ensureOptionTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int): Int {
-    key := "Option#" + elemTy.toText();
-    if mod.typeIdxByKey.has(key) { return mod.typeIdxByKey[key]; }
-    eTd := if elemTy >= 0 and elemTy < mod.types.length { mod.types[elemTy] } else { mod.types[6] };
-    nichePacked := eTd.hasNiche and not eTd.noNiche;
-    aln := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-    bits := if nichePacked { eTd.bitSize } else { 8 + alignUp(eTd.byteSize, aln) * 8 };
-    bytes := if nichePacked { eTd.byteSize } else { alignUp(1, aln) + eTd.byteSize };
-    valOff := alignUp(1, aln);
-    mut flds: List<lmir.LmirField> = [];
-    mut flds.pushBack(lmir.LmirField { name = "__some", typeId = 1, byteOffset = 0, bitOffset = 0 });
-    mut flds.pushBack(lmir.LmirField { name = "__val", typeId = elemTy, byteOffset = valOff, bitOffset = valOff * 8 });
-    fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(mut mod, lmir.LmirType {
-        kind = .Option, name = "Option<" + eTd.name + ">",
-        bitSize = bits, byteSize = bytes, byteAlign = aln,
-        isPacked = false, explicitAlign = 0, noNiche = not nichePacked, hasNiche = nichePacked,
-        nicheTagBits = if nichePacked { 1 } else { 0 },
-        hasDrop = eTd.hasDrop, hasCopy = eTd.hasCopy, elemTypeId = elemTy, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
         }, key)
 };
 
@@ -6463,7 +6543,7 @@ pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDep
         np.strVal = "ptrNull";
         return lmir.pushExpr(mut mod, np);
     }
-    if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Option or td.kind == .Union {
+    if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union {
         if td.name.startsWith("$Env_") or recDepth >= 8 {
             mut z := lmir.makeExpr(.IntConst, typeId); z.intVal = 0;
             return lmir.pushExpr(mut mod, z);
@@ -6501,11 +6581,9 @@ pub zeroExprForLmirType := fn(mod: mut lmir.LmirModule, typeId: Int): Int {
     zeroExprForLmirTypeDepth(mut mod, typeId, 0)
 };
 
-/** Lowers `EnumType.from(val)` returning `Option<EnumType>`. */
-pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTyId: Int, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+/** Lowers `EnumType.from(val)` returning `optTy` via canonical `RawOption` hooks (`rawNone`/`rawSome`). */
+pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTyId: Int, optTy: Int, optRaw: OptionRawFns, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     td := mod.types[enumTyId];
-    optTy := ensureOptionTypeId(mut mod, enumTyId);
-    optTd := mod.types[optTy];
     isStrBacked := ctx.enumIsStrBacked.has(td.name);
     isFloatBacked := ctx.enumIsFloatBacked.has(td.name);
     isBoolBacked := ctx.enumIsBoolBacked.has(td.name);
@@ -6525,11 +6603,13 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
         name = tmpOut, typeId = optTy, isMut = true,
         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
     });
-    mut bF := lmir.makeExpr(.BoolConst, 1); bF.boolVal = false;
-    noneArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bF), zeroExprForLmirType(mut mod, enumTyId)]);
-    mut noneRi := lmir.makeExpr(.RecordInit, optTy);
-    noneRi.strVal = optTd.name; noneRi.argStart = noneArgs.start; noneRi.argCount = noneArgs.count;
-    mut dsOut := lmir.makeStmt(.LocalDecl); dsOut.strVal = tmpOut; dsOut.exprId = lmir.pushExpr(mut mod, noneRi);
+    var noneInitE := zeroExprForLmirType(mut mod, optTy);
+    if optRaw.found and optRaw.rawNoneFn =!= "" {
+        mut noneDc := lmir.makeExpr(.DirectCall, optTy);
+        noneDc.strVal = optRaw.rawNoneFn;
+        noneInitE = lmir.pushExpr(mut mod, noneDc);
+    }
+    mut dsOut := lmir.makeStmt(.LocalDecl); dsOut.strVal = tmpOut; dsOut.exprId = noneInitE;
     mut outStmts.pushBack(dsOut);
 
     hasMap := ctx.enumValStartByName.has(td.name);
@@ -6562,11 +6642,15 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
         mut eConst := lmir.makeExpr(.EnumInit, enumTyId);
         eConst.intVal = ci;
         eConst.strVal = td.name + "." + fld.name;
-        mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
-        someArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bT), lmir.pushExpr(mut mod, eConst)]);
-        mut someRi := lmir.makeExpr(.RecordInit, optTy);
-        someRi.strVal = optTd.name; someRi.argStart = someArgs.start; someRi.argCount = someArgs.count;
-        mut setS := lmir.makeStmt(.LocalSet); setS.strVal = tmpOut; setS.exprId = lmir.pushExpr(mut mod, someRi);
+        eConstId := lmir.pushExpr(mut mod, eConst);
+        var someExprId := zeroExprForLmirType(mut mod, optTy);
+        if optRaw.found and optRaw.rawSomeFn =!= "" {
+            someArgs := lmir.pushChildren(mut mod, [eConstId]);
+            mut someDc := lmir.makeExpr(.DirectCall, optTy);
+            someDc.strVal = optRaw.rawSomeFn; someDc.argStart = someArgs.start; someDc.argCount = someArgs.count;
+            someExprId = lmir.pushExpr(mut mod, someDc);
+        }
+        mut setS := lmir.makeStmt(.LocalSet); setS.strVal = tmpOut; setS.exprId = someExprId;
         thenBlk := lmir.pushBlock(mut mod, [setS], -1);
         mut ifS := lmir.makeStmt(.If);
         ifS.condId = cond;

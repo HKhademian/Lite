@@ -72,8 +72,16 @@ pub idKey := fn(tok: id.IntrinsicId): String {
 
 /* --- Direct canonical keys referenced by compiler passes (all derived from `id.IntrinsicId`) --- */
 pub KEY_ROOT: String := idKey(id.IntrinsicId.Root);
+pub KEY_TYPE_INTEGER_BITS: String := idKey(id.IntrinsicId.Type.IntegerBits);
+pub KEY_TYPE_FLOAT_BITS: String := idKey(id.IntrinsicId.Type.FloatBits);
+pub KEY_TYPE_SIMD_BUS: String := idKey(id.IntrinsicId.Type.SimdBus);
 pub KEY_TYPE_RAW_PTR: String := idKey(id.IntrinsicId.Type.RawPtr);
+pub KEY_TYPE_RAW_ARRAY: String := idKey(id.IntrinsicId.Type.RawArray);
 pub KEY_TYPE_CORO: String := idKey(id.IntrinsicId.Type.Coro);
+pub KEY_TYPE_RAW_BOOL_LITERAL: String := idKey(id.IntrinsicId.Type.RawBoolLiteral);
+pub KEY_TYPE_RAW_INT_LITERAL: String := idKey(id.IntrinsicId.Type.RawIntLiteral);
+pub KEY_TYPE_RAW_FLOAT_LITERAL: String := idKey(id.IntrinsicId.Type.RawFloatLiteral);
+pub KEY_TYPE_RAW_STRING_BYTES: String := idKey(id.IntrinsicId.Type.RawStringBytes);
 pub KEY_OP_CORO_RESUME: String := idKey(id.IntrinsicId.Op.CoroResume);
 pub KEY_TYPE_META_TYPE: String := idKey(id.IntrinsicId.Type.MetaType);
 pub KEY_IMPL_CORO_DROP: String := idKey(id.IntrinsicId.Impl.CoroDrop);

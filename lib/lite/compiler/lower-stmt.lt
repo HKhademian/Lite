@@ -227,7 +227,7 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     bufNm := "$lbuf_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     bufNeedsDrop := lowerTypes.typeHasDrop(mod, ctx, arrBufTy, 0) and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, expElTy, 0);
-    isSliceTgt := lowerTypes.isStdSliceRecordTy(mod, ctx, targetRecTy);
+    isSliceTgt := lowerTypes.isBorrowedSliceLmirTy(mod, ctx, targetRecTy);
     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
         name = bufNm, typeId = arrBufTy, isMut = false, hasInitGuard = false, needsDrop = bufNeedsDrop and isSliceTgt, defInit = true, scopeDepth = depth
     });
@@ -418,16 +418,16 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             }
             if astDefId >= 0 and sess.moduleIdxByPath.has(defModPath) {
                 defM := check.getModule(sess, defModPath);
-                savedOptD := ctx.curExpectedOptionTy;
+                savedPeD := ctx.curExpectedPayloadEnumTy;
                 savedEnD := ctx.curExpectedEnumTy;
                 savedRecD := ctx.curExpectedRecordTy;
                 savedUnD := ctx.curExpectedUnionTy;
-                ctx.curExpectedOptionTy = if fld.typeId >= 0 and fld.typeId < mod.types.length and mod.types[fld.typeId].kind == .Option { fld.typeId } else { -1 };
+                ctx.curExpectedPayloadEnumTy = if fld.typeId >= 0 and ctx.payloadEnumNamesCount.has(fld.typeId.toText()) { fld.typeId } else { -1 };
                 ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, fld.typeId);
                 ctx.curExpectedRecordTy = if fld.typeId >= 0 and fld.typeId < mod.types.length and mod.types[fld.typeId].kind == .Record { fld.typeId } else { -1 };
                 ctx.curExpectedUnionTy = if lowerTypes.isUnionType(mod, fld.typeId) { fld.typeId } else { -1 };
                 fv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, defM, defModPath, astDefId, mut outStmts, depth + 1);
-                ctx.curExpectedOptionTy = savedOptD;
+                ctx.curExpectedPayloadEnumTy = savedPeD;
                 ctx.curExpectedEnumTy = savedEnD;
                 ctx.curExpectedRecordTy = savedRecD;
                 ctx.curExpectedUnionTy = savedUnD;
@@ -645,7 +645,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             mut rlRi := lmir.makeExpr(.RecordInit, lTy); rlRi.strVal = mod.types[lTy].name; rlRi.argStart = rlSp.start; rlRi.argCount = rlSp.count;
             initE = lmir.pushExpr(mut mod, rlRi);
         } else {
-            savedOptL := ctx.curExpectedOptionTy;
+            savedPeL := ctx.curExpectedPayloadEnumTy;
             savedEnL := ctx.curExpectedEnumTy;
             savedUnL := ctx.curExpectedUnionTy;
             savedRecL := ctx.curExpectedRecordTy;
@@ -656,7 +656,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 ctx.curExpectedResumableModPath = modPath;
             }
             if lTy >= 0 and lTy < mod.types.length {
-                if mod.types[lTy].kind == .Option { ctx.curExpectedOptionTy = lTy; }
+                if ctx.payloadEnumNamesCount.has(lTy.toText()) { ctx.curExpectedPayloadEnumTy = lTy; }
                 ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, lTy);
                 if mod.types[lTy].kind == .Record or mod.types[lTy].kind == .Tuple { ctx.curExpectedRecordTy = lTy; }
                 if lowerTypes.isUnionType(mod, lTy) { ctx.curExpectedUnionTy = lTy; }
@@ -672,7 +672,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 initE = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, d.initExprId, mut outStmts, depth);
             }
             ctx.curExpectedLitTargetTy = savedLitL;
-            ctx.curExpectedOptionTy = savedOptL;
+            ctx.curExpectedPayloadEnumTy = savedPeL;
             ctx.curExpectedEnumTy = savedEnL;
             ctx.curExpectedUnionTy = savedUnL;
             ctx.curExpectedRecordTy = savedRecL;
@@ -710,7 +710,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             dSp := lmir.pushChildren(mut mod, dArgs);
             mut dRi := lmir.makeExpr(.RecordInit, lTy); dRi.strVal = mod.types[lTy].name; dRi.argStart = dSp.start; dRi.argCount = dSp.count;
             initE = lmir.pushExpr(mut mod, dRi);
-        } else if lKd == .Tuple or lKd == .Array or lKd == .String or lKd == .FloatBits or lKd == .SignedBits or lKd == .UnsignedBits or lKd == .Bool or lKd == .Enum or lKd == .Option or lKd == .RawPtr {
+        } else if lKd == .Tuple or lKd == .Array or lKd == .String or lKd == .FloatBits or lKd == .SignedBits or lKd == .UnsignedBits or lKd == .Bool or lKd == .Enum or lKd == .RawPtr {
             initE = lowerTypes.zeroExprForLmirType(mut mod, lTy);
         }
     }
@@ -1231,14 +1231,14 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         return;
     }
     savedEnRet := ctx.curExpectedEnumTy;
-    savedOptRet := ctx.curExpectedOptionTy;
+    savedPeRet := ctx.curExpectedPayloadEnumTy;
     savedRecRet := ctx.curExpectedRecordTy;
     ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, ctx.curFnRetTy);
-    ctx.curExpectedOptionTy = if ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and mod.types[ctx.curFnRetTy].kind == .Option { ctx.curFnRetTy } else { -1 };
+    ctx.curExpectedPayloadEnumTy = if ctx.curFnRetTy >= 0 and ctx.payloadEnumNamesCount.has(ctx.curFnRetTy.toText()) { ctx.curFnRetTy } else { -1 };
     ctx.curExpectedRecordTy = if ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and mod.types[ctx.curFnRetTy].kind == .Record { ctx.curFnRetTy } else { -1 };
     var valE := if s.rhsId >= 0 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth) } else { -1 };
     ctx.curExpectedEnumTy = savedEnRet;
-    ctx.curExpectedOptionTy = savedOptRet;
+    ctx.curExpectedPayloadEnumTy = savedPeRet;
     ctx.curExpectedRecordTy = savedRecRet;
     if ctx.curFnRetIsMut {
         valE = lowerTypes.wrapMutReturnExpr(mut mod, ctx, valE, ctx.curFnRetTy);

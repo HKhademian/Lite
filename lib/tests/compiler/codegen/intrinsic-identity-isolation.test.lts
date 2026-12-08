@@ -51,7 +51,7 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
             "a := Vec2 { x = 2 };\n" +
             "b := Vec2 { x = 3 };\n" +
             "c := a + b;\n");
-    test.check("user Plus does NOT hijack '+' operator", not badPlus.ok and badPlus.error.contains("SugarPlus"));
+    test.check("user Plus does NOT hijack '+' operator", not badPlus.ok and badPlus.error.contains("canonical Plus"));
 
     okUserPlusMethod := check.checkSingleSource(root, "user/ok_user_plus_call.lts",
         "Plus := interface<Rhs: Type, Out: Type> { pub add: fn(self: Self, rhs: Rhs): Out; };\n" +

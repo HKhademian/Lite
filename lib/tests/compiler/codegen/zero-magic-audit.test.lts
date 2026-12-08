@@ -10,7 +10,7 @@ test.check("check.lt has no TY_TASK_WAIT", not chkRd.text.contains("TY_TASK_WAIT
 test.check("check.lt has no TY_HOST_IN", not chkRd.text.contains("TY_HOST_IN"));
 test.check("check.lt uses implGraphReaches", chkRd.text.contains("implGraphReaches"));
 test.check("check.lt uses computeTypeLayout", chkRd.text.contains("computeTypeLayout"));
-test.check("check.lt uses isStdTypeOrInternalPath", chkRd.text.contains("isStdTypeOrInternalPath"));
+test.check("check.lt has no isStdTypeOrInternalPath", not chkRd.text.contains("isStdTypeOrInternalPath"));
 
 /* 2. `lower-coro.lt`: retired synthetic TaskWait & Step constructors removed */
 coroRd := fs.readText(path.join(libRoot, "lite/compiler/lower-coro.lt"));
