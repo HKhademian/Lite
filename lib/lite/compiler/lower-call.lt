@@ -2185,10 +2185,10 @@ tryLowerLifecycleBuiltinCall := fn(
             cpElTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
         }
         if cpElTy >= 0 and cpElTy < mod.types.length {
-            cpTd := mod.types[cpElTy];
-            if cpTd.name =!= "" and ctx.copyTypes.has(cpTd.name) {
+            cpCopyFn := ctx.copyFnByTypeId.getOr(cpElTy, "");
+            if cpCopyFn =!= "" {
                 cArgs := lmir.pushChildren(mut mod, [argIds[0]]);
-                mut dc := lmir.makeExpr(.DirectCall, cpElTy); dc.strVal = cpTd.name + "$Copy.copy"; dc.argStart = cArgs.start; dc.argCount = cArgs.count;
+                mut dc := lmir.makeExpr(.DirectCall, cpElTy); dc.strVal = cpCopyFn; dc.argStart = cArgs.start; dc.argCount = cArgs.count;
                 return (handled = true, exprId = lmir.pushExpr(mut mod, dc));
             }
         }
@@ -2664,7 +2664,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             mut argIds.setAt(1, lmir.pushExpr(mut mod, cSt));
         }
     }
-    if not isIntr and not calleeName.endsWith("$Drop.drop") and not calleeName.endsWith("$Copy.copy") and not calleeName.endsWith(".retain") and not calleeName.endsWith(".release") {
+    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) and not calleeName.endsWith(".retain") and not calleeName.endsWith(".release") {
         calleeFnIdxTd := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
         var tdi := 0;
         loop tdi < argIds.length {
@@ -2690,7 +2690,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     } else if ctx.fnRetTypes.has(calleeName) {
         retTy = ctx.fnRetTypes[calleeName];
     }
-    if not isIntr and not calleeName.endsWith("$Drop.drop") and not calleeName.endsWith("$Copy.copy") {
+    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) {
         var mai := 0;
         calleeFnIdxM := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
         loop mai < argIds.length {

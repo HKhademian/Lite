@@ -3587,7 +3587,7 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length {
         f := m.fns[fi];
-        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or (not f.isExtern and not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or (not f.isExtern and not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
         if isRoot and not live.has(f.name) {
             mut live.add(f.name);
             mut fnWork.pushBack(f.name);
@@ -5228,7 +5228,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         var fi0 := 0;
         loop fi0 < m.fns.length {
             f := m.fns[fi0];
-            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
             if isRoot and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" and not canonByKey.has(key) {
@@ -5241,7 +5241,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         var fi1 := 0;
         loop fi1 < m.fns.length {
             f := m.fns[fi1];
-            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or ((f.name.startsWith("CoroFrame$") or f.name.startsWith("CoroBlock$")) and f.name.endsWith("$Drop.drop"));
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
             if not isRoot and f.bodyBlockId >= 0 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" {
@@ -5290,4 +5290,5 @@ tb := import "core/text-builder";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+intrinsics := import "./intrinsics";
 lmir := import "./lmir";

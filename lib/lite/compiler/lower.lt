@@ -300,8 +300,9 @@ lowerRecordTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx
     rawBytes := if overlap { maxSize } else { byteOff };
     totalBytes := if packed { rawBytes } else { lowerTypes.alignUp(rawBytes, maxAln) };
     fSpan := lmir.pushFields(mut mod, flds);
-    hasDrp := ctx.dropTypes.has(fullName);
-    hasCp := ctx.copyTypes.has(fullName);
+    prevRecId := if ctx.modTypeIdMap.has(modKey) { ctx.modTypeIdMap[modKey] } else { -1 };
+    hasDrp := prevRecId >= 0 and (ctx.dropFnByTypeId.has(prevRecId) or (prevRecId < mod.types.length and mod.types[prevRecId].hasDrop));
+    hasCp := prevRecId >= 0 and (ctx.copyFnByTypeId.has(prevRecId) or (prevRecId < mod.types.length and mod.types[prevRecId].hasCopy));
     recTd := lmir.LmirType {
         kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAln,
         isPacked = packed, isOverlap = overlap, explicitAlign = expAln, noNiche = false, hasNiche = false, nicheTagBits = 0,
@@ -845,14 +846,7 @@ pub lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         return;
     }
-    if d.kind == .Impl and d.typeId >= 0 and d.initExprId >= 0 {
-        rawT := m.types[d.typeId].name;
-        tNm := lowerTypes.lastDotTail(rawT);
-        canonK := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
-        if tNm =!= "" and canonK == intrinsics.KEY_LIFECYCLE_DROP { mut ctx.dropTypes.add(tNm); }
-        if tNm =!= "" and canonK == intrinsics.KEY_LIFECYCLE_COPY { mut ctx.copyTypes.add(tNm); }
-        return;
-    }
+    if d.kind == .Impl and d.typeId >= 0 and d.initExprId >= 0 { return; }
     if d.ownerParamCount > 0 { return; }
     if isDistinctModuleDecl(ctx, sess, modPath, declId, d) { return; }
     if d.paramCount > 0 {
@@ -1873,6 +1867,7 @@ lowerImplMethodBody := fn(
     fieldName: String,
     mRetTy: Int,
     emitTrampoline: Bool,
+    fnIntrinsicTag: String,
 ): Unit {
     ctx.curSelfTypeName = targetName;
     ctx.curSelfLmirTy = targetTy;
@@ -1984,7 +1979,7 @@ lowerImplMethodBody := fn(
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
         inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
-        effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = fnIntrinsicTag
     });
     ctx.curFnRetIsMut = prevImplRetIsMut;
     if emitTrampoline {
@@ -2204,6 +2199,7 @@ lowerBodylessImplMethodField := fn(
     ifaceName: String,
     implCanon: String,
     fieldName: String,
+    fldIntrKey: String,
     registerOnly: Bool,
     emitTrampoline: Bool,
 ): Unit {
@@ -2249,6 +2245,10 @@ lowerBodylessImplMethodField := fn(
         }
     } else if lowerTypes.isSugarOpCanonKey(implCanon) {
         lowerTypes.bindOpImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, implCanon, d.initExprId, existingTmFn);
+    } else if fldIntrKey == intrinsics.KEY_LIFECYCLE_DROP_FN or (fldIntrKey == "" and implCanon == intrinsics.KEY_LIFECYCLE_DROP) {
+        lowerTypes.registerDropFnForType(mut mod, mut ctx, targetTy, existingTmFn);
+    } else if fldIntrKey == intrinsics.KEY_LIFECYCLE_COPY_FN or (fldIntrKey == "" and implCanon == intrinsics.KEY_LIFECYCLE_COPY) {
+        lowerTypes.registerCopyFnForType(mut mod, mut ctx, targetTy, existingTmFn);
     }
     if not registerOnly and emitTrampoline {
         exRetTy := ctx.fnRetTypes.getOr(existingTmFn, ctx.fnRetTypes.getOr(ifaceName + "." + fieldName, 0));
@@ -2367,8 +2367,9 @@ lowerImplForConcreteTarget := fn(
             implIdx += 1;
         }
         implCanon := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+        fldIntrKey := check.fieldIntrinsicKeyReadOnly(sess, iFldM, iFld);
         if srcExprId < 0 and not (d.viaPath =!= "" and not hasExplicitOverride and viaFieldTy >= 0) {
-            lowerBodylessImplMethodField(mut mod, mut ctx, sess, m, modPath, d, targetTy, targetName, canonTarget, ifaceName, implCanon, iFld.name, registerOnly, isInterfaceFieldSugarable(iFldM, iFld));
+            lowerBodylessImplMethodField(mut mod, mut ctx, sess, m, modPath, d, targetTy, targetName, canonTarget, ifaceName, implCanon, iFld.name, fldIntrKey, registerOnly, isInterfaceFieldSugarable(iFldM, iFld));
             ifi += 1;
             continue;
         }
@@ -2380,6 +2381,14 @@ lowerImplForConcreteTarget := fn(
         } else {
             targetName + "$" + ifaceName + "." + iFld.name
         };
+        var lifecycleTag := "";
+        if fldIntrKey == intrinsics.KEY_LIFECYCLE_DROP_FN or (fldIntrKey == "" and implCanon == intrinsics.KEY_LIFECYCLE_DROP) {
+            lowerTypes.registerDropFnForType(mut mod, mut ctx, targetTy, implFnName);
+            lifecycleTag = intrinsics.KEY_LIFECYCLE_DROP_FN;
+        } else if fldIntrKey == intrinsics.KEY_LIFECYCLE_COPY_FN or (fldIntrKey == "" and implCanon == intrinsics.KEY_LIFECYCLE_COPY) {
+            lowerTypes.registerCopyFnForType(mut mod, mut ctx, targetTy, implFnName);
+            lifecycleTag = intrinsics.KEY_LIFECYCLE_COPY_FN;
+        }
         if d.viaPath =!= "" and not hasExplicitOverride and viaFieldTy >= 0 {
             emitViaDelegationMethod(mut mod, mut ctx, sess, modPath, iFldM, iFldMod, iFld, targetTy, targetName, canonTarget, ifaceName, d.viaPath, viaFieldTy, implFnName, registerOnly);
             ifi += 1;
@@ -2460,7 +2469,7 @@ lowerImplForConcreteTarget := fn(
             ifi += 1;
             continue;
         }
-        lowerImplMethodBody(mut mod, mut ctx, sess, srcMod, srcModPath, fnE, implFnName, targetTy, targetName, ifaceName, iFld.name, mRetTy, isInterfaceFieldSugarable(iFldM, iFld));
+        lowerImplMethodBody(mut mod, mut ctx, sess, srcMod, srcModPath, fnE, implFnName, targetTy, targetName, ifaceName, iFld.name, mRetTy, isInterfaceFieldSugarable(iFldM, iFld), lifecycleTag);
         ifi += 1;
     }
 
@@ -4719,8 +4728,10 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         recoverDepth = 0,
         recoverCleanupMinDepth = 0,
         fnMayPanic = false,
-        dropTypes = [],
-        copyTypes = [],
+        dropFnByTypeId = [],
+        copyFnByTypeId = [],
+        lifecycleFnNames = [],
+        coroDropTypeIds = [],
         localProps = [],
         propSetValTyPool = [],
         propSetFnNamePool = [],
@@ -4932,11 +4943,6 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
                         mut ctx.genImplModPool.pushBack(mp);
                         mut ctx.genImplDeclPool.pushBack(dId);
                     }
-                } else {
-                    tNm1 := lowerTypes.lastDotTail(tNode1.name);
-                    canonK1 := sess.canonicalImplDeclKeys.getOr(mp + "#" + dId.toText(), "");
-                    if tNm1 =!= "" and canonK1 == intrinsics.KEY_LIFECYCLE_DROP { mut ctx.dropTypes.add(tNm1); }
-                    if tNm1 =!= "" and canonK1 == intrinsics.KEY_LIFECYCLE_COPY { mut ctx.copyTypes.add(tNm1); }
                 }
             }
             if d.kind == .Property and d.ownerType =!= "" and d.ownerParamCount == 0 and not ownerDeclHasTypeParams(m, d.ownerType) {
@@ -6387,7 +6393,7 @@ preRegisterEntryGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                 } else if not d.isUninit and d.initExprId >= 0 {
                     vt = inferTopExprType(mut mod, ctx, emP15, normEntryPass1, d.initExprId, 0);
                 }
-                vtDrop := vt >= 0 and vt < mod.types.length and ctx.dropTypes.has(mod.types[vt].name);
+                vtDrop := vt >= 0 and vt < mod.types.length and ctx.dropFnByTypeId.has(vt);
                 isScalarG15 := (d.isVar and (vt == 1 or vt == 2 or vt == 3)) or (d.kind == .Context and (vt == 1 or vt == 2 or vt == 3 or vt == 4));
                 isRefByTopFn := topFnRefNames.has(d.name);
                 if isScalarG15 or (vt >= 1 and vt =!= 6 and (not vtDrop or isRefByTopFn) and not (d.isUninit and d.initExprId < 0)) {
@@ -6640,7 +6646,7 @@ lowerEntryTopLevelValueDecl := fn(
     if gTy >= 0 and gTy < mod.types.length and lowerTypes.isUnionType(mod, gTy) and gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId =!= gTy {
         gInit = lowerTypes.coerceUnionExpr(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
     }
-    needDrop := gTy >= 0 and gTy < mod.types.length and ctx.dropTypes.has(mod.types[gTy].name);
+    needDrop := gTy >= 0 and gTy < mod.types.length and ctx.dropFnByTypeId.has(gTy);
     isScalarGlobal := (d.isVar and (gTy == 1 or gTy == 2 or gTy == 3)) or (d.kind == .Context and (gTy == 1 or gTy == 2 or gTy == 3 or gTy == 4));
     isPromotableGlobal := gTy >= 1 and gTy =!= 6 and (not needDrop or topFnRefNames.has(d.name)) and not (d.isUninit and gInit < 0);
     isCInit := gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId == gTy and (isConstGlobalInitExpr(mod, gInit) or (d.kind == .Context and mod.exprs[gInit].kind == .StringConst));

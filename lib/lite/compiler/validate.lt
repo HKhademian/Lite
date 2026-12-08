@@ -475,9 +475,16 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
             if not td.hasDrop {
                 addError(mut errors, "coro frame " + td.name + ": missing hasDrop flag");
             }
-            dropNm := td.name + "$Drop.drop";
-            if not m.fnIdxByName.has(dropNm) {
-                addError(mut errors, "coro frame " + td.name + ": missing synthesized Drop function " + dropNm);
+            var hasCoroDrop := false;
+            loop m.fns as cf {
+                if cf.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP and cf.paramCount >= 1 and
+                    m.locals[cf.localStart].typeId == cti {
+                    hasCoroDrop = true;
+                    break;
+                }
+            }
+            if not hasCoroDrop {
+                addError(mut errors, "coro frame " + td.name + ": missing synthesized ImplCoroDrop function");
             }
         }
         cti += 1;

@@ -599,6 +599,7 @@ pub CheckSession := record {
     pub lazyLoadedDepSources: Map<String, String> = [];
     pub exhaustiveOnlyModules: Set<String> = [];
     pub modLitDeclIdByPath: Map<String, Int> = [];
+    pub hasCoroDropImpl: Bool = false;
 };
 
 /** Narrowed `Module<Contract1, ...>` member surface attached to a module type or declaration. */
@@ -1605,6 +1606,7 @@ resetComptimeModState := fn(sess: mut CheckSession): Unit {
     sess.lazyLoadedDepSources = emptyLazyS;
     sess.exhaustiveOnlyModules = emptyExhM;
     sess.modLitDeclIdByPath = emptyMlD;
+    sess.hasCoroDropImpl = false;
 };
 
 hasModule := fn(sess: CheckSession, modPath: String): Bool {
@@ -2379,7 +2381,9 @@ unwrapBaseTy := fn(sess: CheckSession, tyId: Int): Int {
 /** Returns `true` if `td` implements canonical `Drop` (`LifecycleDrop`) directly or structurally through a field/element. */
 typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
-    if td.kind == .Coro { return true; }
+    if td.kind == .Coro {
+        return sess.hasCoroDropImpl or sess.canonicalImplKinds.has("Coro#" + intrinsics.KEY_LIFECYCLE_DROP);
+    }
     if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
@@ -2397,7 +2401,9 @@ typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
 /** Returns `true` if `td` is move-only (implements canonical `Drop` without canonical `Copy`, or contains a move-only field/element). */
 isTypeDescMoveOnly := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
-    if td.kind == .Coro { return true; }
+    if td.kind == .Coro {
+        return sess.hasCoroDropImpl or sess.canonicalImplKinds.has("Coro#" + intrinsics.KEY_LIFECYCLE_DROP);
+    }
     if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_COPY) { return false; }
     if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
@@ -2411,6 +2417,95 @@ isTypeDescMoveOnly := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
         if td.elemTy >= 0 and td.elemTy < sess.types.length and isTypeDescMoveOnly(sess, sess.types[td.elemTy], depth + 1) { return true; }
     }
     false
+};
+
+/** Structural check for canonical `Move` (`LifecycleMove`): rejects non-value meta types and inspects composite fields recursively. */
+typeDescSatisfiesMove := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
+    if depth > 16 { return true; }
+    match td.kind {
+        .Module or .ModuleTemplate or .Property or .Interface or .Error { return false; }
+        .Record or .Tuple or .Enum {
+            var fi := 0;
+            loop fi < td.fieldCount {
+                if td.kind =!= .Record or not sess.tyFieldIsProp[td.fieldNamesStart + fi] {
+                    fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                    if fTy >= 0 and fTy < sess.types.length and not typeDescSatisfiesMove(sess, sess.types[fTy], depth + 1) {
+                        return false;
+                    }
+                }
+                fi += 1;
+            }
+            return true;
+        }
+        .Array or .Option or .Distinct {
+            if td.elemTy >= 0 and td.elemTy < sess.types.length {
+                return typeDescSatisfiesMove(sess, sess.types[td.elemTy], depth + 1);
+            }
+            return true;
+        }
+        .Union {
+            var ui := 0;
+            loop ui < td.childCount {
+                aTy := sess.tyChildren[td.childStart + ui];
+                if aTy >= 0 and aTy < sess.types.length and not typeDescSatisfiesMove(sess, sess.types[aTy], depth + 1) {
+                    return false;
+                }
+                ui += 1;
+            }
+            return true;
+        }
+        _ { return true; }
+    }
+};
+
+/** Structural check for canonical `Init` (`LifecycleInit`): rejects uninhabited/non-defaultable types (`Never`, `Fn`, `Coro`, meta types) and inspects fields recursively. */
+typeDescSatisfiesInit := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
+    if depth > 16 { return true; }
+    match td.kind {
+        .Never or .Fn or .Coro or .Module or .ModuleTemplate or .Property or .Interface or .Error { return false; }
+        .Option { return true; }
+        .Enum {
+            if td.fieldCount <= 0 { return false; }
+            p0 := sess.tyFieldTypes[td.fieldTypesStart];
+            if p0 == TY_UNIT or p0 == TY_UNKNOWN { return true; }
+            if p0 >= 0 and p0 < sess.types.length {
+                return typeDescSatisfiesInit(sess, sess.types[p0], depth + 1);
+            }
+            return true;
+        }
+        .Record or .Tuple {
+            var fi := 0;
+            loop fi < td.fieldCount {
+                if td.kind =!= .Record or not sess.tyFieldIsProp[td.fieldNamesStart + fi] {
+                    fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                    if fTy >= 0 and fTy < sess.types.length and not typeDescSatisfiesInit(sess, sess.types[fTy], depth + 1) {
+                        return false;
+                    }
+                }
+                fi += 1;
+            }
+            return true;
+        }
+        .Array or .Distinct {
+            if td.elemTy >= 0 and td.elemTy < sess.types.length {
+                return typeDescSatisfiesInit(sess, sess.types[td.elemTy], depth + 1);
+            }
+            return true;
+        }
+        .Union {
+            if td.childCount <= 0 { return false; }
+            var ui := 0;
+            loop ui < td.childCount {
+                aTy := sess.tyChildren[td.childStart + ui];
+                if aTy >= 0 and aTy < sess.types.length and typeDescSatisfiesInit(sess, sess.types[aTy], depth + 1) {
+                    return true;
+                }
+                ui += 1;
+            }
+            return false;
+        }
+        _ { return true; }
+    }
 };
 
 isTypeMoveOnly := fn(sess: CheckSession, tyId: Int): Bool {
@@ -2454,7 +2549,8 @@ typeSatisfiesMetaCategory := fn(sess: CheckSession, aTd: TyDesc, catKind: intrin
 
 /** Returns `true` if `aTd` implements `eTd` (checking canonical `intrinsicKey` for compiler lifecycle and meta category contracts, never bare names). */
 typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: TyDesc, eTd: TyDesc): Bool {
-    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_INIT or eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_MOVE { return true; }
+    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_INIT { return typeDescSatisfiesInit(sess, aTd, 0); }
+    if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_MOVE { return typeDescSatisfiesMove(sess, aTd, 0); }
     if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_COPY { return not isTypeDescMoveOnly(sess, aTd, 0); }
     if eTd.intrinsicKey == intrinsics.KEY_LIFECYCLE_DROP { return typeDescHasDrop(sess, aTd, 0); }
     metaCat := intrinsics.keyToMetaCategory(eTd.intrinsicKey);
@@ -2964,22 +3060,10 @@ pub resolveMetaIntrinsicMember := fn(sess: mut CheckSession, declMod: String, de
     ""
 };
 
-/** Read-only lookup of a declaration's canonical intrinsic key (safe for lowerers with immutable `CheckSession`). */
-pub declIntrinsicKeyReadOnly := fn(sess: CheckSession, declMod: String, declId: Int): String {
-    dKey := declMod + "#" + declId.toText();
-    if sess.declIntrinsicKeyByKey.has(dKey) {
-        return sess.declIntrinsicKeyByKey[dKey];
-    }
-    if not sess.moduleIdxByPath.has(declMod) { return ""; }
-    dm := getModule(sess, declMod);
-    if declId < 0 or declId >= dm.decls.length { return ""; }
-    dd := dm.decls[declId];
-    if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
-        return intrinsics.KEY_ROOT;
-    }
-    ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
-    if not ia.found or ia.attr.argCount =!= 1 { return ""; }
-    argE := dm.exprs[dm.childIds[ia.attr.argStart]];
+/** Read-only resolution of a single `#intrinsic(.Cat.Name)` attribute to its canonical `id.lt` string key. */
+resolveIntrinsicAttrArgReadOnly := fn(sess: CheckSession, dm: ast.ModuleAst, attr: ast.AttrNode): String {
+    if attr.argCount =!= 1 { return ""; }
+    argE := dm.exprs[dm.childIds[attr.argStart]];
     if argE.kind == .Field and argE.lhsId >= 0 and argE.lhsId < dm.exprs.length {
         catE := dm.exprs[argE.lhsId];
         if (catE.kind == .DotName or catE.kind == .Field) and catE.text =!= "" and
@@ -3001,6 +3085,31 @@ pub declIntrinsicKeyReadOnly := fn(sess: CheckSession, declMod: String, declId: 
         }
     }
     ""
+};
+
+/** Read-only lookup of a declaration's canonical intrinsic key (safe for lowerers with immutable `CheckSession`). */
+pub declIntrinsicKeyReadOnly := fn(sess: CheckSession, declMod: String, declId: Int): String {
+    dKey := declMod + "#" + declId.toText();
+    if sess.declIntrinsicKeyByKey.has(dKey) {
+        return sess.declIntrinsicKeyByKey[dKey];
+    }
+    if not sess.moduleIdxByPath.has(declMod) { return ""; }
+    dm := getModule(sess, declMod);
+    if declId < 0 or declId >= dm.decls.length { return ""; }
+    dd := dm.decls[declId];
+    if dd.name == "IntrinsicId" and (declMod.endsWith("/lite/intrinsic/id.lt") or declMod == "lib/lite/intrinsic/id.lt") {
+        return intrinsics.KEY_ROOT;
+    }
+    ia := intrinsics.findIntrinsicAttrInDecl(dm, dd);
+    if not ia.found { return ""; }
+    resolveIntrinsicAttrArgReadOnly(sess, dm, ia.attr)
+};
+
+/** Read-only lookup of an interface/record field's canonical intrinsic key (`#intrinsic(.Lifecycle.DropFn)` etc.). */
+pub fieldIntrinsicKeyReadOnly := fn(sess: CheckSession, dm: ast.ModuleAst, fld: ast.FieldNode): String {
+    ia := intrinsics.findIntrinsicAttrInField(dm, fld);
+    if not ia.found { return ""; }
+    resolveIntrinsicAttrArgReadOnly(sess, dm, ia.attr)
 };
 
 IfaceOrigin := record {
@@ -3103,6 +3212,9 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
                 }
                 if orig.found and orig.key =!= "" {
                     mut sess.canonicalImplDeclKeys.set(dKey, orig.key);
+                    if resolveDeclIntrinsicKey(mut sess, entry.modPath, entry.declId) == intrinsics.KEY_IMPL_CORO_DROP {
+                        sess.hasCoroDropImpl = true;
+                    }
                     if entry.targetName =!= "" {
                         mut sess.canonicalImplKinds.add(entry.targetName + "#" + orig.key);
                         registerOpImplRef(mut sess, entry.targetName, orig.key, entry.modPath, entry.declId, entry.isPub);
@@ -5571,9 +5683,11 @@ typeSatisfiesAstConstraintSilent := fn(
     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "" };
     if cNm == "" or cNm == "Any" or cNm == "Type" { return true; }
     orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
-    if orig.found and
-        (orig.key == intrinsics.KEY_LIFECYCLE_INIT or orig.key == intrinsics.KEY_LIFECYCLE_MOVE) {
-        return true;
+    if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_INIT {
+        return typeDescSatisfiesInit(sess, aTd, 0);
+    }
+    if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_MOVE {
+        return typeDescSatisfiesMove(sess, aTd, 0);
     }
     if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_COPY {
         return not isTypeDescMoveOnly(sess, aTd, 0);
@@ -12623,15 +12737,142 @@ resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
     TY_UNKNOWN
 };
 
-/** Checks whether container type `tyId` breaks value-record inline layout cycles (`List`, `Slice`, `Map`, `Set`, `Option`, `Fn`). */
-typeBreaksValueCycle := fn(m: ast.ModuleAst, typeId: Int): Bool {
-    if typeId < 0 or typeId >= m.types.length { return false; }
+/** Resolves a generic type target AST node (`.Name` or `.Qualified`) to its underlying `(modPath, declId)` without triggering layout resolution. */
+resolveCycleTargetDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, tgtId: Int): (found: Bool, declMod: String, declId: Int) {
+    if tgtId < 0 or tgtId >= m.types.length { return (found = false, declMod = "", declId = -1); }
+    tgt := m.types[tgtId];
+    if tgt.kind == .Name {
+        sym := lookupLocalModuleSymbol(mut sess, modPath, tgt.name);
+        if sym.found and sym.kind == .Decl {
+            u := unwrapAliasDeclTarget(mut sess, sym.targetMod, sym.targetDeclId);
+            return (found = true, declMod = u.modPath, declId = u.declId);
+        }
+    } else if tgt.kind == .Qualified and tgt.targetId >= 0 {
+        mut vis: Set<String> = [];
+        mRes := resolveModuleTargetInType(mut sess, m, modPath, tgt.targetId, mut vis);
+        if mRes.found {
+            mut eVis: Set<String> = [];
+            exp := lookupExportedDecl(mut sess, mRes.targetMod, tgt.name, mut eVis);
+            if exp.found and exp.declId >= 0 {
+                u := unwrapAliasDeclTarget(mut sess, exp.ownerMod, exp.declId);
+                return (found = true, declMod = u.modPath, declId = u.declId);
+            }
+        }
+    }
+    (found = false, declMod = "", declId = -1)
+};
+
+/** True when AST type `typeId` embeds any type parameter in `tpNames` directly by value (not behind `RawPtr`/`.Fn`/`.Dyn`/`.Slice`/pointer-backed record). */
+astTypeEmbedsParamByValue := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, tpNames: Set<String>, depth: Int): Bool {
+    if depth > 6 or typeId < 0 or typeId >= m.types.length { return false; }
     tn := m.types[typeId];
-    if tn.kind == .Fn or tn.kind == .Slice { return true; }
+    if tn.kind == .Fn or tn.kind == .Dyn or tn.kind == .Slice { return false; }
+    if tn.kind == .Mut or tn.kind == .Var {
+        return astTypeEmbedsParamByValue(mut sess, m, modPath, tn.targetId, tpNames, depth + 1);
+    }
+    if tn.kind == .Name { return tpNames.has(tn.name); }
+    if tn.kind == .Array {
+        return astTypeEmbedsParamByValue(mut sess, m, modPath, tn.targetId, tpNames, depth + 1);
+    }
+    if tn.kind == .Tuple or tn.kind == .RecordInline {
+        var fi := 0;
+        loop fi < tn.fieldCount {
+            if astTypeEmbedsParamByValue(mut sess, m, modPath, m.fields[tn.fieldStart + fi].typeId, tpNames, depth + 1) {
+                return true;
+            }
+            fi += 1;
+        }
+        return false;
+    }
+    if tn.kind == .Union {
+        var ci := 0;
+        loop ci < tn.childCount {
+            if astTypeEmbedsParamByValue(mut sess, m, modPath, m.childIds[tn.childStart + ci], tpNames, depth + 1) {
+                return true;
+            }
+            ci += 1;
+        }
+        return false;
+    }
+    if tn.kind == .Generic and tn.targetId >= 0 {
+        tdRef := resolveCycleTargetDecl(mut sess, m, modPath, tn.targetId);
+        if tdRef.found and resolveDeclIntrinsicKey(mut sess, tdRef.declMod, tdRef.declId) == intrinsics.KEY_TYPE_RAW_PTR {
+            return false;
+        }
+        if tdRef.found and sess.moduleIdxByPath.has(tdRef.declMod) {
+            gm := getModule(sess, tdRef.declMod);
+            if tdRef.declId >= 0 and tdRef.declId < gm.decls.length {
+                gd := gm.decls[tdRef.declId];
+                var ai := 0;
+                loop ai < tn.childCount and ai < gd.paramCount {
+                    argAstId := m.childIds[tn.childStart + ai];
+                    if astTypeEmbedsParamByValue(mut sess, m, modPath, argAstId, tpNames, depth + 1) {
+                        mut subTp: Set<String> = [];
+                        mut subTp.add(gm.params[gd.paramStart + ai].name);
+                        if declEmbedsParamByValue(mut sess, gm, tdRef.declMod, gd, subTp, depth + 1) {
+                            return true;
+                        }
+                    }
+                    ai += 1;
+                }
+                return false;
+            }
+        }
+    }
+    false
+};
+
+/** True when `gd` embeds any parameter in `tpNames` directly by value across its fields/variants/target type. */
+declEmbedsParamByValue := fn(sess: mut CheckSession, gm: ast.ModuleAst, gMod: String, gd: ast.DeclNode, tpNames: Set<String>, depth: Int): Bool {
+    if depth > 6 { return false; }
+    if gd.kind == ast.DeclKind.Alias or gd.kind == ast.DeclKind.Distinct {
+        return astTypeEmbedsParamByValue(mut sess, gm, gMod, gd.typeId, tpNames, depth + 1);
+    }
+    if gd.kind == ast.DeclKind.Record or gd.kind == ast.DeclKind.Enum {
+        var fi := 0;
+        loop fi < gd.fieldCount {
+            fld := gm.fields[gd.fieldStart + fi];
+            if not fld.isProperty and fld.typeId >= 0 and
+                astTypeEmbedsParamByValue(mut sess, gm, gMod, fld.typeId, tpNames, depth + 1) {
+                return true;
+            }
+            fi += 1;
+        }
+    }
+    false
+};
+
+/** Structurally determines whether `typeId` breaks inline value-record layout cycles (`.Fn`/`.Dyn`/`.Slice`/`RawPtr` or pointer-backed generic container). */
+typeBreaksValueCycle := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, depth: Int): Bool {
+    if depth > 6 or typeId < 0 or typeId >= m.types.length { return false; }
+    tn := m.types[typeId];
+    if tn.kind == .Fn or tn.kind == .Dyn or tn.kind == .Slice { return true; }
+    if tn.kind == .Mut or tn.kind == .Var {
+        return typeBreaksValueCycle(mut sess, m, modPath, tn.targetId, depth + 1);
+    }
     if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < m.types.length {
-        nm := m.types[tn.targetId].name;
-        if nm == "List" or nm == "Map" or nm == "Set" or nm == "Option" or nm == "Slice" or nm == "Rc" {
+        tdRef := resolveCycleTargetDecl(mut sess, m, modPath, tn.targetId);
+        if not tdRef.found { return false; }
+        if resolveDeclIntrinsicKey(mut sess, tdRef.declMod, tdRef.declId) == intrinsics.KEY_TYPE_RAW_PTR {
             return true;
+        }
+        if sess.moduleIdxByPath.has(tdRef.declMod) {
+            gm := getModule(sess, tdRef.declMod);
+            if tdRef.declId >= 0 and tdRef.declId < gm.decls.length {
+                gd := gm.decls[tdRef.declId];
+                var ai := 0;
+                loop ai < tn.childCount and ai < gd.paramCount {
+                    mut oneTp: Set<String> = [];
+                    mut oneTp.add(gm.params[gd.paramStart + ai].name);
+                    if declEmbedsParamByValue(mut sess, gm, tdRef.declMod, gd, oneTp, depth + 1) {
+                        if not typeBreaksValueCycle(mut sess, m, modPath, m.childIds[tn.childStart + ai], depth + 1) {
+                            return false;
+                        }
+                    }
+                    ai += 1;
+                }
+                return true;
+            }
         }
     }
     false
@@ -13887,7 +14128,7 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
                 var fTy := TY_UNKNOWN;
                 if ent.resolvedTy =!= TY_UNKNOWN {
                     fTy = ent.resolvedTy;
-                } else if not recIsOv and typeBreaksValueCycle(fAstM, fld.typeId) {
+                } else if not recIsOv and typeBreaksValueCycle(mut sess, fAstM, fMod, fld.typeId, 0) {
                     _rmTmp := mut sess.resolvingLayouts.remove(layoutKey);
                     fTy = resolveAstTypeIn(mut sess, fAstM, fMod, fld.typeId, bodySelfTy, tParams);
                     mut sess.resolvingLayouts.add(layoutKey);
@@ -13928,7 +14169,7 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
                 if sess.hasError { return TY_ERROR; }
                 _regRP := registerPropertyOnType(mut sess, recTyId, fld.name, propTy, fld.hasGet, fld.hasSet, fld.hasModify, rSetValTys);
                 queuePropertyPendingBodies(mut sess, modPath, declId, fullDeclName, m, fld, recTyId, propTy, rSetValTys);
-            } else if not recIsOv and typeBreaksValueCycle(m, fld.typeId) {
+            } else if not recIsOv and typeBreaksValueCycle(mut sess, m, modPath, fld.typeId, 0) {
                 _rmTmp2 := mut sess.resolvingLayouts.remove(layoutKey);
                 fTyB := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 mut sess.resolvingLayouts.add(layoutKey);
@@ -14790,6 +15031,9 @@ resolveImplDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String,
         canonKey := if ifTd.intrinsicKey =!= "" { ifTd.intrinsicKey } else { origIface.key };
         if canonKey =!= "" {
             mut sess.canonicalImplDeclKeys.set(dImplKey, canonKey);
+            if resolveDeclIntrinsicKey(mut sess, modPath, declId) == intrinsics.KEY_IMPL_CORO_DROP {
+                sess.hasCoroDropImpl = true;
+            }
             if tNm =!= "" {
                 mut sess.canonicalImplKinds.add(tNm + "#" + canonKey);
                 registerOpImplRef(mut sess, tNm, canonKey, modPath, declId, d.isPub);

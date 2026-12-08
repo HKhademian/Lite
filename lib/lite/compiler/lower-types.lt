@@ -87,8 +87,10 @@ pub LowerCtx := record {
     pub recoverDepth: Int;
     pub recoverCleanupMinDepth: Int;
     pub fnMayPanic: Bool;
-    pub dropTypes: Set<String>;
-    pub copyTypes: Set<String>;
+    pub dropFnByTypeId: Map<Int, String>;
+    pub copyFnByTypeId: Map<Int, String>;
+    pub lifecycleFnNames: Set<String>;
+    pub coroDropTypeIds: Set<Int>;
     pub localProps: Map<String, String>;
     pub propSetValTyPool: List<Int>;
     pub propSetFnNamePool: List<String>;
@@ -2437,7 +2439,7 @@ instantiateOwnedRecordMember := fn(
     mut mod.types.setAt(rId, lmir.LmirType {
         kind = .Record, name = specName, bitSize = totalBytesG * 8, byteSize = totalBytesG, byteAlign = maxAlnG,
         isPacked = packedG, explicitAlign = expAlnG, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElG, keyTypeId = -1, retTypeId = -1,
+        hasDrop = ctx.dropFnByTypeId.has(rId), hasCopy = ctx.copyFnByTypeId.has(rId), elemTypeId = firstArgElG, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
     });
     registerRecordNamedEmbedsLmir(mod, mut ctx, gm, gd, rId);
@@ -3290,7 +3292,7 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut mod.types.setAt(rId, lmir.LmirType {
             kind = .Record, name = specName, bitSize = totalBytesG * 8, byteSize = totalBytesG, byteAlign = maxAlnG,
             isPacked = packedG, isOverlap = overlapG, explicitAlign = expAlnG, noNiche = false, hasNiche = false, nicheTagBits = 0,
-            hasDrop = ctx.dropTypes.has(specName), hasCopy = ctx.copyTypes.has(specName), elemTypeId = firstArgElC, keyTypeId = -1, retTypeId = -1,
+            hasDrop = ctx.dropFnByTypeId.has(rId), hasCopy = ctx.copyFnByTypeId.has(rId), elemTypeId = firstArgElC, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpanG.start, fieldCount = fSpanG.count, paramStart = 0, paramCount = 0
         });
         registerRecordNamedEmbedsLmir(mod, mut ctx, gm, gd, rId);
@@ -3415,7 +3417,27 @@ pub matchGenericImplTargetArgs := fn(
     (ok = true, tpMap = tryTP, cpMap = tryCP)
 };
 
-/** Pre-registers matching generic `impl` signatures (`implMethodByTargetMethod`, `fnRetTypes`, `dropTypes`)
+/** Registers a type's intrinsic-keyed `Drop.drop` (or `ImplCoroDrop`) function in `LowerCtx` and marks `LmirType.hasDrop`. */
+pub registerDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, fnName: String): Unit {
+    if targetTy < 0 or targetTy >= mod.types.length or fnName == "" { return; }
+    mut ctx.dropFnByTypeId.set(targetTy, fnName);
+    mut ctx.lifecycleFnNames.add(fnName);
+    var td := mod.types[targetTy];
+    td.hasDrop = true;
+    mut mod.types.setAt(targetTy, td);
+};
+
+/** Registers a type's intrinsic-keyed `Copy.copy` function in `LowerCtx` and marks `LmirType.hasCopy`. */
+pub registerCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, fnName: String): Unit {
+    if targetTy < 0 or targetTy >= mod.types.length or fnName == "" { return; }
+    mut ctx.copyFnByTypeId.set(targetTy, fnName);
+    mut ctx.lifecycleFnNames.add(fnName);
+    var td := mod.types[targetTy];
+    td.hasCopy = true;
+    mut mod.types.setAt(targetTy, td);
+};
+
+/** Pre-registers matching generic `impl` signatures (`implMethodByTargetMethod`, `fnRetTypes`, `dropFnByTypeId`, `copyFnByTypeId`)
     and queues `rId` for on-demand method body lowering in `lower.lt`. */
 pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, rId: Int): Unit {
     if rId < 0 or rId >= mod.types.length { return; }
@@ -3480,12 +3502,10 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
         canonK := sess.canonicalImplDeclKeys.getOr(dOrigKeyG, "");
         mut ctx.implNamesByTarget.set(specName, ifaceName);
         if canonK == intrinsics.KEY_LIFECYCLE_DROP {
-            mut ctx.dropTypes.add(specName);
             var tdD := mod.types[rId];
             tdD.hasDrop = true;
             mut mod.types.setAt(rId, tdD);
         } else if canonK == intrinsics.KEY_LIFECYCLE_COPY {
-            mut ctx.copyTypes.add(specName);
             var tdC := mod.types[rId];
             tdC.hasCopy = true;
             mut mod.types.setAt(rId, tdC);
@@ -3578,6 +3598,12 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 specName + "$" + ifaceName + "." + iFld.name
             };
             mut ctx.implMethodByTargetMethod.set(specName + "." + iFld.name, implFnName);
+            fldIntrG := check.fieldIntrinsicKeyReadOnly(sess, iMod, iFld);
+            if fldIntrG == intrinsics.KEY_LIFECYCLE_DROP_FN or (fldIntrG == "" and canonK == intrinsics.KEY_LIFECYCLE_DROP) {
+                registerDropFnForType(mut mod, mut ctx, rId, implFnName);
+            } else if fldIntrG == intrinsics.KEY_LIFECYCLE_COPY_FN or (fldIntrG == "" and canonK == intrinsics.KEY_LIFECYCLE_COPY) {
+                registerCopyFnForType(mut mod, mut ctx, rId, implFnName);
+            }
             var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
             var mRetIsMutG := false;
             if srcExprId >= 0 {
@@ -4922,7 +4948,7 @@ pub findFieldTypeAndIdx := fn(mod: lmir.LmirModule, recTyId: Int, fldName: Strin
 pub typeHasDrop := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
     if depth > 16 or tyId < 0 or tyId >= mod.types.length { return false; }
     td := mod.types[tyId];
-    if td.hasDrop or (td.name =!= "" and ctx.dropTypes.has(td.name)) { return true; }
+    if td.hasDrop or ctx.dropFnByTypeId.has(tyId) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -4940,7 +4966,7 @@ pub typeHasDrop := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int
 pub typeHasCustomCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
     if depth > 16 or tyId < 0 or tyId >= mod.types.length { return false; }
     td := mod.types[tyId];
-    if td.hasCopy or (td.name =!= "" and ctx.copyTypes.has(td.name)) { return true; }
+    if td.hasCopy or ctx.copyFnByTypeId.has(tyId) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -4958,8 +4984,8 @@ pub typeHasCustomCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dept
 pub isLmirTypeMoveOnly := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
     if depth > 16 or tyId < 0 or tyId >= mod.types.length { return false; }
     td := mod.types[tyId];
-    if td.hasCopy or (td.name =!= "" and ctx.copyTypes.has(td.name)) { return false; }
-    if td.hasDrop or (td.name =!= "" and ctx.dropTypes.has(td.name)) { return true; }
+    if td.hasCopy or ctx.copyFnByTypeId.has(tyId) { return false; }
+    if td.hasDrop or ctx.dropFnByTypeId.has(tyId) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -4977,9 +5003,10 @@ pub isLmirTypeMoveOnly := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dep
 pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId: Int): String {
     if not typeHasDrop(mod, ctx, tyId, 0) { return ""; }
     td := mod.types[tyId];
-    hasSelfDrop := td.name =!= "" and ctx.dropTypes.has(td.name);
-    if hasSelfDrop and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
-        return td.name + "$Drop.drop";
+    selfDropFn := ctx.dropFnByTypeId.getOr(tyId, "");
+    hasSelfDrop := selfDropFn =!= "";
+    if hasSelfDrop and ctx.coroDropTypeIds.has(tyId) {
+        return selfDropFn;
     }
     var hasChildDrop := false;
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
@@ -4995,7 +5022,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         if typeHasDrop(mod, ctx, td.elemTypeId, 0) { hasChildDrop = true; }
     }
     if hasSelfDrop and not hasChildDrop {
-        return td.name + "$Drop.drop";
+        return selfDropFn;
     }
     fnName := "__lt_drop_ty_" + tyId.toText();
     if mod.fnIdxByName.has(fnName) { return fnName; }
@@ -5007,7 +5034,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         mut lgSelf := lmir.makeExpr(.LocalGet, tyId); lgSelf.strVal = "$recv";
         sArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgSelf)]);
         mut dcSelf := lmir.makeExpr(.DirectCall, 0);
-        dcSelf.strVal = td.name + "$Drop.drop"; dcSelf.argStart = sArgs.start; dcSelf.argCount = sArgs.count;
+        dcSelf.strVal = selfDropFn; dcSelf.argStart = sArgs.start; dcSelf.argCount = sArgs.count;
         mut dsSelf := lmir.makeStmt(.DropCall);
         dsSelf.strVal = "$recv";
         dsSelf.exprId = lmir.pushExpr(mut mod, dcSelf);
@@ -5143,7 +5170,7 @@ pub emitDropStmtForLocal := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targ
 pub typeNeedsFieldCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
     if depth > 8 or tyId < 0 or tyId >= mod.types.length { return false; }
     td := mod.types[tyId];
-    if td.name =!= "" and ctx.copyTypes.has(td.name) { return true; }
+    if td.hasCopy or ctx.copyFnByTypeId.has(tyId) { return true; }
     if td.kind == .Array { return typeNeedsFieldCopy(mod, ctx, td.elemTypeId, depth + 1); }
     if td.kind == .Record or td.kind == .Tuple {
         var fi := 0;
@@ -5166,8 +5193,8 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
     srcIsOwnedTemp := srcK == .LocalGet and mod.exprs[srcExprId].strVal.startsWith("$") and not mod.exprs[srcExprId].strVal.startsWith("$anfp_") and not (findLowerLocal(ctx, mod.exprs[srcExprId].strVal).found and findLowerLocal(ctx, mod.exprs[srcExprId].strVal).local.needsDrop);
     isPlace := (srcK == .LocalGet and not srcIsOwnedTemp) or srcK == .GlobalGet or srcK == .FieldGet or srcK == .PtrDerefMut;
     tTd := mod.types[targetTy];
-    if isPlace and tTd.name =!= "" and ctx.copyTypes.has(tTd.name) {
-        copyFn := tTd.name + "$Copy.copy";
+    copyFn := ctx.copyFnByTypeId.getOr(targetTy, "");
+    if isPlace and copyFn =!= "" {
         if ctx.curFnName == copyFn { return srcExprId; }
         cArgs := lmir.pushChildren(mut mod, [srcExprId]);
         mut dc := lmir.makeExpr(.DirectCall, targetTy);
