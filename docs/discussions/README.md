@@ -48,7 +48,7 @@ The following cross-cutting invariants were reaffirmed across Topics 001, 002, 0
 | **026** | Ultra-Compact Optimization Mode (`-O0`..`-Oz`, Codegen Fixes & Polymorphic Erasure) | **Locked & Reported** | [026-size-optimized-polymorphic-erasure.md](./026-size-optimized-polymorphic-erasure.md) |
 | **027** | Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`) | **Queued** | [027-abstract-channel-architecture-and-variants.md](./027-abstract-channel-architecture-and-variants.md) |
 | **028** | Sealed Enum Classes & Hierarchical ADTs | **Queued** | [028-sealed-enum-classes-and-hierarchical-adts.md](./028-sealed-enum-classes-and-hierarchical-adts.md) |
-| **029** | Parallelism, Threads, Multiprocessing, Sync Primitives & Async/Channel Integration | **Queued** | [029-parallelism-threads-multiprocessing-sync-and-async-channels.md](./029-parallelism-threads-multiprocessing-sync-and-async-channels.md) |
+| **029** | Parallelism, Threads, Multiprocessing, Sync Primitives & Async/Channel Integration | **In Discussion (Pillar 1 Locked)** | [029-parallelism-threads-multiprocessing-sync-and-async-channels.md](./029-parallelism-threads-multiprocessing-sync-and-async-channels.md) |
 
 ## Coordinator Priority Order (Next Up)
 
