@@ -83,6 +83,7 @@ pub KEY_TYPE_RAW_INT_LITERAL: String := idKey(id.IntrinsicId.Type.RawIntLiteral)
 pub KEY_TYPE_RAW_FLOAT_LITERAL: String := idKey(id.IntrinsicId.Type.RawFloatLiteral);
 pub KEY_TYPE_RAW_STRING_BYTES: String := idKey(id.IntrinsicId.Type.RawStringBytes);
 pub KEY_OP_CORO_RESUME: String := idKey(id.IntrinsicId.Op.CoroResume);
+pub KEY_OP_SYNC_PARK_WAIT: String := idKey(id.IntrinsicId.Op.SyncParkWait);
 pub KEY_TYPE_META_TYPE: String := idKey(id.IntrinsicId.Type.MetaType);
 pub KEY_IMPL_CORO_DROP: String := idKey(id.IntrinsicId.Impl.CoroDrop);
 pub KEY_ATTR_CONTRACT: String := idKey(id.IntrinsicId.Attr.Contract);
@@ -113,6 +114,8 @@ pub KEY_META_FIELD_OF: String := idKey(id.IntrinsicId.Meta.FieldOf);
 pub KEY_META_FIELD_TYPE: String := idKey(id.IntrinsicId.Meta.FieldType);
 pub KEY_META_FIELD_OFFSET: String := idKey(id.IntrinsicId.Meta.FieldOffset);
 pub KEY_META_MAP_FIELDS: String := idKey(id.IntrinsicId.Meta.MapFields);
+pub KEY_META_AWAIT_OUTPUT: String := idKey(id.IntrinsicId.Meta.AwaitOutput);
+pub KEY_META_AWAIT_CARRIER: String := idKey(id.IntrinsicId.Meta.AwaitCarrier);
 pub KEY_META_FIELD_GET: String := idKey(id.IntrinsicId.Meta.FieldGet);
 pub KEY_META_FIELD_SET: String := idKey(id.IntrinsicId.Meta.FieldSet);
 pub KEY_META_ZERO_INIT: String := idKey(id.IntrinsicId.Meta.ZeroInit);
@@ -160,6 +163,7 @@ pub KEY_SUGAR_PANIC_TYPE: String := idKey(id.IntrinsicId.Sugar.PanicType);
 pub KEY_SUGAR_PANIC_FROM_MSG_FN: String := idKey(id.IntrinsicId.Sugar.PanicFromMsgFn);
 pub KEY_SUGAR_GEN_TYPE: String := idKey(id.IntrinsicId.Sugar.GenType);
 pub KEY_SUGAR_TASK_TYPE: String := idKey(id.IntrinsicId.Sugar.TaskType);
+pub KEY_SUGAR_FLOW_TYPE: String := idKey(id.IntrinsicId.Sugar.FlowType);
 pub KEY_SUGAR_RESUMABLE: String := idKey(id.IntrinsicId.Sugar.Resumable);
 pub KEY_SUGAR_RESUMABLE_FN: String := idKey(id.IntrinsicId.Sugar.ResumableFn);
 pub KEY_SUGAR_RAW_RESUMABLE: String := idKey(id.IntrinsicId.Sugar.RawResumable);
@@ -320,6 +324,7 @@ addCoreAndOpKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Op.RawStringByteLen,
         id.IntrinsicId.Op.RawStringByteAt,
         id.IntrinsicId.Op.CoroResume,
+        id.IntrinsicId.Op.SyncParkWait,
         id.IntrinsicId.Impl.CoroDrop
     ];
     loop toks as t { mut out.add(idKey(t)); }
@@ -359,6 +364,8 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Meta.FieldType,
         id.IntrinsicId.Meta.FieldOffset,
         id.IntrinsicId.Meta.MapFields,
+        id.IntrinsicId.Meta.AwaitOutput,
+        id.IntrinsicId.Meta.AwaitCarrier,
         id.IntrinsicId.Meta.FieldGet,
         id.IntrinsicId.Meta.FieldSet,
         id.IntrinsicId.Meta.ZeroInit,
@@ -429,6 +436,7 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Sugar.PanicFromMsgFn,
         id.IntrinsicId.Sugar.GenType,
         id.IntrinsicId.Sugar.TaskType,
+        id.IntrinsicId.Sugar.FlowType,
         id.IntrinsicId.Lit.FromRawBool,
         id.IntrinsicId.Lit.FromRawBoolFn,
         id.IntrinsicId.Lit.FromRawInt,
@@ -551,7 +559,8 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Sugar.ResultType,
         id.IntrinsicId.Sugar.PanicType,
         id.IntrinsicId.Sugar.GenType,
-        id.IntrinsicId.Sugar.TaskType
+        id.IntrinsicId.Sugar.TaskType,
+        id.IntrinsicId.Sugar.FlowType
     ];
     loop toks as t { mut s.add(idKey(t)); }
     s

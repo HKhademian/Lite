@@ -133,6 +133,7 @@ pub IntrinsicId.Op.RawStringValue: IntrinsicId := "lite.op.raw_string_value";
 pub IntrinsicId.Op.RawStringByteLen: IntrinsicId := "lite.op.raw_string_byte_len";
 pub IntrinsicId.Op.RawStringByteAt: IntrinsicId := "lite.op.raw_string_byte_at";
 pub IntrinsicId.Op.CoroResume: IntrinsicId := "lite.op.coro_resume";
+pub IntrinsicId.Op.SyncParkWait: IntrinsicId := "lite.op.sync_park_wait";
 
 /* --- 4. Compiler-intrinsic `impl` bindings --- */
 pub IntrinsicId.Impl := record {};
@@ -175,6 +176,8 @@ pub IntrinsicId.Meta.FieldOf: IntrinsicId := "lite.meta.field_of";
 pub IntrinsicId.Meta.FieldType: IntrinsicId := "lite.meta.field_type";
 pub IntrinsicId.Meta.FieldOffset: IntrinsicId := "lite.meta.field_offset";
 pub IntrinsicId.Meta.MapFields: IntrinsicId := "lite.meta.map_fields";
+pub IntrinsicId.Meta.AwaitOutput: IntrinsicId := "lite.meta.await_output";
+pub IntrinsicId.Meta.AwaitCarrier: IntrinsicId := "lite.meta.await_carrier";
 pub IntrinsicId.Meta.FieldGet: IntrinsicId := "lite.meta.field_get";
 pub IntrinsicId.Meta.FieldSet: IntrinsicId := "lite.meta.field_set";
 pub IntrinsicId.Meta.ZeroInit: IntrinsicId := "lite.meta.zero_init";
@@ -251,6 +254,7 @@ pub IntrinsicId.Sugar.PanicType: IntrinsicId := "lite.sugar.panic_type";
 pub IntrinsicId.Sugar.PanicFromMsgFn: IntrinsicId := "lite.sugar.panic_from_msg_fn";
 pub IntrinsicId.Sugar.GenType: IntrinsicId := "lite.sugar.gen_type";
 pub IntrinsicId.Sugar.TaskType: IntrinsicId := "lite.sugar.task_type";
+pub IntrinsicId.Sugar.FlowType: IntrinsicId := "lite.sugar.flow_type";
 
 /* --- 9. Raw literal construction protocols --- */
 pub IntrinsicId.Lit := record {};

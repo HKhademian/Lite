@@ -26,6 +26,7 @@ pub C11Emitter := record {
     pub liveHasFloatFma: Bool;
     pub liveHasStrFromBytes: Bool = false;
     pub liveHasFloatToText: Bool = false;
+    pub liveHasSyncParkWait: Bool = false;
     pub libraryMode: Bool;
 };
 
@@ -602,6 +603,7 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     var liveHasFloatFma := false;
     var liveHasStrFromBytes := false;
     var liveHasFloatToText := false;
+    var liveHasSyncParkWait := false;
 
     var nextCompactFnId := 0;
     loop m.fns as f {
@@ -714,6 +716,8 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
                     liveHasStrFromBytes = true;
                 } else if opS == .Float64ToText or opS == .Float32ToText {
                     liveHasFloatToText = true;
+                } else if opS == .SyncParkWait {
+                    liveHasSyncParkWait = true;
                 } else if opS == .SimdLaneSqrt {
                     liveHasSimd = true; liveHasSimdSqrt = true;
                 } else if opS == .SimdBitAnd or opS == .SimdBitOr or opS == .SimdBitXor or opS == .SimdBitNot or opS == .SimdBitSelect or opS == .SimdSplat or opS == .SimdSplatI32 or opS == .SimdSplatF32 or opS == .SimdMakeI32x4 or opS == .SimdMakeF32x4 or opS == .SimdExtractLane or opS == .SimdExtractI32 or opS == .SimdExtractF32 or opS == .SimdReplaceLane or opS == .SimdShuffle or opS == .SimdLaneAdd or opS == .SimdLaneSub or opS == .SimdLaneMul or opS == .SimdLaneDiv or opS == .SimdLaneMin or opS == .SimdLaneMax or opS == .SimdLaneCmp or opS == .SimdLaneFma or opS == .SimdAddI32 or opS == .SimdMulI32 or opS == .SimdFmaF32x4 {
@@ -735,7 +739,7 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
         liveTypes = liveTypes, liveOvfTypes = liveOvfTypes,
         liveHasClosures = liveHasClosures, liveHasSimd = liveHasSimd, liveHasSimdSqrt = liveHasSimdSqrt,
         liveHasFloatFma = liveHasFloatFma, liveHasStrFromBytes = liveHasStrFromBytes,
-        liveHasFloatToText = liveHasFloatToText, libraryMode = libraryMode
+        liveHasFloatToText = liveHasFloatToText, liveHasSyncParkWait = liveHasSyncParkWait, libraryMode = libraryMode
     }
 };
 
@@ -964,6 +968,13 @@ C11Emitter.emitMemIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, ca
                 return "lt_float32_to_text((float)(" + a0 + "))";
             }
             return "LT_EMPTY_STR";
+        }
+        .SyncParkWait {
+            if e.argCount >= 1 {
+                a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                return "host_io_poll_wait(-1, 0, ((int64_t)(" + a0 + ") == 2 ? 16 : 1))";
+            }
+            return "host_io_poll_wait(-1, 0, 1)";
         }
         .PtrLoad {
             if e.argCount >= 1 {
@@ -3542,7 +3553,7 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     m := em.m;
     var hasLiteHost := false;
     var needPosix := false;
-    var needTime := false;
+    var needTime := em.liveHasSyncParkWait;
     var needSha256 := false;
     var needPool := false;
     var needRtAlloc := false;

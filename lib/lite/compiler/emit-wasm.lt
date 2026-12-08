@@ -2467,6 +2467,14 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 return true;
             }
         }
+        .SyncParkWait {
+            if e.argCount >= 1 {
+                emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                emitOp(mut code, .Drop);
+            }
+            emitI64Const(mut code, 0);
+            return true;
+        }
         .PtrLoad or .PtrStore {
             return emitWasmPtrLoadOrStore(ctx, m, mut st, mut code, exprId, e);
         }

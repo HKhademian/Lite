@@ -2065,6 +2065,9 @@ tryLowerStage11cIntrinsics := fn(
         }
         return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .Float32ToText, 4, [fArg]));
     }
+    if cIntrKey == intrinsics.KEY_OP_SYNC_PARK_WAIT and argIds.length >= 1 {
+        return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .SyncParkWait, 1, [argIds[0]]));
+    }
     (handled = false, exprId = -1)
 };
 

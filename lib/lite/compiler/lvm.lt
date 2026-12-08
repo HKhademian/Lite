@@ -321,6 +321,14 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
             mut ops.pushBack(makeOp(.Float32ToText));
             return true;
         }
+        .SyncParkWait {
+            if e.argCount >= 1 {
+                compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
+                mut ops.pushBack(makeOp(.Pop));
+            }
+            mut ops.pushBack(makeOp(.PushInt));
+            return true;
+        }
         .PtrLoad {
             if e.argCount >= 1 {
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);

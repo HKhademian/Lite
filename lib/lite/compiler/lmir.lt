@@ -210,6 +210,7 @@ pub LmirIntrinsicOp := enum {
     SimdMulI32;
     SimdFmaF32x4;
     Trap;
+    SyncParkWait;
 };
 
 /** Canonical intrinsic identifier string for `op`. */
@@ -304,6 +305,7 @@ pub LmirIntrinsicOp.canonicalName := fn(op: Self): String {
         .SimdMulI32 { "simdMulI32" }
         .SimdFmaF32x4 { "simdFmaF32x4" }
         .Trap { "trap" }
+        .SyncParkWait { "syncParkWait" }
     }
 };
 
@@ -397,6 +399,7 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
     if name == "simdMulI32" { return .SimdMulI32; }
     if name == "simdFmaF32x4" { return .SimdFmaF32x4; }
     if name == "trap" or name == "unreachable" { return .Trap; }
+    if name == "syncParkWait" { return .SyncParkWait; }
     LmirIntrinsicOp.None
 };
 
