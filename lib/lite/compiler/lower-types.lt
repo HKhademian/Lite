@@ -222,6 +222,8 @@ pub LowerCtx := record {
     pub implMethodByTargetMethod: Map<String, String>;
     pub indexImplFnByTargetKey: Map<String, String>;
     pub iterImplFnByKey: Map<String, String>;
+    pub litImplFnByKey: Map<String, String>;
+    pub litImplFnSet: Set<String>;
     pub opImplFnByKey: Map<String, String>;
     pub implAssocTypes: Map<String, Int>;
     pub curExpectedUnionTy: Int;
@@ -1298,6 +1300,11 @@ pub collectLmirReachableInterfaces := fn(mod: lmir.LmirModule, ctx: LowerCtx, se
         mut queue.pushBack("Enum");
         mut out.pushBack("Enum");
     }
+    if td.kind == .Tuple and not visited.has("Tuple") {
+        mut visited.add("Tuple");
+        mut queue.pushBack("Tuple");
+        mut out.pushBack("Tuple");
+    }
     if td.kind == .Array and not visited.has("Array") {
         mut visited.add("Array");
         mut queue.pushBack("Array");
@@ -1375,9 +1382,48 @@ pub isSugarIterCanonKey := fn(canonKey: String): Bool {
     canonKey == intrinsics.KEY_SUGAR_ITERABLE or canonKey == intrinsics.KEY_SUGAR_ITERATOR or canonKey == intrinsics.KEY_SUGAR_RAW_ITERATOR
 };
 
-/** True when generic impl `(impModPath, impDeclId)` is a lazy iteration contract (`Iterable`/`Iterator`/`RawIterator`). */
+/** True when `canonKey` is one of the 13 canonical raw literal protocol contracts (`FromRawBool`..`FromRawRangeFull`). */
+pub isLitCanonKey := fn(canonKey: String): Bool {
+    canonKey == intrinsics.KEY_LIT_FROM_RAW_BOOL or canonKey == intrinsics.KEY_LIT_FROM_RAW_INT or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_FLOAT or canonKey == intrinsics.KEY_LIT_FROM_RAW_STRING or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_ARRAY or canonKey == intrinsics.KEY_LIT_FROM_RAW_LIST or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_MAP or canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE or canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FROM or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO or canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE or
+        canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL
+};
+
+/** True when generic impl `(impModPath, impDeclId)` is a lazy iteration or literal protocol impl. */
 pub isLazyIterImplDecl := fn(sess: check.CheckSession, impModPath: String, impDeclId: Int): Bool {
-    isSugarIterCanonKey(sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), ""))
+    ck := sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "");
+    isSugarIterCanonKey(ck) or isLitCanonKey(ck)
+};
+
+/** Interns a fixed-length LMIR `.Array` type `[elemTy; count]`. */
+pub ensureArrayTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int, count: Int): Int {
+    aKey := "Array#" + elemTy.toText() + "#" + count.toText();
+    if mod.typeIdxByKey.has(aKey) { return mod.typeIdxByKey[aKey]; }
+    eTd := if elemTy >= 0 and elemTy < mod.types.length { mod.types[elemTy] } else { mod.types[6] };
+    aln := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
+    eSz := if eTd.byteSize > 0 { eTd.byteSize } else { 8 };
+    mut flds: List<lmir.LmirField> = [];
+    var byteOff := 0;
+    var fi := 0;
+    loop fi < count {
+        byteOff = alignUp(byteOff, aln);
+        mut flds.pushBack(lmir.LmirField { name = "_" + fi.toText(), typeId = elemTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
+        byteOff += eSz;
+        fi += 1;
+    }
+    totalBytes := alignUp(byteOff, aln);
+    fSpan := lmir.pushFields(mut mod, flds);
+    aName := "[" + eTd.name + "; " + count.toText() + "]";
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Array, name = aName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = aln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = elemTy, keyTypeId = -1, retTypeId = -1,
+        arrayLen = count, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+        }, aKey)
 };
 
 /** Returns true for range-keyed `IndexGet` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
@@ -3463,7 +3509,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 ifi += 1;
                 continue;
             }
-            if isLazyRangeSliceImplDecl(im, idcl) or isSugarIterCanonKey(canonK) {
+            if isLazyRangeSliceImplDecl(im, idcl) or isSugarIterCanonKey(canonK) or isLitCanonKey(canonK) {
                 ifi += 1;
                 continue;
             }

@@ -260,4 +260,3 @@ pub IntrinsicId.Lit.FromRawRangeToInclusive: IntrinsicId := "lite.lit.from_raw_r
 pub IntrinsicId.Lit.FromRawRangeToInclusiveFn: IntrinsicId := "lite.lit.from_raw_range_to_inclusive_fn";
 pub IntrinsicId.Lit.FromRawRangeFull: IntrinsicId := "lite.lit.from_raw_range_full";
 pub IntrinsicId.Lit.FromRawRangeFullFn: IntrinsicId := "lite.lit.from_raw_range_full_fn";
-pub IntrinsicId.Lit.Record: IntrinsicId := "lite.lit.record";

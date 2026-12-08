@@ -382,6 +382,7 @@ pub CheckSession := record {
     pub stdlibRoot: String;
     pub packageRoots: Map<String, String>;
     pub preloadPath: String;
+    pub stdlibPreloadPath: String;
     pub virtualFiles: Map<String, String>;
     pub hasVirtualOnly: Bool;
     pub loadedAsts: List<ast.ModuleAst>;
@@ -928,6 +929,7 @@ pub newMultiRootCheckSession := fn(
     normProj := if projectRoot =!= "" { stripTrailingSlash(path.normalize(projectRoot)) } else { "" };
     normStd := if stdlibRoot =!= "" { stripTrailingSlash(path.normalize(stdlibRoot)) } else { "" };
     normPre := if preloadPath =!= "" { path.normalize(preloadPath) } else { "" };
+    normStdPre := if normStd =!= "" { path.normalize(path.join(normStd, "$preload.lt")) } else { "" };
     emptyVfs: Map<String, String> = [];
     emptyAsts: List<ast.ModuleAst> = [];
     emptyModIdx: Map<String, Int> = [];
@@ -1028,6 +1030,7 @@ pub newMultiRootCheckSession := fn(
         stdlibRoot = normStd,
         packageRoots = packageRoots,
         preloadPath = normPre,
+        stdlibPreloadPath = normStdPre,
         virtualFiles = emptyVfs,
         hasVirtualOnly = false,
         loadedAsts = emptyAsts,
@@ -2444,6 +2447,7 @@ typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: Ty
         .Array { mut startNodes.pushBack("Array"); }
         .Option { mut startNodes.pushBack("Option"); }
         .Enum { mut startNodes.pushBack("Enum"); }
+        .Tuple { mut startNodes.pushBack("Tuple"); }
         .Coro { mut startNodes.pushBack("Coro"); }
         _ { }
     };
@@ -2469,6 +2473,7 @@ typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: T
         .Array { mut startNodes.pushBack("Array"); }
         .Option { mut startNodes.pushBack("Option"); }
         .Enum { mut startNodes.pushBack("Enum"); }
+        .Tuple { mut startNodes.pushBack("Tuple"); }
         .Coro {
             mut startNodes.pushBack("Coro");
         }
@@ -2593,7 +2598,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
         return true;
     }
     if eTd.kind == .Interface and aTd.kind == .Interface and eTd.name == aTd.name { return true; }
-    if eTd.kind == .Interface and (aTd.kind == .Interface or aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Option or aTd.kind == .Coro) {
+    if eTd.kind == .Interface and (aTd.kind == .Interface or aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Tuple or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Option or aTd.kind == .Coro) {
         return typeImplementsInterfaceDesc(sess, sess.currentCheckModPath, aTd, eTd);
     }
     if eTd.kind == .Record and aTd.kind == .Record and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
@@ -3332,7 +3337,7 @@ registerDefaultDecl := fn(sess: mut CheckSession, modPath: String, declId: Int, 
     true
 };
 
-/** Pre-registers and validates `DeclKind.Default` declarations from `$preload.lt` and loaded modules. */
+/** Pre-registers and validates `DeclKind.Default` declarations from `$preload.lt`, stdlib `$preload.lt`, and loaded modules. */
 preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool {
     if sess.preloadPath =!= "" and sess.moduleIdxByPath.has(sess.preloadPath) {
         pm := getModule(sess, sess.preloadPath);
@@ -3342,8 +3347,16 @@ preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool
             }
         }
     }
+    if sess.stdlibPreloadPath =!= "" and sess.stdlibPreloadPath =!= sess.preloadPath and sess.moduleIdxByPath.has(sess.stdlibPreloadPath) {
+        spm := getModule(sess, sess.stdlibPreloadPath);
+        loop spm.topDecls as dId {
+            if spm.decls[dId].kind == ast.DeclKind.Default {
+                if not registerDefaultDecl(mut sess, sess.stdlibPreloadPath, dId, false) { return false; }
+            }
+        }
+    }
     loop sess.modulePaths as mp {
-        if mp == sess.preloadPath or not sess.moduleIdxByPath.has(mp) { continue; }
+        if mp == sess.preloadPath or mp == sess.stdlibPreloadPath or not sess.moduleIdxByPath.has(mp) { continue; }
         strictM := mp == normEntry or (sess.projectRoot =!= "" and not isExternalStdlibPath(sess, mp) and isPathUnderRoot(mp, sess.projectRoot));
         mm := getModule(sess, mp);
         loop mm.topDecls as dId {
@@ -3355,14 +3368,15 @@ preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool
     true
 };
 
-/** Looks up the active `DefaultBinding` index for `(modPath, kindName)` (module-local overrides `$preload.lt`). */
+/** Looks up the active `DefaultBinding` index for `(modPath, kindName)` (module-local overrides its package `$preload.lt`). */
 pub lookupActiveDefaultBinding := fn(sess: CheckSession, modPath: String, kindName: String): Int {
     localKey := modPath + "|" + kindName;
     if sess.defaultBindingIdxByKey.has(localKey) {
         return sess.defaultBindingIdxByKey[localKey];
     }
-    if sess.preloadPath =!= "" and not isExternalStdlibPath(sess, modPath) {
-        preKey := sess.preloadPath + "|" + kindName;
+    pkgPre := if isExternalStdlibPath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath };
+    if pkgPre =!= "" and modPath =!= pkgPre {
+        preKey := pkgPre + "|" + kindName;
         if sess.defaultBindingIdxByKey.has(preKey) {
             idx := sess.defaultBindingIdxByKey[preKey];
             if idx >= 0 and idx < sess.defaultBindings.length and sess.defaultBindings[idx].isPub {
@@ -6945,10 +6959,10 @@ parseComptimeIntText := fn(raw: String): (ok: Bool, val: Int) {
             dv = "0123456789ABCDEF".indexOf(ch, 0);
         }
         if dv < 0 or dv >= base { return (ok = false, val = 0); }
-        acc = acc * base + dv;
+        acc = acc.wrappingMul(base).wrappingAdd(dv);
         i += 1;
     }
-    (ok = true, val = if neg { 0 - acc } else { acc })
+    (ok = true, val = if neg { (0).wrappingSub(acc) } else { acc })
 };
 
 /** Rounds `off` up to a multiple of `aln` (`aln >= 1`). */
@@ -7770,9 +7784,12 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return (ok = false, val = 0);
         }
         .Unary {
+            if e.op == "-" and e.rhsId >= 0 and m.exprs[e.rhsId].kind == .IntLit {
+                return parseComptimeIntText("-" + m.exprs[e.rhsId].text);
+            }
             r := evalComptimeIntInMod(mut sess, m, modPath, e.rhsId, depth + 1);
             if not r.ok { return (ok = false, val = 0); }
-            if e.op == "-" { return (ok = true, val = 0 - r.val); }
+            if e.op == "-" { return (ok = true, val = (0).wrappingSub(r.val)); }
             if e.op == "+" { return (ok = true, val = r.val); }
             return (ok = false, val = 0);
         }
@@ -16931,7 +16948,33 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromIntegerLiteral", intrinsics.KEY_LIT_FROM_RAW_INT, .Int) {
                 return expectedTy;
             }
+            bIdxNegI := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_INT);
+            if bIdxNegI >= 0 {
+                defNegI := instantiateDefaultBindingTy(mut sess, bIdxNegI, []);
+                if defNegI > 0 and defNegI =!= TY_UNKNOWN { return defNegI; }
+            }
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained integer literal requires an explicit type annotation or a 'default ... as IntegerLiteral' binding");
+                return TY_ERROR;
+            }
             return TY_INT;
+        }
+        if rhsE.kind == .FloatLit {
+            baseExpF := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
+            if baseExpF > 0 and isNumericFloat(sess, baseExpF) { return expectedTy; }
+            if typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromFloatingLiteral", intrinsics.KEY_LIT_FROM_RAW_FLOAT, .Float) {
+                return expectedTy;
+            }
+            bIdxNegF := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_FLOAT);
+            if bIdxNegF >= 0 {
+                defNegF := instantiateDefaultBindingTy(mut sess, bIdxNegF, []);
+                if defNegF > 0 and defNegF =!= TY_UNKNOWN { return defNegF; }
+            }
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
+                setError(mut sess, modPath, loc.line, loc.column, "unconstrained floating literal requires an explicit type annotation or a 'default ... as FloatingLiteral' binding");
+                return TY_ERROR;
+            }
+            return TY_FLOAT;
         }
         rTy := checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_ERROR; }
@@ -20579,21 +20622,18 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 expElemTy = expTd.elemTy;
             }
         } else if eKind == .Record or eKind == .Distinct {
-            hasCreate := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "create").found;
-            if hasCreate {
-                hasAssignItem := e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;
-                hasSeqMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "pushBack").found or lookupTypeOwnedMember(mut sess, modPath, uExpTy, "add").found;
-                hasMapMethod := lookupTypeOwnedMember(mut sess, modPath, uExpTy, "set").found;
-                if (hasAssignItem and hasMapMethod) or (not hasAssignItem and (hasSeqMethod or hasMapMethod)) {
-                    if e.childCount == 0 { return expectedTy; }
-                    hasContainerExp = true;
-                    expIsMap = hasAssignItem or (hasMapMethod and not hasSeqMethod);
-                    if expIsMap {
-                        if expTd.childCount >= 1 { expKeyTy = sess.tyChildren[expTd.childStart]; }
-                        if expTd.childCount >= 2 { expValTy = sess.tyChildren[expTd.childStart + 1]; }
-                    } else if expTd.childCount >= 1 {
-                        expElemTy = sess.tyChildren[expTd.childStart];
-                    }
+            hasAssignItem := e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;
+            hasListLitProto := typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromListLiteral", intrinsics.KEY_LIT_FROM_RAW_LIST, .Unknown);
+            hasMapLitProto := typeSatisfiesLiteralProtocol(sess, modPath, expectedTy, "FromMapLiteral", intrinsics.KEY_LIT_FROM_RAW_MAP, .Unknown);
+            if (hasAssignItem and hasMapLitProto) or (not hasAssignItem and (hasListLitProto or hasMapLitProto)) {
+                if e.childCount == 0 { return expectedTy; }
+                hasContainerExp = true;
+                expIsMap = hasAssignItem or (hasMapLitProto and not hasListLitProto);
+                if expIsMap {
+                    if expTd.childCount >= 1 { expKeyTy = sess.tyChildren[expTd.childStart]; }
+                    if expTd.childCount >= 2 { expValTy = sess.tyChildren[expTd.childStart + 1]; }
+                } else if expTd.childCount >= 1 {
+                    expElemTy = sess.tyChildren[expTd.childStart];
                 }
             }
         }
@@ -20641,15 +20681,8 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         if bIdxMap >= 0 {
             return instantiateDefaultBindingTy(mut sess, bIdxMap, [kTyM, vTyM]);
         }
-        if not isExternalStdlibPath(sess, modPath) {
-            setError(mut sess, modPath, loc.line, loc.column, "unconstrained map literal requires an explicit type annotation or a 'default ... as MapLiteral<K, V>' binding");
-            return TY_ERROR;
-        }
-        mapSym := lookupLocalModuleSymbol(mut sess, modPath, "Map");
-        if mapSym.found and mapSym.kind == .Decl {
-            return instantiateDeclWithTypeArgs(mut sess, mapSym.targetMod, mapSym.targetDeclId, [kTyM, vTyM], modPath, loc);
-        }
-        return pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = "", declId = -1, elemTy = vTyM, keyTy = kTyM, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        setError(mut sess, modPath, loc.line, loc.column, "unconstrained map literal requires an explicit type annotation or a 'default ... as MapLiteral<K, V>' binding");
+        return TY_ERROR;
     }
     var elemTy := expElemTy;
     var i := 0;
@@ -20668,11 +20701,8 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
     if bIdxLs >= 0 {
         return instantiateDefaultBindingTy(mut sess, bIdxLs, [elemTy]);
     }
-    if not isExternalStdlibPath(sess, modPath) {
-        setError(mut sess, modPath, loc.line, loc.column, "unconstrained list literal requires an explicit type annotation or a 'default ... as ListLiteral<T>' binding");
-        return TY_ERROR;
-    }
-    instantiateStdListTy(mut sess, modPath, elemTy, loc)
+    setError(mut sess, modPath, loc.line, loc.column, "unconstrained list literal requires an explicit type annotation or a 'default ... as ListLiteral<T>' binding");
+    TY_ERROR
 };
 
 /** Recursively collects statement-order block-local `Import` / `Alias` / `Distinct` declaration IDs inside `exprId`. */
@@ -21300,7 +21330,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 defI := instantiateDefaultBindingTy(mut sess, bIdxI, []);
                 if defI > 0 and defI =!= TY_UNKNOWN { return defI; }
             }
-            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
                 setError(mut sess, modPath, loc.line, loc.column, "unconstrained integer literal requires an explicit type annotation or a 'default ... as IntegerLiteral' binding");
                 return TY_ERROR;
             }
@@ -21315,7 +21345,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 defF := instantiateDefaultBindingTy(mut sess, bIdxF, []);
                 if defF > 0 and defF =!= TY_UNKNOWN { return defF; }
             }
-            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
                 setError(mut sess, modPath, loc.line, loc.column, "unconstrained floating literal requires an explicit type annotation or a 'default ... as FloatingLiteral' binding");
                 return TY_ERROR;
             }
@@ -21328,7 +21358,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 defS := instantiateDefaultBindingTy(mut sess, bIdxS, []);
                 if defS > 0 and defS =!= TY_UNKNOWN { return defS; }
             }
-            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
                 setError(mut sess, modPath, loc.line, loc.column, "unconstrained string literal requires an explicit type annotation or a 'default ... as StringLiteral' binding");
                 return TY_ERROR;
             }
@@ -21341,7 +21371,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 defB := instantiateDefaultBindingTy(mut sess, bIdxB, []);
                 if defB > 0 and defB =!= TY_UNKNOWN { return defB; }
             }
-            if not isExternalStdlibPath(sess, modPath) and (expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY) {
+            if expectedTy <= 0 or expectedTy == TY_UNKNOWN or expectedTy == TY_ANY {
                 setError(mut sess, modPath, loc.line, loc.column, "unconstrained boolean literal requires an explicit type annotation or a 'default ... as BoolLiteral' binding");
                 return TY_ERROR;
             }
@@ -21380,19 +21410,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             } else {
                 intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL
             };
-            var bIdxRg := lookupActiveDefaultBinding(sess, modPath, rngLitKey);
-            if bIdxRg < 0 and sess.preloadPath =!= "" {
-                bIdxRg = sess.defaultBindingIdxByKey.getOr(sess.preloadPath + "|" + rngLitKey, -1);
-            }
+            bIdxRg := lookupActiveDefaultBinding(sess, modPath, rngLitKey);
             if bIdxRg >= 0 {
                 defRg := instantiateDefaultBindingTy(mut sess, bIdxRg, []);
                 if defRg > 0 and defRg =!= TY_UNKNOWN { return defRg; }
             }
-            if not isExternalStdlibPath(sess, modPath) {
-                setError(mut sess, modPath, loc.line, loc.column, "unconstrained range literal requires an explicit type annotation or a 'default ... as RangeLiteral<...>' binding");
-                return TY_ERROR;
-            }
-            return expectedTy;
+            setError(mut sess, modPath, loc.line, loc.column, "unconstrained range literal requires an explicit type annotation or a 'default ... as RangeLiteral<...>' binding");
+            return TY_ERROR;
         }
         .Uninit { return expectedTy; }
         .Name { return checkNameExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals); }
@@ -21891,9 +21915,22 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         };
     }
 
-    /* 1b. Load configured package `$preload.lt` (if present and non-empty) so user modules resolve preloaded stdlib symbols */
+    /* 1b. Load configured package `$preload.lt` and stdlib package `$preload.lt` so modules resolve their package default bindings */
     if sess.preloadPath =!= "" and sess.preloadPath =!= normEntry and readModuleSource(sess, sess.preloadPath).ok {
         _preDep := collectDepGraph(mut sess, sess.preloadPath);
+        if sess.hasError {
+            return CheckResult {
+                ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+                exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
+                checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+                astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+                checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+                desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+            };
+        }
+    }
+    if sess.stdlibPreloadPath =!= "" and sess.stdlibPreloadPath =!= sess.preloadPath and sess.stdlibPreloadPath =!= normEntry and readModuleSource(sess, sess.stdlibPreloadPath).ok {
+        _stdPreDep := collectDepGraph(mut sess, sess.stdlibPreloadPath);
         if sess.hasError {
             return CheckResult {
                 ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,

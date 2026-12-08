@@ -371,8 +371,7 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Lit.FromRawRangeToInclusive,
         id.IntrinsicId.Lit.FromRawRangeToInclusiveFn,
         id.IntrinsicId.Lit.FromRawRangeFull,
-        id.IntrinsicId.Lit.FromRawRangeFullFn,
-        id.IntrinsicId.Lit.Record
+        id.IntrinsicId.Lit.FromRawRangeFullFn
     ];
     loop toks as t { mut out.add(idKey(t)); }
 };

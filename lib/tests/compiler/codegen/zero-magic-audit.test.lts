@@ -238,6 +238,58 @@ test.check("type/ops.lt exports RawComparable and has zero circular impls", opsR
         opsRd.text.contains("pub RawComparable :=") and
         not opsRd.text.contains("impl Number as Plus"));
 
+/* 12. Stage 11C permanent zero-bypass indexing, iteration, literal, formatting & pure-Lite String guards. */
+banned11C: List<String> = [
+    "tryLowerIndexRangeSlice",
+    "placeWritebacks",
+    "indexModifyAstModByKey",
+    "lowerIndexModifyProjection",
+    "LmirExprKind.IndexGet",
+    "LmirStmtKind.IndexSet",
+    "loopContainerItemTy",
+    "isBuiltinSeq",
+    "emitLoopArrayItemRead",
+    "lowerCoroLoopRange",
+    "lowerCoroLoopSeq",
+    "tryLowerUnannotatedMapLit",
+    "emitRecordCollectionLiteralPushes",
+    "emitCollectionLiteralPushes",
+    "lowerValueToString",
+    "ensureStrDebugFn",
+    "ensureBuiltinFmtWrapperFn",
+    "lowerEnumToString",
+    "$host_str_",
+    "$host_int_to_text",
+    "$host_bool_to_text",
+    "$host_float_to_text"
+];
+loop compEntries as ent {
+    if ent.endsWith(".lt") or ent.endsWith(".lts") {
+        srcRd := fs.readText(path.join(compDir, ent));
+        loop banned11C as tok {
+            test.check("compiler/" + ent + " has no 11C retired " + tok, not srcRd.text.contains(tok));
+        }
+    }
+}
+strRd := fs.readText(path.join(libRoot, "type/string.lt"));
+test.check("type/string.lt has zero #extern(\"lite_host\", \"str_*\")", strRd.ok and
+        not strRd.text.contains("#extern(\"lite_host\", \"str_"));
+iterRd := fs.readText(path.join(libRoot, "type/iterable.lt"));
+test.check("type/iterable.lt provides blanket Iterator -> RawIterator bridge and ArrayIter", iterRd.ok and
+        iterRd.text.contains("impl<T: Type> Iterator<T> as IntrRawIterator<T>") and
+        iterRd.text.contains("pub ArrayIter :="));
+litRd := fs.readText(path.join(libRoot, "type/literal.lt"));
+test.check("type/literal.lt has zero magic cast<Self>(raw) or hollow _ := len stubs", litRd.ok and
+        not litRd.text.contains("cast<Self>(raw)") and
+        not litRd.text.contains("cast<Int>(raw)") and
+        not litRd.text.contains("cast<Bool>(raw)") and
+        not litRd.text.contains("cast<Float>(raw)") and
+        not litRd.text.contains("cast<String>(raw)") and
+        not litRd.text.contains("_ := len;"));
+intrId11cRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
+test.check("lite/intrinsic/id.lt retired unused Lit.Record", intrId11cRd.ok and
+        not intrId11cRd.text.contains("Lit.Record"));
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

@@ -51,6 +51,51 @@ pub impl Enum as Debug {
     toDebug := fn(self: Self): String #inline(.Always) { cast<String>(Self.name) + "." + cast<String>(self.name) };
 };
 
+pub impl Tuple as Formattable {
+    toText := fn(self: Self): String {
+        var out := "(";
+        var cnt := 0;
+        var singlePos := false;
+        loop FieldOf<Self> as f {
+            if cnt > 0 { out = out + ", "; }
+            nm := cast<String>(f.name);
+            posNm := "_" + cast<Int>(f.value).toText();
+            if nm =!= posNm {
+                out = out + nm + "=";
+            } else if cnt == 0 {
+                singlePos = true;
+            }
+            out = out + format(fieldGet<Self, f>(self));
+            cnt += 1;
+        }
+        if cnt == 1 and singlePos { out = out + ","; }
+        out + ")"
+    };
+};
+
+pub impl Tuple as Debug {
+    toDebug := fn(self: Self): String {
+        var out := "(";
+        var cnt := 0;
+        var singlePos := false;
+        loop FieldOf<Self> as f {
+            if cnt > 0 { out = out + ", "; }
+            nm := cast<String>(f.name);
+            posNm := "_" + cast<Int>(f.value).toText();
+            if nm =!= posNm {
+                out = out + nm + "=";
+            } else if cnt == 0 {
+                singlePos = true;
+            }
+            out = out + debug(fieldGet<Self, f>(self));
+            cnt += 1;
+        }
+        if cnt == 1 and singlePos { out = out + ","; }
+        out + ")"
+    };
+};
+
 intrFmt := import "lite/intrinsic/format";
-{ Enum } := import "lite/intrinsic/meta";
+{ Enum, FieldOf, Tuple, fieldGet } := import "lite/intrinsic/meta";
+{ Int } := import "./int";
 { String } := import "./string";

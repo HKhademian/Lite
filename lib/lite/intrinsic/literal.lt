@@ -79,15 +79,15 @@ pub FromRawArrayLiteral := interface<T: Type, N: RawInt>
 pub FromRawListLiteral := interface<T: Type>
 #intrinsic(.Lit.FromRawList)
 {
-    fromRawList: fn(len: RawInt): Self
+    fromRawList: fn(ptr: RawPtr<T>, len: RawInt): Self
     #intrinsic(.Lit.FromRawListFn);
 };
 
-/** Canonical map literal protocol (`["k": v]`) with non-`pub` compiler hook. */
+/** Canonical map literal protocol (`["k" = v]`) with non-`pub` compiler hook. */
 pub FromRawMapLiteral := interface<K: Type, V: Type>
 #intrinsic(.Lit.FromRawMap)
 {
-    fromRawMap: fn(len: RawInt): Self
+    fromRawMap: fn(keys: RawPtr<K>, vals: RawPtr<V>, len: RawInt): Self
     #intrinsic(.Lit.FromRawMapFn);
 };
 
@@ -139,4 +139,4 @@ pub FromRawRangeFullLiteral := interface #intrinsic(.Lit.FromRawRangeFull) {
 
 { RawArray, RawString } := import "./containers";
 { Type } := import "./meta";
-{ FloatBits, IntegerBits, RawBool, RawByte, RawInt } := import "./primitives";
+{ FloatBits, IntegerBits, RawBool, RawByte, RawInt, RawPtr } := import "./primitives";

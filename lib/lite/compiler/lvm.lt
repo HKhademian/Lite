@@ -678,7 +678,7 @@ compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Li
                 mut ld1 := makeOp(.LoadLocal); ld1.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ld1);
                 mut ld2 := makeOp(.LoadLocal); ld2.intArg = fCtx.memTmpSlot2; mut ops.pushBack(ld2);
                 armMl := lvmMemLayoutForType(m, armFld.typeId);
-                if armMl.isComposite {
+                if armMl.isComposite and lvmIsInlineBytesType(fCtx, armFld.typeId) {
                     mut szOp := makeOp(.PushInt); szOp.intArg = armMl.byteSize; mut ops.pushBack(szOp);
                     mut ops.pushBack(makeOp(.MemCopy));
                 } else {
@@ -709,7 +709,7 @@ compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Li
                 mut ops.pushBack(makeOp(.Add));
             }
             mut ld2I := makeOp(.LoadLocal); ld2I.intArg = fCtx.memTmpSlot2; mut ops.pushBack(ld2I);
-            if fMl.isComposite {
+            if fMl.isComposite and lvmIsInlineBytesType(fCtx, fldI.typeId) {
                 mut szOpI := makeOp(.PushInt); szOpI.intArg = fMl.byteSize; mut ops.pushBack(szOpI);
                 mut ops.pushBack(makeOp(.MemCopy));
             } else {
@@ -859,7 +859,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     mut ops.pushBack(makeOp(.Add));
                 }
                 fMlG := lvmMemLayoutForType(m, fldTyI);
-                if not fMlG.isComposite {
+                if not (fMlG.isComposite and lvmIsInlineBytesType(fCtx, fldTyI)) {
                     mut mlOp := makeOp(.MemLoad);
                     mlOp.intArg = fMlG.width;
                     mlOp.intArg2 = fMlG.kindTag;
@@ -983,7 +983,7 @@ compileFieldSetToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List
         }
         compileExprToLvm(m, fCtx, mut ops, s.exprId);
         fMlS := lvmMemLayoutForType(m, fldTyS);
-        if fMlS.isComposite {
+        if fMlS.isComposite and lvmIsInlineBytesType(fCtx, fldTyS) {
             mut szOpS := makeOp(.PushInt); szOpS.intArg = fMlS.byteSize; mut ops.pushBack(szOpS);
             mut ops.pushBack(makeOp(.MemCopy));
         } else {

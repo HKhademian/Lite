@@ -1,0 +1,22 @@
+{
+  "id": "example.custom-protocols",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/custom-protocols.lts",
+    "hash": "sha256:4c4d5f8d77765987aa19573e1b09f858794c085ac579ab77ca737bb9bd8ef31a"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Custom indexing (IndexGet/IndexSet/IndexModify), Iterable/Iterator loops via the blanket RawIterator bridge, From*Literal contracts, and Formattable on user records.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "7 20 12 500cm -200cm 60 3 4 11\n",
+        "hash": "sha256:5a384dca841fba06558a01566c49f901d95579034fc5a12856c3b7e50c290284"
+      },
+      "exitCode": 0
+    }
+  ]
+}

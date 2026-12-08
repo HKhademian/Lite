@@ -883,9 +883,15 @@ lowerFieldCalleeTarget := fn(
     }
     if recvAstId >= 0 {
         prevWPRecv := ctx.wantPropPlaceExpr;
+        savedRecvLit := ctx.curExpectedLitTargetTy;
+        savedRecvRec := ctx.curExpectedRecordTy;
         ctx.wantPropPlaceExpr = recvHadMut;
+        ctx.curExpectedLitTargetTy = -1;
+        ctx.curExpectedRecordTy = -1;
         rArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, recvAstId, mut outStmts, depth);
         ctx.wantPropPlaceExpr = prevWPRecv;
+        ctx.curExpectedLitTargetTy = savedRecvLit;
+        ctx.curExpectedRecordTy = savedRecvRec;
         return (handled = false, exprId = -1, calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, mod.exprs[rArg].typeId, calleeNode.text), recvArg = rArg);
     }
     (handled = false, exprId = -1, calleeName = "", recvArg = -1)
@@ -1864,9 +1870,13 @@ tryLowerRawLiteralExtractor := fn(
     }
     if cIntrKey == intrinsics.KEY_OP_RAW_INT_IS_NEGATIVE and argIds.length >= 1 {
         a0 := mod.exprs[argIds[0]];
-        ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true);
-        mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.isNeg;
-        return (handled = true, exprId = lmir.pushExpr(mut mod, bc));
+        if a0.kind == .IntConst {
+            ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true);
+            mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.isNeg;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, bc));
+        }
+        mut zc := lmir.makeExpr(.IntConst, 2); zc.intVal = 0;
+        return (handled = true, exprId = lowerTypes.emitPrimitiveCompare(mut mod, argIds[0], "<", lmir.pushExpr(mut mod, zc)));
     }
     if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED or cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_UNSIGNED) and argIds.length >= 1 {
         isSigned := cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED;
@@ -1874,12 +1884,57 @@ tryLowerRawLiteralExtractor := fn(
             lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
         } else { 64 };
         a0 := mod.exprs[argIds[0]];
-        ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, bits, isSigned);
         valTy := lowerTypes.lowerTypeNodeFromBits(mut mod, if isSigned { .SignedBits } else { .UnsignedBits }, "IntegerBits<" + bits.toText() + ">", bits);
         tupTy := lowerTypes.ensureFitsTupleType(mut mod, valTy);
-        mut ic := lmir.makeExpr(.IntConst, valTy); ic.intVal = ev.valInt; ic.strVal = ev.decText;
-        mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.fits;
-        fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, ic), lmir.pushExpr(mut mod, bc)]);
+        if a0.kind == .IntConst {
+            ev := lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, bits, isSigned);
+            mut ic := lmir.makeExpr(.IntConst, valTy); ic.intVal = ev.valInt; ic.strVal = ev.decText;
+            mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = ev.fits;
+            fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, ic), lmir.pushExpr(mut mod, bc)]);
+            mut ri := lmir.makeExpr(.RecordInit, tupTy); ri.strVal = mod.types[tupTy].name; ri.argStart = fArgs.start; ri.argCount = fArgs.count;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, ri));
+        }
+        var valExpr := argIds[0];
+        if mod.exprs[valExpr].typeId =!= valTy {
+            mut ce := lmir.makeExpr(.Cast, valTy); ce.lhsId = valExpr;
+            valExpr = lmir.pushExpr(mut mod, ce);
+        }
+        var fitsExpr := -1;
+        if isSigned and bits >= 64 {
+            mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = true;
+            fitsExpr = lmir.pushExpr(mut mod, bc);
+        } else if not isSigned and bits >= 64 {
+            mut zc := lmir.makeExpr(.IntConst, 2); zc.intVal = 0;
+            fitsExpr = lowerTypes.emitPrimitiveCompare(mut mod, argIds[0], ">=", lmir.pushExpr(mut mod, zc));
+        } else {
+            var loVal := 0;
+            var hiVal := 0;
+            if isSigned {
+                var half := 1;
+                var bi := 1;
+                loop bi < bits {
+                    half *= 2;
+                    bi += 1;
+                }
+                loVal = 0 - half;
+                hiVal = half - 1;
+            } else {
+                var lim := 1;
+                var bi := 0;
+                loop bi < bits {
+                    lim *= 2;
+                    bi += 1;
+                }
+                loVal = 0;
+                hiVal = lim - 1;
+            }
+            mut loC := lmir.makeExpr(.IntConst, 2); loC.intVal = loVal;
+            mut hiC := lmir.makeExpr(.IntConst, 2); hiC.intVal = hiVal;
+            cLo := lowerTypes.emitPrimitiveCompare(mut mod, argIds[0], ">=", lmir.pushExpr(mut mod, loC));
+            cHi := lowerTypes.emitPrimitiveCompare(mut mod, argIds[0], "<=", lmir.pushExpr(mut mod, hiC));
+            fitsExpr = lmir.makeBinaryExpr(mut mod, .And, 1, cLo, cHi);
+        }
+        fArgs := lmir.pushChildren(mut mod, [valExpr, fitsExpr]);
         mut ri := lmir.makeExpr(.RecordInit, tupTy); ri.strVal = mod.types[tupTy].name; ri.argStart = fArgs.start; ri.argCount = fArgs.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, ri));
     }
@@ -1889,11 +1944,19 @@ tryLowerRawLiteralExtractor := fn(
         } else { 64 };
         fTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "FloatBits<" + bitsF.toText() + ">", bitsF);
         a0 := mod.exprs[argIds[0]];
-        fStr := if cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT {
-            lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true).decText
-        } else if a0.strVal =!= "" { a0.strVal } else { "0.0" };
-        mut fc := lmir.makeExpr(.FloatConst, fTy); fc.strVal = fStr;
-        return (handled = true, exprId = lmir.pushExpr(mut mod, fc));
+        if cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT and a0.kind == .IntConst {
+            mut fc := lmir.makeExpr(.FloatConst, fTy);
+            fc.strVal = lowerTypes.evalRawIntForBits(a0.strVal, a0.intVal, 64, true).decText;
+            return (handled = true, exprId = lmir.pushExpr(mut mod, fc));
+        }
+        if cIntrKey == intrinsics.KEY_OP_RAW_FLOAT_AS_BITS and a0.kind == .FloatConst {
+            mut fc := lmir.makeExpr(.FloatConst, fTy);
+            fc.strVal = if a0.strVal =!= "" { a0.strVal } else { "0.0" };
+            return (handled = true, exprId = lmir.pushExpr(mut mod, fc));
+        }
+        if mod.exprs[argIds[0]].typeId == fTy { return (handled = true, exprId = argIds[0]); }
+        mut ce := lmir.makeExpr(.Cast, fTy); ce.lhsId = argIds[0];
+        return (handled = true, exprId = lmir.pushExpr(mut mod, ce));
     }
     if cIntrKey == intrinsics.KEY_OP_RAW_STRING_VALUE and argIds.length >= 1 {
         return (handled = true, exprId = argIds[0]);

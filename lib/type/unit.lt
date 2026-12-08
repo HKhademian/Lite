@@ -5,23 +5,23 @@ pub Unit := distinct prim.IntegerBits<0>;
 
 pub impl Unit as Scalar {};
 
-/** Formats `Unit` as `"()"`. */
+/** Formats `Unit` as `"Unit"`. */
 pub Unit.toText := fn(self: Self): String #inline(.Always) {
     _ := self;
-    "()"
+    "Unit"
 };
 
 pub impl Unit as Formattable {
     toText := fn(self: Self): String #inline(.Always) {
         _ := self;
-        "()"
+        "Unit"
     };
 };
 
 pub impl Unit as Debug {
     toDebug := fn(self: Self): String #inline(.Always) {
         _ := self;
-        "()"
+        "Unit"
     };
 };
 
