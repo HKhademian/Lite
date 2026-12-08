@@ -809,7 +809,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     if d.ownerParamCount > 0 { return; }
     if isDistinctModuleDecl(ctx, sess, modPath, declId, d) { return; }
     if d.paramCount > 0 {
-        if (d.kind == .Record or d.kind == .Enum or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) and fullName =!= "" {
+        if (d.kind == .Record or d.kind == .Enum or d.kind == .Interface or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) and fullName =!= "" {
             mut ctx.genRecModByKey.set(modKey, modPath);
             mut ctx.genRecDeclByKey.set(modKey, declId);
             if d.isPub and d.ownerType == "" and not ctx.genRecDeclByKey.has(fullName) {
@@ -1509,12 +1509,15 @@ emitImplMethodTrampoline := fn(
 ): Unit {
     if mod.fnIdxByName.has(wName) { return; }
     envBoxTy := lowerTypes.ensureBoxEnvTypeId(mut mod, targetTy);
-    calleeMutRecv := mod.fnIdxByName.has(calleeFnName) and mod.fns[mod.fnIdxByName[calleeFnName]].localCount > 0 and mod.locals[mod.fns[mod.fnIdxByName[calleeFnName]].localStart].isMut;
+    calleeMutRecv := targetTy =!= 0 and mod.fnIdxByName.has(calleeFnName) and mod.fns[mod.fnIdxByName[calleeFnName]].localCount > 0 and mod.locals[mod.fns[mod.fnIdxByName[calleeFnName]].localStart].isMut;
     mut wParamIds: List<Int> = [envBoxTy];
     mut wLocs: List<lmir.LmirLocal> = [lmir.LmirLocal { name = "__env", typeId = envBoxTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }];
     mut wStmts: List<lmir.LmirStmt> = [];
     mut callArgs: List<Int> = [];
-    if calleeMutRecv {
+    if targetTy == 0 {
+        mut uc := lmir.makeExpr(.UnitConst, 0);
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, uc));
+    } else if calleeMutRecv {
         mut lgE0 := lmir.makeExpr(.LocalGet, envBoxTy); lgE0.strVal = "__env";
         mut fgS0 := lmir.makeExpr(.FieldGet, targetTy); fgS0.lhsId = lmir.pushExpr(mut mod, lgE0); fgS0.strVal = "$recv";
         mut dsS0 := lmir.makeStmt(.LocalDecl); dsS0.strVal = "__s"; dsS0.exprId = lmir.pushExpr(mut mod, fgS0);
@@ -1935,6 +1938,10 @@ lowerImplMethodBody := fn(
     });
     ctx.curFnRetIsMut = prevImplRetIsMut;
     emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + fieldName, targetTy, implFnName, effImplRetTy, extraParamTys, not ctx.fnMayPanic);
+    canonTramp := if targetTy >= 0 and targetTy < mod.types.length { mod.types[targetTy].name } else { "" };
+    if canonTramp =!= "" and canonTramp =!= targetName {
+        emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + canonTramp + "_" + ifaceName + "_" + fieldName, targetTy, implFnName, effImplRetTy, extraParamTys, not ctx.fnMayPanic);
+    }
 };
 
 /** Resolves the LMIR type of a `via` field path starting from `targetTy`. */
@@ -2066,7 +2073,7 @@ emitViaDelegationMethod := fn(
             mut dynArgs.pushBack(callArgs[dai]);
             dai += 1;
         }
-        callExprId = lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDyn), dynM.typeId, dynArgs, mut bodyStmts, 1);
+        callExprId = lowerCall.emitIndirectCallExpr(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, fgDyn), dynM.typeId, dynArgs, mut bodyStmts, 1);
     } else {
         caSp := lmir.pushChildren(mut mod, callArgs);
         mut dc := lmir.makeExpr(.DirectCall, mRetTy);
@@ -2095,6 +2102,9 @@ emitViaDelegationMethod := fn(
     mut ctx.fnParamTypeStartByName.set(implFnName, ptStart);
     mut ctx.fnParamTypeCountByName.set(implFnName, paramIds.length);
     emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + iFld.name, targetTy, implFnName, mRetTy, extraParamTys, false);
+    if canonTarget =!= "" and canonTarget =!= targetName {
+        emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + canonTarget + "_" + ifaceName + "_" + iFld.name, targetTy, implFnName, mRetTy, extraParamTys, false);
+    }
 };
 
 /** Resolves target interface identity for an `impl` declaration. */
@@ -2185,6 +2195,9 @@ lowerBodylessImplMethodField := fn(
             rpiE += 1;
         }
         emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + fieldName, targetTy, existingTmFn, exRetTy, extraE, false);
+        if canonTarget =!= "" and canonTarget =!= targetName {
+            emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + canonTarget + "_" + ifaceName + "_" + fieldName, targetTy, existingTmFn, exRetTy, extraE, false);
+        }
     }
 };
 
@@ -2431,7 +2444,22 @@ pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     if ctx.genImplLoweredTypes.has(rId) { return; }
     mut ctx.genImplLoweredTypes.add(rId);
     tyKey := rId.toText();
-    if not ctx.genInstBaseByTyKey.has(tyKey) { return; }
+    if not ctx.genInstBaseByTyKey.has(tyKey) {
+        rTdG := mod.types[rId];
+        if rTdG.kind == .Array {
+            arrModG := ctx.genRecModByKey.getOr("Array", "");
+            mut ctx.genInstBaseByTyKey.set(tyKey, arrModG + "#Array");
+            mut ctx.genInstSigByTyKey.set(tyKey, rTdG.elemTypeId.toText() + "," + rTdG.arrayLen.toText());
+            mut ctx.genInstIsConstByTyKey.set(tyKey, "0,1");
+            if arrModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, arrModG); }
+        } else if rTdG.kind == .Option {
+            mut ctx.genInstBaseByTyKey.set(tyKey, "#Option");
+            mut ctx.genInstSigByTyKey.set(tyKey, rTdG.elemTypeId.toText());
+            mut ctx.genInstIsConstByTyKey.set(tyKey, "0");
+        } else {
+            return;
+        }
+    }
     baseKey := ctx.genInstBaseByTyKey[tyKey];
     hashPos := baseKey.indexOf("#", 0);
     baseModPath := if hashPos >= 0 { baseKey.slice(0, hashPos) } else { "" };
@@ -3319,27 +3347,52 @@ pub ensureBlanketOpImplForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTyp
     ""
 };
 
-/** On-demand lowering of a blanket `impl <ReachableIface> as <ifaceName>` for concrete `targetTy` (e.g. dynamic interface boxing). */
-pub ensureBlanketImplForIface := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, targetTy: Int, ifaceName: String): Unit {
-    if targetTy < 0 or targetTy >= mod.types.length or ifaceName == "" { return; }
-    targetName := mod.types[targetTy].name;
+/** On-demand lowering of direct, generic, union, or blanket `impl` for concrete `targetTy` -> `ifaceName` (e.g. dynamic interface boxing). */
+pub ensureBlanketImplForIface := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, targetTy: Int, rawIfaceName: String): Unit {
+    if targetTy < 0 or targetTy >= mod.types.length or rawIfaceName == "" { return; }
+    iDol := rawIfaceName.indexOf("$", 0);
+    ifaceName := if iDol >= 0 { rawIfaceName.slice(0, iDol) } else { rawIfaceName };
+    if lowerTypes.isUnionType(mod, targetTy) {
+        uTd := mod.types[targetTy];
+        var ui := 0;
+        loop ui < uTd.paramCount {
+            ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.childIds[uTd.paramStart + ui], ifaceName);
+            ui += 1;
+        }
+        return;
+    }
+    td := mod.types[targetTy];
+    targetName := td.name;
+    if td.kind == .Array or td.kind == .Option or ctx.genInstBaseByTyKey.has(targetTy.toText()) {
+        lowerGenImplsForType(mut mod, mut ctx, sess, targetTy);
+    }
+    mut cands: List<String> = [];
+    if targetName =!= "" { mut cands.pushBack(targetName); }
+    if targetName == "Int" { mut cands.pushBack("SignedInt64"); }
+    else if targetName == "UInt" { mut cands.pushBack("UnsignedInt64"); }
+    else if targetName == "Float" { mut cands.pushBack("Float64"); }
     ifaces := lowerTypes.collectLmirReachableInterfaces(mod, ctx, sess, targetTy);
-    if ifaces.length == 0 { return; }
+    loop ifaces as ci {
+        if not cands.contains(ci) { mut cands.pushBack(ci); }
+    }
     emptyTP: Map<String, Int> = [];
     emptyCP: Map<String, Int> = [];
     var ii := 0;
-    loop ii < ifaces.length {
-        candIface := ifaces[ii];
+    loop ii < cands.length {
+        candName := cands[ii];
         var di := 0;
         loop di < sess.implDeclList.length {
             ie := sess.implDeclList[di];
-            if ie.targetName == candIface and sess.moduleIdxByPath.has(ie.modPath) {
+            if ie.targetName == candName and sess.moduleIdxByPath.has(ie.modPath) {
                 im := check.getModule(sess, ie.modPath);
                 if ie.declId >= 0 and ie.declId < im.decls.length {
-                    meta := resolveImplTargetIfaceMeta(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, im.decls[ie.declId]);
-                    if meta.ifaceName == ifaceName {
-                        lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, targetTy, targetName, emptyTP, emptyCP, false);
-                        return;
+                    idcl := im.decls[ie.declId];
+                    if idcl.paramCount == 0 and im.types[idcl.typeId].kind =!= .Generic and im.types[idcl.typeId].kind =!= .Array {
+                        meta := resolveImplTargetIfaceMeta(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, idcl);
+                        if meta.ifaceName == ifaceName {
+                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, targetTy, targetName, emptyTP, emptyCP, false);
+                            return;
+                        }
                     }
                 }
             }
@@ -4261,8 +4314,8 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
                 itn1 := m.types[d.initExprId];
                 rawI1 := if itn1.kind == .Generic and itn1.targetId >= 0 { m.types[itn1.targetId].name } else { itn1.name };
                 iNm1 := lowerTypes.lastDotTail(rawI1);
-                if d.paramCount > 0 or tNode1.kind == .Generic {
-                    rawBase1 := if tNode1.kind == .Generic and tNode1.targetId >= 0 { m.types[tNode1.targetId].name } else { tNode1.name };
+                if d.paramCount > 0 or tNode1.kind == .Generic or tNode1.kind == .Array {
+                    rawBase1 := if tNode1.kind == .Generic and tNode1.targetId >= 0 { m.types[tNode1.targetId].name } else if tNode1.kind == .Array { "Array" } else { tNode1.name };
                     gBase1 := lowerTypes.lastDotTail(rawBase1);
                     if gBase1 =!= "" {
                         mut ctx.genImplBasePool.pushBack(gBase1);
@@ -4579,7 +4632,7 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             }
             if d.ownerParamCount > 0 { continue; }
             if isDistinctModuleDecl(ctx, sess, mp, dId, d) { continue; }
-            if d.paramCount > 0 and fullName =!= "" and (d.kind == .Record or d.kind == .Enum or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) {
+            if d.paramCount > 0 and fullName =!= "" and (d.kind == .Record or d.kind == .Enum or d.kind == .Interface or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) {
                 gKey := mp + "#" + fullName;
                 mut ctx.genRecModByKey.set(gKey, mp);
                 mut ctx.genRecDeclByKey.set(gKey, dId);

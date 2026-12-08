@@ -108,12 +108,46 @@ pub Float32.toText := fn(value: Self): String #inline(.Always) {
     cast<String>(fmt.float32ToText(cast<prim.FloatBits<32>>(value)))
 };
 
-pub impl Floating as Formattable {
-    toText := fn(self: Self): String { Float64.toText(cast<Float64>(self)) };
+/** Formats one 16-bit IEEE-754 `Float16` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub Float16.toText := fn(value: Self): String #inline(.Always) {
+    cast<String>(fmt.float32ToText(prim.floatConvert<16, 32>(cast<prim.FloatBits<16>>(value))))
 };
 
-pub impl Floating as Debug {
-    toDebug := fn(self: Self): String { Float64.toText(cast<Float64>(self)) };
+/** Formats one 8-bit OCP E4M3 `Float8` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub Float8.toText := fn(value: Self): String #inline(.Always) {
+    cast<String>(fmt.float32ToText(prim.floatConvert<8, 32>(cast<prim.FloatBits<8>>(value))))
+};
+
+pub impl Float64 as Formattable {
+    toText := fn(self: Self): String #inline(.Always) { Float64.toText(self) };
+};
+
+pub impl Float32 as Formattable {
+    toText := fn(self: Self): String #inline(.Always) { Float32.toText(self) };
+};
+
+pub impl Float16 as Formattable {
+    toText := fn(self: Self): String #inline(.Always) { Float16.toText(self) };
+};
+
+pub impl Float8 as Formattable {
+    toText := fn(self: Self): String #inline(.Always) { Float8.toText(self) };
+};
+
+pub impl Float64 as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) { Float64.toText(self) };
+};
+
+pub impl Float32 as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) { Float32.toText(self) };
+};
+
+pub impl Float16 as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) { Float16.toText(self) };
+};
+
+pub impl Float8 as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) { Float8.toText(self) };
 };
 
 fmt := import "lite/intrinsic/format";

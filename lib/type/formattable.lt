@@ -43,5 +43,14 @@ pub impl String as Debug {
     toDebug := fn(self: Self): String { quoteDebugString(self) };
 };
 
+pub impl Enum as Formattable {
+    toText := fn(self: Self): String #inline(.Always) { cast<String>(Self.name) + "." + cast<String>(self.name) };
+};
+
+pub impl Enum as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) { cast<String>(Self.name) + "." + cast<String>(self.name) };
+};
+
 intrFmt := import "lite/intrinsic/format";
+{ Enum } := import "lite/intrinsic/meta";
 { String } := import "./string";

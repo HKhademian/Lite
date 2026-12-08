@@ -374,9 +374,7 @@ pub newWasmEmitterWithOptions := fn(opts: WasmEmitOptions): WasmEmitter {
         heapBase = 65536,
         rtIds = wasmRt.WasmRtIds {
             allocFn = -1, freeFn = -1, strToSliceFn = -1, strToSlotFn = -1,
-            strFromSliceFn = -1, cpToByteFn = -1, byteToCpFn = -1,
-            scalarLenFn = -1, strEqFn = -1, strCmpFn = -1, strConcatFn = -1,
-            intToTextFn = -1, memEqFn = -1, listGrowFn = -1,
+            strFromSliceFn = -1, listGrowFn = -1,
             hashStrFn = -1, hashI64Fn = -1,
             mapSiRehashFn = -1, mapSiFindFn = -1,
             mapSsRehashFn = -1, mapSsFindFn = -1,
@@ -1032,25 +1030,9 @@ WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, start
     mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 47, name = "__rt_str_sub_view", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = strSubViewSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
     ctx.rtIds.strSubViewFn = nextWasmId; nextWasmId += 1;
 
-    memEqSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 6, name = "__rt_mem_eq", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = memEqSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.memEqFn = nextWasmId; nextWasmId += 1;
-
     memCmpSig := mut ctx.internSig([.I32, .I32, .I32], [.I64]);
     mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 29, name = "__rt_mem_cmp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = memCmpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
     ctx.rtIds.memCmpFn = nextWasmId; nextWasmId += 1;
-
-    cpToByteSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 7, name = "__rt_str_cp_to_byte", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpToByteSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cpToByteFn = nextWasmId; nextWasmId += 1;
-
-    byteToCpSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 8, name = "__rt_str_byte_to_cp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = byteToCpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.byteToCpFn = nextWasmId; nextWasmId += 1;
-
-    scalarLenSig := mut ctx.internSig([.I64, .I64], [.I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 9, name = "__rt_str_scalar_len", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = scalarLenSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.scalarLenFn = nextWasmId; nextWasmId += 1;
 
     var nhi := 0;
     loop nhi < nativeHostLmirIds.length {
@@ -1066,10 +1048,6 @@ WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, start
         tId := mut ctx.internSig(pTys, valTypesForLmirType(m, nf.retTypeId));
         mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 10, name = nhFld, lmirFnId = nhLmirId, typeId = tId, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
         mut ctx.fnWasmIdByName.set(nf.name, nextWasmId);
-        if nhFld == "str_eq" { ctx.rtIds.strEqFn = nextWasmId; }
-        else if nhFld == "str_cmp" { ctx.rtIds.strCmpFn = nextWasmId; }
-        else if nhFld == "str_concat" { ctx.rtIds.strConcatFn = nextWasmId; }
-        else if nhFld == "int_to_text" { ctx.rtIds.intToTextFn = nextWasmId; }
         nextWasmId += 1;
         nhi += 1;
     }
@@ -4884,19 +4862,11 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     if def.kindTag == 3 { return wasmRt.encodeRtStrToSlice(); }
     if def.kindTag == 4 { return wasmRt.encodeRtStrToSlot(); }
     if def.kindTag == 5 { return wasmRt.encodeRtStrFromSlice(); }
-    if def.kindTag == 6 { return wasmRt.encodeRtMemEq(); }
-    if def.kindTag == 7 { return wasmRt.encodeRtCpToByte(); }
-    if def.kindTag == 8 { return wasmRt.encodeRtByteToCp(); }
-    if def.kindTag == 9 { return wasmRt.encodeNativeRtHostBody("str_scalar_len", ctx.rtIds); }
     if def.kindTag == 10 {
         return wasmRt.encodeNativeRtHostBody(def.name, ctx.rtIds);
     }
     if def.kindTag == 11 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, false); }
     if def.kindTag == 12 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, true); }
-    if def.kindTag == 14 { return wasmRt.encodeNativeRtHostBody("str_eq", ctx.rtIds); }
-    if def.kindTag == 15 { return wasmRt.encodeNativeRtHostBody("str_cmp", ctx.rtIds); }
-    if def.kindTag == 16 { return wasmRt.encodeNativeRtHostBody("str_concat", ctx.rtIds); }
-    if def.kindTag == 17 { return wasmRt.encodeNativeRtHostBody("int_to_text", ctx.rtIds); }
     if def.kindTag == 29 { return wasmRt.encodeRtMemCmp(); }
     if def.kindTag == 30 { return wasmRt.encodeLtWasmAlloc(ctx.rtIds); }
     if def.kindTag == 31 { return wasmRt.encodeLtWasmFree(ctx.rtIds); }

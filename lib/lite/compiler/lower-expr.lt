@@ -1552,7 +1552,7 @@ lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
                 else { oneCond = lmir.makeBinaryExpr(mut mod, .Or, 1, oneCond, oc); }
                 owi += 1;
             }
-        } else if hasSubj and pAst.kind == .DotName and cSubjTdKind == .Option {
+        } else if hasSubj and (pAst.kind == .DotName or (pAst.kind == .Field and (pAst.text == "Some" or pAst.text == "None"))) and cSubjTdKind == .Option {
             isSomeD := pAst.text == "Some";
             mut fgS := lmir.makeExpr(.FieldGet, 1); fgS.lhsId = curSubj; fgS.strVal = "__some";
             mut bC := lmir.makeExpr(.BoolConst, 1); bC.boolVal = isSomeD;
@@ -3856,12 +3856,7 @@ lowerBinaryUnionEq := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         mut fgRv := lmir.makeExpr(.FieldGet, mTyEq); fgRv.lhsId = ruRef; fgRv.strVal = "__v" + eiU.toText();
         lvId := lmir.pushExpr(mut mod, fgLv);
         rvId := lmir.pushExpr(mut mod, fgRv);
-        mKindEq := if mTyEq >= 0 and mTyEq < mod.types.length { mod.types[mTyEq].kind } else { lmir.LmirTypeKind.Any };
-        cmpId := if mTyEq == 4 or mKindEq == .String {
-            lowerTypes.mkHostCall(mut mod, "$host_str_eq", "str_eq", [4, 4], 1, [lvId, rvId])
-        } else {
-            lowerTypes.emitPrimitiveCompare(mut mod, lvId, "==", rvId)
-        };
+        cmpId := lowerTypes.emitPrimitiveCompare(mut mod, lvId, "==", rvId);
         mut setEq := lmir.makeStmt(.LocalSet); setEq.strVal = eqNm; setEq.exprId = cmpId;
         thBlkEq := lmir.pushBlock(mut mod, [setEq], -1);
         mut icEq := lmir.makeExpr(.IntConst, 2); icEq.intVal = eiU + 1;
@@ -5139,7 +5134,7 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     if dynPropGet.found and dynPropGet.typeId >= 0 and dynPropGet.typeId < mod.types.length and mod.types[dynPropGet.typeId].kind == .Fn {
         mut fgDP := lmir.makeExpr(.FieldGet, dynPropGet.typeId); fgDP.lhsId = recv; fgDP.strVal = e.text + "$get"; fgDP.intVal = dynPropGet.idx;
         emptyDPArgs: List<Int> = [];
-        return lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDP), dynPropGet.typeId, emptyDPArgs, mut outStmts, depth);
+        return lowerCall.emitIndirectCallExpr(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, fgDP), dynPropGet.typeId, emptyDPArgs, mut outStmts, depth);
     }
     fInfo := lowerTypes.findFieldTypeAndIdx(mod, rTy, e.text);
     if not fInfo.found {
@@ -5268,9 +5263,16 @@ tryLowerIndexRangeSlice := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
             }
         } else {
             mut lgS2 := lmir.makeExpr(.LocalGet, 4); lgS2.strVal = sNm;
-            hiE = lowerTypes.mkHostCall(mut mod, "$host_str_scalar_len", "str_scalar_len", [4], 2, [lmir.pushExpr(mut mod, lgS2)]);
+            lenPropS := ctx.localProps.getOr("String.length", "");
+            lenFnS := if lenPropS =!= "" { lenPropS + ".get" } else { "String.length.get" };
+            lSpS := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgS2)]);
+            mut dcLS := lmir.makeExpr(.DirectCall, 2); dcLS.strVal = lenFnS; dcLS.argStart = lSpS.start; dcLS.argCount = lSpS.count;
+            hiE = lmir.pushExpr(mut mod, dcLS);
         }
-        return lowerTypes.mkHostCall(mut mod, "$host_str_slice", "str_slice", [4, 2, 2], 4, [sRef1, loE, hiE]);
+        slFnS := lowerTypes.resolveMethodFnName(ctx, mod, modPath, 4, "slice");
+        sSpS := lmir.pushChildren(mut mod, [sRef1, loE, hiE]);
+        mut dcSlS := lmir.makeExpr(.DirectCall, 4); dcSlS.strVal = slFnS; dcSlS.argStart = sSpS.start; dcSlS.argCount = sSpS.count;
+        return lmir.pushExpr(mut mod, dcSlS);
     }
     -1
 };

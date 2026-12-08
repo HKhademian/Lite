@@ -540,7 +540,7 @@ pub Map<K, V>.isEmpty := property: Bool #inline(.Always) {
 };
 
 /** Formats `entries` as `{k: v, ...}` in insertion order. */
-pub Map<K, V>.formatMap := fn(entries: Self): String {
+pub Map<K: Type<Formattable>, V: Type<Formattable>>.formatMap := fn(entries: Self): String {
     var out := "{";
     var first := true;
     if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
@@ -588,7 +588,7 @@ pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
     default := fn(): Self #inline(.Always) { Self.create() };
 };
 
-pub impl<K: Type, V: Type> Map<K, V> as Formattable {
+pub impl<K: Type<Formattable>, V: Type<Formattable>> Map<K, V> as Formattable {
     toText := fn(self: Self): String { self.formatMap() };
 };
 

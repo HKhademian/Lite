@@ -194,7 +194,7 @@ test.check("lower.lt retired isHostFnLit", not lowRd.text.contains("isHostFnLit"
 accRd := fs.readText(path.join(libRoot, "lite/compiler/access.lt"));
 test.check("access.lt exports isStdlibPackageModule", accRd.ok and accRd.text.contains("pub isStdlibPackageModule :="));
 ioRd := fs.readText(path.join(libRoot, "core/io.lt"));
-test.check("core/io.lt types output/outputLine as ...values: Any", ioRd.ok and ioRd.text.contains("pub output := fn(...values: Any)") and ioRd.text.contains("pub outputLine := fn(...values: Any)"));
+test.check("core/io.lt types output/outputLine as ...values: Formattable", ioRd.ok and ioRd.text.contains("pub output := fn(...values: Formattable)") and ioRd.text.contains("pub outputLine := fn(...values: Formattable)"));
 
 /* 11. Topic 011 Sub-Wave 11B: zero scalar/SIMD interceptors, shrunk LMIR Binary/Unary, zero host math helpers, zero circular ops.lt impls */
 banned11B: List<String> = [

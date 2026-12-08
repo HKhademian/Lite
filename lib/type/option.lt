@@ -52,7 +52,17 @@ pub impl<T: Type> Option<T> as Defaultable {
     default := fn(): Self { .None };
 };
 
+pub impl<T: Type<Formattable>> Option<T> as Formattable {
+    toText := fn(self: Self): String {
+        match self {
+            Option<T>.None { ".None" }
+            Option<T>.Some(v) { ".Some(" + v.toText() + ")" }
+        }
+    };
+};
+
 diag := import "core/diag";
 { Bool } := import "./bool";
+{ Formattable } := import "./formattable";
 { Cloneable, Defaultable } := import "./ops";
 { String } := import "./string";

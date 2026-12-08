@@ -179,8 +179,23 @@ pub impl<T: Type, N: Int> [T; N] as Defaultable {
     };
 };
 
+/** Formatting conformance for fixed-length arrays `[T; N]`. */
+pub impl<T: Type<Formattable>, N: Int> [T; N] as Formattable {
+    toText := fn(self: Self): String {
+        var out := "[";
+        var i := 0;
+        loop i < N {
+            if i > 0 { out = out + ", "; }
+            out = out + self.uncheckedGet(i).toText();
+            i += 1;
+        }
+        out + "]"
+    };
+};
+
 c := import "lite/intrinsic/containers";
 { Bool } := import "./bool";
+{ Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
 { IndexGet, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";

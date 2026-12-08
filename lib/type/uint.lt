@@ -151,27 +151,35 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
     (diff = d2, borrow = b1 or b2)
 };
 
-/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
+/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text using a zero-heap stack buffer. */
 pub UnsignedInt64.toText := fn(value: Self): String {
     if value == 0 { return "0"; }
+    var mut buf: cont.RawArray<cont.RawByte, 32>;
+    base := cont.arrayDataPtrMut<cont.RawByte, 32>(mut buf);
     ten: UnsignedInt64 = 10;
     var current := value;
-    var out := "";
+    var pos := 32;
     loop current > 0 {
-        rem := current % ten;
-        idx := cast<Int>(rem);
-        out = decimalDigitChar(idx) + out;
+        pos -= 1;
+        digit := cast<Int>(current % ten);
+        mem.ptrStore<cont.RawByte>(mem.ptrAdd<cont.RawByte>(base, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(pos)), cast<cont.RawByte>(48 + digit));
         current = current / ten;
     }
-    out
+    startPtr := mem.ptrAdd<cont.RawByte>(base, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(pos));
+    cast<String>(cont.strFromBytes(startPtr, cast<cont.RawInt>(32 - pos)))
+};
+
+/** Formats any unsigned integer width as base-10 text. */
+pub UnsignedInteger.toText := fn(value: Self): String #inline(.Always) {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
 };
 
 pub impl UnsignedInteger as Formattable {
-    toText := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
+    toText := fn(self: Self): String #inline(.Always) { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
 };
 
 pub impl UnsignedInteger as Debug {
-    toDebug := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
+    toDebug := fn(self: Self): String #inline(.Always) { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
 };
 
 /* --- Blanket unsigned integer operator impls (on-demand monomorphized per concrete width) --- */
@@ -428,8 +436,9 @@ pub UnsignedInt64.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self)
     (lo = cast<Self>(r.lo), hi = cast<Self>(r.hi))
 };
 
+cont := import "lite/intrinsic/containers";
+mem := import "lite/intrinsic/mem";
 prim := import "lite/intrinsic/primitives";
-{ decimalDigitChar } := import "type/internal/format";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";
 { Float } := import "./float";

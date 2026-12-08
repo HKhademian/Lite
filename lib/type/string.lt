@@ -33,31 +33,216 @@ UTF8_4BYTE_LOW_CONT := 144;
 UTF8_4BYTE_HIGH_CONT := 143;
 BYTE_MAX := 255;
 
-/* --- Core String operations backed by irreducible SSO primitives --- */
+/* --- Pure-Lite Option A String operations backed by `RawString` storage intrinsics --- */
 
-strScalarLenRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_scalar_len");
-strCpToByteRaw := fn(text: c.RawString, position: Int): Int #pure #extern("lite_host", "str_cp_to_byte");
-strAtRaw := fn(text: c.RawString, position: Int): c.RawString #pure #extern("lite_host", "str_at");
-strSliceRaw := fn(text: c.RawString, start: Int, end: Int): c.RawString #pure #extern("lite_host", "str_slice");
-strConcatRaw := fn(a: c.RawString, b: c.RawString): c.RawString #pure #extern("lite_host", "str_concat");
-strEqRaw := fn(a: c.RawString, b: c.RawString): Bool #pure #extern("lite_host", "str_eq");
-strCmpRaw := fn(a: c.RawString, b: c.RawString): Int #pure #extern("lite_host", "str_cmp");
-strFromCpTextRaw := fn(point: Int): c.RawString #pure #extern("lite_host", "str_from_cp_text");
-strHashRaw := fn(text: c.RawString): Int #pure #extern("lite_host", "str_hash");
+Utf8CacheEntry := record {
+    ptrAddr: Int;
+    byteLen: Int;
+    fp: Int;
+    cpLen: Int;
+    lastByte: Int;
+    lastCp: Int;
+};
+
+var mut utf8Cache: [Utf8CacheEntry; 16];
+var utf8CacheBase: c.RawArray<c.RawByte, 1>;
+
+strPtrByte := fn(ptr: prim.RawPtr<c.RawByte>, idx: Int): Int #inline(.Always) {
+    cast<Int>(mem.ptrLoad<c.RawByte>(mem.ptrAdd<c.RawByte>(ptr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(idx))))
+};
+
+strPtrAddr := fn(ptr: prim.RawPtr<c.RawByte>): Int #inline(.Always) {
+    cast<Int>(mem.ptrDiff<c.RawByte>(ptr, c.arrayDataPtr<c.RawByte>(utf8CacheBase)))
+};
+
+countUtf8Range := fn(ptr: prim.RawPtr<c.RawByte>, n: Int): Int {
+    var cnt := 0;
+    var i := 0;
+    loop i < n {
+        if strPtrByte(ptr, i).bitAnd(192) =!= 128 { cnt += 1; }
+        i += 1;
+    }
+    cnt
+};
+
+utf8CacheLookup := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int): Int {
+    addr := strPtrAddr(ptr);
+    fp := strPtrByte(ptr, 0) + strPtrByte(ptr, 1) * 256 + strPtrByte(ptr, bLen / 2) * 65536 + strPtrByte(ptr, bLen - 1) * 16777216;
+    slot := addr.shiftRight(4).bitXor(bLen).bitAnd(15);
+    cur := utf8Cache[slot];
+    if cur.ptrAddr == addr and cur.byteLen == bLen and cur.fp == fp {
+        return slot;
+    }
+    cpLen := countUtf8Range(ptr, bLen);
+    utf8Cache[slot] = Utf8CacheEntry { ptrAddr = addr, byteLen = bLen, fp = fp, cpLen = cpLen, lastByte = 0, lastCp = 0 };
+    slot
+};
+
+utf8AdvanceCp := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int, startB: Int, startCp: Int, targetCp: Int): Int {
+    var b := startB;
+    var cp := startCp;
+    loop b < bLen {
+        if strPtrByte(ptr, b).bitAnd(192) =!= 128 {
+            if cp == targetCp { return b; }
+            cp += 1;
+        }
+        b += 1;
+    }
+    if cp == targetCp { bLen } else { -1 }
+};
+
+utf8RetreatCp := fn(ptr: prim.RawPtr<c.RawByte>, startB: Int, startCp: Int, targetCp: Int): Int {
+    var b := startB;
+    var cp := startCp;
+    loop b > 0 and cp > targetCp {
+        b -= 1;
+        if strPtrByte(ptr, b).bitAnd(192) =!= 128 {
+            cp -= 1;
+        }
+    }
+    if cp == targetCp { b } else { -1 }
+};
+
+utf8CpToBytePtr := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int, targetCp: Int): Int {
+    if targetCp <= 0 { return 0; }
+    if bLen < 64 {
+        return utf8AdvanceCp(ptr, bLen, 0, 0, targetCp);
+    }
+    slot := utf8CacheLookup(ptr, bLen);
+    var entry := utf8Cache[slot];
+    if targetCp > entry.cpLen { return -1; }
+    if targetCp == entry.cpLen { return bLen; }
+    if entry.cpLen == bLen { return targetCp; }
+    d0 := targetCp;
+    dCur := if targetCp >= entry.lastCp { targetCp - entry.lastCp } else { entry.lastCp - targetCp };
+    dEnd := entry.cpLen - targetCp;
+    var b := 0;
+    var cp := 0;
+    if dCur <= d0 and dCur <= dEnd {
+        b = entry.lastByte;
+        cp = entry.lastCp;
+    } else if dEnd < d0 {
+        b = bLen;
+        cp = entry.cpLen;
+    }
+    res := if cp < targetCp {
+        utf8AdvanceCp(ptr, bLen, b, cp, targetCp)
+    } else if cp > targetCp {
+        utf8RetreatCp(ptr, b, cp, targetCp)
+    } else {
+        b
+    };
+    if res >= 0 {
+        entry.lastByte = res;
+        entry.lastCp = targetCp;
+        utf8Cache[slot] = entry;
+    }
+    res
+};
+
+countUtf8Scalars := fn(text: String): Int {
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
+    if bLen == 0 { return 0; }
+    ptr := c.strBytesPtr(cast<c.RawString>(text));
+    if bLen < 64 { return countUtf8Range(ptr, bLen); }
+    slot := utf8CacheLookup(ptr, bLen);
+    utf8Cache[slot].cpLen
+};
+
+encodeScalarToString := fn(cp: Int): String {
+    var mut buf: c.RawArray<c.RawByte, 4>;
+    dst := c.arrayDataPtrMut<c.RawByte, 4>(mut buf);
+    var n := 0;
+    if cp <= UTF8_ASCII_MAX {
+        mem.ptrStore<c.RawByte>(dst, cast<c.RawByte>(cp));
+        n = 1;
+    } else if cp <= UTF8_2BYTE_MAX {
+        mem.ptrStore<c.RawByte>(dst, cast<c.RawByte>(UTF8_2BYTE_LEAD_BASE + (cp / 64)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(1)), cast<c.RawByte>(UTF8_CONT_MIN + (cp % 64)));
+        n = 2;
+    } else if cp <= UTF16_BMP_MAX {
+        mem.ptrStore<c.RawByte>(dst, cast<c.RawByte>(UTF8_3BYTE_LEAD_BASE + (cp / 4096)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(1)), cast<c.RawByte>(UTF8_CONT_MIN + ((cp / 64) % 64)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(2)), cast<c.RawByte>(UTF8_CONT_MIN + (cp % 64)));
+        n = 3;
+    } else {
+        mem.ptrStore<c.RawByte>(dst, cast<c.RawByte>(UTF8_4BYTE_LEAD_BASE + (cp / 262144)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(1)), cast<c.RawByte>(UTF8_CONT_MIN + ((cp / 4096) % 64)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(2)), cast<c.RawByte>(UTF8_CONT_MIN + ((cp / 64) % 64)));
+        mem.ptrStore<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(3)), cast<c.RawByte>(UTF8_CONT_MIN + (cp % 64)));
+        n = 4;
+    }
+    cast<String>(c.strFromBytes(dst, cast<c.RawInt>(n)))
+};
+
+concatStrings := fn(a: String, b: String): String {
+    aLen := cast<Int>(c.strByteLen(cast<c.RawString>(a)));
+    if aLen == 0 { return b; }
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(b)));
+    if bLen == 0 { return a; }
+    tot := aLen + bLen;
+    aPtr := c.strBytesPtr(cast<c.RawString>(a));
+    bPtr := c.strBytesPtr(cast<c.RawString>(b));
+    if tot <= 32 {
+        var mut stackBuf: c.RawArray<c.RawByte, 32>;
+        dst := c.arrayDataPtrMut<c.RawByte, 32>(mut stackBuf);
+        mem.memCopy<c.RawByte>(dst, aPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen));
+        mem.memCopy<c.RawByte>(mem.ptrAdd<c.RawByte>(dst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen)), bPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(bLen));
+        return cast<String>(c.strFromBytes(dst, cast<c.RawInt>(tot)));
+    }
+    heapDst := cast<prim.RawPtr<c.RawByte>>(alloc.allocTyped<Byte>(tot));
+    mem.memCopy<c.RawByte>(heapDst, aPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen));
+    mem.memCopy<c.RawByte>(mem.ptrAdd<c.RawByte>(heapDst, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen)), bPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(bLen));
+    res := cast<String>(c.strFromBytes(heapDst, cast<c.RawInt>(tot)));
+    alloc.freeTyped<Byte>(cast<prim.RawPtr<Byte>>(heapDst));
+    res
+};
+
+eqStrings := fn(a: String, b: String): Bool {
+    aLen := cast<Int>(c.strByteLen(cast<c.RawString>(a)));
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(b)));
+    if aLen =!= bLen { return false; }
+    if aLen == 0 { return true; }
+    aPtr := c.strBytesPtr(cast<c.RawString>(a));
+    bPtr := c.strBytesPtr(cast<c.RawString>(b));
+    if mem.ptrEq<c.RawByte>(aPtr, bPtr) { return true; }
+    cast<Int>(mem.memCmp<c.RawByte>(aPtr, bPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen))) == 0
+};
 
 /** Unicode scalar count for one string value. */
 pub String.length := property: Int #inline(.Always) {
-    get := (text) { strScalarLenRaw(cast<c.RawString>(text)) };
+    get := (text) { countUtf8Scalars(text) };
 };
 
-/** Returns the Unicode scalar at a zero-based position, faulting outside the string. */
-pub String.at := fn(text: Self, position: Int): Self #inline(.Always) {
-    cast<Self>(strAtRaw(cast<c.RawString>(text), position))
+/** Returns the Unicode scalar at a zero-based position, or empty string outside the string. */
+pub String.at := fn(text: Self, position: Int): Self {
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
+    if position < 0 or position >= bLen { return ""; }
+    ptr := c.strBytesPtr(cast<c.RawString>(text));
+    bi := utf8CpToBytePtr(ptr, bLen, position);
+    if bi < 0 or bi >= bLen { return ""; }
+    b0 := strPtrByte(ptr, bi);
+    if b0 < 128 {
+        return cast<Self>(c.strSubView(cast<c.RawString>(text), cast<c.RawInt>(bi), cast<c.RawInt>(bi + 1)));
+    }
+    var j := bi + 1;
+    loop j < bLen and strPtrByte(ptr, j).bitAnd(192) == 128 { j += 1; }
+    cast<Self>(c.strSubView(cast<c.RawString>(text), cast<c.RawInt>(bi), cast<c.RawInt>(j)))
 };
 
-/** Returns the half-open Unicode scalar interval `[start, end)`, faulting outside the string. */
-pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(.Always) {
-    cast<Self>(strSliceRaw(cast<c.RawString>(text), start, end))
+/** Returns the half-open Unicode scalar interval `[start, end)`. */
+pub String.slice := fn(text: Self, start: Int, end: Int): Self {
+    st := if start < 0 { 0 } else { start };
+    if end <= st { return ""; }
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
+    if st >= bLen { return ""; }
+    ptr := c.strBytesPtr(cast<c.RawString>(text));
+    b0 := utf8CpToBytePtr(ptr, bLen, st);
+    if b0 < 0 or b0 >= bLen { return ""; }
+    b1Raw := utf8CpToBytePtr(ptr, bLen, end);
+    b1 := if b1Raw < 0 { bLen } else { b1Raw };
+    if b1 <= b0 { return ""; }
+    cast<Self>(c.strSubView(cast<c.RawString>(text), cast<c.RawInt>(b0), cast<c.RawInt>(b1)))
 };
 
 decodeUtf8ScalarAt := fn(bs: sliceLib.Slice<Byte>, i: Int): (cp: Int, width: Int) {
@@ -132,7 +317,7 @@ pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error
     mut parts: List<String> = [];
     var j := 0;
     loop j < n {
-        mut parts.pushBack(cast<Self>(strFromCpTextRaw(points[j])));
+        mut parts.pushBack(encodeScalarToString(points[j]));
         j += 1;
     }
     (ok = true, text = parts.join(""), error = "")
@@ -140,14 +325,23 @@ pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
 pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(.Always) {
-    mut emptyBuf: List<Byte> = [];
-    _ := text;
-    emptyBuf[0..0]
+    sliceLib.Slice<Byte>.fromRaw(
+        cast<prim.RawPtr<Byte>>(c.strBytesPtr(cast<c.RawString>(text))),
+        cast<Int>(c.strByteLen(cast<c.RawString>(text))),
+    )
 };
 
 /** Returns a 64-bit FNV-1a hash code for `text`. */
-pub String.hash64 := fn(text: Self): Int #inline(.Always) {
-    strHashRaw(cast<c.RawString>(text))
+pub String.hash64 := fn(text: Self): Int {
+    n := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
+    ptr := c.strBytesPtr(cast<c.RawString>(text));
+    var h: Int = -3750763034362895579;
+    var i := 0;
+    loop i < n {
+        h = h.bitXor(strPtrByte(ptr, i)).wrappingMul(1099511628211);
+        i += 1;
+    }
+    h.bitXor(h.shiftRight(33))
 };
 
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
@@ -162,16 +356,17 @@ pub String.fromCodePoint := fn(point: Int): (ok: Bool, text: Self, error: String
     if not isValidScalar(point) {
         return (ok = false, text = "", error = "invalid Unicode scalar value");
     }
-    (ok = true, text = cast<Self>(strFromCpTextRaw(point)), error = "")
+    (ok = true, text = encodeScalarToString(point), error = "")
 };
 
 /** Returns the Unicode scalar code point at zero-based scalar index `position` (or `-1` if out of range). */
 pub String.codePointAt := fn(text: Self, position: Int): Int {
-    if position < 0 { return -1; }
-    bs := text.bytes();
-    bLen := bs.length;
-    bi := strCpToByteRaw(cast<c.RawString>(text), position);
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
+    if position < 0 or position >= bLen { return -1; }
+    ptr := c.strBytesPtr(cast<c.RawString>(text));
+    bi := utf8CpToBytePtr(ptr, bLen, position);
     if bi < 0 or bi >= bLen { return -1; }
+    bs := sliceLib.Slice<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(ptr), bLen);
     decodeUtf8ScalarAt(bs, bi).cp
 };
 
@@ -513,27 +708,27 @@ pub String.isEmpty := property: Bool #inline(.Always) {
 /** Returns the first zero-based Unicode scalar index at or after `start` where `needle` occurs, or -1 when absent. */
 pub String.indexOf := fn(source: Self, needle: Self, start: Int = 0): Int {
     if start < 0 { return -1; }
-    sb := source.bytes();
-    nb := needle.bytes();
-    sBLen := sb.length;
-    nBLen := nb.length;
+    sBLen := cast<Int>(c.strByteLen(cast<c.RawString>(source)));
+    nBLen := cast<Int>(c.strByteLen(cast<c.RawString>(needle)));
     if nBLen == 0 {
         return if start <= source.length { start } else { -1 };
     }
     if nBLen > sBLen { return -1; }
-    bi0 := strCpToByteRaw(cast<c.RawString>(source), start);
+    sPtr := c.strBytesPtr(cast<c.RawString>(source));
+    nPtr := c.strBytesPtr(cast<c.RawString>(needle));
+    bi0 := utf8CpToBytePtr(sPtr, sBLen, start);
     if bi0 < 0 or bi0 + nBLen > sBLen { return -1; }
-    first := nb.uncheckedGet(0);
+    first := strPtrByte(nPtr, 0);
     limit := sBLen - nBLen;
     var bi := bi0;
     var cp := start;
     loop bi <= limit {
-        b := cast<Int>(sb.uncheckedGet(bi));
-        if b == cast<Int>(first) {
+        b := strPtrByte(sPtr, bi);
+        if b == first {
             var j := 1;
             var ok := true;
             loop j < nBLen {
-                if sb.uncheckedGet(bi + j) =!= nb.uncheckedGet(j) {
+                if strPtrByte(sPtr, bi + j) =!= strPtrByte(nPtr, j) {
                     ok = false;
                     break;
                 }
@@ -645,13 +840,13 @@ pub String.isWhitespace := fn(ch: Self): Bool {
 /** Returns the first position at or after `start` that is not Lite whitespace. */
 pub String.skipSpaces := fn(source: Self, start: Int): Int {
     st := if start < 0 { 0 } else { start };
-    sb := source.bytes();
-    bLen := sb.length;
-    bi0 := strCpToByteRaw(cast<c.RawString>(source), st);
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(source)));
+    sPtr := c.strBytesPtr(cast<c.RawString>(source));
+    bi0 := utf8CpToBytePtr(sPtr, bLen, st);
     if bi0 < 0 or bi0 >= bLen { return source.length; }
     var bi := bi0;
     loop bi < bLen {
-        b := cast<Int>(sb.uncheckedGet(bi));
+        b := strPtrByte(sPtr, bi);
         if b =!= 32 and b =!= 9 and b =!= 13 and b =!= 10 { break; }
         bi += 1;
     }
@@ -661,14 +856,15 @@ pub String.skipSpaces := fn(source: Self, start: Int): Int {
 /** Returns the position after the identifier run starting at `start`. */
 pub String.skipName := fn(source: Self, start: Int): Int {
     st := if start < 0 { 0 } else { start };
-    sb := source.bytes();
-    bLen := sb.length;
-    bi0 := strCpToByteRaw(cast<c.RawString>(source), st);
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(source)));
+    sPtr := c.strBytesPtr(cast<c.RawString>(source));
+    bi0 := utf8CpToBytePtr(sPtr, bLen, st);
     if bi0 < 0 or bi0 >= bLen { return source.length; }
+    sb := sliceLib.Slice<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(sPtr), bLen);
     var bi := bi0;
     var cp := st;
     loop bi < bLen {
-        b := cast<Int>(sb.uncheckedGet(bi));
+        b := strPtrByte(sPtr, bi);
         if b < 128 {
             if not ((b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57) or b == 95) {
                 return cp;
@@ -688,16 +884,17 @@ pub String.skipName := fn(source: Self, start: Int): Int {
 /** True when `text` occurs at `position` and stays inside `source`. */
 pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
     if position < 0 { return false; }
-    sb := source.bytes();
-    pb := text.bytes();
-    sBLen := sb.length;
-    pBLen := pb.length;
+    sBLen := cast<Int>(c.strByteLen(cast<c.RawString>(source)));
+    pBLen := cast<Int>(c.strByteLen(cast<c.RawString>(text)));
     if pBLen == 0 { return position <= source.length; }
-    bi := strCpToByteRaw(cast<c.RawString>(source), position);
+    if pBLen > sBLen { return false; }
+    sPtr := c.strBytesPtr(cast<c.RawString>(source));
+    pPtr := c.strBytesPtr(cast<c.RawString>(text));
+    bi := utf8CpToBytePtr(sPtr, sBLen, position);
     if bi < 0 or bi + pBLen > sBLen { return false; }
     var j := 0;
     loop j < pBLen {
-        if sb.uncheckedGet(bi + j) =!= pb.uncheckedGet(j) { return false; }
+        if strPtrByte(sPtr, bi + j) =!= strPtrByte(pPtr, j) { return false; }
         j += 1;
     }
     true
@@ -876,8 +1073,20 @@ pub String.toUpperAscii := fn(source: Self): Self {
 };
 
 /** Lexicographical Unicode code-point three-way comparison (`-1`, `0`, or `1`). */
-pub String.compare := fn(a: Self, b: Self): Int #inline(.Always) {
-    strCmpRaw(cast<c.RawString>(a), cast<c.RawString>(b))
+pub String.compare := fn(a: Self, b: Self): Int {
+    aLen := cast<Int>(c.strByteLen(cast<c.RawString>(a)));
+    bLen := cast<Int>(c.strByteLen(cast<c.RawString>(b)));
+    mn := if aLen < bLen { aLen } else { bLen };
+    if mn > 0 {
+        aPtr := c.strBytesPtr(cast<c.RawString>(a));
+        bPtr := c.strBytesPtr(cast<c.RawString>(b));
+        if not mem.ptrEq<c.RawByte>(aPtr, bPtr) {
+            cmp := cast<Int>(mem.memCmp<c.RawByte>(aPtr, bPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(mn)));
+            if cmp < 0 { return -1; }
+            if cmp > 0 { return 1; }
+        }
+    }
+    if aLen < bLen { -1 } else if aLen > bLen { 1 } else { 0 }
 };
 
 /** Returns `value` left-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
@@ -998,14 +1207,14 @@ pub impl String as Scalar {};
 /** Concatenation conformance for `String`. */
 pub impl String as Plus<String, String> {
     add := fn(self: Self, rhs: Self): Self #inline(.Always) {
-        cast<Self>(strConcatRaw(cast<c.RawString>(self), cast<c.RawString>(rhs)))
+        concatStrings(self, rhs)
     };
 };
 
 /** Structural value equality conformance for `String`. */
 pub impl String as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Always) {
-        strEqRaw(cast<c.RawString>(self), cast<c.RawString>(other))
+        eqStrings(self, other)
     };
 };
 
@@ -1037,7 +1246,9 @@ pub impl String as Defaultable {
     default := fn(): Self #inline(.Always) { "" };
 };
 
+alloc := import "core/internal/alloc";
 c := import "lite/intrinsic/containers";
+mem := import "lite/intrinsic/mem";
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Int } := import "./int";

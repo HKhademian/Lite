@@ -580,7 +580,7 @@ pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
 };
 
 /** Formats `values` as `[a, b, ...]`. */
-pub List<T>.formatList := fn(values: Self): String {
+pub List<T: Type<Formattable>>.formatList := fn(values: Self): String {
     var out := "[";
     var i := 0;
     loop i < values.len {
@@ -661,7 +661,7 @@ pub impl<T: Type> List<T> as Defaultable {
 };
 
 /** Formatting conformance for `List<T>`. */
-pub impl<T: Type> List<T> as Formattable {
+pub impl<T: Type<Formattable>> List<T> as Formattable {
     toText := fn(self: Self): String { self.formatList() };
 };
 

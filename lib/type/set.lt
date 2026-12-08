@@ -420,7 +420,7 @@ pub Set<T>.isEmpty := property: Bool #inline(.Always) {
 };
 
 /** Formats `s` as `{a, b, ...}` in insertion order. */
-pub Set<T>.formatSet := fn(s: Self): String {
+pub Set<T: Type<Formattable>>.formatSet := fn(s: Self): String {
     var out := "{";
     var first := true;
     loop s.values() as v {
@@ -449,7 +449,7 @@ pub impl<T: Type> Set<T> as Defaultable {
     default := fn(): Self #inline(.Always) { Self.create() };
 };
 
-pub impl<T: Type> Set<T> as Formattable {
+pub impl<T: Type<Formattable>> Set<T> as Formattable {
     toText := fn(self: Self): String { self.formatSet() };
 };
 

@@ -14,8 +14,7 @@ pub Slice := record<T: Type> {
 
 /** Constructs a `Slice<T>` from raw pointer `ptr` and element count `len`. */
 pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Always) {
-    n := if len > 0 { len } else { 0 };
-    Self { ptr = ptr, len = n }
+    Self { ptr = ptr, len = if len > 0 { len } else { 0 } }
 };
 
 /** Constructs a bounds-checked read-only `Slice<T>` over `xs[lo..hi)`. */
@@ -112,7 +111,7 @@ pub Slice<T>.toList := fn(values: Self): List<T> {
 };
 
 /** Formats `values` as `[a, b, ...]`. */
-pub Slice<T>.formatSlice := fn(values: Self): String {
+pub Slice<T: Type<Formattable>>.formatSlice := fn(values: Self): String {
     var out := "[";
     var i := 0;
     loop i < values.len {
@@ -155,7 +154,7 @@ pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
     modify := fn(self: mut Self, key: Int): mut T #inline(.Always) { mut self[key] };
 };
 
-pub impl<T: Type> Slice<T> as Formattable {
+pub impl<T: Type<Formattable>> Slice<T> as Formattable {
     toText := fn(self: Self): String { self.formatSlice() };
 };
 

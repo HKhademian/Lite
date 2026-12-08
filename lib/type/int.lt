@@ -139,27 +139,39 @@ pub SignedInt64.floorMod := fn(left: Self, right: Self): (value: Self, ok: Bool)
     }
 };
 
-/** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
+/** Formats one signed 64-bit `SignedInt64` as decimal text using a zero-heap stack buffer. */
 pub SignedInt64.toText := fn(value: Self): String {
     if value == 0 { return "0"; }
     if value == SignedInt64.MIN { return "-9223372036854775808"; }
-    if value < 0 { return "-" + SignedInt64.toText(-value); }
-    var remaining := value;
-    var digits := "";
+    var mut buf: cont.RawArray<cont.RawByte, 32>;
+    base := cont.arrayDataPtrMut<cont.RawByte, 32>(mut buf);
+    neg := value < 0;
+    var remaining := if neg { -value } else { value };
+    var pos := 32;
     loop remaining > 0 {
-        digit := remaining % 10;
-        digits = decimalDigitChar(digit) + digits;
+        pos -= 1;
+        mem.ptrStore<cont.RawByte>(mem.ptrAdd<cont.RawByte>(base, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(pos)), cast<cont.RawByte>(48 + (remaining % 10)));
         remaining = remaining / 10;
     }
-    digits
+    if neg {
+        pos -= 1;
+        mem.ptrStore<cont.RawByte>(mem.ptrAdd<cont.RawByte>(base, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(pos)), cast<cont.RawByte>(45));
+    }
+    startPtr := mem.ptrAdd<cont.RawByte>(base, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(pos));
+    cast<String>(cont.strFromBytes(startPtr, cast<cont.RawInt>(32 - pos)))
+};
+
+/** Formats any signed integer width as decimal text. */
+pub SignedInteger.toText := fn(value: Self): String #inline(.Always) {
+    SignedInt64.toText(cast<SignedInt64>(value))
 };
 
 pub impl SignedInteger as Formattable {
-    toText := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
+    toText := fn(self: Self): String #inline(.Always) { SignedInt64.toText(cast<SignedInt64>(self)) };
 };
 
 pub impl SignedInteger as Debug {
-    toDebug := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
+    toDebug := fn(self: Self): String #inline(.Always) { SignedInt64.toText(cast<SignedInt64>(self)) };
 };
 
 /* --- Blanket signed integer operator impls (on-demand monomorphized per concrete width) --- */
@@ -438,8 +450,9 @@ pub SignedInt64.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self) #
     (lo = cast<Self>(r.lo), hi = cast<Self>(r.hi))
 };
 
+cont := import "lite/intrinsic/containers";
+mem := import "lite/intrinsic/mem";
 prim := import "lite/intrinsic/primitives";
-{ decimalDigitChar } := import "type/internal/format";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";
 { Float } := import "./float";

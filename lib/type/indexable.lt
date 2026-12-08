@@ -6,5 +6,11 @@ pub Range := record {
     pub end: Int;
 };
 
+pub impl Range as Formattable {
+    toText := fn(self: Self): String { self.start.toText() + ".." + self.end.toText() };
+};
+
+{ Formattable } := import "./formattable";
 { Int } := import "./int";
 pub { IndexGet, IndexSet, IndexModify } := import "./ops";
+{ String } := import "./string";

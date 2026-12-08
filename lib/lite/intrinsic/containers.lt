@@ -10,11 +10,6 @@ pub RawInt := alias prim.RawInt;
 /* --- RawString --- */
 
 pub RawString := distinct #intrinsic(.Type.RawString);
-pub strLength := fn(text: RawString): RawInt #intrinsic(.Op.StrLength);
-pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic(.Op.StrAt);
-pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic(.Op.StrSlice);
-pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic(.Op.StrConcat);
-pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic(.Op.StrEq);
 /** Returns a raw pointer to the UTF-8 byte buffer of `text` (inline SSO slot or external buffer). */
 pub strBytesPtr := fn(text: RawString): RawPtr<RawByte> #intrinsic(.Op.StrBytesPtr);
 /** Returns the UTF-8 byte length of `text` in O(1). */

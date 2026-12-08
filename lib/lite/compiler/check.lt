@@ -2440,6 +2440,7 @@ typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: Ty
         .Slice { mut startNodes.pushBack("Slice"); }
         .Array { mut startNodes.pushBack("Array"); }
         .Option { mut startNodes.pushBack("Option"); }
+        .Enum { mut startNodes.pushBack("Enum"); }
         .Coro { mut startNodes.pushBack("Coro"); }
         _ { }
     };
@@ -2464,6 +2465,7 @@ typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: T
         .Slice { mut startNodes.pushBack("Slice"); }
         .Array { mut startNodes.pushBack("Array"); }
         .Option { mut startNodes.pushBack("Option"); }
+        .Enum { mut startNodes.pushBack("Enum"); }
         .Coro {
             mut startNodes.pushBack("Coro");
         }
@@ -17750,7 +17752,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         implAcc := checkFieldPrivateImplAccess(mut sess, modPath, rTd, e.text, loc);
         if not implAcc.ok { return TY_ERROR; }
         if not implAcc.foundPubImpl and (rTd.kind == .Record or rTd.kind == .Distinct) and rTd.modulePath =!= "" {
-            isBuiltInMem := e.text == "await" or e.text == "yieldAll" or e.text == "resume" or e.text == "toText" or e.text == "hash" or e.text == "cmp" or e.text == "eq" or e.text == "clone" or e.text == "copy" or e.text == "drop" or e.text == "iter" or e.text == "next";
+            isBuiltInMem := e.text == "await" or e.text == "yieldAll" or e.text == "resume" or e.text == "hash" or e.text == "cmp" or e.text == "eq" or e.text == "clone" or e.text == "copy" or e.text == "drop" or e.text == "iter" or e.text == "next";
             if not isBuiltInMem {
                 setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, recvTy) + " has no field or operation " + e.text);
                 return TY_ERROR;

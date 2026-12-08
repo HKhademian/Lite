@@ -1159,13 +1159,13 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 mut fgDG := lmir.makeExpr(.FieldGet, dynPropGet.typeId);
                 fgDG.lhsId = useDynRecv; fgDG.strVal = lhsNode.text + "$get"; fgDG.intVal = dynPropGet.idx;
                 empDGA: List<Int> = [];
-                dGetId := lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDG), dynPropGet.typeId, empDGA, mut outStmts, depth);
+                dGetId := lowerCall.emitIndirectCallExpr(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, fgDG), dynPropGet.typeId, empDGA, mut outStmts, depth);
                 dValExpr = lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, opNameD, dGetId, rhsE, mut outStmts, depth);
             }
         }
         mut fgDS := lmir.makeExpr(.FieldGet, dynPropSet.typeId);
         fgDS.lhsId = useDynRecv; fgDS.strVal = lhsNode.text + "$set"; fgDS.intVal = dynPropSet.idx;
-        dSetId := lowerCall.emitIndirectCallExpr(mut mod, mut ctx, lmir.pushExpr(mut mod, fgDS), dynPropSet.typeId, [dValExpr], mut outStmts, depth);
+        dSetId := lowerCall.emitIndirectCallExpr(mut mod, mut ctx, sess, lmir.pushExpr(mut mod, fgDS), dynPropSet.typeId, [dValExpr], mut outStmts, depth);
         mut esD := lmir.makeStmt(.ExprEval); esD.exprId = dSetId; mut outStmts.pushBack(esD);
     } else if lowerTypes.isUnionType(mod, rTy) {
         uTdW := mod.types[rTy];
@@ -1350,10 +1350,10 @@ lowerStmtAssign := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
                 ptrTmp := lowerTypes.hoistAnfTemp(mut mod, mut ctx, ptrExpr, mut outStmts, depth);
                 oldVal := lmir.makeIntrinsicCall(mut mod, .PtrLoad, mod.exprs[lhsE].typeId, [ptrTmp]);
                 valExpr := lowerExpr.lowerSugarBinaryOp(mut mod, mut ctx, sess, modPath, s.op.slice(0, s.op.length - 1), oldVal, rhsE, mut outStmts, depth);
-                mut ps := lmir.makeStmt(.PtrStore); ps.targetId = ptrTmp; ps.exprId = valExpr;
+                mut ps := lmir.makeStmt(.ExprEval); ps.exprId = lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [ptrTmp, valExpr]);
                 mut outStmts.pushBack(ps);
             } else {
-                mut ps := lmir.makeStmt(.PtrStore); ps.targetId = ptrExpr; ps.exprId = rhsE;
+                mut ps := lmir.makeStmt(.ExprEval); ps.exprId = lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [ptrExpr, rhsE]);
                 mut outStmts.pushBack(ps);
             }
         }

@@ -53,18 +53,18 @@ hostIoFlushStream := fn(handle: Int): Bool #extern("lite_host", "io_flush_stream
 hostIoWriterClose := fn(handle: Int): Bool #extern("lite_host", "io_writer_close");
 
 /** Writes display values to the host output stream without adding a newline. */
-pub output := fn(...values: Any): Unit {
+pub output := fn(...values: Formattable): Unit {
     n := values.length;
     var i := 0;
     loop i < n {
         if i > 0 { hostWriteStr(" "); }
-        hostWriteStr(values[i]);
+        hostWriteStr(values[i].toText());
         i += 1;
     }
 };
 
 /** Writes display values to the host output stream followed by one newline. */
-pub outputLine := fn(...values: Any): Unit {
+pub outputLine := fn(...values: Formattable): Unit {
     n := values.length;
     if n == 0 {
         hostWriteLineStr("");
@@ -73,11 +73,11 @@ pub outputLine := fn(...values: Any): Unit {
     var i := 0;
     loop i + 1 < n {
         if i > 0 { hostWriteStr(" "); }
-        hostWriteStr(values[i]);
+        hostWriteStr(values[i].toText());
         i += 1;
     }
     if n > 1 { hostWriteStr(" "); }
-    hostWriteLineStr(values[n - 1]);
+    hostWriteLineStr(values[n - 1].toText());
 };
 
 /** Writes one message to the host error stream followed by one newline. */
@@ -387,6 +387,7 @@ mem := import "core/internal/mem";
 { RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
+{ Formattable } := import "type/formattable";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

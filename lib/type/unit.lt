@@ -5,7 +5,29 @@ pub Unit := distinct prim.IntegerBits<0>;
 
 pub impl Unit as Scalar {};
 
+/** Formats `Unit` as `"()"`. */
+pub Unit.toText := fn(self: Self): String #inline(.Always) {
+    _ := self;
+    "()"
+};
+
+pub impl Unit as Formattable {
+    toText := fn(self: Self): String #inline(.Always) {
+        _ := self;
+        "()"
+    };
+};
+
+pub impl Unit as Debug {
+    toDebug := fn(self: Self): String #inline(.Always) {
+        _ := self;
+        "()"
+    };
+};
+
 prim := import "lite/intrinsic/primitives";
 /** Re-exported uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
 pub { Never } := import "lite/intrinsic/primitives";
+{ Formattable, Debug } := import "./formattable";
 { Scalar } := import "./ops/scalar";
+{ String } := import "./string";
