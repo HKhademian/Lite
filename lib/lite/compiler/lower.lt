@@ -2435,7 +2435,7 @@ isAbstractInterfaceOwner := fn(ctx: lowerTypes.LowerCtx, mod: lmir.LmirModule, m
     if ownerName == "" { return false; }
     if ctx.ifaceDeclIdByName.has(ownerName) { return true; }
     oTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, ownerName);
-    oTy >= 0 and oTy < mod.types.length and (mod.types[oTy].kind == .Dyn or ctx.ifaceDeclIdByName.has(mod.types[oTy].name))
+    oTy >= 0 and oTy < mod.types.length and (mod.types[oTy].kind == .Dyn or (mod.types[oTy].kind =!= .Tuple and mod.types[oTy].kind =!= .Array and ctx.ifaceDeclIdByName.has(mod.types[oTy].name)))
 };
 
 lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, registerOnly: Bool): Unit {

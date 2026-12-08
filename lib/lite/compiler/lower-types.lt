@@ -4350,7 +4350,7 @@ lowerTupleTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
         totalBytes := alignUp(byteOff, maxAlign);
         fSpan := lmir.pushFields(mut mod, flds);
         tupId = lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Tuple, name = "Tuple", bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
+            kind = .Tuple, name = "$Tuple_" + mod.types.length.toText(), bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = anyDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0

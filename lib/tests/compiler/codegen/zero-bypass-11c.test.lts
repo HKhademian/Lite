@@ -155,7 +155,8 @@ strFmtSrc := [
     "tup1 := (1,);",
     "tup2 := (14, \"ok\");",
     "tupNamed: (left: Int, right: Int) = (1, 2);",
-    "io.outputLine(\"meta\", Color.Green, optS, optN, (), tup1, tup2, tupNamed, fmt.debug(\"a\\nb\"), 1..4, 1..=4, arr, lst, slc, st.size, mp, bd, bd.toDebug());",
+    "tupNamed2: (name: String, ok: Bool, n: Int) = (\"hi\", true, 9);",
+    "io.outputLine(\"meta\", Color.Green, optS, optN, (), tup1, tup2, tupNamed, tupNamed2, fmt.debug(\"a\\nb\"), 1..4, 1..=4, arr, lst, slc, st.size, mp, bd, bd.toDebug());",
     ""
 ].join("\n");
 test.check("write zb11c_str_fmt.lts", fs.writeText(strFmtPath, strFmtSrc).ok);
@@ -164,7 +165,7 @@ sfExp := [
     "utf8 3 43 é 🌍 🌍 café 8",
     "codec 3 65 true Aé🌍 one|two|three XYZ-XYZ",
     "scalars -128 -32000 123456 250 65000 4000000 9000000000 1.5 -2.25 true false",
-    "meta Color.Green .Some(42) .None Unit (1,) (14, ok) (left=1, right=2) \"a\\nb\" 1..4 1..=4 [4, 5, 6] [7, 8] [9, 10] 2 {k: 3} <ok:9> Badge(ok,9)",
+    "meta Color.Green .Some(42) .None Unit (1,) (14, ok) (left=1, right=2) (name=hi, ok=true, n=9) \"a\\nb\" 1..4 1..=4 [4, 5, 6] [7, 8] [9, 10] 2 {k: 3} <ok:9> Badge(ok,9)",
     ""
 ].join("\n");
 test.check("zb11c_str_fmt C11 -O3 ok", sfRes.cOk);
