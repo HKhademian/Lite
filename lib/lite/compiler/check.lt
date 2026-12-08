@@ -502,6 +502,10 @@ pub CheckSession := record {
     pub coroBlockFnDepth: Int;
     pub coroSuspendEpoch: Int;
     pub coroLoopResultTy: Int;
+    pub coroPrefixKind: String = "";
+    pub coroFlowWaitTy: Int = TY_UNKNOWN;
+    pub coroFlowItemTy: Int = TY_UNKNOWN;
+    pub resolvedResumableBlockTyByExpr: Map<String, Int> = [];
     pub curLoopValTy: Int;
     pub lastLoopBodyTy: Int;
     pub inTransparentHofArg: Bool;
@@ -754,6 +758,43 @@ resolveSugarTaskContract := fn(sess: mut CheckSession, modPath: String): (found:
         return (found = true, waitTy = wTy, hostInTy = hTy);
     }
     (found = sess.sugarTaskWaitTyId >= 0, waitTy = if sess.sugarTaskWaitTyId >= 0 { sess.sugarTaskWaitTyId } else { TY_UNKNOWN }, hostInTy = TY_INT)
+};
+
+/** Resolves `async` / `gen` / `flow` prefix sugar return types strictly through `$preload.lt` `TaskSugar` / `GenSugar` / `FlowSugar` defaults. */
+resolvePrefixSugarResumableTy := fn(
+    sess: mut CheckSession,
+    modPath: String,
+    prefixOp: String,
+    explicitInnerTy: Int,
+    hasExplicitInner: Bool,
+    loc: (line: Int, column: Int),
+): Int {
+    innerTy := if hasExplicitInner { explicitInnerTy } else { TY_UNIT };
+    if prefixOp == "async" {
+        bIdx := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_TASK_TYPE);
+        if bIdx < 0 {
+            setError(mut sess, modPath, loc.line, loc.column, "prefix 'async' requires a 'default ... as TaskSugar<R>' binding");
+            return TY_ERROR;
+        }
+        return instantiateDefaultBindingTy(mut sess, bIdx, [innerTy]);
+    }
+    if prefixOp == "gen" or prefixOp == "flow" {
+        sugarKey := if prefixOp == "gen" { intrinsics.KEY_SUGAR_GEN_TYPE } else { intrinsics.KEY_SUGAR_FLOW_TYPE };
+        bIdx := lookupActiveDefaultBinding(sess, modPath, sugarKey);
+        if bIdx < 0 {
+            cNm := if prefixOp == "gen" { "GenSugar<Y, R>" } else { "FlowSugar<Y, R>" };
+            setError(mut sess, modPath, loc.line, loc.column, "prefix '" + prefixOp + "' requires a 'default ... as " + cNm + "' binding");
+            return TY_ERROR;
+        }
+        var defRet := TY_UNIT;
+        bEnt := sess.defaultBindings[bIdx];
+        if bEnt.paramDefaultTypeIds.length >= 2 and bEnt.paramDefaultTypeIds[1] >= 0 and sess.moduleIdxByPath.has(bEnt.modPath) {
+            defRet = resolveAstTypeIn(mut sess, getModule(sess, bEnt.modPath), bEnt.modPath, bEnt.paramDefaultTypeIds[1], -1, []);
+            if sess.hasError { return TY_ERROR; }
+        }
+        return instantiateDefaultBindingTy(mut sess, bIdx, [innerTy, defRet]);
+    }
+    innerTy
 };
 
 /** Finds the canonical module path defining `Type.Coro` (`KEY_TYPE_CORO`). */
@@ -1499,6 +1540,11 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.coroBlockFnDepth = 0;
     sess.coroSuspendEpoch = 0;
     sess.coroLoopResultTy = TY_UNKNOWN;
+    sess.coroPrefixKind = "";
+    sess.coroFlowWaitTy = TY_UNKNOWN;
+    sess.coroFlowItemTy = TY_UNKNOWN;
+    emptyResBlkMap: Map<String, Int> = [];
+    sess.resolvedResumableBlockTyByExpr = emptyResBlkMap;
     sess.curLoopValTy = TY_UNKNOWN;
     sess.lastLoopBodyTy = TY_UNKNOWN;
     sess.inTransparentHofArg = false;
@@ -1744,7 +1790,10 @@ implTargetArgMatchesAst := fn(sess: CheckSession, im: ast.ModuleAst, id: ast.Dec
     }
     if argAst.kind == .Generic and argAst.targetId >= 0 and argAst.targetId < im.types.length {
         bNm := im.types[argAst.targetId].name;
-        if bNm =!= "" and actTd.name =!= bNm { return false; }
+        if bNm =!= "" and actTd.name =!= bNm {
+            if actTd.kind == .Coro { return true; }
+            return false;
+        }
         var gi := 0;
         loop gi < argAst.childCount {
             subActual := if actTd.kind == .Coro {
@@ -1772,6 +1821,15 @@ implEntryMatchesConcreteTarget := fn(sess: CheckSession, entry: ImplDeclEntry, a
     id := im.decls[entry.declId];
     if id.typeId < 0 or id.typeId >= im.types.length { return true; }
     tNode := im.types[id.typeId];
+    if tNode.kind == .Array {
+        aElem := if aTd.kind == .Array {
+            aTd.elemTy
+        } else if aTd.name == "Array" and aTd.childCount >= 1 {
+            sess.tyChildren[aTd.childStart]
+        } else { -1 };
+        if aElem < 0 { return false; }
+        return implTargetArgMatchesAst(sess, im, id, tNode.targetId, aElem, 0);
+    }
     if tNode.kind =!= .Generic or tNode.childCount <= 0 { return true; }
     var ci := 0;
     loop ci < tNode.childCount {
@@ -7853,9 +7911,35 @@ resolveMetaWrapperDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     (found = false, wrapMod = "", wrapDeclId = -1, wrapName = "")
 };
 
+/** Evaluates `AwaitOutput<T>` or `AwaitCarrier<T>` type-level projection via `resolveResumableContract`. */
+resolveMetaAwaitProjTy := fn(sess: mut CheckSession, callMod: String, projKey: String, targetTy: Int, loc: (line: Int, column: Int)): Int {
+    if targetTy < 0 or targetTy >= sess.types.length { return TY_ERROR; }
+    td := sess.types[targetTy];
+    if td.kind == .TypeParam or td.kind == .Unknown or td.kind == .Any {
+        pNm := if projKey == intrinsics.KEY_META_AWAIT_OUTPUT { "AwaitOutput" } else { "AwaitCarrier" };
+        return pushTy(mut sess, TyDesc {
+            kind = .TypeParam, name = pNm + "<" + formatType(sess, targetTy) + ">",
+            modulePath = callMod, declId = -1,
+            elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
+            intrinsicKey = projKey
+        });
+    }
+    rc := resolveResumableContract(mut sess, targetTy, "await");
+    if not rc.ok {
+        setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, targetTy) + " does not satisfy Syncable / Awaitable");
+        return TY_ERROR;
+    }
+    if projKey == intrinsics.KEY_META_AWAIT_OUTPUT { rc.rTy } else { rc.carrierTy }
+};
+
 /** Wraps one column type `colTy` with generic constructor `(wrapMod, wrapDeclId)`. */
 applyMetaWrapperToTy := fn(sess: mut CheckSession, callMod: String, wrapMod: String, wrapDeclId: Int, colTy: Int, loc: (line: Int, column: Int)): Int {
     if wrapMod =!= "" and wrapDeclId >= 0 and sess.moduleIdxByPath.has(wrapMod) {
+        wKey := resolveDeclIntrinsicKey(mut sess, wrapMod, wrapDeclId);
+        if wKey == intrinsics.KEY_META_AWAIT_OUTPUT or wKey == intrinsics.KEY_META_AWAIT_CARRIER {
+            return resolveMetaAwaitProjTy(mut sess, callMod, wKey, colTy, loc);
+        }
         wm := getModule(sess, wrapMod);
         if wrapDeclId < wm.decls.length {
             return instantiateDeclWithTypeArgs(mut sess, wrapMod, wrapDeclId, [colTy], callMod, loc);
@@ -8004,6 +8088,16 @@ tryResolveMetaGenericDecl := fn(
             return (handled = true, tyId = TY_ERROR);
         }
         return (handled = true, tyId = synthesizeMetaMapFieldsTy(mut sess, modPath, rArg, wDecl.wrapMod, wDecl.wrapDeclId, wDecl.wrapName, loc));
+    }
+    if gIntr == intrinsics.KEY_META_AWAIT_OUTPUT or gIntr == intrinsics.KEY_META_AWAIT_CARRIER {
+        if childCount =!= 1 {
+            pNm := if gIntr == intrinsics.KEY_META_AWAIT_OUTPUT { "AwaitOutput" } else { "AwaitCarrier" };
+            setError(mut sess, modPath, loc.line, loc.column, pNm + "<T> expects 1 type argument");
+            return (handled = true, tyId = TY_ERROR);
+        }
+        tArg := resolveAstTypeIn(mut sess, m, modPath, m.childIds[childStart], selfTyId, tParams);
+        if sess.hasError { return (handled = true, tyId = TY_ERROR); }
+        return (handled = true, tyId = resolveMetaAwaitProjTy(mut sess, modPath, gIntr, tArg, loc));
     }
     (handled = false, tyId = TY_UNKNOWN)
 };
@@ -12217,8 +12311,13 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
             pSpan := pushTyChildren(mut sess, pTys);
             pFlds := pushTyFields(mut sess, pNames, pTys);
-            ret := if tn.targetId >= 0 { resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams) } else { TY_UNIT };
-            retIsMut := tn.targetId >= 0 and tn.targetId < m.types.length and m.types[tn.targetId].kind == .Mut;
+            var ret := if tn.targetId >= 0 { resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams) } else { TY_UNIT };
+            if sess.hasError { return TY_ERROR; }
+            if tn.name == "async" or tn.name == "gen" or tn.name == "flow" {
+                ret = resolvePrefixSugarResumableTy(mut sess, modPath, tn.name, ret, tn.targetId >= 0, tokLoc(m, tn.tokenId));
+                if sess.hasError { return TY_ERROR; }
+            }
+            retIsMut := tn.name == "" and tn.targetId >= 0 and tn.targetId < m.types.length and m.types[tn.targetId].kind == .Mut;
             return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = ret, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = retIsMut });
         }
         .Name { return resolveAstNamedType(mut sess, m, modPath, tn, typeParams); }
@@ -12587,14 +12686,81 @@ pub resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, s
     resolveAstTypeIn(mut sess, m, modPath, typeId, selfTyId, typeParams)
 };
 
-/** Resolves the `(Y, In, R)` contract of `recvTy` via `Coro`, `Awaitable`, `Yieldable`, or `Resumable`. */
+/** Structurally unifies a resolved `impl` target pattern `patTy` against concrete `actTy`, binding `implTps` into `boundTys`. */
+unifyImplTargetPattern := fn(
+    sess: CheckSession,
+    patTy: Int,
+    actTy: Int,
+    implTps: List<String>,
+    boundTys: mut Map<String, Int>,
+    depth: Int,
+): Bool {
+    if depth > 8 or patTy < 0 or actTy < 0 or patTy >= sess.types.length or actTy >= sess.types.length { return true; }
+    pTd := sess.types[patTy];
+    aTd := sess.types[actTy];
+    if pTd.kind == .TypeParam and pTd.name =!= "" and implTps.contains(pTd.name) {
+        if boundTys.has(pTd.name) {
+            return typesCompatible(sess, boundTys[pTd.name], actTy);
+        }
+        mut boundTys.set(pTd.name, actTy);
+        return true;
+    }
+    if pTd.kind == .Unknown or pTd.kind == .Any or aTd.kind == .Unknown or aTd.kind == .Any { return true; }
+    if pTd.kind == .Coro {
+        if aTd.kind =!= .Coro { return false; }
+        if not unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1) { return false; }
+        if not unifyImplTargetPattern(sess, pTd.keyTy, aTd.keyTy, implTps, mut boundTys, depth + 1) { return false; }
+        return unifyImplTargetPattern(sess, pTd.retTy, aTd.retTy, implTps, mut boundTys, depth + 1);
+    }
+    if pTd.kind == .Array {
+        if aTd.kind == .Array {
+            return unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1);
+        }
+        if aTd.name == "Array" and aTd.childCount >= 1 {
+            return unifyImplTargetPattern(sess, pTd.elemTy, sess.tyChildren[aTd.childStart], implTps, mut boundTys, depth + 1);
+        }
+        return false;
+    }
+    if pTd.name == "Array" and pTd.childCount >= 1 and aTd.kind == .Array {
+        return unifyImplTargetPattern(sess, sess.tyChildren[pTd.childStart], aTd.elemTy, implTps, mut boundTys, depth + 1);
+    }
+    if pTd.kind == .List or pTd.kind == .Slice or pTd.kind == .Set {
+        if aTd.kind =!= pTd.kind { return false; }
+        if pTd.elemTy =!= TY_UNKNOWN and aTd.elemTy =!= TY_UNKNOWN {
+            return unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1);
+        }
+        if pTd.childCount >= 1 and aTd.childCount >= 1 {
+            return unifyImplTargetPattern(sess, sess.tyChildren[pTd.childStart], sess.tyChildren[aTd.childStart], implTps, mut boundTys, depth + 1);
+        }
+        return true;
+    }
+    if pTd.kind == .Map {
+        if aTd.kind =!= .Map { return false; }
+        if not unifyImplTargetPattern(sess, pTd.keyTy, aTd.keyTy, implTps, mut boundTys, depth + 1) { return false; }
+        return unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1);
+    }
+    if pTd.kind == .Record or pTd.kind == .Distinct or pTd.kind == .Enum or pTd.kind == .Interface {
+        if pTd.name =!= "" and aTd.name =!= "" and pTd.name =!= aTd.name { return false; }
+        var ci := 0;
+        loop ci < pTd.childCount and ci < aTd.childCount {
+            if not unifyImplTargetPattern(sess, sess.tyChildren[pTd.childStart + ci], sess.tyChildren[aTd.childStart + ci], implTps, mut boundTys, depth + 1) {
+                return false;
+            }
+            ci += 1;
+        }
+        return true;
+    }
+    typesCompatible(sess, patTy, actTy)
+};
+
+/** Resolves the `(Y, In, R, C)` contract of `recvTy` via `Coro`, `Awaitable`/`Syncable`, `Yieldable`, or `Resumable`. */
 pub resolveResumableContract := fn(
     sess: mut CheckSession,
     recvTy: Int,
     opKind: String,
-): (ok: Bool, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, viaIface: String) {
+): (ok: Bool, yTy: Int, inTy: Int, rTy: Int, carrierTy: Int, isFlow: Bool, viaIface: String) {
     if recvTy < 0 or recvTy >= sess.types.length {
-        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
+        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, carrierTy = TY_UNKNOWN, isFlow = false, viaIface = "");
     }
     rTd := sess.types[recvTy];
     if rTd.kind == .Coro {
@@ -12607,10 +12773,10 @@ pub resolveResumableContract := fn(
             fc1 := sess.tyChildren[sess.types[rTd.elemTy].childStart + 1];
             if isSugarTaskWaitTy(sess, fc0) or isSugarTaskWaitTy(sess, fc1) { isFl = true; }
         }
-        return (ok = true, yTy = rTd.elemTy, inTy = rTd.keyTy, rTy = rTd.retTy, isFlow = isFl, viaIface = rTd.name);
+        return (ok = true, yTy = rTd.elemTy, inTy = rTd.keyTy, rTy = rTd.retTy, carrierTy = recvTy, isFlow = isFl, viaIface = rTd.name);
     }
     if rTd.name == "" {
-        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
+        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, carrierTy = TY_UNKNOWN, isFlow = false, viaIface = "");
     }
     mut candCanonKeys: List<String> = [];
     if opKind == "await" {
@@ -12636,68 +12802,109 @@ pub resolveResumableContract := fn(
             if entryCanon =!= wantResCanon { continue; }
             if not implEntryMatchesConcreteTarget(sess, entry, rTd) { continue; }
             ifaceNm := entry.ifaceName;
-            if sess.moduleIdxByPath.has(entry.modPath) {
-                im := getModule(sess, entry.modPath);
-                if entry.declId >= 0 and entry.declId < im.decls.length {
-                    idcl := im.decls[entry.declId];
-                    mut implTps: List<String> = [];
-                    var tpi := 0;
-                    loop tpi < idcl.paramCount {
-                        tp := im.params[idcl.paramStart + tpi];
-                        if tp.isTypeParam and tp.name =!= "" { mut implTps.pushBack(tp.name); }
-                        tpi += 1;
+            if not sess.moduleIdxByPath.has(entry.modPath) { continue; }
+            im := getModule(sess, entry.modPath);
+            if entry.declId < 0 or entry.declId >= im.decls.length { continue; }
+            idcl := im.decls[entry.declId];
+            mut implTps: List<String> = [];
+            var tpi := 0;
+            loop tpi < idcl.paramCount {
+                tp := im.params[idcl.paramStart + tpi];
+                if tp.isTypeParam and tp.name =!= "" { mut implTps.pushBack(tp.name); }
+                tpi += 1;
+            }
+            prevHasErrR := sess.hasError;
+            prevErrMsgR := sess.errorMsg;
+            prevErrFileR := sess.errorFile;
+            prevErrPosR := sess.errorPos;
+            mut boundTys: Map<String, Int> = [];
+            var targetMatched := true;
+            if idcl.typeId >= 0 and idcl.typeId < im.types.length and implTps.length > 0 {
+                tNodeR := im.types[idcl.typeId];
+                if tNodeR.kind == .Array and tNodeR.secondaryId >= 0 and tNodeR.secondaryId < im.exprs.length and im.exprs[tNodeR.secondaryId].kind == .Name {
+                    nParamNm := im.exprs[tNodeR.secondaryId].text;
+                    if implTps.contains(nParamNm) {
+                        nConstTy := if rTd.kind == .Array and rTd.declId >= 0 {
+                            makeConstIntTy(mut sess, rTd.declId)
+                        } else if rTd.childCount >= 2 {
+                            sess.tyChildren[rTd.childStart + 1]
+                        } else { -1 };
+                        if nConstTy >= 0 { mut boundTys.set(nParamNm, nConstTy); }
                     }
-                    mut savedRNms: List<String> = [];
-                    mut savedRHad: List<Bool> = [];
-                    mut savedRVals: List<Int> = [];
-                    if idcl.typeId >= 0 and idcl.typeId < im.types.length and rTd.childCount > 0 {
-                        tNodeR := im.types[idcl.typeId];
-                        if tNodeR.kind == .Generic {
-                            var rbi := 0;
-                            loop rbi < tNodeR.childCount and rbi < rTd.childCount {
-                                tpAst := im.types[im.childIds[tNodeR.childStart + rbi]];
-                                if tpAst.kind == .Name and tpAst.name =!= "" {
-                                    argTyR := sess.tyChildren[rTd.childStart + rbi];
-                                    if argTyR >= 0 and argTyR =!= TY_UNKNOWN {
-                                        mut savedRNms.pushBack(tpAst.name);
-                                        mut savedRHad.pushBack(hasLocalAliasType(sess, tpAst.name));
-                                        mut savedRVals.pushBack(getLocalAliasType(sess, tpAst.name));
-                                        setLocalAliasType(mut sess, tpAst.name, argTyR);
-                                    }
-                                }
-                                rbi += 1;
-                            }
-                        }
-                    }
-                    mut remImplTps: List<String> = [];
-                    loop implTps as tpNm {
-                        if not savedRNms.contains(tpNm) { mut remImplTps.pushBack(tpNm); }
-                    }
-                    if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
-                        itn := im.types[idcl.initExprId];
-                        if itn.kind == .Generic and itn.childCount >= 3 {
-                            yId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart], recvTy, remImplTps);
-                            inId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart + 1], recvTy, remImplTps);
-                            rId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart + 2], recvTy, remImplTps);
-                            var rri := savedRNms.length - 1;
-                            loop rri >= 0 {
-                                setLocalAliasType(mut sess, savedRNms[rri], if savedRHad[rri] { savedRVals[rri] } else { -1 });
-                                rri -= 1;
-                            }
-                            return (ok = true, yTy = yId, inTy = inId, rTy = rId, isFlow = false, viaIface = ifaceNm);
-                        }
-                    }
-                    var rri2 := savedRNms.length - 1;
-                    loop rri2 >= 0 {
-                        setLocalAliasType(mut sess, savedRNms[rri2], if savedRHad[rri2] { savedRVals[rri2] } else { -1 });
-                        rri2 -= 1;
-                    }
-                    return (ok = true, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = ifaceNm);
+                }
+                patTy := resolveAstTypeIn(mut sess, im, entry.modPath, idcl.typeId, -1, implTps);
+                if sess.hasError {
+                    targetMatched = false;
+                } else {
+                    targetMatched = unifyImplTargetPattern(sess, patTy, recvTy, implTps, mut boundTys, 0);
                 }
             }
+            if not targetMatched {
+                if not prevHasErrR and sess.hasError {
+                    sess.hasError = false;
+                    sess.errorMsg = prevErrMsgR;
+                    sess.errorFile = prevErrFileR;
+                    sess.errorPos = prevErrPosR;
+                }
+                continue;
+            }
+            mut savedRNms: List<String> = [];
+            mut savedRHad: List<Bool> = [];
+            mut savedRVals: List<Int> = [];
+            loop implTps as tpNm {
+                if boundTys.has(tpNm) {
+                    bTyV := boundTys[tpNm];
+                    if bTyV >= 0 and bTyV =!= TY_UNKNOWN {
+                        mut savedRNms.pushBack(tpNm);
+                        mut savedRHad.pushBack(hasLocalAliasType(sess, tpNm));
+                        mut savedRVals.pushBack(getLocalAliasType(sess, tpNm));
+                        setLocalAliasType(mut sess, tpNm, bTyV);
+                    }
+                }
+            }
+            mut remImplTps: List<String> = [];
+            loop implTps as tpNm {
+                if not savedRNms.contains(tpNm) { mut remImplTps.pushBack(tpNm); }
+            }
+            var yId := TY_UNKNOWN;
+            var inId := TY_UNKNOWN;
+            var rId := TY_UNKNOWN;
+            var cId := recvTy;
+            var ifaceOk := true;
+            if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
+                resolvedIfaceTy := resolveAstTypeIn(mut sess, im, entry.modPath, idcl.initExprId, recvTy, remImplTps);
+                if sess.hasError or resolvedIfaceTy == TY_ERROR {
+                    ifaceOk = false;
+                } else if resolvedIfaceTy >= 0 and resolvedIfaceTy < sess.types.length {
+                    iTd := sess.types[resolvedIfaceTy];
+                    if iTd.childCount >= 3 {
+                        yId = sess.tyChildren[iTd.childStart];
+                        inId = sess.tyChildren[iTd.childStart + 1];
+                        rId = sess.tyChildren[iTd.childStart + 2];
+                        if iTd.childCount >= 4 and (wantResCanon == intrinsics.KEY_SUGAR_AWAITABLE or wantResCanon == intrinsics.KEY_SUGAR_YIELDABLE) {
+                            cId = sess.tyChildren[iTd.childStart + 3];
+                        }
+                    }
+                }
+            }
+            var rri := savedRNms.length - 1;
+            loop rri >= 0 {
+                setLocalAliasType(mut sess, savedRNms[rri], if savedRHad[rri] { savedRVals[rri] } else { -1 });
+                rri -= 1;
+            }
+            if not ifaceOk {
+                if not prevHasErrR and sess.hasError {
+                    sess.hasError = false;
+                    sess.errorMsg = prevErrMsgR;
+                    sess.errorFile = prevErrFileR;
+                    sess.errorPos = prevErrPosR;
+                }
+                continue;
+            }
+            return (ok = true, yTy = yId, inTy = inId, rTy = rId, carrierTy = cId, isFlow = false, viaIface = ifaceNm);
         }
     }
-    (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "")
+    (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, carrierTy = TY_UNKNOWN, isFlow = false, viaIface = "")
 };
 
 /** Resolves the element type `T` for a type implementing canonical `Iterable<T, I>`, `Iterator<T>`, or `RawIterator<T>`. */
@@ -14887,7 +15094,13 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
             pi2 += 1;
         }
     }
-    retTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, tParams) } else { TY_UNIT };
+    fnPrefixOp := if d.initExprId >= 0 and d.initExprId < m.exprs.length and (m.exprs[d.initExprId].kind == ast.ExprKind.FnLit or m.exprs[d.initExprId].kind == ast.ExprKind.Lambda) {
+        m.exprs[d.initExprId].op
+    } else { "" };
+    var retTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, tParams) } else { TY_UNIT };
+    if not sess.hasError and (fnPrefixOp == "async" or fnPrefixOp == "gen" or fnPrefixOp == "flow") {
+        retTy = resolvePrefixSugarResumableTy(mut sess, modPath, fnPrefixOp, retTy, d.typeId >= 0, loc);
+    }
     loop sess.activeTpNames.length > savedAtpLen {
         _pn := mut sess.activeTpNames.popBack();
         _pb := mut sess.activeTpBoundTys.popBack();
@@ -16803,6 +17016,19 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 ) {
                     return TY_ERROR;
                 }
+                if sess.coroActive and (sess.coroPrefixKind == "gen" or sess.coroPrefixKind == "flow") and
+                    rTy =!= TY_UNIT and rTy =!= TY_NEVER and rTy =!= TY_UNKNOWN and rTy =!= TY_ERROR {
+                    expKind := if sess.coroPrefixKind == "gen" { "Gen<Y, R>" } else { "Flow<Y, R>" };
+                    setError(
+                        mut sess,
+                        modPath,
+                        loc.line,
+                        loc.column,
+                        "cannot return " + formatType(sess, rTy) + " from '" + sess.coroPrefixKind +
+                            " fn' (completion type is Unit; use 'fn(...): " + expKind + "' for a non-Unit return value)"
+                    );
+                    return TY_ERROR;
+                }
                 if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT and
                     not typesCompatible(sess, effRet, rTy) {
                     setError(
@@ -18236,6 +18462,16 @@ substTypeParamsInTy := fn(sess: mut CheckSession, tyId: Int, pNames: List<String
         }
         if ne == td.elemTy and nk == td.keyTy { return tyId; }
         var nt := td; nt.elemTy = ne; nt.keyTy = nk;
+        return pushTy(mut sess, nt);
+    }
+    if (td.intrinsicKey == intrinsics.KEY_META_AWAIT_OUTPUT or td.intrinsicKey == intrinsics.KEY_META_AWAIT_CARRIER) and td.kind == .TypeParam {
+        neA := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
+        if neA =!= td.elemTy and neA >= 0 and neA < sess.types.length and sess.types[neA].kind =!= .TypeParam and sess.types[neA].kind =!= .Unknown and sess.types[neA].kind =!= .Any {
+            curMod := if sess.currentCheckModPath =!= "" { sess.currentCheckModPath } else { td.modulePath };
+            return resolveMetaAwaitProjTy(mut sess, curMod, td.intrinsicKey, neA, (line = sess.currentCheckLoc.line, column = sess.currentCheckLoc.column));
+        }
+        if neA == td.elemTy { return tyId; }
+        var nt := td; nt.elemTy = neA;
         return pushTy(mut sess, nt);
     }
     if td.kind == .TypeParam {
@@ -21389,9 +21625,33 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             pi = pi + 1;
         }
     }
-    var retTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
-    fnRetIsMut := (e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .Mut) or (e.typeId < 0 and hasExpFn and sess.types[expFnU].retIsMut);
-    if e.typeId < 0 and hasExpFn and sess.types[expFnU].retTy =!= TY_UNKNOWN {
+    isPrefixFn := e.op == "async" or e.op == "gen" or e.op == "flow";
+    rawRetTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
+    if sess.hasError {
+        restoreLocals(mut locals, savedLen);
+        popTypeParamBounds(mut sess, savedTpBoundLen);
+        return TY_ERROR;
+    }
+    var retTy := rawRetTy;
+    fnRetIsMut := not isPrefixFn and ((e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .Mut) or (e.typeId < 0 and hasExpFn and sess.types[expFnU].retIsMut));
+    var inferPrefixLambda := false;
+    var flowItemTyFn := TY_UNKNOWN;
+    if isPrefixFn {
+        if e.typeId < 0 and hasExpFn and sess.types[expFnU].retTy =!= TY_UNKNOWN and sess.types[expFnU].retTy < sess.types.length and sess.types[sess.types[expFnU].retTy].kind == .Coro {
+            retTy = sess.types[expFnU].retTy;
+        } else if e.kind == .Lambda and e.typeId < 0 {
+            inferPrefixLambda = true;
+            retTy = resolvePrefixSugarResumableTy(mut sess, modPath, e.op, TY_UNKNOWN, true, loc);
+        } else {
+            if e.op == "flow" { flowItemTyFn = if e.typeId >= 0 { rawRetTy } else { TY_UNIT }; }
+            retTy = resolvePrefixSugarResumableTy(mut sess, modPath, e.op, rawRetTy, e.typeId >= 0, loc);
+        }
+        if sess.hasError {
+            restoreLocals(mut locals, savedLen);
+            popTypeParamBounds(mut sess, savedTpBoundLen);
+            return TY_ERROR;
+        }
+    } else if e.typeId < 0 and hasExpFn and sess.types[expFnU].retTy =!= TY_UNKNOWN {
         retTy = sess.types[expFnU].retTy;
     }
     selfFnSpan := pushTyChildren(mut sess, pTys);
@@ -21405,6 +21665,10 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         prevCoroY := sess.coroYieldTy;
         prevCoroIn := sess.coroInTy;
         prevCoroR := sess.coroRetTy;
+        prevCoroInfY := sess.coroInferredYieldTy;
+        prevCoroPrefix := sess.coroPrefixKind;
+        prevCoroFlW := sess.coroFlowWaitTy;
+        prevCoroFlI := sess.coroFlowItemTy;
         prevCoroIsBlk := sess.coroIsBlock;
         prevCoroBlkDepth := sess.coroBlockFnDepth;
         prevCoroEpoch := sess.coroSuspendEpoch;
@@ -21416,20 +21680,28 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             cTdFn := sess.types[retTy];
             sess.coroActive = true;
             sess.coroKind = cTdFn.name;
-            sess.coroYieldTy = cTdFn.elemTy;
+            sess.coroYieldTy = if inferPrefixLambda and (e.op == "gen" or e.op == "flow") { TY_UNKNOWN } else { cTdFn.elemTy };
             sess.coroInTy = cTdFn.keyTy;
-            sess.coroRetTy = cTdFn.retTy;
+            sess.coroRetTy = if inferPrefixLambda and e.op == "async" { TY_UNKNOWN } else { cTdFn.retTy };
+            sess.coroInferredYieldTy = TY_UNKNOWN;
+            sess.coroPrefixKind = e.op;
+            sess.coroFlowWaitTy = if e.op == "flow" { resolveSugarTaskContract(mut sess, modPath).waitTy } else { TY_UNKNOWN };
+            sess.coroFlowItemTy = flowItemTyFn;
             sess.coroIsBlock = false;
             sess.coroBlockFnDepth = sess.curFnDepth + 1;
             sess.coroSuspendEpoch = 0;
             sess.inTransparentHofArg = false;
-            effBodyExpRet = cTdFn.retTy;
+            effBodyExpRet = sess.coroRetTy;
         } else if not prevHofArgInFn {
             sess.coroActive = false;
             sess.coroKind = "";
             sess.coroYieldTy = TY_UNKNOWN;
             sess.coroInTy = TY_UNIT;
             sess.coroRetTy = TY_UNIT;
+            sess.coroInferredYieldTy = TY_UNKNOWN;
+            sess.coroPrefixKind = "";
+            sess.coroFlowWaitTy = TY_UNKNOWN;
+            sess.coroFlowItemTy = TY_UNKNOWN;
             sess.coroIsBlock = false;
             sess.coroSuspendEpoch = 0;
         } else {
@@ -21446,6 +21718,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         sess.lastSingleIfCondId = -1;
         sess.lastSingleIfDepth = -1;
         bodyTy := checkExpr(mut sess, m, modPath, e.rhsId, effBodyExpRet, selfTyId, fnTParams, mut locals, depth + 1);
+        infFnY := sess.coroInferredYieldTy;
         tailNonEscOk := if not sess.hasError { rejectNonEscapingClosure(mut sess, m, modPath, e.rhsId, locals, loc, "return") } else { true };
         sess.lastSingleIfCondId = -1;
         sess.lastSingleIfDepth = -1;
@@ -21459,6 +21732,10 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         sess.coroYieldTy = prevCoroY;
         sess.coroInTy = prevCoroIn;
         sess.coroRetTy = prevCoroR;
+        sess.coroInferredYieldTy = prevCoroInfY;
+        sess.coroPrefixKind = prevCoroPrefix;
+        sess.coroFlowWaitTy = prevCoroFlW;
+        sess.coroFlowItemTy = prevCoroFlI;
         sess.coroIsBlock = prevCoroIsBlk;
         sess.coroBlockFnDepth = prevCoroBlkDepth;
         if not prevHofArgInFn { sess.coroSuspendEpoch = prevCoroEpoch; }
@@ -21467,13 +21744,23 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         popTypeParamBounds(mut sess, savedTpBoundLen);
         if sess.hasError or not tailNonEscOk { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, bodyTy, "as a runtime return value") { return TY_ERROR; }
+        if (e.op == "gen" or e.op == "flow") and bodyTy =!= TY_UNIT and bodyTy =!= TY_NEVER and bodyTy =!= TY_UNKNOWN and bodyTy =!= TY_ERROR {
+            expKind := if e.op == "gen" { "Gen<Y, R>" } else { "Flow<Y, R>" };
+            setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, bodyTy) + " from '" + e.op + " fn' (completion type is Unit; use 'fn(...): " + expKind + "' for a non-Unit return value)");
+            return TY_ERROR;
+        }
         checkRetTarget := if isResumableFn { effBodyExpRet } else { retTy };
-        returnsMatchingCoro := isResumableFn and bodyTy >= 0 and bodyTy < sess.types.length and sess.types[bodyTy].kind == .Coro and typesCompatible(sess, retTy, bodyTy);
+        returnsMatchingCoro := isResumableFn and e.op == "" and bodyTy >= 0 and bodyTy < sess.types.length and sess.types[bodyTy].kind == .Coro and typesCompatible(sess, retTy, bodyTy);
         if not returnsMatchingCoro and checkRetTarget =!= TY_UNKNOWN and checkRetTarget =!= TY_UNIT and bodyTy =!= TY_UNIT and not typesCompatible(sess, checkRetTarget, bodyTy) {
             setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, bodyTy) + " from function returning " + formatType(sess, checkRetTarget));
             return TY_ERROR;
         }
-        finalRet := if retTy =!= TY_UNKNOWN { retTy } else { bodyTy };
+        var finalRet := if retTy =!= TY_UNKNOWN { retTy } else { bodyTy };
+        if inferPrefixLambda {
+            infInner := if e.op == "async" { bodyTy } else if infFnY =!= TY_UNKNOWN { infFnY } else { TY_UNIT };
+            finalRet = resolvePrefixSugarResumableTy(mut sess, modPath, e.op, infInner, true, loc);
+            if sess.hasError { return TY_ERROR; }
+        }
         pSpan := pushTyChildren(mut sess, pTys);
         pFlds := pushTyFields(mut sess, pNames, pTys);
         return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = finalRet, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = fnRetIsMut });
@@ -22288,10 +22575,10 @@ checkYieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         return TY_ERROR;
     }
     if not sess.coroActive {
-        setError(mut sess, modPath, loc.line, loc.column, "yield can only be used inside a resumable function (Coro/Gen/Task/Flow) or gen/task block");
+        setError(mut sess, modPath, loc.line, loc.column, "yield can only be used inside a resumable function (Coro/Gen/Task/Flow) or gen/flow/async block");
         return TY_ERROR;
     }
-    expY := sess.coroYieldTy;
+    expY := if sess.coroFlowItemTy =!= TY_UNKNOWN { sess.coroFlowItemTy } else { sess.coroYieldTy };
     valTy := if e.lhsId >= 0 {
         checkExpr(mut sess, m, modPath, e.lhsId, expY, selfTyId, tParams, mut locals, depth)
     } else {
@@ -22313,37 +22600,66 @@ checkYieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     sess.coroInTy
 };
 
-/** Checks a `.Await` or `.YieldAll` delegation expression inside a resumable body. */
+/** Checks a unified `.Await` (`sync <expr>` / `<expr>.await`) or `.YieldAll` delegation expression. */
 checkAwaitOrYieldAllExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
-    opNm := if e.kind == .Await { ".await" } else { ".yieldAll" };
+    opNm := if e.kind == .Await { if e.op == "sync" { "'sync'" } else { "'.await'" } } else { "'.yieldAll'" };
     if sess.coroInDropOrFinally {
         setError(mut sess, modPath, loc.line, loc.column, "cannot suspend with " + opNm + " inside Drop.drop, defer, or finally block");
         return TY_ERROR;
     }
-    if not sess.coroActive {
-        setError(mut sess, modPath, loc.line, loc.column, opNm + " can only be used inside a resumable function (Coro/Gen/Task/Flow) or gen/task block; use a local driver like runSync() at sync boundaries");
+    if e.kind == .YieldAll and not sess.coroActive {
+        setError(mut sess, modPath, loc.line, loc.column, "'.yieldAll' can only be used inside a resumable function (Coro/Gen/Flow) or gen/flow block");
         return TY_ERROR;
+    }
+    if e.kind == .Await and e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .TupleLit and m.exprs[e.lhsId].childCount == 0 {
+        return TY_UNIT;
     }
     recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     if recvTy < 0 or recvTy >= sess.types.length { return TY_UNKNOWN; }
     rTd := sess.types[recvTy];
     if rTd.kind == .Unknown or rTd.kind == .Any or rTd.kind == .TypeParam {
-        sess.coroSuspendEpoch += 1;
+        if sess.coroActive { sess.coroSuspendEpoch += 1; }
         return TY_UNKNOWN;
     }
     rc := resolveResumableContract(mut sess, recvTy, if e.kind == .Await { "await" } else { "yieldAll" });
     if not rc.ok {
-        reqIface := if e.kind == .Await { "Awaitable or Resumable" } else { "Yieldable or Resumable" };
-        setError(mut sess, modPath, loc.line, loc.column, opNm + " requires a " + reqIface + " type (or Coro/Gen/Task/Flow), got " + formatType(sess, recvTy));
+        if e.kind == .Await {
+            setError(mut sess, modPath, loc.line, loc.column, "'sync' / '.await' requires a Syncable / Awaitable value, got " + formatType(sess, recvTy));
+        } else {
+            setError(mut sess, modPath, loc.line, loc.column, opNm + " requires a Yieldable or Resumable type (or Coro/Gen/Flow), got " + formatType(sess, recvTy));
+        }
         return TY_ERROR;
     }
-    if sess.coroYieldTy =!= TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN and not typesCompatible(sess, sess.coroYieldTy, rc.yTy) {
-        setError(mut sess, modPath, loc.line, loc.column, opNm + " child yields " + formatType(sess, rc.yTy) + " which is incompatible with enclosing yield type " + formatType(sess, sess.coroYieldTy));
-        return TY_ERROR;
+    if not sess.coroActive {
+        tc := resolveSugarTaskContract(mut sess, modPath);
+        if not tc.found or rc.yTy == TY_UNKNOWN or not typesCompatible(sess, tc.waitTy, rc.yTy) {
+            setError(mut sess, modPath, loc.line, loc.column, "'sync' / '.await' in a synchronous function requires a Task / Syncable value (got " + formatType(sess, recvTy) + "); iterate Gen/Flow streams explicitly with 'loop'");
+            return TY_ERROR;
+        }
+        if rc.inTy =!= TY_UNKNOWN and not typesCompatible(sess, tc.hostInTy, rc.inTy) {
+            setError(mut sess, modPath, loc.line, loc.column, "'sync' / '.await' in a synchronous function requires a Task / Syncable value with HostIn input (got " + formatType(sess, recvTy) + "); drive custom Coro with explicit '.resume(input)'");
+            return TY_ERROR;
+        }
+        if not consumeMoveOnlyValue(mut sess, m, modPath, e.lhsId, recvTy, mut locals) { return TY_ERROR; }
+        return rc.rTy;
     }
-    if sess.coroYieldTy == TY_UNKNOWN and sess.coroInferredYieldTy == TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN {
-        sess.coroInferredYieldTy = rc.yTy;
+    isFlowTaskWait := e.kind == .Await and sess.coroFlowWaitTy =!= TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN and typesCompatible(sess, sess.coroFlowWaitTy, rc.yTy);
+    if not isFlowTaskWait {
+        if sess.coroYieldTy =!= TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN and not typesCompatible(sess, sess.coroYieldTy, rc.yTy) {
+            setError(mut sess, modPath, loc.line, loc.column, opNm + " child yields " + formatType(sess, rc.yTy) + " which is incompatible with enclosing yield type " + formatType(sess, sess.coroYieldTy));
+            return TY_ERROR;
+        }
+        if sess.coroYieldTy == TY_UNKNOWN and sess.coroInferredYieldTy == TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN {
+            var infChildY := rc.yTy;
+            if sess.coroFlowWaitTy =!= TY_UNKNOWN and rc.yTy >= 0 and rc.yTy < sess.types.length and sess.types[rc.yTy].kind == .Union and sess.types[rc.yTy].childCount == 2 {
+                uc0 := sess.tyChildren[sess.types[rc.yTy].childStart];
+                uc1 := sess.tyChildren[sess.types[rc.yTy].childStart + 1];
+                if typesCompatible(sess, sess.coroFlowWaitTy, uc0) { infChildY = uc1; }
+                else if typesCompatible(sess, sess.coroFlowWaitTy, uc1) { infChildY = uc0; }
+            }
+            sess.coroInferredYieldTy = infChildY;
+        }
     }
     if rc.inTy =!= TY_UNIT and rc.inTy =!= TY_UNKNOWN and sess.coroInTy =!= TY_UNKNOWN and not typesCompatible(sess, rc.inTy, sess.coroInTy) {
         setError(mut sess, modPath, loc.line, loc.column, opNm + " child expects resume input " + formatType(sess, rc.inTy) + ", but enclosing resumable receives " + formatType(sess, sess.coroInTy));
@@ -22354,23 +22670,31 @@ checkAwaitOrYieldAllExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     rc.rTy
 };
 
-/** Checks a `.ResumableBlock` (`gen { ... }` or `task { ... }`) expression. */
-checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
-    isTaskBlk := e.op == "task";
+/** Checks a `.ResumableBlock` (`async`, `gen`, or `flow` prefix expression). */
+checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+    isAsyncBlk := e.op == "async" or e.op == "task";
+    isFlowBlk := e.op == "flow";
     expIsCoro := expectedTy >= 0 and expectedTy < sess.types.length and sess.types[expectedTy].kind == .Coro;
     var taskWaitTy := TY_UNKNOWN;
     var hostInTy := TY_INT;
-    if isTaskBlk and not expIsCoro {
+    if isAsyncBlk or isFlowBlk {
         tc := resolveSugarTaskContract(mut sess, modPath);
         if tc.found {
             taskWaitTy = tc.waitTy;
             hostInTy = tc.hostInTy;
         }
     }
-    blkY := if expIsCoro { sess.types[expectedTy].elemTy } else if isTaskBlk { taskWaitTy } else { TY_UNKNOWN };
-    blkIn := if expIsCoro { sess.types[expectedTy].keyTy } else if isTaskBlk { hostInTy } else { TY_UNIT };
+    var blkY := if expIsCoro { sess.types[expectedTy].elemTy } else if isAsyncBlk { taskWaitTy } else { TY_UNKNOWN };
+    var blkFlowItemY := TY_UNKNOWN;
+    if isFlowBlk and expIsCoro and blkY >= 0 and blkY < sess.types.length and sess.types[blkY].kind == .Union and sess.types[blkY].childCount == 2 and taskWaitTy =!= TY_UNKNOWN {
+        fc0 := sess.tyChildren[sess.types[blkY].childStart];
+        fc1 := sess.tyChildren[sess.types[blkY].childStart + 1];
+        if typesCompatible(sess, taskWaitTy, fc0) { blkFlowItemY = fc1; }
+        else if typesCompatible(sess, taskWaitTy, fc1) { blkFlowItemY = fc0; }
+    }
+    blkIn := if expIsCoro { sess.types[expectedTy].keyTy } else if isAsyncBlk or isFlowBlk { hostInTy } else { TY_UNIT };
     blkR := if expIsCoro { sess.types[expectedTy].retTy } else { TY_UNKNOWN };
-    blkKindNm := if isTaskBlk { "Task" } else { "Gen" };
+    blkKindNm := if isAsyncBlk { "Task" } else if isFlowBlk { "Flow" } else { "Gen" };
 
     prevRetTy := sess.currentFnRetTy;
     prevCoroActive := sess.coroActive;
@@ -22379,6 +22703,9 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     prevCoroIn := sess.coroInTy;
     prevCoroR := sess.coroRetTy;
     prevCoroInfY := sess.coroInferredYieldTy;
+    prevCoroPrefix := sess.coroPrefixKind;
+    prevCoroFlW := sess.coroFlowWaitTy;
+    prevCoroFlI := sess.coroFlowItemTy;
     prevCoroIsBlk := sess.coroIsBlock;
     prevCoroBlkDepth := sess.coroBlockFnDepth;
     prevCoroEpoch := sess.coroSuspendEpoch;
@@ -22389,6 +22716,9 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     sess.coroInTy = blkIn;
     sess.coroRetTy = blkR;
     sess.coroInferredYieldTy = TY_UNKNOWN;
+    sess.coroPrefixKind = "";
+    sess.coroFlowWaitTy = if isFlowBlk { taskWaitTy } else { TY_UNKNOWN };
+    sess.coroFlowItemTy = blkFlowItemY;
     sess.coroIsBlock = true;
     sess.coroBlockFnDepth = sess.curFnDepth + 1;
     sess.coroSuspendEpoch = 0;
@@ -22406,14 +22736,44 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     sess.coroInTy = prevCoroIn;
     sess.coroRetTy = prevCoroR;
     sess.coroInferredYieldTy = prevCoroInfY;
+    sess.coroPrefixKind = prevCoroPrefix;
+    sess.coroFlowWaitTy = prevCoroFlW;
+    sess.coroFlowItemTy = prevCoroFlI;
     sess.coroIsBlock = prevCoroIsBlk;
     sess.coroBlockFnDepth = prevCoroBlkDepth;
     sess.coroSuspendEpoch = prevCoroEpoch;
 
     if sess.hasError { return TY_ERROR; }
-    finalY := if blkY =!= TY_UNKNOWN { blkY } else if infY =!= TY_UNKNOWN { infY } else { TY_UNIT };
     finalR := if blkR =!= TY_UNKNOWN { blkR } else { bodyTy };
-    makeCoroTyDesc(mut sess, modPath, "", finalY, blkIn, finalR, false)
+    var resTy := TY_UNKNOWN;
+    if isFlowBlk {
+        itemY := if blkFlowItemY =!= TY_UNKNOWN { blkFlowItemY } else if infY =!= TY_UNKNOWN { infY } else { TY_UNIT };
+        bIdxFl := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_FLOW_TYPE);
+        if bIdxFl >= 0 {
+            resTy = instantiateDefaultBindingTy(mut sess, bIdxFl, [itemY, finalR]);
+        } else {
+            flY := if blkY =!= TY_UNKNOWN { blkY } else if taskWaitTy =!= TY_UNKNOWN { makeNormalizedUnionTy(mut sess, [itemY, taskWaitTy]) } else { itemY };
+            resTy = makeCoroTyDesc(mut sess, modPath, "", flY, blkIn, finalR, false);
+        }
+    } else if isAsyncBlk {
+        bIdxTk := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_TASK_TYPE);
+        if bIdxTk >= 0 and not expIsCoro {
+            resTy = instantiateDefaultBindingTy(mut sess, bIdxTk, [finalR]);
+        } else {
+            finalY := if blkY =!= TY_UNKNOWN { blkY } else if infY =!= TY_UNKNOWN { infY } else { TY_UNIT };
+            resTy = makeCoroTyDesc(mut sess, modPath, "", finalY, blkIn, finalR, false);
+        }
+    } else {
+        finalY := if blkY =!= TY_UNKNOWN { blkY } else if infY =!= TY_UNKNOWN { infY } else { TY_UNIT };
+        bIdxGn := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_GEN_TYPE);
+        if bIdxGn >= 0 and not expIsCoro {
+            resTy = instantiateDefaultBindingTy(mut sess, bIdxGn, [finalY, finalR]);
+        } else {
+            resTy = makeCoroTyDesc(mut sess, modPath, "", finalY, blkIn, finalR, false);
+        }
+    }
+    mut sess.resolvedResumableBlockTyByExpr.set(modPath + "#" + exprId.toText(), resTy);
+    resTy
 };
 
 /** Checks a `.Index` expression uniformly through `IndexGet` / `IndexModify` contracts. */
@@ -22771,7 +23131,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         }
         .Yield { return checkYieldExpr(mut sess, m, modPath, e, loc, selfTyId, tParams, mut locals, depth); }
         .Await or .YieldAll { return checkAwaitOrYieldAllExpr(mut sess, m, modPath, e, loc, selfTyId, tParams, mut locals, depth); }
-        .ResumableBlock { return checkResumableBlockExpr(mut sess, m, modPath, e, expectedTy, selfTyId, tParams, mut locals, depth); }
+        .ResumableBlock { return checkResumableBlockExpr(mut sess, m, modPath, exprId, e, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Index { return checkIndexExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Try { return checkTryExpr(mut sess, m, modPath, e, selfTyId, tParams, mut locals, depth); }
         .ElseFallback { return checkElseFallbackExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
