@@ -12,10 +12,10 @@ Tag := enum : String {
     Beta = "beta";
 };
 
-found := HttpStatus.from(200);
-next := HttpStatus.from(201);
-missing := HttpStatus.from(500);
-tag := Tag.from("beta");
+found := Type<HttpStatus>.from(200);
+next := Type<HttpStatus>.from(201);
+missing := Type<HttpStatus>.from(500);
+tag := Type<Tag>.from("beta");
 
 label := match found {
     .Some(s) { s.value.toText() }
