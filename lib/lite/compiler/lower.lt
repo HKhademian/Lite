@@ -712,7 +712,7 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     enTd := lmir.LmirType {
         kind = .Enum, name = fullName, bitSize = bytes * 8, byteSize = bytes, byteAlign = enAln,
         isPacked = false, explicitAlign = 0, noNiche = noNiche, hasNiche = canNiche, nicheTagBits = if canNiche { 1 } else { 0 },
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        hasDrop = false, hasCopy = false, elemTypeId = enumBackTy, keyTypeId = -1, retTypeId = -1,
         arrayLen = d.fieldCount, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
     };
     if ctx.modTypeIdMap.has(modKey) {
@@ -827,7 +827,7 @@ isDistinctModuleDecl := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, m
     false
 };
 
-lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int): Unit {
+pub lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int): Unit {
     d := m.decls[declId];
     fullName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
     modKey := modPath + "#" + fullName;

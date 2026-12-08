@@ -132,60 +132,70 @@ pub impl Floating as SignedNumber {};
 
 pub impl Floating as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Hint) {
-        scalarOps.floatEq<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+        scalarOps.floatEq<Type<Self>.bitSize>(
+            cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+            cast<prim.FloatBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl Floating as Comparable {
     cmp := fn(self: Self, other: Self): Ordering #inline(.Hint) {
-        scalarOps.floatCmp<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+        scalarOps.floatCmp<Type<Self>.bitSize>(
+            cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+            cast<prim.FloatBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl Floating as RawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Hint) {
-        scalarOps.floatRawCmp<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(other))
+        scalarOps.floatRawCmp<Type<Self>.bitSize>(
+            cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+            cast<prim.FloatBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl Floating as Plus<Self, Self> {
     add := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatAdd<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.floatAdd<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl Floating as Minus<Self, Self> {
     sub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatSub<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.floatSub<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl Floating as Mul<Self, Self> {
     mul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatMul<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.floatMul<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl Floating as Div<Self, Self> {
     div := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatDiv<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.floatDiv<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl Floating as Pow<Self, Self> {
     pow := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatPow<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self), cast<prim.FloatBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.floatPow<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl Floating as Neg<Self> {
     neg := fn(self: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatNeg<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(self)))
+        cast<Self>(scalarOps.floatNeg<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self)))
     };
 };
 
 pub { IndexGet, IndexModify } := import "lite/intrinsic/index";
 { IndexSet as IntrIndexSet } := import "lite/intrinsic/index";
+{ Type } := import "lite/intrinsic/meta";
 pub { Plus, Minus, Mul, Div, FloorDiv, Rem, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";
 { Equatable as IntrEquatable, Comparable as IntrComparable, RawComparable as IntrRawComparable } := import "lite/intrinsic/ops";
 prim := import "lite/intrinsic/primitives";

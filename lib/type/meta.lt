@@ -1,5 +1,34 @@
-/* Public read-only reflection metadata contracts (`Type.bitSize`, `Type.byteSize`, `Type.byteAlign`,
-   `Enum.name`, `Enum.value`, `FieldOf`, `FieldType`, `fieldOffset`, `MapFields`), re-exported from
+/* Public read-only reflection metadata contracts (`Type<T>.bitSize`, `Type<T>.byteSize`, `Type<T>.byteAlign`,
+   `Type<T>.name`, `Type<E>.variantCount`, `Type<E>.from`, `Type<R>.fieldCount`, `Type<Tup>.length`,
+   `Type<U>.variantCount`, `Type<A>.length`, `Enum.name`, `Enum.value`, `EnumValue<E>`, `FieldOf`,
+   `FieldType`, `fieldOffset`, `MapFields`, `fieldGet`, `fieldSet`, `zeroInit`), re-exported from
    `lib/lite/intrinsic/meta.lt`. */
 
-pub import "lite/intrinsic/meta";
+/** Checked enum lookup from its exact backing value (`Type<E>.from(raw): Option<E>`). */
+pub Type<E: Type<Enum>>.from := fn(raw: EnumValue<E>): Option<E> #inline(.Required) {
+    intrMeta.enumFromRaw<E, Option<E>>(raw)
+};
+
+intrMeta := import "lite/intrinsic/meta";
+pub {
+    Type,
+    Enum,
+    Record,
+    Tuple,
+    Union,
+    Distinct,
+    Array,
+    Function,
+    Interface,
+    Module,
+    InlineMode,
+    EnumValue,
+    FieldOf,
+    FieldType,
+    fieldOffset,
+    MapFields,
+    fieldGet,
+    fieldSet,
+    zeroInit,
+} := import "lite/intrinsic/meta";
+{ Option } := import "./option";

@@ -1,6 +1,6 @@
 /* Packed Nibble Codec — bit-packed Slice<Int4> & Slice<Bool>, Byte/Int4 bitops, #packed header, Option<T>, and Rc<T>. */
 
-PacketMeta := record #packed {
+PacketMeta := record #Packed {
     version: Nibble;
     flags: Nibble;
     totalBytes: UnsignedInt16;

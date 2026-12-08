@@ -133,7 +133,17 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     lmLit := lower.lowerProject(mut sLit, "user/enum_lit_only.lts", lower.wasm32Profile(), true);
     test.check("litOnly lowers: " + lmLit.error, lmLit.ok);
     dLit := lmir.dumpLmir(lmLit);
-    test.check("litOnly folds directly to \"North\" without emitting $__enum_name_", dLit.contains("\"North\"") and not dLit.contains("$__enum_name_"));
+    var hasNorthLit := false;
+    loop lmLit.exprs as exL {
+        if exL.kind == .StringConst and exL.strVal == "North" {
+            hasNorthLit = true;
+            break;
+        }
+    }
+    test.check(
+        "litOnly folds directly to \"North\" without emitting $__enum_name_",
+        hasNorthLit and not dLit.contains("$__enum_name_")
+    );
 }
 
 /* 3. Read-only protection: writing `c.name = ...` is rejected at compile time. */

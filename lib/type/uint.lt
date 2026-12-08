@@ -215,67 +215,76 @@ pub impl UnsignedInteger as Debug {
 
 pub impl UnsignedInteger as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Hint) {
-        scalarOps.intEq<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.intEq<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl UnsignedInteger as Comparable {
     cmp := fn(self: Self, other: Self): Ordering #inline(.Hint) {
-        scalarOps.unsignedCmp<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.unsignedCmp<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl UnsignedInteger as RawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Hint) {
-        scalarOps.unsignedRawCmp<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.unsignedRawCmp<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl UnsignedInteger as Plus<Self, Self> {
     add := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedAdd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as Minus<Self, Self> {
     sub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedSub<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as Mul<Self, Self> {
     mul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedMul<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as Div<Self, Self> {
     div := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as FloorDiv<Self, Self> {
     floorDiv := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as Rem<Self, Self> {
     rem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as FloorRem<Self, Self> {
     floorRem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl UnsignedInteger as Pow<Self, Self> {
     pow := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.unsignedPow<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.unsignedPow<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
@@ -283,162 +292,183 @@ pub impl UnsignedInteger as Pow<Self, Self> {
 
 /** Bitwise AND on any `UnsignedInteger`. */
 pub UnsignedInteger.bitAnd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitAnd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitAnd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise OR on any `UnsignedInteger`. */
 pub UnsignedInteger.bitOr := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitOr<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitOr<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise XOR on any `UnsignedInteger`. */
 pub UnsignedInteger.bitXor := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitXor<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitXor<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise NOT on any `UnsignedInteger`. */
 pub UnsignedInteger.bitNot := fn(self: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitNot<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Self>(prim.intBitNot<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Checked left shift on any `UnsignedInteger`. */
 pub UnsignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intShiftLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intShiftLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Checked logical right shift on any `UnsignedInteger`. */
 pub UnsignedInteger.shiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.unsignedIntShiftRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.unsignedIntShiftRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Wrapping left bit rotation on any `UnsignedInteger`. */
 pub UnsignedInteger.rotateLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intRotateLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intRotateLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Wrapping right bit rotation on any `UnsignedInteger`. */
 pub UnsignedInteger.rotateRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intRotateRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intRotateRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Wrapping unsigned addition on any `UnsignedInteger`. */
 pub UnsignedInteger.wrappingAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intAddWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intAddWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Wrapping unsigned subtraction on any `UnsignedInteger`. */
 pub UnsignedInteger.wrappingSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intSubWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intSubWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Wrapping unsigned multiplication on any `UnsignedInteger`. */
 pub UnsignedInteger.wrappingMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intMulWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intMulWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Saturating unsigned addition on any `UnsignedInteger`. */
 pub UnsignedInteger.saturatingAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.unsignedSaturatingAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.unsignedSaturatingAdd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Saturating unsigned subtraction on any `UnsignedInteger`. */
 pub UnsignedInteger.saturatingSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.unsignedSaturatingSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.unsignedSaturatingSub<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Saturating unsigned multiplication on any `UnsignedInteger`. */
 pub UnsignedInteger.saturatingMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.unsignedSaturatingMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.unsignedSaturatingMul<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping unsigned addition on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intAddWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intAddWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping unsigned subtraction on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intSubWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intSubWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping unsigned multiplication on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intMulWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intMulWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked unsigned division on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedDiv := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.unsignedIntDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.unsignedIntDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked unsigned remainder on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedRem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.unsignedIntRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.unsignedIntRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked left shift on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedShiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(prim.intShiftLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(amount)))
+    cast<Self>(prim.intShiftLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(amount)))
 };
 
 /** Unchecked logical right shift on any `UnsignedInteger`. */
 pub UnsignedInteger.uncheckedShiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(prim.unsignedIntShiftRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(amount)))
+    cast<Self>(prim.unsignedIntShiftRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(amount)))
 };
 
 /** Unchecked float-to-`UnsignedInteger` truncation. */
 pub UnsignedInteger.uncheckedTruncate := fn(value: Float): Self #inline(.Hint) {
-    cast<Self>(prim.floatToUnsignedInt<prim.FloatBits<64>, prim.IntegerBits<Self.bitSize>>(cast<prim.FloatBits<64>>(value)))
+    cast<Self>(
+        prim.floatToUnsignedInt<prim.FloatBits<64>,
+        prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))
+    )
 };
 
 /** Checked unsigned addition on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedAdd := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.unsignedCheckedAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedCheckedAdd<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked unsigned subtraction on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedSub := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.unsignedCheckedSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedCheckedSub<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked unsigned multiplication on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedMul := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.unsignedCheckedMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedCheckedMul<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked unsigned division on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedDiv := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.unsignedCheckedDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedCheckedDiv<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked unsigned remainder on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedRem := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.unsignedCheckedRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedCheckedRem<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Returns the count of set bits in any `UnsignedInteger`. */
 pub UnsignedInteger.countOnes := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intCountOnes<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intCountOnes<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Returns the count of leading zero bits in any `UnsignedInteger`. */
 pub UnsignedInteger.leadingZeros := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intLeadingZeros<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intLeadingZeros<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Returns the count of trailing zero bits in any `UnsignedInteger`. */
 pub UnsignedInteger.trailingZeros := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intTrailingZeros<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intTrailingZeros<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Exact full-width unsigned widening multiply on narrow `UnsignedInteger` widths returning `(lo, hi)`. */
 pub UnsignedInteger.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self) #inline(.Hint) {
-    r := scalarOps.unsignedWideningMulNarrow<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.unsignedWideningMulNarrow<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (lo = cast<Self>(r.lo), hi = cast<Self>(r.hi))
 };
 
@@ -467,6 +497,7 @@ pub UnsignedInt64.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self)
 
 cont := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
+{ Type } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";

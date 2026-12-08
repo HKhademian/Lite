@@ -165,7 +165,7 @@ setReleaseHeader := fn<T: Type>(hdr: RawPtr<RawSetHeader>): Unit {
 setRehashCompact := fn<T: Type>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
     h := mem.ptrLoad<RawSetHeader>(hdr);
     caps := rawSetRehashCaps(h.count);
-    arrs := rawSetAllocArrays(newBCap, caps.iCap, T.byteSize);
+    arrs := rawSetAllocArrays(newBCap, caps.iCap, Type<T>.byteSize);
     oldItems := mem.ptrCast<Byte, T>(h.items);
     newItems := mem.ptrCast<Byte, T>(arrs.items);
     mask := newBCap.wrappingSub(1);
@@ -188,7 +188,7 @@ setRehashCompact := fn<T: Type>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
 setDetachHeader := fn<T: Type>(oldHdr: RawPtr<RawSetHeader>): RawPtr<RawSetHeader> {
     var oldH := mem.ptrLoad<RawSetHeader>(oldHdr);
     caps := rawSetRehashCaps(oldH.count);
-    newHdr := rawSetAllocHeader(caps.bCap, caps.iCap, T.byteSize);
+    newHdr := rawSetAllocHeader(caps.bCap, caps.iCap, Type<T>.byteSize);
     var nh := mem.ptrLoad<RawSetHeader>(newHdr);
     oldItems := mem.ptrCast<Byte, T>(oldH.items);
     newItems := mem.ptrCast<Byte, T>(nh.items);
@@ -301,7 +301,7 @@ pub Set<T>.release := fn(s: mut Self): Unit {
 /** Inserts `value` into `s` in O(1) amortized. */
 pub Set<T>.add := fn(s: mut Self, value: T): Unit {
     if mem.ptrEq<RawSetHeader>(s.hdr, mem.ptrNull<RawSetHeader>()) {
-        s.hdr = rawSetAllocHeader(8, 8, T.byteSize);
+        s.hdr = rawSetAllocHeader(8, 8, Type<T>.byteSize);
     } else {
         hChk := mem.ptrLoad<RawSetHeader>(s.hdr);
         if hChk.rc > 1 {
@@ -339,7 +339,7 @@ pub Set<T>.add := fn(s: mut Self, value: T): Unit {
         firstTomb = -1;
     }
     if h.iLen >= h.iCap {
-        rawSetGrowEntries(s.hdr, T.byteSize);
+        rawSetGrowEntries(s.hdr, Type<T>.byteSize);
         h = mem.ptrLoad<RawSetHeader>(s.hdr);
     }
     insIdx := h.iLen;
@@ -506,12 +506,12 @@ pub impl<T: Type<Formattable>> Set<T> as Formattable {
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
 { RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
+{ Type, zeroInit } := import "lite/intrinsic/meta";
 { IntegerBits, RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
-{ zeroInit } := import "./meta";
 { Copy, Drop, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

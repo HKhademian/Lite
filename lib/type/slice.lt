@@ -230,6 +230,7 @@ pub impl<T: Type<Formattable>> Slice<T> as Formattable {
 
 mem := import "core/internal/mem";
 { RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
+{ zeroInit } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 { RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
@@ -237,7 +238,6 @@ prim := import "lite/intrinsic/primitives";
 { InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ zeroInit } := import "./meta";
 { IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

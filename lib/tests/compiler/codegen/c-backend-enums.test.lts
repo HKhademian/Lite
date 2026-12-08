@@ -49,13 +49,13 @@ enumFromCProg :=
     "Scale := enum : Float { Half = 0.5; Full = 1.0; };\n" +
     "Flag := enum : Bool { Off = false; On = true; };\n" +
     "Code := enum : String { Alpha = \"alpha-long-heap-candidate\"; Beta = \"(b)[1]\"; };\n" +
-    "lookupStatus := fn(raw: Int): Option<Status> { Status.from(raw) };\n" +
-    "lookupCode := fn(raw: String): Option<Code> { Code.from(raw + \"-suffix\".slice(0, 0)) };\n" +
+    "lookupStatus := fn(raw: Int): Option<Status> { Type<Status>.from(raw) };\n" +
+    "lookupCode := fn(raw: String): Option<Code> { Type<Code>.from(raw + \"-suffix\".slice(0, 0)) };\n" +
     "s1 := lookupStatus(200);\n" +
     "s2 := lookupStatus(404);\n" +
     "s3 := lookupStatus(500);\n" +
-    "sc1 := Scale.from(1.0);\n" +
-    "fl1 := Flag.from(false);\n" +
+    "sc1 := Type<Scale>.from(1.0);\n" +
+    "fl1 := Type<Flag>.from(false);\n" +
     "cd1 := lookupCode(\"alpha-long-heap-\" + \"candidate\");\n" +
     "cd2 := lookupCode(\"missing-\" + \"string-temp\");\n" +
     "io.outputLine(s1, s2, s3, sc1, fl1, cd1, cd2);\n";
@@ -103,9 +103,9 @@ mainModPath := path.join(tmpModDir.path, "main.lts");
 _wMain := fs.writeText(mainModPath,
     "io := import \"core/io\";\n" +
         "codes := import \"./codes\";\n" +
-        "x := codes.Http.from(404);\n" +
-        "y := codes.Label.from(\"fast\");\n" +
-        "z := codes.Label.from(\"slow\");\n" +
+        "x := Type<codes.Http>.from(404);\n" +
+        "y := Type<codes.Label>.from(\"fast\");\n" +
+        "z := Type<codes.Label>.from(\"slow\");\n" +
         "io.outputLine(x, y, z);\n");
 tsModComp := host.compileFile(tsComp, tmpModDir.path, [mainModPath]);
 test.checkInt("TS cross-module Enum.from compile: " + tsModComp.stderr, 0, tsModComp.status);

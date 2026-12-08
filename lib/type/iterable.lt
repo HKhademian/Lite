@@ -232,6 +232,7 @@ Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
     Iterable as IntrIterable,
     RawIterator as IntrRawIterator,
 } := import "lite/intrinsic/iter";
+{ zeroInit } := import "lite/intrinsic/meta";
 { RawBool } := import "lite/intrinsic/primitives";
 { Array } := import "./array";
 { Bool } := import "./bool";
@@ -240,7 +241,6 @@ Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
 { List } := import "./list";
 pub { MapEntry, MapIter } := import "./map";
 { Map } := import "./map";
-{ zeroInit } := import "./meta";
 { Option } := import "./option";
 { Set, SetIter } := import "./set";
 pub { SliceIter } := import "./slice";

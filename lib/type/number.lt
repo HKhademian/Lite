@@ -3,13 +3,14 @@
 /** Reinterprets the raw bit pattern of `v` as `To`, verifying equal `bitSize` at compile time. */
 pub bitCast := fn<From: Type, To: Type>(v: From): To #inline(.Always) {
     comptime {
-        if From.bitSize =!= To.bitSize {
+        if Type<From>.bitSize =!= Type<To>.bitSize {
             compileError("bitCast requires equal bitSize");
         }
     };
     prim.bitCast<From, To>(v)
 };
 
+{ Type } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 { compileError } := import "./error";
 pub import "./float";

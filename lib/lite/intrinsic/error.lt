@@ -3,5 +3,5 @@
 
 /** Conversion syntax-sugar contract allowing domain error types to propagate into fallible `T!`, parameterized over `Err`. */
 pub ToError := interface<Err: Type> #intrinsic(.Sugar.ToError) {
-    pub toError: fn(self: Self): Err;
+    pub toError: fn(self: Self): Err #intrinsic(.Sugar.ToErrorFn);
 };

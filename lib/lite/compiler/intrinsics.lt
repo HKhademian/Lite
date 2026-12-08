@@ -38,6 +38,23 @@ pub MetaCategoryKind := enum {
     AnyTarget;
 };
 
+/** Small closed set of compiler-evaluated Meta reflection intrinsics (`lib/lite/intrinsic/meta.lt`). */
+pub MetaIntrinsicKind := enum {
+    None;
+    TypeBitSize;
+    TypeByteSize;
+    TypeByteAlign;
+    TypeName;
+    EnumName;
+    EnumValue;
+    EnumFrom;
+    EnumVariantCount;
+    RecordFieldCount;
+    TupleLength;
+    UnionVariantCount;
+    ArrayLength;
+};
+
 /** Small closed set of target-platform intrinsic constants. */
 pub TargetConstKind := enum {
     None;
@@ -476,6 +493,23 @@ buildMetaCategoryMap := fn(): Map<String, MetaCategoryKind> {
     m
 };
 
+buildMetaIntrinsicMap := fn(): Map<String, MetaIntrinsicKind> {
+    mut m: Map<String, MetaIntrinsicKind> = [];
+    mut m.set(idKey(id.IntrinsicId.Meta.TypeBitSize), .TypeBitSize);
+    mut m.set(idKey(id.IntrinsicId.Meta.TypeByteSize), .TypeByteSize);
+    mut m.set(idKey(id.IntrinsicId.Meta.TypeByteAlign), .TypeByteAlign);
+    mut m.set(idKey(id.IntrinsicId.Meta.TypeName), .TypeName);
+    mut m.set(idKey(id.IntrinsicId.Meta.EnumName), .EnumName);
+    mut m.set(idKey(id.IntrinsicId.Meta.EnumValue), .EnumValue);
+    mut m.set(idKey(id.IntrinsicId.Meta.EnumFrom), .EnumFrom);
+    mut m.set(idKey(id.IntrinsicId.Meta.EnumVariantCount), .EnumVariantCount);
+    mut m.set(idKey(id.IntrinsicId.Meta.RecordFieldCount), .RecordFieldCount);
+    mut m.set(idKey(id.IntrinsicId.Meta.TupleLength), .TupleLength);
+    mut m.set(idKey(id.IntrinsicId.Meta.UnionVariantCount), .UnionVariantCount);
+    mut m.set(idKey(id.IntrinsicId.Meta.ArrayLength), .ArrayLength);
+    m
+};
+
 buildTargetConstMap := fn(): Map<String, TargetConstKind> {
     mut m: Map<String, TargetConstKind> = [];
     mut m.set(idKey(id.IntrinsicId.Const.TargetWordBits), .WordBits);
@@ -571,7 +605,13 @@ pub LIFECYCLE_CONTRACT_KEYS: Set<String> := buildLifecycleContractKeys();
 
 BUILTIN_ATTR_MAP: Map<String, BuiltinAttrKind> := buildBuiltinAttrMap();
 META_CATEGORY_MAP: Map<String, MetaCategoryKind> := buildMetaCategoryMap();
+META_INTRINSIC_MAP: Map<String, MetaIntrinsicKind> := buildMetaIntrinsicMap();
 TARGET_CONST_MAP: Map<String, TargetConstKind> := buildTargetConstMap();
+
+/** Maps a canonical intrinsic key to its `MetaIntrinsicKind` (`.None` if not a Meta reflection intrinsic). */
+pub keyToMetaIntrinsic := fn(key: String): MetaIntrinsicKind {
+    META_INTRINSIC_MAP.getOr(key, .None)
+};
 
 /** Maps a canonical intrinsic key to its `BuiltinAttrKind` (`.None` if not one of the 10 built-in attributes). */
 pub keyToBuiltinAttr := fn(key: String): BuiltinAttrKind {

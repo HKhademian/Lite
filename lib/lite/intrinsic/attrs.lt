@@ -10,25 +10,25 @@ pub Attribute := interface<Target: Type> #intrinsic(.Attr.Contract) {};
 pub RepeatableAttribute := interface #intrinsic(.Attr.Repeatable) {};
 
 /** Record/interface field attribute target category (`Attribute<Field>`). */
-pub Field := interface #sealed #intrinsic(.Meta.Field) {};
+pub Field := interface #Sealed #intrinsic(.Meta.Field) {};
 
 /** Value/variable binding attribute target category (`Attribute<Binding>`). */
-pub Binding := interface #sealed #intrinsic(.Meta.Binding) {};
+pub Binding := interface #Sealed #intrinsic(.Meta.Binding) {};
 
 /** Alias declaration attribute target category (`Attribute<Alias>`). */
-pub Alias := interface #sealed #intrinsic(.Meta.Alias) {};
+pub Alias := interface #Sealed #intrinsic(.Meta.Alias) {};
 
 /** Interface implementation attribute target category (`Attribute<Impl>`). */
-pub Impl := interface #sealed #intrinsic(.Meta.Impl) {};
+pub Impl := interface #Sealed #intrinsic(.Meta.Impl) {};
 
 /** Block expression attribute target category (`Attribute<Block>`). */
-pub Block := interface #sealed #intrinsic(.Meta.Block) {};
+pub Block := interface #Sealed #intrinsic(.Meta.Block) {};
 
 /** Control-flow (`loop`/`if`/`match`) attribute target category (`Attribute<Control>`). */
-pub Control := interface #sealed #intrinsic(.Meta.Control) {};
+pub Control := interface #Sealed #intrinsic(.Meta.Control) {};
 
 /** Universal attribute target category accepting any declaration or construct (`Attribute<AnyTarget>`). */
-pub AnyTarget := interface #sealed #intrinsic(.Attr.AnyTarget) {};
+pub AnyTarget := interface #Sealed #intrinsic(.Attr.AnyTarget) {};
 
 /** Compiler-intrinsic binding attribute (`#intrinsic(.Op.Trap)`), gated by `Capability.IntrinsicDecl`. */
 pub Intrinsic := record #intrinsic(.Attr.Intrinsic) {
@@ -67,23 +67,23 @@ pub inline := fn(mode: InlineMode = .Hint): Inline {
     Inline { =mode }
 };
 
-/** Byte-packed layout attribute (`record #packed { ... }`, `distinct ... #packed`, `alias ... #packed`). */
+/** Byte-packed layout attribute (`record #Packed { ... }`, `distinct ... #Packed`, `alias ... #Packed`). */
 pub Packed := record #intrinsic(.Attr.Packed) {};
 
-pub impl Packed as Attribute<Record>;
-pub impl Packed as Attribute<Distinct>;
-pub impl Packed as Attribute<Alias>;
+pub impl Type<Packed> as Attribute<Record>;
+pub impl Type<Packed> as Attribute<Distinct>;
+pub impl Type<Packed> as Attribute<Alias>;
 
-/** Pre-configured `Packed` comptime marker value (`#packed`). */
-pub packed := Packed {};
+/** Transitional lowercase `Packed` comptime alias (`#packed` -> `Packed`). */
+pub packed: Type<Packed> = Packed;
 
-/** Overlapping union-layout record attribute (`record #overlap { ... }`). */
+/** Overlapping union-layout record attribute (`record #Overlap { ... }`). */
 pub Overlap := record #intrinsic(.Attr.Overlap) {};
 
-pub impl Overlap as Attribute<Record>;
+pub impl Type<Overlap> as Attribute<Record>;
 
-/** Pre-configured `Overlap` comptime marker value (`#overlap`). */
-pub overlap := Overlap {};
+/** Transitional lowercase `Overlap` comptime alias (`#overlap` -> `Overlap`). */
+pub overlap: Type<Overlap> = Overlap;
 
 /** Explicit minimum byte alignment layout attribute (`#align(16)`). */
 pub Align := record #intrinsic(.Attr.Align) {
@@ -126,33 +126,33 @@ pub export := fn(name: RawString = ""): Export {
     Export { =name }
 };
 
-/** Sealed interface attribute forbidding external `impl` outside the defining module (`interface #sealed {}`). */
+/** Sealed interface attribute forbidding external `impl` outside the defining module (`interface #Sealed {}`). */
 pub Sealed := record #intrinsic(.Attr.Sealed) {};
 
-pub impl Sealed as Attribute<Interface>;
+pub impl Type<Sealed> as Attribute<Interface>;
 
-/** Pre-configured `Sealed` comptime marker value (`#sealed`). */
-pub sealed := Sealed {};
+/** Transitional lowercase `Sealed` comptime alias (`#sealed` -> `Sealed`). */
+pub sealed: Type<Sealed> = Sealed;
 
-/** Disables niche optimization on a record, enum, or distinct type (`enum #no_niche { ... }`). */
+/** Disables niche optimization on a record, enum, or distinct type (`enum #NoNiche { ... }`). */
 pub NoNiche := record #intrinsic(.Attr.NoNiche) {};
 
-pub impl NoNiche as Attribute<Record>;
-pub impl NoNiche as Attribute<Enum>;
-pub impl NoNiche as Attribute<Distinct>;
+pub impl Type<NoNiche> as Attribute<Record>;
+pub impl Type<NoNiche> as Attribute<Enum>;
+pub impl Type<NoNiche> as Attribute<Distinct>;
 
-/** Pre-configured `NoNiche` comptime marker value (`#no_niche`). */
-pub no_niche := NoNiche {};
+/** Transitional lowercase `NoNiche` comptime alias (`#no_niche` -> `NoNiche`). */
+pub no_niche: Type<NoNiche> = NoNiche;
 
-/** Marks a function as side-effect-free for compiler optimization (`fn(...) #pure`). */
+/** Marks a function as side-effect-free for compiler optimization (`fn(...) #Pure`). */
 pub Pure := record #intrinsic(.Attr.Pure) {};
 
-pub impl Pure as Attribute<Function>;
+pub impl Type<Pure> as Attribute<Function>;
 
-/** Pre-configured `Pure` comptime marker value (`#pure`). */
-pub pure := Pure {};
+/** Transitional lowercase `Pure` comptime alias (`#pure` -> `Pure`). */
+pub pure: Type<Pure> = Pure;
 
 { RawString } := import "./containers";
 { IntrinsicId } := import "./id";
-{ Distinct, Enum, Function, InlineMode, Interface, Record } := import "./meta";
+{ Distinct, Enum, Function, InlineMode, Interface, Record, Type } := import "./meta";
 { RawInt } := import "./primitives";

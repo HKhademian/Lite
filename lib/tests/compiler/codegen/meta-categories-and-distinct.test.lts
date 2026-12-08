@@ -32,13 +32,13 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
             "Arr4 := alias [Int; 4];\n" +
             "Pred := alias fn(Int): Bool;\n" +
             "Greeter := interface { pub hi: fn(self: Self): String; };\n" +
-            "needEnum := fn<E: Type<Enum>>(): Int { E.variantCount };\n" +
-            "needRec := fn<R: Type<Record>>(): Int { R.fieldCount };\n" +
-            "needTup := fn<T: Type<Tuple>>(): Int { T.length };\n" +
-            "needUni := fn<U: Type<Union>>(): Int { U.variantCount };\n" +
-            "needArr := fn<A: Type<meta.Array>>(): Int { A.length };\n" +
-            "needFn := fn<F: Type<Function>>(): String { F.name };\n" +
-            "needIface := fn<I: Type<Interface>>(): String { I.name };\n" +
+            "needEnum := fn<E: Type<Enum>>(): Int { Type<E>.variantCount };\n" +
+            "needRec := fn<R: Type<Record>>(): Int { Type<R>.fieldCount };\n" +
+            "needTup := fn<T: Type<Tuple>>(): Int { Type<T>.length };\n" +
+            "needUni := fn<U: Type<Union>>(): Int { Type<U>.variantCount };\n" +
+            "needArr := fn<A: Type<meta.Array>>(): Int { Type<A>.length };\n" +
+            "needFn := fn<F: Type<Function>>(): String { Type<F>.name };\n" +
+            "needIface := fn<I: Type<Interface>>(): String { Type<I>.name };\n" +
             "unwrap := fn<B: Type, D: Type<Distinct<B>>>(x: D): B { cast<B>(x) };\n" +
             "a := needEnum<Color>();\n" +
             "b := needRec<Point>();\n" +
@@ -52,41 +52,41 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
 
     badEnum := check.checkSingleSource(root, "user/meta_bad_enum.lts",
         "Point := record { pub x: Int; };\n" +
-            "needEnum := fn<E: Type<Enum>>(): Int { E.variantCount };\n" +
+            "needEnum := fn<E: Type<Enum>>(): Int { Type<E>.variantCount };\n" +
             "x := needEnum<Point>();\n");
     test.check("Record rejected for Type<Enum>", not badEnum.ok);
 
     badRec := check.checkSingleSource(root, "user/meta_bad_rec.lts",
         "Color := enum { Red; Green; };\n" +
-            "needRec := fn<R: Type<Record>>(): Int { R.fieldCount };\n" +
+            "needRec := fn<R: Type<Record>>(): Int { Type<R>.fieldCount };\n" +
             "x := needRec<Color>();\n");
     test.check("Enum rejected for Type<Record>", not badRec.ok);
 
     badTup := check.checkSingleSource(root, "user/meta_bad_tup.lts",
         "Point := record { pub x: Int; };\n" +
-            "needTup := fn<T: Type<Tuple>>(): Int { T.length };\n" +
+            "needTup := fn<T: Type<Tuple>>(): Int { Type<T>.length };\n" +
             "x := needTup<Point>();\n");
     test.check("Record rejected for Type<Tuple>", not badTup.ok);
 
     badUni := check.checkSingleSource(root, "user/meta_bad_uni.lts",
-        "needUni := fn<U: Type<Union>>(): Int { U.variantCount };\n" +
+        "needUni := fn<U: Type<Union>>(): Int { Type<U>.variantCount };\n" +
             "x := needUni<Int>();\n");
     test.check("Int rejected for Type<Union>", not badUni.ok);
 
     badArr := check.checkSingleSource(root, "user/meta_bad_arr.lts",
         "meta := import \"type/meta\";\n" +
-            "needArr := fn<A: Type<meta.Array>>(): Int { A.length };\n" +
+            "needArr := fn<A: Type<meta.Array>>(): Int { Type<A>.length };\n" +
             "x := needArr<Int>();\n");
     test.check("Int rejected for Type<meta.Array>", not badArr.ok);
 
     badFn := check.checkSingleSource(root, "user/meta_bad_fn.lts",
-        "needFn := fn<F: Type<Function>>(): String { F.name };\n" +
+        "needFn := fn<F: Type<Function>>(): String { Type<F>.name };\n" +
             "x := needFn<Int>();\n");
     test.check("Int rejected for Type<Function>", not badFn.ok);
 
     badIface := check.checkSingleSource(root, "user/meta_bad_iface.lts",
         "Point := record { pub x: Int; };\n" +
-            "needIface := fn<I: Type<Interface>>(): String { I.name };\n" +
+            "needIface := fn<I: Type<Interface>>(): String { Type<I>.name };\n" +
             "x := needIface<Point>();\n");
     test.check("Record rejected for Type<Interface>", not badIface.ok);
 }
@@ -158,15 +158,15 @@ appSrc := [
     "Arr5 := alias [Int; 5];",
     "UserId := distinct Int;",
     "AdminId := distinct UserId;",
-    "enumCount := fn<E: Type<Enum>>(): Int { E.variantCount };",
-    "recFields := fn<R: Type<Record>>(): Int { R.fieldCount };",
-    "tupLen := fn<T: Type<Tuple>>(): Int { T.length };",
-    "unionCount := fn<U: Type<Union>>(): Int { U.variantCount };",
-    "arrLen := fn<A: Type<meta.Array>>(): Int { A.length };",
-    "typeNm := fn<T: Type>(): String { T.name };",
+    "enumCount := fn<E: Type<Enum>>(): Int { Type<E>.variantCount };",
+    "recFields := fn<R: Type<Record>>(): Int { Type<R>.fieldCount };",
+    "tupLen := fn<T: Type<Tuple>>(): Int { Type<T>.length };",
+    "unionCount := fn<U: Type<Union>>(): Int { Type<U>.variantCount };",
+    "arrLen := fn<A: Type<meta.Array>>(): Int { Type<A>.length };",
+    "typeNm := fn<T: Type>(): String { Type<T>.name };",
     "unwrap := fn<B: Type, D: Type<Distinct<B>>>(d: D): B { cast<B>(d) };",
     "wrap := fn<B: Type, D: Type<Distinct<B>>>(b: B): D { cast<D>(b) };",
-    "fixedBuf: [Int; Point.fieldCount] = [10, 20, 30];",
+    "fixedBuf: [Int; Type<Point>.fieldCount] = [10, 20, 30];",
     "c := Color.Green;",
     "aid := wrap<UserId, AdminId>(wrap<Int, UserId>(99));",
     "raw := unwrap<Int, AdminId>(aid);",

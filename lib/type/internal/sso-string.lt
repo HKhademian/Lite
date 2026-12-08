@@ -1,4 +1,4 @@
-/* Pure-Lite 16-byte `record #overlap` SSO String, 64-bit SWAR UTF-8 scanner,
+/* Pure-Lite 16-byte `record #Overlap` SSO String, 64-bit SWAR UTF-8 scanner,
    256-slot 4-way cursor cache, and pure-Lite UTF-8 / UTF-16 scalar codecs.
    Backed solely by `RawPtr<Byte>`, `core/internal/mem`, and `core/internal/alloc` — zero
    emitter-baked string codegen required. */
@@ -33,7 +33,7 @@ pub SsoWords := record {
 };
 
 /** 16-byte overlapped SSO representation (`SsoRepr.byteSize == 16` on both 64-bit and 32-bit targets). */
-pub SsoRepr := record #overlap {
+pub SsoRepr := record #Overlap {
     pub sso: SsoInline;
     pub ext: SsoExt;
     pub raw: SsoWords;

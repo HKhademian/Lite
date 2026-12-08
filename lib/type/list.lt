@@ -91,8 +91,8 @@ pub List<T>.withCapacity := fn(minCap: Int): Self {
     if minCap <= 0 {
         return Self.create();
     }
-    hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
-    elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+    hdrBytes := if Type<T>.byteAlign > 8 { Type<T>.byteAlign } else { 8 };
+    elemBytes := if Type<T>.byteSize > 0 { Type<T>.byteSize } else { 1 };
     a := rawListAlloc(minCap, hdrBytes, elemBytes);
     Self { rc = a.rc, data = mem.ptrCast<Byte, T>(a.data), len = 0, cap = a.cap }
 };
@@ -123,8 +123,8 @@ pub List<T>.release := fn(values: mut Self): Unit {
 
 /** Ensures `values` owns a unique backing buffer with capacity at least `minCap` (CoW detach if shared). */
 pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
-    hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
-    elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
+    hdrBytes := if Type<T>.byteAlign > 8 { Type<T>.byteAlign } else { 8 };
+    elemBytes := if Type<T>.byteSize > 0 { Type<T>.byteSize } else { 1 };
     g := rawListEnsureUniqueGrow(
         values.rc,
         mem.ptrCast<T, Byte>(values.data),
@@ -186,8 +186,12 @@ pub List<T>.popBack := fn(values: mut Self): T {
 pub List<T>.pushFront := fn(values: mut Self, value: T): Unit {
     mut values.ensureUnique(values.len + 1);
     if values.len > 0 {
-        elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
-        mem.memMove<T>(mem.ptrOffset<T>(values.data, 1), values.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(values.len * elemBytes));
+        elemBytes := if Type<T>.byteSize > 0 { Type<T>.byteSize } else { 1 };
+        mem.memMove<T>(
+            mem.ptrOffset<T>(values.data, 1),
+            values.data,
+            cast<IntegerBits<mem.TARGET_PTR_BITS>>(values.len * elemBytes)
+        );
     }
     mem.ptrStore<T>(values.data, mem.copyValue<T>(value));
     values.len += 1;
@@ -205,8 +209,12 @@ pub List<T>.popFront := fn(values: mut Self): T {
     mem.dropInPlace<T>(values.data);
     rem := values.len - 1;
     if rem > 0 {
-        elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
-        mem.memMove<T>(values.data, mem.ptrOffset<T>(values.data, 1), cast<IntegerBits<mem.TARGET_PTR_BITS>>(rem * elemBytes));
+        elemBytes := if Type<T>.byteSize > 0 { Type<T>.byteSize } else { 1 };
+        mem.memMove<T>(
+            values.data,
+            mem.ptrOffset<T>(values.data, 1),
+            cast<IntegerBits<mem.TARGET_PTR_BITS>>(rem * elemBytes)
+        );
     }
     values.len = rem;
     out
@@ -799,6 +807,7 @@ pub List<String>.join := fn(values: Self, separator: String): String {
 
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
+{ Type } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 { RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";

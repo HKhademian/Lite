@@ -1,10 +1,10 @@
 /* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */
 
-/** Fixed-width portable SIMD vector type `Simd<T, N>` backed by `SimdBus<N * T.bitSize>`. */
-pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * T.bitSize>;
+/** Fixed-width portable SIMD vector type `Simd<T, N>` backed by `SimdBus<N * Type<T>.bitSize>`. */
+pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * Type<T>.bitSize>;
 
 /** Baseline target-width SIMD vector type alias `SimdNative<T>`. */
-pub SimdNative := alias<T: Type> Simd<T, prim.TARGET_SIMD_BITS / T.bitSize>;
+pub SimdNative := alias<T: Type> Simd<T, prim.TARGET_SIMD_BITS / Type<T>.bitSize>;
 
 /** 16-lane signed 8-bit vector (128-bit baseline). */
 pub Int8x16 := alias Simd<Int8, 16>;
@@ -33,15 +33,15 @@ pub Float64x4 := alias Simd<Float, 4>;
 
 /** Constructs a `Simd<T, N>` vector with every lane set to `value`. */
 pub Simd<T, N>.splat := fn(value: T): Self #inline(.Always) {
-    cast<Self>(prim.simdSplat<T, N * T.bitSize>(value))
+    cast<Self>(prim.simdSplat<T, N * Type<T>.bitSize>(value))
 };
 
 /** Constructs a `Simd<T, N>` vector from a fixed-length array `[T; N]`. */
 pub Simd<T, N>.fromArray := fn(values: [T; N]): Self #inline(.Always) {
-    var raw := prim.simdSplat<T, N * T.bitSize>(values[0]);
+    var raw := prim.simdSplat<T, N * Type<T>.bitSize>(values[0]);
     var i := 1;
     loop i < N {
-        raw = prim.simdReplaceLane<T, N * T.bitSize>(raw, i, values[i]);
+        raw = prim.simdReplaceLane<T, N * Type<T>.bitSize>(raw, i, values[i]);
         i = i + 1;
     }
     cast<Self>(raw)
@@ -50,10 +50,10 @@ pub Simd<T, N>.fromArray := fn(values: [T; N]): Self #inline(.Always) {
 /** Loads `N` contiguous lanes starting at `slice[offset..offset + N)`, faulting on out-of-bounds access. */
 pub Simd<T, N>.load := fn(slice: sliceLib.Slice<T>, offset: Int): Self #inline(.Always) {
     if offset < 0 or offset + N > slice.length { prim.trap(); }
-    var raw := prim.simdSplat<T, N * T.bitSize>(slice[offset]);
+    var raw := prim.simdSplat<T, N * Type<T>.bitSize>(slice[offset]);
     var i := 1;
     loop i < N {
-        raw = prim.simdReplaceLane<T, N * T.bitSize>(raw, i, slice[offset + i]);
+        raw = prim.simdReplaceLane<T, N * Type<T>.bitSize>(raw, i, slice[offset + i]);
         i = i + 1;
     }
     cast<Self>(raw)
@@ -61,7 +61,7 @@ pub Simd<T, N>.load := fn(slice: sliceLib.Slice<T>, offset: Int): Self #inline(.
 
 /** Returns the compile-time target lane count for `SimdNative<T>` (`16 / sizeof(T)` for 128-bit baseline). */
 pub Simd.nativeLanes := fn<T: Type>(): Int #inline(.Always) {
-    prim.TARGET_SIMD_BITS / T.bitSize
+    prim.TARGET_SIMD_BITS / Type<T>.bitSize
 };
 
 /** Returns the fixed compile-time lane count `N` of `v`. */
@@ -71,11 +71,11 @@ pub Simd<T, N>.lanes := fn(v: Self): Int #inline(.Always) {
 
 /** Copies all lanes of `v` into a fixed-length array `[T; N]` in lane order `0..N-1`. */
 pub Simd<T, N>.toArray := fn(v: Self): [T; N] #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    mut out: [T; N] = [prim.simdExtractLane<T, N * T.bitSize>(raw, 0); N];
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    mut out: [T; N] = [prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0); N];
     var i := 1;
     loop i < N {
-        out[i] = prim.simdExtractLane<T, N * T.bitSize>(raw, i);
+        out[i] = prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i);
         i = i + 1;
     }
     out
@@ -84,36 +84,43 @@ pub Simd<T, N>.toArray := fn(v: Self): [T; N] #inline(.Always) {
 /** Returns the lane value at zero-based `index`, faulting on out-of-bounds access. */
 pub Simd<T, N>.get := fn(v: Self, index: Int): T #inline(.Always) {
     if index < 0 or index >= N { prim.trap(); }
-    prim.simdExtractLane<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(v), index)
+    prim.simdExtractLane<T, N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(v), index)
 };
 
 /** Returns a new vector with lane `index` replaced by `value`, faulting on out-of-bounds access. */
 pub Simd<T, N>.withLane := fn(v: Self, index: Int, value: T): Self #inline(.Always) {
     if index < 0 or index >= N { prim.trap(); }
-    cast<Self>(prim.simdReplaceLane<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(v), index, value))
+    cast<Self>(
+        prim.simdReplaceLane<T,
+        N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(v), index, value)
+    )
 };
 
 /** Stores all `N` lanes of `v` into `dst[offset..offset + N)`, faulting on out-of-bounds access. */
 pub Simd<T, N>.store := fn(v: Self, dst: mut sliceLib.Slice<T>, offset: Int): Unit #inline(.Always) {
     if offset < 0 or offset + N > dst.length { prim.trap(); }
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
     var i := 0;
     loop i < N {
-        dst[offset + i] = prim.simdExtractLane<T, N * T.bitSize>(raw, i);
+        dst[offset + i] = prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i);
         i = i + 1;
     }
 };
 
 /** Lane-wise checked addition (`a[i] + b[i]`), faulting on overflow. */
 pub Simd<T, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
-    rawA := cast<prim.SimdBus<N * T.bitSize>>(a);
-    rawB := cast<prim.SimdBus<N * T.bitSize>>(b);
-    var out := prim.simdSplat<T, N * T.bitSize>(prim.simdExtractLane<T, N * T.bitSize>(rawA, 0) + prim.simdExtractLane<T, N * T.bitSize>(rawB, 0));
+    rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
+    rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
+    var out := prim.simdSplat<T, N * Type<T>.bitSize>(
+        prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawA, 0) + prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawB, 0)
+    );
     var i := 1;
     loop i < N {
-        la := prim.simdExtractLane<T, N * T.bitSize>(rawA, i);
-        lb := prim.simdExtractLane<T, N * T.bitSize>(rawB, i);
-        out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, la + lb);
+        la := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawA, i);
+        lb := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawB, i);
+        out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(out, i, la + lb);
         i = i + 1;
     }
     cast<Self>(out)
@@ -121,14 +128,18 @@ pub Simd<T, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
 
 /** Lane-wise checked subtraction (`a[i] - b[i]`), faulting on overflow. */
 pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
-    rawA := cast<prim.SimdBus<N * T.bitSize>>(a);
-    rawB := cast<prim.SimdBus<N * T.bitSize>>(b);
-    var out := prim.simdSplat<T, N * T.bitSize>(prim.simdExtractLane<T, N * T.bitSize>(rawA, 0) - prim.simdExtractLane<T, N * T.bitSize>(rawB, 0));
+    rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
+    rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
+    var out := prim.simdSplat<T, N * Type<T>.bitSize>(
+        prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawA, 0) - prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawB, 0)
+    );
     var i := 1;
     loop i < N {
-        la := prim.simdExtractLane<T, N * T.bitSize>(rawA, i);
-        lb := prim.simdExtractLane<T, N * T.bitSize>(rawB, i);
-        out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, la - lb);
+        la := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawA, i);
+        lb := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawB, i);
+        out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(out, i, la - lb);
         i = i + 1;
     }
     cast<Self>(out)
@@ -136,14 +147,18 @@ pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
 
 /** Lane-wise checked multiplication (`a[i] * b[i]`), faulting on overflow. */
 pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
-    rawA := cast<prim.SimdBus<N * T.bitSize>>(a);
-    rawB := cast<prim.SimdBus<N * T.bitSize>>(b);
-    var out := prim.simdSplat<T, N * T.bitSize>(prim.simdExtractLane<T, N * T.bitSize>(rawA, 0) * prim.simdExtractLane<T, N * T.bitSize>(rawB, 0));
+    rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
+    rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
+    var out := prim.simdSplat<T, N * Type<T>.bitSize>(
+        prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawA, 0) * prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawB, 0)
+    );
     var i := 1;
     loop i < N {
-        la := prim.simdExtractLane<T, N * T.bitSize>(rawA, i);
-        lb := prim.simdExtractLane<T, N * T.bitSize>(rawB, i);
-        out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, la * lb);
+        la := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawA, i);
+        lb := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawB, i);
+        out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(out, i, la * lb);
         i = i + 1;
     }
     cast<Self>(out)
@@ -151,14 +166,18 @@ pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
 
 /** Lane-wise checked division (`a[i] / b[i]`), faulting on division by zero or `MIN / -1`. */
 pub Simd<T, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
-    rawA := cast<prim.SimdBus<N * T.bitSize>>(a);
-    rawB := cast<prim.SimdBus<N * T.bitSize>>(b);
-    var out := prim.simdSplat<T, N * T.bitSize>(prim.simdExtractLane<T, N * T.bitSize>(rawA, 0) / prim.simdExtractLane<T, N * T.bitSize>(rawB, 0));
+    rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
+    rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
+    var out := prim.simdSplat<T, N * Type<T>.bitSize>(
+        prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawA, 0) / prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(rawB, 0)
+    );
     var i := 1;
     loop i < N {
-        la := prim.simdExtractLane<T, N * T.bitSize>(rawA, i);
-        lb := prim.simdExtractLane<T, N * T.bitSize>(rawB, i);
-        out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, la / lb);
+        la := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawA, i);
+        lb := prim.simdExtractLane<T, N * Type<T>.bitSize>(rawB, i);
+        out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(out, i, la / lb);
         i = i + 1;
     }
     cast<Self>(out)
@@ -166,11 +185,19 @@ pub Simd<T, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
 
 /** Lane-wise checked negation (`-v[i]`) for signed integer or float vectors. */
 pub Simd<T, N>.neg := fn(v: Self): Self #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    var out := prim.simdSplat<T, N * T.bitSize>(-prim.simdExtractLane<T, N * T.bitSize>(raw, 0));
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    var out := prim.simdSplat<T, N * Type<T>.bitSize>(
+        -prim.simdExtractLane<T,
+        N * Type<T>.bitSize>(raw, 0)
+    );
     var i := 1;
     loop i < N {
-        out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, -prim.simdExtractLane<T, N * T.bitSize>(raw, i));
+        out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(
+            out,
+            i,
+            -prim.simdExtractLane<T,
+            N * Type<T>.bitSize>(raw, i)
+        );
         i = i + 1;
     }
     cast<Self>(out)
@@ -235,73 +262,110 @@ pub Simd<T, N>.abs := fn(v: Self): Self #inline(.Always) {
 
 /** Lane-wise minimum of `a` and `b`. */
 pub Simd<T, N>.min := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneMin<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(
+        prim.simdLaneMin<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise maximum of `a` and `b`. */
 pub Simd<T, N>.max := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneMax<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(
+        prim.simdLaneMax<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise two's-complement wraparound addition for integer vectors. */
 pub Simd<T, N>.wrappingAdd := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneAdd<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(
+        prim.simdLaneAdd<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise two's-complement wraparound subtraction for integer vectors. */
 pub Simd<T, N>.wrappingSub := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneSub<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(
+        prim.simdLaneSub<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise two's-complement wraparound multiplication for integer vectors. */
 pub Simd<T, N>.wrappingMul := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneMul<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(
+        prim.simdLaneMul<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise bitwise AND for integer vectors. */
 pub Simd<T, N>.bitAnd := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitAnd<N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(prim.simdBitAnd<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
 };
 
 /** Lane-wise bitwise OR for integer vectors. */
 pub Simd<T, N>.bitOr := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitOr<N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(prim.simdBitOr<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
 };
 
 /** Lane-wise bitwise XOR for integer vectors. */
 pub Simd<T, N>.bitXor := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitXor<N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b)))
+    cast<Self>(prim.simdBitXor<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
 };
 
 /** Lane-wise bitwise complement for integer vectors. */
 pub Simd<T, N>.bitNot := fn(v: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitNot<N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(v)))
+    cast<Self>(prim.simdBitNot<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(v)))
 };
 
 /** Lane-wise single-rounding fused multiply-add (`a * b + c`) for float vectors. */
 pub Simd<T, N>.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdLaneFma<T, N * T.bitSize>(cast<prim.SimdBus<N * T.bitSize>>(a), cast<prim.SimdBus<N * T.bitSize>>(b), cast<prim.SimdBus<N * T.bitSize>>(c)))
+    cast<Self>(
+        prim.simdLaneFma<T,
+        N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(c)
+        )
+    )
 };
 
 /** Lane-wise square root for float vectors, faulting when any lane is negative. */
 pub Simd<T, N>.sqrt := fn(v: Self): Self #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
     z: T;
     var i := 0;
     loop i < N {
-        if prim.simdExtractLane<T, N * T.bitSize>(raw, i) < z { prim.trap(); }
+        if prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i) < z { prim.trap(); }
         i = i + 1;
     }
-    cast<Self>(prim.simdLaneSqrt<T, N * T.bitSize>(raw))
+    cast<Self>(prim.simdLaneSqrt<T, N * Type<T>.bitSize>(raw))
 };
 
 /** Strict left-to-right checked sum of all lanes (`(((v[0] + v[1]) + v[2]) + ...)`). */
 pub Simd<T, N>.reduceAdd := fn(v: Self): T #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    var acc := prim.simdExtractLane<T, N * T.bitSize>(raw, 0);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    var acc := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0);
     var i := 1;
     loop i < N {
-        acc = acc + prim.simdExtractLane<T, N * T.bitSize>(raw, i);
+        acc = acc + prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i);
         i = i + 1;
     }
     acc
@@ -309,11 +373,11 @@ pub Simd<T, N>.reduceAdd := fn(v: Self): T #inline(.Always) {
 
 /** Strict left-to-right wrapping sum of all lanes for integer vectors. */
 pub Simd<T, N>.wrappingReduceAdd := fn(v: Self): T #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    var acc := prim.simdExtractLane<T, N * T.bitSize>(raw, 0);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    var acc := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0);
     var i := 1;
     loop i < N {
-        acc = acc.wrappingAdd(prim.simdExtractLane<T, N * T.bitSize>(raw, i));
+        acc = acc.wrappingAdd(prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i));
         i = i + 1;
     }
     acc
@@ -321,11 +385,11 @@ pub Simd<T, N>.wrappingReduceAdd := fn(v: Self): T #inline(.Always) {
 
 /** Minimum lane value across `v`. */
 pub Simd<T, N>.reduceMin := fn(v: Self): T #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    var acc := prim.simdExtractLane<T, N * T.bitSize>(raw, 0);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    var acc := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0);
     var i := 1;
     loop i < N {
-        lane := prim.simdExtractLane<T, N * T.bitSize>(raw, i);
+        lane := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i);
         if lane < acc { acc = lane; }
         i = i + 1;
     }
@@ -334,11 +398,11 @@ pub Simd<T, N>.reduceMin := fn(v: Self): T #inline(.Always) {
 
 /** Maximum lane value across `v`. */
 pub Simd<T, N>.reduceMax := fn(v: Self): T #inline(.Always) {
-    raw := cast<prim.SimdBus<N * T.bitSize>>(v);
-    var acc := prim.simdExtractLane<T, N * T.bitSize>(raw, 0);
+    raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
+    var acc := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0);
     var i := 1;
     loop i < N {
-        lane := prim.simdExtractLane<T, N * T.bitSize>(raw, i);
+        lane := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, i);
         if lane > acc { acc = lane; }
         i = i + 1;
     }
@@ -352,28 +416,36 @@ pub Simd<T, N>.dot := fn(a: Self, b: Self): T #inline(.Always) {
 
 /** Lane-wise blend returning `whenTrue[i]` where `mask[i]` is `true`, otherwise `whenFalse[i]`. */
 pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): Self #inline(.Always) {
-    rawT := cast<prim.SimdBus<N * T.bitSize>>(whenTrue);
-    rawF := cast<prim.SimdBus<N * T.bitSize>>(whenFalse);
+    rawT := cast<prim.SimdBus<N * Type<T>.bitSize>>(whenTrue);
+    rawF := cast<prim.SimdBus<N * Type<T>.bitSize>>(whenFalse);
     var out := rawF;
     var i := 0;
     loop i < N {
         if mask[i] {
-            out = prim.simdReplaceLane<T, N * T.bitSize>(out, i, prim.simdExtractLane<T, N * T.bitSize>(rawT, i));
+            out = prim.simdReplaceLane<T, N * Type<T>.bitSize>(
+                out,
+                i,
+                prim.simdExtractLane<T,
+                N * Type<T>.bitSize>(rawT, i)
+            );
         }
         i = i + 1;
     }
     cast<Self>(out)
 };
 
-pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T> {};
+pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T>;
 
 pub impl<T: Type<Equatable>, N: Int> Simd<T, N> as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Always) {
-        rawA := cast<prim.SimdBus<N * T.bitSize>>(self);
-        rawB := cast<prim.SimdBus<N * T.bitSize>>(other);
+        rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(self);
+        rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(other);
         var i := 0;
         loop i < N {
-            if prim.simdExtractLane<T, N * T.bitSize>(rawA, i) =!= prim.simdExtractLane<T, N * T.bitSize>(rawB, i) {
+            if prim.simdExtractLane<T, N * Type<T>.bitSize>(rawA, i) =!= prim.simdExtractLane<T, N * Type<T>.bitSize>(
+                rawB,
+                i
+            ) {
                 return false;
             }
             i = i + 1;
@@ -382,16 +454,17 @@ pub impl<T: Type<Equatable>, N: Int> Simd<T, N> as Equatable {
     };
 };
 
-pub impl<T: Type<Plus<T, T>>, N: Int> Simd<T, N> as Plus<Self, Self> {};
-pub impl<T: Type<Minus<T, T>>, N: Int> Simd<T, N> as Minus<Self, Self> {};
-pub impl<T: Type<Mul<T, T>>, N: Int> Simd<T, N> as Mul<Self, Self> {};
-pub impl<T: Type<Div<T, T>>, N: Int> Simd<T, N> as Div<Self, Self> {};
-pub impl<T: Type<Neg<T>>, N: Int> Simd<T, N> as Neg<Self> {};
+pub impl<T: Type<Plus<T, T>>, N: Int> Simd<T, N> as Plus<Self, Self>;
+pub impl<T: Type<Minus<T, T>>, N: Int> Simd<T, N> as Minus<Self, Self>;
+pub impl<T: Type<Mul<T, T>>, N: Int> Simd<T, N> as Mul<Self, Self>;
+pub impl<T: Type<Div<T, T>>, N: Int> Simd<T, N> as Div<Self, Self>;
+pub impl<T: Type<Neg<T>>, N: Int> Simd<T, N> as Neg<Self>;
 
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Float, Float32, Float64 } := import "./float";
 { Int, Int8, Int16, Int32 } := import "./int";
+{ Type } := import "./meta";
 { IndexGet, Equatable, Plus, Minus, Mul, Div, Neg } := import "./ops";
 sliceLib := import "./slice";
 uintLib := import "./uint";

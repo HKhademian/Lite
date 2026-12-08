@@ -55,7 +55,7 @@ recMetaSrc := [
     "patch := MapFields<Particle, Option> { x = .Some(cast<Float32>(9.0)), y = .None, vx = .None, vy = .Some(cast<Float32>(7.0)) };",
     "tupPatch: MapFields<(Int, String), Option> = (.Some(42), .Some(\"ok\"));",
     "arrPatch: MapFields<[Int; 3], Option> = [.Some(1), .None, .Some(3)];",
-    "io.outputLine(FieldOf<Particle>.variantCount, fieldOffset<Particle, .x>(), fieldOffset<Particle, .y>(), FieldType<Particle, .x>.byteSize);",
+    "io.outputLine(Type<FieldOf<Particle>>.variantCount, fieldOffset<Particle, .x>(), fieldOffset<Particle, .y>(), Type<FieldType<Particle, .x>>.byteSize);",
     "io.outputLine(xs[0], xs[1], swarm[1].y, patch.x.unwrapOr(cast<Float32>(0.0)), patch.y.isNone(), tupPatch.0.unwrapOr(0), arrPatch[2].unwrapOr(0));",
 ].join("\n");
 runAllBackends("records_and_meta_reflection", recMetaSrc, "4 0 4 4\n1.5 4.5 6 9 true 42 3\n");
@@ -90,7 +90,7 @@ tupleSoaSrc := [
     "tags := logs.column(.tag);",
     "rests := logs.column(.rest);",
     "io.outputLine(e0[1], e1[0], idsByPos[0], idsByPos[1], flags[0], flags[1], single.column(.0)[0]);",
-    "io.outputLine(FieldOf<(tag: Int, ...rest: Int)>.variantCount, tags[0], tags[1], rests[0].length, rests[1][2]);",
+    "io.outputLine(Type<FieldOf<(tag: Int, ...rest: Int)>>.variantCount, tags[0], tags[1], rests[0].length, rests[1][2]);",
 ].join("\n");
 runAllBackends("tuple_soa_all_shapes", tupleSoaSrc, "20 1.5 7 88 true false 99\n2 1 2 2 50\n");
 
@@ -156,7 +156,7 @@ emptySoaSrc := [
     "mut ma: soa.SoA<[Float32; 0]> = soa.SoA.create();",
     "mut ma.pushBack([]);",
     "mut ma.clear();",
-    "io.outputLine(FieldOf<Empty>.variantCount, FieldOf<()>.variantCount, FieldOf<[Float32; 0]>.variantCount);",
+    "io.outputLine(Type<FieldOf<Empty>>.variantCount, Type<FieldOf<()>>.variantCount, Type<FieldOf<[Float32; 0]>>.variantCount);",
     "io.outputLine(mr.length, mrCopy.length, mt.length, tCnt, ma.isEmpty);",
 ].join("\n");
 runAllBackends("empty_products_soa", emptySoaSrc, "0 0 0\n1 2 2 2 true\n");
@@ -201,7 +201,7 @@ okVisSrc := [
     "mut accts: soa.SoA<v.Account> = soa.SoA.create();",
     "mut accts.pushBack(v.makeAccount(101, 999));",
     "ids := accts.column(.id);",
-    "io.outputLine(FieldOf<v.Account>.variantCount, ids[0], v.readSecret(accts[0]));",
+    "io.outputLine(Type<FieldOf<v.Account>>.variantCount, ids[0], v.readSecret(accts[0]));",
 ].join("\n");
 test.check("write ok_vis.lts", fs.writeText(okVisApp, okVisSrc).ok);
 rOkVis := host.compileCheckRunC(root, cComp, cc, okVisSrc, okVisApp, "");

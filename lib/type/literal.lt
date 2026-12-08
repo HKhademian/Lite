@@ -216,7 +216,7 @@ impl Bool as FromRawBoolLiteral {
 
 impl SignedInteger as FromRawIntegerLiteral {
     fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Hint) {
-        r := rawIntAsSigned<Self.bitSize>(raw);
+        r := rawIntAsSigned<Type<Self>.bitSize>(raw);
         if not cast<Bool>(r.fits) {
             compileError("integer literal out of range");
         }
@@ -226,7 +226,7 @@ impl SignedInteger as FromRawIntegerLiteral {
 
 impl UnsignedInteger as FromRawIntegerLiteral {
     fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Hint) {
-        r := rawIntAsUnsigned<Self.bitSize>(raw);
+        r := rawIntAsUnsigned<Type<Self>.bitSize>(raw);
         if not cast<Bool>(r.fits) {
             compileError("integer literal out of unsigned range");
         }
@@ -236,13 +236,13 @@ impl UnsignedInteger as FromRawIntegerLiteral {
 
 impl Floating as FromRawFloatingLiteral {
     fromRawFloat := fn(comptime raw: RawFloatLiteral): Self #inline(.Hint) {
-        cast<Self>(rawFloatAsBits<Self.bitSize>(raw))
+        cast<Self>(rawFloatAsBits<Type<Self>.bitSize>(raw))
     };
 };
 
 impl Floating as FromRawIntegerLiteral {
     fromRawInt := fn(comptime raw: RawIntLiteral): Self #inline(.Hint) {
-        cast<Self>(rawIntAsFloat<Self.bitSize>(raw))
+        cast<Self>(rawIntAsFloat<Type<Self>.bitSize>(raw))
     };
 };
 

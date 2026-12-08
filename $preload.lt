@@ -19,12 +19,13 @@ pub default Array<T, N> as ArraySugar<T, N>;
 pub default Slice<T> as SliceSugar<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default Panic as PanicSugar<String>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 
 { Array } := import "type/array";
 { Bool } := import "type/bool";
-{ Error, Result } := import "type/error";
+{ Error, Panic, Result } := import "type/error";
 { Float } := import "type/float";
 { InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "type/indexable";
 { Int } := import "type/int";
@@ -54,6 +55,7 @@ _ := import "type/iterable";
     ArraySugar,
     GenSugar,
     OptionSugar,
+    PanicSugar,
     ResultSugar,
     SliceSugar,
     TaskSugar

@@ -207,73 +207,82 @@ pub impl SignedInteger as Debug {
 
 pub impl SignedInteger as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Hint) {
-        scalarOps.intEq<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.intEq<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl SignedInteger as Comparable {
     cmp := fn(self: Self, other: Self): Ordering #inline(.Hint) {
-        scalarOps.signedCmp<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.signedCmp<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl SignedInteger as RawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Hint) {
-        scalarOps.signedRawCmp<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(other))
+        scalarOps.signedRawCmp<Type<Self>.bitSize>(
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+            cast<prim.IntegerBits<Type<Self>.bitSize>>(other)
+        )
     };
 };
 
 pub impl SignedInteger as Plus<Self, Self> {
     add := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedAdd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Minus<Self, Self> {
     sub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedSub<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Mul<Self, Self> {
     mul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedMul<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Div<Self, Self> {
     div := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as FloorDiv<Self, Self> {
     floorDiv := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedFloorDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedFloorDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Rem<Self, Self> {
     rem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as FloorRem<Self, Self> {
     floorRem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedFloorRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedFloorRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Pow<Self, Self> {
     pow := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedPow<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+        cast<Self>(scalarOps.signedPow<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
     };
 };
 
 pub impl SignedInteger as Neg<Self> {
     neg := fn(self: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.signedNeg<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+        cast<Self>(scalarOps.signedNeg<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
     };
 };
 
@@ -281,178 +290,199 @@ pub impl SignedInteger as Neg<Self> {
 
 /** Bitwise AND on any `SignedInteger`. */
 pub SignedInteger.bitAnd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitAnd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitAnd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise OR on any `SignedInteger`. */
 pub SignedInteger.bitOr := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitOr<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitOr<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise XOR on any `SignedInteger`. */
 pub SignedInteger.bitXor := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitXor<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intBitXor<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Bitwise NOT on any `SignedInteger`. */
 pub SignedInteger.bitNot := fn(self: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intBitNot<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Self>(prim.intBitNot<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Checked left shift on any `SignedInteger`. */
 pub SignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intShiftLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intShiftLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Checked arithmetic right shift on any `SignedInteger`. */
 pub SignedInteger.shiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.signedIntShiftRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.signedIntShiftRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Wrapping left bit rotation on any `SignedInteger`. */
 pub SignedInteger.rotateLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intRotateLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intRotateLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Wrapping right bit rotation on any `SignedInteger`. */
 pub SignedInteger.rotateRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intRotateRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.RawInt>(amount)))
+    cast<Self>(scalarOps.intRotateRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.RawInt>(amount)))
 };
 
 /** Two's-complement wrapping addition on any `SignedInteger`. */
 pub SignedInteger.wrappingAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intAddWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intAddWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Two's-complement wrapping subtraction on any `SignedInteger`. */
 pub SignedInteger.wrappingSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intSubWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intSubWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Two's-complement wrapping multiplication on any `SignedInteger`. */
 pub SignedInteger.wrappingMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intMulWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intMulWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Two's-complement wrapping negation on any `SignedInteger`. */
 pub SignedInteger.wrappingNeg := fn(self: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intWrappingNeg<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Self>(scalarOps.intWrappingNeg<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Saturating signed addition on any `SignedInteger`. */
 pub SignedInteger.saturatingAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.signedSaturatingAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.signedSaturatingAdd<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Saturating signed subtraction on any `SignedInteger`. */
 pub SignedInteger.saturatingSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.signedSaturatingSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.signedSaturatingSub<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Saturating signed multiplication on any `SignedInteger`. */
 pub SignedInteger.saturatingMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.signedSaturatingMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(scalarOps.signedSaturatingMul<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping addition on any `SignedInteger`. */
 pub SignedInteger.uncheckedAdd := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intAddWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intAddWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping subtraction on any `SignedInteger`. */
 pub SignedInteger.uncheckedSub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intSubWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intSubWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping multiplication on any `SignedInteger`. */
 pub SignedInteger.uncheckedMul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.intMulWrap<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.intMulWrap<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked wrapping negation on any `SignedInteger`. */
 pub SignedInteger.uncheckedNeg := fn(self: Self): Self #inline(.Hint) {
-    cast<Self>(scalarOps.intWrappingNeg<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Self>(scalarOps.intWrappingNeg<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Unchecked truncating signed division on any `SignedInteger`. */
 pub SignedInteger.uncheckedDiv := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.signedIntDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.signedIntDiv<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked truncating signed remainder on any `SignedInteger`. */
 pub SignedInteger.uncheckedRem := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-    cast<Self>(prim.signedIntRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs)))
+    cast<Self>(prim.signedIntRem<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)))
 };
 
 /** Unchecked left shift on any `SignedInteger`. */
 pub SignedInteger.uncheckedShiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(prim.intShiftLeft<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(amount)))
+    cast<Self>(prim.intShiftLeft<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(amount)))
 };
 
 /** Unchecked arithmetic right shift on any `SignedInteger`. */
 pub SignedInteger.uncheckedShiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
-    cast<Self>(prim.signedIntShiftRight<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(amount)))
+    cast<Self>(prim.signedIntShiftRight<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self), cast<prim.IntegerBits<Type<Self>.bitSize>>(amount)))
 };
 
 /** Unchecked float-to-`SignedInteger` truncation. */
 pub SignedInteger.uncheckedTruncate := fn(value: Float): Self #inline(.Hint) {
-    cast<Self>(prim.floatToSignedInt<prim.FloatBits<64>, prim.IntegerBits<Self.bitSize>>(cast<prim.FloatBits<64>>(value)))
+    cast<Self>(
+        prim.floatToSignedInt<prim.FloatBits<64>,
+        prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))
+    )
 };
 
 /** Returns the count of set bits in any `SignedInteger`. */
 pub SignedInteger.countOnes := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intCountOnes<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intCountOnes<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Returns the count of leading zero bits in any `SignedInteger`. */
 pub SignedInteger.leadingZeros := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intLeadingZeros<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intLeadingZeros<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Returns the count of trailing zero bits in any `SignedInteger`. */
 pub SignedInteger.trailingZeros := fn(self: Self): Int #inline(.Hint) {
-    cast<Int>(scalarOps.intTrailingZeros<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self)))
+    cast<Int>(scalarOps.intTrailingZeros<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
 /** Checked signed addition on any `SignedInteger`. */
 pub SignedInteger.checkedAdd := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedAdd<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedCheckedAdd<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked signed subtraction on any `SignedInteger`. */
 pub SignedInteger.checkedSub := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedSub<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedCheckedSub<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked signed multiplication on any `SignedInteger`. */
 pub SignedInteger.checkedMul := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedMul<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedCheckedMul<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked truncating signed division on any `SignedInteger`. */
 pub SignedInteger.checkedDiv := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedDiv<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedCheckedDiv<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked truncating signed remainder on any `SignedInteger`. */
 pub SignedInteger.checkedRem := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedRem<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedCheckedRem<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Checked unary negation on any `SignedInteger`. */
 pub SignedInteger.checkedNeg := fn(self: Self): (value: Self, ok: Bool) #inline(.Hint) {
-    r := scalarOps.signedCheckedNeg<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self));
+    r := scalarOps.signedCheckedNeg<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self));
     (value = cast<Self>(r.value), ok = r.ok)
 };
 
 /** Exact full-width signed widening multiply on narrow `SignedInteger` widths returning `(lo, hi)`. */
 pub SignedInteger.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self) #inline(.Hint) {
-    r := scalarOps.signedWideningMulNarrow<Self.bitSize>(cast<prim.IntegerBits<Self.bitSize>>(self), cast<prim.IntegerBits<Self.bitSize>>(rhs));
+    r := scalarOps.signedWideningMulNarrow<Type<Self>.bitSize>(
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
+        cast<prim.IntegerBits<Type<Self>.bitSize>>(rhs)
+    );
     (lo = cast<Self>(r.lo), hi = cast<Self>(r.hi))
 };
 
@@ -481,6 +511,7 @@ pub SignedInt64.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self) #
 
 cont := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
+{ Type } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";

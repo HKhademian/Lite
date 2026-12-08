@@ -57,12 +57,19 @@ metaIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/meta.lt"));
 metaPubRd := fs.readText(path.join(libRoot, "type/meta.lt"));
 preRd := fs.readText(path.join(libRoot, "$preload.lt"));
 metaTypePropsOk := metaIntRd.ok and
-    metaIntRd.text.contains("Type.bitSize") and
-    metaIntRd.text.contains("Type.byteSize") and
-    metaIntRd.text.contains("Type.byteAlign");
-test.check("lite/intrinsic/meta.lt declares Type.bitSize/byteSize/byteAlign", metaTypePropsOk);
-test.check("lite/intrinsic/meta.lt declares Enum.name/value", metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value"));
-test.check("type/meta.lt re-exports lite/intrinsic/meta with zero #intrinsic", metaPubRd.ok and metaPubRd.text.contains("lite/intrinsic/meta") and not metaPubRd.text.contains("#intrinsic"));
+    metaIntRd.text.contains("Type<T: Type>.bitSize") and
+    metaIntRd.text.contains("Type<T: Type>.byteSize") and
+    metaIntRd.text.contains("Type<T: Type>.byteAlign");
+test.check("lite/intrinsic/meta.lt declares Type<T>.bitSize/byteSize/byteAlign", metaTypePropsOk);
+test.check(
+    "lite/intrinsic/meta.lt declares Enum.name/value",
+    metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value")
+);
+test.check(
+    "type/meta.lt re-exports lite/intrinsic/meta with zero #intrinsic",
+    metaPubRd.ok and metaPubRd.text.contains("lite/intrinsic/meta") and
+        not metaPubRd.text.contains("#intrinsic")
+);
 test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
 
 /* 7. Plan 11 (`D6.2`): permanently ban retired demagic shortcuts across all compiler `.lt` modules */

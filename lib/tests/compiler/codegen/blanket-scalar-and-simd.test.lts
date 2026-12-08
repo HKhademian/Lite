@@ -134,7 +134,7 @@ paritySrc := [
     "    cast<Int>(s32[0] + s32[3] + n32[2] + d32[1]) + cast<Int>(s64[0] + q64[1]) + cast<Int>(i32s[2]) + eqOk",
     "};",
     "",
-    "io.outputLine(testSigned(), testUnsigned(), testFloat(), testSimd(), SignedIntPtrSize.bitSize, UnsignedIntPtrSize.bitSize);",
+    "io.outputLine(testSigned(), testUnsigned(), testFloat(), testSimd(), Type<SignedIntPtrSize>.bitSize, Type<UnsignedIntPtrSize>.bitSize);",
     ""
 ].join("\n");
 

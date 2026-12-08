@@ -2,10 +2,10 @@
    Zero-external-import Layer 0 module; publicly wrapped in `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */
 
 /** Compiler-owned initialization contract (zero-init and field defaults; compiler-satisfied only). */
-pub Init := interface #sealed #intrinsic(.Lifecycle.Init) {};
+pub Init := interface #Sealed #intrinsic(.Lifecycle.Init) {};
 
 /** Compiler-owned bitwise relocation contract (compiler-satisfied only). */
-pub Move := interface #sealed #intrinsic(.Lifecycle.Move) {};
+pub Move := interface #Sealed #intrinsic(.Lifecycle.Move) {};
 
 /** Compiler-invoked value-copy hook (user-implementable, compiler-invoked only via non-`pub`). */
 pub Copy := interface #intrinsic(.Lifecycle.Copy) {

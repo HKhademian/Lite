@@ -34,8 +34,8 @@ pub SimdBus := distinct<BITS: CompilerInt> #intrinsic(.Type.SimdBus);
 /** 4. Opaque raw pointer (`32`-bit on wasm32, `64`-bit on 64-bit native). Restricted to granted intrinsic callers. */
 pub RawPtr := distinct<T: Type> #intrinsic(.Type.RawPtr);
 
-/** Target pointer bit-width derived from `RawPtr<IntegerBits<0>>.bitSize` (`32` on wasm32, `64` on 64-bit native). */
-pub TARGET_PTR_BITS: CompilerInt := RawPtr<IntegerBits<0>>.bitSize;
+/** Target pointer bit-width derived from `Type<RawPtr<IntegerBits<0>>>.bitSize` (`32` on wasm32, `64` on 64-bit native). */
+pub TARGET_PTR_BITS: CompilerInt := Type<RawPtr<IntegerBits<0>>>.bitSize;
 
 /** Target native scalar data-word bit-width (`8`, `16`, `32`, or `64`). */
 pub TARGET_WORD_BITS: CompilerInt #intrinsic(.Const.TargetWordBits);
@@ -122,3 +122,5 @@ pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<B
 /* --- Control intrinsics --- */
 
 pub trap := fn(): Never #intrinsic(.Op.Trap);
+
+{ Type } := import "./meta";

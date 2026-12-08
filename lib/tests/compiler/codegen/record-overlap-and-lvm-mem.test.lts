@@ -50,7 +50,7 @@ posSrc := [
     "};",
     "",
     "/* 1. Layout metadata */",
-    "outputLine(\"sz=\" + SsoLayout.byteSize.toText() + \":\" + SsoLayout.bitSize.toText() + \":\" + SsoLayout.byteAlign.toText() + \" al32=\" + Aligned32.byteSize.toText() + \":\" + Aligned32.byteAlign.toText() + \" pk=\" + PackedOv.byteSize.toText() + \":\" + PackedOv.byteAlign.toText());",
+    "outputLine(\"sz=\" + Type<SsoLayout>.byteSize.toText() + \":\" + Type<SsoLayout>.bitSize.toText() + \":\" + Type<SsoLayout>.byteAlign.toText() + \" al32=\" + Type<Aligned32>.byteSize.toText() + \":\" + Type<Aligned32>.byteAlign.toText() + \" pk=\" + Type<PackedOv>.byteSize.toText() + \":\" + Type<PackedOv>.byteAlign.toText());",
     "",
     "/* 2. Byte writes -> 64-bit / 32-bit little-endian word reads */",
     "var u := SsoLayout {};",

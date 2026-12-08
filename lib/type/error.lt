@@ -66,10 +66,44 @@ pub impl Panic as ToError {
     toError := fn(self: Self): Error { Error.new("Panic", self.message) };
 };
 
+pub impl Panic as PanicSugar<String> {
+    fromPanicMsg := fn(message: RawString): Self #inline(.Required) {
+        Panic { message = cast<String>(message) }
+    };
+};
+
+pub impl<T: Type, E: Type> Result<T, E> as RawResult<T, E> {
+    rawOk := fn(value: T): Self #inline(.Required) { .ok(value) };
+    rawErr := fn(err: E): Self #inline(.Required) { .err(err) };
+    rawIsOk := fn(self: Self): RawBool #inline(.Required) {
+        match self {
+            Result<T, E>.ok(_) { cast<RawBool>(true) }
+            Result<T, E>.err(_) { cast<RawBool>(false) }
+        }
+    };
+    rawUnwrapOk := fn(self: Self): T #inline(.Required) {
+        match self {
+            Result<T, E>.ok(v) { return v; }
+            Result<T, E>.err(_) { intrCtrl.trap(); }
+        }
+        var fallback: T;
+        fallback
+    };
+    rawUnwrapErr := fn(self: Self): E #inline(.Required) {
+        match self {
+            Result<T, E>.ok(_) { intrCtrl.trap(); }
+            Result<T, E>.err(e) { return e; }
+        }
+        var fallback: E;
+        fallback
+    };
+};
+
 { RawString } := import "lite/intrinsic/containers";
 intrCtrl := import "lite/intrinsic/control";
 intrErr := import "lite/intrinsic/error";
-{ Never } := import "lite/intrinsic/primitives";
+{ Never, RawBool } := import "lite/intrinsic/primitives";
+{ PanicSugar, RawResult } := import "lite/intrinsic/sugar";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { String } := import "./string";

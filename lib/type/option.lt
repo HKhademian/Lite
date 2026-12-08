@@ -75,7 +75,32 @@ pub impl<T: Type<Formattable>> Option<T> as Formattable {
     };
 };
 
+pub impl<T: Type> Option<T> as RawOption<T> {
+    rawSome := fn(value: T): Self #inline(.Required) { .Some(value) };
+    rawNone := fn(): Self #inline(.Required) { .None };
+    rawIsSome := fn(self: Self): RawBool #inline(.Required) {
+        match self {
+            Option<T>.None { cast<RawBool>(false) }
+            Option<T>.Some(_) { cast<RawBool>(true) }
+        }
+    };
+    rawUnwrap := fn(self: Self): T #inline(.Required) {
+        match self {
+            Option<T>.None {
+                diag.fail("Option", "called unwrap on .None");
+            }
+            Option<T>.Some(v) {
+                return v;
+            }
+        }
+        var fallback: T;
+        fallback
+    };
+};
+
 diag := import "core/diag";
+{ RawBool } := import "lite/intrinsic/primitives";
+{ RawOption } := import "lite/intrinsic/sugar";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Cloneable, Defaultable } := import "./ops";

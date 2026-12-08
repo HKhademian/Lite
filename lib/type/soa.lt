@@ -30,8 +30,8 @@ soaSlabBytes := fn<R: Type<Record | Tuple | Array>>(
 ): Int #inline(.Hint) {
     var total := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             total = soaAlignUp(total, elemAlign);
             total += cap * elemSize;
@@ -95,8 +95,8 @@ pub SoA<R>.reserve := fn(values: mut Self, minCap: Int): Unit {
         var oldOff := 0;
         var newOff := 0;
         loop FieldOf<R> as f {
-            elemSize := FieldType<R, f>.byteSize;
-            elemAlign := FieldType<R, f>.byteAlign;
+            elemSize := Type<FieldType<R, f>>.byteSize;
+            elemAlign := Type<FieldType<R, f>>.byteAlign;
             if elemSize > 0 {
                 oldOff = soaAlignUp(oldOff, elemAlign);
                 newOff = soaAlignUp(newOff, elemAlign);
@@ -127,8 +127,8 @@ pub SoA<R>.clear := fn(values: mut Self): Unit {
     if values.cap > 0 {
         var off := 0;
         loop FieldOf<R> as f {
-            elemSize := FieldType<R, f>.byteSize;
-            elemAlign := FieldType<R, f>.byteAlign;
+            elemSize := Type<FieldType<R, f>>.byteSize;
+            elemAlign := Type<FieldType<R, f>>.byteAlign;
             if elemSize > 0 {
                 off = soaAlignUp(off, elemAlign);
                 colPtr := mem.ptrCast<Byte, FieldType<R, f>>(mem.ptrOffset<Byte>(values.data, off));
@@ -177,8 +177,8 @@ pub SoA<R>.cloneRows := fn(values: Self): Self {
     var srcOff := 0;
     var dstOff := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             srcOff = soaAlignUp(srcOff, elemAlign);
             dstOff = soaAlignUp(dstOff, elemAlign);
@@ -211,8 +211,8 @@ pub SoA<R>.pushBack := fn(values: mut Self, row: R): Unit {
     idx := values.len;
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             base := mem.ptrOffset<Byte>(values.data, off);
@@ -238,8 +238,8 @@ pub SoA<R>.popBack := fn(values: mut Self): R {
     var mut out: R = zeroInit<R>();
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             base := mem.ptrOffset<Byte>(values.data, off);
@@ -265,8 +265,8 @@ pub SoA<R>.swapRemove := fn(values: mut Self, index: Int): R {
     var mut out: R = zeroInit<R>();
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             base := mem.ptrOffset<Byte>(values.data, off);
@@ -307,8 +307,8 @@ pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R {
     var mut out: R = zeroInit<R>();
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             base := mem.ptrOffset<Byte>(values.data, off);
@@ -330,8 +330,8 @@ pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R {
 pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit {
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             base := mem.ptrOffset<Byte>(values.data, off);
@@ -355,8 +355,8 @@ pub SoA<R>.column := fn(
     var off := 0;
     var targetOff := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
         }
@@ -367,7 +367,7 @@ pub SoA<R>.column := fn(
             off += values.cap * elemSize;
         }
     }
-    colPtr := if FieldType<R, field>.byteSize > 0 and values.cap > 0 {
+    colPtr := if Type<FieldType<R, field>>.byteSize > 0 and values.cap > 0 {
         base := mem.ptrOffset<Byte>(values.data, targetOff);
         mem.ptrCast<Byte, FieldType<R, field>>(base)
     } else {
@@ -381,8 +381,8 @@ pub SoA<[T; N]>.column := fn(values: Self, axis: Int): Slice<T> {
     if axis < 0 or axis >= N {
         soaTrap<Slice<T>>("BoundPanic: SoA array column axis outside [0, N)");
     }
-    elemSize := T.byteSize;
-    elemAlign := T.byteAlign;
+    elemSize := Type<T>.byteSize;
+    elemAlign := Type<T>.byteAlign;
     colPtr := if elemSize > 0 and values.cap > 0 {
         colStride := soaAlignUp(values.cap * elemSize, elemAlign);
         base := mem.ptrOffset<Byte>(values.data, axis * colStride);
@@ -398,8 +398,8 @@ pub SoA<R>.columns := fn(values: Self): MapFields<R, Slice> {
     var mut out: MapFields<R, Slice> = zeroInit<MapFields<R, Slice>>();
     var off := 0;
     loop FieldOf<R> as f {
-        elemSize := FieldType<R, f>.byteSize;
-        elemAlign := FieldType<R, f>.byteAlign;
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
         if elemSize > 0 {
             off = soaAlignUp(off, elemAlign);
             colPtr := if values.cap > 0 {
@@ -491,11 +491,11 @@ mem := import "core/internal/mem";
 { RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
 prim := import "lite/intrinsic/primitives";
 { RawBool, RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
-{ Array } := import "./array";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { Iterator, Iterable } := import "./iterable";
 {
+    Array,
     FieldOf,
     FieldType,
     MapFields,

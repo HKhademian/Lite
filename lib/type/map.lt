@@ -207,7 +207,7 @@ mapReleaseHeader := fn<K: Type, V: Type>(hdr: RawPtr<RawMapHeader>): Unit {
 mapRehashCompact := fn<K: Type, V: Type>(hdr: RawPtr<RawMapHeader>, newBCap: Int): Unit {
     h := mem.ptrLoad<RawMapHeader>(hdr);
     caps := rawMapRehashCaps(h.count);
-    arrs := rawMapAllocArrays(newBCap, caps.iCap, K.byteSize, V.byteSize);
+    arrs := rawMapAllocArrays(newBCap, caps.iCap, Type<K>.byteSize, Type<V>.byteSize);
     oldKeys := mem.ptrCast<Byte, K>(h.keys);
     oldVals := mem.ptrCast<Byte, V>(h.vals);
     newKeys := mem.ptrCast<Byte, K>(arrs.keys);
@@ -233,7 +233,7 @@ mapRehashCompact := fn<K: Type, V: Type>(hdr: RawPtr<RawMapHeader>, newBCap: Int
 mapDetachHeader := fn<K: Type, V: Type>(oldHdr: RawPtr<RawMapHeader>): RawPtr<RawMapHeader> {
     var oldH := mem.ptrLoad<RawMapHeader>(oldHdr);
     caps := rawMapRehashCaps(oldH.count);
-    newHdr := rawMapAllocHeader(caps.bCap, caps.iCap, K.byteSize, V.byteSize);
+    newHdr := rawMapAllocHeader(caps.bCap, caps.iCap, Type<K>.byteSize, Type<V>.byteSize);
     var nh := mem.ptrLoad<RawMapHeader>(newHdr);
     oldKeys := mem.ptrCast<Byte, K>(oldH.keys);
     oldVals := mem.ptrCast<Byte, V>(oldH.vals);
@@ -359,7 +359,7 @@ pub Map<K, V>.release := fn(entries: mut Self): Unit {
 /** Inserts or updates `key` with `value` in O(1) amortized. */
 pub Map<K, V>.set := fn(entries: mut Self, key: K, value: V): Unit {
     if mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
-        entries.hdr = rawMapAllocHeader(8, 8, K.byteSize, V.byteSize);
+        entries.hdr = rawMapAllocHeader(8, 8, Type<K>.byteSize, Type<V>.byteSize);
     } else {
         hChk := mem.ptrLoad<RawMapHeader>(entries.hdr);
         if hChk.rc > 1 {
@@ -401,7 +401,7 @@ pub Map<K, V>.set := fn(entries: mut Self, key: K, value: V): Unit {
         firstTomb = -1;
     }
     if h.iLen >= h.iCap {
-        rawMapGrowEntries(entries.hdr, K.byteSize, V.byteSize);
+        rawMapGrowEntries(entries.hdr, Type<K>.byteSize, Type<V>.byteSize);
         h = mem.ptrLoad<RawMapHeader>(entries.hdr);
     }
     insIdx := h.iLen;
@@ -650,13 +650,13 @@ pub impl<K: Type<Formattable>, V: Type<Formattable>> Map<K, V> as Formattable {
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
 { RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
+{ Type, zeroInit } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 { IntegerBits, RawBool, RawPtr, Never } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
-{ zeroInit } := import "./meta";
 { Copy, Drop, IndexGet, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

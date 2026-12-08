@@ -55,47 +55,47 @@ pub Float64.EPSILON: Float64 := 2.2204460492503131e-16;
 
 /** Fused multiply-add (`a * b + c`) on any `Floating` width. */
 pub Floating.fma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatFma<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b), cast<prim.FloatBits<Self.bitSize>>(c)))
+    cast<Self>(scalarOps.floatFma<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b), cast<prim.FloatBits<Type<Self>.bitSize>>(c)))
 };
 
 /** Unchecked fused multiply-add (`a * b + c`) on any `Floating` width. */
 pub Floating.uncheckedFma := fn(a: Self, b: Self, c: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatFma<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b), cast<prim.FloatBits<Self.bitSize>>(c)))
+    cast<Self>(scalarOps.floatFma<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b), cast<prim.FloatBits<Type<Self>.bitSize>>(c)))
 };
 
 /** Unchecked IEEE-754 addition on any `Floating` width. */
 pub Floating.uncheckedAdd := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatAdd<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b)))
+    cast<Self>(scalarOps.floatAdd<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b)))
 };
 
 /** Unchecked IEEE-754 subtraction on any `Floating` width. */
 pub Floating.uncheckedSub := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatSub<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b)))
+    cast<Self>(scalarOps.floatSub<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b)))
 };
 
 /** Unchecked IEEE-754 multiplication on any `Floating` width. */
 pub Floating.uncheckedMul := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatMul<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b)))
+    cast<Self>(scalarOps.floatMul<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b)))
 };
 
 /** Unchecked IEEE-754 division on any `Floating` width. */
 pub Floating.uncheckedDiv := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(scalarOps.floatDiv<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(a), cast<prim.FloatBits<Self.bitSize>>(b)))
+    cast<Self>(scalarOps.floatDiv<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(a), cast<prim.FloatBits<Type<Self>.bitSize>>(b)))
 };
 
 /** Returns true when `value` is NaN. */
 pub Floating.isNaN := fn(value: Self): Bool #inline(.Always) {
-    scalarOps.floatIsNaN<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(value))
+    scalarOps.floatIsNaN<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(value))
 };
 
 /** Returns true when `value` is finite (not NaN or +/-Infinity). */
 pub Floating.isFinite := fn(value: Self): Bool #inline(.Always) {
-    scalarOps.floatIsFinite<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(value))
+    scalarOps.floatIsFinite<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(value))
 };
 
 /** Returns true when `value` is +/-Infinity. */
 pub Floating.isInfinite := fn(value: Self): Bool #inline(.Always) {
-    scalarOps.floatIsInfinite<Self.bitSize>(cast<prim.FloatBits<Self.bitSize>>(value))
+    scalarOps.floatIsInfinite<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(value))
 };
 
 /** Formats one 64-bit IEEE-754 `Float64` (`Float`) as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
@@ -151,6 +151,7 @@ pub impl Float8 as Debug {
 };
 
 fmt := import "lite/intrinsic/format";
+{ Type } := import "lite/intrinsic/meta";
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";

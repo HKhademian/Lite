@@ -45,7 +45,7 @@ paritySrc := [
     "bOff1 := sLongUtf8.cpToByteCached(10, mut cache, 777);",
     "bOff2 := sLongUtf8.cpToByteCached(24, mut cache, 777);",
     "hit := cache.lookup(777, sLongUtf8.byteLen());",
-    "outputLine(\"sso=\" + rt.SsoRepr.byteSize.toText() + \":\" + sEmpty.byteLen().toText() + \":\" + sShort.isInline().toText() + \":\" + sShort.isAscii().toText() + \":\" + sUtf8.cpLen().toText() + \":\" + sUtf8.isAscii().toText() + \":\" + sLong.isInline().toText() + \":\" + sLong.cpLen().toText() + \":\" + sJoin1.isInline().toText() + \":\" + sJoin2.isInline().toText() + \":\" + sJoin2.byteLen().toText() + \":\" + sShort.equals(sShort).toText() + \":\" + sShort.equals(sLong).toText() + \":\" + bOff1.toText() + \":\" + bOff2.toText() + \":\" + hit.found.toText() + \":\" + hit.lastCp.toText());",
+    "outputLine(\"sso=\" + Type<rt.SsoRepr>.byteSize.toText() + \":\" + sEmpty.byteLen().toText() + \":\" + sShort.isInline().toText() + \":\" + sShort.isAscii().toText() + \":\" + sUtf8.cpLen().toText() + \":\" + sUtf8.isAscii().toText() + \":\" + sLong.isInline().toText() + \":\" + sLong.cpLen().toText() + \":\" + sJoin1.isInline().toText() + \":\" + sJoin2.isInline().toText() + \":\" + sJoin2.byteLen().toText() + \":\" + sShort.equals(sShort).toText() + \":\" + sShort.equals(sLong).toText() + \":\" + bOff1.toText() + \":\" + bOff2.toText() + \":\" + hit.found.toText() + \":\" + hit.lastCp.toText());",
     "mut sLong.freeExt();",
     "mut sJoin2.freeExt();",
     "mut sLongUtf8.freeExt();",

@@ -1,4 +1,4 @@
-/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`). */
+/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`, `try`). */
 
 /** Compiler-recognized type sugar contract backing `[T; N]`. */
 pub ArraySugar := interface<T: Type, N: RawInt> #intrinsic(.Sugar.ArrayType) {};
@@ -9,8 +9,30 @@ pub SliceSugar := interface<T: Type> #intrinsic(.Sugar.SliceType) {};
 /** Compiler-recognized type sugar contract backing `T?`. */
 pub OptionSugar := interface<T: Type> #intrinsic(.Sugar.OptionType) {};
 
+/** Compiler-dispatched raw optional construction/inspection hook bridged by `lib/type/option.lt`. */
+pub RawOption := interface<T: Type> #intrinsic(.Sugar.OptionRaw) {
+    rawSome: fn(value: T): Self #intrinsic(.Sugar.OptionRawSomeFn);
+    rawNone: fn(): Self #intrinsic(.Sugar.OptionRawNoneFn);
+    rawIsSome: fn(self: Self): RawBool #intrinsic(.Sugar.OptionRawIsSomeFn);
+    rawUnwrap: fn(self: Self): T #intrinsic(.Sugar.OptionRawUnwrapFn);
+};
+
 /** Compiler-recognized type sugar contract backing `T!` / `T ! E`. */
 pub ResultSugar := interface<T: Type, E: Type> #intrinsic(.Sugar.ResultType) {};
+
+/** Compiler-dispatched raw fallible result construction/inspection hook bridged by `lib/type/error.lt`. */
+pub RawResult := interface<T: Type, E: Type> #intrinsic(.Sugar.ResultRaw) {
+    rawOk: fn(value: T): Self #intrinsic(.Sugar.ResultRawOkFn);
+    rawErr: fn(err: E): Self #intrinsic(.Sugar.ResultRawErrFn);
+    rawIsOk: fn(self: Self): RawBool #intrinsic(.Sugar.ResultRawIsOkFn);
+    rawUnwrapOk: fn(self: Self): T #intrinsic(.Sugar.ResultRawUnwrapOkFn);
+    rawUnwrapErr: fn(self: Self): E #intrinsic(.Sugar.ResultRawUnwrapErrFn);
+};
+
+/** Compiler-recognized panic payload sugar contract backing `try { ... }` / `try <expr>`. */
+pub PanicSugar := interface<Msg: Type> #intrinsic(.Sugar.PanicType) {
+    fromPanicMsg: fn(message: RawString): Self #intrinsic(.Sugar.PanicFromMsgFn);
+};
 
 /** Compiler-recognized type sugar contract backing `gen`. */
 pub GenSugar := interface<Y: Type, R: Type> #intrinsic(.Sugar.GenType) {};
@@ -18,5 +40,6 @@ pub GenSugar := interface<Y: Type, R: Type> #intrinsic(.Sugar.GenType) {};
 /** Compiler-recognized type sugar contract backing `task`. */
 pub TaskSugar := interface<R: Type> #intrinsic(.Sugar.TaskType) {};
 
+{ RawString } := import "./containers";
 { Type } := import "./meta";
-{ RawInt } := import "./primitives";
+{ RawBool, RawInt } := import "./primitives";

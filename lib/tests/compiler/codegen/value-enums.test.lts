@@ -112,7 +112,7 @@ badSrc: List<String> = [
     "A := enum { X; }; B := enum { X; }; r := A.X == B.X;",
     "S := enum : Float { Ready = 1.1 }; r := S.Ready == 1.1;",
     "S := enum : Int { A = 1; B = 2 }; r := S.A < S.B;",
-    "P := enum { A; B; }; x := P.A.value;",
+    "Ev := enum { Click(Int); Quit; }; x := Ev.Quit.value;",
     "P := enum { A; B; C; }; x := match P.A { .A { 1 } .B { 2 } };",
     "P := enum { A; B; }; x := match P.A { .A { 1 } .B { 2 } _ { 3 } };",
     "A := enum { X; }; B := enum { X; }; x := match A.X { B.X { 1 } _ { 0 } };"
@@ -130,7 +130,7 @@ badErr: List<String> = [
     "cannot compare A and B",
     "cannot compare S and Float",
     "operator < requires Int operands",
-    "enum P has no backing value type",
+    "cannot read .value on payload enum Ev",
     "match requires an exhaustive fallback arm",
     "unreachable match arm after exhaustive arm",
     "enum case pattern B does not match A"
@@ -152,19 +152,19 @@ enumFromSrc :=
     "Flag := enum : Bool { Off = false; On = true; Flip = false; };\n" +
     "Op := enum : String { Add = \"+\"; Pair = \"(a)[0]\"; DupAdd = \"+\"; };\n" +
     "Inferred := enum { A = 10; B; };\n" +
-    "dynCode := fn(n: Int8): Option<Code> { Code.from(n) };\n" +
-    "dynScale := fn(x: Float32): Option<Scale> { Scale.from(x) };\n" +
-    "dynFlag := fn(b: Bool): Option<Flag> { Flag.from(b) };\n" +
-    "dynOp := fn(s: String): Option<Op> { Op.from(s) };\n" +
-    "dynInf := fn(n: Int): Option<Inferred> { Inferred.from(n) };\n" +
+    "dynCode := fn(n: Int8): Option<Code> { Type<Code>.from(n) };\n" +
+    "dynScale := fn(x: Float32): Option<Scale> { Type<Scale>.from(x) };\n" +
+    "dynFlag := fn(b: Bool): Option<Flag> { Type<Flag>.from(b) };\n" +
+    "dynOp := fn(s: String): Option<Op> { Type<Op>.from(s) };\n" +
+    "dynInf := fn(n: Int): Option<Inferred> { Type<Inferred>.from(n) };\n" +
     "ctResult := comptime {\n" +
-    "    a := Code.from(20).unwrapOr(Code.Zero);\n" +
-    "    b := Op.from(\"(a)[0]\").unwrapOr(Op.Add);\n" +
-    "    c := Op.from(\"missing\").isNone();\n" +
+    "    a := Type<Code>.from(20).unwrapOr(Code.Zero);\n" +
+    "    b := Type<Op>.from(\"(a)[0]\").unwrapOr(Op.Add);\n" +
+    "    c := Type<Op>.from(\"missing\").isNone();\n" +
     "    a.value.toText() + \":\" + b.value + \":\" + (if c { \"none\" } else { \"some\" })\n" +
     "};\n" +
-    "foldedHit := Code.from(-5);\n" +
-    "foldedMiss := Code.from(99);\n" +
+    "foldedHit := Type<Code>.from(-5);\n" +
+    "foldedMiss := Type<Code>.from(99);\n" +
     "io.outputLine(foldedHit, foldedMiss, dynCode(20), dynCode(1), dynScale(0.5), dynScale(2.0), dynFlag(false), dynOp(\"(a)[0]\"), dynOp(\"+\"), dynOp(\"none\"), dynInf(11), dynInf(99), ctResult);\n";
 host.assertCompileRun(root, tsComp, "Enum.from TS", enumFromSrc,
     "Option<Code>.Some(Code.Neg) Option<Code>.None Option<Code>.Some(Code.Ok) Option<Code>.None Option<Scale>.Some(Scale.Half) Option<Scale>.None Option<Flag>.Some(Flag.Off) Option<Op>.Some(Op.Pair) Option<Op>.Some(Op.Add) Option<Op>.None Option<Inferred>.Some(Inferred.B) Option<Inferred>.None 20:(a)[0]:none\n");
@@ -174,12 +174,21 @@ test.checkText("Enum.from C stdout",
     "Option<Code>.Some(Code.Neg) Option<Code>.None Option<Code>.Some(Code.Ok) Option<Code>.None Option<Scale>.Some(Scale.Half) Option<Scale>.None Option<Flag>.Some(Flag.Off) Option<Op>.Some(Op.Pair) Option<Op>.Some(Op.Add) Option<Op>.None Option<Inferred>.Some(Inferred.B) Option<Inferred>.None 20:(a)[0]:none\n",
     cFromUnit.stdout);
 
-host.assertCompileErrorContains(root, tsComp, "reject Enum.from redeclaration on value enum",
-    "E := enum : Int { A = 1; }; E.from := fn(v: Int): Int { v };", "collides with enum backing built-in from");
-host.assertCompileErrorContains(root, tsComp, "reject Enum.from on plain enum",
-    "E := enum { A; B; }; x := E.from(0);", "enum E has no case from");
-host.assertCompileErrorContains(root, tsComp, "reject Enum.from wrong arg type",
-    "E := enum : String { A = \"a\"; }; x := E.from(1);", "expected String, got Int");
+/* Unbacked plain enums support Type<E>.from(raw: RawInt), while payload/ADT enums reject Type<Event>.from(...) */
+plainFromSrc :=
+"io := import \"core/io\";\n" +
+    "Plain := enum { A; B; };\n" +
+    "io.outputLine(Plain.A.value, Plain.B.value, Type<Plain>.from(0), Type<Plain>.from(1), Type<Plain>.from(2));\n";
+cPlainFrom := host.compileCheckRunC(root, cComp, host.probeCc().cc, plainFromSrc, "", "");
+test.checkInt("Plain Type<E>.from C compile/run: " + cPlainFrom.stderr, 0, cPlainFrom.status);
+test.checkText("Plain Type<E>.from C stdout",
+    "0 1 Option<Plain>.Some(Plain.A) Option<Plain>.Some(Plain.B) Option<Plain>.None\n",
+    cPlainFrom.stdout);
+
+host.assertCompileErrorContains(root, cComp, "reject Type<PayloadEnum>.from",
+    "Ev := enum { Click(Int); Quit; }; x := Type<Ev>.from(0);", "payload enum");
+host.assertCompileErrorContains(root, cComp, "reject Type<E>.from wrong arg type",
+    "E := enum : String { A = \"a\"; }; x := Type<E>.from(1);", "expected String, got Int");
 
 test.done("value-enums");
 

@@ -11,7 +11,7 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
         var ei := 0;
         loop ei < calleeNode.childCount {
             argTyAstId := m.childIds[calleeNode.childStart + ei];
-            cVal := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, argTyAstId, -1);
+            cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
             if cVal >= 0 {
                 mut explicitTys.pushBack(cVal);
                 mut explicitMods.pushBack("");
@@ -868,8 +868,34 @@ lowerFieldCalleeTarget := fn(
                     mut owners: List<String> = [gRecNm];
                     gBaseNm0 := if cBase.kind == .Name or cBase.kind == .Field { cBase.text } else { "" };
                     if gBaseNm0 =!= gRecNm and gBaseNm0 =!= "" { mut owners.pushBack(gBaseNm0); }
-                    specM := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gMod, gRecNm, owners, calleeNode.text, stTy);
-                    if specM =!= "" { cNmG = specM; }
+                    specM := lowerDecl.instantiateGenericTypeMember(
+                        mut mod,
+                        mut ctx,
+                        sess,
+                        gMod,
+                        gRecNm,
+                        owners,
+                        calleeNode.text,
+                        stTy
+                    );
+                    if specM =!= "" {
+                        cNmG = specM;
+                    } else if sess.resolvedMemberModByExpr.has(modPath + "#" + e.lhsId.toText()) {
+                        extModG := sess.resolvedMemberModByExpr[modPath + "#" + e.lhsId.toText()];
+                        if extModG =!= "" and extModG =!= gMod {
+                            specExt := lowerDecl.instantiateGenericTypeMember(
+                                mut mod,
+                                mut ctx,
+                                sess,
+                                extModG,
+                                gRecNm,
+                                owners,
+                                calleeNode.text,
+                                stTy
+                            );
+                            if specExt =!= "" { cNmG = specExt; }
+                        }
+                    }
                 }
             }
             if cNmG == "" {
@@ -1525,7 +1551,7 @@ lowerCallArgsWithSlots := fn(
     }
 };
 
-/** Lowers core primitive `hash64` and `Enum.from`. */
+/** Lowers core primitive `hash64` fast path. */
 tryLowerCoreMethodFastPaths := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
@@ -1569,26 +1595,6 @@ tryLowerCoreMethodFastPaths := fn(
                     return (handled = true, exprId = hvCallE);
                 }
             }
-        }
-    }
-    if calleeNode.text == "from" and recvArg < 0 and argIds.length >= 1 and calleeNode.lhsId >= 0 {
-        enBase := m.exprs[calleeNode.lhsId];
-        var enTy := -1;
-        if enBase.kind == .Name {
-            enTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, enBase.text);
-        } else if enBase.kind == .Field and enBase.lhsId >= 0 and m.exprs[enBase.lhsId].kind == .Name {
-            alNm := m.exprs[enBase.lhsId].text;
-            if lowerTypes.aliasHasMod(ctx, modPath + "#" + alNm) {
-                tgtM := lowerTypes.aliasGetMod(ctx, modPath + "#" + alNm);
-                enTy = ctx.modTypeIdMap.getOr(tgtM + "#" + enBase.text, -1);
-            }
-        }
-        if enTy < 0 { enTy = lowerTypes.resolveTypeExprToLmir(mut mod, mut ctx, sess, m, modPath, calleeNode.lhsId); }
-        if enTy >= 0 and enTy < mod.types.length and lowerTypes.isTypeSingletonLmirTy(mod, enTy) {
-            enTy = mod.types[enTy].elemTypeId;
-        }
-        if enTy >= 0 and enTy < mod.types.length and mod.types[enTy].kind == .Enum {
-            return (handled = true, exprId = lowerTypes.lowerEnumFromValue(mut mod, mut ctx, enTy, argIds[0], mut outStmts, depth));
         }
     }
     (handled = false, exprId = -1)
@@ -1860,7 +1866,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
 
 /** Lowers comptime `Op.Raw*` literal extractor intrinsics to constant LMIR expressions. */
 tryLowerRawLiteralExtractor := fn(
-    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, m: ast.ModuleAst,
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
     calleeNode: ast.ExprNode, cIntrKey: String, argIds: List<Int>,
 ): (handled: Bool, exprId: Int) {
     if cIntrKey == intrinsics.KEY_OP_RAW_BOOL_VALUE and argIds.length >= 1 {
@@ -1883,8 +1889,17 @@ tryLowerRawLiteralExtractor := fn(
     }
     if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED or cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_UNSIGNED) and argIds.length >= 1 {
         isSigned := cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_SIGNED;
-        bits := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
-            lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+        bits := if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+            calleeNode.childCount >= 1 {
+            lowerTypes.evalConstBitsTypeArg(
+                sess,
+                mod,
+                ctx,
+                m,
+                modPath,
+                m.childIds[calleeNode.childStart],
+                64
+            )
         } else { 64 };
         a0 := mod.exprs[argIds[0]];
         valTy := lowerTypes.lowerTypeNodeFromBits(mut mod, if isSigned { .SignedBits } else { .UnsignedBits }, "IntegerBits<" + bits.toText() + ">", bits);
@@ -1941,9 +1956,19 @@ tryLowerRawLiteralExtractor := fn(
         mut ri := lmir.makeExpr(.RecordInit, tupTy); ri.strVal = mod.types[tupTy].name; ri.argStart = fArgs.start; ri.argCount = fArgs.count;
         return (handled = true, exprId = lmir.pushExpr(mut mod, ri));
     }
-    if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT or cIntrKey == intrinsics.KEY_OP_RAW_FLOAT_AS_BITS) and argIds.length >= 1 {
-        bitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
-            lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+    if (cIntrKey == intrinsics.KEY_OP_RAW_INT_AS_FLOAT or cIntrKey == intrinsics.KEY_OP_RAW_FLOAT_AS_BITS) and
+        argIds.length >= 1 {
+        bitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+            calleeNode.childCount >= 1 {
+            lowerTypes.evalConstBitsTypeArg(
+                sess,
+                mod,
+                ctx,
+                m,
+                modPath,
+                m.childIds[calleeNode.childStart],
+                64
+            )
         } else { 64 };
         fTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "FloatBits<" + bitsF.toText() + ">", bitsF);
         a0 := mod.exprs[argIds[0]];
@@ -1997,7 +2022,16 @@ tryLowerStage11cIntrinsics := fn(
     argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int,
 ): (handled: Bool, exprId: Int) {
     if cIntrKey == "" { return (handled = false, exprId = -1); }
-    rawLit := tryLowerRawLiteralExtractor(mut mod, mut ctx, m, calleeNode, cIntrKey, argIds);
+    rawLit := tryLowerRawLiteralExtractor(
+        mut mod,
+        mut ctx,
+        sess,
+        m,
+        modPath,
+        calleeNode,
+        cIntrKey,
+        argIds
+    );
     if rawLit.handled { return rawLit; }
     if cIntrKey == intrinsics.KEY_OP_PTR_DEREF_MUT and argIds.length >= 1 {
         p0Ty := mod.exprs[argIds[0]].typeId;
@@ -2246,18 +2280,54 @@ resolveIntrinsicRetAndLane := fn(
         .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow { retTy = lowerTypes.ensureOverflowTupleType(mut mod, arg0Ty); }
         .IntAddWrap or .IntSubWrap or .IntMulWrap or .IntBitAnd or .IntBitOr or .IntBitXor or .IntBitNot or .IntShiftLeft or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .SignedIntShiftRight or .UnsignedIntShiftRight or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatNeg or .FloatFma { retTy = if arg0Ty >= 0 { arg0Ty } else { 2 }; }
         .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
-            toBitsI := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
-                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], 64)
-            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
-                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+            toBitsI := if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+                calleeNode.childCount >= 2 {
+                lowerTypes.evalConstBitsTypeArg(
+                    sess,
+                    mod,
+                    ctx,
+                    m,
+                    modPath,
+                    m.childIds[calleeNode.childStart + 1],
+                    64
+                )
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+                calleeNode.childCount == 1 {
+                lowerTypes.evalConstBitsTypeArg(
+                    sess,
+                    mod,
+                    ctx,
+                    m,
+                    modPath,
+                    m.childIds[calleeNode.childStart],
+                    64
+                )
             } else { 64 };
             retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "IntegerBits<" + toBitsI.toText() + ">", toBitsI);
         }
         .FloatConvert {
-            toBitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
-                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], 64)
-            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
-                lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], 64)
+            toBitsF := if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+                calleeNode.childCount >= 2 {
+                lowerTypes.evalConstBitsTypeArg(
+                    sess,
+                    mod,
+                    ctx,
+                    m,
+                    modPath,
+                    m.childIds[calleeNode.childStart + 1],
+                    64
+                )
+            } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and
+                calleeNode.childCount == 1 {
+                lowerTypes.evalConstBitsTypeArg(
+                    sess,
+                    mod,
+                    ctx,
+                    m,
+                    modPath,
+                    m.childIds[calleeNode.childStart],
+                    64
+                )
             } else { 64 };
             retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "FloatBits<" + toBitsF.toText() + ">", toBitsF);
         }
@@ -2290,10 +2360,26 @@ resolveIntrinsicRetAndLane := fn(
             var simdBits := 0;
             if calleeNode.kind == .Cast and calleeNode.op == "generic" {
                 if isLaneTypedSimd and calleeNode.childCount >= 2 {
-                    evSb := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart + 1], -1);
+                    evSb := lowerTypes.evalConstBitsTypeArg(
+                        sess,
+                        mod,
+                        ctx,
+                        m,
+                        modPath,
+                        m.childIds[calleeNode.childStart + 1],
+                        -1
+                    );
                     if evSb >= 64 { simdBits = evSb; }
                 } else if not isLaneTypedSimd and calleeNode.childCount >= 1 {
-                    evSb := lowerTypes.evalConstBitsTypeArg(mod, ctx, m, m.childIds[calleeNode.childStart], -1);
+                    evSb := lowerTypes.evalConstBitsTypeArg(
+                        sess,
+                        mod,
+                        ctx,
+                        m,
+                        modPath,
+                        m.childIds[calleeNode.childStart],
+                        -1
+                    );
                     if evSb >= 64 { simdBits = evSb; }
                 }
             }
@@ -2364,8 +2450,33 @@ tryLowerMetaReflectCall := fn(
         return (handled = false, exprId = -1);
     }
     intr := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId);
-    if intr =!= intrinsics.KEY_META_FIELD_OFFSET and intr =!= intrinsics.KEY_META_FIELD_GET and intr =!= intrinsics.KEY_META_FIELD_SET and intr =!= intrinsics.KEY_META_ZERO_INIT {
+    if intr =!= intrinsics.KEY_META_FIELD_OFFSET and intr =!= intrinsics.KEY_META_FIELD_GET and
+        intr =!= intrinsics.KEY_META_FIELD_SET and intr =!= intrinsics.KEY_META_ZERO_INIT and
+        intr =!= intrinsics.KEY_META_ENUM_FROM {
         return (handled = false, exprId = -1);
+    }
+    if intr == intrinsics.KEY_META_ENUM_FROM and calleeNode.childCount >= 1 and e.childCount >= 1 {
+        enTy := lowerTypes.lowerTypeNode(
+            mut mod,
+            mut ctx,
+            sess,
+            m,
+            modPath,
+            m.childIds[calleeNode.childStart]
+        );
+        rawE := lowerExpr.lowerExpr(
+            mut mod,
+            mut ctx,
+            sess,
+            m,
+            modPath,
+            m.childIds[e.childStart],
+            mut outStmts,
+            depth
+        );
+        if enTy >= 0 and enTy < mod.types.length and mod.types[enTy].kind == .Enum {
+            return (handled = true, exprId = lowerTypes.lowerEnumFromValue(mut mod, mut ctx, enTy, rawE, mut outStmts, depth));
+        }
     }
     if intr == intrinsics.KEY_META_ZERO_INIT and calleeNode.childCount >= 1 {
         zTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);

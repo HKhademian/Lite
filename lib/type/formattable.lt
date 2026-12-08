@@ -44,11 +44,15 @@ pub impl String as Debug {
 };
 
 pub impl Enum as Formattable {
-    toText := fn(self: Self): String #inline(.Always) { cast<String>(Self.name) + "." + cast<String>(self.name) };
+    toText := fn(self: Self): String #inline(.Always) {
+        cast<String>(Type<Self>.name) + "." + cast<String>(self.name)
+    };
 };
 
 pub impl Enum as Debug {
-    toDebug := fn(self: Self): String #inline(.Always) { cast<String>(Self.name) + "." + cast<String>(self.name) };
+    toDebug := fn(self: Self): String #inline(.Always) {
+        cast<String>(Type<Self>.name) + "." + cast<String>(self.name)
+    };
 };
 
 pub impl Tuple as Formattable {
@@ -96,6 +100,6 @@ pub impl Tuple as Debug {
 };
 
 intrFmt := import "lite/intrinsic/format";
-{ Enum, FieldOf, Tuple, fieldGet } := import "lite/intrinsic/meta";
+{ Enum, FieldOf, Tuple, Type, fieldGet } := import "lite/intrinsic/meta";
 { Int } := import "./int";
 { String } := import "./string";

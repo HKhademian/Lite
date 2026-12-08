@@ -92,7 +92,7 @@ expectRejectAll := fn(name: String, projDir: String, src: String, wants: List<St
       - Current-scope `.#Attr`, `.#(mod.Attr)`, `@tag.#Attr`, named entity `fn.#Attr`, `Rec.#Attr`
       - Generic reflection `T.hasAttr<A>()`, `T.tryGetAttr<A>()`, `T.listAttrOf<A>()`
       - Tagged/attributed block, loop, if (`@blk #BlkNote { ... }`, `@lp #CtrlNote loop ...`)
-      - `.attrs` heterogeneous compile-time tuple (`.length`, `.0`, `.1`)
+      - `.attrs` heterogeneous compile-time tuple (`Type<T>.length` via helper, `.0`, `.1`)
       - Aliased built-in attributes (`fast := inline(.Always); tight := packed;`) */
 httpSrc := [
     "pub HttpMethod := enum { Get; Post; };",
@@ -120,7 +120,8 @@ apiSrc := [
     "http := import \"./http\";",
     "pub modVer := .#(http.Version).text;",
     "pub modTag := @apiMod.#(http.Tag).level.name;",
-    "pub modAttrCount := @apiMod.attrs.length;",
+    "tupleLen := fn<T: Type<Tuple>>(_: T): Int { Type<T>.length };",
+    "pub modAttrCount := tupleLen(@apiMod.attrs);",
     "usersRoute: http.Route = { method = .Get, path = \"/users\" };",
     "pub getUsers := fn(): String #usersRoute #http.tag(.Public) { .#(http.Route).path };",
     "pub createUser := fn(): String #(http.Route { method = .Post, path = \"/users\" }) { .#(http.Route).method.name + \":\" + .#(http.Route).path };",
@@ -143,18 +144,19 @@ mainSrc := [
     "};",
     "PlainRec := record { pub a: Int; };",
     "addFast := fn(x: Int, y: Int): Int #fast #pureMark { x + y };",
-    "inspectHas := fn<T: Type>(): Bool { T.hasAttr<Note>() };",
+    "inspectHas := fn<T: Type>(): Bool { Type<T>.hasAttr<Note>() };",
     "inspectTry := fn<T: Type>(): String {",
-    "    match T.tryGetAttr<Note>() {",
+    "    match Type<T>.tryGetAttr<Note>() {",
     "        .Some(n) { n.msg }",
     "        .None { \"none\" }",
     "    }",
     "};",
-    "inspectCount := fn<T: Type>(): Int { T.listAttrOf<Note>().length };",
+    "inspectCount := fn<T: Type>(): Int { Type<T>.listAttrOf<Note>().length };",
     "io.outputLine(\"mod=\" + Api.modVer + \":\" + Api.modTag + \":\" + Api.modAttrCount.toText());",
     "io.outputLine(\"ext=\" + Api.#(http.Version).text + \":\" + Api.getUsers.#Route.path + \":\" + Api.ping.#Route.path);",
     "io.outputLine(\"fn=\" + Api.getUsers() + \":\" + Api.createUser() + \":\" + Api.ping() + \":\" + Api.multi().toText());",
-    "io.outputLine(\"attrs=\" + Api.getUsers.attrs.length.toText() + \":\" + Api.getUsers.attrs.0.path + \":\" + Api.getUsers.attrs.1.level.name);",
+    "tupleLen := fn<T: Type<Tuple>>(_: T): Int { Type<T>.length };",
+    "io.outputLine(\"attrs=\" + tupleLen(Api.getUsers.attrs).toText() + \":\" + Api.getUsers.attrs.0.path + \":\" + Api.getUsers.attrs.1.level.name);",
     "io.outputLine(\"gen=\" + inspectHas<TaggedRec>().toText() + \":\" + inspectHas<PlainRec>().toText() + \":\" + inspectTry<TaggedRec>() + \":\" + inspectTry<PlainRec>() + \":\" + inspectCount<TaggedRec>().toText() + \":\" + inspectCount<PlainRec>().toText());",
     "io.outputLine(\"tag=\" + @myRec.listAttrOf<Note>().length.toText() + \":\" + addFast(20, 22).toText());",
     "blkRes := @blk #blkNote(77) { .#BlkNote.id + @blk.#BlkNote.id };",
@@ -210,7 +212,7 @@ expectRejectAll("reject_bare_fn", wsDir,
 
 expectRejectAll("reject_bare_type", wsDir,
     attrPrelude + "f := fn(): Int #Route { 1 };\n",
-    ["refers to type", "Route"]);
+    ["does not implement Attribute", "Type<Route>"]);
 
 expectRejectAll("reject_non_attribute", wsDir,
     attrPrelude + "p := Plain { v = 1 };\nf := fn(): Int #p { 1 };\n",

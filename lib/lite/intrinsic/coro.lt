@@ -18,28 +18,28 @@ pub impl<Y: Type, In: Type, R: Type, U: Type> Coro<Y, In, R> as Drop<U>
 pub Resumable := interface<Y: Type, In: Type, R: Type, S: Type>
 #intrinsic(.Sugar.Resumable)
 {
-    pub resume: fn(self: mut Self, input: In): S;
+    pub resume: fn(self: mut Self, input: In): S #intrinsic(.Sugar.ResumableFn);
 };
 
 /** Compiler-dispatched raw coroutine step hook bridged privately by `lib/type/resumable.lt`. */
 pub RawResumable := interface<Y: Type, In: Type, R: Type>
 #intrinsic(.Sugar.RawResumable)
 {
-    rawResume: fn(self: mut Self, input: In): (isDone: RawBool, yielded: Y, returned: R);
+    rawResume: fn(self: mut Self, input: In): (isDone: RawBool, yielded: Y, returned: R) #intrinsic(.Sugar.RawResumableFn);
 };
 
 /** Interface backing postfix `expr.await` delegation inside a resumable function or block. */
 pub Awaitable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
 #intrinsic(.Sugar.Awaitable)
 {
-    pub await: fn(self: Self): C;
+    pub await: fn(self: Self): C #intrinsic(.Sugar.AwaitableFn);
 };
 
 /** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable. */
 pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
 #intrinsic(.Sugar.Yieldable)
 {
-    pub yieldAll: fn(self: Self): C;
+    pub yieldAll: fn(self: Self): C #intrinsic(.Sugar.YieldableFn);
 };
 
 { Drop } := import "./lifecycle";

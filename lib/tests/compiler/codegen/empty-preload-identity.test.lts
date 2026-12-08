@@ -126,6 +126,7 @@ canonicalSrc :=
     "{ String } := import \"type/string\";\n" +
     "{ List } := import \"type/list\";\n" +
     "{ Option } := import \"type/option\";\n" +
+    "{ Type } := import \"type/meta\";\n" +
     "{ Gen } := import \"type/resumable\";\n" +
     "counter := fn(n: Int): Gen<Int> {\n" +
     "    var i: Int = 1;\n" +
@@ -133,7 +134,7 @@ canonicalSrc :=
     "};\n" +
     "mut xs: List<Int> = [];\n" +
     "loop counter(3) as v { mut xs.pushBack(v); }\n" +
-    "o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Int.byteSize);\n" +
+    "o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Type<Int>.byteSize);\n" +
     "ans: Int = match o { .Some(v) { v } .None { 0 } };\n" +
     "lbl2: String = \"canon\";\n" +
     "io.outputLine(lbl2, ans.toText());\n";

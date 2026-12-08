@@ -23,8 +23,8 @@ test.check("repo root found", root =!= "");
         "Mode := enum { A; B; };\n" +
         "NoNicheMode := enum #no_niche { X; Y; };\n" +
         "inspect := fn(): Int {\n" +
-        "    pBits := PackedRec.byteSize;\n" +
-        "    aAln := AlignedRec.byteAlign;\n" +
+        "    pBits := Type<PackedRec>.byteSize;\n" +
+        "    aAln := Type<AlignedRec>.byteAlign;\n" +
         "    tPtr := target.PTR_BITS;\n" +
         "    ob: Option<Bool> = .Some(true);\n" +
         "    _u := ob;\n" +
@@ -189,6 +189,7 @@ test.check("repo root found", root =!= "");
         "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
         "logClose := fn(code: Int): Unit { _ := code; };\n" +
         "mayFault := fn(d: Int): Int { 10 / d };\n" +
+        "propFault := fn(d: Int): Int { mayFault(d) };\n" +
         "pureFn := fn(): Int {\n" +
         "    k := 2 + 3;\n" +
         "    return k;\n" +
@@ -214,10 +215,21 @@ test.check("repo root found", root =!= "");
 
     pureFnIdx := m.fnIdxByName["pureFn"];
     faultFnIdx := m.fnIdxByName["mayFault"];
+    propFnIdx := m.fnIdxByName["propFault"];
     cleanFnIdx := m.fnIdxByName["cleanupFn"];
     test.check("pureFn is no-panic", pureFnIdx >= 0 and m.fns[pureFnIdx].noPanic);
-    test.check("mayFault may panic (noPanic=false)", faultFnIdx >= 0 and not m.fns[faultFnIdx].noPanic);
-    test.check("cleanupFn propagates noPanic=false", cleanFnIdx >= 0 and not m.fns[cleanFnIdx].noPanic);
+    test.check(
+        "mayFault may panic (noPanic=false)",
+        faultFnIdx >= 0 and not m.fns[faultFnIdx].noPanic
+    );
+    test.check(
+        "propFault propagates noPanic=false",
+        propFnIdx >= 0 and not m.fns[propFnIdx].noPanic
+    );
+    test.check(
+        "cleanupFn recovers panic (noPanic=true)",
+        cleanFnIdx >= 0 and m.fns[cleanFnIdx].noPanic
+    );
 
     test.check("LMIR opt folded constants", m.optStats.constFolded > 0);
     test.check("LMIR opt elided zero-inits", m.optStats.zeroInitElided > 0);

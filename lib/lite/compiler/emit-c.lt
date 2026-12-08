@@ -1469,7 +1469,11 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
             enCastTy := if e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .Enum { cTypeName(m, e.typeId) } else { "int32_t" };
             res = "((" + enCastTy + ")" + e.intVal.toText() + ")";
         }
-        .LocalGet { res = if cLocalIsPtrParam(m, fnIdx, e.strVal) { "(*" + cLocalIdent(e.strVal) + ")" } else { cLocalIdent(e.strVal) }; }
+        .LocalGet {
+            res = if cTypeName(m, e.typeId) == "void" { "((void)0)" }
+            else if cLocalIsPtrParam(m, fnIdx, e.strVal) { "(*" + cLocalIdent(e.strVal) + ")" }
+            else { cLocalIdent(e.strVal) };
+        }
         .GlobalGet { res = "lt_g_" + sanitizeIdent(e.strVal); }
         .Unary {
             rhsS := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, canHoist, mut stCtx);

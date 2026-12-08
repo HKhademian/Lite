@@ -101,8 +101,8 @@ pub PureList<T>.ensureUnique := fn(xs: mut Self, minCap: Int): Unit {
     var newCap := if xs.cap > 0 { xs.cap } else { 4 };
     loop newCap < need { newCap = newCap * 2; }
     if rcVal == 1 {
-        oldBytes := xs.cap * T.byteSize;
-        newBytes := newCap * T.byteSize;
+        oldBytes := xs.cap * Type<T>.byteSize;
+        newBytes := newCap * Type<T>.byteSize;
         reRaw := alloc.reallocBytes(mem.ptrCast<T, Byte>(xs.data), oldBytes, newBytes);
         xs.data = mem.ptrCast<Byte, T>(reRaw);
         xs.cap = newCap;
@@ -113,7 +113,11 @@ pub PureList<T>.ensureUnique := fn(xs: mut Self, minCap: Int): Unit {
     mem.ptrStore<Int>(newRc, 1);
     newBuf := alloc.allocTyped<T>(newCap);
     if xs.len > 0 {
-        mem.memCopy<T>(newBuf, xs.data, cast<IntegerBits<mem.TARGET_PTR_BITS>>(xs.len * T.byteSize));
+        mem.memCopy<T>(
+            newBuf,
+            xs.data,
+            cast<IntegerBits<mem.TARGET_PTR_BITS>>(xs.len * Type<T>.byteSize)
+        );
     }
     mem.ptrStore<Int>(xs.rcPtr, rcVal - 1);
     xs.rcPtr = newRc;
@@ -325,8 +329,18 @@ pub PureSoA2<A, B>.reserve := fn(s: mut Self, minCap: Int): Unit {
         s.colA = alloc.allocTyped<A>(newCap);
         s.colB = alloc.allocTyped<B>(newCap);
     } else {
-        ra := alloc.reallocBytes(mem.ptrCast<A, Byte>(s.colA), s.cap * A.byteSize, newCap * A.byteSize);
-        rb := alloc.reallocBytes(mem.ptrCast<B, Byte>(s.colB), s.cap * B.byteSize, newCap * B.byteSize);
+        ra := alloc.reallocBytes(
+            mem.ptrCast<A,
+            Byte>(s.colA),
+            s.cap * Type<A>.byteSize,
+            newCap * Type<A>.byteSize
+        );
+        rb := alloc.reallocBytes(
+            mem.ptrCast<B,
+            Byte>(s.colB),
+            s.cap * Type<B>.byteSize,
+            newCap * Type<B>.byteSize
+        );
         s.colA = mem.ptrCast<Byte, A>(ra);
         s.colB = mem.ptrCast<Byte, B>(rb);
     }
@@ -635,6 +649,7 @@ pub PureIntSet.remove := fn(s: mut Self, v: Int): Bool {
 
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
+{ Type } := import "lite/intrinsic/meta";
 { IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

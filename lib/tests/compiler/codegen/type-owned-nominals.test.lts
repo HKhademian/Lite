@@ -129,7 +129,7 @@ runBoth("attached nominal enums with backing types, payload, TTST1 equivalence, 
         "    .Pair(a, xs) { a + xs.length + 1 }\n" +
         "};\n" +
         "fastVal: Config.Mode = .Fast;\n" +
-        "modeVal := Config.Mode.from(2);\n" +
+        "modeVal := Type<Config.Mode>.from(2);\n" +
         "modeText := match modeVal {\n" +
         "    Option<Config.Mode>.Some(mm) { Config.toLabel(mm) }\n" +
         "    .None { \"none\" }\n" +

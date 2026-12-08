@@ -29,6 +29,14 @@ pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
     };
 };
 
+/** Private Approach B bridge connecting pure-Lite `Resumable<Y, In, R>` to compiler-dispatched `RawResumable<Y, In, R>`. */
+impl<Y: Type, In: Type, R: Type> Resumable<Y, In, R> as IntrRawResumable<Y, In, R> {
+    rawResume := fn(self: mut Self, input: In): (isDone: RawBool, yielded: Y, returned: R) #inline(.Required) {
+        st := mut self.resume(input);
+        (isDone = cast<RawBool>(st.isDone), yielded = st.yielded, returned = st.done)
+    };
+};
+
 /** Pure-Lite `Awaitable` conformance enabling `coro.await` delegation. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<Y, In, R>> {
     await := fn(self: Self): Self #inline(.Required) { self };
@@ -60,7 +68,8 @@ pub FlowStep := alias<T: Type> T | TaskWait;
 pub Flow := alias<T: Type, R: Type = Unit> Coro<FlowStep<T>, HostIn, R>;
 
 pub { Coro } := import "lite/intrinsic/coro";
-{ Resumable as IntrResumable, Awaitable as IntrAwaitable, Yieldable as IntrYieldable } := import "lite/intrinsic/coro";
+{ Resumable as IntrResumable, RawResumable as IntrRawResumable, Awaitable as IntrAwaitable, Yieldable as IntrYieldable } := import "lite/intrinsic/coro";
+{ RawBool } := import "lite/intrinsic/primitives";
 { Int } := import "./int";
 { Iterator } := import "./iterable";
 { Option } := import "./option";

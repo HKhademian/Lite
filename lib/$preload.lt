@@ -18,6 +18,7 @@ pub default Array<T, N> as ArraySugar<T, N>;
 pub default Slice<T> as SliceSugar<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default Panic as PanicSugar<String>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 
@@ -32,6 +33,7 @@ pub import "type/literal";
 pub {
     Distinct,
     Enum,
+    EnumValue,
     FieldOf,
     FieldType,
     Function,

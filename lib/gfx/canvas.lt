@@ -210,7 +210,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
     n := ops.length;
     var i := 0;
     loop i < n {
-        if .Some(op) := CanvasOp.from(ops[i]) {
+        if .Some(op) := Type<CanvasOp>.from(ops[i]) {
             match op {
                 .Clear {
                     if i + 1 < n {
@@ -277,6 +277,7 @@ audioLib := import "media/audio";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Type } := import "type/meta";
 { Option } := import "type/option";
 { String } := import "type/string";
 { UnsignedInt32 } := import "type/uint";

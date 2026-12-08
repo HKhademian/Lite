@@ -50,7 +50,7 @@ pub arenaUsedBytes := fn(): Int #inline(.Always) {
 /** Allocates `count` zeroed elements of type `T`. */
 pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(.Always) {
     n := if count > 0 { count } else { 1 };
-    mem.ptrCast<Byte, T>(rtCallocBytes(n, T.byteSize))
+    mem.ptrCast<Byte, T>(rtCallocBytes(n, Type<T>.byteSize))
 };
 
 /** Releases a typed raw pointer previously allocated with `allocTyped<T>`. */
@@ -58,6 +58,7 @@ pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(.Always) {
     rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
 };
 
+{ Type } := import "lite/intrinsic/meta";
 { RawPtr } := import "lite/intrinsic/primitives";
 target := import "lite/intrinsic/target";
 { Bool } := import "type/bool";
