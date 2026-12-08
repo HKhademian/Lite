@@ -1585,6 +1585,110 @@ cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
     false
 };
 
+cNextIndent := fn(indent: String): String {
+    if indent.length >= 16 { indent } else { indent + "  " }
+};
+
+cBlockHasNonNopStmt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
+    if depth > 32 or blkId < 0 or blkId >= m.blocks.length { return false; }
+    blk := m.blocks[blkId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        if s.kind == .Nop {
+            i += 1;
+            continue;
+        }
+        if s.kind == .Block and s.label == "" {
+            if cBlockHasNonNopStmt(m, s.bodyBlockId, depth + 1) { return true; }
+            i += 1;
+            continue;
+        }
+        return true;
+    }
+    false
+};
+
+cFindSingleIfStmt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Int {
+    if depth > 16 or blkId < 0 or blkId >= m.blocks.length { return -1; }
+    blk := m.blocks[blkId];
+    var found := -1;
+    var i := 0;
+    loop i < blk.stmtCount {
+        idx := blk.stmtStart + i;
+        s := m.stmts[idx];
+        if s.kind == .Nop {
+            i += 1;
+            continue;
+        }
+        if s.kind == .Block and s.label == "" {
+            if not cBlockHasNonNopStmt(m, s.bodyBlockId, depth + 1) {
+                i += 1;
+                continue;
+            }
+            if found >= 0 { return -1; }
+            sub := cFindSingleIfStmt(m, s.bodyBlockId, depth + 1);
+            if sub < 0 { return -1; }
+            found = sub;
+            i += 1;
+            continue;
+        }
+        if found >= 0 or s.kind =!= .If { return -1; }
+        found = idx;
+        i += 1;
+    }
+    found
+};
+
+scanExprLocalRefs := fn(m: lmir.LmirModule, exprId: Int, readLocs: mut Set<String>, depth: Int): Unit {
+    if depth > 128 or exprId < 0 or exprId >= m.exprs.length { return; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet { mut readLocs.add(e.strVal); }
+    if e.lhsId >= 0 { scanExprLocalRefs(m, e.lhsId, mut readLocs, depth + 1); }
+    if e.rhsId >= 0 { scanExprLocalRefs(m, e.rhsId, mut readLocs, depth + 1); }
+    if e.extraId >= 0 { scanExprLocalRefs(m, e.extraId, mut readLocs, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        scanExprLocalRefs(m, m.childIds[e.argStart + ai], mut readLocs, depth + 1);
+        ai += 1;
+    }
+};
+
+scanBlockLocalRefs := fn(m: lmir.LmirModule, fnIdx: Int, blkId: Int, readLocs: mut Set<String>, writtenLocs: mut Set<String>, depth: Int): Unit {
+    if depth > 128 or blkId < 0 or blkId >= m.blocks.length { return; }
+    blk := m.blocks[blkId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        if s.kind == .LocalDecl or s.kind == .LocalSet {
+            if s.exprId >= 0 {
+                locTy := cLocalTypeId(m, fnIdx, s.strVal);
+                isGlb := locTy < 0 and cModHasGlobal(m, s.strVal);
+                targetTy := if isGlb { cGlobalTypeId(m, s.strVal) } else { locTy };
+                isPtrP := s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal);
+                isSelfAssign := not isGlb and not isPtrP and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .LocalGet and m.exprs[s.exprId].strVal == s.strVal and not cLocalIsPtrParam(m, fnIdx, s.strVal);
+                if not isSelfAssign {
+                    if not isGlb and cTypeName(m, targetTy) =!= "void" and not cExprIsVoid(m, s.exprId) {
+                        mut writtenLocs.add(s.strVal);
+                    }
+                    scanExprLocalRefs(m, s.exprId, mut readLocs, 0);
+                }
+            }
+        } else {
+            if s.exprId >= 0 { scanExprLocalRefs(m, s.exprId, mut readLocs, 0); }
+            if (s.kind == .FieldSet or s.kind == .PtrStore) and s.targetId >= 0 {
+                scanExprLocalRefs(m, s.targetId, mut readLocs, 0);
+            }
+            if s.condId >= 0 { scanExprLocalRefs(m, s.condId, mut readLocs, 0); }
+            if s.bodyBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.bodyBlockId, mut readLocs, mut writtenLocs, depth + 1); }
+            if s.thenBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.thenBlockId, mut readLocs, mut writtenLocs, depth + 1); }
+            if s.elseBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.elseBlockId, mut readLocs, mut writtenLocs, depth + 1); }
+            if s.cleanupBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.cleanupBlockId, mut readLocs, mut writtenLocs, depth + 1); }
+        }
+        i += 1;
+    }
+};
+
 CTmpCounter := record {
     next: Int;
     hasFnExitGoto: Bool;
@@ -1665,7 +1769,7 @@ C11Emitter.emitUnwindCheckStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mu
         endLbl := "lt_uw_end_" + (if recoverLabel >= 0 { recoverLabel.toText() } else { "ret" });
         mut tmpId.uwLabelByKey.set(endKey, endLbl);
         mut eb: tb.TextBuilder;
-        mut eb.append("    lt_panicking = 1;\n    ");
+        mut eb.append("  lt_panicking = 1;\n  ");
         if recoverLabel >= 0 {
             mut eb.append("goto lt_rec_");
             mut eb.append(recoverLabel.toText());
@@ -1695,17 +1799,17 @@ C11Emitter.emitUnwindCheckStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mu
             next = 0, hasFnExitGoto = false,
             uwLabelByKey = subEmptyM, uwPadOrder = subEmptyO, uwPadCode = subEmptyC
         };
-        em.emitStmtRec(fnIdx, retTypeId, mut sb, uBlk.stmtStart + uj, "    ", -1, mut subTmp);
+        em.emitStmtRec(fnIdx, retTypeId, mut sb, uBlk.stmtStart + uj, "  ", -1, mut subTmp);
         rawStep := sb.build();
         if rawStep =!= "" {
-            stepCode := if subTmp.next > 0 { "    {\n" + rawStep + "    }\n" } else { rawStep };
+            stepCode := if subTmp.next > 0 { "  {\n" + rawStep + "  }\n" } else { rawStep };
             stepKey := stepCode + "=>" + curLbl;
             if tmpId.uwLabelByKey.has(stepKey) {
                 curLbl = tmpId.uwLabelByKey[stepKey];
             } else {
                 lbl := "lt_uw_" + tmpId.uwPadOrder.length.toText();
                 mut tmpId.uwLabelByKey.set(stepKey, lbl);
-                mut tmpId.uwPadCode.set(lbl, stepCode + "    goto " + curLbl + ";\n");
+                mut tmpId.uwPadCode.set(lbl, stepCode + "  goto " + curLbl + ";\n");
                 mut tmpId.uwPadOrder.pushBack(lbl);
                 curLbl = lbl;
             }
@@ -1766,14 +1870,69 @@ C11Emitter.emitPanicOrRecoverStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b:
         mut b.append(": ;\n");
     }
     if s.elseBlockId >= 0 {
+        innerInd := cNextIndent(indent);
         mut b.append(indent);
         mut b.append("if (lt_panicking) {\n");
-        mut b.append(indent);
-        mut b.append("    lt_panicking = 0;\n");
-        em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ", recoverLabel, mut tmpId);
+        mut b.append(innerInd);
+        mut b.append("lt_panicking = 0;\n");
+        em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, innerInd, recoverLabel, mut tmpId);
         mut b.append(indent);
         mut b.append("}\n");
     }
+};
+
+/** Emits C11 `.If` statement with flat `else if` chaining at the same indentation level. */
+C11Emitter.emitIfStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, startStmtIdx: Int, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
+    m := em.m;
+    s0 := m.stmts[startStmtIdx];
+    innerInd := cNextIndent(indent);
+    mut preB: tb.TextBuilder;
+    mut postB: tb.TextBuilder;
+    mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
+    condS := em.emitExprWithCtx(fnIdx, s0.condId, false, false, true, mut stCtx);
+    preS := stCtx.pre.build();
+    postS := stCtx.post.build();
+    if preS =!= "" or postS =!= "" {
+        cNm := "lt_cond_" + stCtx.tmpCounter.toText();
+        stCtx.tmpCounter += 1;
+        tmpId.next = stCtx.tmpCounter;
+        mut b.append(preS);
+        mut b.append(indent); mut b.append("bool "); mut b.append(cNm); mut b.append(" = ("); mut b.append(condS); mut b.append(");\n");
+        mut b.append(postS);
+        mut b.append(indent); mut b.append("if ("); mut b.append(cNm); mut b.append(") {\n");
+    } else {
+        tmpId.next = stCtx.tmpCounter;
+        mut b.append(indent); mut b.append("if ("); mut b.append(condS); mut b.append(") {\n");
+    }
+    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s0.thenBlockId, innerInd, recoverLabel, mut tmpId);
+    var curElse := s0.elseBlockId;
+    loop curElse >= 0 {
+        if not cBlockHasNonNopStmt(m, curElse, 0) { break; }
+        nextIfIdx := cFindSingleIfStmt(m, curElse, 0);
+        if nextIfIdx >= 0 {
+            ns := m.stmts[nextIfIdx];
+            mut nPreB: tb.TextBuilder;
+            mut nPostB: tb.TextBuilder;
+            mut nCtx := CStmtTempCtx { pre = nPreB, post = nPostB, indent = indent, tmpCounter = tmpId.next, active = true };
+            nCondS := em.emitExprWithCtx(fnIdx, ns.condId, false, false, true, mut nCtx);
+            nPreS := nCtx.pre.build();
+            nPostS := nCtx.post.build();
+            if nPreS == "" and nPostS == "" {
+                tmpId.next = nCtx.tmpCounter;
+                mut b.append(indent); mut b.append("} else if ("); mut b.append(nCondS); mut b.append(") {\n");
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, ns.thenBlockId, innerInd, recoverLabel, mut tmpId);
+                curElse = ns.elseBlockId;
+                continue;
+            }
+            mut b.append(indent); mut b.append("} else {\n");
+            em.emitIfStmt(fnIdx, retTypeId, mut b, nextIfIdx, innerInd, recoverLabel, mut tmpId);
+            break;
+        }
+        mut b.append(indent); mut b.append("} else {\n");
+        em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, curElse, innerInd, recoverLabel, mut tmpId);
+        break;
+    }
+    mut b.append(indent); mut b.append("}\n");
 };
 
 C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, stmtIdx: Int, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
@@ -1862,60 +2021,35 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
             }
         }
         .Block {
-            isSimpleDropBlk := s.label == "" and s.bodyBlockId >= 0 and s.bodyBlockId < m.blocks.length and m.blocks[s.bodyBlockId].stmtCount == 1 and m.stmts[m.blocks[s.bodyBlockId].stmtStart].kind == .DropCall;
-            if isSimpleDropBlk {
-                em.emitStmtRec(fnIdx, retTypeId, mut b, m.blocks[s.bodyBlockId].stmtStart, indent, recoverLabel, mut tmpId);
+            if s.label == "" {
+                if cBlockHasNonNopStmt(m, s.bodyBlockId, 0) {
+                    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent, recoverLabel, mut tmpId);
+                }
             } else {
                 mut b.append(indent); mut b.append("{\n");
-                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", recoverLabel, mut tmpId);
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, cNextIndent(indent), recoverLabel, mut tmpId);
                 mut b.append(indent); mut b.append("}\n");
-            }
-            if s.label =!= "" {
                 bLblSfx := sanitizeIdent(s.label);
                 mut b.append(indent); mut b.append("if (0) { goto lt_brk_"); mut b.append(bLblSfx); mut b.append("; }\n");
                 mut b.append(indent); mut b.append("lt_brk_"); mut b.append(bLblSfx); mut b.append(": ;\n");
             }
         }
-        .If {
-            mut preB: tb.TextBuilder;
-            mut postB: tb.TextBuilder;
-            mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
-            condS := em.emitExprWithCtx(fnIdx, s.condId, false, false, true, mut stCtx);
-            preS := stCtx.pre.build();
-            postS := stCtx.post.build();
-            if preS =!= "" or postS =!= "" {
-                cNm := "lt_cond_" + stCtx.tmpCounter.toText();
-                stCtx.tmpCounter += 1;
-                tmpId.next = stCtx.tmpCounter;
-                mut b.append(preS);
-                mut b.append(indent); mut b.append("bool "); mut b.append(cNm); mut b.append(" = ("); mut b.append(condS); mut b.append(");\n");
-                mut b.append(postS);
-                mut b.append(indent); mut b.append("if ("); mut b.append(cNm); mut b.append(") {\n");
-            } else {
-                tmpId.next = stCtx.tmpCounter;
-                mut b.append(indent); mut b.append("if ("); mut b.append(condS); mut b.append(") {\n");
-            }
-            em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ", recoverLabel, mut tmpId);
-            if s.elseBlockId >= 0 {
-                mut b.append(indent); mut b.append("} else {\n");
-                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ", recoverLabel, mut tmpId);
-            }
-            mut b.append(indent); mut b.append("}\n");
-        }
+        .If { em.emitIfStmt(fnIdx, retTypeId, mut b, stmtIdx, indent, recoverLabel, mut tmpId); }
         .Loop {
             hasLbl := s.label =!= "";
             lblSfx := if hasLbl { sanitizeIdent(s.label) } else { "" };
+            innerInd := cNextIndent(indent);
             mut b.append(indent); mut b.append("for (;;) {\n");
             if hasLbl {
-                mut b.append(indent);
-                mut b.append("    lt_cont_");
+                mut b.append(innerInd);
+                mut b.append("lt_cont_");
                 mut b.append(lblSfx);
                 mut b.append(": ;\n");
             }
             if s.condId >= 0 {
                 mut preB: tb.TextBuilder;
                 mut postB: tb.TextBuilder;
-                mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent + "    ", tmpCounter = tmpId.next, active = true };
+                mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = innerInd, tmpCounter = tmpId.next, active = true };
                 condS := em.emitExprWithCtx(fnIdx, s.condId, true, false, true, mut stCtx);
                 preS := stCtx.pre.build();
                 postS := stCtx.post.build();
@@ -1924,15 +2058,15 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                     stCtx.tmpCounter += 1;
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(preS);
-                    mut b.append(indent); mut b.append("    bool "); mut b.append(cNm); mut b.append(" = ("); mut b.append(condS); mut b.append(");\n");
+                    mut b.append(innerInd); mut b.append("bool "); mut b.append(cNm); mut b.append(" = ("); mut b.append(condS); mut b.append(");\n");
                     mut b.append(postS);
-                    mut b.append(indent); mut b.append("    if (!"); mut b.append(cNm); mut b.append(") { break; }\n");
+                    mut b.append(innerInd); mut b.append("if (!"); mut b.append(cNm); mut b.append(") { break; }\n");
                 } else {
                     tmpId.next = stCtx.tmpCounter;
-                    mut b.append(indent); mut b.append("    if (!("); mut b.append(condS); mut b.append(")) { break; }\n");
+                    mut b.append(innerInd); mut b.append("if (!("); mut b.append(condS); mut b.append(")) { break; }\n");
                 }
             }
-            em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", recoverLabel, mut tmpId);
+            em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, innerInd, recoverLabel, mut tmpId);
             mut b.append(indent); mut b.append("}\n");
             if hasLbl {
                 mut b.append(indent); mut b.append("if (0) { goto lt_cont_"); mut b.append(lblSfx); mut b.append("; goto lt_brk_"); mut b.append(lblSfx); mut b.append("; }\n");
@@ -3447,6 +3581,80 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
     mut b.append("\n");
 };
 
+emitFnLocalDecls := fn(m: lmir.LmirModule, f: lmir.LmirFn, readLocs: Set<String>, writtenLocs: Set<String>, b: mut tb.TextBuilder): Unit {
+    var pi := 0;
+    loop pi < f.paramCount {
+        loc := m.locals[f.localStart + pi];
+        if cTypeName(m, loc.typeId) =!= "void" and not readLocs.has(loc.name) and not writtenLocs.has(loc.name) {
+            mut b.append("  (void)");
+            mut b.append(cLocalIdent(loc.name));
+            mut b.append(";\n");
+        }
+        pi += 1;
+    }
+    mut typeOrder: List<String> = [];
+    mut groupedByTy: Map<String, List<String>> = [];
+    var li := f.paramCount;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        lCTy := cTypeName(m, loc.typeId);
+        isRead := readLocs.has(loc.name);
+        isWritten := writtenLocs.has(loc.name);
+        if lCTy =!= "void" and (isRead or isWritten) {
+            id := cLocalIdent(loc.name);
+            z := cZeroInitForType(m, loc.typeId);
+            if not isRead or lCTy.contains("*") {
+                mut b.append("  ");
+                mut b.append(lCTy);
+                mut b.append(" ");
+                mut b.append(id);
+                mut b.append(" = ");
+                mut b.append(z);
+                if not isRead {
+                    mut b.append("; (void)");
+                    mut b.append(id);
+                }
+                mut b.append(";\n");
+            } else {
+                entry := id + " = " + z;
+                if not groupedByTy.has(lCTy) {
+                    mut typeOrder.pushBack(lCTy);
+                    mut emptyL: List<String> = [];
+                    mut groupedByTy.set(lCTy, emptyL);
+                }
+                mut gl := groupedByTy[lCTy];
+                mut gl.pushBack(entry);
+                mut groupedByTy.set(lCTy, gl);
+            }
+        }
+        li += 1;
+    }
+    loop typeOrder as ty {
+        items := groupedByTy[ty];
+        var idx := 0;
+        loop idx < items.length {
+            mut b.append("  ");
+            mut b.append(ty);
+            mut b.append(" ");
+            var lineLen := 3 + ty.length;
+            var first := true;
+            loop idx < items.length {
+                it := items[idx];
+                if not first and lineLen + 2 + it.length > 118 { break; }
+                if not first {
+                    mut b.append(", ");
+                    lineLen += 2;
+                }
+                mut b.append(it);
+                lineLen += it.length;
+                first = false;
+                idx += 1;
+            }
+            mut b.append(";\n");
+        }
+    }
+};
+
 /** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header). */
 pub C11Emitter.emit := fn(em: Self): CEmitResult {
     m := em.m;
@@ -3550,28 +3758,12 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
                 fnIdx += 1; continue;
             }
         }
-        var pi := 0;
-        loop pi < f.paramCount {
-            loc := m.locals[f.localStart + pi];
-            if cTypeName(m, loc.typeId) =!= "void" {
-                mut b.append("    (void)");
-                mut b.append(cLocalIdent(loc.name));
-                mut b.append(";\n");
-            }
-            pi += 1;
-        }
-        var li := f.paramCount;
-        loop li < f.localCount {
-            loc := m.locals[f.localStart + li];
-            lCTy := cTypeName(m, loc.typeId);
-            if lCTy =!= "void" {
-                mut b.append("    "); mut b.append(lCTy); mut b.append(" "); mut b.append(cLocalIdent(loc.name));
-                mut b.append(" = "); mut b.append(cZeroInitForType(m, loc.typeId));
-                mut b.append("; (void)"); mut b.append(cLocalIdent(loc.name)); mut b.append(";\n");
-            }
-            li += 1;
-        }
-        if f.bodyBlockId >= 0 { _usedExitLbl := em.emitBlockStmts(fnIdx, f.retTypeId, mut b, f.bodyBlockId, "    "); }
+        mut readLocs: Set<String> = [];
+        mut writtenLocs: Set<String> = [];
+        if f.bodyBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, f.bodyBlockId, mut readLocs, mut writtenLocs, 0); }
+        if f.cleanupBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, f.cleanupBlockId, mut readLocs, mut writtenLocs, 0); }
+        emitFnLocalDecls(m, f, readLocs, writtenLocs, mut b);
+        if f.bodyBlockId >= 0 { _usedExitLbl := em.emitBlockStmts(fnIdx, f.retTypeId, mut b, f.bodyBlockId, "  "); }
         mut b.append("}\n\n");
         fnIdx += 1;
     }
