@@ -7,7 +7,7 @@ soaTrap := fn<T: Type>(msg: String): Never {
     prim.trap();
 };
 
-soaAlignUp := fn(offset: Int, align: Int): Int #inline(.Always) {
+soaAlignUp := fn(offset: Int, align: Int): Int #inline(.Hint) {
     a := if align > 1 { align } else { 1 };
     ((offset + a - 1) / a) * a
 };
@@ -27,7 +27,7 @@ pub SoAIter := record<R: Type<Record | Tuple | Array>> {
 
 soaSlabBytes := fn<R: Type<Record | Tuple | Array>>(
     cap: Int,
-): Int #inline(.Always) {
+): Int #inline(.Hint) {
     var total := 0;
     loop FieldOf<R> as f {
         elemSize := FieldType<R, f>.byteSize;
@@ -41,7 +41,7 @@ soaSlabBytes := fn<R: Type<Record | Tuple | Array>>(
 };
 
 /** Creates an empty `SoA<R>` container with zero heap allocation. */
-pub SoA<R>.create := fn(): Self #inline(.Always) {
+pub SoA<R>.create := fn(): Self #inline(.Hint) {
     Self { data = mem.ptrNull<Byte>(), len = 0, cap = 0 }
 };
 
@@ -63,12 +63,12 @@ pub SoA<R>.withCapacity := fn(cap: Int): Self {
 };
 
 /** Number of rows currently stored in `values`. */
-pub SoA<R>.length := property: Int #inline(.Always) {
+pub SoA<R>.length := property: Int #inline(.Hint) {
     get := (values) { values.len };
 };
 
 /** True when `values` contains zero rows. */
-pub SoA<R>.isEmpty := property: Bool #inline(.Always) {
+pub SoA<R>.isEmpty := property: Bool #inline(.Hint) {
     get := (values) { values.len == 0 };
 };
 
@@ -351,7 +351,7 @@ pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit {
 pub SoA<R>.column := fn(
     values: Self,
     comptime field: FieldOf<R>,
-): Slice<FieldType<R, field>> #inline(.Always) {
+): Slice<FieldType<R, field>> #inline(.Hint) {
     var off := 0;
     var targetOff := 0;
     loop FieldOf<R> as f {
@@ -438,7 +438,7 @@ pub SoAIter<R>.next := fn(self: mut Self): Option<R> {
 /** Value-semantic deep copy hook for `SoA<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoA<R> as Copy {
-    copy := fn(self: Self): Self #inline(.Always) { self.cloneRows() };
+    copy := fn(self: Self): Self { self.cloneRows() };
 };
 
 /** Single-slab destructor hook for `SoA<R>`. */
@@ -450,13 +450,13 @@ SoA<R> as Drop {
 /** Indexed row read conformance for `SoA<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoA<R> as IndexGet<Int, R> {
-    get := fn(self: Self, key: Int): R #inline(.Always) { self.get(key) };
+    get := fn(self: Self, key: Int): R #inline(.Hint) { self.get(key) };
 };
 
 /** Indexed row write conformance for `SoA<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoA<R> as IndexSet<Int, R> {
-    set := fn(self: mut Self, key: Int, value: R): Unit #inline(.Always) {
+    set := fn(self: mut Self, key: Int, value: R): Unit #inline(.Hint) {
         mut self.set(key, value);
     };
 };
@@ -464,13 +464,13 @@ SoA<R> as IndexSet<Int, R> {
 /** Iterator conformance for `SoAIter<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoAIter<R> as Iterator<R> {
-    next := fn(self: mut Self): Option<R> #inline(.Always) { mut self.next() };
+    next := fn(self: mut Self): Option<R> #inline(.Hint) { mut self.next() };
 };
 
 /** Raw iterator conformance for `SoAIter<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoAIter<R> as IntrRawIterator<R> {
-    rawNext := fn(self: mut Self): (hasMore: RawBool, value: R) #inline(.Always) {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: R) #inline(.Hint) {
         if self.index >= self.items.len {
             return (hasMore = cast<RawBool>(false), value = zeroInit<R>());
         }
@@ -483,7 +483,7 @@ SoAIter<R> as IntrRawIterator<R> {
 /** Iterable conformance for `SoA<R>` (`loop swarm as row`). */
 pub impl<R: Type<Record | Tuple | Array>>
 SoA<R> as Iterable<R, SoAIter<R>> {
-    iter := fn(self: Self): SoAIter<R> #inline(.Always) { self.iter() };
+    iter := fn(self: Self): SoAIter<R> #inline(.Hint) { self.iter() };
 };
 
 alloc := import "core/internal/alloc";

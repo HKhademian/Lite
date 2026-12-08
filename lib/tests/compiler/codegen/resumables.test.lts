@@ -116,7 +116,7 @@ appSrc := [
     "};",
     "",
     "/* 7. Transparent #inline(.Always) HOF yielding into enclosing Gen<Int> */",
-    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Always) {",
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Required) {",
     "    loop xs as item { f(item); }",
     "};",
     "hofGen := fn(xs: List<Int>): Gen<Int> {",

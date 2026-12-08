@@ -47,11 +47,11 @@ Utf8CacheEntry := record {
 var mut utf8Cache: [Utf8CacheEntry; 16];
 var utf8CacheBase: c.RawArray<c.RawByte, 1>;
 
-strPtrByte := fn(ptr: prim.RawPtr<c.RawByte>, idx: Int): Int #inline(.Always) {
+strPtrByte := fn(ptr: prim.RawPtr<c.RawByte>, idx: Int): Int #inline(.Hint) {
     cast<Int>(mem.ptrLoad<c.RawByte>(mem.ptrAdd<c.RawByte>(ptr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(idx))))
 };
 
-strPtrAddr := fn(ptr: prim.RawPtr<c.RawByte>): Int #inline(.Always) {
+strPtrAddr := fn(ptr: prim.RawPtr<c.RawByte>): Int #inline(.Hint) {
     cast<Int>(mem.ptrDiff<c.RawByte>(ptr, c.arrayDataPtr<c.RawByte>(utf8CacheBase)))
 };
 
@@ -210,7 +210,7 @@ eqStrings := fn(a: String, b: String): Bool {
 };
 
 /** Unicode scalar count for one string value. */
-pub String.length := property: Int #inline(.Always) {
+pub String.length := property: Int #inline(.Hint) {
     get := (text) { countUtf8Scalars(text) };
 };
 
@@ -324,7 +324,7 @@ pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error
 };
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(.Always) {
+pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(.Required) {
     sliceLib.Slice<Byte>.fromRaw(
         cast<prim.RawPtr<Byte>>(c.strBytesPtr(cast<c.RawString>(text))),
         cast<Int>(c.strByteLen(cast<c.RawString>(text))),
@@ -696,12 +696,12 @@ mapAsciiCodePointRange := fn(source: String, lo: Int, hi: Int, delta: Int): Stri
 /* --- Public String text & lexical operations --- */
 
 /** Returns `value` unchanged as a `String`. */
-pub String.toText := fn(value: Self): Self #inline(.Always) {
+pub String.toText := fn(value: Self): Self #inline(.Hint) {
     value
 };
 
 /** True when `source` has zero Unicode scalars. */
-pub String.isEmpty := property: Bool #inline(.Always) {
+pub String.isEmpty := property: Bool #inline(.Hint) {
     get := (source) { source.bytes().length == 0 };
 };
 
@@ -743,7 +743,7 @@ pub String.indexOf := fn(source: Self, needle: Self, start: Int = 0): Int {
 };
 
 /** Returns the smaller non-negative index of `a` and `b`, or `-1` when both are negative. */
-pub earliestIndex := fn(a: Int, b: Int): Int #inline(.Always) {
+pub earliestIndex := fn(a: Int, b: Int): Int #inline(.Hint) {
     if a >= 0 and (b < 0 or a <= b) { a }
     else if b >= 0 { b }
     else { -1 }
@@ -1206,14 +1206,14 @@ pub impl String as Scalar {};
 
 /** Concatenation conformance for `String`. */
 pub impl String as Plus<String, String> {
-    add := fn(self: Self, rhs: Self): Self #inline(.Always) {
+    add := fn(self: Self, rhs: Self): Self {
         concatStrings(self, rhs)
     };
 };
 
 /** Structural value equality conformance for `String`. */
 pub impl String as Equatable {
-    eq := fn(self: Self, other: Self): Bool #inline(.Always) {
+    eq := fn(self: Self, other: Self): Bool {
         eqStrings(self, other)
     };
 };
@@ -1228,7 +1228,7 @@ pub impl String as Comparable {
 
 /** Direct 3-way raw comparison conformance for `String` (normalized to `-1`, `0`, `1`). */
 pub impl String as RawComparable {
-    rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Always) {
+    rawCmp := fn(self: Self, other: Self): prim.RawInt {
         d := cast<prim.IntegerBits<64>>(self.compare(other));
         z := cast<prim.IntegerBits<64>>(0);
         cast<prim.RawInt>(prim.intSubWrap<64>(
@@ -1239,38 +1239,38 @@ pub impl String as RawComparable {
 };
 
 pub impl String as IndexGet<Range, String> {
-    get := fn(self: Self, key: Range): String #inline(.Always) { self.slice(key.start, key.end) };
+    get := fn(self: Self, key: Range): String #inline(.Hint) { self.slice(key.start, key.end) };
 };
 
 pub impl String as IndexGet<InclusiveRange, String> {
-    get := fn(self: Self, key: InclusiveRange): String #inline(.Always) { self.slice(key.start, key.end + 1) };
+    get := fn(self: Self, key: InclusiveRange): String #inline(.Hint) { self.slice(key.start, key.end + 1) };
 };
 
 pub impl String as IndexGet<RangeFrom, String> {
-    get := fn(self: Self, key: RangeFrom): String #inline(.Always) { self.slice(key.start, self.length) };
+    get := fn(self: Self, key: RangeFrom): String #inline(.Hint) { self.slice(key.start, self.length) };
 };
 
 pub impl String as IndexGet<RangeTo, String> {
-    get := fn(self: Self, key: RangeTo): String #inline(.Always) { self.slice(0, key.end) };
+    get := fn(self: Self, key: RangeTo): String #inline(.Hint) { self.slice(0, key.end) };
 };
 
 pub impl String as IndexGet<RangeToInclusive, String> {
-    get := fn(self: Self, key: RangeToInclusive): String #inline(.Always) { self.slice(0, key.end + 1) };
+    get := fn(self: Self, key: RangeToInclusive): String #inline(.Hint) { self.slice(0, key.end + 1) };
 };
 
 pub impl String as IndexGet<RangeFull, String> {
-    get := fn(self: Self, key: RangeFull): String #inline(.Always) {
+    get := fn(self: Self, key: RangeFull): String #inline(.Hint) {
         _ := key;
         self
     };
 };
 
 pub impl String as Cloneable {
-    clone := fn(self: Self): Self #inline(.Always) { self };
+    clone := fn(self: Self): Self #inline(.Hint) { self };
 };
 
 pub impl String as Defaultable {
-    default := fn(): Self #inline(.Always) { "" };
+    default := fn(): Self #inline(.Hint) { "" };
 };
 
 alloc := import "core/internal/alloc";

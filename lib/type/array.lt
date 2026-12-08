@@ -4,7 +4,7 @@
 pub Array := distinct<T: Type, N: Int> c.RawArray<T, N>;
 
 /** Compile-time element count of fixed-length array `values`. */
-pub Array<T, N>.length := property: Int #inline(.Always) {
+pub Array<T, N>.length := property: Int #inline(.Hint) {
     get := (values) {
         _ := values;
         N
@@ -12,17 +12,17 @@ pub Array<T, N>.length := property: Int #inline(.Always) {
 };
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Always) {
+pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Hint) {
     c.arrayUncheckedGet<T, N>(cast<c.RawArray<T, N>>(values), cast<c.RawInt>(index))
 };
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(.Always) {
+pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(.Hint) {
     c.arrayUncheckedSet<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut values), cast<c.RawInt>(index), value);
 };
 
 /** True when fixed-length array `values` has zero elements. */
-pub Array<T, N>.isEmpty := property: Bool #inline(.Always) {
+pub Array<T, N>.isEmpty := property: Bool #inline(.Hint) {
     get := (values) {
         _ := values;
         N == 0
@@ -30,12 +30,12 @@ pub Array<T, N>.isEmpty := property: Bool #inline(.Always) {
 };
 
 /** Constructs a fixed-length array `Array<T, N>` with every element initialized to `val`. */
-pub Array<T, N>.filled := fn(val: T): Self #inline(.Always) {
+pub Array<T, N>.filled := fn(val: T): Self #inline(.Hint) {
     [val; N]
 };
 
 /** Constructs a zero-initialized fixed-length array `Array<T, N>`. */
-pub Array<T, N>.zeroed := fn(): Self #inline(.Always) {
+pub Array<T, N>.zeroed := fn(): Self #inline(.Hint) {
     res: Self;
     res
 };
@@ -152,7 +152,7 @@ pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
 
 /** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexGet<Int, T>>>`). */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(.Always) {
+    get := fn(self: Self, key: Int): T #inline(.Hint) {
         if key < 0 or key >= N { prim.trap(); }
         self.uncheckedGet(key)
     };
@@ -160,7 +160,7 @@ pub impl<T: Type, N: Int> [T; N] as IndexGet<Int, T> {
 
 /** Indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexSet<Int, T>>>`). */
 pub impl<T: Type, N: Int> [T; N] as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Always) {
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Hint) {
         if key < 0 or key >= N { prim.trap(); }
         slot := mem.ptrOffset<T>(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), key);
         mem.dropInPlace<T>(slot);
@@ -170,7 +170,7 @@ pub impl<T: Type, N: Int> [T; N] as IndexSet<Int, T> {
 
 /** Indexed in-place mutable slot conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexModify<Int, T>>>`). */
 pub impl<T: Type, N: Int> [T; N] as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) {
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Hint) {
         if key < 0 or key >= N { prim.trap(); }
         mem.ptrDerefMut<T>(mem.ptrOffset<T>(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), key))
     };
@@ -178,77 +178,77 @@ pub impl<T: Type, N: Int> [T; N] as IndexModify<Int, T> {
 
 /** Half-open range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<Range, Slice<T>> {
-    get := fn(self: Self, key: Range): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: Range): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end)
     };
 };
 
 /** Mutable half-open range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<Range, Slice<T>> {
-    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N).subslice(key.start, key.end)
     };
 };
 
 /** Inclusive range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<InclusiveRange, Slice<T>> {
-    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end + 1)
     };
 };
 
 /** Mutable inclusive range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<InclusiveRange, Slice<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N).subslice(key.start, key.end + 1)
     };
 };
 
 /** Open lower-bounded range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeFrom, Slice<T>> {
-    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, N)
     };
 };
 
 /** Mutable open lower-bounded range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeFrom, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N).subslice(key.start, N)
     };
 };
 
 /** Open upper-bounded range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeTo, Slice<T>> {
-    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end)
     };
 };
 
 /** Mutable open upper-bounded range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeTo, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N).subslice(0, key.end)
     };
 };
 
 /** Open upper-bounded inclusive range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeToInclusive, Slice<T>> {
-    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end + 1)
     };
 };
 
 /** Mutable open upper-bounded inclusive range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeToInclusive, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Required) {
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N).subslice(0, key.end + 1)
     };
 };
 
 /** Full range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeFull, Slice<T>> {
-    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Required) {
         _ := key;
         Slice<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N)
     };
@@ -256,7 +256,7 @@ pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeFull, Slice<T>> {
 
 /** Mutable full range slicing conformance for fixed arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeFull, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Required) {
         _ := key;
         Slice<T>.fromRaw(c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)), N)
     };
@@ -264,12 +264,12 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeFull, Slice<T>> {
 
 /** Value-duplication conformance for fixed-length arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as Cloneable {
-    clone := fn(self: Self): Self #inline(.Always) { self };
+    clone := fn(self: Self): Self #inline(.Hint) { self };
 };
 
 /** Zero-initialized default conformance for fixed-length arrays `[T; N]`. */
 pub impl<T: Type, N: Int> [T; N] as Defaultable {
-    default := fn(): Self #inline(.Always) {
+    default := fn(): Self #inline(.Hint) {
         z: Self;
         z
     };

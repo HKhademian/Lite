@@ -13,7 +13,7 @@ pub Slice := record<T: Type> {
 };
 
 /** Constructs a `Slice<T>` from raw pointer `ptr` and element count `len`. */
-pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Always) {
+pub Slice<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Hint) {
     Self { ptr = ptr, len = if len > 0 { len } else { 0 } }
 };
 
@@ -39,12 +39,12 @@ pub Slice<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self {
 };
 
 /** Number of elements in borrowed slice `values`. */
-pub Slice<T>.length := property: Int #inline(.Always) {
+pub Slice<T>.length := property: Int #inline(.Hint) {
     get := (values) { values.len };
 };
 
 /** True when borrowed slice `values` has zero elements. */
-pub Slice<T>.isEmpty := property: Bool #inline(.Always) {
+pub Slice<T>.isEmpty := property: Bool #inline(.Hint) {
     get := (values) { values.len == 0 };
 };
 
@@ -67,7 +67,7 @@ pub Slice<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit {
 };
 
 /** Returns the element at zero-based `index` in `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Always) {
+pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Hint) {
     mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.ptr, index)))
 };
 
@@ -138,12 +138,12 @@ pub SliceIter<T>.next := fn(it: mut Self): Option<T> {
 };
 
 /** Returns a forward iterator over `values`. */
-pub Slice<T>.iter := fn(values: Self): SliceIter<T> #inline(.Always) {
+pub Slice<T>.iter := fn(values: Self): SliceIter<T> #inline(.Hint) {
     SliceIter<T> { ptr = values.ptr, len = values.len, index = 0 }
 };
 
 pub impl<T: Type> SliceIter<T> as IntrRawIterator<T> {
-    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Always) {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Hint) {
         if self.index >= self.len {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
@@ -154,15 +154,15 @@ pub impl<T: Type> SliceIter<T> as IntrRawIterator<T> {
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(.Always) { self.at(key) };
+    get := fn(self: Self, key: Int): T #inline(.Hint) { self.at(key) };
 };
 
 pub impl<T: Type> Slice<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Always) { mut self.setAt(key, value); };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Hint) { mut self.setAt(key, value); };
 };
 
 pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) {
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Hint) {
         if key < 0 or key >= self.len {
             sliceTrap<T>("BoundPanic: slice index outside its extent");
         }
@@ -171,54 +171,54 @@ pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<Range, Slice<T>> {
-    get := fn(self: Self, key: Range): Slice<T> #inline(.Always) { self.subslice(key.start, key.end) };
+    get := fn(self: Self, key: Range): Slice<T> #inline(.Hint) { self.subslice(key.start, key.end) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<Range, Slice<T>> {
-    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Always) { self.subslice(key.start, key.end) };
+    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Hint) { self.subslice(key.start, key.end) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<InclusiveRange, Slice<T>> {
-    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Always) { self.subslice(key.start, key.end + 1) };
+    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<InclusiveRange, Slice<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Always) { self.subslice(key.start, key.end + 1) };
+    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<RangeFrom, Slice<T>> {
-    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Always) { self.subslice(key.start, self.len) };
+    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Hint) { self.subslice(key.start, self.len) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<RangeFrom, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Always) { self.subslice(key.start, self.len) };
+    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Hint) { self.subslice(key.start, self.len) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<RangeTo, Slice<T>> {
-    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Always) { self.subslice(0, key.end) };
+    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Hint) { self.subslice(0, key.end) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<RangeTo, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Always) { self.subslice(0, key.end) };
+    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Hint) { self.subslice(0, key.end) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<RangeToInclusive, Slice<T>> {
-    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Always) { self.subslice(0, key.end + 1) };
+    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Hint) { self.subslice(0, key.end + 1) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<RangeToInclusive, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Always) { self.subslice(0, key.end + 1) };
+    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Hint) { self.subslice(0, key.end + 1) };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<RangeFull, Slice<T>> {
-    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Hint) {
         _ := key;
         self
     };
 };
 
 pub impl<T: Type> Slice<T> as IndexGetMut<RangeFull, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Hint) {
         _ := key;
         self
     };

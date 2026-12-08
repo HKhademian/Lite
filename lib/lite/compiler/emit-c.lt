@@ -2152,23 +2152,27 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
         }
         .ExprEval or .DeferCleanup or .DropCall {
             if s.exprId >= 0 {
-                mut preB: tb.TextBuilder;
-                mut postB: tb.TextBuilder;
-                mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
-                exS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
-                tmpId.next = stCtx.tmpCounter;
-                mut b.append(stCtx.pre.build());
-                mut b.append(indent);
-                if cExprIsVoid(m, s.exprId) {
-                    mut b.append(exS);
-                    mut b.append(";\n");
+                if s.kind == .ExprEval and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .UnitConst {
+                    /* Pure Unit literal eval statement is a no-op; omit `((void)0);`. */
+                } else {
+                    mut preB: tb.TextBuilder;
+                    mut postB: tb.TextBuilder;
+                    mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
+                    exS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
+                    tmpId.next = stCtx.tmpCounter;
+                    mut b.append(stCtx.pre.build());
+                    mut b.append(indent);
+                    if cExprIsVoid(m, s.exprId) {
+                        mut b.append(exS);
+                        mut b.append(";\n");
+                    }
+                    else {
+                        mut b.append("(void)(");
+                        mut b.append(exS);
+                        mut b.append(");\n");
+                    }
+                    mut b.append(stCtx.post.build());
                 }
-                else {
-                    mut b.append("(void)(");
-                    mut b.append(exS);
-                    mut b.append(");\n");
-                }
-                mut b.append(stCtx.post.build());
             }
         }
         .Block {

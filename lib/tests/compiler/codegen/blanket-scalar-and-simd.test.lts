@@ -206,13 +206,11 @@ test.checkText("WASM matches C11 scalar & SIMD math prefix", cPrefix, wPrefix);
 
 /* 2. Zero residual helper calls for #inline(.Always) blanket scalar ops in post-opt LMIR */
 inlineSrc := [
-    "io := import \"core/io\";",
     "{ Int, Int8 } := import \"type/int\";",
     "{ Float32 } := import \"type/float\";",
-    "addI64 := fn(a: Int, b: Int): Int { a + b };",
-    "addI8 := fn(a: Int8, b: Int8): Int8 { a + b };",
-    "addF32 := fn(a: Float32, b: Float32): Float32 { a + b };",
-    "io.outputLine(addI64(3, 4), cast<Int>(addI8(5, 6)), cast<Int>(addF32(1.0, 2.0)));",
+    "pub addI64 := fn(a: Int, b: Int): Int #export(\"addI64\") { a + b };",
+    "pub addI8 := fn(a: Int8, b: Int8): Int8 #export(\"addI8\") { a + b };",
+    "pub addF32 := fn(a: Float32, b: Float32): Float32 #export(\"addF32\") { a + b };",
     ""
 ].join("\n");
 virtInline := path.join(root, "__test_blanket_scalar_inline.lts");

@@ -107,7 +107,7 @@ s41s42Src := [
     "    offset = 999;",
     "    snap",
     "};",
-    "forEach3 := fn(f: fn(Int): Unit): Unit #inline(.Always) {",
+    "forEach3 := fn(f: fn(Int): Unit): Unit #inline(.Required) {",
     "    f(10); f(20); f(30);",
     "};",
     "runClosures := fn(): String {",

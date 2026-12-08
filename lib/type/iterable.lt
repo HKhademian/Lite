@@ -20,7 +20,7 @@ pub RawIterator := alias<T: Type> IntrRawIterator<T>;
 impl<T: Type> Iterator<T> as IntrRawIterator<T> {
     rawNext := fn(
         self: mut Self,
-    ): (hasMore: RawBool, value: T) #inline(.Always) {
+    ): (hasMore: RawBool, value: T) #inline(.Hint) {
         match mut self.next() {
             Option<T>.Some(v) {
                 (hasMore = cast<RawBool>(true), value = v)
@@ -41,7 +41,7 @@ pub RangeIter := record {
 };
 
 pub impl RangeIter as Iterator<Int> {
-    next := fn(self: mut Self): Option<Int> #inline(.Always) {
+    next := fn(self: mut Self): Option<Int> #inline(.Hint) {
         if self.cur >= self.end { return .None; }
         v := self.cur;
         self.cur = self.cur + 1;
@@ -52,7 +52,7 @@ pub impl RangeIter as Iterator<Int> {
 pub impl RangeIter as IntrRawIterator<Int> {
     rawNext := fn(
         self: mut Self,
-    ): (hasMore: RawBool, value: Int) #inline(.Always) {
+    ): (hasMore: RawBool, value: Int) #inline(.Hint) {
         if self.cur >= self.end {
             return (hasMore = cast<RawBool>(false), value = 0);
         }
@@ -63,7 +63,7 @@ pub impl RangeIter as IntrRawIterator<Int> {
 };
 
 pub impl Range as Iterable<Int, RangeIter> {
-    iter := fn(self: Self): RangeIter #inline(.Always) {
+    iter := fn(self: Self): RangeIter #inline(.Hint) {
         RangeIter { cur = self.start, end = self.end }
     };
 };
@@ -76,7 +76,7 @@ pub InclusiveRangeIter := record {
 };
 
 pub impl InclusiveRangeIter as Iterator<Int> {
-    next := fn(self: mut Self): Option<Int> #inline(.Always) {
+    next := fn(self: mut Self): Option<Int> #inline(.Hint) {
         if self.done { return .None; }
         v := self.cur;
         if v >= self.end {
@@ -91,7 +91,7 @@ pub impl InclusiveRangeIter as Iterator<Int> {
 pub impl InclusiveRangeIter as IntrRawIterator<Int> {
     rawNext := fn(
         self: mut Self,
-    ): (hasMore: RawBool, value: Int) #inline(.Always) {
+    ): (hasMore: RawBool, value: Int) #inline(.Hint) {
         if self.done {
             return (hasMore = cast<RawBool>(false), value = 0);
         }
@@ -106,7 +106,7 @@ pub impl InclusiveRangeIter as IntrRawIterator<Int> {
 };
 
 pub impl InclusiveRange as Iterable<Int, InclusiveRangeIter> {
-    iter := fn(self: Self): InclusiveRangeIter #inline(.Always) {
+    iter := fn(self: Self): InclusiveRangeIter #inline(.Hint) {
         InclusiveRangeIter { cur = self.start, end = self.end, done = self.start > self.end }
     };
 };
@@ -120,12 +120,12 @@ pub ListIter := record<T: Type> {
 };
 
 /** Constructs a forward `ListIter<T>` starting at index `0`. */
-pub ListIter<T>.create := fn(items: List<T>): ListIter<T> #inline(.Always) {
+pub ListIter<T>.create := fn(items: List<T>): ListIter<T> #inline(.Hint) {
     ListIter<T> { items = items, index = 0 }
 };
 
 pub impl<T: Type> ListIter<T> as Iterator<T> {
-    next := fn(self: mut Self): Option<T> #inline(.Always) {
+    next := fn(self: mut Self): Option<T> #inline(.Hint) {
         if self.index >= self.items.length { return .None; }
         v := self.items.uncheckedGet(self.index);
         self.index = self.index + 1;
@@ -136,7 +136,7 @@ pub impl<T: Type> ListIter<T> as Iterator<T> {
 pub impl<T: Type> ListIter<T> as IntrRawIterator<T> {
     rawNext := fn(
         self: mut Self,
-    ): (hasMore: RawBool, value: T) #inline(.Always) {
+    ): (hasMore: RawBool, value: T) #inline(.Hint) {
         if self.index >= self.items.length {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
@@ -147,7 +147,7 @@ pub impl<T: Type> ListIter<T> as IntrRawIterator<T> {
 };
 
 pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
-    iter := fn(self: Self): ListIter<T> #inline(.Always) {
+    iter := fn(self: Self): ListIter<T> #inline(.Hint) {
         ListIter<T> { items = self, index = 0 }
     };
 };
@@ -155,11 +155,11 @@ pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
 /* --- Slice<T> iterator --- */
 
 pub impl<T: Type> SliceIter<T> as Iterator<T> {
-    next := fn(self: mut Self): Option<T> #inline(.Always) { mut self.next() };
+    next := fn(self: mut Self): Option<T> #inline(.Hint) { mut self.next() };
 };
 
 pub impl<T: Type> Slice<T> as Iterable<T, SliceIter<T>> {
-    iter := fn(self: Self): SliceIter<T> #inline(.Always) {
+    iter := fn(self: Self): SliceIter<T> #inline(.Hint) {
         self.iter()
     };
 };
@@ -173,7 +173,7 @@ pub ArrayIter := record<T: Type, N: Int> {
 };
 
 pub impl<T: Type, N: Int> ArrayIter<T, N> as Iterator<T> {
-    next := fn(self: mut Self): Option<T> #inline(.Always) {
+    next := fn(self: mut Self): Option<T> #inline(.Hint) {
         if self.index >= N { return .None; }
         v := self.items.uncheckedGet(self.index);
         self.index = self.index + 1;
@@ -184,7 +184,7 @@ pub impl<T: Type, N: Int> ArrayIter<T, N> as Iterator<T> {
 pub impl<T: Type, N: Int> ArrayIter<T, N> as IntrRawIterator<T> {
     rawNext := fn(
         self: mut Self,
-    ): (hasMore: RawBool, value: T) #inline(.Always) {
+    ): (hasMore: RawBool, value: T) #inline(.Hint) {
         if self.index >= N {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
@@ -195,7 +195,7 @@ pub impl<T: Type, N: Int> ArrayIter<T, N> as IntrRawIterator<T> {
 };
 
 pub impl<T: Type, N: Int> [T; N] as Iterable<T, ArrayIter<T, N>> {
-    iter := fn(self: Self): ArrayIter<T, N> #inline(.Always) {
+    iter := fn(self: Self): ArrayIter<T, N> #inline(.Hint) {
         ArrayIter<T, N> { items = self, index = 0 }
     };
 };
@@ -203,11 +203,11 @@ pub impl<T: Type, N: Int> [T; N] as Iterable<T, ArrayIter<T, N>> {
 /* --- Set<T> iterator --- */
 
 pub impl<T: Type> SetIter<T> as Iterator<T> {
-    next := fn(self: mut Self): Option<T> #inline(.Always) { mut self.next() };
+    next := fn(self: mut Self): Option<T> #inline(.Hint) { mut self.next() };
 };
 
 pub impl<T: Type> Set<T> as Iterable<T, SetIter<T>> {
-    iter := fn(self: Self): SetIter<T> #inline(.Always) {
+    iter := fn(self: Self): SetIter<T> #inline(.Hint) {
         self.iter()
     };
 };
@@ -215,14 +215,14 @@ pub impl<T: Type> Set<T> as Iterable<T, SetIter<T>> {
 /* --- Map<K, V> iterator --- */
 
 pub impl<K: Type, V: Type> MapIter<K, V> as Iterator<MapEntry<K, V>> {
-    next := fn(self: mut Self): Option<MapEntry<K, V>> #inline(.Always) {
+    next := fn(self: mut Self): Option<MapEntry<K, V>> #inline(.Hint) {
         mut self.next()
     };
 };
 
 pub impl<K: Type, V: Type>
 Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
-    iter := fn(self: Self): MapIter<K, V> #inline(.Always) {
+    iter := fn(self: Self): MapIter<K, V> #inline(.Hint) {
         self.iter()
     };
 };

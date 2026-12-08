@@ -59,17 +59,17 @@ hostIoOpenWriter := fn(path: String): Int #extern("lite_host", "io_writer_open_f
 hostIoOpenAppender := fn(path: String): Int #extern("lite_host", "io_writer_open_appender");
 
 /** Opens `path` as a synchronous `io.Reader` (recording open errors on the returned handle). */
-pub openReader := fn(path: String): io.Reader #inline(.Always) {
+pub openReader := fn(path: String): io.Reader {
     io.Reader.fromHandle(hostIoOpenReader(path))
 };
 
 /** Opens `path` for writing as a synchronous `io.Writer`, creating or truncating the file. */
-pub openWriter := fn(path: String): io.Writer #inline(.Always) {
+pub openWriter := fn(path: String): io.Writer {
     io.Writer.fromHandle(hostIoOpenWriter(path))
 };
 
 /** Opens `path` for appending as a synchronous `io.Writer`, creating the file when absent. */
-pub openAppender := fn(path: String): io.Writer #inline(.Always) {
+pub openAppender := fn(path: String): io.Writer {
     io.Writer.fromHandle(hostIoOpenAppender(path))
 };
 

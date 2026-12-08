@@ -16,44 +16,44 @@ MIN_NORM_64: U64 := cast<U64>(4503599627370496);    /* 0x0010000000000000 */
 LN2_HI_64: U64 := cast<U64>(4604418534313441775);   /* 0x3FE62E42FEFA39EF */
 EXP_MASK_32: U32 := cast<U32>(2139095040);          /* 0x7F800000 */
 
-f64ToBits := fn(x: F64): U64 #inline(.Always) { prim.bitCast<F64, U64>(x) };
-bitsToF64 := fn(u: U64): F64 #inline(.Always) { prim.bitCast<U64, F64>(u) };
-f32ToBits := fn(x: F32): U32 #inline(.Always) { prim.bitCast<F32, U32>(x) };
+f64ToBits := fn(x: F64): U64 #inline(.Hint) { prim.bitCast<F64, U64>(x) };
+bitsToF64 := fn(u: U64): F64 #inline(.Hint) { prim.bitCast<U64, F64>(u) };
+f32ToBits := fn(x: F32): U32 #inline(.Hint) { prim.bitCast<F32, U32>(x) };
 
-f64Zero := fn(): F64 #inline(.Always) { cast<F64>(0.0) };
-f64One := fn(): F64 #inline(.Always) { cast<F64>(1.0) };
-f64Two := fn(): F64 #inline(.Always) { cast<F64>(2.0) };
-f64Half := fn(): F64 #inline(.Always) { cast<F64>(0.5) };
-u64Zero := fn(): U64 #inline(.Always) { cast<U64>(0) };
-u64One := fn(): U64 #inline(.Always) { cast<U64>(1) };
+f64Zero := fn(): F64 #inline(.Hint) { cast<F64>(0.0) };
+f64One := fn(): F64 #inline(.Hint) { cast<F64>(1.0) };
+f64Two := fn(): F64 #inline(.Hint) { cast<F64>(2.0) };
+f64Half := fn(): F64 #inline(.Hint) { cast<F64>(0.5) };
+u64Zero := fn(): U64 #inline(.Hint) { cast<U64>(0) };
+u64One := fn(): U64 #inline(.Hint) { cast<U64>(1) };
 
 /** True when 64-bit IEEE-754 float `x` is NaN. */
-pub isNaN64 := fn(x: F64): Bool #inline(.Always) {
+pub isNaN64 := fn(x: F64): Bool #inline(.Hint) {
     not cast<Bool>(prim.floatEq<64>(x, x))
 };
 
 /** True when 64-bit IEEE-754 float `x` is finite (not NaN or +/-Infinity). */
-pub isFinite64 := fn(x: F64): Bool #inline(.Always) {
+pub isFinite64 := fn(x: F64): Bool #inline(.Hint) {
     not cast<Bool>(prim.intEq<64>(prim.intBitAnd<64>(f64ToBits(x), EXP_MASK_64), EXP_MASK_64))
 };
 
 /** True when 64-bit IEEE-754 float `x` is +/-Infinity. */
-pub isInfinite64 := fn(x: F64): Bool #inline(.Always) {
+pub isInfinite64 := fn(x: F64): Bool #inline(.Hint) {
     not isNaN64(x) and not isFinite64(x)
 };
 
 /** True when 32-bit IEEE-754 float `x` is NaN. */
-pub isNaN32 := fn(x: F32): Bool #inline(.Always) {
+pub isNaN32 := fn(x: F32): Bool #inline(.Hint) {
     not cast<Bool>(prim.floatEq<32>(x, x))
 };
 
 /** True when 32-bit IEEE-754 float `x` is finite (not NaN or +/-Infinity). */
-pub isFinite32 := fn(x: F32): Bool #inline(.Always) {
+pub isFinite32 := fn(x: F32): Bool #inline(.Hint) {
     not cast<Bool>(prim.intEq<32>(prim.intBitAnd<32>(f32ToBits(x), EXP_MASK_32), EXP_MASK_32))
 };
 
 /** True when 32-bit IEEE-754 float `x` is +/-Infinity. */
-pub isInfinite32 := fn(x: F32): Bool #inline(.Always) {
+pub isInfinite32 := fn(x: F32): Bool #inline(.Hint) {
     not isNaN32(x) and not isFinite32(x)
 };
 

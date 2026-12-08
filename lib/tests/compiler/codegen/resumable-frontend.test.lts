@@ -132,7 +132,7 @@ expectAccept("scoped do guard header (named & anonymous _) and Slice strictly be
 ]);
 
 expectAccept("color-polymorphic #inline(.Always) HOF works for both sync and yielding callbacks", [
-    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Always) {",
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Required) {",
     "    loop xs as x { f(x); }",
     "};",
     "syncCaller := fn(xs: List<Int>): Int {",
@@ -250,7 +250,7 @@ expectReject("non-inline HOF cannot accept yielding callback", "yield can only b
 ]);
 
 expectReject("#inline(.Always) HOF rejects yielding callback in sync caller", "yield can only be used inside a resumable", [
-    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Always) {",
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(.Required) {",
     "    loop xs as x { f(x); }",
     "};",
     "bad := fn(xs: List<Int>): Unit {",

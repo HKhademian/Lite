@@ -202,7 +202,7 @@ pub impl<K: Type, V: Type> MapIter<K, V> as Drop {
 };
 
 pub impl<K: Type, V: Type> MapIter<K, V> as IntrRawIterator<MapEntry<K, V>> {
-    rawNext := fn(self: mut Self): (hasMore: RawBool, value: MapEntry<K, V>) #inline(.Always) {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: MapEntry<K, V>) #inline(.Hint) {
         if mem.ptrEq<MapHeader<K, V>>(self.hdr, mem.ptrNull<MapHeader<K, V>>()) {
             return (hasMore = cast<RawBool>(false), value = zeroInit<MapEntry<K, V>>());
         }
@@ -226,12 +226,12 @@ pub Map := record<K: Type, V: Type> {
 };
 
 /** Constructs an empty `Map<K, V>` with zero heap allocation. */
-pub Map<K, V>.create := fn(): Self #inline(.Always) {
+pub Map<K, V>.create := fn(): Self #inline(.Hint) {
     Self { hdr = mem.ptrNull<MapHeader<K, V>>() }
 };
 
 /** Retains the underlying CoW header when copying a `Map<K, V>`. */
-pub Map<K, V>.retain := fn(entries: Self): Self #inline(.Always) {
+pub Map<K, V>.retain := fn(entries: Self): Self {
     if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
         var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
         h.rc = h.rc + 1;
@@ -468,7 +468,7 @@ pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool {
 };
 
 /** Number of entries in `entries` in O(1). */
-pub Map<K, V>.size := property: Int #inline(.Always) {
+pub Map<K, V>.size := property: Int #inline(.Hint) {
     get := (entries) {
         if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
             return 0;
@@ -554,7 +554,7 @@ pub Map<K, V>.iter := fn(entries: Self): MapIter<K, V> {
 };
 
 /** True when `entries` contains zero entries. */
-pub Map<K, V>.isEmpty := property: Bool #inline(.Always) {
+pub Map<K, V>.isEmpty := property: Bool #inline(.Hint) {
     get := (entries) { entries.size == 0 };
 };
 
@@ -578,7 +578,7 @@ pub Map<K: Type<Formattable>, V: Type<Formattable>>.formatMap := fn(entries: Sel
 };
 
 pub impl<K: Type, V: Type> Map<K, V> as Copy {
-    copy := fn(self: Self): Self #inline(.Always) { self.retain() };
+    copy := fn(self: Self): Self #inline(.Hint) { self.retain() };
 };
 
 pub impl<K: Type, V: Type> Map<K, V> as Drop {
@@ -587,7 +587,7 @@ pub impl<K: Type, V: Type> Map<K, V> as Drop {
 
 /** Keyed read conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as IndexGet<K, V> {
-    get := fn(self: Self, key: K): V #inline(.Always) { self.at(key) };
+    get := fn(self: Self, key: K): V #inline(.Hint) { self.at(key) };
 };
 
 /** Returns a mutable raw pointer to the stored value slot for `key` (detaching CoW if shared), faulting when absent. */
@@ -620,26 +620,26 @@ pub Map<K, V>.rawMutValuePtr := fn(entries: mut Self, key: K): RawPtr<V> {
 
 /** Keyed write conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as IndexSet<K, V> {
-    set := fn(self: mut Self, key: K, value: V): Unit #inline(.Always) { mut self.set(key, value); };
+    set := fn(self: mut Self, key: K, value: V): Unit #inline(.Hint) { mut self.set(key, value); };
 };
 
 /** Keyed in-place mutable slot conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as IndexModify<K, V> {
-    modify := fn(self: mut Self, key: K): mut V #inline(.Always) {
+    modify := fn(self: mut Self, key: K): mut V {
         mem.ptrDerefMut<V>(mut self.rawMutValuePtr(key))
     };
 };
 
 /** Value-duplication conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as Cloneable {
-    clone := fn(self: Self): Self #inline(.Always) {
+    clone := fn(self: Self): Self {
         self.retain()
     };
 };
 
 /** Default empty-map conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
-    default := fn(): Self #inline(.Always) { Self.create() };
+    default := fn(): Self #inline(.Hint) { Self.create() };
 };
 
 pub impl<K: Type<Formattable>, V: Type<Formattable>> Map<K, V> as Formattable {

@@ -15,7 +15,7 @@ pub List := record<T: Type> {
 };
 
 /** Constructs an empty `List<T>` with zero heap allocation. */
-pub List<T>.create := fn(): Self #inline(.Always) {
+pub List<T>.create := fn(): Self #inline(.Hint) {
     Self { rc = mem.ptrNull<Int>(), data = mem.ptrNull<T>(), len = 0, cap = 0 }
 };
 
@@ -111,7 +111,7 @@ pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
 };
 
 /** Returns raw read-only element pointer for slice creation (`null` when empty/unallocated). */
-pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(.Always) {
+pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(.Hint) {
     values.data
 };
 
@@ -175,7 +175,7 @@ pub List<T>.popFront := fn(values: mut Self): T {
 };
 
 /** Number of elements in `values`. */
-pub List<T>.length := property: Int #inline(.Always) {
+pub List<T>.length := property: Int #inline(.Hint) {
     get := (values) { values.len };
 };
 
@@ -252,7 +252,7 @@ pub List<T>.clear := fn(values: mut Self): Unit {
 };
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Always) {
+pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Hint) {
     mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, index)))
 };
 
@@ -267,7 +267,7 @@ pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit {
 };
 
 /** True when `values` has zero elements. */
-pub List<T>.isEmpty := property: Bool #inline(.Always) {
+pub List<T>.isEmpty := property: Bool #inline(.Hint) {
     get := (values) { values.len == 0 };
 };
 
@@ -604,7 +604,7 @@ pub List<T: Type<Equatable>>.equals := fn(self: Self, other: Self): Bool {
 
 /** CoW retain hook for `List<T>`. */
 pub impl<T: Type> List<T> as Copy {
-    copy := fn(self: Self): Self #inline(.Always) { self.retain() };
+    copy := fn(self: Self): Self #inline(.Hint) { self.retain() };
 };
 
 /** CoW release hook for `List<T>`. */
@@ -632,17 +632,17 @@ pub impl<T: Type> List<T> as Plus<Self, Self> {
 
 /** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexGet<Int, T> {
-    get := fn(self: Self, key: Int): T #inline(.Always) { self.at(key) };
+    get := fn(self: Self, key: Int): T #inline(.Hint) { self.at(key) };
 };
 
 /** Indexed write conformance for `List<T>` (`fn<C: Type<IndexSet<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexSet<Int, T> {
-    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Always) { mut self.setAt(key, value); };
+    set := fn(self: mut Self, key: Int, value: T): Unit #inline(.Hint) { mut self.setAt(key, value); };
 };
 
 /** Indexed in-place mutable slot conformance for `List<T>` (`fn<C: Type<IndexModify<Int, T>>>`). */
 pub impl<T: Type> List<T> as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) {
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Hint) {
         if key < 0 or key >= self.len {
             listTrap<T>("BoundPanic: list index outside its extent");
         }
@@ -653,57 +653,57 @@ pub impl<T: Type> List<T> as IndexModify<Int, T> {
 
 /** Half-open range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<Range, Slice<T>> {
-    get := fn(self: Self, key: Range): Slice<T> #inline(.Always) { Slice<T>.fromListRange(self, key.start, key.end) };
+    get := fn(self: Self, key: Range): Slice<T> #inline(.Hint) { Slice<T>.fromListRange(self, key.start, key.end) };
 };
 
 /** Mutable half-open range slicing conformance for `List<T>` (detaches CoW storage if shared). */
 pub impl<T: Type> List<T> as IndexGetMut<Range, Slice<T>> {
-    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Always) { Slice<T>.fromMutListRange(mut self, key.start, key.end) };
+    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Hint) { Slice<T>.fromMutListRange(mut self, key.start, key.end) };
 };
 
 /** Inclusive range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<InclusiveRange, Slice<T>> {
-    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Always) { Slice<T>.fromListRange(self, key.start, key.end + 1) };
+    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Hint) { Slice<T>.fromListRange(self, key.start, key.end + 1) };
 };
 
 /** Mutable inclusive range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGetMut<InclusiveRange, Slice<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Always) { Slice<T>.fromMutListRange(mut self, key.start, key.end + 1) };
+    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Hint) { Slice<T>.fromMutListRange(mut self, key.start, key.end + 1) };
 };
 
 /** Lower-bounded open range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<RangeFrom, Slice<T>> {
-    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Always) { Slice<T>.fromListRange(self, key.start, self.len) };
+    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Hint) { Slice<T>.fromListRange(self, key.start, self.len) };
 };
 
 /** Mutable lower-bounded open range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGetMut<RangeFrom, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Always) { Slice<T>.fromMutListRange(mut self, key.start, self.len) };
+    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Hint) { Slice<T>.fromMutListRange(mut self, key.start, self.len) };
 };
 
 /** Upper-bounded half-open range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<RangeTo, Slice<T>> {
-    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Always) { Slice<T>.fromListRange(self, 0, key.end) };
+    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Hint) { Slice<T>.fromListRange(self, 0, key.end) };
 };
 
 /** Mutable upper-bounded half-open range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGetMut<RangeTo, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Always) { Slice<T>.fromMutListRange(mut self, 0, key.end) };
+    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Hint) { Slice<T>.fromMutListRange(mut self, 0, key.end) };
 };
 
 /** Upper-bounded inclusive range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<RangeToInclusive, Slice<T>> {
-    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Always) { Slice<T>.fromListRange(self, 0, key.end + 1) };
+    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Hint) { Slice<T>.fromListRange(self, 0, key.end + 1) };
 };
 
 /** Mutable upper-bounded inclusive range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGetMut<RangeToInclusive, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Always) { Slice<T>.fromMutListRange(mut self, 0, key.end + 1) };
+    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Hint) { Slice<T>.fromMutListRange(mut self, 0, key.end + 1) };
 };
 
 /** Full unbounded range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGet<RangeFull, Slice<T>> {
-    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Always) {
+    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Hint) {
         _ := key;
         Slice<T>.fromListRange(self, 0, self.len)
     };
@@ -711,7 +711,7 @@ pub impl<T: Type> List<T> as IndexGet<RangeFull, Slice<T>> {
 
 /** Mutable full unbounded range slicing conformance for `List<T>`. */
 pub impl<T: Type> List<T> as IndexGetMut<RangeFull, Slice<T>> {
-    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Always) {
+    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Hint) {
         _ := key;
         Slice<T>.fromMutListRange(mut self, 0, self.len)
     };
@@ -724,12 +724,12 @@ pub impl<T: Type<Equatable>> List<T> as Equatable {
 
 /** Value-duplication conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Cloneable {
-    clone := fn(self: Self): Self #inline(.Always) { self.retain() };
+    clone := fn(self: Self): Self #inline(.Hint) { self.retain() };
 };
 
 /** Default empty-list conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Defaultable {
-    default := fn(): Self #inline(.Always) { Self.create() };
+    default := fn(): Self #inline(.Hint) { Self.create() };
 };
 
 /** Formatting conformance for `List<T>`. */

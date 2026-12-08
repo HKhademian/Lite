@@ -246,11 +246,9 @@ loop badCases as bc {
 /* 5. Zero-overhead proofs: 0 DirectCalls after inlining + 0-byte WASM shadow stack (OvfTuple SROA) */
 optProofPath := path.join(wsDir, "opt_proof.lts");
 optProofSrc := [
-    "io := import \"core/io\";",
-    "addAndCmp := fn(a: Int, b: Int): Int {",
+    "pub addAndCmp := fn(a: Int, b: Int): Int #export(\"addAndCmp\") {",
     "    if a < b { a + b } else { a - b }",
     "};",
-    "io.outputLine(addAndCmp(10, 20), addAndCmp(30, 5));",
     ""
 ].join("\n");
 test.check("write opt_proof.lts", fs.writeText(optProofPath, optProofSrc).ok);

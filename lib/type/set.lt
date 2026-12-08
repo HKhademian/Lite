@@ -180,7 +180,7 @@ pub impl<T: Type> SetIter<T> as Drop {
 };
 
 pub impl<T: Type> SetIter<T> as IntrRawIterator<T> {
-    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Always) {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Hint) {
         if mem.ptrEq<SetHeader<T>>(self.hdr, mem.ptrNull<SetHeader<T>>()) {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
@@ -203,12 +203,12 @@ pub Set := record<T: Type> {
 };
 
 /** Constructs an empty `Set<T>` with zero heap allocation. */
-pub Set<T>.create := fn(): Self #inline(.Always) {
+pub Set<T>.create := fn(): Self #inline(.Hint) {
     Self { hdr = mem.ptrNull<SetHeader<T>>() }
 };
 
 /** Retains the underlying CoW header when copying a `Set<T>`. */
-pub Set<T>.retain := fn(s: Self): Self #inline(.Always) {
+pub Set<T>.retain := fn(s: Self): Self {
     if not mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
         var h := mem.ptrLoad<SetHeader<T>>(s.hdr);
         h.rc = h.rc + 1;
@@ -365,7 +365,7 @@ pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
 };
 
 /** Number of elements in `s` in O(1). */
-pub Set<T>.size := property: Int #inline(.Always) {
+pub Set<T>.size := property: Int #inline(.Hint) {
     get := (s) {
         if mem.ptrEq<SetHeader<T>>(s.hdr, mem.ptrNull<SetHeader<T>>()) {
             return 0;
@@ -433,7 +433,7 @@ pub Set<T>.iter := fn(s: Self): SetIter<T> {
 };
 
 /** True when `s` contains zero elements. */
-pub Set<T>.isEmpty := property: Bool #inline(.Always) {
+pub Set<T>.isEmpty := property: Bool #inline(.Hint) {
     get := (s) { s.size == 0 };
 };
 
@@ -450,7 +450,7 @@ pub Set<T: Type<Formattable>>.formatSet := fn(s: Self): String {
 };
 
 pub impl<T: Type> Set<T> as Copy {
-    copy := fn(self: Self): Self #inline(.Always) { self.retain() };
+    copy := fn(self: Self): Self #inline(.Hint) { self.retain() };
 };
 
 pub impl<T: Type> Set<T> as Drop {
@@ -458,13 +458,13 @@ pub impl<T: Type> Set<T> as Drop {
 };
 
 pub impl<T: Type> Set<T> as Cloneable {
-    clone := fn(self: Self): Self #inline(.Always) {
+    clone := fn(self: Self): Self {
         self.retain()
     };
 };
 
 pub impl<T: Type> Set<T> as Defaultable {
-    default := fn(): Self #inline(.Always) { Self.create() };
+    default := fn(): Self #inline(.Hint) { Self.create() };
 };
 
 pub impl<T: Type<Formattable>> Set<T> as Formattable {
