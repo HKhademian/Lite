@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`) & Phase 1.5 Locked (2026-12-08); Phases 1.75–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
+Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`) & Phase 1.75 Locked (2026-12-09); Phases 2–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -100,11 +100,23 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - Every primitive above (`CancelScope`, `TaskGroup`, `Channel`, `Oneshot`, `Broadcast`, `State`, `AsyncMutex`/`AsyncRwLock`/`AsyncSemaphore`/`AsyncEvent`/`Notify`/`AsyncOnce`/`AsyncBarrier`, `Flow` combinators) is **100% pure Lite** with **0 new compiler intrinsics** and **0 new syntax sugar**.
    - Replace today's broken global-table `AtomicInt` and value-copy `Atomic<T>` in `lib/core/sync.lt` with **real inline, move-only `Atomic<T>`** (for 1/2/4/8-byte scalars, pointers, and fieldless enums — zero hidden lock fallback) built on a minimal Layer 0 **`lib/lite/intrinsic/atomic.lt`** (`#intrinsic(.Op.AtomicLoad|Store|Swap|Cas|FetchAdd|FetchAnd|FetchOr|Fence)`, matching `lib/lite/intrinsic/mem.lt`). Lowers to plain non-atomic memory ops (`0%` tax) on single-threaded builds and real C11 `<stdatomic.h>` / WASM `memory.atomic.*` in Phase 2.
 
-### Phase 1.75 — Scoped Lock-Free Data Parallelism *(Bridge — 0 Locks, 0 `Arc`!)*
-- Target workloads: voxel/terrain chunk generation, image tiles, AST compilation, batch analytics.
-- `parallelJoin(a, b)`, `parallelScope`, `parMap`/`parForEach`/`parReduce`/`parChunksMut`, and GPU-shaped indexed `dispatch(count, kernelFn, params, mut out)` built on disjoint `mut slice.splitAt(mid)` + guaranteed join-before-exit (borrows parent stack/slices directly, 0 locks, 0 copies).
-- Graceful `context(pool)` fallback: executes inline sequentially on 1-thread WASM / `-Odev` / `--threads=off`; scales across all cores on native MT builds.
-- Perf hygiene: default min-grain chunk threshold (`minChunk`) + `>= 64B` alignment to prevent false sharing.
+---
+
+## Phase 1.75 — Scoped Lock-Free Data Parallelism (**LOCKED — Owner Accepted 2026-12-09**)
+
+1. **Zero-Magic Public Architecture (`ParallelPool` + Ambient `Parallel.*`):**
+   - **`ParallelPool`** is the real provider (no leaking global singleton; independent pools like `ParallelPool.create(threads = 4, name = "assets")` and `ParallelPool.sequential()` coexist cleanly and join/free workers on `Drop`).
+   - One lazy default pool lives in ambient `context.pool` (all hardware cores on native MT; sequential inline execution on 1-thread WASM / `-Odev` / `--threads=off`). **`Parallel.*`** are thin 1-line wrappers forwarding to `context.pool.*` — so users get zero-config defaults (`Parallel.map`), explicit pool handles (`pool.map`), per-call knobs (`minChunk`, `chunkSize`), AND scoped ambient overrides (`context (pool = ...)`) with zero duplication.
+   - Passes the First Rule of Thermo-Lite-Dynamics: any 3rd-party library can implement an equivalent `MyParallel` using only public Lite primitives (`Thread.spawn`, `Atomic<T>`, `mut slice.withSplit`, `#noescape`, `Sendable`/`Shareable`, `context`) — **zero** compiler special cases for `Parallel`.
+2. **Everyday Lock-Free Data-Parallel Surface (100% Pure Lite over `join` + `withSplit`):**
+   - **Core primitives:** `join(a, b)` (stack-allocated Chase-Lev work-stealing job, 0 heap allocs per `join`), `scope(fn(s: mut ParallelScope))`.
+   - **Collection & kernel ops:** `map`, `forEach`, `forEachChunk`, `reduce`, and GPU-shaped indexed `dispatch(count, params, mut out, kernelFn)` (with automatic `minChunk` cutoff & `>= 64B` cache-line chunk alignment).
+   - **Fallible short-circuiting (`T ! E` + `context(cancel)`):** `tryMap`, `tryForEach`, `tryForEachChunk`, `tryReduce`, `tryScope` — flips an internal atomic stop flag on first `Err` (or cancel) so unstarted chunks bail out immediately.
+   - **Async-to-CPU offload bridge (`joinAsync`, `mapAsync`, `runAsync`):** Submits CPU closures to `ParallelPool` and returns a `Task<...>` so `async fn` callers suspend cooperatively without stalling the event loop.
+3. **Airtight Soundness Without Rust Lifetimes (`#noescape` + `withSplit`):**
+   - **General `#noescape` parameter attribute** (zero new keywords, declared in `lib/lite/intrinsic/attrs.lt`, generalizing `Plan 12 Stage S4.2`'s non-escaping `[mut x]` capture check for any callback API: `List.forEach`, `Mutex.withLock`, `Slice.withSplit`, `Parallel.join`, `Parallel.scope`).
+   - **Sync `join`/`scope`** take `#noescape` closures (guaranteed join-before-return even on panic/error → `[mut left]` stack borrows are 100% sound; `mut data.withSplit(mid, fn(mut left, mut right) { ... })` guarantees disjoint mutable halves without Rust `'a` lifetimes; `Slice<T>` stays non-`Sendable` globally).
+   - **Async `joinAsync`/`mapAsync`** omit `#noescape` on their closure parameters → Lite's existing closure checker automatically rejects `[mut local]` stack borrows and requires owned `Sendable` snapshot captures (`[cfg, chunk]` — O(1) zero-copy via Biased Sign-Bit RC, safe on `return`/`Task.timeout`/`Drop` with non-blocking cancellation).
 
 ### Phase 2 — Multi-Threading *(0.1% — Shared-Memory Multi-Core & Sync↔Async)*
 - **Minimal Layer 0 intrinsics:** Inline `Atomic<T>` (`Ordering`: `Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`, C11 `<stdatomic.h>` & WASM atomics) + `atomicWait`/`atomicNotifyOne`/`atomicNotifyAll` (`futex` / `os_sync_wait_on_address` / `WaitOnAddress` / WASM `memory.atomic.wait32`/`notify`).
