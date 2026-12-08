@@ -3804,7 +3804,7 @@ emitSugarOpUnwind := fn(
     callId
 };
 
-/** Uniformly lowers unary `-` and `not` via canonical `SugarNeg` (`-`) or logical `.Not` (`not`). */
+/** Uniformly lowers unary `-` and `not` via intrinsic-keyed `Neg` (`-`) or logical `.Not` (`not`). */
 pub lowerSugarUnaryOp := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     modPath: String, op: String, rhs: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int

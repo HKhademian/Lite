@@ -363,7 +363,7 @@ completionKindForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId:
             .Interface { return LspCompletionKind.Interface; }
             .Module { return LspCompletionKind.Module; }
             .ModuleTemplate { return LspCompletionKind.Module; }
-            .Coro { return LspCompletionKind.Struct; }
+            .Coro { return LspCompletionKind.Record; }
             _ { }
         };
     }

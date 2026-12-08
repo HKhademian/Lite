@@ -17750,7 +17750,7 @@ resolveBinarySugarImpl := fn(sess: mut CheckSession, curModPath: String, lTy: In
     (found = false, hasAny = hasAny, outTy = TY_UNKNOWN, implKey = "", label = spec.label)
 };
 
-/** Uniformly resolves unary `-` via canonical `SugarNeg` (`Neg<Out>`) impls (including blanket interface impls). */
+/** Uniformly resolves unary `-` via intrinsic-keyed `Neg<Out>` (`KEY_OP_NEG`) impls (including blanket interface impls). */
 resolveUnarySugarImpl := fn(sess: mut CheckSession, curModPath: String, rTy: Int): (found: Bool, outTy: Int, implKey: String) {
     rTd := sess.types[rTy];
     tNm := canonOpTargetName(rTd);
@@ -18839,6 +18839,13 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
     if sess.hasError { return TY_ERROR; }
     if mem.found {
+        if mem.kind == .Property and not isTypeBaseRef and mem.propKey =!= "" and hasPropInfo(sess, mem.propKey) {
+            pInfNs := getPropInfo(sess, mem.propKey);
+            if (pInfNs.hasGet and not pInfNs.getIsSugarable) and not (pInfNs.hasModify and pInfNs.modifyIsSugarable) {
+                setError(mut sess, modPath, loc.line, loc.column, "property " + pInfNs.ownerName + "." + pInfNs.propName + " is not sugarable on instance values (access it on the type instead)");
+                return TY_ERROR;
+            }
+        }
         metaPropRes := recordFieldMetaPropIntrinsic(mut sess, modPath, exprId, recvTy, rTd, mem.kind, mem.declMod, mem.declId, loc);
         if metaPropRes.handled { return metaPropRes.tyId; }
     }
@@ -18960,8 +18967,10 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             }
             return implAcc.implFnTy;
         }
-        if not implAcc.foundPubImpl and (rTd.kind == .Record or rTd.kind == .Distinct) and
-            rTd.modulePath =!= "" {
+        isConcreteFieldOwner := ((rTd.kind == .Record or rTd.kind == .Distinct) and rTd.modulePath =!= "") or
+            rTd.kind == .Int or rTd.kind == .Float or rTd.kind == .Bool or rTd.kind == .String or
+            rTd.kind == .Enum or rTd.kind == .Unit or rTd.kind == .Array or rTd.kind == .Tuple;
+        if not implAcc.foundPubImpl and isConcreteFieldOwner {
             setError(
                 mut sess,
                 modPath,

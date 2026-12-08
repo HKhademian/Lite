@@ -1,0 +1,165 @@
+/* Wave 15 Sub-Wave 11D zero-bypass regression suite:
+   intrinsic-keyed Drop/Copy/CoroDrop, structural Init/Move/value-cycles, zero-bypass Coro.rawResume + TaskSugar,
+   zero-bypass RawResult/PanicSugar/ToError, zero-bypass RawOption + 2-variant enum niche packing + real Option panic safety. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-topic011-11d-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runAll3 := fn(name: String, src: String, wantOut: String): Unit {
+    entryPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+/* 1. Full 11D zero-bypass 3-backend parity: Drop/Copy, gen/task coros, RawResult + ToError + try/PanicSugar,
+      RawOption + generalized 2-variant enum niche packing + variant-guarded Option<List<Int>> Drop/Copy. */
+zeroBypassSrc := [
+    "io := import \"core/io\";",
+    "var dropLog := 0;",
+    "Guard := record { pub id: Int; };",
+    "impl Guard as Drop { drop := fn(self: mut Self): Unit { dropLog += self.id; }; };",
+    "MyMaybe := enum<T: Type> { Empty; Val(T); };",
+    "DomErr := record { pub code: Int; };",
+    "impl DomErr as ToError {",
+    "    toError := fn(self: Self): Error { Error.new(\"Dom\", self.code.toText()) };",
+    "};",
+    "stepErr := fn(bad: Bool): Int ! DomErr {",
+    "    if bad { return .err(DomErr { code = 9 }); }",
+    "    .ok(15)",
+    "};",
+    "wrapErr := fn(bad: Bool): Int! {",
+    "    v := stepErr(bad)!;",
+    "    .ok(v + 5)",
+    "};",
+    "makeGen := fn(): Gen<Int, Int> {",
+    "    gen {",
+    "        yield 10;",
+    "        yield 20;",
+    "        30",
+    "    }",
+    "};",
+    "do {",
+    "    gOpt: Option<Guard> = .Some(Guard { id = 7 });",
+    "    gNone: Option<Guard> = .None;",
+    "    _ := gOpt.isSome();",
+    "    _ := gNone.isNone();",
+    "};",
+    "var lstNone: Option<List<Int>> = .None;",
+    "lstNoneCopy := lstNone;",
+    "lstSome: Option<List<Int>> = .Some([1, 2, 3]);",
+    "lstSomeCopy := lstSome;",
+    "var gSum := 0;",
+    "gRet := loop makeGen() as x { gSum += x; } then { .result };",
+    "e1 := wrapErr(false) else { -1 };",
+    "e2 := match wrapErr(true) { .ok(_) { \"ok\" } .err(e) { e.kind + \":\" + e.message } };",
+    "p1 := try { 100 / 0 };",
+    "pTag := match p1 { .ok(_) { \"ok\" } .err(p) { if p.message.length > 0 { \"Panic\" } else { \"empty\" } } };",
+    "oFb := (Option<Int>.None) else { 88 };",
+    "oSome := (Option<Int>.Some(44)) else { 0 };",
+    "mVal: MyMaybe<Bool> = .Val(true);",
+    "mOk := match mVal { .Empty { false } .Val(b) { b } };",
+    "io.outputLine(dropLog, lstNoneCopy.isNone(), lstSomeCopy.unwrap().length, gSum, gRet, e1, e2, pTag, oFb, oSome, mOk, Type<Option<Bool>>.byteSize, Type<MyMaybe<Bool>>.byteSize);",
+    ""
+].join("\n");
+runAll3("topic011_11d_parity", zeroBypassSrc, "7 true 3 30 30 20 Dom:9 Panic 88 44 true 1 1\n");
+
+/* 2. Real Option.unwrap() / Option.expect() panic safety on .None (C11 exit != 0 + stderr message, LiteVM trap) */
+{
+    trapSrc := [
+        "o: Option<Int> = .None;",
+        "_ := o.expect(\"boom11d\");",
+        ""
+    ].join("\n");
+    trapPath := path.join(wsDir, "opt_expect_trap.lts");
+    test.check("write opt_expect_trap.lts", fs.writeText(trapPath, trapSrc).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, trapPath, .ActiveAll);
+    test.check("opt_expect_trap checks ok: " + chk.error, chk.ok);
+    mC := lower.lowerProject(mut sess, trapPath, lower.native64Profile(), true);
+    cRes := emitC.emitC(mC, false);
+    cPath := path.join(wsDir, "opt_expect_trap.c");
+    binPath := path.join(wsDir, "opt_expect_trap.bin");
+    test.check("write trap c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O2", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt("trap c compiles", 0, cc.status);
+    rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+    test.check("Option.expect(.None) fails cleanly on C11 with message", rC.status =!= 0 and rC.stderr.contains("boom11d"));
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check("Option.expect(.None) traps on LiteVM", not vmRes.ok);
+}
+
+/* 3. Structural value-cycle detection and structural Init rejection */
+{
+    cyc := check.checkSingleSource(root, "user/bad_cycle.lts", "Node := record { next: Node; };\n");
+    test.check("direct value cycle rejected", not cyc.ok);
+    badInit := check.checkSingleSource(root, "user/bad_init.lts", "needInit := fn<T: Type<Init>>(): Int { 0 };\n_ := needInit<fn(): Unit>();\n");
+    test.check("structural Init rejects fn type", not badInit.ok);
+}
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

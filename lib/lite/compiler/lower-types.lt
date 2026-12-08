@@ -2004,6 +2004,7 @@ pub resolveStaticMethodInMod := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath:
         implCand := mod.types[rt].name + "." + methodNm;
         if ctx.implMethodByTargetMethod.has(implCand) { return ctx.implMethodByTargetMethod[implCand]; }
     }
+    if ctx.implMethodByTargetMethod.has(candDirect) { return ctx.implMethodByTargetMethod[candDirect]; }
     ""
 };
 

@@ -297,6 +297,66 @@ intrId11cRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
 test.check("lite/intrinsic/id.lt retired unused Lit.Record", intrId11cRd.ok and
         not intrId11cRd.text.contains("Lit.Record"));
 
+/* 13. Wave 15 (11D + Topic 014 + Topic 015) permanent zero-magic & zero-bypass guards. */
+bannedWave15: List<String> = [
+    "isBareTypeAttrExpr",
+    "hasAttrSpanName",
+    "attrSpanSyntacticName",
+    "isStdTypeOrInternalPath",
+    "isStdlibOrIntrinsicPath",
+    "isStdTypeOrIntrinsicMod",
+    "isStdListRecordTy",
+    "isStdSliceRecordTy",
+    "findCanonicalGenRecordKey",
+    "isBuiltInMem",
+    "buildEnumFromFnTy",
+    "buildCoroResumeFnTy",
+    "instantiateStepType",
+    "CoroStep#",
+    "isTaskWaitTy",
+    "TyKind.Option",
+    "LmirTypeKind.Option",
+    "TyKind.Fallible",
+    "LmirTypeKind.Fallible",
+    "ensureOptionTypeId",
+    "ensureFallibleTypeId",
+    "resolvePanicTypeId",
+    "resolveLmirPanicTy",
+    "curExpectedOptionTy",
+    "canonicalSugarEnumHasCase",
+    "lookupCanonicalSugarEnumCase",
+    "\"__some\"",
+    "\"__val\"",
+    "\"__isOk\"",
+    "\"__ok\"",
+    "\"__err\"",
+    "\"$Drop.drop\"",
+    "\"$Copy.copy\"",
+    "\"$ToError.toError\"",
+    "\"SugarPlus\"",
+    "\"SugarMinus\"",
+    "\"SugarMul\"",
+    "\"SugarDiv\"",
+    "\"SugarFloorDiv\"",
+    "\"SugarRem\"",
+    "\"SugarFloorRem\"",
+    "\"SugarPow\"",
+    "\"SugarEquatable\"",
+    "\"SugarComparable\"",
+    "SugarNeg"
+];
+loop compEntries as ent {
+    if ent.endsWith(".lt") or ent.endsWith(".lts") {
+        srcRd := fs.readText(path.join(compDir, ent));
+        loop bannedWave15 as tok {
+            test.check("compiler/" + ent + " has no Wave 15 retired " + tok, not srcRd.text.contains(tok));
+        }
+    }
+}
+test.check("check.lt uses isCanonicalRecvParam (zero \"self\" name heuristics)", chkRd.text.contains("isCanonicalRecvParam"));
+test.check("check.lt uses isMemberSugarableOnInstance", chkRd.text.contains("isMemberSugarableOnInstance"));
+test.check("lower.lt uses ensureOptionRawForType and ensureResultRawForType", lowRd.ok and lowRd.text.contains("ensureOptionRawForType") and lowRd.text.contains("ensureResultRawForType"));
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

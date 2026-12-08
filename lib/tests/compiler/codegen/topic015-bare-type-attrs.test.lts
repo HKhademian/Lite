@@ -1,0 +1,120 @@
+/* Wave 15 Topic 015 regression suite: bare-type marker attributes (#Packed, #Overlap, #Sealed, #NoNiche, #Pure),
+   custom `impl Type<Attr> as Attribute<...>;`, generic attr + bare marker adjacency, and 3-backend parity. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-topic015-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runAll3 := fn(name: String, src: String, wantOut: String): Unit {
+    entryPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+expectCheckFail := fn(name: String, src: String): Unit {
+    res := check.checkSingleSource(root, "user/" + name + ".lts", src);
+    test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
+};
+
+/* 1. Built-in & custom bare-type marker attributes + generic attr adjacency + Scope Meta reflection across 3 backends */
+attrSrc := [
+    "io := import \"core/io\";",
+    "{ Attribute, NoNiche, Overlap, Packed, Pure, Sealed } := import \"type/attrs\";",
+    "Audited := record {};",
+    "impl Type<Audited> as Attribute<Record>;",
+    "Tagged := record<T: Type> { pub v: T; };",
+    "impl<T: Type> Tagged<T> as Attribute<Record>;",
+    "SealedRole := interface #Sealed { pub tag: fn(self: Self): Int; };",
+    "Hdr := record #(Tagged<Int> { v = 42 }) #Packed #Audited {",
+    "    pub kind: UnsignedInt8;",
+    "    pub len: Int32;",
+    "};",
+    "Over := record #Overlap {",
+    "    pub raw: UnsignedInt64;",
+    "    pub lo: UnsignedInt32;",
+    "};",
+    "NoNicheEnum := enum: UnsignedInt8 #NoNiche { A; B; };",
+    "addPure := fn(a: Int, b: Int): Int #Pure { a + b };",
+    "u := Over { raw = 259 };",
+    "tg := Type<Hdr>.getAttr<Tagged<Int>>();",
+    "io.outputLine(",
+    "    Type<Hdr>.byteSize,",
+    "    Type<Hdr>.hasAttr<Type<Audited>>(),",
+    "    Type<Hdr>.hasAttr<Type<Packed>>(),",
+    "    Type<Over>.byteSize,",
+    "    Type<Over>.hasAttr<Type<Audited>>(),",
+    "    u.lo,",
+    "    tg.v,",
+    "    Type<NoNicheEnum>.variantCount,",
+    "    addPure(19, 23)",
+    ");",
+    ""
+].join("\n");
+runAll3("topic015_attrs", attrSrc, "5 true true 8 false 259 42 2 42\n");
+
+/* 2. Negative compile-time checks */
+expectCheckFail("reject_non_attr_bare_type", "Plain := record {};\nR := record #Plain { pub x: Int; };\n");
+expectCheckFail("reject_wrong_target_marker", "{ Packed } := import \"type/attrs\";\nE := enum #Packed { A; B; };\n");
+expectCheckFail("reject_value_type_marker_as_bare", "ValAttr := record { pub n: Int; };\nimpl ValAttr as Attribute<Record>;\nR := record #ValAttr { pub x: Int; };\n");
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

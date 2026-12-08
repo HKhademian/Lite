@@ -1,0 +1,182 @@
+/* Wave 15 Topic 014 regression suite: universal sugarability, zero-byte Type<T> singletons,
+   EnumValue<E>, bodyless impl T as I;, strict generic-arg checks, LSP receiver filtering, and 3-backend parity. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-topic014-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runAll3 := fn(name: String, src: String, wantOut: String): Unit {
+    entryPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+expectCheckFail := fn(name: String, src: String): Unit {
+    res := check.checkSingleSource(root, "user/" + name + ".lts", src);
+    test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
+};
+
+/* 1. Full 3-backend runtime parity: universal sugarability (arbitrary 1st param name), Type<T> singletons,
+      Type<T>.* reflection, EnumValue<E> (backed + unbacked plain enum), Type<User> as Schema, bodyless impl. */
+paritySrc := [
+    "io := import \"core/io\";",
+    "Marker := interface {};",
+    "Schema := interface {",
+    "    pub tableName: String;",
+    "    pub version: fn(): Int;",
+    "};",
+    "BoxRec := record { pub x: Int32; pub y: Int32; };",
+    "BoxRec.make := fn(a: Int32, b: Int32): Self { BoxRec { x = a, y = b } };",
+    "BoxRec.sum := fn(me: Self): Int32 { me.x + me.y };",
+    "BoxRec.bump := fn(target: mut Self, d: Int32): Unit { target.x += d; };",
+    "impl BoxRec as Marker;",
+    "impl Type<BoxRec> as Schema {",
+    "    tableName := \"boxes\";",
+    "    version := fn(): Int { 7 };",
+    "};",
+    "HttpCode := enum: Int32 { Ok = 200; Missing = 404; };",
+    "Color := enum { Red; Green; Blue; };",
+    "MyUnion := alias Int | String;",
+    "MyTup := alias (Int, Bool, String);",
+    "mut b := BoxRec.make(10, 20);",
+    "mut b.bump(5);",
+    "cVal: EnumValue<HttpCode> = HttpCode.Missing.value;",
+    "cDec := Type<HttpCode>.from(cVal).expect(\"http\");",
+    "pDec := Type<Color>.from(1).expect(\"plain\");",
+    "tTok: Type<BoxRec> = BoxRec;",
+    "_ := tTok;",
+    "io.outputLine(",
+    "    b.sum(),",
+    "    Type<BoxRec>.byteSize,",
+    "    Type<BoxRec>.fieldCount,",
+    "    Type<Type<BoxRec>>.byteSize,",
+    "    Type<Int>.bitSize,",
+    "    Type<HttpCode>.variantCount,",
+    "    cDec.name,",
+    "    cDec.value,",
+    "    pDec.name,",
+    "    Type<MyUnion>.variantCount,",
+    "    Type<MyTup>.length,",
+    "    Type<[Int; 4]>.length,",
+    "    Type<BoxRec>.tableName,",
+    "    Type<BoxRec>.version()",
+    ");",
+    ""
+].join("\n");
+runAll3("topic014_parity", paritySrc, "35 8 2 0 64 2 Missing 404 Green 2 3 4 boxes 7\n");
+
+/* 2. Negative compile-time contract checks */
+expectCheckFail("reject_static_on_instance", "R := record { pub x: Int; };\nR.make := fn(): Self { R { x = 1 } };\nr := R.make();\n_ := r.make();\n");
+expectCheckFail("reject_legacy_int_bitsize", "x := Int.bitSize;\n");
+expectCheckFail("reject_type_val_bitsize", "t: Type<Int> = Int;\nx := t.bitSize;\n");
+expectCheckFail("reject_payload_enum_from", "Ev := enum { Ping; Data(Int); };\n_ := Type<Ev>.from(0);\n");
+expectCheckFail("reject_bare_list_type", "x: List;\n");
+expectCheckFail("reject_bare_type_singleton", "t: Type;\n");
+expectCheckFail("reject_broken_bodyless_impl", "NeedOp := interface { pub go: fn(self: Self): Int; };\nEmpty := record {};\nimpl Empty as NeedOp;\n");
+expectCheckFail("reject_non_type_attr_query", "Tag := record {};\nimpl Type<Tag> as Attribute<Record>;\nR := record #Tag { pub x: Int; };\n_ := R.hasAttr<Type<Tag>>();\n");
+
+/* 3. LSP Stage 15.6 value vs type receiver dot completion filtering */
+{
+    lspValSrc := [
+        "Widget := record { pub id: Int; };",
+        "Widget.create := fn(v: Int): Self { Widget { id = v } };",
+        "Widget.score := fn(me: Self): Int { me.id * 2 };",
+        "w := Widget.create(9);",
+        "a := w.",
+        ""
+    ].join("\n");
+    var mut lspSess := check.newCheckSession(root);
+    valItems := lsp.completeAt(mut lspSess, "user/lsp_014_val.lts", lspValSrc, 5, 8);
+    var valHasId := false;
+    var valHasScore := false;
+    var valHasCreate := false;
+    loop valItems as it {
+        if it.label == "id" { valHasId = true; }
+        if it.label == "score" { valHasScore = true; }
+        if it.label == "create" { valHasCreate = true; }
+    }
+    test.check("LSP value receiver includes field id", valHasId);
+    test.check("LSP value receiver includes sugarable method score", valHasScore);
+    test.check("LSP value receiver excludes static factory create", not valHasCreate);
+
+    lspTySrc := [
+        "Widget := record { pub id: Int; };",
+        "Widget.create := fn(v: Int): Self { Widget { id = v } };",
+        "Widget.score := fn(me: Self): Int { me.id * 2 };",
+        "b := Widget.",
+        ""
+    ].join("\n");
+    var mut lspSess2 := check.newCheckSession(root);
+    tyItems := lsp.completeAt(mut lspSess2, "user/lsp_014_ty.lts", lspTySrc, 4, 13);
+    var tyHasCreate := false;
+    var tyHasScore := false;
+    loop tyItems as it {
+        if it.label == "create" { tyHasCreate = true; }
+        if it.label == "score" { tyHasScore = true; }
+    }
+    test.check("LSP type receiver includes static factory create", tyHasCreate);
+    test.check("LSP type receiver includes type-owned score", tyHasScore);
+}
+
+_rm := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
